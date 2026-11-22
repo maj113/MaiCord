@@ -3,6 +3,7 @@
 #include "maicord/ui/chat/messages/presentation.hpp"
 #include "maicord/ui/layout/scrollbar.hpp"
 #include "maicord/ui/theme/background_presentation.hpp"
+#include "test_pages.hpp"
 
 namespace maicord {
 inline void test_message_background_surfaces(const MessageScene& original, u64 rich_message_id,
@@ -13,7 +14,8 @@ inline void test_message_background_surfaces(const MessageScene& original, u64 r
     MessageTimeline timeline = original.timeline ? *original.timeline : MessageTimeline{};
     MessageScene scene{};
     UiWidget widgets[512]{};
-    UiLayoutNode nodes[512]{};
+    TestPages<UiLayoutNode[512]> nodes_pages;
+    auto& nodes = *nodes_pages.object;
     struct SceneRelease {
         MessageScene& scene;
         ~SceneRelease() noexcept {

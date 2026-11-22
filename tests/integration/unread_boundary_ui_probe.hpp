@@ -10,6 +10,7 @@
 #include "maicord/ui/shell/popup_presentation.hpp"
 #include "maicord/ui/chat/messages/unread_divider.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_pages.hpp"
 
 namespace maicord {
 namespace unread_boundary_probe_detail {
@@ -154,7 +155,8 @@ inline bool unread_boundary_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache&
     using namespace unread_boundary_probe_detail;
     if (!renderer.message_scene || !renderer.message_text || !renderer.chat_state ||
         !renderer.navigation_view || !renderer.ui_scene || !renderer.content_text || !renderer.dpi) return false;
-    Fixture f{};
+    TestPages<Fixture> fixture_pages;
+    Fixture& f = *fixture_pages.object;
     const u32 width = renderer.width,height = renderer.height,dpi = renderer.dpi;
     struct Restore {
         D3D11Renderer& renderer; const MessageScene* scene; const MessageTextPresentation* text;

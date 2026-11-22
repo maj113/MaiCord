@@ -9,6 +9,7 @@
 #include "maicord/core/win32_user.hpp"
 #include "maicord/platform/window/key.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_pages.hpp"
 namespace maicord {
 inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& measure, HWND window,
                                 bool (*capture)(const wchar_t*, const Theme&) noexcept,
@@ -108,7 +109,9 @@ inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& mea
                         &r, 1'759'667'400ull, static_cast<u16>(r.dpi), nullptr})
                 .ok();
         }
-    } context{external, measure};
+    };
+    TestPages<Context> context_pages{external, measure};
+    Context& context = *context_pages.object;
     struct Restore {
         Context& c;
         const MessageScene* scene;

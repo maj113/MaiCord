@@ -24,6 +24,7 @@
 #include "../support/glyph_atlas_pins.hpp"
 #include "../support/counted_text_measure.hpp"
 #include "../support/content_text_builds.hpp"
+#include "../support/test_pages.hpp"
 
 namespace maicord {
 namespace ui_probe_detail {
@@ -1651,7 +1652,8 @@ bool probe_friends_scene() noexcept {
         // Two row labels and at most three inline actions for each row, plus headings, tabs, search, the Add Friend
         // intro, the empty state and the Pending badge.
         constexpr u32 kTextCommands = 20 + 5 * kUiFriendsMaximumVisibleRows;
-        UiTextCommand commands[kTextCommands]{};
+        TestPages<UiTextCommand[kTextCommands]> commands_pages;
+        auto& commands = *commands_pages.object;
         UiTextCommandStream text{};
         UiTextOutput text_output{&text, nullptr};
         if (!ui_text_command_stream_initialize(&text, {commands, kTextCommands}) ||
@@ -2419,7 +2421,8 @@ bool probe_friends_requests_scene() noexcept {
         return false;
     g_probe.failure_stage = 278;
     // A real native profile covers Requests; no seventh capture is needed.
-    UserProfile profile_data{};
+    TestPages<UserProfile> profile_data_pages;
+    UserProfile& profile_data = *profile_data_pages.object;
     profile_data.user_id = 123;
     copy_bytes(profile_data.display_name.data, "Requests profile", 16);
     profile_data.display_name.bytes = 16;
@@ -3342,7 +3345,8 @@ bool probe_settings_scene() noexcept {
         TextFormScene hidden_form{};
         TextFormSurface hidden_surface{};
         ProfileScene hidden_profile{};
-        UserProfile hidden_profile_data{};
+        TestPages<UserProfile> hidden_profile_data_pages;
+        UserProfile& hidden_profile_data = *hidden_profile_data_pages.object;
         hidden_profile_data.user_id = 1;
         hidden_profile.measure = &g_probe.text_measure_cache;
         MessageActionBar hidden_bar{};
@@ -4456,7 +4460,8 @@ bool probe_profile_hover(ProfileScene& scene) noexcept {
             return false;
         ui_button_pointer_target(&scene.widgets, UiButtonPointerEvent::move,
                                  profile_scene_hit_test(scene, outside.x, outside.y));
-        UiTextCommand outside_commands[320]{};
+        TestPages<UiTextCommand[320]> outside_commands_pages;
+        auto& outside_commands = *outside_commands_pages.object;
         UiTextCommandStream outside_stream{};
         UiTextOutput outside_stream_output{&outside_stream, nullptr};
         if (!ui_text_command_stream_initialize(&outside_stream, {outside_commands, 320}) ||
@@ -4475,7 +4480,8 @@ bool probe_profile_hover(ProfileScene& scene) noexcept {
         if (!moved.changed || moved.target.slot != target.slot)
             return false;
         ++scene.revision;
-        UiTextCommand commands[320]{};
+        TestPages<UiTextCommand[320]> commands_pages;
+        auto& commands = *commands_pages.object;
         UiTextCommandStream stream{};
         UiTextOutput stream_output{&stream, nullptr};
         if (!ui_text_command_stream_initialize(&stream, {commands, 320}) ||
@@ -4574,7 +4580,8 @@ bool probe_transparent_guild_icon() noexcept {
 }
 bool probe_braille_profile() noexcept {
     g_probe.failure_stage = 270;
-    UserProfile data{};
+    TestPages<UserProfile> data_pages;
+    UserProfile& data = *data_pages.object;
     data.user_id = 4242;
     const auto name = utf8_literal("Heroic");
     copy_bytes(data.username.data, name.data, name.bytes);
@@ -4693,7 +4700,8 @@ bool probe_profile_member_modal() noexcept {
     bool valid = ui_rect_has_area(message) && rebuild_probe_content_text() && probe_quads_in(message) > 0;
     for (u32 member = 0; valid && member < 2; ++member) {
         g_probe.failure_stage = 276 + member;
-        UserProfile data{};
+        TestPages<UserProfile> data_pages;
+        UserProfile& data = *data_pages.object;
         data.user_id = 4343 + member;
         data.guild_id = 100;
         const auto username = utf8_literal("tagged.member");
@@ -5074,7 +5082,8 @@ bool probe_profile_card() noexcept {
     // Validate the exact draw command, including the real ellipsis bounds.
     // A long unconstrained preflight can succeed while the actual bio falls
     // back for height trimming, so it cannot prove native drawing admission.
-    UiTextCommand mixed_commands[320]{};
+    TestPages<UiTextCommand[320]> mixed_commands_pages;
+    auto& mixed_commands = *mixed_commands_pages.object;
     UiTextCommandStream mixed_stream{};
     UiTextOutput mixed_stream_output{&mixed_stream, nullptr};
     TextDecoration bio_decorations[128];
@@ -5504,7 +5513,8 @@ bool probe_profile_card() noexcept {
     MemberListRowWidget member_rows[2]{};
     UiWidget member_widgets[10]{};
     UiLayoutNode member_nodes[10]{};
-    GuildMemberStore member_store{};
+    TestPages<GuildMemberStore> member_store_pages;
+    GuildMemberStore& member_store = *member_store_pages.object;
     MemberListRow source_row{4242,
                                     kMemberListPrivateGroup,
                                     ~0u,
@@ -5526,7 +5536,8 @@ bool probe_profile_card() noexcept {
                 .ok();
     if (!valid)
         g_probe.failure_stage = 231;
-    UiTextCommand member_commands[kMaximumShellChromeTextCommands]{};
+    TestPages<UiTextCommand[kMaximumShellChromeTextCommands]> member_commands_pages;
+    auto& member_commands = *member_commands_pages.object;
     UiTextCommandStream member_text{};
     char member_text_bytes[4096]{};
     valid =

@@ -5,6 +5,7 @@
 #include "maicord/model/guild/permission_bits.hpp"
 #include "maicord/model/user/relationship_store.hpp"
 #include "../../support/test_user_bank.hpp"
+#include "../../support/test_pages.hpp"
 
 namespace maicord {
 namespace {
@@ -87,7 +88,8 @@ struct SwitcherFixture {
 };
 } // namespace
 void test_quick_switcher_controller(void (*check)(bool, const char*) noexcept) noexcept {
-    SwitcherFixture f{};
+    TestPages<SwitcherFixture> f_pages;
+    SwitcherFixture& f = *f_pages.object;
     check(f.initialize() && f.channel(101, utf8_literal("general")) &&
               f.channel(102, utf8_literal("general-chat")) && f.channel(103, utf8_literal("engineering")) &&
               f.channel(104, utf8_literal("hidden")) && f.channel(105, utf8_literal("voice"), 2) &&
@@ -227,7 +229,8 @@ void test_quick_switcher_controller(void (*check)(bool, const char*) noexcept) n
           "account switch clears navigation history belonging to another account");
 
     // Real model admission feeds more than one hundred candidates; no result cursor silently grows storage.
-    SwitcherFixture large{};
+    TestPages<SwitcherFixture> large_pages;
+    SwitcherFixture& large = *large_pages.object;
     check(large.initialize(), "large quick switcher fixture initializes");
     for (u32 i = 0; i < 110; ++i)
         check(large.channel(1000 + i, utf8_literal("general")), "large quick switcher channel admitted");

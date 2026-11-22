@@ -8,6 +8,7 @@
 #include "maicord/core/win32_user.hpp"
 #include "maicord/platform/window/key.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_pages.hpp"
 
 namespace maicord {
 namespace reply_draft_probe_detail {
@@ -151,7 +152,9 @@ inline bool reply_draft_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& me
             if (!result.ok()) log_u64(LogLevel::error, "probe", "reply_draft_native_coordinator_error", static_cast<u64>(result.error));
             return result.ok();
         }
-    } context{renderer, measure};
+    };
+    TestPages<Context> context_pages{renderer, measure};
+    Context& context = *context_pages.object;
     struct Restore {
         Context& c;
         const MessageScene* scene;

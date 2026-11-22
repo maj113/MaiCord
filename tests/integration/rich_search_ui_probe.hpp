@@ -9,6 +9,7 @@
 #include "maicord/media/core/presentation_policy.hpp"
 #include "../support/counted_text_measure.hpp"
 #include "../support/test_user_bank.hpp"
+#include "../support/test_pages.hpp"
 
 namespace maicord {
 namespace rich_search_probe_detail {
@@ -304,7 +305,8 @@ inline bool rich_search_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache& mea
     using namespace rich_search_probe_detail;
     if (!renderer.ui_scene || !renderer.message_scene || !renderer.message_text ||
         !renderer.chat_state || !renderer.navigation_view || !renderer.content_text || !renderer.dpi) return false;
-    Fixture f{};
+    TestPages<Fixture> fixture;
+    Fixture& f = *fixture.object;
     const u32 width = renderer.width,height = renderer.height,dpi = renderer.dpi;
     struct Restore {
         D3D11Renderer& r; const UiSearchScene* scene; const MessageTextPresentation* text;

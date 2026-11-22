@@ -7,6 +7,7 @@
 // an already-joined outer thread without opening any network connection.
 #include "../../../../src/app/account/login/remote_auth_client.cpp"
 #include "../../../support/test_output.hpp"
+#include "../../../support/test_pages.hpp"
 
 namespace maicord::remote_auth_cancellation_test {
 enum class Mode : u8 { success, captcha_success, pre_cancel, response_cancel, consume_cancel, join_cancel,
@@ -233,7 +234,8 @@ void run() noexcept {
                     "remote auth: malformed rate-limit body retains decode failure independently of server floor");
             RemoteAuthClient published{};
             published.notification_event = fixture.ready;
-            RemoteAuthClientRuntime runtime{};
+            TestPages<RemoteAuthClientRuntime> runtime_pages;
+            RemoteAuthClientRuntime& runtime = *runtime_pages.object;
             publish_ticket_status(&published, result);
             const auto status = remote_auth_client_status(&published);
             publish_event(&published, &runtime, RemoteAuthClientEventKind::failed);

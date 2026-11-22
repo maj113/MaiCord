@@ -132,7 +132,7 @@ bool reply_draft_ui_adapter_begin(HWND window, u32 dpi, bool (*refresh)(void*) n
     next->refresh = refresh;
     next->context = context;
     adapter = next;
-    g_app = {};
+    reset_value(&g_app); // in place: `g_app = {}` built a 168 KB temporary on the stack
     g_app.window = win32_window(window);
     g_app.account_ui = next->ui;
     g_app.account.instance = next;

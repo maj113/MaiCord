@@ -7,6 +7,7 @@
 #include "maicord/ui/chat/messages/reaction_presentation.hpp"
 #include "reaction_intent_ui_adapter.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_pages.hpp"
 
 namespace maicord {
 namespace reaction_intent_probe_detail {
@@ -292,7 +293,9 @@ inline bool reaction_intent_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache
             }
             return converged.ok();
         }
-    } context{renderer, measure};
+    };
+    TestPages<Context> context_pages{renderer, measure};
+    Context& context = *context_pages.object;
     const auto* old_scene = renderer.message_scene;
     const auto* old_text = renderer.message_text;
     const auto* old_state = renderer.chat_state;

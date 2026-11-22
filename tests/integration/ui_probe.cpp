@@ -13,6 +13,7 @@
 #include "../support/model_store_fixtures.hpp"
 #include "../support/composer_height_model.hpp"
 #include "../support/application_downloads_inactive.hpp"
+#include "../support/test_pages.hpp"
 #include "../support/glyph_atlas_pins.hpp"
 #include "../support/warp_device.hpp"
 #include "probe_draw_pipeline.hpp"
@@ -1137,12 +1138,12 @@ bool initialize_fixture(bool focused_text = false) noexcept {
         previous_frame = decoded.frame;
     }
     GifFixtureResult gif_fixture{};
-    GifWorkspace gif_workspace{};
+    TestPages<GifWorkspace> gif_workspace;
     GifImage gif_image{};
     if (!build_indexed_gif_fixture(Slice<u8>{g_probe.png_encoded, sizeof(g_probe.png_encoded)},
                                    Slice<u8>{g_probe.png_zlib, sizeof(g_probe.png_zlib)}, &gif_fixture) ||
         !gif_parse(ConstSlice<u8>{g_probe.png_encoded, gif_fixture.encoded_bytes}, &gif_image,
-                   &gif_workspace)
+                   gif_workspace.object)
              .ok()) {
         return false;
     }
@@ -2688,8 +2689,8 @@ int run_probe() noexcept {
             break;
         }
     }
-    u8 live_pixels[kAnimationFrameCacheGpuMaximumFrameExtent *
-                   kAnimationFrameCacheGpuMaximumFrameExtent * 4]{};
+    // Static, as the large locals below: run_probe runs once in a process, and its frame is under every probe.
+    static u8 live_pixels[kAnimationFrameCacheGpuMaximumFrameExtent * kAnimationFrameCacheGpuMaximumFrameExtent * 4]{};
     const u32 live_row_pitch = static_cast<u32>(live_visible_source.width) * 4u;
     const u32 live_pixel_bytes = live_row_pitch * static_cast<u32>(live_visible_source.height);
     for (u32 index = 0; index < live_pixel_bytes; index += 4) {
@@ -2999,7 +3000,8 @@ int run_probe() noexcept {
         MessageComposerController local_send{};
         MessageDraftStore local_drafts{};
         MessageDraftRecord local_draft_records[2]{};
-        u8 local_draft_text[128]{}, local_request_text[kMessageComposerMaximumBytes]{};
+        u8 local_draft_text[128]{};
+        static u8 local_request_text[kMessageComposerMaximumBytes]{};
         const UploadedAttachment local_file{
             utf8_literal("pending-report.txt"), utf8_literal("upload/pending-report.txt"), {}, 0, false};
         const u64 local_size = 4096;
@@ -3305,7 +3307,7 @@ int run_probe() noexcept {
             static MemberListRowWidget group_row_widgets[8]{};
             static UiWidget group_widgets[40]{};
             static UiLayoutNode group_nodes[40]{};
-            GuildMemberStore no_guild_members{};
+            static GuildMemberStore no_guild_members{};
             g_probe.navigation.private_rows = &private_rows;
             bool listed = member_list_view_private(&group_members, g_probe.users, g_probe.chat_state, 9997,
                                                    {private_rows.relationships, GuildMemberStatus::online})

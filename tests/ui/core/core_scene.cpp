@@ -30,6 +30,7 @@
 #include "maicord/core/win32_user.hpp"
 #include "maicord/model/guild/permission_bits.hpp"
 #include "../../support/glyph_atlas_pins.hpp"
+#include "../../support/test_pages.hpp"
 
 namespace maicord {
 MessageRichRecord g_message_scene_rich_records[kMessageSceneRichRecords];
@@ -762,9 +763,12 @@ void test_ui_scene() noexcept {
     u64 grouping_fenwick[5]{};
     UiVariableList grouping_list{};
     MessageTimeline grouping_timeline{};
-    MessageScene grouping_scene{};
-    UiWidget grouping_widgets[5 * kMessageSceneWidgetsPerRow + 1]{};
-    UiLayoutNode grouping_layout[5 * kMessageSceneWidgetsPerRow + 1]{};
+    TestPages<MessageScene> grouping_scene_pages;
+    MessageScene& grouping_scene = *grouping_scene_pages.object;
+    TestPages<UiWidget[5 * kMessageSceneWidgetsPerRow + 1]> grouping_widgets_pages;
+    auto& grouping_widgets = *grouping_widgets_pages.object;
+    TestPages<UiLayoutNode[5 * kMessageSceneWidgetsPerRow + 1]> grouping_layout_pages;
+    auto& grouping_layout = *grouping_layout_pages.object;
     const u32 grouping_default_units = ui_extent_units(kUiBootstrapMessageRowHeight);
     grouping_seeded =
         grouping_seeded &&
@@ -1180,8 +1184,10 @@ void test_ui_scene() noexcept {
 
     MessageScene tiny_message_scene{};
     // An owned scene that may hold one row fails a viewport that needs more, and publishes nothing.
-    UiWidget tiny_message_widgets[kMessageSceneWidgetsPerRow + 1]{};
-    UiLayoutNode tiny_message_layout[kMessageSceneWidgetsPerRow + 1]{};
+    TestPages<UiWidget[kMessageSceneWidgetsPerRow + 1]> tiny_message_widgets_pages;
+    auto& tiny_message_widgets = *tiny_message_widgets_pages.object;
+    TestPages<UiLayoutNode[kMessageSceneWidgetsPerRow + 1]> tiny_message_layout_pages;
+    auto& tiny_message_layout = *tiny_message_layout_pages.object;
     const bool tiny_message_initialized = message_scene_initialize_owned(
         &tiny_message_scene, &message_scene_timeline, 1, 1,
         Slice<UiWidget>{tiny_message_widgets, kMessageSceneWidgetsPerRow + 1},
@@ -2507,9 +2513,12 @@ void test_popup_scene() noexcept {
     constexpr u32 long_count = 256;
     PopupItem long_source[long_count]{};
     PopupItem long_items[long_count]{};
-    PopupRowWidget long_rows[long_count]{};
-    UiWidget long_widgets[2 + long_count * kPopupWidgetsPerItem]{};
-    UiLayoutNode long_nodes[2 + long_count * kPopupWidgetsPerItem]{};
+    TestPages<PopupRowWidget[long_count]> long_rows_pages;
+    auto& long_rows = *long_rows_pages.object;
+    TestPages<UiWidget[2 + long_count * kPopupWidgetsPerItem]> long_widgets_pages;
+    auto& long_widgets = *long_widgets_pages.object;
+    TestPages<UiLayoutNode[2 + long_count * kPopupWidgetsPerItem]> long_nodes_pages;
+    auto& long_nodes = *long_nodes_pages.object;
     for (u32 index = 0; index < long_count; ++index) {
         u16 flags = popup_item_enabled;
         if (index && index % 7 == 0) flags |= popup_item_separator_before;

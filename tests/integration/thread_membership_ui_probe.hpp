@@ -12,6 +12,7 @@
 #include "maicord/media/core/asset.hpp"
 #include "chat/threads/header.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_pages.hpp"
 
 namespace maicord {
 namespace thread_membership_probe_detail {
@@ -155,7 +156,9 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
                 static_cast<u64>(result.error));
             return result.ok();
         }
-    } context{renderer, measure};
+    };
+    TestPages<Context> context_pages{renderer, measure};
+    Context& context = *context_pages.object;
     const auto* old_scene = renderer.message_scene;
     const auto* old_text = renderer.message_text;
     const auto* old_state = renderer.chat_state;

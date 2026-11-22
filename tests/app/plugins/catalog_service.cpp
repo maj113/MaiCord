@@ -17,6 +17,8 @@
 #include "catalog_fixture.hpp"
 #include "fake_transport.hpp"
 #include "fake_actions.hpp"
+#include "../../support/test_output.hpp"
+#include "../../support/test_pages.hpp"
 
 namespace maicord::catalog_service_tests {
 using namespace app_detail;
@@ -72,7 +74,8 @@ void package_removed(CatalogKind, Utf8View, bool keep) noexcept { ++(keep ? g_de
 
 void blob(Blob& b, const char* folder, const char* extension) noexcept {
     g_key.digest({b.data, b.bytes}, b.sha256);
-    Text t{};
+    TestPages<Text> t_pages;
+    Text& t = *t_pages.object;
     t.add("/MaiCord-plugins/").add(folder).digest(b.sha256).add(extension);
     copy_bytes(b.target, t.data, t.bytes);
     b.target[t.bytes] = 0;

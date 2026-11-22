@@ -5,6 +5,7 @@
 #include "maicord/model/user/relationship_store.hpp"
 #include "maicord/model/chat/message_composer.hpp"
 #include "maicord/protocol/gateway/message_data.hpp"
+#include "../../../support/test_pages.hpp"
 
 namespace maicord {
 namespace {
@@ -55,7 +56,8 @@ struct ForwardFixture {
 };
 } // namespace
 void test_message_forward_controller(void (*check)(bool, const char*) noexcept) noexcept {
-    ForwardFixture f{};
+    TestPages<ForwardFixture> f_pages;
+    ForwardFixture& f = *f_pages.object;
     check(f.initialize() && f.open(), "forward workflow captures an authoritative source in fixed storage");
     check(f.forward.candidates.count == 8 && f.find(101) != ~0u && f.forward.source.preview_bytes == 14,
         "forward destinations include the active channel and retain a source preview");
@@ -135,7 +137,8 @@ void test_message_forward_controller(void (*check)(bool, const char*) noexcept) 
         !f.forward.source.store && !f.forward.candidates.count,
         "account scope retirement removes borrowed sources and selectable destinations");
 
-    ForwardFixture invalid{};
+    TestPages<ForwardFixture> invalid_pages;
+    ForwardFixture& invalid = *invalid_pages.object;
     check(invalid.initialize() && invalid.open(), "forward identity fence fixture initializes");
     auto* original = const_cast<MessageRecord*>(message_store_resolve(invalid.store, invalid.source));
     ++original->generation;
@@ -164,7 +167,8 @@ void test_message_forward_controller(void (*check)(bool, const char*) noexcept) 
     original->presentation_flags = message_presentation_has_activity;
     check(!message_forward_source_available(invalid.sources(), invalid.store, invalid.source), "activity messages cannot be forwarded");
 
-    ForwardFixture many{};
+    TestPages<ForwardFixture> many_pages;
+    ForwardFixture& many = *many_pages.object;
     check(many.initialize(), "bounded forwarding search fixture initializes");
     for (u64 i = 200; i < 305; ++i) many.channel(i, utf8_literal("destination"));
     check(many.open() && many.forward.candidates.count == kQuickSwitcherMaximumResults && many.forward.candidates.overflow,
@@ -210,7 +214,8 @@ void test_message_forward_controller(void (*check)(bool, const char*) noexcept) 
     }
     check(only_restricted && !quick_switcher_channel_forwardable(private_sources, *dm_record, true),
         "age-restricted sources cannot be forwarded to unrestricted channels or private conversations");
-    ForwardFixture changed_age{};
+    TestPages<ForwardFixture> changed_age_pages;
+    ForwardFixture& changed_age = *changed_age_pages.object;
     check(changed_age.initialize() && changed_age.open() && changed_age.toggle(102), "forward age revalidation fixture initializes");
     auto* restricted_origin = const_cast<ChannelRecord*>(chat_state_store_find_channel(changed_age.state, 101));
     restricted_origin->content_policy = kChannelContentAgeRestricted; restricted_origin->content_policy_known = true;
@@ -218,7 +223,8 @@ void test_message_forward_controller(void (*check)(bool, const char*) noexcept) 
     check(!message_forward_confirm(&changed_age.forward, changed_age.scope, changed_age.sources(), &changed_age.outbox, 1725012296793ull, 109) &&
         !changed_age.outbox.request_count, "confirmation rechecks changed source age policy before admitting an unsafe destination");
 
-    ForwardFixture retired{};
+    TestPages<ForwardFixture> retired_pages;
+    ForwardFixture& retired = *retired_pages.object;
     check(retired.initialize() && retired.open() && retired.toggle(102) &&
         message_forward_confirm(&retired.forward, retired.scope, retired.sources(), &retired.outbox, 1725012296794ull, 110) &&
         message_composer_controller_prepare_submit(&retired.outbox, 111, &submit).ok() &&

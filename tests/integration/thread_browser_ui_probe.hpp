@@ -195,7 +195,7 @@ inline bool thread_browser_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache&
             context.sidebar_widgets.widgets.arena.committed + context.sidebar_widgets.layout_nodes.arena.committed);
         return unchanged;
     };
-    u8 json[64 * 1024]{};
+    static u8 json[64 * 1024]; // the probe runs once in a process: off the stack
     Utf8View page{};
     ThreadBrowserRequest flight{};
     u64 flight_id = 0;

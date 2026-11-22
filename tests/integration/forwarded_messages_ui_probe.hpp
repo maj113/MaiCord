@@ -5,6 +5,7 @@
 #include "maicord/media/core/presentation_policy.hpp"
 #include "maicord/core/log.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_pages.hpp"
 
 namespace maicord {
 namespace forwarded_messages_probe_detail {
@@ -69,7 +70,8 @@ inline bool forwarded_messages_ui_probe(D3D11Renderer& renderer, UiTextMeasureCa
     if (!renderer.message_scene || !renderer.message_text || !renderer.chat_state ||
         !renderer.navigation_view || !renderer.ui_scene || !renderer.dpi) return false;
     using namespace forwarded_messages_probe_detail;
-    Fixture fixture{};
+    TestPages<Fixture> fixture_pages;
+    Fixture& fixture = *fixture_pages.object;
     const u32 original_width = renderer.width, original_height = renderer.height, original_dpi = renderer.dpi;
     const auto* original_scene = renderer.message_scene;
     const auto* original_text = renderer.message_text;

@@ -1,5 +1,6 @@
 #include "maicord/media/audio/mp3_stream.hpp"
 #include "../../fixtures/mp3_original_tone.hpp"
+#include "../../support/test_pages.hpp"
 
 namespace maicord {
 void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept; // tests/media/audio/mp3_decoder.cpp
@@ -230,7 +231,8 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
     u8 longer[sizeof(kMp3OriginalTone) * 6]{};
     for (u32 i = 0; i < 6; ++i)
         copy_bytes(longer + i * sizeof(kMp3OriginalTone), kMp3OriginalTone, sizeof(kMp3OriginalTone));
-    float linear[kMp3OriginalToneFrames * 6]{};
+    TestPages<float[kMp3OriginalToneFrames * 6]> linear_pages;
+    auto& linear = *linear_pages.object;
     bool long_ok = mp3_stream_initialize(&stream, {longer, sizeof(longer)}) == Mp3Error::none;
     mp3_decoder_initialize(&decoder, storage);
     written = 0;

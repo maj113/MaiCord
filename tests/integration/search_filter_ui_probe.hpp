@@ -2,6 +2,7 @@
 
 #include "scoped_search_ui_probe.hpp"
 #include "../support/search_rows.hpp"
+#include "../support/test_pages.hpp"
 #include "maicord/ui/guild/rail_scene.hpp"
 #include "maicord/ui/widgets/menu_row.hpp"
 #include "maicord/ui/shell/navigation_scene.hpp"
@@ -293,8 +294,9 @@ inline bool search_filter_ui_probe(D3D11Renderer& renderer,
                                    surface_motion_probe_detail::Readback& rb) noexcept {
     using namespace search_filter_probe_detail;
     Fixture f{};
-    // This copy restores only borrowed bindings, never resource/GPU owners.
-    const D3D11Renderer saved = renderer;
+    // This copy restores only borrowed bindings, never resource/GPU owners. It is 128 KB: pages, not the stack.
+    TestPages<D3D11Renderer> saved_pages{renderer};
+    const D3D11Renderer& saved = *saved_pages.object;
     const auto system = renderer_text_system(&renderer, UiTextFace::normal);
     const UiThemeTypography original = system.typography ? system.typography->value : UiThemeTypography{};
     struct Restore {

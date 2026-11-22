@@ -20,6 +20,7 @@
 #include "maicord/core/win32_system_time.hpp"
 #include "maicord/media/core/asset.hpp"
 #include "maicord/core/decimal.hpp"
+#include "../../support/test_pages.hpp"
 namespace maicord {
 namespace {
 bool same_handle(UiWidgetHandle a, UiWidgetHandle b) noexcept {
@@ -63,7 +64,8 @@ u32 profile_slots(u32 surface, u64, u64, u64 user, u64, Slice<UiPluginSlotNode> 
 }
 } // namespace
 void test_profile_plugin_section(void (*check)(bool, const char*) noexcept) noexcept {
-    UserProfile profile{};
+    TestPages<UserProfile> profile_pages;
+    UserProfile& profile = *profile_pages.object;
     u32 scratch[1024]{};
     ProfileScene scene{};
     g_ui_plugin_slot_query = profile_slots;
@@ -570,7 +572,8 @@ void test_profile_appearance(void (*check)(bool, const char*) noexcept) noexcept
         }
         copy_bytes(json + used, suffix.data, suffix.bytes);
         used += suffix.bytes;
-        UserProfile profile{};
+        TestPages<UserProfile> profile_pages;
+        UserProfile& profile = *profile_pages.object;
         u32 scratch[128]{};
         check(user_profile_decode({json, used}, {scratch, 128}, 42, 0, &profile) &&
                   profile.bio.bytes == kProfileBioMaximumUtf8Bytes &&
@@ -763,12 +766,14 @@ void test_profile_appearance(void (*check)(bool, const char*) noexcept) noexcept
     }
     const auto prism_json = utf8_literal(
         R"({"user":{"id":"42","username":"prism","display_name_styles":{"font_id":14,"effect_id":7,"colors":[16683586,3534206,16769095,16731346,5793266]}}})");
-    UserProfile prism{};
+    TestPages<UserProfile> prism_pages;
+    UserProfile& prism = *prism_pages.object;
     u32 prism_scratch[1024];
     check(user_profile_decode(prism_json, {prism_scratch, 1024}, 42, 0, &prism) &&
               prism.user_appearance.name.color_count == 5,
           "profile_prism_preserves_all_five_bundle_palette_colors");
-    UserProfile profile{};
+    TestPages<UserProfile> profile_pages;
+    UserProfile& profile = *profile_pages.object;
     u32 scratch[4096];
     const auto json = utf8_literal(
         R"({"user":{"id":"42","username":"user","global_name":"Name","bot":true,"public_flags":65536,"collectibles":{"nameplate":{"sku_id":"123","asset":"asset"}}},"user_profile":{"bio":"global","theme_colors":[1193046,11259375],"collectibles":[{"type":1,"sku_id":"789"}]},"guild_member":{"nick":"Guild name","roles":["10","11"]},"guild_member_profile":{"bio":"guild","theme_colors":[1,2]},"badges":null,"connected_accounts":null,"premium_type":2})");
@@ -1209,7 +1214,8 @@ void test_profile_appearance(void (*check)(bool, const char*) noexcept) noexcept
                 q.left == scene.rectangle.left + 2;
     }
     check(primary && blend && veil, "profile_theme_paints_gradient_border_and_dark_overlay");
-    UiTextCommand profile_commands[256]{};
+    TestPages<UiTextCommand[256]> profile_commands_pages;
+    auto& profile_commands = *profile_commands_pages.object;
     UiTextCommandStream profile_text{};
     UiTextOutput profile_text_output{&profile_text, nullptr};
     bool local_foreground = ui_text_command_stream_initialize(&profile_text, {profile_commands, 256}) &&
@@ -1334,7 +1340,8 @@ void test_profile_appearance(void (*check)(bool, const char*) noexcept) noexcept
         copy_bytes(profile.bio.data, biography.data, biography.bytes);
         profile.bio.bytes = static_cast<u16>(biography.bytes);
         scene.measure = &cache;
-        UiTextCommand commands[320]{};
+        TestPages<UiTextCommand[320]> commands_pages;
+        auto& commands = *commands_pages.object;
         UiTextCommandStream text{};
         UiTextOutput text_output{&text, nullptr};
         bool contained = profile_scene_layout(&scene, label_viewport, true) && scene.part_count > 5 &&
@@ -1457,7 +1464,8 @@ template <u32 N> void set_text(ProfileString<N>* out, Utf8View text) noexcept {
 // with its 16 DIP status and 1.2x decoration, header buttons top-right, the
 // status bubble at (105, BH - 7) and roles clamped to two lines in 268.
 void test_profile_popout_layout(Check check) noexcept {
-    UserProfile profile{};
+    TestPages<UserProfile> profile_pages;
+    UserProfile& profile = *profile_pages.object;
     profile.user_id = 42;
     profile.guild_id = 7;
     set_text(&profile.username, utf8_literal("popout"));
@@ -1623,7 +1631,8 @@ void test_profile_popout_layout(Check check) noexcept {
         // A styled display name is measured in the face it is drawn in. In the wide face (14 DIPs a character,
         // against 8 in the default one) the 10 characters of "Scully_Dog" need 140 of the 268 DIPs the card
         // offers beside the note button, so the name is laid out whole and is not ellipsized.
-        UserProfile named{};
+        TestPages<UserProfile> named_pages;
+        UserProfile& named = *named_pages.object;
         named.user_id = 42;
         set_text(&named.username, utf8_literal("scully"));
         set_text(&named.display_name, utf8_literal("Scully_Dog"));
@@ -1792,7 +1801,8 @@ void test_profile_theme_preview(Check check) noexcept {
     check(dark.lightness <= .102f && light.lightness >= .798f && profile_lab(0xFFFFFF).l > 99.9 &&
               profile_from_lab(profile_lab(0x336699)) == 0x336699,
           "profile theme: modal background is the Lab mix clamped to L .1 / .8");
-    UserProfile p{};
+    TestPages<UserProfile> p_pages;
+    UserProfile& p = *p_pages.object;
     p.user_id = 42;
     p.guild_id = 7;
     set_text(&p.bio, utf8_literal("user bio"));
@@ -1825,7 +1835,8 @@ void test_profile_theme_preview(Check check) noexcept {
               utf8_equal(d.bio, utf8_literal("guild bio")) && d.guild_banner && p.accent_color == 0x123456,
           "profile per-server: guild theme and bio win; the accent stays the user's");
     u32 scratch[2048];
-    UserProfile decoded{};
+    TestPages<UserProfile> decoded_pages;
+    UserProfile& decoded = *decoded_pages.object;
     check(user_profile_decode(
               utf8_literal(R"({"user":{"id":"42","username":"b"},"badges":[{"id":"a","icon":"x","description":"A"}],)"
                            R"("guild_badges":[{"id":"g","icon":"y","description":"G"}],)"
@@ -1836,7 +1847,8 @@ void test_profile_theme_preview(Check check) noexcept {
               utf8_equal(decoded.connections[0].created_at.view(), utf8_literal("2015-01-02T00:00:00+00:00")),
           "profile per-server: guild badges follow user badges; connection metadata keeps created_at");
     // Preview: the popout card at the anchor, without controls, publishing its height.
-    UserProfile preview{};
+    TestPages<UserProfile> preview_pages;
+    UserProfile& preview = *preview_pages.object;
     preview.user_id = 42;
     set_text(&preview.username, utf8_literal("preview"));
     set_text(&preview.display_name, utf8_literal("Preview"));
