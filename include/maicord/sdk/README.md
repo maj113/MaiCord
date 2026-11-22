@@ -356,7 +356,11 @@ static void pre_edit(Ctx&, EditDraft& draft) {
 }
 ```
 
-**`MESSAGE_CLICK`** returns true when it used the click (`read_messages`):
+**`MESSAGE_CLICK`** returns true when it used the click (`read_messages`).
+`click.modifiers` holds the keys down as of the click: `MC_MOD_SHIFT`,
+`MC_MOD_CTRL`, `MC_MOD_ALT` and, from level 4, `MC_MOD_DELETE` and
+`MC_MOD_BACKSPACE` (hold Delete and click). Test the bits you need with
+`click.with(...)`; a newer host may set more:
 
 ```cpp
 static bool on_click(Ctx& ctx, const Message& message, const Click& click) {
@@ -651,17 +655,19 @@ uses `http`, `modal` or `banner` needs its own `MC_HOOK_COMPLETION` hook.
 ## Versioning
 
 The host supports exactly one ABI. Within ABI 6, `mc_api` and the structs the
-host writes only grow by appending; each release that adds entries, or flags
-an older host would refuse, bumps `MC_API_LEVEL`. A plugin's `api_level` is the level it needs; an older host
-refuses it. `MC_API_HAS(ctx, field)` tests for newer optional entries. The
-catalog hides builds whose level is above the user's MaiCord, and when the ABI
-changes its CI rebuilds every listed plugin.
+host writes only grow by appending; each release that adds entries, flags an
+older host would refuse, or values the host reports, bumps `MC_API_LEVEL`. A
+plugin's `api_level` is the level it needs; an older host refuses it.
+`MC_API_HAS(ctx, field)` tests for newer optional entries. The catalog hides
+builds whose level is above the user's MaiCord, and when the ABI changes its CI
+rebuilds every listed plugin.
 
 | Level | Hosts | Adds |
 |---|---|---|
 | 1 | 0.6.0 and later | everything up to `keep_restore` |
 | 2 | 0.6.0 and later | the clock and UTC offset, voice channels, shared group DMs, the open channel and its loaded messages, server counts |
 | 3 | after 0.6.1 | `MC_MODAL_READ_ONLY` and `MC_MODAL_INFO`; no new entries, and an older host refuses the flags |
+| 4 | 0.8.4 and later | `MC_MOD_DELETE` and `MC_MOD_BACKSPACE` in a message click; no new entries |
 
 A plugin that needs nothing newer sets `.api_level` to the lowest level that
 has what it uses, so it stays installable on older MaiCord. MaiCord on Linux

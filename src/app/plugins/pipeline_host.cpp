@@ -7,7 +7,6 @@
 #include "maicord/protocol/user/relationships.hpp"
 #include "../shell/state.hpp"
 #include "../shell/input.hpp"
-#include "../shell/overlay_input.hpp"
 #include "../account/account_ui_runtime.hpp"
 #include "../account/activity.hpp"
 #include "../account/custom_status.hpp"
@@ -811,10 +810,9 @@ bool application_plugins_message_click(const WindowEvent& event, bool middle, u3
     Utf8View content{};
     const MessageRecord* record = hit.message_id ? resident(0, hit.message_id, &content) : nullptr;
     if (!record) return false;
-    const u32 modifiers = (application_shift_down() ? MC_MOD_SHIFT : 0u) | (application_control_down() ? MC_MOD_CTRL : 0u) |
-                          (application_alt_down() ? MC_MOD_ALT : 0u);
     return plugin_dispatch_click(to_plugin(*record, content),
-                                 {middle ? static_cast<u32>(MC_CLICK_MIDDLE) : static_cast<u32>(MC_CLICK_LEFT), count, modifiers});
+                                 {middle ? static_cast<u32>(MC_CLICK_MIDDLE) : static_cast<u32>(MC_CLICK_LEFT), count,
+                                  application_plugins_click_modifiers()});
 }
 
 bool application_plugins_typing_suppressed(u64 channel_id) noexcept {

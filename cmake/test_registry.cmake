@@ -337,16 +337,17 @@ maicord_test(MaiCordPluginNetworkTests ENTRY maicord_plugin_network_tests_entry
     LINUX LIBS ${maicord_linux_app_test_libs}
         INCLUDES tests
     TIMEOUT 15 TEST maicord_plugin_network)
-# The message pipeline: click, deleted, edited and typing hooks, the batched event feed, timers, kept
-# messages and the permission, gesture and rate-limit gates of the actions, against the pipeline fixtures.
+# The message pipeline: click (with the keys held, through the headless window), deleted, edited and typing hooks, the
+# batched event feed, timers, kept messages and the permission, gesture and rate-limit gates of the actions, against the
+# pipeline fixtures.
 maicord_test(MaiCordPluginPipelineTests ENTRY maicord_plugin_pipeline_tests_entry
     SOURCES tests/app/plugins/plugin_pipeline.cpp ${maicord_plugin_fakes}
     INCLUDES src/app
     DEPENDS MaiCordPluginRuntimeFullFixture MaiCordPluginRuntimePipelineFixture MaiCordPluginRuntimePipelineAutoFixture
         MaiCordPluginRuntimePipelineBareFixture MaiCordClearUrlsPlugin MaiCordSilentTogglePlugin MaiCordTranslatePlugin
     WINDOWS SOURCES src/core/log.cpp
-        LIBS maicord_core maicord_plugin_runtime maicord_app_core maicord_platform kernel32 bcrypt ws2_32
-            maicord_sspicli crypt32
+        LIBS maicord_core maicord_plugin_runtime maicord_app_core maicord_window_null maicord_platform kernel32 bcrypt
+            ws2_32 maicord_sspicli crypt32
     LINUX LIBS ${maicord_linux_app_test_libs}
         INCLUDES tests
     TIMEOUT 15 TEST maicord_plugin_pipeline)

@@ -3,6 +3,8 @@
 #include "maicord/app/plugins/pipeline.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
+#include "maicord/platform/window/null.hpp"
+#include "plugins/pipeline_host.hpp"
 #include "../../support/test_output.hpp"
 #include "plugin_fixture.hpp"
 #include "fake_actions.hpp"
@@ -183,6 +185,26 @@ void test_hooks(PluginRuntime* runtime, const Root& root) noexcept {
     check(!plugin_dispatch_click(plain, {MC_CLICK_MIDDLE, 1, MC_MOD_CTRL | MC_MOD_ALT}) && state.clicks == 3 &&
               state.click_button == MC_CLICK_MIDDLE && state.click_mods == (MC_MOD_CTRL | MC_MOD_ALT),
           "a middle click carries its modifiers");
+    // The keys held as of the click, as the application reads them (the headless window's key state here).
+    null_window_set_key(key::del, true);
+    check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
+              state.clicks == 4 && state.click_mods == MC_MOD_DELETE,
+          "a click with Delete held reports MC_MOD_DELETE");
+    null_window_set_key(key::del, false);
+    null_window_set_key(key::backspace, true);
+    null_window_set_key(key::shift, true);
+    check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
+              state.clicks == 5 && state.click_mods == (MC_MOD_SHIFT | MC_MOD_BACKSPACE),
+          "a click with Shift and Backspace held reports both");
+    null_window_set_key(key::backspace, false);
+    null_window_set_key(key::ctrl, true);
+    check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
+              state.clicks == 6 && state.click_mods == (MC_MOD_SHIFT | MC_MOD_CTRL),
+          "without Delete or Backspace a click reports the modifiers alone");
+    null_window_release_keys();
+    check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
+              state.clicks == 7 && state.click_mods == 0,
+          "a click with no key held reports no bits");
 
     // message_deleted: keep or drop, with the cached copy.
     const PluginMessage dropped = message(100, "drop me", MC_MESSAGE_CACHED);

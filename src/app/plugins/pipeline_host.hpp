@@ -2,6 +2,9 @@
 
 #include "maicord/core/slice.hpp"
 #include "maicord/platform/window/event.hpp"
+#include "maicord/platform/window/key.hpp"
+#include "maicord/platform/window/window.hpp"
+#include "maicord/sdk/maicord_plugin.h"
 
 // The application's side of the plugin message pipeline (include/maicord/app/plugins/pipeline.hpp):
 // it feeds gateway changes, clicks and typing to the hooks, answers the actions plugins take (the plugin_host_*
@@ -18,6 +21,13 @@ void application_plugins_pipeline_gateway(const GatewayClientEvent&, ConstSlice<
 void application_plugins_poll() noexcept;
 // Milliseconds until plugins need a pass (0: now, INFINITE: never).
 u32 application_plugins_wait_timeout(u64 now_ms) noexcept;
+// The MC_MOD_* bits of a message click: the keys held as of the event being handled (Shift, Ctrl, Alt, Delete and
+// Backspace).
+inline u32 application_plugins_click_modifiers() noexcept {
+    return (window_key_down(key::shift) ? MC_MOD_SHIFT : 0u) | (window_key_down(key::ctrl) ? MC_MOD_CTRL : 0u) |
+           (window_key_down(key::alt) ? MC_MOD_ALT : 0u) | (window_key_down(key::del) ? MC_MOD_DELETE : 0u) |
+           (window_key_down(key::backspace) ? MC_MOD_BACKSPACE : 0u);
+}
 // A click on the message under the pointer (a left press, a left double click or a middle press).
 // True when a plugin handled it and the application must skip its own handling.
 bool application_plugins_message_click(const WindowEvent& event, bool middle, u32 count) noexcept;

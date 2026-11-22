@@ -60,7 +60,7 @@ extern "C" {
 #endif
 
 #define MC_ABI 6u
-#define MC_API_LEVEL 3u /* highest mc_api level this header describes */
+#define MC_API_LEVEL 4u /* highest mc_api level this header describes */
 #if defined(_WIN32)
 #define MC_CALL __stdcall
 #define MC_EXPORT __declspec(dllexport)
@@ -399,13 +399,16 @@ enum { MC_CLICK_LEFT = 0, MC_CLICK_MIDDLE = 1 };
 #define MC_CLICK_FILTER_LEFT 1u
 #define MC_CLICK_FILTER_DOUBLE 2u /* left double click */
 #define MC_CLICK_FILTER_MIDDLE 4u
+/* mc_click.modifiers: the keys held as of the click. A bit is set only while its key is down. */
 #define MC_MOD_SHIFT 1u
 #define MC_MOD_CTRL 2u
 #define MC_MOD_ALT 4u
+#define MC_MOD_DELETE 8u     /* level 4: the Delete key */
+#define MC_MOD_BACKSPACE 16u /* level 4: the Backspace key */
 typedef struct mc_click {
     uint32_t button;    /* MC_CLICK_LEFT, MC_CLICK_MIDDLE */
     uint32_t count;     /* 1, or 2 for a double click */
-    uint32_t modifiers; /* MC_MOD_* */
+    uint32_t modifiers; /* MC_MOD_*; test the bits you need: a newer host may set more */
     uint32_t reserved;
 } mc_click;
 enum { MC_CLICK_PASS = 0, MC_CLICK_HANDLED = 1 /* skip the host's own handling */ };
@@ -1063,7 +1066,8 @@ typedef struct mc_descriptor {
 #define MC_STORE_TOTAL_MAX (1u << 20) /* bytes of keys and values */
 
 /* Immutable; append-only within ABI 6. Level 1 is everything up to keep_restore; level 2 follows.
-   Level 3 adds no entries: modal() accepts MC_MODAL_READ_ONLY and MC_MODAL_INFO. */
+   Level 3 adds no entries: modal() accepts MC_MODAL_READ_ONLY and MC_MODAL_INFO. Level 4 adds no entries:
+   MESSAGE_CLICK reports MC_MOD_DELETE and MC_MOD_BACKSPACE. */
 struct mc_api {
     uint32_t size; /* bytes of this table the host provides */
     uint32_t level;
