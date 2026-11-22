@@ -65,6 +65,8 @@ UiLayoutNode popup_nodes[210];
 // The session's self status snapshot, and the DM rows' presence source (none: the fake returns null).
 GatewayClientSelfStatusSnapshot self_status;
 const UiPrivateRowSource* private_rows;
+// The frame the shared motion host would arm after its last tick (0: none).
+u64 motion_wake;
 
 void check(bool passed, const char* label) noexcept {
     test_check(&failures, passed, label);
@@ -385,6 +387,69 @@ void profile_before_note(const UiRect& anchor) noexcept {
           "profile runtime: a cached card asks for the note at once");
     application_profile_close();
 }
+// Issue #30: a popout with two activities stacks them, the second peeking below the first. The pointer over the
+// stack parts it in the official 200 ms (kUiMotionCardStack; the first card 2 DIPs up, the peek 2 DIPs lower) and
+// back when it leaves. Once settled, the motion asks for no frame and nothing lays out again.
+void card_stack_hover(const UiRect& anchor) noexcept {
+    auto& p = *g_app.profile;
+    constexpr auto presence =
+        utf8_literal(R"({"activities":[{"type":0,"name":"Mossrun"},{"type":2,"name":"Tunes"}]})");
+    u32 structurals[64];
+    UserActivitySet set{};
+    bool has = false;
+    const auto scan = json_scan_structurals_avx1(presence, {structurals, 64});
+    const bool stored = scan.ok() &&
+                        user_activities_decode({presence, {structurals, scan.count}},
+                                               {presence, 0, JsonValueKind::object}, 49, &set, &has) &&
+                        user_activity_upsert(&g_app.account_ui->user_store.activities, set);
+    const bool opened = stored && application_profile_open(49, anchor) && application_profile_submit(900) &&
+                        read_user == 49;
+    response(200, utf8_literal(R"({"user":{"id":"49","username":"stacked"}})"));
+    // No entrance slide: only the stack moves the cards.
+    p.scene.reduced_motion = true;
+    profile_scene_layout(&p.scene, p.scene.viewport, true);
+    const auto cards = [&](bool peek) noexcept {
+        for (u32 i = 0; i < p.scene.part_count; ++i) {
+            const auto& part = p.scene.parts[i];
+            const auto* node = ui_widget_manager_layout_node(p.scene.widgets, part.widget);
+            if (node && (peek ? part.look == ProfileLook::peek : part.media == ProfileMediaKind::activity_card))
+                return node->rectangle;
+        }
+        return UiRect{};
+    };
+    const UiRect front = cards(false), back = cards(true);
+    const UiPoint over{(front.left + front.right) * .5f, (front.top + front.bottom) * .5f};
+    check(opened && ui_rect_has_area(front) && ui_rect_has_area(back) && back.bottom == front.bottom + 8 &&
+              ui_rect_contains(p.scene.stack, over.x, over.y),
+          "profile runtime: two activities stack, the second peeking 8 DIPs below the first");
+    const u64 t = 10'000;
+    application_profile_pointer(UiButtonPointerEvent::move, over);
+    application_profile_tick(t);
+    const bool started = p.scene.stack_hovered && motion_wake == t + kUiTransitionFrameMs;
+    application_profile_tick(t + 100);
+    const float halfway = cards(false).top;
+    application_profile_tick(t + 200);
+    const UiRect lifted = cards(false), dropped = cards(true);
+    check(started && halfway < front.top && halfway > front.top - 2 && lifted.top == front.top - 2 &&
+              lifted.bottom == front.bottom - 2 && dropped.bottom == back.bottom + 2 &&
+              ui_rect_width(lifted) == ui_rect_width(front) && ui_rect_width(dropped) == ui_rect_width(back) &&
+              !motion_wake,
+          "profile runtime: over the stack, the first card rises 2 DIPs and the peek reaches 2 DIPs lower in 200 ms");
+    const u32 revision = p.scene.revision;
+    application_profile_tick(t + 1'000);
+    check(!motion_wake && p.scene.revision == revision,
+          "profile runtime: a settled stack asks for no frame and lays nothing out");
+    application_profile_pointer(UiButtonPointerEvent::move, {1, 1});
+    application_profile_tick(t + 2'000);
+    const bool returning = !p.scene.stack_hovered && motion_wake == t + 2'000 + kUiTransitionFrameMs;
+    application_profile_tick(t + 2'200);
+    const u32 rest = p.scene.revision;
+    application_profile_tick(t + 3'000);
+    check(returning && ui_rect_equal(cards(false), front) && ui_rect_equal(cards(true), back) && !motion_wake &&
+              p.scene.revision == rest,
+          "profile runtime: the pointer leaving returns the stack to rest, and then it is idle");
+    application_profile_close();
+}
 void run() noexcept {
     const bool initialized = setup();
     check(initialized, "profile runtime: real profile scene opens with an eighteen-role member snapshot");
@@ -639,6 +704,7 @@ void run() noexcept {
     own_status(anchor);
     page_under_profile();
     profile_before_note(anchor);
+    card_stack_hover(anchor);
     application_profile_release();
     VirtualFree(g_app.account_ui, 0, MEM_RELEASE);
     g_app.account_ui = nullptr;
@@ -714,6 +780,15 @@ bool application_composer_text_input_composing() noexcept {
 void end_message_composer_pointer_selection() noexcept {
 }
 void end_message_text_selection() noexcept {
+}
+// The shared motion host as the client runs it with motion allowed; it records the frame it would arm.
+float application_motion_tick(UiMotionTransition* transition, const UiMotionScope& scope, float target, u64 now_ms,
+                              const UiMotionStyle& style) noexcept {
+    if (!transition->scope.owner)
+        ui_motion_transition_reset(transition, scope, target);
+    ui_motion_transition_tick(transition, scope, target, now_ms, style, false);
+    profile_runtime_test::motion_wake = ui_motion_transition_next_wake(*transition, scope, false);
+    return transition->value;
 }
 void application_surface_motion_retire(RendererLayerSurface) noexcept {
 }

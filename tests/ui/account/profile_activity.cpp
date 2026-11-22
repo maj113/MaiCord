@@ -939,6 +939,29 @@ void test_voice_card() noexcept {
         }
     check(shadows >= 1, "voice: the front card's low shadow falls on the peek just below its edge");
     paint_stream_release(&paint);
+    // Issue #30: hovered, the stack parts as the official one does (2 px up, 2 px down). The host's shift raises the
+    // first card with its text and lowers the peek's end, widths and the other sections unchanged; the hover area
+    // is both cards as drawn. At rest both return.
+    const auto* line = find_text(s, utf8_literal("Listening to"));
+    const UiRect rest_line = rect(s, line), rest_stack = s.stack;
+    s.stack_shift = 2;
+    ok = ok && profile_scene_layout(&s, viewport, true);
+    const UiRect lifted = rect(s, find(s, ProfileMediaKind::activity_card)),
+                 dropped = rect(s, find_action(s, ProfileAction::activity)),
+                 moved_line = rect(s, find_text(s, utf8_literal("Listening to")));
+    check(ok && line && ui_rect_equal(rest_stack, {front.left, front.top, front.right, peek.bottom}) &&
+              lifted.top == front.top - 2 && lifted.bottom == front.bottom - 2 && lifted.left == front.left &&
+              lifted.right == front.right && moved_line.top == rest_line.top - 2 &&
+              dropped.top == lifted.bottom - 8 && dropped.bottom == peek.bottom + 2 && dropped.left == peek.left &&
+              dropped.right == peek.right && ui_rect_equal(s.stack, {front.left, front.top - 2, front.right,
+                                                                      peek.bottom + 2}) &&
+              ui_rect_equal(rect(s, find_action(s, ProfileAction::view_bio)), away_bio),
+          "voice: hovered, the front card rises 2 DIPs and the peek reaches 2 DIPs lower, widths unchanged");
+    s.stack_shift = 0;
+    ok = ok && profile_scene_layout(&s, viewport, true);
+    check(ok && ui_rect_equal(rect(s, find(s, ProfileMediaKind::activity_card)), front) &&
+              ui_rect_equal(rect(s, find_action(s, ProfileAction::activity)), peek) && ui_rect_equal(s.stack, rest_stack),
+          "voice: at rest the stack returns to its place");
     user_activity_release(&users.activities);
     profile_scene_release(&s);
 }

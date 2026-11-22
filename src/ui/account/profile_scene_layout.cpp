@@ -77,16 +77,23 @@ bool layout_popout(ProfileScene* s, const UiRect& viewport) noexcept {
     section(biography(s, s->body, x0, y, content, true));
     section(game_collection(s, s->body, x0, y, content));
     // Only the first card (the activities, then the voice channel); more peek
-    // 8 DIPs below it ("View More").
+    // 8 DIPs below it ("View More"). While the stack is hovered the first card
+    // rises by stack_shift and the peek reaches stack_shift lower; the sections
+    // keep their place.
     const bool voice = voice_card_shown(*s);
+    u32 front = 0, peek_part = kNoPart;
     if (cards || voice) {
         const bool peek = cards + voice > 1;
-        const float h = cards ? activity_card(s, s->body, x0, y, x0 + content, 0, order[0], activity_now(*s),
+        const float lift = peek ? s->stack_shift : 0.f;
+        front = s->part_count;
+        const float h = cards ? activity_card(s, s->body, x0, y - lift, x0 + content, 0, order[0], activity_now(*s),
                                               ProfileAction::card)
-                              : voice_card(s, s->body, x0, y, x0 + content, ProfileAction::card);
-        if (peek && h > 0)
-            blank(s, s->body, {x0 + 8, y + h - 8, x0 + content - 8, y + h + 8}, ProfileAction::activity,
+                              : voice_card(s, s->body, x0, y - lift, x0 + content, ProfileAction::card);
+        if (peek && h > 0) {
+            peek_part = s->part_count;
+            blank(s, s->body, {x0 + 8, y - lift + h - 8, x0 + content - 8, y + h + 8 + lift}, ProfileAction::activity,
                   ProfileLook::peek);
+        }
         // The peek paints only below the first card, so its order is free.
         section(h + (peek && h > 0 ? 8.f : 0.f));
     }
@@ -169,7 +176,17 @@ bool layout_popout(ProfileScene* s, const UiRect& viewport) noexcept {
         if (s->edit.focused)
             ui_widget_manager_focus(&s->widgets, s->message_field);
     }
-    return finish(s, viewport);
+    if (!finish(s, viewport))
+        return false;
+    // The stack's hover area: both cards as drawn, inside the scrolled body.
+    const auto* first =
+        peek_part != kNoPart ? ui_widget_manager_layout_node(s->widgets, s->parts[front].widget) : nullptr;
+    const auto* back = first ? ui_widget_manager_layout_node(s->widgets, s->parts[peek_part].widget) : nullptr;
+    if (back)
+        s->stack = ui_rect_intersection(
+            {first->rectangle.left, first->rectangle.top, first->rectangle.right, back->rectangle.bottom},
+            ui_rect_intersection(first->clip_rectangle, s->rectangle));
+    return true;
 }
 
 namespace {

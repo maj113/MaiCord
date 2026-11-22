@@ -216,8 +216,9 @@ bool profile_scene_open(ProfileScene* s, const UserProfile* p, const ChatStateSt
     s->bio_pressed = 0;
     s->banner_compatibility = false;
     s->roles_expanded = false;
-    s->hovered = false;
+    s->hovered = s->stack_hovered = false;
     s->hover_changed_ms = 0;
+    s->stack_shift = 0;
     s->scroll = 0;
     s->secondary_scroll = 0;
     s->name_started_ms = clock_monotonic_milliseconds();
@@ -250,6 +251,7 @@ bool profile_scene_layout(ProfileScene* s, const UiRect& viewport_view, bool for
     ui_widget_manager_reset(&s->widgets);
     s->bio_widget = s->name_widget = s->row_name_widget = s->message_field = s->note_field = ui_widget_invalid_handle();
     reset_value(&s->secondary_viewport);
+    reset_value(&s->stack);
     s->secondary_height = 0;
     s->activity_timed = false;
     s->activity_set = nullptr;

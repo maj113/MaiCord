@@ -315,13 +315,19 @@ struct ProfileScene {
     // The panel's Commands section: the bot's popular commands the host
     // resolved (set before layout; empty hides the section).
     ConstSlice<ProfileCommand> commands;
-    // Pointer over the card: the note button shows and the effect dims.
-    bool hovered;
+    // Pointer over the card: the note button shows and the effect dims. stack_hovered: over the popout's card
+    // stack (see stack).
+    bool hovered, stack_hovered;
     u64 hover_changed_ms;
     // Popout entrance: translated 10 DIPs toward the anchor, settling over
     // 200 ms (opened_ms is the open time; the host re-lays out meanwhile).
     u64 opened_ms;
     float intro_offset;
+    // The popout's card stack (its first card with the next one peeking below it, issue #30): the area of both
+    // cards as drawn, inside the body (empty without a peek), and the host's eased hover shift in DIPs: the first
+    // card rises by it and the peek extends down by it, as the official stack parts while hovered.
+    float stack_shift;
+    UiRect stack;
     // Theme resolved at layout (Nitro theme colours, its dark/light choice).
     // avatar_themed: a Nitro card without theme colours of its own, themed from
     // its avatar (avatar_theme once read, else kProfileAvatarThemeFallback).

@@ -3,6 +3,7 @@
 #include "maicord/model/chat/message_composer.hpp"
 #include "maicord/protocol/user/social.hpp"
 #include "maicord/ui/account/profile_scene.hpp"
+#include "maicord/ui/core/transition.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
 #include "maicord/ui/widgets/button.hpp"
 #include "profile_commands.hpp"
@@ -105,6 +106,8 @@ struct ApplicationProfile {
     ProfileCommandSet commands;
     // The game cache's revision the card's games were last laid out with.
     u32 games_revision;
+    // The popout's card stack parting while hovered (scene.stack_shift); one lifetime per scene.opens.
+    UiMotionTransition stack_motion;
 };
 bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind = ProfileAnchor::point) noexcept;
 // Edit Profile for the signed-in user: the profile editor's Main Profile.

@@ -47,6 +47,8 @@ namespace {
 constexpr int kWheelNotch = 120; // The wheel's delta for one notch (WHEEL_DELTA).
 // metadata_button for a Spotify card's album art (0 and 1 are custom buttons).
 constexpr u8 kMetadataAlbum = 2;
+// The card stack's motion owner ("PROFSTK1"); scene.opens is its lifetime.
+constexpr u64 kStackMotionOwner = 0x5052'4f46'5354'4b31ull;
 template <u32 N> void assign(ProfileString<N>* to, Utf8View from) noexcept {
     to->bytes = static_cast<u16>(minimum(N, from.bytes));
     copy_bytes(to->data, from.data, to->bytes);
@@ -362,7 +364,7 @@ bool show_modal(ApplicationProfile& p, ProfileTab tab, bool note = false) noexce
         p.message_dragging = false;
         s.presentation = ProfilePresentation::modal;
         s.scroll = 0;
-        s.hovered = false;
+        s.hovered = s.stack_hovered = false;
         s.hover_changed_ms = 0;
         // A new surface: its entrance replays.
         ++s.opens;
@@ -875,8 +877,28 @@ bool application_profile_refresh_message() noexcept {
 }
 void application_profile_tick(u64 now) noexcept {
     auto* p = g_app.profile;
-    // The popout's entrance slide re-lays out until it settles.
-    if (p && p->scene.active && p->scene.intro_offset != profile_scene_intro_offset(p->scene, now)) {
+    // The popout's card stack parts while hovered: its first card rises and its peek reaches lower by the theme's
+    // space_1 (the official 2 px each), on kUiMotionCardStack. It ticks only to start or run a move, so it asks for
+    // frames only while it moves.
+    bool stack = false;
+    if (p && p->scene.active) {
+        auto& s = p->scene;
+        const UiMotionScope scope{kStackMotionOwner, s.opens};
+        const float target = s.stack_hovered ? 1.f : 0.f;
+        // A new popout, or the full profile, starts at rest.
+        if (p->stack_motion.scope.generation != scope.generation) {
+            ui_motion_transition_reset(&p->stack_motion, scope, 0);
+            s.stack_shift = 0;
+        }
+        if (p->stack_motion.active || p->stack_motion.target != target) {
+            const float shift = application_motion_tick(&p->stack_motion, scope, target, now, kUiMotionCardStack) *
+                                application_theme().scale.space_1;
+            stack = shift != s.stack_shift;
+            s.stack_shift = shift;
+        }
+    }
+    // The popout's entrance slide and its card stack re-lay out until they settle.
+    if (p && p->scene.active && (stack || p->scene.intro_offset != profile_scene_intro_offset(p->scene, now))) {
         profile_scene_layout(&p->scene, p->scene.viewport, true);
         repaint(true);
     }
@@ -962,6 +984,12 @@ bool application_profile_pointer(UiButtonPointerEvent event, UiPoint point) noex
         s.hovered = over;
         s.hover_changed_ms = clock_monotonic_milliseconds();
         ++s.revision;
+        repaint();
+    }
+    // Card stack hover parts its cards; application_profile_tick eases them.
+    const bool over_stack = over && ui_rect_contains(s.stack, point.x, point.y);
+    if (over_stack != s.stack_hovered) {
+        s.stack_hovered = over_stack;
         repaint();
     }
     if (event == UiButtonPointerEvent::press && !ui_rect_contains(s.rectangle, point.x, point.y)) {

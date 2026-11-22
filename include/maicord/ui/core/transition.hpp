@@ -83,6 +83,9 @@ inline constexpr UiMotionStyle kUiMotionHover{170, UiMotionCurve::css_ease};
 inline constexpr UiMotionStyle kUiMotionRowHover{200, UiMotionCurve::css_ease};
 // Height expansion of a collapsible section (folders, expanding rows): 200 ms CSS ease-out.
 inline constexpr UiMotionStyle kUiMotionExpand{200, UiMotionCurve::css_ease_out};
+// Stacked cards parting under the pointer (the official profile card stack: "transition: transform 200ms
+// ease-in-out"); smoothstep stands in for the CSS curve.
+inline constexpr UiMotionStyle kUiMotionCardStack{200, UiMotionCurve::ease_in_out};
 
 // Draw-time pose of a moving surface: multiply its opacity, scale it about its origin and translate it by (x, y)
 // DIPs. Poses change paint only, never layout.
