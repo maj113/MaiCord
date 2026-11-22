@@ -875,16 +875,22 @@ bool application_profile_refresh_message() noexcept {
     ++p->scene.revision;
     return repaint(true);
 }
+// Keyboard focus inside the popout's card stack: on the first card, a button in it or the peek.
+static bool focus_in_stack(const ProfileScene& s) noexcept {
+    const auto* node = s.focus_visible ? ui_widget_manager_layout_node(s.widgets, s.widgets.focused) : nullptr;
+    return node && ui_rect_contains(s.stack, (node->rectangle.left + node->rectangle.right) * .5f,
+                                    (node->rectangle.top + node->rectangle.bottom) * .5f);
+}
 void application_profile_tick(u64 now) noexcept {
     auto* p = g_app.profile;
-    // The popout's card stack parts while hovered: its first card rises and its peek reaches lower by the theme's
-    // space_1 (the official 2 px each), on kUiMotionCardStack. It ticks only to start or run a move, so it asks for
-    // frames only while it moves.
+    // The popout's card stack parts while hovered or while the keyboard focus is in it: its first card rises and its
+    // peek reaches lower by the theme's space_1 (the official 2 px each), on kUiMotionCardStack. It ticks only to
+    // start or run a move, so it asks for frames only while it moves.
     bool stack = false;
     if (p && p->scene.active) {
         auto& s = p->scene;
         const UiMotionScope scope{kStackMotionOwner, s.opens};
-        const float target = s.stack_hovered ? 1.f : 0.f;
+        const float target = s.stack_hovered || focus_in_stack(s) ? 1.f : 0.f;
         // A new popout, or the full profile, starts at rest.
         if (p->stack_motion.scope.generation != scope.generation) {
             ui_motion_transition_reset(&p->stack_motion, scope, 0);
@@ -897,9 +903,18 @@ void application_profile_tick(u64 now) noexcept {
             s.stack_shift = shift;
         }
     }
-    // The popout's entrance slide and its card stack re-lay out until they settle.
+    // The popout's entrance slide and its card stack re-lay out until they settle. The parts come back in the same
+    // order, so the keyboard focus stays on its part (a layout clears it).
     if (p && p->scene.active && (stack || p->scene.intro_offset != profile_scene_intro_offset(p->scene, now))) {
-        profile_scene_layout(&p->scene, p->scene.viewport, true);
+        auto& s = p->scene;
+        const auto* focused = profile_scene_part(s, s.widgets.focused);
+        const u32 index = focused ? static_cast<u32>(focused - s.parts) : ~0u;
+        const ProfileAction action = focused ? focused->action : ProfileAction::none;
+        const u16 source = focused ? focused->source : 0;
+        profile_scene_layout(&s, s.viewport, true);
+        if (index < s.part_count && s.parts[index].action == action && s.parts[index].source == source &&
+            !ui_widget_handle_equal(s.widgets.focused, s.parts[index].widget))
+            ui_widget_manager_focus(&s.widgets, s.parts[index].widget);
         repaint(true);
     }
     // Rich presence timers advance each second while the window shows them.

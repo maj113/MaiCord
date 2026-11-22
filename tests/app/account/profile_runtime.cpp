@@ -448,6 +448,33 @@ void card_stack_hover(const UiRect& anchor) noexcept {
     check(returning && ui_rect_equal(cards(false), front) && ui_rect_equal(cards(true), back) && !motion_wake &&
               p.scene.revision == rest,
           "profile runtime: the pointer leaving returns the stack to rest, and then it is idle");
+    // The stack also parts while the keyboard focus is in it (the official :focus-within). Tab reaches the first
+    // card, which keeps the focus through the relayouts of the move; Tab past the stack returns it to rest.
+    const auto focus_in_stack = [&]() noexcept {
+        const auto* node = ui_widget_manager_layout_node(p.scene.widgets, p.scene.widgets.focused);
+        return node && ui_rect_contains(p.scene.stack, (node->rectangle.left + node->rectangle.right) * .5f,
+                                        (node->rectangle.top + node->rectangle.bottom) * .5f);
+    };
+    const auto focused = [&]() noexcept {
+        const auto* part = profile_scene_part(p.scene, p.scene.widgets.focused);
+        return part ? part->action : ProfileAction::none;
+    };
+    u32 tabs = 0;
+    while (tabs++ < p.scene.part_count && focused() != ProfileAction::card)
+        application_profile_key(key::tab, true, false);
+    application_profile_tick(t + 4'000);
+    const bool parting = motion_wake == t + 4'000 + kUiTransitionFrameMs;
+    application_profile_tick(t + 4'100);
+    application_profile_tick(t + 4'200);
+    check(parting && focused() == ProfileAction::card && p.scene.focus_visible && !p.scene.stack_hovered &&
+              cards(false).top == front.top - 2 && cards(true).bottom == back.bottom + 2 && !motion_wake,
+          "profile runtime: keyboard focus on the first card parts the stack, and the card keeps the focus");
+    while (tabs++ < 2 * p.scene.part_count && focus_in_stack())
+        application_profile_key(key::tab, true, false);
+    application_profile_tick(t + 5'000);
+    application_profile_tick(t + 5'200);
+    check(!focus_in_stack() && ui_rect_equal(cards(false), front) && ui_rect_equal(cards(true), back) && !motion_wake,
+          "profile runtime: keyboard focus past the stack returns it to rest");
     application_profile_close();
 }
 void run() noexcept {
