@@ -1657,7 +1657,8 @@ maicord_test(MaiCordInviteCopyRuntimeTests ONLY WINDOWS ENTRY maicord_invite_cop
     INCLUDES src/app
     TIMEOUT 10 TEST maicord_invite_copy_runtime)
 # Server Settings > Server Profile through the shipping settings layer and pages (src/app/guild/settings): typing into
-# the game search. Linux links these sources in maicord_app_client.
+# the game search, and a trait's emoji picker in the client's popup size with its save. Linux links these sources in
+# maicord_app_client.
 maicord_test(MaiCordServerProfileRuntimeTests ONLY WINDOWS ENTRY maicord_server_profile_runtime_entry
     SOURCES ${maicord_account_fake}
     SOURCES tests/app/guild/settings/server_profile_runtime.cpp src/app/settings/layer.cpp src/app/settings/modal.cpp

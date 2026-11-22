@@ -114,8 +114,9 @@ inline constexpr u32 kMessageSceneInitialWidgetCapacity = 48 * kMessageSceneBase
 inline constexpr u32 kMemberListRowCapacity = 128;
 inline constexpr u32 kMemberListWidgetCapacity = 1 + kMemberListRowCapacity * kMemberListWidgetsPerRow;
 inline constexpr u32 kMemberListInitialWidgetCapacity = 128;
-// Menus, autocomplete and pickers share one bounded popup bank.
-inline constexpr u32 kPopupItemCapacity = 72;
+// Menus, autocomplete and pickers share one bounded popup bank. It holds the longest lists the owners build (Server
+// Settings' channel and member pickers and a trait's emoji picker, up to 512 rows); a longer list does not open.
+inline constexpr u32 kPopupItemCapacity = 512;
 inline constexpr u32 kPopupWidgetCapacity = 2 + kPopupItemCapacity * kPopupWidgetsPerItem;
 inline constexpr u32 kPopupInitialWidgetCapacity = 32;
 

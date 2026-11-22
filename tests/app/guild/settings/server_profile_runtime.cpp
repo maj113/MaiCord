@@ -1,5 +1,6 @@
-// Server Settings > Server Profile through the shipping settings layer and pages: the game search takes typed text.
-// No live account, network or GPU.
+// Server Settings > Server Profile through the shipping settings layer, pages and popup size: the game search takes
+// typed text, and a trait's emoji button opens its picker, whose choice the save sends. The account fake admits the
+// requests; no live account, network or GPU.
 #include "../../../support/window_fixture.hpp"
 #include "../../../support/account_module_fake.hpp"
 #include "../../../support/test_output.hpp"
@@ -26,7 +27,9 @@
 namespace maicord::server_profile_runtime_test {
 using namespace app_detail;
 using namespace app_detail::server_settings;
-u32 failures;
+u32 failures, profile_updates;
+char sent_emoji[kGuildAdminProfileEmojiNameBytes];
+u32 sent_emoji_bytes;
 GuildRecord guilds[1];
 u16 guild_order[1];
 ChannelRecord channels[1];
@@ -39,12 +42,48 @@ Utf8View searched;
 void check(bool value, const char* label) noexcept {
     test_check(&failures, value, label);
 }
+// A null request cancels one in flight (application_cancel_request).
+RestClientSubmitResult WINAPI guild_admin(void*, const GuildAdminRequest* request, u64) noexcept {
+    if (request && request->operation == GuildAdminOperation::profile_update && request->guild &&
+        request->guild->profile) {
+        ++profile_updates;
+        const auto& traits = request->guild->profile->traits;
+        sent_emoji_bytes = 0;
+        for (u32 i = 0; i < traits.count; ++i)
+            if (traits[i].position == 2 && utf8_equal(traits[i].label, utf8_literal("Gaming"))) {
+                sent_emoji_bytes = minimum<u32>(traits[i].emoji_name.bytes, sizeof(sent_emoji));
+                copy_bytes(sent_emoji, traits[i].emoji_name.data, sent_emoji_bytes);
+            }
+    }
+    return {};
+}
 UiSettingsTarget control(u64 id) noexcept {
     return {UiSettingsTargetKind::control, page_key(Page::profile), id};
 }
 void type(const char* text) noexcept {
     for (const char* c = text; *c; ++c)
         settings_layer_input(&owner->layer, UiInputKind::character, static_cast<u8>(*c), false);
+}
+// The trait's emoji button: an edit cell's leading button, reported as choice 1 by a pointer.
+void press_emoji(u32 slot) noexcept {
+    SettingsLayerActivation activation{};
+    activation.value.target = control(control_trait + slot);
+    activation.value.kind = UiSettingsControlKind::edit;
+    activation.value.selected_choice = 1;
+    activation.pointer = activation.button = true;
+    activation.anchor = {100, 100, 132, 132};
+    owner->layer.hooks->activate(&owner->layer, activation);
+}
+// The popup row whose label names `name`; ~0u when none.
+u32 row_named(Utf8View name) noexcept {
+    const auto& popup = g_app.popup_scene;
+    for (u32 i = 0; i < popup.item_count; ++i) {
+        const Utf8View label = popup.items.data[i].label;
+        for (u32 at = 0; at + name.bytes <= label.bytes; ++at)
+            if (bytes_equal(label.data + at, name.data, name.bytes))
+                return i;
+    }
+    return ~0u;
 }
 
 void run() noexcept {
@@ -65,10 +104,19 @@ void run() noexcept {
     g_app.account.status.profile_id = 4;
     g_app.account.status.running = g_app.account.status.gateway_ready = true;
     g_app.account.instance = guilds;
+    g_account_fake.guild_admin = guild_admin;
     g_app.renderer_ready = true;
     g_app.renderer.width = 1200;
     g_app.renderer.height = 900;
     g_app.renderer.dpi = 96;
+    // The shared popup, sized as the client sizes it (app/shell/ui_runtime.cpp).
+    check(ui_widget_storage_initialize(&g_app.popup_storage, kPopupWidgetCapacity, kPopupInitialWidgetCapacity) &&
+              popup_scene_initialize_owned(&g_app.popup_scene, kPopupItemCapacity,
+                                           ui_widget_storage_widgets(g_app.popup_storage),
+                                           ui_widget_storage_layout_nodes(g_app.popup_storage)) &&
+              ui_widget_manager_bind_growable_storage(&g_app.popup_scene.widgets, ui_widget_storage_grow,
+                                                      &g_app.popup_storage),
+          "server profile: the shared popup initializes");
     check(application_guild_settings_available(10), "server profile: the owner may open Server Settings");
     check(application_guild_settings_open(10, static_cast<u8>(Page::profile)) && owner && owner->page == Page::profile,
           "server profile: Server Settings opens on Server Profile");
@@ -94,7 +142,46 @@ void run() noexcept {
               utf8_equal(searched, utf8_literal("mine")),
           "server profile: typing into Search for a game... enters the text and searches for it");
 
+    // (b) The emoji button opens the emoji picker, on an empty chip too.
+    press_emoji(2);
+    check(g_app.popup_scene.active && owner->layer.choice && g_app.popup_scene.item_count > 72,
+          "server profile: an empty trait's emoji button opens the emoji picker with every category");
+    settings_layer_input(&owner->layer, UiInputKind::key_down, key::escape, false);
+    // A trait saves with a label (the API takes no label-less trait).
+    settings_layer_focus(&owner->layer, control(control_trait + 2));
+    type("Gaming");
+    press_emoji(2);
+    check(g_app.popup_scene.active && owner->layer.choice && g_app.popup_scene.item_count > 72,
+          "server profile: a trait's emoji button opens the emoji picker with every category");
+    const u32 grinning = g_app.popup_scene.active ? row_named(utf8_literal("  grinning")) : ~0u;
+    bool selected = false;
+    check(grinning != ~0u && popup_scene_select_index(&g_app.popup_scene, grinning, &selected),
+          "server profile: the picker lists the emoji of each category");
+    // Enter picks the selected row, as a click does.
+    settings_layer_input(&owner->layer, UiInputKind::key_down, key::enter, false);
+    const auto& trait = owner->profile_draft.profile.traits[2];
+    check(!g_app.popup_scene.active && !trait.emoji_id &&
+              utf8_equal({trait.emoji_name, trait.emoji_name_bytes}, utf8_literal("grinning")),
+          "server profile: the chosen emoji becomes the trait's emoji");
+
+    // The reads the page queued get failed answers (the loaded profile stays), then Save sends the emoji.
+    for (u32 i = 0; i < 4 && busy(); ++i) {
+        application_guild_settings_submit(clock_monotonic_milliseconds());
+        RestClientResponse response{};
+        response.request_id = owner->request_id;
+        response.status_code = 500;
+        application_guild_settings_response(response, {});
+        if (g_app.details_request_id == response.request_id) {
+            g_app.details_request_owner = MessageHistoryRequestOwner::none;
+            g_app.details_request_id = 0;
+        }
+    }
+    settings_layer_activate_target(&owner->layer, {UiSettingsTargetKind::save, page_key(Page::profile), 0});
+    application_guild_settings_submit(clock_monotonic_milliseconds());
+    check(profile_updates == 1 && utf8_equal({sent_emoji, sent_emoji_bytes}, utf8_literal("grinning")),
+          "server profile: Save sends the trait's emoji");
     application_guild_settings_release();
+    popup_scene_release(&g_app.popup_scene);
     window_test::close();
     VirtualFree(g_app.account_ui, 0, MEM_RELEASE);
 }
