@@ -70,6 +70,7 @@
 #include "maicord/model/guild/permission_bits.hpp"
 #include "maicord/gpu/api.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_output.hpp"
 
 namespace maicord::app_detail {
 // Search rendering fixtures bind caller-owned scenes directly. They do not
@@ -3409,7 +3410,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_ui_probe_entry() noexcept {
     // hardware adapter; a debug-layer message other than NULL_TILE_MAPPING_ACCESS_WARNING fails it.
     const bool warp = maicord::probe_option_enabled(L"MAICORD_UI_PROBE_WARP");
     if (warp && !maicord::warp_device::install(true))
-        ExitProcess(2);
+        maicord::test_process_exit(2);
     int result = maicord::run_probe();
     if (warp) {
         maicord::warp_device::report(+[](const char* text, maicord::u32 bytes) noexcept {
@@ -3419,7 +3420,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_ui_probe_entry() noexcept {
         if (!result && maicord::warp_device::failures())
             result = 253;
     }
-    ExitProcess(static_cast<UINT>(result));
+    maicord::test_process_exit(static_cast<UINT>(result));
 }
 
 namespace maicord::app_detail {

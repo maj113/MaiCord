@@ -59,4 +59,4 @@ bool run() noexcept {
     test_write_text("}\nPASS glyph distance\n");return true;
 }
 }}
-extern "C" void maicord_glyph_distance_entry(){ExitProcess(maicord::run()?0:1);}
+extern "C" void maicord_glyph_distance_entry(){maicord::test_process_exit(maicord::run()?0:1);}

@@ -506,6 +506,6 @@ void run() noexcept {
 } // namespace maicord::browser_exchange_coordinator_test
 extern "C" __declspec(noreturn) void WINAPI maicord_browser_handoff_exchange_coordinator_entry() noexcept {
     maicord::browser_exchange_coordinator_test::run();
-    ExitProcess(maicord::browser_exchange_coordinator_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::browser_exchange_coordinator_test::failures ? 1 : 0);
 }
 

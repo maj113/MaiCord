@@ -6,6 +6,7 @@
 #include "maicord/text/layout/paragraph_hits.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "../../support/released_memory.hpp"
+#include "../../support/test_output.hpp"
 namespace maicord {namespace {
 bool released=true;
 void print(const char* text) noexcept {u32 n=0;while(text[n])++n;DWORD written=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text,n,&written,nullptr);}
@@ -349,4 +350,4 @@ bool run() noexcept {
     print("PASS native format ownership without DirectWrite\n");return true;
 }
 }}
-extern "C" void maicord_native_format_entry(){ExitProcess(maicord::run()?0:1);}
+extern "C" void maicord_native_format_entry(){maicord::test_process_exit(maicord::run()?0:1);}

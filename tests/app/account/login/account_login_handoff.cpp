@@ -33,7 +33,7 @@ void check(bool value, const char* label) noexcept {
 }
 void require(bool value, const char* label) noexcept {
     check(value, label);
-    if (!value) ExitProcess(1);
+    if (!value) maicord::test_process_exit(1);
 }
 bool erased(const SecureBuffer& buffer) noexcept {
     if (buffer.bytes) return false;
@@ -346,5 +346,5 @@ void run() noexcept {
 } // namespace maicord::login_handoff_test
 extern "C" __declspec(noreturn) void WINAPI maicord_account_login_handoff_entry() noexcept {
     maicord::login_handoff_test::run();
-    ExitProcess(maicord::login_handoff_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::login_handoff_test::failures ? 1 : 0);
 }

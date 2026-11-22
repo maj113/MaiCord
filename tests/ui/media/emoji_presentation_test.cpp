@@ -1,6 +1,7 @@
 #include "maicord/ui/media/emoji_presentation.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 namespace maicord {namespace {
 u32 checks=0,cases=0;
 void print(Utf8View text) noexcept {DWORD done=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text.data,text.bytes,&done,nullptr);}
@@ -70,5 +71,5 @@ bool long_runs() noexcept {
 }}
 extern "C" int maicord_emoji_presentation_entry() noexcept {
     using namespace maicord;const bool ok=policy()&&errors()&&long_runs();
-    print(utf8_literal("cases="));number(cases);print(utf8_literal(" checks="));number(checks);print(ok?utf8_literal("\nPASS native emoji presentation\n"):utf8_literal("\nFAIL\n"));ExitProcess(ok?0u:1u);
+    print(utf8_literal("cases="));number(cases);print(utf8_literal(" checks="));number(checks);print(ok?utf8_literal("\nPASS native emoji presentation\n"):utf8_literal("\nFAIL\n"));maicord::test_process_exit(ok?0u:1u);
 }

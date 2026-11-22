@@ -437,7 +437,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_h264_stream_gpu_tests_entry(
                                        2, D3D11_SDK_VERSION, &device, nullptr, &context);
     if (FAILED(status)) {
         test_write_text("h264 stream gpu: no hardware D3D11 video device; skipped\n");
-        ExitProcess(0);
+        maicord::test_process_exit(0);
     }
     ID3D11Multithread* multithread = nullptr;
     if (SUCCEEDED(context->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&multithread)))) {
@@ -454,5 +454,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_h264_stream_gpu_tests_entry(
     const int av1 = av1_stream_gpu_test(device, context); // Reports its own failure.
     context->Release();
     device->Release();
-    ExitProcess(static_cast<UINT>(result ? result : av1));
+    maicord::test_process_exit(static_cast<UINT>(result ? result : av1));
 }

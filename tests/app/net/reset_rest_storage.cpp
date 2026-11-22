@@ -5,6 +5,7 @@
 #include "maicord/sys/process_info.hpp"
 #include "maicord/sys/winsock.hpp"
 #include "../../support/released_memory.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -113,7 +114,7 @@ void storage_valid_restart(RestClient* client, u32 request_capacity) noexcept {
     // Exit on an ownership regression before dereferencing possibly replaced
     // storage or allowing the old worker to outlive this stack owner.
     if (client->runtime != storage_restart_owner_snapshot.runtime ||
-        client->worker.thread != storage_restart_owner_snapshot.worker.thread) ExitProcess(1);
+        client->worker.thread != storage_restart_owner_snapshot.worker.thread) maicord::test_process_exit(1);
     storage_check(bytes_equal(storage_restart_runtime_snapshot, runtime, owner_bytes) &&
         bytes_equal(storage_restart_secret_snapshot, runtime->secret_storage.data, secret_bytes) &&
         storage_offline(*client, *runtime),
@@ -321,7 +322,7 @@ void storage_profile(u32 request_capacity, bool legacy, bool invalid_cases) noex
     storage_check(stopped.ok() && !client.runtime && !client.worker.thread && !client.response_event,
         "real owner stop joins and releases handles");
     // A regressed stop must not return a stack owner while its thread is live.
-    if (client.worker.thread) ExitProcess(1);
+    if (client.worker.thread) maicord::test_process_exit(1);
     storage_check(memory_released(storage[0]) && memory_released(storage[1]),
         "every former allocation is released after real stop");
 }

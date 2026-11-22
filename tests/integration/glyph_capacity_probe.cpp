@@ -125,4 +125,4 @@ bool run() noexcept {
     test_write_text("],\"exact_texels\":");test_write_u64(compared);test_write_text("}\nPASS glyph command growth\n");return true;
 }
 }}
-extern "C" void maicord_glyph_capacity_entry(){ExitProcess(maicord::run()?0:1);}
+extern "C" void maicord_glyph_capacity_entry(){maicord::test_process_exit(maicord::run()?0:1);}

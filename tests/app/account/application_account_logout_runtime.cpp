@@ -589,5 +589,5 @@ void run() noexcept {
 } // namespace maicord::logout_fixture
 extern "C" __declspec(noreturn) void WINAPI maicord_application_account_logout_runtime_entry() noexcept {
     maicord::logout_fixture::run();
-    ExitProcess(maicord::logout_fixture::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::logout_fixture::failures ? 1 : 0);
 }

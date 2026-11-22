@@ -2,6 +2,7 @@
 // MAICORD_TEST_ENTRY names; any other value lists the members.
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/process.hpp"
+#include "@test_output@"
 
 extern "C" {
 @declarations@}
@@ -26,7 +27,7 @@ extern "C" [[noreturn]] void maicord_test_bundle_entry() noexcept {
                 ++b;
             }
             if (*a == *b)
-                maicord::sys_exit_group(static_cast<int>(entry.run()));
+                maicord::test_process_exit(entry.run());
         }
     }
     for (const Entry& entry : entries) {
@@ -37,5 +38,5 @@ extern "C" [[noreturn]] void maicord_test_bundle_entry() noexcept {
         line[used++] = '\n';
         maicord::sys_write(1, line, used);
     }
-    maicord::sys_exit_group(2);
+    maicord::test_process_exit(2);
 }

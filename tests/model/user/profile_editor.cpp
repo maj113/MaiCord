@@ -619,5 +619,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_profile_editor_entry() noexc
     test_patches();
     test_decode();
     maicord::test_write_text(failures ? "FAIL profile editor\n" : "PASS profile editor\n");
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

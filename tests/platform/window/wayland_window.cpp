@@ -299,7 +299,7 @@ void settle(u32 milliseconds) noexcept {
 [[noreturn]] void skip(const char* reason) noexcept {
     test_write_text("SKIP ");
     test_write_line(reason);
-    sys_exit_group(77);
+    test_process_exit(77);
 }
 
 // The window's buffers belong to the GPU backend in the client, so a window without one has nothing on screen and the

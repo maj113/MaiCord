@@ -137,5 +137,5 @@ bool run() noexcept {
 } // namespace
 } // namespace maicord
 extern "C" __declspec(noreturn) void WINAPI maicord_regional_flag_test_entry() noexcept {
-    ExitProcess(maicord::run() ? 0 : 1);
+    maicord::test_process_exit(maicord::run() ? 0 : 1);
 }

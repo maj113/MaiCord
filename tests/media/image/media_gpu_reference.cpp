@@ -483,5 +483,5 @@ int run() noexcept {
 } // namespace maicord
 
 extern "C" __declspec(noreturn) void WINAPI maicord_media_gpu_reference_tests_entry() noexcept {
-    ExitProcess(static_cast<UINT>(maicord::run()));
+    maicord::test_process_exit(static_cast<UINT>(maicord::run()));
 }

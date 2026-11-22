@@ -284,7 +284,7 @@ void real_concurrent_images() noexcept {
             const DWORD joined = WaitForSingleObject(threads[i], 10000);
             check(joined == WAIT_OBJECT_0 && contexts[i].freed, "lock budget: joined EXE/DLL threads release allocations");
             // Never unload an image whose worker has failed to join.
-            if (joined != WAIT_OBJECT_0) ExitProcess(1);
+            if (joined != WAIT_OBJECT_0) maicord::test_process_exit(1);
             CloseHandle(threads[i]);
         }
         if (contexts[i].ready) CloseHandle(contexts[i].ready);
@@ -413,6 +413,6 @@ void run() noexcept {
 } // namespace maicord::lock_budget_test
 extern "C" __declspec(noreturn) void WINAPI maicord_secure_buffer_lock_budget_entry() noexcept {
     maicord::lock_budget_test::run();
-    ExitProcess(maicord::lock_budget_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::lock_budget_test::failures ? 1 : 0);
 }
 #endif

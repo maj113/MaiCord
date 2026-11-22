@@ -42,10 +42,6 @@ inline BOOL VirtualProtect(LPVOID address, SIZE_T bytes, DWORD protect, PDWORD p
     return maicord::pages_protect(address, bytes, access);
 }
 
-[[noreturn]] inline void ExitProcess(UINT code) noexcept {
-    maicord::sys_exit_group(static_cast<int>(code));
-}
-
 inline ULONGLONG GetTickCount64() noexcept {
     return maicord::clock_monotonic_milliseconds();
 }

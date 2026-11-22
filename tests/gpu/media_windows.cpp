@@ -8,6 +8,7 @@
 #include "maicord/render/d3d11/draw_pipeline.hpp"
 #include "d3d_harness.hpp"
 #include "media_scene.hpp"
+#include "../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -296,5 +297,5 @@ bool run() noexcept {
 } // namespace maicord
 
 extern "C" void maicord_gpu_media_windows_entry() {
-    ExitProcess(maicord::run() ? 0 : 1);
+    maicord::test_process_exit(maicord::run() ? 0 : 1);
 }

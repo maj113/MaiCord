@@ -175,4 +175,4 @@ bool run() noexcept {
     test_write_text("]}\nPASS glyph topology\n");return true;
 }
 }}
-extern "C" void maicord_glyph_topology_entry(){ExitProcess(maicord::run()?0:1);}
+extern "C" void maicord_glyph_topology_entry(){maicord::test_process_exit(maicord::run()?0:1);}

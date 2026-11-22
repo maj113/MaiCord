@@ -491,5 +491,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_game_detection_entry() noexc
     refresh();
     refresh_gzip();
     record();
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

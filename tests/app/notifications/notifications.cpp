@@ -1283,5 +1283,5 @@ void check(bool passed, const char* message) noexcept {
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_application_notifications_tests_entry() noexcept {
     maicord::test_application_notifications(maicord::application_notifications_entry::check);
-    ExitProcess(maicord::application_notifications_entry::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::application_notifications_entry::failures ? 1 : 0);
 }

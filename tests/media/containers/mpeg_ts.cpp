@@ -454,5 +454,5 @@ void store_expansion() noexcept {
 } // namespace maicord
 extern "C" __declspec(noreturn) void WINAPI maicord_mpeg_ts_entry() noexcept {
     maicord::run(); maicord::codecs(); maicord::packed_audio_tests(); maicord::paired_wrap_tests(); maicord::store_lifetimes(); maicord::split_video_units(); maicord::store_expansion();
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }

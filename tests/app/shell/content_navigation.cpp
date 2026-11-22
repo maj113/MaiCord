@@ -735,8 +735,8 @@ extern "C" __declspec(noreturn) void WINAPI maicord_application_content_navigati
     content_navigation_test::ui = static_cast<app_detail::AccountUiRuntime*>(VirtualAlloc(
         nullptr, sizeof(app_detail::AccountUiRuntime), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     if (!content_navigation_test::ui)
-        ExitProcess(1);
+        maicord::test_process_exit(1);
     content_navigation_test::tests();
     VirtualFree(content_navigation_test::ui, 0, MEM_RELEASE);
-    ExitProcess(content_navigation_test::failures ? 1 : 0);
+    maicord::test_process_exit(content_navigation_test::failures ? 1 : 0);
 }

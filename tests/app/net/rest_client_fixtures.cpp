@@ -10,6 +10,7 @@
 #include "rest_credential_swap.cpp"
 #include "signed_out_session.cpp"
 #include "../chat/composer/command_index_transport.cpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -54,7 +55,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_rest_client_fixtures_entry()
     const auto* fixture = maicord::selected_fixture();
     if (!fixture) {
         maicord::test_write_line("rest client fixtures: unknown fixture argument");
-        ExitProcess(2);
+        maicord::test_process_exit(2);
     }
-    ExitProcess(fixture->run() ? 1u : 0u);
+    maicord::test_process_exit(fixture->run() ? 1u : 0u);
 }

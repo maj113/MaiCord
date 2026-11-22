@@ -606,11 +606,11 @@ extern "C" __declspec(noreturn) void WINAPI maicord_ready_scale_pump_entry() noe
     using namespace maicord::ready_scale_pump_test;
     if (!allocate_buffers()) {
         check(false, "fixture: the test buffers are committed");
-        ExitProcess(1);
+        maicord::test_process_exit(1);
     }
     scale();
     resilience();
     oversized_guild();
     release();
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

@@ -534,5 +534,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_tab_strip_tests_entry() noexcept {
     maicord::tab_strip_test::run();
-    ExitProcess(maicord::tab_strip_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::tab_strip_test::failures ? 1 : 0);
 }

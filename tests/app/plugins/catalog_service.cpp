@@ -579,5 +579,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_catalog_service_tests_entry() noexcept {
     maicord::catalog_service_tests::run();
-    ExitProcess(maicord::catalog_service_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::catalog_service_tests::failures ? 1 : 0);
 }

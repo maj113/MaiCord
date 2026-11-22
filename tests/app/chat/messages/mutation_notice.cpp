@@ -612,5 +612,5 @@ bool application_text_form_open(const ApplicationTextFormRequest& request) noexc
 } // namespace maicord::app_detail
 extern "C" void maicord_message_mutation_notice_tests_entry() noexcept {
     maicord::mutation_notice_test::run();
-    ExitProcess(maicord::mutation_notice_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::mutation_notice_test::failures ? 1 : 0);
 }

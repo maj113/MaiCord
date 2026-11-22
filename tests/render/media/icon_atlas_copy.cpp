@@ -61,5 +61,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_icon_atlas_copy_entry() noex
     reset_output();
     check(resolve(&atlas, context, 0), "icon copy: empty stream");
     guards(0);
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

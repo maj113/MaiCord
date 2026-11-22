@@ -121,6 +121,9 @@ set(maicord_test_profile_index 0)
 foreach(maicord_registered_test IN LISTS maicord_registered_tests)
     set_property(TEST ${maicord_registered_test} APPEND PROPERTY
         ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+    # A test with PASS_REGULAR_EXPRESSION passes whatever its status, so the stack budget of test_process_exit
+    # (tests/support/test_output.hpp) also fails a test by its line.
+    set_property(TEST ${maicord_registered_test} PROPERTY FAIL_REGULAR_EXPRESSION "FAIL main-thread stack over")
     get_test_property(${maicord_registered_test} ENVIRONMENT maicord_test_environment)
     if(MAICORD_LINUX)
         set(maicord_test_directory "${CMAKE_BINARY_DIR}/test-profile/${maicord_registered_test}")

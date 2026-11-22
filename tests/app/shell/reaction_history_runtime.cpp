@@ -1411,5 +1411,5 @@ bool application_composer_text_input_composing() noexcept {
 } // namespace maicord::app_detail
 extern "C" __declspec(noreturn) void WINAPI maicord_application_reaction_history_runtime_entry() noexcept {
     maicord::reaction_history_test::run();
-    ExitProcess(maicord::reaction_history_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::reaction_history_test::failures ? 1 : 0);
 }

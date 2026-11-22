@@ -230,5 +230,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_notifications_tests_entry() 
     maicord::test_notification_sound_admission(maicord::notifications_entry::check);
     maicord::test_notification_controls(maicord::notifications_entry::check);
     maicord::test_notification_rules(maicord::notifications_entry::check);
-    ExitProcess(maicord::notifications_entry::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::notifications_entry::failures ? 1 : 0);
 }

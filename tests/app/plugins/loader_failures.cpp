@@ -139,5 +139,5 @@ void run() noexcept {
 } // namespace maicord::plugin_loader_failure_test
 extern "C" __declspec(noreturn) void WINAPI maicord_plugin_loader_failures_entry() noexcept {
     maicord::plugin_loader_failure_test::run();
-    ExitProcess(maicord::plugin_loader_failure_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::plugin_loader_failure_test::failures ? 1 : 0);
 }

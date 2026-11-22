@@ -501,5 +501,5 @@ const UiPrivateRowSource* application_private_channel_rows() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_application_quick_switcher_runtime_entry() noexcept {
     maicord::quick_switcher_runtime_test::run();
-    ExitProcess(maicord::quick_switcher_runtime_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::quick_switcher_runtime_test::failures ? 1 : 0);
 }

@@ -89,5 +89,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_tests_entry() noexcept {
     if (maicord::g_failures == 0) {
         maicord::test_write_text("PASS maicord_core\r\n");
     }
-    ExitProcess(maicord::g_failures);
+    maicord::test_process_exit(maicord::g_failures);
 }

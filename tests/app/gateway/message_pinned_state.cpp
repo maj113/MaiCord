@@ -337,5 +337,5 @@ void run() noexcept {
 } // namespace maicord::message_pinned_state_test
 extern "C" __declspec(noreturn) void WINAPI maicord_message_pinned_state_entry() noexcept {
     maicord::message_pinned_state_test::run();
-    ExitProcess(maicord::message_pinned_state_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::message_pinned_state_test::failures ? 1 : 0);
 }

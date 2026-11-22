@@ -42,6 +42,29 @@ function(maicord_test_select variable)
     set(${variable} "${words}" PARENT_SCOPE)
 endfunction()
 
+# maicord_test_start(<variable>): the maicord_program arguments in <variable> with the process entry moved to
+# maicord_test_start (tests/support/test_start.cpp), which fills the main thread's stack for the stack budget of
+# test_process_exit and then runs the ENTRY the arguments named, under the name maicord_test_main. A SHARED fixture
+# keeps its arguments.
+function(maicord_test_start variable)
+    set(program ${${variable}})
+    list(FIND program ENTRY index)
+    if(index LESS 0 OR "SHARED" IN_LIST program)
+        return()
+    endif()
+    math(EXPR index "${index} + 1")
+    list(GET program ${index} entry)
+    list(REMOVE_AT program ${index})
+    list(INSERT program ${index} maicord_test_start)
+    if(MAICORD_LINUX)
+        set(alias "LINKER:--defsym=maicord_test_main=${entry}")
+    else()
+        set(alias "/ALTERNATENAME:maicord_test_main=${entry}")
+    endif()
+    list(APPEND program SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_start.cpp" LINK_OPTIONS "${alias}")
+    set(${variable} ${program} PARENT_SCOPE)
+endfunction()
+
 # maicord_test(<target> [ONLY WINDOWS|LINUX] <maicord_program arguments>... [WINDOWS|LINUX|BOTH <argument>...]...
 #              [BUNDLE <bundle>] [STANDALONE] [USES_CLIENT <target>...] [<test properties>] [TEST <name> [<argument>...]]...)
 # A test executable or fixture (see maicord_program) and the CTest cases that run it, on both systems unless ONLY names
@@ -92,6 +115,7 @@ function(maicord_test target)
     if(bundle)
         maicord_test_bundle_member(${bundle} ${target} ${program})
     endif()
+    maicord_test_start(program)
     if(MAICORD_LINUX)
         if(NOT bundle)
             # The shared tests make a few Win32 file and console calls (tests/support/win32_test_compat.hpp) and #embed their
@@ -232,17 +256,20 @@ function(maicord_finish_test_bundles)
             string(APPEND table "    {L\"${entry}\", ${entry}},${newline}")
         endforeach()
         set(dispatcher "${CMAKE_CURRENT_BINARY_DIR}/test_bundles/${bundle}.cpp")
+        set(test_output "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_output.hpp")
+        set(program ENTRY maicord_test_bundle_entry SOURCES "${dispatcher}" ${SOURCES} LIBS ${LIBS} INCLUDES ${INCLUDES})
+        maicord_test_start(program)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             # The same dispatcher over C strings and the Linux runtime.
             string(REPLACE "{L\"" "{\"" table "${table}")
             configure_file("${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_bundle_linux.cpp.in" "${dispatcher}" @ONLY)
-            maicord_program(${bundle} ENTRY maicord_test_bundle_entry SOURCES "${dispatcher}" ${SOURCES}
-                LIBS ${LIBS} INCLUDES ${INCLUDES}
+            maicord_program(${bundle} ${program}
                 OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp" -Wno-c23-extensions)
             continue()
         endif()
         file(CONFIGURE OUTPUT "${dispatcher}" CONTENT [=[
 #include "maicord/core/win32_kernel.hpp"
+#include "@test_output@"
 
 extern "C" {
 @declarations@}
@@ -270,7 +297,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_test_bundle_entry() noexcept
                 ++b;
             }
             if (*a == *b)
-                ExitProcess(entry.run());
+                maicord::test_process_exit(entry.run());
         }
     }
     for (const Entry& entry : entries) {
@@ -282,11 +309,10 @@ extern "C" __declspec(noreturn) void WINAPI maicord_test_bundle_entry() noexcept
         DWORD written = 0;
         WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, used, &written, nullptr);
     }
-    ExitProcess(2);
+    maicord::test_process_exit(2);
 }
 ]=] @ONLY)
-        maicord_program(${bundle} ENTRY maicord_test_bundle_entry SOURCES "${dispatcher}" ${SOURCES}
-            LIBS ${LIBS} INCLUDES ${INCLUDES})
+        maicord_program(${bundle} ${program})
     endforeach()
 endfunction()
 

@@ -726,10 +726,10 @@ extern "C" __declspec(noreturn) void WINAPI maicord_plugin_binding_tests_entry()
     wchar_t base[MAX_PATH];
 #if defined(_WIN32)
     const DWORD count = GetEnvironmentVariableW(plugin_binding_tests::kChildVariable, base, MAX_PATH);
-    if (count && count < MAX_PATH) ExitProcess(plugin_binding_tests::run_crash_child(base));
+    if (count && count < MAX_PATH) maicord::test_process_exit(plugin_binding_tests::run_crash_child(base));
 #else
-    if (plugin_binding_tests::take_child_note(base)) ExitProcess(plugin_binding_tests::run_crash_child(base));
+    if (plugin_binding_tests::take_child_note(base)) maicord::test_process_exit(plugin_binding_tests::run_crash_child(base));
 #endif
     plugin_binding_tests::run();
-    ExitProcess(plugin_binding_tests::failures ? 1 : 0);
+    maicord::test_process_exit(plugin_binding_tests::failures ? 1 : 0);
 }

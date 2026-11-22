@@ -811,8 +811,8 @@ extern "C" __declspec(noreturn) void WINAPI maicord_application_caption_tabs_ent
     caption_tabs_test::ui = static_cast<app_detail::AccountUiRuntime*>(
         VirtualAlloc(nullptr, sizeof(app_detail::AccountUiRuntime), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     if (!caption_tabs_test::ui)
-        ExitProcess(1);
+        maicord::test_process_exit(1);
     caption_tabs_test::run();
     VirtualFree(caption_tabs_test::ui, 0, MEM_RELEASE);
-    ExitProcess(caption_tabs_test::failures ? 1 : 0);
+    maicord::test_process_exit(caption_tabs_test::failures ? 1 : 0);
 }

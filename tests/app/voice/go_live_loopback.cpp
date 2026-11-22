@@ -561,14 +561,14 @@ extern "C" __declspec(noreturn) void WINAPI maicord_go_live_loopback_entry() noe
     };
     g = static_cast<World*>(pages_allocate(sizeof(World)));
     if (!g)
-        ExitProcess(1);
+        maicord::test_process_exit(1);
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
     constexpr D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, levels, 2,
                                  D3D11_SDK_VERSION, &device, nullptr, &context))) {
         test_write_text("go live loopback: no hardware D3D11 video device; skipped\n");
-        ExitProcess(77);
+        maicord::test_process_exit(77);
     }
     ID3D11Multithread* multithread = nullptr;
     if (SUCCEEDED(context->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&multithread)))) {

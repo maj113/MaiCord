@@ -58,5 +58,5 @@ void transport() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_account_notification_settings_test_entry() noexcept {
     maicord::rest_install_capture(maicord::notification_settings_account_test::capture);
     maicord::notification_settings_account_test::transport();
-    ExitProcess(maicord::notification_settings_account_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::notification_settings_account_test::failures ? 1 : 0);
 }

@@ -8,6 +8,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "../support/ogg_page_fixture.hpp"
 #include "../support/account_video_session_probe.hpp"
+#include "../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -428,5 +429,5 @@ bool run_audio_suite(Probe& p) noexcept {
 } // namespace
 } // namespace maicord
 extern "C" __declspec(noreturn) void WINAPI maicord_account_video_session_probe_entry() noexcept {
-    ExitProcess(maicord::option(L"--audio") && maicord::run_audio_suite(maicord::g_probe) ? 0 : 1);
+    maicord::test_process_exit(maicord::option(L"--audio") && maicord::run_audio_suite(maicord::g_probe) ? 0 : 1);
 }

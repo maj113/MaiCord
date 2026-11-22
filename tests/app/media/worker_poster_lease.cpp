@@ -8,6 +8,7 @@
 #include "maicord/sys/d3d11.hpp"
 #include "maicord/sys/crt.hpp"
 #include "../../support/released_memory.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord { namespace {
 u64 deadline{};
@@ -102,7 +103,7 @@ struct Harness {
         if (!worker) return;
         if (worker->initialized) {
             if (fake.event) SetEvent(fake.event);
-            if (!account_media_worker_stop(worker, remaining())) ExitProcess(2);
+            if (!account_media_worker_stop(worker, remaining())) maicord::test_process_exit(2);
         }
         VirtualFree(worker, 0, MEM_RELEASE);
     }
@@ -294,16 +295,16 @@ bool run() noexcept {
     return true;
 }
 DWORD WINAPI watchdog(void* stopped) noexcept {
-    if (WaitForSingleObject(static_cast<HANDLE>(stopped), 9'000) != WAIT_OBJECT_0) ExitProcess(2);
+    if (WaitForSingleObject(static_cast<HANDLE>(stopped), 9'000) != WAIT_OBJECT_0) maicord::test_process_exit(2);
     return 0;
 }
 }}
 extern "C" void maicord_media_worker_poster_lease_entry() {
     HANDLE stopped = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     HANDLE watcher = stopped ? CreateThread(nullptr, 0, maicord::watchdog, stopped, 0, nullptr) : nullptr;
-    if (!watcher) ExitProcess(2);
+    if (!watcher) maicord::test_process_exit(2);
     const bool ok = maicord::run(); SetEvent(stopped);
     // The watchdog ends at once on `stopped`, or ends the process at its own bound.
     const bool joined = WaitForSingleObject(watcher, INFINITE) == WAIT_OBJECT_0;
-    CloseHandle(watcher); CloseHandle(stopped); ExitProcess(ok && joined ? 0 : 1);
+    CloseHandle(watcher); CloseHandle(stopped); maicord::test_process_exit(ok && joined ? 0 : 1);
 }

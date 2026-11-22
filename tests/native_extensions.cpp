@@ -262,7 +262,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_native_extensions_entry() no
     u32 shard = 0, count = 1;
     check(read_shard(GetCommandLineW(), &shard, &count),
           "native extensions: valid fixture shard command");
-    if (failures) ExitProcess(1);
+    if (failures) maicord::test_process_exit(1);
     u32 executed = 0;
     for (u32 index = 0; index < kExtensionFixtureCount; ++index) {
         if (count != 1 && fixture_shard(index) != shard) continue;
@@ -278,5 +278,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_native_extensions_entry() no
     test_write_text("/");
     test_write_u64(kExtensionFixtureCount);
     test_write_line("");
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

@@ -28,15 +28,6 @@ inline bool test_write_bytes(const void* data, u32 bytes) noexcept {
 #endif
 }
 
-// Ends the process with a status.
-[[noreturn]] inline void test_process_exit(u32 status) noexcept {
-#if defined(_WIN32)
-    ExitProcess(status);
-#else
-    sys_exit_group(static_cast<int>(status));
-#endif
-}
-
 // Writes text to standard output without a newline.
 inline void test_write_text(const char* text) noexcept {
     test_write_bytes(text, c_string_length(text));
@@ -81,6 +72,49 @@ inline void test_write_metric(const char* label, u64 value) noexcept {
         line[used++] = digits[--count];
     line[used++] = '\n';
     test_write_bytes(line, used);
+}
+
+// The main-thread stack of a test. tests/support/test_start.cpp, the entry of every test executable, fills
+// kTestStackFillBytes of it with kTestStackFill below g_test_stack_top before the test runs: the budget and 64 KB
+// more, so that a test over the budget shows by how much, up to that. Every page of the fill is committed.
+// g_test_stack_top is zero in a process that did not start there.
+inline constexpr u64 kTestStackFill = 0xA5C35A3CA5C35A3Cull;
+inline constexpr usize kTestStackFillBytes = 320 * 1024;
+// A test that uses more of its main thread's stack fails: the rest of the 1 MB Windows stack is for the system code
+// that runs on the same thread (WARP compiles shaders there).
+inline constexpr usize kTestStackBudgetBytes = 256 * 1024;
+inline usize g_test_stack_top;
+
+// The bytes of the main-thread stack the test used below g_test_stack_top: down to the lowest word that no longer
+// holds the fill. kTestStackFillBytes when the test used all of the filled part or more; zero when the process did
+// not start in test_start.cpp.
+inline usize test_stack_used_bytes() noexcept {
+    if (!g_test_stack_top)
+        return 0;
+    const volatile u64* word = reinterpret_cast<const volatile u64*>(g_test_stack_top - kTestStackFillBytes);
+    const volatile u64* const top = reinterpret_cast<const volatile u64*>(g_test_stack_top);
+    while (word != top && *word == kTestStackFill)
+        ++word;
+    return g_test_stack_top - reinterpret_cast<usize>(word);
+}
+
+// Ends the process with a status. A test executable first writes "stack_peak_kib=<n>", the main-thread stack the
+// test used, and ends a passed or skipped test that used more than kTestStackBudgetBytes with status 1.
+[[noreturn]] inline void test_process_exit(u32 status) noexcept {
+    if (g_test_stack_top) {
+        const usize used = test_stack_used_bytes();
+        test_write_metric("stack_peak_kib=", (used + 1023) / 1024);
+        if (used > kTestStackBudgetBytes) {
+            test_write_line("FAIL main-thread stack over the 256 KiB budget of a test");
+            if (status == 0 || status == 77)
+                status = 1;
+        }
+    }
+#if defined(_WIN32)
+    ExitProcess(status);
+#else
+    sys_exit_group(static_cast<int>(status));
+#endif
 }
 
 // Counts a failed expectation and reports its label.

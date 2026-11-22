@@ -14,6 +14,7 @@
 #define clock_monotonic_milliseconds forum_fixture_now
 #include "../../../../src/app/media/upload_lane.cpp"
 #include "../../../../src/app/chat/threads/forum_attachments.cpp"
+#include "../../../support/test_output.hpp"
 #undef clock_monotonic_milliseconds
 namespace maicord::app_detail {
 u64 fixture_limit = 1024;
@@ -294,5 +295,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_application_forum_attachment
         if (!mode[matched])
             maicord_forum_post_mode_entry();
     }
-    maicord::forum_media_test::run(); ExitProcess(maicord::forum_test::failures ? 1 : 0);
+    maicord::forum_media_test::run(); maicord::test_process_exit(maicord::forum_test::failures ? 1 : 0);
 }

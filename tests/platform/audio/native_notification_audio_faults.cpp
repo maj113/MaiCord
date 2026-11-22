@@ -392,5 +392,5 @@ void check(bool passed,const char* message) noexcept { test_check(&failures,pass
 }
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_notification_audio_faults_tests_entry() noexcept {
-    maicord::test_native_notification_audio_faults(maicord::notification_audio_faults_entry::check);ExitProcess(maicord::notification_audio_faults_entry::failures?1:0);
+    maicord::test_native_notification_audio_faults(maicord::notification_audio_faults_entry::check);maicord::test_process_exit(maicord::notification_audio_faults_entry::failures?1:0);
 }

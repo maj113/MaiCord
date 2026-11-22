@@ -260,5 +260,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_received_attachment_open_tes
     constexpr char pass[] = "PASS received attachment open\n", fail[] = "FAIL received attachment open\n";
     DWORD written{};
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), failed ? fail : pass, sizeof(pass) - 1, &written, nullptr);
-    ExitProcess(failed ? 1 : 0);
+    maicord::test_process_exit(failed ? 1 : 0);
 }

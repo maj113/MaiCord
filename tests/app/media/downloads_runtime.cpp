@@ -1464,5 +1464,5 @@ bool application_image_viewer_item_page_source(u64 message_id, u32 revision, boo
 } // namespace maicord
 extern "C" __declspec(noreturn) void WINAPI maicord_application_downloads_runtime_entry() noexcept {
     maicord::downloads_runtime_test::run();
-    ExitProcess(maicord::downloads_runtime_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::downloads_runtime_test::failures ? 1 : 0);
 }

@@ -224,6 +224,6 @@ void run() noexcept {
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_phone_recovery_coordinator_entry() noexcept {
     maicord::phone_coordinator_test::run();
-    ExitProcess(maicord::phone_coordinator_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::phone_coordinator_test::failures ? 1 : 0);
 }
 

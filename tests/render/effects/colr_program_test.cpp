@@ -3,6 +3,7 @@
 #include "colr_program_equal.hpp"
 #include "../../../src/render/effects/colr_segment_bounds.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -556,5 +557,5 @@ bool colr_source_tests() noexcept;
 } // namespace maicord
 
 extern "C" __declspec(noreturn) void WINAPI maicord_colr_program_tests_entry() noexcept {
-    ExitProcess(!maicord::colr_program_tests() ? 1u : !maicord::colr_source_tests() ? 2u : 0u);
+    maicord::test_process_exit(!maicord::colr_program_tests() ? 1u : !maicord::colr_source_tests() ? 2u : 0u);
 }

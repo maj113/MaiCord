@@ -722,5 +722,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_navigation_gaps_entry() noexcept {
     maicord::navigation_gaps_test::run();
-    ExitProcess(maicord::navigation_gaps_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::navigation_gaps_test::failures ? 1 : 0);
 }

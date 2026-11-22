@@ -13,6 +13,7 @@
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_user.hpp"
+#include "../../support/test_output.hpp"
 namespace maicord {namespace {
 #include "../../generated/devanagari_plan_fixture.inc"
 #include "../../generated/devanagari_input_fixture.inc"
@@ -246,4 +247,4 @@ bool run() noexcept {
     return failed(__LINE__);
 }
 }}
-extern "C" __declspec(noreturn) void WINAPI maicord_devanagari_plan_entry() noexcept {ExitProcess(maicord::run()?0u:1u);}
+extern "C" __declspec(noreturn) void WINAPI maicord_devanagari_plan_entry() noexcept {maicord::test_process_exit(maicord::run()?0u:1u);}

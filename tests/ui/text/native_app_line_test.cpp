@@ -14,6 +14,7 @@
 // recorded reference reports so and exits 77.
 #include "native_app_line_test.hpp"
 #include "maicord/text/fonts/family.hpp"
+#include "../../support/test_output.hpp"
 namespace maicord::native_app_line {namespace {
 bool input_validation() noexcept {
     AppSystem fresh{};
@@ -517,5 +518,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_native_app_line_entry() noex
     shaped_text_reset(&native_output.text);shaped_text_reset(&second_output.text);reference_release_sessions();const bool retained=draw_retained_release();
     text_system_release(&owner);arena_release(&draw_scratch);
     print("cases=");number(cases);print(" native_cases=");number(native_cases);print(" simulated_cases=");number(simulated_cases);print(" checks=");number(checks);print(ok?" PASS native app lines\n":" FAIL native app lines\n");
-    const maicord::u32 status=reference_end(ok&&retained&&print_ok);ExitProcess(status);
+    const maicord::u32 status=reference_end(ok&&retained&&print_ok);maicord::test_process_exit(status);
 }

@@ -5,6 +5,7 @@
 #include "maicord/render/text/edit_layout.hpp"
 
 #include "maicord/sys/tsf.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -387,5 +388,5 @@ bool run() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_native_text_store_entry() noexcept {
     const bool valid = maicord::run();
     maicord::flush();
-    ExitProcess(valid && maicord::output_ok ? 0 : 1);
+    maicord::test_process_exit(valid && maicord::output_ok ? 0 : 1);
 }

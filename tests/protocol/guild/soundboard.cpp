@@ -577,5 +577,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_soundboard_entry() noexcept 
     constexpr char fail[] = "FAIL soundboard\n";
     DWORD written = 0;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), failures ? fail : pass, sizeof(pass) - 1, &written, nullptr);
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

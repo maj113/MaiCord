@@ -768,5 +768,5 @@ void check(bool passed, const char* message) noexcept { test_check(&failures, pa
 
 extern "C" __declspec(noreturn) void WINAPI maicord_packages_tests_entry() noexcept {
     maicord::test_packages(maicord::packages_entry::check);
-    ExitProcess(maicord::packages_entry::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::packages_entry::failures ? 1 : 0);
 }

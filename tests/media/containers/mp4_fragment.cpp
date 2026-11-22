@@ -1285,5 +1285,5 @@ void run() noexcept {
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_mp4_fragment_entry() noexcept {
     maicord::run(); maicord::empty_roll_tests(); maicord::multiplexed_fragment_tests(); maicord::track_tests(); maicord::source_tests(); maicord::media_segment_tests(); maicord::multipart_segment_tests(); maicord::segment_store_tests(); maicord::live_segment_tests(); maicord::live_audio_tests(); maicord::live_fetch_tests(); maicord::live_alignment_tests(); maicord::segmented_fetch_tests(); maicord::segmented_fetch_tests(true); maicord::segmented_fetch_tests(true, true); maicord::audio_tests();
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }

@@ -781,5 +781,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_plugin_surfaces_tests_entry() noexcept {
     maicord::plugin_surfaces_tests::run();
-    ExitProcess(maicord::plugin_surfaces_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::plugin_surfaces_tests::failures ? 1 : 0);
 }

@@ -101,5 +101,5 @@ void transport() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_account_private_channel_test_entry() noexcept {
     maicord::rest_install_capture(maicord::private_channel_account_test::capture);
     maicord::private_channel_account_test::transport();
-    ExitProcess(maicord::private_channel_account_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::private_channel_account_test::failures ? 1 : 0);
 }

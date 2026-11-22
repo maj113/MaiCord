@@ -290,5 +290,5 @@ void run() noexcept {
 
 extern "C" void maicord_media_worker_lanes_entry() {
     maicord::run();
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }

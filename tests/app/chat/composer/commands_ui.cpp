@@ -1057,6 +1057,6 @@ extern "C" void maicord_command_ui_tests_entry() noexcept {
     maicord::app_detail::test_custom_status_retry(maicord::check);
     maicord::app_detail::test_notification_retry(maicord::check);
     maicord::app_detail::test_community_retry(maicord::check);
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }
 

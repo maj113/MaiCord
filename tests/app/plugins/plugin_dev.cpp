@@ -12,6 +12,7 @@
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord::plugin_dev_tests {
 using namespace app_detail;
@@ -403,5 +404,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_plugin_dev_tests_entry() noexcept {
     maicord::plugin_dev_tests::run();
-    ExitProcess(maicord::plugin_dev_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::plugin_dev_tests::failures ? 1 : 0);
 }

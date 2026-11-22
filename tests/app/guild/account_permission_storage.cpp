@@ -142,5 +142,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_account_permission_storage_entry() noexcept {
     maicord::account_permission_storage_test::run();
-    ExitProcess(maicord::account_permission_storage_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::account_permission_storage_test::failures ? 1 : 0);
 }

@@ -6,6 +6,7 @@
 #include "maicord/core/time.hpp"
 #include "maicord/sdk/maicord_plugin.h"
 #include "catalog_fixture.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord::catalog_index_tests {
 using namespace catalog_fixture;
@@ -406,5 +407,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_catalog_index_tests_entry() noexcept {
     maicord::catalog_index_tests::run();
-    ExitProcess(maicord::catalog_index_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::catalog_index_tests::failures ? 1 : 0);
 }

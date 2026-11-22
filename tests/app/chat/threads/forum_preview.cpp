@@ -282,5 +282,5 @@ ForumPostScene* application_forum_form_scene() noexcept {
 } // namespace maicord::app_detail
 extern "C" __declspec(noreturn) void WINAPI maicord_application_forum_preview_entry() noexcept {
     maicord::forum_preview_test::run();
-    ExitProcess(maicord::forum_preview_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::forum_preview_test::failures ? 1 : 0);
 }

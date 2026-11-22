@@ -517,7 +517,7 @@ Application g_app{};
 extern "C" void maicord_application_search_navigation_runtime_entry() noexcept {
     using namespace maicord; using namespace app_detail;
     g_app.account_ui=static_cast<AccountUiRuntime*>(VirtualAlloc(nullptr,sizeof(AccountUiRuntime),MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE));
-    if (!g_app.account_ui) ExitProcess(1);
+    if (!g_app.account_ui) maicord::test_process_exit(1);
     g_app.account.instance=&search_navigation_test::accepted_source;
     g_app.account.status.running=true; g_app.account.status.profile_id=5; g_app.plugin_account_scope_serial=3;
     g_account_fake.channel_overview=search_navigation_test::fetch;
@@ -526,5 +526,5 @@ extern "C" void maicord_application_search_navigation_runtime_entry() noexcept {
     search_navigation_test::tests();
     search_navigation_test::timeline_tests();
     application_message_navigation_release(); VirtualFree(g_app.account_ui,0,MEM_RELEASE);
-    ExitProcess(search_navigation_test::failures?1:0);
+    maicord::test_process_exit(search_navigation_test::failures?1:0);
 }

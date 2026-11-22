@@ -214,7 +214,7 @@ DWORD WINAPI settings_page_watchdog(void* finished) noexcept {
     constexpr char message[] = "FAIL settings pages: opening the catalog pages hung for 5 s\n";
     DWORD written = 0;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), message, sizeof(message) - 1, &written, nullptr);
-    ExitProcess(3);
+    maicord::test_process_exit(3);
 }
 void test_every_settings_page() noexcept {
     auto* pages = application_settings_pages();

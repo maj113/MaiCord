@@ -170,5 +170,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_update_changelog_tests_entry
         p256_release(&g->stranger);
         kdf_sha256_release(&g->workspace);
     }
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

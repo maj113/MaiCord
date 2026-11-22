@@ -28,6 +28,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/ui/chat/messages/scene.hpp"
 #include "../../support/test_user_bank.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord {
 namespace layout_consistency_test {
@@ -617,5 +618,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_layout_consistency_tests_entry() noexcept {
     maicord::layout_consistency_test::run();
-    ExitProcess(maicord::layout_consistency_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::layout_consistency_test::failures ? 1 : 0);
 }

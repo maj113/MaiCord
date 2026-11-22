@@ -773,5 +773,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_presence_wave_entry() noexce
     idle();
     opcode3();
     requests();
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

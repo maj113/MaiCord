@@ -605,5 +605,5 @@ void run() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_plugin_ui_tests_entry() noexcept {
     using namespace maicord;
     plugin_ui_tests::run();
-    ExitProcess(plugin_ui_tests::failures ? 1 : 0);
+    maicord::test_process_exit(plugin_ui_tests::failures ? 1 : 0);
 }

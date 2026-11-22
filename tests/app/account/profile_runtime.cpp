@@ -960,5 +960,5 @@ bool application_settings_active() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_profile_runtime_entry() noexcept {
     maicord::profile_runtime_test::run();
-    ExitProcess(maicord::profile_runtime_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::profile_runtime_test::failures ? 1 : 0);
 }

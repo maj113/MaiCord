@@ -745,5 +745,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_youtube_resolver_entry() noe
     maicord::check(maicord::soundcloud_player_tests(), "SoundCloud identity-bound native resolution");
     maicord::live_resolver_test();
     maicord::scanner(); maicord::headers(); maicord::resolver(); maicord::music_kind(); maicord::sound_only_source(); maicord::steam_resolver_test(); maicord::vod_resolver_test(); maicord::resident_selection(); maicord::paired_ranges();
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }

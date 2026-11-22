@@ -268,5 +268,5 @@ void standalone_check(bool value, const char* label) noexcept {
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_guild_channel_uniqueness_entry() noexcept {
     maicord::test_guild_channel_uniqueness(maicord::standalone_check);
-    ExitProcess(maicord::uniqueness_failures ? 1 : 0);
+    maicord::test_process_exit(maicord::uniqueness_failures ? 1 : 0);
 }

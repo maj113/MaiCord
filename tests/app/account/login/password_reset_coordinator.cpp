@@ -248,5 +248,5 @@ void run() noexcept {
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_password_reset_coordinator_entry() noexcept {
     maicord::reset_coordinator_test::run();
-    ExitProcess(maicord::reset_coordinator_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::reset_coordinator_test::failures ? 1 : 0);
 }

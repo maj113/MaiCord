@@ -986,5 +986,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_profile_activity_entry() noexcept {
     maicord::profile_activity_test::run();
-    ExitProcess(maicord::profile_activity_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::profile_activity_test::failures ? 1 : 0);
 }

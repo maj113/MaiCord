@@ -1041,5 +1041,5 @@ bool application_downloads_begin_search(const ApplicationSearchSourceTicket& tic
 
 extern "C" __declspec(noreturn) void WINAPI maicord_application_image_viewer_runtime_entry() noexcept {
     maicord::image_viewer_runtime_test::run();
-    ExitProcess(maicord::image_viewer_runtime_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::image_viewer_runtime_test::failures ? 1 : 0);
 }

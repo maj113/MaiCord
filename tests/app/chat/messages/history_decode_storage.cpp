@@ -878,5 +878,5 @@ void application_message_forward_completion(const MessageSendCompletion&) noexce
 
 extern "C" __declspec(noreturn) void WINAPI maicord_history_decode_storage_entry() noexcept {
     maicord::history_decode_storage_test::run();
-    ExitProcess(maicord::history_decode_storage_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::history_decode_storage_test::failures ? 1 : 0);
 }

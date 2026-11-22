@@ -9,6 +9,7 @@
 #include "maicord/render/text/glyph_atlas_gpu.hpp"
 #include "d3d_harness.hpp"
 #include "glyph_scene.hpp"
+#include "../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -188,5 +189,5 @@ bool run() noexcept {
 } // namespace maicord
 
 extern "C" void maicord_gpu_glyphs_windows_entry() {
-    ExitProcess(maicord::run() ? 0 : 1);
+    maicord::test_process_exit(maicord::run() ? 0 : 1);
 }

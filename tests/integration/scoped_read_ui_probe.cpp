@@ -38,6 +38,7 @@
 #include "maicord/platform/window/key.hpp"
 #include "maicord/sys/d3d11.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_output.hpp"
 
 namespace maicord::app_detail {
 constinit Application g_app{};
@@ -1368,7 +1369,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_scoped_read_ui_probe_entry()
     wchar_t enabled[4]{};
     if (GetEnvironmentVariableW(L"MAICORD_UI_SCOPED_READ_PROBE", enabled, 4) != 1 || enabled[0] != L'1') {
         maicord::scoped_read_native::fail_at(__LINE__, 90);
-        ExitProcess(2);
+        maicord::test_process_exit(2);
     }
-    ExitProcess(maicord::scoped_read_ui_probe() ? 0 : 1);
+    maicord::test_process_exit(maicord::scoped_read_ui_probe() ? 0 : 1);
 }

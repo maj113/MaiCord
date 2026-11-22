@@ -1,5 +1,6 @@
 #include "maicord/media/image/regional_flag_art.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord { namespace {
 void print(const char* value) noexcept {u32 n=0;while(value[n])++n;DWORD written=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),value,n,&written,nullptr);}
@@ -60,5 +61,5 @@ bool run() noexcept {
 }
 }}
 extern "C" __declspec(noreturn) void WINAPI maicord_regional_flag_art_test_entry() noexcept {
-    ExitProcess(maicord::run()?0:1);
+    maicord::test_process_exit(maicord::run()?0:1);
 }

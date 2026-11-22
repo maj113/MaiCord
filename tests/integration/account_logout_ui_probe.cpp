@@ -37,6 +37,7 @@
 #include "maicord/sys/d3d11.hpp"
 #include "maicord/app/gateway/client.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_output.hpp"
 
 namespace maicord::app_detail {
 constinit Application g_app{};
@@ -1096,6 +1097,6 @@ bool account_logout_ui_probe() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_account_logout_ui_probe_entry() noexcept {
     wchar_t enabled[4]{};
     if (GetEnvironmentVariableW(L"MAICORD_UI_ACCOUNT_LOGOUT_PROBE", enabled, 4) != 1 || enabled[0] != L'1')
-        ExitProcess(2);
-    ExitProcess(maicord::account_logout_ui_probe() ? 0 : 1);
+        maicord::test_process_exit(2);
+    maicord::test_process_exit(maicord::account_logout_ui_probe() ? 0 : 1);
 }

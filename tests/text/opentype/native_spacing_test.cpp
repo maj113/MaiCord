@@ -5,6 +5,7 @@
 // without an advancing glyph (a zero-width control or a lone mark) has no extent to space and is left alone.
 #include "maicord/text/opentype/gpos_execute.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 namespace maicord {namespace {
 bool output_ok=true;
 void print(Utf8View text) noexcept {DWORD written=0;output_ok=output_ok&&WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text.data,text.bytes,&written,nullptr)&&written==text.bytes;}
@@ -50,4 +51,4 @@ int run() noexcept {
     field(utf8_literal("],\"cases\":"),cases);field(utf8_literal(",\"failed\":"),failed);print(utf8_literal("}\n"));return output_ok&&!failed?0:1;
 }
 }}
-extern "C" void maicord_native_spacing_entry(){ExitProcess(static_cast<UINT>(maicord::run()));}
+extern "C" void maicord_native_spacing_entry(){maicord::test_process_exit(static_cast<UINT>(maicord::run()));}

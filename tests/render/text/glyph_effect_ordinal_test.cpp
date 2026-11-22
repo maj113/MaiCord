@@ -53,4 +53,4 @@ bool run() noexcept {
     test_write_text("checks=");test_write_u64(checks);test_write_text("\nPASS glyph effect ordinals\n");return true;
 }
 }}
-extern "C" void maicord_glyph_effect_entry(){ExitProcess(maicord::run()?0:1);}
+extern "C" void maicord_glyph_effect_entry(){maicord::test_process_exit(maicord::run()?0:1);}

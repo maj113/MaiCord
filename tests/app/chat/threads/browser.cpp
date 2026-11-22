@@ -693,5 +693,5 @@ bool application_navigate_known_message(u64 id, u64) noexcept {
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_application_thread_browser_entry() noexcept {
     maicord::thread_browser_test::run();
-    ExitProcess(maicord::thread_browser_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::thread_browser_test::failures ? 1 : 0);
 }

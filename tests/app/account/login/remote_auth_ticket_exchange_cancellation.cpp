@@ -334,5 +334,5 @@ void run() noexcept {
 } // namespace maicord::remote_auth_cancellation_test
 extern "C" __declspec(noreturn) void WINAPI maicord_remote_auth_cancellation_entry() noexcept {
     maicord::remote_auth_cancellation_test::run();
-    ExitProcess(maicord::remote_auth_cancellation_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::remote_auth_cancellation_test::failures ? 1 : 0);
 }

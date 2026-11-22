@@ -177,5 +177,5 @@ void transport() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_account_forum_post_test_entry() noexcept {
     maicord::rest_install_capture(maicord::forum_account_test::capture);
     maicord::forum_account_test::transport();
-    ExitProcess(maicord::forum_account_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::forum_account_test::failures ? 1 : 0);
 }

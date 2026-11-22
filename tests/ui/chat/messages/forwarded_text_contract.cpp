@@ -125,5 +125,5 @@ void run() noexcept {
 }
 }}
 extern "C" __declspec(noreturn) void WINAPI maicord_forwarded_text_contract_entry() noexcept {
-    maicord::run(); ExitProcess(maicord::failures ? 1 : 0);
+    maicord::run(); maicord::test_process_exit(maicord::failures ? 1 : 0);
 }

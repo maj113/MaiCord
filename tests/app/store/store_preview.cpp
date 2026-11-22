@@ -69,5 +69,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_store_preview_entry() noexce
     constexpr char pass[] = "PASS store preview\n";
     constexpr char fail[] = "FAIL store preview\n";
     maicord::test_write_text(failures ? fail : pass);
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

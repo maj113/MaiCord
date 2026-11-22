@@ -901,5 +901,5 @@ bool application_search_source_resolve(u64 id, u32 source_revision, bool snapsho
 } // namespace maicord
 extern "C" __declspec(noreturn) void WINAPI maicord_application_poll_entry() noexcept {
     maicord::poll_app_test::run();
-    ExitProcess(maicord::poll_app_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::poll_app_test::failures ? 1 : 0);
 }

@@ -1490,5 +1490,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_guild_community_entry() noexcept {
     maicord::guild_community_test::run();
-    ExitProcess(maicord::guild_community_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::guild_community_test::failures ? 1 : 0);
 }

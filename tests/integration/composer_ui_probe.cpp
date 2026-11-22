@@ -38,6 +38,7 @@
 #include "../../src/app/settings/user_settings.hpp"
 #include "../support/counted_text_measure.hpp"
 #include "maicord/ui/text/timestamp_format.hpp"
+#include "../support/test_output.hpp"
 
 namespace maicord::app_detail {
 constinit Application g_app{};
@@ -1786,5 +1787,5 @@ bool dismiss_popup() noexcept {
 }
 } // namespace maicord::app_detail
 extern "C" __declspec(noreturn) void WINAPI maicord_composer_ui_probe_entry() noexcept {
-    ExitProcess(maicord::composer_ui_probe() ? 0 : 1);
+    maicord::test_process_exit(maicord::composer_ui_probe() ? 0 : 1);
 }

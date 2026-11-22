@@ -207,5 +207,5 @@ void check(bool passed, const char* label) noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_password_reset_protocol_entry() noexcept {
     maicord::test_password_reset_protocol(maicord::password_reset_protocol_entry::check);
     maicord::test_write_text(maicord::password_reset_protocol_entry::failures ? "FAIL reset protocol\n" : "PASS reset protocol\n");
-    ExitProcess(maicord::password_reset_protocol_entry::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::password_reset_protocol_entry::failures ? 1 : 0);
 }

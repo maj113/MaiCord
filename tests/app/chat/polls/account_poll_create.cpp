@@ -89,5 +89,5 @@ void transport() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_account_poll_create_test_entry() noexcept {
     maicord::rest_install_capture(maicord::poll_create_account_test::capture);
     maicord::poll_create_account_test::transport();
-    ExitProcess(maicord::poll_create_account_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::poll_create_account_test::failures ? 1 : 0);
 }

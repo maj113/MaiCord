@@ -65,4 +65,4 @@ bool run() noexcept {
     return true;
 }
 }}
-extern "C" void maicord_shader_bytecode_probe_entry(){ExitProcess(maicord::run()?0:1);}
+extern "C" void maicord_shader_bytecode_probe_entry(){maicord::test_process_exit(maicord::run()?0:1);}

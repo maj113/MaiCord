@@ -706,5 +706,5 @@ bool application_settings_active() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_application_media_page_runtime_entry() noexcept {
     maicord::media_page_runtime_test::run();
-    ExitProcess(maicord::media_page_runtime_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::media_page_runtime_test::failures ? 1 : 0);
 }

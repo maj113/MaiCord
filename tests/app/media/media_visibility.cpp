@@ -1477,6 +1477,6 @@ void run_quick_switcher_avatar_test(ApplicationMediaPump& pump) noexcept {
 extern "C" void maicord_media_visibility_tests_entry() noexcept {
     maicord::run_query_diagnostics_test();
     maicord::run_visibility_test();
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }
 

@@ -44,5 +44,5 @@ extern "C" __declspec(noreturn) void WINAPI rectangle_geometry_entry() noexcept 
         const UiRect b{coordinate(), coordinate(), coordinate(), coordinate()};
         compare(a, b);
     }
-    ExitProcess(failures ? 1 : 0);
+    maicord::test_process_exit(failures ? 1 : 0);
 }

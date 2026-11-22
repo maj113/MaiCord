@@ -2,6 +2,7 @@
 #include "maicord/text/fonts/session.hpp"
 #include "maicord/text/layout/paragraph_hits.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 namespace maicord { namespace {
 void print(const char* text) noexcept { DWORD done=0; WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text,c_string_length(text),&done,nullptr); }
 #define CHECK(x) do { if (!(x)) { print("FAIL flag native geometry: " #x "\n"); return false; } } while (0)
@@ -72,4 +73,4 @@ bool run() noexcept {
     print("PASS flag native geometry: true RI/tag ranges, em cells, wrap, warm retention and code control\n");return true;
 }
 } }
-extern "C" void maicord_flag_native_geometry_entry(){ExitProcess(maicord::run()?0:1);}
+extern "C" void maicord_flag_native_geometry_entry(){maicord::test_process_exit(maicord::run()?0:1);}

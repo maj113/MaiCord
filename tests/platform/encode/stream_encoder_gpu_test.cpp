@@ -610,7 +610,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_stream_encoder_gpu_tests_ent
     using namespace maicord;
     g_unit_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!g_unit_event)
-        ExitProcess(1);
+        maicord::test_process_exit(1);
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
     constexpr D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
@@ -618,7 +618,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_stream_encoder_gpu_tests_ent
                                  D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2,
                                  D3D11_SDK_VERSION, &device, nullptr, &context))) {
         test_write_line("stream encoder gpu: no hardware D3D11 video device; skipped");
-        ExitProcess(0);
+        maicord::test_process_exit(0);
     }
     ID3D11Multithread* multithread = nullptr;
     if (SUCCEEDED(context->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&multithread)))) {

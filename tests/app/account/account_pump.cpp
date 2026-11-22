@@ -15,6 +15,7 @@
 #include "../../support/chat_state_lists.hpp"
 #include "maicord/model/guild/permission_bits.hpp"
 #include "maicord/app/voice/save_wait.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord::app_detail {
 
@@ -1293,6 +1294,6 @@ u64 renderer_media_next_trim_ms(const D3D11Renderer&) noexcept {
 
 } // namespace maicord
 extern "C" void maicord_account_pump_tests_entry() noexcept {
-    ExitProcess(maicord::app_detail::run_account_pump_tests() ? 1 : 0);
+    maicord::test_process_exit(maicord::app_detail::run_account_pump_tests() ? 1 : 0);
 }
 

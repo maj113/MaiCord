@@ -4,6 +4,7 @@
 #include "maicord/protocol/media/cdn_http.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 
 // Progressive MP4 playback: Range/206 parsing, sparse-source bookkeeping, moov
 // probing, pending reads, scheduling, signed-URL refresh, the resident memory
@@ -968,5 +969,5 @@ int run() noexcept {
 } // namespace maicord
 
 extern "C" __declspec(noreturn) void WINAPI maicord_progressive_video_tests_entry() noexcept {
-    ExitProcess(static_cast<UINT>(maicord::run()));
+    maicord::test_process_exit(static_cast<UINT>(maicord::run()));
 }

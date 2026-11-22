@@ -363,5 +363,5 @@ bool application_message_navigation_cancel() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_application_message_forward_runtime_entry() noexcept {
     maicord::forward_runtime_test::run();
-    ExitProcess(maicord::forward_runtime_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::forward_runtime_test::failures ? 1 : 0);
 }

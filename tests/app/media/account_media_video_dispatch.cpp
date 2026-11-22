@@ -4,6 +4,7 @@
 #include "../../../src/app/media/account_media_video_internal.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord {
 AccountVideoResult dispatch_fixture_initialize(AccountVideoSession*, Mp4Decoder*,
@@ -205,7 +206,7 @@ void finish(Fixture& fixture, void (*check)(bool, const char*) noexcept) noexcep
             check(false, "video dispatch: bounded cleanup joins the borrowed fixture owner");
             // The caller exits this test process; retain every borrowed owner
             // rather than freeing a live producer after a failed join.
-            ExitProcess(1);
+            maicord::test_process_exit(1);
         }
     }
     if (fixture.worker) {

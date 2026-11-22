@@ -648,5 +648,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_window_caption_tests_entry()
     maicord::hit_testing();
     maicord::layout_and_states();
     maicord::tabs_layout();
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }

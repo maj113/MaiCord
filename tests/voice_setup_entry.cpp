@@ -84,5 +84,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_voice_tests_entry() noexcept
 #define MAICORD_RUN_VOICE_TEST(name) maicord::name(maicord::check);
     MAICORD_VOICE_TESTS(MAICORD_RUN_VOICE_TEST)
 #undef MAICORD_RUN_VOICE_TEST
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }

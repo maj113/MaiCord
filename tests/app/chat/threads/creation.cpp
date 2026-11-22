@@ -360,5 +360,5 @@ bool application_navigate_known_message(u64 id, u64 message) noexcept {
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_application_thread_creation_entry() noexcept {
     maicord::creation_test::run();
-    ExitProcess(maicord::creation_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::creation_test::failures ? 1 : 0);
 }

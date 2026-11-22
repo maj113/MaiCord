@@ -214,5 +214,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_native_notifications_tests_e
     maicord::test_native_notifications(maicord::native_notifications_entry::check);
     maicord::test_toast_abi(maicord::native_notifications_entry::check);
     maicord::native_notifications_entry::check(maicord::probe_desktop_notifications(), "native notification XML, activation queue and lifetime probe");
-    ExitProcess(maicord::native_notifications_entry::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::native_notifications_entry::failures ? 1 : 0);
 }

@@ -28,6 +28,7 @@
 #include "../support/application_content_input_inactive.hpp"
 #include "../../src/app/chat/game_profile.hpp"
 #include "../support/counted_text_measure.hpp"
+#include "../support/test_output.hpp"
 
 namespace maicord::app_detail {
 constinit Application g_app{};
@@ -944,5 +945,5 @@ bool open_message_context_popup(u64, const UiRect&) noexcept {
 } // namespace maicord::app_detail
 
 extern "C" __declspec(noreturn) void WINAPI maicord_message_link_ui_probe_entry() noexcept {
-    ExitProcess(maicord::message_link_ui_probe() ? 0 : 1);
+    maicord::test_process_exit(maicord::message_link_ui_probe() ? 0 : 1);
 }

@@ -17,6 +17,7 @@
 #include "maicord/core/time.hpp"
 #include "../../support/released_memory.hpp"
 #include "../../support/test_user_bank.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord {
 namespace {
@@ -2362,7 +2363,7 @@ bool stop_media_worker_fixture(AccountMediaWorker* worker, const char* label) no
         return true;
     expect(false, label);
     // Live decode lanes still own this stack fixture when joining fails.
-    ExitProcess(1);
+    maicord::test_process_exit(1);
 }
 
 bool start_media_worker_fixture(AccountMediaWorker* worker, const char* label) noexcept {

@@ -29,5 +29,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_notification_audio_playback_
     ok = ok && status.accepted == 1 && status.completed == 1 && !status.failed && !status.canceled;
     const auto joined = notification_audio_release(&owner, 2000);
     if (joined.ok()) notification_sound_assets_release(&bank);
-    ExitProcess(ok && joined.ok() ? 0 : 1);
+    maicord::test_process_exit(ok && joined.ok() ? 0 : 1);
 }

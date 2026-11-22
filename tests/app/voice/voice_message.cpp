@@ -651,5 +651,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_voice_message_tests_entry() 
     maicord::test_gating();
     maicord::test_flow();
     maicord::test_module_flow();
-    ExitProcess(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::failures ? 1 : 0);
 }

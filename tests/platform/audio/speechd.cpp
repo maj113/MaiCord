@@ -258,7 +258,7 @@ void test_no_library() noexcept {
 [[noreturn]] void skip(const char* reason) noexcept {
     test_write_text("SKIP ");
     test_write_line(reason);
-    sys_exit_group(77);
+    test_process_exit(77);
 }
 
 void test_no_daemon() noexcept {

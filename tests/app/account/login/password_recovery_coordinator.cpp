@@ -313,5 +313,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_password_recovery_coordinator_entry() noexcept {
     maicord::recovery_coordinator_test::run();
-    ExitProcess(maicord::recovery_coordinator_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::recovery_coordinator_test::failures ? 1 : 0);
 }
