@@ -365,7 +365,7 @@ u8 emphasis_marker(const Parser& parser, u32* style, DelimiterKind* kind) noexce
     if (first == '`') {
         *style = run == 3 ? text_style_monospace | text_style_code_block : text_style_monospace;
         *kind = DelimiterKind::code;
-        return run == 3 ? 3 : 1;
+        return run;
     }
     if (first == '*') {
         *style = run == 3 ? text_style_bold | text_style_italic : run == 2 ? text_style_bold : text_style_italic;
@@ -380,6 +380,34 @@ u8 emphasis_marker(const Parser& parser, u32* style, DelimiterKind* kind) noexce
     *style = first == '~' ? text_style_strikethrough : text_style_spoiler;
     *kind = first == '~' ? DelimiterKind::emphasis : DelimiterKind::spoiler;
     return 2;
+}
+
+// The length of the backtick run that starts at `at`, or 0 when `at` holds no
+// backtick or a backtick comes before it.
+inline u32 backtick_run(Utf8View input, u32 at) noexcept {
+    if (input.data[at] != '`' || (at != 0 && input.data[at - 1] == '`'))
+        return 0;
+    u32 end = at + 1;
+    while (end < input.bytes && input.data[end] == '`')
+        ++end;
+    return end - at;
+}
+
+// The backticks that the run of `run` (1 or 2) at `open` opens inline code
+// with (/^(`+)([\s\S]*?[^`])\1(?!`)/, which tries the whole run, then a
+// shorter one): the code closes at the first later run of exactly as many
+// backticks after another character. 0 when no length closes.
+u8 code_span_opener(Utf8View input, u32 open, u8 run) noexcept {
+    for (u8 bytes = run; bytes != 0; --bytes) {
+        for (u32 at = open + bytes + 1; at < input.bytes; ++at) {
+            const u32 found = backtick_run(input, at);
+            if (found == bytes)
+                return bytes;
+            if (found)
+                at += found - 1;
+        }
+    }
+    return 0;
 }
 
 // Rules match: code, spoilers, ***, ** and __ may open before
@@ -625,17 +653,17 @@ MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
             have_flag = regional_flag_next(input, &flag_cursor, &flag);
         if (parser.depth != 0 && parser.delimiters[parser.depth - 1].kind == DelimiterKind::code) {
             const Delimiter& top = parser.delimiters[parser.depth - 1];
-            u32 style = 0;
-            DelimiterKind kind = DelimiterKind::emphasis;
-            const u8 marker = emphasis_marker(parser, &style, &kind);
-            if (kind == DelimiterKind::code && marker == top.marker_bytes &&
-                marker_can_close(parser, top)) {
+            const char value = parser.input.data[parser.input_offset];
+            // A fence closes at the next ```, inline code at the next run of
+            // exactly its backticks.
+            if (value == '`' && marker_can_close(parser, top) &&
+                (top.marker_bytes == 3 ? starts_with(parser, "```", 3)
+                                       : backtick_run(parser.input, parser.input_offset) == top.marker_bytes)) {
                 const Delimiter closed = parser.delimiters[--parser.depth];
                 close_delimiter(&parser, closed);
-                parser.input_offset += marker;
+                parser.input_offset += closed.marker_bytes;
                 continue;
             }
-            const char value = parser.input.data[parser.input_offset];
             if (!emit_byte(&parser, value)) {
                 return MessageMarkdownError::output_too_small;
             }
@@ -813,6 +841,8 @@ MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
                 marker = 0;
             }
         }
+        if (kind == DelimiterKind::code && marker < 3)
+            marker = code_span_opener(parser.input, parser.input_offset, marker);
         if (marker != 0) {
             if (parser.depth != 0) {
                 const Delimiter& top = parser.delimiters[parser.depth - 1];
@@ -824,7 +854,7 @@ MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
                     continue;
                 }
             }
-            if ((value == '_' && marker == 1) ||
+            if ((value == '_' && marker == 1) || (kind == DelimiterKind::code && marker < 3) ||
                 (marker_can_open(parser, marker, kind) && marker_occurs_later(parser, marker))) {
                 if (!push_delimiter(&parser, style, marker, kind)) {
                     return MessageMarkdownError::delimiter_capacity;

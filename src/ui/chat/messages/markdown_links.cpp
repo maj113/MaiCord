@@ -228,6 +228,23 @@ inline void strip_ansi_sgr(Parser* parser, u32 begin) noexcept {
     }
     parser->output_bytes = write;
 }
+
+// Inline code (the output from `begin` on, never empty) drops one space at
+// either end when a backtick lies past the spaces there (/^ (?= *`)|(` *) $/g).
+inline void trim_code_edges(Parser* parser, u32 begin) noexcept {
+    u32 after = begin + 1;
+    while (after < parser->output_bytes && parser->output[after] == ' ')
+        ++after;
+    if (parser->output[begin] == ' ' && after < parser->output_bytes && parser->output[after] == '`')
+        remove_output(parser, begin, 1);
+    u32 last = parser->output_bytes - 1;
+    if (parser->output[last] != ' ')
+        return;
+    while (last > begin && parser->output[last - 1] == ' ')
+        --last;
+    if (last > begin && parser->output[last - 1] == '`')
+        --parser->output_bytes;
+}
 } // namespace
 void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept {
     if (parser->output_mode != OutputMode::transformed) {
@@ -291,6 +308,8 @@ void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept {
         return;
     }
     remove_output(parser, delimiter.output_offset, delimiter.marker_bytes);
+    if (delimiter.kind == DelimiterKind::code && delimiter.marker_bytes < 3)
+        trim_code_edges(parser, delimiter.output_offset);
     u32 applied_style = delimiter.style;
     const u32 source_bytes = parser->input_offset + delimiter.marker_bytes - delimiter.input_offset;
     const bool reply_fence = delimiter.kind == DelimiterKind::code && delimiter.marker_bytes == 3 &&

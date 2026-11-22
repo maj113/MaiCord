@@ -180,6 +180,29 @@ void test_message_markdown() noexcept {
                spans[0].flags == (text_style_monospace | text_style_code_block),
            "message_markdown_fence_opens_on_its_own_line");
 
+    // Inline code (/^(`+)([\s\S]*?[^`])\1(?!`)/): a run of backticks closes at the next run of exactly as many, an
+    // opener without one is read as a shorter run, and one space next to a backtick at either end of the code goes.
+    struct CodeCase {
+        Utf8View source, text;
+        u32 code_offset, code_bytes;
+    };
+    const CodeCase code_cases[] = {
+        {utf8_literal("``a`b``"), utf8_literal("a`b"), 0, 3},
+        {utf8_literal("`` `x` ``"), utf8_literal("`x`"), 0, 3},
+        {utf8_literal("x ``a`` y"), utf8_literal("x a y"), 2, 1},
+        {utf8_literal("`a``b`"), utf8_literal("a``b"), 0, 4},
+        {utf8_literal("``a`"), utf8_literal("`a"), 0, 2},
+        {utf8_literal("`` a``"), utf8_literal(" a"), 0, 2},
+    };
+    bool code_runs = true;
+    for (const CodeCase& item : code_cases) {
+        result = parse(item.source);
+        code_runs = code_runs && markdown_text_equal(result, item.text) && result.span_count == 1 &&
+                    spans[0].byte_offset == item.code_offset && spans[0].byte_count == item.code_bytes &&
+                    spans[0].flags == text_style_monospace;
+    }
+    expect(code_runs, "message_markdown_inline_code_closes_at_a_run_of_the_same_length");
+
     result = parse(utf8_literal("- first\n  * nested\n1. ordered"));
     expect(markdown_text_equal(result, utf8_literal("  first\n    nested\n1. ordered")) &&
                (styles[0] & (text_style_list | text_style_list_bullet)) ==
