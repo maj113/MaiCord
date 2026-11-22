@@ -200,6 +200,11 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
         if (event.kind == GatewaySessionEventKind::need_input) {
             return PlaintextDrive::receive;
         }
+        // A heartbeat that a starved timer let fall more than 5 s behind goes with this frame.
+        if (runtime->outbound.count < kGatewayOutboundActionCapacity &&
+            gateway_lifecycle_frame_received(&runtime->session.lifecycle, now_ms).action ==
+                GatewayLifecycleAction::send_heartbeat)
+            gateway_outbound_enqueue(&runtime->outbound, GatewayLifecycleAction::send_heartbeat);
         if (event.kind == GatewaySessionEventKind::opened || event.kind == GatewaySessionEventKind::pong) {
             if (event.kind == GatewaySessionEventKind::opened) {
                 runtime->last_ack_ms = now_ms;

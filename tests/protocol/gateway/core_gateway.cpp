@@ -2923,6 +2923,29 @@ void test_gateway_runtime() noexcept {
     }
     expect(resume_zero, "gateway_resume_clear");
 
+    // HELLO's interval is held to 1 s .. 10 min.
+    {
+        GatewayLifecycle slow{}, fast{};
+        gateway_lifecycle_connected(&slow, false);
+        gateway_lifecycle_connected(&fast, false);
+        gateway_lifecycle_hello(&slow, GatewayHello{4'000'000'000u}, 0, 1'000);
+        gateway_lifecycle_hello(&fast, GatewayHello{1}, 0, 1'000);
+        expect(slow.heartbeat_interval_ms == 600'000 && fast.heartbeat_interval_ms == 1'000,
+               "gateway_hello_interval_is_clamped_to_one_second_through_ten_minutes");
+    }
+    // As the desktop client's _sendHeartbeatIfDue: a frame that arrives more than 5 s after a heartbeat fell due
+    // (the timer was starved) sends it at once and starts the next interval.
+    {
+        GatewayLifecycle starved{};
+        gateway_lifecycle_connected(&starved, false);
+        gateway_lifecycle_hello(&starved, GatewayHello{45'000}, 0, 1'000);
+        const GatewayLifecycleStep on_time = gateway_lifecycle_frame_received(&starved, 6'000);
+        const GatewayLifecycleStep late = gateway_lifecycle_frame_received(&starved, 6'001);
+        expect(on_time.action == GatewayLifecycleAction::none && late.action == GatewayLifecycleAction::send_heartbeat &&
+                   starved.awaiting_heartbeat_ack && starved.next_heartbeat_ms == 51'001 &&
+                   gateway_lifecycle_frame_received(&starved, 7'000).action == GatewayLifecycleAction::none,
+               "gateway_overdue_heartbeat_goes_with_the_next_frame");
+    }
     GatewayReconnectBackoff backoff{};
     const GatewayReconnectDelay first = gateway_reconnect_next(&backoff, 0);
     const GatewayReconnectDelay second = gateway_reconnect_next(&backoff, ~0u);

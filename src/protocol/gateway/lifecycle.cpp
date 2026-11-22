@@ -59,7 +59,10 @@ GatewayLifecycleStep gateway_lifecycle_hello(GatewayLifecycle* lifecycle, Gatewa
     if (lifecycle->phase != GatewayLifecyclePhase::awaiting_hello) {
         return invalid_state();
     }
-    lifecycle->heartbeat_interval_ms = hello.heartbeat_interval_ms;
+    // An interval outside 1 s to 10 min is the server's error; beat at the nearest bound.
+    const u32 interval = hello.heartbeat_interval_ms;
+    lifecycle->heartbeat_interval_ms = interval < 1'000u ? 1'000u : interval > 600'000u ? 600'000u : interval;
+    hello.heartbeat_interval_ms = lifecycle->heartbeat_interval_ms;
     const u64 jitter_ms = (static_cast<u64>(hello.heartbeat_interval_ms) * static_cast<u64>(jitter)) >> 32;
     lifecycle->next_heartbeat_ms = deadline_after(now_ms, jitter_ms);
     lifecycle->awaiting_heartbeat_ack = false;
@@ -74,6 +77,16 @@ GatewayLifecycleStep gateway_lifecycle_tick(GatewayLifecycle* lifecycle, u64 now
     }
     if (lifecycle->awaiting_heartbeat_ack) {
         return step(reconnect_action(lifecycle, lifecycle->resume_available));
+    }
+    lifecycle->awaiting_heartbeat_ack = true;
+    lifecycle->next_heartbeat_ms = deadline_after(now_ms, lifecycle->heartbeat_interval_ms);
+    return step(GatewayLifecycleAction::send_heartbeat);
+}
+
+GatewayLifecycleStep gateway_lifecycle_frame_received(GatewayLifecycle* lifecycle, u64 now_ms) noexcept {
+    if (!session_phase(*lifecycle) || lifecycle->heartbeat_interval_ms == 0 ||
+        now_ms <= deadline_after(lifecycle->next_heartbeat_ms, 5'000)) {
+        return step(GatewayLifecycleAction::none);
     }
     lifecycle->awaiting_heartbeat_ack = true;
     lifecycle->next_heartbeat_ms = deadline_after(now_ms, lifecycle->heartbeat_interval_ms);

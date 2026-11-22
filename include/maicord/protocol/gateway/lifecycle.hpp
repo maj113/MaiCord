@@ -70,6 +70,9 @@ GatewayLifecycleStep gateway_lifecycle_connected(GatewayLifecycle* lifecycle,
 GatewayLifecycleStep gateway_lifecycle_hello(GatewayLifecycle* lifecycle, GatewayHello hello, u32 jitter,
                                              u64 now_ms) noexcept;
 GatewayLifecycleStep gateway_lifecycle_tick(GatewayLifecycle* lifecycle, u64 now_ms) noexcept;
+// Any frame received: a heartbeat due more than 5 s ago (a starved timer) goes at once, as the desktop client's
+// _sendHeartbeatIfDue sends it after each message.
+GatewayLifecycleStep gateway_lifecycle_frame_received(GatewayLifecycle* lifecycle, u64 now_ms) noexcept;
 GatewayLifecycleStep gateway_lifecycle_heartbeat_requested(GatewayLifecycle* lifecycle) noexcept;
 GatewayLifecycleStep gateway_lifecycle_heartbeat_acknowledged(GatewayLifecycle* lifecycle) noexcept;
 GatewayLifecycleStep gateway_lifecycle_dispatch(GatewayLifecycle* lifecycle, u64 sequence) noexcept;
