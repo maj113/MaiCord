@@ -539,6 +539,8 @@ void test_controller() noexcept {
         return;
     u8 legacy_preferences[32]{'M', 'A', 'I', 'C', 'P', 'R', 'E', 'F', 2, 0, 0, 0, 32, 0, 0, 0, 0, 30};
     byte_store_le64(legacy_preferences + 24, hash64_bytes(kHash64Seed, legacy_preferences, 24));
+    // A file an earlier run left (the writer saves it hidden, which CREATE_ALWAYS refuses to replace) goes first.
+    DeleteFileW(cleanup.path);
     HANDLE legacy_file = CreateFileW(cleanup.path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                      FILE_ATTRIBUTE_TEMPORARY, nullptr);
     DWORD legacy_written = 0;
