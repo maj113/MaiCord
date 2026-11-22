@@ -15,6 +15,7 @@
 
 #include "maicord/sys/winsock.hpp"
 #include "../../support/released_memory.hpp"
+#include "maicord/app/account/user_account_coordinator.hpp"
 
 namespace maicord {
 namespace ready_probe {
@@ -1040,6 +1041,43 @@ void unsaved_presence(void (*check)(bool, const char*) noexcept) noexcept {
     launch_presence = 0;
 }
 
+// The user changes the password: the REST response hands the new token to the account (replace_credential), then the
+// old connection closes with 4004. The account keeps the session and restarts the Gateway, whose fresh IDENTIFY
+// sends the new token. Only a 4004 for the new token ends the session.
+void password_change_close(void (*check)(bool, const char*) noexcept) noexcept {
+    static GatewayUserRuntime user{};
+    static UserAccountCoordinator account;
+    reset_value(&account);
+    GatewayUserRuntime* const saved = runtime.user;
+    runtime.user = &user;
+    account.gateway.runtime = &runtime;
+    account.state.phase = UserAccountCoordinatorPhase::running;
+    constexpr u8 old_token[] = {'o', 'l', 'd', '.', 't'};
+    const bool held = secure_buffer_initialize(&runtime.credential, sizeof(old_token)).ok() &&
+                      secure_buffer_assign(&runtime.credential, {old_token, sizeof(old_token)}).ok();
+    constexpr Utf8View new_token = utf8_literal("new.token");
+    const bool replaced = user_account_coordinator_replace_credential(
+        &account, {reinterpret_cast<const u8*>(new_token.data), new_token.bytes});
+    // The worker stops on the old connection's 4004 (gateway_classify_close) and reports it.
+    account.gateway.close_code = 4004;
+    account.gateway.error = static_cast<LONG>(GatewayClientError::session);
+    account.gateway.phase = static_cast<LONG>(GatewayClientPhase::failed);
+    const UserAccountCoordinatorResult after = user_account_coordinator_pump(&account, 1'000);
+    // The restart takes the profile back from the stopped worker, which adopts the replacement first.
+    gateway_adopt_replacement_credential(&runtime);
+    const auto view = secure_buffer_view(runtime.credential);
+    const bool identifies_with_new = view.count == new_token.bytes && bytes_equal(view.data, new_token.data, view.count);
+    check(held && replaced && after.ok() && after.phase == UserAccountCoordinatorPhase::running &&
+              user_account_coordinator_gateway_restart_due(&account, 1'000) && identifies_with_new,
+          "a 4004 for the token a password change replaced restarts the Gateway with the new token, no sign-out");
+    SecureBuffer taken{};
+    gateway_client_take_refreshed_credential(&account.gateway, &taken);
+    secure_buffer_release(&taken);
+    secure_buffer_release(&runtime.credential);
+    account.gateway.runtime = nullptr;
+    runtime.user = saved;
+}
+
 // READY's auth_token (AUTH_TOKEN_REFRESH) becomes the worker's credential and waits once for the owner; an
 // unchanged or malformed one changes nothing.
 void token_refresh(void (*check)(bool, const char*) noexcept) noexcept {
@@ -1226,6 +1264,7 @@ void test_gateway_ready_users(void (*check)(bool, const char*) noexcept) noexcep
     ready_outputs(check);
     unsaved_presence(check);
     token_refresh(check);
+    password_change_close(check);
     auth_session_change(check);
     subscription_once(check);
     user_audio_through_worker(check);
