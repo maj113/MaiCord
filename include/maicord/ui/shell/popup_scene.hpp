@@ -252,6 +252,10 @@ struct PopupScene {
     // shows no keyboard focus ring for it once the pointer leaves.
     bool prefer_above : 1;
     bool pointer_selection : 1;
+    // Some menu row has a leading icon (labels keep the icon column) or a member avatar (glyph rows centre on the
+    // avatar column); set when the rows open, so a row's geometry does not scan the list.
+    bool icon_column : 1;
+    bool avatar_column : 1;
     bool active;
     // Occupies the tail padding after active (see the size assert).
     PopupPanelMaterial panel_material;
@@ -315,6 +319,9 @@ bool popup_scene_select_index(PopupScene* scene, u32 index, bool* changed) noexc
 u32 popup_scene_selected_action(const PopupScene& scene) noexcept;
 const UiLayoutNode* popup_scene_layout_node(const PopupScene& scene, UiWidgetHandle widget) noexcept;
 bool popup_scene_resolve_item_layout(const PopupScene& scene, u32 index, PopupItemLayout* layout) noexcept;
+// The rows [*first, *end) that reach into the panel: the others are scrolled out of it. Rows stack in item order, so
+// two binary searches find the run; a command picker (rail and body columns) gives every row.
+void popup_scene_visible_rows(const PopupScene& scene, u32* first, u32* end) noexcept;
 bool popup_scene_menu_row_geometry(const PopupScene& scene, u32 index,
                                    UiMenuRowGeometry* geometry) noexcept;
 inline UiCursor ui_popup_scene_cursor(const PopupScene& scene, float x, float y) noexcept {

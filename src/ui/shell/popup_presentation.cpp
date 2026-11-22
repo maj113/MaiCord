@@ -482,7 +482,9 @@ bool popup_presentation_build(const PopupScene& scene, const Theme& theme, Paint
                                         ui_theme_metrics(theme.styles).edit_radius, UiBackgroundTier::lowest);
     // Rows sit the panel padding inside its corners, so their fills share its corner centres.
     const float row_radius = ui_inner_radius(panel_radius, popup_metrics(scene).menu_padding);
-    for (u32 index = 0; p && index < scene.item_count; ++index) {
+    u32 first = 0, end = 0;
+    popup_scene_visible_rows(scene, &first, &end);
+    for (u32 index = first; p && index < end; ++index) {
         const PopupItem& item = scene.items[index];
         PopupItemLayout item_layout{};
         if (!popup_scene_resolve_item_layout(scene, index, &item_layout)) {
@@ -559,7 +561,9 @@ bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& 
         return !scene.active;
     }
     const bool picker = popup_items_command_picker({scene.items.data, scene.item_count});
-    for (u32 index = 0; text.ok() && index < scene.item_count; ++index) {
+    u32 first = 0, end = 0;
+    popup_scene_visible_rows(scene, &first, &end);
+    for (u32 index = first; text.ok() && index < end; ++index) {
         const PopupItem& item = scene.items[index];
         if (picker) {
             picker_text(text, scene, index, theme, measure);

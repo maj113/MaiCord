@@ -215,8 +215,10 @@ UiLayoutStyle picker_row_style(ConstSlice<PopupItem> items, u32 index, float bod
     return style;
 }
 
-UiLayoutStyle row_style(const PopupItem& item, u32 index, bool quick_strip, const ConstSlice<PopupItem>& items,
-                        float content_width, const UiResolvedThemeStyles* styles = nullptr) noexcept {
+// `scene` gives the menu's icon and avatar columns (PopupScene::icon_column, avatar_column).
+UiLayoutStyle row_style(const PopupScene& scene, const PopupItem& item, u32 index, bool quick_strip,
+                        const ConstSlice<PopupItem>& items, float content_width,
+                        const UiResolvedThemeStyles* styles = nullptr) noexcept {
     UiLayoutStyle style = ui_layout_style();
     if (quick_strip) {
         style.horizontal_alignment = UiLayoutAlignment::start;
@@ -238,8 +240,8 @@ UiLayoutStyle row_style(const PopupItem& item, u32 index, bool quick_strip, cons
         return style;
     }
     style.width = ui_layout_fill();
-    const bool compact = !menu_icon_column(items);
-    const bool avatar_height = (item.flags & popup_item_avatar) || (leading_icon_row(item) && menu_avatar_column(items));
+    const bool compact = !scene.icon_column;
+    const bool avatar_height = (item.flags & popup_item_avatar) || (leading_icon_row(item) && scene.avatar_column);
     style.height =
         ui_layout_fixed(avatar_height
                             ? maximum(kPopupAvatarRowHeight, popup_item_menu_row_height(item, compact, styles))
@@ -464,7 +466,7 @@ bool reflow(PopupScene* scene, const UiResolvedThemeStyles* styles, u32 revision
                     feedback_height, styles);
     for (u32 i = 0; i < items.count; ++i) {
         layout(scene->rows[i].widget)->spec.style =
-            row_style(items[i], i, false, items, ui_rect_width(rectangle) - 2.f * padding, styles);
+            row_style(*scene, items[i], i, false, items, ui_rect_width(rectangle) - 2.f * padding, styles);
         layout(scene->rows[i].label)->spec.style = label_style(items[i], styles);
     }
     if (!ui_widget_manager_layout_rectangle(&scene->widgets, scene->viewport).ok())
@@ -743,6 +745,8 @@ PopupSceneResult open_popup(PopupScene* scene, PopupKind kind, u64 owner_id, con
             (column ? command_body : command_rail) = child.handle;
         }
     }
+    scene->icon_column = menu_icon_column(items);
+    scene->avatar_column = menu_avatar_column(items);
     for (u32 index = 0; index < items.count; ++index) {
         scene->items[index] = items[index];
         const u32 id = 3u + index * kPopupWidgetsPerItem;
@@ -757,7 +761,7 @@ PopupSceneResult open_popup(PopupScene* scene, PopupKind kind, u64 owner_id, con
             static_cast<u16>(ui_widget_hit_test | ui_widget_focusable | (enabled ? ui_widget_enabled : 0)),
             row_name.data, row_name.bytes,
             picker ? picker_row_style(items, index, width - rail_width, grid_scroll_fraction)
-                   : row_style(items[index], index, quick_strip, items, width - 2.0f * padding, styles));
+                   : row_style(*scene, items[index], index, quick_strip, items, width - 2.0f * padding, styles));
         const Utf8View label_name = quick ? utf8_literal("QuickReactionLabel") : utf8_literal("PopupItemLabel");
         const UiWidgetResult label =
             row.ok() ? ui_widget_manager_add_keyed(&scene->widgets, row.handle, id + 1u, UiWidgetKind::text,
@@ -874,7 +878,10 @@ PopupHit popup_scene_hit_test(const PopupScene& scene, float x, float y) noexcep
         return PopupHit{};
     }
     const bool inside = ui_rect_contains(scene.rectangle, x, y);
-    for (u32 remaining = scene.item_count; remaining != 0; --remaining) {
+    // Rows scrolled out of the panel are clipped away, so only the shown run can take the point.
+    u32 first = 0, end = 0;
+    popup_scene_visible_rows(scene, &first, &end);
+    for (u32 remaining = end; remaining != first; --remaining) {
         const u32 index = remaining - 1;
         PopupItemLayout layout{};
         if (popup_scene_resolve_item_layout(scene, index, &layout) &&
@@ -944,8 +951,9 @@ bool popup_scene_scroll(PopupScene* scene, float delta, bool* changed) noexcept 
     if (!*changed) {
         return true;
     }
+    // Only the offset changed since the last layout, so the measured sizes stand and the nodes are only placed.
     if (!ui_widget_manager_set_scroll(&scene->widgets, scene->panel, UiPoint{0.0f, next}) ||
-        !ui_widget_manager_layout_rectangle(&scene->widgets, scene->viewport).ok()) {
+        !ui_widget_manager_layout_rectangle(&scene->widgets, scene->viewport, true).ok()) {
         return false;
     }
     scene->scroll_offset = next;
@@ -1132,6 +1140,37 @@ bool popup_scene_resolve_item_layout(const PopupScene& scene, u32 index, PopupIt
     return true;
 }
 
+void popup_scene_visible_rows(const PopupScene& scene, u32* first, u32* end) noexcept {
+    const u32 count = minimum(scene.item_count, scene.rows.count);
+    *first = 0;
+    *end = count;
+    const UiLayoutNode* panel = popup_scene_layout_node(scene, scene.panel);
+    if (!panel || popup_items_command_picker({scene.items.data, count}))
+        return;
+    // A row without a layout node counts as shown, so the callers still meet it.
+    const auto row = [&](u32 index) noexcept { return popup_scene_layout_node(scene, scene.rows[index].widget); };
+    u32 low = 0, high = count;
+    while (low < high) {
+        const u32 middle = low + (high - low) / 2;
+        const auto* node = row(middle);
+        if (node && node->rectangle.bottom <= panel->rectangle.top)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    *first = low;
+    high = count;
+    while (low < high) {
+        const u32 middle = low + (high - low) / 2;
+        const auto* node = row(middle);
+        if (!node || node->rectangle.top < panel->rectangle.bottom)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    *end = low;
+}
+
 bool popup_scene_menu_row_geometry(const PopupScene& scene, u32 index,
                                    UiMenuRowGeometry* geometry) noexcept {
     if (index >= scene.item_count || !popup_item_menu_row(scene.items[index])) {
@@ -1143,12 +1182,11 @@ bool popup_scene_menu_row_geometry(const PopupScene& scene, u32 index,
     const PopupItem& item = scene.items[index];
     const auto* styles = scene.themed_menu ? scene.theme_styles : nullptr;
     const auto& metrics = menu_metrics(styles);
-    const ConstSlice<PopupItem> items{scene.items.data, minimum(scene.item_count, scene.items.count)};
     UiRect content = layout.label->content_rectangle;
     if (item.flags & (popup_item_avatar | popup_item_emoji_preview))
         content.left = minimum(content.right, layout.row->rectangle.left + 48);
     else if ((!popup_item_menu_presentation(item).icon_plus_one || popup_item_menu_presentation(item).trailing_icon) &&
-             !(item.flags & popup_item_guild_icon) && menu_icon_column(items)) {
+             !(item.flags & popup_item_guild_icon) && scene.icon_column) {
         // Rows without a leading icon (a trailing submenu chevron included)
         // keep their label in the menu's icon column.
         content.left = minimum(content.right, content.left + metrics.menu_icon + metrics.menu_gap);
@@ -1162,7 +1200,7 @@ bool popup_scene_menu_row_geometry(const PopupScene& scene, u32 index,
     const auto presentation = popup_item_menu_presentation(item);
     const bool avatar_lane = presentation.icon_plus_one && !presentation.trailing_icon &&
                              !(item.flags & (popup_item_avatar | popup_item_emoji_preview | popup_item_guild_icon)) &&
-                             menu_avatar_column(items);
+                             scene.avatar_column;
     if (avatar_lane) {
         // Centre the glyph where member avatars sit; the label starts in their column.
         // popup_avatar_rectangle: a 24 DIP avatar 8 DIP into the row.
