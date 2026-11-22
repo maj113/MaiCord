@@ -84,6 +84,8 @@ void load() noexcept {
     set_editor(editor_description, {d.description, d.description_bytes});
     for (u32 slot = 0; slot < kGuildAdminProfileTraits; ++slot)
         set_editor(static_cast<Editor>(editor_trait + slot), {d.traits[slot].label, d.traits[slot].label_bytes});
+    // The game search starts empty; binding it is what lets it take typed text.
+    set_editor(editor_game_search, {});
 }
 
 // The tile of game `id`: its name and cover once known; checked when it is one of the profile's games. A tile always

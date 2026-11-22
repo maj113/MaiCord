@@ -1656,6 +1656,23 @@ maicord_test(MaiCordInviteCopyRuntimeTests ONLY WINDOWS ENTRY maicord_invite_cop
     LIBS ${maicord_app_ui_test_libs} maicord_render_core kernel32 user32
     INCLUDES src/app
     TIMEOUT 10 TEST maicord_invite_copy_runtime)
+# Server Settings > Server Profile through the shipping settings layer and pages (src/app/guild/settings): typing into
+# the game search. Linux links these sources in maicord_app_client.
+maicord_test(MaiCordServerProfileRuntimeTests ONLY WINDOWS ENTRY maicord_server_profile_runtime_entry
+    SOURCES ${maicord_account_fake}
+    SOURCES tests/app/guild/settings/server_profile_runtime.cpp src/app/settings/layer.cpp src/app/settings/modal.cpp
+        src/app/guild/settings/access.cpp src/app/guild/settings/audit_log.cpp src/app/guild/settings/automod.cpp
+        src/app/guild/settings/bans.cpp src/app/guild/settings/boost.cpp src/app/guild/settings/community_setup.cpp
+        src/app/guild/settings/engagement.cpp src/app/guild/settings/expressions.cpp
+        src/app/guild/settings/integrations.cpp src/app/guild/settings/invites.cpp src/app/guild/settings/members.cpp
+        src/app/guild/settings/page_common.cpp src/app/guild/settings/profile.cpp src/app/guild/settings/roles.cpp
+        src/app/guild/settings/safety.cpp src/app/guild/settings/server_access.cpp src/app/guild/settings/server_tag.cpp
+        src/app/guild/settings/server_template.cpp src/app/guild/settings/settings.cpp
+        src/app/guild/settings/settings_requests.cpp
+        src/app/shell/state.cpp src/core/log.cpp
+    LIBS ${maicord_headless_ui_test_libs} maicord_render_core kernel32 user32 shell32
+    INCLUDES src/app
+    TIMEOUT 15 TEST maicord_server_profile_runtime)
 maicord_test(MaiCordTlsStreamTailTests ONLY WINDOWS ENTRY maicord_tls_stream_tail_entry
     SOURCES tests/platform/net/tls_stream_tail_entry.cpp src/platform/net/tls_stream.cpp
     LIBS maicord_core maicord_platform kernel32 ${maicord_tls_libs}
