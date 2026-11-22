@@ -1144,9 +1144,14 @@ bool try_emit_timestamp(Parser* parser, u32 begin, u32 end, bool* matched) noexc
         !parser->options->format_timestamp) {
         return true;
     }
-    u32 digits_end = begin + 3;
+    // <t:(-?\d{1,17})(?::style)?>
+    const u32 digits_begin = begin + 3 + (parser->input.data[begin + 3] == '-' ? 1u : 0u);
+    u32 digits_end = digits_begin;
     while (digits_end < end && ascii_is_digit(parser->input.data[digits_end])) {
         ++digits_end;
+    }
+    if (digits_end == digits_begin || digits_end - digits_begin > 17) {
+        return true;
     }
     char style_character = 'f';
     if (digits_end < end) {
@@ -1162,10 +1167,13 @@ bool try_emit_timestamp(Parser* parser, u32 begin, u32 end, bool* matched) noexc
             return true;
         }
     }
-    u64 seconds = 0;
-    if (!decimal_u64(parser->input, begin + 3, digits_end, &seconds)) {
+    // The official client takes only times its dates reach: 8.64e15 ms either
+    // side of 1970.
+    u64 magnitude = 0;
+    if (!decimal_u64(parser->input, digits_begin, digits_end, &magnitude) || magnitude > 8'640'000'000'000ull) {
         return true;
     }
+    const i64 seconds = digits_begin == begin + 3 ? static_cast<i64>(magnitude) : -static_cast<i64>(magnitude);
     char formatted[kMessageMarkdownTimestampMaximumBytes]; // the formatter writes the bytes it reports
     const TimestampFormatResult result =
         parser->options->format_timestamp(parser->options->context, seconds, style_character,
@@ -1182,8 +1190,8 @@ bool try_emit_timestamp(Parser* parser, u32 begin, u32 end, bool* matched) noexc
     if (!emit_view(parser, Utf8View{formatted, result.bytes}, style)) {
         return false;
     }
-    append_semantic(parser, MessageMarkdownSemanticKind::timestamp, seconds, display_begin, result.bytes,
-                    begin, end + 1 - begin);
+    append_semantic(parser, MessageMarkdownSemanticKind::timestamp, static_cast<u64>(seconds), display_begin,
+                    result.bytes, begin, end + 1 - begin);
     if (result.next_update_unix_seconds != 0 &&
         (parser->next_timestamp_update_unix_seconds == 0 ||
          result.next_update_unix_seconds < parser->next_timestamp_update_unix_seconds)) {

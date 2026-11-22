@@ -139,7 +139,7 @@ Utf8View member_nickname(const MessageTextPresentation& presentation, const Chat
                          u64 channel_id, u64 user_id) noexcept;
 Utf8View resolve_entity(void* opaque, MessageMarkdownEntityKind kind, u64 id) noexcept;
 bool resolve_channel(void* opaque, u64 guild_id, u64 channel_id, MessageMarkdownChannelTarget* target) noexcept;
-TimestampFormatResult format_timestamp(void* opaque, u64 unix_seconds, char style,
+TimestampFormatResult format_timestamp(void* opaque, i64 unix_seconds, char style,
                                               Slice<char> output) noexcept;
 MessageMarkdownResult cached_markdown_parse(MessageTextPresentation* presentation, BuildContext* context,
                                             MarkdownCacheMode mode, const Utf8View& source, const Slice<char>& text_output,

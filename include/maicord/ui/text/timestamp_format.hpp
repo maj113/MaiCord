@@ -16,7 +16,8 @@ HourCycle timestamp_hour_cycle() noexcept;
 u32 timestamp_format_revision() noexcept;
 void timestamp_format_settings_changed() noexcept;
 
-TimestampFormatResult format_timestamp_local(u64 unix_seconds, char style, u64 now_unix_seconds,
+// unix_seconds is negative before 1970.
+TimestampFormatResult format_timestamp_local(i64 unix_seconds, char style, u64 now_unix_seconds,
                                              Slice<char> output) noexcept;
 
 // The shape of the formatted time of day ('t'), which sizes a fixed timestamp

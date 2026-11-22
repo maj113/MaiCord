@@ -85,9 +85,10 @@ bool append_time(Slice<char> output, u32* used, const CalendarTime& time, bool s
     return units > 1 && append_wide_utf8(output, used, formatted, static_cast<u32>(units - 1));
 }
 
-TimestampFormatResult format_relative(u64 timestamp, u64 now, Slice<char> output) noexcept {
-    const bool future = timestamp > now;
-    const u64 difference = future ? timestamp - now : now - timestamp;
+TimestampFormatResult format_relative(i64 timestamp, u64 now, Slice<char> output) noexcept {
+    // Unsigned arithmetic: before 1970 the difference is now plus the time's distance from 1970.
+    const bool future = timestamp > 0 && static_cast<u64>(timestamp) > now;
+    const u64 difference = future ? static_cast<u64>(timestamp) - now : now - static_cast<u64>(timestamp);
     // The units from the largest: seconds in a unit and how often to refresh, and their names in the same order.
     static constexpr struct {
         u64 seconds, refresh;
@@ -179,7 +180,7 @@ TimestampFormatResult format_timestamp_calendar(u64 unix_seconds, u64 now_unix_s
                                  written ? used : 0, written};
 }
 
-TimestampFormatResult format_timestamp_local(u64 unix_seconds, char style,
+TimestampFormatResult format_timestamp_local(i64 unix_seconds, char style,
                                                             u64 now_unix_seconds,
                                                             Slice<char> output) noexcept {
     if (!output.data || output.count == 0) {
@@ -188,8 +189,9 @@ TimestampFormatResult format_timestamp_local(u64 unix_seconds, char style,
     if (style == 'R') {
         return format_relative(unix_seconds, now_unix_seconds, output);
     }
+    // local_time_from_unix refuses a time it cannot convert.
     CalendarTime local{};
-    if (!unix_to_local(unix_seconds, &local)) {
+    if (!local_time_from_unix(unix_seconds, &local)) {
         return TimestampFormatResult{};
     }
     u32 used = 0;

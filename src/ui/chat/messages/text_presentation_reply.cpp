@@ -214,7 +214,7 @@ bool resolve_channel(void* opaque, u64 guild_id, u64 channel_id, MessageMarkdown
     return flags != 0;
 }
 
-TimestampFormatResult format_timestamp(void* opaque, u64 unix_seconds, char style,
+TimestampFormatResult format_timestamp(void* opaque, i64 unix_seconds, char style,
                                               Slice<char> output) noexcept {
     auto* context = static_cast<BuildContext*>(opaque);
     const TimestampFormatResult formatted =

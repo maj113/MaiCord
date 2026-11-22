@@ -27,6 +27,7 @@ enum class MessageMarkdownSemanticKind : u8 {
     user_mention,
     channel_mention,
     role_mention,
+    // <t:seconds:style>: target is the Unix seconds, an i64 (before 1970 negative) stored as u64.
     timestamp,
     custom_emoji,
     regional_flag,
@@ -150,7 +151,8 @@ struct TimestampFormatResult {
 
 using MessageMarkdownResolveEntity = Utf8View (*)(void* context, MessageMarkdownEntityKind kind,
                                                   u64 id) noexcept;
-using MessageMarkdownFormatTimestamp = TimestampFormatResult (*)(void* context, u64 unix_seconds,
+// unix_seconds is negative before 1970.
+using MessageMarkdownFormatTimestamp = TimestampFormatResult (*)(void* context, i64 unix_seconds,
                                                                         char style,
                                                                         Slice<char> output) noexcept;
 using MessageMarkdownSpoilerRevealed = bool (*)(void* context, u32 source_offset) noexcept;

@@ -64,16 +64,20 @@ Utf8View test_markdown_resolve(void*, MessageMarkdownEntityKind kind, u64 id) no
     return Utf8View{};
 }
 
-TimestampFormatResult test_markdown_timestamp(void*, u64 unix_seconds, char style,
+// <t:100:R> reads "soon", <t:-86400:D> "1969" and any time in the 'd' style "far"; the rest fails to format.
+TimestampFormatResult test_markdown_timestamp(void*, i64 unix_seconds, char style,
                                                      Slice<char> output) noexcept {
-    constexpr Utf8View value = utf8_literal("soon");
-    if (unix_seconds != 100 || style != 'R' || !output.data || output.count < value.bytes) {
+    const bool soon = unix_seconds == 100 && style == 'R';
+    const bool before_1970 = unix_seconds == -86'400 && style == 'D';
+    const Utf8View value =
+        style == 'd' ? utf8_literal("far") : before_1970 ? utf8_literal("1969") : utf8_literal("soon");
+    if ((style != 'd' && !soon && !before_1970) || !output.data || output.count < value.bytes) {
         return TimestampFormatResult{};
     }
     for (u32 index = 0; index < value.bytes; ++index) {
         output[index] = value.data[index];
     }
-    return TimestampFormatResult{101, value.bytes, true};
+    return TimestampFormatResult{style == 'R' ? 101u : 0u, value.bytes, true};
 }
 
 bool test_markdown_spoiler(void* opaque, u32) noexcept {
@@ -356,6 +360,18 @@ void test_message_markdown() noexcept {
                        byte_literal("https://e.test")),
            "message_markdown_semantic_source_range");
     const u32 masked_link_source_offset = semantics[0].source_offset;
+    // Timestamps take a minus and at most 17 digits (/^<t:(-?\d{1,17})(?::([tTdDfFsSR]))?>/), and only times the
+    // official client's dates reach (8.64e12 seconds either side of 1970).
+    result = message_markdown_parse(
+        utf8_literal("<t:-86400:D> <t:8640000000000:d> <t:-8640000000001:d> <t:00000000000000001:d> "
+                     "<t:000000000000000001:d>"),
+        Slice<char>{output, 512}, Slice<u32>{styles, 512}, Slice<TextStyleSpan>{spans, 64}, options,
+        Slice<MessageMarkdownSemantic>{semantics, 16});
+    expect(markdown_text_equal(result, utf8_literal("1969 far <t:-8640000000001:d> far <t:000000000000000001:d>")) &&
+               result.semantic_count == 3 && semantics[0].kind == MessageMarkdownSemanticKind::timestamp &&
+               semantics[0].target == static_cast<u64>(i64{-86'400}) && semantics[1].target == 8'640'000'000'000 &&
+               semantics[2].target == 1,
+           "message_markdown_timestamp_sign_and_digit_limits");
 
     constexpr Utf8View message_link_source = utf8_literal("go https://discord.com/channels/1/2/3 now");
     result = message_markdown_parse(message_link_source, Slice<char>{output, 512}, Slice<u32>{styles, 512},
@@ -552,6 +568,13 @@ void test_timestamp_format() noexcept {
            "timestamp_relative_future");
     expect(!format_timestamp_local(1'000, 'R', 1'000, Slice<char>{output, 2}).ok,
            "timestamp_output_bound");
+    // Times before 1970 (negative timestamps).
+    const TimestampFormatResult before_epoch = format_timestamp_local(-86'400, 'R', 0, Slice<char>{output, 64});
+    expect(before_epoch.ok &&
+               bytes_equal(ConstSlice<u8>{reinterpret_cast<const u8*>(output), before_epoch.bytes},
+                           byte_literal("1 day ago")) &&
+               format_timestamp_local(-86'400, 'D', 0, Slice<char>{output, 64}).ok,
+           "timestamp_before_1970");
     // Calendar labels (search result headers): Today/Yesterday, else a dated label.
     const u64 now = 1'790'000'000; // mid-September 2026, away from DST changes
     const auto today = format_timestamp_calendar(now, now, Slice<char>{output, 64});
