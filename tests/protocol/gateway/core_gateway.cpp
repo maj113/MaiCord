@@ -2983,7 +2983,7 @@ void test_gateway_runtime() noexcept {
 
     GatewayRateLimiter limiter{};
     bool admitted = true;
-    for (u32 index = 0; index < kGatewaySendLimit; ++index) {
+    for (u32 index = 0; index < kGatewayCommandLimit; ++index) {
         admitted = admitted && gateway_rate_limit_acquire(&limiter, 10'000).acquired;
     }
     const GatewayRateLimitStep limited = gateway_rate_limit_acquire(&limiter, 69'999);
@@ -2991,6 +2991,18 @@ void test_gateway_runtime() noexcept {
     expect(admitted && limiter.count == 1 && !limited.acquired && limited.next_allowed_ms == 70'000 &&
                reopened.acquired && reopened.next_allowed_ms == 70'000,
            "gateway_rate_limit_sliding_window");
+    // Commands stop at 110 a minute; the heartbeats, IDENTIFY and RESUME keep the last 10 of the server's 120.
+    {
+        GatewayRateLimiter budget{};
+        for (u32 index = 0; index < kGatewayCommandLimit; ++index)
+            gateway_rate_limit_acquire(&budget, 1'000);
+        const bool command_refused = !gateway_rate_limit_acquire(&budget, 2'000).acquired;
+        for (u32 index = 0; index < kGatewaySendLimit - kGatewayCommandLimit; ++index)
+            gateway_rate_limit_record_control(&budget, 3'000);
+        expect(command_refused && budget.count == kGatewaySendLimit &&
+                   !gateway_rate_limit_acquire(&budget, 4'000).acquired,
+               "gateway_command_budget_leaves_room_for_control_frames");
+    }
 
     GatewayOutboundQueue outbound{};
     expect(gateway_outbound_enqueue(&outbound, GatewayLifecycleAction::send_identify) &&
@@ -3016,11 +3028,23 @@ void test_gateway_runtime() noexcept {
     for (u32 index = 0; index < kGatewaySendLimit; ++index) {
         gateway_rate_limit_acquire(&outbound.limiter, 5'000);
     }
-    gateway_outbound_enqueue(&outbound, GatewayLifecycleAction::send_heartbeat);
+    gateway_outbound_enqueue(&outbound, GatewayLifecycleAction::send_ready_presence);
     const GatewayOutboundStep outbound_limited = gateway_outbound_take(&outbound, 64'999);
     expect(outbound_limited.state == GatewayOutboundState::rate_limited &&
                outbound_limited.next_allowed_ms == 65'000 && outbound.count == 1,
            "gateway_outbound_rate_wait");
+    // A heartbeat queued behind a command that waits for the budget goes at once; the command keeps its place.
+    gateway_outbound_enqueue(&outbound, GatewayLifecycleAction::send_idle_voice_state);
+    gateway_outbound_enqueue(&outbound, GatewayLifecycleAction::send_heartbeat);
+    const GatewayOutboundStep beat = gateway_outbound_take(&outbound, 64'999);
+    const GatewayOutboundStep still_waiting = gateway_outbound_take(&outbound, 64'999);
+    const GatewayOutboundStep presence = gateway_outbound_take(&outbound, 65'000);
+    const GatewayOutboundStep voice = gateway_outbound_take(&outbound, 65'000);
+    expect(beat.state == GatewayOutboundState::action && beat.action == GatewayLifecycleAction::send_heartbeat &&
+               still_waiting.state == GatewayOutboundState::rate_limited &&
+               presence.action == GatewayLifecycleAction::send_ready_presence &&
+               voice.action == GatewayLifecycleAction::send_idle_voice_state && outbound.count == 0,
+           "gateway_outbound_heartbeat_never_waits_for_the_command_budget");
 }
 
 void test_gateway_endpoint() noexcept {

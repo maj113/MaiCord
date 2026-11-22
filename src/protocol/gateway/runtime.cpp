@@ -102,7 +102,9 @@ u32 gateway_ready_failure_delay(u32 failures) noexcept {
     return delay < 600'000u ? delay : 600'000u;
 }
 
-GatewayRateLimitStep gateway_rate_limit_acquire(GatewayRateLimiter* limiter, u64 now_ms) noexcept {
+namespace {
+
+void expire_sends(GatewayRateLimiter* limiter, u64 now_ms) noexcept {
     while (limiter->count != 0) {
         const u64 oldest = limiter->timestamps[limiter->head];
         if (now_ms < oldest || now_ms - oldest < kGatewaySendWindowMs) {
@@ -111,14 +113,39 @@ GatewayRateLimitStep gateway_rate_limit_acquire(GatewayRateLimiter* limiter, u64
         limiter->head = (limiter->head + 1) % kGatewaySendLimit;
         --limiter->count;
     }
-    if (limiter->count == kGatewaySendLimit) {
-        return GatewayRateLimitStep{
-            deadline_after(limiter->timestamps[limiter->head], kGatewaySendWindowMs), false};
-    }
+}
+
+void record_send(GatewayRateLimiter* limiter, u64 now_ms) noexcept {
     const u32 tail = (limiter->head + limiter->count) % kGatewaySendLimit;
     limiter->timestamps[tail] = now_ms;
     ++limiter->count;
+}
+
+bool control_action(GatewayLifecycleAction action) noexcept {
+    return action == GatewayLifecycleAction::send_heartbeat || action == GatewayLifecycleAction::send_identify ||
+           action == GatewayLifecycleAction::send_resume;
+}
+
+} // namespace
+
+GatewayRateLimitStep gateway_rate_limit_acquire(GatewayRateLimiter* limiter, u64 now_ms) noexcept {
+    expire_sends(limiter, now_ms);
+    if (limiter->count >= kGatewayCommandLimit) {
+        // The send that has to leave the window before one more command fits.
+        const u32 leaving = (limiter->head + limiter->count - kGatewayCommandLimit) % kGatewaySendLimit;
+        return GatewayRateLimitStep{deadline_after(limiter->timestamps[leaving], kGatewaySendWindowMs), false};
+    }
+    record_send(limiter, now_ms);
     return GatewayRateLimitStep{now_ms, true};
+}
+
+void gateway_rate_limit_record_control(GatewayRateLimiter* limiter, u64 now_ms) noexcept {
+    expire_sends(limiter, now_ms);
+    if (limiter->count == kGatewaySendLimit) {
+        limiter->head = (limiter->head + 1) % kGatewaySendLimit;
+        --limiter->count;
+    }
+    record_send(limiter, now_ms);
 }
 
 bool gateway_outbound_enqueue(GatewayOutboundQueue* queue, GatewayLifecycleAction action) noexcept {
@@ -135,13 +162,33 @@ GatewayOutboundStep gateway_outbound_take(GatewayOutboundQueue* queue, u64 now_m
     if (queue->count == 0) {
         return GatewayOutboundStep{0, GatewayLifecycleAction::none, GatewayOutboundState::idle};
     }
-    const GatewayRateLimitStep limited = gateway_rate_limit_acquire(&queue->limiter, now_ms);
-    if (!limited.acquired) {
-        return GatewayOutboundStep{limited.next_allowed_ms, GatewayLifecycleAction::none,
-                                   GatewayOutboundState::rate_limited};
+    u32 index = 0;
+    if (control_action(queue->actions[queue->head])) {
+        gateway_rate_limit_record_control(&queue->limiter, now_ms);
+    } else {
+        const GatewayRateLimitStep limited = gateway_rate_limit_acquire(&queue->limiter, now_ms);
+        if (!limited.acquired) {
+            // A control action behind the waiting commands goes first.
+            while (++index < queue->count &&
+                   !control_action(queue->actions[(queue->head + index) % kGatewayOutboundActionCapacity])) {
+            }
+            if (index == queue->count) {
+                return GatewayOutboundStep{limited.next_allowed_ms, GatewayLifecycleAction::none,
+                                           GatewayOutboundState::rate_limited};
+            }
+            gateway_rate_limit_record_control(&queue->limiter, now_ms);
+        }
     }
-    const GatewayLifecycleAction action = queue->actions[queue->head];
-    queue->head = (queue->head + 1) % kGatewayOutboundActionCapacity;
+    const GatewayLifecycleAction action = queue->actions[(queue->head + index) % kGatewayOutboundActionCapacity];
+    if (index == 0) {
+        queue->head = (queue->head + 1) % kGatewayOutboundActionCapacity;
+    } else {
+        // The actions after the taken one move up by one.
+        for (u32 at = index; at + 1 < queue->count; ++at) {
+            queue->actions[(queue->head + at) % kGatewayOutboundActionCapacity] =
+                queue->actions[(queue->head + at + 1) % kGatewayOutboundActionCapacity];
+        }
+    }
     --queue->count;
     return GatewayOutboundStep{now_ms, action, GatewayOutboundState::action};
 }
