@@ -7,6 +7,8 @@
 namespace maicord::markdown_detail {
 
 inline constexpr u32 kDelimiterCapacity = 32;
+// List levels the official client nests (its list rule stops at the eleventh).
+inline constexpr u32 kListLevels = 11;
 
 enum class DelimiterKind : u8 {
     emphasis,
@@ -87,6 +89,12 @@ struct Parser {
     u64 next_timestamp_update_unix_seconds;
     u32 line_style;
     u32 persistent_style;
+    // A heading's text ends before its closing "#" characters (block_prefix): input.bytes stops the walk at the end of
+    // the text, which then goes on at heading_resume with heading_input_bytes as the input's length. 0: none.
+    u32 heading_resume;
+    u32 heading_input_bytes;
+    // The open list levels of the lines above (block_prefix, list_item_depth); 0: no open list.
+    u8 list_levels;
     bool line_start;
     bool emoji_only;
     bool syntax_truncated;
@@ -96,6 +104,11 @@ struct Parser {
     OutputMode output_mode;
     // Read only below depth: push_delimiter writes a slot when it raises depth. Only the fields above start cleared.
     Delimiter delimiters[kDelimiterCapacity];
+    // Read only below list_levels, and only at a line start outside any delimiter, which a replay walk never reaches
+    // (it ends when its opener closes): each level's first item, its indentation and the width of its prefix
+    // (indentation, marker and spaces), counted inside the item above. list_item_depth writes a level when it opens it.
+    u16 list_indent[kListLevels];
+    u16 list_prefix[kListLevels];
 };
 
 static_assert(is_standard_layout_v<Parser> && is_trivially_copyable_v<Parser>);

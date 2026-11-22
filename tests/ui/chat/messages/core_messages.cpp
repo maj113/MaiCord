@@ -222,6 +222,21 @@ void test_message_markdown() noexcept {
                (spans[2].flags & text_style_list_bullet) != 0,
            "message_markdown_each_bullet_item_is_its_own_span");
 
+    // List items (/^( *)([*-]|\d+\.) +/) take any indentation and any number of digits. An item nests when it is
+    // more than one space deeper than the item above it (after that item's marker), so one space is a sibling and a
+    // first item has depth 0 however far it is indented; the text keeps at most two spaces per level.
+    result = parse(utf8_literal("x\n - one\nx\n        - deep\nx\n1234567890. x\n- a\n -   b\n   - c"));
+    const auto list_depth = [&](u32 offset) noexcept {
+        return (styles[offset] & kTextStyleListDepthMask) >> kTextStyleListDepthShift;
+    };
+    expect(markdown_text_equal(result, utf8_literal("x\n  one\nx\n  deep\nx\n1234567890. x\n  a\n  b\n    c")) &&
+               (styles[2] & text_style_list_bullet) != 0 && list_depth(2) == 0 &&
+               (styles[10] & text_style_list_bullet) != 0 && list_depth(10) == 0 &&
+               (styles[19] & text_style_list) != 0 && (styles[19] & text_style_list_bullet) == 0 &&
+               list_depth(35) == 0 && list_depth(39) == 0 && (styles[43] & text_style_list_bullet) != 0 &&
+               list_depth(43) == 1,
+           "message_markdown_list_indentation_and_long_numbers");
+
     u32 limited_styles[32]{};
     const CodeHighlightResult limited = code_highlight(
         utf8_literal("int value = 42; // comment"), CodeLanguage::cpp, Slice<u32>{limited_styles, 32}, 2);
@@ -280,6 +295,16 @@ void test_message_markdown() noexcept {
                spans[2].flags == (text_style_heading_3 | text_style_bold) &&
                spans[3].flags == text_style_subtext && spans[4].flags == text_style_quote,
            "message_markdown_block_prefixes");
+
+    // Headings (/^ *(#{1,3})\s+((?!\s*#{1,3}\s)[^\n]+?)#*\s*(?:\n|$)/, trimmed): any whitespace after the marker,
+    // trailing "#" characters and spaces dropped, and a heading marker as the text is no heading.
+    result = parse(utf8_literal("## Title ##\n#\tTabbed\n# # x\n### a # b ###  \n# ##"));
+    expect(markdown_text_equal(result, utf8_literal("Title\nTabbed\n# # x\na # b\n#")) &&
+               styles[0] == (text_style_heading_2 | text_style_bold) &&
+               styles[6] == (text_style_heading_1 | text_style_bold) && styles[13] == 0 &&
+               styles[19] == (text_style_heading_3 | text_style_bold) &&
+               styles[25] == (text_style_heading_1 | text_style_bold),
+           "message_markdown_heading_separators_and_closing_hashes");
 
     result = parse(utf8_literal("[link](https://example.com) <@!123> <#456> <@&789> "
                                 "<a:wave:111> </ping:222> @everyone @here"));

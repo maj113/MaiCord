@@ -227,28 +227,148 @@ bool push_delimiter(Parser* parser, u32 style, u8 marker_bytes, DelimiterKind ki
     return true;
 }
 
+// The bytes of the JavaScript \s character at `at` other than a line feed,
+// or 0.
+inline u32 line_space_bytes(Utf8View input, u32 at) noexcept {
+    const char value = input.data[at];
+    if (value == ' ' || value == '\t' || value == '\v' || value == '\f' || value == '\r')
+        return 1;
+    if (static_cast<u8>(value) < 0x80)
+        return 0;
+    const Utf8DecodeResult decoded = utf8_decode_one(input.data + at, input.bytes - at);
+    return decoded.width && unicode_space(decoded.codepoint) ? decoded.width : 0;
+}
+
+// The start of the JavaScript \s characters (no line feed) that end
+// input.data[low, end).
+inline u32 spaces_before(Utf8View input, u32 low, u32 end) noexcept {
+    while (end > low) {
+        const u8 last = static_cast<u8>(input.data[end - 1]);
+        if (last < 0x80) {
+            if (last != ' ' && last != '\t' && last != '\v' && last != '\f' && last != '\r')
+                break;
+            --end;
+            continue;
+        }
+        u32 lead = end - 1;
+        while (lead > low && (static_cast<u8>(input.data[lead]) & 0xC0u) == 0x80u)
+            --lead;
+        if (line_space_bytes(input, lead) != end - lead)
+            break;
+        end = lead;
+    }
+    return end;
+}
+
+// The heading at `marker` (a "#"), by the official client's rule
+// /^ *(#{1,3})\s+((?!\s*#{1,3}\s)[^\n]+?)#*\s*(?:\n|$)/ with the text
+// trimmed: its level (0 when none), its text and the end of its line. The
+// text leaves out closing "#" characters and the spaces around them; text
+// that starts with a heading marker makes no heading.
+u32 heading_at(Utf8View input, u32 marker, u32* text, u32* text_end, u32* line_end) noexcept {
+    u32 at = marker + 1;
+    while (at < input.bytes && input.data[at] == '#' && at - marker < 4)
+        ++at;
+    const u32 level = at - marker;
+    if (level > 3)
+        return 0;
+    u32 spaces = 0;
+    for (u32 width = 0; at < input.bytes && (width = line_space_bytes(input, at)) != 0; at += width)
+        ++spaces;
+    if (spaces == 0)
+        return 0;
+    u32 end = at;
+    while (end < input.bytes && input.data[end] != '\n')
+        ++end;
+    *text = at;
+    *text_end = at;
+    *line_end = end;
+    // Only spaces: \s+ leaves one as the text, which trims to nothing.
+    if (at == end)
+        return spaces >= 2 ? level : 0;
+    u32 hashes = at;
+    while (hashes < end && input.data[hashes] == '#' && hashes - at < 4)
+        ++hashes;
+    if (hashes != at && hashes - at <= 3 &&
+        (hashes == end ? hashes < input.bytes : line_space_bytes(input, hashes) != 0))
+        return 0;
+    // The text ends before the "#" characters that close the line and the
+    // spaces around them, but keeps one character at least.
+    const u32 last = spaces_before(input, at, end);
+    u32 run = last;
+    while (run > at && input.data[run - 1] == '#')
+        --run;
+    *text_end = run == last ? last : run == at ? at + 1 : spaces_before(input, at, run);
+    return level;
+}
+
+// The walk reached the end of a heading's text: the input is whole again and
+// the walk goes on at the line end. False when no heading's text ended or
+// nothing follows it.
+inline bool resume_after_heading(Parser* parser) noexcept {
+    if (!parser->heading_resume)
+        return false;
+    parser->input.bytes = parser->heading_input_bytes;
+    parser->input_offset = parser->heading_resume;
+    parser->heading_resume = 0;
+    return parser->input_offset < parser->input.bytes;
+}
+
+// The depth of a list item whose marker follows `indentation` spaces and
+// whose text starts `width` bytes after the marker, against the open lists of
+// the lines above. The official client reads the later lines of an item
+// inside it, with as many spaces removed as its list's first item has before
+// its text. Thus an item at most one space deeper than the first item of its
+// list is a sibling. A deeper item, or a shallower one that still starts
+// with a space, opens a list in the item above. An item at the margin of a
+// list that is indented starts a new list there. False past the eleventh
+// level, where the official client reads the line as text.
+bool list_item_depth(Parser* parser, u32 indentation, u32 width, u32* depth) noexcept {
+    u32 level = 0;
+    u32 relative = minimum(indentation, 0xFFFFu);
+    width = minimum(width, 0xFFFFu);
+    while (level < parser->list_levels) {
+        const u32 first = parser->list_indent[level];
+        if (relative >= first && relative <= first + 1)
+            break;
+        if (relative == 0) {
+            parser->list_indent[level] = 0;
+            parser->list_prefix[level] = static_cast<u16>(width);
+            break;
+        }
+        relative -= minimum(relative, u32{parser->list_prefix[level]});
+        ++level;
+    }
+    if (level == parser->list_levels) {
+        if (level == kListLevels)
+            return false;
+        parser->list_indent[level] = static_cast<u16>(relative);
+        parser->list_prefix[level] = static_cast<u16>(minimum(relative + width, 0xFFFFu));
+    }
+    parser->list_levels = static_cast<u8>(level + 1);
+    *depth = level;
+    return true;
+}
+
 inline bool block_prefix(Parser* parser) noexcept {
     if (!parser->line_start || parser->depth != 0) {
         return true;
     }
+    parser->line_start = false;
     const auto& options = *parser->options;
     const bool bio = options.profile_bio;
-    const bool lists = !bio && !options.no_lists;
-    const bool headings = !bio && !options.no_headings;
     // Reply previews drop block quotes; headings and lists render inline.
     const bool inline_reply = options.inline_reply;
-    const auto leading_spaces = [&]() noexcept {
-        u32 lead = 0;
-        while (parser->input_offset + lead < parser->input.bytes &&
-               parser->input.data[parser->input_offset + lead] == ' ' && lead < 64)
-            ++lead;
-        return lead;
-    };
+    const Utf8View input = parser->input;
+    // Each block rule starts after spaces: the first byte after them picks the rule.
+    u32 lead = 0;
+    while (parser->input_offset + lead < input.bytes && input.data[parser->input_offset + lead] == ' ')
+        ++lead;
+    char first = parser->input_offset + lead < input.bytes ? input.data[parser->input_offset + lead] : '\n';
     // Block quotes: / *>>> +/ quotes the rest of the message and
     // / *>(?!>>) +/ one line; never inside another quote. One space after the
     // marker is stripped (/^ *> ?/); the quote content keeps block rules.
-    if (!inline_reply && !(parser->persistent_style & text_style_quote)) {
-        const u32 lead = leading_spaces();
+    if (first == '>' && lead <= 64 && !inline_reply && !(parser->persistent_style & text_style_quote)) {
         const u32 marker = parser->input_offset + lead;
         u32 prefix = 0;
         if (starts_with_at(*parser, marker, ">>> ", 4)) {
@@ -260,39 +380,38 @@ inline bool block_prefix(Parser* parser) noexcept {
         if (prefix != 0) {
             parser->input_offset += prefix;
             parser->line_style |= text_style_quote;
+            lead = 0;
+            while (parser->input_offset + lead < input.bytes && input.data[parser->input_offset + lead] == ' ')
+                ++lead;
+            first = parser->input_offset + lead < input.bytes ? input.data[parser->input_offset + lead] : '\n';
         }
     }
-    u32 indentation = 0;
-    while (parser->input_offset + indentation < parser->input.bytes &&
-           parser->input.data[parser->input_offset + indentation] == ' ' && indentation < 8) {
-        ++indentation;
-    }
-    if (lists && (indentation & 1u) == 0 && indentation <= 6) {
-        const u32 marker = parser->input_offset + indentation;
+    if (!bio && !options.no_lists) {
+        // List items (/^( *)([*-]|\d+\.) +/): any indentation, any number of digits.
+        const u32 marker = parser->input_offset + lead;
         bool unordered = false;
-        u32 prefix_bytes = 0;
-        if (marker + 1 < parser->input.bytes &&
-            (parser->input.data[marker] == '-' || parser->input.data[marker] == '*') &&
-            parser->input.data[marker + 1] == ' ') {
-            unordered = true;
-            prefix_bytes = indentation + 2;
-        } else {
-            u32 digits = marker;
-            while (digits < parser->input.bytes && ascii_is_digit(parser->input.data[digits]) &&
-                   digits - marker < 9) {
+        u32 marker_end = 0;
+        if (first == '-' || first == '*') {
+            unordered = marker + 1 < input.bytes && input.data[marker + 1] == ' ';
+            marker_end = unordered ? marker + 1 : 0;
+        } else if (ascii_is_digit(first)) {
+            u32 digits = marker + 1;
+            while (digits < input.bytes && ascii_is_digit(input.data[digits]))
                 ++digits;
-            }
-            if (digits > marker && digits + 1 < parser->input.bytes && parser->input.data[digits] == '.' &&
-                parser->input.data[digits + 1] == ' ') {
-                prefix_bytes = digits + 2 - parser->input_offset;
-            }
+            if (digits + 1 < input.bytes && input.data[digits] == '.' && input.data[digits + 1] == ' ')
+                marker_end = digits + 1;
         }
-        if (prefix_bytes != 0) {
-            const u32 depth = indentation / 2;
-            const u32 style = text_style_list | (depth << kTextStyleListDepthShift) |
+        u32 text = marker_end + 1;
+        while (marker_end && text < input.bytes && input.data[text] == ' ')
+            ++text;
+        u32 depth = 0;
+        if (marker_end && list_item_depth(parser, lead, text - marker, &depth)) {
+            // The style holds depths 0 to 3: deeper items show at depth 3.
+            const u32 shown = minimum(depth, 3u);
+            const u32 style = text_style_list | (shown << kTextStyleListDepthShift) |
                               (unordered ? text_style_list_bullet : 0);
             const u32 begin = parser->input_offset;
-            parser->input_offset += prefix_bytes;
+            parser->input_offset = text;
             if (inline_reply) {
                 // Inline list items: "• " before an unordered item, "N. " kept.
                 if (unordered) {
@@ -300,52 +419,57 @@ inline bool block_prefix(Parser* parser) noexcept {
                     for (u32 index = 0; index < sizeof(bullet) - 1; ++index)
                         if (!emit_byte(parser, bullet[index], 0, begin))
                             return false;
-                } else if (!emit_range(parser, begin + indentation, parser->input_offset)) {
+                } else if (!emit_range(parser, marker, marker_end + 1)) {
                     return false;
                 }
-                parser->line_start = false;
                 return true;
             }
             parser->line_style |= style;
+            // At most two spaces of indentation per level, and one after the marker.
             if (unordered) {
-                for (u32 index = 0; index < prefix_bytes; ++index) {
+                const u32 spaces = minimum(text - begin, 2 * shown + 2);
+                for (u32 index = 0; index < spaces; ++index) {
                     if (!emit_byte(parser, ' ', 0, begin + index)) {
                         return false;
                     }
                 }
-            } else if (!emit_range(parser, begin, parser->input_offset)) {
+            } else if (!emit_range(parser, begin, begin + minimum(lead, 2 * shown)) ||
+                       !emit_range(parser, marker, marker_end + 1)) {
                 return false;
             }
-            parser->line_start = false;
             return true;
         }
+        // A line at the margin that is no list item ends the lists above it.
+        if (lead == 0)
+            parser->list_levels = 0;
     }
-    if (headings) {
-        const u32 lead = leading_spaces();
+    if ((first == '#' || first == '-') && lead <= 64 && !bio && !options.no_headings) {
         const u32 marker = parser->input_offset + lead;
-        u32 prefix = 0;
+        u32 text = 0, text_end = 0, line_end = 0;
         u32 style = 0;
-        if (starts_with_at(*parser, marker, "-# ", 3)) {
-            prefix = 3;
-            style = text_style_subtext;
-        } else if (starts_with_at(*parser, marker, "### ", 4)) {
-            prefix = 4;
-            style = text_style_heading_3 | text_style_bold;
-        } else if (starts_with_at(*parser, marker, "## ", 3)) {
-            prefix = 3;
-            style = text_style_heading_2 | text_style_bold;
-        } else if (starts_with_at(*parser, marker, "# ", 2)) {
-            prefix = 2;
-            style = text_style_heading_1 | text_style_bold;
+        if (first == '-') {
+            if (starts_with_at(*parser, marker, "-# ", 3)) {
+                text = marker + 3;
+                style = text_style_subtext;
+            }
+        } else if (const u32 level = heading_at(input, marker, &text, &text_end, &line_end)) {
+            style = (level == 1 ? text_style_heading_1 : level == 2 ? text_style_heading_2 : text_style_heading_3) |
+                    text_style_bold;
+            // The closing "#" characters and spaces stay out of the text: the
+            // walk stops at text_end and goes on at the line end.
+            if (text_end < line_end) {
+                parser->heading_resume = line_end;
+                parser->heading_input_bytes = input.bytes;
+                parser->input.bytes = text_end;
+            }
         }
-        if (prefix != 0) {
-            parser->input_offset += lead + prefix;
+        if (style != 0) {
+            parser->input_offset = text;
             // Inline headings keep the inherited size and are semibold; inline
             // subtext keeps the reply's size as well.
             parser->line_style |= inline_reply ? style & text_style_bold : style;
         }
     }
-    parser->line_start = false;
     return true;
 }
 
@@ -642,12 +766,13 @@ __declspec(noinline) bool take_plain_run(Parser* parser) noexcept {
 MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
     Parser& parser = *state;
     const auto& options = *parser.options;
-    const Utf8View input = parser.input;
+    // The whole input, also while a heading's text ends parser.input early.
+    const Utf8View input{parser.input.data, parser.heading_resume ? parser.heading_input_bytes : parser.input.bytes};
     u32 flag_cursor = 0;
     RegionalFlagRange flag{};
     bool have_flag = parser.output_mode == OutputMode::transformed && regional_flag_next(input, &flag_cursor, &flag);
 
-    while (parser.input_offset < parser.input.bytes) {
+    while (parser.input_offset < parser.input.bytes || resume_after_heading(&parser)) {
         if (parser.depth <= stop_depth && stop_depth != ~0u) return MessageMarkdownError::none;
         while (have_flag && flag.first_byte < parser.input_offset)
             have_flag = regional_flag_next(input, &flag_cursor, &flag);
@@ -678,7 +803,7 @@ MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
             const u32 begin = parser.input_offset;
             const u32 capacity = minimum(parser.output.count, parser.styles.count);
             const u32 room = parser.output_bytes < capacity ? capacity - parser.output_bytes : 0;
-            u32 stop = have_flag ? flag.first_byte : input.bytes;
+            u32 stop = have_flag && flag.first_byte < parser.input.bytes ? flag.first_byte : parser.input.bytes;
             stop = stop - begin > room ? begin + room : stop;
             const u32 base = parser.line_style | parser.persistent_style;
             u32 end = begin;
@@ -703,7 +828,7 @@ MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
             return MessageMarkdownError::output_too_small;
         }
         if (parser.input_offset >= parser.input.bytes) {
-            break;
+            continue;
         }
         const char value = parser.input.data[parser.input_offset];
         if (value == '\n') {
