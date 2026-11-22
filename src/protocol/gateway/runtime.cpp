@@ -83,7 +83,8 @@ GatewayReconnectDelay gateway_reconnect_next(GatewayReconnectBackoff* backoff, u
     const u32 current = backoff->delay_ms ? backoff->delay_ms : 1'000u;
     const u32 next = current + scale_inclusive(random, 2 * current);
     backoff->delay_ms = next < 60'000u ? next : 60'000u;
-    return GatewayReconnectDelay{backoff->delay_ms};
+    backoff->failures = backoff->failures < 5 ? backoff->failures + 1 : 5;
+    return GatewayReconnectDelay{backoff->delay_ms, backoff->failures == 5};
 }
 
 bool gateway_resume_expired(u64 last_ack_ms, u64 now_ms) noexcept {

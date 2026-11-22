@@ -39,10 +39,14 @@ bool gateway_resume_validate(const GatewayResumeState& state) noexcept;
 
 struct GatewayReconnectBackoff {
     u32 delay_ms; // The last delay; zero before the first failure.
+    u32 failures; // The reconnects since the last READY/RESUMED.
 };
 
 struct GatewayReconnectDelay {
     u32 delay_ms;
+    // The fifth reconnect in a row without READY/RESUMED: identify afresh, as the desktop client resets its session
+    // when its backoff counts more than four failures (GatewaySocket._handleClose).
+    bool reidentify;
 };
 
 // The official client's reconnect backoff: the delay starts at 1 s and each failure adds up to twice the

@@ -2938,6 +2938,19 @@ void test_gateway_runtime() noexcept {
     expect(capped.delay_ms == 60'000, "gateway_reconnect_backoff_cap");
     gateway_reconnect_reset(&backoff);
     expect(backoff.delay_ms == 0, "gateway_reconnect_reset");
+    // As the desktop client: the fifth reconnect in a row without READY/RESUMED identifies afresh, and so does every
+    // later one; READY/RESUMED (the reset) starts the count again.
+    {
+        GatewayReconnectBackoff closes{};
+        bool resumes = true;
+        for (u32 index = 0; index < 4; ++index)
+            resumes = resumes && !gateway_reconnect_next(&closes, 0).reidentify;
+        const bool fifth = gateway_reconnect_next(&closes, 0).reidentify;
+        const bool sixth = gateway_reconnect_next(&closes, 0).reidentify;
+        gateway_reconnect_reset(&closes);
+        expect(resumes && fifth && sixth && !gateway_reconnect_next(&closes, 0).reidentify,
+               "gateway_fifth_reconnect_without_ready_identifies_afresh");
+    }
     // A READY that cannot be projected re-identifies on the floor plus the reconnect jitter. Even on the
     // shortest schedule (zero jitter randomness) it never comes back within 5 s, nor makes more than four
     // sessions in any minute, where the desktop client's dispatch-error reset retries at once and then from 1 s.

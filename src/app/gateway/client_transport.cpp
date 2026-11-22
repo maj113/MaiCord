@@ -183,7 +183,7 @@ inline bool schedule_backoff_reconnect(GatewayClient* client, GatewayClientRunti
         return false;
     }
     const GatewayReconnectDelay delay = gateway_reconnect_next(&runtime->reconnect_backoff, random);
-    const GatewayLifecycleAction action = runtime->resume.valid
+    const GatewayLifecycleAction action = runtime->resume.valid && !delay.reidentify
                                               ? GatewayLifecycleAction::reconnect_resume
                                               : GatewayLifecycleAction::reconnect_identify;
     return schedule_reconnect(client, runtime, action, now_ms, delay.delay_ms, kCloseWithoutFrame);

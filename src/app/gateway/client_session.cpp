@@ -531,8 +531,10 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                 return fail_plaintext(runtime, GatewayClientFailureStage::close_random);
             }
             const GatewayReconnectDelay delay = gateway_reconnect_next(&runtime->reconnect_backoff, random);
+            const GatewayLifecycleAction action =
+                delay.reidentify ? GatewayLifecycleAction::reconnect_identify : event.lifecycle_step.action;
             // The page's WebSocket answers a close frame with its code.
-            return schedule_reconnect(client, runtime, event.lifecycle_step.action, now_ms, delay.delay_ms,
+            return schedule_reconnect(client, runtime, action, now_ms, delay.delay_ms,
                                       event.close_code ? event.close_code : kCloseWithoutCode)
                        ? PlaintextDrive::reconnecting
                        : fail_plaintext(runtime, GatewayClientFailureStage::close_reconnect);
@@ -867,7 +869,10 @@ NetworkWorkerStep gateway_worker_dispatch(void* opaque, NetworkLoop* loop,
                 }
                 const GatewayReconnectDelay delay =
                     gateway_reconnect_next(&runtime->reconnect_backoff, random);
-                if (!schedule_reconnect(client, runtime, heartbeat.action, event.now_ms, delay.delay_ms,
+                if (!schedule_reconnect(client, runtime,
+                                        delay.reidentify ? GatewayLifecycleAction::reconnect_identify
+                                                         : heartbeat.action,
+                                        event.now_ms, delay.delay_ms,
                                         kCloseReconnect)) {
                     return fail_and_drain(client, runtime, GatewayClientError::session, 0);
                 }
