@@ -383,7 +383,7 @@ u8 emphasis_marker(const Parser& parser, u32* style, DelimiterKind* kind) noexce
 }
 
 // Rules match: code, spoilers, ***, ** and __ may open before
-// whitespace ("** a **" is bold, "` a `" code); a single * or _ and ~~ need
+// whitespace ("** a **" is bold, "` a `" code); a single * and ~~ need
 // text right after them.
 inline bool marker_can_open(const Parser& parser, u8 bytes, DelimiterKind kind) noexcept {
     const u32 after = parser.input_offset + bytes;
@@ -396,6 +396,46 @@ inline bool marker_can_open(const Parser& parser, u8 bytes, DelimiterKind kind) 
 
 inline bool marker_can_close(const Parser& parser, const Delimiter& delimiter) noexcept {
     return parser.output_bytes > delimiter.output_offset + delimiter.marker_bytes;
+}
+
+inline bool word_byte(char value) noexcept {
+    return ascii_is_alnum(value) || value == '_';
+}
+
+// A "_" that closes "_" italics: neither a word character nor "(" follows it.
+inline bool underscore_closes(Utf8View input, u32 at) noexcept {
+    return at + 1 >= input.bytes || (!word_byte(input.data[at + 1]) && input.data[at + 1] != '(');
+}
+
+// Whether the "_" at `open` starts italics (the official client's em rule
+// /^\b_((?:_[_(]|\\[\s\S]|(?<!_)\B_\B|[^\\_])+?)_(?![(])\b/): the text runs to
+// the first "_" that closes them and may hold escapes, "__", "_(" and an "_"
+// between two word characters that does not follow an "_".
+bool underscore_italic_opens(Utf8View input, u32 open) noexcept {
+    for (u32 at = open + 1; at < input.bytes; ++at) {
+        const char value = input.data[at];
+        if (value == '\\') {
+            ++at;
+            continue;
+        }
+        if (value != '_')
+            continue;
+        if (underscore_closes(input, at))
+            return at > open + 1;
+        const char next = input.data[at + 1];
+        if (next == '_' || next == '(') {
+            ++at;
+            continue;
+        }
+        if (!word_byte(input.data[at - 1]) || input.data[at - 1] == '_')
+            return false;
+    }
+    return false;
+}
+
+inline bool underscore_opener(const Parser& parser, const Delimiter& delimiter) noexcept {
+    return delimiter.kind == DelimiterKind::emphasis && delimiter.marker_bytes == 1 &&
+           parser.input.data[delimiter.input_offset] == '_';
 }
 
 MessageMarkdownResult finish(Parser* parser) noexcept {
@@ -750,19 +790,42 @@ MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
 
         u32 style = 0;
         DelimiterKind kind = DelimiterKind::emphasis;
-        const u8 marker = emphasis_marker(parser, &style, &kind);
+        u8 marker = emphasis_marker(parser, &style, &kind);
+        if (marker == 1 && value == '_') {
+            // An "_" inside "_" italics (the nearest "_" opener, past other
+            // emphasis only) closes them or is text; elsewhere it opens them
+            // when they close later.
+            u32 open = parser.depth;
+            while (open != 0 && parser.delimiters[open - 1].kind == DelimiterKind::emphasis &&
+                   !underscore_opener(parser, parser.delimiters[open - 1]))
+                --open;
+            if (open != 0 && underscore_opener(parser, parser.delimiters[open - 1])) {
+                const Delimiter opener = parser.delimiters[open - 1];
+                if (underscore_closes(parser.input, parser.input_offset) && marker_can_close(parser, opener)) {
+                    // Emphasis opened inside the italics and never closed stays literal.
+                    parser.depth = open - 1;
+                    close_delimiter(&parser, opener);
+                    ++parser.input_offset;
+                    continue;
+                }
+                marker = 0;
+            } else if (!underscore_italic_opens(parser.input, parser.input_offset)) {
+                marker = 0;
+            }
+        }
         if (marker != 0) {
             if (parser.depth != 0) {
                 const Delimiter& top = parser.delimiters[parser.depth - 1];
                 if (top.kind == kind && top.marker_bytes == marker && top.style == style &&
-                    marker_can_close(parser, top)) {
+                    parser.input.data[top.input_offset] == value && marker_can_close(parser, top)) {
                     const Delimiter closed = parser.delimiters[--parser.depth];
                     close_delimiter(&parser, closed);
                     parser.input_offset += marker;
                     continue;
                 }
             }
-            if (marker_can_open(parser, marker, kind) && marker_occurs_later(parser, marker)) {
+            if ((value == '_' && marker == 1) ||
+                (marker_can_open(parser, marker, kind) && marker_occurs_later(parser, marker))) {
                 if (!push_delimiter(&parser, style, marker, kind)) {
                     return MessageMarkdownError::delimiter_capacity;
                 }

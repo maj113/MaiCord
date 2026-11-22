@@ -601,15 +601,13 @@ bool try_emit_autolink(Parser* parser, bool* matched) noexcept {
     return true;
 }
 
-// An opener without any later marker that could close it never closes (a
-// single "*" and "_" both close italics).
+// An opener without any later marker that could close it never closes.
 bool marker_occurs_later(const Parser& parser, u8 marker) noexcept {
     const Utf8View input = parser.input;
     const char first = input.data[parser.input_offset];
-    const bool italic = marker == 1 && (first == '*' || first == '_');
     for (u32 at = parser.input_offset + marker; at + marker <= input.bytes; ++at)
-        if (italic ? input.data[at] == '*' || input.data[at] == '_'
-                   : bytes_equal(input.data + at, input.data + parser.input_offset, marker))
+        if (marker == 1 ? input.data[at] == first
+                        : bytes_equal(input.data + at, input.data + parser.input_offset, marker))
             return true;
     return false;
 }

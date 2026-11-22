@@ -48,8 +48,12 @@ void test_composer_source_spans(void (*check)(bool, const char*) noexcept) noexc
     check(exact(utf8_literal("```\n\nbody\n```"), {bare_fence, 1}),
         "composer source spans style a fence opened on its own line from its first code line");
 
+    // "*x*_x_*x*...": italics that meet in the text ("*" and "_" each close only their own marker).
     char siblings[257 * 3]{};
-    for (u32 i = 0; i < 257; ++i) { siblings[3 * i] = '*'; siblings[3 * i + 1] = 'x'; siblings[3 * i + 2] = '_'; }
+    for (u32 i = 0; i < 257; ++i) {
+        const char marker = i % 2 ? '_' : '*';
+        siblings[3 * i] = marker; siblings[3 * i + 1] = 'x'; siblings[3 * i + 2] = marker;
+    }
     TextStyleSpan spans[256]{};
     const u32 count = message_markdown_source_styles({siblings, sizeof(siblings)}, {spans, 256});
     bool prefix = count == 256;
@@ -59,7 +63,7 @@ void test_composer_source_spans(void (*check)(bool, const char*) noexcept) noexc
         "composer source spans truncate source prefix while transformed run fits");
     char separated[257 * 4]{};
     for (u32 i = 0; i < 257; ++i) {
-        separated[4 * i] = '*'; separated[4 * i + 1] = 'x'; separated[4 * i + 2] = '_'; separated[4 * i + 3] = ' ';
+        separated[4 * i] = '*'; separated[4 * i + 1] = 'x'; separated[4 * i + 2] = '*'; separated[4 * i + 3] = ' ';
     }
     check(message_markdown_source_styles({separated, sizeof(separated)}, {spans, 256}) == 0,
         "composer source spans reject transformed run overflow after prefix saturation");

@@ -116,6 +116,39 @@ void test_message_markdown() noexcept {
                spans[2].byte_count == 4 && spans[2].flags == text_style_bold,
            "message_markdown_nested_bold_italic_partition");
 
+    // "_" italics (the official client's em rule): the closing "_" is followed by neither a word character nor "(",
+    // an "_" between two word characters inside them is text, and "*" and "_" never close each other.
+    struct EmphasisCase {
+        Utf8View source, text;
+        u32 italic_offset, italic_bytes;
+    };
+    const EmphasisCase underscore_cases[] = {
+        {utf8_literal("snake_case_name"), utf8_literal("snake_case_name"), 0, 0},
+        {utf8_literal("_hello_world"), utf8_literal("_hello_world"), 0, 0},
+        {utf8_literal("my_var_1 and my_var_2"), utf8_literal("my_var_1 and my_var_2"), 0, 0},
+        {utf8_literal("_a_"), utf8_literal("a"), 0, 1},
+        {utf8_literal("x _a_ y"), utf8_literal("x a y"), 2, 1},
+        {utf8_literal("_a_b"), utf8_literal("_a_b"), 0, 0},
+        {utf8_literal("_a_b c_ d"), utf8_literal("a_b c d"), 0, 5},
+        {utf8_literal("_a_(b)_"), utf8_literal("a_(b)"), 0, 5},
+        {utf8_literal("_ _"), utf8_literal(" "), 0, 1},
+        {utf8_literal("_a **b_ c**"), utf8_literal("a **b c**"), 0, 5},
+        {utf8_literal("*a_ b"), utf8_literal("*a_ b"), 0, 0},
+        {utf8_literal("_a* b"), utf8_literal("_a* b"), 0, 0},
+        {utf8_literal("a*b*c"), utf8_literal("abc"), 1, 1},
+    };
+    bool underscore_italics = true;
+    for (const EmphasisCase& item : underscore_cases) {
+        result = parse(item.source);
+        underscore_italics = underscore_italics && markdown_text_equal(result, item.text) &&
+                             (item.italic_bytes == 0
+                                  ? result.span_count == 0
+                                  : result.span_count == 1 && spans[0].byte_offset == item.italic_offset &&
+                                        spans[0].byte_count == item.italic_bytes &&
+                                        spans[0].flags == text_style_italic);
+    }
+    expect(underscore_italics, "message_markdown_underscore_italics_need_a_word_boundary_after");
+
     result = parse(utf8_literal("__***under bold italic***__ ~~strike~~ ||secret||"));
     expect(markdown_text_equal(result, utf8_literal("under bold italic strike secret")) &&
                result.span_count == 3 &&
