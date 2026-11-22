@@ -534,15 +534,14 @@ u8 code_span_opener(Utf8View input, u32 open, u8 run) noexcept {
     return 0;
 }
 
-// Rules match: code, spoilers, ***, ** and __ may open before
-// whitespace ("** a **" is bold, "` a `" code); a single * and ~~ need
-// text right after them.
+// Rules match: code, spoilers, ***, **, __ and ~~ may open before
+// whitespace ("** a **" is bold, "` a `" code, "~~ a ~~" struck); a single *
+// needs text right after it.
 inline bool marker_can_open(const Parser& parser, u8 bytes, DelimiterKind kind) noexcept {
     const u32 after = parser.input_offset + bytes;
     if (after >= parser.input.bytes)
         return false;
-    const bool spaced = kind != DelimiterKind::emphasis ||
-                        (bytes >= 2 && parser.input.data[parser.input_offset] != '~');
+    const bool spaced = kind != DelimiterKind::emphasis || bytes >= 2;
     return spaced || !ascii_is_space(parser.input.data[after]);
 }
 
@@ -973,14 +972,21 @@ MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
                 const Delimiter& top = parser.delimiters[parser.depth - 1];
                 if (top.kind == kind && top.marker_bytes == marker && top.style == style &&
                     parser.input.data[top.input_offset] == value && marker_can_close(parser, top)) {
-                    const Delimiter closed = parser.delimiters[--parser.depth];
-                    close_delimiter(&parser, closed);
-                    parser.input_offset += marker;
-                    continue;
+                    // ~~ does not close before "_" (/^~~([\s\S]+?)~~(?!_)/): it is text then.
+                    if (value == '~' && parser.input_offset + 2 < parser.input.bytes &&
+                        parser.input.data[parser.input_offset + 2] == '_') {
+                        marker = 0;
+                    } else {
+                        const Delimiter closed = parser.delimiters[--parser.depth];
+                        close_delimiter(&parser, closed);
+                        parser.input_offset += marker;
+                        continue;
+                    }
                 }
             }
-            if ((value == '_' && marker == 1) || (kind == DelimiterKind::code && marker < 3) ||
-                (marker_can_open(parser, marker, kind) && marker_occurs_later(parser, marker))) {
+            if (marker != 0 &&
+                ((value == '_' && marker == 1) || (kind == DelimiterKind::code && marker < 3) ||
+                 (marker_can_open(parser, marker, kind) && marker_occurs_later(parser, marker)))) {
                 if (!push_delimiter(&parser, style, marker, kind)) {
                     return MessageMarkdownError::delimiter_capacity;
                 }

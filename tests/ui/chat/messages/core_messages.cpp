@@ -156,14 +156,20 @@ void test_message_markdown() noexcept {
                spans[1].flags == text_style_strikethrough && spans[2].flags == text_style_spoiler,
            "message_markdown_combined_underline_strike_spoiler");
 
-    // Rules: **, __, ||, inline code and *** may open before a
-    // space; a single * and ~~ need text right after their opener.
+    // Rules: **, __, ||, ~~, inline code and *** may open before a
+    // space; a single * needs text right after its opener.
     result = parse(utf8_literal("*** spaced ***|** b **|__ u __|` c `|* i *|~~ s ~~"));
-    expect(markdown_text_equal(result, utf8_literal(" spaced | b | u | c |* i *|~~ s ~~")) &&
-               result.span_count == 4 && spans[0].byte_offset == 0 && spans[0].byte_count == 8 &&
+    expect(markdown_text_equal(result, utf8_literal(" spaced | b | u | c |* i *| s ")) &&
+               result.span_count == 5 && spans[0].byte_offset == 0 && spans[0].byte_count == 8 &&
                spans[0].flags == (text_style_bold | text_style_italic) && spans[1].flags == text_style_bold &&
-               spans[2].flags == text_style_underline && spans[3].flags == text_style_monospace,
+               spans[2].flags == text_style_underline && spans[3].flags == text_style_monospace &&
+               spans[4].byte_count == 3 && spans[4].flags == text_style_strikethrough,
            "message_markdown_spaced_multi_char_markers_open");
+    // ~~ does not close before "_" (/^~~([\s\S]+?)~~(?!_)/).
+    result = parse(utf8_literal("~~a~~_b~~"));
+    expect(markdown_text_equal(result, utf8_literal("a~~_b")) && result.span_count == 1 &&
+               spans[0].byte_count == 5 && spans[0].flags == text_style_strikethrough,
+           "message_markdown_strikethrough_does_not_close_before_an_underscore");
 
     result = parse(utf8_literal("`**literal**` and ```cpp\nint x = 1;\n```"));
     expect(markdown_text_equal(result, utf8_literal("**literal** and int x = 1;\n")) &&

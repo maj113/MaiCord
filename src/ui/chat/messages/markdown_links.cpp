@@ -620,13 +620,15 @@ bool try_emit_autolink(Parser* parser, bool* matched) noexcept {
     return true;
 }
 
-// An opener without any later marker that could close it never closes.
+// An opener without any later marker that could close it never closes (a ~~
+// before "_" closes nothing).
 bool marker_occurs_later(const Parser& parser, u8 marker) noexcept {
     const Utf8View input = parser.input;
     const char first = input.data[parser.input_offset];
     for (u32 at = parser.input_offset + marker; at + marker <= input.bytes; ++at)
         if (marker == 1 ? input.data[at] == first
-                        : bytes_equal(input.data + at, input.data + parser.input_offset, marker))
+                        : bytes_equal(input.data + at, input.data + parser.input_offset, marker) &&
+                              !(first == '~' && at + 2 < input.bytes && input.data[at + 2] == '_'))
             return true;
     return false;
 }
