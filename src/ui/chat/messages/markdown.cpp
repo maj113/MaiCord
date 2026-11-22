@@ -78,9 +78,9 @@ inline bool consume_custom_emoji(Utf8View source, u32* cursor) noexcept {
     if (probe >= source.bytes || source.data[probe++] != ':') {
         return false;
     }
+    // <a?:(\w+):(\d+)>: the name is ASCII letters, digits and "_".
     const u32 name = probe;
-    while (probe < source.bytes && source.data[probe] != ':' && source.data[probe] != '>' &&
-           !ascii_is_space(source.data[probe])) {
+    while (probe < source.bytes && (ascii_is_alnum(source.data[probe]) || source.data[probe] == '_')) {
         ++probe;
     }
     if (probe == name || probe >= source.bytes || source.data[probe++] != ':') {

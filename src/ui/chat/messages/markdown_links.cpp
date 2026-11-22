@@ -1336,12 +1336,14 @@ bool try_emit_entity_tag(Parser* parser, bool* matched) noexcept {
         name_begin = begin + 3;
     }
     if (name_begin != 0) {
+        // <a?:(\w+):(\d+)>: the name is ASCII letters, digits and "_".
         u32 separator = name_begin;
-        while (separator < end && parser->input.data[separator] != ':') {
+        while (separator < end &&
+               (ascii_is_alnum(parser->input.data[separator]) || parser->input.data[separator] == '_')) {
             ++separator;
         }
-        if (separator > name_begin && separator < end && decimal_u64(parser->input, separator + 1, end, &id) &&
-            id != 0) {
+        if (separator > name_begin && separator < end && parser->input.data[separator] == ':' &&
+            decimal_u64(parser->input, separator + 1, end, &id) && id != 0) {
             *matched = true;
             const u32 display_begin = parser->output_bytes;
             if (parser->options->profile_bio) {

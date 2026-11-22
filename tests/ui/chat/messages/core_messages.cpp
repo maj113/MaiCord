@@ -340,6 +340,15 @@ void test_message_markdown() noexcept {
                semantics[0].target == 111 && semantics[0].reserved == 0 && semantics[1].target == 222 &&
                semantics[1].reserved == 1 && (styles[0] & text_style_custom_emoji) != 0,
            "message_markdown_custom_emoji_inline_media_semantics");
+    // Emoji names are word characters (/^<a?:(\w+):(\d+)>/): other names stay text, alone too (no jumbo emoji).
+    result = message_markdown_parse(utf8_literal("<:a-b:123> <:\xC3\xA9:1> <:ok_1:5>"), Slice<char>{output, 512},
+                                    Slice<u32>{styles, 512}, Slice<TextStyleSpan>{spans, 64}, options,
+                                    Slice<MessageMarkdownSemantic>{semantics, 16});
+    const bool word_names = markdown_text_equal(result, utf8_literal("<:a-b:123> <:\xC3\xA9:1> \xEF\xBF\xBC")) &&
+                            result.semantic_count == 1 && semantics[0].target == 5;
+    result = parse(utf8_literal("<:a-b:111>"));
+    expect(word_names && markdown_text_equal(result, utf8_literal("<:a-b:111>")) && result.span_count == 0,
+           "message_markdown_custom_emoji_names_are_word_characters");
     constexpr Utf8View semantic_source =
         utf8_literal("[site](https://e.test) <@1> <#2> <@&3> <t:100:R> ||secret||");
     result = message_markdown_parse(semantic_source, Slice<char>{output, 512}, Slice<u32>{styles, 512},
