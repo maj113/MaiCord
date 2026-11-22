@@ -30,6 +30,13 @@ struct Captured {
     u32 title_bytes, body_bytes;
     bool silent;
 };
+// What the fake audio worker keeps of a request. NotificationAudioRequest has a nonzero member default (its clip's
+// sample rate), which would make the whole fixture initialized data in the image.
+struct Sound {
+    u64 epoch;
+    u32 clip_id;
+    float gain;
+};
 struct Fixture {
     AccountUiRuntime ui;
     GuildRecord guilds[4];
@@ -50,10 +57,12 @@ struct Fixture {
     alignas(8) char payload[32 * 1024], header[4096], source[8192];
     Captured last;
     // What the fake audio worker took and reports, and the clock the owner reads.
-    NotificationAudioRequest sounds[64];
+    Sound sounds[64];
     NotificationAudioStatus sound_status;
     NotificationAudioResult sound_result;
-    NotificationAudioConfig audio_config;
+    // The gain callback the owner configured (the whole NotificationAudioConfig has nonzero member defaults).
+    NotificationAudioGain audio_gain;
+    void* audio_context;
     u64 sound_now, audio_epoch;
     u32 sound_count;
     bool audio_enabled;
@@ -253,10 +262,10 @@ void sound_regressions(void(*check)(bool,const char*) noexcept) noexcept {
     check(initialize() && hydrate(),"notification audio: fake worker and production READY initialize without endpoint output");
     f.auto_drain=false;
     float gain{};
-    check(f.audio_config.gain && f.audio_config.gain(f.audio_config.context,.4f,&gain) && gain==.4f,
+    check(f.audio_gain && f.audio_gain(f.audio_context,.4f,&gain) && gain==.4f,
         "notification audio: VM-created owner explicitly initializes worker volume to migrated100 percent");
     g_app.preferences.output_volume=200;application_notifications_settings_refresh(&g_app);
-    check(f.audio_config.gain(f.audio_config.context,.4f,&gain) && gain==.8f,
+    check(f.audio_gain(f.audio_context,.4f,&gain) && gain==.8f,
         "notification audio: refreshed volume updates atomic bank independently of queued nominal gain");
     check(message(1000,2) && f.sound_count==1 && f.sounds[0].clip_id==1 && f.sounds[0].gain==.4f &&
         f.sounds[0].epoch==f.audio_epoch && !f.delivered &&
@@ -1196,7 +1205,8 @@ void desktop_notifications_release(DesktopNotifications*) noexcept {}
 // The notification audio worker (src/platform/audio/notification_audio.cpp), replaced at link time: it takes each
 // request the fixture lets it, reports fixture.sound_status and records the epoch and switch of each reset.
 NotificationAudioResult notification_audio_initialize(NotificationAudio* audio, const NotificationAudioConfig& config) noexcept {
-    fixture.audio_config = config;
+    fixture.audio_gain = config.gain;
+    fixture.audio_context = config.context;
     fixture.audio_epoch = config.initial_epoch;
     fixture.audio_enabled = config.enabled;
     audio->config = config;
@@ -1214,7 +1224,7 @@ NotificationAudioResult notification_audio_submit(NotificationAudio*, const Noti
         return fixture.sound_result;
     if (fixture.sound_count >= 64)
         return {NotificationAudioError::full_queue, 0};
-    fixture.sounds[fixture.sound_count++] = request;
+    fixture.sounds[fixture.sound_count++] = {request.epoch, request.clip_id, request.gain};
     return {};
 }
 NotificationAudioResult notification_audio_reset(NotificationAudio*, u64 epoch, bool enabled) noexcept {
