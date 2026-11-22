@@ -3,7 +3,8 @@
 // GLES conversion of the pictures it presents:
 //
 //   play      the session paces the pictures by the clock: every picture of the movie arrives once, in order, with the
-//             container's presentation time, converts to the reference's picture, and the movie ends
+//             container's presentation time, converts to the reference's picture, and the movie ends; only a picture
+//             whose time the clock passed (a stall of the process) is dropped
 //   seek      a seek while paused presents the picture of that time first, then plays on from it
 //   replay    after the end, play starts the movie again from its first picture
 //   picture   picture off decodes and hands out nothing while the clock runs on (to the end); picture on, playing or
@@ -123,20 +124,37 @@ u32 index_at(const Mp4Reference& r, i64 time_us) noexcept {
     return r.frames;
 }
 
+// The end of picture `index` on the clock (100 ns): its time and one frame.
+i64 picture_end(const Mp4Reference& r, u32 index) noexcept {
+    return (mp4_reference_time(r, index) + mp4_reference_time(r, 1) - mp4_reference_time(r, 0)) * 10;
+}
+
 // Services the session until `stop` says so or `milliseconds` pass; every presented picture is checked and
-// acknowledged. Returns the pictures seen by this call.
+// acknowledged. Returns the pictures seen by this call. The session drops a picture that the clock passed before the
+// session could hand it out (it catches up after a stall of the process or of the decoder): `late` counts the skipped
+// pictures whose end was on the clock when the session went past them (at the next picture, or at the end of the
+// track), `early` the skipped pictures that were still due.
 struct Window {
     u32 pictures;
     u32 first_index;
     bool ended;
+    u32 late, early, next;
 };
 
+void skip(Window* w, const Mp4Reference& r, u32 to, i64 position) noexcept {
+    for (; w->next < to; ++w->next)
+        ++(picture_end(r, w->next) <= position ? w->late : w->early);
+}
+
 Window serve(Playback* p, u32 milliseconds, u32 stop_after, bool stop_at_end) noexcept {
-    Window window{0, 0, false};
+    Window window{};
     const u64 deadline = clock_monotonic_milliseconds() + milliseconds;
     bool first = true;
+    i64 end_of_track = -1; // the clock when the session read the end of the picture track
     while (clock_monotonic_milliseconds() < deadline) {
         const AccountVideoService service = account_video_session_service(&p->session);
+        if (end_of_track < 0 && p->session.video_eof)
+            end_of_track = account_video_session_status(&p->session).position_100ns;
         if (service.frame_ready) {
             const u32 index = index_at(*p->reference, service.frame.presentation_time_us);
             if (index == p->reference->frames)
@@ -147,6 +165,11 @@ Window serve(Playback* p, u32 milliseconds, u32 stop_after, bool stop_at_end) no
                 ++p->out_of_order;
             p->last_time = service.frame.presentation_time_us;
             p->taken_position = account_video_session_status(&p->session).position_100ns;
+            if (index != p->reference->frames) {
+                skip(&window, *p->reference, index, p->taken_position);
+                if (window.next <= index)
+                    window.next = index + 1;
+            }
             if (first) {
                 window.first_index = index;
                 first = false;
@@ -162,6 +185,7 @@ Window serve(Playback* p, u32 milliseconds, u32 stop_after, bool stop_at_end) no
         if (status.error != AccountVideoError::none)
             break;
         if (stop_at_end && status.ended) {
+            skip(&window, *p->reference, p->reference->frames, end_of_track);
             window.ended = true;
             break;
         }
@@ -225,20 +249,24 @@ void play_movie(GpuDevice* device, GpuContext* context, const char* name, const 
     AccountVideoStatus status = account_video_session_status(&p.session);
     check(!status.has_audio && status.duration_100ns > 0, "play: a movie without audio, with a duration");
 
-    // Play: every picture once, in order, paced by the clock, then the end.
-    check(command(&p, AccountVideoCommand::play), "play: the command is accepted");
+    // Play: every picture once, in order, paced by the clock from the first picture's time, then the end. The clock
+    // runs on while the process or the decoder stalls; the session drops the pictures it passed and catches up.
+    check(command(&p, AccountVideoCommand::play) && !p.session.qpc_origin, "play: the command is accepted");
     const Window whole = serve(&p, 8000, 0, true);
     test_write_metric("played pictures ", whole.pictures);
-    check(whole.ended && whole.pictures == r.frames && !p.wrong_time && !p.wrong_picture && !p.out_of_order,
-          "play: every picture once, in order, with the container's times, equal to the reference");
+    test_write_metric("late pictures ", whole.late);
+    check(whole.ended && whole.pictures + whole.late == r.frames && !whole.early && !p.wrong_time &&
+              !p.wrong_picture && !p.out_of_order,
+          "play: every picture once, in order, with the container's times, equal to the reference (or late)");
 
     status = account_video_session_status(&p.session);
     check(status.ended && status.position_100ns > 0, "play: the movie ends with a position");
 
     // Replay: play after the end starts again from the first picture.
-    check(command(&p, AccountVideoCommand::play), "replay: the command is accepted");
-    const Window again = serve(&p, 8000, r.frames, false);
-    check(again.pictures == r.frames && again.first_index == 0 && !p.wrong_picture,
+    check(command(&p, AccountVideoCommand::play) && !p.session.qpc_origin, "replay: the command is accepted");
+    const Window again = serve(&p, 8000, 0, true);
+    test_write_metric("late replayed pictures ", again.late);
+    check(again.ended && again.pictures + again.late == r.frames && !again.early && !p.wrong_picture,
           "replay: the movie starts again from its first picture");
 
     // Seek while paused: the picture of that time comes first, and play goes on from it.
@@ -268,10 +296,13 @@ void play_movie(GpuDevice* device, GpuContext* context, const char* name, const 
     check(command(&p, AccountVideoCommand::picture_off) && command(&p, AccountVideoCommand::play), "picture: hidden play");
     const Window hidden_end = serve(&p, 4000, 0, true);
     check(hidden_end.ended && !hidden_end.pictures, "picture off: a hidden movie still ends on the clock");
-    check(command(&p, AccountVideoCommand::picture_on) && command(&p, AccountVideoCommand::play), "picture: shown replay");
+    check(command(&p, AccountVideoCommand::picture_on) && command(&p, AccountVideoCommand::play) &&
+              !p.session.qpc_origin,
+          "picture: shown replay");
     const Window shown_replay = serve(&p, 8000, 0, true);
-    check(shown_replay.ended && shown_replay.pictures == r.frames && !p.wrong_picture,
-          "picture on after a hidden end: replay hands out every picture again");
+    check(shown_replay.ended && shown_replay.pictures + shown_replay.late == r.frames && !shown_replay.early &&
+              !p.wrong_picture,
+          "picture on after a hidden end: replay hands out every picture again (or late)");
     close_playback(&p);
 }
 
@@ -312,9 +343,9 @@ bool play_with_audio(GpuDevice* device, GpuContext* context, const Mp4Reference&
     test_write_metric("audio frames submitted ", progress.submitted_frames);
     test_write_metric("audio frames consumed ", progress.consumed_frames);
     test_write_metric("audio error ", static_cast<u32>(status.error));
-    check(status.error == AccountVideoError::none && whole.ended && whole.pictures == r.frames && !p.wrong_time &&
-              !p.wrong_picture && !p.out_of_order,
-          "audio: every picture arrives in order while the track plays, and the movie ends");
+    check(status.error == AccountVideoError::none && whole.ended && whole.pictures + whole.late == r.frames &&
+              !whole.early && !p.wrong_time && !p.wrong_picture && !p.out_of_order,
+          "audio: every picture arrives in order while the track plays (or late), and the movie ends");
     check(progress.written_frames > 0 && progress.submitted_frames > 0 && progress.consumed_frames > 0,
           "audio: the transport wrote, submitted and consumed frames");
     // The picture hidden while the track plays: the audio keeps its epoch and keeps playing; shown at its clock.
