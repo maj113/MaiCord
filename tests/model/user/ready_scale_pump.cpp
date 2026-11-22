@@ -8,6 +8,7 @@
 #include "../../support/model_store_fixtures.hpp"
 #include "maicord/app/chat/messages/event_pump.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/virtual_memory.hpp"
 #include "maicord/model/user/private_channel_store.hpp"
 #include "maicord/model/chat/read_state.hpp"
 #include "maicord/model/user/activity.hpp"
@@ -34,9 +35,12 @@ constexpr u64 user_id(u32 u) noexcept { return kUserBase + u; }
 constexpr u64 private_id(u32 p) noexcept { return kPrivateBase + p; }
 
 // ---------------------------------------------------------------- fixture JSON
-char ready_source[6 * 1024 * 1024];
+// The large buffers below are pages allocate_buffers() takes when the test runs: as .bss their 30 MB were committed
+// by every MaiCordAppUnitTests process, whichever member it ran.
+constexpr u32 kReadySourceBytes = 6 * 1024 * 1024;
+char* ready_source;
 struct Json {
-    ProtocolWriter writer{{reinterpret_cast<u8*>(ready_source), sizeof(ready_source)}, 0};
+    ProtocolWriter writer{{reinterpret_cast<u8*>(ready_source), kReadySourceBytes}, 0};
     bool ok = true;
     Json& s(const char* text) noexcept {
         ok = ok && protocol_writer_append_c_string(&writer, text);
@@ -251,8 +255,9 @@ struct Queued {
     u32 offset, bytes;
 };
 constexpr u32 kQueueCapacity = 8192;
-Queued queue[kQueueCapacity];
-u8 queue_payload[16 * 1024 * 1024];
+constexpr u32 kQueuePayloadBytes = 16 * 1024 * 1024;
+Queued* queue;
+u8* queue_payload;
 struct Queue {
     u32 count, cursor, used;
     u32 kinds[256];
@@ -262,7 +267,7 @@ struct Queue {
 Queue mailbox{};
 bool enqueue(void* opaque, const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
     auto& q = *static_cast<Queue*>(opaque);
-    if (q.count == kQueueCapacity || payload.count > sizeof(queue_payload) - q.used ||
+    if (q.count == kQueueCapacity || payload.count > kQueuePayloadBytes - q.used ||
         payload.count > kGatewayClientGuildRecordCapacity) {
         q.overflow = true;
         return false;
@@ -391,8 +396,9 @@ DrainTotals drain_all(Queue* q) noexcept {
 // The synthetic READY fits well within 1M structurals; a local bound keeps
 // this array from growing with the Gateway's 8M-offset limit.
 constexpr u32 kReadyStructurals = 1024 * 1024;
-u32 arrays[kReadyStructurals];
-u32 records[256 * 1024];
+constexpr u32 kReadyRecords = 256 * 1024;
+u32* arrays;
+u32* records;
 char projection_payload[kGatewayClientDispatchPayloadCapacity];
 char header[4096];
 
@@ -405,7 +411,7 @@ void scale() noexcept {
                                             &ready).ok(),
           "fixture: READY decodes");
     const auto projected = gateway_ready_project(
-        ready, {{arrays, kReadyStructurals}, {records, 256 * 1024},
+        ready, {{arrays, kReadyStructurals}, {records, kReadyRecords},
                 {projection_payload, sizeof(projection_payload)}, {header, sizeof(header)}},
         40, 1'759'900'000'000ull, enqueue, nullptr, &mailbox);
     check(projected.ok() && !mailbox.overflow, "projection: a large account READY projects completely");
@@ -529,7 +535,8 @@ void resilience() noexcept {
 // it commits on demand, and the pump pops it into its own reservation for
 // that record only. Both return to zero committed bytes afterwards.
 ReservedBytes worker_large{};
-u8 oversized_source[1024 * 1024];
+constexpr u32 kOversizedSourceBytes = 1024 * 1024;
+u8* oversized_source;
 bool acquire_worker_large(void*, u32 bytes, Slice<char>* storage) noexcept {
     if (!worker_large.base && !reserved_bytes_initialize(&worker_large, kGatewayClientGuildRecordCapacity))
         return false;
@@ -541,7 +548,7 @@ bool acquire_worker_large(void*, u32 bytes, Slice<char>* storage) noexcept {
 void oversized_guild() noexcept {
     namespace fixture = oversized_guild_fixture;
     constexpr u64 guild = 77'000'000;
-    const Utf8View source = fixture::write({oversized_source, sizeof(oversized_source)}, guild, kSelf);
+    const Utf8View source = fixture::write({oversized_source, kOversizedSourceBytes}, guild, kSelf);
     GatewayEnvelope envelope{};
     envelope.data = {source, 0, JsonValueKind::object};
     envelope.event_name = {utf8_literal("GUILD_CREATE"), 0, false};
@@ -551,7 +558,7 @@ void oversized_guild() noexcept {
     GatewayClientEvent event{};
     ConstSlice<u8> payload{};
     const auto routed = gateway_client_route_dispatch_large(
-        envelope, {records, 256 * 1024}, 64, {projection_payload, sizeof(projection_payload)}, {}, kSelf,
+        envelope, {records, kReadyRecords}, 64, {projection_payload, sizeof(projection_payload)}, {}, kSelf,
         {acquire_worker_large, nullptr}, &event, &payload);
     check(source.bytes && routed.ok() && event.dispatch_kind == GatewayClientDispatchKind::guild_create &&
               payload.count > kGatewayClientDispatchPayloadCapacity &&
@@ -584,10 +591,23 @@ void release() noexcept {
     user_store_release(&stores.user_store);
     voice_state_store_release(&stores.voice_states);
 }
+bool allocate_buffers() noexcept {
+    ready_source = static_cast<char*>(pages_allocate(kReadySourceBytes));
+    queue = static_cast<Queued*>(pages_allocate(kQueueCapacity * sizeof(Queued)));
+    queue_payload = static_cast<u8*>(pages_allocate(kQueuePayloadBytes));
+    arrays = static_cast<u32*>(pages_allocate(kReadyStructurals * sizeof(u32)));
+    records = static_cast<u32*>(pages_allocate(kReadyRecords * sizeof(u32)));
+    oversized_source = static_cast<u8*>(pages_allocate(kOversizedSourceBytes));
+    return ready_source && queue && queue_payload && arrays && records && oversized_source;
+}
 } // namespace maicord::ready_scale_pump_test
 
 extern "C" __declspec(noreturn) void WINAPI maicord_ready_scale_pump_entry() noexcept {
     using namespace maicord::ready_scale_pump_test;
+    if (!allocate_buffers()) {
+        check(false, "fixture: the test buffers are committed");
+        ExitProcess(1);
+    }
     scale();
     resilience();
     oversized_guild();

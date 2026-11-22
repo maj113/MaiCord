@@ -67,7 +67,9 @@ bool check_value(Reader& r,const SfntPositionValue& actual) noexcept {
     for(u32 i=0;i<4;++i){u16 expected=0;if(!r.half(&expected) || actual.design[i]!=static_cast<i16>(expected))return false;}
     for(u32 i=0;i<4;++i)if(!check_device(r,actual.devices[i]))return false;++value_checks;return true;
 }
-const u8* value_records[1000000];SfntGposSubtable subtables[1024];SfntGsubGlyph input[8];
+// The corpus's value records: 7.8 MB of pages the corpus takes when it runs, not .bss that every MaiCordTextUnitTests
+// process committed.
+constexpr u32 kValueRecords=1000000;const u8** value_records;SfntGposSubtable subtables[1024];SfntGsubGlyph input[8];
 struct Cell {SfntGsubGlyph glyph;u32 poison[3];};Cell cells[16];
 bool same(const SfntGposMatch& a,const SfntGposMatch& b) noexcept {
     if(a.matched!=b.matched || a.first_input!=b.first_input || a.second_input!=b.second_input || a.next_input!=b.next_input)return false;
@@ -94,7 +96,7 @@ bool coverage_bound_units() noexcept {
 bool corpus(ConstSlice<u8> bytes) noexcept {
     if(bytes.count<12 || !bytes_equal(bytes.data,"MCGPOS1\0",8))return false;Reader r{bytes,8};u32 tables=0;if(!r.word(&tables) || tables>10000)return false;
     for(u32 table=0;table<tables;++table){u32 limit=0,size=0,gdsize=0,vc=0,ac=0,sc=0;ConstSlice<u8> raw{},gd{};
-        if(!r.word(&limit)||!r.word(&size)||!r.word(&gdsize)||!r.word(&vc)||!r.word(&ac)||!r.word(&sc)||!limit||limit>65536||vc>1000000||ac>1000000||sc>100000||!r.take(size,&raw)||!r.take(gdsize,&gd))return false;
+        if(!r.word(&limit)||!r.word(&size)||!r.word(&gdsize)||!r.word(&vc)||!r.word(&ac)||!r.word(&sc)||!limit||limit>65536||vc>kValueRecords||ac>1000000||sc>100000||!r.take(size,&raw)||!r.take(gdsize,&gd))return false;
         SfntLayout layout{};SfntGdef gdef{};if(sfnt_layout_open(raw,SfntLayoutKind::positioning,&layout)!=SfntStatus::ok || (gdsize && sfnt_gdef_open(gd,limit,&gdef)!=SfntStatus::ok))return false;
         for(u32 i=0;i<vc;++i){value_records[i]=r.data.data+r.at;u32 parent=0,offset=0,format=0,minimum=0;
             if(!r.word(&parent)||!r.word(&offset)||!r.word(&format)||!r.word(&minimum)||parent>size||format>65535)return false;
@@ -139,7 +141,8 @@ bool guards() noexcept {
 }
 int run() noexcept {
     if(!units()||!coverage_bound_units()){print(utf8_literal("FAIL GPOS units\n"));return 3;}if(!guards()){print(utf8_literal("FAIL GPOS guards\n"));return 4;}
-    const bool ok=corpus({gpos_fixture,sizeof(gpos_fixture)});
+    value_records=static_cast<const u8**>(pages_allocate(kValueRecords*sizeof(const u8*)));
+    const bool ok=value_records && corpus({gpos_fixture,sizeof(gpos_fixture)});
     print(utf8_literal("value_checks="));number(value_checks);print(utf8_literal("\ndevice_samples="));number(device_samples);print(utf8_literal("\nanchor_checks="));number(anchor_checks);print(utf8_literal("\nqueries="));number(queries);print(utf8_literal("\ngap_queries="));number(gap_queries);print(utf8_literal("\nguard_observations="));number(observations);print(utf8_literal("\nfailures="));number(failures);print(utf8_literal("\n"));print(ok && !failures?utf8_literal("PASS native GPOS basic matching\n"):utf8_literal("FAIL native GPOS basic matching\n"));return ok && !failures?0:1;
 }
 }}

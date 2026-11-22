@@ -23,6 +23,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/hash.hpp"
 #include "maicord/core/log.hpp"
+#include "maicord/core/virtual_memory.hpp"
 #include "maicord/media/core/asset.hpp"
 #include "maicord/media/image/png.hpp"
 #include "maicord/media/core/presentation_policy.hpp"
@@ -299,26 +300,30 @@ struct Fixture {
     UiMediaPickerSource gif_source;
     UiMediaPickerContent gif_content;
 };
-constinit Fixture fixture{};
-
 // Generated pixels (RGBA rows), filled once.
 constexpr u32 kPhotoW = 1280, kCardW = 1024, kAvatar = 128, kIcon = 96;
 constexpr u32 kBannerW = 600, kBannerH = 240, kArt = 256;
-u8 g_photo[kPhotoW * kPhotoW * 4];
-u8 g_card[kCardW * kCardW * 4];
-u8 g_avatars[kPeopleCount][kAvatar * kAvatar * 4];
-u8 g_icons[kGuilds][kIcon * kIcon * 4];
-u8 g_badges[kGuilds][32 * 32 * 4];
-u8 g_banner[kBannerW * kBannerH * 4];
-u8 g_game[kArt * kArt * 4], g_record[kArt * kArt * 4], g_scanlines[kPhotoW * kPhotoW * 4 + kPhotoW];
-u32 g_caption_icon[kAppIconLargestExtent * kAppIconLargestExtent];
 u32 g_failures;
 // /gif's six results at the strip's tile height of 150 DIP, painted at 2x.
 constexpr u32 kGifTiles = 6, kGifHeight = 300;
 constexpr u64 kGifMessage = snowflake(0, 40);
 constexpr u32 kGifSizes[kGifTiles][2]{{450, 300}, {400, 300}, {450, 300},
                                       {450, 300}, {300, 300}, {400, 300}};
-u8 g_gif[450 * kGifHeight * 4];
+// The fixture and the pixels: pages the probe takes when it runs. In the image they were 21 MB that every
+// MaiCordUiProbe process committed, 1.6 MB of them file bytes (the fixture's nonzero member defaults).
+struct Storage {
+    Fixture fixture;
+    u8 photo[kPhotoW * kPhotoW * 4];
+    u8 card[kCardW * kCardW * 4];
+    u8 avatars[kPeopleCount][kAvatar * kAvatar * 4];
+    u8 icons[kGuilds][kIcon * kIcon * 4];
+    u8 badges[kGuilds][32 * 32 * 4];
+    u8 banner[kBannerW * kBannerH * 4];
+    u8 game[kArt * kArt * 4], record[kArt * kArt * 4], scanlines[kPhotoW * kPhotoW * 4 + kPhotoW];
+    u32 caption_icon[kAppIconLargestExtent * kAppIconLargestExtent];
+    u8 gif[450 * kGifHeight * 4];
+};
+Storage* g_storage;
 GuildFolderSettings g_folders;
 u64 g_expanded_folder;
 
@@ -359,10 +364,10 @@ bool upload_png(D3D11Renderer& r, MediaAssetKey key, const u8* pixels, u32 w, u3
     if (!png_image_configure(&image, w, h, 8, 6))
         return false;
     for (u32 y = 0; y < h; ++y) {
-        g_scanlines[y * (w * 4 + 1)] = 0;
-        copy_bytes(g_scanlines + y * (w * 4 + 1) + 1, pixels + y * w * 4, w * 4);
+        g_storage->scanlines[y * (w * 4 + 1)] = 0;
+        copy_bytes(g_storage->scanlines + y * (w * 4 + 1) + 1, pixels + y * w * 4, w * 4);
     }
-    return renderer_upload_png_scanlines(&r, key, image, {g_scanlines, h * (w * 4 + 1)}).ok();
+    return renderer_upload_png_scanlines(&r, key, image, {g_storage->scanlines, h * (w * 4 + 1)}).ok();
 }
 
 // A user's server tag (the global appearance record carries it).
@@ -417,11 +422,11 @@ bool build_state(Fixture& f) noexcept {
                  &f.state, RoleInput{guilds[i].id, guilds[i].id, everyone, utf8_literal("@everyone")}) &&
              chat_state_store_set_self_roles(&f.state, guilds[i].id, 999, kSelf, {});
         if (i == 0) {
-            paint_logo(g_icons[i], kIcon);
-            paint_logo(g_badges[i], 32);
+            paint_logo(g_storage->icons[i], kIcon);
+            paint_logo(g_storage->badges[i], 32);
         } else {
-            paint_guild_icon(g_icons[i], kIcon, guilds[i].colors[0], guilds[i].colors[1], guilds[i].shape);
-            paint_guild_icon(g_badges[i], 32, guilds[i].colors[0], guilds[i].colors[1], guilds[i].shape);
+            paint_guild_icon(g_storage->icons[i], kIcon, guilds[i].colors[0], guilds[i].colors[1], guilds[i].shape);
+            paint_guild_icon(g_storage->badges[i], 32, guilds[i].colors[0], guilds[i].colors[1], guilds[i].shape);
         }
     }
     struct ChannelSeed {
@@ -530,12 +535,12 @@ bool build_people(Fixture& f, D3D11Renderer& r) noexcept {
     for (u32 i = 0; ok && i < kPeopleCount; ++i) {
         const Person& p = kPeople[i];
         make_hash(p.id, f.avatar_hashes[i]);
-        paint_avatar(g_avatars[i], kAvatar, p.colors[0], p.colors[1], i);
+        paint_avatar(g_storage->avatars[i], kAvatar, p.colors[0], p.colors[1], i);
         const Utf8View hash{f.avatar_hashes[i], 32};
         const u64 roles[]{p.role};
         ok = user_store_upsert(&f.users, p.id, text(p.name), text(p.username)).ok() &&
              user_store_set_avatar(&f.users, p.id, hash) &&
-             upload_rgba(r, media_asset_user_avatar(p.id, user_avatar_variant(hash), false), g_avatars[i],
+             upload_rgba(r, media_asset_user_avatar(p.id, user_avatar_variant(hash), false), g_storage->avatars[i],
                          kAvatar, kAvatar) &&
              (g_gallery || guild_member_store_upsert(&f.members, f.state, kGuild, p.id, {},
                                                      {roles, p.role ? 1u : 0u}, true, p.status, i, kList)
@@ -570,7 +575,7 @@ bool build_people(Fixture& f, D3D11Renderer& r) noexcept {
     for (u32 i = 0; ok && i < kGuildSeedCount; ++i) {
         const GuildRecord* guild = chat_state_store_find_guild(f.state, kGuildSeeds[i].id);
         if (guild && guild->icon_variant)
-            ok = upload_rgba(r, media_asset_guild_icon(guild->id, guild->icon_variant, false), g_icons[i],
+            ok = upload_rgba(r, media_asset_guild_icon(guild->id, guild->icon_variant, false), g_storage->icons[i],
                              kIcon, kIcon);
     }
     for (const Tag& t : kTags) {
@@ -582,7 +587,7 @@ bool build_people(Fixture& f, D3D11Renderer& r) noexcept {
         ok = ok && user_appearance_upsert(&f.users.appearance, tag);
         ProfileMedia badge{};
         if (ok && user_guild_badge_media(tag, {}, {}, &badge))
-            ok = upload_png(r, badge.key, g_badges[seed], 32, 32);
+            ok = upload_png(r, badge.key, g_storage->badges[seed], 32, 32);
     }
     for (const NameStyle& s : kNameStyles) {
         UserAppearance style{};
@@ -762,14 +767,14 @@ bool upload_rows(Fixture& f, D3D11Renderer& r) noexcept {
                                                              : 0u;
             if (pw != photo_w || ph != photo_h || kind != photo_kind) {
                 if (kind == 1)
-                    paint_party(g_photo, pw, ph, 1);
+                    paint_party(g_storage->photo, pw, ph, 1);
                 else if (kind >= 2)
-                    paint_pixel_scene(g_photo, pw, ph, kind - 2);
+                    paint_pixel_scene(g_storage->photo, pw, ph, kind - 2);
                 else
-                    paint_landscape(g_photo, pw, ph);
+                    paint_landscape(g_storage->photo, pw, ph);
                 photo_w = pw, photo_h = ph, photo_kind = kind;
             }
-            ok = upload_png(r, media_asset_attachment(attachment.id, format, tier), g_photo, photo_w,
+            ok = upload_png(r, media_asset_attachment(attachment.id, format, tier), g_storage->photo, photo_w,
                             photo_h) &&
                  ok;
         }
@@ -790,10 +795,10 @@ bool upload_rows(Fixture& f, D3D11Renderer& r) noexcept {
             u32 cw{}, ch{};
             display_pixels(w, h, r.dpi, kCardW, &cw, &ch);
             if (cw != card_w || ch != card_h) {
-                paint_gallery(g_card, cw, ch);
+                paint_gallery(g_storage->card, cw, ch);
                 card_w = cw, card_h = ch;
             }
-            ok = upload_png(r, key, g_card, card_w, card_h) && ok;
+            ok = upload_png(r, key, g_storage->card, card_w, card_h) && ok;
         }
     }
     return ok;
@@ -827,8 +832,8 @@ bool gif_resolve(void*, u32 i, UiMediaPickerItem* out) noexcept {
 bool upload_gif_tiles(D3D11Renderer& r) noexcept {
     bool ok = true;
     for (u32 i = 0; i < kGifTiles; ++i) {
-        paint_party(g_gif, kGifSizes[i][0], kGifSizes[i][1], i);
-        ok = upload_rgba(r, media_asset_catalog_preview(0x7100 + i, 1, MediaAttachmentFormat::webp), g_gif,
+        paint_party(g_storage->gif, kGifSizes[i][0], kGifSizes[i][1], i);
+        ok = upload_rgba(r, media_asset_catalog_preview(0x7100 + i, 1, MediaAttachmentFormat::webp), g_storage->gif,
                          kGifSizes[i][0], kGifSizes[i][1]) &&
              ok;
     }
@@ -1046,8 +1051,8 @@ bool size_window(Fixture& f, D3D11Renderer& r, u32 dpi) noexcept {
                                  static_cast<u32>(g_height * scale) - caption) &&
                      set_caption(f, r) &&
                      icon <= kAppIconLargestExtent &&
-                     app_icon_decode(icon, g_caption_icon) &&
-                     renderer_set_caption_icon(&r, g_caption_icon, icon),
+                     app_icon_decode(icon, g_storage->caption_icon) &&
+                     renderer_set_caption_icon(&r, g_storage->caption_icon, icon),
                  "window_size_failed");
 }
 
@@ -1115,9 +1120,9 @@ bool open_profile(Fixture& f, D3D11Renderer& r, bool modal) noexcept {
             ok = user_activity_upsert(&f.users.activities, activities) &&
                  user_appearance_upsert(&f.users.appearance, appearance);
         }
-        paint_banner(g_banner, kBannerW, kBannerH);
-        paint_game_art(g_game, kArt);
-        paint_record(g_record, kArt);
+        paint_banner(g_storage->banner, kBannerW, kBannerH);
+        paint_game_art(g_storage->game, kArt);
+        paint_record(g_storage->record, kArt);
         if (!check(ok, "profile_decode_failed"))
             return false;
         decoded = true;
@@ -1151,16 +1156,16 @@ bool open_profile(Fixture& f, D3D11Renderer& r, bool modal) noexcept {
         const auto kind = scene.parts[i].media;
         bool ok = true;
         if (kind == ProfileMediaKind::avatar)
-            ok = upload_png(r, media.key, g_avatars[2], kAvatar, kAvatar);
+            ok = upload_png(r, media.key, g_storage->avatars[2], kAvatar, kAvatar);
         else if (kind == ProfileMediaKind::banner)
-            ok = upload_png(r, media.key, g_banner, kBannerW, kBannerH);
+            ok = upload_png(r, media.key, g_storage->banner, kBannerW, kBannerH);
         else if (kind == ProfileMediaKind::activity_large)
-            ok = upload_png(r, media.key, scene.parts[i].source ? g_record : g_game, kArt, kArt);
+            ok = upload_png(r, media.key, scene.parts[i].source ? g_storage->record : g_storage->game, kArt, kArt);
         else if (kind == ProfileMediaKind::activity_small)
-            ok = upload_png(r, media.key, g_avatars[5], kAvatar, kAvatar);
+            ok = upload_png(r, media.key, g_storage->avatars[5], kAvatar, kAvatar);
         else
             // Milo's server tag badge and the Member Since icon: both are MaiCord Lab, the first server.
-            ok = upload_png(r, media.key, g_icons[0], kIcon, kIcon);
+            ok = upload_png(r, media.key, g_storage->icons[0], kIcon, kIcon);
         check(ok, "profile_media_failed");
     }
     renderer_set_layer_opacity(&r, RendererLayerSurface::profile, 1);
@@ -1351,9 +1356,9 @@ bool upload_page_pictures(D3D11Renderer& r, bool hub) noexcept {
         u32 w{}, h{};
         display_pixels(ui_rect_width(media.rect), ui_rect_height(media.rect), r.dpi, kPhotoW, &w, &h);
         if (picture.art == ShowcaseArt::game_icon || picture.art == ShowcaseArt::game_cover)
-            paint_game_cover(g_photo, w, h, static_cast<u32>(picture.subject));
+            paint_game_cover(g_storage->photo, w, h, static_cast<u32>(picture.subject));
         else if (picture.art == ShowcaseArt::banner)
-            paint_banner(g_photo, w, h);
+            paint_banner(g_storage->photo, w, h);
         else {
             u32 person = 0;
             while (person < kPeopleCount && kPeople[person].id != picture.subject)
@@ -1362,10 +1367,10 @@ bool upload_page_pictures(D3D11Renderer& r, bool hub) noexcept {
                 ok = false;
                 continue;
             }
-            ok = upload_png(r, media.key, g_avatars[person], kAvatar, kAvatar) && ok;
+            ok = upload_png(r, media.key, g_storage->avatars[person], kAvatar, kAvatar) && ok;
             continue;
         }
-        ok = upload_png(r, media.key, g_photo, w, h) && ok;
+        ok = upload_png(r, media.key, g_storage->photo, w, h) && ok;
     }
     return ok;
 }
@@ -2364,7 +2369,12 @@ bool readme_shots(Fixture& f, D3D11Renderer& r) noexcept {
 } // namespace
 
 bool showcase_ui_probe(D3D11Renderer& r, MessageTextPresentation& presentation) noexcept {
-    Fixture& f = fixture;
+    void* pages = pages_allocate(sizeof(Storage));
+    if (!check(pages != nullptr, "storage_failed"))
+        return false;
+    // Value-initialized: the fixture's member defaults are not all zero.
+    g_storage = ::new (pages) Storage{};
+    Fixture& f = g_storage->fixture;
     if (GetEnvironmentVariableW(L"MAICORD_SHOWCASE_GALLERY", nullptr, 0)) {
         g_gallery = true;
         g_guild = kGalleryGuild;

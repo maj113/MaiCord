@@ -11,6 +11,7 @@
 #include "maicord/text/opentype/sfnt.hpp"
 #include "maicord/text/fonts/store.hpp"
 #include "maicord/core/arena.hpp"
+#include "maicord/core/virtual_memory.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/core/win32_kernel.hpp"
@@ -31,9 +32,13 @@ struct RunStorage {
     SfntMarkAssociation associations[kCapacity];double advances[kCapacity];u8 flags[kCapacity];SfntPosition positions[kCapacity];
     SfntPlacement placements[kCapacity];SfntGsubExecutionFrame frames[8];u32 at[kCapacity],rebased[kCapacity],consumed[kCapacity];
     alignas(16) u8 replacements[kCapacity*sizeof(SfntClusterGlyph)];SfntComponentUndo journal[64];char text[(kJoiners+1)*3];
-} r;
+};
+// Pages the corpus and joiner cases take when they run: as .bss its 15.7 MB were committed by every MaiCordTextUnitTests
+// process, whichever member it ran.
+RunStorage* g_run;
 constexpr u8 every_character[28]{0,13,0,0,0,0,0,28,0,0,0,0,0,0,0,1,0,0,0,0,0,0x10,0xff,0xff,0,0,0,1};
 SfntStatus shape(SfntSyllabicScript script,u32 bytes,SfntShapeRunResult* result,const SfntShapeLimits& limits={}) noexcept {
+    RunStorage& r=*g_run;
     SfntShapePlan plan{};plan.units_per_em=1000;plan.advance=+[](void*,u16 glyph,double* value) noexcept {*value=glyph;return SfntStatus::ok;};
     const SfntShapeStorage storage{{r.glyphs,kCapacity},{r.nodes,kCapacity},{r.bits,kCapacity/64+1},{r.characters,kCapacity},{r.targets,kCapacity},
         {r.associations,kCapacity},{r.advances,kCapacity},{r.flags,kCapacity},{r.positions,kCapacity},{r.placements,kCapacity},
@@ -49,7 +54,7 @@ constexpr Corpus corpora[]{corpus(SfntSyllabicScript::sinhala,"Sinhala",sinhala_
 // Each vector's cluster starts (a scalar whose first unit maps to another glyph than the unit before it) equal
 // HarfBuzz's, except the pinned divergent vectors, which must still differ.
 bool cluster_corpus(const Corpus& c) noexcept {
-    u32 scalars[256]{};u8 starts[256]{};u32 first=0,count=0,done=0,pinned=0,wrong=0;
+    RunStorage& r=*g_run;u32 scalars[256]{};u8 starts[256]{};u32 first=0,count=0,done=0,pinned=0,wrong=0;
     for(u32 i=0;i<c.count;++i){const u32 word=c.words[i];CHECK(count<256);scalars[count++]=word&0x1fffffu;
         if(!(word&0x40000000u))continue;
         u32 bytes=0;for(u32 j=0;j<count;++j)bytes+=utf8_encode(scalars[j],r.text+bytes);
@@ -88,7 +93,7 @@ bool indic_joiner_runs() noexcept {
 // joiner. Before, the time grew with the square of the run length (about 4 s for one run). Then the test did not end
 // in its time limit.
 bool khmer_joiner_runs() noexcept {
-    constexpr u32 n=kJoiners;const u32 joiners[]{0x200d,0x200c,0x200d,0x200c};
+    RunStorage& r=*g_run;constexpr u32 n=kJoiners;const u32 joiners[]{0x200d,0x200c,0x200d,0x200c};
     for(const u32 joiner:joiners){
         u32 bytes=utf8_encode(0x1780,r.text);for(u32 i=0;i<n;++i)bytes+=utf8_encode(joiner,r.text+bytes);
         SfntShapeRunResult result{};SfntShapeLimits limits{};limits.stage_work=4000000;
@@ -233,7 +238,8 @@ template<u32 A,u32 B> bool owned_script(NativeClusterScript script,const char* n
 }
 bool run() noexcept {
     wchar_t mode[16]{};const DWORD n=GetEnvironmentVariableW(L"MAICORD_SYLLABIC_OWNED",mode,16);
-    if(!n){bool ok=indic_joiner_runs()&&khmer_joiner_runs()&&hangul_plan_units();for(const auto& c:corpora)ok=cluster_corpus(c)&&ok;return ok;}
+    if(!n){g_run=static_cast<RunStorage*>(pages_allocate(sizeof(RunStorage)));CHECK(g_run);
+        bool ok=indic_joiner_runs()&&khmer_joiner_runs()&&hangul_plan_units();for(const auto& c:corpora)ok=cluster_corpus(c)&&ok;return ok;}
     CHECK(n<16);
     const auto is=[&](const wchar_t* option) noexcept {u32 i=0;while(option[i]&&option[i]==mode[i])++i;return !option[i]&&!mode[i];};
     if(is(L"sinhala"))return owned_script(NativeClusterScript::sinhala,"Sinhala",L"Nirmala.ttc",L"segoeui.ttf",sinhala_samples,sinhala_samples_checksum,
