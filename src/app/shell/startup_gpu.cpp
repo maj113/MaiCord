@@ -30,6 +30,9 @@ void application_log_start_gpu(GpuDevice* device) noexcept {
             .hex("vendor", description.VendorId)
             .hex("device", description.DeviceId)
             .field("vram_mib", description.DedicatedVideoMemory >> 20);
+        // WARP, the software rasterizer ("Microsoft Basic Render Driver"): CI runners, machines without a GPU driver.
+        if (description.VendorId == 0x1414 && description.DeviceId == 0x8C)
+            line.field("warp", u64{1});
         LARGE_INTEGER driver;
         if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver))) {
             // The user-mode driver's version, a.b.c.d in its four 16-bit parts.

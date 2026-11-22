@@ -148,8 +148,13 @@ MAICORD_TEST_ENTRY(maicord_startup_record_entry) {
     }
 
     check(ok, "startup_record_is_written");
-    check(line_has(text, 0, "[I] [start] ==== MaiCord 0.7.0-dev.3+abc1234 start ====") && text[4] == '-',
-          "startup_record_starts_the_session_with_its_banner");
+    // The banner names the system and the GPU backend: shared code logs the same event names on both systems.
+#if defined(_WIN32)
+    constexpr char kBanner[] = "[I] [start] ==== MaiCord 0.7.0-dev.3+abc1234 start ==== system=windows backend=d3d11";
+#else
+    constexpr char kBanner[] = "[I] [start] ==== MaiCord 0.7.0-dev.3+abc1234 start ==== system=linux backend=gles";
+#endif
+    check(line_has(text, 0, kBanner) && text[4] == '-', "startup_record_starts_the_session_with_its_banner");
     check(line_has(text, 1, "[start] build version=0.7.0-dev.3+abc1234 commit=abc1234 flavour=development"),
           "startup_record_names_the_build");
 #if defined(_WIN32)

@@ -107,7 +107,7 @@ void drain_deferred_text_services() noexcept {
     static bool failed = false;
     const bool next_failed = !secure_text_store_process_deferred();
     if (next_failed && !failed)
-        log_write(LogLevel::warning, "ui", "deferred_tsf_update_failed");
+        log_write(LogLevel::warning, "ui", "deferred_text_store_update_failed");
     failed = next_failed;
 }
 

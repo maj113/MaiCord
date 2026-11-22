@@ -9,8 +9,9 @@
 #include "../../shell/window_state.hpp"
 
 #include "maicord/app/account/login/mfa_policy.hpp"
-#include "maicord/core/log.hpp"
+#include "maicord/core/log_event.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/os_text.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/platform/window/key.hpp"
 #include "maicord/platform/window/window.hpp"
@@ -397,7 +398,10 @@ bool application_initialize_login_ui() noexcept {
         login.application_auth_epoch = epoch;
         return false;
     }
-    log_write(LogLevel::info, "ui", "native_tsf_text_store_ready");
+    // The shared login UI: the backend field tells the Text Services Framework from Wayland's text-input-v3.
+    LogEvent("text_store_ready")
+        .field("backend", MAICORD_OS_TEXT("tsf", "text_input_v3").data)
+        .write(LogLevel::info, "ui");
     return true;
 }
 

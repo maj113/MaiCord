@@ -2,6 +2,7 @@
 #include "maicord/core/memory.hpp"
 
 #include "maicord/core/log_event.hpp"
+#include "maicord/core/os_text.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/render/d3d11/renderer_presentation.hpp"
 #include "maicord/ui/chat/composer/message_composer_scene.hpp"
@@ -263,8 +264,8 @@ bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface,
     const D3D11DeviceOwnerResult graphics = d3d11_device_owner_initialize(&renderer->graphics, surface);
     if (!graphics.ok()) {
         // The backend logged the step that failed when it was the surface.
-        const char* event = graphics.error == D3D11DeviceOwnerError::hardware_device ? "hardware_d3d11_device_unavailable"
-                                                                                     : "d3d11_surface_failed";
+        const char* event = graphics.error == D3D11DeviceOwnerError::hardware_device ? "gpu_device_unavailable"
+                                                                                     : "gpu_surface_failed";
         LogEvent(event).error("hr", static_cast<u32>(graphics.native_error)).write(LogLevel::error, "render");
         renderer_shutdown(renderer);
         return false;
@@ -291,7 +292,7 @@ bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface,
     // The prestart worker's pipeline, or one built here when it did not run.
     const D3D11DrawPipelineResult pipeline = initialize_pipeline(renderer);
     if (!pipeline.ok()) {
-        LogEvent("d3d11_draw_pipeline_initialization_failed")
+        LogEvent("draw_pipeline_initialization_failed")
             .field("stage", static_cast<u64>(pipeline.error))
             .error("hr", static_cast<u32>(pipeline.native_error))
             .write(LogLevel::error, "render");
@@ -303,7 +304,10 @@ bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface,
     if (content_text)
         d3d11_draw_pipeline_reserve_glyph_instances(&renderer->pipeline, renderer->graphics.device,
                                                     sizeof(GlyphQuad), kRendererContentGlyphCapacity);
-    LogEvent("hardware_d3d11_instanced_ui_ready").field("startup_prestart", renderer->startup_prestart)
+    // Both systems run this renderer: the backend field tells Direct3D 11 from OpenGL ES.
+    LogEvent("renderer_ready")
+        .field("backend", MAICORD_OS_TEXT("d3d11", "gles").data)
+        .field("startup_prestart", renderer->startup_prestart)
         .write(LogLevel::info, "render");
     return true;
 }
@@ -338,7 +342,7 @@ bool renderer_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept {
         const GpuStatus resized = gpu_surface_resize(&renderer->graphics.surface, buffer_width, buffer_height);
         if (!gpu_ok(resized)) {
             // The backend logged whether the buffers or the render target failed.
-            log_u64(LogLevel::error, "render", "d3d11_resize_native_error", static_cast<u32>(resized));
+            log_u64(LogLevel::error, "render", "gpu_surface_resize_native_error", static_cast<u32>(resized));
             note_device_failure(renderer);
             return false;
         }

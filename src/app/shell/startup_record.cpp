@@ -2,6 +2,7 @@
 #include "../update/updates.hpp"
 #include "maicord/app/shell/processor_check.hpp"
 #include "maicord/core/log_event.hpp"
+#include "maicord/core/os_text.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/os/thread.hpp"
 #if defined(_WIN32)
@@ -58,6 +59,9 @@ void application_log_start_record() noexcept {
         banner.append(" ");
         banner.append(version);
         banner.append(" start ====");
+        // The system and GPU backend this build is for: shared code logs the same event names on both systems.
+        banner.field("system", MAICORD_OS_TEXT("windows", "linux").data)
+            .field("backend", MAICORD_OS_TEXT("d3d11", "gles").data);
         banner.write(LogLevel::info, kComponent);
 
         char commit[kApplicationUpdatesCommitChars + 1]{};
