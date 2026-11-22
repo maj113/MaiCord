@@ -270,6 +270,8 @@ struct GatewayClientRuntime {
     bool has_pending_pong;
     // Started on the default endpoint: fresh sessions go to the launch's last resume host.
     bool follows_resume_url;
+    // The connection dropped without a close frame: resume against initial_endpoint until the next READY.
+    bool resume_on_main_gateway;
     // A close frame is being written; the connection drops when it is, or at closing_deadline_ms.
     bool closing;
     u64 closing_deadline_ms;

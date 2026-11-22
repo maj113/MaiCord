@@ -162,6 +162,7 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
     // a session whose model never existed, so the next process would
     // resume into an empty shell.
     publish_resume(runtime, captured_state);
+    runtime->resume_on_main_gateway = false;
     if (runtime->follows_resume_url)
         remember_gateway_url(captured_state);
     AcquireSRWLockExclusive(&runtime->subscription_lock);

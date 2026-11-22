@@ -21,6 +21,20 @@ void reset_session_outputs(GatewayClientRuntime* runtime) noexcept {
     runtime->self_status_deadline_ms = 0;
 }
 
+// The endpoint of the next connection: the resume URL of the session, else the remembered or initial Gateway URL.
+// After a drop without a close frame the desktop client forgets the resume URL (GatewaySocket onError and the HELLO
+// timeout call setResumeUrl(null)) and resumes against the main Gateway until the next READY.
+bool select_gateway_endpoint(GatewayClientRuntime* runtime) noexcept {
+    if (runtime->resume.valid && !runtime->resume_on_main_gateway) {
+        return gateway_endpoint_parse_with_policy(
+                   Utf8View{runtime->resume.resume_url, runtime->resume.resume_url_bytes},
+                   GatewayEndpointPolicy::user_v9_etf_zstd_stream, &runtime->endpoint) == GatewayEndpointError::none;
+    }
+    if (runtime->resume_on_main_gateway || !runtime->follows_resume_url || !remembered_gateway_url(&runtime->endpoint))
+        runtime->endpoint = runtime->initial_endpoint;
+    return true;
+}
+
 bool begin_resolution(GatewayClient* client, GatewayClientRuntime* runtime, NetworkLoop* loop,
                       u64 now_ms) noexcept {
     if (runtime->resume.valid && gateway_resume_expired(runtime->last_ack_ms, now_ms)) {
@@ -61,15 +75,8 @@ bool begin_resolution(GatewayClient* client, GatewayClientRuntime* runtime, Netw
     runtime->has_pending_pong = false;
     SecureZeroMemory(runtime->pending_pong, sizeof(runtime->pending_pong));
 
-    if (runtime->resume.valid) {
-        if (gateway_endpoint_parse_with_policy(
-                Utf8View{runtime->resume.resume_url, runtime->resume.resume_url_bytes},
-                GatewayEndpointPolicy::user_v9_etf_zstd_stream, &runtime->endpoint) != GatewayEndpointError::none) {
-            return false;
-        }
-    } else if (!runtime->follows_resume_url || !remembered_gateway_url(&runtime->endpoint)) {
-        runtime->endpoint = runtime->initial_endpoint;
-    }
+    if (!select_gateway_endpoint(runtime))
+        return false;
     runtime->resolver_released = false;
     const NetworkResult resolving = network_resolver_start(
         loop, &runtime->resolver, runtime->endpoint.host_wide, runtime->endpoint.service_wide);
@@ -186,6 +193,8 @@ inline bool schedule_backoff_reconnect(GatewayClient* client, GatewayClientRunti
     const GatewayLifecycleAction action = runtime->resume.valid && !delay.reidentify
                                               ? GatewayLifecycleAction::reconnect_resume
                                               : GatewayLifecycleAction::reconnect_identify;
+    // No close frame came: forget the resume URL until the next READY (see select_gateway_endpoint).
+    runtime->resume_on_main_gateway = true;
     return schedule_reconnect(client, runtime, action, now_ms, delay.delay_ms, kCloseWithoutFrame);
 }
 

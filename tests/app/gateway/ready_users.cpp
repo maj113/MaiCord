@@ -1229,6 +1229,36 @@ void test_gateway_ready_users(void (*check)(bool, const char*) noexcept) noexcep
     auth_session_change(check);
     subscription_once(check);
     user_audio_through_worker(check);
+    // As the desktop client: a drop without a close frame keeps the session but resumes against the main Gateway, not
+    // the resume URL of READY, until the next READY.
+    {
+        static GatewayResumeState resume;
+        reset_value(&resume);
+        constexpr Utf8View session = utf8_literal("session"), url = utf8_literal("wss://resume.discord.gg");
+        copy_bytes(resume.session_id, session.data, session.bytes);
+        copy_bytes(resume.resume_url, url.data, url.bytes);
+        resume.session_id_bytes = session.bytes;
+        resume.resume_url_bytes = url.bytes;
+        resume.valid = true;
+        copy_value(&runtime.resume, resume);
+        runtime.follows_resume_url = false;
+        const bool parsed = gateway_endpoint_parse_with_policy(utf8_literal("wss://gateway.discord.gg"),
+                                                               GatewayEndpointPolicy::user_v9_etf_zstd_stream,
+                                                               &runtime.initial_endpoint) == GatewayEndpointError::none;
+        const bool resume_host = select_gateway_endpoint(&runtime) && runtime.endpoint.host_wide[0] == L'r';
+        client.runtime = &runtime;
+        runtime.owner = &client;
+        const bool dropped = schedule_backoff_reconnect(&client, &runtime, 1'000);
+        const bool main_host = select_gateway_endpoint(&runtime) && runtime.endpoint.host_wide[0] == L'g';
+        check(parsed && resume_host && dropped && runtime.resume.valid && main_host,
+              "gateway drop without a close frame resumes against the main Gateway");
+        GatewayClientEvent drained{};
+        while (spsc_mailbox_pop(&runtime.events, &drained, {output, sizeof(output)}).ok()) {
+        }
+        runtime.reconnecting = false;
+        runtime.owner = nullptr;
+        client.runtime = nullptr;
+    }
     release();
     check(!runtime.structural_scratch.arena.base && !runtime.structural_scratch.capacity &&
         !runtime.structural_scratch.reserved_capacity, "Gateway index teardown releases and clears the owner descriptor");
