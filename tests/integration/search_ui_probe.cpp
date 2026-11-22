@@ -1,5 +1,6 @@
 #include "search_ui_probe.hpp"
 #include "probe_present.hpp"
+#include "ui_probe_internal.hpp"
 #include "maicord/core/log.hpp"
 #include "../../src/app/shell/state.hpp"
 #include "../../src/app/chat/search/search.hpp"
@@ -97,14 +98,65 @@ bool search_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*) no
             failure_stage = stage + 4;
             return false;
         }
-        if (capture && !capture(name)) {
+        if (capture && name && !capture(name)) {
             failure_stage = stage + 5;
             return false;
         }
         return true;
     };
+    // The brightest pixel of three rows across the header search field (its text and icon), ~0u if unread.
+    const auto field_brightest = [&]() noexcept {
+        constexpr u32 kColumns = 48;
+        UiPoint points[3 * kColumns];
+        const float step = (ui_rect_width(scene.field) - 16) / (kColumns - 1);
+        for (u32 row = 0; row < 3; ++row)
+            for (u32 i = 0; i < kColumns; ++i)
+                points[row * kColumns + i] = {scene.field.left + 8 + step * static_cast<float>(i),
+                                              (scene.field.top + scene.field.bottom) * .5f - 3 + 3 * row};
+        u8 pixels[3 * kColumns][4]{};
+        if (!probe_read_pixels(kDefaultTheme, {points, 3 * kColumns}, pixels))
+            return ~0u;
+        u32 brightest = 0;
+        for (const auto& pixel : pixels)
+            brightest = maximum(brightest, static_cast<u32>(maximum(pixel[0], maximum(pixel[1], pixel[2]))));
+        return brightest;
+    };
     if (!valid)
         failure_stage = 1;
+    // A full-screen media page (a video, its chrome hidden while it plays) covers the whole window: its scrim dims
+    // the shell beneath, the header search field (its text and icon) included.
+    if (valid) {
+        content.panel = false;
+        ++content.revision;
+        valid = show(nullptr);
+        const u32 bright = valid ? field_brightest() : ~0u;
+        const float to_dips = 96.f / static_cast<float>(renderer.dpi);
+        UiImageViewer page{};
+        const auto* old_page = renderer.media_page;
+        valid = valid && bright != ~0u && bright > 96 && ui_image_viewer_set_dpi(&page, renderer.dpi) &&
+                ui_image_viewer_open(&page, {0, 0, renderer.width * to_dips, renderer.height * to_dips}, {16, 9}) &&
+                ui_image_viewer_set_page(&page, {utf8_literal("launch-day.mp4"), utf8_literal("cdn.example"),
+                                                 UiIcon::video, UiImageViewerPageKind::video, true, false});
+        u32 dimmed = ~0u;
+        if (valid) {
+            ui_image_viewer_set_fullscreen(&page, true);
+            ui_image_viewer_set_chrome(&page, 0);
+            renderer.media_page = &page;
+            renderer.media_page_key = {};
+            renderer.retained_presentation.valid = false;
+            if (renderer_rebuild_content_text(&renderer, kDefaultTheme) && probe_present(&renderer, kDefaultTheme))
+                dimmed = field_brightest();
+        }
+        renderer.media_page = old_page;
+        renderer.retained_presentation.valid = false;
+        log_u64(LogLevel::info, "probe", "search_field_brightest", bright);
+        log_u64(LogLevel::info, "probe", "search_field_brightest_under_full_screen_page", dimmed);
+        valid = valid && dimmed != ~0u && dimmed * 2 < bright;
+        content.panel = true;
+        ++content.revision;
+        if (!valid && !failure_stage)
+            failure_stage = 2;
+    }
     valid = valid && show(L"search-results-native.bmp");
     if (valid) {
         content.filters = true;

@@ -428,9 +428,11 @@ __declspec(noinline) inline u32 d3d11_renderer_shown(const D3D11Renderer& render
             shown |= d3d11_surface_expression_card;
     }
     // The header search bar stays over the thread browser as its search entry point; the host never opens the
-    // results pane while the browser is open.
+    // results pane while the browser is open. A full screen media page covers the header: the search bar draws in
+    // the panel layer above the page, so it hides with the shell's other panels.
     if constexpr (kWant & d3d11_surface_search) {
         if (d3d11_renderer_active(renderer.search_scene) && !over(login | settings | requests | friends) &&
+            !(page_up() && renderer.media_page->fullscreen) &&
             d3d11_current<ui_search_scene_current>(*renderer.search_scene))
             shown |= d3d11_surface_search;
     }
