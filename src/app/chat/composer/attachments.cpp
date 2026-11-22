@@ -11,7 +11,6 @@
 #include "maicord/app/chat/composer/message_attachment_drafts.hpp"
 #include "maicord/app/voice/voice_message.hpp"
 #include "maicord/core/log.hpp"
-#include "maicord/model/chat/upload_allowance.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
@@ -296,7 +295,7 @@ bool application_paste_attachments() noexcept {
     state->picker_channel = g_app.account_ui->active_channel_id;
     state->picker_consumed = false; state->picker_cancel_requested = false;
     const auto started = native_file_picker_take_clipboard(&state->picker, input, kAttachmentUploadMaximumCount - count,
-        kUploadLargestAllowanceBytes);
+        application_attachment_limit(state->picker_channel));
     clipboard_capture_release(input);
     if (started != NativeFilePickerError::none) {
         notice(state, utf8_literal("Could not prepare the clipboard attachment.")); return application_manage_attachments();
@@ -494,11 +493,21 @@ bool application_pump_attachments() noexcept {
                 files[i].content = native_file_picker_source(&state->picker, i);
                 valid = native_file_picker_snapshot(&state->picker, i, &files[i].snapshot);
             }
-            const auto added = valid ? message_attachment_drafts_add(&state->drafts, state->picker_channel,
-                {files, picked.count}, {ids, kAttachmentUploadMaximumCount}) : MessageAttachmentDraftError::invalid_input;
-            if (added != MessageAttachmentDraftError::none) {
-                notice(state, added == MessageAttachmentDraftError::empty_file ? utf8_literal("Files cannot be empty.") :
-                    utf8_literal("Couldn't attach these files.")); show_notice = true;
+            // A file over the allowance of the account and the channel is refused when it is attached, as Discord's
+            // client refuses it; the notice names the largest.
+            const u64 limit = application_attachment_limit(state->picker_channel);
+            const u32 over = valid ? message_attachment_files_over({files, picked.count}, limit) : picked.count;
+            if (over < picked.count) {
+                char name[kAttachmentUploadMaximumFilenameBytes];
+                size_notice(state, {name, message_attachment_file_name(files[over], {name, sizeof(name)})},
+                            files[over].snapshot.bytes, limit); show_notice = true;
+            } else {
+                const auto added = valid ? message_attachment_drafts_add(&state->drafts, state->picker_channel,
+                    {files, picked.count}, {ids, kAttachmentUploadMaximumCount}) : MessageAttachmentDraftError::invalid_input;
+                if (added != MessageAttachmentDraftError::none) {
+                    notice(state, added == MessageAttachmentDraftError::empty_file ? utf8_literal("Files cannot be empty.") :
+                        utf8_literal("Couldn't attach these files.")); show_notice = true;
+                }
             }
             changed = true;
         } else if (!state->picker_cancel_requested && picked.error != NativeFilePickerError::cancelled) {
@@ -507,7 +516,7 @@ bool application_pump_attachments() noexcept {
                 char name[kAttachmentUploadMaximumFilenameBytes];
                 const MessageAttachmentFile refused{native_file_picker_oversize_name(&state->picker), {}, {}, {}};
                 const u32 name_bytes = message_attachment_file_name(refused, {name, sizeof(name)});
-                size_notice(state, {name, name_bytes}, picked.oversize_bytes, kUploadLargestAllowanceBytes);
+                size_notice(state, {name, name_bytes}, picked.oversize_bytes, application_attachment_limit(state->picker_channel));
             }
             else notice(state, picked.error == NativeFilePickerError::capacity ?
                 utf8_literal("You can only upload 10 files at a time.") :

@@ -207,8 +207,9 @@ void test_application_attachments(void (*check)(bool, const char*) noexcept) noe
         "stale file controls cannot mutate another channel's attachment");
     bool submitted = false;
     {
-        // Over the 20 MB allowance the client knows, a file still asks Discord, whose answer decides (an experiment
-        // may allow it); its refusal names the file, its size and the known limit.
+        // A draft over the 20 MB allowance the client knows (admitted under a larger one: a Nitro that ended, a
+        // server that lost its boost) still asks Discord, whose answer decides; its refusal names the file, its size
+        // and the limit.
         auto* oversized = message_attachment_drafts_get(&state->drafts, id);
         const u64 actual_bytes = oversized->source.bytes;
         oversized->source.bytes = 28'626'125;
@@ -437,25 +438,39 @@ void test_application_attachments(void (*check)(bool, const char*) noexcept) noe
         g_app.account.status.profile_id = 77;
         check((GetWindowLongW(win32_hwnd(g_app.window), GWL_EXSTYLE) & WS_EX_ACCEPTFILES) == 0,
             "attachment cancellation unregisters the window drop target");
-        // A dropped file over the allowance the client knows (the owner's 17 MB against the old 10 MB floor) is
-        // staged for Discord to decide, without a notice.
+        // The owner's 24.3 MB video against the 20 MB allowance of an account without Nitro: refused when it is
+        // dropped, with the size notice, as Discord's client refuses it; Nitro Basic's 50 MB allowance takes it.
         const HANDLE grown_file = CreateFileW(dropped_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
             OPEN_EXISTING, FILE_ATTRIBUTE_TEMPORARY, nullptr);
-        LARGE_INTEGER grown_size{}; grown_size.QuadPart = 17ll * 1024 * 1024;
+        LARGE_INTEGER grown_size{}; grown_size.QuadPart = 25'503'846;
         const bool grown = grown_file != INVALID_HANDLE_VALUE && SetFilePointerEx(grown_file, grown_size, nullptr, FILE_BEGIN) &&
             SetEndOfFile(grown_file);
         if (grown_file != INVALID_HANDLE_VALUE) CloseHandle(grown_file);
         dropped = file_drop_fixture::make({&dropped_file, 1});
         check(grown && application_drop_attachments(dropped) && g_app.attachments, "large drop starts its preparation worker");
         if (g_app.attachments) {
+            const Utf8View over = utf8_literal(" is 24.3 MB, over the 20 MB limit.");
+            auto* refused = g_app.attachments;
+            check(file_drop_fixture::await(&refused->picker) && application_pump_attachments() &&
+                !message_attachment_drafts_channel(&refused->drafts, 7, {}) && refused->notice_bytes > over.bytes &&
+                bytes_equal(refused->notice + refused->notice_bytes - over.bytes, over.data, over.bytes) &&
+                g_app.popup_scene.active,
+                "a dropped 24.3 MB file over the 20 MB allowance is refused with the size notice, not staged");
+            release_attachments();
+        }
+        g_app.account_ui->chat_state.self_premium_type = 3;
+        dropped = file_drop_fixture::make({&dropped_file, 1});
+        check(application_drop_attachments(dropped) && g_app.attachments, "Nitro Basic drop starts its preparation worker");
+        if (g_app.attachments) {
             u64 large_id = 0;
             check(file_drop_fixture::await(&g_app.attachments->picker) && application_pump_attachments() &&
                 message_attachment_drafts_channel(&g_app.attachments->drafts, 7, {&large_id, 1}) == 1 &&
-                message_attachment_drafts_get(&g_app.attachments->drafts, large_id)->source.bytes == 17ull * 1024 * 1024 &&
+                message_attachment_drafts_get(&g_app.attachments->drafts, large_id)->source.bytes == 25'503'846 &&
                 !g_app.attachments->notice_bytes,
-                "a dropped 17 MB file is staged for upload without a local size refusal");
+                "Nitro Basic's 50 MB allowance stages the same 24.3 MB file without a notice");
             release_attachments();
         }
+        g_app.account_ui->chat_state.self_premium_type = 0;
     }
     if (dropped_path[0]) DeleteFileW(dropped_path);
     if (win32_hwnd(g_app.window)) DestroyWindow(win32_hwnd(g_app.window));

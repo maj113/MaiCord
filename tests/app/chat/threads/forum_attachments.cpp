@@ -206,18 +206,27 @@ void run() noexcept {
     wchar_t path[MAX_PATH]{}; u32 units{}; FileSnapshot snapshot{};
     if (file_drop_fixture::seed(path, &units, &snapshot)) {
         const ConstSlice<wchar_t> dropped{path, units};
-        // Over the allowance the client knows, Discord decides: the drop stages.
+        // Over the allowance of the account and the channel, the drop is refused with the size notice.
         fixture_limit = 4;
         check(application_forum_attachments_drop(ticket, file_drop_fixture::make({&dropped, 1})) &&
             forum_attachments && file_drop_fixture::await(&forum_attachments->picker), "forum media: actual native drop worker prepares original file");
         application_forum_attachments_pump();
+        const auto refused = application_forum_attachments_view(ticket);
+        const Utf8View over = utf8_literal(" is 8 B, over the 4 B limit.");
+        check(!refused.rows.count && refused.error && refused.status.bytes > over.bytes &&
+            bytes_equal(refused.status.data + refused.status.bytes - over.bytes, over.data, over.bytes),
+            "forum media: a native drop over the allowance is refused with the size notice, not staged");
+        check(file_drop_fixture::reap(&forum_attachments->picker), "forum media: refused drop worker joins within fixture bound");
+        fixture_limit = 1024;
+        check(application_forum_attachments_drop(ticket, file_drop_fixture::make({&dropped, 1})) &&
+            file_drop_fixture::await(&forum_attachments->picker), "forum media: a drop within the allowance prepares again");
+        application_forum_attachments_pump();
         const auto view = application_forum_attachments_view(ticket);
         UploadSource borrowed{}; FileSnapshot retained{}; ConstSlice<wchar_t> copied{};
-        check(view.rows.count == 1 && !view.error && application_forum_attachments_source(ticket, view.rows[0].id, &borrowed, &retained, &copied) &&
+        check(view.rows.count == 1 && application_forum_attachments_source(ticket, view.rows[0].id, &borrowed, &retained, &copied) &&
             retained.bytes == snapshot.bytes && file_identity_equal(retained.identity, snapshot.identity),
-            "forum media: a native drop over the known allowance stages with its captured file identity");
+            "forum media: a native drop within the allowance stages with its captured file identity");
         check(file_drop_fixture::reap(&forum_attachments->picker), "forum media: native drop worker joins within fixture bound");
-        fixture_limit = 1024;
         application_forum_attachments_release(); DeleteFileW(path);
     } else check(false, "forum media: real drop fixture creation");
 

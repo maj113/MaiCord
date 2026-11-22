@@ -6,7 +6,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/model/chat/upload_allowance.hpp"
 #include "../../account/account_ui_runtime.hpp"
 #include "maicord/ui/chat/composer/attachment_strip.hpp"
 namespace maicord::app_detail {
@@ -164,7 +163,7 @@ bool application_forum_attachments_paste(const ApplicationForumPostTicket& ticke
     ClipboardCapture* input = clipboard_capture_attachment();
     if (!input) { status(owner, utf8_literal("Could not read the clipboard attachment.")); return false; }
     const auto count = message_attachment_drafts_channel(&owner.drafts, ticket.parent_id, {});
-    const auto result = native_file_picker_take_clipboard(&owner.picker, input, kAttachmentUploadMaximumCount - count, kUploadLargestAllowanceBytes);
+    const auto result = native_file_picker_take_clipboard(&owner.picker, input, kAttachmentUploadMaximumCount - count, application_attachment_limit(ticket.parent_id));
     clipboard_capture_release(input); return picked_start(owner, result);
 }
 bool application_forum_attachments_remove(const ApplicationForumPostTicket& ticket, u64 id) noexcept {
@@ -231,7 +230,14 @@ bool application_forum_attachments_pump() noexcept {
                 files[i].content = native_file_picker_source(&owner.picker, i);
                 valid = native_file_picker_snapshot(&owner.picker, i, &files[i].snapshot);
             }
-            if (!valid || message_attachment_drafts_add(&owner.drafts, owner.ticket.parent_id, {files, picked.count}, {ids, kAttachmentUploadMaximumCount}) != MessageAttachmentDraftError::none)
+            // A file over the allowance of the account and the channel is refused when it is attached, as Discord's
+            // client refuses it; the notice names the largest.
+            const u64 limit = application_attachment_limit(owner.ticket.parent_id);
+            const u32 over = valid ? message_attachment_files_over({files, picked.count}, limit) : picked.count;
+            if (over < picked.count) {
+                char name[kAttachmentUploadMaximumFilenameBytes];
+                size_status(owner, {name, message_attachment_file_name(files[over], {name, sizeof(name)})}, files[over].snapshot.bytes, limit);
+            } else if (!valid || message_attachment_drafts_add(&owner.drafts, owner.ticket.parent_id, {files, picked.count}, {ids, kAttachmentUploadMaximumCount}) != MessageAttachmentDraftError::none)
                 status(owner, utf8_literal("Couldn't attach these files. Posts can have up to 10 files."));
         } else if (!owner.picker_cancelled && picked.error != NativeFilePickerError::cancelled) {
             if (picked.native_error == ERROR_FILE_TOO_LARGE) {
@@ -239,7 +245,7 @@ bool application_forum_attachments_pump() noexcept {
                 char name[kAttachmentUploadMaximumFilenameBytes];
                 const MessageAttachmentFile refused{native_file_picker_oversize_name(&owner.picker), {}, {}, {}};
                 size_status(owner, {name, message_attachment_file_name(refused, {name, sizeof(name)})}, picked.oversize_bytes,
-                            kUploadLargestAllowanceBytes);
+                            application_attachment_limit(owner.ticket.parent_id));
             } else status(owner, utf8_literal("Could not read the selected attachments."));
         }
         changed(owner);

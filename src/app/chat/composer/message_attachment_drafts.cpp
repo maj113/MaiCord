@@ -67,6 +67,12 @@ u32 message_attachment_file_name(const MessageAttachmentFile& file, Slice<char> 
     const int bytes = filename.data && filename.count ? utf16_to_utf8(filename.data, static_cast<int>(filename.count), output.data, static_cast<int>(output.count), true) : 0;
     return bytes > 0 ? static_cast<u32>(bytes) : 0;
 }
+u32 message_attachment_files_over(ConstSlice<MessageAttachmentFile> files, u64 limit) noexcept {
+    u32 over = static_cast<u32>(files.count); u64 largest = limit;
+    for (u32 i = 0; i < files.count; ++i)
+        if (files[i].snapshot.bytes > largest) { largest = files[i].snapshot.bytes; over = i; }
+    return over;
+}
 MessageAttachmentDraftError message_attachment_drafts_add(MessageAttachmentDraftStore* store, u64 channel_id,
     ConstSlice<MessageAttachmentFile> files, Slice<u64> ids) noexcept {
     if (!channel_id || !files.count) return MessageAttachmentDraftError::invalid_input;

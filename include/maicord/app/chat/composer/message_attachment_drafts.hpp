@@ -10,6 +10,8 @@ struct MessageAttachmentFile { ConstSlice<wchar_t> path; FileSnapshot snapshot; 
 // The UTF-8 display name a file gets as a draft: the clipboard file's own name, else the path's last component.
 // Zero when it has none or does not convert.
 u32 message_attachment_file_name(const MessageAttachmentFile& file, Slice<char> output) noexcept;
+// The largest file over `limit` bytes (the allowance of the account and the channel), or files.count when all fit.
+u32 message_attachment_files_over(ConstSlice<MessageAttachmentFile> files, u64 limit) noexcept;
 struct MessageAttachmentDraft {
     UploadSource content;
     FileSnapshot source;
