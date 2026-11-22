@@ -68,9 +68,9 @@ void retry() noexcept {
          RestMethod::post, RestAuthorization::none, true, nullptr, true, {}, p.headers()},
         {head, sizeof(head)});
     check(written.ok() && test_contains({head, written.bytes}, utf8_literal("\r\nX-Captcha-Rqtoken: rq.abc\r\n")) &&
-              test_contains({head, written.bytes}, utf8_literal("X-Context-Properties: eyJ4IjoxfQ==\r\nX-Captcha-Key")) &&
-              test_contains({head, written.bytes}, utf8_literal("X-Captcha-Session-Id: 3f2a\r\nUser-Agent")),
-          "action captcha: headers reach the wire head with the page's X- headers, before User-Agent");
+              test_contains({head, written.bytes}, utf8_literal("X-Captcha-Session-Id: 3f2a\r\nX-Context-Properties")) &&
+              test_contains({head, written.bytes}, utf8_literal("X-Context-Properties: eyJ4IjoxfQ==\r\nUser-Agent")),
+          "action captcha: the answer goes ahead of the request's context, as the desktop client sets them");
     p.drain();
     check(p.send(777).ok() && !p.headers().count, "action captcha: a solution is never replayed twice");
     p.drain();

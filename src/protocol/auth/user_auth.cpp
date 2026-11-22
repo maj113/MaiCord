@@ -572,7 +572,8 @@ UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u6
     if (captcha_bytes > output.count)
         return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
     // The experiments request's context is the page it is made from:
-    // base64 of {"location":"Login"}.
+    // base64 of {"location":"Login"}. The page sets the request's identity
+    // headers itself, ahead of that context.
     static constexpr char context[] = "X-Context-Properties: eyJsb2NhdGlvbiI6IkxvZ2luIn0=\r\n";
     const bool experiments = operation == UserAuthOperation::experiments;
     const RestRequestWriteResult base = write_rest_request_head(
@@ -588,7 +589,9 @@ UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u6
                         {reinterpret_cast<const u8*>(context), experiments ? u32{sizeof(context) - 1} : 0u},
                         {},
                         false,
-                        cookie},
+                        cookie,
+                        0,
+                        experiments},
         Slice<u8>{output.data, output.count - captcha_bytes});
     if (!base.ok())
         return UserAuthWriteResult{0, base.error == RestRequestError::output_capacity
@@ -597,8 +600,8 @@ UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u6
     if (captcha_bytes == 0)
         return UserAuthWriteResult{base.bytes, UserAuthWriteError::none};
 
-    // The CAPTCHA answer joins the page's other X- headers.
-    const u32 insertion = base.extra_headers_end;
+    // The CAPTCHA answer is the request's own header: it goes first.
+    const u32 insertion = base.caller_headers_at;
     copy_bytes(output.data + insertion + captcha_bytes, output.data + insertion, base.bytes - insertion);
     const u32 added_bytes =
         user_auth_write_captcha_headers(captcha, Slice<u8>{output.data + insertion, captcha_bytes}).bytes;

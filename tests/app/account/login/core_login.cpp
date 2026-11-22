@@ -1984,11 +1984,11 @@ void test_user_auth_protocol() noexcept {
                                 "sec-ch-ua-mobile: ?0\r\n"
                                 "sec-ch-ua-platform: \"Windows\"\r\n"
                                 "X-Super-Properties: e30=\r\n"
+                                "X-Context-Properties: eyJsb2NhdGlvbiI6IkxvZ2luIn0=\r\n"
                                 "Accept-Language: sl,en-GB;q=0.9\r\n"
                                 "X-Discord-Locale: en-GB\r\n"
                                 "X-Discord-Timezone: Europe/Ljubljana\r\n"
                                 "X-Debug-Options: bugReporterEnabled\r\n"
-                                "X-Context-Properties: eyJsb2NhdGlvbiI6IkxvZ2luIn0=\r\n"
                                 "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9267 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\r\n"
                                 "Accept: */*\r\n"
                                 "Sec-Fetch-Site: same-origin\r\n"
@@ -1998,6 +1998,21 @@ void test_user_auth_protocol() noexcept {
                                 "Accept-Encoding: gzip, deflate\r\n"
                                 "Cookie: __dcfduid=a; _cfuvid=b\r\n\r\n")),
            "user_auth_experiments_request_head_wire");
+    // A later experiments fetch (after a sign-out) sets the fingerprint and the
+    // installation ID with the properties, all ahead of its context.
+    RestUserRequestHeaders identified = metadata;
+    identified.fingerprint = utf8_literal("1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM");
+    identified.installation_id = utf8_literal("1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA");
+    const auto refetch = user_auth_write_request_head(UserAuthOperation::experiments, 0, {},
+        {output, sizeof(output)}, &identified, cookie);
+    expect(refetch.ok() &&
+               header_count({output, refetch.bytes},
+                   byte_literal("\r\nsec-ch-ua-platform: \"Windows\"\r\nX-Super-Properties: e30=\r\n"
+                                "X-Fingerprint: 1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM\r\n"
+                                "X-Installation-ID: 1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA\r\n"
+                                "X-Context-Properties: eyJsb2NhdGlvbiI6IkxvZ2luIn0=\r\n"
+                                "Accept-Language: sl,en-GB;q=0.9\r\n")) == 1,
+           "user_auth_experiments_identity_precedes_its_context");
     RestUserRequestHeaders fingerprinted = metadata;
     fingerprinted.fingerprint = utf8_literal("1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM");
     const auto location = user_auth_write_request_head(UserAuthOperation::location_metadata, 0, {},
@@ -2017,7 +2032,8 @@ void test_user_auth_protocol() noexcept {
     const ConstSlice<u8> login_bytes{output, fingerprinted_login.bytes};
     expect(fingerprinted_login.ok() &&
                header_count(login_bytes, byte_literal("\r\nX-Fingerprint: 1436551184213917696.")) == 1 &&
-               header_count(login_bytes, byte_literal("\r\nX-Captcha-Key: solution\r\n")) == 1 &&
+               header_count(login_bytes, byte_literal("\r\nsec-ch-ua-platform: \"Windows\"\r\nX-Captcha-Key: solution\r\n"
+                                                      "X-Super-Properties: e30=\r\nX-Fingerprint: ")) == 1 &&
                header_count(login_bytes, byte_literal("\r\nCookie: __dcfduid=a; _cfuvid=b\r\n\r\n")) == 1 &&
                !user_auth_write_request_head(UserAuthOperation::experiments, 0,
                     UserAuthCaptchaHeaders{utf8_literal("solution"), {}, {}}, {output, sizeof(output)}, &metadata)

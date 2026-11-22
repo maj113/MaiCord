@@ -496,13 +496,15 @@ bool rest_audit_reason_valid(const ConstSlice<u8>& encoded) noexcept {
 }
 
 namespace {
-constexpr char kExtraHeaderNames[] = "X-Captcha-Key\0X-Captcha-Rqtoken\0X-Captcha-Session-Id\0X-Context-Properties\0"
+// X-Context-Properties first: its entry is kExtraHeaderNames itself.
+constexpr char kExtraHeaderNames[] = "X-Context-Properties\0X-Captcha-Key\0X-Captcha-Rqtoken\0X-Captcha-Session-Id\0"
                                      "X-Discord-MFA-Authorization\0X-Discord-Original-MD5\0";
-bool extra_header_name(const u8* data, u32 bytes) noexcept {
+// The allowlist entry the name matches, or null.
+const char* extra_header_name(const u8* data, u32 bytes) noexcept {
     for (NameList list{kExtraHeaderNames}; list; list.next())
         if (list.bytes == bytes && bytes_equal(list.at, data, bytes))
-            return true;
-    return false;
+            return list.at;
+    return nullptr;
 }
 bool extra_header_value(const u8* data, u32 bytes) noexcept {
     if (!bytes)
@@ -512,27 +514,48 @@ bool extra_header_value(const u8* data, u32 bytes) noexcept {
             return false;
     return data[0] != ' ' && data[bytes - 1] != ' ';
 }
-} // namespace
-
-bool rest_extra_headers_valid(const ConstSlice<u8>& headers) noexcept {
+// The extra header lines checked, and where the one X-Context-Properties
+// line is (none: at the end, 0 bytes).
+struct ExtraHeaderLines {
+    u32 context_at;
+    u32 context_bytes;
+    bool valid;
+};
+ExtraHeaderLines extra_header_lines(const ConstSlice<u8>& headers) noexcept {
+    ExtraHeaderLines lines{headers.count, 0, false};
     if ((!headers.data && headers.count) || headers.count > kRestExtraHeadersMaximumBytes)
-        return false;
+        return lines;
     u32 at = 0;
     while (at < headers.count) {
         u32 colon = at;
         while (colon < headers.count && headers[colon] != ':')
             ++colon;
-        if (colon + 2 >= headers.count || headers[colon + 1] != ' ' || !extra_header_name(headers.data + at, colon - at))
-            return false;
+        if (colon + 2 >= headers.count || headers[colon + 1] != ' ')
+            return lines;
+        const char* const name = extra_header_name(headers.data + at, colon - at);
+        if (!name)
+            return lines;
         u32 end = colon + 2;
         while (end < headers.count && headers[end] != '\r')
             ++end;
         if (end + 1 >= headers.count || headers[end + 1] != '\n' ||
             !extra_header_value(headers.data + colon + 2, end - colon - 2))
-            return false;
+            return lines;
+        if (name == kExtraHeaderNames) {
+            if (lines.context_bytes)
+                return lines;
+            lines.context_at = at;
+            lines.context_bytes = end + 2 - at;
+        }
         at = end + 2;
     }
-    return true;
+    lines.valid = true;
+    return lines;
+}
+} // namespace
+
+bool rest_extra_headers_valid(const ConstSlice<u8>& headers) noexcept {
+    return extra_header_lines(headers).valid;
 }
 
 u32 rest_append_extra_header(const Slice<u8>& output, u32 used, const Utf8View& name,
@@ -607,14 +630,21 @@ bool rest_multipart_boundary_valid(const ConstSlice<u8>& boundary) noexcept {
 }
 
 namespace {
+void put_identity(Writer& writer, const RestUserRequestHeaders& page) noexcept {
+    writer.put("X-Super-Properties: ", page.super_properties, "\r\n");
+    if (page.fingerprint.bytes)
+        writer.put("X-Fingerprint: ", page.fingerprint, "\r\n");
+    if (page.installation_id.bytes)
+        writer.put("X-Installation-ID: ", page.installation_id, "\r\n");
+}
 // The request head for a request write_rest_request_head validated, in the
 // order Chromium's network stack sends an XMLHttpRequest: Host, Connection and
 // the body length first, then the page's fields (client hints and the
 // headers Discord sets, Accept-Language among them), User-Agent, Content-Type,
 // Accept, Origin, the fetch metadata and Referer, then Accept-Encoding and
 // Cookie. An empty POST or PUT body is declared with Content-Length: 0; other
-// bodyless methods send no length. Returns where the extra headers end.
-u32 emit_request_head(Writer& writer, const RestRequestHead& request) noexcept {
+// bodyless methods send no length. Returns where the request's own headers begin.
+u32 emit_request_head(Writer& writer, const RestRequestHead& request, const ExtraHeaderLines& lines) noexcept {
     const char* const method = method_literal(request.method);
     const RestUserRequestHeaders* const page = request.user_headers;
     writer.raw(method, c_string_length(method));
@@ -626,16 +656,32 @@ u32 emit_request_head(Writer& writer, const RestRequestHead& request) noexcept {
     if (page)
         writer.put("sec-ch-ua: ", Utf8View{kClientBrandList.text, kClientBrandList.bytes},
                    "\r\nsec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: ", kClientSecChUaPlatform, "\r\n");
+    // The desktop client sets the request's own headers before its request
+    // preparation adds the page's: the caller's (the experiments fetch's
+    // identity, a CAPTCHA answer, an MFA token, an original MD5), then the
+    // audit-log reason, the context properties and the failed tries.
+    const u32 caller_headers_at = static_cast<u32>(writer.at);
+    const bool caller_identity = page && request.caller_sets_identity;
+    if (caller_identity)
+        put_identity(writer, *page);
+    const ConstSlice<u8> extra = request.extra_headers;
+    const u32 after_context = lines.context_at + lines.context_bytes;
+    if (extra.count)
+        writer.put(ConstSlice<u8>{extra.data, lines.context_at},
+                   ConstSlice<u8>{extra.data + after_context, extra.count - after_context});
+    if (request.audit_reason.count || request.send_empty_audit_reason)
+        writer.put("X-Audit-Log-Reason: ", request.audit_reason, "\r\n");
+    if (lines.context_bytes)
+        writer.put(ConstSlice<u8>{extra.data + lines.context_at, lines.context_bytes});
+    if (request.failed_requests)
+        writer.put("X-Failed-Requests: ", request.failed_requests, "\r\n");
     if (request.authorization != RestAuthorization::none)
         writer.put("Authorization: ", request.token, "\r\n");
     if (page) {
         // In the order the desktop client's request preparation sets them;
         // its default developer options leave only the bug reporter flag on.
-        writer.put("X-Super-Properties: ", page->super_properties, "\r\n");
-        if (page->fingerprint.bytes)
-            writer.put("X-Fingerprint: ", page->fingerprint, "\r\n");
-        if (page->installation_id.bytes)
-            writer.put("X-Installation-ID: ", page->installation_id, "\r\n");
+        if (!caller_identity)
+            put_identity(writer, *page);
         if (page->accept_language.bytes)
             writer.put("Accept-Language: ", page->accept_language, "\r\n");
         writer.put("X-Discord-Locale: ", page->locale, "\r\n");
@@ -643,12 +689,6 @@ u32 emit_request_head(Writer& writer, const RestRequestHead& request) noexcept {
             writer.put("X-Discord-Timezone: ", page->timezone, "\r\n");
         writer.put("X-Debug-Options: bugReporterEnabled\r\n");
     }
-    if (request.audit_reason.count || request.send_empty_audit_reason)
-        writer.put("X-Audit-Log-Reason: ", request.audit_reason, "\r\n");
-    writer.put(request.extra_headers);
-    if (request.failed_requests)
-        writer.put("X-Failed-Requests: ", request.failed_requests, "\r\n");
-    const u32 extra_headers_end = static_cast<u32>(writer.at);
     writer.put("User-Agent: ", kClientUserAgent, "\r\n");
     if (request.json_body) {
         if (request.multipart_boundary.count)
@@ -677,7 +717,7 @@ u32 emit_request_head(Writer& writer, const RestRequestHead& request) noexcept {
     if (request.cookie.count)
         writer.put("Cookie: ", request.cookie, "\r\n");
     writer.put("\r\n");
-    return extra_headers_end;
+    return caller_headers_at;
 }
 } // namespace
 
@@ -689,6 +729,7 @@ RestRequestWriteResult write_rest_request_head(const RestRequestHead& request,
         (multipart && (!request.json_body || !rest_multipart_boundary_valid(request.multipart_boundary))))
         return RestRequestWriteResult{0, RestRequestError::invalid_input};
     const bool normal_user = request.authorization == RestAuthorization::normal_user;
+    const ExtraHeaderLines lines = extra_header_lines(request.extra_headers);
     if (!method || (!output.data && output.count != 0) ||
         (!normal_user && request.token.count != 0) || (normal_user && !request.user_headers) ||
         (request.user_headers && !rest_user_headers_valid(*request.user_headers)) ||
@@ -696,7 +737,7 @@ RestRequestWriteResult write_rest_request_head(const RestRequestHead& request,
         (!request.json_body && request.content_length != 0) ||
         !rest_audit_reason_valid(request.audit_reason) ||
         (request.send_empty_audit_reason && request.method == RestMethod::get) ||
-        !rest_extra_headers_valid(request.extra_headers) ||
+        !lines.valid ||
         (request.cookie.count && !request.user_headers) || request.cookie.count > kCookieHeaderMaximumBytes ||
         !http_field_value_valid(request.cookie))
         return RestRequestWriteResult{0, RestRequestError::invalid_input};
@@ -707,13 +748,13 @@ RestRequestWriteResult write_rest_request_head(const RestRequestHead& request,
 
     // The first pass measures; nothing is written unless the head fits.
     Writer writer{};
-    emit_request_head(writer, request);
+    emit_request_head(writer, request, lines);
     if (writer.at > output.count)
         return RestRequestWriteResult{0, RestRequestError::output_capacity};
     const u32 required = static_cast<u32>(writer.at);
     writer = Writer{output.data, 0};
-    const u32 extra_headers_end = emit_request_head(writer, request);
-    return RestRequestWriteResult{required, RestRequestError::none, extra_headers_end};
+    const u32 caller_headers_at = emit_request_head(writer, request, lines);
+    return RestRequestWriteResult{required, RestRequestError::none, caller_headers_at};
 }
 
 RestHeadResult parse_rest_response_head(ConstSlice<u8> input, u32 maximum_header_bytes,

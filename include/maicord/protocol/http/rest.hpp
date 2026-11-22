@@ -74,7 +74,8 @@ struct RestRequestHead {
     // Already percent-encoded (rest_encode_audit_reason); empty omits
     // the X-Audit-Log-Reason header unless send_empty_audit_reason is set.
     ConstSlice<u8> audit_reason;
-    // Must satisfy rest_extra_headers_valid; appended verbatim.
+    // Must satisfy rest_extra_headers_valid. The lines go out in their order,
+    // X-Context-Properties after the audit-log reason and the others before it.
     ConstSlice<u8> extra_headers;
     // Non-empty with a body selects multipart/form-data with this boundary
     // instead of application/json (rest_multipart_boundary_valid).
@@ -87,6 +88,9 @@ struct RestRequestHead {
     ConstSlice<u8> cookie{};
     // Sent as X-Failed-Requests when nonzero: the failed tries so far of a retried request.
     u8 failed_requests = 0;
+    // The experiments fetch sets X-Super-Properties, X-Fingerprint and
+    // X-Installation-ID itself, so they come first, before its context.
+    bool caller_sets_identity = false;
 };
 
 // RFC 2046 boundary restricted to [A-Za-z0-9_-], 1..70 bytes.
@@ -104,8 +108,8 @@ enum class RestRequestError : u8 {
 struct RestRequestWriteResult {
     u32 bytes;
     RestRequestError error;
-    // Where the extra headers end: further per-request X- headers go here.
-    u32 extra_headers_end;
+    // Where the request's own headers begin: a CAPTCHA answer goes here.
+    u32 caller_headers_at;
 
     constexpr bool ok() const noexcept {
         return error == RestRequestError::none;
@@ -125,7 +129,8 @@ struct RestAuditReasonResult {
 RestAuditReasonResult rest_encode_audit_reason(const Utf8View& reason, const Slice<u8>& output) noexcept;
 // Accepts only output shaped like rest_encode_audit_reason's.
 bool rest_audit_reason_valid(const ConstSlice<u8>& encoded) noexcept;
-// Only the allowlisted names; values are visible ASCII without CR/LF.
+// Only the allowlisted names, at most one X-Context-Properties line; values
+// are visible ASCII without CR/LF.
 bool rest_extra_headers_valid(const ConstSlice<u8>& headers) noexcept;
 // Appends one allowlisted header line; returns the new length, or ~0u when it
 // does not fit or the value is invalid. The output is unchanged on failure.

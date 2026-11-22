@@ -660,7 +660,7 @@ void test_rest() noexcept {
                "rest_page_get_request_head");
         page.failed_requests = 2;
         page_written = write_rest_request_head(page, Slice<u8>{page_output, sizeof(page_output)});
-        constexpr char counted[] = "bugReporterEnabled\r\nX-Failed-Requests: 2\r\nUser-Agent: ";
+        constexpr char counted[] = "\r\nX-Failed-Requests: 2\r\nAuthorization: user.token\r\n";
         bool counted_before_user_agent = false;
         for (u32 at = 0; page_written.ok() && at + sizeof(counted) - 1 <= page_written.bytes; ++at)
             counted_before_user_agent |= maicord::bytes_equal(page_output + at, counted, sizeof(counted) - 1);
@@ -702,13 +702,13 @@ void test_rest() noexcept {
                                             "sec-ch-ua: \"Not?A_Brand\";v=\"24\", \"Chromium\";v=\"152\"\r\n"
                                             "sec-ch-ua-mobile: ?0\r\n"
                                             "sec-ch-ua-platform: " TEST_SEC_CH_UA_PLATFORM "\r\n"
+                                            "X-Context-Properties: e30=\r\n"
                                             "Authorization: user.token\r\n"
                                             "X-Super-Properties: e30=\r\n"
                                             "Accept-Language: en-US,en;q=0.9\r\n"
                                             "X-Discord-Locale: en-US\r\n"
                                             "X-Discord-Timezone: Europe/Ljubljana\r\n"
                                             "X-Debug-Options: bugReporterEnabled\r\n"
-                                            "X-Context-Properties: e30=\r\n"
                                             "User-Agent: " TEST_USER_AGENT "\r\n"
                                             "Content-Type: application/json\r\n"
                                             "Accept: */*\r\n"
@@ -719,17 +719,36 @@ void test_rest() noexcept {
                                             "Referer: https://discord.com/channels/@me\r\n"
                                             "Accept-Encoding: gzip, deflate\r\n"
                                             "Cookie: __dcfduid=visitor; _cfuvid=session\r\n\r\n")) &&
-                   page_written.extra_headers_end ==
+                   page_written.caller_headers_at ==
                        byte_literal("POST /api/v9/channels/7/messages HTTP/1.1\r\nHost: discord.com\r\n"
                                     "Connection: keep-alive\r\nContent-Length: 2\r\n"
                                     "sec-ch-ua: \"Not?A_Brand\";v=\"24\", \"Chromium\";v=\"152\"\r\n"
-                                    "sec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: " TEST_SEC_CH_UA_PLATFORM "\r\n"
-                                    "Authorization: user.token\r\nX-Super-Properties: e30=\r\n"
-                                    "Accept-Language: en-US,en;q=0.9\r\n"
-                                    "X-Discord-Locale: en-US\r\nX-Discord-Timezone: Europe/Ljubljana\r\n"
-                                    "X-Debug-Options: bugReporterEnabled\r\nX-Context-Properties: e30=\r\n")
+                                    "sec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: " TEST_SEC_CH_UA_PLATFORM "\r\n")
                            .count,
                "rest_page_post_request_head");
+        // The desktop client's order: the caller's headers (an MFA token, a CAPTCHA
+        // answer), the audit-log reason, the context, the failed tries, then the
+        // page's Authorization and identity.
+        page.extra_headers = byte_literal("X-Context-Properties: e30=\r\nX-Discord-MFA-Authorization: mfa.t\r\n"
+                                          "X-Captcha-Key: solved\r\n");
+        page.audit_reason = byte_literal("why");
+        page.failed_requests = 1;
+        page_written = write_rest_request_head(page, Slice<u8>{page_output, sizeof(page_output)});
+        expect(page_written.ok() &&
+                   test_contains(ConstSlice<u8>{page_output, page_written.bytes},
+                                 utf8_literal("sec-ch-ua-platform: " TEST_SEC_CH_UA_PLATFORM "\r\n"
+                                              "X-Discord-MFA-Authorization: mfa.t\r\nX-Captcha-Key: solved\r\n"
+                                              "X-Audit-Log-Reason: why\r\nX-Context-Properties: e30=\r\n"
+                                              "X-Failed-Requests: 1\r\nAuthorization: user.token\r\n"
+                                              "X-Super-Properties: e30=\r\n")),
+               "rest_request_headers_precede_the_page_headers_in_desktop_order");
+        page.extra_headers = byte_literal("X-Context-Properties: e30=\r\nX-Context-Properties: e30=\r\n");
+        expect(write_rest_request_head(page, Slice<u8>{page_output, sizeof(page_output)}).error ==
+                   RestRequestError::invalid_input,
+               "rest_request_takes_one_context_line");
+        page.extra_headers = byte_literal("X-Context-Properties: e30=\r\n");
+        page.audit_reason = {};
+        page.failed_requests = 0;
         page.cookie = byte_literal("a=1\r\nInjected: yes");
         const bool injected = write_rest_request_head(page, Slice<u8>{page_output, sizeof(page_output)}).error ==
                               RestRequestError::invalid_input;
