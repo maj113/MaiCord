@@ -117,7 +117,7 @@ bool accept_message_send_response(const RestClientResponse& response, Utf8View b
         log_u64(LogLevel::error, "rest", "message_send_transport_error",
                 static_cast<u64>(response.error));
     } else if (response.status_code == 429 && response.rate_limited && response.retry_at_ms != 0 &&
-               !api_rejection_requires_action(response.rejection)) {
+               !api_rejection_requires_action(response.rejection) && !api_rejection_channel_limit(response.rejection)) {
         log_u64(LogLevel::warning, "rest", "message_send_retry_at_ms", response.retry_at_ms);
     } else if (response.status_code < 200 || response.status_code >= 300) {
         log_u64(LogLevel::error, "rest", "message_send_http_status", response.status_code);
@@ -164,6 +164,13 @@ bool accept_message_send_response(const RestClientResponse& response, Utf8View b
     // Delivery starts the prediction even when its body cannot be reconciled.
     if (request_channel && response.succeeded())
         application_composer_note_sent(request_channel);
+    // Slowmode refused the message: the composer waits out the time Discord gives, as the desktop client does.
+    if (request_channel && response.transport_ok() && response.status_code == 429 && response.rejection.has_code &&
+        response.rejection.code == 20016) {
+        const u64 now_ms = clock_monotonic_milliseconds();
+        if (response.retry_at_ms > now_ms)
+            application_composer_slowmode_cooldown(request_channel, response.retry_at_ms - now_ms, 0);
+    }
     if (accepted.body_expected && !accepted.body_decoded) {
         log_u64(LogLevel::warning, "message", "message_send_response_decode_error", static_cast<u64>(accepted.decode.error));
     } else if (!accepted.message.ok()) {

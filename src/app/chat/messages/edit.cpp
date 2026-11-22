@@ -306,8 +306,9 @@ bool accept_message_edit_response(const RestClientResponse& response) noexcept {
         log_u64(LogLevel::error, "rest", "message_edit_transport_error", static_cast<u64>(response.error));
         return failed();
     }
+    // The edit limit of a crossposted message ends the edit: the desktop client edits again only after other 429s.
     if (response.status_code == 429 && response.rate_limited && response.retry_at_ms != 0 &&
-        !api_rejection_requires_action(response.rejection)) {
+        !api_rejection_requires_action(response.rejection) && !api_rejection_channel_limit(response.rejection)) {
         edit.retry_at_ms = response.retry_at_ms;
         edit.phase = MessageEditRequestPhase::retry_wait;
         log_u64(LogLevel::warning, "rest", "message_edit_retry_at_ms", response.retry_at_ms);

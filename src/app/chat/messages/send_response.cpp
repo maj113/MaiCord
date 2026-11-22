@@ -13,8 +13,9 @@ MessageSendResponseResult message_send_accept_response(MessageComposerController
     const u64 nonce = controller->inflight_nonce;
     MessageSendHttpDisposition disposition = MessageSendHttpDisposition::terminal_failure;
     if (response.transport_ok()) {
+        // A channel limit (slowmode) ends the send: the desktop client sends again only after other 429s.
         if (response.status_code == 429 && response.rate_limited && response.retry_at_ms &&
-            !api_rejection_requires_action(response.rejection))
+            !api_rejection_requires_action(response.rejection) && !api_rejection_channel_limit(response.rejection))
             disposition = MessageSendHttpDisposition::retry_wait;
         else if (response.status_code >= 200 && response.status_code < 300)
             disposition = MessageSendHttpDisposition::success;

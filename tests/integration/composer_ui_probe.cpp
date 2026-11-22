@@ -1670,6 +1670,7 @@ bool application_composer_prepare_send(bool* handled) noexcept {
     return true;
 }
 void application_composer_note_sent(u64) noexcept {}
+void application_composer_slowmode_cooldown(u64, u64, u64) noexcept {}
 bool application_clear_channel_attachments() noexcept {
     return false;
 }

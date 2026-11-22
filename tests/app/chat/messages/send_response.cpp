@@ -176,6 +176,20 @@ void test_message_send_response(void (*check)(bool, const char*) noexcept) noexc
         message_composer_controller_prepare_submit(&controller, 499, &submit).error == MessageComposerControllerError::not_found &&
         message_composer_controller_prepare_submit(&controller, 500, &submit).ok() && submit.nonce == nonce,
         "429 response body cannot confirm delivery and keeps the server retry deadline");
+    // Slowmode (20016) and the crossposted edit limit (20022) end the send, as the desktop client fails the
+    // message; another resource limit (400005) is sent again after its deadline like any 429.
+    constexpr ApiRejection channel_limits[] = {{20016, true, false}, {20022, true, false}, {400005, true, false}};
+    for (const auto rejection : channel_limits) {
+        check(reset(), "channel limit fixture resets"); nonce = queue();
+        response.rejection = rejection;
+        response.status_code = 429; response.rate_limited = true; response.retry_at_ms = 500;
+        accepted = message_send_accept_response(&controller, response, {}, scratch, 7, 11, 110);
+        const bool again = message_composer_controller_prepare_submit(&controller, 500000, &submit).ok();
+        check(nonce && accepted.http.ok() && !accepted.body_expected && controller.request_count == 1 &&
+                  again == (rejection.code == 400005),
+              "a slowmode or crosspost limit fails the message; another 429 sends it again after its deadline");
+    }
+    response.rejection = {};
 
     constexpr ApiRejection rejections[] = {{0, false, true}, {40002, true, false}, {40004, true, false}, {20026, true, false}};
     for (const auto rejection : rejections) {

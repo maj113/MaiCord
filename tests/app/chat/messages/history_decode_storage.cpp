@@ -22,6 +22,8 @@ using namespace app_detail;
 u32 failures, refreshes;
 u32 slowmode_starts;
 u64 slowmode_channel;
+// The last server slowmode cooldown the send path started.
+u64 cooldown_channel, cooldown_ms;
 u32 notice_begins, notice_failures, notice_successes;
 u64 notice_channel, notice_message;
 bool notice_failed_before_reset;
@@ -107,7 +109,7 @@ u8* pool_base(const HistoryDecodeStorage& storage, HistoryDecodePool pool) noexc
 }
 
 bool reset_models(AccountUiRuntime& ui) noexcept {
-    slowmode_starts = 0; slowmode_channel = 0;
+    slowmode_starts = 0; slowmode_channel = 0; cooldown_channel = 0; cooldown_ms = 0;
     auto& view = g_app.message_view;
     g_app.message_pump = {};
     if (!message_store_initialize(&view.store, {fixture.records, 4}, {fixture.order, 4},
@@ -534,6 +536,16 @@ void send(AccountUiRuntime& ui) noexcept {
         ui.history_decode_storage.base == base && committed_bytes(ui.history_decode_storage) == committed &&
         slowmode_starts == 2 && slowmode_channel == 7,
         "send subsequent actual response reuses committed bank without allocation");
+    check(queue_send(ui) != 0, "send slowmode request submits");
+    response = {}; response.status_code = 429; response.rate_limited = true;
+    response.rejection = {20016, true, false};
+    response.retry_at_ms = clock_monotonic_milliseconds() + 8000;
+    MessageComposerSubmit again{};
+    check(accept_message_send_response(response, {}) && cooldown_channel == 7 && cooldown_ms != 0 &&
+        cooldown_ms <= 8000 && slowmode_starts == 2 &&
+        message_composer_controller_prepare_submit(&ui.message_composer_controller, response.retry_at_ms + 1, &again)
+                .error == MessageComposerControllerError::not_found,
+        "send slowmode refusal (20016) fails the message without a retry and starts the server cooldown");
 }
 
 void send_lifecycle(AccountUiRuntime& ui) noexcept {
@@ -724,6 +736,12 @@ void caption_edit(AccountUiRuntime& ui) noexcept {
         notice_failures == failures_before + 3,
         "caption edit required-action rate limit terminates retry and preserves draft");
     check(queue_message_edit(), "caption fixture queues after required-action response");
+    failure.rejection = {20022, true, false};
+    edit.phase = MessageEditRequestPhase::submitting;
+    check(accept_message_edit_response(failure) && edit.editor_active && edit.phase == MessageEditRequestPhase::idle &&
+        notice_failures == failures_before + 4,
+        "caption edit crosspost limit (20022) fails the edit without a retry, as the desktop client does");
+    check(queue_message_edit(), "caption fixture queues after the crosspost limit");
     constexpr auto caption_response = utf8_literal(
         R"({"id":"900","channel_id":"7","author":{"id":"11","username":"self"},"content":"caption","timestamp":"2024-08-30T12:00:00Z","edited_timestamp":"2024-08-30T13:00:00Z","attachments":[{"id":"901","filename":"image.png","size":64,"url":"https://cdn.discordapp.com/attachments/7/901/image.png"}]})");
     copy_bytes(ui.response_shape_scratch.response, caption_response.data, caption_response.bytes);
@@ -863,6 +881,10 @@ bool application_composer_prepare_send(bool* handled) noexcept { *handled = fals
 void application_composer_note_sent(u64 channel) noexcept {
     ++history_decode_storage_test::slowmode_starts;
     history_decode_storage_test::slowmode_channel = channel;
+}
+void application_composer_slowmode_cooldown(u64 channel, u64 send_ms, u64) noexcept {
+    history_decode_storage_test::cooldown_channel = channel;
+    history_decode_storage_test::cooldown_ms = send_ms;
 }
 bool application_mention_confirmation_request(bool* opened) noexcept {
     *opened = false;

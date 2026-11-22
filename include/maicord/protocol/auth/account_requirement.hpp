@@ -33,6 +33,12 @@ __declspec(noinline) constexpr bool api_rejection_requires_action(ApiRejection v
     return value.captcha ||
            (value.has_code && (value.code == 40002 || value.code == 40004 || value.code == 20026));
 }
+// A 429 of the channel's own limit: slowmode (20016) or the edit limit of a
+// crossposted message (20022). The desktop client fails the message and does
+// not send it again; other 429s it sends again after Retry-After.
+constexpr bool api_rejection_channel_limit(ApiRejection value) noexcept {
+    return value.has_code && (value.code == 20016 || value.code == 20022);
+}
 // Discord refused the request as too large: HTTP 413, or JSON code 40005 ("Request entity too large") or 50045
 // ("File uploaded exceeds the maximum size").
 constexpr bool api_rejection_too_large(u16 status_code, ApiRejection value) noexcept {
