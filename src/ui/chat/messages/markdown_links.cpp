@@ -2,6 +2,7 @@
 #include "maicord/ui/text/ansi_text.hpp"
 #include "maicord/core/ascii.hpp"
 #include "maicord/core/decimal.hpp"
+#include "maicord/text/unicode/unicode.hpp"
 
 namespace maicord {
 using namespace markdown_detail;
@@ -393,8 +394,9 @@ namespace {
 // simple-markdown's masked-link target: "(" optional spaces, an optional "<",
 // a URL without whitespace in which "\x" escapes and one level of balanced
 // parentheses are allowed, an optional ">", an optional quoted title, spaces
-// and ")". `open` indexes the "(".
-bool masked_link_target(Utf8View input, u32 open, u32* url_begin, u32* url_end, u32* close) noexcept {
+// and ")". `open` indexes the "(". With check_url the URL must be valid.
+bool masked_link_target(Utf8View input, u32 open, u32* url_begin, u32* url_end, u32* close,
+                        bool check_url) noexcept {
     const u32 limit = input.bytes - open > 4'096 ? open + 4'096 : input.bytes;
     const auto blank = [&](u32 at) noexcept { return input.data[at] == ' ' || input.data[at] == '\t'; };
     u32 at = open + 1;
@@ -440,7 +442,7 @@ bool masked_link_target(Utf8View input, u32 open, u32* url_begin, u32* url_end, 
         while (cursor < limit && blank(cursor))
             ++cursor;
     }
-    if (cursor >= limit || input.data[cursor] != ')' || !valid_url(input, begin, end))
+    if (cursor >= limit || input.data[cursor] != ')' || (check_url && !valid_url(input, begin, end)))
         return false;
     *url_begin = begin;
     *url_end = end;
@@ -448,13 +450,17 @@ bool masked_link_target(Utf8View input, u32 open, u32* url_begin, u32* url_end, 
     return true;
 }
 
+bool masked_link_safe(Utf8View input, const MaskedLink& link, u32 text_begin, bool nested) noexcept;
+
 } // namespace
 // A "[" opens a masked link only when a "](target)" completes it; otherwise
 // it is literal text and must not hold the delimiter stack (which would also
-// suppress every later block rule and closing marker).
-bool masked_link_closes(const Parser& parser) noexcept {
+// suppress every later block rule and closing marker). *link receives the
+// link's ranges and whether it passes the link checks (masked_link_safe).
+bool masked_link_at(const Parser& parser, MaskedLink* link) noexcept {
     const Utf8View input = parser.input;
     u32 nesting = 0;
+    bool nested = false;
     for (u32 at = parser.input_offset + 1; at < input.bytes && at - parser.input_offset < 4'096; ++at) {
         const char value = input.data[at];
         if (value == '\\') {
@@ -464,6 +470,7 @@ bool masked_link_closes(const Parser& parser) noexcept {
         if (value == '[') {
             if (++nesting > 10)
                 return false;
+            nested = true;
             continue;
         }
         if (value != ']')
@@ -472,17 +479,22 @@ bool masked_link_closes(const Parser& parser) noexcept {
             --nesting;
             continue;
         }
-        u32 begin = 0, end = 0, close = 0;
-        return at > parser.input_offset + 1 && at + 1 < input.bytes && input.data[at + 1] == '(' &&
-               masked_link_target(input, at + 1, &begin, &end, &close);
+        if (at == parser.input_offset + 1 || at + 1 >= input.bytes || input.data[at + 1] != '(' ||
+            !masked_link_target(input, at + 1, &link->url_begin, &link->url_end, &link->close, true))
+            return false;
+        link->text_end = at;
+        link->safe = masked_link_safe(input, *link, parser.input_offset + 1, nested);
+        return true;
     }
     return false;
 }
 
+// The open masked link (masked_link_at stored it in parser->link) closes at
+// its text's "]": only one masked link is open at a time, as a link whose
+// text holds another masked link fails the link checks.
 bool try_close_masked_link(Parser* parser) noexcept {
-    if (parser->depth == 0 || parser->input_offset + 2 > parser->input.bytes ||
-        parser->input.data[parser->input_offset] != ']' ||
-        parser->input.data[parser->input_offset + 1] != '(') {
+    if (parser->depth == 0 || parser->input_offset != parser->link.text_end ||
+        parser->input.data[parser->input_offset] != ']') {
         return false;
     }
     u32 link = parser->depth;
@@ -490,9 +502,7 @@ bool try_close_masked_link(Parser* parser) noexcept {
         --link;
     if (link == 0 || parser->delimiters[link - 1].kind != DelimiterKind::masked_link)
         return false;
-    u32 url_begin = 0, url_end = 0, close = 0;
-    if (!masked_link_target(parser->input, parser->input_offset + 1, &url_begin, &url_end, &close))
-        return false;
+    const u32 url_begin = parser->link.url_begin, url_end = parser->link.url_end;
     const Delimiter delimiter = parser->delimiters[link - 1];
     if (parser->output_bytes <= delimiter.output_offset + delimiter.marker_bytes) {
         return false;
@@ -507,7 +517,7 @@ bool try_close_masked_link(Parser* parser) noexcept {
     }
     append_semantic(parser, MessageMarkdownSemanticKind::link, 0, delimiter.output_offset, display_bytes,
                     url_begin, url_end - url_begin);
-    parser->input_offset = close + 1;
+    parser->input_offset = parser->link.close + 1;
     return true;
 }
 
@@ -561,6 +571,204 @@ u32 autolink_bytes(Utf8View input, u32 begin) noexcept {
     return host > begin + scheme ? end - begin : 0;
 }
 
+// "<url>", the autolink rule /^<([^: >]+:\/[^ >]+)>/ over a valid URL: the
+// bytes through the ">", or 0.
+inline u32 angle_link_bytes(Utf8View input, u32 at) noexcept {
+    u32 end = at + 1;
+    while (end < input.bytes && end - at < 4'096 && input.data[end] != ' ' && input.data[end] != '>' &&
+           input.data[end] != '\n')
+        ++end;
+    if (end >= input.bytes || input.data[end] != '>')
+        return 0;
+    u32 colon = at + 1;
+    while (colon < end && input.data[colon] != ':')
+        ++colon;
+    if (colon == at + 1 || colon + 1 >= end || input.data[colon + 1] != '/' || !valid_url(input, at + 1, end))
+        return 0;
+    return end + 1 - at;
+}
+
+// What the official client's masked-link checks take as invisible: format
+// characters, line and paragraph separators, controls other than the line
+// feed, spaces other than U+0020, and the blank letters U+034F, U+1160,
+// U+17B4, U+17B5, U+3164 and U+FFA0.
+bool link_invisible(u32 cp) noexcept {
+    if (cp < 0x80)
+        return cp < 0x20 ? cp != '\n' : cp == 0x7F;
+    if (cp == 0x34F || cp == 0x1160 || cp == 0x17B4 || cp == 0x17B5 || cp == 0x3164 || cp == 0xFFA0)
+        return true;
+    const UnicodeGeneralCategory category = unicode_properties(cp)->general_category();
+    return category == UnicodeGeneralCategory::cc || category == UnicodeGeneralCategory::cf ||
+           category == UnicodeGeneralCategory::zl || category == UnicodeGeneralCategory::zp ||
+           category == UnicodeGeneralCategory::zs;
+}
+
+// The look-alikes those checks map before they look for a link: Unicode's
+// confusables (UTS #39) of "h", "p", "s", "t", ":" and "/" beyond ASCII, each
+// the code point << 8 | its ASCII character, in code point order.
+constexpr u32 kLinkLookalikes[] = {
+    0x0001BD73, 0x0002D03A, 0x0002F83A, 0x00037E3A, 0x0003C170, 0x0003F170, 0x00044070, 0x00045573, 0x00048F70,
+    0x0004BB68, 0x00057068, 0x0005893A, 0x0005C33A, 0x0007033A, 0x0007043A, 0x0009033A, 0x000A833A, 0x0013C268,
+    0x0016EC3A, 0x0017352F, 0x0018033A, 0x0018093A, 0x0020412F, 0x0020442F, 0x00205A3A, 0x00210E68, 0x0022152F,
+    0x0022363A, 0x00237470, 0x0025712F, 0x0027CB2F, 0x0029F82F, 0x002CA370, 0x002CC62F, 0x002F032F, 0x0030332F,
+    0x0030CE2F, 0x0031D32F, 0x004E3F2F, 0x00A4FD3A, 0x00A73173, 0x00A7893A, 0x00ABAA73, 0x00FE303A, 0x00FF1A3A,
+    0x00FF4868, 0x00FF5070, 0x00FF5373, 0x01044873, 0x0118C173, 0x01D23A2F, 0x01D42168, 0x01D42970, 0x01D42C73,
+    0x01D42D74, 0x01D45D70, 0x01D46073, 0x01D46174, 0x01D48968, 0x01D49170, 0x01D49473, 0x01D49574, 0x01D4BD68,
+    0x01D4C570, 0x01D4C873, 0x01D4C974, 0x01D4F168, 0x01D4F970, 0x01D4FC73, 0x01D4FD74, 0x01D52568, 0x01D52D70,
+    0x01D53073, 0x01D53174, 0x01D55968, 0x01D56170, 0x01D56473, 0x01D56574, 0x01D58D68, 0x01D59570, 0x01D59873,
+    0x01D59974, 0x01D5C168, 0x01D5C970, 0x01D5CC73, 0x01D5CD74, 0x01D5F568, 0x01D5FD70, 0x01D60073, 0x01D60174,
+    0x01D62968, 0x01D63170, 0x01D63473, 0x01D63574, 0x01D65D68, 0x01D66570, 0x01D66873, 0x01D66974, 0x01D69168,
+    0x01D69970, 0x01D69C73, 0x01D69D74, 0x01D6D270, 0x01D6E070, 0x01D70C70, 0x01D71A70, 0x01D74670, 0x01D75470,
+    0x01D78070, 0x01D78E70, 0x01D7BA70, 0x01D7C870};
+
+char link_lookalike(u32 cp) noexcept {
+    u32 low = 0, high = sizeof(kLinkLookalikes) / sizeof(kLinkLookalikes[0]);
+    while (low < high) {
+        const u32 middle = (low + high) / 2;
+        const u32 key = kLinkLookalikes[middle] >> 8;
+        if (key == cp)
+            return static_cast<char>(kLinkLookalikes[middle] & 0xFF);
+        if (key < cp)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return 0;
+}
+
+// Text in which a link rule finds a link: an http(s) URL or a "<url>".
+bool holds_link(Utf8View text) noexcept {
+    for (u32 at = 0; at < text.bytes; ++at)
+        if ((text.data[at] == 'h' && autolink_bytes(text, at)) || (text.data[at] == '<' && angle_link_bytes(text, at)))
+            return true;
+    return false;
+}
+
+// The URL checks of masked_link_safe for a URL that holds a byte outside
+// "!".."~" or a "%": no invisible character, and no "%" in an http(s) host.
+__declspec(noinline) bool masked_link_url_safe(Utf8View input, u32 url_begin, u32 url_end) noexcept {
+    for (u32 at = url_begin; at < url_end;) {
+        const u8 value = static_cast<u8>(input.data[at]);
+        if (value < 0x80) {
+            if (link_invisible(value))
+                return false;
+            ++at;
+            continue;
+        }
+        const Utf8DecodeResult decoded = utf8_decode_one(input.data + at, url_end - at);
+        if (!decoded.width || link_invisible(decoded.codepoint))
+            return false;
+        at += decoded.width;
+    }
+    if (input.data[url_begin] == 'h') {
+        // valid_url: "http://" or "https://".
+        for (u32 at = url_begin + (input.data[url_begin + 4] == 's' ? 8 : 7); at < url_end && input.data[at] != '/';
+             ++at)
+            if (input.data[at] == '%')
+                return false;
+    }
+    return true;
+}
+
+// Whether the text holds another masked link: a "](target)" inside it.
+__declspec(noinline) bool holds_masked_link(Utf8View input, u32 text_begin, u32 text_end) noexcept {
+    for (u32 at = text_begin; at + 1 < text_end; ++at) {
+        if (input.data[at] == '\\') {
+            ++at;
+            continue;
+        }
+        u32 begin = 0, end = 0, close = 0;
+        if (input.data[at] == ']' && input.data[at + 1] == '(' &&
+            masked_link_target(input, at + 1, &begin, &end, &close, false) && close < text_end)
+            return true;
+    }
+    return false;
+}
+
+// The text checks of masked_link_safe in full: the text, with its invisible
+// characters left out and its look-alike letters mapped (uppercase H, P, S and
+// T to lowercase, ";" to ":"), must hold something other than spaces and line
+// breaks and no link, as written or without formatting markers and
+// backslashes.
+__declspec(noinline) bool screened_text_safe(Utf8View input, u32 text_begin, u32 text_end) noexcept {
+    // masked_link_at bounds the text below 4096 bytes; screening never lengthens it.
+    char screened[4'096];
+    u32 used = 0;
+    bool blank = true;
+    for (u32 at = text_begin; at < text_end;) {
+        const char value = input.data[at];
+        if (static_cast<u8>(value) < 0x80) {
+            ++at;
+            if (link_invisible(static_cast<u8>(value)))
+                continue;
+            const char mapped = value == 'H'   ? 'h'
+                                : value == 'P' ? 'p'
+                                : value == 'S' ? 's'
+                                : value == 'T' ? 't'
+                                : value == ';' ? ':'
+                                               : value;
+            blank = blank && (mapped == ' ' || mapped == '\n');
+            screened[used++] = mapped;
+            continue;
+        }
+        const Utf8DecodeResult decoded = utf8_decode_one(input.data + at, text_end - at);
+        const u32 width = decoded.width ? decoded.width : 1;
+        if (!link_invisible(decoded.codepoint)) {
+            blank = false;
+            const char mapped = link_lookalike(decoded.codepoint);
+            if (mapped) {
+                screened[used++] = mapped;
+            } else {
+                copy_bytes(screened + used, input.data + at, width);
+                used += width;
+            }
+        }
+        at += width;
+    }
+    if (blank || holds_link({screened, used}))
+        return false;
+    u32 kept = 0;
+    for (u32 at = 0; at < used; ++at) {
+        const char value = screened[at];
+        if (value != '*' && value != '_' && value != '~' && value != '|' && value != '`' && value != '\\')
+            screened[kept++] = value;
+    }
+    return kept == used || !holds_link({screened, kept});
+}
+
+// The official client's masked-link checks, which keep a link that could
+// mislead as its source text: the target must hold no invisible character
+// and an http(s) target no "%" in its host (masked_link_url_safe); the text
+// must hold no other masked link (holds_masked_link, only when it holds a
+// "[") and pass screened_text_safe. Text of printable ASCII in which no "<"
+// and no "h" that a URL can follow occurs needs no screening: it is safe
+// when it holds a character other than a space.
+bool masked_link_safe(Utf8View input, const MaskedLink& link, u32 text_begin, bool nested) noexcept {
+    u32 odd = 0;
+    for (u32 at = link.url_begin; at < link.url_end; ++at) {
+        const u8 value = static_cast<u8>(input.data[at]);
+        odd |= static_cast<u32>(static_cast<u8>(value - 0x21u) > 0x5Du) | static_cast<u32>(value == '%');
+    }
+    if (odd && !masked_link_url_safe(input, link.url_begin, link.url_end))
+        return false;
+    if (nested && holds_masked_link(input, text_begin, link.text_end))
+        return false;
+    bool visible = false;
+    for (u32 at = text_begin; at < link.text_end; ++at) {
+        const u8 value = static_cast<u8>(input.data[at]);
+        if (value < 0x20 || value >= 0x7F || value == '<')
+            return screened_text_safe(input, text_begin, link.text_end);
+        if ((value | 0x20u) == 'h' && at + 1 < link.text_end) {
+            const u8 next = static_cast<u8>(input.data[at + 1]);
+            if ((next | 0x20u) == 't' || next < 0x20 || next >= 0x7F || next == '*' || next == '_' ||
+                next == '~' || next == '|' || next == '`' || next == '\\')
+                return screened_text_safe(input, text_begin, link.text_end);
+        }
+        visible = visible || value != ' ';
+    }
+    return visible;
+}
+
 } // namespace
 // Bare URLs and "<url>" (the autolink rule /^<([^: >]+:\/[^ >]+)>/) become
 // link semantics whose source is the URL itself; the URL bytes are emitted
@@ -575,21 +783,11 @@ bool try_emit_autolink(Parser* parser, bool* matched) noexcept {
     const u32 at = parser->input_offset;
     u32 begin = at, bytes = 0, consumed = 0;
     if (input.data[at] == '<') {
-        u32 end = at + 1;
-        while (end < input.bytes && end - at < 4'096 && input.data[end] != ' ' && input.data[end] != '>' &&
-               input.data[end] != '\n')
-            ++end;
-        if (end >= input.bytes || input.data[end] != '>')
-            return true;
-        u32 colon = at + 1;
-        while (colon < end && input.data[colon] != ':')
-            ++colon;
-        if (colon == at + 1 || colon + 1 >= end || input.data[colon + 1] != '/' ||
-            !valid_url(input, at + 1, end))
+        consumed = angle_link_bytes(input, at);
+        if (!consumed)
             return true;
         begin = at + 1;
-        bytes = end - begin;
-        consumed = end + 1 - at;
+        bytes = consumed - 2;
     } else {
         bytes = autolink_bytes(input, at);
         // Inside open emphasis the closing marker ends the URL ("**url**").

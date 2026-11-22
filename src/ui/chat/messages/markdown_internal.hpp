@@ -72,6 +72,16 @@ struct SourceSink {
     SourceCacheEntry cache[kDelimiterCapacity];
 };
 
+// A masked link "[text](target)" (masked_link_at): the "]" that ends its
+// text, its URL, the ")" and whether it passes the link checks.
+struct MaskedLink {
+    u32 text_end;
+    u32 url_begin;
+    u32 url_end;
+    u32 close;
+    bool safe;
+};
+
 struct Parser {
     Utf8View input;
     Slice<char> output;
@@ -86,6 +96,8 @@ struct Parser {
     u32 depth;
     u32 syntax_tokens;
     u32 semantic_count;
+    // The open masked link: walk() stores it when the link opens (masked_link_at).
+    MaskedLink link;
     u64 next_timestamp_update_unix_seconds;
     u32 line_style;
     u32 persistent_style;
@@ -123,7 +135,7 @@ bool append_semantic(Parser* parser, MessageMarkdownSemanticKind kind, u64 targe
                      u32 byte_count, u32 source_offset, u32 source_bytes, u8 reserved = 0) noexcept;
 void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept;
 bool valid_url(Utf8View input, u32 begin, u32 end) noexcept;
-bool masked_link_closes(const Parser& parser) noexcept;
+bool masked_link_at(const Parser& parser, MaskedLink* link) noexcept;
 bool try_close_masked_link(Parser* parser) noexcept;
 bool try_emit_autolink(Parser* parser, bool* matched) noexcept;
 bool marker_occurs_later(const Parser& parser, u8 marker) noexcept;

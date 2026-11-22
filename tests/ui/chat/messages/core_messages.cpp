@@ -322,6 +322,39 @@ void test_message_markdown() noexcept {
                                utf8_literal("link @123 #456 @789 \xEF\xBF\xBC /ping @everyone @here")),
            "message_markdown_masked_link_and_mention_tags");
 
+    // Masked links that could mislead stay source text with no link, as the official client's link checks keep them:
+    // text holding a URL, also once look-alike letters are mapped ("H", ";", U+1D421) or formatting and backslashes
+    // left out; text of invisible characters only; text holding another masked link; a target with an invisible
+    // character or a "%" in its host.
+    const Utf8View misleading_links[] = {
+        utf8_literal("[https://discord.com](https://evil.example)"),
+        utf8_literal("[https://evil.example](https://evil.example)"),
+        utf8_literal("[see https://discord.com/a](https://evil.example)"),
+        utf8_literal("[HTTPS://DISCORD.COM](https://evil.example)"),
+        utf8_literal("[\xF0\x9D\x90\xA1ttps://discord.com](https://evil.example)"),
+        utf8_literal("[https;//discord.com](https://evil.example)"),
+        utf8_literal("[**https**://discord.com](https://evil.example)"),
+        utf8_literal("[`https://discord.com`](https://evil.example)"),
+        utf8_literal("[https\\://discord.com](https://evil.example)"),
+        utf8_literal("[<discord://x>](https://evil.example)"),
+        utf8_literal("[\xE2\x80\x8B](https://x.example)"),
+        utf8_literal("[ \xE2\x80\x8B\xC2\xA0\t](https://x.example)"),
+        utf8_literal("[a [b](c)](https://y.example)"),
+        utf8_literal("[a [b](https://x.example)](https://y.example)"),
+        utf8_literal("[docs](https://disc\xE2\x80\x8Bord.com)"),
+        utf8_literal("[docs](https://%64iscord.com/a)"),
+    };
+    bool misleading_text = true;
+    for (const Utf8View& source : misleading_links) {
+        result = parse(source);
+        misleading_text = misleading_text && markdown_text_equal(result, source) && result.span_count == 0;
+    }
+    expect(misleading_text, "message_markdown_misleading_masked_links_stay_text");
+    result = parse(utf8_literal("[discord.com](https://discord.com) [a\xE2\x80\x8B](https://x.example/%41)"));
+    expect(markdown_text_equal(result, utf8_literal("discord.com a\xE2\x80\x8B")) && result.span_count == 2 &&
+               spans[0].flags == text_style_link && spans[1].flags == text_style_link,
+           "message_markdown_masked_link_checks_keep_other_links");
+
     MessageMarkdownSemantic semantics[16]{};
     MarkdownSemanticFixture semantic_fixture{};
     MessageMarkdownOptions options{&semantic_fixture,

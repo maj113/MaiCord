@@ -762,6 +762,29 @@ __declspec(noinline) bool take_plain_run(Parser* parser) noexcept {
     return true;
 }
 
+// A "[" at the input offset that starts a masked link (masked_link_at): it
+// opens the link, or writes a link that fails the link checks as its source
+// text. *matched is false when no masked link starts there. Out of line, so
+// that walk() keeps the code of its common paths.
+__declspec(noinline) MessageMarkdownError open_masked_link(Parser* parser, bool* matched) noexcept {
+    MaskedLink link;
+    *matched = masked_link_at(*parser, &link);
+    if (!*matched)
+        return MessageMarkdownError::none;
+    // A masked link that fails the link checks is its source text.
+    if (!link.safe) {
+        if (!emit_range(parser, parser->input_offset, link.close + 1))
+            return MessageMarkdownError::output_too_small;
+        parser->input_offset = link.close + 1;
+        return MessageMarkdownError::none;
+    }
+    parser->link = link;
+    if (!push_delimiter(parser, text_style_link, 1, DelimiterKind::masked_link) || !emit_byte(parser, '['))
+        return MessageMarkdownError::delimiter_capacity;
+    ++parser->input_offset;
+    return MessageMarkdownError::none;
+}
+
 MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
     Parser& parser = *state;
     const auto& options = *parser.options;
@@ -881,19 +904,17 @@ MessageMarkdownError walk(Parser* state, u32 stop_depth) noexcept {
                 continue;
             }
         }
-        if (try_close_masked_link(&parser)) {
+        if (value == ']' && try_close_masked_link(&parser)) {
             continue;
         }
-        if (value == '[' && !options.no_links && masked_link_closes(parser)) {
-            if (!push_delimiter(&parser, text_style_link, 1, DelimiterKind::masked_link) ||
-                !emit_byte(&parser, value)) {
-                return MessageMarkdownError::delimiter_capacity;
-            }
-            ++parser.input_offset;
-            continue;
-        }
-
         bool matched = false;
+        if (value == '[' && !options.no_links) {
+            const MessageMarkdownError error = open_masked_link(&parser, &matched);
+            if (error != MessageMarkdownError::none)
+                return error;
+            if (matched)
+                continue;
+        }
         if (value == 'h' &&
             (!try_emit_attachment_link(&parser, &matched) || (!matched && !try_emit_channel_link(&parser, &matched)))) {
             return MessageMarkdownError::output_too_small;
