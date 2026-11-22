@@ -48,17 +48,16 @@ if(MAICORD_LINUX)
     # The tests link the twin of the application library: it uses its own PCHs.
     maicord_precompile_test_application_sources(maicord_test_targets maicord_app_client_test)
 else()
-    # The tests/ sources only drive the code under test (src/, still /O2), so they
-    # compile at /Od: several times faster, and nothing measures their own speed.
-    # received_attachment_open.cpp, which crashes unoptimized (its `resolver = {}`
-    # temporaries are about 130 KB each), stays optimized, and so does the reference
-    # driver of MaiCordNativeAppLineTests, the largest share of the suite's CPU time
-    # (its 147 cases took twice as long with it unoptimized). The test code of the background theme probe, the frame damage
-    # probe, the profile media fit test, the Arabic plan test, the glyph topology probe and the GPU stream encoder test
-    # compares pixels or shaping plans in its own loops, and the media fixture encodes its pictures in its own loops:
-    # unoptimized it took most of their time (the background probe ran on the suite's longest GPU chain). The Opus
-    # conformance test's opus_compare took 41 s unoptimized and 2 s optimized.
-    set(maicord_optimized_test_sources "${CMAKE_CURRENT_SOURCE_DIR}/tests/app/media/received_attachment_open.cpp"
+    # The tests/ sources only drive the code under test (src/, still /O2), so they compile at -O1. Against /Od their
+    # cases took 25-40% less CPU and their stack frames 26% less, for 56% more compile time; against /O2 their compile
+    # takes 12% less. Their output is the same at both levels, apart from timing values. The sources below stay /O2:
+    # their own loops are most of their tests' time. The reference driver of MaiCordNativeAppLineTests, the largest
+    # share of the suite's CPU time, took 42% longer at -O1 (147 cases, 10.1 -> 14.4 CPU-s), the background theme
+    # probe 56% and the frame damage probe 40%. The test code of the profile media fit test, the Arabic plan test, the
+    # glyph topology probe and the GPU stream encoder test compares pixels or shaping plans in its own loops, and the
+    # media fixture encodes its pictures in its own loops. The Opus conformance test's opus_compare took 41 s
+    # unoptimized and 2 s optimized.
+    set(maicord_optimized_test_sources
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/text/native_app_line_test.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/text/native_app_line_scripts.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/text/native_app_line_editing.cpp"
@@ -74,7 +73,7 @@ else()
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/media_fixture.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/media_fixture_encoders.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/media/audio/opus_conformance.cpp")
-    set(maicord_unoptimized_sources)
+    set(maicord_o1_test_sources)
     foreach(target IN LISTS maicord_test_targets)
         get_target_property(sources ${target} SOURCES)
         foreach(source IN LISTS sources)
@@ -84,13 +83,13 @@ else()
             set(path "${source}")
             cmake_path(ABSOLUTE_PATH path BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
             if(path MATCHES "^${CMAKE_CURRENT_SOURCE_DIR}/tests/"
-                    AND NOT path IN_LIST maicord_optimized_test_sources AND NOT path IN_LIST maicord_unoptimized_sources)
-                set_property(SOURCE "${path}" APPEND PROPERTY COMPILE_OPTIONS /Od)
-                list(APPEND maicord_unoptimized_sources "${path}")
+                    AND NOT path IN_LIST maicord_optimized_test_sources AND NOT path IN_LIST maicord_o1_test_sources)
+                set_property(SOURCE "${path}" APPEND PROPERTY COMPILE_OPTIONS /clang:-O1)
+                list(APPEND maicord_o1_test_sources "${path}")
             endif()
         endforeach()
     endforeach()
-    # The test images and the shared objects share the application PCHs by compile settings (an Od PCH for the tests/
+    # The test images and the shared objects share the application PCHs by compile settings (an O1 PCH for the tests/
     # sources).
     set(maicord_test_images)
     foreach(target IN LISTS maicord_test_targets)

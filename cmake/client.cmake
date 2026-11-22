@@ -374,7 +374,7 @@ endfunction()
 
 # maicord_application_pch_mode(<variable> <source>): the application PCH mode of
 # <source> (see maicord_precompile_application_sources): O2, Os for the size
-# option or Od for a tests/ source compiled /Od on Windows, one per option set
+# option or O1 for a tests/ source compiled -O1 on Windows, one per option set
 # on Linux; empty when <source> does not qualify for a PCH.
 function(maicord_application_pch_mode variable path)
     set(${variable} "" PARENT_SCOPE)
@@ -410,8 +410,8 @@ function(maicord_application_pch_mode variable path)
     if(MSVC)
         if(options MATCHES "${MAICORD_SIZE_OPTION}")
             set(mode Os)
-        elseif(options MATCHES "(^|;)/Od(;|$)")
-            set(mode Od)
+        elseif(options MATCHES "(^|;)/clang:-O1(;|$)")
+            set(mode O1)
         endif()
     elseif(tagged)
         set(mode ${tagged})
@@ -514,13 +514,13 @@ function(maicord_precompile_application_sources target)
         endif()
         file(CONFIGURE OUTPUT "${stub}" CONTENT "#include \"${header}\"\n")
         if(MSVC)
-            # The Os stub carries the size option first, the position of the cold sources' own option; the Od stub
-            # carries /Od, which tests/ sources add after the target's options.
+            # The Os stub carries the size option first, the position of the cold sources' own option; the O1 stub
+            # carries -O1, which tests/ sources add after the target's options.
             set(options "/Yc${header}" "/Fp${pch}")
             if(mode STREQUAL "Os")
                 list(PREPEND options ${MAICORD_SIZE_OPTION})
-            elseif(mode STREQUAL "Od")
-                list(PREPEND options /Od)
+            elseif(mode STREQUAL "O1")
+                list(PREPEND options /clang:-O1)
             endif()
             set_source_files_properties("${stub}" PROPERTIES COMPILE_OPTIONS "${options}" OBJECT_OUTPUTS "${pch}")
         else()
