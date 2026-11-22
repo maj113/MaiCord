@@ -549,15 +549,19 @@ void release_transport(RemoteAuthClientRuntime* runtime) noexcept {
 bool keep_fingerprint(void* context, const RestClientResponse& response, ConstSlice<u8> body) noexcept {
     auto* runtime = static_cast<RemoteAuthClientRuntime*>(context);
     char fingerprint[kRestUserFingerprintMaximumBytes];
+    char installation[kRestUserInstallationMaximumBytes];
     // The socket's input storage is idle until it connects.
     const Slice<u32> scratch{reinterpret_cast<u32*>(runtime->encrypted_storage), kEncryptedInputBytes / 4};
-    const u32 bytes = response.succeeded() ? user_auth_decode_fingerprint(
-                                                 {reinterpret_cast<const char*>(body.data), body.count}, scratch,
-                                                 {fingerprint, sizeof(fingerprint)})
-                                           : 0;
+    const UserAuthExperimentsIds ids =
+        response.succeeded() ? user_auth_decode_experiments_ids({reinterpret_cast<const char*>(body.data), body.count},
+                                                                scratch, {fingerprint, sizeof(fingerprint)},
+                                                                {installation, sizeof(installation)})
+                             : UserAuthExperimentsIds{};
     secure_clear_bytes(runtime->encrypted_storage, kEncryptedInputBytes);
-    signed_out_set_fingerprint({fingerprint, bytes});
+    signed_out_set_fingerprint({fingerprint, ids.fingerprint_bytes});
+    installation_id_adopt({installation, ids.installation_bytes});
     secure_clear_bytes(fingerprint, sizeof(fingerprint));
+    secure_clear_bytes(installation, sizeof(installation));
     return true;
 }
 
@@ -567,7 +571,8 @@ bool discard_response(void*, const RestClientResponse&, ConstSlice<u8>) noexcept
 
 // What the desktop login page requests as it loads, before its QR socket:
 // the experiments assignment, which mints the fingerprint every later
-// signed-out request carries, then the location metadata. Once per
+// signed-out request carries (and the installation ID while the client has
+// none), then the location metadata. Once per
 // signed-out period, whatever the answers (a QR refresh is not a new page).
 // Borrows the ticket exchange's transport and stops it again; a failure only
 // leaves the login without a fingerprint, as a page whose request failed.

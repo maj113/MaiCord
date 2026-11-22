@@ -1024,35 +1024,45 @@ void user_auth_state_cancel(UserAuthState* state) noexcept {
 }
 
 namespace {
-struct FingerprintContext {
-    Slice<char> output;
-    u32 bytes;
+struct ExperimentsIdsContext {
+    Slice<char> fingerprint;
+    Slice<char> installation;
+    UserAuthExperimentsIds ids;
 };
-bool visit_fingerprint(void* opaque, JsonString name, JsonValue value) noexcept {
-    auto* context = static_cast<FingerprintContext*>(opaque);
+// A short visible-ASCII string into output; its bytes, or 0.
+u32 copy_id(JsonValue value, Slice<char> output) noexcept {
     JsonString text{};
-    if (!json_name_is(name, utf8_literal("fingerprint")) || !json_value_as_string(value, &text) ||
-        text.has_escapes || !text.encoded.bytes || text.encoded.bytes > context->output.count)
-        return true;
+    if (!json_value_as_string(value, &text) || text.has_escapes || !text.encoded.bytes ||
+        text.encoded.bytes > output.count)
+        return 0;
     for (u32 i = 0; i < text.encoded.bytes; ++i)
         if (text.encoded.data[i] < 0x21 || text.encoded.data[i] > 0x7E)
-            return true;
-    copy_bytes(context->output.data, text.encoded.data, text.encoded.bytes);
-    context->bytes = text.encoded.bytes;
+            return 0;
+    copy_bytes(output.data, text.encoded.data, text.encoded.bytes);
+    return text.encoded.bytes;
+}
+bool visit_experiments_ids(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto* context = static_cast<ExperimentsIdsContext*>(opaque);
+    const bool fingerprint = json_name_is(name, utf8_literal("fingerprint"));
+    if (!fingerprint && !json_name_is(name, utf8_literal("installation")))
+        return true;
+    if (const u32 bytes = copy_id(value, fingerprint ? context->fingerprint : context->installation))
+        (fingerprint ? context->ids.fingerprint_bytes : context->ids.installation_bytes) = bytes;
     return true;
 }
 } // namespace
 
-u32 user_auth_decode_fingerprint(Utf8View body, Slice<u32> structural_scratch, Slice<char> output) noexcept {
+UserAuthExperimentsIds user_auth_decode_experiments_ids(Utf8View body, Slice<u32> structural_scratch,
+                                                        Slice<char> fingerprint, Slice<char> installation) noexcept {
     if (!body.bytes)
-        return 0;
+        return {};
     const JsonScanResult scan = json_scan_structurals_avx1(body, structural_scratch);
-    FingerprintContext context{output, 0};
-    return scan.ok() && json_visit_root_object(body, {structural_scratch.data, scan.count}, 8, visit_fingerprint,
+    ExperimentsIdsContext context{fingerprint, installation, {}};
+    return scan.ok() && json_visit_root_object(body, {structural_scratch.data, scan.count}, 8, visit_experiments_ids,
                                                &context)
                             .ok()
-               ? context.bytes
-               : 0;
+               ? context.ids
+               : UserAuthExperimentsIds{};
 }
 
 } // namespace maicord

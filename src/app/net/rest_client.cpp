@@ -287,15 +287,19 @@ RestClientSubmitResult rest_client_submit_user_auth(
     }
 
     // The login page's state goes on every signed-out request: the
-    // experiments fingerprint and the cookies Discord set on earlier answers.
+    // experiments fingerprint, the installation ID and the cookies Discord set
+    // on earlier answers.
     char fingerprint[kRestUserFingerprintMaximumBytes];
     const u32 fingerprint_bytes = signed_out_fingerprint({fingerprint, sizeof(fingerprint)});
+    char installation[kRestUserInstallationMaximumBytes];
+    const u32 installation_bytes = installation_id_copy({installation, sizeof(installation)});
     const RestUserRequestHeaders user_headers{
         {runtime->user_super_properties, runtime->user_super_properties_bytes},
         {runtime->user_locale, runtime->user_locale_bytes},
         {runtime->user_timezone, runtime->user_timezone_bytes},
         {runtime->user_accept_language, runtime->user_accept_language_bytes},
-        {fingerprint, fingerprint_bytes}};
+        {fingerprint, fingerprint_bytes},
+        {installation, installation_bytes}};
     const auto auth_target = user_auth_target(request.operation);
     runtime->command.auth_target = auth_target;
     const u32 cookie_bytes = cookie_jar_header(request_cookies(runtime), cookie_request(runtime),

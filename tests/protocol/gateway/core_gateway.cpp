@@ -3295,6 +3295,24 @@ void test_gateway_commands() noexcept {
                                 GatewayCommandError::output_too_small,
                "gateway_user_identify_fast_connect_output_bound");
     }
+    {
+        // The desktop client ends the properties with installation_id once it has one.
+        const auto ends_with = [&](const GatewayUserIdentify& identify, Utf8View tail) noexcept {
+            const GatewayCommandWriteResult written =
+                gateway_write_user_identify(identify, Slice<u8>{output, static_cast<u32>(sizeof(output))});
+            return written.ok() && written.bytes >= tail.bytes &&
+                   bytes_equal(output + written.bytes - tail.bytes, tail.data, tail.bytes);
+        };
+        GatewayUserIdentify installed = live_identify;
+        installed.installation_id = utf8_literal("1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA");
+        expect(ends_with(installed, utf8_literal(R"("is_fast_connect":true,"installation_id":"1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA"},"client_state":{"guild_versions":{}}}})")),
+               "gateway_user_identify_fast_connect_installation_id");
+        installed.fast_connect = false;
+        installed.qos_token = {};
+        installed.has_since = false;
+        expect(ends_with(installed, utf8_literal(R"("is_fast_connect":false,"gateway_connect_reasons":"AppSkeleton","installation_id":"1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA"},"presence":{"status":"online","since":0,"activities":[],"afk":false},"compress":false,"client_state":{"guild_versions":{}}}})")),
+               "gateway_user_identify_installation_id_after_connect_reasons");
+    }
     // QoS tokens: client_provided {is_active}, then the READY data re-encoded
     // in field order with unknown fields last.
     {

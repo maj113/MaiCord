@@ -1,4 +1,5 @@
 #include "client_internal.hpp"
+#include "maicord/app/net/signed_out_session.hpp"
 #include "maicord/platform/crypto/random.hpp"
 
 namespace maicord {
@@ -493,7 +494,9 @@ GatewayCommandWriteResult write_user_identify_command(GatewayClientRuntime* runt
     char heartbeat_id[kGatewayUserLaunchIdBytes];
     char fast_connect_id[kGatewayUserLaunchIdBytes + 1];
     char qos_token[kGatewayQosTokenMaximumBytes];
+    char installation[kGatewayUserMaximumInstallationIdBytes];
     auto identify = user_identify(*runtime->user, token, heartbeat_id);
+    identify.installation_id = {installation, installation_id_copy({installation, sizeof(installation)})};
     if (take_fast_connect(fast_connect_id)) {
         identify.fast_connect = true;
         identify.properties.client_launch_id = {fast_connect_id, kGatewayUserLaunchIdBytes};

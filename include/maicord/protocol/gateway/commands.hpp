@@ -189,8 +189,11 @@ GatewayCommandWriteResult gateway_write_user_properties(const GatewayUserPropert
 // client_app_state (replacing the request-time one in place), is_fast_connect:false
 // and gateway_connect_reasons (empty writes "COLD_START"), then the presence,
 // compress:false, client_state and the base64 qos_token (empty omits it).
+// Both kinds end the properties with the installation_id once the client has
+// one (empty omits it): after is_fast_connect, or after gateway_connect_reasons.
 inline constexpr u32 kGatewayUserMaximumConnectReasonsBytes = 256;
 inline constexpr u32 kGatewayUserMaximumQosTokenBytes = 1024;
+inline constexpr u32 kGatewayUserMaximumInstallationIdBytes = 64;
 struct GatewayUserIdentify {
     Utf8View token;
     GatewayUserProperties properties;
@@ -202,6 +205,7 @@ struct GatewayUserIdentify {
     bool fast_connect;
     Utf8View connect_reasons;
     Utf8View qos_token;
+    Utf8View installation_id;
 };
 
 GatewayCommandWriteResult gateway_write_user_identify(const GatewayUserIdentify& identify,

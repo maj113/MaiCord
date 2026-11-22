@@ -126,18 +126,24 @@ bool user_auth_browser_handoff_request_valid(Utf8View body, Slice<u32> structura
 // signed-out login page's request (its Referer, no Authorization). An empty
 // CAPTCHA tuple omits retry fields; GET operations take none and no body.
 // Capacity and every field are validated before the destination is touched.
-// user_headers carries the client properties, locale and the experiments
-// fingerprint; cookie is the signed-out jar's Cookie value. The experiments
+// user_headers carries the client properties, locale, the experiments
+// fingerprint and the installation ID; cookie is the signed-out jar's Cookie value. The experiments
 // request names the page it comes from in X-Context-Properties.
 UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u64 content_length,
                                                  const UserAuthCaptchaHeaders& captcha,
                                                  Slice<u8> output,
                                                  const RestUserRequestHeaders* user_headers = nullptr,
                                                  ConstSlice<u8> cookie = {}) noexcept;
-// The `fingerprint` of an experiments response, copied into output
-// (kRestUserFingerprintMaximumBytes); its bytes, or 0 when it is missing or
-// not a short visible-ASCII string.
-u32 user_auth_decode_fingerprint(Utf8View body, Slice<u32> structural_scratch, Slice<char> output) noexcept;
+// The `fingerprint` and `installation` of an experiments response (or of
+// READY's apex_experiments object), each copied into its output
+// (kRestUserFingerprintMaximumBytes, kRestUserInstallationMaximumBytes); each
+// count is 0 when its field is missing or not a short visible-ASCII string.
+struct UserAuthExperimentsIds {
+    u32 fingerprint_bytes;
+    u32 installation_bytes;
+};
+UserAuthExperimentsIds user_auth_decode_experiments_ids(Utf8View body, Slice<u32> structural_scratch,
+                                                        Slice<char> fingerprint, Slice<char> installation) noexcept;
 
 enum class UserAuthResponseKind : u8 {
     none,

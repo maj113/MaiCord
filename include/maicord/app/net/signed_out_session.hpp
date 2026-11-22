@@ -34,4 +34,22 @@ void signed_out_signed_in(u64 profile_id) noexcept;
 // signed-out cookies (session cookies included) and returns true. One shot.
 bool signed_out_adopt_cookies(u64 profile_id, CookieJar* jar) noexcept;
 
+// The client installation's ID, which the desktop client keeps in its browser
+// profile for good: the first `installation` an experiments answer or a READY
+// (apex_experiments) gives is kept; a later one is ignored. Signing in, out or
+// switching accounts keeps it. Every request (X-Installation-ID) and IDENTIFY
+// (installation_id) carries it once known. It is never logged.
+//
+// installation_id_load reads <data>\accounts\installation-id once; later
+// adoptions write it there. Called on the UI thread before the account worker
+// starts. Without this call (tests) nothing is read or written and the ID
+// lives in memory only.
+void installation_id_load() noexcept;
+// Copies the ID into output; returns its bytes, 0 when none is held or
+// output is too small.
+u32 installation_id_copy(Slice<char> output) noexcept;
+// Keeps id when none is held yet; true when it was adopted. False for an
+// empty, too long (kRestUserInstallationMaximumBytes) or non-graphic id.
+bool installation_id_adopt(Utf8View id) noexcept;
+
 } // namespace maicord

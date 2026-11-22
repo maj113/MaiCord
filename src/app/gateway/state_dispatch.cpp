@@ -1,5 +1,8 @@
 #include "state_dispatch_internal.hpp"
 #include "dispatch_common.hpp"
+#include "maicord/app/net/signed_out_session.hpp"
+#include "maicord/protocol/auth/user_auth.hpp"
+#include "maicord/protocol/http/rest.hpp"
 #include "maicord/protocol/media/upload_allowance.hpp"
 #include "maicord/protocol/messages/thread_actions.hpp"
 
@@ -723,6 +726,11 @@ GatewayClientDispatchRouteResult gateway_client_route_ready(
                               &event->state.upload_policy))
         return decode_route(GatewayEventDecodeError::invalid_data);
     event->state.upload_policy_known = true;
+    // A client without an installation ID keeps the one apex_experiments gives.
+    char installation[kRestUserInstallationMaximumBytes];
+    installation_id_adopt({installation, user_auth_decode_experiments_ids(ready.apex_experiments.source, structural_scratch,
+                                                                          {}, {installation, sizeof(installation)})
+                                             .installation_bytes});
     event->state.account_content_flags = ready_content_region(ready.regional_feature_config,
                                                                structural_scratch, maximum_depth);
     if (ready_content_parent(ready.linked_users, structural_scratch, maximum_depth))

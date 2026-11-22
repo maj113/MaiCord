@@ -2028,11 +2028,13 @@ void test_user_auth_protocol() noexcept {
                     &metadata).ok(),
            "user_auth_login_carries_fingerprint_captcha_headers_and_cookies");
     char fingerprint[kRestUserFingerprintMaximumBytes]{};
+    char installation[kRestUserInstallationMaximumBytes]{};
     u32 fingerprint_scratch[64]{};
-    const auto decode_fingerprint = [&](const char* body) noexcept {
-        return user_auth_decode_fingerprint({body, c_string_length(body)}, {fingerprint_scratch, 64},
-                                            {fingerprint, sizeof(fingerprint)});
+    const auto decode_ids = [&](const char* body) noexcept {
+        return user_auth_decode_experiments_ids({body, c_string_length(body)}, {fingerprint_scratch, 64},
+                                                {fingerprint, sizeof(fingerprint)}, {installation, sizeof(installation)});
     };
+    const auto decode_fingerprint = [&](const char* body) noexcept { return decode_ids(body).fingerprint_bytes; };
     const u32 fingerprint_bytes = decode_fingerprint(
         R"({"fingerprint":"1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM","assignments":[[1,2,0,-1,0]],"guild_experiments":[]})");
     expect(fingerprint_bytes == 47 && maicord::bytes_equal(fingerprint, "1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM", 47) &&
@@ -2042,6 +2044,20 @@ void test_user_auth_protocol() noexcept {
                decode_fingerprint(R"({"fingerprint":"a b"})") == 0 &&
                decode_fingerprint(R"(["fingerprint"])") == 0,
            "user_auth_experiments_fingerprint_decode");
+    // The experiments answer (and READY's apex_experiments) gives a new
+    // installation its ID beside the fingerprint.
+    const UserAuthExperimentsIds ids = decode_ids(
+        R"({"fingerprint":"1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM","assignments":[],"guild_experiments":[],"installation":"1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA"})");
+    const bool experiments_installation =
+        ids.fingerprint_bytes == 47 && ids.installation_bytes == 50 &&
+        maicord::bytes_equal(installation, "1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA", 50);
+    const UserAuthExperimentsIds apex =
+        decode_ids(R"({"assignments":{"1":{}},"installation":"1436551184213917698.QXBleA"})");
+    expect(experiments_installation && apex.fingerprint_bytes == 0 && apex.installation_bytes == 26 &&
+               maicord::bytes_equal(installation, "1436551184213917698.QXBleA", 26) &&
+               decode_ids(R"({"installation":"a b"})").installation_bytes == 0 &&
+               decode_ids(R"({"installation":7})").installation_bytes == 0,
+           "user_auth_experiments_installation_decode");
 
     u32 structurals[256]{};
     char token[128]{};

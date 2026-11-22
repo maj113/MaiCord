@@ -22,6 +22,7 @@
 #include "../media/downloads.hpp"
 #include "../chat/messages/feedback.hpp"
 #include "maicord/core/win32_process.hpp"
+#include "maicord/app/net/signed_out_session.hpp"
 #include "../shell/load_trace.hpp"
 #include "../shell/perf_mark.hpp"
 #include "../chat/composer/commands.hpp"
@@ -687,6 +688,8 @@ bool application_account_return_to_login(bool rejected) noexcept {
 }
 
 bool application_account_module_load() noexcept {
+    // Before any worker sends a request or an IDENTIFY.
+    installation_id_load();
     application_account_switch_initialize();
     if (!application_account_logout_prepare_startup())
         return false;

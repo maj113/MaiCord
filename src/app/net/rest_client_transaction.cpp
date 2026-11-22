@@ -891,11 +891,14 @@ u32 write_request_head(RestClientRuntime* runtime) noexcept {
     const ConstSlice<u8> token = runtime->authorization == RestAuthorization::none
                                      ? ConstSlice<u8>{nullptr, 0}
                                      : secure_buffer_view(runtime->credential);
+    char installation[kRestUserInstallationMaximumBytes];
     const RestUserRequestHeaders user_headers{
         ConstSlice<u8>{runtime->user_super_properties, runtime->user_super_properties_bytes},
         Utf8View{runtime->user_locale, runtime->user_locale_bytes},
         Utf8View{runtime->user_timezone, runtime->user_timezone_bytes},
-        Utf8View{runtime->user_accept_language, runtime->user_accept_language_bytes}};
+        Utf8View{runtime->user_accept_language, runtime->user_accept_language_bytes},
+        {},
+        {installation, installation_id_copy({installation, sizeof(installation)})}};
     const bool normal_user = runtime->authorization == RestAuthorization::normal_user;
     CookieJar* const cookies = normal_user ? request_cookies(runtime) : nullptr;
     const u32 cookie_bytes =

@@ -1,5 +1,8 @@
 #include "maicord/app/net/signed_out_session.hpp"
 
+#include "maicord/app/account/account_profile.hpp"
+#include "maicord/app/net/file_persistence.hpp"
+#include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/protocol/http/rest.hpp"
@@ -19,6 +22,27 @@ struct SignedOutSession {
 };
 
 SignedOutSession g_signed_out;
+
+struct InstallationId {
+    SrwLock lock;
+    u32 bytes;
+    // installation_id_load ran: adoptions are written to the file.
+    bool persisted;
+    char id[kRestUserInstallationMaximumBytes];
+};
+
+InstallationId g_installation;
+
+constexpr const wchar_t* kInstallationIdFile = L"accounts\\installation-id";
+
+bool installation_id_valid(Utf8View id) noexcept {
+    if (!id.data || !id.bytes || id.bytes > kRestUserInstallationMaximumBytes)
+        return false;
+    for (u32 i = 0; i < id.bytes; ++i)
+        if (id.data[i] < 0x21 || id.data[i] > 0x7E)
+            return false;
+    return true;
+}
 
 } // namespace
 
@@ -70,6 +94,49 @@ bool signed_out_adopt_cookies(u64 profile_id, CookieJar* jar) noexcept {
     // The browser profile carries on: the signed-out page keeps its cookies too.
     if (adopt)
         cookie_jar_copy(jar, &g_signed_out.cookies);
+    return adopt;
+}
+
+void installation_id_load() noexcept {
+    wchar_t path[kAccountProfileMaximumPathCharacters];
+    char stored[kRestUserInstallationMaximumBytes];
+    AcquireSRWLockExclusive(g_installation.lock.native());
+    if (!g_installation.persisted && data_path(path, kAccountProfileMaximumPathCharacters, kInstallationIdFile).ok()) {
+        g_installation.persisted = true;
+        const FileReadResult read = file_persistence_read_file(path, {reinterpret_cast<u8*>(stored), sizeof(stored)});
+        if (!g_installation.bytes && read.ok() && installation_id_valid({stored, read.bytes})) {
+            copy_bytes(g_installation.id, stored, read.bytes);
+            g_installation.bytes = read.bytes;
+        }
+    }
+    ReleaseSRWLockExclusive(g_installation.lock.native());
+}
+
+u32 installation_id_copy(Slice<char> output) noexcept {
+    AcquireSRWLockShared(g_installation.lock.native());
+    const u32 bytes = output.data && output.count >= g_installation.bytes ? g_installation.bytes : 0;
+    copy_bytes(output.data, g_installation.id, bytes);
+    ReleaseSRWLockShared(g_installation.lock.native());
+    return bytes;
+}
+
+bool installation_id_adopt(Utf8View id) noexcept {
+    if (!installation_id_valid(id))
+        return false;
+    AcquireSRWLockExclusive(g_installation.lock.native());
+    const bool adopt = g_installation.bytes == 0;
+    if (adopt) {
+        copy_bytes(g_installation.id, id.data, id.bytes);
+        g_installation.bytes = id.bytes;
+    }
+    const bool persist = adopt && g_installation.persisted;
+    ReleaseSRWLockExclusive(g_installation.lock.native());
+    // The ID never changes once held, so the file is written outside the lock.
+    wchar_t path[kAccountProfileMaximumPathCharacters];
+    const DataPathResult built =
+        persist ? data_path(path, kAccountProfileMaximumPathCharacters, kInstallationIdFile, true) : DataPathResult{};
+    if (persist && built.ok())
+        file_persistence_write_atomic(path, built.length, {reinterpret_cast<const u8*>(id.data), id.bytes});
     return adopt;
 }
 

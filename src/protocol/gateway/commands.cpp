@@ -163,7 +163,7 @@ GatewayCommandWriteResult write_properties(const GatewayUserProperties& properti
                                             kGatewayUserMaximumAppStateBytes, false};
     const PropertySegment heartbeat_segment{utf8_literal(",\"client_heartbeat_session_id\":"), heartbeat,
                                             kGatewayUserLaunchIdBytes, heartbeat_null};
-    constexpr u32 segment_capacity = 24;
+    constexpr u32 segment_capacity = 25;
     PropertySegment segments[segment_capacity];
     u32 segment_count = 0, required_count = 0;
     const auto add = [&](const PropertySegment& segment) { segments[segment_count++] = segment; };
@@ -183,6 +183,8 @@ GatewayCommandWriteResult write_properties(const GatewayUserProperties& properti
     add(heartbeat_segment);
     add(app_state_segment);
     add(markers);
+    add({utf8_literal(",\"installation_id\":"), identify ? identify->installation_id : Utf8View{},
+         kGatewayUserMaximumInstallationIdBytes, false});
     EncodedString encoded[segment_capacity]{};
     for (u32 index = 0; index < segment_count; ++index) {
         const PropertySegment& segment = segments[index];

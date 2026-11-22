@@ -15,6 +15,8 @@ inline constexpr u32 kRestUserTimezoneMaximumBytes = 64;
 inline constexpr u32 kRestUserAcceptLanguageMaximumBytes = 256;
 // The experiments fingerprint ("<snowflake>.<base64url>", 47 bytes today).
 inline constexpr u32 kRestUserFingerprintMaximumBytes = 64;
+// The installation ID the experiments answer or READY gives (the fingerprint's shape).
+inline constexpr u32 kRestUserInstallationMaximumBytes = 64;
 // Moderation reason recorded in the guild audit log: at most 512 characters (the service limit), each
 // up to four UTF-8 bytes, so the percent-encoded header is bounded by three times that.
 inline constexpr u32 kRestAuditReasonMaximumCodepoints = 512;
@@ -44,13 +46,15 @@ enum class RestAuthorization : u8 {
 // must not be mislabeled as an IANA zone; an empty Accept-Language is omitted.
 // locale is the Discord interface locale (X-Discord-Locale). fingerprint is
 // the signed-out experiments fingerprint (X-Fingerprint), sent only until
-// sign-in; empty sends none.
+// sign-in; empty sends none. installation_id is the client installation's ID
+// (X-Installation-ID), sent before and after sign-in once known; empty sends none.
 struct RestUserRequestHeaders {
     ConstSlice<u8> super_properties;
     Utf8View locale;
     Utf8View timezone;
     Utf8View accept_language;
     Utf8View fingerprint{};
+    Utf8View installation_id{};
 };
 // True when super_properties is canonical padded base64 and every other field is graphic ASCII within its bound.
 bool rest_user_headers_valid(const RestUserRequestHeaders& headers) noexcept;

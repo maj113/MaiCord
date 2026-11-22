@@ -43,9 +43,18 @@ u32 run() noexcept {
     static CookieJar account;
     check(!signed_out_adopt_cookies(42, &account) && account.count == 0,
           "signed out: no account adopts the page's cookies before a sign-in");
+    char installation[kRestUserInstallationMaximumBytes];
+    constexpr auto installed = utf8_literal("1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA");
+    check(!installation_id_copy({installation, sizeof(installation)}) && !installation_id_adopt({}) &&
+              !installation_id_adopt(utf8_literal("a b")) && installation_id_adopt(installed) &&
+              !installation_id_adopt(utf8_literal("1436551184213917698.QXBleA")) &&
+              installation_id_copy({installation, sizeof(installation)}) == installed.bytes &&
+              bytes_equal(installation, installed.data, installed.bytes) && !installation_id_copy({installation, 8}),
+          "installation: the first ID Discord gives is kept for good; a later one is ignored");
     signed_out_signed_in(42);
-    check(!signed_out_fingerprint({fingerprint, sizeof(fingerprint)}) && signed_out_claim_page_load(),
-          "signed out: sign-in drops the fingerprint and the next login page loads afresh");
+    check(!signed_out_fingerprint({fingerprint, sizeof(fingerprint)}) && signed_out_claim_page_load() &&
+              installation_id_copy({installation, sizeof(installation)}) == installed.bytes,
+          "signed out: sign-in drops the fingerprint and the next login page loads afresh; the installation ID stays");
     check(!signed_out_adopt_cookies(7, &account) && account.count == 0 && signed_out_adopt_cookies(42, &account) &&
               account.count == 2 && !signed_out_adopt_cookies(42, &account),
           "signed out: only the account that signed in adopts the cookies, once, session ones included");

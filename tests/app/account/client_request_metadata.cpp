@@ -276,6 +276,30 @@ void test_client_request_metadata(void (*check)(bool, const char*) noexcept) noe
                                         "X-Discord-Locale: de\r\nX-Discord-Timezone: Europe/Berlin\r\n"
                                         "X-Debug-Options: bugReporterEnabled\r\n")),
         "authenticated request carries the languages, interface locale and IANA timezone in client order");
+    // The installation ID follows the fingerprint, before the languages, as the desktop client sets it.
+    headers.fingerprint = utf8_literal("1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM");
+    headers.installation_id = utf8_literal("1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA");
+    written = write_rest_request_head(request, {output, sizeof(output)});
+    view = {reinterpret_cast<const char*>(output), written.bytes};
+    check(written.ok() &&
+              contains(view, utf8_literal("X-Super-Properties: e30=\r\n"
+                                          "X-Fingerprint: 1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM\r\n"
+                                          "X-Installation-ID: 1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA\r\n"
+                                          "Accept-Language: de,en-US;q=0.9\r\n")),
+          "a request carries the installation ID after the fingerprint");
+    headers.fingerprint = {};
+    written = write_rest_request_head(request, {output, sizeof(output)});
+    view = {reinterpret_cast<const char*>(output), written.bytes};
+    check(written.ok() &&
+              contains(view, utf8_literal("X-Super-Properties: e30=\r\n"
+                                          "X-Installation-ID: 1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA\r\n"
+                                          "Accept-Language: de,en-US;q=0.9\r\n")),
+          "a signed-in request keeps the installation ID without a fingerprint");
+    headers.installation_id = utf8_literal("id\r\nInjected: value");
+    check(write_rest_request_head(request, {output, sizeof(output)}).error == RestRequestError::invalid_input,
+          "an installation ID with a line break is refused");
+    headers.installation_id = {};
+    written = write_rest_request_head(request, {output, sizeof(output)});
     const auto exact = write_rest_request_head(request, {output, written.bytes});
     for (auto& byte : output)
         byte = 0xa5;

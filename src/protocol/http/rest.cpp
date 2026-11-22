@@ -389,7 +389,8 @@ bool rest_user_headers_valid(const RestUserRequestHeaders& headers) noexcept {
     return ascii_graphic_string(headers.locale, kRestUserLocaleMaximumBytes, true) &&
            ascii_graphic_string(headers.timezone, kRestUserTimezoneMaximumBytes) &&
            ascii_graphic_string(headers.accept_language, kRestUserAcceptLanguageMaximumBytes) &&
-           ascii_graphic_string(headers.fingerprint, kRestUserFingerprintMaximumBytes);
+           ascii_graphic_string(headers.fingerprint, kRestUserFingerprintMaximumBytes) &&
+           ascii_graphic_string(headers.installation_id, kRestUserInstallationMaximumBytes);
 }
 
 bool rest_route_valid(const RestRouteKey& route) noexcept {
@@ -633,6 +634,8 @@ u32 emit_request_head(Writer& writer, const RestRequestHead& request) noexcept {
         writer.put("X-Super-Properties: ", page->super_properties, "\r\n");
         if (page->fingerprint.bytes)
             writer.put("X-Fingerprint: ", page->fingerprint, "\r\n");
+        if (page->installation_id.bytes)
+            writer.put("X-Installation-ID: ", page->installation_id, "\r\n");
         if (page->accept_language.bytes)
             writer.put("Accept-Language: ", page->accept_language, "\r\n");
         writer.put("X-Discord-Locale: ", page->locale, "\r\n");
