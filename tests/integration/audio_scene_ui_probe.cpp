@@ -43,11 +43,6 @@ bool paint_capacity(D3D11Renderer& renderer) noexcept {
     if (valid)
         local.ui_instance_buffer->GetDesc(&description);
     valid = valid && description.ByteWidth == 1024 * sizeof(PaintQuad);
-    auto* grown = local.ui_instance_buffer;
-    const auto rejected =
-        d3d11_draw_pipeline_reserve_ui_instances(&local, renderer.graphics.device, sizeof(PaintQuad), 4097);
-    valid = valid && rejected.error == D3D11DrawPipelineError::invalid_input &&
-            local.ui_instance_buffer == grown && local.ui_instance_capacity == 1024;
     d3d11_draw_pipeline_release(&local);
     valid = valid && !local.ui_instance_buffer && !local.ui_instance_capacity;
     valid = require(valid &&
@@ -55,7 +50,7 @@ bool paint_capacity(D3D11Renderer& renderer) noexcept {
                                                              renderer.width, renderer.height, renderer.dpi),
                     1);
     if (valid)
-        log_write(LogLevel::info, "probe", "audio_native_gpu_paint_512_1024_reject4097_passed");
+        log_write(LogLevel::info, "probe", "audio_native_gpu_paint_512_1024_passed");
     return valid;
 }
 

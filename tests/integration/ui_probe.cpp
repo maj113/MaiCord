@@ -1754,13 +1754,7 @@ int run_probe() noexcept {
     const D3D11DrawPipelineResult glyph_growth = d3d11_draw_pipeline_reserve_glyph_instances(
         &g_probe.renderer.pipeline, g_probe.renderer.graphics.device, sizeof(GlyphQuad),
         initial_glyph_capacity + 1u);
-    ID3D11Buffer* grown_glyph_buffer = g_probe.renderer.pipeline.glyph_instance_buffer;
-    const D3D11DrawPipelineResult rejected_glyph_growth = d3d11_draw_pipeline_reserve_glyph_instances(
-        &g_probe.renderer.pipeline, g_probe.renderer.graphics.device, sizeof(GlyphQuad), 0);
-    if (!glyph_growth.ok() || grown_glyph_buffer == initial_glyph_buffer ||
-        g_probe.renderer.pipeline.glyph_instance_capacity != initial_glyph_capacity + 1u ||
-        rejected_glyph_growth.error != D3D11DrawPipelineError::invalid_input ||
-        g_probe.renderer.pipeline.glyph_instance_buffer != grown_glyph_buffer ||
+    if (!glyph_growth.ok() || g_probe.renderer.pipeline.glyph_instance_buffer == initial_glyph_buffer ||
         g_probe.renderer.pipeline.glyph_instance_capacity != initial_glyph_capacity + 1u) {
         log_write(LogLevel::error, "probe", "initial_glyph_storage_growth_failed");
         return finish_probe(9);

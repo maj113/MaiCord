@@ -66,7 +66,6 @@ bool create_gpu_text_resources(D3D11Renderer* renderer, GlyphAtlasGpu* prestarte
 constexpr D3D11DrawPipelineConfig kPipelineConfig{sizeof(PaintQuad), kD3D11InitialUiInstanceCapacity,
                                                 sizeof(GlyphQuad), kRendererGlyphCapacity,
                                                 sizeof(MediaQuad), kRendererMediaQuadCapacity};
-static_assert(kMaxPaintQuads == kD3D11MaximumUiInstanceCapacity);
 
 // The glyph atlas and draw-pipeline objects built by the device prestart
 // worker while the main thread creates the swap chain, composition tree and

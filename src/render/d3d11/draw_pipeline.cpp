@@ -18,10 +18,6 @@ struct FrameTransform {
 
 static_assert(sizeof(FrameTransform) == kD3D11UiFrameConstantBytes);
 
-bool valid_buffer_dimensions(u32 stride, u32 capacity) noexcept {
-    return stride != 0 && capacity != 0 && capacity <= ~0u / stride;
-}
-
 GpuStatus create_instance_buffer(GpuDevice* device, u32 stride, u32 capacity, GpuBuffer** buffer) noexcept {
     return gpu_buffer_create(device, {stride * capacity, GpuUsage::dynamic, gpu_bind_vertex, false}, nullptr, buffer);
 }
@@ -141,14 +137,6 @@ D3D11DrawPipelineError create_pipeline_resources(D3D11DrawPipelineOwner* owner, 
 
 D3D11DrawPipelineResult d3d11_draw_pipeline_create(D3D11DrawPipelineOwner* staged, GpuDevice* device,
                                                    const D3D11DrawPipelineConfig& config) noexcept {
-    if (config.ui_instance_stride < 64 || config.glyph_instance_stride < 48 ||
-        config.media_instance_stride < 48 ||
-        !valid_buffer_dimensions(config.ui_instance_stride, config.ui_instance_capacity) ||
-        config.ui_instance_capacity > kD3D11MaximumUiInstanceCapacity ||
-        !valid_buffer_dimensions(config.glyph_instance_stride, config.glyph_instance_capacity) ||
-        !valid_buffer_dimensions(config.media_instance_stride, config.media_instance_capacity)) {
-        return {E_INVALIDARG, D3D11DrawPipelineError::invalid_input};
-    }
     reset_value<D3D11DrawPipelineOwner>(staged);
     GpuStatus native_error = kGpuOk;
     const D3D11DrawPipelineError error = create_pipeline_resources(staged, device, config, &native_error);
@@ -230,13 +218,12 @@ void d3d11_draw_pipeline_publish(D3D11DrawPipelineOwner* owner, D3D11DrawPipelin
 D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_ui_instances(D3D11DrawPipelineOwner* owner,
                                                                  GpuDevice* device, u32 stride,
                                                                  u32 required_count) noexcept {
-    const u32 capacity = d3d11_ui_instance_capacity_for_count(required_count);
-    if (!device || stride < 64 || !valid_buffer_dimensions(stride, capacity)) {
-        return {E_INVALIDARG, D3D11DrawPipelineError::invalid_input};
-    }
     if (owner->ui_instance_buffer && required_count <= owner->ui_instance_capacity)
         return {S_OK, D3D11DrawPipelineError::none};
 
+    u32 capacity = kD3D11InitialUiInstanceCapacity;
+    while (capacity < required_count)
+        capacity *= 2;
     GpuBuffer* replacement = nullptr;
     const GpuStatus result = create_instance_buffer(device, stride, capacity, &replacement);
     if (FAILED(result) || !replacement) {
@@ -252,9 +239,6 @@ D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_ui_instances(D3D11DrawPipeli
 D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_glyph_instances(D3D11DrawPipelineOwner* owner,
                                                                     GpuDevice* device, u32 stride,
                                                                     u32 capacity) noexcept {
-    if (stride < 48 || !valid_buffer_dimensions(stride, capacity)) {
-        return {E_INVALIDARG, D3D11DrawPipelineError::invalid_input};
-    }
     if (owner->glyph_instance_buffer && capacity <= owner->glyph_instance_capacity) {
         return {S_OK, D3D11DrawPipelineError::none};
     }

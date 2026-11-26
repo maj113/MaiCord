@@ -90,8 +90,6 @@ bool renderer_set_layer_opacity(D3D11Renderer* renderer, RendererLayerSurface su
 
 bool renderer_set_layer_transform(D3D11Renderer* renderer, RendererLayerSurface surface, float scale,
                                   float origin_x, float origin_y, float shift_x, float shift_y) noexcept {
-    if (static_cast<u32>(surface) >= static_cast<u32>(RendererLayerSurface::count))
-        return false;
     if (!(scale > 0 && scale <= 1) || !ui_extent_valid(origin_x) || !ui_extent_valid(origin_y) ||
         !(shift_x >= -kRendererMaximumLayerShift && shift_x <= kRendererMaximumLayerShift) ||
         !(shift_y >= -kRendererMaximumLayerShift && shift_y <= kRendererMaximumLayerShift))

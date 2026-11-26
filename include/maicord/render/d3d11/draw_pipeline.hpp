@@ -8,15 +8,6 @@ namespace maicord {
 
 inline constexpr u32 kD3D11UiFrameConstantBytes = 32;
 inline constexpr u32 kD3D11InitialUiInstanceCapacity = 512;
-inline constexpr u32 kD3D11MaximumUiInstanceCapacity = 4096;
-constexpr u32 d3d11_ui_instance_capacity_for_count(u32 count) noexcept {
-    if (!count || count > kD3D11MaximumUiInstanceCapacity)
-        return 0;
-    u32 capacity = kD3D11InitialUiInstanceCapacity;
-    while (capacity < count)
-        capacity *= 2;
-    return capacity;
-}
 // UiBackground (ui.hlsl b1): the stop colours (colors[1].w flags a light
 // theme) and the gradient direction XY and stop count (at most five).
 struct D3D11BackgroundConstants {
