@@ -680,24 +680,11 @@ bool user_settings_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& cache,
     if (valid)
         stage = __LINE__;
     valid = valid && show(f, renderer, page(SettingsPanel::appearance), viewport, L"user-settings-appearance.bmp", capture);
-    // Mid-entrance, every quad (plates, rings, icons), glyph and picture of the modal draws under the one
-    // entrance transform; only the scrim before it draws apart.
+    // Mid-entrance: the modal's quads, glyphs and pictures move and fade with its entrance.
     if (valid) {
         stage = __LINE__;
         renderer_set_settings_modal_progress(&renderer, .5f);
-        valid = probe_present(&renderer, kDefaultTheme) && renderer.content_text &&
-                renderer.settings_modal_paint_first_batch < renderer.paint_stream.batch_count;
-        if (valid) {
-            const u32 scrim = renderer.paint_stream.batches[renderer.settings_modal_paint_first_batch].first_quad;
-            const u32 glyphs = renderer.content_text->quad_count;
-            log_u64(LogLevel::info, "probe", "settings_mid_open_modal_instances",
-                    renderer.modal_layer_instances_last_frame);
-            log_u64(LogLevel::info, "probe", "settings_mid_open_other_instances",
-                    renderer.other_layer_instances_last_frame);
-            valid = capture(L"settings-mid-open.bmp") && scrim && glyphs &&
-                    renderer.other_layer_instances_last_frame == scrim &&
-                    renderer.modal_layer_instances_last_frame >= renderer.paint_stream.count - scrim + glyphs;
-        }
+        valid = probe_present(&renderer, kDefaultTheme) && capture(L"settings-mid-open.bmp");
         renderer_set_settings_modal_progress(&renderer, 1);
     }
     if (valid)

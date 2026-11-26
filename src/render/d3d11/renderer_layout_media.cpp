@@ -176,31 +176,26 @@ bool queue_inline_flags(D3D11Renderer* renderer, u32 shown) noexcept {
                 return false;
             first = false;
         }
-        if (layer == static_cast<u32>(RendererInlineMediaLayer::forum)) {
-            renderer->forum_media_first_batch = renderer->media_batch_count;
-            if (renderer->forum_form && renderer->forum_form->scene &&
-                renderer->forum_form->scene->active && renderer->preview_media_atlas &&
-                renderer->media_gpu.preview_texture_view) {
-                const auto& scene = *renderer->forum_form->scene;
-                const auto& list = scene.attachment_list;
-                for (u32 row = 0; row < list.rows.count; ++row) {
-                    const auto& view = list.rows[row];
-                    if (!view.preview_ready || view.spoiler)
-                        continue;
-                    UiRect clip{};
-                    const auto tile = ui_attachment_draft_list_preview(list, row, &clip);
-                    if (!ui_rect_has_area(clip))
-                        continue;
-                    const auto allocation = media_atlas_peek(renderer->preview_media_atlas, view.preview);
-                    if (!allocation.ok() || !allocation.width || !allocation.height)
-                        continue;
-                    if (!queue_media_quad(renderer, allocation, fit_in(tile, allocation.width, allocation.height, false), clip,
-                                          false, first, MediaQuadStyle{tile, 1.f, 0.f, list.style.radius, 0.f, 1}))
-                        return false;
-                    first = false;
-                }
+        if (layer == static_cast<u32>(RendererInlineMediaLayer::forum) && renderer->forum_form &&
+            renderer->forum_form->scene && renderer->forum_form->scene->active && renderer->preview_media_atlas &&
+            renderer->media_gpu.preview_texture_view) {
+            const auto& list = renderer->forum_form->scene->attachment_list;
+            for (u32 row = 0; row < list.rows.count; ++row) {
+                const auto& view = list.rows[row];
+                if (!view.preview_ready || view.spoiler)
+                    continue;
+                UiRect clip{};
+                const auto tile = ui_attachment_draft_list_preview(list, row, &clip);
+                if (!ui_rect_has_area(clip))
+                    continue;
+                const auto allocation = media_atlas_peek(renderer->preview_media_atlas, view.preview);
+                if (!allocation.ok() || !allocation.width || !allocation.height)
+                    continue;
+                if (!queue_media_quad(renderer, allocation, fit_in(tile, allocation.width, allocation.height, false), clip,
+                                      false, first, MediaQuadStyle{tile, 1.f, 0.f, list.style.radius, 0.f, 1}))
+                    return false;
+                first = false;
             }
-            renderer->forum_media_end_batch = renderer->media_batch_count;
         }
         renderer->inline_media_layer_end[layer] = renderer->media_batch_count;
     }
@@ -860,6 +855,7 @@ bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme)
     renderer->edit_overlay_paint_first_batch = 0;
     renderer->form_paint_first_batch = 0;
     UiSettingsPaintRanges ranges{};
+    u32 modal_end = 0;
     // Split in ascending quad order so earlier batch indices stay valid.
     const auto residency = settings_media_residency(renderer);
     if (!ui_settings_scene_paint(*renderer->settings_scene, theme, &renderer->paint_stream,
@@ -867,7 +863,7 @@ bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme)
         !split_paint_quad_boundary(&renderer->paint_stream, ranges.modal_first_quad,
                                    &renderer->settings_modal_paint_first_batch) ||
         !split_paint_quad_boundary(&renderer->paint_stream, ranges.modal_end_quad,
-                                   &renderer->settings_modal_paint_end_batch))
+                                   &modal_end))
         return layout_step_failed(__LINE__);
     // Resident avatars replace their rows' loading placeholder, which a
     // transparent image must not show through; misses keep it.

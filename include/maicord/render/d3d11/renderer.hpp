@@ -514,10 +514,6 @@ struct D3D11Renderer {
     u32 draw_calls_last_frame;
     u32 resize_clipped_updates;
     u32 media_draws_last_frame;
-    // Paint, glyph and media instances the last stream submitted under the
-    // Settings modal's transform (its entrance opacity and scale) and under
-    // any other transform (the scrim, forms, the toast).
-    u32 modal_layer_instances_last_frame, other_layer_instances_last_frame;
     u32 media_draws_total;
     u64 preview_media_uploaded_pixels;
     u32 preview_media_uploads;
@@ -613,7 +609,7 @@ struct D3D11Renderer {
     // Modal settings: dialog batches drawn with the entrance transform over the
     // scrim, above an offscreen render of the live shell. The shell is drawn
     // again only when its stamp (content, theme, size) changes.
-    u32 settings_modal_paint_first_batch, settings_modal_paint_end_batch;
+    u32 settings_modal_paint_first_batch;
     float settings_modal_progress;
     GpuTexture* settings_backdrop;
     GpuSrv* settings_backdrop_view;
@@ -635,7 +631,6 @@ struct D3D11Renderer {
     // Entrance and exit poses by RendererLayerSurface, identity (scale 1) when settled.
     RendererLayerTransform layer_transform[static_cast<u32>(RendererLayerSurface::count)];
     u32 form_text_first_batch, form_paint_first_batch;
-    u32 forum_media_first_batch, forum_media_end_batch;
     u32 forum_paint_end_batch, forum_text_end_batch;
     u32 interaction_text_action_bar_revision;
     u32 interaction_text_popup_revision;
@@ -704,7 +699,7 @@ struct D3D11Renderer {
 };
 static_assert(offsetof(D3D11Renderer, dpi) < 128);
 #if defined(_WIN32)
-static_assert(sizeof(D3D11Renderer) == 127904);
+static_assert(sizeof(D3D11Renderer) == 127880);
 #endif
 
 // Starts hardware device and draw-pipeline creation on a worker at process

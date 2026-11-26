@@ -204,8 +204,12 @@ inline Ranges ranges(const D3D11Renderer& r, RendererLayerSurface surface) noexc
         return {r.popup_paint_first_batch, r.popup_paint_end_batch,         r.popup_text_first_batch,
                 r.popup_text_end_batch,    r.popup_scene_media_first_batch, r.popup_scene_media_end_batch};
     case RendererLayerSurface::forum_form:
-        return {r.form_paint_first_batch, r.forum_paint_end_batch,   r.form_text_first_batch,
-                r.forum_text_end_batch,   r.forum_media_first_batch, r.forum_media_end_batch};
+        return {r.form_paint_first_batch,
+                r.forum_paint_end_batch,
+                r.form_text_first_batch,
+                r.forum_text_end_batch,
+                r.inline_media_layer_first[static_cast<u32>(RendererInlineMediaLayer::forum)],
+                r.inline_media_layer_end[static_cast<u32>(RendererInlineMediaLayer::forum)]};
     default:
         return {r.settings_choice_paint_first_batch, r.settings_choice_paint_end_batch,
                 r.settings_choice_text_first_batch,  r.settings_choice_text_end_batch,

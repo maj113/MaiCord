@@ -1122,7 +1122,6 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
     d3d11_renderer_caption_begin_scrim(renderer);
     renderer->draw_calls_last_frame = 0;
     renderer->media_draws_last_frame = 0;
-    renderer->modal_layer_instances_last_frame = renderer->other_layer_instances_last_frame = 0;
     const float pixel_scale = static_cast<float>(renderer->dpi) / 96.0f;
     // A visible toast's batches close both streams; every layer below ends
     // before them and the toast draws last.
@@ -1454,20 +1453,8 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
         d3d11_effect_end_frame(&renderer->effect, renderer->graphics.context);
         return drawn;
     };
-    // Counts what each draw submits under the modal's transform or another one (see the renderer fields).
-    const auto tally = [&, renderer](u32 instances) noexcept {
-        const bool modal = current_opacity == modal_opacity && renderer->draw_layer_scale == modal_scale &&
-                           renderer->draw_layer_shift_x == 0 && renderer->draw_layer_shift_y == 0 &&
-                           (modal_scale == 1 || (renderer->draw_layer_origin_x == modal_x &&
-                                                 renderer->draw_layer_origin_y == modal_y));
-        saturating_accumulate(modal ? renderer->modal_layer_instances_last_frame
-                                    : renderer->other_layer_instances_last_frame,
-                              instances);
-    };
     const auto paint = [&, renderer](u32 first, u32 end) noexcept {
         auto draw = [&, renderer](u32 begin, u32 limit) noexcept {
-            for (u32 i = begin; i < limit && i < renderer->paint_stream.batch_count; ++i)
-                tally(renderer->paint_stream.batches[i].quad_count);
             return draw_paint_batches(renderer, &submission, begin, limit, pixel_scale, damage);
         };
         return draw_opacity_batches(renderer, first, end, paint_layers, paint_moving, current_opacity,
@@ -1475,8 +1462,6 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
     };
     const auto text = [&, renderer](u32 first, u32 end, bool upload) noexcept {
         auto draw = [&, renderer](u32 begin, u32 limit) noexcept {
-            for (u32 i = begin; renderer->content_text && i < limit && i < renderer->content_text->batch_count; ++i)
-                tally(renderer->content_text->batches[i].quad_count);
             return draw_gpu_text(renderer, &submission, theme, begin, limit, upload, damage);
         };
         return draw_opacity_batches(renderer, first, end, text_layers, text_moving, current_opacity,
@@ -1484,8 +1469,6 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
     };
     const auto media = [&, renderer](u32 first, u32 end, bool upload) noexcept {
         auto draw = [&, renderer](u32 begin, u32 limit) noexcept {
-            for (u32 i = begin; i < limit && i < renderer->media_batch_count; ++i)
-                tally(renderer->media_draw.batch_data[i].quad_count);
             const bool ok = draw_gpu_media(renderer, &submission, begin, limit, upload, damage);
             upload = false;
             return ok;

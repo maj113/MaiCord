@@ -116,7 +116,9 @@ bool forum_media_ui_scenarios(D3D11Renderer& renderer, Theme& theme, Begin begin
     if (!require(forum_post_ui_adapter_input(UiInputKind::key_down, key::escape) &&
                      !forum_media_ui_adapter_child() && action(UiAttachmentDraftAction::spoiler) &&
                      action(UiAttachmentDraftAction::spoiler) && show(L"forum-media-ready-thumbnail.bmp") &&
-                     renderer.forum_media_first_batch < renderer.forum_media_end_batch && fade() && warm(1),
+                     renderer.inline_media_layer_first[static_cast<u32>(RendererInlineMediaLayer::forum)] <
+                         renderer.inline_media_layer_end[static_cast<u32>(RendererInlineMediaLayer::forum)] &&
+                     fade() && warm(1),
                  13))
         return false;
     theme = kLightTheme;
