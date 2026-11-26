@@ -2080,6 +2080,28 @@ void test_user_auth_protocol() noexcept {
                decode_ids(R"({"installation":"a b"})").installation_bytes == 0 &&
                decode_ids(R"({"installation":7})").installation_bytes == 0,
            "user_auth_experiments_installation_decode");
+    // A signed-out answer to /experiments?with_guild_experiments=true: the guild experiment of the Userdoccers example
+    // (docs.discord.food/topics/experiments), whose filters in overrides_formatted nest 11 levels deep, between the
+    // fingerprint and the installation.
+    constexpr char kSignedOutExperiments[] =
+        R"({"fingerprint":"1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM",)"
+        R"("assignments":[[826493636,3,-1,-1,0,203,0,1,"2025-02_user_profile_editing",2,0]],)"
+        R"("guild_experiments":[[1405831955,"2021-06_guild_role_subscriptions",0,)"
+        R"([[[[-1,[{"s":7200,"e":10000}]],[1,[{"s":0,"e":7200}]]],)"
+        R"([[2294888943,[[2690752156,1405831955],[1982804121,10000]]]]]],)"
+        R"([{"b":1,"k":["882680660588904448"]}],)"
+        R"([[[[[1,[{"s":0,"e":10000}]]],[[1604612045,[[1183251248,["GUILD_ROLE_SUBSCRIPTIONS"]]]]]]]],)"
+        R"(null,null,0,0]],)"
+        R"("installation":"1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA"})";
+    u32 deep_scratch[256]{};
+    fingerprint[0] = installation[0] = 0;
+    const UserAuthExperimentsIds deep = user_auth_decode_experiments_ids(
+        {kSignedOutExperiments, sizeof(kSignedOutExperiments) - 1}, {deep_scratch, 256},
+        {fingerprint, sizeof(fingerprint)}, {installation, sizeof(installation)});
+    expect(deep.fingerprint_bytes == 47 && deep.installation_bytes == 50 &&
+               maicord::bytes_equal(fingerprint, "1436551184213917696.Jz4qD1N8fRk0aSoW3ZpVr0v7hOM", 47) &&
+               maicord::bytes_equal(installation, "1436551184213917697.QmV0dGVyVGhhbkFGaW5nZXJwcmludA", 50),
+           "user_auth_experiments_ids_survive_deep_guild_experiments");
 
     u32 structurals[256]{};
     char token[128]{};

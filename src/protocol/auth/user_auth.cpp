@@ -1061,7 +1061,9 @@ UserAuthExperimentsIds user_auth_decode_experiments_ids(Utf8View body, Slice<u32
         return {};
     const JsonScanResult scan = json_scan_structurals_avx1(body, structural_scratch);
     ExperimentsIdsContext context{fingerprint, installation, {}};
-    return scan.ok() && json_visit_root_object(body, {structural_scratch.data, scan.count}, 8, visit_experiments_ids,
+    // The visit validates every member it steps over: the guild experiments of a signed-out answer nest 11 levels
+    // (filters inside overrides_formatted), and an answer deeper than the limit would give neither ID.
+    return scan.ok() && json_visit_root_object(body, {structural_scratch.data, scan.count}, 32, visit_experiments_ids,
                                                &context)
                             .ok()
                ? context.ids
