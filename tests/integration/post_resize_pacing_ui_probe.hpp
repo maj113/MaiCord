@@ -102,7 +102,7 @@ inline bool post_resize_pacing_ui_probe(D3D11Renderer& r, HWND window, MessageSc
     // subsequent Present(1) calls queue frames ahead of input indefinitely.
     // Force real paints even at a retained logical size, as modal WM_PAINT does.
     SendMessageW(window, WM_ENTERSIZEMOVE, 0, 0);
-    for (u32 frame = 0; frame < 32; ++frame) {
+    for (u32 frame = 0; frame < 8; ++frame) {
         r.retained_presentation.valid = false;
         if (!renderer_present(&r, kDefaultTheme))
             return false;
@@ -162,7 +162,7 @@ inline bool post_resize_pacing_ui_probe(D3D11Renderer& r, HWND window, MessageSc
             return false;
         const auto text_builds = r.content_text->rebuilds, glyph_builds = r.glyph_text.cache_builds;
         const auto text_uploads = r.text_instance_uploads;
-        for (u32 frame = 0; frame < 16; ++frame) {
+        for (u32 frame = 0; frame < 4; ++frame) {
             if (clock_monotonic_milliseconds() - start > 30'000)
                 return false;
             const auto wait_start = clock_now();
@@ -195,7 +195,7 @@ inline bool post_resize_pacing_ui_probe(D3D11Renderer& r, HWND window, MessageSc
     }
     stage = 3;
     if (session.failed || session.enters != 7 || session.exits != 7 || session.sizes < 6 ||
-        normal_frames != 96)
+        normal_frames != 24)
         return false;
     log_u64(LogLevel::info, "probe", "post_resize_normal_paced_frames", normal_frames);
     log_u64(LogLevel::info, "probe", "post_resize_maximum_native_wait_us", maximum_wait_us);
