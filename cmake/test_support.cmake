@@ -45,7 +45,7 @@ endfunction()
 # maicord_test_start(<variable>): the maicord_program arguments in <variable> with the process entry moved to
 # maicord_test_start (tests/support/test_start.cpp), which fills the main thread's stack for the stack budget of
 # test_process_exit and then runs the ENTRY the arguments named, under the name maicord_test_main. A SHARED fixture
-# keeps its arguments.
+# keeps its arguments. The entry reads no setting of a test, so one object serves every test executable.
 function(maicord_test_start variable)
     set(program ${${variable}})
     list(FIND program ENTRY index)
@@ -61,7 +61,12 @@ function(maicord_test_start variable)
     else()
         set(alias "/ALTERNATENAME:maicord_test_main=${entry}")
     endif()
-    list(APPEND program SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_start.cpp" LINK_OPTIONS "${alias}")
+    if(NOT TARGET maicord_test_start_object)
+        add_library(maicord_test_start_object OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_start.cpp")
+        target_link_libraries(maicord_test_start_object PRIVATE maicord_compile_contract)
+        set_target_properties(maicord_test_start_object PROPERTIES CXX_EXTENSIONS OFF)
+    endif()
+    list(APPEND program SOURCES "$<TARGET_OBJECTS:maicord_test_start_object>" LINK_OPTIONS "${alias}")
     set(${variable} ${program} PARENT_SCOPE)
 endfunction()
 
