@@ -615,12 +615,21 @@ void test_remote_auth_protocol() noexcept {
     u32 structurals[128]{};
     char text[512]{};
     RemoteAuthPacket packet{};
+    // As the desktop client: timeout_ms optional, a heartbeat at least each second, no upper bounds, and an op it
+    // does not know is no error.
     RemoteAuthDecodeResult remote = remote_auth_decode_server_packet(
-        utf8_literal(R"({"op":"hello","timeout_ms":120000,"heartbeat_interval":41250})"),
-        Slice<u32>{structurals, 128}, 8, Slice<char>{text, sizeof(text)}, &packet);
-    expect(remote.ok() && packet.kind == RemoteAuthPacketKind::hello && packet.timeout_ms == 120000 &&
-               packet.heartbeat_interval_ms == 41250 && packet.text_bytes == 0,
+        utf8_literal(R"({"op":"hello","heartbeat_interval":250})"), Slice<u32>{structurals, 128}, 8,
+        Slice<char>{text, sizeof(text)}, &packet);
+    expect(remote.ok() && packet.kind == RemoteAuthPacketKind::hello && packet.timeout_ms == 0 &&
+               packet.heartbeat_interval_ms == 1000 && packet.text_bytes == 0,
            "remote_auth_decode_hello");
+    remote = remote_auth_decode_server_packet(
+        utf8_literal(R"({"op":"hello","timeout_ms":900000,"heartbeat_interval":200000})"), Slice<u32>{structurals, 128},
+        8, Slice<char>{text, sizeof(text)}, &packet);
+    const bool unbounded = remote.ok() && packet.timeout_ms == 900000 && packet.heartbeat_interval_ms == 200000;
+    remote = remote_auth_decode_server_packet(utf8_literal(R"({"op":"future_op"})"), Slice<u32>{structurals, 128}, 8,
+                                              Slice<char>{text, sizeof(text)}, &packet);
+    expect(unbounded && remote.ok() && packet.kind == RemoteAuthPacketKind::none, "remote_auth_decode_tolerance");
 
     remote = remote_auth_decode_server_packet(
         utf8_literal(
@@ -732,12 +741,18 @@ void test_remote_auth_handshake() noexcept {
     char data[512]{};
     RemoteAuthHandshakeEvent event{};
     handled = remote_auth_handshake_handle(
-        &handshake, utf8_literal(R"({"op":"hello","timeout_ms":120000,"heartbeat_interval":1000})"),
+        &handshake, utf8_literal(R"({"op":"future_op"})"), Slice<u32>{structurals, 128}, 8, 999,
+        Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)}, &event);
+    expect(handled.ok() && handshake.phase == RemoteAuthHandshakePhase::awaiting_hello,
+           "remote_auth_handshake_ignores_unknown_op");
+    // Without timeout_ms the session has no expiry.
+    handled = remote_auth_handshake_handle(
+        &handshake, utf8_literal(R"({"op":"hello","heartbeat_interval":1000})"),
         Slice<u32>{structurals, 128}, 8, 1000, Slice<char>{command, sizeof(command)},
         Slice<char>{data, sizeof(data)}, &event);
     expect(handled.ok() && handshake.phase == RemoteAuthHandshakePhase::awaiting_nonce &&
                event.kind == RemoteAuthHandshakeEventKind::send_command && event.command_bytes > 400 &&
-               event.next_wake_at_ms == 1500,
+               event.next_wake_at_ms == 1500 && handshake.expires_at_ms == 0,
            "remote_auth_handshake_hello_init");
 
     handled = remote_auth_handshake_tick(&handshake, 1499, Slice<char>{command, sizeof(command)}, &event);

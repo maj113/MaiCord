@@ -39,7 +39,6 @@ enum class RemoteAuthError : u8 {
     duplicate_field,
     missing_field,
     invalid_field,
-    unsupported_operation,
     output_too_small,
 };
 
@@ -70,8 +69,8 @@ struct RemoteAuthUserPreview {
 
 // Decodes one complete Remote Auth gateway v2 server packet. text receives the
 // single packet-specific string: encrypted nonce, fingerprint, encrypted user
-// payload, or login ticket. The output packet and text remain untouched on
-// failure.
+// payload, or login ticket. An unknown op gives kind none. The output packet
+// and text remain untouched on failure.
 RemoteAuthDecodeResult remote_auth_decode_server_packet(
     Utf8View body, Slice<u32> structural_scratch, u32 maximum_depth,
     Slice<char> text, RemoteAuthPacket* packet) noexcept;

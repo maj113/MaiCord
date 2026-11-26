@@ -153,7 +153,8 @@ RemoteAuthHandshakeResult remote_auth_handshake_handle(RemoteAuthHandshake* hand
                                        : RemoteAuthHandshakeError::protocol,
                                    written.bytes);
         }
-        handshake->expires_at_ms = deadline_after(now_ms, packet.timeout_ms);
+        // A hello without timeout_ms sets no session expiry.
+        handshake->expires_at_ms = packet.timeout_ms ? deadline_after(now_ms, packet.timeout_ms) : 0;
         handshake->heartbeat_interval_ms = packet.heartbeat_interval_ms;
         handshake->next_heartbeat_at_ms = deadline_after(
             now_ms, static_cast<u32>((static_cast<u64>(packet.heartbeat_interval_ms) * handshake->first_heartbeat_fraction) >> 32));
@@ -282,7 +283,9 @@ RemoteAuthHandshakeResult remote_auth_handshake_handle(RemoteAuthHandshake* hand
         return result(RemoteAuthHandshakeError::none, packet.text_bytes);
     }
 
-    return fail(handshake, RemoteAuthHandshakeError::unexpected_packet);
+    // An op this client does not know (kind none): ignored, as by the desktop client.
+    event->next_wake_at_ms = remote_auth_handshake_next_wake(*handshake);
+    return result(RemoteAuthHandshakeError::none);
 }
 
 RemoteAuthHandshakeResult remote_auth_handshake_tick(RemoteAuthHandshake* handshake, u64 now_ms,

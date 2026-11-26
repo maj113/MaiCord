@@ -186,14 +186,12 @@ RemoteAuthDecodeResult remote_auth_decode_server_packet(Utf8View body, Slice<u32
     JsonString packet_text{};
     switch (op) {
     case 0:
-        if ((context.fields & (field_timeout | field_heartbeat_interval)) !=
-                (field_timeout | field_heartbeat_interval) ||
-            context.timeout_ms == 0 || context.timeout_ms > 600000ull ||
-            context.heartbeat_interval_ms == 0 || context.heartbeat_interval_ms > 120000ull) {
+        // As the desktop client: no upper bounds, a heartbeat at least each second, timeout_ms optional (zero).
+        if ((context.fields & field_heartbeat_interval) == 0) {
             return failure(RemoteAuthError::invalid_field, context.op.source_offset);
         }
-        decoded.timeout_ms = static_cast<u32>(context.timeout_ms);
-        decoded.heartbeat_interval_ms = static_cast<u32>(context.heartbeat_interval_ms);
+        decoded.timeout_ms = static_cast<u32>(minimum<u64>(context.timeout_ms, ~0u));
+        decoded.heartbeat_interval_ms = static_cast<u32>(clamp_value<u64>(context.heartbeat_interval_ms, 1000, ~0u));
         break;
     case 1:
     case 3: {
@@ -226,13 +224,10 @@ RemoteAuthDecodeResult remote_auth_decode_server_packet(Utf8View body, Slice<u32
         }
         packet_text = context.ticket;
         break;
-    case 5:
-    case 6:
+    default: // cancel and heartbeat_ack carry no text; an op this client does not know gets kind none
         break;
-    default:
-        return failure(RemoteAuthError::unsupported_operation, context.op.source_offset);
     }
-    decoded.kind = static_cast<RemoteAuthPacketKind>(op + 1);
+    decoded.kind = static_cast<RemoteAuthPacketKind>(op < 7 ? op + 1 : 0);
 
     if (packet_text.encoded.bytes > text.count || (packet_text.encoded.bytes != 0 && !text.data)) {
         return failure(RemoteAuthError::output_too_small, packet_text.source_offset);
