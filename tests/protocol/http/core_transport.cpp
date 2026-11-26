@@ -55,41 +55,26 @@ void test_websocket_frames() noexcept {
         websocket_parse_frame(ConstSlice<u8>{text_frame, 6}, 1024);
     expect(partial.state == WebSocketParseState::need_more, "websocket_fragmented_input_wait");
 
-    const u8 reserved_bits[] = {0xC1, 0x00};
-    expect(
-        websocket_parse_frame(ConstSlice<u8>{reserved_bits, 2}, 1024)
-                .error == WebSocketError::reserved_bits,
-        "websocket_reserved_bits_reject");
-    const u8 reserved_opcode[] = {0x83, 0x00};
-    expect(websocket_parse_frame(ConstSlice<u8>{reserved_opcode, 2}, 1024)
-                   .error == WebSocketError::reserved_opcode,
-           "websocket_reserved_opcode_reject");
-    const u8 masked_server[] = {0x81, 0x80, 0, 0, 0, 0};
-    expect(
-        websocket_parse_frame(ConstSlice<u8>{masked_server, 6}, 1024)
-                .error == WebSocketError::wrong_mask_direction,
-        "websocket_server_mask_reject");
-    const u8 nonminimal[] = {0x81, 0x7E, 0x00, 0x7D};
-    expect(websocket_parse_frame(ConstSlice<u8>{nonminimal, 4}, 1024)
-                   .error == WebSocketError::nonminimal_length,
-           "websocket_nonminimal_length_reject");
-    const u8 high_bit_length[] = {0x82, 0x7F, 0x80, 0, 0, 0, 0, 1, 0, 0};
-    expect(websocket_parse_frame(ConstSlice<u8>{high_bit_length, 10}, ~0ull)
-                   .error == WebSocketError::length_high_bit,
-           "websocket_length_high_bit_reject");
-    const u8 oversized[] = {0x82, 0x7E, 0x00, 0x7E};
-    expect(websocket_parse_frame(ConstSlice<u8>{oversized, 4}, 100)
-                   .error == WebSocketError::frame_too_large,
-           "websocket_frame_limit");
-    const u8 fragmented_ping[] = {0x09, 0x00};
-    expect(websocket_parse_frame(ConstSlice<u8>{fragmented_ping, 2}, 1024)
-                   .error == WebSocketError::fragmented_control,
-           "websocket_control_fragment_reject");
-    const u8 oversized_ping[] = {0x89, 0x7E, 0x00, 0x7E};
-    expect(
-        websocket_parse_frame(ConstSlice<u8>{oversized_ping, 4}, 1024)
-                .error == WebSocketError::control_too_large,
-        "websocket_control_size_reject");
+    struct RejectCase {
+        u8 bytes[10];
+        u32 count;
+        u64 limit;
+        WebSocketError error;
+        const char* name;
+    };
+    const RejectCase rejects[]{
+        {{0xC1, 0x00}, 2, 1024, WebSocketError::reserved_bits, "websocket_reserved_bits_reject"},
+        {{0x83, 0x00}, 2, 1024, WebSocketError::reserved_opcode, "websocket_reserved_opcode_reject"},
+        {{0x81, 0x80, 0, 0, 0, 0}, 6, 1024, WebSocketError::wrong_mask_direction, "websocket_server_mask_reject"},
+        {{0x81, 0x7E, 0x00, 0x7D}, 4, 1024, WebSocketError::nonminimal_length, "websocket_nonminimal_length_reject"},
+        {{0x82, 0x7F, 0x80, 0, 0, 0, 0, 1, 0, 0}, 10, ~0ull, WebSocketError::length_high_bit,
+         "websocket_length_high_bit_reject"},
+        {{0x82, 0x7E, 0x00, 0x7E}, 4, 100, WebSocketError::frame_too_large, "websocket_frame_limit"},
+        {{0x09, 0x00}, 2, 1024, WebSocketError::fragmented_control, "websocket_control_fragment_reject"},
+        {{0x89, 0x7E, 0x00, 0x7E}, 4, 1024, WebSocketError::control_too_large, "websocket_control_size_reject"},
+    };
+    for (const RejectCase& c : rejects)
+        expect(websocket_parse_frame(ConstSlice<u8>{c.bytes, c.count}, c.limit).error == c.error, c.name);
 
     const u8 hello[] = {'H', 'e', 'l', 'l', 'o'};
     u8 masked[32]{};
@@ -101,8 +86,7 @@ void test_websocket_frames() noexcept {
         wire_matches = masked[index] == expected[index];
     }
     expect(wire_matches, "websocket_rfc_mask_example");
-    expect(websocket_write_client_frame(WebSocketOpcode::text, ConstSlice<u8>{hello, 5}, 1,
-                                        Slice<u8>{masked, 8})
+    expect(websocket_write_client_frame(WebSocketOpcode::text, ConstSlice<u8>{hello, 5}, 1, Slice<u8>{masked, 8})
                    .error == WebSocketError::output_too_small,
            "websocket_writer_output_bound");
 
@@ -270,63 +254,43 @@ void test_websocket_handshake() noexcept {
         expect(prefix.state == WebSocketHandshakeState::need_more, "websocket_handshake_response_fragment");
     }
 
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.0 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: "
-                            "Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::invalid_http_version,
-           "websocket_handshake_http_version");
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.1 200 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                            "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::invalid_status,
-           "websocket_handshake_status");
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n"
-                            "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::missing_upgrade,
-           "websocket_handshake_upgrade");
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-                            "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::missing_connection_upgrade,
-           "websocket_handshake_connection");
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-                            "Connection: Upgrade\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::missing_accept,
-           "websocket_handshake_accept_missing");
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: "
-                            "Upgrade\r\nSec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAAA\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::invalid_accept,
-           "websocket_handshake_accept_value");
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: "
-                            "Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
-                            "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::duplicate_accept,
-           "websocket_handshake_accept_duplicate");
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: "
-                            "Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
-                            "Sec-WebSocket-Extensions: permessage-deflate\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::unsolicited_extension,
-           "websocket_handshake_unsolicited_extension");
-    expect(websocket_validate_opening_response(
-               byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: "
-                            "Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
-                            "Sec-WebSocket-Protocol: discord\r\n\r\n"),
-               expected_key, 4096, 32)
-                   .error == WebSocketHandshakeError::unsolicited_subprotocol,
-           "websocket_handshake_unsolicited_subprotocol");
+    struct ResponseCase {
+        ConstSlice<u8> response;
+        WebSocketHandshakeError error;
+        const char* name;
+    };
+    const ResponseCase responses[]{
+        {byte_literal("HTTP/1.0 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
+         WebSocketHandshakeError::invalid_http_version, "websocket_handshake_http_version"},
+        {byte_literal("HTTP/1.1 200 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
+         WebSocketHandshakeError::invalid_status, "websocket_handshake_status"},
+        {byte_literal("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
+         WebSocketHandshakeError::missing_upgrade, "websocket_handshake_upgrade"},
+        {byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                      "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
+         WebSocketHandshakeError::missing_connection_upgrade, "websocket_handshake_connection"},
+        {byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"),
+         WebSocketHandshakeError::missing_accept, "websocket_handshake_accept_missing"},
+        {byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAAA\r\n\r\n"),
+         WebSocketHandshakeError::invalid_accept, "websocket_handshake_accept_value"},
+        {byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+                      "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"),
+         WebSocketHandshakeError::duplicate_accept, "websocket_handshake_accept_duplicate"},
+        {byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+                      "Sec-WebSocket-Extensions: permessage-deflate\r\n\r\n"),
+         WebSocketHandshakeError::unsolicited_extension, "websocket_handshake_unsolicited_extension"},
+        {byte_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nSec-WebSocket-Protocol: discord\r\n\r\n"),
+         WebSocketHandshakeError::unsolicited_subprotocol, "websocket_handshake_unsolicited_subprotocol"},
+    };
+    for (const ResponseCase& c : responses)
+        expect(websocket_validate_opening_response(c.response, expected_key, 4096, 32).error == c.error, c.name);
 }
 
 namespace {
@@ -426,56 +390,37 @@ void test_http1() noexcept {
                HttpError::header_too_large,
            "http_header_size_bound");
 
-    expect(http_parse_response_head(byte_literal("HTTP/1.1 200 OK\n\n"), 128, 8, nullptr, nullptr).error ==
-               HttpError::invalid_line_ending,
-           "http_bare_lf_reject");
-    expect(
-        http_parse_response_head(byte_literal("HTTP/2.0 200 OK\r\n\r\n"), 128, 8, nullptr, nullptr).error ==
-            HttpError::unsupported_version,
-        "http_version_reject");
-    expect(http_parse_response_head(byte_literal("HTTP/1.1 200 OK\r\n folded: bad\r\n\r\n"), 128, 8,
-                                    nullptr, nullptr)
-                   .error == HttpError::obsolete_line_folding,
-           "http_obs_fold_reject");
-    expect(http_parse_response_head(byte_literal("HTTP/1.1 200 OK\r\nBad Name: value\r\n\r\n"), 128, 8,
-                                    nullptr, nullptr)
-                   .error == HttpError::invalid_field_name,
-           "http_field_name_reject");
-    const u8 control_header[] = {'H', 'T', 'T',  'P',  '/', '1', '.', '1',  ' ',  '2',  '0',  '0', ' ',
-                                 'O', 'K', '\r', '\n', 'X', ':', ' ', 0x01, '\r', '\n', '\r', '\n'};
-    expect(
-        http_parse_response_head(ConstSlice<u8>{control_header, static_cast<u32>(sizeof(control_header))},
-                                 128, 8, nullptr, nullptr)
-                .error == HttpError::invalid_field_value,
-        "http_field_value_control_reject");
-    expect(http_parse_response_head(byte_literal("HTTP/1.1 200 OK\r\nA: 1\r\nB: 2\r\n\r\n"), 128, 1,
-                                    nullptr, nullptr)
-                   .error == HttpError::too_many_fields,
-           "http_field_count_bound");
     visitor = HttpVisitorState{{}, 0, true};
     expect(http_parse_response_head(fixed, 4096, 16, visit_http_field, &visitor).error ==
                HttpError::visitor_rejected,
            "http_visitor_rejection");
-
-    expect(http_parse_response_head(byte_literal("HTTP/1.1 200 OK\r\nContent-Length: +5\r\n\r\n"), 128, 8,
-                                    nullptr, nullptr)
-                   .error == HttpError::invalid_content_length,
-           "http_content_length_syntax");
-    expect(http_parse_response_head(
-               byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\n"), 128, 8,
-               nullptr, nullptr)
-                   .error == HttpError::conflicting_content_length,
-           "http_content_length_conflict");
-    expect(http_parse_response_head(
-               byte_literal("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n"),
-               128, 8, nullptr, nullptr)
-                   .error == HttpError::ambiguous_framing,
-           "http_te_cl_smuggling_reject");
-    expect(http_parse_response_head(
-               byte_literal("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n"), 128, 8, nullptr,
-               nullptr)
-                   .error == HttpError::invalid_transfer_encoding,
-           "http_unsupported_transfer_encoding");
+    struct HeadCase {
+        ConstSlice<u8> head;
+        u32 fields;
+        HttpError error;
+        const char* name;
+    };
+    const HeadCase heads[]{
+        {byte_literal("HTTP/1.1 200 OK\n\n"), 8, HttpError::invalid_line_ending, "http_bare_lf_reject"},
+        {byte_literal("HTTP/2.0 200 OK\r\n\r\n"), 8, HttpError::unsupported_version, "http_version_reject"},
+        {byte_literal("HTTP/1.1 200 OK\r\n folded: bad\r\n\r\n"), 8, HttpError::obsolete_line_folding,
+         "http_obs_fold_reject"},
+        {byte_literal("HTTP/1.1 200 OK\r\nBad Name: value\r\n\r\n"), 8, HttpError::invalid_field_name,
+         "http_field_name_reject"},
+        {byte_literal("HTTP/1.1 200 OK\r\nX: \x01\r\n\r\n"), 8, HttpError::invalid_field_value,
+         "http_field_value_control_reject"},
+        {byte_literal("HTTP/1.1 200 OK\r\nA: 1\r\nB: 2\r\n\r\n"), 1, HttpError::too_many_fields, "http_field_count_bound"},
+        {byte_literal("HTTP/1.1 200 OK\r\nContent-Length: +5\r\n\r\n"), 8, HttpError::invalid_content_length,
+         "http_content_length_syntax"},
+        {byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\n"), 8,
+         HttpError::conflicting_content_length, "http_content_length_conflict"},
+        {byte_literal("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n"), 8,
+         HttpError::ambiguous_framing, "http_te_cl_smuggling_reject"},
+        {byte_literal("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n"), 8,
+         HttpError::invalid_transfer_encoding, "http_unsupported_transfer_encoding"},
+    };
+    for (const HeadCase& c : heads)
+        expect(http_parse_response_head(c.head, 128, c.fields, nullptr, nullptr).error == c.error, c.name);
 
     HttpResponseHead no_body{};
     no_body.status_code = 204;
@@ -516,31 +461,27 @@ void test_http1() noexcept {
                decoder.trailer_count == 1 && decoder.body_bytes == 9,
            "http_chunked_one_byte_fragmentation");
 
-    expect(decode_chunk_document(byte_literal("G\r\n"), 64) == HttpError::invalid_chunk_size,
-           "http_chunk_size_syntax");
-    expect(decode_chunk_document(byte_literal("10000000000000000\r\n"), ~0ull) ==
-               HttpError::chunk_size_overflow,
-           "http_chunk_size_overflow");
-    expect(decode_chunk_document(byte_literal("4;\r\nWiki\r\n0\r\n\r\n"), 64) ==
-               HttpError::invalid_chunk_size,
-           "http_chunk_extension_empty_name");
-    expect(decode_chunk_document(byte_literal("4;name=\r\nWiki\r\n0\r\n\r\n"), 64) ==
-               HttpError::invalid_chunk_size,
-           "http_chunk_extension_empty_value");
-    expect(decode_chunk_document(byte_literal("4;name=\"unterminated\r\nWiki\r\n0\r\n\r\n"), 64) ==
-               HttpError::invalid_chunk_size,
-           "http_chunk_extension_unterminated_quote");
-    expect(decode_chunk_document(byte_literal("4;name=\"a\\\"b\"\r\nWiki\r\n0\r\n\r\n"), 64) ==
-               HttpError::none,
-           "http_chunk_extension_quoted_pair");
-    expect(decode_chunk_document(byte_literal("4\r\nWikiXX"), 64) == HttpError::invalid_chunk_terminator,
-           "http_chunk_data_terminator");
-    expect(decode_chunk_document(byte_literal("5\r\nhello\r\n5\r\nworld\r\n0\r\n\r\n"), 9) ==
-               HttpError::chunk_too_large,
-           "http_chunk_body_bound");
-    expect(decode_chunk_document(byte_literal("0\r\nInvalid-Trailer\r\n\r\n"), 64) ==
-               HttpError::invalid_trailer,
-           "http_chunk_trailer_syntax");
+    struct ChunkCase {
+        ConstSlice<u8> document;
+        u64 maximum_body;
+        HttpError error;
+        const char* name;
+    };
+    const ChunkCase chunks[]{
+        {byte_literal("G\r\n"), 64, HttpError::invalid_chunk_size, "http_chunk_size_syntax"},
+        {byte_literal("10000000000000000\r\n"), ~0ull, HttpError::chunk_size_overflow, "http_chunk_size_overflow"},
+        {byte_literal("4;\r\nWiki\r\n0\r\n\r\n"), 64, HttpError::invalid_chunk_size, "http_chunk_extension_empty_name"},
+        {byte_literal("4;name=\r\nWiki\r\n0\r\n\r\n"), 64, HttpError::invalid_chunk_size,
+         "http_chunk_extension_empty_value"},
+        {byte_literal("4;name=\"unterminated\r\nWiki\r\n0\r\n\r\n"), 64, HttpError::invalid_chunk_size,
+         "http_chunk_extension_unterminated_quote"},
+        {byte_literal("4;name=\"a\\\"b\"\r\nWiki\r\n0\r\n\r\n"), 64, HttpError::none, "http_chunk_extension_quoted_pair"},
+        {byte_literal("4\r\nWikiXX"), 64, HttpError::invalid_chunk_terminator, "http_chunk_data_terminator"},
+        {byte_literal("5\r\nhello\r\n5\r\nworld\r\n0\r\n\r\n"), 9, HttpError::chunk_too_large, "http_chunk_body_bound"},
+        {byte_literal("0\r\nInvalid-Trailer\r\n\r\n"), 64, HttpError::invalid_trailer, "http_chunk_trailer_syntax"},
+    };
+    for (const ChunkCase& c : chunks)
+        expect(decode_chunk_document(c.document, c.maximum_body) == c.error, c.name);
 
     const auto accumulated = byte_literal("HTTP/1.1 103 Early Hints\r\nLink: </asset>; rel=preload\r\n\r\n"
                                           "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"

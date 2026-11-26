@@ -325,34 +325,29 @@ void test_json_reader_and_gateway() noexcept {
     const GatewayEventDecodeResult hello_result =
         gateway_decode_hello(envelope.data, Slice<u32>{hello_scratch, 64}, 8, &hello);
     expect(hello_result.ok() && hello.heartbeat_interval_ms == 45000, "gateway_hello_typed_decode");
-
-    expect(decode_gateway(utf8_literal(R"({"op":10,"d":{"heartbeat_interval":1,"heartbeat_interval":2}})"),
-                          &envelope)
-                   .ok() &&
-               gateway_decode_hello(envelope.data, Slice<u32>{hello_scratch, 64}, 8, &hello).error ==
-                   GatewayEventDecodeError::duplicate_field,
-           "gateway_hello_duplicate_interval");
-    expect(decode_gateway(utf8_literal(R"({"op":10,"d":{"heartbeat_interval":0}})"), &envelope).ok() &&
-               gateway_decode_hello(envelope.data, Slice<u32>{hello_scratch, 64}, 8, &hello).error ==
-                   GatewayEventDecodeError::invalid_heartbeat_interval,
-           "gateway_hello_zero_interval");
-    expect(decode_gateway(utf8_literal(R"({"op":10,"d":{"heartbeat_interval":1.5}})"), &envelope).ok() &&
-               gateway_decode_hello(envelope.data, Slice<u32>{hello_scratch, 64}, 8, &hello).error ==
-                   GatewayEventDecodeError::invalid_heartbeat_interval,
-           "gateway_hello_fractional_interval");
-    expect(decode_gateway(utf8_literal(R"({"op":10,"d":{"heartbeat_interval":4294967296}})"), &envelope)
-                   .ok() &&
-               gateway_decode_hello(envelope.data, Slice<u32>{hello_scratch, 64}, 8, &hello).error ==
-                   GatewayEventDecodeError::invalid_heartbeat_interval,
-           "gateway_hello_interval_overflow");
-    expect(decode_gateway(utf8_literal(R"({"op":10,"d":{"trace":[]}})"), &envelope).ok() &&
-               gateway_decode_hello(envelope.data, Slice<u32>{hello_scratch, 64}, 8, &hello).error ==
-                   GatewayEventDecodeError::missing_heartbeat_interval,
-           "gateway_hello_missing_interval");
-    expect(decode_gateway(utf8_literal(R"({"op":10,"d":null})"), &envelope).ok() &&
-               gateway_decode_hello(envelope.data, Slice<u32>{hello_scratch, 64}, 8, &hello).error ==
-                   GatewayEventDecodeError::invalid_data,
-           "gateway_hello_object_required");
+    using DecodeError = GatewayEventDecodeError;
+    struct DecodeCase {
+        Utf8View json;
+        DecodeError error;
+        const char* name;
+    };
+    const DecodeCase hello_cases[]{
+        {utf8_literal(R"({"op":10,"d":{"heartbeat_interval":1,"heartbeat_interval":2}})"), DecodeError::duplicate_field,
+         "gateway_hello_duplicate_interval"},
+        {utf8_literal(R"({"op":10,"d":{"heartbeat_interval":0}})"), DecodeError::invalid_heartbeat_interval,
+         "gateway_hello_zero_interval"},
+        {utf8_literal(R"({"op":10,"d":{"heartbeat_interval":1.5}})"), DecodeError::invalid_heartbeat_interval,
+         "gateway_hello_fractional_interval"},
+        {utf8_literal(R"({"op":10,"d":{"heartbeat_interval":4294967296}})"), DecodeError::invalid_heartbeat_interval,
+         "gateway_hello_interval_overflow"},
+        {utf8_literal(R"({"op":10,"d":{"trace":[]}})"), DecodeError::missing_heartbeat_interval,
+         "gateway_hello_missing_interval"},
+        {utf8_literal(R"({"op":10,"d":null})"), DecodeError::invalid_data, "gateway_hello_object_required"},
+    };
+    for (const DecodeCase& c : hello_cases)
+        expect(decode_gateway(c.json, &envelope).ok() &&
+                   gateway_decode_hello(envelope.data, Slice<u32>{hello_scratch, 64}, 8, &hello).error == c.error,
+               c.name);
     u32 tiny_hello_scratch[1]{};
     expect(decode_gateway(utf8_literal(R"({"op":10,"d":{"heartbeat_interval":45000}})"), &envelope).ok() &&
                gateway_decode_hello(envelope.data, Slice<u32>{tiny_hello_scratch, 1}, 8, &hello).error ==
@@ -369,70 +364,26 @@ void test_json_reader_and_gateway() noexcept {
     expect(user_ready_envelope.ok() && user_ready_result.ok() && ready.api_version == 9 &&
                ready.user_id == 2,
            "gateway_ready_normal_user_shape");
-
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"v":10,"user":{},"guilds":[],"session_id":"s","resume_gateway_url":"wss://g","application":{}}})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_ready(envelope.document, envelope.data, 16, &ready).error ==
-                GatewayEventDecodeError::invalid_user,
-        "gateway_ready_user_id_required");
-
-    expect(decode_gateway(
-               utf8_literal(
-                   R"({"op":0,"d":{"v":10,"user":{},"session_id":"s","resume_gateway_url":"wss://g"}})"),
-               &envelope)
-                   .ok() &&
-               gateway_decode_ready(envelope.document, envelope.data, 16, &ready).error ==
-                   GatewayEventDecodeError::missing_required_field,
-           "gateway_ready_missing_required");
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"v":"10","user":{},"guilds":[],"session_id":"s","resume_gateway_url":"wss://g","application":{}}})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_ready(envelope.document, envelope.data, 16, &ready).error ==
-                GatewayEventDecodeError::invalid_api_version,
-        "gateway_ready_api_version_type");
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"v":10,"user":[],"guilds":[],"session_id":"s","resume_gateway_url":"wss://g","application":{}}})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_ready(envelope.document, envelope.data, 16, &ready).error ==
-                GatewayEventDecodeError::invalid_user,
-        "gateway_ready_user_type");
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"v":10,"user":{},"guilds":{},"session_id":"s","resume_gateway_url":"wss://g","application":{}}})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_ready(envelope.document, envelope.data, 16, &ready).error ==
-                GatewayEventDecodeError::invalid_guilds,
-        "gateway_ready_guilds_type");
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"v":10,"user":{},"guilds":[],"session_id":"","resume_gateway_url":"wss://g","application":{}}})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_ready(envelope.document, envelope.data, 16, &ready).error ==
-                GatewayEventDecodeError::invalid_session_id,
-        "gateway_ready_session_id_empty");
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"v":10,"user":{},"guilds":[],"session_id":"s","resume_gateway_url":4,"application":{}}})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_ready(envelope.document, envelope.data, 16, &ready).error ==
-                GatewayEventDecodeError::invalid_resume_gateway_url,
-        "gateway_ready_resume_url_type");
+    const DecodeCase ready_cases[]{
+        {utf8_literal(R"({"op":0,"d":{"v":10,"user":{},"guilds":[],"session_id":"s","resume_gateway_url":"wss://g","application":{}}})"),
+         DecodeError::invalid_user, "gateway_ready_user_id_required"},
+        {utf8_literal(R"({"op":0,"d":{"v":10,"user":{},"session_id":"s","resume_gateway_url":"wss://g"}})"),
+         DecodeError::missing_required_field, "gateway_ready_missing_required"},
+        {utf8_literal(R"({"op":0,"d":{"v":"10","user":{},"guilds":[],"session_id":"s","resume_gateway_url":"wss://g","application":{}}})"),
+         DecodeError::invalid_api_version, "gateway_ready_api_version_type"},
+        {utf8_literal(R"({"op":0,"d":{"v":10,"user":[],"guilds":[],"session_id":"s","resume_gateway_url":"wss://g","application":{}}})"),
+         DecodeError::invalid_user, "gateway_ready_user_type"},
+        {utf8_literal(R"({"op":0,"d":{"v":10,"user":{},"guilds":{},"session_id":"s","resume_gateway_url":"wss://g","application":{}}})"),
+         DecodeError::invalid_guilds, "gateway_ready_guilds_type"},
+        {utf8_literal(R"({"op":0,"d":{"v":10,"user":{},"guilds":[],"session_id":"","resume_gateway_url":"wss://g","application":{}}})"),
+         DecodeError::invalid_session_id, "gateway_ready_session_id_empty"},
+        {utf8_literal(R"({"op":0,"d":{"v":10,"user":{},"guilds":[],"session_id":"s","resume_gateway_url":4,"application":{}}})"),
+         DecodeError::invalid_resume_gateway_url, "gateway_ready_resume_url_type"},
+    };
+    for (const DecodeCase& c : ready_cases)
+        expect(decode_gateway(c.json, &envelope).ok() &&
+                   gateway_decode_ready(envelope.document, envelope.data, 16, &ready).error == c.error,
+               c.name);
     expect(
         decode_gateway(utf8_literal(R"({"op":0,"d":{"_trace":[]},"s":8,"t":"RESUMED"})"), &envelope).ok() &&
             gateway_decode_resumed(envelope.data, Slice<u32>{hello_scratch, 64}, 8).ok(),
@@ -2266,54 +2217,30 @@ void test_gateway_message_events() noexcept {
                routed_message.content.bytes == 0,
            "gateway_client_route_empty_update_payload");
 
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"id":"1","channel_id":"2","author":{"id":"3"},"content":"abcd","timestamp":"2024-01-01T00:00:00Z"},"s":1,"t":"MESSAGE_CREATE"})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_message_create(envelope.data, Slice<u32>{scratch, 256}, 8,
-                                          Slice<char>{content, 3}, &message)
-                    .error == GatewayEventDecodeError::message_content_capacity,
-        "gateway_message_content_capacity");
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"id":1,"channel_id":"2","author":{"id":"3"},"content":"x","timestamp":"2024-01-01T00:00:00Z"},"s":1,"t":"MESSAGE_CREATE"})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_message_create(envelope.data, Slice<u32>{scratch, 256}, 8,
-                                          Slice<char>{content, 64}, &message)
-                    .error == GatewayEventDecodeError::invalid_message_id,
-        "gateway_message_id_string_required");
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"id":"1","channel_id":"2","author":{},"content":"x","timestamp":"2024-01-01T00:00:00Z"},"s":1,"t":"MESSAGE_CREATE"})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_message_create(envelope.data, Slice<u32>{scratch, 256}, 8,
-                                          Slice<char>{content, 64}, &message)
-                    .error == GatewayEventDecodeError::invalid_author_id,
-        "gateway_message_author_id_required");
-    expect(
-        decode_gateway(
-            utf8_literal(
-                R"({"op":0,"d":{"id":"1","channel_id":"2","author":{"id":"3"},"content":"x","timestamp":"2023-02-29T00:00:00Z"},"s":1,"t":"MESSAGE_CREATE"})"),
-            &envelope)
-                .ok() &&
-            gateway_decode_message_create(envelope.data, Slice<u32>{scratch, 256}, 8,
-                                          Slice<char>{content, 64}, &message)
-                    .error == GatewayEventDecodeError::invalid_message_timestamp,
-        "gateway_message_timestamp_reject");
-    expect(decode_gateway(
-               utf8_literal(R"({"op":0,"d":{"id":"1","channel_id":"2"},"s":1,"t":"MESSAGE_CREATE"})"),
-               &envelope)
-                   .ok() &&
-               gateway_decode_message_create(envelope.data, Slice<u32>{scratch, 256}, 8,
-                                             Slice<char>{content, 64}, &message)
-                       .error == GatewayEventDecodeError::missing_required_field,
-           "gateway_message_create_required_fields");
+    struct MessageCase {
+        Utf8View json;
+        u32 content_capacity;
+        GatewayEventDecodeError error;
+        const char* name;
+    };
+    const MessageCase message_cases[]{
+        {utf8_literal(R"({"op":0,"d":{"id":"1","channel_id":"2","author":{"id":"3"},"content":"abcd","timestamp":"2024-01-01T00:00:00Z"},"s":1,"t":"MESSAGE_CREATE"})"),
+         3, GatewayEventDecodeError::message_content_capacity, "gateway_message_content_capacity"},
+        {utf8_literal(R"({"op":0,"d":{"id":1,"channel_id":"2","author":{"id":"3"},"content":"x","timestamp":"2024-01-01T00:00:00Z"},"s":1,"t":"MESSAGE_CREATE"})"),
+         64, GatewayEventDecodeError::invalid_message_id, "gateway_message_id_string_required"},
+        {utf8_literal(R"({"op":0,"d":{"id":"1","channel_id":"2","author":{},"content":"x","timestamp":"2024-01-01T00:00:00Z"},"s":1,"t":"MESSAGE_CREATE"})"),
+         64, GatewayEventDecodeError::invalid_author_id, "gateway_message_author_id_required"},
+        {utf8_literal(R"({"op":0,"d":{"id":"1","channel_id":"2","author":{"id":"3"},"content":"x","timestamp":"2023-02-29T00:00:00Z"},"s":1,"t":"MESSAGE_CREATE"})"),
+         64, GatewayEventDecodeError::invalid_message_timestamp, "gateway_message_timestamp_reject"},
+        {utf8_literal(R"({"op":0,"d":{"id":"1","channel_id":"2"},"s":1,"t":"MESSAGE_CREATE"})"), 64,
+         GatewayEventDecodeError::missing_required_field, "gateway_message_create_required_fields"},
+    };
+    for (const MessageCase& c : message_cases)
+        expect(decode_gateway(c.json, &envelope).ok() &&
+                   gateway_decode_message_create(envelope.data, Slice<u32>{scratch, 256}, 8,
+                                                 Slice<char>{content, c.content_capacity}, &message)
+                           .error == c.error,
+               c.name);
 
     u32 rich_structurals[2'048]{};
     char rich_text[32 * 1024]{};
