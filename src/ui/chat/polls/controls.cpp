@@ -1,4 +1,5 @@
 #include "maicord/ui/chat/polls/controls.hpp"
+#include "maicord/ui/chat/polls/presentation.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/ui/theme/foreground_color.hpp"
 #include "maicord/core/decimal.hpp"
@@ -201,6 +202,9 @@ bool eligible(const UiPollScene& scene, UiPollTarget target) noexcept {
 // A scene that is not active holds only zeros: its style is read while it is active, and every projection stores one.
 void clear_scene(UiPollScene* scene) noexcept {
     clear_bytes(scene, static_cast<u32>(sizeof(UiPollScene)));
+}
+void sign_text(UiPollScene* scene) noexcept {
+    scene->text_signature = ui_text_output_signature<UiPollScene, ui_poll_scene_text_output>(*scene);
 }
 u32 targets(const UiPollProjection& projection, UiPollTarget* output) noexcept {
     u32 count{};
@@ -628,6 +632,7 @@ bool ui_poll_scene_project(UiPollScene* scene, const UiPollState& state, UiRect 
         scene->hover = hover;
     if (capture_current && eligible(*scene, capture))
         scene->capture = capture;
+    sign_text(scene);
     return true;
 }
 UiPollTarget ui_poll_scene_hit(const UiPollScene& scene, UiPoint point) noexcept {
@@ -647,11 +652,17 @@ UiPollSceneResult ui_poll_scene_pointer(UiPollScene* scene, UiPollPointerEvent e
         !scene_current(*scene)) {
         result.release_capture = scene->capture.control != UiPollControl::none;
         reset_value(&scene->capture);
-        reset_value(&scene->hover);
+        if (!ui_poll_target_equal(scene->hover, {})) {
+            reset_value(&scene->hover);
+            sign_text(scene);
+        }
         return result;
     }
     const auto hit = ui_poll_scene_hit(*scene, point);
-    scene->hover = hit;
+    if (!ui_poll_target_equal(scene->hover, hit)) {
+        scene->hover = hit;
+        sign_text(scene);
+    }
     if (event == UiPollPointerEvent::down && hit.control != UiPollControl::none) {
         scene->capture = hit;
         scene->focus = hit;

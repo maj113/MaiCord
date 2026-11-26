@@ -348,15 +348,24 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
         count = count || utf8_equal(commands[i].text, ui_poll_count_label(scene.projection, 0));
         percent = percent || utf8_equal(commands[i].text, utf8_literal("75%"));
     }
+    // The per-frame revision reads the signature that projection and hover changes store.
+    const auto emitted = [&]() noexcept {
+        return ui_text_output_signature<UiPollScene, ui_poll_scene_text_output>(scene);
+    };
     const auto signature = ui_poll_scene_text_revision(scene);
+    bool current = signature == emitted();
+    ui_poll_scene_pointer(&scene, UiPollPointerEvent::move, center(scene.projection.geometry.answers[0].bounds));
+    current = current && scene.hover.answer_id && ui_poll_scene_text_revision(scene) == emitted();
+    ui_poll_scene_pointer(&scene, UiPollPointerEvent::leave, {});
+    current = current && !scene.hover.answer_id && ui_poll_scene_text_revision(scene) == emitted();
     scene.projection.count_text[0][0] = '9';
     bool copied{};
     for (u32 i = 0; i < text.count; ++i)
         copied = copied || utf8_equal(commands[i].text, utf8_literal("3 votes"));
-    check(ready && wrap && count && percent && copied && signature && paint.count > 10 && paint.count < 128 &&
-              paint.clip_depth == 1 && f.manager.count == 1,
+    check(ready && wrap && count && percent && copied && signature && current && paint.count > 10 &&
+              paint.count < 128 && paint.clip_depth == 1 && f.manager.count == 1,
           "poll presentation: selection marks, bars and own-vote checks are bounded; labels, counts and "
-          "percentages are copied under one root");
+          "percentages are copied under one root; the text revision is the signature of the emitted text");
     paint_stream_release(&paint);
 }
 void voter_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept {

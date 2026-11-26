@@ -178,6 +178,9 @@ struct UiPollScene {
     UiPollTarget focus{}, hover{}, capture{};
     UiPollSourceSurface surface{};
     bool keyboard_focus{}, active{};
+    // Signature of the text output, set when the projection or the hover changes: the per-frame
+    // ui_poll_scene_text_revision reads it and does not emit the text again.
+    u64 text_signature{};
 };
 struct UiPollSceneResult {
     UiPollAction action;

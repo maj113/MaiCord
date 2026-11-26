@@ -308,7 +308,7 @@ u64 ui_poll_scene_paint_revision(const UiPollScene& scene) noexcept {
 }
 u64 ui_poll_scene_text_revision(const UiPollScene& scene) noexcept {
     return scene.active && ui_poll_owner_current(scene.owner)
-               ? ui_text_output_signature<UiPollScene, ui_poll_scene_text_output>(scene)
+               ? scene.text_signature
                : 0;
 }
 
