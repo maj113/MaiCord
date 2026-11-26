@@ -158,41 +158,35 @@ void test_container(Check check) noexcept {
         truncations = truncations && !parses(cut);
     check(truncations && parses(bytes), "mcfx: every truncation of a good package is refused");
     check(error_of(0) == McfxError::truncated && error_of(15) == McfxError::truncated, "mcfx: an empty or short file is truncated");
-    // Header fields.
-    good_package();
-    file[0] = 'X';
-    check(error_of(bytes) == McfxError::header, "mcfx: bad magic");
-    good_package();
-    put16(file + 4, 2);
-    check(error_of(bytes) == McfxError::header, "mcfx: unknown format version");
-    good_package();
-    put16(file + 6, 11);
-    check(error_of(bytes) == McfxError::header, "mcfx: more than ten sections");
-    good_package();
-    put32(file + 8, bytes + 1);
-    check(error_of(bytes) == McfxError::header, "mcfx: declared size differs from the file");
-    good_package();
-    put32(file + 12, 1);
-    check(error_of(bytes) == McfxError::header, "mcfx: reserved header word must be zero");
-    good_package();
-    put32(file + 16 + 12, 9);
-    check(error_of(bytes) == McfxError::section, "mcfx: reserved table word must be zero");
-    // Table: order, unknown, duplicate, gap, overlap.
-    good_package();
-    put32(file + 16 + 16, 1); // second entry repeats MANIFEST
-    check(error_of(bytes) == McfxError::section, "mcfx: a repeated section type is refused");
-    good_package();
-    put32(file + 16 + 32, 11);
-    check(error_of(bytes) == McfxError::section, "mcfx: an unknown section type is refused");
-    good_package();
-    put32(file + 16 + 4, 0);
-    check(!parses(bytes), "mcfx: a section pointing into the header is refused");
-    good_package();
-    put32(file + 16 + 16 + 4, 16 + 48 + 1); // a gap before the second section
-    check(error_of(bytes) == McfxError::section, "mcfx: gaps between sections are refused");
-    good_package();
-    put32(file + 16 + 8, 0xffffffffu);
-    check(!parses(bytes), "mcfx: a section length past the end is refused");
+    // Header and table fields: one word of a good package changed at a time.
+    struct FieldCase {
+        u32 at, value, width;
+        McfxError error; // none: any refusal
+        const char* label;
+    };
+    const FieldCase fields[]{
+        {0, 'X', 1, McfxError::header, "mcfx: bad magic"},
+        {4, 2, 2, McfxError::header, "mcfx: unknown format version"},
+        {6, 11, 2, McfxError::header, "mcfx: more than ten sections"},
+        {8, bytes + 1, 4, McfxError::header, "mcfx: declared size differs from the file"},
+        {12, 1, 4, McfxError::header, "mcfx: reserved header word must be zero"},
+        {16 + 12, 9, 4, McfxError::section, "mcfx: reserved table word must be zero"},
+        {16 + 16, 1, 4, McfxError::section, "mcfx: a repeated section type is refused"},
+        {16 + 32, 11, 4, McfxError::section, "mcfx: an unknown section type is refused"},
+        {16 + 4, 0, 4, McfxError::none, "mcfx: a section pointing into the header is refused"},
+        {16 + 16 + 4, 16 + 48 + 1, 4, McfxError::section, "mcfx: gaps between sections are refused"},
+        {16 + 8, 0xffffffffu, 4, McfxError::none, "mcfx: a section length past the end is refused"},
+    };
+    for (const FieldCase& field : fields) {
+        good_package();
+        if (field.width == 1)
+            file[field.at] = static_cast<u8>(field.value);
+        else if (field.width == 2)
+            put16(file + field.at, field.value);
+        else
+            put32(file + field.at, field.value);
+        check(field.error == McfxError::none ? !parses(bytes) : error_of(bytes) == field.error, field.label);
+    }
     // Required sections.
     make_dxbc(0x50);
     const Section only_code[]{{2, dxbc, sizeof(dxbc)}};
