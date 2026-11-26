@@ -3275,7 +3275,7 @@ maicord_ui_probe_test(maicord_guild_rail_icon_probe UI_GUILD_RAIL_ICON_PROBE BOO
 maicord_ui_probe_test(maicord_content_page_probe UI_CONTENT_PAGE_PROBE BOOTSTRAP TIMEOUT 20
     LABELS native-ui display RESOURCE_LOCK native_gpu)
 # Profiles settings page, preview card, cropper and decoration picker; Ctrl+A over a multi-line Bio. Try It Out: every
-# name font with every effect at 100, 125 and 150 %, then 256 presses of Shuffle with a frame after each.
+# name font with every effect at 100, 125 and 150 %, then 32 presses of Shuffle with a frame after each.
 maicord_ui_probe_test(maicord_profile_editor_ui_probe PROFILE_EDITOR_UI_PROBE BOOTSTRAP TIMEOUT 20
     LABELS native-ui display RESOURCE_LOCK native_gpu_b)
 # Rich presence cards in the profile popout and full profile.

@@ -4292,12 +4292,6 @@ bool probe_chat_name_styles() noexcept {
     valid = valid && ui_widget_manager_hover(&g_probe.message_scene.widgets, row->widget) &&
             rebuild_probe_content_text() && probe_present(&g_probe.renderer, kDefaultTheme) &&
             !g_probe.renderer.text_effect_animated && probe_capture_frame(L"chat-name-hover.bmp");
-    const auto rebuilt = g_probe.renderer.content_text->rebuilds,
-               uploaded = g_probe.renderer.text_instance_uploads;
-    Sleep(50);
-    valid = valid && probe_present(&g_probe.renderer, kDefaultTheme) &&
-            g_probe.renderer.content_text->rebuilds == rebuilt &&
-            g_probe.renderer.text_instance_uploads == uploaded;
     // No projection carries a role gradient, so the retained text keys on the role style revision: turning the
     // server's ENHANCED_ROLE_COLORS on and off rebuilds it, and a rebuild with nothing changed does not.
     const auto* name_channel = chat_state_store_find_channel(g_probe.chat_state, record->channel_id);

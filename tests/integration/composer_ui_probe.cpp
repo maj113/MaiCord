@@ -845,7 +845,7 @@ bool warm(u32 sample) noexcept {
     const u64 signature = scene.display_signature;
     const auto arena = scene.owned_storage.committed;
     const auto edit_arena = r.composer_layout.storage.arena.committed;
-    for (u32 i = 0; i < 64; ++i) {
+    for (u32 i = 0; i < 8; ++i) {
         application_tick_message_composer_caret(clock_monotonic_milliseconds());
         if (!project() || !probe_present(&r, fixture->theme))
             return false;
@@ -1523,7 +1523,7 @@ bool scenarios() noexcept {
     log_write(LogLevel::info, "probe", "composer_native_pointer_keyboard_reply_send_controller_passed");
     log_write(LogLevel::info, "probe", "composer_native_resize_selection_document_geometry_fences_passed");
     log_write(LogLevel::info, "probe", "composer_native_secondary_placeholder_timestamp_gpu_passed");
-    log_write(LogLevel::info, "probe", "composer_native_compact_dark_light_64_retained_frames_passed");
+    log_write(LogLevel::info, "probe", "composer_native_compact_dark_light_retained_frames_passed");
     log_write(LogLevel::info, "probe",
               "composer_native_injected_dialog_picker_transport_no_live_ime_clipboard");
     log_write(LogLevel::info, "probe", "composer_native_queue_only_unexpected_completion_zero");

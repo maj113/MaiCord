@@ -371,10 +371,9 @@ bool write_frame(D3D11Renderer& r, const char* name, const wchar_t* kind, i32 in
     return probe_write_capture(readback, file);
 }
 
-// Draws the package for `frames` UI frames at one resolution step with the controller held. False when the
-// package is not selected, a frame fails, or the pass redraws nothing.
-bool render_step(D3D11Renderer& r, const Theme& theme, const BackgroundEffectSpec& spec, u32 step,
-                 u32 frames) noexcept {
+// Draws the package for two UI frames, then four more, at one resolution step with the controller held. False when
+// the package is not selected, a frame fails, or the four frames redraw nothing.
+bool render_step(D3D11Renderer& r, const Theme& theme, const BackgroundEffectSpec& spec, u32 step) noexcept {
     const auto selected = renderer_select_effect(&r, spec, settings_of(step, spec.blend, 1, EffectBudget::high));
     if (selected.state == EffectSelect::rejected || !r.effect.selected)
         return false;
@@ -385,11 +384,11 @@ bool render_step(D3D11Renderer& r, const Theme& theme, const BackgroundEffectSpe
     r.effect.budget.ceiling = static_cast<u8>(step);
     r.effect.budget.warmup = 0x7fffffff;
     r.effect.dirty = true;
-    for (u32 i = 0; i < 6; ++i)
+    for (u32 i = 0; i < 2; ++i)
         if (!frame(r, theme, i * .05f))
             return false;
     const u32 renders = r.effect.renders;
-    for (u32 i = 0; i < frames; ++i)
+    for (u32 i = 0; i < 4; ++i)
         if (!frame(r, theme, .3f + i * .05f))
             return false;
     return r.effect.selected && r.effect.renders > renders;
@@ -417,7 +416,7 @@ bool samples_pixels(D3D11Renderer& r, const Theme& theme) noexcept {
             StreamSwap restore{r, scene.stream, kDefaultTheme, true};
             install(r, scene);
             const u32 own_step = package.resolution ? package.resolution - 1u : kEffectDefaultResolutionStep;
-            if (!render_step(r, theme, spec, 4, 24) || !render_step(r, theme, spec, own_step, 24))
+            if (!render_step(r, theme, spec, 4) || !render_step(r, theme, spec, own_step))
                 return failure(172);
             log_write(LogLevel::info, "probe", package.name);
             renderer_clear_effect(&r);

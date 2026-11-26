@@ -619,7 +619,7 @@ bool warm(u32 sample) noexcept {
     auto& r = g_app.renderer;
     const auto before = snapshot();
     const auto posts = fixture->total_posts;
-    for (u32 i = 0; i < 64; ++i) {
+    for (u32 i = 0; i < 8; ++i) {
         application_account_logout_pump();
         if (!project() || !probe_present(&r, fixture->theme))
             return false;

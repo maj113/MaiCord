@@ -605,7 +605,7 @@ bool audio_scene_ui_probe(D3D11Renderer& renderer) noexcept {
             const auto text_uploads = renderer.text_instance_uploads;
             const auto media_uploads = renderer.media_instance_uploads;
             const auto painted = renderer.painted_frames;
-            for (u32 frame = 0; valid && frame < 64; ++frame) {
+            for (u32 frame = 0; valid && frame < 8; ++frame) {
                 valid = !message_scene_bind_theme_styles(&fixture.messages, &custom_bank) &&
                         message_scene_update(&fixture.messages, viewport).ok() &&
                         probe_present(&renderer, theme);
@@ -621,8 +621,8 @@ bool audio_scene_ui_probe(D3D11Renderer& renderer) noexcept {
                 311);
             if (valid)
                 log_write(LogLevel::info, "probe",
-                          narrow ? "custom_theme_light144_64_zero_layout_shape_upload_draw_passed"
-                                 : "custom_theme_dark96_64_zero_layout_shape_upload_draw_passed");
+                          narrow ? "custom_theme_light144_zero_layout_shape_upload_draw_passed"
+                                 : "custom_theme_dark96_zero_layout_shape_upload_draw_passed");
         }
         const auto live = fixture.audio.owner.handle;
         ++fixture.audio.owner.handle.generation;

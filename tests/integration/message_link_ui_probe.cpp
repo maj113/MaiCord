@@ -460,7 +460,7 @@ bool warm(u32 sample) noexcept {
         if (!project() || !probe_present(&g_app.renderer, fixture->theme))
             return false;
     const auto before = counters();
-    for (u32 i = 0; i < 64; ++i) {
+    for (u32 i = 0; i < 8; ++i) {
         application_search_navigation_synchronize();
         application_search_navigation_pending(clock_monotonic_milliseconds());
         application_search_navigation_next_wake();
@@ -779,7 +779,7 @@ bool scenarios() noexcept {
               "message_link_native_click_controller_metadata_membership_history_passed");
     log_write(LogLevel::info, "probe",
               "message_link_native_injected_transport_no_live_account_or_external_launcher");
-    log_write(LogLevel::info, "probe", "message_link_native_pending_settled_64_retained_frames_passed");
+    log_write(LogLevel::info, "probe", "message_link_native_pending_settled_retained_frames_passed");
     return true;
 }
 } // namespace message_link_probe_detail

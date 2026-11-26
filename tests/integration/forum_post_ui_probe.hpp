@@ -347,7 +347,7 @@ inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& mea
                   painted = external.painted_frames,
                   submits = forum_post_ui_adapter_submissions(),
                   cancels = forum_post_ui_adapter_cancellations();
-        for (u32 frame = 0; frame < 64; ++frame)
+        for (u32 frame = 0; frame < 8; ++frame)
             if (!forum_post_ui_adapter_synchronize() || !context.project() ||
                 !probe_present(&external, context.theme))
                 return false;

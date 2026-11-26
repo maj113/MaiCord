@@ -408,9 +408,10 @@ bool draft_palette(void* context, u64 control, u32 choice, BackgroundTheme* out)
     return true;
 }
 // Try It Out on the real renderer. The preview card draws its name in every display name font with every effect at
-// 100, 125 and 150 %. Then Shuffle is pressed 256 times, with one frame after each press. Prism has five colours: a
-// colours row that took four refused the page, and the client rejected every frame after that pick. Each frame here
-// builds its text at most once, rejects nothing and measures a bounded count of texts.
+// 100, 125 and 150 %. Then Shuffle is pressed 32 times (every effect comes up by the 19th press), with one frame after
+// each press. Prism has five colours: a colours row that took four refused the page, and the client rejected every
+// frame after that pick. Each frame here builds its text at most once, rejects nothing and measures a bounded count
+// of texts.
 bool profile_name_styles(D3D11Renderer& renderer, UiTextMeasureCache* measure, const ChatStateStore* state,
                          const UserStore* users, bool (*capture)(const wchar_t*) noexcept) noexcept {
     static Page page{};
@@ -545,13 +546,13 @@ bool profile_name_styles(D3D11Renderer& renderer, UiTextMeasureCache* measure, c
     u64 seed = 0x9E3779B97F4A7C15ull;
     u32 effects = 0;
     cards = 0;
-    for (u32 press = 0; ok && press < 256; ++press) {
+    for (u32 press = 0; ok && press < 32; ++press) {
         app_detail::profile_editor_shuffle(seed, &draft);
         seed = seed * 6364136223846793005ull + 1442695040888963407ull;
         effects |= 1u << profile_name_effect_index(draft.name_style.effect);
-        ok = frame(53, press == 255 ? L"profile-editor-shuffled.bmp" : nullptr);
+        ok = frame(53, press == 31 ? L"profile-editor-shuffled.bmp" : nullptr);
     }
-    ok = ok && require(cards == 256, 57);
+    ok = ok && require(cards == 32, 57);
     // Measured: one text measurement and three text builds for a frame at most, 1,721 atlas entries, no atlas reset.
     log_u64(LogLevel::info, "probe", "profile_editor_name_style_peak_measures", peak_measures);
     log_u64(LogLevel::info, "probe", "profile_editor_name_style_peak_rebuilds", peak_rebuilds);

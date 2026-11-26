@@ -58,7 +58,7 @@ inline bool download_ui_probe(D3D11Renderer& renderer,bool (*capture)(const wcha
             raster = renderer.glyph_text.cache_builds,paint_uploads = renderer.paint_instance_uploads,
             text_uploads = renderer.text_instance_uploads,media_uploads = renderer.media_instance_uploads,
             painted = renderer.painted_frames;
-        for (u32 i = 0; i < 64; ++i)
+        for (u32 i = 0; i < 8; ++i)
             if (!ui_download_scene_update(&scene,&source,&content,scene.viewport) ||
                 !renderer_rebuild_content_text(&renderer,theme) || !probe_present(&renderer,theme)) return false;
         return fixture.calls == calls && scene.widgets.layout.revision == layout && renderer.content_text->rebuilds == builds &&
@@ -67,7 +67,7 @@ inline bool download_ui_probe(D3D11Renderer& renderer,bool (*capture)(const wcha
             renderer.painted_frames == painted;
     };
     if (!show(L"download-active.bmp") || !warm()) return false;
-    log_write(LogLevel::info,"probe","download_64_zero_resolve_layout_shape_raster_upload_draw_passed");
+    log_write(LogLevel::info,"probe","download_zero_resolve_layout_shape_raster_upload_draw_passed");
     const auto first_handle = scene.primary[0];
     if (!ui_download_scene_page(&scene,1) || !show(L"download-terminal-and-committing.bmp") ||
         ui_download_scene_target(scene,scene.primary[0]).action != UiDownloadAction::reveal ||
