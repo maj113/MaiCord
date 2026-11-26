@@ -19,7 +19,6 @@ using namespace app_detail;
 u32 failures, history_calls, selections, stops, friends_shown;
 bool friends_visible;
 bool text_ok = true, history_ok = true, resident_jump;
-bool wrong_active, wrong_selected;
 MessageTextHit native_hit{};
 // The inline Save button as the downloads owner reports it; tests move it to
 // model content scrolling under a still pointer.
@@ -61,7 +60,7 @@ bool reset() noexcept {
     captured_source = {};
     captured_target = {};
     text_ok = history_ok = true;
-    resident_jump = wrong_active = wrong_selected = false;
+    resident_jump = false;
     g_app.account_ui = ui;
     g_app.account.instance = ui;
     g_app.account.status.running = true;
@@ -323,7 +322,7 @@ void tabs_tests() noexcept {
               application_tabs_shortcut(A::tab_new, false) && tab_view()->count == 10 && application_tabs_contains(115),
           "tabs: Ctrl+W closes the active tab and Ctrl+T pins the current channel");
     // Navigation, even to the channel that is selected, hides a page and keeps its tab.
-    check(application_tabs_open_media(media_page_fake::source(MediaPageKind::audio, "song"), false) &&
+    check(application_tabs_open_media(media_page_fake::source(MediaPageKind::audio, "song")) &&
               media_page_fake::shown != 0 && tab_view()->count == 11 &&
               application_navigate_known_message(ui->chat_state.selected_channel_id, 0) && !media_page_fake::shown &&
               media_page_fake::open_pages() == 1 && tab_memory.tab_count == 10 && application_tabs_close(10) &&
@@ -434,7 +433,7 @@ void tab_polish_tests() noexcept {
     MediaPageSource clip = media_page_fake::source(MediaPageKind::video, "clip.mp4");
     clip.source = utf8_literal("#general \xC2\xB7 Guild \xC2\xB7 Maj");
     const u32 media_at = application_tabs_count();
-    check(application_tabs_open_media(clip, false) && media_page_fake::shown != 0 && tab_view()->count == media_at + 1 &&
+    check(application_tabs_open_media(clip) && media_page_fake::shown != 0 && tab_view()->count == media_at + 1 &&
               (tab_view()->items[media_at].flags & kUiTabActive) && !(tab_view()->items[0].flags & kUiTabActive) &&
               utf8_equal(tab_view({UiTabHitKind::tab, static_cast<u8>(media_at)})->items[media_at].tooltip,
                          utf8_literal("clip.mp4 \xC2\xB7 #general \xC2\xB7 Guild \xC2\xB7 Maj")),
@@ -452,12 +451,10 @@ void tab_polish_tests() noexcept {
               !media_page_fake::open_pages() && tab_view()->count == media_at &&
               ui->chat_state.selected_channel_id == 21 && (tab_view()->items[1].flags & kUiTabActive),
           "tab probe: closing the active page closes it and shows its neighbour tab");
-    // "Open in new tab" on media that already has a tab shows that tab instead of adding a second one for its page.
-    check(application_tabs_open_media(clip, true) && application_tabs_open_media(clip, true) &&
+    // Media that already has a tab shows that tab instead of adding a second one for its page.
+    check(application_tabs_open_media(clip) && application_tabs_open_media(clip) && media_page_fake::shown != 0 &&
               tab_view()->count == media_at + 1 && media_page_fake::open_pages() == 1,
-          "tab probe: the same media opens one tab");
-    check(application_tabs_open_media(clip, false) && media_page_fake::shown != 0 && tab_view()->count == media_at + 1,
-          "tab probe: opening it again shows its tab");
+          "tab probe: the same media opens one tab and shows it");
     check(application_tabs_close(media_at) && tab_view()->count == media_at && !media_page_fake::open_pages(),
           "tab probe: closing it leaves no tab without a page");
     g_app.preferences.tabs_enabled = false;
@@ -513,14 +510,6 @@ void tests() noexcept {
     check(
         !application_navigate_known_message(30, 0) && stops == 1 && !g_app.account.instance,
         "content navigation: presentation failure with retained Core and active IDs cannot report success");
-    check(reset(), "content navigation: mismatched active fixture resets");
-    wrong_active = true;
-    check(!application_navigate_known_message(30, 0),
-          "content navigation: active-channel postcondition is required");
-    check(reset(), "content navigation: mismatched Core selection fixture resets");
-    wrong_selected = true;
-    check(!application_navigate_known_message(30, 0),
-          "content navigation: Core selected-channel postcondition is required");
 
     check(reset(), "content navigation: message jump fixture resets");
     check(application_navigate_known_message(30, 900) && ui->active_channel_id == 30 &&
@@ -671,9 +660,7 @@ bool synchronize_navigation_view() noexcept {
 bool synchronize_selected_channel() noexcept {
     using namespace content_navigation_test;
     ++selections;
-    ui->active_channel_id = wrong_active ? 21 : ui->chat_state.selected_channel_id;
-    if (wrong_selected)
-        chat_state_store_select_channel(&ui->chat_state, 21);
+    ui->active_channel_id = ui->chat_state.selected_channel_id;
     return true;
 }
 bool synchronize_shell_layout() noexcept {

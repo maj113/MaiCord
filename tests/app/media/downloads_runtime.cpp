@@ -58,7 +58,7 @@ UiSearchContent search_content{};
 UiSearchScene search_scene{};
 u32 confirmations, media_refreshes;
 // The title bar tabs as the menus see them: shown or not, whether a page can show the item, and what was opened.
-bool tabs_on, page_ok = true, tab_background, tab_embed;
+bool tabs_on, page_ok = true, tab_embed;
 u32 tab_opens, tab_revision;
 u64 tab_message, tab_item;
 MediaPageKind tab_kind;
@@ -663,7 +663,7 @@ void tab_entry_tests() noexcept {
     page_ok = true;
 
     check(open_menu(522, 622) && application_downloads_context_action(row_action("Open in new tab")) &&
-              tab_opens == 1 && !tab_background && !tab_embed && tab_message == 522 && tab_item == 622 &&
+              tab_opens == 1 && !tab_embed && tab_message == 522 && tab_item == 622 &&
               tab_kind == MediaPageKind::video && tab_revision == g_app.downloads->menu.revision &&
               !g_app.popup_scene.active,
           "Attachment tab entry: the action shows a page of the captured attachment in a new tab");
@@ -1403,10 +1403,9 @@ bool application_received_attachment_open(u64 message_id, u64 attachment_id, u64
 bool application_tabs_visible() noexcept {
     return downloads_runtime_test::tabs_on;
 }
-bool application_tabs_open_media(const MediaPageSource& source, bool background) noexcept {
+bool application_tabs_open_media(const MediaPageSource& source) noexcept {
     using namespace downloads_runtime_test;
     ++tab_opens;
-    tab_background = background;
     tab_kind = source.kind;
     tab_message = source.message_id;
     tab_revision = source.revision;

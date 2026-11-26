@@ -30,9 +30,9 @@ void application_tabs_note_layout(const UiTabStripLayout& layout) noexcept;
 // Opens a tab for the channel (the sidebar's navigation checks apply) and shows it unless `background`. An existing
 // tab is only shown. False when the channel cannot be opened; the 17th tab shows a toast.
 bool application_tabs_open_channel(u64 channel_id, bool background) noexcept;
-// Opens a tab for a page that copies `source` and shows it unless `background`; media that has a tab (the store hands
-// its page back) only has it shown. False when the page cannot open; the 9th media tab (or the 17th tab) shows a toast.
-bool application_tabs_open_media(const MediaPageSource& source, bool background) noexcept;
+// Opens a tab for a page that copies `source` and shows it; media that has a tab (the store hands its page back) only
+// has it shown. False when the page cannot open; the 9th media tab (or the 17th tab) shows a toast.
+bool application_tabs_open_media(const MediaPageSource& source) noexcept;
 // Closes the tab of the page (the page header's "Close tab") and the page.
 bool application_tabs_close_page(u8 id) noexcept;
 // A navigation (the sidebar, a link, a tab) is about to show another view: a page that shows gives way.

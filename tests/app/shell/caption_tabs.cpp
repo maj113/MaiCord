@@ -342,13 +342,12 @@ void media() noexcept {
     check(shown == 1 && selected() == 100 && (view()->items[2].flags & kUiTabActive) &&
               !(view()->items[0].flags & kUiTabActive),
           "caption tabs media: a media tab shows its page over the channel");
-    check(application_tabs_open_media(source(MediaPageKind::video, "clip.mp4"), true) &&
-              application_tabs_open_media(source(MediaPageKind::audio, "song.mp3"), true) && shown == 1 &&
-              view()->items[3].icon == UiIcon::video && utf8_equal(application_tabs_label(3), utf8_literal("clip.mp4")) &&
-              view()->items[4].icon == UiIcon::music &&
-              utf8_equal(application_tabs_label(4), utf8_literal("song.mp3")) &&
-              !(view()->items[3].flags & kUiTabActive),
-          "caption tabs media: background video and audio tabs take their icon and label and leave the page that shows");
+    check(application_tabs_open_media(source(MediaPageKind::video, "clip.mp4")) &&
+              application_tabs_open_media(source(MediaPageKind::audio, "song.mp3")) && application_tabs_activate(2) &&
+              shown == 1 && view()->items[3].icon == UiIcon::video &&
+              utf8_equal(application_tabs_label(3), utf8_literal("clip.mp4")) && view()->items[4].icon == UiIcon::music &&
+              utf8_equal(application_tabs_label(4), utf8_literal("song.mp3")) && !(view()->items[3].flags & kUiTabActive),
+          "caption tabs media: video and audio tabs take their icon and label");
     pages[1].missing = pages[2].missing = true;
     check((view()->items[3].flags & kUiTabMissing) && (view()->items[2].flags & kUiTabMissing) &&
               view()->items[2].icon == UiIcon::image_off,
@@ -380,9 +379,10 @@ void media() noexcept {
     bool opened = true;
     static const char* const filler[]{"x0", "x1", "x2", "x3", "x4"};
     for (u32 i = 0; i < 5; ++i)
-        opened = application_tabs_open_media(source(MediaPageKind::image, filler[i]), true) && opened;
-    check(opened && open_pages() == kMediaPageCapacity && view()->count == 10 && !g_app.toasts.count &&
-              !application_tabs_open_media(source(MediaPageKind::image, "y"), true) && g_app.toasts.count == 1 &&
+        opened = application_tabs_open_media(source(MediaPageKind::image, filler[i])) && opened;
+    check(opened && application_tabs_activate(2) && open_pages() == kMediaPageCapacity && view()->count == 10 &&
+              !g_app.toasts.count && !application_tabs_open_media(source(MediaPageKind::image, "y")) &&
+              g_app.toasts.count == 1 &&
               open_pages() == kMediaPageCapacity && view()->count == 10,
           "caption tabs media: the ninth media tab is refused with a toast");
     layout = bar();
@@ -398,7 +398,7 @@ void media() noexcept {
     check(application_tabs_menu_action(popup_action_tab_close_right, 101) && view()->count == 2 && open_pages() == 0,
           "caption tabs media: closing the tabs to the right closes their pages");
     // Closing the active channel tab shows a media neighbour; the keys cycle through every tab.
-    check(application_tabs_open_media(source(MediaPageKind::audio, "a"), true) && application_tabs_activate(1) &&
+    check(application_tabs_open_media(source(MediaPageKind::audio, "a")) && application_tabs_activate(1) &&
               selected() == 101 && application_tabs_close(1) && shown == 1 && view()->count == 2 &&
               (view()->items[1].flags & kUiTabActive),
           "caption tabs media: closing the active channel tab shows the page next to it");
@@ -409,12 +409,12 @@ void media() noexcept {
     check(application_tabs_shortcut(ShortcutAction::tab_close, false) && shown == 0 && view()->count == 1 &&
               open_pages() == 0,
           "caption tabs media: the close-tab key closes the page that shows");
-    check(application_tabs_open_media(source(MediaPageKind::video, "v"), false) && shown != 0 &&
+    check(application_tabs_open_media(source(MediaPageKind::video, "v")) && shown != 0 &&
               application_tabs_close_page(shown) && shown == 0 && view()->count == 1 && open_pages() == 0 &&
               !application_tabs_close_page(7),
           "caption tabs media: the page's own close button closes its tab");
     // The strip hiding takes the pages, and keeps the channel tabs.
-    check(application_tabs_open_media(source(MediaPageKind::image, "z"), true) && open_pages() == 1, "caption tabs media: a page opens");
+    check(application_tabs_open_media(source(MediaPageKind::image, "z")) && open_pages() == 1, "caption tabs media: a page opens");
     g_app.preferences.tabs_enabled = false;
     check(!application_tabs_visible() && open_pages() == 0,
           "caption tabs media: hiding the strip closes the pages");
@@ -422,7 +422,7 @@ void media() noexcept {
     check(application_tabs_visible() && view()->count == 1 && application_tabs_key(0) == 100,
           "caption tabs media: the channel tabs stay when the strip shows again");
     // Accessibility: the page tab says what it holds, is selected while its page shows and shows it when invoked.
-    check(application_tabs_open_media(source(MediaPageKind::image, "cat.png"), false) && describe_bar(),
+    check(application_tabs_open_media(source(MediaPageKind::image, "cat.png")) && describe_bar(),
           "caption tabs media: the page tab is described");
     UiAccessNode* node = find_node(access_tree, UiAccessRole::tab, utf8_literal("cat.png"));
     const u32 index = node ? static_cast<u32>(node - access_tree.nodes.data) : 0;
@@ -612,8 +612,7 @@ void origin() noexcept {
     seed(2);
     MediaPageSource song = source(MediaPageKind::audio, "song");
     song.channel_id = 103;
-    check(application_tabs_open_media(song, true) && selected() == 100 && shown == 0,
-          "caption tabs origin: a background media tab");
+    check(application_tabs_open_media(song), "caption tabs origin: a media tab opens");
     click(tab_x(1), tab_y(1));
     click(tab_x(2), tab_y(2));
     check(shown == 1 && selected() == 103 && (view()->items[2].flags & kUiTabActive) &&

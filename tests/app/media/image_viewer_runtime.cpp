@@ -985,7 +985,7 @@ bool resolve_message_video_url(const InlineMediaSource& source, Utf8View* url, u
 bool application_tabs_visible() noexcept {
     return false;
 }
-bool application_tabs_open_media(const MediaPageSource&, bool) noexcept {
+bool application_tabs_open_media(const MediaPageSource&) noexcept {
     return false;
 }
 bool g_window_fullscreen;

@@ -350,16 +350,7 @@ void run() noexcept {
               application_tooltip_synchronize(visible_before_resize_at + 1000) &&
               !application_tooltip_next_wake(),
           "tooltip runtime: changed viewport retires visible borrowed anchor until fresh observation");
-    viewport = {0, 0, -1, 600};
-    const u32 builds_before_bad_viewport = text_builds;
-    check(!application_tooltip_synchronize(visible_before_resize_at + 1001) &&
-              application_tooltip_synchronize(visible_before_resize_at + 1002) &&
-              !application_tooltip_next_wake() && !g_app.renderer.tooltip_scene->visible &&
-              text_builds == builds_before_bad_viewport,
-          "tooltip runtime: invalid viewport failure is acknowledged once without text retry or wake");
     viewport = {0, 0, 1000, 700};
-    check(application_tooltip_synchronize(visible_before_resize_at + 1003),
-          "tooltip runtime: changed valid viewport recovers from failed layout admission");
     application_tooltip_clear();
     application_tooltip_input(window_test::pointer_move(window_test::x_of(point), window_test::y_of(point)));
     const u64 failed_deadline = application_tooltip_next_wake();

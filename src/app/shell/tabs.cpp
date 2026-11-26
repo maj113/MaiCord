@@ -442,13 +442,13 @@ bool application_tabs_open_channel(u64 channel_id, bool background) noexcept {
     return background || application_tabs_activate(g_tabs.count - 1);
 }
 
-bool application_tabs_open_media(const MediaPageSource& source, bool background) noexcept {
+bool application_tabs_open_media(const MediaPageSource& source) noexcept {
     if (!shown() || !g_tabs.restored)
         return false;
     // The store hands the page of the same media back: its tab shows instead of a second one for the page.
     const u8 page = application_media_page_open(source);
     if (const u32 at = page ? find(kPageKey | page) : kNone; at != kNone)
-        return background || application_tabs_activate(at);
+        return application_tabs_activate(at);
     const bool full = live_count() == kUiTabCapacity;
     if (!page || full) {
         if (page)
@@ -470,7 +470,7 @@ bool application_tabs_open_media(const MediaPageSource& source, bool background)
     describe_page(&tab);
     // Both producers (application_image_viewer_page_source, _item_page_source) title an untitled item by its kind.
     tab.label_bytes = static_cast<u8>(utf8_copy_truncated(tab.label, kLabelBytes, source.title));
-    return background || application_tabs_activate(g_tabs.count - 1);
+    return application_tabs_activate(g_tabs.count - 1);
 }
 
 bool application_tabs_pin_current() noexcept {
@@ -479,7 +479,7 @@ bool application_tabs_pin_current() noexcept {
     // An open message viewer becomes a page; showing the page closes the viewer, after the page copied what it shows.
     MediaPageSource source;
     if (application_image_viewer_page_source(&source))
-        return application_tabs_open_media(source, false);
+        return application_tabs_open_media(source);
     const u64 target = pin_target();
     return target && find(target) == kNone && application_tabs_open_channel(target, false);
 }

@@ -1275,7 +1275,7 @@ void open_in_tab(const DownloadSource& source) noexcept {
     if (source_media_allowed(source, true) &&
         application_image_viewer_item_page_source(source.message, source.revision, source.snapshot, source.embed,
                                                   source.embed ? source.embed_index : source.attachment, &page))
-        application_tabs_open_media(page, false);
+        application_tabs_open_media(page);
 }
 
 } // namespace downloads_detail

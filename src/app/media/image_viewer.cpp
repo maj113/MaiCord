@@ -335,7 +335,7 @@ void activate(u32 index) noexcept {
         // The page copies what the viewer shows, then shows itself, which closes the viewer.
         MediaPageSource page;
         if (application_image_viewer_page_source(&page))
-            application_tabs_open_media(page, false);
+            application_tabs_open_media(page);
         return;
     }
     case ui_image_viewer_copy:
