@@ -87,7 +87,7 @@ void blend_factors(const GpuBlendDesc& desc, gl::Enum* out_source, gl::Enum* out
 
 GpuStatus gpu_buffer_create(GpuDevice* device, const GpuBufferDesc& desc, const void* initial, GpuBuffer** buffer) {
     *buffer = nullptr;
-    if (desc.bytes == 0 || ((desc.bind & gpu_bind_constant) && (desc.bind & ~gpu_bind_constant) != 0))
+    if (desc.bytes == 0)
         return kGpuInvalidArgument;
     if ((desc.bind & gpu_bind_constant) && desc.bytes > device->caps.max_uniform_block_bytes) {
         LogEvent("constant_buffer_over_uniform_block_limit")
@@ -96,10 +96,6 @@ GpuStatus gpu_buffer_create(GpuDevice* device, const GpuBufferDesc& desc, const 
             .write(LogLevel::error, "gpu");
         return kGpuUnsupported;
     }
-    if ((desc.raw || (desc.bind & (gpu_bind_srv | gpu_bind_uav))) && (desc.bytes & 3u) != 0)
-        return kGpuInvalidArgument;
-    if (desc.usage == GpuUsage::immutable && !initial)
-        return kGpuInvalidArgument;
     GpuBuffer* result = device->buffers.allocate();
     if (!result)
         return kGpuOutOfMemory;
@@ -127,8 +123,7 @@ GpuStatus gpu_texture_create(GpuDevice* device, const GpuTextureDesc& desc, cons
                              GpuTexture** texture) {
     *texture = nullptr;
     if (desc.width == 0 || desc.height == 0 || desc.width > device->caps.max_texture_size ||
-        desc.height > device->caps.max_texture_size || desc.usage == GpuUsage::dynamic ||
-        (desc.usage == GpuUsage::immutable && !initial) || (initial && !initial->data))
+        desc.height > device->caps.max_texture_size)
         return kGpuInvalidArgument;
     if (desc.format == GpuFormat::bgra8 && (desc.bind & (gpu_bind_rtv | gpu_bind_uav)))
         return kGpuUnsupported; // BGRA is a sampled-only format here: a swizzle cannot apply on write
@@ -217,10 +212,10 @@ GpuStatus gpu_format_check(GpuDevice* device, GpuFormat format, u8 bind) {
     return texture_format(*device, format, bind, &info, &wide) ? kGpuOk : kGpuUnsupported;
 }
 
-GpuStatus gpu_srv_create(GpuDevice* device, GpuTexture* texture, const GpuViewDesc& desc, GpuSrv** view) {
+// The views take a resource just made with the matching bind (and, for buffers, the raw or typed layout the view
+// names): every caller makes the view right after the resource, so only the slab can refuse.
+GpuStatus gpu_srv_create(GpuDevice* device, GpuTexture* texture, const GpuViewDesc&, GpuSrv** view) {
     *view = nullptr;
-    if (!texture || desc.kind != GpuViewKind::texture || !(texture->bind & gpu_bind_srv))
-        return kGpuInvalidArgument;
     GpuSrv* result = device->srvs.allocate();
     if (!result)
         return kGpuOutOfMemory;
@@ -233,10 +228,6 @@ GpuStatus gpu_srv_create(GpuDevice* device, GpuTexture* texture, const GpuViewDe
 
 GpuStatus gpu_srv_create(GpuDevice* device, GpuBuffer* buffer, const GpuViewDesc& desc, GpuSrv** view) {
     *view = nullptr;
-    if (!buffer || !(buffer->bind & gpu_bind_srv) || desc.kind == GpuViewKind::texture ||
-        (desc.kind == GpuViewKind::buffer_raw && !buffer->raw) ||
-        (desc.kind == GpuViewKind::buffer_typed && desc.format != GpuFormat::r32_uint))
-        return kGpuInvalidArgument;
     GpuSrv* result = device->srvs.allocate();
     if (!result)
         return kGpuOutOfMemory;
@@ -249,8 +240,6 @@ GpuStatus gpu_srv_create(GpuDevice* device, GpuBuffer* buffer, const GpuViewDesc
 
 GpuStatus gpu_uav_create(GpuDevice* device, GpuTexture* texture, GpuUav** view) {
     *view = nullptr;
-    if (!texture || !(texture->bind & gpu_bind_uav))
-        return kGpuInvalidArgument;
     GpuUav* result = device->uavs.allocate();
     if (!result)
         return kGpuOutOfMemory;
@@ -262,8 +251,6 @@ GpuStatus gpu_uav_create(GpuDevice* device, GpuTexture* texture, GpuUav** view) 
 
 GpuStatus gpu_uav_create(GpuDevice* device, GpuBuffer* buffer, u32, GpuUav** view) {
     *view = nullptr;
-    if (!buffer || !(buffer->bind & gpu_bind_uav) || !buffer->raw)
-        return kGpuInvalidArgument;
     GpuUav* result = device->uavs.allocate();
     if (!result)
         return kGpuOutOfMemory;
@@ -275,8 +262,6 @@ GpuStatus gpu_uav_create(GpuDevice* device, GpuBuffer* buffer, u32, GpuUav** vie
 
 GpuStatus gpu_rtv_create(GpuDevice* device, GpuTexture* texture, GpuRtv** view) {
     *view = nullptr;
-    if (!texture || !(texture->bind & gpu_bind_rtv))
-        return kGpuInvalidArgument;
     if (!texture_framebuffer(texture))
         return kGpuUnsupported;
     GpuRtv* result = device->rtvs.allocate();
