@@ -635,12 +635,10 @@ __declspec(noinline) bool finite_decoration_bounds(const TextDecoration& decorat
 bool d3d11_glyph_text_append_solid(const TextDecoration& decoration, float origin_x, float origin_y,
                                    const Color& color, GlyphQuad* output, u32 capacity,
                                    u32* count) noexcept {
-    if (!output || !count || *count > capacity)
-        return false;
     if (!(decoration.right > decoration.left) || !(decoration.bottom > decoration.top)) {
         return finite_decoration_bounds(decoration);
     }
-    if (*count == capacity)
+    if (*count >= capacity)
         return false;
     const bool circle = decoration.kind == TextDecorationKind::list_bullet;
     output[(*count)++] =
@@ -668,10 +666,7 @@ u32 d3d11_glyph_text_append_failure() noexcept {
 bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
                              const D3D11GlyphTextAppendRequest& request) noexcept {
     g_append_failure = 0;
-    if (!context || !request.text || !request.output || !request.count ||
-        !request.atlas_invalidated || *request.count > request.capacity) {
-        return false;
-    }
+    // Every caller passes its own context, text, output, count and flag. Each quad written checks the capacity.
     const u32 first_quad = *request.count;
     bool effect_glyphs = false;
     const float pixel_scale = static_cast<float>(request.dpi) / 96.0f;
@@ -798,16 +793,18 @@ bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
                 return append_fail(6);
             continue;
         }
+        // A run's glyphs lie within its text: checked once here, not once a glyph.
+        if (run.first_glyph + run.glyph_count > request.text->glyph_count) {
+            return append_fail(7);
+        }
+        // Fixed for the run: nothing below adds a font record.
+        D3D11GlyphTextFontFace& face_cache = owner->font_faces[face_id - 1u];
         const float pixels_per_em = run.em_size * pixel_scale;
         float advance = 0.0f;
         const float baseline_y_pixels = origin_y_pixels + text_whole_pixels(run.baseline_y * pixel_scale);
         for (u32 offset = 0; offset < run.glyph_count; ++offset) {
             const u32 glyph_index = run.first_glyph + offset;
-            if (glyph_index >= request.text->glyph_count) {
-                return append_fail(7);
-            }
             const TextGlyph& glyph = request.text->glyphs[glyph_index];
-            auto& face_cache = owner->font_faces[face_id - 1u];
             if (face_cache.empty_glyph_plus_one == static_cast<u32>(glyph.index) + 1u) {
                 advance += glyph.advance;
                 continue;
@@ -1014,7 +1011,7 @@ D3D11GlyphTextInitializeResult d3d11_glyph_text_initialize(D3D11GlyphTextOwner* 
                                                            GpuContext* context, u32 dpi,
                                                            GlyphAtlasGpu* prestarted_atlas) noexcept {
     if (!device || !context || dpi == 0 || owner->storage.base || owner->system.native_text ||
-        owner->gpu.surface || owner->color_glyphs) {
+        owner->gpu.surface) {
         return initialize_result(D3D11GlyphTextInitializeError::invalid_input, E_INVALIDARG);
     }
     if (!initialize_storage(owner)) {
@@ -1068,7 +1065,6 @@ D3D11GlyphTextInitializeResult d3d11_glyph_text_initialize(D3D11GlyphTextOwner* 
         d3d11_glyph_text_release(owner);
         return initialize_result(D3D11GlyphTextInitializeError::atlas_gpu, gpu.native_error);
     }
-    owner->color_glyphs = true;
     owner->ready = true;
     return initialize_result(D3D11GlyphTextInitializeError::none);
 }

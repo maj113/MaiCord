@@ -366,7 +366,7 @@ bool glyph_text_owner_empty(const D3D11GlyphTextOwner& owner) noexcept {
     for (u32 index = 0; owner.font_faces && index < owner.font_face_capacity; ++index)
         faces_empty = faces_empty && !owner.font_faces[index].native_face.slot;
     return !owner.color_batch && !owner.storage.base && !owner.system.native_text && !owner.system.native_fonts &&
-           !owner.color_glyphs && !owner.title.glyphs && !owner.title.runs && !owner.title.clusters &&
+           !owner.ready && !owner.title.glyphs && !owner.title.runs && !owner.title.clusters &&
            !owner.allocator.entries && !owner.allocator.rows && !owner.gpu.texture && !owner.gpu.surface &&
            !owner.gpu.texture_view && !owner.gpu.texture_uav && !owner.gpu.command_buffer &&
            !owner.gpu.command_view && !owner.gpu.raster_shader && faces_empty;

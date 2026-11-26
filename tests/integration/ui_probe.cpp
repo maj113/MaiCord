@@ -1708,7 +1708,7 @@ int run_probe() noexcept {
     if (native_bootstrap) {
         const auto& system = g_probe.renderer.glyph_text.system;
         if (!system.native_fonts || !system.native_text || !system.native_format ||
-            !g_probe.renderer.glyph_text.color_glyphs) {
+            !g_probe.renderer.glyph_text.ready) {
             return finish_probe(243);
         }
         log_write(LogLevel::info, "probe", "native_renderer_bootstrap_passed");
@@ -2284,7 +2284,7 @@ int run_probe() noexcept {
             return finish_probe(8);
         }
     }
-    const bool color_factory_ready = g_probe.renderer.glyph_text.color_glyphs;
+    const bool color_factory_ready = g_probe.renderer.glyph_text.ready;
     if (!probe_color_foreground_cache()) {
         log_write(LogLevel::error, "probe", "probe_color_foreground_cache()_failed");
         return 8;

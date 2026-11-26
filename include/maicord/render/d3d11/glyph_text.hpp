@@ -69,7 +69,6 @@ struct D3D11GlyphTextOwner {
     u32 font_face_count;
     u32 cache_builds;
     bool ready;
-    bool color_glyphs;
     u16 font_face_capacity; // Uses tail padding; committed prefix of stable IDs.
 };
 
@@ -143,7 +142,7 @@ bool d3d11_glyph_text_rebuild_title(D3D11GlyphTextOwner* owner, GpuContext* cont
 bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
                              const D3D11GlyphTextAppendRequest& request) noexcept;
 // Why the last append failed: 1/2/16 quad capacity for a decoration; 3 no font face or a size out of range; 4 size or
-// DPI outside the atlas key; 5/6 colour glyph run; 7 glyph index outside the shaped text; 8 outline; 9 raster bounds;
+// DPI outside the atlas key; 5/6 colour glyph run; 7 a run's glyphs outside the shaped text; 8 outline; 9 raster bounds;
 // 10 atlas allocation (a full atlas is reset and the build retries); 11 raster upload; 12 atlas eviction or reset (the
 // build retries); 13 quad capacity; 14 raster submit. Rasters queued before a failure that is not the atlas's are
 // submitted, so it leaves the atlas as it was. 0 when the last call succeeded.

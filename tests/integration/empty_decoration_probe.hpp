@@ -13,9 +13,6 @@ inline bool probe_empty_decoration_contract() noexcept {
         if(!d3d11_glyph_text_append_solid(rectangle,0,0,color,&quad,capacity,&count)||count!=capacity||!bytes_equal(&quad,&original,sizeof(quad)))return contract_failure(1);}
     const TextDecoration visible{3,4,9,10,0,TextDecorationKind::underline};u32 count=0;
     if(d3d11_glyph_text_append_solid(visible,0,0,color,&quad,0,&count)||count||!bytes_equal(&quad,&original,sizeof(quad)))return contract_failure(2);
-    count=2;if(d3d11_glyph_text_append_solid(rectangles[0],0,0,color,&quad,1,&count)||count!=2)return contract_failure(3);
-    count=0;if(d3d11_glyph_text_append_solid(rectangles[0],0,0,color,nullptr,0,&count)||
-        d3d11_glyph_text_append_solid(rectangles[0],0,0,color,&quad,1,nullptr))return contract_failure(4);
     // Invalid non-finite bounds must not become successful empty geometry.
     for(u32 index=0;index<4;++index){auto invalid=rectangles[0];const u32 nan=0x7fc00000u;
         copy_bytes(reinterpret_cast<u8*>(&invalid)+index*4,&nan,4);
