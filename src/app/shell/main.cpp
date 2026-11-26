@@ -63,7 +63,6 @@
 #include "run.hpp"
 #include "window_state.hpp"
 #include "../notifications/notifications.hpp"
-#include "../media/media.hpp"
 #include "../media/video.hpp"
 #include "tooltip.hpp"
 #include "notice.hpp"
@@ -254,7 +253,6 @@ __attribute__((minsize)) int start_process() noexcept {
 #if !defined(MAICORD_ISOLATED_MAIN) && !defined(MAICORD_STARTUP_PROBE)
     if (!application_notifications_initialize(&g_app))
         log_write(LogLevel::warning, "notifications", "early_activation_unavailable");
-    application_notifications_set_avatar_source(application_notification_avatar_uri);
 #endif
     return 0;
 }

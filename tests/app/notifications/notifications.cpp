@@ -1035,6 +1035,10 @@ void test_application_notifications(void (*check)(bool, const char*) noexcept) n
 } // namespace maicord
 
 namespace maicord::app_detail {
+// The client's avatar writer needs the renderer: the toasts here carry none.
+Utf8View application_notification_avatar_uri(u64, Utf8View, Slice<char>) noexcept {
+    return {};
+}
 void application_taskbar_attention_notify() noexcept {
     ++notification_application_probe::taskbar_flashes;
 }

@@ -10,6 +10,7 @@
 #include "../account/user_actions.hpp"
 #include "../voice/voice.hpp"
 #include "../account/friends.hpp"
+#include "../media/media.hpp"
 #include "../shell/content_input.hpp"
 #include "maicord/platform/desktop/notifications.hpp"
 #include "maicord/platform/desktop/notification_identity.hpp"
@@ -468,11 +469,7 @@ void mention_flags(MessageNotificationPolicyInput& input,const GatewayClientEven
     input.direct_mention=(event.message.mention_flags&gateway_client_message_mention_current_user)!=0;
     input.everyone_mention=(event.message.mention_flags&gateway_client_message_mention_everyone)!=0;
 }
-ApplicationNotificationAvatarFunction g_notification_avatar{};
 } // namespace
-void application_notifications_set_avatar_source(ApplicationNotificationAvatarFunction source) noexcept {
-    g_notification_avatar = source;
-}
 bool application_notifications_initialize(Application* a) noexcept {
     if(!notification_identity_set_process({app_id,sizeof(app_id)/sizeof(wchar_t)-1}).ok()) return false;
     // A path-sized identity is transient and does not enlarge Application.
@@ -1193,12 +1190,12 @@ void application_notifications_message(void* context,const GatewayClientEvent& e
     // The author's cached avatar bitmap, when resident; the queue copies the URI.
     char avatar_uri[512];
     Utf8View avatar{};
-    if(g_notification_avatar && message.author_id) {
+    if(message.author_id) {
         Utf8View hash{};
         if(!gateway_client_event_message_author_avatar_hash(event,payload,&hash)) reset_value(&hash);
         if(const auto* user=user_store_find(a->account_ui->user_store,message.author_id))
             if(user->avatar_hash_bytes) hash=user_store_avatar_hash(*user);
-        avatar=g_notification_avatar(message.author_id,hash,{avatar_uri,sizeof(avatar_uri)});
+        avatar=application_notification_avatar_uri(message.author_id,hash,{avatar_uri,sizeof(avatar_uri)});
     }
     const auto admitted=desktop_notification_queue_enqueue(&display->queue,
         {n.profile,n.generation,channel->id,message.id,author,text,avatar,true,policy_channel->id,

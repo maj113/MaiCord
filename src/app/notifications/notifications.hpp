@@ -5,13 +5,6 @@ namespace maicord { enum class VoiceConnectionSound : u8; }
 namespace maicord::app_detail {
 struct Application;
 bool application_notifications_initialize(Application*) noexcept;
-// Optional author avatar for desktop toasts: writes the author's resident
-// avatar bitmap as a local PNG and returns its file:/// URI in storage, or an
-// empty view when it is not cached. Installed by the client, which owns the
-// renderer; never downloads anything.
-using ApplicationNotificationAvatarFunction = Utf8View (*)(u64 user_id, Utf8View avatar_hash,
-                                                           Slice<char> storage) noexcept;
-void application_notifications_set_avatar_source(ApplicationNotificationAvatarFunction) noexcept;
 void application_notifications_attach_window(Application*) noexcept;
 void application_notifications_gateway(Application*, const GatewayClientEvent&, ConstSlice<u8>) noexcept;
 void application_notifications_message(void*, const GatewayClientEvent&, ConstSlice<u8>) noexcept;
