@@ -52,6 +52,14 @@ inline bool contains(const char* text, const char* needle) noexcept {
     return false;
 }
 
+// The run's private bus is of `kind` (tools/test_dbus.sh), and the clients use it as the session bus.
+inline bool bus_gate(const char* kind) noexcept {
+    const char* bus = environment_get("MAICORD_DBUS_TEST_BUS");
+    const char* address = environment_get("MAICORD_DBUS_TEST_ADDRESS");
+    const char* session = environment_get("DBUS_SESSION_BUS_ADDRESS");
+    return bus && address && session && text_equal(bus, kind) && text_equal(address, session);
+}
+
 inline CallTarget target(const char* member) noexcept {
     return CallTarget{"org.maicord.Mock", "/org/maicord/Mock", "org.maicord.Mock", member};
 }
@@ -103,6 +111,12 @@ inline void take_log() noexcept {
 inline void clear_log() noexcept {
     take_log();
     g_line_count = 0;
+}
+
+// Only what the mock logged since the last take.
+inline void fresh_log() noexcept {
+    g_line_count = 0;
+    take_log();
 }
 
 inline const char* find_line(const char* prefix) noexcept {

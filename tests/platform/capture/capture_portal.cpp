@@ -47,13 +47,6 @@ i32 run_capture(bool cursor, u8 kinds, u32 stop_after_ms = 0) noexcept {
     return waited == WAIT_OBJECT_0 ? static_cast<i32>(g_outcome.ended) - 1 : -1;
 }
 
-bool bus_gate(const char* kind) noexcept {
-    const char* bus = environment_get("MAICORD_DBUS_TEST_BUS");
-    const char* address = environment_get("MAICORD_DBUS_TEST_ADDRESS");
-    const char* session = environment_get("DBUS_SESSION_BUS_ADDRESS");
-    return bus && address && session && text_equal(bus, kind) && text_equal(address, session);
-}
-
 void test_mock() noexcept {
     clear_log();
     set_mode("screencast-cancel", true);

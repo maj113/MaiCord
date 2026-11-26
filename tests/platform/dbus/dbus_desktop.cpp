@@ -952,13 +952,6 @@ int run_secondary(const char* key, const char* url) noexcept {
     }
 }
 
-bool bus_gate(const char* kind) noexcept {
-    const char* bus = environment_get("MAICORD_DBUS_TEST_BUS");
-    const char* address = environment_get("MAICORD_DBUS_TEST_ADDRESS");
-    const char* session = environment_get("DBUS_SESSION_BUS_ADDRESS");
-    return bus && address && session && text_equal(bus, kind) && text_equal(address, session);
-}
-
 } // namespace
 } // namespace maicord
 
