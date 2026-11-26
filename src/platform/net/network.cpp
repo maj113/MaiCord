@@ -46,6 +46,7 @@ void publish_addresses(NetworkResolver* resolver) noexcept {
             ++resolver->address_count;
         }
     }
+    network_interleave_families(resolver->addresses, resolver->address_count);
     if (resolver->results) {
         FreeAddrInfoExW(resolver->results);
         resolver->results = nullptr;
@@ -161,6 +162,13 @@ NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* c
         network_connection_close(connection);
         return failure(NetworkError::socket_create, native_error);
     }
+    // An address whose packets vanish (an IPv6 route that a VPN drops) fails in 3 s, as on Linux: a SYN, one more
+    // 1 s later, and WSAETIMEDOUT 2 s after that, where Windows waits 21 s by default. The owner then has the time of
+    // its budget to try the next address. A provider without the control keeps the default.
+    TCP_INITIAL_RTO_PARAMETERS initial_rto{1000, 1};
+    DWORD returned = 0;
+    WSAIoctl(socket_value, SIO_TCP_INITIAL_RTO, &initial_rto, sizeof(initial_rto), nullptr, 0, &returned, nullptr,
+             nullptr);
 
     const HANDLE associated =
         CreateIoCompletionPort(reinterpret_cast<HANDLE>(socket_value), loop->completion_port,
@@ -173,7 +181,6 @@ NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* c
 
     GUID identifier = WSAID_CONNECTEX;
     LPFN_CONNECTEX connect_ex = nullptr;
-    DWORD returned = 0;
     if (WSAIoctl(socket_value, SIO_GET_EXTENSION_FUNCTION_POINTER, &identifier, sizeof(identifier),
                  &connect_ex, sizeof(connect_ex), &returned, nullptr, nullptr) == SOCKET_ERROR ||
         !connect_ex) {

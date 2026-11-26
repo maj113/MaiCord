@@ -345,8 +345,28 @@ enum class NetworkResolverState : u8 {
     failed,
 };
 
-// The most addresses one lookup keeps (the first ones the system returns, in its order).
+// The most addresses one lookup keeps (the first ones the system returns).
 inline constexpr u32 kNetworkResolverMaximumAddresses = 16;
+
+// The order a lookup leaves its addresses in (RFC 8305, section 4): the families alternate from the first address's,
+// each in the system's order. Owners try the addresses in turn, so a family whose packets vanish (an IPv6 route that
+// a VPN drops) costs one connect attempt, not one for each of its addresses.
+inline void network_interleave_families(NetworkAddress* addresses, u32 count) noexcept {
+    NetworkAddress ordered[kNetworkResolverMaximumAddresses];
+    u32 next[2]{}; // the next address to take of the first address's family, and of the other family
+    for (u32 out = 0; out < count; ++out) {
+        for (u32 side = out & 1, tried = 0; tried < 2; ++tried, side ^= 1) {
+            while (next[side] < count && (addresses[next[side]].family == addresses[0].family) == (side != 0))
+                ++next[side];
+            if (next[side] < count) {
+                ordered[out] = addresses[next[side]++];
+                break;
+            }
+        }
+    }
+    for (u32 i = 0; i < count; ++i)
+        addresses[i] = ordered[i];
+}
 
 // The hostname and service strings passed to network_resolver_start must remain
 // valid until the resolve completion is removed from the NetworkLoop. Resolver

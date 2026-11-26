@@ -12,6 +12,7 @@
 #include <WinSock2.h>
 #include <WS2tcpip.h>
 #include <MSWSock.h>
+#include <mstcpip.h>
 #endif
 
 // <inaddr.h>
@@ -23,7 +24,9 @@
 #define AF_INET6 23
 #define TCP_NODELAY 0x0001
 #define IOC_WS2 0x08000000
+#define IOC_VENDOR 0x18000000
 #define _WSAIOR(x,y) (IOC_OUT|(x)|(y))
+#define _WSAIOW(x,y) (IOC_IN|(x)|(y))
 #define _WSAIORW(x,y) (IOC_INOUT|(x)|(y))
 #define SIO_GET_EXTENSION_FUNCTION_POINTER _WSAIORW(IOC_WS2,6)
 #define INADDR_LOOPBACK 0x7f000001
@@ -32,6 +35,9 @@
 #define IOC_IN 0x80000000
 #define IOC_INOUT (IOC_IN|IOC_OUT)
 #define _IOW(x,y,t) (IOC_IN|(((long)sizeof(t)&IOCPARM_MASK)<<16)|((x)<<8)|(y))
+
+// <mstcpip.h>
+#define SIO_TCP_INITIAL_RTO _WSAIOW(IOC_VENDOR,17)
 
 // <WinSock2.h>
 #define FIONBIO _IOW('f', 126, u_long)
@@ -181,6 +187,12 @@ typedef void(__stdcall* LPLOOKUPSERVICE_COMPLETION_ROUTINE)(DWORD dwError, DWORD
 // <MSWSock.h>
 typedef BOOL(__stdcall* LPFN_CONNECTEX)(SOCKET s, const struct sockaddr* name, int namelen, PVOID lpSendBuffer,
     DWORD dwSendDataLength, LPDWORD lpdwBytesSent, LPOVERLAPPED lpOverlapped);
+// <mstcpip.h>
+struct _TCP_INITIAL_RTO_PARAMETERS {
+    USHORT Rtt;
+    UCHAR MaxSynRetransmissions;
+};
+typedef _TCP_INITIAL_RTO_PARAMETERS TCP_INITIAL_RTO_PARAMETERS;
 MAICORD_SYS_TYPES_END
 
 // <WinSock2.h>

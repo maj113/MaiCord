@@ -9,7 +9,9 @@
 #include "maicord/platform/net/worker.hpp"
 #include "../../support/test_output.hpp"
 #include "../../support/udp_peer.hpp"
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include "maicord/sys/winsock.hpp"
+#else
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/process.hpp"
 #endif
@@ -256,6 +258,80 @@ void test_refused(NetworkLoop* loop) noexcept {
     network_connection_close(&connection);
     check(idle(loop), "a refused connect leaves nothing");
     check(!network_connection_connect(loop, &connection, NetworkAddress{}).ok(), "no address");
+}
+
+// An address whose packets vanish: nothing answers the SYNs, and the connect fails in 3 s (a SYN, one more 1 s later,
+// the timeout 2 s after that), within the poll's 5 s. The system defaults wait 21 s (Windows) and 127 s (Linux).
+void test_black_hole(NetworkLoop* loop) noexcept {
+#if defined(_WIN32)
+    // A listener with conditional acceptance answers a SYN only when the program accepts the connection, and this one
+    // never does.
+    constexpr int kConditionalAccept = 0x3002; // SO_CONDITIONAL_ACCEPT
+    const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    const BOOL conditional = TRUE;
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int address_bytes = sizeof(address);
+    const bool listening =
+        listener != INVALID_SOCKET &&
+        setsockopt(listener, SOL_SOCKET, kConditionalAccept, reinterpret_cast<const char*>(&conditional),
+                   sizeof(conditional)) == 0 &&
+        bind(listener, reinterpret_cast<const sockaddr*>(&address), address_bytes) == 0 &&
+        getsockname(listener, reinterpret_cast<sockaddr*>(&address), &address_bytes) == 0 && listen(listener, 1) == 0;
+    const u16 port = ntohs(address.sin_port);
+#else
+    // A full accept queue drops a SYN: a listener with a backlog of zero queues one connection (the filler's), then
+    // drops every SYN.
+    Socket listener;
+    SocketWatch watch;
+    NetworkConnection filler{};
+    NetworkCompletion filled{};
+    const SocketListenResult listened = socket_listen_loopback(&listener, 0, 0, 0);
+    const bool listening = listened.ok() && socket_watch_open(&watch) &&
+                           socket_watch_attach(&watch, &listener, kSocketAccept) &&
+                           network_connection_connect(loop, &filler, loopback(listened.port)).ok() &&
+                           next(loop, NetworkOperationKind::connect, &filled) && filled.succeeded &&
+                           wait_one(socket_watch_waitable(watch), kLimit) == WAIT_OBJECT_0;
+    const u16 port = listened.port;
+#endif
+    check(listening, "a listener that answers no SYN");
+    NetworkConnection connection{};
+    NetworkCompletion completion{};
+    check(listening && network_connection_connect(loop, &connection, loopback(port)).ok() &&
+              next(loop, NetworkOperationKind::connect, &completion) && !completion.succeeded &&
+              completion.native_error != 0 && connection.state == NetworkConnectionState::failed,
+          "a connect that nothing answers fails within the poll");
+    network_connection_close(&connection);
+#if defined(_WIN32)
+    if (listener != INVALID_SOCKET)
+        closesocket(listener);
+#else
+    network_connection_close(&filler);
+    socket_close(&listener);
+    socket_watch_close(&watch);
+#endif
+    check(idle(loop), "a connect that timed out leaves nothing");
+}
+
+// The addresses of a lookup alternate families from the first address's, each family in the system's order.
+void test_interleave() noexcept {
+    NetworkAddress addresses[5]{};
+    const u8 families[5]{6, 6, 6, 4, 4};
+    for (u8 i = 0; i < 5; ++i) {
+        addresses[i].family = families[i];
+        addresses[i].port = i;
+    }
+    network_interleave_families(addresses, 5);
+    const u16 expected[5]{0, 3, 1, 4, 2};
+    bool interleaved = true;
+    for (u32 i = 0; i < 5; ++i)
+        interleaved = interleaved && addresses[i].port == expected[i];
+    check(interleaved, "the families alternate and the longer one ends the list");
+    for (u8 i = 0; i < 3; ++i)
+        addresses[i].family = 4;
+    network_interleave_families(addresses, 3);
+    check(addresses[0].port == 0 && addresses[1].port == 3 && addresses[2].port == 1, "one family keeps its order");
 }
 
 // The peer of a connected datagram: a bound UDP socket with a watch, and the address a datagram came from.
@@ -751,12 +827,14 @@ MAICORD_TEST_ENTRY(maicord_network_loop_entry) {
     const i32 started = socket_startup();
     check(started == 0, "sockets start");
     test_addresses();
+    test_interleave();
     NetworkLoop loop{};
     check(network_loop_initialize(&loop).ok() && network_loop_ready(loop), "initialize the loop");
     test_signals(&loop);
     test_stream(&loop);
     test_cancelled_on_close(&loop);
     test_refused(&loop);
+    test_black_hole(&loop);
     test_datagrams(&loop);
     test_resolver(&loop);
     test_files(&loop);

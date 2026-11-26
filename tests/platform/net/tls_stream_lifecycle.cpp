@@ -24,24 +24,39 @@ bool all_equal(ConstSlice<u8> bytes, u8 value) noexcept {
 // A real listener accepts TCP but never answers ClientHello. This verifies
 // explicit-port resolution/connect and cancellation of a live Schannel read
 // without a test CA, certificate exceptions, credentials, or a server thread.
-bool local_connect_cancel() noexcept {
+// With `black_hole_first` the lookup answers first an address that answers no
+// SYN (a listener with conditional acceptance that accepts nothing), as an
+// IPv6 route that a VPN drops: its connect fails in 3 s and the stream goes on
+// to the next address within its 5 s.
+bool local_connect_cancel(bool black_hole_first) noexcept {
     static u8 encrypted[32 * 1024], token[256 * 1024], output[32 * 1024];
     static NetworkLoop loop{};
     static TlsStream transport{};
     if (!network_loop_initialize(&loop).ok())
         return false;
+    constexpr int kConditionalAccept = 0x3002; // SO_CONDITIONAL_ACCEPT
+    const BOOL conditional = TRUE;
     const SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    sockaddr_in address{};
+    const SOCKET black_hole = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in address{}, silent{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    silent = address;
     int address_bytes = sizeof(address);
+    int silent_bytes = sizeof(silent);
     bool ok = listener != INVALID_SOCKET &&
               bind(listener, reinterpret_cast<const sockaddr*>(&address), address_bytes) == 0 &&
               getsockname(listener, reinterpret_cast<sockaddr*>(&address), &address_bytes) == 0 &&
-              listen(listener, 1) == 0;
+              listen(listener, 1) == 0 && black_hole != INVALID_SOCKET &&
+              setsockopt(black_hole, SOL_SOCKET, kConditionalAccept, reinterpret_cast<const char*>(&conditional),
+                         sizeof(conditional)) == 0 &&
+              bind(black_hole, reinterpret_cast<const sockaddr*>(&silent), silent_bytes) == 0 &&
+              getsockname(black_hole, reinterpret_cast<sockaddr*>(&silent), &silent_bytes) == 0 &&
+              listen(black_hole, 1) == 0;
     ok = ok && tls_stream_initialize_endpoint(
                    &transport, L"127.0.0.1", ntohs(address.sin_port),
                    {{encrypted, sizeof(encrypted)}, {token, sizeof(token)}, {output, sizeof(output)}});
+    bool injected = false;
     if (ok) {
         ok = tls_stream_begin_connect(&transport, &loop).ok();
         const u64 deadline = GetTickCount64() + 5000;
@@ -53,11 +68,20 @@ bool local_connect_cancel() noexcept {
                 break;
             }
             const auto polled = network_loop_poll(&loop, static_cast<u32>(deadline - now));
-            ok = polled.state == NetworkPollState::completion &&
+            NetworkResolver& resolver = transport.resolver;
+            if (black_hole_first && !injected && polled.state == NetworkPollState::completion &&
+                polled.completion.kind == NetworkOperationKind::resolve && resolver.address_count == 1) {
+                // The fake lookup: the silent address, then the one the system answered.
+                resolver.addresses[1] = resolver.addresses[0];
+                ok = network_address_parse("127.0.0.1", ntohs(silent.sin_port), &resolver.addresses[0]);
+                resolver.address_count = 2;
+                injected = true;
+            }
+            ok = ok && polled.state == NetworkPollState::completion &&
                  tls_stream_handle_completion(&transport, &loop, polled.completion).ok();
         }
     }
-    ok = ok && transport.connection.state == NetworkConnectionState::connected &&
+    ok = ok && injected == black_hole_first && transport.connection.state == NetworkConnectionState::connected &&
          transport.connection.receive_pending && transport.outstanding_operations == 1;
     tls_stream_close(&transport);
     const u64 deadline = GetTickCount64() + 5000;
@@ -78,6 +102,8 @@ bool local_connect_cancel() noexcept {
          all_equal({token, sizeof(token)}, 0) && all_equal({output, sizeof(output)}, 0);
     if (listener != INVALID_SOCKET)
         closesocket(listener);
+    if (black_hole != INVALID_SOCKET)
+        closesocket(black_hole);
     if (tls_stream_drained(&transport))
         network_loop_release(&loop);
     return ok;
@@ -157,7 +183,8 @@ void test_tls_stream_lifecycle(void (*check)(bool, const char*) noexcept) noexce
     check(tls_stream_resume_read(&stream).error == TlsStreamError::tls,
         "TLS resumed completion refuses an unauthenticated tail instead of silently discarding ciphertext");
     tls_stream_close(&stream);
-    check(local_connect_cancel(),
+    check(local_connect_cancel(false),
           "TLS real nondefault-port connect and pending-handshake cancellation drain");
+    check(local_connect_cancel(true), "TLS connect goes on to the next address when the first answers no SYN");
 }
 } // namespace maicord

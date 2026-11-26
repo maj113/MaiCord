@@ -136,6 +136,7 @@ u32 pool_main(void*) noexcept {
             u32 count = 0;
             i32 error = 0;
             lookup(host, service, addresses, &count, &error);
+            network_interleave_families(addresses, count);
             Locked locked;
             Job* job = &g_pool.jobs[index];
             job->worker_done = true;

@@ -254,6 +254,7 @@ inline constexpr int kSolTcp = 6;
 inline constexpr int kSocketReuseAddress = 2;
 inline constexpr int kSocketReceiveBuffer = 8;
 inline constexpr int kTcpNoDelay = 1;
+inline constexpr int kTcpSynCount = 7;
 inline constexpr int kMessageTruncate = 0x20;
 inline constexpr int kMessageNoSignal = 0x4000;
 inline constexpr int kSocketAddressStorageBytes = 128;

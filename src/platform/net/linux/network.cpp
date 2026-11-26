@@ -480,6 +480,11 @@ NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* c
         network_connection_close(connection);
         return failure(NetworkError::socket_create, native_error);
     }
+    // An address whose packets vanish (an IPv6 route that a VPN drops) fails in 3 s, as on Windows: a SYN, one more
+    // 1 s later, and ETIMEDOUT 2 s after that, where the default of six more SYNs waits 127 s. The owner then has the
+    // time of its budget to try the next address.
+    const int syn_count = 1;
+    sys_setsockopt(fd, kSolTcp, kTcpSynCount, &syn_count, sizeof(syn_count));
     // The request reads the address when it is submitted, so it lives in the connection. A connect is submitted at
     // once, as a Windows one starts: a peer may accept it before the loop is polled. Other requests wait for the poll.
     copy_bytes(connection->connect_address, &target, address_bytes);
