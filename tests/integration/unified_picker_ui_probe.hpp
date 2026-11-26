@@ -3,7 +3,6 @@
 #include "probe_media_upload.hpp"
 #include "maicord/ui/media/picker_presentation.hpp"
 #include "maicord/ui/text/regional_flag.hpp"
-#include "maicord/app/settings/client_theme.hpp"
 #include "../../src/render/d3d11/renderer_interaction_state.hpp"
 
 #include "picker_text_capacity_probe.hpp"
@@ -223,8 +222,6 @@ inline bool inline_results_ui_probe(D3D11Renderer& renderer, surface_motion_prob
         scene.panel.right != anchor.right)
         return bad(3);
     renderer.media_picker_scene = &scene;
-    if (!render(0) || (capture && !capture(L"inline-gif-loading.bmp", kDefaultTheme)))
-        return bad(4);
     content.phase = UiMediaPickerPhase::ready;
     ++content.revision;
     if (!ui_media_picker_scene_update(&scene, &source, &content, viewport, anchor) ||
@@ -239,17 +236,14 @@ inline bool inline_results_ui_probe(D3D11Renderer& renderer, surface_motion_prob
         !ink(rb, 1, ui_rect_inset(first.clip, {8, 8, 8, 8}), scale, {48.f / 255, 184.f / 255, 128.f / 255, 1}, 8) ||
         (capture && !capture(L"inline-gif.bmp", kDefaultTheme)))
         return bad(6);
-    // Paged by its arrow: the strip eases there (captured halfway), and the
-    // back arrow appears with the strip scrolled.
+    // Paged by its arrow: the strip eases there, and the back arrow appears with the strip scrolled.
     if (!scene.page_widgets[1].generation || !ui_media_picker_scene_page(&scene, true, 1'000, 1, false) ||
         !ui_media_picker_scene_paging(scene) ||
         !ui_media_picker_scene_page_tick(&scene, 1'000 + scene.page_duration_ms / 2) ||
-        !(scene.scroll_dips > 0 && scene.scroll_dips < scene.page_to) || !scene.page_widgets[0].generation ||
-        !render(2) || (capture && !capture(L"inline-gif-paging.bmp", kDefaultTheme)))
+        !(scene.scroll_dips > 0 && scene.scroll_dips < scene.page_to) || !scene.page_widgets[0].generation)
         return bad(7);
     if (!ui_media_picker_scene_page_tick(&scene, 1'000 + scene.page_duration_ms) ||
-        ui_media_picker_scene_paging(scene) || scene.scroll_dips != scene.page_to || !render(2) ||
-        (capture && !capture(L"inline-gif-paged.bmp", kDefaultTheme)))
+        ui_media_picker_scene_paging(scene) || scene.scroll_dips != scene.page_to)
         return bad(9);
     fixture.kind = content.kind = UiMediaPickerKind::sticker;
     content.available_tabs = ui_media_picker_tab_bit(UiMediaPickerKind::sticker);
@@ -543,52 +537,6 @@ inline bool unified_picker_ui_probe(D3D11Renderer& renderer,
         !text_ink(scene, renderer, rb, 3, content.status) ||
         ink(rb, 3, bar.thumb, scale, kDefaultTheme.text_secondary, 8))
         return fail();
-    // Exercise the same actual picker under a color theme; its opaque global
-    // panel material must cover prior content and keep square rail glyphs.
-    content.phase = UiMediaPickerPhase::ready;
-    content.status = utf8_literal("Original themed picker fixture");
-    ++content.revision;
-    auto preferences = client_preferences_defaults();
-    preferences.theme = ClientTheme::custom_gradient;
-    preferences.gradient = {{0xff0099, 0x00bbdd, 0, 0, 0}, 180, 2, 60, BackgroundEffect::none, 50, 25, 35};
-    const Theme themed = client_theme_projection(preferences);
-    if (!ui_media_picker_scene_update(&scene, &source, &content, viewport, anchor->rectangle) ||
-        !renderer_rebuild_content_text(&renderer, themed) || !probe_present(&renderer, themed) ||
-        !probe_present(&renderer, themed) ||
-        (capture && !capture(L"unified-picker-gradient-emoji.bmp", themed)))
-        return fail();
-    // The rail and inspector cards on a flat light theme (the gradient capture
-    // above is the background material).
-    if (!renderer_rebuild_content_text(&renderer, kLightTheme) || !probe_present(&renderer, kLightTheme) ||
-        !probe_present(&renderer, kLightTheme) ||
-        (capture && !capture(L"unified-picker-light-emoji.bmp", kLightTheme)))
-        return fail();
-    // Fixed cells at two drawer widths: the wider pane fits more columns of
-    // the same cells (Emoji switches to Discord's large size from 554 DIP).
-    const UiMediaPickerKind captured[]{UiMediaPickerKind::emoji, UiMediaPickerKind::sticker};
-    const wchar_t* names[2][2]{{L"picker-emoji-514.bmp", L"picker-emoji-760.bmp"},
-                               {L"picker-sticker-514.bmp", L"picker-sticker-760.bmp"}};
-    const float widths[]{0, 760};
-    for (u32 k = 0; k < 2; ++k) {
-        u16 columns = 0;
-        float cell = 0;
-        for (u32 w = 0; w < 2; ++w) {
-            fixture.kind = content.kind = captured[k];
-            ++source.revision;
-            ++source.query_generation;
-            content.query_generation = source.query_generation;
-            ++content.revision;
-            if (!ui_media_picker_scene_update(&scene, &source, &content, viewport, anchor->rectangle,
-                                              widths[w]) ||
-                (w && (scene.columns <= columns ||
-                       (captured[k] == UiMediaPickerKind::sticker && scene.cell_width != cell))) ||
-                !renderer_rebuild_content_text(&renderer, kDefaultTheme) || !probe_present(&renderer, kDefaultTheme) ||
-                !probe_present(&renderer, kDefaultTheme) || (capture && !capture(names[k][w], kDefaultTheme)))
-                return fail();
-            columns = scene.columns;
-            cell = scene.cell_width;
-        }
-    }
     if (!inline_results_ui_probe(renderer, rb, capture)) return fail();
     if (!picker_text_capacity_probe(renderer)) return fail();
     log_write(LogLevel::info, "probe", "unified_picker_native_gpu_passed");

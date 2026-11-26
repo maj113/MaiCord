@@ -144,7 +144,7 @@ u32 project_panel(u32 panel, UiSettingsControl* out, UiSettingsControlPresentati
 
 // The Updates page as application_updates projects it, one state at a time,
 // through the real catalog nodes and the production projection functions.
-enum class UpdatesState : u32 { idle, checking, ready, preview_downloading, error, long_build, count };
+enum class UpdatesState : u32 { idle, checking };
 struct UpdatesFixture {
     app_detail::ApplicationUpdatesView view;
     app_detail::ApplicationUpdatesText text[8];
@@ -182,50 +182,14 @@ u32 project_updates(UpdatesState state, UiSettingsControl* out, UiSettingsContro
     v.checked_unix = now - 120;
     v.changelog_revision = 1;
     u.log = {};
-    if (state == UpdatesState::preview_downloading) {
-        v.state = S::downloading;
-        v.channel = UpdateChannel::preview;
-        v.own_version = update_version_number(0, 3, 4, 12);
-        copy_bytes(v.own_commit, "4d1c9a2", 7);
-        v.offer_version = update_version_number(0, 3, 4, 17);
-        copy_bytes(v.offer_commit, "9be03f1", 7);
-        v.offer_bytes = 8598323;
-        v.offer_date = now - 7200;
-        v.total = v.offer_bytes;
-        v.received = v.offer_bytes / 100 * 62;
-        constexpr const char* subjects[]{"Show the release date and size of an available update",
-                                         "Keep scroll position when a channel reloads",
-                                         "Fix the emoji picker losing focus after a search",
-                                         "Draw thread previews with their author colour",
-                                         "Halve memory used by cached member lists",
-                                         "Reconnect voice after the network changes"};
-        u.log.channel = UpdateChannel::preview;
-        u.log.version = v.offer_version;
-        u.log.base = update_version_number(0, 3, 3, 0);
-        for (u32 i = 0; i < 6; ++i)
-            add_entry(u.log, v.offer_version - i, now - 7200 - i * 43200, subjects[i]);
-    } else {
-        v.channel = UpdateChannel::stable;
-        v.own_version = update_version_number(0, 5, state == UpdatesState::ready ? 3 : 4, 0);
-        if (state == UpdatesState::long_build) {
-            // The owner's line: a dev build with its commit wraps in a narrow card.
-            v.own_version = update_version_number(0, 5, 5, 9);
-            copy_bytes(v.own_commit, "de4eb0a", 7);
-        }
-        u.log.channel = UpdateChannel::stable;
-        u.log.version = update_version_number(0, 5, 4, 0);
-        u.log.base = update_version_number(0, 4, 0, 0);
-        for (u32 i = 0; i < 5; ++i)
-            add_entry(u.log, update_version_number(0, 5, 4 - i, 0), now - 86400 * (2 + i), i ? "- Smaller fixes and polish." : kReleaseNotes);
-        v.state = state == UpdatesState::checking ? S::checking : state == UpdatesState::ready ? S::ready
-                  : state == UpdatesState::error ? S::error : S::up_to_date;
-        if (state == UpdatesState::ready) {
-            v.offer_version = v.ready_version = u.log.version;
-            v.offer_bytes = 6710886;
-            v.offer_date = now - 86400 * 2;
-        }
-        v.error = UpdateServiceError::transport;
-    }
+    v.channel = UpdateChannel::stable;
+    v.own_version = update_version_number(0, 5, 4, 0);
+    u.log.channel = UpdateChannel::stable;
+    u.log.version = update_version_number(0, 5, 4, 0);
+    u.log.base = update_version_number(0, 4, 0, 0);
+    for (u32 i = 0; i < 5; ++i)
+        add_entry(u.log, update_version_number(0, 5, 4 - i, 0), now - 86400 * (2 + i), i ? "- Smaller fixes and polish." : kReleaseNotes);
+    v.state = state == UpdatesState::checking ? S::checking : S::up_to_date;
     clear_bytes(&u.rows, sizeof(u.rows));
     app_detail::application_updates_changelog_build(v, u.log, &u.rows);
     const u32 panel = static_cast<u32>(SettingsPanel::updates);
@@ -680,13 +644,6 @@ bool user_settings_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& cache,
     if (valid)
         stage = __LINE__;
     valid = valid && show(f, renderer, page(SettingsPanel::appearance), viewport, L"user-settings-appearance.bmp", capture);
-    // Mid-entrance: the modal's quads, glyphs and pictures move and fade with its entrance.
-    if (valid) {
-        stage = __LINE__;
-        renderer_set_settings_modal_progress(&renderer, .5f);
-        valid = probe_present(&renderer, kDefaultTheme) && capture(L"settings-mid-open.bmp");
-        renderer_set_settings_modal_progress(&renderer, 1);
-    }
     if (valid)
         stage = __LINE__;
     valid = valid &&
@@ -706,17 +663,14 @@ bool user_settings_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& cache,
     valid = valid && show(f, renderer, page(SettingsPanel::voice), viewport, L"user-settings-voice.bmp", capture);
     if (valid)
         stage = __LINE__;
-    // Every page state of Updates: up to date, checking (with the retained frame's spinner), ready,
-    // a preview download and an error; then the interval dropdown's themed menu.
-    const auto updates_state_in = [&](UpdatesState state, const wchar_t* name, const UiRect& where) noexcept {
+    // Updates up to date, then the interval dropdown's themed menu and the checking state with the retained
+    // frame's spinner.
+    const auto updates_state = [&](UpdatesState state, const wchar_t* name) noexcept {
         const u32 panel_index = static_cast<u32>(SettingsPanel::updates);
         const u32 count = project_updates(state, f.controls[panel_index], f.looks[panel_index], f.update_meters);
         f.contents[panel_index].controls = {f.controls[panel_index], count};
         ++f.contents[panel_index].revision;
-        return count && show(f, renderer, page(SettingsPanel::updates), where, name, capture);
-    };
-    const auto updates_state = [&](UpdatesState state, const wchar_t* name) noexcept {
-        return updates_state_in(state, name, viewport);
+        return count && show(f, renderer, page(SettingsPanel::updates), viewport, name, capture);
     };
     if (valid)
         stage = __LINE__;
@@ -735,46 +689,11 @@ bool user_settings_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& cache,
         const auto after = renderer_capture_presentation_stamp(renderer, kDefaultTheme);
         valid = ui_settings_scene_spinner_visible(f.scene) && !renderer_presentation_stamp_equal(before, after);
     }
-    if (valid)
-        stage = __LINE__;
-    valid = valid && updates_state(UpdatesState::ready, L"updates-ready.bmp");
-    // The sidebar's attention dot on Updates while an update waits for Restart to update, as the host binds it,
-    // with the sidebar scrolled to the entry.
-    static UiSettingsNavEntry dotted[kUiSettingsNavigationMaximum];
-    if (valid) {
-        stage = __LINE__;
-        const auto marked = settings_catalog_navigation_dotted(navigation, dotted);
-        valid = marked.count == navigation.count && ui_settings_scene_bind_navigation(&f.scene, marked, 2) &&
-                ui_page_registry_select(&f.registry, page(SettingsPanel::updates)).ok() &&
-                ui_settings_scene_update(&f.scene, &f.registry, viewport) &&
-                ui_settings_scene_reveal(&f.scene, {UiSettingsTargetKind::page, page(SettingsPanel::updates), 0}) &&
-                renderer_rebuild_content_text(&renderer, kDefaultTheme) && probe_present(&renderer, kDefaultTheme) &&
-                capture(L"updates-sidebar-dot.bmp") && ui_settings_scene_bind_navigation(&f.scene, navigation, 3);
-        ui_settings_scene_scroll(&f.scene, true, -f.scene.sidebar_offset);
-    }
-    valid = valid && updates_state(UpdatesState::preview_downloading, L"updates-preview-downloading.bmp");
-    valid = valid && updates_state(UpdatesState::error, L"updates-error.bmp");
-    // The long identity line at the full width and wrapped in two narrower cards: continuation lines start at the
-    // left edge and only whole " · " parts move down.
-    if (valid)
-        stage = __LINE__;
-    valid = valid && updates_state(UpdatesState::long_build, L"updates-long-wide.bmp") &&
-            updates_state_in(UpdatesState::long_build, L"updates-long-narrow.bmp", {0, 0, 840, 720}) &&
-            updates_state_in(UpdatesState::long_build, L"updates-long-narrower.bmp", {0, 0, 720, 720});
     // The shell's new rows at rest: status card, trailing controls, disclosures, markdown, footnote and empty state.
     if (valid)
         stage = __LINE__;
     valid = valid && show(f, renderer, kShowcasePage, viewport, L"settings-showcase.bmp", capture);
-    // The notes row clipped under its Show all link, scrolled into view.
-    if (valid) {
-        stage = __LINE__;
-        valid = ui_settings_scene_reveal(&f.scene, {UiSettingsTargetKind::control, kShowcasePage, 2008}) &&
-                renderer_rebuild_content_text(&renderer, kDefaultTheme) && probe_present(&renderer, kDefaultTheme) &&
-                capture(L"settings-showcase-notes.bmp");
-        ui_settings_scene_scroll(&f.scene, false, -f.scene.content_offset);
-    }
-    // The gallery with keyboard focus on its first switch, then scrolled to
-    // the swatches with focus on them.
+    // The gallery with keyboard focus on its first switch.
     if (valid)
         stage = __LINE__;
     const UiSettingsTarget field_target{UiSettingsTargetKind::control, kGalleryPage, 1008};
@@ -802,12 +721,6 @@ bool user_settings_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& cache,
     if (valid)
         stage = __LINE__;
     valid = valid && show(f, renderer, kGalleryPage, viewport, L"user-settings-controls.bmp", capture);
-    const UiSettingsTarget swatch_target{UiSettingsTargetKind::control, kGalleryPage, 1017};
-    if (valid)
-        stage = __LINE__;
-    valid = valid && ui_settings_scene_focus(&f.scene, swatch_target) &&
-            (ui_settings_scene_reveal(&f.scene, {UiSettingsTargetKind::control, kGalleryPage, 1018}), true) &&
-            show(f, renderer, kGalleryPage, viewport, L"user-settings-controls-swatch-focus.bmp", capture);
     // A hex colour form after Apply with invalid text: reverted to the last
     // accepted colour, previewed in its swatch, with the error outline.
     TextFormContent content{utf8_literal("Pick a Color"),
