@@ -33,8 +33,8 @@ bool readable(const ChatStateStore& state, const ChannelRecord& channel) noexcep
 }
 const MessageSceneRowWidget* message_row(const UnreadContextSource& source, const MessageRecord& record) noexcept {
     const auto* scene = source.message_scene;
-    if (!source.messages || !scene || !scene->active || !scene->timeline || scene->timeline->store != source.messages ||
-        scene->source_count != source.messages->count || !scene->rows.data || scene->count > scene->rows.count) return nullptr;
+    if (!source.messages || !scene || !scene->active || scene->timeline->store != source.messages ||
+        scene->source_count != source.messages->count) return nullptr;
     for (u32 i = 0; i < scene->count; ++i) {
         const auto& row = scene->rows[i];
         const auto* resolved = message_store_resolve(*source.messages, row.message);

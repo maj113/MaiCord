@@ -416,7 +416,7 @@ static bool set_hover(MessageActionBar* bar, float x, float y) noexcept {
 MessageActionBarPointerResult message_action_bar_track_pointer(
     MessageActionBar* bar, MessageScene* scene, float x, float y, const ReactionPreferenceStore* preferences,
     MessageActionBarPolicy policy, void* policy_context) noexcept {
-    if (!scene->active || !scene->timeline || !scene->timeline->store) {
+    if (!scene->active) {
         return MessageActionBarPointerResult{{}, 0, MessageActionBarError::invalid_input, false};
     }
     const UiWidgetHandle prior = scene->widgets.hovered;

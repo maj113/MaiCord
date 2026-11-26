@@ -84,11 +84,10 @@ bool paint_stream_push_clip(PaintStream* stream, float left, float top, float ri
     return paint_stream_push_clip(stream, UiRect{left, top, right, bottom});
 }
 
+// Every pop follows a push_clip on the same stream, which reads it.
 bool paint_stream_pop_clip(PaintStream* stream) noexcept {
-    if (!stream || stream->clip_depth <= 1) {
-        if (stream) {
-            ++stream->rejected;
-        }
+    if (stream->clip_depth <= 1) {
+        ++stream->rejected;
         return false;
     }
     --stream->clip_depth;

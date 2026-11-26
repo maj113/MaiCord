@@ -110,6 +110,9 @@ void cursor_tests() noexcept {
     check(reset(), "content cursor: fixture resets");
     g_app.window = win32_window(CreateWindowExW(0, L"STATIC", L"cursor fixture", WS_POPUP, 0, 0, 800, 600, nullptr,
                                    nullptr, nullptr, nullptr));
+    // An active scene has its timeline and store, as message_scene_update requires.
+    g_app.message_view.timeline.store = &g_app.message_view.store;
+    g_app.message_scene.timeline = &g_app.message_view.timeline;
     g_app.message_scene.active = true;
     g_app.message_scene.viewport = {0, 0, 800, 600};
     save_button = {100, 100, 130, 130};

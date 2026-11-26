@@ -38,7 +38,7 @@ bool message_author_layout(const MessageScene& scene, const MessageTextCommand& 
                            UiTextMeasureCache* cache, const Theme& theme,
                            MessageAuthorLayout* out,
                            const GuildMemberStore* members) noexcept {
-    if (!out || command.measurement_kind != MessageTextMeasurementKind::none || !command.styles.count ||
+    if (command.measurement_kind != MessageTextMeasurementKind::none || !command.styles.count ||
         command.measurement_slot != 0 || !scene.timeline || !scene.timeline->store ||
         command.owner.manager != &scene.widgets)
         return false;
@@ -295,8 +295,7 @@ MessageProfileHit message_author_hit_test(const MessageScene& scene,
                                           const UserStore& users,
                                           UiTextMeasureCache* cache, const Theme& theme,
                                           float x, float y) noexcept {
-    if (!scene.active || !scene.timeline || !scene.timeline->store ||
-        !ui_rect_contains(scene.viewport, x, y)) return {};
+    if (!scene.active || !ui_rect_contains(scene.viewport, x, y)) return {};
     for (u32 i = 0; i < scene.count; ++i) {
         const auto& row = scene.rows[i];
         if (row.grouped || scene.display.compact) continue;
@@ -329,7 +328,7 @@ MessageGuildTagHit message_author_guild_tag_hit_test(const MessageScene& scene, 
                                                      const ChatStateStore& state, const UserStore& users,
                                                      UiTextMeasureCache* cache, const Theme& theme, float x,
                                                      float y) noexcept {
-    if (!scene.active || !scene.timeline || !scene.timeline->store || !ui_rect_contains(scene.viewport, x, y))
+    if (!scene.active || !ui_rect_contains(scene.viewport, x, y))
         return {};
     for (u32 i = 0; i < text.command_count; ++i) {
         const auto& command = text.commands[i];
@@ -350,7 +349,7 @@ MessageAppCheckHit message_author_app_check_hit_test(const MessageScene& scene, 
                                                      const ChatStateStore& state, const UserStore& users,
                                                      UiTextMeasureCache* cache, const Theme& theme, float x,
                                                      float y) noexcept {
-    if (!scene.active || !scene.timeline || !scene.timeline->store || !ui_rect_contains(scene.viewport, x, y))
+    if (!scene.active || !ui_rect_contains(scene.viewport, x, y))
         return {};
     for (u32 i = 0; i < text.command_count; ++i) {
         const auto& command = text.commands[i];
@@ -371,7 +370,7 @@ MessagePluginSlotHit message_author_plugin_hit_test(const MessageScene& scene, c
                                                     const ChatStateStore& state, const UserStore& users,
                                                     UiTextMeasureCache* cache, const Theme& theme, float x,
                                                     float y) noexcept {
-    if (!ui_plugin_slot_surface_active(kUiPluginSlotMessageAccessory) || !scene.active || !scene.timeline || !scene.timeline->store ||
+    if (!ui_plugin_slot_surface_active(kUiPluginSlotMessageAccessory) || !scene.active ||
         !ui_rect_contains(scene.viewport, x, y)) return {};
     for (u32 i = 0; i < text.command_count; ++i) {
         const auto& command = text.commands[i];

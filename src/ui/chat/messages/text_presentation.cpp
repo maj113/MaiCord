@@ -280,7 +280,7 @@ MessageTextPresentationResult message_text_presentation_build(
     const UserStore* users, const NavigationView& navigation, const Theme& theme,
     u64 now_unix_seconds) noexcept {
     clear_failure_context(presentation);
-    if (!scene.active || !scene.timeline || !scene.timeline->store || scene.count > scene.rows.count ||
+    if (!scene.active || scene.count > scene.rows.count ||
         !ui_rect_has_area(scene.viewport) || navigation.channel_count > navigation.channel_capacity) {
         reject_atomically(presentation, MessageTextPresentationError::invalid_input);
         return result(*presentation, presentation->last_error);

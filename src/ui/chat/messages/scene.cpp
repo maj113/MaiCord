@@ -1106,8 +1106,7 @@ MessageSceneHit message_scene_hit_test(const MessageScene& scene, float x, float
 }
 
 MessageReplyHit message_scene_reply_hit_test(const MessageScene& scene, float x, float y) noexcept {
-    if (!scene.active || !scene.timeline || !scene.timeline->store || !scene.timeline->rich_store ||
-        !ui_rect_contains(scene.viewport, x, y))
+    if (!scene.active || !scene.timeline->rich_store || !ui_rect_contains(scene.viewport, x, y))
         return {};
     const auto hit = message_scene_hit_test(scene, x, y);
     const auto* row = hit.message_id ? message_scene_find_row(scene, hit.source_index) : nullptr;

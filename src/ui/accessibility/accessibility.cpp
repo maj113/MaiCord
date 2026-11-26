@@ -361,7 +361,7 @@ u16 ui_access_default_actions(UiAccessRole role) noexcept {
 
 bool ui_access_tree_initialize(UiAccessTree* tree, Slice<UiAccessNode> nodes, Slice<char> text,
                                Slice<u32> slot_map, Slice<u32> key_index) noexcept {
-    if (!tree || !nodes.data || nodes.count < 2 || !text.data || !key_index.data ||
+    if (!nodes.data || nodes.count < 2 || !text.data || !key_index.data ||
         key_index.count < nodes.count * 2 || (key_index.count & (key_index.count - 1)) != 0)
         return false;
     reset_value<UiAccessTree>(tree);
@@ -375,7 +375,7 @@ bool ui_access_tree_initialize(UiAccessTree* tree, Slice<UiAccessNode> nodes, Sl
 }
 
 bool ui_access_tree_reset(UiAccessTree* tree, Utf8View window_name, UiRect bounds) noexcept {
-    if (!tree || !tree->nodes.data)
+    if (!tree->nodes.data)
         return false;
     tree->count = 0;
     tree->text_used = 0;
@@ -393,9 +393,9 @@ bool ui_access_tree_reset(UiAccessTree* tree, Utf8View window_name, UiRect bound
 }
 
 u32 ui_access_add(UiAccessTree* tree, u32 parent, const UiAccessNodeDesc& description) noexcept {
-    if (!tree || tree->count >= tree->nodes.count || (tree->count != 0 && parent >= tree->count) ||
+    if (tree->count >= tree->nodes.count || (tree->count != 0 && parent >= tree->count) ||
         (tree->count == 0 && parent != kUiAccessNone)) {
-        if (tree && tree->count >= tree->nodes.count)
+        if (tree->count >= tree->nodes.count)
             tree->exhausted |= ui_access_exhausted_nodes;
         return kUiAccessNone;
     }
@@ -439,7 +439,7 @@ u32 ui_access_add(UiAccessTree* tree, u32 parent, const UiAccessNodeDesc& descri
 }
 
 bool ui_access_set_name(UiAccessTree* tree, u32 node, const Utf8View& name) noexcept {
-    if (!tree || node >= tree->count)
+    if (node >= tree->count)
         return false;
     u32 offset = 0, bytes = 0;
     const bool complete = write_field(tree, name, kUiAccessNameMaximumBytes, &offset, &bytes);
@@ -450,7 +450,7 @@ bool ui_access_set_name(UiAccessTree* tree, u32 node, const Utf8View& name) noex
 }
 
 bool ui_access_set_value(UiAccessTree* tree, u32 node, Utf8View value) noexcept {
-    if (!tree || node >= tree->count)
+    if (node >= tree->count)
         return false;
     u32 offset = 0, bytes = 0;
     const bool complete = write_raw(tree, value, kUiAccessValueMaximumBytes, &offset, &bytes);
@@ -460,7 +460,7 @@ bool ui_access_set_value(UiAccessTree* tree, u32 node, Utf8View value) noexcept 
 }
 
 bool ui_access_set_help(UiAccessTree* tree, u32 node, Utf8View help) noexcept {
-    if (!tree || node >= tree->count)
+    if (node >= tree->count)
         return false;
     u32 offset = 0, bytes = 0;
     const bool complete = write_field(tree, help, kUiAccessNameMaximumBytes, &offset, &bytes);
@@ -471,7 +471,7 @@ bool ui_access_set_help(UiAccessTree* tree, u32 node, Utf8View help) noexcept {
 
 u32 ui_access_add_widgets(UiAccessTree* tree, u32 parent, const UiWidgetManager& manager,
                           const UiAccessScope& scope) noexcept {
-    if (!tree || parent >= tree->count || tree->finished || !manager.storage.data || manager.count == 0)
+    if (parent >= tree->count || tree->finished || !manager.storage.data || manager.count == 0)
         return kUiAccessNone;
     if (tree->owner_count >= kUiAccessOwnerMaximum || tree->slot_used + manager.count > tree->slot_map.count) {
         if (tree->slot_used + manager.count > tree->slot_map.count)
@@ -505,7 +505,7 @@ u32 ui_access_widget_node(const UiAccessTree& tree, UiWidgetReference widget) no
 
 bool ui_access_attribute_text(UiAccessTree* tree, UiWidgetReference owner, const Utf8View& text,
                               const UiRect& rectangle) noexcept {
-    if (!tree || !text.bytes)
+    if (!text.bytes)
         return false;
     const u32 node = ui_access_widget_node(*tree, owner);
     if (node == kUiAccessNone)
@@ -548,14 +548,13 @@ bool ui_access_attribute_text(UiAccessTree* tree, UiWidgetReference owner, const
 }
 
 bool ui_access_text_consumer(void* context, const UiTextCommand& command, u32) noexcept {
-    auto* tree = static_cast<UiAccessTree*>(context);
-    if (tree && command.owner.manager)
-        ui_access_attribute_text(tree, command.owner, command.text, command.rectangle);
+    if (command.owner.manager)
+        ui_access_attribute_text(static_cast<UiAccessTree*>(context), command.owner, command.text, command.rectangle);
     return true;
 }
 
 bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
-    if (!tree || tree->count == 0 || tree->finished)
+    if (tree->count == 0 || tree->finished)
         return false;
     const u32 count = tree->count;
     auto* nodes = tree->nodes.data;

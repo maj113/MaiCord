@@ -167,7 +167,7 @@ MessageInteractionHit message_interaction_hit_test(const MessageScene& scene,
                                                    const MessageTextPresentation& text, const UserStore& users,
                                                    UiTextMeasureCache* cache, const Theme& theme, float x,
                                                    float y) noexcept {
-    if (!scene.active || !scene.timeline || !scene.timeline->store || !ui_rect_contains(scene.viewport, x, y))
+    if (!scene.active || !ui_rect_contains(scene.viewport, x, y))
         return {};
     for (u32 i = 0; i < text.command_count; ++i) {
         const auto& command = text.commands[i];
@@ -216,8 +216,7 @@ bool message_interaction_command_anchor(const MessageScene& scene, const Message
 MessageInteractionHit message_reply_author_hit_test(const MessageScene& scene,
                                                     const MessageTextPresentation& text,
                                                     UiTextMeasureCache* cache, float x, float y) noexcept {
-    if (!scene.active || !scene.timeline || !scene.timeline->store || !scene.timeline->rich_store ||
-        !ui_rect_contains(scene.viewport, x, y))
+    if (!scene.active || !scene.timeline->rich_store || !ui_rect_contains(scene.viewport, x, y))
         return {};
     for (u32 i = 0; i < text.command_count; ++i) {
         const auto& command = text.commands[i];
