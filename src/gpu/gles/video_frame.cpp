@@ -13,9 +13,7 @@ namespace maicord {
 GpuStatus video_frame_gpu_present(VideoFrameGpu* gpu, GpuDevice* device, GpuContext1* context,
                                   const GpuVideoFrame& frame, GpuUav* destination, u32 x, u32 y, u32 step) noexcept {
     // The planes are the decoder's: a luma plane (the frame's texture) and a chroma plane of half its extent.
-    if (!frame.texture || !frame.luma || !frame.chroma || !destination ||
-        !destination->texture || frame.rotation > 3 || frame.width == 0 || frame.height == 0 || step == 0 ||
-        step > kGpuVideoReductionMaximum)
+    if (!frame.luma || !frame.chroma || frame.rotation > 3)
         return kGpuInvalidArgument;
     const u32 width = gpu_video_frame_reduced(frame.width, step);
     const u32 height = gpu_video_frame_reduced(frame.height, step);
@@ -31,10 +29,6 @@ GpuStatus video_frame_gpu_present(VideoFrameGpu* gpu, GpuDevice* device, GpuCont
           (luma->format == GpuFormat::r16 && chroma->format == GpuFormat::rg16)) ||
         chroma->width != luma->width / 2 || chroma->height != luma->height / 2 ||
         !gpu_video_frame_geometry_valid(frame, luma->width, luma->height))
-        return kGpuInvalidArgument;
-    const GpuTexture* target = destination->texture;
-    if (target->format != GpuFormat::rgba8 || x > target->width || output_width > target->width - x ||
-        y > target->height || output_height > target->height - y)
         return kGpuInvalidArgument;
     GpuStatus status = video_frame_resources(gpu, device);
     if (!gpu_ok(status))

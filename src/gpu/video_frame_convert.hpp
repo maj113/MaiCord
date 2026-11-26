@@ -7,7 +7,7 @@
 #include "maicord/media/video/yuv_convert_common.hpp"
 
 // The part of video_frame_gpu_present that Direct3D 11 and OpenGL ES share: the constants of video_frame.hlsl and
-// its compute pass. Each backend validates the frame and the destination first.
+// its compute pass. Each backend validates the frame first.
 
 namespace maicord {
 

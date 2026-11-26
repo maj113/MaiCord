@@ -16,9 +16,11 @@ struct VideoFrameGpu {
     u32 frames;
 };
 
-// step > 1 box-averages step x step source pixels into each destination
-// pixel (gpu_video_frame_reduction); the destination then holds the reduced,
-// rotated extent gpu_video_frame_output_width/height(frame, step).
+// The caller passes a frame with its texture and a step from 1 to
+// kGpuVideoReductionMaximum; a step above 1 box-averages step x step source
+// pixels into each destination pixel (gpu_video_frame_reduction). The
+// destination, a UAV of a whole rgba8 texture, holds the reduced, rotated
+// extent gpu_video_frame_output_width/height(frame, step) at (x, y).
 GpuStatus video_frame_gpu_present(VideoFrameGpu* gpu, GpuDevice* device,
     GpuContext1* context, const GpuVideoFrame& frame,
     GpuUav* destination, u32 x, u32 y, u32 step = 1) noexcept;
