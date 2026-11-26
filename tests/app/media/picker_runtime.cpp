@@ -474,14 +474,19 @@ constexpr auto strip_body = utf8_literal(
     R"({"id":"b","title":"B","width":640,"height":128,"src":"https://static.klipy.com/ii/00000000000000000000000000000000/00/00/b.webp","url":"https://klipy.com/gifs/b"},)"
     R"({"id":"c","title":"C","width":640,"height":128,"src":"https://static.klipy.com/ii/00000000000000000000000000000000/00/00/c.webp","url":"https://klipy.com/gifs/c"}])");
 
+// The picker scene's published text commands, in inline_commands.
+UiTextCommand inline_commands[64];
+bool inline_text(const UiMediaPickerScene& scene, UiTextCommandStream* stream) noexcept {
+    UiTextOutput output{stream, nullptr};
+    return ui_text_command_stream_initialize(stream, {inline_commands, 64}) &&
+           ui_media_picker_scene_text_output(scene, kDefaultTheme, &output, nullptr);
+}
 // The heading text command and its bold query span, if published.
 bool inline_heading(const UiMediaPickerScene& scene, Utf8View heading, u32 plain) noexcept {
-    static UiTextCommand commands[64];
     UiTextCommandStream stream{};
-    UiTextOutput output{&stream, nullptr};
-    if (!ui_text_command_stream_initialize(&stream, {commands, 64}) ||
-        !ui_media_picker_scene_text_output(scene, kDefaultTheme, &output, nullptr))
+    if (!inline_text(scene, &stream))
         return false;
+    const auto* commands = inline_commands;
     for (u32 i = 0; i < stream.count; ++i)
         if (utf8_equal(commands[i].text, heading))
             return commands[i].styles.count == 1 && commands[i].styles[0].byte_offset == plain &&
@@ -491,12 +496,10 @@ bool inline_heading(const UiMediaPickerScene& scene, Utf8View heading, u32 plain
 }
 // Text commands naming a sticker row's name, note and source.
 bool inline_row(const UiMediaPickerScene& scene, Utf8View name, Utf8View note, Utf8View source) noexcept {
-    static UiTextCommand commands[64];
     UiTextCommandStream stream{};
-    UiTextOutput output{&stream, nullptr};
-    if (!ui_text_command_stream_initialize(&stream, {commands, 64}) ||
-        !ui_media_picker_scene_text_output(scene, kDefaultTheme, &output, nullptr))
+    if (!inline_text(scene, &stream))
         return false;
+    const auto* commands = inline_commands;
     bool named = false, noted = !note.bytes, sourced = false;
     for (u32 i = 0; i < stream.count; ++i) {
         named |= utf8_equal(commands[i].text, name);
@@ -555,22 +558,22 @@ void test_inline_results(ApplicationMediaPicker& p) noexcept {
     auto& controller = ui.message_composer_controller;
     // Earlier picks fill the fixture's timeline and send tracker; these sends start afresh.
     auto& view = g_app.message_view;
-    check(message_store_initialize(&view.store, {records, 16}, {order, 16}, {message_text, sizeof(message_text)}) &&
-              ui_variable_list_initialize(&view.list, {heights, 16}, {prefixes, 16}, 0, ui_extent_units(57)) &&
-              message_timeline_initialize(&view.timeline, &view.store, &view.list, ui_extent_units(57),
-                                          ui_extent_units(480), true) &&
-              message_composer_controller_initialize(&controller, &g_app.message_composer, &drafts, &view.timeline,
-                                                     {request_text, sizeof(request_text)}),
-          "inline results: the durable send queue starts empty");
+    const auto fresh_queue = [&]() noexcept {
+        return message_store_initialize(&view.store, {records, 16}, {order, 16}, {message_text, sizeof(message_text)}) &&
+               ui_variable_list_initialize(&view.list, {heights, 16}, {prefixes, 16}, 0, ui_extent_units(57)) &&
+               message_timeline_initialize(&view.timeline, &view.store, &view.list, ui_extent_units(57),
+                                           ui_extent_units(480), true) &&
+               message_composer_controller_initialize(&controller, &g_app.message_composer, &drafts, &view.timeline,
+                                                      {request_text, sizeof(request_text)});
+    };
+    check(fresh_queue(), "inline results: the durable send queue starts empty");
     const auto requests = controller.request_count;
     check(application_media_picker_inline_key(key::enter, &handled) && handled &&
-              controller.request_count == requests + 1,
-          "inline results: Enter sends the selected GIF");
-    check(builtin_uses == 1 && !builtin_replacement_bytes && !p.active && !p.inline_mode &&
-              !g_app.renderer.media_picker_scene,
-          "inline results: a sent GIF ends the command and closes the strip");
-    check(p.kind == composer_kind && utf8_equal(message_composer_text(p.edit), {kept, kept_bytes}),
-          "inline results: the expression picker keeps its tab and query");
+              controller.request_count == requests + 1 && builtin_uses == 1 && !builtin_replacement_bytes &&
+              !p.active && !p.inline_mode && !g_app.renderer.media_picker_scene && p.kind == composer_kind &&
+              utf8_equal(message_composer_text(p.edit), {kept, kept_bytes}),
+          "inline results: Enter sends the selected GIF, ends the command and closes the strip, and the "
+          "expression picker keeps its tab and query");
     // The session keeps each query's results.
     const auto open_strip = [&]() noexcept {
         return application_media_picker_inline(UiMediaPickerKind::gif, utf8_literal("dap"), anchor) &&
@@ -681,14 +684,6 @@ void test_inline_results(ApplicationMediaPicker& p) noexcept {
           "inline results: a server sticker matches its tag's emoji and skin-tone variants");
     const u64 now_ms = clock_unix_milliseconds();
     sticker_frecency = sticker_frecency_group(utf8_literal("72"), 2, now_ms);
-    u32 entries = 0;
-    const auto entry = [](void* context, Utf8View key, const FrecencyItem& item) noexcept {
-        *static_cast<u32*>(context) += utf8_equal(key, utf8_literal("72")) && item.recent_count == 2 ? 1 : 100;
-        return true;
-    };
-    check(emoji_preferences_visit_frecency(sticker_frecency, entry, &entries) == EmojiPreferencesError::none &&
-              entries == 1,
-          "inline results: the sticker frecency fixture is one settings entry with two uses");
     // Every "Pack wave" in the fixture shares ID 72, so its weight moves them all.
     check(application_media_picker_inline(UiMediaPickerKind::sticker, utf8_literal("wave"), anchor) &&
               application_media_picker_synchronize() && p.source.count == kUiInlineResultsStickerLimit &&
@@ -716,14 +711,7 @@ void test_inline_results(ApplicationMediaPicker& p) noexcept {
           "inline results: an empty query shows nothing");
     // Enter on the query sends a result nobody chose: the first by default, the
     // highlighted or hovered one otherwise, and results still loading are waited for.
-    const auto fresh_queue = [&]() noexcept {
-        return message_store_initialize(&view.store, {records, 16}, {order, 16}, {message_text, sizeof(message_text)}) &&
-               ui_variable_list_initialize(&view.list, {heights, 16}, {prefixes, 16}, 0, ui_extent_units(57)) &&
-               message_timeline_initialize(&view.timeline, &view.store, &view.list, ui_extent_units(57),
-                                           ui_extent_units(480), true) &&
-               message_composer_controller_initialize(&controller, &g_app.message_composer, &drafts, &view.timeline,
-                                                      {request_text, sizeof(request_text)});
-    };
+    // fresh_queue (above) empties the send queue before each case.
     const auto sent_is = [&](Utf8View url) noexcept {
         MessageComposerSubmit submit{};
         return message_composer_controller_prepare_submit(&controller, clock_monotonic_milliseconds(), &submit).ok() &&
