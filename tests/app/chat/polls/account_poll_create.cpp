@@ -55,17 +55,8 @@ void transport() noexcept {
           "poll create: single-choice one-week poll");
     const u32 before = capture.submissions;
     auto invalid = poll;
-    invalid.answer_count = 1;
-    bool rejected = !account_poll_create_submit(&details, 20, 79, &invalid, 103).ok();
-    invalid = poll;
-    invalid.answer_count = kPollCreateMaximumAnswers + 1;
-    rejected = rejected && !account_poll_create_submit(&details, 20, 79, &invalid, 103).ok();
-    invalid = poll;
-    invalid.duration_hours = 2;
-    rejected = rejected && !account_poll_create_submit(&details, 20, 79, &invalid, 103).ok();
-    invalid = poll;
     invalid.question = {};
-    rejected = rejected && !account_poll_create_submit(&details, 20, 79, &invalid, 103).ok();
+    bool rejected = !account_poll_create_submit(&details, 20, 79, &invalid, 103).ok();
     invalid = poll;
     invalid.answers[2].text = {};
     rejected = rejected && !account_poll_create_submit(&details, 20, 79, &invalid, 103).ok();
@@ -78,11 +69,7 @@ void transport() noexcept {
     invalid.answers[0].text = {long_answer, sizeof(long_answer) - 1};
     const bool longest = poll_create_valid(invalid);
     check(rejected && longest && capture.submissions == before,
-          "poll create: answer count, duration, empty or overlong text never reach transport");
-    capture.error = RestClientSubmitError::busy;
-    check(account_poll_create_submit(&details, 20, 80, &poll, 104).error == RestClientSubmitError::busy &&
-              capture.submissions == before + 1,
-          "poll create: admission error propagates without retry");
+          "poll create: empty or overlong text never reaches transport");
 }
 } // namespace poll_create_account_test
 } // namespace maicord

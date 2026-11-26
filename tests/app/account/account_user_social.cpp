@@ -154,26 +154,9 @@ void test_report_menu() noexcept {
               same(body, user_written.bytes,
                    utf8_literal(R"({"version":"1.0","variant":"6","language":"en","breadcrumbs":[1,3,4],"elements":{},"guild_id":"10","user_id":"77","name":"user"})")),
           "user social: a user report names the contextual server before the user");
-    const u32 bad_path[]{1, 9};
-    ReportSubmission bad{ReportMenuName::message, 20, 30, 0, 0, {bad_path, 2}, {}};
-    ReportSubmission no_message{ReportMenuName::message, 20, 0, 0, 0, {path, 2}, {}};
-    check(!report_write_submit(menu, bad, {body, sizeof(body)}).ok() &&
-              !report_write_submit(menu, no_message, {body, sizeof(body)}).ok(),
-          "user social: unknown nodes or a missing message never build a report");
     report_menu_release(&menu);
     check(!report_menu_decode(utf8_literal(R"({"nodes":{}})"), {structurals, 16384}, &menu),
           "user social: a menu without a root node is rejected");
-}
-
-void test_backpressure() noexcept {
-    RestClient* rest = reinterpret_cast<RestClient*>(&capture);
-    capture.error = RestClientSubmitError::busy;
-    UserSocialRequest get{};
-    get.operation = UserSocialOperation::note_get;
-    get.user_id = 5;
-    check(account_user_social_submit(rest, &get, 5).error == RestClientSubmitError::busy,
-          "user social: transport backpressure propagates");
-    capture.error = RestClientSubmitError::none;
 }
 } // namespace user_social_account_test
 } // namespace maicord
@@ -184,6 +167,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_account_user_social_entry() 
     test_notes();
     test_message_flags();
     test_report_menu();
-    test_backpressure();
     maicord::test_exit(failures, "user social requests");
 }

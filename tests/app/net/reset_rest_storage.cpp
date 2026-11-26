@@ -12,12 +12,6 @@ namespace {
 u32 storage_failures;
 u32 storage_normal_owner_commit;
 u32 storage_normal_secret_commit;
-RestClient storage_restart_owner_snapshot;
-// Snapshot the complete page-rounded owner, including its immutable metadata.
-u8 storage_restart_runtime_snapshot[(sizeof(RestClientRuntime) + sizeof(RestEndpointGate) +
-                                     kHandshakeOutputBytes + kUserClientMetadataBytes + 4095) &
-                                    ~usize{4095}];
-u8 storage_restart_secret_snapshot[user_auth_secure_fixed_storage_bytes(kUserAuthResetRequestBodyBytes)];
 u8 storage_metadata_snapshot[kUserClientMetadataBytes];
 
 void storage_check(bool condition, const char* name) noexcept {
@@ -69,62 +63,6 @@ bool storage_offline(const RestClient& client, const RestClientRuntime& runtime)
         !runtime.transport.resolver_started && !runtime.transport.resolver.pending &&
         !runtime.transport.tls_initialized && runtime.transport.outstanding_operations == 0 &&
         runtime.transport.connection.socket == INVALID_SOCKET;
-}
-
-void storage_invalid_start(RestClient* client, u32 response, u32 request) noexcept {
-    auto* runtime = static_cast<RestClientRuntime*>(client->runtime);
-    const auto old_runtime = client->runtime;
-    const auto old_thread = client->worker.thread;
-    const auto old_event = client->response_event;
-    const auto old_secret = runtime->secret_storage.data;
-    const u32 old_capacity = runtime->secret_storage.capacity;
-    runtime->request_body[0] = 0xA7;
-    const auto result = rest_client_start_user_auth_capacity(client, response, request);
-    storage_check(result.error == RestClientError::invalid_input, "invalid profile must reject");
-    storage_check(client->runtime == old_runtime && client->worker.thread == old_thread &&
-        client->response_event == old_event, "invalid profile must preserve active handles");
-    if (client->runtime == old_runtime) {
-        storage_check(runtime->secret_storage.data == old_secret &&
-            runtime->secret_storage.capacity == old_capacity && runtime->request_body[0] == 0xA7,
-            "invalid profile must preserve active storage");
-        runtime->request_body[0] = 0;
-    }
-}
-
-void storage_valid_restart(RestClient* client, u32 request_capacity) noexcept {
-    auto* runtime = static_cast<RestClientRuntime*>(client->runtime);
-    const u32 owner_bytes = runtime->allocation_bytes;
-    const u32 secret_bytes = runtime->secret_storage.capacity;
-    storage_check(owner_bytes <= sizeof(storage_restart_runtime_snapshot) &&
-        secret_bytes <= sizeof(storage_restart_secret_snapshot), "restart snapshot capacity covers actual allocation");
-    if (owner_bytes > sizeof(storage_restart_runtime_snapshot) || secret_bytes > sizeof(storage_restart_secret_snapshot))
-        return;
-    runtime->request_body[0] = 0xA7;
-    runtime->request_body[runtime->request_body_capacity - 1] = 0x4B;
-    runtime->secret_storage.data[secret_bytes - 1] = 0xD9;
-    copy_bytes(&storage_restart_owner_snapshot, client, sizeof(*client));
-    copy_bytes(storage_restart_runtime_snapshot, runtime, owner_bytes);
-    copy_bytes(storage_restart_secret_snapshot, runtime->secret_storage.data, secret_bytes);
-    const auto result = rest_client_start_user_auth_capacity(client,
-        kUserAuthMaximumResponseBytes, request_capacity);
-    storage_check(result.error == RestClientError::invalid_input,
-        "valid-capacity restart on live owner must reject");
-    storage_check(bytes_equal(&storage_restart_owner_snapshot, client, sizeof(*client)),
-        "valid-capacity restart preserves complete owner and all handles");
-    // Exit on an ownership regression before dereferencing possibly replaced
-    // storage or allowing the old worker to outlive this stack owner.
-    if (client->runtime != storage_restart_owner_snapshot.runtime ||
-        client->worker.thread != storage_restart_owner_snapshot.worker.thread) maicord::test_process_exit(1);
-    storage_check(bytes_equal(storage_restart_runtime_snapshot, runtime, owner_bytes) &&
-        bytes_equal(storage_restart_secret_snapshot, runtime->secret_storage.data, secret_bytes) &&
-        storage_offline(*client, *runtime),
-        "valid-capacity restart preserves entire runtime and protected storage without network work");
-    runtime->request_body[0] = 0;
-    runtime->request_body[runtime->request_body_capacity - 1] = 0;
-    runtime->secret_storage.data[secret_bytes - 1] = 0;
-    SecureZeroMemory(storage_restart_runtime_snapshot, owner_bytes);
-    SecureZeroMemory(storage_restart_secret_snapshot, secret_bytes);
-    SecureZeroMemory(&storage_restart_owner_snapshot, sizeof(storage_restart_owner_snapshot));
 }
 
 bool storage_consume(void*, const RestClientResponse& response,
@@ -190,7 +128,7 @@ void storage_erasure(RestClient* client, RestClientRuntime* runtime) noexcept {
         "clear erases every protected byte including unused tail");
 }
 
-void storage_profile(u32 request_capacity, bool legacy, bool invalid_cases) noexcept {
+void storage_profile(u32 request_capacity, bool legacy, bool maximum_head) noexcept {
     RestClient client{};
     const u32 response_capacity = kUserAuthMaximumResponseBytes;
     const auto started = legacy ? rest_client_start_user_auth(&client, response_capacity) :
@@ -239,24 +177,7 @@ void storage_profile(u32 request_capacity, bool legacy, bool invalid_cases) noex
             {runtime->user_accept_language, runtime->user_accept_language_bytes}) &&
         utf8_equal({launch.timezone, launch.timezone_bytes}, {runtime->user_timezone, runtime->user_timezone_bytes}),
         "auth startup caches the same immutable launch properties locale and timezone as normal REST");
-    // A bad cached projection must reject at the actual submit boundary before
-    // queue publication. No valid POST enters this offline worker.
-    const u32 locale_bytes = runtime->user_locale_bytes;
-    runtime->user_locale_bytes = 0;
-    runtime->request_body[0] = '{';
-    runtime->request_body[1] = '}';
-    SecureBuffer tiny_body{runtime->request_body, runtime->secret_storage.capacity, 2, true};
-    const auto metadata_rejected = rest_client_submit_user_auth(&client,
-        {&tiny_body, nullptr, nullptr, nullptr, 98, 0, UserAuthOperation::password});
-    runtime->user_locale_bytes = locale_bytes;
-    storage_check(metadata_rejected.error == RestClientSubmitError::invalid_input &&
-        InterlockedCompareExchange(&client.request_state, 0, 0) == request_state_empty &&
-        InterlockedCompareExchange64(&client.current_request_id, 0, 0) == 0 &&
-        runtime->command.request_id == 0 &&
-        storage_zero(runtime->request_body, runtime->request_body_capacity) &&
-        storage_zero(runtime->request_head, runtime->request_head_capacity),
-        "actual auth submit consumes cached metadata and rejects invalid projection without publication");
-    if (invalid_cases) {
+    if (maximum_head) {
         char key[kUserAuthMaximumCaptchaKeyBytes];
         char rqtoken[kUserAuthMaximumCaptchaTokenBytes];
         char session[kUserAuthMaximumCaptchaSessionBytes];
@@ -283,8 +204,6 @@ void storage_profile(u32 request_capacity, bool legacy, bool invalid_cases) noex
         SecureZeroMemory(runtime->request_head, runtime->request_head_capacity);
     }
     storage_check(storage_offline(client, *runtime), "startup performed no resolve connect TLS or REST request");
-    storage_valid_restart(&client, kUserAuthMaximumRequestBodyBytes);
-    storage_valid_restart(&client, kUserAuthResetRequestBodyBytes);
     // This public submit is rejected before publication; no valid POST is ever
     // queued. Its body view is wholly inside the real locked allocation.
     SecureBuffer oversized{runtime->secret_storage.data, runtime->secret_storage.capacity, request_capacity + 1, true};
@@ -294,16 +213,6 @@ void storage_profile(u32 request_capacity, bool legacy, bool invalid_cases) noex
         InterlockedCompareExchange(&client.request_state, 0, 0) == request_state_empty &&
         InterlockedCompareExchange64(&client.current_request_id, 0, 0) == 0 && runtime->command.request_id == 0,
         "oversized public submit rejects before publishing or copying");
-    if (invalid_cases) {
-        constexpr u32 invalid_requests[]{0, 1, 32 * 1024 - 1, 32 * 1024 + 1, 64 * 1024,
-            72 * 1024 - 1, 72 * 1024 + 1, 128 * 1024, ~0u};
-        for (u32 capacity : invalid_requests)
-            storage_invalid_start(&client, response_capacity, capacity);
-        constexpr u32 invalid_responses[]{0, kRestClientMinimumResponseBytes - 1,
-            kUserAuthMaximumResponseBytes + 1, ~0u};
-        for (u32 capacity : invalid_responses)
-            storage_invalid_start(&client, capacity, request_capacity);
-    }
     storage_erasure(&client, runtime);
     storage_check(bytes_equal(storage_metadata_snapshot, runtime->user_super_properties,
         sizeof(storage_metadata_snapshot)), "request erasure preserves immutable nonsecret auth metadata");

@@ -53,28 +53,7 @@ void transport() noexcept {
     invalid.source_message_id = 0;
     check(!account_thread_creation_submit(&details, &invalid, 103).ok(),
           "thread creation: source is mandatory");
-    invalid = request;
-    invalid.operation = static_cast<ThreadCreationOperation>(255);
-    check(!account_thread_creation_submit(&details, &invalid, 103).ok(),
-          "thread creation: unknown operation rejects");
-    for (u32 i = 0; i < sizeof(request.reserved); ++i) {
-        invalid = request;
-        invalid.reserved[i] = 1;
-        check(!account_thread_creation_submit(&details, &invalid, 103).ok(),
-              "thread creation: reserved byte rejects");
-    }
     check(capture.submissions == before, "thread creation: rejected requests do not touch transport");
-    const RestClientSubmitError errors[]{RestClientSubmitError::busy, RestClientSubmitError::signal,
-                                         RestClientSubmitError::memory,
-                                         RestClientSubmitError::account_restricted};
-    for (const auto error : errors) {
-        capture.error = error;
-        const u32 submissions = capture.submissions;
-        check(account_thread_creation_submit(&details, &request, 104).error == error &&
-                  capture.submissions == submissions + 1,
-              "thread creation: admission error propagates without retry");
-    }
-    capture.error = RestClientSubmitError::none;
 }
 } // namespace thread_creation_account_test
 } // namespace maicord

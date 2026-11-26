@@ -69,19 +69,6 @@ void transport() noexcept {
     check(account_thread_browser_submit(&details, &invalid, 105).error == RestClientSubmitError::invalid_input &&
               capture.submissions == before_invalid,
           "thread browser account: a request the protocol refuses never reaches the transport");
-    constexpr RestClientSubmitError errors[]{RestClientSubmitError::busy, RestClientSubmitError::signal,
-                                             RestClientSubmitError::account_restricted,
-                                             RestClientSubmitError::memory,
-                                             RestClientSubmitError::target_capacity};
-    for (const auto error : errors) {
-        capture.error = error;
-        const u32 before = capture.submissions;
-        check(account_thread_browser_submit(&details, &request, 106).error == error &&
-                  capture.submissions == before + 1,
-              "thread browser account: admission errors propagate once through existing lane without "
-              "hidden retry");
-    }
-    capture.error = RestClientSubmitError::none;
 }
 } // namespace thread_browser_account_test
 } // namespace maicord

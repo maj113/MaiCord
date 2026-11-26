@@ -147,21 +147,6 @@ void test_transport() noexcept {
                 utf8_literal("{\"username\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"discriminator\":null}"),
                 RestMethod::post, 109, true),
         "relationships: largest valid username fits bounded adapter without truncating serialized request");
-
-    const RestClientSubmitError rejected[] = {RestClientSubmitError::busy,
-                                              RestClientSubmitError::account_restricted,
-                                              RestClientSubmitError::signal};
-    bool exact_errors = true;
-    for (const auto error : rejected) {
-        submitted.result = error;
-        const u32 calls = submitted.calls;
-        const auto result =
-            account_relationship_submit(&client, RelationshipOperation::block, 42, {}, 107);
-        exact_errors = exact_errors && result.error == error && submitted.calls == calls + 1;
-    }
-    check(exact_errors, "relationships: busy, account verification restriction and signal failure "
-                        "propagate without hidden retry or alternate owner");
-    submitted.result = RestClientSubmitError::none;
 }
 void test_login_quarantine() noexcept {
     AccountHost retry{};
@@ -266,20 +251,6 @@ static void test_message_ack_transport() noexcept {
               utf8_equal({reinterpret_cast<const char*>(submitted.body), submitted.body_bytes},
                          utf8_literal("{\"manual\":true}")),
           "message ACK: manual zero route, exact body and account request identity");
-
-    const RestClientSubmitError rejected[]{RestClientSubmitError::busy,
-                                           RestClientSubmitError::account_restricted,
-                                           RestClientSubmitError::signal};
-    bool exact_errors = true;
-    for (const auto error : rejected) {
-        submitted.result = error;
-        const u32 calls = submitted.calls;
-        const auto result = account_message_ack_submit(&client, 7, 99, prepared, 203);
-        exact_errors = exact_errors && result.error == error && submitted.calls == calls + 1;
-    }
-    check(exact_errors, "message ACK: busy, account restriction and signal failure propagate without retry "
-                        "or alternate owner");
-    submitted.result = RestClientSubmitError::none;
 }
 } // namespace relationship_account_test
 

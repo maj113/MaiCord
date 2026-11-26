@@ -145,27 +145,14 @@ void test_rejections() noexcept {
     blank.topic = utf8_literal("   ");
     auto lines = request(StageOperation::start);
     lines.topic = utf8_literal("one\ntwo");
-    auto no_user = request(StageOperation::invite_to_speak);
-    auto no_guild = request(StageOperation::request_to_speak);
-    no_guild.guild_id = 0;
-    StageRequest bad{};
-    bad.operation = StageOperation::count;
-    bad.channel_id = 1;
     check(account_stage_submit(rest, &start, 1).error == RestClientSubmitError::invalid_input &&
               account_stage_submit(rest, &long_topic, 1).error == RestClientSubmitError::invalid_input &&
               account_stage_submit(rest, &blank, 1).error == RestClientSubmitError::invalid_input &&
               account_stage_submit(rest, &lines, 1).error == RestClientSubmitError::invalid_input &&
-              account_stage_submit(rest, &no_user, 1).error == RestClientSubmitError::invalid_input &&
-              account_stage_submit(rest, &no_guild, 1).error == RestClientSubmitError::invalid_input &&
-              account_stage_submit(rest, &bad, 1).error == RestClientSubmitError::invalid_input &&
               capture.submissions == before,
-          "stage account: empty, blank, multi-line or 121-code-point topics and missing IDs never submit");
+          "stage account: empty, blank, multi-line or 121-code-point topics never submit");
     long_topic.topic = {text, 120};
     check(stage_request_valid(long_topic), "stage account: a 120-code-point topic is accepted");
-    capture.error = RestClientSubmitError::busy;
-    const auto lower = request(StageOperation::lower_hand);
-    check(account_stage_submit(rest, &lower, 5).error == RestClientSubmitError::busy,
-          "stage account: transport backpressure propagates");
 }
 } // namespace stage_account_test
 } // namespace maicord

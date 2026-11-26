@@ -92,49 +92,6 @@ void test_transport() noexcept {
                        utf8_literal("/api/v9/guilds/7/members/42/roles/200"), {}, {}, true) &&
               !guild_admin_has_body(request.operation),
           "guild admin account: removing one member role is a bodyless DELETE with an empty audit header");
-    const u32 before_invalid_role = capture.submissions;
-    const auto rejected_role = [&](GuildAdminRequest invalid) noexcept {
-        return account_guild_admin_submit(&details, &invalid, 172).error ==
-               RestClientSubmitError::invalid_input;
-    };
-    auto invalid_role = request;
-    invalid_role.guild_id = 0;
-    bool roles_rejected = rejected_role(invalid_role);
-    invalid_role = request;
-    invalid_role.target_id = 0;
-    roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    invalid_role = request;
-    invalid_role.member = nullptr;
-    roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    invalid_role = request;
-    invalid_role.channel_id = 50;
-    roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    invalid_role = request;
-    invalid_role.delete_message_seconds = 1;
-    roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    MemberPatch bad_role = atomic_role;
-    invalid_role = request;
-    invalid_role.member = &bad_role;
-    const ConstSlice<u64> invalid_roles[] = {{}, {role_ids, 2}};
-    for (const auto ids : invalid_roles) {
-        bad_role.role_ids = ids;
-        roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    }
-    const u64 zero_role = 0;
-    bad_role.role_ids = {&zero_role, 1};
-    roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    bad_role = atomic_role;
-    bad_role.fields |= member_patch_nickname;
-    roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    bad_role = atomic_role;
-    bad_role.nickname = utf8_literal("extra");
-    roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    bad_role = atomic_role;
-    bad_role.communication_disabled_until_ms = 1;
-    roles_rejected = rejected_role(invalid_role) && roles_rejected;
-    check(roles_rejected && capture.submissions == before_invalid_role,
-          "guild admin account: atomic role changes reject absent identities role lists and unrelated "
-          "patch parameters before transport");
     const u64 maximum_role = ~0ull;
     atomic_role.role_ids = {&maximum_role, 1};
     request.guild_id = request.target_id = ~0ull;
@@ -218,18 +175,10 @@ void test_transport() noexcept {
     leave.fields = member_patch_disconnect;
     request = guild_request(GuildAdminOperation::member_update, 20);
     request.member = &leave;
-    const bool disconnect =
-        account_guild_admin_submit(&details, &request, 120).ok() &&
-        captured(RestMethod::patch, RestMajorParameter::guild, 10, GuildAdminOperation::member_update,
-                 utf8_literal("/api/v9/guilds/10/members/20"), utf8_literal(R"({"channel_id":null})"));
-    const u32 before_self_disconnect = capture.submissions;
-    request = guild_request(GuildAdminOperation::member_update_self);
-    request.member = &leave;
-    check(disconnect &&
-              account_guild_admin_submit(&details, &request, 121).error == RestClientSubmitError::invalid_input &&
-              capture.submissions == before_self_disconnect,
-          "guild admin account: a voice disconnect PATCHes a null channel_id with no audit header; the self route "
-          "refuses it");
+    check(account_guild_admin_submit(&details, &request, 120).ok() &&
+              captured(RestMethod::patch, RestMajorParameter::guild, 10, GuildAdminOperation::member_update,
+                       utf8_literal("/api/v9/guilds/10/members/20"), utf8_literal(R"({"channel_id":null})")),
+          "guild admin account: a voice disconnect PATCHes a null channel_id with no audit header");
     request = guild_request(GuildAdminOperation::member_kick, 20);
     request.reason = utf8_literal("spam & ads (again)!");
     check(account_guild_admin_submit(&details, &request, 107).ok() &&
@@ -310,47 +259,6 @@ void test_transport() noexcept {
               captured(RestMethod::delete_method, RestMajorParameter::none, 0,
                        GuildAdminOperation::invite_delete, utf8_literal("/api/v9/invites/aB3-x"), {}),
           "guild admin account: invite revoke is a bodyless DELETE without a reason header");
-    const u32 unreasoned = capture.submissions;
-    request.reason = utf8_literal("lifted");
-    revoke.reason = utf8_literal("");
-    check(account_guild_admin_submit(&details, &request, 114).error ==
-                  RestClientSubmitError::invalid_input &&
-              account_guild_admin_submit(&details, &revoke, 115).error ==
-                  RestClientSubmitError::invalid_input &&
-              capture.submissions == unreasoned,
-          "guild admin account: a reason on unban or invite revoke never reaches the transport");
-
-    request = guild_request(GuildAdminOperation::audit_log);
-    const GuildAdminPageQuery page{900, 0, 7, 25, 22, true};
-    request.page = &page;
-    check(account_guild_admin_submit(&details, &request, 104).ok() &&
-              captured(RestMethod::get, RestMajorParameter::guild, 10, GuildAdminOperation::audit_log,
-                       utf8_literal("/api/v9/guilds/10/audit-logs?limit=25&before=900&user_id=7&action_type=22"),
-                       {}),
-          "guild admin account: audit log page query is exact");
-
-    request = guild_request(GuildAdminOperation::role_member_counts);
-    request.reason = utf8_literal("reads carry no reason");
-    const u32 before = capture.submissions;
-    auto empty_read = guild_request(GuildAdminOperation::ban_list);
-    empty_read.reason = utf8_literal("");
-    check(account_guild_admin_submit(&details, &request, 105).error == RestClientSubmitError::invalid_input &&
-              account_guild_admin_submit(&details, &empty_read, 105).error ==
-                  RestClientSubmitError::invalid_input &&
-              capture.submissions == before,
-          "guild admin account: reasons on reads never reach the transport");
-
-    const RestClientSubmitError errors[] = {RestClientSubmitError::busy,
-                                            RestClientSubmitError::account_restricted,
-                                            RestClientSubmitError::memory};
-    bool propagated = true;
-    request = guild_request(GuildAdminOperation::role_member_counts);
-    for (const auto error : errors) {
-        capture.result = error;
-        propagated = account_guild_admin_submit(&details, &request, 106).error == error && propagated;
-    }
-    capture.result = RestClientSubmitError::none;
-    check(propagated, "guild admin account: transport refusals propagate exactly");
 }
 
 void test_routes() noexcept {

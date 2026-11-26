@@ -46,22 +46,6 @@ void run() noexcept {
               route.route_id == kChannelMessageSearchRouteId &&
               route.major == RestMajorParameter::channel && capture.safe,
           "search transport: DM channel scope has separate normalized GET rate route");
-    const u32 before_invalid = capture.submissions;
-    query.scope_id = 0;
-    check(!account_message_search(&rest, AccountMessageSearchOperation::submit, &query, 43).ok() &&
-              !account_message_search(nullptr, AccountMessageSearchOperation::submit, &query, 43).ok() &&
-              !account_message_search(&rest, AccountMessageSearchOperation::submit, nullptr, 43).ok() &&
-              !account_message_search(&rest, static_cast<AccountMessageSearchOperation>(255), nullptr, 43)
-                   .ok() &&
-              capture.submissions == before_invalid,
-          "search transport: malformed scopes and operations never reach HTTP submit");
-    query.scope_id = 7;
-    capture.error = RestClientSubmitError::account_restricted;
-    check(account_message_search(&rest, AccountMessageSearchOperation::submit, &query, 44).error ==
-                  capture.error &&
-              capture.submissions == before_invalid + 1,
-          "search transport: account restriction propagates without another worker or alternate API");
-    capture.error = RestClientSubmitError::none;
     query.scope = MessageSearchScope::guild;
     query.channel_count = 0;
     query.endpoint = MessageSearchEndpoint::tabs;

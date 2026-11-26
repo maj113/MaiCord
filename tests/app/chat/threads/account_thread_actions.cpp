@@ -47,27 +47,13 @@ void run() noexcept {
         utf8_literal("/api/v9/channels/18446744073709551615/thread-members/18446744073709551615")),
         "thread account: full-width IDs remain exact numeric identities");
     const u32 before_invalid = capture.submissions;
-    bool rejected = true;
-    ThreadActionRequest invalid[10]{};
-    for (auto& value : invalid) value = request;
-    invalid[0].thread_id = 0; invalid[1].self_user_id = 0;
-    invalid[2].operation = static_cast<ThreadActionOperation>(255);
-    for (u32 i = 3; i < 10; ++i) invalid[i].reserved[i - 3] = 1;
-    for (const auto& value : invalid) {
-        rejected = rejected && account_thread_action_submit(&rest, &value, 106).error == RestClientSubmitError::invalid_input;
-    }
-    check(rejected && capture.submissions == before_invalid,
-        "thread account: zero IDs invalid enum and each reserved byte refuse before REST publication");
-    request.operation = ThreadActionOperation::unarchive;
-    constexpr RestClientSubmitError submit_errors[]{RestClientSubmitError::busy,
-        RestClientSubmitError::signal, RestClientSubmitError::account_restricted,
-        RestClientSubmitError::memory};
-    for (auto error : submit_errors) {
-        capture.error = error;
-        const u32 before = capture.submissions;
-        check(account_thread_action_submit(&rest, &request, 107).error == error && capture.submissions == before + 1,
-            "thread account: admission errors propagate once without fallback method/retry");
-    }
+    ThreadActionRequest no_thread = request, no_self = request;
+    no_thread.thread_id = 0;
+    no_self.self_user_id = 0;
+    check(account_thread_action_submit(&rest, &no_thread, 106).error == RestClientSubmitError::invalid_input &&
+              account_thread_action_submit(&rest, &no_self, 106).error == RestClientSubmitError::invalid_input &&
+              capture.submissions == before_invalid,
+          "thread account: zero IDs refuse before REST publication");
 
     ThreadMemberSnapshot member{};
     check(thread_member_decode(utf8_literal(

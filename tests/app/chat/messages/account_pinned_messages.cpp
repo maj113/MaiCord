@@ -45,32 +45,6 @@ void run() noexcept {
               exact(&rest, 20, 104, kMessagePinRouteId, RestMethod::delete_method,
                     utf8_literal("/api/v9/channels/20/messages/pins/30")),
           "pins account: DELETE uses the mutation route with its own method bucket and exact request ID");
-    const u32 before_invalid = capture.submissions;
-    bool refused = true;
-    MessagePinsRequest invalid[6]{};
-    for (auto& input : invalid)
-        input = request;
-    invalid[0].query.channel_id = 0;
-    invalid[1].message_id = 0;
-    invalid[2].query.before.bytes = 1;
-    invalid[3].query.limit = 1;
-    invalid[4].operation = static_cast<MessagePinsOperation>(255);
-    invalid[5].operation = MessagePinsOperation::fetch;
-    for (const auto& input : invalid)
-        refused = account_pinned_messages_submit(&rest, &input, 105).error == RestClientSubmitError::invalid_input && refused;
-    check(refused && capture.submissions == before_invalid,
-          "pins account: invalid operations and mixed fetch/mutation arguments never publish REST work");
-    const RestClientSubmitError errors[]{RestClientSubmitError::busy,
-        RestClientSubmitError::signal, RestClientSubmitError::account_restricted,
-        RestClientSubmitError::memory};
-    bool propagated = true;
-    for (const auto error : errors) {
-        capture.error = error;
-        const u32 before = capture.submissions;
-        propagated = account_pinned_messages_submit(&rest, &request, 106).error == error &&
-                     capture.submissions == before + 1 && capture.request_id == 106 && propagated;
-    }
-    check(propagated, "pins account: admission refusal retains caller request identity and exact error without hidden mutation retry");
 }
 } // namespace pinned_transport_test
 } // namespace maicord

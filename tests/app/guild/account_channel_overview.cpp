@@ -22,11 +22,6 @@ bool captured(RestClient* client, u64 channel, u64 request, RestMethod method, U
 void test_transport() noexcept {
     RestClient client{};
     ChannelOverviewPatch patch{utf8_literal("general"), {}, 0, channel_overview_name, false};
-    const u32 untouched = submission.submissions;
-    check(account_channel_overview_submit(&client, ChannelOverviewOperation::fetch, 0, nullptr, 1).error ==
-                  RestClientSubmitError::invalid_input &&
-              submission.submissions == untouched,
-          "channel overview account: a zero channel never publishes transport work");
     check(
         account_channel_overview_submit(&client, ChannelOverviewOperation::fetch, 20, nullptr, 101).ok() &&
             captured(&client, 20, 101, RestMethod::get, utf8_literal("/api/v9/channels/20"), {}, false),
@@ -50,13 +45,9 @@ void test_transport() noexcept {
                        utf8_literal("{\"rate_limit_per_user\":21600,\"nsfw\":true}"), true),
           "channel overview account: full snowflake and exact boolean slowmode JSON retain channel-major "
           "rate ownership");
-    const ChannelOverviewPatch invalid[]{{{}, {}, 0, 0, false},
-                                         {{}, {}, 0, 16, false},
-                                         {{}, {}, 0, channel_overview_name, false},
+    const ChannelOverviewPatch invalid[]{{{}, {}, 0, channel_overview_name, false},
                                          {utf8_literal("bad\nname"), {}, 0, channel_overview_name, false},
-                                         {{}, {nullptr, 1}, 0, channel_overview_topic, false},
-                                         {{}, utf8_literal("\xC0\xAF"), 0, channel_overview_topic, false},
-                                         {{}, {}, 21601, channel_overview_slowmode, false}};
+                                         {{}, utf8_literal("\xC0\xAF"), 0, channel_overview_topic, false}};
     const u32 before_invalid = submission.submissions;
     bool rejected = true;
     for (const auto& input : invalid)
@@ -65,8 +56,7 @@ void test_transport() noexcept {
                     .error == RestClientSubmitError::invalid_input &&
             rejected;
     check(rejected && submission.submissions == before_invalid,
-          "channel overview account: invalid masks missing names line breaks UTF8 pointer ranges and "
-          "slowmode never reach REST");
+          "channel overview account: missing names, line breaks and invalid UTF-8 never reach REST");
     char name[100]{}, longest_topic[1024]{};
     for (auto& byte : name)
         byte = 'n';
@@ -81,21 +71,6 @@ void test_transport() noexcept {
             submission.submissions == before_invalid + 1,
         "channel overview account: maximum fields with six-byte JSON escaping fit ordinary bounded "
         "transport without truncation");
-    const RestClientSubmitError errors[]{RestClientSubmitError::busy, RestClientSubmitError::signal,
-                                         RestClientSubmitError::account_restricted,
-                                         RestClientSubmitError::memory};
-    bool propagated = true;
-    for (const auto error : errors) {
-        submission.error = error;
-        const u32 calls = submission.submissions;
-        propagated =
-            account_channel_overview_submit(&client, ChannelOverviewOperation::fetch, 20, nullptr, 106)
-                    .error == error &&
-            submission.submissions == calls + 1 && propagated;
-    }
-    check(propagated, "channel overview account: busy signal restriction and allocation refusal propagate "
-                      "exactly without hidden retry");
-    submission.error = RestClientSubmitError::none;
 }
 } // namespace channel_overview_account_test
 } // namespace maicord

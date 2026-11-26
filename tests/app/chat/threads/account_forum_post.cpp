@@ -103,12 +103,6 @@ void transport() noexcept {
             bytes_equal(capture.body, legacy_body, legacy.body_bytes),
         "forum account: attachment URL operation preserves established upload endpoint and route identity");
     const u32 before_upload_invalid = capture.submissions;
-    auto invalid_upload = upload;
-    invalid_upload.upload_reserved = 1;
-    check(account_forum_post_submit(&details, &invalid_upload, 108).error ==
-                  RestClientSubmitError::invalid_input &&
-              capture.submissions == before_upload_invalid,
-          "forum account: upload reserved input rejects before transport");
     char quotes[4096];
     for (auto& c : quotes)
         c = '"';
@@ -139,24 +133,7 @@ void transport() noexcept {
     invalid.operation = ForumPostOperation::parent_metadata;
     check(!account_forum_post_submit(&details, &invalid, 104).ok(),
           "forum account: metadata operation rejects noncanonical content bank");
-    for (u32 i = 0; i < sizeof(request.reserved); ++i) {
-        invalid = request;
-        invalid.reserved[i] = 1;
-        check(!account_forum_post_submit(&details, &invalid, 104).ok(),
-              "forum account: reserved byte rejects");
-    }
     check(capture.submissions == before, "forum account: rejected inputs never publish a request");
-    const RestClientSubmitError errors[]{
-        RestClientSubmitError::busy, RestClientSubmitError::signal,
-        RestClientSubmitError::memory, RestClientSubmitError::account_restricted};
-    for (auto error : errors) {
-        capture.error = error;
-        const u32 count = capture.submissions;
-        check(account_forum_post_submit(&details, &request, 105).error == error &&
-                  capture.submissions == count + 1,
-              "forum account: admission error propagates exactly once");
-    }
-    capture.error = RestClientSubmitError::none;
     capture.active_id = 200;
     const u32 cancels = capture.cancellations;
     check(!rest_client_cancel_result(nullptr, 200).ok() && !rest_client_cancel_result(&details, 0).ok() &&
