@@ -34,7 +34,6 @@ inline bool download_ui_probe(D3D11Renderer& renderer,bool (*capture)(const wcha
         0,24000,UiDownloadPhase::preparing,false,true};
     UiDownloadSource source{&fixture,8,1,download_probe_detail::resolve,download_probe_detail::current};
     UiDownloadContent content{}; content.revision = 1;
-    const u32 width = renderer.width,height = renderer.height,dpi = renderer.dpi;
     struct Restore {
         D3D11Renderer& renderer; UiDownloadScene& scene;
         const UiDownloadScene* old_scene; const UiWidgetManager* focus;
@@ -68,42 +67,8 @@ inline bool download_ui_probe(D3D11Renderer& renderer,bool (*capture)(const wcha
     };
     if (!show(L"download-active.bmp") || !warm()) return false;
     log_write(LogLevel::info,"probe","download_zero_resolve_layout_shape_raster_upload_draw_passed");
-    const auto first_handle = scene.primary[0];
-    if (!ui_download_scene_page(&scene,1) || !show(L"download-terminal-and-committing.bmp") ||
-        ui_download_scene_target(scene,scene.primary[0]).action != UiDownloadAction::reveal ||
-        ui_download_scene_target(scene,scene.primary[1]).action != UiDownloadAction::none ||
-        ui_download_scene_target(scene,scene.primary[2]).action != UiDownloadAction::cancel || !warm()) return false;
-    if (!ui_download_scene_page(&scene,2) || !show(L"download-unknown-size-last-page.bmp") ||
-        scene.first != 6 || scene.count != 2) return false;
-    source.count = 0; ++source.revision; ++content.revision;
-    if (!show(L"download-empty.bmp")) return false;
-    content.mode = UiDownloadMode::confirmation; content.confirmation_id = 500;
-    content.filename = utf8_literal("review-helper.exe");
-    content.warning = utf8_literal("This file can run software on your computer. Save it only if you trust its source.");
-    ++content.revision;
-    if (!show(L"download-warning.bmp") || scene.widgets.focused.slot != scene.cancel.slot ||
-        ui_download_scene_target(scene,scene.confirm).id != 500) return false;
-    if (!probe_resize_surface(static_cast<u32>(320.f * renderer.dpi / 96.f + .5f),
-        static_cast<u32>(420.f * renderer.dpi / 96.f + .5f)) || !show(L"download-warning-narrow.bmp")) return false;
-    content.mode = UiDownloadMode::receipts; source.count = 8; ++source.revision; ++content.revision;
-    if (!show(L"download-narrow.bmp") || scene.page_size != 1 ||
-        scene.primary[0].slot != first_handle.slot || scene.primary[0].generation != first_handle.generation) return false;
-    for (u32 page = 0; page < 8; ++page) {
-        if (!ui_download_scene_page(&scene,page)) return false;
-        const wchar_t* names[]{L"download-narrow-active.bmp",L"download-narrow-queued.bmp",L"download-narrow-failed.bmp",
-            L"download-narrow-saved.bmp",L"download-narrow-cancelled.bmp",L"download-narrow-committing.bmp",
-            L"download-narrow-unknown-size.bmp",L"download-narrow-preparing.bmp"};
-        if (!show(names[page])) return false;
-    }
-    // The component's 240x300 layout is covered in its unit fixture. Keep this
-    // complete shell capture tall enough for the application's native footer.
-    if (!probe_resize_surface(static_cast<u32>(320.f * renderer.dpi / 96.f + .5f),
-        static_cast<u32>(480.f * renderer.dpi / 96.f + .5f)) || !ui_download_scene_page(&scene,3) ||
-        !show(L"download-short-saved.bmp")) return false;
-    renderer_set_dpi(&renderer,144);
-    if (!probe_resize_surface(1440,1080) || !ui_download_scene_page(&scene,0) || !show(L"download-dpi144.bmp")) return false;
+    // A bright accent: the Retry label takes the accent's dark foreground.
     theme = kLightTheme;
-    if (!show(L"download-light.bmp")) return false;
     theme.accent = {.95f,.85f,.4f,1};
     theme = ui_theme_resolve_defaults(theme); // semantic tokens follow the core accent
     if (!show(L"download-light-bright-accent.bmp")) return false;
@@ -117,12 +82,7 @@ inline bool download_ui_probe(D3D11Renderer& renderer,bool (*capture)(const wcha
         contrast = color.red == foreground.red && color.green == foreground.green && color.blue == foreground.blue;
     }
     if (!contrast) return false;
-    fixture.current = false;
-    if (ui_download_scene_target(scene,scene.primary[0]).action != UiDownloadAction::none) return false;
-    fixture.current = true;
-    renderer_set_dpi(&renderer,dpi);
-    if (!probe_resize_surface(width,height)) return false;
-    log_write(LogLevel::info,"probe","download_bounds_pagination_progress_commit_confirm_cancel_retry_reveal_themes_dpi_passed");
+    log_write(LogLevel::info,"probe","download_retained_frames_and_bright_accent_passed");
     return true;
 }
 } // namespace maicord

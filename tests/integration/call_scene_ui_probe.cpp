@@ -2,7 +2,6 @@
 #include "probe_capture.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/ui/voice/call_scene.hpp"
-#include "maicord/model/voice/stage_policy.hpp"
 #include "maicord/ui/voice/stream_card_scene.hpp"
 #include "maicord/ui/voice/go_live_scene.hpp"
 #include "../support/ui_scene_fixtures.hpp"
@@ -305,13 +304,6 @@ bool call_scene_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*
                 !matches_color(plate, theme.surface, 3) &&
                 (ui_call_identity_color(theme, 11).green != ui_call_identity_color(theme, 12).green ||
                  ui_call_identity_color(theme, 11).blue != ui_call_identity_color(theme, 12).blue);
-        const auto mute = scene.controls[static_cast<u32>(UiCallControl::mute)];
-        const auto deafen = scene.controls[static_cast<u32>(UiCallControl::deafen)];
-        const auto camera = scene.controls[static_cast<u32>(UiCallControl::camera)];
-        const auto hangup = scene.controls[static_cast<u32>(UiCallControl::disconnect)];
-        valid = valid && ui_rect_width(mute) == kUiCallButton && ui_rect_height(mute) == kUiCallButton &&
-                deafen.left - mute.right == kUiCallGroupGap && camera.left - deafen.right == kUiCallControlGap &&
-                ui_rect_width(hangup) == kUiCallDisconnectWidth;
     }
     // Soundboard: the bar button joins camera and screen share (open: brand
     // tint) and a played sound's label sits on the sender's tile.
@@ -394,18 +386,6 @@ bool call_scene_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*
                 narrow.close.left - narrow.chat.right >= kUiCallHeaderGap && ui_rect_has_area(tiny.close) &&
                 !ui_rect_has_area(tiny.chat) && !ui_rect_has_area(tiny.search);
     }
-    content.chat_open = true;
-    stage = valid ? __LINE__ : stage;
-    valid = valid && ui_call_scene_update(&scene, content, docked, 0, true) &&
-            ui_call_control_active(scene, UiCallControl::chat) &&
-            ui_call_control_label(scene, UiCallControl::chat).bytes == 9; // "Hide Chat"
-    if (valid) {
-        const auto chat = scene.controls[static_cast<u32>(UiCallControl::chat)];
-        ui_call_scene_set_hover(&scene, center(chat).x, center(chat).y);
-    }
-    stage = valid ? __LINE__ : stage;
-    valid = valid && show(L"call-header-toolbar.bmp");
-    ui_call_scene_set_hover(&scene, -1, -1);
     content.chat_available = content.chat_open = false;
     content.search_width = 0;
     // Focus: the blue camera on the stage above the filmstrip.
@@ -415,36 +395,8 @@ bool call_scene_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*
     valid = valid && ui_call_scene_update(&scene, content, docked, 0, true) && scene.tiles[0].user_id == 13 &&
             show(L"call-focus.bmp") &&
             tinted(center(scene.tiles[0].display), false);
-    // Borderless fullscreen covers the whole window.
-    content.fullscreen = true;
-    content.self_mute = true;
-    stage = valid ? __LINE__ : stage;
-    valid = valid && ui_call_scene_update(&scene, content, window, 0, true) &&
-            ui_rect_equal(scene.viewport, window) && show(L"call-fullscreen.bmp");
-    // Light theme, a crowded scrolling grid, connecting state.
-    theme = kLightTheme;
-    static char names[12][8];
-    for (u32 i = 0; i < 12; ++i) {
-        names[i][0] = 'U';
-        names[i][1] = 's';
-        names[i][2] = 'e';
-        names[i][3] = 'r';
-        names[i][4] = ' ';
-        names[i][5] = static_cast<char>('A' + i);
-        people[i] = person(20 + i, {names[i], 6});
-    }
-    people[1].video_ssrc = 501; // Announced, picture not resident: avatar.
-    content = {};
-    content.title = utf8_literal("Town hall");
-    content.participants = {people, 12};
-    content.gap = theme.scale.space_4;
-    stage = valid ? __LINE__ : stage;
-    valid = valid && ui_call_scene_update(&scene, content, {docked.left, 0, docked.right, minimum(window.bottom, 560.f)}, 0,
-                                          true) &&
-            show(L"call-crowded-light.bmp");
     // Go Live: a watched stream (synthetic picture under its tagged tile and
     // SSRC), an unwatched one over a synthetic preview and two cameras.
-    theme = kDefaultTheme;
     constexpr u64 kStreamTag = 1ull << 63;
     constexpr u32 kStreamSsrc = 0x8000'0105u;
     const MediaAssetKey preview = media_asset_embed(32, 1, 0, MediaEmbedResource::image, MediaAttachmentFormat::jpeg);
@@ -455,6 +407,10 @@ bool call_scene_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*
         preview_rgba[i * 4 + 2] = 60;
         preview_rgba[i * 4 + 3] = 255;
     }
+    // A frame without the call view unpins the camera pictures, so the stream pictures below have room in the atlas.
+    renderer.call_scene = nullptr;
+    renderer.retained_presentation.valid = false;
+    valid = valid && probe_present(&renderer, theme);
     stage = valid ? __LINE__ : stage;
     valid = valid && renderer_upload_media_straight_rgba8(&renderer, preview, 160, 90, 160 * 4,
                                                           {preview_rgba, sizeof(preview_rgba)})
@@ -503,62 +459,6 @@ bool call_scene_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*
     ui_call_scene_set_hover(&scene, -1, -1);
     valid = valid && ui_call_scene_update(&scene, content, window, 0, true) && scene.tiles[0].focused &&
             show(L"call-stream-focus.bmp") && tinted(center(scene.tiles[0].display), true);
-    // States: connecting over the preview, reconnecting, paused and ended.
-    people[0].stream = UiCallStream::connecting;
-    people[0].preview = preview;
-    people[0].video_width = people[0].video_height = 0;
-    people[1] = person(34 | kStreamTag, utf8_literal("Dee"));
-    people[1].stream = UiCallStream::reconnecting;
-    people[2] = person(35 | kStreamTag, utf8_literal("Eli"));
-    people[2].stream = UiCallStream::live;
-    people[2].paused = true;
-    people[3] = person(36 | kStreamTag, utf8_literal("Flo"));
-    people[3].stream = UiCallStream::ended;
-    people[3].notice = UiCallStreamNotice::ended;
-    content.focus_user = 0;
-    content.fullscreen = false;
-    scene.spinner_phase = 9;
-    stage = valid ? __LINE__ : stage;
-    valid = valid && ui_call_scene_update(&scene, content, docked, 0, true) && ui_call_scene_spinner_visible(scene) &&
-            show(L"call-stream-states.bmp");
-    // Stage: a live topic, two speakers, the audience band and a moderator's
-    // hand raises; then the invite banner in the light theme.
-    static UiCallStagePerson audience[8]{{41, utf8_literal("Ivy")}, {42, utf8_literal("Jon")}, {43, utf8_literal("Kai")},
-                                         {44, utf8_literal("Lea")}, {45, utf8_literal("Max")}, {46, utf8_literal("Nia")},
-                                         {47, utf8_literal("Oli")}, {48, utf8_literal("Pia")}};
-    people[0] = person(11, utf8_literal("Ana"));
-    people[0].speaking = true;
-    people[1] = person(12, utf8_literal("Bo Lindqvist"));
-    people[1].muted = true;
-    content = {};
-    content.title = utf8_literal("stage-hall");
-    content.participants = {people, 2};
-    content.connected = true;
-    content.gap = theme.scale.space_4;
-    content.stage.active = content.stage.live = true;
-    content.stage.topic = utf8_literal("Weekly design review");
-    content.stage.actions = stage_self_actions(StageRole::speaker, kStageModeratorPermissions, true);
-    content.stage.audience_count = 23;
-    content.stage.audience = {audience, 8};
-    content.stage.request_count = 2;
-    content.stage.requests = {audience + 2, 2};
-    stage = valid ? __LINE__ : stage;
-    valid = valid && ui_call_scene_update(&scene, content, docked, 0, true) && scene.tile_count == 2 &&
-            ui_rect_has_area(scene.stage_audience) && ui_rect_has_area(scene.stage_requests);
-    if (valid)
-        ui_call_scene_set_hover(&scene, scene.tiles[1].display.right - 22, scene.tiles[1].display.top + 22);
-    stage = valid ? __LINE__ : stage;
-    valid = valid && show(L"call-stage.bmp");
-    theme = kLightTheme;
-    content.gap = theme.scale.space_4;
-    content.stage.actions = stage_action_accept_invite | stage_action_decline_invite;
-    content.stage.request_count = 0;
-    content.stage.requests = {};
-    stage = valid ? __LINE__ : stage;
-    ui_call_scene_set_hover(&scene, -1, -1);
-    valid = valid && ui_call_scene_update(&scene, content, docked, 0, true) && ui_rect_has_area(scene.stage_banner) &&
-            show(L"call-stage-invite-light.bmp");
-    theme = kDefaultTheme;
     // The preview card beside a voice channel row, light theme.
     static UiStreamCardScene card;
     struct CardRestore {

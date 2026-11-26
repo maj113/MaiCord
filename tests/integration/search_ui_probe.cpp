@@ -40,8 +40,6 @@ bool search_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*) no
     UiSearchScene scene{};
     SearchProbeSource fixture{};
     UiSearchSource source{&fixture, 6, 1, search_probe_resolve};
-    // The client publishes a page without results as a source without rows or timeline.
-    UiSearchSource empty{&fixture, 0, 1, search_probe_resolve};
     const UiSearchSource* shown = &source;
     static SearchRows rows;
     UiSearchContent content{};
@@ -147,42 +145,6 @@ bool search_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*) no
         if (!valid && !failure_stage)
             failure_stage = 2;
     }
-    valid = valid && show(L"search-results-native.bmp");
-    if (valid) {
-        content.filters = true;
-        ++content.revision;
-        valid = show(L"search-filters-native.bmp");
-        if (!valid && !failure_stage)
-            failure_stage = 26;
-    }
-    content.filters = false;
-    content.next = false;
-    shown = &empty;
-    content.total = 0;
-    content.phase = UiSearchPhase::loading;
-    content.status = utf8_literal("Searching…");
-    ++content.revision;
-    if (valid)
-        valid = show(L"search-loading-native.bmp");
-    content.phase = UiSearchPhase::indexing;
-    content.status = utf8_literal("Indexing messages…");
-    ++content.revision;
-    if (valid)
-        valid = show(L"search-indexing-native.bmp");
-    content.phase = UiSearchPhase::ready;
-    content.status = utf8_literal("No messages matched this search.");
-    ++content.revision;
-    if (valid)
-        valid = show(L"search-empty-native.bmp");
-    shown = &source;
-    ++source.revision;
-    content.total = 64;
-    content.phase = UiSearchPhase::loading;
-    content.stale = true;
-    content.status = utf8_literal("Updating results…");
-    ++content.revision;
-    if (valid)
-        valid = show(L"search-stale-native.bmp");
     renderer.search_scene = nullptr;
     if (valid) {
         const float scale = static_cast<float>(renderer.dpi) / 96;

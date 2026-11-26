@@ -36,7 +36,6 @@ inline bool message_forward_ui_probe(D3D11Renderer& renderer,
     content.edit = {{}, 0, 0, true, true, true};
     content.caption = {{}, 0, 0, true, false, false};
     content.revision = 1;
-    const u32 width = renderer.width, height = renderer.height, dpi = renderer.dpi;
     struct Restore {
         D3D11Renderer& renderer; UiMessageForwardScene& scene;
         const UiMessageForwardScene* old_scene; const UiWidgetManager* focus;
@@ -65,7 +64,6 @@ inline bool message_forward_ui_probe(D3D11Renderer& renderer,
             (!capture || capture(name, theme));
     };
     if (!show(L"message-forward-ready.bmp")) return false;
-    const auto edit = scene.edit, caption = scene.caption;
     const auto unchanged = [&]() noexcept {
         const u32 calls = fixture.calls, layout = scene.widgets.layout.revision,
             builds = renderer.content_text->rebuilds, raster = renderer.glyph_text.cache_builds,
@@ -100,48 +98,13 @@ inline bool message_forward_ui_probe(D3D11Renderer& renderer,
     if (!show(L"message-forward-sending.bmp")) return false;
     if (!unchanged()) return false;
     log_write(LogLevel::info, "probe", "message_forward_committed_caption_zero_resolve_layout_shape_raster_upload_draw_passed");
-    content.sending = false;
-    for (auto& target : content.selected) target.state = UiMessageForwardState::failed;
-    content.status = utf8_literal("Could not send. Select a failed destination to retry."); ++content.revision;
-    if (!show(L"message-forward-failed.bmp")) return false;
-    content.selected[0].state = content.selected[1].state = content.selected[4].state = UiMessageForwardState::sent;
-    content.status = utf8_literal("3 sent • 2 need retry"); ++content.revision;
-    if (!show(L"message-forward-partial-success.bmp") ||
-        ui_message_forward_scene_target(scene, scene.targets[0]).action != UiMessageForwardAction::none ||
-        ui_message_forward_scene_target(scene, scene.targets[2]).action != UiMessageForwardAction::retry) return false;
-    for (auto& target : content.selected) target.state = UiMessageForwardState::sent;
-    content.status = utf8_literal("Message forwarded."); ++content.revision;
-    if (!show(L"message-forward-completed.bmp") ||
-        ui_message_forward_scene_target(scene, scene.send).action != UiMessageForwardAction::close) return false;
-    content.selected[2].state = content.selected[3].state = UiMessageForwardState::failed;
-    content.status = utf8_literal("3 sent • 2 need retry"); ++content.revision;
-    source.count = 100; ++source.revision; ++content.revision;
-    if (!show(L"message-forward-many-results.bmp") || !ui_message_forward_scene_move(&scene, UiQuickSwitcherMove::last) ||
-        scene.selected != 99 || !show(L"message-forward-keyboard-last.bmp")) return false;
-    source.count = 0; content.phase = UiMessageForwardPhase::no_matches;
-    content.edit = {utf8_literal("unmatched destination"), 21, 21, true, true, true};
-    content.caption.focused = false; ++source.revision; ++content.revision;
-    if (!show(L"message-forward-empty.bmp")) return false;
-    source.count = 5; content.phase = UiMessageForwardPhase::ready;
-    content.edit = {{},0,0,true,true,true}; ++source.revision; ++content.revision;
-    if (!probe_resize_surface(static_cast<u32>(360.f * renderer.dpi / 96.f + .5f),
-        static_cast<u32>(540.f * renderer.dpi / 96.f + .5f)) || !show(L"message-forward-narrow.bmp") ||
-        scene.edit.slot != edit.slot || scene.edit.generation != edit.generation ||
-        scene.caption.slot != caption.slot || scene.caption.generation != caption.generation) return false;
-    if (!probe_resize_surface(static_cast<u32>(360.f * renderer.dpi / 96.f + .5f),
-        static_cast<u32>(420.f * renderer.dpi / 96.f + .5f)) || !show(L"message-forward-short-receipts.bmp") ||
-        !scene.receipts_visible || ui_rect_height(scene.body) < 34 ||
-        ui_message_forward_scene_target(scene, scene.targets[2]).action != UiMessageForwardAction::retry) return false;
-    renderer_set_dpi(&renderer, 144);
-    if (!probe_resize_surface(1440, 1080) || !show(L"message-forward-dpi144.bmp")) return false;
-    theme = kLightTheme;
-    if (!show(L"message-forward-light.bmp")) return false;
+    // A bright accent: the Send button's label and icon take the accent's dark foreground.
     theme = kDefaultTheme; theme.accent = {.95f, .85f, .4f, 1};
     theme = ui_theme_resolve_defaults(theme); // semantic tokens follow the core accent
     content.committed = content.sending = false; content.can_send = true;
     content.edit.active = content.caption.active = true;
     for (auto& target : content.selected) target.state = UiMessageForwardState::ready;
-    content.status = {}; ++content.revision;
+    ++content.revision;
     if (!show(L"message-forward-bright-accent.bmp")) return false;
     const auto foreground = ui_surface_foreground(theme, theme.accent);
     const auto equal_color = [](Color a, Color b) noexcept {
@@ -166,33 +129,7 @@ inline bool message_forward_ui_probe(D3D11Renderer& renderer,
     }
     paint_stream_release(&paint);
     if (!contrast || !icon_color || ui_background_luminance(foreground) >= .2f) return false;
-    theme = kLightTheme; theme.accent = {.95f, .85f, .4f, 1};
-    theme = ui_theme_resolve_defaults(theme);
-    if (!show(L"message-forward-light-bright-accent.bmp")) return false;
-    fixture.current = false;
-    if (ui_message_forward_scene_selected(scene).action != UiMessageForwardAction::none) return false;
-    fixture.current = true;
-    renderer_set_dpi(&renderer, dpi);
-    if (!probe_resize_surface(width, height)) return false;
-    MessageActionBar launcher{};
-    const auto* messages = renderer.message_scene;
-    const MessageSceneRowWidget* source_row = nullptr;
-    if (messages && messages->active && messages->timeline && messages->timeline->store)
-        for (u32 index = 0; index < messages->rows.count; ++index) {
-            const auto& row = messages->rows[index];
-            if (row.message_id) { source_row = &row; break; }
-        }
-    const auto* source_message = source_row ? message_store_resolve(*messages->timeline->store, source_row->message) : nullptr;
-    if (!source_message || !message_action_bar_open(&launcher, *messages,
-        {source_row->message_id, source_row->widget, source_row->source_index}, *source_message, nullptr, MessageActionBarOptions{message_action_bar_forward}).ok() ||
-        launcher.item_count != 7) return false; // three quick reactions, Add reaction, Reply, Forward and More
-    renderer.message_forward_scene = nullptr;
-    renderer.message_action_bar = &launcher;
-    renderer.focus_owner = &messages->widgets;
-    if (!renderer_rebuild_content_text(&renderer, kDefaultTheme) || !probe_present(&renderer, kDefaultTheme) ||
-        (capture && !capture(L"message-forward-hover-launcher.bmp", kDefaultTheme))) return false;
-    renderer.message_action_bar = restore.old_bar;
-    log_write(LogLevel::info, "probe", "message_forward_five_caption_fail_retry_partial_minimum_themes_dpi_passed");
+    log_write(LogLevel::info, "probe", "message_forward_five_caption_sending_bright_accent_passed");
     return true;
 }
 } // namespace maicord

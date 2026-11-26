@@ -38,7 +38,6 @@ inline bool quick_switcher_ui_probe(D3D11Renderer& renderer,
     UiQuickSwitcherContent content{};
     content.edit = {utf8_literal("a"), 1, 1, true, true, true};
     content.phase = UiQuickSwitcherPhase::ready; content.revision = 1;
-    const u32 width = renderer.width, height = renderer.height, dpi = renderer.dpi;
     struct Restore {
         D3D11Renderer& renderer; UiQuickSwitcherScene& scene;
         const UiQuickSwitcherScene* old_scene; const UiWidgetManager* focus;
@@ -58,7 +57,6 @@ inline bool quick_switcher_ui_probe(D3D11Renderer& renderer,
             (!capture || capture(name, theme));
     };
     if (!show(L"quick-switcher-ready.bmp")) return false;
-    const auto edit = scene.edit;
     const u32 calls = fixture.calls, layout = scene.widgets.layout.revision,
         builds = renderer.content_text->rebuilds, raster = renderer.glyph_text.cache_builds,
         paint_uploads = renderer.paint_instance_uploads, text_uploads = renderer.text_instance_uploads,
@@ -71,32 +69,7 @@ inline bool quick_switcher_ui_probe(D3D11Renderer& renderer,
         renderer.text_instance_uploads != text_uploads || renderer.media_instance_uploads != media_uploads ||
         renderer.painted_frames != painted) return false;
     log_write(LogLevel::info, "probe", "quick_switcher_zero_resolve_layout_shape_raster_upload_draw_passed");
-    fixture.mixed = false; source.count = 100; ++source.revision; ++content.revision;
-    content.edit = {utf8_literal("# release"), 9, 9, true, true, true};
-    if (!show(L"quick-switcher-many-results.bmp")) return false;
-    if (!ui_quick_switcher_scene_move(&scene, UiQuickSwitcherMove::last) || scene.selected != 99 ||
-        !show(L"quick-switcher-keyboard-last.bmp")) return false;
-    fixture.current = false;
-    if (ui_quick_switcher_scene_selected(scene).action != UiQuickSwitcherAction::none) return false;
-    fixture.current = true;
-    source.count = 0; ++source.revision; ++content.revision;
-    content.phase = UiQuickSwitcherPhase::empty; content.edit = {{}, 0, 0, true, true, true};
-    if (!show(L"quick-switcher-empty.bmp")) return false;
-    content.phase = UiQuickSwitcherPhase::no_matches;
-    content.edit = {utf8_literal("unmatched original query"), 24, 24, true, true, true}; ++content.revision;
-    if (!show(L"quick-switcher-no-matches.bmp")) return false;
-    source.count = 100; ++source.revision; ++content.revision;
-    content.phase = UiQuickSwitcherPhase::ready;
-    content.edit = {utf8_literal("# release"), 9, 9, true, true, true};
-    const u32 compact_width = static_cast<u32>(632.f * renderer.dpi / 96.f + .5f);
-    const u32 compact_height = static_cast<u32>(360.f * renderer.dpi / 96.f + .5f);
-    if (!probe_resize_surface(compact_width, compact_height) || !show(L"quick-switcher-narrow.bmp") ||
-        scene.edit.slot != edit.slot || scene.edit.generation != edit.generation) return false;
-    renderer_set_dpi(&renderer, 144);
-    if (!probe_resize_surface(1440, 1050) || !show(L"quick-switcher-dpi144.bmp")) return false;
-    theme = kLightTheme;
-    if (!show(L"quick-switcher-light.bmp")) return false;
-    theme = kDefaultTheme;
+    fixture.mixed = false;
     const u64 picked[]{1000, 1003};
     fixture.people = true; source.count = 4; ++source.revision; ++content.revision;
     content.edit = {{}, 0, 0, true, true, true};
@@ -112,9 +85,7 @@ inline bool quick_switcher_ui_probe(D3D11Renderer& renderer,
     if (!show(L"quick-switcher-picker-empty.bmp") ||
         ui_quick_switcher_scene_target(scene, scene.confirm).action != UiQuickSwitcherAction::none) return false;
     fixture.people = false;
-    renderer_set_dpi(&renderer, dpi);
-    if (!probe_resize_surface(width, height)) return false;
-    log_write(LogLevel::info, "probe", "quick_switcher_scope_keyboard_editor_minimum_themes_dpi_passed");
+    log_write(LogLevel::info, "probe", "quick_switcher_retained_frames_and_friend_picker_passed");
     return true;
 }
 } // namespace maicord

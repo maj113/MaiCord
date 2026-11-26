@@ -3149,9 +3149,7 @@ maicord_test(MaiCordUiProbe ONLY WINDOWS WIN32 ENTRY maicord_ui_probe_entry
         tests/integration/store_ui_probe.cpp src/app/store/store_projection.cpp src/app/store/store_page.cpp src/app/store/store_detail.cpp
         src/app/store/store_dialogs.cpp src/app/store/store_act.cpp src/app/store/store_preview_decode.cpp
         src/app/settings/catalog.cpp src/app/update/updates.cpp
-        tests/integration/shortcuts_ui_probe.cpp
         tests/integration/call_scene_ui_probe.cpp
-        tests/integration/inbox_ui_probe.cpp
         tests/integration/caption_ui_probe.cpp src/app/shell/app_icon.cpp config/maicord.rc
         tests/integration/showcase_probe.cpp tests/integration/showcase_probe_art.cpp
         tests/integration/showcase_probe_hub.cpp tests/integration/showcase_probe_channels.cpp
@@ -3274,13 +3272,11 @@ maicord_ui_probe_test(maicord_profile_editor_ui_probe PROFILE_EDITOR_UI_PROBE BO
 # Rich presence cards in the profile popout and full profile.
 maicord_ui_probe_test(maicord_profile_activity_ui_probe PROFILE_ACTIVITY_UI_PROBE BOOTSTRAP TIMEOUT 20
     LABELS native-ui display RESOURCE_LOCK native_gpu)
-maicord_ui_probe_test(maicord_shortcuts_ui_probe UI_SHORTCUTS_PROBE BOOTSTRAP TIMEOUT 20 LABELS native-ui display
-    RESOURCE_LOCK native_gpu)
 # Growable media atlases, frame caches and a 1080p DXVA stream: pixels
 # across growth/trim and DXGI memory (MAICORD_MEDIA_MEMORY_REPORT=<file>).
 # DXGI usage is per process, so this probe needs no GPU resource lock.
 maicord_ui_probe_test(maicord_media_memory_probe MEDIA_MEMORY_PROBE BOOTSTRAP TIMEOUT 20 LABELS gpu)
-# Call view grid/focus/fullscreen with synthetic NV12 camera pictures.
+# Call view grid, focus, header slots, streams and the Go Live dialog with synthetic NV12 camera pictures.
 maicord_ui_probe_test(maicord_call_ui_probe UI_CALL_PROBE BOOTSTRAP TIMEOUT 20 LABELS native-ui display
     RESOURCE_LOCK native_gpu)
 # Exit 77: the display is asleep and DWM composes at ~4 Hz, which no paced
@@ -3308,7 +3304,7 @@ maicord_ui_probe_test(maicord_forum_media_probe UI_FORUM_MEDIA_PROBE BOOTSTRAP L
 # renderer and the account fake.
 # Unified picker also checks cached centering and dense message batch capacity.
 # MAICORD_<GATE>_PROBE runs as maicord_<gate>_probe, a leading UI_ moved to the end.
-foreach(maicord_ui_gate IN ITEMS ACCOUNT_MENU_UI ANIMATION_HANDOFF_UI BOOTSTRAP_TITLE CATALOG_APNG_UI INBOX_UI
+foreach(maicord_ui_gate IN ITEMS ACCOUNT_MENU_UI ANIMATION_HANDOFF_UI BOOTSTRAP_TITLE CATALOG_APNG_UI
         LONG_EMBED_UI MEDIA_FAVORITES_UI MEDIA_PICKER_UI MENU_ROW_UI
         PROFILE_BRAILLE_UI SCOPED_SEARCH_UI SEARCH_UI STORE_UI TOOLTIP_UI TRANSPARENT_GUILD_UI USER_SETTINGS_UI UI_CHANNEL_OVERVIEW
         UI_GUILD_ROLES

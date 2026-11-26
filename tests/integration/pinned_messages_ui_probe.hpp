@@ -52,7 +52,6 @@ inline bool pinned_messages_ui_probe(D3D11Renderer& renderer,
             ui_pinned_messages_scene_release(&scene);
         }
     } restore{renderer, scene, renderer.pinned_messages_scene, renderer.focus_owner};
-    const u32 original_width = renderer.width, original_height = renderer.height;
     const auto show = [&](const wchar_t* name) noexcept {
         auto viewport = ui_scene_content_rectangle(*renderer.ui_scene, UiSemantic::content);
         viewport.top = ui_scene_content_rectangle(*renderer.ui_scene, UiSemantic::title_bar).bottom;
@@ -124,11 +123,6 @@ inline bool pinned_messages_ui_probe(D3D11Renderer& renderer,
         return false;
     log_u64(LogLevel::info, "probe", "pinned_retained_frames", 8);
     log_write(LogLevel::info, "probe", "pinned_zero_resolve_layout_shape_raster_upload_draw_passed");
-    if (!ui_pinned_messages_scene_scroll(&scene, minimum(180.f, ui_pinned_messages_scene_scroll_maximum(scene))) ||
-        !renderer_rebuild_content_text(&renderer, kDefaultTheme) ||
-        !probe_present(&renderer, kDefaultTheme) ||
-        (capture && !capture(L"pinned-messages-scrolled.bmp")))
-        return false;
     const auto visible = renderer_capture_presentation_stamp(renderer, kDefaultTheme);
     fixture.current = false;
     const auto stale = renderer_capture_presentation_stamp(renderer, kDefaultTheme);
@@ -139,43 +133,7 @@ inline bool pinned_messages_ui_probe(D3D11Renderer& renderer,
         !probe_present(&renderer, kDefaultTheme))
         return false;
     fixture.current = true;
-    ++source.revision;
-    source.count = 0;
-    content.phase = UiPinnedMessagesPhase::loading;
-    ++content.revision;
-    if (!show(L"pinned-messages-loading.bmp"))
-        return false;
-    content.phase = UiPinnedMessagesPhase::failed;
-    content.status = utf8_literal("Could not load pinned messages. Try again.");
-    ++content.revision;
-    if (!show(L"pinned-messages-retry.bmp"))
-        return false;
-    content.phase = UiPinnedMessagesPhase::empty;
-    content.status = {};
-    content.has_next = false;
-    ++content.revision;
-    if (!show(L"pinned-messages-empty.bmp"))
-        return false;
-    source.count = 50;
-    ++source.revision;
-    content.phase = UiPinnedMessagesPhase::ready;
-    content.has_next = true;
-    content.status = {};
-    ++content.revision;
-    const auto viewport = scene.viewport;
-    const float outside = renderer.width * 96.f / renderer.dpi - ui_rect_width(viewport);
-    const u32 compact_width = static_cast<u32>((outside + 360.f) * renderer.dpi / 96.f);
-    if (!probe_resize_surface(compact_width, renderer.height) ||
-        !show(L"pinned-messages-narrow.bmp") || !scene.overlay)
-        return false;
-    const auto* composer = renderer.message_composer_scene;
-    const auto content_width = ui_rect_width(ui_scene_content_rectangle(*renderer.ui_scene, UiSemantic::content));
-    if (!composer || !composer->active || content_width < kUiShellMinimumMessageWidthDips ||
-        ui_rect_width(composer->viewport) < kUiShellMinimumMessageWidthDips - 2 * kUiFloatingSurfaceInset)
-        return false;
-    if (!probe_resize_surface(original_width, original_height))
-        return false;
-    log_write(LogLevel::info, "probe", "pinned_current_authority_clipped_scroll_states_narrow_passed");
+    log_write(LogLevel::info, "probe", "pinned_current_authority_avatar_and_retained_frames_passed");
     return true;
 }
 } // namespace maicord

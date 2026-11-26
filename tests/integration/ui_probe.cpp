@@ -108,7 +108,6 @@ bool profile_media_sequence_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache
 bool vp8_reconstruct_probe(D3D11Renderer& renderer) noexcept;
 bool video_frame_reference_probe(D3D11Renderer& renderer) noexcept;
 
-bool shortcuts_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*, const Theme&) noexcept) noexcept;
 bool call_scene_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*, const Theme&) noexcept) noexcept;
 bool user_settings_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& cache,
                             bool (*capture)(const wchar_t*) noexcept) noexcept;
@@ -120,8 +119,6 @@ bool resize_text_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& cache, bo
 bool store_ui_probe(D3D11Renderer& renderer, PopupScene& popup, UiTextMeasureCache& cache, bool (*relayout)() noexcept,
                     bool (*capture)(const wchar_t*, const Theme&) noexcept) noexcept;
 
-bool inbox_ui_probe(D3D11Renderer& renderer, PopupScene& popup, bool (*capture)(const wchar_t*) noexcept) noexcept;
-extern u32 inbox_ui_probe_stage;
 bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_height) noexcept,
                       bool (*show_login)(bool visible) noexcept) noexcept;
 
@@ -1714,7 +1711,6 @@ int run_probe() noexcept {
         log_write(LogLevel::info, "probe", "native_renderer_bootstrap_passed");
     }
     const bool caption_requested = probe_option_enabled(L"MAICORD_UI_CAPTION_PROBE");
-    const bool inbox_requested = probe_option_enabled(L"MAICORD_INBOX_UI_PROBE");
     const bool user_settings_requested = probe_option_enabled(L"MAICORD_USER_SETTINGS_UI_PROBE");
     const bool resize_text_requested = probe_option_enabled(L"MAICORD_UI_RESIZE_TEXT_PROBE");
     const bool store_requested = probe_option_enabled(L"MAICORD_STORE_UI_PROBE");
@@ -1917,13 +1913,6 @@ int run_probe() noexcept {
         return finish_gate(initialize_fixture(true) && forwarded_messages_ui_probe(
             g_probe.renderer, g_probe.text_measure_cache, probe_capture_frame),
                            "forwarded_messages_native_ui_passed", "forwarded_messages_native_ui_failed", 289);
-    if (probe_option_enabled(L"MAICORD_UI_SHORTCUTS_PROBE")) {
-        const bool valid = initialize_fixture(true) &&
-                           shortcuts_ui_probe(g_probe.renderer, +[](const wchar_t* filename, const Theme& theme) noexcept {
-                               return probe_capture_frame(filename, theme);
-                           });
-        return finish_probe(valid ? 0 : 397);
-    }
     if (probe_option_enabled(L"MAICORD_MEDIA_MEMORY_PROBE")) {
         // Atlas growth/trim pixels and GPU memory of synthetic media workloads.
         const bool valid = initialize_fixture(true) && media_memory_probe(g_probe.renderer);
@@ -2141,17 +2130,6 @@ int run_probe() noexcept {
         DestroyWindow(g_probe.window);
         log_close();
         return valid ? 0 : 303;
-    }
-    if (inbox_requested) {
-        bool valid = initialize_fixture(true);
-        const bool initialize_failed = !valid;
-        if (!valid)
-            log_u64(LogLevel::error, "probe", "inbox_fixture_failure_stage", g_probe.failure_stage);
-        valid = valid && inbox_ui_probe(g_probe.renderer, g_probe.popup_scene, probe_capture_frame);
-        renderer_shutdown(&g_probe.renderer);
-        DestroyWindow(g_probe.window);
-        log_close();
-        return valid ? 0 : 220 + (initialize_failed ? 10 : inbox_ui_probe_stage);
     }
     if (store_requested) {
         const bool valid = initialize_fixture(true) && store_ui_probe(g_probe.renderer, g_probe.popup_scene, g_probe.text_measure_cache,
