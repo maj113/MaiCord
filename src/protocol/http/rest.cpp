@@ -53,14 +53,6 @@ bool valid_token(ConstSlice<u8> token) noexcept {
     return true;
 }
 
-bool parse_u32(const ConstSlice<u8>& value, u32* output) noexcept {
-    u64 parsed = 0;
-    if (!value.data || !decimal_parse_padded(value, &parsed) || parsed > ~u32{0})
-        return false;
-    *output = static_cast<u32>(parsed);
-    return true;
-}
-
 bool parse_decimal_milliseconds(ConstSlice<u8> value, u64* output) noexcept {
     if (!value.data || value.count == 0)
         return false;
@@ -105,19 +97,6 @@ inline bool parse_bool_ascii(ConstSlice<u8> value, bool* output) noexcept {
     return true;
 }
 
-inline bool rate_head_failure(RateHeadContext* context, RestHeadError error, u32 offset) noexcept {
-    context->error = error;
-    context->error_offset = offset;
-    return false;
-}
-
-inline bool begin_rate_field(RateHeadContext* context, u32 field, u32 offset) noexcept {
-    if ((context->rate.fields & field) != 0)
-        return rate_head_failure(context, RestHeadError::duplicate_rate_field, offset);
-    context->rate.fields |= field;
-    return true;
-}
-
 inline RestContentType classify_content_type(ConstSlice<u8> value) noexcept {
     u32 media_bytes = 0;
     while (media_bytes < value.count && value[media_bytes] != ';')
@@ -141,20 +120,22 @@ inline RestContentEncoding classify_content_encoding(ConstSlice<u8> value) noexc
         http_ascii_name_index(http_trim_ows(value), "identity\0gzip\0deflate\0br\0zstd\0") + 1);
 }
 
-// A rate-limit field whose value parsed (or failed to) as `parsed`.
+// A rate-limit field whose value parsed (or failed to) as `parsed`; a second one of a field is an error.
 bool rate_value(RateHeadContext* context, u32 field, u32 offset, bool parsed) noexcept {
-    return begin_rate_field(context, field, offset) &&
-           (parsed || rate_head_failure(context, RestHeadError::invalid_rate_value, offset));
+    const bool duplicate = (context->rate.fields & field) != 0;
+    context->rate.fields |= field;
+    if (!duplicate && parsed)
+        return true;
+    context->error = duplicate ? RestHeadError::duplicate_rate_field : RestHeadError::invalid_rate_value;
+    context->error_offset = offset;
+    return false;
 }
 
 bool visit_rate_header(void* opaque, HttpField field) noexcept {
     auto* context = static_cast<RateHeadContext*>(opaque);
     auto& rate = context->rate;
     const u32 at = field.source_offset;
-    switch (http_ascii_name_index(field.name, "content-type\0content-encoding\0x-ratelimit-limit\0"
-                                              "x-ratelimit-remaining\0x-ratelimit-reset\0x-ratelimit-reset-after\0"
-                                              "retry-after\0x-ratelimit-bucket\0x-ratelimit-global\0"
-                                              "x-ratelimit-scope\0")) {
+    switch (http_ascii_name_index(field.name, "content-type\0content-encoding\0retry-after\0x-ratelimit-global\0")) {
     case 0:
         context->representation.content_type =
             context->has_content_type ? RestContentType::other : classify_content_type(field.value);
@@ -167,40 +148,10 @@ bool visit_rate_header(void* opaque, HttpField field) noexcept {
         context->has_content_encoding = true;
         break;
     case 2:
-        return rate_value(context, rate_limit_field_limit, at, parse_u32(field.value, &rate.limit));
-    case 3:
-        return rate_value(context, rate_limit_field_remaining, at, parse_u32(field.value, &rate.remaining));
-    case 4:
-        return rate_value(context, rate_limit_field_reset, at,
-                          parse_decimal_milliseconds(field.value, &rate.reset_epoch_ms));
-    case 5:
-        return rate_value(context, rate_limit_field_reset_after, at,
-                          parse_decimal_milliseconds(field.value, &rate.reset_after_ms));
-    case 6:
         return rate_value(context, rate_limit_field_retry_after, at,
                           parse_decimal_milliseconds(field.value, &rate.retry_after_ms));
-    case 7:
-        if (!begin_rate_field(context, rate_limit_field_bucket, at))
-            return false;
-        if (!field.value.data || field.value.count == 0 || field.value.count > kRateLimitBucketMaximumBytes)
-            return rate_head_failure(context, RestHeadError::bucket_capacity, at);
-        if (!valid_token(field.value))
-            return rate_head_failure(context, RestHeadError::invalid_rate_value, at);
-        copy_bytes(rate.bucket, field.value.data, field.value.count);
-        rate.bucket_bytes = static_cast<u8>(field.value.count);
-        break;
-    case 8:
+    case 3:
         return rate_value(context, rate_limit_field_global, at, parse_bool_ascii(field.value, &rate.global));
-    case 9: {
-        if (!begin_rate_field(context, rate_limit_field_scope, at))
-            return false;
-        // The names follow RateLimitScope from user on.
-        const u32 scope = http_ascii_name_index(field.value, "user\0global\0shared\0");
-        if (scope > 2)
-            return rate_head_failure(context, RestHeadError::invalid_rate_value, at);
-        rate.scope = static_cast<RateLimitScope>(scope + 1);
-        break;
-    }
     }
     return true;
 }
@@ -244,123 +195,26 @@ bool visit_rate_body(void* opaque, JsonString name, JsonValue value) noexcept {
     return true;
 }
 
-constexpr u16 invalid_rate_index = 0xFFFF;
-
-inline bool same_route(const RestRouteKey& left, const RestRouteKey& right) noexcept {
-    return left.route_id == right.route_id && left.major_key == right.major_key &&
-           left.method == right.method && left.major == right.major;
-}
-
-inline bool same_hash(const RestRateBucket& bucket, const RateLimitHeaders& rate, const RestRouteKey& route) noexcept {
-    return bucket.used && bucket.canonical && bucket.hash_bytes == rate.bucket_bytes && bucket.major == route.major &&
-           bucket.major_key == route.major_key && bytes_equal(bucket.hash, rate.bucket, rate.bucket_bytes);
-}
-
-inline bool same_provisional(const RestRateBucket& bucket, const RestRouteKey& route) noexcept {
-    return bucket.used && !bucket.canonical && bucket.route_id == route.route_id &&
-           bucket.major_key == route.major_key && bucket.method == route.method &&
-           bucket.major == route.major;
-}
-
-inline u16 find_binding(const RestRateScheduler& scheduler, const RestRouteKey& route) noexcept {
-    for (u32 index = 0; index < scheduler.bindings.count; ++index)
-        if (scheduler.bindings[index].used && same_route(scheduler.bindings[index].route, route))
-            return static_cast<u16>(index);
-    return invalid_rate_index;
-}
-
-// The first unused entry, else the least recently used one with nothing in flight.
-template <typename Entry> u16 reusable_slot(const Slice<Entry>& entries) noexcept {
-    u16 candidate = invalid_rate_index;
-    u64 oldest = ~0ull;
-    for (u32 current = 0; current < entries.count; ++current) {
-        const Entry& entry = entries[current];
-        if (!entry.used)
-            return static_cast<u16>(current);
-        if (!entry.in_flight && entry.last_used_ms < oldest) {
-            oldest = entry.last_used_ms;
-            candidate = static_cast<u16>(current);
-        }
-    }
-    return candidate;
-}
-
-u16 acquire_binding_slot(RestRateScheduler* scheduler, const RestRouteKey& route, u64 now_ms) noexcept {
-    u16 index = find_binding(*scheduler, route);
-    if (index != invalid_rate_index) {
-        scheduler->bindings[index].last_used_ms = now_ms;
-        return index;
-    }
-    const u16 candidate = reusable_slot(scheduler->bindings);
-    if (candidate == invalid_rate_index)
-        return candidate;
-    RestRateBinding& binding = scheduler->bindings[candidate];
-    const u16 generation = next_generation(binding.generation);
-    reset_value<RestRateBinding>(&binding);
-    binding.route = route;
-    binding.last_used_ms = now_ms;
-    binding.bucket_index = invalid_rate_index;
-    binding.generation = generation;
-    binding.used = true;
-    return candidate;
-}
-
-// invalid_rate_index is past every table: the owners' tables hold fewer entries.
-RestRateBucket* resolve_bucket(RestRateScheduler* scheduler, u16 index, u16 generation) noexcept {
-    if (index >= scheduler->buckets.count)
-        return nullptr;
-    RestRateBucket& bucket = scheduler->buckets[index];
-    return bucket.used && bucket.generation == generation ? &bucket : nullptr;
-}
-
-u16 find_bucket(const RestRateScheduler& scheduler, const RestRouteKey& route, const RateLimitHeaders* rate) noexcept {
-    for (u32 index = 0; index < scheduler.buckets.count; ++index) {
-        const RestRateBucket& bucket = scheduler.buckets[index];
-        if (rate ? same_hash(bucket, *rate, route) : same_provisional(bucket, route))
-            return static_cast<u16>(index);
-    }
-    return invalid_rate_index;
-}
-
-u16 acquire_bucket_slot(RestRateScheduler* scheduler, const RestRouteKey& route, const RateLimitHeaders* rate,
-                        u64 now_ms) noexcept {
-    u16 index = find_bucket(*scheduler, route, rate);
-    if (index != invalid_rate_index) {
-        scheduler->buckets[index].last_used_ms = now_ms;
-        return index;
-    }
-    const u16 candidate = reusable_slot(scheduler->buckets);
-    if (candidate == invalid_rate_index)
-        return candidate;
-    RestRateBucket& bucket = scheduler->buckets[candidate];
-    const u16 generation = next_generation(bucket.generation);
-    reset_value<RestRateBucket>(&bucket);
-    bucket.route_id = route.route_id;
-    bucket.major_key = route.major_key;
-    bucket.last_used_ms = now_ms;
-    bucket.generation = generation;
-    bucket.method = route.method;
-    bucket.major = route.major;
-    bucket.used = true;
-    bucket.canonical = rate != nullptr;
-    if (rate) {
-        bucket.hash_bytes = rate->bucket_bytes;
-        copy_bytes(bucket.hash, rate->bucket, rate->bucket_bytes);
-    }
-    return candidate;
-}
-
-void release_lease_bucket(RestRateScheduler* scheduler, const RestRateLease& lease) noexcept {
-    RestRateBucket* bucket = resolve_bucket(scheduler, lease.bucket_index, lease.bucket_generation);
-    if (bucket && bucket->in_flight != 0)
-        --bucket->in_flight;
-}
-
-RestRateObservation observation_error(RestRateError error) noexcept {
-    return RestRateObservation{0, error, false, false};
-}
-
 } // namespace
+
+RestRatePause rest_rate_pause(const RestHeadResult& head, const RateLimitBodyResult* body, u64 now_ms) noexcept {
+    const RateLimitHeaders& rate = head.rate;
+    const u16 status = head.head.status_code;
+    RestRatePause pause{};
+    pause.rate_limited = status == 429;
+    pause.hold = pause.rate_limited || status == 503;
+    const bool header = (rate.fields & rate_limit_field_retry_after) != 0;
+    if (pause.hold) {
+        const u64 delay = header && rate.retry_after_ms  ? rate.retry_after_ms
+                          : body && body->retry_after_ms ? body->retry_after_ms
+                                                         : kRestDefaultRetryAfterMs;
+        pause.retry_at_ms = deadline_after(now_ms, delay);
+        pause.global = pause.rate_limited && (rate.global || (body && body->global));
+    } else if (header) {
+        pause.retry_at_ms = deadline_after(now_ms, rate.retry_after_ms);
+    }
+    return pause;
+}
 
 bool rest_target_valid(ConstSlice<u8> target) noexcept {
     if (!target.data || target.count == 0 || target[0] != '/' || (target.count > 1 && target[1] == '/'))
@@ -770,13 +624,6 @@ RestHeadResult parse_rest_response_head(ConstSlice<u8> input, u32 maximum_header
                                   HttpParseState::error};
         return RestHeadResult{{}, {}, parsed.error_offset, parsed.error, RestHeadError::http, HttpParseState::error};
     }
-    const u32 fields = context.rate.fields;
-    if (((fields & rate_limit_field_limit) != 0 && (fields & rate_limit_field_remaining) != 0 &&
-         context.rate.remaining > context.rate.limit) ||
-        ((fields & rate_limit_field_global) != 0 && context.rate.global && (fields & rate_limit_field_scope) != 0 &&
-         context.rate.scope != RateLimitScope::global))
-        return RestHeadResult{parsed.head, context.rate, 0, HttpError::none, RestHeadError::inconsistent_rate_fields,
-                              HttpParseState::error};
     RestHeadResult result{parsed.head, context.rate, 0, HttpError::none, RestHeadError::none,
                           HttpParseState::complete};
     result.representation = context.representation;
@@ -837,177 +684,6 @@ RateLimitBodyResult decode_rate_limit_body(Utf8View body, Slice<u32> structural_
 RateLimitBodyResult decode_search_indexing_body(const Utf8View& body, const Slice<u32>& structural_scratch,
                                             u32 maximum_depth) noexcept {
     return decode_retry_body(body, structural_scratch, maximum_depth, true);
-}
-
-// Every owner gives its fixed tables: fewer entries than invalid_rate_index.
-void rest_rate_scheduler_initialize(RestRateScheduler* scheduler, Slice<RestRateBucket> buckets,
-                                    Slice<RestRateBinding> bindings) noexcept {
-    for (u32 index = 0; index < buckets.count; ++index)
-        reset_value<RestRateBucket>(&buckets[index]);
-    for (u32 index = 0; index < bindings.count; ++index) {
-        reset_value<RestRateBinding>(&bindings[index]);
-        bindings[index].bucket_index = invalid_rate_index;
-    }
-    reset_value<RestRateScheduler>(scheduler);
-    scheduler->buckets = buckets;
-    scheduler->bindings = bindings;
-}
-
-// The owner initialized the scheduler, and submit refused a route rest_route_valid does not take.
-RestRateAcquireResult rest_rate_acquire(RestRateScheduler* scheduler, const RestRouteKey& route, u64 now_ms) noexcept {
-    if (scheduler->global_reset_at_ms != 0) {
-        if (now_ms < scheduler->global_reset_at_ms) {
-            return RestRateAcquireResult{{}, scheduler->global_reset_at_ms, RestRateAcquireKind::waiting,
-                                         RestRateError::none};
-        }
-        scheduler->global_reset_at_ms = 0;
-    }
-
-    const u16 binding_index = acquire_binding_slot(scheduler, route, now_ms);
-    if (binding_index == invalid_rate_index)
-        return RestRateAcquireResult{{}, 0, RestRateAcquireKind::error, RestRateError::capacity};
-    RestRateBinding& binding = scheduler->bindings[binding_index];
-    if (binding.in_flight) {
-        return RestRateAcquireResult{{}, 0, RestRateAcquireKind::busy, RestRateError::none};
-    }
-
-    RestRateBucket* bucket = resolve_bucket(scheduler, binding.bucket_index, binding.bucket_generation);
-    if (!bucket) {
-        binding.bucket_index = invalid_rate_index;
-        binding.bucket_generation = 0;
-    } else {
-        if (bucket->reset_at_ms != 0 && now_ms >= bucket->reset_at_ms) {
-            bucket->reset_at_ms = 0;
-            if ((bucket->fields & rate_limit_field_limit) != 0) {
-                bucket->remaining = bucket->limit;
-                bucket->fields |= rate_limit_field_remaining;
-            } else {
-                // A 429 without X-RateLimit-Limit exhausted an unknown window;
-                // once its deadline passes the next response teaches the limit.
-                bucket->fields &= ~rate_limit_field_remaining;
-            }
-        }
-        if ((bucket->fields & rate_limit_field_remaining) != 0 && bucket->remaining == 0) {
-            if (bucket->reset_at_ms == 0)
-                return RestRateAcquireResult{{}, 0, RestRateAcquireKind::error,
-                                             RestRateError::incomplete_bucket_deadline};
-            return RestRateAcquireResult{{}, bucket->reset_at_ms, RestRateAcquireKind::waiting, RestRateError::none};
-        }
-        if ((bucket->fields & rate_limit_field_remaining) != 0)
-            --bucket->remaining;
-        ++bucket->in_flight;
-        bucket->last_used_ms = now_ms;
-    }
-
-    binding.in_flight = true;
-    binding.last_used_ms = now_ms;
-    return RestRateAcquireResult{
-        RestRateLease{binding_index, binding.generation, binding.bucket_index, binding.bucket_generation, true}, 0,
-        RestRateAcquireKind::acquired, RestRateError::none};
-}
-
-RestRateObservation rest_rate_observe(RestRateScheduler* scheduler, RestRateLease* lease,
-                                      const RestHeadResult& response_head, const RateLimitBodyResult* rate_limit_body,
-                                      u64 now_ms, u64 unix_time_ms) noexcept {
-    // finalize_response observes the transaction's active lease with a complete head and, if any, a decoded body.
-    RestRateBinding& binding = scheduler->bindings[lease->binding_index];
-    if (!binding.used || binding.generation != lease->binding_generation || !binding.in_flight)
-        return observation_error(RestRateError::stale_lease);
-
-    const RestRouteKey route = binding.route;
-    release_lease_bucket(scheduler, *lease);
-    binding.in_flight = false;
-    lease->active = false;
-
-    const RateLimitHeaders& rate = response_head.rate;
-    const bool limited = response_head.head.status_code == 429;
-    const bool has_bucket = (rate.fields & rate_limit_field_bucket) != 0;
-    constexpr u32 bucket_fields = rate_limit_field_bucket | rate_limit_field_limit | rate_limit_field_remaining |
-                                  rate_limit_field_reset | rate_limit_field_reset_after;
-    const bool has_rate_data = (rate.fields & bucket_fields) != 0 || limited;
-    RestRateBucket* bucket = nullptr;
-    u16 bucket_index = invalid_rate_index;
-    if (has_rate_data) {
-        if (!has_bucket) {
-            bucket = resolve_bucket(scheduler, binding.bucket_index, binding.bucket_generation);
-            if (bucket)
-                bucket_index = binding.bucket_index;
-        }
-        if (!bucket)
-            bucket_index = acquire_bucket_slot(scheduler, route, has_bucket ? &rate : nullptr, now_ms);
-        if (bucket_index == invalid_rate_index)
-            return observation_error(RestRateError::capacity);
-        bucket = &scheduler->buckets[bucket_index];
-        binding.bucket_index = bucket_index;
-        binding.bucket_generation = bucket->generation;
-
-        if ((rate.fields & rate_limit_field_limit) != 0) {
-            bucket->limit = rate.limit;
-            bucket->fields |= rate_limit_field_limit;
-        }
-        if ((rate.fields & rate_limit_field_remaining) != 0) {
-            // Concurrent responses can arrive in reverse order. A late,
-            // larger value must not refund reservations in the same window.
-            const bool same_window = bucket->reset_at_ms > now_ms && (bucket->fields & rate_limit_field_remaining) != 0;
-            bucket->remaining = same_window ? minimum(bucket->remaining, rate.remaining) : rate.remaining;
-            bucket->fields |= rate_limit_field_remaining;
-        }
-        if ((rate.fields & rate_limit_field_reset_after) != 0) {
-            // Another alias can complete after an exhausted/429 response.
-            // Preserve its active floor as well as its remaining reservations.
-            bucket->reset_at_ms = maximum(bucket->reset_at_ms, deadline_after(now_ms, rate.reset_after_ms));
-            bucket->fields |= rate_limit_field_reset_after;
-        } else if ((rate.fields & rate_limit_field_reset) != 0) {
-            const u64 delay = rate.reset_epoch_ms > unix_time_ms ? rate.reset_epoch_ms - unix_time_ms : 0;
-            bucket->reset_at_ms = maximum(bucket->reset_at_ms, deadline_after(now_ms, delay));
-            bucket->fields |= rate_limit_field_reset;
-        }
-        bucket->last_used_ms = now_ms;
-    }
-
-    const bool has_retry_after = (rate.fields & rate_limit_field_retry_after) != 0;
-    u64 retry_after_ms = has_retry_after ? rate.retry_after_ms : 0;
-    if (rate_limit_body && rate_limit_body->retry_after_ms > retry_after_ms)
-        retry_after_ms = rate_limit_body->retry_after_ms;
-    const bool global =
-        limited && (((rate.fields & rate_limit_field_global) != 0 && rate.global) ||
-                    ((rate.fields & rate_limit_field_scope) != 0 && rate.scope == RateLimitScope::global) ||
-                    (rate_limit_body && rate_limit_body->global));
-    // A non-429 Retry-After is owner-scoped metadata, not a scheduler throttle.
-    u64 retry_at_ms = has_retry_after ? deadline_after(now_ms, rate.retry_after_ms) : 0;
-    if (limited) {
-        if (!has_retry_after && !rate_limit_body)
-            return observation_error(RestRateError::missing_retry_deadline);
-        retry_at_ms = deadline_after(now_ms, retry_after_ms);
-        if (global) {
-            scheduler->global_reset_at_ms = maximum(scheduler->global_reset_at_ms, retry_at_ms);
-            if (bucket && (bucket->fields & rate_limit_field_remaining) != 0 && bucket->remaining == 0)
-                bucket->reset_at_ms = maximum(bucket->reset_at_ms, retry_at_ms);
-        } else {
-            if (!bucket)
-                return observation_error(RestRateError::invalid_observation);
-            bucket->reset_at_ms = maximum(bucket->reset_at_ms, retry_at_ms);
-            bucket->remaining = 0;
-            bucket->fields |= rate_limit_field_remaining;
-        }
-    }
-
-    if (bucket && (bucket->fields & rate_limit_field_remaining) != 0 && bucket->remaining == 0 &&
-        bucket->reset_at_ms == 0)
-        return observation_error(RestRateError::incomplete_bucket_deadline);
-    return RestRateObservation{retry_at_ms, RestRateError::none, limited, global};
-}
-
-bool rest_rate_cancel(RestRateScheduler* scheduler, RestRateLease* lease) noexcept {
-    if (!lease->active)
-        return false;
-    RestRateBinding& binding = scheduler->bindings[lease->binding_index];
-    if (!binding.used || binding.generation != lease->binding_generation || !binding.in_flight)
-        return false;
-    release_lease_bucket(scheduler, *lease);
-    binding.in_flight = false;
-    lease->active = false;
-    return true;
 }
 
 namespace {

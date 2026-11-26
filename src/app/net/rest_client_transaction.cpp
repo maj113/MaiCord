@@ -28,10 +28,6 @@ static_assert(kRequestHeadBytes <= kRestMaximumHeaderBytes &&
 inline constexpr u32 kUserClientMetadataBytes =
     kRestUserSuperPropertiesMaximumBytes + kRestUserLocaleMaximumBytes + kRestUserTimezoneMaximumBytes +
     kRestUserAcceptLanguageMaximumBytes;
-
-// How long the client holds an endpoint after a 503 that names no usable Retry-After.
-inline constexpr u64 kServiceUnavailableHoldMs = 5000;
-
 } // namespace
 namespace rest_client_detail {
 
@@ -55,6 +51,8 @@ EndpointGateResult endpoint_gate_acquire(RestEndpointGate* gate, RestEndpointKey
                                          RestEndpointLease* lease) noexcept {
     if (!key.path_bytes || lease->generation)
         return {EndpointGateKind::error, 0};
+    if (gate->global_retry_at_ms > now_ms)
+        return {EndpointGateKind::waiting, gate->global_retry_at_ms};
     u32 available = kRestEndpointGateCapacity;
     u64 reclaim_at_ms = 0;
     for (u32 i = 0; i < kRestEndpointGateCapacity; ++i) {
@@ -101,15 +99,20 @@ static EndpointGateResult endpoint_gate_recheck(RestEndpointGate* gate, RestEndp
     const auto* entry = endpoint_entry(gate, lease);
     if (!entry)
         return {EndpointGateKind::error, 0};
-    return entry->retry_at_ms > now_ms ? EndpointGateResult{EndpointGateKind::waiting, entry->retry_at_ms}
-                                       : EndpointGateResult{EndpointGateKind::acquired, 0};
+    const u64 until = maximum(entry->retry_at_ms, gate->global_retry_at_ms);
+    return until > now_ms ? EndpointGateResult{EndpointGateKind::waiting, until}
+                          : EndpointGateResult{EndpointGateKind::acquired, 0};
 }
 
-static bool endpoint_gate_observe(RestEndpointGate* gate, RestEndpointLease lease, u64 deadline_ms) noexcept {
+// Holds the leased path (and with `global` every request) until deadline_ms.
+static bool endpoint_gate_observe(RestEndpointGate* gate, RestEndpointLease lease, u64 deadline_ms,
+                                  bool global = false) noexcept {
     auto* entry = endpoint_entry(gate, lease);
     if (!entry)
         return false;
     entry->retry_at_ms = maximum(entry->retry_at_ms, deadline_ms);
+    if (global)
+        gate->global_retry_at_ms = maximum(gate->global_retry_at_ms, deadline_ms);
     return true;
 }
 
@@ -124,13 +127,6 @@ bool endpoint_gate_release(RestEndpointGate* gate, RestEndpointLease* lease, u64
         entry->retry_at_ms = 0;
     return true;
 }
-
-struct RestLocalRates {
-    RestRateScheduler scheduler;
-    RestRateBucket buckets[kRateBucketCount];
-    RestRateBinding bindings[kRateBindingCount];
-    RestEndpointGate endpoint_gate;
-};
 
 // Called with the shared lock held. IOCP signals coalesce. Only a peer that waits for admission gets one, so an
 // idle peer stays asleep through the other lane's completions.
@@ -151,13 +147,7 @@ void rate_changed(RestClientRuntime* runtime) noexcept {
 
 void cancel_rate_lease(RestClientRuntime* runtime) noexcept {
     RateLock guard(runtime);
-    bool changed = endpoint_gate_release(runtime->endpoint_gate, &runtime->endpoint_lease,
-                                         clock_monotonic_milliseconds());
-    if (runtime->transaction.lease.active) {
-        rest_rate_cancel(runtime->scheduler, &runtime->transaction.lease);
-        changed = true;
-    }
-    if (changed)
+    if (endpoint_gate_release(runtime->endpoint_gate, &runtime->endpoint_lease, clock_monotonic_milliseconds()))
         rate_changed(runtime);
 }
 
@@ -207,7 +197,7 @@ u32 allocation_bytes(u32 response_capacity, bool user_auth_mode, bool normal_use
     }
     // An ordinary client's body has its own reservation (assign_storage).
     const u64 raw =
-        static_cast<u64>(sizeof(RestClientRuntime)) + (shared ? 0 : sizeof(RestLocalRates)) +
+        static_cast<u64>(sizeof(RestClientRuntime)) + (shared ? 0 : sizeof(RestEndpointGate)) +
         (user_auth_mode ? kHandshakeOutputBytes + kUserClientMetadataBytes
                         : static_cast<u64>(ordinary_fixed_storage_bytes(normal_user)));
     return page_rounded_bytes(raw);
@@ -227,17 +217,10 @@ static void assign_user_metadata(RestClientRuntime* runtime, u8* cursor) noexcep
 // False when the system refuses the reservation or the commit of an ordinary client's body.
 bool assign_storage(RestClientRuntime* runtime, RestSharedState* shared) noexcept {
     u8* cursor = reinterpret_cast<u8*>(runtime) + sizeof(RestClientRuntime);
-    if (shared) {
-        runtime->scheduler = &shared->scheduler;
-        runtime->endpoint_gate = &shared->endpoint_gate;
-    } else {
-        auto* local = reinterpret_cast<RestLocalRates*>(cursor);
-        cursor += sizeof(RestLocalRates);
-        runtime->scheduler = &local->scheduler;
-        runtime->endpoint_gate = &local->endpoint_gate;
-        rest_rate_scheduler_initialize(runtime->scheduler, {local->buckets, kRateBucketCount},
-                                       {local->bindings, kRateBindingCount});
-    }
+    // A client of its own holds its pauses after the runtime (zeroed pages).
+    runtime->endpoint_gate = shared ? &shared->endpoint_gate : reinterpret_cast<RestEndpointGate*>(cursor);
+    if (!shared)
+        cursor += sizeof(RestEndpointGate);
     if (runtime->user_auth_mode) {
         assign_user_metadata(runtime, cursor);
         // Metadata uses the ordinary allocation, before its final aligned TLS
@@ -627,25 +610,23 @@ u32 next_wait(const RestClientRuntime* runtime, u64 now_ms) noexcept {
 
 // What finalize_response knows of an answer that publish_completed turns into its metadata.
 struct RestAnswer {
-    RestRateObservation observation;
+    RestRatePause pause;
     ApiRejection rejection;
-    bool auth_limited, action_required;
+    bool action_required;
 };
 
-inline static void prepare_response_metadata(RestClientRuntime* runtime,
-                                      const RestRateObservation& observation,
-                                      RestClientResponse* completed) noexcept {
-    const RateLimitHeaders& rate = runtime->response.parsed_head.rate;
-    completed->rate = {rate.reset_after_ms, rate.retry_after_ms, rate.fields, rate.remaining};
-    completed->retry_at_ms = observation.retry_at_ms;
+inline static void prepare_response_metadata(RestClientRuntime* runtime, const RestRatePause& pause,
+                                             RestClientResponse* completed) noexcept {
+    completed->rate = {runtime->response.parsed_head.rate.retry_after_ms};
+    completed->retry_at_ms = pause.retry_at_ms;
     completed->body_bytes = runtime->response.http.body_bytes;
     completed->status_code = runtime->response.parsed_head.head.status_code;
     completed->content_type = runtime->response.parsed_head.representation.content_type;
     completed->content_encoding = runtime->response.parsed_head.representation.content_encoding;
     completed->body_kind = rest_classify_body(
         ConstSlice<u8>{runtime->response_body, runtime->response.http.body_bytes});
-    completed->rate_limited = observation.rate_limited;
-    completed->global_rate_limit = observation.global;
+    completed->rate_limited = pause.rate_limited;
+    completed->global_rate_limit = pause.global;
 }
 
 // Publishes the request's response: `error`, or the metadata of `answer`. The worker writes `completed` in
@@ -657,7 +638,7 @@ static void publish_completed(RestClient* client, RestClientRuntime* runtime, Re
     if (!network_client_begin_publish(client, &cancelled, &active_cancel)) {
         return;
     }
-    if (runtime->transaction.lease.active || runtime->endpoint_lease.generation)
+    if (runtime->endpoint_lease.generation)
         cancel_rate_lease(runtime);
     RestClientResponse& response = runtime->completed;
     if (cancelled) {
@@ -669,12 +650,7 @@ static void publish_completed(RestClient* client, RestClientRuntime* runtime, Re
             close_transport(runtime);
         }
     } else if (answer) {
-        prepare_response_metadata(runtime, answer->observation, &response);
-        // Auth challenge/error JSON need not have the rate-limit body schema.
-        // Preserve a verified 429 even without a deadline, so its owner can hold
-        // retries instead of interpreting a challenge or inventing a short delay.
-        if (answer->auth_limited)
-            response.rate_limited = true;
+        prepare_response_metadata(runtime, answer->pause, &response);
         response.rejection = answer->rejection;
         // Retry eligibility is shared by every request type, including typing,
         // edits, reactions and commands. Keep the raw rate headers for diagnostics.
@@ -933,10 +909,9 @@ TlsStreamEvent begin_request_send(RestClient* client, RestClientRuntime* runtime
         const u64 now_ms = clock_monotonic_milliseconds();
         const auto endpoint =
             endpoint_gate_recheck(runtime->endpoint_gate, runtime->endpoint_lease, now_ms);
-        const u64 reset = maximum(runtime->scheduler->global_reset_at_ms, endpoint.wait_until_ms);
+        const u64 reset = endpoint.wait_until_ms;
         invalid_endpoint = endpoint.kind == EndpointGateKind::error;
         if (invalid_endpoint || reset > now_ms) {
-            rest_rate_cancel(runtime->scheduler, &runtime->transaction.lease);
             endpoint_gate_release(runtime->endpoint_gate, &runtime->endpoint_lease, now_ms,
                                   invalid_endpoint);
             rate_changed(runtime);
@@ -977,14 +952,12 @@ TlsStreamEvent begin_request_send(RestClient* client, RestClientRuntime* runtime
 bool finalize_response(RestClient* client, RestClientRuntime* runtime, u64 now_ms) noexcept {
     const auto& head = runtime->response.parsed_head;
     if (head.head.status_code == 503) {
-        // The client holds the endpoint for the Retry-After seconds, or five seconds without a usable one.
-        const u64 hold_ms = (head.rate.fields & rate_limit_field_retry_after) && head.rate.retry_after_ms
-                                ? head.rate.retry_after_ms
-                                : kServiceUnavailableHoldMs;
-        // A trusted delay remains authoritative even when decoding its body
-        // fails. Terminal cleanup releases the reservation and wakes peers.
+        // The client holds the endpoint for the Retry-After seconds, or five seconds without a usable one. A trusted
+        // delay remains authoritative even when decoding its body fails. Terminal cleanup releases the reservation
+        // and wakes peers.
         RateLock guard(runtime);
-        if (!endpoint_gate_observe(runtime->endpoint_gate, runtime->endpoint_lease, deadline_after(now_ms, hold_ms)))
+        if (!endpoint_gate_observe(runtime->endpoint_gate, runtime->endpoint_lease,
+                                   rest_rate_pause(head, nullptr, now_ms).retry_at_ms))
             return false;
     }
     struct SessionRejection {
@@ -1086,40 +1059,24 @@ bool finalize_response(RestClient* client, RestClientRuntime* runtime, u64 now_m
     // never cleared by a later valid elevation challenge.
     session_rejection.commit();
     const bool action_required = api_rejection_requires_action(rejection);
-    const bool auth_limited =
-        runtime->user_auth_mode && runtime->response.parsed_head.head.status_code == 429;
+    // A 429 holds its path (or, global, every request) until Retry-After, else the body's retry_after, else 5 s.
     RateLimitBodyResult rate_body{};
-    const RateLimitBodyResult* rate_body_pointer = nullptr;
-    if (runtime->response.parsed_head.head.status_code == 429) {
+    if (runtime->response.parsed_head.head.status_code == 429)
         rate_body =
             decode_rate_limit_body(Utf8View{reinterpret_cast<const char*>(runtime->response_body),
                                             runtime->response.http.body_bytes},
                                    Slice<u32>{runtime->rate_structural_scratch, kRateStructuralCount}, 8);
-        if (!rate_body.ok() && !action_required && !auth_limited &&
-            !(runtime->response.parsed_head.rate.fields & rate_limit_field_retry_after)) {
-            return false;
-        }
-        if (rate_body.ok())
-            rate_body_pointer = &rate_body;
-    }
-    RestRateObservation observation{};
-    // A verification challenge is terminal even if labelled 429 without a
-    // retry deadline. Preserve the actual HTTP response instead of hiding it
-    // behind a transport error. Genuine rate-limit headers still feed the scheduler.
-    if ((action_required || auth_limited) && runtime->response.parsed_head.head.status_code == 429 &&
-        !rate_body_pointer && !(runtime->response.parsed_head.rate.fields & rate_limit_field_retry_after))
-        cancel_rate_lease(runtime);
-    else {
+    const RestRatePause pause =
+        rest_rate_pause(runtime->response.parsed_head, rate_body.ok() ? &rate_body : nullptr, now_ms);
+    {
         RateLock guard(runtime);
-        observation = rest_rate_observe(runtime->scheduler, &runtime->transaction.lease,
-                                        runtime->response.parsed_head, rate_body_pointer, now_ms,
-                                        clock_unix_milliseconds());
+        if (pause.rate_limited &&
+            !endpoint_gate_observe(runtime->endpoint_gate, runtime->endpoint_lease, pause.retry_at_ms, pause.global))
+            return false;
         endpoint_gate_release(runtime->endpoint_gate, &runtime->endpoint_lease, now_ms);
         rate_changed(runtime);
     }
-    if (!observation.ok())
-        return false;
-    // The observation or the lease cancel ended the lease, and the stream read only while the transaction received.
+    // The release ended the lease, and the stream read only while the transaction received.
     runtime->transaction.phase = RestTransactionPhase::complete;
     runtime->transport_idle_since_ms = now_ms;
     ++runtime->connection_request_count;
@@ -1129,7 +1086,7 @@ bool finalize_response(RestClient* client, RestClientRuntime* runtime, u64 now_m
     if (rest_retryable_status(runtime->response.parsed_head.head.status_code) &&
         schedule_retry(client, runtime, now_ms))
         return true;
-    const RestAnswer answer{observation, rejection, auth_limited, action_required};
+    const RestAnswer answer{pause, rejection, action_required};
     publish_completed(client, runtime, RestClientError::none, 0, &answer);
     return true;
 }

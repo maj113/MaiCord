@@ -43,7 +43,6 @@ enum class RestTransactionPhase : u8 {
 // Pure transaction lifetime used by the asynchronous worker. Plaintext bytes
 // are committed only after the complete encrypted TLS record has been sent.
 struct RestTransaction {
-    RestRateLease lease;
     u64 deadline_ms;
     u32 request_bytes;
     u32 committed_bytes;
@@ -51,8 +50,7 @@ struct RestTransaction {
     bool reused_connection;
 };
 
-void rest_transaction_acquire(RestTransaction* transaction, const RestRateLease& lease, u64 deadline_ms,
-                              bool reused_connection) noexcept;
+void rest_transaction_acquire(RestTransaction* transaction, u64 deadline_ms, bool reused_connection) noexcept;
 void rest_transaction_begin_send(RestTransaction* transaction, u32 request_bytes) noexcept;
 void rest_transaction_commit_plaintext(RestTransaction* transaction, u32 bytes) noexcept;
 bool rest_transaction_cancel(RestTransaction* transaction) noexcept;
@@ -164,13 +162,9 @@ struct RestRequestDiagnostics {
     RestMethod method;
 };
 
-// The server's rate-limit timing for one response; bucket identity and limits
-// stay with the scheduler.
+// The server's Retry-After for one response.
 struct RestClientRate {
-    u64 reset_after_ms;
     u64 retry_after_ms;
-    u32 fields;
-    u32 remaining;
 };
 
 struct RestClientResponse {
@@ -271,24 +265,23 @@ struct RestEndpointGateEntry {
     u16 generation, in_flight;
 };
 static_assert(sizeof(RestEndpointGateEntry) == 32);
+// The pauses Discord's answers set (rest_rate_pause): each path's, and the
+// global one a global 429 sets for every request.
 struct RestEndpointGate {
     RestEndpointGateEntry entries[kRestEndpointGateCapacity];
+    u64 global_retry_at_ms;
 };
 
-// One account-wide scheduler shared by two independent connections. The lock
-// only covers scheduling and committing results, never DNS, TLS, HTTP, decoding
-// or waiting.
+// The state two independent connections of one account share. The lock only
+// covers admission and committing results, never DNS, TLS, HTTP, decoding or
+// waiting.
 struct RestSharedState {
     SrwLock lock;
-    RestRateScheduler scheduler;
-    RestRateBucket buckets[32];
-    RestRateBinding bindings[64];
     RestClient* clients[2];
     RestClient* mutation_owner;
     volatile LONG authentication_rejected;
     volatile LONG required_action;
-    // Future-admission floors are separate from Discord rate-limit buckets.
-    // Preserve these across individual worker replacement, until account reset.
+    // Preserve the pauses across individual worker replacement, until account reset.
     RestEndpointGate endpoint_gate;
 };
 

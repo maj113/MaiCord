@@ -629,19 +629,16 @@ bool application_media_picker_response(const RestClientResponse& response, Utf8V
     if (!p->active || !owns_current(*p) || p->generation != generation ||
         p->account_id != g_app.account_ui->chat_state.self_user_id)
         return true;
-    // 429: wait out Retry-After (and an exhausted bucket's reset). A request
-    // the local limiter refused waits its own floor. Either way the view keeps
-    // a notice instead of failing, up to kCatalogRateRetries.
+    // 429: wait out Retry-After. A request the local limiter refused waits its
+    // own floor. Either way the view keeps a notice instead of failing, up to
+    // kCatalogRateRetries.
     const bool limited = response.transport_ok() && response.rate_limited && response.status_code == 429 &&
                          response.retry_at_ms;
     const bool refused = response.error == RestClientError::rate;
     if ((limited || refused) && p->retries < kCatalogRateRetries) {
         ++p->retries;
         const u64 now = clock_monotonic_milliseconds();
-        u64 due = refused ? deadline_after(now, kCatalogLocalRateRetryMs) : response.retry_at_ms;
-        if (limited && (response.rate.fields & rate_limit_field_remaining) && !response.rate.remaining &&
-            response.rate.reset_after_ms)
-            due = maximum(due, deadline_after(now, response.rate.reset_after_ms));
+        const u64 due = refused ? deadline_after(now, kCatalogLocalRateRetryMs) : response.retry_at_ms;
         p->wanted = true;
         p->due_at = maximum(due, deadline_after(now, 1));
         p->status = utf8_literal("Too many requests. Retrying…");

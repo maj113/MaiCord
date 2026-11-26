@@ -6,12 +6,10 @@
 
 namespace maicord {
 
-// The worker acquires only an idle transaction (a new request, or one a retry or a rate wait reset), with an active
-// lease from rest_rate_acquire and a nonzero deadline.
-void rest_transaction_acquire(RestTransaction* transaction, const RestRateLease& lease, u64 deadline_ms,
-                              bool reused_connection) noexcept {
+// The worker acquires only an idle transaction (a new request, or one a retry or a rate wait reset), admitted by
+// its endpoint gate, with a nonzero deadline.
+void rest_transaction_acquire(RestTransaction* transaction, u64 deadline_ms, bool reused_connection) noexcept {
     // begin_send sets the byte counts, and nothing reads them before it.
-    transaction->lease = lease;
     transaction->deadline_ms = deadline_ms;
     transaction->phase = RestTransactionPhase::acquired;
     transaction->reused_connection = reused_connection;

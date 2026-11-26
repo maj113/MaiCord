@@ -29,8 +29,6 @@ inline constexpr u32 kUserAuthEncryptedInputBytes = 32 * 1024;
 inline constexpr u32 kUserAuthRecordOutputBytes = 20 * 1024;
 
 inline constexpr u32 kRateStructuralCount = 256;
-inline constexpr u32 kRateBucketCount = 32;
-inline constexpr u32 kRateBindingCount = 64;
 inline constexpr u32 kRequestSignalValue = 0x52514553u;
 inline constexpr u32 kCancelSignalValue = 0x43414E43u;
 inline constexpr u32 kRateSignalValue = 0x52415445u;
@@ -56,6 +54,8 @@ struct EndpointGateResult {
 };
 
 RestEndpointKey endpoint_key(ConstSlice<u8> target) noexcept;
+// Admits a request to its path unless the path or every request is paused (waiting until the later deadline), or
+// a paused path still has requests in flight (busy: after a pause, one probe goes at a time).
 EndpointGateResult endpoint_gate_acquire(RestEndpointGate* gate, RestEndpointKey key, u64 now_ms,
                                          RestEndpointLease* lease) noexcept;
 bool endpoint_gate_release(RestEndpointGate* gate, RestEndpointLease* lease, u64 now_ms,
@@ -91,7 +91,6 @@ struct RestClientRuntime {
     RestClient* owner;
     RestResponse response;
     RestResponseStep response_step;
-    RestRateScheduler* scheduler;
     RestEndpointGate* endpoint_gate;
     RestEndpointLease endpoint_lease;
     RestTransaction transaction;

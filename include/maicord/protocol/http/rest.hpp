@@ -8,7 +8,6 @@ struct GatewayUserProperties;
 
 inline constexpr u32 kRestMaximumHeaderBytes = 32 * 1024;
 inline constexpr u32 kRestMaximumHeaderFields = 128;
-inline constexpr u32 kRateLimitBucketMaximumBytes = 64;
 inline constexpr u32 kRestUserSuperPropertiesMaximumBytes = 2 * 1024;
 inline constexpr u32 kRestUserLocaleMaximumBytes = 32;
 inline constexpr u32 kRestUserTimezoneMaximumBytes = 64;
@@ -175,34 +174,17 @@ RestUserPropertiesResult write_rest_user_super_properties(const GatewayUserPrope
                                                           const Slice<u8>& json_scratch,
                                                           const Slice<u8>& output) noexcept;
 
-enum class RateLimitScope : u8 {
-    none,
-    user,
-    global,
-    shared,
-};
-
 enum RateLimitField : u32 {
-    rate_limit_field_limit = 1u << 0,
-    rate_limit_field_remaining = 1u << 1,
-    rate_limit_field_reset = 1u << 2,
-    rate_limit_field_reset_after = 1u << 3,
-    rate_limit_field_bucket = 1u << 4,
-    rate_limit_field_global = 1u << 5,
-    rate_limit_field_scope = 1u << 6,
-    rate_limit_field_retry_after = 1u << 7,
+    rate_limit_field_retry_after = 1u << 0,
+    rate_limit_field_global = 1u << 1,
 };
 
+// The rate-limit fields of a head that the client acts on: Retry-After and
+// X-RateLimit-Global (a global 429). Like Discord's clients, the client
+// schedules nothing from the other X-RateLimit-* fields.
 struct RateLimitHeaders {
-    u64 reset_epoch_ms;
-    u64 reset_after_ms;
     u64 retry_after_ms;
-    u32 limit;
-    u32 remaining;
     u32 fields;
-    u8 bucket[kRateLimitBucketMaximumBytes];
-    u8 bucket_bytes;
-    RateLimitScope scope;
     bool global;
 };
 
@@ -248,8 +230,6 @@ enum class RestHeadError : u8 {
     http,
     duplicate_rate_field,
     invalid_rate_value,
-    bucket_capacity,
-    inconsistent_rate_fields,
 };
 
 struct RestHeadResult {
@@ -266,10 +246,9 @@ struct RestHeadResult {
     }
 };
 
-// Parses one complete/partial response head and captures Discord's optional
-// rate-limit fields. Decimal second values are rounded upward to milliseconds
-// so a deadline is never scheduled early. A 429 may supply its retry deadline
-// here or in the JSON body; callers must require one before scheduling retry.
+// Parses one complete/partial response head and captures the rate-limit
+// fields the client acts on. Decimal second values are rounded upward to
+// milliseconds so a deadline is never scheduled early.
 RestHeadResult parse_rest_response_head(
     ConstSlice<u8> input, u32 maximum_header_bytes = kRestMaximumHeaderBytes,
     u32 maximum_fields = kRestMaximumHeaderFields) noexcept;
@@ -318,8 +297,8 @@ enum class RestMajorParameter : u8 {
 };
 
 // route_id names a normalized endpoint template owned by the caller. major_key
-// is the channel/guild ID or a stable webhook-ID+token hash. Discord's bucket
-// hash excludes this top-level resource, so both are kept in the bucket key.
+// is the channel/guild ID or a stable webhook-ID+token hash. Diagnostics name
+// the route; the method tells a mutation from a read.
 struct RestRouteKey {
     u64 route_id;
     u64 major_key;
@@ -331,100 +310,22 @@ bool rest_route_valid(const RestRouteKey& route) noexcept;
 // An origin-form request target: one leading '/', visible ASCII only, no '#'.
 bool rest_target_valid(ConstSlice<u8> target) noexcept;
 
-struct RestRateBucket {
-    u64 route_id;
-    u64 major_key;
-    u64 reset_at_ms;
-    u64 last_used_ms;
-    u32 limit;
-    u32 remaining;
-    u32 fields;
-    u32 in_flight;
-    u16 generation;
-    u8 hash[kRateLimitBucketMaximumBytes];
-    u8 hash_bytes;
-    RestMethod method;
-    RestMajorParameter major;
-    bool used;
-    bool canonical;
-};
-
-struct RestRateBinding {
-    RestRouteKey route;
-    u64 last_used_ms;
-    u16 bucket_index;
-    u16 bucket_generation;
-    u16 generation;
-    bool used;
-    bool in_flight;
-};
-
-struct RestRateScheduler {
-    Slice<RestRateBucket> buckets;
-    Slice<RestRateBinding> bindings;
-    u64 global_reset_at_ms;
-};
-
-struct RestRateLease {
-    u16 binding_index;
-    u16 binding_generation;
-    u16 bucket_index;
-    u16 bucket_generation;
-    bool active;
-};
-
-enum class RestRateAcquireKind : u8 {
-    acquired,
-    waiting,
-    busy,
-    error,
-};
-
-enum class RestRateError : u8 {
-    none,
-    capacity,
-    stale_lease,
-    invalid_observation,
-    missing_retry_deadline,
-    incomplete_bucket_deadline,
-};
-
-struct RestRateAcquireResult {
-    RestRateLease lease;
-    u64 wait_until_ms;
-    RestRateAcquireKind kind;
-    RestRateError error;
-
-    constexpr bool acquired_request() const noexcept {
-        return kind == RestRateAcquireKind::acquired && error == RestRateError::none;
-    }
-};
-
-struct RestRateObservation {
-    // Absolute monotonic deadline from Retry-After, or a 429 header/body maximum.
-    // Zero when absent. Metadata alone does not make a response retryable.
+// How long an answer holds its endpoint, as Discord's clients take it. A 429
+// or 503 holds the request's path for Retry-After, else the body's
+// retry_after, else 5 s; a 429 that names the global limit (body `global` or
+// X-RateLimit-Global) holds every request until then. Another answer with a
+// Retry-After only reports that deadline to its owner.
+struct RestRatePause {
+    // Absolute monotonic deadline, saturating; zero when the answer names none.
     u64 retry_at_ms;
-    RestRateError error;
+    // A 429 or 503: the endpoint waits until retry_at_ms.
+    bool hold;
+    // A 429.
     bool rate_limited;
     bool global;
-
-    constexpr bool ok() const noexcept {
-        return error == RestRateError::none;
-    }
 };
-
-void rest_rate_scheduler_initialize(RestRateScheduler* scheduler,
-                                    Slice<RestRateBucket> buckets,
-                                    Slice<RestRateBinding> bindings) noexcept;
-RestRateAcquireResult rest_rate_acquire(RestRateScheduler* scheduler,
-                                        const RestRouteKey& route,
-                                        u64 now_ms) noexcept;
-RestRateObservation rest_rate_observe(RestRateScheduler* scheduler,
-                                      RestRateLease* lease,
-                                      const RestHeadResult& response_head,
-                                      const RateLimitBodyResult* rate_limit_body,
-                                      u64 now_ms, u64 unix_time_ms) noexcept;
-bool rest_rate_cancel(RestRateScheduler* scheduler, RestRateLease* lease) noexcept;
+inline constexpr u64 kRestDefaultRetryAfterMs = 5000;
+RestRatePause rest_rate_pause(const RestHeadResult& head, const RateLimitBodyResult* body, u64 now_ms) noexcept;
 
 using RestResponseState = HttpResponseDecoderState;
 using RestResponseError = HttpResponseDecoderError;

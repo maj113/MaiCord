@@ -80,10 +80,10 @@ struct RestClientProbe {
         if (!signal() || reject_restricted_request(&client, runtime))
             return false;
         client.request_state = request_state_active;
-        const auto lease = rest_rate_acquire(runtime->scheduler, runtime->command.route, 1);
-        if (!lease.acquired_request())
+        if (endpoint_gate_acquire(runtime->endpoint_gate, runtime->command.endpoint_key, 1, &runtime->endpoint_lease)
+                .kind != EndpointGateKind::acquired)
             return false;
-        rest_transaction_acquire(&runtime->transaction, lease.lease, 10'000, false);
+        rest_transaction_acquire(&runtime->transaction, 10'000, false);
         rest_transaction_begin_send(&runtime->transaction, runtime->command.body_bytes);
         request_plaintext_committed(runtime, {runtime->request_body, runtime->command.body_bytes});
         if (!zeros({runtime->request_body, runtime->command.body_bytes}))

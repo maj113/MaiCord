@@ -852,16 +852,11 @@ void test_rest() noexcept {
                                       "X-RateLimit-Global: TRUE\r\n"
                                       "X-RateLimit-Scope: global\r\n"
                                       "Retry-After: 65\r\n\r\n");
+    // Only Retry-After and X-RateLimit-Global are read; Discord's clients schedule nothing from the other fields.
     const RestHeadResult rate = parse_rest_response_head(limited);
-    const u32 all_rate_fields = rate_limit_field_limit | rate_limit_field_remaining |
-                                rate_limit_field_reset | rate_limit_field_reset_after |
-                                rate_limit_field_bucket | rate_limit_field_global |
-                                rate_limit_field_scope | rate_limit_field_retry_after;
-    expect(rate.ok() && rate.head.status_code == 429 && rate.rate.fields == all_rate_fields &&
-               rate.rate.limit == 10 && rate.rate.remaining == 0 &&
-               rate.rate.reset_epoch_ms == 1'470'173'023'124ull && rate.rate.reset_after_ms == 64'571 &&
-               rate.rate.retry_after_ms == 65'000 && rate.rate.bucket_bytes == 8 && rate.rate.global &&
-               rate.rate.scope == RateLimitScope::global,
+    expect(rate.ok() && rate.head.status_code == 429 &&
+               rate.rate.fields == (rate_limit_field_global | rate_limit_field_retry_after) &&
+               rate.rate.retry_after_ms == 65'000 && rate.rate.global,
            "rest_rate_headers_and_ceil_deadlines");
 
     bool rate_prefixes_wait = true;
@@ -876,13 +871,13 @@ void test_rest() noexcept {
     expect(parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\n"
                                                  "X-RateLimit-Limit: 2\r\n"
                                                  "X-RateLimit-Remaining: 3\r\n\r\n"))
-                       .error == RestHeadError::inconsistent_rate_fields &&
-               parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\n"
-                                                     "X-RateLimit-Limit: 2\r\n"
-                                                     "X-RateLimit-Limit: 2\r\n\r\n"))
+                   .ok() &&
+               parse_rest_response_head(byte_literal("HTTP/1.1 429 Too Many Requests\r\n"
+                                                     "Retry-After: 2\r\n"
+                                                     "Retry-After: 2\r\n\r\n"))
                        .error == RestHeadError::duplicate_rate_field &&
-               parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\n"
-                                                     "X-RateLimit-Reset-After: 1e2\r\n\r\n"))
+               parse_rest_response_head(byte_literal("HTTP/1.1 429 Too Many Requests\r\n"
+                                                     "Retry-After: 1e2\r\n\r\n"))
                        .error == RestHeadError::invalid_rate_value,
            "rest_rate_header_validation");
 
@@ -925,7 +920,6 @@ void test_rest() noexcept {
                response.http.body_bytes == 5 &&
                bytes_equal(ConstSlice<u8>{response_body, 5}, byte_literal("hello")) &&
                response.http.informational_responses == 1 && response.http.connection_reusable &&
-               response.parsed_head.rate.remaining == 4 &&
                response.parsed_head.representation.content_type == RestContentType::json &&
                response.parsed_head.representation.content_encoding == RestContentEncoding::identity,
            "rest_content_length_one_byte_fragmentation");
@@ -980,305 +974,46 @@ void test_rest() noexcept {
                RestResponseState::complete,
            "rest_head_response_has_no_body");
 
-    RestRateBucket scheduler_buckets[5]{};
-    RestRateBinding scheduler_bindings[6]{};
-    RestRateScheduler scheduler{};
-    const RestRouteKey route_a{1, 7, RestMethod::get, RestMajorParameter::channel};
-    const RestRouteKey route_b{2, 7, RestMethod::get, RestMajorParameter::channel};
-    const RestRouteKey route_c{1, 8, RestMethod::get, RestMajorParameter::channel};
-    const RestRouteKey route_d{4, 0, RestMethod::get, RestMajorParameter::none};
-    const RestRouteKey route_e{5, 9, RestMethod::get, RestMajorParameter::guild};
-    rest_rate_scheduler_initialize(&scheduler, Slice<RestRateBucket>{scheduler_buckets, 5},
-                                   Slice<RestRateBinding>{scheduler_bindings, 6});
-
-    RestRateAcquireResult lease_a = rest_rate_acquire(&scheduler, route_a, 100);
-    expect(lease_a.acquired_request() &&
-               rest_rate_acquire(&scheduler, route_a, 100).kind == RestRateAcquireKind::busy,
-           "rest_rate_single_inflight_unknown_route");
-    const RestHeadResult alpha_first =
-        parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n"
-                                              "X-RateLimit-Limit: 2\r\n"
-                                              "X-RateLimit-Remaining: 1\r\n"
-                                              "X-RateLimit-Reset-After: 1.5\r\n"
-                                              "Retry-After: 60\r\n"
-                                              "X-RateLimit-Bucket: alpha\r\n\r\n"));
-    const RestRateObservation observed_a =
-        rest_rate_observe(&scheduler, &lease_a.lease, alpha_first, nullptr, 100, 1'000'000);
-    expect(observed_a.ok() && !observed_a.rate_limited && !lease_a.lease.active && !observed_a.global &&
-               observed_a.retry_at_ms == 60'100,
-           "rest_rate_first_canonical_observation");
-
-    RestRateAcquireResult consumed_a = rest_rate_acquire(&scheduler, route_a, 200);
-    expect(consumed_a.acquired_request() && rest_rate_cancel(&scheduler, &consumed_a.lease) &&
-               rest_rate_acquire(&scheduler, route_a, 201).wait_until_ms == 1'600,
-           "rest_rate_deadline_and_no_cancel_refund");
-    RestRateAcquireResult reset_a = rest_rate_acquire(&scheduler, route_a, 1'600);
-    RestRateLease stale_a = reset_a.lease;
-    expect(reset_a.acquired_request() && rest_rate_cancel(&scheduler, &reset_a.lease) &&
-               !rest_rate_cancel(&scheduler, &stale_a),
-           "rest_rate_reset_and_stale_lease");
-
-    RestRateAcquireResult lease_b = rest_rate_acquire(&scheduler, route_b, 1'600);
-    const RestHeadResult alpha_shared =
-        parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n"
-                                              "X-RateLimit-Limit: 2\r\n"
-                                              "X-RateLimit-Remaining: 0\r\n"
-                                              "X-RateLimit-Reset-After: 2\r\n"
-                                              "X-RateLimit-Bucket: alpha\r\n\r\n"));
-    expect(
-        lease_b.acquired_request() &&
-            rest_rate_observe(&scheduler, &lease_b.lease, alpha_shared, nullptr, 1'600, 1'001'500)
-                .ok() &&
-            scheduler_bindings[lease_a.lease.binding_index].bucket_index ==
-                scheduler_bindings[lease_b.lease.binding_index].bucket_index &&
-            rest_rate_acquire(&scheduler, route_a, 1'700).wait_until_ms == 3'600,
-        "rest_rate_shared_canonical_bucket");
-
-    RestRateAcquireResult lease_c = rest_rate_acquire(&scheduler, route_c, 1'700);
-    const RestHeadResult alpha_other_channel =
-        parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n"
-                                              "X-RateLimit-Limit: 5\r\n"
-                                              "X-RateLimit-Remaining: 4\r\n"
-                                              "X-RateLimit-Reset-After: 1\r\n"
-                                              "X-RateLimit-Bucket: alpha\r\n\r\n"));
-    expect(lease_c.acquired_request() &&
-               rest_rate_observe(&scheduler, &lease_c.lease, alpha_other_channel, nullptr, 1'700,
-                                 1'001'600)
-                   .ok() &&
-               scheduler_bindings[lease_c.lease.binding_index].bucket_index !=
-                   scheduler_bindings[lease_a.lease.binding_index].bucket_index,
-           "rest_rate_major_resource_partition");
-
-    RestRateAcquireResult provisional_e = rest_rate_acquire(&scheduler, route_e, 2'000);
-    const RestHeadResult no_hash =
-        parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n"
-                                              "X-RateLimit-Limit: 3\r\n"
-                                              "X-RateLimit-Remaining: 2\r\n"
-                                              "X-RateLimit-Reset-After: 1\r\n\r\n"));
-    expect(provisional_e.acquired_request() && rest_rate_observe(&scheduler, &provisional_e.lease,
-                                                                 no_hash, nullptr, 2'000, 1'002'000)
-                                                   .ok(),
-           "rest_rate_provisional_bucket");
-    RestRateAcquireResult migrate_e = rest_rate_acquire(&scheduler, route_e, 2'100);
-    const RestHeadResult delta_hash =
-        parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n"
-                                              "X-RateLimit-Limit: 3\r\n"
-                                              "X-RateLimit-Remaining: 1\r\n"
-                                              "X-RateLimit-Reset-After: 1\r\n"
-                                              "X-RateLimit-Bucket: delta\r\n\r\n"));
-    expect(
-        migrate_e.acquired_request() &&
-            rest_rate_observe(&scheduler, &migrate_e.lease, delta_hash, nullptr, 2'100, 1'002'100)
-                .ok() &&
-            scheduler_buckets[scheduler_bindings[migrate_e.lease.binding_index].bucket_index].canonical,
-        "rest_rate_canonical_bucket_migration");
-
-    RestRateAcquireResult global_c = rest_rate_acquire(&scheduler, route_c, 4'000);
-    const RestHeadResult global_head = parse_rest_response_head(
-        byte_literal("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 44\r\n"
-                     "Retry-After: 2\r\nX-RateLimit-Global: true\r\n"
-                     "X-RateLimit-Scope: global\r\n\r\n"));
-    const RateLimitBodyResult global_body = decode_rate_limit_body(
+    // A 429 or 503 holds its path for Retry-After, else the body's retry_after, else 5 s (header first, as
+    // Discord's clients read it); only a 429 that names the global limit holds everything. Other answers only
+    // report their Retry-After.
+    const RateLimitBodyResult body_2500 = decode_rate_limit_body(
         utf8_literal(R"({"retry_after":2.5,"global":true})"), Slice<u32>{rate_structurals, 64}, 8);
-    const RestRateObservation global_observed =
-        rest_rate_observe(&scheduler, &global_c.lease, global_head, &global_body, 4'000, 1'004'000);
-    expect(global_c.acquired_request() && global_observed.ok() && global_observed.rate_limited &&
-               global_observed.global && global_observed.retry_at_ms == 6'500 &&
-               rest_rate_acquire(&scheduler, route_a, 5'000).wait_until_ms == 6'500,
-           "rest_rate_global_deadline_uses_safe_maximum");
-    RestRateAcquireResult after_global = rest_rate_acquire(&scheduler, route_a, 6'500);
-    expect(after_global.acquired_request() && rest_rate_cancel(&scheduler, &after_global.lease),
-           "rest_rate_global_deadline_expires");
-
-    RestRateAcquireResult missing_retry = rest_rate_acquire(&scheduler, route_d, 7'000);
-    const RestHeadResult missing_retry_head =
-        parse_rest_response_head(byte_literal("HTTP/1.1 429 Too Many Requests\r\n"
-                                              "Content-Length: 0\r\n\r\n"));
-    expect(missing_retry.acquired_request() &&
-               rest_rate_observe(&scheduler, &missing_retry.lease, missing_retry_head, nullptr,
-                                 7'000, 1'007'000)
-                       .error == RestRateError::missing_retry_deadline,
-           "rest_rate_rejects_unschedulable_429");
-    RestRateAcquireResult incomplete = rest_rate_acquire(&scheduler, route_d, 7'001);
-    const RestHeadResult incomplete_head =
-        parse_rest_response_head(byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n"
-                                              "X-RateLimit-Remaining: 0\r\n\r\n"));
-    expect(incomplete.acquired_request() &&
-               rest_rate_observe(&scheduler, &incomplete.lease, incomplete_head, nullptr, 7'001,
-                                 1'007'001)
-                       .error == RestRateError::incomplete_bucket_deadline,
-           "rest_rate_rejects_exhaustion_without_deadline");
-    {
-        // A route-scoped 429 carrying only Retry-After (no limit headers) must
-        // block until its deadline, then admit the next request.
-        RestRateBucket limit_buckets[1]{};
-        RestRateBinding limit_bindings[1]{};
-        RestRateScheduler limit_scheduler{};
-        rest_rate_scheduler_initialize(&limit_scheduler, {limit_buckets, 1}, {limit_bindings, 1});
-        auto first = rest_rate_acquire(&limit_scheduler, route_a, 100);
-        const RestHeadResult limited_head = parse_rest_response_head(
-            byte_literal("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nRetry-After: 1\r\n\r\n"));
-        const auto observed = rest_rate_observe(&limit_scheduler, &first.lease, limited_head, nullptr, 100,
-                                                1'000'100);
-        const auto early = rest_rate_acquire(&limit_scheduler, route_a, 600);
-        auto after = rest_rate_acquire(&limit_scheduler, route_a, 1'100);
-        expect(first.acquired_request() && observed.ok() && observed.rate_limited &&
-                   observed.retry_at_ms == 1'100 && early.kind == RestRateAcquireKind::waiting &&
-                   early.wait_until_ms == 1'100 && after.acquired_request() &&
-                   rest_rate_cancel(&limit_scheduler, &after.lease),
-               "rest_rate_limitless_429_expires_at_retry_deadline");
+    const RateLimitBodyResult body_1500 = decode_rate_limit_body(
+        utf8_literal(R"({"retry_after":1.5,"global":false})"), Slice<u32>{rate_structurals, 64}, 8);
+    const struct {
+        ConstSlice<u8> head;
+        const RateLimitBodyResult* body;
+        u64 now, retry_at;
+        bool hold, limited, global;
+    } pauses[]{
+        {byte_literal("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nX-RateLimit-Global: true\r\n\r\n"),
+         &body_2500, 100, 2'100, true, true, true},
+        {byte_literal("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\n\r\n"), &body_2500, 100, 2'100, true,
+         true, true},
+        {byte_literal("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\n\r\n"), &body_1500, 100, 1'100, true,
+         true, false},
+        {byte_literal("HTTP/1.1 429 Too Many Requests\r\n\r\n"), &body_1500, 100, 1'600, true, true, false},
+        {byte_literal("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\n\r\n"), &body_1500, 100, 1'600, true,
+         true, false},
+        {byte_literal("HTTP/1.1 429 Too Many Requests\r\n\r\n"), nullptr, 100, 5'100, true, true, false},
+        {byte_literal("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 60\r\nX-RateLimit-Global: true\r\n\r\n"),
+         nullptr, 100, 60'100, true, false, false},
+        {byte_literal("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\n\r\n"), nullptr, 100, 5'100, true,
+         false, false},
+        {byte_literal("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\n\r\n"), nullptr, ~0ull - 500, ~0ull,
+         true, false, false},
+        {byte_literal("HTTP/1.1 403 Forbidden\r\nRetry-After: 60\r\n\r\n"), &body_2500, 100, 60'100, false,
+         false, false},
+        {byte_literal("HTTP/1.1 200 OK\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset-After: 9\r\n\r\n"),
+         nullptr, 100, 0, false, false, false}};
+    bool pauses_match = true;
+    for (const auto& test : pauses) {
+        const RestRatePause pause = rest_rate_pause(parse_rest_response_head(test.head), test.body, test.now);
+        pauses_match = pauses_match && pause.retry_at_ms == test.retry_at && pause.hold == test.hold &&
+                       pause.rate_limited == test.limited && pause.global == test.global;
     }
-
-    {
-        RestRateBucket retry_buckets[1]{};
-        RestRateBinding retry_bindings[3]{};
-        RestRateScheduler retry_scheduler{};
-        rest_rate_scheduler_initialize(&retry_scheduler, {retry_buckets, 1}, {retry_bindings, 3});
-        auto seed = rest_rate_acquire(&retry_scheduler, route_a, 100);
-        const bool seeded =
-            seed.acquired_request() &&
-            rest_rate_observe(&retry_scheduler, &seed.lease, alpha_first, nullptr, 100, 1'000'000).ok();
-        auto pinned = rest_rate_acquire(&retry_scheduler, route_a, 101);
-        expect(seeded && pinned.acquired_request() && retry_buckets[0].in_flight == 1,
-               "rest_retry_metadata_fixture_pins_the_only_bucket");
-        const RateLimitBodyResult unrelated_body = decode_rate_limit_body(
-            utf8_literal(R"({"retry_after":90,"global":true})"), {rate_structurals, 64}, 8);
-        const struct {
-            ConstSlice<u8> head;
-            u64 now, deadline;
-        } cases[]{{byte_literal("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
-                                "Retry-After: 60\r\n\r\n"),
-                   100, 60'100},
-                  {byte_literal("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
-                                "Retry-After: 0\r\n\r\n"),
-                   100, 100},
-                  {byte_literal("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"), 100, 0},
-                  {byte_literal("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
-                                "Retry-After: 1.0001\r\nX-RateLimit-Global: true\r\n"
-                                "X-RateLimit-Scope: global\r\n\r\n"),
-                   100, 1101},
-                  {byte_literal("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
-                                "Retry-After: 1\r\nX-RateLimit-Scope: shared\r\n\r\n"),
-                   100, 1100},
-                  {byte_literal("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n"
-                                "Retry-After: 60\r\n\r\n"),
-                   100, 60'100},
-                  {byte_literal("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n"
-                                "Retry-After: 1\r\n\r\n"),
-                   ~0ull - 500, ~0ull}};
-        for (const auto& test : cases) {
-            auto request = rest_rate_acquire(&retry_scheduler, route_b, test.now);
-            const auto observed =
-                rest_rate_observe(&retry_scheduler, &request.lease, parse_rest_response_head(test.head),
-                                  &unrelated_body, test.now, 1'000'000);
-            auto next = rest_rate_acquire(&retry_scheduler, route_b, test.now + 1);
-            expect(request.acquired_request() && observed.ok() && observed.retry_at_ms == test.deadline &&
-                       !observed.rate_limited && !observed.global &&
-                       retry_scheduler.global_reset_at_ms == 0 && retry_buckets[0].in_flight == 1 &&
-                       retry_buckets[0].remaining == 0 && retry_buckets[0].reset_at_ms == 1600 &&
-                       next.acquired_request() && rest_rate_cancel(&retry_scheduler, &next.lease),
-                   "rest_non429_retry_header_is_saturating_metadata_without_bucket_or_global_throttle");
-        }
-        auto other = rest_rate_acquire(&retry_scheduler, route_c, 102);
-        expect(other.acquired_request() && rest_rate_cancel(&retry_scheduler, &other.lease) &&
-                   rest_rate_cancel(&retry_scheduler, &pinned.lease),
-               "rest_non429_retry_metadata_keeps_unrelated_routes");
-    }
-
-    const RestHeadResult shared_seed = parse_rest_response_head(byte_literal(
-        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-RateLimit-Bucket: alias\r\n"
-        "X-RateLimit-Limit: 4\r\nX-RateLimit-Remaining: 3\r\nX-RateLimit-Reset-After: 0.1\r\n\r\n"));
-    const RestHeadResult exhausted = parse_rest_response_head(byte_literal(
-        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-RateLimit-Bucket: alias\r\n"
-        "X-RateLimit-Limit: 4\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset-After: 5.0001\r\n\r\n"));
-    const RestHeadResult exhausted_absolute = parse_rest_response_head(byte_literal(
-        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-RateLimit-Bucket: alias\r\n"
-        "X-RateLimit-Limit: 4\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1005.0001\r\n\r\n"));
-    const RestHeadResult throttled = parse_rest_response_head(byte_literal(
-        "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nX-RateLimit-Bucket: alias\r\n"
-        "X-RateLimit-Limit: 4\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset-After: 5.0001\r\n"
-        "Retry-After: 10.0001\r\n\r\n"));
-    const RestHeadResult late_heads[]{
-        parse_rest_response_head(
-            byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-RateLimit-Bucket: alias\r\n"
-                         "X-RateLimit-Remaining: 3\r\nX-RateLimit-Reset-After: 0.2501\r\n\r\n")),
-        parse_rest_response_head(
-            byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-RateLimit-Bucket: alias\r\n"
-                         "X-RateLimit-Remaining: 3\r\nX-RateLimit-Reset: 1000.0001\r\n\r\n"))};
-    const RestHeadResult fresh_window = parse_rest_response_head(byte_literal(
-        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-RateLimit-Bucket: alias\r\n"
-        "X-RateLimit-Limit: 4\r\nX-RateLimit-Remaining: 3\r\nX-RateLimit-Reset-After: 0.0011\r\n\r\n"));
-    const RestHeadResult global_floor =
-        parse_rest_response_head(byte_literal("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n"
-                                              "Retry-After: 3.0001\r\nX-RateLimit-Global: true\r\n\r\n"));
-    const RestRouteKey alias_a{101, 71, RestMethod::get, RestMajorParameter::channel};
-    const RestRouteKey alias_b{102, 71, RestMethod::get, RestMajorParameter::channel};
-    const RestRouteKey other_major{101, 72, RestMethod::get, RestMajorParameter::channel};
-    const RestHeadResult floor_heads[]{exhausted, exhausted_absolute, throttled};
-    for (u32 floor_case = 0; floor_case != 3; ++floor_case) {
-        for (const auto& late_head : late_heads) {
-            RestRateBucket alias_buckets[3]{};
-            RestRateBinding alias_bindings[3]{};
-            RestRateScheduler aliases{};
-            rest_rate_scheduler_initialize(&aliases, {alias_buckets, 3}, {alias_bindings, 3});
-            bool seeded = true;
-            const RestRouteKey seed_routes[]{alias_a, alias_b, other_major};
-            for (const auto& route : seed_routes) {
-                auto seed = rest_rate_acquire(&aliases, route, 100);
-                seeded =
-                    seeded && seed.acquired_request() &&
-                    rest_rate_observe(&aliases, &seed.lease, shared_seed, nullptr, 100, 1'000'000).ok();
-            }
-            auto first = rest_rate_acquire(&aliases, alias_a, 200);
-            auto second = rest_rate_acquire(&aliases, alias_b, 200);
-            const u64 expected_floor = floor_case == 2 ? 10'211 : 5'211;
-            const auto observed =
-                rest_rate_observe(&aliases, &first.lease, floor_heads[floor_case], nullptr, 210, 1'000'000);
-            const auto late =
-                rest_rate_observe(&aliases, &second.lease, late_head, nullptr, 220, 1'000'000);
-            const auto bucket_index = alias_bindings[first.lease.binding_index].bucket_index;
-            expect(
-                seeded && first.acquired_request() && second.acquired_request() && observed.ok() &&
-                    late.ok() && bucket_index == alias_bindings[second.lease.binding_index].bucket_index &&
-                    alias_buckets[bucket_index].remaining == 0 &&
-                    alias_buckets[bucket_index].reset_at_ms == expected_floor &&
-                    rest_rate_acquire(&aliases, alias_a, expected_floor - 1).wait_until_ms ==
-                        expected_floor &&
-                    rest_rate_acquire(&aliases, alias_b, expected_floor - 1).wait_until_ms ==
-                        expected_floor,
-                "rest_rate_late_relative_or_absolute_alias_response_cannot_shorten_exhausted_or_429_floor");
-            auto independent = rest_rate_acquire(&aliases, other_major, 220);
-            expect(independent.acquired_request() && rest_rate_cancel(&aliases, &independent.lease),
-                   "rest_rate_preserved_alias_cooldown_does_not_block_different_major");
-            auto reopened = rest_rate_acquire(&aliases, alias_a, expected_floor);
-            expect(reopened.acquired_request() &&
-                       rest_rate_observe(&aliases, &reopened.lease, fresh_window, nullptr, expected_floor,
-                                         1'000'000)
-                           .ok() &&
-                       alias_buckets[bucket_index].reset_at_ms == expected_floor + 2,
-                   "rest_rate_expired_floor_accepts_new_short_fractional_window_without_extra_hold");
-            auto available = rest_rate_acquire(&aliases, alias_b, expected_floor);
-            expect(available.acquired_request() && rest_rate_cancel(&aliases, &available.lease),
-                   "rest_rate_positive_new_window_allows_alias_before_its_reset");
-
-            auto global_first = rest_rate_acquire(&aliases, alias_a, expected_floor + 3);
-            auto global_second = rest_rate_acquire(&aliases, alias_b, expected_floor + 3);
-            const auto global_seen = rest_rate_observe(&aliases, &global_first.lease, global_floor, nullptr,
-                                                       expected_floor + 3, 1'000'000);
-            const auto global_late = rest_rate_observe(&aliases, &global_second.lease, late_head, nullptr,
-                                                       expected_floor + 4, 1'000'000);
-            const u64 expected_global = expected_floor + 3'004;
-            expect(global_first.acquired_request() && global_second.acquired_request() &&
-                       global_seen.ok() && global_late.ok() &&
-                       aliases.global_reset_at_ms == expected_global &&
-                       rest_rate_acquire(&aliases, other_major, expected_global - 1).wait_until_ms ==
-                           expected_global,
-                   "rest_rate_late_alias_response_preserves_global_fractional_cooldown_for_every_major");
-            auto global_reopened = rest_rate_acquire(&aliases, other_major, expected_global);
-            expect(global_reopened.acquired_request() && rest_rate_cancel(&aliases, &global_reopened.lease),
-                   "rest_rate_global_floor_expiry_allows_unrelated_major_without_extra_hold");
-        }
-    }
+    expect(pauses_match, "rest_rate_pause_follows_retry_after_then_body_then_five_seconds");
 }
 
 namespace {
@@ -1296,13 +1031,12 @@ void test_rest_transaction() noexcept {
     expect(!rest_transaction_cancel(&complete) && !rest_transaction_fail(&complete) &&
                complete.phase == RestTransactionPhase::complete,
            "rest_transaction_complete_once");
-    const RestRateLease lease{1, 2, 3, 4, true};
     RestTransaction cancelled{};
-    rest_transaction_acquire(&cancelled, lease, 20'000, false);
+    rest_transaction_acquire(&cancelled, 20'000, false);
     expect(rest_transaction_cancel(&cancelled) && cancelled.phase == RestTransactionPhase::cancelled,
            "rest_transaction_cancel_acquired");
     RestTransaction failed{};
-    rest_transaction_acquire(&failed, lease, 30'000, false);
+    rest_transaction_acquire(&failed, 30'000, false);
     rest_transaction_begin_send(&failed, 2);
     expect(rest_transaction_fail(&failed) && failed.phase == RestTransactionPhase::failed,
            "rest_transaction_fail_sending");

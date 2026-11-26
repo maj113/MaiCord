@@ -54,10 +54,8 @@ struct RestStorageProbe {
             return false;
         const RestRouteKey route{1, 0, request_bytes ? RestMethod::post : RestMethod::get,
                                  RestMajorParameter::none};
-        const auto acquired = rest_rate_acquire(runtime->scheduler, route, 1);
         runtime->transaction = {};
-        if (!acquired.acquired_request()) return false;
-        rest_transaction_acquire(&runtime->transaction, acquired.lease, 1000, reusable);
+        rest_transaction_acquire(&runtime->transaction, 1000, reusable);
         rest_transaction_begin_send(&runtime->transaction, runtime->request_head_capacity + request_bytes);
         // A completed encrypted write releases and erases the outgoing header
         // before the same bytes become incoming HTTP-header storage.
@@ -254,8 +252,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
     {
         RestSharedState shared{};
         RestStorageProbe probe;
-        rest_rate_scheduler_initialize(&shared.scheduler, {shared.buckets, kRateBucketCount},
-                                       {shared.bindings, kRateBindingCount});
         bool valid = probe.initialize(4096, false, &shared);
         RestEndpointLease active{};
         for (u32 i = 0; valid && i < kRestEndpointGateCapacity; ++i) {
@@ -285,10 +281,10 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             r->command.request_id = 92;
             r->command.timeout_ms = 5000;
             probe.client.request_state = request_state_active;
-            shared.scheduler.global_reset_at_ms = 500;
             valid = acquire_request(&probe.client, r, nullptr, 2) && r->rate_wait_until_ms == 1000 &&
-                    !r->waiting_for_peer && !r->endpoint_lease.generation && !r->transaction.lease.active &&
+                    !r->waiting_for_peer && !r->endpoint_lease.generation &&
                     endpoint_gate_release(&shared.endpoint_gate, &active, 3);
+            shared.endpoint_gate.global_retry_at_ms = 500;
             NetworkWorkerEvent event{};
             event.kind = NetworkWorkerEventKind::completion;
             event.now_ms = 3;
@@ -298,7 +294,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             event.poll.completion.succeeded = true;
             const auto step = worker_handler(&probe.client, nullptr, event);
             valid = valid && !step.exit && r->rate_wait_until_ms == 500 && !r->waiting_for_peer &&
-                    r->transaction.phase == RestTransactionPhase::idle && !r->transaction.lease.active &&
+                    r->transaction.phase == RestTransactionPhase::idle &&
                     !r->endpoint_lease.generation && !shared.mutation_owner && !probe.client.requests &&
                     !probe.client.responses;
             probe.client.request_state = request_state_cancel_active;
@@ -340,7 +336,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             bool valid = probe.initialize(4096) && probe.begin_request(true);
             if (valid) {
                 const auto key = probe.runtime->command.endpoint_key;
-                const auto route = probe.runtime->command.route;
                 probe.runtime->user_auth_mode = response.auth;
                 valid =
                     probe.respond(response.status, response.body, response.header) &&
@@ -350,14 +345,13 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                     !probe.runtime->completed.rate_limited && !probe.runtime->completed.global_rate_limit &&
                     api_rejection_requires_action(probe.runtime->completed.rejection) == response.action &&
                     probe.runtime->completed.retry_at_ms == (response.action         ? 0
+                                                             : response.floor        ? response.hold_ms
                                                              : response.header.bytes ? 1 + response.retry_ms
                                                                                      : 0) &&
-                    ((probe.runtime->completed.rate.fields & rate_limit_field_retry_after) != 0) ==
-                        (response.header.bytes != 0) &&
                     probe.runtime->completed.rate.retry_after_ms ==
                         (response.header.bytes ? response.retry_ms : 0) &&
-                    !probe.runtime->scheduler->global_reset_at_ms &&
-                    !probe.runtime->endpoint_lease.generation && !probe.runtime->transaction.lease.active &&
+                    !probe.runtime->endpoint_gate->global_retry_at_ms &&
+                    !probe.runtime->endpoint_lease.generation &&
                     probe.runtime->completed.body_bytes == response.body.bytes &&
                     bytes_equal(probe.runtime->response_body, response.body.data, response.body.bytes) &&
                     !probe.runtime->command.target_bytes && !probe.client.requests &&
@@ -371,11 +365,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                 if (!response.floor)
                     valid = valid && endpoint_gate_release(probe.runtime->endpoint_gate,
                                                            &probe.runtime->endpoint_lease, 2);
-                if (valid) {
-                    auto rate = rest_rate_acquire(probe.runtime->scheduler, route, 2);
-                    valid =
-                        rate.acquired_request() && rest_rate_cancel(probe.runtime->scheduler, &rate.lease);
-                }
             }
             check(valid, "rest503_shipping_finalizer_gates_future_admission_including_challenges_and_auth_"
                          "without_replay");
@@ -384,8 +373,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
     {
         RestSharedState shared{};
         RestEndpointKey retained{};
-        rest_rate_scheduler_initialize(&shared.scheduler, {shared.buckets, kRateBucketCount},
-                                       {shared.bindings, kRateBindingCount});
         bool valid = true;
         {
             RestStorageProbe original;
@@ -421,7 +408,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                     acquire_request(&replacement.client, r, nullptr, 2) &&
                     replacement.client.request_state == request_state_active &&
                     replacement.client.phase == static_cast<LONG>(RestClientPhase::rate_wait) &&
-                    r->rate_wait_until_ms == 1251 && !r->waiting_for_peer && !r->transaction.lease.active &&
+                    r->rate_wait_until_ms == 1251 && !r->waiting_for_peer &&
                     !r->endpoint_lease.generation && !shared.mutation_owner &&
                     !replacement.client.requests && !replacement.client.responses &&
                     r->request_body[5] == 0xA5 && bytes_equal(r->request_target, target.data, target.bytes);
@@ -430,7 +417,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             valid = valid && r->completed.request_id == 91 &&
                     r->completed.error == RestClientError::cancelled && !r->completed.body_bytes &&
                     replacement.client.request_state == request_state_ready &&
-                    !r->transaction.lease.active && !r->endpoint_lease.generation &&
+                    !r->endpoint_lease.generation &&
                     !shared.mutation_owner && !replacement.client.requests &&
                     replacement.client.responses == 1;
             for (u32 i = 0; valid && i < target.bytes; ++i)
@@ -447,8 +434,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
     {
         RestSharedState shared{};
         RestStorageProbe sender;
-        rest_rate_scheduler_initialize(&shared.scheduler, {shared.buckets, kRateBucketCount},
-                                       {shared.bindings, kRateBindingCount});
         bool valid = sender.initialize(4096, false, &shared) && sender.begin_request(true, 6);
         if (valid) {
             auto* r = sender.runtime;
@@ -464,7 +449,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             shared.mutation_owner = &sender.client;
             const auto sent = begin_request_send(&sender.client, r);
             valid = valid && sent.kind == TlsStreamEventKind::drained &&
-                    r->transaction.phase == RestTransactionPhase::idle && !r->transaction.lease.active &&
+                    r->transaction.phase == RestTransactionPhase::idle &&
                     !r->endpoint_lease.generation && !shared.mutation_owner &&
                     r->rate_wait_until_ms == ~u64{0} && !sender.client.requests &&
                     !sender.client.responses && r->request_body[5] == 0xA5 && r->command.target_bytes != 0;
@@ -516,7 +501,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                 endpoint_gate_acquire(malformed.runtime->endpoint_gate, key, ~u64{0} - 1, &lease);
             valid = valid && blocked.kind == EndpointGateKind::waiting &&
                     blocked.wait_until_ms == ~u64{0} && !malformed.runtime->endpoint_lease.generation &&
-                    !malformed.runtime->transaction.lease.active && !malformed.client.requests &&
+                    !malformed.client.requests &&
                     !malformed.client.responses;
         }
         check(valid, "rest503_valid_retry_header_floor_survives_gzip_decode_failure_and_lease_release");
@@ -562,8 +547,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             RestStorageProbe probe;
             RestClient peer{};
             peer.shared = &shared;
-            rest_rate_scheduler_initialize(&shared.scheduler, {shared.buckets, kRateBucketCount},
-                                           {shared.bindings, kRateBindingCount});
             bool valid = probe.initialize(4096, true, &shared) && probe.begin_request(true);
             if (valid) {
                 const bool gzip = scenario == 1 || scenario == 3 || scenario == 6 || scenario == 8;
@@ -627,13 +610,14 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             utf8_literal("{"),
             utf8_literal(
                 R"({"captcha_key":["required"],"captcha_service":"hcaptcha","captcha_sitekey":"synthetic"})")};
+        // A 429 holds its path for Retry-After, else 5 s, whatever its body says (Discord's clients do).
         constexpr const char* cases[][3]{
-            {"rest429_auth_malformed_unknown_floor_without_replay",
+            {"rest429_auth_malformed_holds_default_floor_without_replay",
              "rest429_auth_malformed_preserves_header_floor_without_replay",
              "rest429_ordinary_malformed_preserves_header_floor_without_replay"},
-            {"rest429_auth_captcha_unknown_floor_without_replay",
+            {"rest429_auth_captcha_holds_default_floor_without_replay",
              "rest429_auth_captcha_preserves_header_floor_without_replay",
-             "rest429_ordinary_captcha_is_terminal_and_preserves_scheduler_floor"}};
+             "rest429_ordinary_captcha_is_terminal_and_preserves_endpoint_floor"}};
         for (u32 body_index = 0; body_index < 2; ++body_index) {
             const auto body = bodies[body_index];
             for (u32 variant = 0; variant < 3; ++variant) {
@@ -643,7 +627,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                 RestStorageProbe probe;
                 bool valid = probe.initialize(4096) && probe.begin_request(true);
                 if (valid) {
-                    const RestRouteKey route = probe.runtime->command.route;
+                    const auto key = probe.runtime->command.endpoint_key;
                     probe.runtime->user_auth_mode = auth;
                     u8 head[256]{};
                     ProtocolWriter writer{{head, sizeof(head)}, 0};
@@ -663,25 +647,50 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                             probe.runtime->completed.transport_ok() &&
                             probe.runtime->completed.status_code == 429 &&
                             probe.runtime->completed.rate_limited == !action_required &&
-                            probe.runtime->completed.retry_at_ms == (header && !action_required ? 1251 : 0) &&
+                            probe.runtime->completed.retry_at_ms ==
+                                (action_required ? 0 : header ? 1251 : 1 + kRestDefaultRetryAfterMs) &&
                             api_rejection_requires_action(probe.runtime->completed.rejection) ==
                                 action_required &&
-                            ((probe.runtime->completed.rate.fields & rate_limit_field_retry_after) != 0) ==
-                                header &&
-                            (!header || probe.runtime->completed.rate.retry_after_ms == 1250) &&
+                            probe.runtime->completed.rate.retry_after_ms == (header ? 1250 : 0) &&
                             probe.client.requests == 0 && probe.client.responses == 1;
-                    if (valid && action_required) {
-                        // The response cannot authorize replay of verification,
-                        // while its genuine header still limits a later action.
-                        const auto acquired = rest_rate_acquire(probe.runtime->scheduler, route, 2);
-                        valid = acquired.kind == RestRateAcquireKind::waiting &&
-                                acquired.wait_until_ms == 1251 && probe.client.requests == 0 &&
-                                probe.client.responses == 1;
-                    }
+                    // The response cannot authorize replay of verification, while its
+                    // pause still holds a later request to the path.
+                    RestEndpointLease lease{};
+                    const auto acquired = endpoint_gate_acquire(probe.runtime->endpoint_gate, key, 2, &lease);
+                    valid = valid && acquired.kind == EndpointGateKind::waiting &&
+                            acquired.wait_until_ms == (header ? 1251 : 1 + kRestDefaultRetryAfterMs) &&
+                            !probe.runtime->endpoint_gate->global_retry_at_ms;
                 }
                 check(valid, cases[body_index][variant]);
             }
         }
+    }
+    {
+        // A route 429 holds only its path for the body's retry_after; a global one holds every path.
+        constexpr auto other_path = utf8_literal("/api/v9/channels/124/messages");
+        const auto other = endpoint_key({reinterpret_cast<const u8*>(other_path.data), other_path.bytes});
+        bool valid = true;
+        for (u32 global = 0; global < 2; ++global) {
+            RestStorageProbe probe;
+            valid = valid && probe.initialize(4096) && probe.begin_request(true);
+            if (!valid)
+                break;
+            const auto key = probe.runtime->command.endpoint_key;
+            valid = probe.respond(429, global ? utf8_literal(R"({"retry_after":2,"global":true})")
+                                              : utf8_literal(R"({"retry_after":2,"global":false})")) &&
+                    probe.runtime->completed.rate_limited &&
+                    probe.runtime->completed.global_rate_limit == (global != 0) &&
+                    probe.runtime->completed.retry_at_ms == 2001;
+            RestEndpointLease same{}, elsewhere{};
+            const auto held = endpoint_gate_acquire(probe.runtime->endpoint_gate, key, 2000, &same);
+            const auto open_path = endpoint_gate_acquire(probe.runtime->endpoint_gate, other, 2000, &elsewhere);
+            valid = valid && held.kind == EndpointGateKind::waiting && held.wait_until_ms == 2001 &&
+                    open_path.kind == (global ? EndpointGateKind::waiting : EndpointGateKind::acquired) &&
+                    (global || endpoint_gate_release(probe.runtime->endpoint_gate, &elsewhere, 2000)) &&
+                    endpoint_gate_acquire(probe.runtime->endpoint_gate, other, 2001, &elsewhere).kind ==
+                        EndpointGateKind::acquired;
+        }
+        check(valid, "rest429_holds_its_path_only_and_a_global_429_holds_every_path");
     }
     {
         RestStorageProbe probe;
@@ -744,7 +753,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             valid = written.ok() && written.bytes == 1258 && written.bytes > 1024 &&
                     r->request_target[written.bytes - 1] == '0' && r->encrypted_storage[0] == 0xA5 &&
                     r->request_body[0] == 0x5A && r->request_body == r->response_body &&
-                    r->scheduler == &shared.scheduler && !r->extended_body;
+                    r->endpoint_gate == &shared.endpoint_gate && !r->extended_body;
             details.client.current_request_id = 701;
             details.client.request_state = request_state_pending;
             valid = valid && !rest_client_cancel(&details.client, 700) &&
@@ -774,9 +783,10 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                 {r->encrypted_storage, kEncryptedInputBytes}, {r->record_output, kRecordOutputBytes},
                 {r->response_input, kRestMaximumHeaderBytes},
                 {r->handshake_output, kHandshakeOutputBytes}};
-            const auto begin = reinterpret_cast<usize>(r) + sizeof(*r) + (sharing ? 0 : sizeof(RestLocalRates));
+            const auto begin = reinterpret_cast<usize>(r) + sizeof(*r) + (sharing ? 0 : sizeof(RestEndpointGate));
             const auto end = reinterpret_cast<usize>(r) + r->allocation_bytes;
-            valid = (sharing ? r->scheduler == &shared.scheduler : reinterpret_cast<usize>(r->scheduler) == reinterpret_cast<usize>(r) + sizeof(*r)) &&
+            valid = (sharing ? r->endpoint_gate == &shared.endpoint_gate
+                             : reinterpret_cast<usize>(r->endpoint_gate) == reinterpret_cast<usize>(r) + sizeof(*r)) &&
                 (reinterpret_cast<usize>(r->handshake_output) & 4095) == 0 && r->request_body == r->response_body &&
                 r->request_head >= r->response_input &&
                 r->request_head + r->request_head_capacity == r->response_input + kRestMaximumHeaderBytes;
@@ -807,7 +817,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
     for (const u32 fixture_index : storage_fixtures) for (u32 sharing = 0; sharing < 2; ++sharing) {
         const auto& fixture = rest_gzip_fixtures[fixture_index];
         RestSharedState shared{};
-        rest_rate_scheduler_initialize(&shared.scheduler, {shared.buckets, 32}, {shared.bindings, 64});
         RestStorageProbe probe;
         const u32 capacity = maximum(kHandshakeOutputBytes, fixture.decoded_bytes);
         bool valid = probe.initialize(capacity, true, sharing ? &shared : nullptr);
@@ -898,10 +907,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
     check(valid, "rest_maximum_request_preserves_small_and_empty_responses");
     if (valid) {
         auto* r = small.runtime;
-        const RestRouteKey route{2, 0, RestMethod::post, RestMajorParameter::none};
-        const auto acquired = rest_rate_acquire(r->scheduler, route, 1);
-        valid = acquired.acquired_request();
-        rest_transaction_acquire(&r->transaction, acquired.lease, 1000, true);
+        rest_transaction_acquire(&r->transaction, 1000, true);
         rest_transaction_begin_send(&r->transaction, kRestClientMaximumRequestBodyBytes);
         r->command.body_bytes = kRestClientMaximumRequestBodyBytes;
         for (u32 i = 0; i < r->command.body_bytes; ++i) r->request_body[i] = 0xA5;
@@ -941,10 +947,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
     check(valid, "rest_shared_headers_keep_response_capacity_and_clear_before_reuse");
     if (valid) {
         auto* r = headers.runtime;
-        const RestRouteKey route{3, 0, RestMethod::get, RestMajorParameter::none};
-        const auto acquired = rest_rate_acquire(r->scheduler, route, 1);
-        valid = acquired.acquired_request();
-        rest_transaction_acquire(&r->transaction, acquired.lease, 1000, true);
+        rest_transaction_acquire(&r->transaction, 1000, true);
         rest_transaction_begin_send(&r->transaction, r->request_head_capacity);
         memset(r->request_head, 0xA5, r->request_head_capacity);
         request_plaintext_committed(r, {r->request_head, r->request_head_capacity / 2});
@@ -1028,11 +1031,11 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                 probe.client.request_state == request_state_active && r->command.retries_left == 1 &&
                 r->command.failed_requests == 1 && r->rate_wait_until_ms == 2000 &&
                 r->command.retry_not_before_ms == 2000 && r->transaction.phase == RestTransactionPhase::idle &&
-                !r->transaction.lease.active && !r->endpoint_lease.generation && !r->response.http.body_bytes &&
+                !r->endpoint_lease.generation && !r->response.http.body_bytes &&
                 probe.client.phase == static_cast<LONG>(RestClientPhase::rate_wait) && !probe.client.responses;
         // A wake before the backoff ends keeps waiting for its end.
         valid = valid && acquire_request(&probe.client, r, nullptr, 1500) && r->rate_wait_until_ms == 2000 &&
-                r->transaction.phase == RestTransactionPhase::idle && !r->transaction.lease.active;
+                r->transaction.phase == RestTransactionPhase::idle;
         check(valid, "rest_retry_status_replays_a_get_after_backoff_and_wakes_do_not_cut_it_short");
 
         RestStorageProbe spent;
@@ -1058,7 +1061,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             valid = !step.exit && lost.client.request_state == request_state_active &&
                     l->command.failed_requests == 1 && l->rate_wait_until_ms != 0 && !l->draining &&
                     l->transaction.phase == RestTransactionPhase::idle && !l->endpoint_lease.generation &&
-                    !l->transaction.lease.active && !lost.client.responses &&
+                    !lost.client.responses &&
                     retryable_transport_error(RestClientError::resolve) &&
                     !retryable_transport_error(RestClientError::cancelled) &&
                     !retryable_transport_error(RestClientError::timeout) &&
@@ -1072,8 +1075,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         RestStorageProbe lane;
         RestStorageProbe peer;
         const bool loop = network_loop_initialize(&peer.client.worker.loop).ok();
-        rest_rate_scheduler_initialize(&shared.scheduler, {shared.buckets, kRateBucketCount},
-                                       {shared.bindings, kRateBindingCount});
         bool valid = loop && lane.initialize(4096, false, &shared) && peer.initialize(4096, false, &shared);
         shared.clients[0] = &lane.client;
         shared.clients[1] = &peer.client;

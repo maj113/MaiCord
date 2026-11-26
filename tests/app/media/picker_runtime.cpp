@@ -1106,22 +1106,19 @@ void run() noexcept {
               response(1902, gif_body) && query({}) && !application_media_picker_pending(~u64{0}) &&
               account.submissions == submissions_at_landing + 1,
           "picker requests: one debounced search, then the categories again with no further request");
-    // 429: wait out Retry-After and an exhausted bucket's reset; a local
-    // limiter refusal retries after its floor; three retries, then a notice.
+    // 429: wait out Retry-After; a local limiter refusal retries after its
+    // floor; three retries, then a notice.
     check(query(utf8_literal("dogs")) && send_pending(1903),
           "picker requests: rate-limit fixture submits");
     RestClientResponse limited{};
     limited.request_id = 1903;
     limited.status_code = 429;
     limited.rate_limited = true;
-    limited.retry_at_ms = clock_monotonic_milliseconds() + 1000;
-    limited.rate.fields = rate_limit_field_remaining | rate_limit_field_reset_after;
-    limited.rate.remaining = 0;
-    limited.rate.reset_after_ms = 8000;
     const u64 limited_at = clock_monotonic_milliseconds();
-    check(application_media_picker_response(limited, {}) && p.wanted && p.due_at >= limited_at + 8000 &&
+    limited.retry_at_ms = limited_at + 8000;
+    check(application_media_picker_response(limited, {}) && p.wanted && p.due_at == limited_at + 8000 &&
               utf8_equal(p.status, utf8_literal("Too many requests. Retrying…")),
-          "picker requests: a 429 waits for the later of Retry-After and the bucket reset");
+          "picker requests: a 429 waits out Retry-After");
     bool rate_refusals = true;
     for (u64 id = 1904; id < 1906; ++id) {
         RestClientResponse refused{};

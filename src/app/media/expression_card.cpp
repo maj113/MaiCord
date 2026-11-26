@@ -602,18 +602,14 @@ bool application_expression_card_response(const RestClientResponse& response, Ut
     c.submitted_lookup = Lookup::none;
     if (c.scope != g_app.plugin_account_scope_serial || !available())
         return true;
-    // 429: wait out Retry-After (and an exhausted bucket's reset), as the
-    // picker does; a local refusal waits its own floor.
+    // 429: wait out Retry-After, as the picker does; a local refusal waits its own floor.
     const bool limited = response.transport_ok() && response.rate_limited && response.status_code == 429 &&
                          response.retry_at_ms;
     const bool refused = response.error == RestClientError::rate;
     if ((limited || refused) && c.retries < kRateRetries && open_now()) {
         ++c.retries;
         const u64 now = clock_monotonic_milliseconds();
-        u64 due = refused ? deadline_after(now, kLocalRateRetryMs) : response.retry_at_ms;
-        if (limited && (response.rate.fields & rate_limit_field_remaining) && !response.rate.remaining &&
-            response.rate.reset_after_ms)
-            due = maximum(due, deadline_after(now, response.rate.reset_after_ms));
+        const u64 due = refused ? deadline_after(now, kLocalRateRetryMs) : response.retry_at_ms;
         c.wanted = lookup;
         c.wanted_id = object;
         c.due_at = maximum(due, deadline_after(now, 1));

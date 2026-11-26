@@ -106,41 +106,36 @@ bool acquire_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop
         runtime->rate_wait_until_ms = runtime->command.retry_not_before_ms;
         return true;
     }
-    RestRateAcquireResult acquired{};
-    bool endpoint_wait = false;
+    EndpointGateResult admission{};
+    bool mutation_wait = false;
     {
         RateLock guard(runtime);
         auto* shared = client->shared;
         const bool mutation = runtime->command.route.method != RestMethod::get &&
                               runtime->command.route.method != RestMethod::head;
-        const auto endpoint = endpoint_gate_acquire(runtime->endpoint_gate, runtime->command.endpoint_key,
-                                                    now_ms, &runtime->endpoint_lease);
-        if (endpoint.kind != EndpointGateKind::acquired) {
-            endpoint_wait = true;
-            acquired.kind = endpoint.kind == EndpointGateKind::waiting ? RestRateAcquireKind::waiting
-                            : endpoint.kind == EndpointGateKind::busy  ? RestRateAcquireKind::busy
-                                                                       : RestRateAcquireKind::error;
-            acquired.wait_until_ms = endpoint.wait_until_ms;
-        } else if (shared && mutation && shared->mutation_owner) {
-            acquired.kind = RestRateAcquireKind::busy;
-        } else {
-            acquired = rest_rate_acquire(runtime->scheduler, runtime->command.route, now_ms);
-            if (shared && mutation && acquired.acquired_request())
+        admission = endpoint_gate_acquire(runtime->endpoint_gate, runtime->command.endpoint_key, now_ms,
+                                          &runtime->endpoint_lease);
+        // One mutation at a time across the account's connections.
+        if (admission.kind == EndpointGateKind::acquired && shared && mutation) {
+            mutation_wait = shared->mutation_owner != nullptr;
+            if (mutation_wait)
+                admission.kind = EndpointGateKind::busy;
+            else
                 shared->mutation_owner = client;
         }
         // This reservation was never visible outside the locked admission
         // attempt, so releasing it needs no peer wake (which could ping-pong).
-        runtime->waiting_for_admission = !acquired.acquired_request();
+        runtime->waiting_for_admission = admission.kind != EndpointGateKind::acquired;
         if (runtime->waiting_for_admission)
             endpoint_gate_release(runtime->endpoint_gate, &runtime->endpoint_lease, now_ms, false);
     }
-    const bool peer_wait = acquired.kind == RestRateAcquireKind::busy;
-    if ((peer_wait || acquired.kind == RestRateAcquireKind::waiting) &&
+    const bool peer_wait = admission.kind == EndpointGateKind::busy;
+    if ((peer_wait || admission.kind == EndpointGateKind::waiting) &&
         (!runtime->rate_wait_until_ms || runtime->waiting_for_peer != peer_wait)) {
         TraceRecord line("gate_wait");
         trace_identity(line, runtime, runtime->trace_request_id);
-        line.field("reason", endpoint_wait ? "endpoint" : peer_wait ? "peer_or_mutation" : "rate_limit");
-        line.field("wait_ms", acquired.wait_until_ms > now_ms ? acquired.wait_until_ms - now_ms : 0);
+        line.field("reason", mutation_wait ? "mutation" : peer_wait ? "probe" : "endpoint");
+        line.field("wait_ms", admission.wait_until_ms > now_ms ? admission.wait_until_ms - now_ms : 0);
         rest_trace(line.text);
     }
     runtime->waiting_for_peer = peer_wait;
@@ -151,12 +146,12 @@ bool acquire_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop
         publish_worker_phase(client, runtime, RestClientPhase::rate_wait);
         return true;
     }
-    if (acquired.kind == RestRateAcquireKind::waiting) {
-        runtime->rate_wait_until_ms = acquired.wait_until_ms;
+    if (admission.kind == EndpointGateKind::waiting) {
+        runtime->rate_wait_until_ms = admission.wait_until_ms;
         publish_worker_phase(client, runtime, RestClientPhase::rate_wait);
         return true;
     }
-    if (!acquired.acquired_request()) {
+    if (admission.kind != EndpointGateKind::acquired) {
         publish_request_error(client, runtime, RestClientError::rate, 0);
         return true;
     }
@@ -164,7 +159,7 @@ bool acquire_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop
     const u64 deadline = deadline_after(now_ms, runtime->command.timeout_ms);
     retire_idle_transport(runtime, now_ms);
     const bool reused = runtime->transport_ready && runtime->connection_request_count != 0;
-    rest_transaction_acquire(&runtime->transaction, acquired.lease, deadline, reused);
+    rest_transaction_acquire(&runtime->transaction, deadline, reused);
     if (runtime->transport_ready) {
         drive_transport_event(client, runtime, begin_request_send(client, runtime), now_ms);
         return true;
@@ -298,14 +293,11 @@ inline NetworkWorkerResult start_rest_worker(RestClient* client, RestSharedState
     auto result = network_worker_start(&client->worker, worker_handler, client);
     if (!result.ok() || !shared) return result;
     // No request can be submitted before start returns. Register only once the
-    // IOCP is ready, without holding the scheduler lock during thread startup.
+    // IOCP is ready, without holding the shared lock during thread startup.
     AcquireSRWLockExclusive(shared->lock.native());
     result.error = NetworkWorkerError::invalid_input;
     for (auto*& slot : shared->clients) {
         if (slot) continue;
-        if (!shared->scheduler.buckets.data)
-            rest_rate_scheduler_initialize(&shared->scheduler, {shared->buckets, kRateBucketCount},
-                                           {shared->bindings, kRateBindingCount});
         client->shared = shared;
         slot = client;
         static_cast<RestClientRuntime*>(client->runtime)->trace_lane =
@@ -315,7 +307,7 @@ inline NetworkWorkerResult start_rest_worker(RestClient* client, RestSharedState
     }
     ReleaseSRWLockExclusive(shared->lock.native());
     if (!result.ok()) {
-        // A full scheduler rejects startup. This worker is idle and has never
+        // Both slots taken reject startup. This worker is idle and has never
         // owned a request or rate lease; join before releasing its storage.
         network_worker_request_stop(&client->worker);
         network_worker_join(&client->worker, INFINITE);
