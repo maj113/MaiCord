@@ -562,10 +562,10 @@ void merge_invalidation(MessageTimelineInvalidation* destination,
     destination->scroll_changed = destination->scroll_changed || source.scroll_changed;
 }
 
-MessageEventPumpConsumeResult consume_error(MessageEventPumpError error,
-                                            MessageEventPumpRejectReason reason) noexcept {
+// Every refusal of the pump is an apply error with its reason.
+MessageEventPumpConsumeResult consume_error(MessageEventPumpRejectReason reason) noexcept {
     MessageEventPumpConsumeResult result{};
-    result.error = error;
+    result.error = MessageEventPumpError::apply;
     result.reason = reason;
     return result;
 }

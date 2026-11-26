@@ -23,8 +23,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         pump->resync_required = true;
         // A descriptor whose byte count disagrees with the mailbox payload is
         // a producer defect, reported apart from a malformed sidecar.
-        auto rejected = consume_error(MessageEventPumpError::apply,
-                                      input_event.dispatch_payload_bytes != input_payload.count
+        auto rejected = consume_error(input_event.dispatch_payload_bytes != input_payload.count
                                           ? MessageEventPumpRejectReason::descriptor_payload_mismatch
                                           : MessageEventPumpRejectReason::notification_sidecar);
         rejected.kind = MessageEventPumpConsumeKind::rejected;
@@ -62,7 +61,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         if (pump->thread_members) {
             thread_member_store_reset_snapshot(pump->thread_members);
             if (!message_event_pump_synchronize_thread_scope(pump))
-                return consume_error(MessageEventPumpError::apply, MessageEventPumpRejectReason::thread_scope);
+                return consume_error(MessageEventPumpRejectReason::thread_scope);
         }
         // A fresh READY begins a new full state. RESUMED never
         // enters this branch and cannot erase a prior incomplete-state warning.
@@ -83,7 +82,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
     if (event.kind == GatewayClientEventKind::ready && pump->voice_states) {
         const bool had_voice = pump->voice_states->count != 0;
         if (!voice_state_store_reset(pump->voice_states))
-            return consume_error(MessageEventPumpError::apply, MessageEventPumpRejectReason::ready_voice_reset);
+            return consume_error(MessageEventPumpRejectReason::ready_voice_reset);
         result.repaint = result.repaint || had_voice;
     }
     if (event.kind == GatewayClientEventKind::ready && !pump->state && pump->thread_members)
@@ -106,12 +105,12 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
     if (event.dispatch_kind == GatewayClientDispatchKind::ready_state_complete ||
         event.dispatch_kind == GatewayClientDispatchKind::supplemental_state_complete) {
         if (payload.count)
-            return consume_error(MessageEventPumpError::apply, MessageEventPumpRejectReason::completion_payload);
+            return consume_error(MessageEventPumpRejectReason::completion_payload);
         if (pump->state && (event.dispatch_kind == GatewayClientDispatchKind::supplemental_state_complete ||
                             pump->state->restore_guild_id))
             result.repaint = chat_state_store_finish_restore(pump->state);
         if (!message_event_pump_synchronize_thread_scope(pump))
-            return consume_error(MessageEventPumpError::apply, MessageEventPumpRejectReason::thread_scope);
+            return consume_error(MessageEventPumpRejectReason::thread_scope);
         result.kind = MessageEventPumpConsumeKind::state_applied;
         return result;
     }
@@ -161,7 +160,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         result.kind = MessageEventPumpConsumeKind::state_applied;
         result.repaint = true;
         if (!message_event_pump_synchronize_thread_scope(pump))
-            return consume_error(MessageEventPumpError::apply, MessageEventPumpRejectReason::thread_scope);
+            return consume_error(MessageEventPumpRejectReason::thread_scope);
         constexpr auto update = utf8_literal("USER_UPDATE");
         bool original_user_update = event.event_name_bytes == update.bytes;
         for (u32 i = 0; original_user_update && i < update.bytes; ++i)
@@ -423,7 +422,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         result.kind = MessageEventPumpConsumeKind::state_applied;
         result.repaint = true;
         if (!message_event_pump_synchronize_thread_scope(pump))
-            return consume_error(MessageEventPumpError::apply, MessageEventPumpRejectReason::thread_scope);
+            return consume_error(MessageEventPumpRejectReason::thread_scope);
         return result;
     }
     if (event.dispatch_kind == GatewayClientDispatchKind::guild_member_list_update ||

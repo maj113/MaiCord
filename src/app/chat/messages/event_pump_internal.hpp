@@ -54,8 +54,7 @@ __declspec(noinline) bool observe_message_member(MessageEventPump* pump, const G
 void observe_sequence(MessageEventPump* pump, const GatewayClientEvent& event) noexcept;
 void merge_invalidation(MessageTimelineInvalidation* destination,
                         const MessageTimelineInvalidation& source) noexcept;
-MessageEventPumpConsumeResult consume_error(MessageEventPumpError error,
-                                            MessageEventPumpRejectReason reason = {}) noexcept;
+MessageEventPumpConsumeResult consume_error(MessageEventPumpRejectReason reason) noexcept;
 bool invalidate_rejected_thread_authority(MessageEventPump* pump, const GatewayClientEvent& event) noexcept;
 void ignore(MessageEventPumpConsumeResult* result) noexcept;
 void reject(MessageEventPumpConsumeResult* result, MessageEventPumpRejectReason reason, u8 detail = 0) noexcept;
@@ -95,7 +94,7 @@ consume_with_message_source(MessageEventPump* pump, const GatewayClientEvent& ev
     }
     if (!valid) {
         pump->resync_required = true;
-        auto result = consume_error(MessageEventPumpError::apply, MessageEventPumpRejectReason::message_decode);
+        auto result = consume_error(MessageEventPumpRejectReason::message_decode);
         result.kind = MessageEventPumpConsumeKind::rejected;
         return result;
     }
