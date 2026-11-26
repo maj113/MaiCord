@@ -13,7 +13,6 @@
 #include "../../support/dumb_dmabuf.hpp"
 #include "../../support/test_output.hpp"
 #include "../../support/yuv_reference.hpp"
-#include "maicord/core/time.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/gpu/video_planes.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
@@ -230,68 +229,6 @@ void ten_bit(Rig& rig) noexcept {
     dumb_destroy(rig.node, &buffer);
 }
 
-u64 now_nanoseconds() noexcept {
-    TimeSpec time{};
-    clock_gettime(kClockMonotonic, &time);
-    return static_cast<u64>(time.seconds) * 1'000'000'000ull + static_cast<u64>(time.nanoseconds);
-}
-
-// What a frame costs the renderer's thread when its planes are imported again (a fresh EGL image and GL texture each
-// frame: the importing, the texture made at the first conversion, its deletion when the planes are reaped) against
-// keeping the images of an export: both write the picture, convert and read back. Metrics only.
-void cost(Rig& rig) noexcept {
-    constexpr u32 kFrames = 400;
-    DumbBuffer buffer{};
-    if (!dumb_create(rig.node, kWidth, kHeight * 3 / 2, 8, &buffer))
-        return;
-    static Picture pictures[2];
-    static u8 rgba[kWidth * kHeight * 4];
-    make_picture(&pictures[0], 5);
-    make_picture(&pictures[1], 6);
-    const auto convert = [&](const Planes& planes) noexcept {
-        const GpuVideoFrame frame = frame_of(planes, true);
-        return gpu_ok(video_frame_gpu_present(&rig.converter, rig.device, rig.context, frame, rig.uav, 0, 0)) &&
-               gpu_ok(gpu_readback(rig.device, rig.context, rig.target, {0, 0, kWidth, kHeight}, rgba, kWidth * 4));
-    };
-    bool ok = true;
-    Planes planes{};
-    write_nv12(buffer, pictures[0]);
-    // One warm-up conversion and the shader.
-    ok = import_picture(rig, buffer, false, &planes) && convert(planes);
-    release_planes(&planes);
-    // The best of several rounds: a loaded machine only ever makes a round slower.
-    constexpr u32 kRounds = 7;
-    u64 fresh = ~0ull, kept = ~0ull;
-    for (u32 round = 0; ok && round < kRounds; ++round) {
-        const u64 start = now_nanoseconds();
-        for (u32 i = 0; ok && i < kFrames; ++i) {
-            write_nv12(buffer, pictures[i & 1]);
-            ok = import_picture(rig, buffer, false, &planes) && convert(planes);
-            release_planes(&planes);
-        }
-        const u64 elapsed = now_nanoseconds() - start;
-        fresh = elapsed < fresh ? elapsed : fresh;
-    }
-    ok = ok && import_picture(rig, buffer, false, &planes);
-    for (u32 round = 0; ok && round < kRounds; ++round) {
-        const u64 start = now_nanoseconds();
-        for (u32 i = 0; ok && i < kFrames; ++i) {
-            write_nv12(buffer, pictures[i & 1]);
-            ok = convert(planes);
-        }
-        const u64 elapsed = now_nanoseconds() - start;
-        kept = elapsed < kept ? elapsed : kept;
-    }
-    release_planes(&planes);
-    dumb_destroy(rig.node, &buffer);
-    if (!ok) {
-        test_write_line("cost skipped: a conversion failed");
-        return;
-    }
-    test_write_metric("cost: imported again, microseconds per frame ", fresh / kFrames / 1000);
-    test_write_metric("cost: images kept, microseconds per frame ", kept / kFrames / 1000);
-}
-
 } // namespace
 } // namespace maicord
 
@@ -324,7 +261,6 @@ MAICORD_TEST_ENTRY(maicord_video_dmabuf_entry) {
     }
     eight_bit(rig);
     ten_bit(rig);
-    cost(rig);
     video_frame_gpu_release(&rig.converter);
     gpu_release(rig.uav);
     gpu_release(rig.target);

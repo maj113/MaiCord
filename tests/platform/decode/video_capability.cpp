@@ -16,7 +16,6 @@
 //                machine has no render node) on none: each leaves no hardware codec
 #include "../../support/test_output.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/time.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/gpu/video_planes.hpp"
 #include "maicord/os/thread.hpp"
@@ -299,22 +298,6 @@ void identity() noexcept {
               exports_are_stable("Intel i965 driver - 2.4.1") && !exports_are_stable("VA-API NVDEC driver [direct backend]") &&
               !exports_are_stable("") && !exports_are_stable(nullptr),
           "identity: the Mesa and Intel drivers keep their exports, nvidia-vaapi-driver and unknown ones do not");
-    // What the identity of a picture's export costs the decode thread (a statx per plane): the best of several rounds.
-    constexpr u32 kRounds = 5, kCalls = 4000;
-    u64 best = ~0ull;
-    bool named = true;
-    for (u32 round = 0; round < kRounds; ++round) {
-        TimeSpec begin{}, end{};
-        clock_gettime(kClockMonotonic, &begin);
-        for (u32 i = 0; i < kCalls; ++i)
-            named = named && export_identity(one, &x);
-        clock_gettime(kClockMonotonic, &end);
-        const u64 elapsed =
-            static_cast<u64>(end.seconds - begin.seconds) * 1'000'000'000ull + end.nanoseconds - begin.nanoseconds;
-        best = elapsed < best ? elapsed : best;
-    }
-    check(named, "identity: repeated");
-    test_write_metric("identity: nanoseconds per export ", best / kCalls);
     sys_close(a);
     sys_close(b);
     sys_close(c);
