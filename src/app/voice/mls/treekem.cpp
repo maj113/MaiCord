@@ -227,7 +227,6 @@ MlsStatus mls_treekem_joiner_init(KdfSha256Workspace& kdf, MlsTreeKemPrivate* st
         if (const auto status = mls_derive_secret(kdf, secret, "path", candidate.update_secret);
             status != MlsStatus::ok)
             return status;
-        candidate.has_update_secret = true;
     }
     candidate.initialized = true;
     *state = candidate;
@@ -300,7 +299,7 @@ MlsStatus mls_treekem_update_prepare(KdfSha256Workspace& kdf, MlsTreeKemPrivate*
     if (status == MlsStatus::ok) {
         candidate.leaf_index = current.leaf_index;
         candidate.path_count = filtered_count;
-        candidate.has_update_secret = candidate.initialized = true;
+        candidate.initialized = true;
         status = mls_tree_parent_hash_chain(kdf, proposal_tree, current.leaf_index, keys, filtered_count,
                                             hashes);
     }
@@ -618,10 +617,8 @@ MlsStatus mls_treekem_decap(KdfSha256Workspace& kdf, MlsTreeKemPrivate* next,
     }
     if (status == MlsStatus::ok)
         status = mls_derive_secret(kdf, path_secret, "path", candidate.update_secret);
-    if (status == MlsStatus::ok) {
-        candidate.has_update_secret = true;
+    if (status == MlsStatus::ok)
         status = verify_state(kdf, candidate, index, fresh);
-    }
     if (status != MlsStatus::ok)
         return status;
     *next = candidate;

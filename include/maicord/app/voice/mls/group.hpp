@@ -130,7 +130,7 @@ struct MlsTreeKemPrivate {
     u8 leaf_private[kMlsScalarBytes], leaf_public[kMlsPointBytes];
     u8 path_secrets[kMlsTreeMaxDepth + 1][kMlsHashBytes];
     u8 update_secret[kMlsHashBytes];
-    bool has_update_secret, initialized;
+    bool initialized;
 };
 u32 mls_treekem_scratch_bytes(const MlsRatchetTree& tree) noexcept;
 MlsStatus mls_treekem_joiner_init(KdfSha256Workspace& kdf, MlsTreeKemPrivate* state,
