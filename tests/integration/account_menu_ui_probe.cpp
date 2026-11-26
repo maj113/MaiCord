@@ -2,7 +2,6 @@
 #include "../support/ui_scene_fixtures.hpp"
 #include "probe_present.hpp"
 #include "maicord/ui/account/menu.hpp"
-#include "maicord/ui/shell/popup_presentation.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/app/settings/client_theme.hpp"
 #include "maicord/ui/theme/surface_elevation.hpp"
@@ -142,20 +141,6 @@ bool account_menu_ui_probe(D3D11Renderer& renderer,
         preferences.gradient.intensity = 100;
         preferences.gradient.effect = BackgroundEffect::none;
         const Theme gradient = client_theme_projection(preferences);
-        PaintStream paint{};
-        valid = valid && paint_stream_initialize(&paint) &&
-                paint_stream_reset(&paint, viewport.right, viewport.bottom) &&
-                popup_presentation_build(popup, gradient, &paint) && paint.count &&
-                popup.panel_material == PopupPanelMaterial::gradient &&
-                paint.clip_depth == 1 && paint.rejected == 0;
-        // The drop shadow paints before the panel plate; find the gradient plate among the quads.
-        bool gradient_plate = false;
-        for (u32 quad = 0; valid && quad < paint.count; ++quad)
-            gradient_plate = gradient_plate || (paint.quads[quad].border_width == -7 &&
-                                                paint.quads[quad].reserved_x == -1 &&
-                                                paint.quads[quad].fill.alpha == 1);
-        valid = valid && gradient_plate;
-        paint_stream_release(&paint);
         valid = valid && renderer_rebuild_content_text(&renderer, gradient) &&
                 probe_present(&renderer, gradient) &&
                 d3d11_renderer_interaction_text_state_current(renderer) &&

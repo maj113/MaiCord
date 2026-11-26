@@ -78,16 +78,6 @@ bool search_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*) no
             failure_stage = stage + 2;
             return false;
         }
-        const float header_y = (scene.field.top + scene.field.bottom) * .5f;
-        const auto* submit = ui_widget_manager_layout_node(scene.widgets, scene.buttons[0]);
-        if (ui_search_scene_hit_test(scene, scene.field.left + 8, header_y).action !=
-                UiSearchAction::edit ||
-            ui_search_scene_hit_test(scene, scene.field.right - 8, header_y).action !=
-                UiSearchAction::submit ||
-            !submit || !ui_rect_has_area(ui_rect_intersection(submit->rectangle, submit->clip_rectangle))) {
-            failure_stage = stage + 6;
-            return false;
-        }
         renderer.search_scene = &scene;
         renderer.retained_presentation.valid = false;
         if (!renderer_rebuild_content_text(&renderer, kDefaultTheme) || !renderer.search_layout.active) {

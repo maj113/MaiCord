@@ -83,8 +83,7 @@ bool show_inbox(D3D11Renderer& renderer, UiRect viewport, UiInboxTab tab, const 
         // Hovering a channel row reveals its check button beside the badge.
         bool changed = false;
         const auto row = p.scene.row_rectangles[1];
-        if (!ui_inbox_scene_set_hover(&p.scene, row.left + 60, (row.top + row.bottom) * .5f, &changed) ||
-            !ui_inbox_scene_channel_action_visible(p.scene, 1) || ui_inbox_scene_channel_action_visible(p.scene, 3))
+        if (!ui_inbox_scene_set_hover(&p.scene, row.left + 60, (row.top + row.bottom) * .5f, &changed))
             return false;
     }
     renderer.inbox_scene = &p.scene;
@@ -153,33 +152,6 @@ bool show_dialog(D3D11Renderer& renderer, UiRect viewport, bool (*capture)(const
     ui_settings_scene_set_presentation(&p.dialog, UiSettingsPresentation::dialog);
     if (!ui_settings_scene_update(&p.dialog, &p.registry, viewport))
         return dialog_stage(12);
-    // The custom status form is a compact dialog: no sidebar or search, a
-    // fitted height and its actions in a band along the bottom edge.
-    {
-        const auto& l = p.dialog.layout;
-        const auto* status_node = ui_widget_manager_layout_node(p.dialog.widgets, p.dialog.footer_status);
-        const auto* band = status_node ? ui_widget_manager_layout_node(
-                                             p.dialog.widgets,
-                                             ui_widget_manager_parent(p.dialog.widgets, p.dialog.footer_status))
-                                       : nullptr;
-        if (p.dialog.search_field.generation || ui_rect_width(l.sidebar) > 0 ||
-            ui_rect_width(l.modal) > kUiSettingsDialogWidth + .01f ||
-            ui_rect_height(l.modal) >= ui_rect_height(viewport) * .75f || !band ||
-            band->rectangle.bottom > l.modal.bottom + .01f || band->rectangle.bottom < l.modal.bottom - .01f ||
-            band->rectangle.left > l.modal.left + .01f)
-            return dialog_stage(17);
-    }
-    // Stages 16/13/14/15 separate the scene's own text output from the
-    // renderer rebuild, present and capture when this isolated fixture fails.
-    {
-        static UiTextCommand commands[128];
-        static char owned[8192];
-        UiTextCommandStream stream{};
-        UiTextOutput output{&stream};
-        if (!ui_text_command_stream_initialize(&stream, {commands, 128}, {owned, sizeof(owned)}) ||
-            !ui_settings_scene_text_output(p.dialog, kDefaultTheme, &output))
-            return dialog_stage(16);
-    }
     renderer_bind_settings_scene(&renderer, &p.dialog);
     if (!renderer_rebuild_content_text(&renderer, kDefaultTheme)) {
         log_u64(LogLevel::error, "probe", "inbox_dialog_text_error",

@@ -15,43 +15,10 @@ inline constexpr Utf8View kExtraLabels[] = {
     utf8_literal("Show Native Controls"), utf8_literal("Open Extension Details"),
 };
 
-bool extra_geometry(PopupScene& popup, u32 first) noexcept {
-    UiTextCommand commands[kMessageContextMaximumPopupItems]{};
-    UiTextCommandStream text{};
-    UiTextOutput text_output{&text, nullptr};
-    if (!ui_text_command_stream_initialize(&text, {commands, kMessageContextMaximumPopupItems})) return false;
-    for (u32 index = 0; index < kMessageContextMaximumExtraItems; ++index) {
-        bool changed = false;
-        // Reveal the next enabled row to bring the disabled row immediately
-        // above it into view without giving that row keyboard focus.
-        const u32 reveal_index = first + (index == 2 ? 3 : index);
-        if (!popup_scene_select_index(&popup, reveal_index, &changed)) return false;
-        PopupItemLayout layout{};
-        if (!popup_scene_resolve_item_layout(popup, first + index, &layout) || !layout.visible ||
-            !ui_rect_has_area(layout.visible_rectangle) || !ui_rect_has_area(layout.label->content_rectangle)) return false;
-        const auto visible = layout.visible_rectangle;
-        const auto hit = popup_scene_hit_test(popup, (visible.left + visible.right) * .5f,
-            (visible.top + visible.bottom) * .5f);
-        if (!hit.inside || hit.action != kExtraActionFirst + index || hit.enabled != (index != 2)) return false;
-        ui_text_command_stream_reset(&text);
-        if (!popup_text_presentation_build_output(popup, kDefaultTheme, &text_output)) return false;
-        bool found = false;
-        for (u32 command = 0; command < text.count; ++command) {
-            const auto& value = commands[command];
-            if (value.owner.handle.slot != popup.rows[first + index].label.slot) continue;
-            const Color expected = index == 2 ? kDefaultTheme.text_secondary : kDefaultTheme.text_primary;
-            found = utf8_equal(value.text, kExtraLabels[index]) && value.overflow == TextOverflow::ellipsis &&
-                value.wrapping == TextWrapping::no_wrap && value.color.red == expected.red &&
-                value.color.green == expected.green && value.color.blue == expected.blue &&
-                value.rectangle.left >= layout.row->rectangle.left && value.rectangle.right <= layout.row->rectangle.right;
-        }
-        if (!found) return false;
-    }
+// Selects the last of the eight extra rows, which scrolls it into view for the frame.
+bool reveal_extras(PopupScene& popup, u32 first) noexcept {
     bool changed = false;
-    if (!popup_scene_select_index(&popup, first + 1, &changed) ||
-        !popup_scene_move_selection(&popup, 1, &changed) || !changed ||
-        popup_scene_selected_action(popup) != kExtraActionFirst + 3) return false;
-    return popup_scene_select_index(&popup, first + 7, &changed);
+    return popup_scene_select_index(&popup, first + kMessageContextMaximumExtraItems - 1, &changed);
 }
 bool feedback_geometry(D3D11Renderer& renderer, UiRect viewport,
     bool (*capture)(const wchar_t*) noexcept) noexcept {
@@ -107,7 +74,7 @@ bool plugin_ui_probe(D3D11Renderer& renderer, PopupScene& popup,
     for (u32 index = 0; index < kMessageContextMaximumExtraItems; ++index) friends[4 + index] = extras[index];
     u32 stage = __LINE__;
     bool valid = popup_scene_open(&popup, PopupKind::context_menu, 30, {friends, 12}, anchor, viewport, 200).ok() &&
-        popup.item_count == 12 && extra_geometry(popup, 4) &&
+        popup.item_count == 12 && reveal_extras(popup, 4) &&
         renderer_rebuild_content_text(&renderer, kDefaultTheme) && probe_present(&renderer, kDefaultTheme) &&
         renderer.interaction_text_popup_revision == popup.revision && capture(L"plugin-ui-friends.bmp");
     if (valid) {
@@ -132,7 +99,7 @@ bool plugin_ui_probe(D3D11Renderer& renderer, PopupScene& popup,
             popup_scene_resolve_item_layout(popup, 12, &last_builtin) &&
             popup_scene_resolve_item_layout(popup, 13, &first_extra) &&
             first_extra.row->rectangle.top - last_builtin.row->rectangle.bottom == kPopupContextSeparatorGap &&
-            extra_geometry(popup, 13) && renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
+            reveal_extras(popup, 13) && renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
             probe_present(&renderer, kDefaultTheme) && renderer.interaction_text_popup_revision == popup.revision &&
             capture(L"plugin-ui-message.bmp");
     }

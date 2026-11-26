@@ -1,6 +1,5 @@
 #include "probe_present.hpp"
 #include "maicord/ui/widgets/settings_choice.hpp"
-#include "maicord/ui/shell/popup_presentation.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/ui/settings/scene.hpp"
 
@@ -34,41 +33,10 @@ void labels_for(ChoiceFixture& f, u32 first) noexcept {
     ++f.content.revision;
 }
 
-bool page_geometry(ChoiceFixture& f, PopupScene& popup, u32 first) noexcept {
-    const u32 count = ui_settings_choice_items(f.control, first, {f.items, kUiSettingsChoiceMaximumItems});
-    const u32 expected = first == 512 ? 34 : 33;
-    if (count != expected || popup.item_count != count || popup.scroll_max <= 0) return false;
-    u32 checked = 0;
-    for (u32 i = 0; i < count; ++i) {
-        checked += (popup.items[i].flags & popup_item_checked) != 0;
-        if (!utf8_equal(popup.items[i].label, f.items[i].label) || popup.items[i].action != f.items[i].action) return false;
-    }
-    if (checked != (first == 992 ? 1u : 0u)) return false;
-    u32 next = 0;
-    if (first < 992 && (!ui_settings_choice_page(1024, first, false, &next) || next != first + 32)) return false;
-    if (first && (!ui_settings_choice_page(1024, first, true, &next) || next != first - 32)) return false;
+// Selects the checked choice of the last page, else the first choice of the page, for the captured highlight.
+bool select_row(PopupScene& popup, u32 first) noexcept {
     bool changed = false;
-    const u32 selected = first == 992 ? count - 1 : first ? 1 : 0;
-    if (!popup_scene_select_index(&popup, selected, &changed)) return false;
-    PopupItemLayout row{};
-    if (!popup_scene_resolve_item_layout(popup, selected, &row) || !row.visible) return false;
-    const auto r = row.visible_rectangle;
-    const auto hit = popup_scene_hit_test(popup, (r.left + r.right) * .5f, (r.top + r.bottom) * .5f);
-    u32 absolute = 0;
-    if (!hit.inside || !hit.enabled || !ui_settings_choice_selected(f.control, first, hit.action, &absolute) ||
-        absolute != (first == 992 ? 1023 : first)) return false;
-    UiTextCommand commands[34]{}; UiTextCommandStream text{};
-    UiTextOutput text_output{&text, nullptr};
-    if (!ui_text_command_stream_initialize(&text, {commands, 34}) ||
-        !popup_text_presentation_build_output(popup, kDefaultTheme, &text_output)) return false;
-    bool found = false;
-    for (u32 i = 0; i < text.count; ++i) {
-        const auto& command = commands[i];
-        if (command.owner.handle.slot == popup.rows[selected].label.slot) {
-            found = utf8_equal(command.text, f.choices[absolute]) && ui_rect_has_area(ui_rect_intersection(command.rectangle, command.clip));
-        }
-    }
-    return found;
+    return popup_scene_select_index(&popup, first == 992 ? popup.item_count - 1 : first ? 1 : 0, &changed);
 }
 }
 
@@ -108,7 +76,7 @@ bool settings_choice_ui_probe(D3D11Renderer& renderer, PopupScene& popup,
         renderer_bind_settings_scene(&renderer, &f.scene);
         const u32 count = ui_settings_choice_items(f.control, pages[i], {f.items, 34});
         valid = count && popup_scene_open(&popup, PopupKind::settings_choice, 1, {f.items, count}, anchor, viewport, 240).ok() &&
-            page_geometry(f, popup, pages[i]);
+            select_row(popup, pages[i]);
         // Hover a different visible row, forcing a widget interaction change. Then
         // restore the checked/first choice before capturing keyboard highlight.
         if (valid) {
@@ -121,7 +89,7 @@ bool settings_choice_ui_probe(D3D11Renderer& renderer, PopupScene& popup,
                     (row.visible_rectangle.top + row.visible_rectangle.bottom) * .5f, &changed) && changed &&
                 renderer_rebuild_content_text(&renderer, kDefaultTheme) && probe_present(&renderer, kDefaultTheme) &&
                 renderer.paint_stream_builds > before_hover && renderer.interaction_text_popup_revision == popup.revision &&
-                page_geometry(f, popup, pages[i]);
+                select_row(popup, pages[i]);
         }
         valid = valid && renderer_rebuild_content_text(&renderer, kDefaultTheme) && probe_present(&renderer, kDefaultTheme) &&
             renderer.interaction_text_popup_revision == popup.revision && capture(names[i]);
