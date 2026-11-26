@@ -53,6 +53,8 @@ struct RendererMediaDrawStorage {
 };
 
 bool renderer_media_draw_storage_initialize(RendererMediaDrawStorage* storage) noexcept;
+// Grows an initialized storage to hold `required_capacity` quads or batches, at most kRendererMediaQuadCapacity or
+// kRendererMediaBatchCapacity (the renderer checks its counts against them first). False when memory fails.
 bool renderer_media_draw_storage_reserve_quads(RendererMediaDrawStorage* storage,
                                                u32 required_capacity) noexcept;
 bool renderer_media_draw_storage_reserve_batches(RendererMediaDrawStorage* storage,

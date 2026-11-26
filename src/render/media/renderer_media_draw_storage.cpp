@@ -7,7 +7,7 @@ namespace {
 
 // Callers grow only past the current capacity, so one doubling step suffices.
 inline u32 grown_capacity(u32 current, u32 required, u32 maximum_capacity) noexcept {
-    return required > maximum_capacity ? 0 : minimum(maximum_capacity, maximum(current * 2u, required));
+    return minimum(maximum_capacity, maximum(current * 2u, required));
 }
 
 } // namespace
@@ -38,16 +38,10 @@ bool renderer_media_draw_storage_initialize(RendererMediaDrawStorage* storage) n
 }
 
 bool renderer_media_draw_storage_reserve_quads(RendererMediaDrawStorage* storage, u32 required_capacity) noexcept {
-    if (!storage || !storage->quad_data || required_capacity == 0) {
-        return false;
-    }
     if (required_capacity <= storage->quad_capacity) {
         return true;
     }
     const u32 capacity = grown_capacity(storage->quad_capacity, required_capacity, kRendererMediaQuadCapacity);
-    if (capacity == 0) {
-        return false;
-    }
     const u32 previous = storage->quad_capacity;
     const ArenaMark quad_mark = arena_mark(&storage->quads.arena);
     const ArenaMark handle_mark = arena_mark(&storage->handles.arena);
@@ -72,16 +66,10 @@ bool renderer_media_draw_storage_reserve_quads(RendererMediaDrawStorage* storage
 }
 
 bool renderer_media_draw_storage_reserve_batches(RendererMediaDrawStorage* storage, u32 required_capacity) noexcept {
-    if (!storage || !storage->batch_data || required_capacity == 0) {
-        return false;
-    }
     if (required_capacity <= storage->batch_capacity) {
         return true;
     }
     const u32 capacity = grown_capacity(storage->batch_capacity, required_capacity, kRendererMediaBatchCapacity);
-    if (capacity == 0) {
-        return false;
-    }
     if (!stable_storage_reserve(&storage->batches, capacity)) {
         return false;
     }
