@@ -31,14 +31,6 @@ void check(bool condition, const char* name) noexcept {
     }
 }
 
-bool equal(const char* a, const char* b) noexcept {
-    while (*a && *a == *b) {
-        ++a;
-        ++b;
-    }
-    return *a == *b;
-}
-
 bool language_is(const SpellChecker& spell, const char* tag) noexcept {
     u32 i = 0;
     for (; tag[i]; ++i)
@@ -156,7 +148,7 @@ void fixture() noexcept {
 
 bool skipped_for_missing_dictionary() noexcept {
     const char* set = environment_get("MAICORD_TEST_SPELL_SET");
-    return !(set && equal(set, "ubuntu"));
+    return !(set && c_string_equal(set, "ubuntu"));
 }
 
 void language(const char* wanted) noexcept {
@@ -199,11 +191,11 @@ void missing() noexcept {
 }
 
 bool run(const char* mode, const char* argument) noexcept {
-    if (equal(mode, "fixture"))
+    if (c_string_equal(mode, "fixture"))
         fixture();
-    else if (equal(mode, "language"))
+    else if (c_string_equal(mode, "language"))
         language(argument);
-    else if (equal(mode, "missing"))
+    else if (c_string_equal(mode, "missing"))
         missing();
     else {
         test_write_line("unknown mode");

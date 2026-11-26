@@ -117,12 +117,6 @@ bool starts_with(const char* text, const char* prefix) noexcept {
     return *prefix == 0;
 }
 
-bool same_text(const char* a, const char* b) noexcept {
-    while (*a && *a == *b)
-        ++a, ++b;
-    return *a == *b;
-}
-
 dbus::CallTarget mock(const char* member) noexcept {
     return dbus::CallTarget{"org.maicord.Mock", "/org/maicord/Mock", "org.maicord.Mock", member};
 }
@@ -214,14 +208,14 @@ bool closed_is(u32 id) noexcept {
     while (digits)
         want_close[want_length++] = reversed[--digits];
     want_close[want_length] = 0;
-    return closed != nullptr && same_text(closed, want_close);
+    return closed != nullptr && c_string_equal(closed, want_close);
 }
 
 void test_mock() noexcept {
     const char* bus = environment_get("MAICORD_DBUS_TEST_BUS");
     const char* address = environment_get("MAICORD_DBUS_TEST_ADDRESS");
     const char* session = environment_get("DBUS_SESSION_BUS_ADDRESS");
-    if (!bus || !address || !session || !same_text(bus, "mock") || !same_text(address, session)) {
+    if (!bus || !address || !session || !c_string_equal(bus, "mock") || !c_string_equal(address, session)) {
         test_write_line("SKIP linux_notifications --mock (the private bus is not set up: tools/test_dbus.sh)");
         test_process_exit(77);
     }
@@ -256,13 +250,13 @@ void test_mock() noexcept {
             "Notify s:MaiCord u:0 s:/tmp/maicord avatar.png s:R&D <team> s:&lt;b&gt;hi&lt;/b&gt; &amp; bye "
             "[s:default,s:Open] {s:category=v(s:im.received),s:desktop-entry=v(s:io.github.maj113.MaiCord),"
             "s:suppress-sound=v(b:1),s:urgency=v(y:1)} i:-1";
-        if (!same_text(notify, want)) {
+        if (!c_string_equal(notify, want)) {
             test_write_text("  got:  ");
             test_write_line(notify);
             test_write_text("  want: ");
             test_write_line(want);
         }
-        check(same_text(notify, want),
+        check(c_string_equal(notify, want),
               "the title, the body as text, the avatar as a plain path, the default action and the sound request");
     }
 
@@ -315,7 +309,7 @@ void test_mock() noexcept {
 MAICORD_TEST_ENTRY(maicord_linux_notifications_entry) {
     using namespace maicord;
     const ProcessStartup& startup = process_startup();
-    if (startup.argc > 1 && same_text(startup.argv[1], "--mock")) {
+    if (startup.argc > 1 && c_string_equal(startup.argv[1], "--mock")) {
         test_mock();
         test_exit(g_failures, "linux_notifications_mock");
     }

@@ -259,13 +259,6 @@ void unload_module(pulse::Session& session, u32 index) noexcept {
     wait_until([&]() noexcept { return InterlockedCompareExchange(&reply.done, 0, 0) != 0; }, 3000);
 }
 
-bool same_text(const char* a, const char* b) noexcept {
-    u32 i = 0;
-    while (a[i] && a[i] == b[i])
-        ++i;
-    return a[i] == b[i];
-}
-
 bool ends_with(const char* text, const char* suffix) noexcept {
     u32 text_length = 0, suffix_length = 0;
     while (text[text_length])
@@ -274,7 +267,7 @@ bool ends_with(const char* text, const char* suffix) noexcept {
         ++suffix_length;
     if (suffix_length > text_length)
         return false;
-    return same_text(text + text_length - suffix_length, suffix);
+    return c_string_equal(text + text_length - suffix_length, suffix);
 }
 
 // ---- The scenario ------------------------------------------------------------------------------------------------

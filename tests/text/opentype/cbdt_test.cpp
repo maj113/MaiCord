@@ -28,14 +28,6 @@ void check(bool condition, const char* name) noexcept {
     }
 }
 
-bool equal(const char* a, const char* b) noexcept {
-    while (*a && *a == *b) {
-        ++a;
-        ++b;
-    }
-    return *a == *b;
-}
-
 bool is_png(const CbdtGlyph& glyph) noexcept {
     static constexpr u8 signature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
     return glyph.png.count > 8 && bytes_equal(glyph.png.data, signature, 8);
@@ -376,9 +368,9 @@ void test_noto(bool strict) noexcept {
 
 bool run(const char* mode) noexcept {
     test_fixture();
-    if (!equal(mode, "--fixture")) {
+    if (!c_string_equal(mode, "--fixture")) {
         const char* set = environment_get("MAICORD_TEST_FONT_SET");
-        test_noto(set && equal(set, "ubuntu"));
+        test_noto(set && c_string_equal(set, "ubuntu"));
     }
     return g_failures == 0;
 }

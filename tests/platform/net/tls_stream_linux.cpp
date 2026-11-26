@@ -32,14 +32,6 @@ void check(bool condition, const char* name) noexcept {
     test_check(&g_failures, condition, name);
 }
 
-bool text_equal(const char* left, const char* right) noexcept {
-    while (*left && *left == *right) {
-        ++left;
-        ++right;
-    }
-    return *left == *right;
-}
-
 u64 parse_number(const char* text) noexcept {
     u64 value = 0;
     for (; *text; ++text) {
@@ -234,15 +226,15 @@ MAICORD_TEST_ENTRY(maicord_tls_stream_entry) {
     const ProcessStartup& startup = process_startup();
     const char* mode = startup.argc > 1 ? startup.argv[1] : "";
     auto argument = [&](int index) noexcept { return index < startup.argc ? startup.argv[index] : ""; };
-    if (text_equal(mode, "--get")) {
+    if (c_string_equal(mode, "--get")) {
         run_get(argument(2), argument(3), argument(4));
-    } else if (text_equal(mode, "--download")) {
+    } else if (c_string_equal(mode, "--download")) {
         run_download(argument(2), argument(3), parse_number(argument(4)));
-    } else if (text_equal(mode, "--reject")) {
+    } else if (c_string_equal(mode, "--reject")) {
         run_reject(argument(2), argument(3));
-    } else if (text_equal(mode, "--refused")) {
+    } else if (c_string_equal(mode, "--refused")) {
         run_refused(argument(2));
-    } else if (text_equal(mode, "--cancel")) {
+    } else if (c_string_equal(mode, "--cancel")) {
         run_cancel(argument(2), argument(3));
     } else {
         check(false, "a known case");

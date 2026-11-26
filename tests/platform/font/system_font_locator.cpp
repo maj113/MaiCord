@@ -33,17 +33,9 @@ void check(bool condition, const char* name) noexcept {
     }
 }
 
-bool equal(const char* a, const char* b) noexcept {
-    while (*a && *a == *b) {
-        ++a;
-        ++b;
-    }
-    return *a == *b;
-}
-
 bool strict_set() noexcept {
     const char* value = environment_get("MAICORD_TEST_FONT_SET");
-    return value && equal(value, "ubuntu");
+    return value && c_string_equal(value, "ubuntu");
 }
 
 struct Utf16 {
@@ -294,7 +286,7 @@ void test_idle_reopens() noexcept {
 
 bool run(const char* mode) noexcept {
     test_language();
-    if (equal(mode, "--fonts-conf")) {
+    if (c_string_equal(mode, "--fonts-conf")) {
         // The configuration names an xdg directory, a store path that does not exist and an include directory
         // whose file adds the repository's bundled fonts, none of which the usual directories hold.
         SystemFontLocator locator{};
@@ -309,7 +301,7 @@ bool run(const char* mode) noexcept {
         system_font_locator_release(&locator);
         return g_failures == 0;
     }
-    if (equal(mode, "--scan")) {
+    if (c_string_equal(mode, "--scan")) {
         SystemFontLocator locator{};
         locator.state = 3;
         test_lookups(&locator, false);

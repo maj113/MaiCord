@@ -49,13 +49,6 @@ void check(bool valid, const char* label) noexcept {
     test_check(&g_failures, valid, label);
 }
 
-bool same_text(const char* a, const char* b) noexcept {
-    u32 i = 0;
-    while (a[i] && a[i] == b[i])
-        ++i;
-    return a[i] == b[i];
-}
-
 bool contains(const char* text, u32 bytes, const char* needle) noexcept {
     u32 length = 0;
     while (needle[length])
@@ -198,7 +191,7 @@ i32 dev_get_assert(fido2::Device*, fido2::Assertion* assertion, const char* pin)
     case Mode::needs_pin:
         if (!pin)
             return fido2::kErrorPinRequired;
-        if (same_text(pin, "1234"))
+        if (c_string_equal(pin, "1234"))
             return fido2::kOk;
         if (--g_fake.retries <= 0)
             return fido2::kErrorPinBlocked;
@@ -386,7 +379,7 @@ i32 dev_make_cred(fido2::Device*, fido2::Credential* credential, const char* pin
     case Mode::needs_pin:
         if (!pin)
             return fido2::kErrorPinRequired;
-        if (same_text(pin, "1234"))
+        if (c_string_equal(pin, "1234"))
             return fido2::kOk;
         if (--g_fake.retries <= 0)
             return fido2::kErrorPinBlocked;
@@ -525,7 +518,7 @@ void test_assertion() noexcept {
     Surroundings s{};
     fido2::Result result{};
     check(run(&s, &result) == fido2::Outcome::assertion, "a key that answers gives the assertion");
-    check(same_text(g_fake.rp, "discord.com") && g_fake.allowed == 1 && g_fake.uv == fido2::kOptionOmit &&
+    check(c_string_equal(g_fake.rp, "discord.com") && g_fake.allowed == 1 && g_fake.uv == fido2::kOptionOmit &&
               g_fake.hash[0] == 0x40 && g_fake.hash[31] == 0x5F,
           "the relying party, the allowed credential, the client data hash and 'preferred' reach the library");
     check(result.credential_id_bytes == sizeof(kId) && bytes_equal(result.credential_id, kId, sizeof(kId)) &&
@@ -554,7 +547,7 @@ void test_pin() noexcept {
     s.answers[0] = "1234";
     fido2::Result result{};
     check(run(&s, &result) == fido2::Outcome::assertion && s.pins_asked == 1 && !s.last_wrong && g_fake.pin_count == 1 &&
-              same_text(g_fake.pins[0], "1234"),
+              c_string_equal(g_fake.pins[0], "1234"),
           "a key that wants a PIN is asked for it once, then answers with it");
 
     // A wrong PIN is asked for again, with the attempts the key has left.
@@ -676,7 +669,7 @@ void test_ceremony() noexcept {
           "the right PIN finishes it");
     credential.bytes = 0;
     check(webauthn_ceremony_finish(&credential).ok() && credential.bytes > 100, "with the credential");
-    check(same_text(g_fake.pins[g_fake.pin_count - 1], "1234") && g_fake.pin_count == 2, "the PINs reached the key as typed");
+    check(c_string_equal(g_fake.pins[g_fake.pin_count - 1], "1234") && g_fake.pin_count == 2, "the PINs reached the key as typed");
     clear_bytes(storage, sizeof(storage));
 
     // Cancel while the key waits for a touch: fido_dev_cancel goes to the key, the ceremony ends cancelled.
@@ -767,15 +760,15 @@ void test_creation() noexcept {
     forget(Mode::plain);
     check(make_creation(kCreationJson, 600), "the creation challenge decodes");
     check(make_run(&s, &made) == fido2::Outcome::created, "a key that answers makes the credential");
-    check(same_text(g_fake.rp, "discord.com") && same_text(g_fake.rp_name, "Discord") && g_fake.type == fido2::kCoseEs256 &&
+    check(c_string_equal(g_fake.rp, "discord.com") && c_string_equal(g_fake.rp_name, "Discord") && g_fake.type == fido2::kCoseEs256 &&
               g_fake.allowed == 1 && g_fake.uv == fido2::kOptionOmit && g_fake.rk == fido2::kOptionOmit &&
               g_fake.hash[0] == 0x40 && g_fake.hash[31] == 0x5F && g_fake.user_id_bytes == 6 &&
-              same_text(g_fake.user_name, "qa") && g_fake.makes == 1,
+              c_string_equal(g_fake.user_name, "qa") && g_fake.makes == 1,
           "the relying party, user, first algorithm, excluded credential, client data hash and options reach the library");
     check(made.credential_id_bytes == sizeof(kId) && bytes_equal(made.credential_id, kId, sizeof(kId)) &&
               made.authenticator_data_bytes == 75 && made.authenticator_data[32] == 0x41 &&
               made.authenticator_data[37] == 0x77 && made.attestation_statement_bytes == sizeof(kStatement) &&
-              made.attestation_statement[0] == 0xA1 && same_text(made.format, "packed"),
+              made.attestation_statement[0] == 0xA1 && c_string_equal(made.format, "packed"),
           "the id, the authenticator data without its CBOR header, the statement and the format come back");
     check(g_fake.opens == 1 && g_fake.closes == 1 && s.pins_asked == 0, "the key was opened once, closed, and no PIN asked");
 
@@ -832,7 +825,7 @@ void test_creation() noexcept {
     s.answers[0] = "0000";
     s.answers[1] = "1234";
     check(make_run(&s, &made) == fido2::Outcome::created && s.pins_asked == 2 && s.last_wrong && s.last_retries == 2 &&
-              same_text(g_fake.pins[g_fake.pin_count - 1], "1234"),
+              c_string_equal(g_fake.pins[g_fake.pin_count - 1], "1234"),
           "a key that wants a PIN is asked for it, again after a wrong one, then makes the credential");
 }
 
@@ -930,7 +923,7 @@ void test_no_library() noexcept {
 MAICORD_TEST_ENTRY(maicord_linux_fido2_entry) {
     using namespace maicord;
     const ProcessStartup& startup = process_startup();
-    if (startup.argc > 1 && same_text(startup.argv[1], "--no-library")) {
+    if (startup.argc > 1 && c_string_equal(startup.argv[1], "--no-library")) {
         test_no_library();
         test_exit(g_failures, "linux_fido2_no_library");
     }

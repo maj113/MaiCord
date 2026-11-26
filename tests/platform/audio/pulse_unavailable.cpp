@@ -37,13 +37,6 @@ template <typename Predicate> bool wait_until(Predicate predicate, u32 milliseco
     return true;
 }
 
-bool same_text(const char* a, const char* b) noexcept {
-    u32 i = 0;
-    while (a[i] && a[i] == b[i])
-        ++i;
-    return a[i] == b[i];
-}
-
 void sink(void*, ConstSlice<i16>, u64) noexcept {}
 u64 tick(void*, u64) noexcept {
     return 0;
@@ -147,8 +140,8 @@ MAICORD_TEST_ENTRY(maicord_audio_unavailable_entry) {
     const ProcessStartup& startup = process_startup();
     bool no_server = false, no_library = false;
     for (int i = 1; i < startup.argc; ++i) {
-        no_server |= same_text(startup.argv[i], "--no-server");
-        no_library |= same_text(startup.argv[i], "--no-library");
+        no_server |= c_string_equal(startup.argv[i], "--no-server");
+        no_library |= c_string_equal(startup.argv[i], "--no-library");
     }
     if (no_server == no_library)
         test_exit(1, "usage: --no-server or --no-library");

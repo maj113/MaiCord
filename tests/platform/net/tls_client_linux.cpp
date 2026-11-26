@@ -44,14 +44,6 @@ void check(bool condition, const char* name) noexcept {
     test_check(&g_failures, condition, name);
 }
 
-bool text_equal(const char* left, const char* right) noexcept {
-    while (*left && *left == *right) {
-        ++left;
-        ++right;
-    }
-    return *left == *right;
-}
-
 u64 parse_number(const char* text, u32 base) noexcept {
     u64 value = 0;
     for (; *text; ++text) {
@@ -656,14 +648,14 @@ void records_case(u16 port, const wchar_t* name, const char* variant) noexcept {
         return;
     }
     int (*key_update)(void*, int) = nullptr;
-    if (text_equal(variant, "update")) {
+    if (c_string_equal(variant, "update")) {
         key_update = load_key_update();
         check(key_update != nullptr, "SSL_key_update is loaded");
     }
     // 24 records of 22 bytes more than their plaintext use the room that the client reserves for one record and the
     // control bytes. The answer to the server's key update is one record more.
     u32 extra = 0;
-    if (text_equal(variant, "fragment")) {
+    if (c_string_equal(variant, "fragment")) {
         constexpr int kSetMaxSendFragment = 52; // SSL_CTRL_SET_MAX_SEND_FRAGMENT
         check(openssl::ssl()->SSL_ctrl(connection.tls.native.ssl, kSetMaxSendFragment, 512, nullptr) == 1,
               "the send fragment limit is set");
@@ -716,7 +708,7 @@ MAICORD_TEST_ENTRY(maicord_tls_client_entry) {
     using namespace maicord;
     const ProcessStartup& startup = process_startup();
     const char* mode = startup.argc > 1 ? startup.argv[1] : "--bootstrap";
-    if (text_equal(mode, "--bootstrap")) {
+    if (c_string_equal(mode, "--bootstrap")) {
         bootstrap_cases();
         test_exit(g_failures, "maicord_tls_client_bootstrap");
     }
@@ -727,30 +719,30 @@ MAICORD_TEST_ENTRY(maicord_tls_client_entry) {
     const u16 port = static_cast<u16>(parse_number(startup.argv[2], 10));
     const wchar_t* name = wide_argument(startup.argv[3]);
     const char* argument = startup.argc > 4 ? startup.argv[4] : "";
-    if (text_equal(mode, "--connect")) {
+    if (c_string_equal(mode, "--connect")) {
         connect_case(port, name, argument);
         test_exit(g_failures, "maicord_tls_client_connect");
     }
-    if (text_equal(mode, "--download")) {
+    if (c_string_equal(mode, "--download")) {
         download_case(port, name, static_cast<u32>(parse_number(argument, 10)));
         test_exit(g_failures, "maicord_tls_client_download");
     }
-    if (text_equal(mode, "--control")) {
+    if (c_string_equal(mode, "--control")) {
         control_case(port, name);
         test_exit(g_failures, "maicord_tls_client_control");
     }
-    if (text_equal(mode, "--rekey")) {
+    if (c_string_equal(mode, "--rekey")) {
         rekey_case(port, name);
         test_exit(g_failures, "maicord_tls_client_rekey");
     }
-    if (text_equal(mode, "--records")) {
+    if (c_string_equal(mode, "--records")) {
         records_case(port, name, argument);
         test_exit(g_failures, "maicord_tls_client_records");
     }
-    if (text_equal(mode, "--reject") || text_equal(mode, "--reject-class")) {
+    if (c_string_equal(mode, "--reject") || c_string_equal(mode, "--reject-class")) {
         // --reject names the whole status, --reject-class only the bits that are set in it.
         const u32 expected = static_cast<u32>(parse_number(argument, 16));
-        reject_case(port, name, expected, text_equal(mode, "--reject") ? 0xffffffffu : expected);
+        reject_case(port, name, expected, c_string_equal(mode, "--reject") ? 0xffffffffu : expected);
         test_exit(g_failures, "maicord_tls_client_reject");
     }
     test_write_line("unknown case");

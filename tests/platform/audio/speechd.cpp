@@ -24,13 +24,6 @@ void check(bool valid, const char* label) noexcept {
     test_check(&g_failures, valid, label);
 }
 
-bool same_text(const char* a, const char* b) noexcept {
-    u32 i = 0;
-    while (a[i] && a[i] == b[i])
-        ++i;
-    return a[i] == b[i];
-}
-
 // The fake daemon connection ---------------------------------------------------------------------------------------------
 
 struct Fake {
@@ -130,7 +123,7 @@ const speechd::Api* load_missing() noexcept {
 
 bool order_is(const char* expected) noexcept {
     g_fake.order[g_fake.order_count < sizeof(g_fake.order) ? g_fake.order_count : sizeof(g_fake.order) - 1] = 0;
-    return same_text(g_fake.order, expected);
+    return c_string_equal(g_fake.order, expected);
 }
 
 void forget() noexcept {
@@ -139,7 +132,7 @@ void forget() noexcept {
 }
 
 bool said(const char* text) noexcept {
-    return same_text(g_fake.said, text);
+    return c_string_equal(g_fake.said, text);
 }
 
 Utf8View view(const char* text, u32 bytes) noexcept {
@@ -156,7 +149,7 @@ void test_logic() noexcept {
     // The first request opens the client, cancels what it was saying and queues the text.
     check(speechd::speak(&speech, load_fake, view("hello world", 11)) && speech.voice && speech.attempted,
           "the first text opens a connection and is accepted");
-    check(g_fake.opens == 1 && same_text(g_fake.client, "maicord") && g_fake.mode == speechd::kModeSingle &&
+    check(g_fake.opens == 1 && c_string_equal(g_fake.client, "maicord") && g_fake.mode == speechd::kModeSingle &&
               g_fake.autospawn == 1 && g_fake.user_null && g_fake.address_null,
           "the connection is the client maicord, single threaded, default address, autospawning");
     check(order_is("oxs") && g_fake.priority == speechd::kPriorityText && said("hello world"),
@@ -294,9 +287,9 @@ MAICORD_TEST_ENTRY(maicord_speechd_entry) {
     const ProcessStartup& startup = process_startup();
     bool no_library = false, no_daemon = false, live = false;
     for (int i = 1; i < startup.argc; ++i) {
-        no_library |= same_text(startup.argv[i], "--no-library");
-        no_daemon |= same_text(startup.argv[i], "--no-daemon");
-        live |= same_text(startup.argv[i], "--live");
+        no_library |= c_string_equal(startup.argv[i], "--no-library");
+        no_daemon |= c_string_equal(startup.argv[i], "--no-daemon");
+        live |= c_string_equal(startup.argv[i], "--live");
     }
     if (no_library) {
         test_no_library();

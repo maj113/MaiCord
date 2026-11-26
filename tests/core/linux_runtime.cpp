@@ -24,14 +24,6 @@ void expect(bool condition, const char* name) noexcept {
     }
 }
 
-bool text_equal(const char* left, const char* right) noexcept {
-    while (*left && *left == *right) {
-        ++left;
-        ++right;
-    }
-    return *left == *right;
-}
-
 void test_startup() noexcept {
     const ProcessStartup& startup = process_startup();
     expect(startup.argc >= 1 && startup.argv && startup.argv[0] && !startup.argv[startup.argc],
@@ -122,8 +114,7 @@ void test_c_library() noexcept {
 
 // MAICORD_LIBRARY_PATH names a directory without the library first: the search continues to the loader.
 void test_library_path() noexcept {
-    expect(text_equal(environment_get("MAICORD_LIBRARY_PATH") ? environment_get("MAICORD_LIBRARY_PATH") : "",
-                      "/maicord-no-such-directory:/maicord-another"),
+    expect(c_string_equal(environment_get("MAICORD_LIBRARY_PATH") ? environment_get("MAICORD_LIBRARY_PATH") : "", "/maicord-no-such-directory:/maicord-another"),
            "library_path_environment");
     SharedLibrary library{};
     expect(shared_library_open(&library, "libc.so.6"), "library_path_falls_through_to_the_loader");
@@ -132,7 +123,7 @@ void test_library_path() noexcept {
 
 bool wide_equal_text(const wchar_t* wide, const char* text) noexcept {
     char converted[512];
-    return path_to_utf8(wide, converted, sizeof(converted)) != 0 && text_equal(converted, text);
+    return path_to_utf8(wide, converted, sizeof(converted)) != 0 && c_string_equal(converted, text);
 }
 
 // XDG_DATA_HOME is set (absolute): <it>/maicord, with the relative path's backslashes as slashes.
@@ -236,19 +227,19 @@ MAICORD_TEST_ENTRY(maicord_linux_runtime_entry) {
     using namespace maicord;
     const ProcessStartup& startup = process_startup();
     const char* mode = startup.argc > 1 ? startup.argv[1] : "";
-    if (text_equal(mode, "--library-path")) {
+    if (c_string_equal(mode, "--library-path")) {
         test_library_path();
-    } else if (text_equal(mode, "--data-path-xdg")) {
+    } else if (c_string_equal(mode, "--data-path-xdg")) {
         test_data_path_xdg();
-    } else if (text_equal(mode, "--data-path-home")) {
+    } else if (c_string_equal(mode, "--data-path-home")) {
         test_data_path_home();
-    } else if (text_equal(mode, "--data-path-relative-xdg")) {
+    } else if (c_string_equal(mode, "--data-path-relative-xdg")) {
         test_data_path_relative_xdg();
-    } else if (text_equal(mode, "--cache-state-xdg")) {
+    } else if (c_string_equal(mode, "--cache-state-xdg")) {
         test_cache_state_xdg();
-    } else if (text_equal(mode, "--cache-state-home")) {
+    } else if (c_string_equal(mode, "--cache-state-home")) {
         test_cache_state_home();
-    } else if (text_equal(mode, "--data-path-create")) {
+    } else if (c_string_equal(mode, "--data-path-create")) {
         test_data_path_create();
     } else {
         test_startup();

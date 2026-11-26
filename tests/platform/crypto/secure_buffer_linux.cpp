@@ -29,14 +29,6 @@ void check(bool condition, const char* name) noexcept {
     }
 }
 
-bool text_equal(const char* left, const char* right) noexcept {
-    while (*left && *left == *right) {
-        ++left;
-        ++right;
-    }
-    return *left == *right;
-}
-
 ConstSlice<u8> text(const char* value) noexcept {
     return {reinterpret_cast<const u8*>(value), c_string_length(value)};
 }
@@ -313,7 +305,7 @@ void unavailable_case() noexcept {
 MAICORD_TEST_ENTRY(maicord_secure_buffer_entry) {
     const maicord::ProcessStartup& startup = maicord::process_startup();
     const char* mode = startup.argc > 1 ? startup.argv[1] : "";
-    if (maicord::text_equal(mode, "--unavailable")) {
+    if (maicord::c_string_equal(mode, "--unavailable")) {
         maicord::unavailable_case();
         maicord::test_exit(maicord::g_failures, "maicord_secure_buffer_unavailable");
     }

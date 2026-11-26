@@ -35,12 +35,6 @@ void report_text(const char* name, const char* text) noexcept {
     test_write_line(text);
 }
 
-bool text_equal(const char* a, const char* b) noexcept {
-    while (*a && *a == *b)
-        ++a, ++b;
-    return *a == *b;
-}
-
 void test_settings() noexcept {
     check(desktop_settings_start(), "the session bus opens");
     const bool loaded = desktop_settings_wait_loaded(20000);  // the portal starts on first use
@@ -160,7 +154,7 @@ void test_file_chooser() noexcept {
 MAICORD_TEST_ENTRY(maicord_dbus_real_entry) {
     using namespace maicord;
     const char* real = environment_get("MAICORD_DBUS_REAL");
-    if (!real || !text_equal(real, "1")) {
+    if (!real || !c_string_equal(real, "1")) {
         test_write_line("SKIP dbus_real (tools/test_dbus_real.sh starts the real portal and keyring on a private bus)");
         test_process_exit(77);
     }

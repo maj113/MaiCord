@@ -29,14 +29,6 @@ void check(bool condition, const char* name) noexcept {
     }
 }
 
-bool equal(const char* a, const char* b) noexcept {
-    while (*a && *a == *b) {
-        ++a;
-        ++b;
-    }
-    return *a == *b;
-}
-
 constexpr i64 utc(i64 year, u32 month, u32 day, i64 hour = 0, i64 minute = 0, i64 second = 0) noexcept {
     return civil_days_from_date(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
 }
@@ -74,9 +66,9 @@ void unix_is(const CalendarTime& local, i64 expected, const char* name) noexcept
 void name_is(const char* expected) noexcept {
     char name[kIanaTimezoneMaximumBytes + 1]{};
     const u32 length = host_iana_timezone({name, sizeof(name)});
-    check(length == c_string_length(expected) && equal(name, expected), "host_iana_timezone");
+    check(length == c_string_length(expected) && c_string_equal(name, expected), "host_iana_timezone");
     char local[64]{};
-    check(local_zone_name({local, sizeof(local)}) == c_string_length(expected) && equal(local, expected),
+    check(local_zone_name({local, sizeof(local)}) == c_string_length(expected) && c_string_equal(local, expected),
           "local_zone_name");
 }
 
@@ -228,24 +220,24 @@ void log_stamp_is_local() noexcept {
 }
 
 bool run(const char* zone) noexcept {
-    if (equal(zone, "berlin"))
+    if (c_string_equal(zone, "berlin"))
         berlin();
-    else if (equal(zone, "new_york"))
+    else if (c_string_equal(zone, "new_york"))
         new_york();
-    else if (equal(zone, "rule")) {
+    else if (c_string_equal(zone, "rule")) {
         new_york();
         no_name();
-    } else if (equal(zone, "kolkata"))
+    } else if (c_string_equal(zone, "kolkata"))
         kolkata();
-    else if (equal(zone, "lord_howe"))
+    else if (c_string_equal(zone, "lord_howe"))
         lord_howe();
-    else if (equal(zone, "utc") || equal(zone, "missing")) {
+    else if (c_string_equal(zone, "utc") || c_string_equal(zone, "missing")) {
         utc_zone();
         no_name();
-    } else if (equal(zone, "log")) {
+    } else if (c_string_equal(zone, "log")) {
         log_stamp_is_local();
         return g_failures == 0;
-    } else if (!equal(zone, "system")) {
+    } else if (!c_string_equal(zone, "system")) {
         test_write_line("unknown zone argument");
         return false;
     }
