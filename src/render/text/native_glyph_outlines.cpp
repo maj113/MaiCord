@@ -76,8 +76,9 @@ bool prepare_owner(NativeGlyphOutlines** pointer,u16 face_id,NativeFontSession* 
     auto& o=**pointer;if(fonts!=o.fonts)return false;const u32 index=face_id-1;if(!o.bindings[index].slot&&!bind(o,index,run))return false;
     return true;
 }
+// Callers pass an initialized outline (the colour provider checks the one it is given).
 bool outline_impl(NativeGlyphOutlines** pointer,u16 face_id,u16 glyph,GlyphOutline* output,SfntOutlineMode mode,NativeFontSession* fonts,NativeFontRunHandle run) noexcept {
-    if(!output||!output->commands||!output->capacity||!prepare_owner(pointer,face_id,fonts,run))return false;
+    if(!prepare_owner(pointer,face_id,fonts,run))return false;
     auto& o=**pointer;const u32 index=face_id-1;
     const auto* instance=native_font_instance_get(*native_font_session_instances(o.fonts),o.bindings[index]);if(!instance)return failed(o,13,0);
     const bool oblique=(o.oblique_faces[index/32]&(1u<<(index%32)))!=0,bold=(o.bold_faces[index/32]&(1u<<(index%32)))!=0;

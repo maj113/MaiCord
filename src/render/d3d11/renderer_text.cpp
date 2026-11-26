@@ -406,9 +406,6 @@ void release_typography_owner(RendererTypographyOwner* owner) noexcept {
     text_system_release(&owner->system);
     pages_release(owner);
 }
-u64 typography_source_identity(const TextSystem& system) noexcept {
-    return native_text_format_identity(system);
-}
 // The renderer's body-weight format for one family, in the scope its font file registered.
 bool create_face_format(const TextSystem& system, const wchar_t* family, u32 scope, u32* format) noexcept {
     u32 units = 0;
@@ -453,37 +450,6 @@ u32 face_format(const TextSystem& system, u32 font, u32* cache) noexcept {
     if (!*cache && system.native_text)
         create_cached_face_format(system, font, cache);
     return *cache;
-}
-TextSystem command_text_system(D3D11Renderer* renderer, UiTextFace face) noexcept {
-    auto system = renderer->glyph_text.system;
-    auto* owner = renderer->typography_owner;
-    const u32 index = static_cast<u32>(ui_text_face_base(face));
-    if (index >= static_cast<u32>(UiTextFace::count))
-        return system;
-    u32* formats = renderer->native_text_faces;
-    // Chat text takes Text size in chat as its em, with formats of that size; at the body size it is the same text.
-    const bool chat = ui_text_face_is_chat(face) && owner && ui_theme_chat_size(owner->policy.value) != system.em_size;
-    if (chat) {
-        system.em_size = ui_theme_chat_size(owner->policy.value);
-        formats = owner->native_chat_faces;
-    } else if (!index) {
-        return system;
-    }
-    if (index == static_cast<u32>(UiTextFace::mono) && owner) {
-        const auto selected = static_cast<u32>(owner->policy.value.code_face);
-        system.native_format = chat ? face_format(system, selected, &formats[index]) : owner->native_code_format;
-        system.tracking = kFontTracking[selected];
-        system.fixed_weight = selected >= kSystemFaces;
-    } else {
-        // The body face of `normal` keeps the body system's tracking and weight.
-        system.native_format =
-            face_format(system, index ? index : static_cast<u32>(owner->policy.value.body_face), &formats[index]);
-        if (index) {
-            system.tracking = kFontTracking[index];
-            system.fixed_weight = index >= kSystemFaces;
-        }
-    }
-    return chat && !system.native_format ? renderer->glyph_text.system : system;
 }
 
 // Plain text of a flag-capable owner is projected into object cells (a flag
@@ -1370,45 +1336,35 @@ u64 interaction_text_source_values(const D3D11Renderer& renderer, u32 shown, u64
     values[32] = renderer.reaction_viewer ? renderer.reaction_viewer->revision : 0;
     return kInteractionTextAllSources;
 }
+// Stores every applying source's revision, each bit flipped by `flip`: 0 commits the state, all ones (invalidate)
+// stores values no source holds. Inlined so each caller keeps its own loop without the flip.
+__forceinline void store_interaction_text_state(D3D11Renderer* renderer, u32 shown, u64 flip) noexcept {
+    u64 values[kInteractionTextSourceCount];
+    const u64 used = interaction_text_source_values(*renderer, shown, values);
+    for (u32 i = 0; i < kInteractionTextSourceCount; ++i) {
+        if (!(used >> i & 1u))
+            continue;
+        u8* field = reinterpret_cast<u8*>(renderer) + kInteractionTextSourceOffsets[i];
+        if (kInteractionTextWideSources >> i & 1u)
+            *reinterpret_cast<u64*>(field) = values[i] ^ flip;
+        else
+            *reinterpret_cast<u32*>(field) = static_cast<u32>(values[i] ^ flip);
+    }
+}
 } // namespace
 
 void d3d11_renderer_commit_interaction_text_state(D3D11Renderer* renderer, u32 shown) noexcept {
-    u64 values[kInteractionTextSourceCount];
-    const u64 used = interaction_text_source_values(*renderer, shown, values);
-    for (u32 i = 0; i < kInteractionTextSourceCount; ++i) {
-        if (!(used >> i & 1u))
-            continue;
-        u8* field = reinterpret_cast<u8*>(renderer) + kInteractionTextSourceOffsets[i];
-        if (kInteractionTextWideSources >> i & 1u)
-            *reinterpret_cast<u64*>(field) = values[i];
-        else
-            *reinterpret_cast<u32*>(field) = static_cast<u32>(values[i]);
-    }
+    store_interaction_text_state(renderer, shown, 0);
 }
 
 namespace {
-// The text layer was dropped or left short: nothing the interaction sources committed describes it any more, so
-// every "is the text current?" check (a settings page's revision, the stale-overlay suppression, the account
-// refresh) fails and the next one rebuilds. Without this a failed build left the settings page "current" with an
-// empty text layer until something changed its revision (a resize).
-void invalidate_interaction_text_state(D3D11Renderer* renderer, u32 shown) noexcept {
-    u64 values[kInteractionTextSourceCount];
-    const u64 used = interaction_text_source_values(*renderer, shown, values);
-    for (u32 i = 0; i < kInteractionTextSourceCount; ++i) {
-        if (!(used >> i & 1u))
-            continue;
-        u8* field = reinterpret_cast<u8*>(renderer) + kInteractionTextSourceOffsets[i];
-        if (kInteractionTextWideSources >> i & 1u)
-            *reinterpret_cast<u64*>(field) = ~values[i];
-        else
-            *reinterpret_cast<u32*>(field) = ~static_cast<u32>(values[i]);
-    }
-}
-
-// A rebuild that could not finish: marks the text stale (above) and writes one rate-limited line with the failure's
-// counts and capacities, never text.
+// A rebuild that could not finish writes one rate-limited line with the failure's counts and capacities, never text.
+// First it marks the text stale: the text layer was dropped or left short, so nothing the interaction sources
+// committed describes it any more, every "is the text current?" check (a settings page's revision, the stale-overlay
+// suppression, the account refresh) fails and the next one rebuilds. Without this a failed build left the settings
+// page "current" with an empty text layer until something changed its revision (a resize).
 void text_rebuild_failed(D3D11Renderer* renderer, u32 shown, TextDiagnostic kind, u32 attempts) noexcept {
-    invalidate_interaction_text_state(renderer, shown);
+    store_interaction_text_state(renderer, shown, ~0ull);
     u32 suppressed = 0;
     if (!text_diagnostic_due(kind, &suppressed))
         return;
@@ -1489,8 +1445,38 @@ bool renderer_refresh_interaction_text(D3D11Renderer* renderer, const Theme& the
     return renderer_rebuild_content_text(renderer, theme);
 }
 
+// The text system of `face`: the body system with the face's format, tracking and weight, at the chat size for chat
+// faces.
 TextSystem renderer_text_system(D3D11Renderer* renderer, UiTextFace face) noexcept {
-    return command_text_system(renderer, face);
+    auto system = renderer->glyph_text.system;
+    auto* owner = renderer->typography_owner;
+    const u32 index = static_cast<u32>(ui_text_face_base(face));
+    if (index >= static_cast<u32>(UiTextFace::count))
+        return system;
+    u32* formats = renderer->native_text_faces;
+    // Chat text takes Text size in chat as its em, with formats of that size; at the body size it is the same text.
+    const bool chat = ui_text_face_is_chat(face) && owner && ui_theme_chat_size(owner->policy.value) != system.em_size;
+    if (chat) {
+        system.em_size = ui_theme_chat_size(owner->policy.value);
+        formats = owner->native_chat_faces;
+    } else if (!index) {
+        return system;
+    }
+    if (index == static_cast<u32>(UiTextFace::mono) && owner) {
+        const auto selected = static_cast<u32>(owner->policy.value.code_face);
+        system.native_format = chat ? face_format(system, selected, &formats[index]) : owner->native_code_format;
+        system.tracking = kFontTracking[selected];
+        system.fixed_weight = selected >= kSystemFaces;
+    } else {
+        // The body face of `normal` keeps the body system's tracking and weight.
+        system.native_format =
+            face_format(system, index ? index : static_cast<u32>(owner->policy.value.body_face), &formats[index]);
+        if (index) {
+            system.tracking = kFontTracking[index];
+            system.fixed_weight = index >= kSystemFaces;
+        }
+    }
+    return chat && !system.native_format ? renderer->glyph_text.system : system;
 }
 
 bool renderer_prepare_typography(D3D11Renderer* renderer, const UiThemeTypography& value,
@@ -1501,7 +1487,7 @@ bool renderer_prepare_typography(D3D11Renderer* renderer, const UiThemeTypograph
     const auto& source = renderer->glyph_text.system;
     const UiThemeTypography defaults{};
     const auto& current = renderer->typography_owner ? renderer->typography_owner->policy.value : defaults;
-    RendererTypographyCandidate prepared{nullptr, renderer, typography_source_identity(source),
+    RendererTypographyCandidate prepared{nullptr, renderer, native_text_format_identity(source),
                                          renderer->typography_revision, true};
     if (ui_theme_typography_equal(current, value)) {
         *candidate = prepared;
@@ -1564,7 +1550,7 @@ void renderer_discard_typography(RendererTypographyCandidate* candidate) noexcep
 bool renderer_commit_typography(D3D11Renderer* renderer, RendererTypographyCandidate* candidate) noexcept {
     if (!candidate->prepared || candidate->renderer != renderer ||
         candidate->source_revision != renderer->typography_revision ||
-        candidate->source_identity != typography_source_identity(renderer->glyph_text.system))
+        candidate->source_identity != native_text_format_identity(renderer->glyph_text.system))
         return false;
     if (!candidate->owner) {
         reset_value(candidate);
@@ -1669,7 +1655,7 @@ bool d3d11_renderer_rebuild_text_mode(D3D11Renderer* renderer, const Theme& them
         sync_message_scroll(renderer);
     // Each key of this rebuild holds the theme's signature, hashed again only for a new theme.
     const u64 theme_signature = hash64_mix(renderer_theme_text_signature(theme),
-                                           typography_source_identity(renderer->glyph_text.system));
+                                           native_text_format_identity(renderer->glyph_text.system));
     for (u32 attempt = 0; attempt < 8; ++attempt) {
         bool atlas_invalidated = false;
         bool storage_modified = false;

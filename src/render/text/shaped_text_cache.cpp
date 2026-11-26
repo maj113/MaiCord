@@ -224,8 +224,8 @@ bool shaped_text_cache_find(ShapedTextCache* cache, const ShapedTextCacheRequest
 
 bool shaped_text_cache_insert(ShapedTextCache* cache, const ShapedTextCacheRequest& request, u64 hash,
                               ShapedText* shaped) noexcept {
-    if (request.styles.count > 0xFFFFu || request.hits.count > 0xFFFFu)
-        return false;
+    // Only a request that shaped is inserted: its style and hit counts are within the shaper's limits.
+    static_assert(kTextStyleSpanMaximum <= 0xFFFFu && kTextHitSpanMaximum <= 0xFFFFu);
     const u32 style_bytes = request.styles.count * static_cast<u32>(sizeof(TextStyleSpan));
     const u32 hit_bytes = request.hits.count * static_cast<u32>(sizeof(TextHitSpan));
     const u32 key_count = request.text.bytes + style_bytes + hit_bytes;

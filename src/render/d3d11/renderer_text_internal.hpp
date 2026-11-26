@@ -126,8 +126,6 @@ u32 reply_author_role_effect(D3D11Renderer* renderer, const Theme& theme, const 
 float aligned_text_origin(UiTextAlignment alignment, float start, float available, float used) noexcept;
 bool append_text_batch(RendererTextStorage* storage, const UiRect* clip, u32 first_quad,
                        bool force_new_batch, const UiRect* batch_clip) noexcept;
-u64 typography_source_identity(const TextSystem& system) noexcept;
-TextSystem command_text_system(D3D11Renderer* renderer, UiTextFace face) noexcept;
 bool flag_projection_wanted(const D3D11Renderer& renderer, const ContentTextRequest& request,
                             RendererInlineMediaLayer* layer) noexcept;
 bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& request, float* shaped_height,

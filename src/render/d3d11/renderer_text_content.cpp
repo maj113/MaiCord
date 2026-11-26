@@ -38,7 +38,7 @@ bool append_content_text_with(D3D11Renderer* renderer, const ContentTextRequest&
     const u32 selection_anchor = request.selection_anchor, selection_caret = request.selection_caret;
     const UiTextFace face = request.face;
     const bool cluster_effect = request.cluster_effect, publish_semantics = request.publish_semantics;
-    auto text_system = command_text_system(renderer, face);
+    auto text_system = renderer_text_system(renderer, face);
     text_system.independent_letters = cluster_effect;
     RendererTextStorage* storage = renderer->content_text;
     if (storage->quad_count > storage->quad_capacity || (!input.data && input.bytes != 0) ||
@@ -595,7 +595,7 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
             (command.effect.kind != kUiTextEffectRoleGradient || !renderer->window_inactive))
             material.animate = 1.f;
         material.reserved[0] = static_cast<float>(command.effect.started_ms % 60000) / 1000.f;
-        material.reserved[1] = text_system_font_size(command_text_system(renderer, face), command.style_flags);
+        material.reserved[1] = text_system_font_size(renderer_text_system(renderer, face), command.style_flags);
         material.reserved[2] = command.rectangle.top;
         renderer->text_effect_animated |= material.animate != 0 && command.effect.kind != 1;
         // Covers the neon halo (4 + .12 em), pop offset (.13 em), gummy scale
@@ -616,7 +616,7 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
             material.colors[6] = profile_tone(base, 1, 0, 1.2f, .1f, .6f);
         }
         if (command.effect.kind == 7) {
-            auto system = command_text_system(renderer, face);
+            auto system = renderer_text_system(renderer, face);
             const TextStyleSpan zero_style{0, 1, command.style_flags};
             const auto zero =
                 text_measure_utf8(&system, {utf8_literal("0"), {&zero_style, 1}, 256, 64, TextWrapping::no_wrap});
@@ -658,7 +658,7 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
             for (u32 i = count; i > 0; --i)
                 storage->quads[first_quad + extra + i - 1] = storage->quads[first_quad + i - 1];
             const float dx[4] = {-1, 1, 0, 0}, dy[4] = {0, 0, -1, 1};
-            const float em = text_system_font_size(command_text_system(renderer, face), command.style_flags);
+            const float em = text_system_font_size(renderer_text_system(renderer, face), command.style_flags);
             const float outline_offset = (command.effect.kind == 5 ? .6f : .8f) + .02f * em;
             for (u32 pass = 0; pass < passes; ++pass) {
                 const bool shadow = command.effect.kind == 5 && pass == 0;
