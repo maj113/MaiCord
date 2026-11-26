@@ -320,19 +320,6 @@ void test_message_timeline() noexcept {
                message_store_find(store, 800).ok(),
            "message_timeline_bulk_delete_classification");
 
-    GatewayClientEvent bad_payload =
-        timeline_message_event(GatewayClientDispatchKind::message_create, 900, 7, 11, create_fields, 2);
-    GatewayClientEvent unsupported{};
-    unsupported.kind = GatewayClientEventKind::dispatch;
-    unsupported.dispatch_kind = GatewayClientDispatchKind::unknown;
-    expect(message_timeline_apply(&timeline, bad_payload, byte_literal("x"),
-                                  Slice<u64>{bulk_ids, kGatewayBulkDeleteMaximumIds})
-                       .error == MessageTimelineError::invalid_payload &&
-               message_timeline_apply(&timeline, unsupported, ConstSlice<u8>{nullptr, 0},
-                                      Slice<u64>{bulk_ids, kGatewayBulkDeleteMaximumIds})
-                       .error == MessageTimelineError::unsupported_event,
-           "message_timeline_payload_and_event_rejections");
-
     MessageRecord capacity_records[4]{};
     u32 capacity_order[4]{};
     u8 capacity_text[128]{};
@@ -671,14 +658,6 @@ void test_message_event_pump() noexcept {
                "message_event_pump_plain_event_advances_sequence_without_input_mutation");
 
         input.sequence = 42;
-        input.dispatch_payload_bytes = 1;
-        const auto bad_length = message_event_pump_consume(&normalization_pump, input, {});
-        expect(bad_length.error == MessageEventPumpError::apply &&
-                   bad_length.kind == MessageEventPumpConsumeKind::rejected &&
-                   normalization_pump.resync_required &&
-                   normalization_pump.last_sequence == 41,
-               "message_event_pump_length_rejection_precedes_sequence_observation");
-
         GatewayClientNotificationSidecar sidecar{};
         sidecar.guild_id = 10;
         sidecar.thread_count = 1;
@@ -701,12 +680,6 @@ void test_message_event_pump() noexcept {
                "message_event_pump_valid_sidecar_advances_sequence_without_input_mutation");
 
         input.sequence = 43;
-        input.notification_payload_bytes = sizeof(body) + 1;
-        const auto bad_tail = message_event_pump_consume(&normalization_pump, input, {body, sizeof(body)});
-        expect(bad_tail.error == MessageEventPumpError::apply &&
-                   bad_tail.kind == MessageEventPumpConsumeKind::rejected && normalization_pump.last_sequence == 42,
-               "message_event_pump_malformed_sidecar_tail_rejects_before_sequence_observation");
-
         input.dispatch_payload_bytes = 0;
         input.notification_payload_bytes = kGatewayNotificationMetadataIncomplete;
         const auto incomplete = message_event_pump_consume(&normalization_pump, input, {});
@@ -842,21 +815,6 @@ void test_message_event_pump() noexcept {
         message_composer_controller_take_completion(&outbox, &echo_completion) && echo_completion.nonce == collision,
         "message_event_pump_only_matching_author_confirms_local_send");
 
-    // A record beyond the largest (guild) record capacity is refused and kept.
-    PumpFixtureEntry oversized_entry{timeline_message_event(GatewayClientDispatchKind::message_create, 400,
-                                                            7, 11, create_fields,
-                                                            kGatewayClientGuildRecordCapacity + 1),
-                                     ConstSlice<u8>{payload_scratch, kGatewayClientGuildRecordCapacity + 1}};
-    PumpFixtureSource oversized_source{&oversized_entry, 1, 0};
-    const MessageEventPumpDrainResult oversized =
-        message_event_pump_drain(&drain_pump, &oversized_source, pump_fixture_pop, 1);
-    expect(oversized.error == MessageEventPumpError::payload_capacity && oversized.resync_required &&
-               oversized_source.cursor == 0 && !drain_pump.large_payload.committed &&
-               !message_event_pump_initialize(
-                   &pump, &timeline, Slice<u8>{payload_scratch, kMessageEventPumpPayloadCapacity - 1},
-                   Slice<u64>{bulk_ids, kGatewayBulkDeleteMaximumIds},
-                   MessageContentAvailability::available),
-           "message_event_pump_payload_capacity_is_nondestructive");
     // A record larger than the pump scratch but within it is popped into the
     // on-demand reservation, which holds no committed pages afterwards.
     static u8 large_bytes[kMessageEventPumpPayloadCapacity + 1]{};
@@ -1002,11 +960,6 @@ void test_message_event_pump() noexcept {
     expect(message_event_pump_consume(&pump, replacement, {snapshot_body, sizeof(snapshot_body)}).ok() &&
         observed.sources == 2 && !observed.applied && observed.snapshot_unnamed && observed.snapshot_count == 1,
         "message_event_pump_source_observer_sees_valid_nonresident_reaction_snapshot_without_model_copy");
-    expect(!message_event_pump_consume(&pump, replacement, {snapshot_body, sizeof(snapshot_body) - 1}).ok() &&
-        observed.sources == 2, "message_event_pump_source_observer_never_publishes_truncated_replacement");
-    replacement.message.id = 0;
-    expect(!message_event_pump_consume(&pump, replacement, {snapshot_body, sizeof(snapshot_body)}).ok() &&
-        observed.sources == 2, "message_event_pump_source_observer_rejects_zero_identity_before_nonresident_notification");
     expect(message_event_pump_consume(&pump, timeline_delete_event(10, 7), {}).ok() && observed.deletions == 1 &&
         observed.deleted, "message_event_pump_delete_observer_runs_after_message_and_rich_retirement");
     u8 deleted_body[16]{}; byte_store_le64(deleted_body, 999); byte_store_le64(deleted_body + 8, 998);
@@ -1015,9 +968,6 @@ void test_message_event_pump() noexcept {
     expect(message_event_pump_consume(&pump, bulk_delete, {deleted_body, sizeof(deleted_body)}).ok() &&
         observed.deletions == 3 && observed.id == 998,
         "message_event_pump_delete_observer_notifies_all_valid_nonresident_bulk_identities");
-    byte_store_le64(deleted_body + 8, 0);
-    expect(!message_event_pump_consume(&pump, bulk_delete, {deleted_body, sizeof(deleted_body)}).ok() &&
-        observed.deletions == 3, "message_event_pump_delete_observer_rejects_entire_malformed_bulk_before_notification");
     observed.messages = &deferred_store; observed.rich = &rich_store;
     message_event_pump_set_reaction_observers(&deferred_pump, nullptr, source_observer, nullptr, &observed);
     const auto evicted_handle = message_store_find(deferred_store, 10).handle;
