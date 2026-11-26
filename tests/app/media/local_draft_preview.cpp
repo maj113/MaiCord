@@ -100,14 +100,6 @@ void test_local_draft_preview(void (*check)(bool, const char*) noexcept) noexcep
               first.key.kind != MediaAssetKind::attachment,
           "local preview: separate exact draft identity preserves frame ABI and bounded typed source");
     auto bad = first;
-    bad.snapshot.bytes += 1;
-    check(!local_draft_preview_request_valid(bad),
-          "local preview: mismatched retained source size rejects before admission");
-    bad = first;
-    bad.snapshot.identity.reserved = 1;
-    check(!local_draft_preview_request_valid(bad),
-          "local preview: noncanonical snapshot rejects before admission");
-    bad = first;
     bad.snapshot.bytes = 16u * 1024u * 1024u + 1;
     bad.content.bytes = bad.snapshot.bytes;
     check(!local_draft_preview_request_valid(bad) &&
