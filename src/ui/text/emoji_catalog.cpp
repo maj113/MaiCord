@@ -385,7 +385,9 @@ Utf8View emoji_shortcode_glyph(Utf8View name) noexcept {
     return base.bytes ? skin_tone_variant(base, static_cast<u8>(0xBA + digit - '0')) : Utf8View{};
 }
 
-u32 emoji_catalog_find_name(Utf8View name) noexcept {
+// Every miss of a shortcode scans all entries. The scan loop runs about 35% slower at some code addresses: the
+// 64-byte start keeps it at one placement in every build.
+__attribute__((aligned(64))) u32 emoji_catalog_find_name(Utf8View name) noexcept {
     if (!name.data || !name.bytes || name.bytes > kUnicodeEmojiMaximumNameBytes || !pool_ready())
         return ~0u;
     // Length and first byte reject nearly every entry before any pool access.
