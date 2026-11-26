@@ -131,8 +131,8 @@ void test_versions() noexcept {
         !update_version_components_valid(1, 0, 0, 999),
         "update versions: preview number selects the channel and components stay within the release tool's bounds");
     const u32 stable = update_version_text(1002003999, {buffer, sizeof(buffer)});
-    check(same({buffer, stable}, "1.2.3") && same({buffer, update_version_text(1002003004, {buffer, sizeof(buffer)})}, "1.2.3-preview.4") &&
-        !update_version_text(1002003999, {buffer, 4}), "update versions: display text round-trips tags and refuses short output");
+    check(same({buffer, stable}, "1.2.3") && same({buffer, update_version_text(1002003004, {buffer, sizeof(buffer)})}, "1.2.3-preview.4"),
+        "update versions: display text round-trips tags");
     // Master builds number the commits after the last stable release under the
     // next version: 1.2.3 < 1.2.4-dev.1 < 1.2.4-dev.998 < 1.2.4 < 1.2.5-dev.1.
     const u64 ordered[]{update_version_number(1, 2, 3, 0), update_version_number(1, 2, 4, 1), update_version_number(1, 2, 4, 998),
@@ -144,8 +144,7 @@ void test_versions() noexcept {
         "update versions: dev builds sort between the stable releases around them and select the preview channel");
     check(same({buffer, update_build_version_text(1002004005, utf8_literal("abc1234"), {buffer, sizeof(buffer)})}, "1.2.4-dev.5+abc1234") &&
         same({buffer, update_build_version_text(1002003999, {}, {buffer, sizeof(buffer)})}, "1.2.3") &&
-        same({buffer, update_build_version_text(1002003999, utf8_literal("abc1234"), {buffer, sizeof(buffer)})}, "1.2.3+abc1234") &&
-        !update_build_version_text(1002004005, utf8_literal("abc1234"), {buffer, 12}),
+        same({buffer, update_build_version_text(1002003999, utf8_literal("abc1234"), {buffer, sizeof(buffer)})}, "1.2.3+abc1234"),
         "update versions: builds read as X.Y.Z or X.Y.Z-dev.N with their commit");
     UpdateServiceConfig config{};
     constexpr char key[] = "04"

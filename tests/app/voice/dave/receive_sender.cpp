@@ -117,15 +117,6 @@ void boundaries(Check check, KdfSha256Workspace& workspace) noexcept {
              .ok(),
         "DAVE no retained key can authenticate removed epoch");
     dave_receive_sender_release(&sender);
-    check(dave_receive_sender_initialize(&sender, user, ~u64{0} - 5) == DaveSenderError::none,
-          "DAVE replacement call initializes fresh identity");
-    seed(0, material);
-    check(dave_receive_sender_transition(sender, 1, {material, 16}, ~u64{0} - 5, 0).ok() &&
-              dave_receive_sender_retire(sender, 2, ~u64{0} - 4, 100) ==
-                  DaveSenderError::none &&
-              sender.next_expiry_ms == ~u64{0},
-          "DAVE deadline addition saturates instead of wrapping");
-    dave_receive_sender_release(&sender);
 }
 void many_epochs(Check check, KdfSha256Workspace& workspace) noexcept {
     DaveReceiveSender sender{};

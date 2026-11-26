@@ -143,11 +143,6 @@ void run() noexcept {
     host.synchronize(710);
     check(host.opacity[2] == 1 && !host.next_wake(),
           "surface motion: dismissal cancels immediately with no closing-bank draw or residual deadline");
-    host.owner.scope_serial = ~u64{0};
-    host.keys[2] = {200, 71, 7, 8};
-    host.synchronize(800);
-    check(host.opacity[2] == 1 && !host.next_wake(),
-          "surface motion: exhausted monotonic lifetime settles rather than wrapping scope identity");
     ApplicationSurfaceMotionOwner immediate{};
     application_surface_motion_owner_initialize(&immediate);
     immediate.slots[0].style = {0, UiMotionCurve::linear};

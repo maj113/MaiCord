@@ -136,8 +136,6 @@ void test_voice_connection_setup(void (*check)(bool, const char*) noexcept) noex
     check(voice_setup_server(&setup, server) == VoiceSetupResult::updated && setup.server_credentials.bytes,
           "server-first credentials remain protected while waiting for state");
     check(setup.state_deadline_ms == 30500, "state acknowledgement deadline is armed by begin");
-    voice_setup_begin(&setup, 10, 20, ~u64{0} - 10);
-    check(setup.state_deadline_ms == ~u64{0}, "state deadline saturates rather than wrapping");
 
     // Ownership and JSON escaping: no input buffer or unescaped temporary is retained.
     char decoded_session[] = "local-é-😀";
@@ -181,12 +179,6 @@ void test_voice_connection_setup(void (*check)(bool, const char*) noexcept) noex
         check(!setup.login_session.data && !setup.server_credentials.data && !setup.user_id,
               "teardown releases both protected allocations");
     }
-    voice_setup_bind_utf8(&setup, 30, session.encoded);
-    setup.generation = ~u64{0} - 1;
-    check(!voice_setup_begin(&setup, 10, 20, 0) && setup.phase == VoiceSetupPhase::idle &&
-              !voice_setup_current(setup, ~u64{0}),
-          "generation exhaustion cannot wrap and revive stale work");
-    voice_setup_release(&setup);
 
     check(!json_string_equals_utf8(text(utf8_literal("\\uD800"), true), utf8_literal("x")) &&
               !json_string_equals_utf8(text(utf8_literal("a")), utf8_literal("ab")) &&

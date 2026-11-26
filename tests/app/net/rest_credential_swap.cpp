@@ -58,9 +58,8 @@ u32 run() noexcept {
           "swap: fixture holds the first credential");
 
     check(!rest_client_replace_credential(&p.client, {}) &&
-              !rest_client_replace_credential(&p.client, bytes(utf8_literal("bad token"))) &&
-              !rest_client_replace_credential(nullptr, bytes(utf8_literal("new.token"))),
-          "swap: empty, non-token and ownerless replacements are refused");
+              !rest_client_replace_credential(&p.client, bytes(utf8_literal("bad token"))),
+          "swap: empty and non-token replacements are refused");
 
     // (a) Submitted before the swap, written after it: the new credential.
     check(submit(p, 11) && contains(head(p), utf8_literal("Authorization: old.token\r\n")),

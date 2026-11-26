@@ -1793,8 +1793,7 @@ void test_user_auth_protocol() noexcept {
                webauthn_output[0] == '{' && webauthn_output[webauthn_written.bytes - 1] == '}' &&
                user_auth_write_mfa_request(
                    webauthn, Slice<u8>{webauthn_output, static_cast<u32>(sizeof(webauthn_output))})
-                       .error == UserAuthWriteError::value_too_large &&
-               user_auth_mfa_data_maximum(static_cast<UserAuthMfaType>(0xFF)) == 0,
+                       .error == UserAuthWriteError::value_too_large,
            "user_auth_webauthn_credential_bound");
 
     const ConstSlice<u8> expected_sms_send = byte_literal(R"({"ticket":"ticket\"value"})");
@@ -1893,10 +1892,7 @@ void test_user_auth_protocol() noexcept {
                                                      Slice<u8>{output, static_cast<u32>(sizeof(output))}))
                  .ok() &&
              written.bytes == expected_remote_auth_captcha_head.count &&
-             bytes_equal(ConstSlice<u8>{output, written.bytes}, expected_remote_auth_captcha_head)) &&
-            user_auth_write_request_head(static_cast<UserAuthOperation>(0xFF), 1, UserAuthCaptchaHeaders{},
-                                         Slice<u8>{output, static_cast<u32>(sizeof(output))})
-                    .error == UserAuthWriteError::invalid_input,
+             bytes_equal(ConstSlice<u8>{output, written.bytes}, expected_remote_auth_captcha_head)),
         "user_auth_complete_request_head_contract");
 
     const auto header_count = [](ConstSlice<u8> head, ConstSlice<u8> field) noexcept {

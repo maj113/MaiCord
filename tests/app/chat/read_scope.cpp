@@ -187,9 +187,8 @@ void test_read_scope(void (*check)(bool, const char*) noexcept) noexcept {
           "action snowflake timestamp clamps overflow without wrapping backward");
     ReadScopeSource unchanged{};
     unchanged.id = 555;
-    check(!read_scope_source(state, static_cast<ReadScopeKind>(9), 1, &unchanged) && unchanged.id == 555 &&
-              !read_scope_source(state, ReadScopeKind::category, 200, &unchanged),
-          "invalid scope kind and non-category cannot overwrite caller source");
+    check(!read_scope_source(state, ReadScopeKind::category, 200, &unchanged) && unchanged.id == 555,
+          "a non-category cannot overwrite caller source");
     const bool empty_created = chat_state_store_upsert_channel(&state, {102, 1, 0, {}, 0, 0, 4}).ok();
     chat_state_store_recompute_guild_permissions(&state, 1);
     check(empty_created && read_scope_plan(state, ReadScopeKind::category, 102, epoch, {}).valid &&

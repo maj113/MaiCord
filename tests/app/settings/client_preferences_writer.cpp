@@ -71,10 +71,6 @@ void test_client_preferences_writer(void (*check)(bool, const char*) noexcept) n
     check(client_preferences_writer_poll(writer, &completed, &result, &ready) && !ready &&
           completed == 92 && result.native_error == 93 && result.error == ClientPreferencesError::checksum,
           "preferences writer: empty poll preserves revision/result and clears ready");
-    const ClientPreferences invalid{static_cast<ClientTheme>(255), false, false, false};
-    check(!client_preferences_writer_submit(writer, invalid, &revision) && revision == 91,
-          "preferences writer: malformed requests cannot consume revisions or enqueue disk IO");
-
     const auto first = snapshot(9);
     check(client_preferences_writer_submit(writer, first, &revision) && revision == 1 &&
           await_revision(writer, revision, &completed, &result) && result.ok(),

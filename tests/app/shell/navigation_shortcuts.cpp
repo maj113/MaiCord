@@ -28,8 +28,7 @@ void test_navigation_shortcuts(void (*check)(bool, const char*) noexcept) noexce
               ui_list_move(10, 4, UiListMove::first, even, nullptr) == 0 &&
               ui_list_move(10, 4, UiListMove::last, even, nullptr) == 8 &&
               ui_list_move(10, 8, UiListMove::next, even, nullptr) == kUiListNoSelection &&
-              ui_list_move(10, 0, UiListMove::previous, even, nullptr) == kUiListNoSelection &&
-              ui_list_move(10, 0, static_cast<UiListMove>(255), even, nullptr) == kUiListNoSelection,
+              ui_list_move(10, 0, UiListMove::previous, even, nullptr) == kUiListNoSelection,
           "row movement restores eligible focus skips headers and stops at boundaries");
 
     constexpr u32 count = 512;

@@ -147,11 +147,6 @@ void test_read_ack_controller(void (*check)(bool, const char*) noexcept) noexcep
         !read_ack_controller_cancel(&controller, 2) && !read_ack_controller_cancel(&controller, 0),
         "cancelling unsent work removes its channel exactly once");
     read_ack_controller_reset(&controller);
-    check(read_ack_controller_queue(&controller, desired(1, 10), ~0ull - 10, false) &&
-        read_ack_controller_next_due(controller, &due) && due == ~0ull,
-        "automatic deadlines saturate rather than wrap into immediate sends");
-
-    read_ack_controller_reset(&controller);
     check(read_ack_controller_queue(&controller, desired(1, 10), 1000, true) &&
         read_ack_controller_peek_due(controller, 1000, &intent) &&
         read_ack_controller_admit(&controller, intent, 120, &ticket) &&

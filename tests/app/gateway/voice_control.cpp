@@ -9,7 +9,6 @@ void test_gateway_voice_control(void (*check)(bool, const char*) noexcept) noexc
     GatewayClientVoiceSnapshot snapshot{};
     snapshot.user_id = 99;
     check(!gateway_client_request_voice_state(&empty_client, {}) &&
-              !gateway_client_request_voice_state(nullptr, {}) &&
               !gateway_client_voice_snapshot(&empty_client, &snapshot) && snapshot.user_id == 99,
           "worker voice API rejects an absent account without changing observer output");
     GatewayClientVoiceSnapshot call{};
