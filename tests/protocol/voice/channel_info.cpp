@@ -47,28 +47,17 @@ void pacing_cases(Check check) noexcept {
     owner = {};
     check(gateway_channel_info_admit(&owner, 5) && !gateway_channel_info_admit(&owner, 5),
           "pacing: a guild queues once");
-    check(gateway_channel_info_next(owner, 0) == 5, "pacing: the queued guild is sent");
+    check(gateway_channel_info_next(owner) == 5, "pacing: the queued guild is sent");
     gateway_channel_info_sent(&owner, 5);
-    check(!gateway_channel_info_next(owner, 0) && !gateway_channel_info_admit(&owner, 5),
+    check(!gateway_channel_info_next(owner) && !gateway_channel_info_admit(&owner, 5),
           "pacing: a guild is asked once per session");
     gateway_channel_info_forget(&owner, 5);
     check(gateway_channel_info_admit(&owner, 5), "pacing: GUILD_CREATE allows asking the guild again");
     gateway_channel_info_sent(&owner, 5);
     gateway_channel_info_reset_session(&owner);
-    check(gateway_channel_info_admit(&owner, 5) && gateway_channel_info_next(owner, 0) == 5,
+    check(gateway_channel_info_admit(&owner, 5) && gateway_channel_info_next(owner) == 5,
           "pacing: READY or RESUMED allows every guild again");
     gateway_channel_info_sent(&owner, 5);
-
-    GatewayRateLimited limited{5, 2'500, 0, 8};
-    gateway_channel_info_rate_limited(&owner, limited, 1'000);
-    check(!gateway_channel_info_next(owner, 1'000) && gateway_channel_info_requested(owner, 5),
-          "pacing: RATE_LIMITED for another opcode changes nothing");
-    limited.opcode = kGatewayRequestChannelInfoOpcode;
-    gateway_channel_info_rate_limited(&owner, limited, 1'000);
-    check(!gateway_channel_info_next(owner, 3'499) &&
-              gateway_channel_info_deadline(owner, 3'499) == 3'500 &&
-              gateway_channel_info_next(owner, 3'500) == 5 && !gateway_channel_info_deadline(owner, 3'500),
-          "pacing: RATE_LIMITED for opcode 43 resends the guild after retry_after");
 
     owner = {};
     u32 admitted = 0;
@@ -76,10 +65,10 @@ void pacing_cases(Check check) noexcept {
         admitted += gateway_channel_info_admit(&owner, guild) ? 1u : 0u;
     check(admitted == kGatewayChannelInfoPending, "pacing: the queue is bounded");
     // A burst of selections: every queued guild is one command, each taking
-    // one send of the connection's 120-per-60 s budget.
+    // one send of the connection's 110-per-60 s command budget.
     u32 sends = 0;
-    for (u64 now = 0; gateway_channel_info_next(owner, now); ++now) {
-        gateway_channel_info_sent(&owner, gateway_channel_info_next(owner, now));
+    while (const u64 guild = gateway_channel_info_next(owner)) {
+        gateway_channel_info_sent(&owner, guild);
         ++sends;
     }
     u32 repeats = 0;

@@ -15,9 +15,7 @@ void reset_session_outputs(GatewayClientRuntime* runtime) noexcept {
     gateway_subscription_thread_owner_complete(&runtime->thread_subscription_owner, false);
     AcquireSRWLockExclusive(&runtime->subscription_lock);
     gateway_self_status_reset_connection(&runtime->self_status);
-    gateway_member_request_reset_connection(&runtime->member_requests, !runtime->resume.valid);
-    runtime->member_deadline_ms = 0;
-    runtime->channel_info_deadline_ms = 0;
+    gateway_member_request_reset_connection(&runtime->member_requests);
     ReleaseSRWLockExclusive(&runtime->subscription_lock);
     runtime->self_status_deadline_ms = 0;
 }

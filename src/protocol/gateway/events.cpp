@@ -5,7 +5,7 @@
 #include "decode.hpp"
 #include "../encoding/json_field_lists.hpp"
 
-// Connection-level events (hello, ready, resumed, rate limits), once per session: compiled for size.
+// Connection-level events (hello, ready, resumed), once per session: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 namespace maicord {
 namespace {
@@ -22,127 +22,6 @@ struct HelloContext {
     GatewayEventDecodeError error;
     bool heartbeat_seen;
 };
-
-struct RateLimitedContext {
-    GatewayRateLimited value;
-    JsonValue meta;
-    u32 fields;
-    GatewayEventDecodeError error;
-};
-
-bool rate_seconds(JsonValue value, u64* output) noexcept {
-    if (value.kind != JsonValueKind::number || !value.source.data || !value.source.bytes ||
-        value.source.bytes > 64 || value.source.data[0] == '-')
-        return false;
-    char digits[64];
-    u32 count = 0, before_decimal = 0, at = 0;
-    bool decimal = false;
-    while (at < value.source.bytes && value.source.data[at] != 'e' && value.source.data[at] != 'E') {
-        const char byte = value.source.data[at++];
-        if (byte == '.') {
-            decimal = true;
-            continue;
-        }
-        if (byte < '0' || byte > '9')
-            return false;
-        digits[count++] = byte;
-        if (!decimal)
-            ++before_decimal;
-    }
-    i64 exponent = 0;
-    if (at < value.source.bytes) {
-        ++at;
-        bool negative = false;
-        if (at < value.source.bytes && (value.source.data[at] == '+' || value.source.data[at] == '-'))
-            negative = value.source.data[at++] == '-';
-        if (at == value.source.bytes)
-            return false;
-        while (at < value.source.bytes) {
-            const char byte = value.source.data[at++];
-            if (byte < '0' || byte > '9')
-                return false;
-            if (exponent < 10000)
-                exponent = exponent * 10 + byte - '0';
-        }
-        if (negative)
-            exponent = -exponent;
-    }
-    u32 leading = 0;
-    while (leading < count && digits[leading] == '0')
-        ++leading;
-    if (leading == count) {
-        *output = 0;
-        return true;
-    }
-    const i64 integer_digits = static_cast<i64>(before_decimal) - leading + exponent + 3;
-    if (integer_digits > 20)
-        return false;
-    u64 milliseconds = 0;
-    for (i64 index = 0; index < integer_digits; ++index) {
-        const u64 digit =
-            index < static_cast<i64>(count - leading) ? static_cast<u64>(digits[leading + index] - '0') : 0;
-        if (milliseconds > (~u64{0} - digit) / 10)
-            return false;
-        milliseconds = milliseconds * 10 + digit;
-    }
-    bool round_up = false;
-    for (u32 index = integer_digits > 0 ? static_cast<u32>(integer_digits) : 0; index < count - leading;
-         ++index)
-        round_up |= digits[leading + index] != '0';
-    if (round_up && milliseconds == ~u64{0})
-        return false;
-    *output = milliseconds + (round_up ? 1 : 0);
-    return true;
-}
-
-bool visit_rate_limited(void* opaque, JsonString name, JsonValue value) noexcept {
-    auto& context = *static_cast<RateLimitedContext*>(opaque);
-    switch (member_index<"opcode", "retry_after", "meta">(name)) {
-    case 0: {
-        u64 opcode = 0;
-        if (!mark_seen(&context.fields, 1, &context.error))
-            return false;
-        if (!json_value_to_u64(value, &opcode) || opcode > ~u32{0})
-            return false;
-        context.value.opcode = static_cast<u32>(opcode);
-        break;
-    }
-    case 1:
-        if (!mark_seen(&context.fields, 2, &context.error) ||
-            !rate_seconds(value, &context.value.retry_after_ms))
-            return false;
-        break;
-    case 2:
-        if (!mark_seen(&context.fields, 4, &context.error) || value.kind != JsonValueKind::object)
-            return false;
-        context.meta = value;
-        break;
-    default: break;
-    }
-    return true;
-}
-
-bool visit_rate_meta(void* opaque, JsonString name, JsonValue value) noexcept {
-    auto& context = *static_cast<RateLimitedContext*>(opaque);
-    switch (member_index<"guild_id", "nonce">(name)) {
-    case 0:
-        if (!mark_seen(&context.fields, 8, &context.error) ||
-            !json_value_to_snowflake(value, &context.value.guild_id) || !context.value.guild_id)
-            return false;
-        break;
-    case 1: {
-        JsonString nonce{};
-        if (!mark_seen(&context.fields, 16, &context.error) || !json_value_as_string(value, &nonce))
-            return false;
-        // Non-decimal peer nonces still carry an authoritative guild deadline.
-        if (!json_string_to_u64(nonce, &context.value.nonce))
-            context.value.nonce = 0;
-        break;
-    }
-    default: break;
-    }
-    return true;
-}
 
 struct MemberChunkContext {
     GatewayMemberChunkReceipt value;
@@ -373,30 +252,6 @@ GatewayEventDecodeResult visit_object(JsonValue data, const Slice<u32>& scratch,
 }
 
 } // namespace
-
-GatewayEventDecodeResult gateway_decode_rate_limited(JsonValue data, Slice<u32> structural_scratch,
-                                                     u32 maximum_depth,
-                                                     GatewayRateLimited* output) noexcept {
-    if (data.source.bytes > 1024)
-        return decode_failure(GatewayEventDecodeError::invalid_input);
-    if (data.kind != JsonValueKind::object)
-        return decode_failure(GatewayEventDecodeError::invalid_data, data.source_offset);
-    RateLimitedContext context{};
-    auto result = visit_object(data, structural_scratch, maximum_depth, visit_rate_limited, &context,
-                               &context.error, GatewayEventDecodeError::invalid_data);
-    if (!result.ok())
-        return result;
-    if ((context.fields & 7) != 7)
-        return decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset);
-    result = visit_object(context.meta, structural_scratch, maximum_depth, visit_rate_meta, &context,
-                          &context.error, GatewayEventDecodeError::invalid_data);
-    if (!result.ok())
-        return result;
-    if (!(context.fields & 8))
-        return decode_failure(GatewayEventDecodeError::missing_required_field, context.meta.source_offset);
-    *output = context.value;
-    return decode_failure(GatewayEventDecodeError::none);
-}
 
 GatewayEventDecodeResult gateway_decode_member_chunk_receipt(const JsonIndexedDocument& document, JsonValue data,
                                                              u32 maximum_depth,

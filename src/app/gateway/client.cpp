@@ -227,7 +227,7 @@ bool gateway_client_request_guild_members(GatewayClient* client,
         return false;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
     const auto prior = runtime->member_requests;
-    bool admitted = gateway_member_request_admit(&runtime->member_requests, request, clock_monotonic_milliseconds());
+    bool admitted = gateway_member_request_admit(&runtime->member_requests, request);
     if (admitted && !wake_worker(client, &runtime->subscription_signal)) {
         runtime->member_requests = prior;
         admitted = false;
@@ -243,7 +243,7 @@ bool gateway_client_request_channel_info(GatewayClient* client, u64 guild_id) no
     AcquireSRWLockExclusive(&runtime->subscription_lock);
     bool admitted = gateway_channel_info_admit(&runtime->channel_info, guild_id);
     if (admitted && !wake_worker(client, &runtime->subscription_signal)) {
-        gateway_channel_info_unqueue(&runtime->channel_info, guild_id);
+        --runtime->channel_info.pending_count; // The admitted guild is the last one queued.
         admitted = false;
     }
     ReleaseSRWLockExclusive(&runtime->subscription_lock);

@@ -1,5 +1,6 @@
 #include "client_internal.hpp"
 #include "maicord/core/hash.hpp"
+#include "maicord/protocol/voice/channel_info.hpp"
 
 namespace maicord {
 namespace {
@@ -319,8 +320,7 @@ OutboundDrive drive_member_requests(GatewayClientRuntime* runtime, u64 now_ms) n
     if (runtime->session.lifecycle.phase != GatewayLifecyclePhase::ready)
         return OutboundDrive::idle;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
-    const GatewayGuildMemberRequest* next = gateway_member_request_next(runtime->member_requests, now_ms);
-    runtime->member_deadline_ms = gateway_member_request_deadline(runtime->member_requests, now_ms);
+    const GatewayGuildMemberRequest* next = gateway_member_request_next(runtime->member_requests);
     if (!next) {
         ReleaseSRWLockExclusive(&runtime->subscription_lock);
         return OutboundDrive::idle;
@@ -344,8 +344,7 @@ OutboundDrive drive_channel_info(GatewayClientRuntime* runtime, u64 now_ms) noex
     if (runtime->session.lifecycle.phase != GatewayLifecyclePhase::ready)
         return OutboundDrive::idle;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
-    const u64 guild = gateway_channel_info_next(runtime->channel_info, now_ms);
-    runtime->channel_info_deadline_ms = gateway_channel_info_deadline(runtime->channel_info, now_ms);
+    const u64 guild = gateway_channel_info_next(runtime->channel_info);
     if (!guild) {
         ReleaseSRWLockExclusive(&runtime->subscription_lock);
         return OutboundDrive::idle;

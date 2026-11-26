@@ -868,10 +868,6 @@ u32 next_worker_wait(const GatewayClient* client, const GatewayClientRuntime* ru
     deadline = earliest_deadline(deadline, client_activity_deadline(runtime, now_ms));
     deadline = earliest_deadline(deadline, runtime->members_release_ms);
     deadline = earliest_deadline(deadline, runtime->rate_deadline_ms);
-    deadline =
-        earliest_deadline(deadline, runtime->member_deadline_ms > now_ms ? runtime->member_deadline_ms : 0);
-    deadline = earliest_deadline(
-        deadline, runtime->channel_info_deadline_ms > now_ms ? runtime->channel_info_deadline_ms : 0);
     deadline = earliest_deadline(
         deadline, gateway_state_recovery_deadline(runtime->state_recovery,
                                                   load_phase(client) == GatewayClientPhase::ready));

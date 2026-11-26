@@ -411,40 +411,15 @@ void test_member_query(Check check) noexcept {
     gateway_member_request_sent(&queue);
     check(!gateway_member_request_next(queue), "member query: both slots drain");
 
-    gateway_member_request_rate_limited(&queue, {7, 500, request.nonce, 8}, 1000);
-    check(queue.query_pending && queue.query_retries == 1 &&
-              !gateway_member_request_next(queue, 1499),
-          "member query: server rejection requeues the admitted name query behind its guild deadline");
     gateway_member_request_cancel_query(&queue);
-    gateway_member_request_rate_limited(&queue, {7, 100, request.nonce, 8}, 1100);
     check(!queue.query_pending && !queue.query_current && queue.batch_current,
-          "member query: typed query cancellation retires rejected replay authority and preserves author interest");
-
-    ++batch.nonce;
-    check(gateway_member_request_admit(&queue, batch, 1200) && queue.occupied &&
-              !gateway_member_request_next(queue, 1499) &&
-              gateway_member_request_next(queue, 1500) == &queue.pending,
-          "member query: cancellation preserves the guild floor for a separately queued author batch");
-    gateway_member_request_sent(&queue, gateway_member_request_next(queue, 1500));
+          "member query: typed query cancellation preserves author interest");
     ++request.nonce;
-    check(gateway_member_request_admit(&queue, request, 1500),
+    check(gateway_member_request_admit(&queue, request),
           "member query: a new query supersedes cancelled query interest");
-    gateway_member_request_sent(&queue, gateway_member_request_next(queue, 1500));
-    const u64 old_nonce = request.nonce;
-    ++request.nonce;
-    request.query[0] = 'b';
-    check(gateway_member_request_admit(&queue, request, 1500),
-          "member query: a replacement query is admitted independently");
-    gateway_member_request_rate_limited(&queue, {7, 100, old_nonce, 8}, 1500);
-    check(queue.query_pending && queue.query.nonce == request.nonce && !queue.query_retries &&
-              gateway_member_request_next(queue, 1600) == &queue.query,
-          "member query: old rejection holds the shared guild floor without replacing or replaying stale "
-          "query text");
-    gateway_member_request_sent(&queue, gateway_member_request_next(queue, 1600));
+    gateway_member_request_sent(&queue);
     gateway_member_request_complete(&queue, {7, request.nonce, 0, 1});
-    gateway_member_request_rate_limited(&queue, {7, 100, request.nonce, 8}, 1600);
-    check(!queue.query_pending && !queue.query_current,
-          "member query: completed name lookup cannot be resurrected by a late rejection");
+    check(!queue.query_pending && !queue.query_current, "member query: the final chunk completes the name lookup");
 }
 
 void test_mention_warning(Check check) noexcept {

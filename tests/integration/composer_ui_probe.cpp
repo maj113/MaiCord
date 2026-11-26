@@ -88,8 +88,7 @@ bool WINAPI admit_member_query(void* instance, const GatewayGuildMemberRequest* 
     if (instance != fixture || !request)
         return false;
     ++fixture->member_calls;
-    return gateway_member_request_admit(&fixture->member_requests, *request,
-                                        clock_monotonic_milliseconds());
+    return gateway_member_request_admit(&fixture->member_requests, *request);
 }
 void WINAPI cancel_member_query(void* instance) noexcept {
     if (instance == fixture) {
@@ -1308,15 +1307,15 @@ bool member_query_transitions() noexcept {
     application_mention_member_query_tick(due);
     auto& owner = fixture->member_requests;
     gateway_member_request_sent(&owner, &owner.query);
-    gateway_member_request_rate_limited(&owner, {kGuild, 5000, owner.query.nonce, 8}, due);
-    if (!require(due && fixture->member_calls == 1 && owner.query_pending, 351))
+    // The server never answers (rate limited): the search waits for no reply.
+    if (!require(due && fixture->member_calls == 1 && owner.query_current && !owner.query_pending, 351))
         return false;
     fixture->commands_handled = true;
     const u32 cancellations = fixture->member_cancels;
     if (!require(replace(utf8_literal("/command")) &&
                      fixture->member_cancels == cancellations + 1 && !owner.query_current &&
                      !owner.query_pending && !application_mention_member_query_next_wake() &&
-                     !gateway_member_request_next(owner, due + 5000),
+                     !gateway_member_request_next(owner),
                  352))
         return false;
     fixture->commands_handled = false;

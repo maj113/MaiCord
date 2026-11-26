@@ -253,8 +253,6 @@ struct GatewayClientRuntime {
     u32 sent_member_count;
     u64 sent_member_ids[kGatewayGuildSubscriptionMaximumMembers];
     u64 rate_deadline_ms;
-    u64 member_deadline_ms;
-    u64 channel_info_deadline_ms;
     u64 reconnect_deadline_ms;
     // The last heartbeat acknowledgement or connection start (zero before the first); a session silent for
     // three minutes is identified afresh rather than resumed.

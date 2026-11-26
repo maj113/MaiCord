@@ -284,7 +284,6 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
         if (event.kind == GatewaySessionEventKind::dispatch) {
             // The events this handler routes itself, in list order.
             enum class Named : u32 {
-                rate_limited,
                 user_settings,
                 voice_batch,
                 voice_update,
@@ -297,30 +296,13 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                 call_create
             };
             const auto named = static_cast<Named>(protocol_detail::member_index<
-                "RATE_LIMITED", "USER_SETTINGS_PROTO_UPDATE", "VOICE_STATE_UPDATE_BATCH", "VOICE_STATE_UPDATE",
-                "PASSIVE_UPDATE_V2", "READY_SUPPLEMENTAL", "MESSAGE_POLL_VOTE_ADD_MANY", "MESSAGE_REACTION_ADD_MANY",
-                "GUILD_CREATE", "AUTH_SESSION_CHANGE", "CALL_CREATE">(event.envelope.event_name));
+                "USER_SETTINGS_PROTO_UPDATE", "VOICE_STATE_UPDATE_BATCH", "VOICE_STATE_UPDATE",
+                "PASSIVE_UPDATE_V2", "READY_SUPPLEMENTAL", "MESSAGE_POLL_VOTE_ADD_MANY",
+                "MESSAGE_REACTION_ADD_MANY", "GUILD_CREATE", "AUTH_SESSION_CHANGE", "CALL_CREATE">(event.envelope.event_name));
             // Neither grows while one dispatch is handled.
             const Slice<u32> index = main_index_view(runtime);
             const Slice<char> scratch = dispatch_scratch(runtime);
             RelationshipStreamBinding binding{client, runtime};
-            if (named == Named::rate_limited) {
-                GatewayRateLimited limited{};
-                u32 rate_structurals[64];
-                const auto decoded =
-                    gateway_decode_rate_limited(event.envelope.data, {rate_structurals, 64}, 16, &limited);
-                if (decoded.ok()) {
-                    AcquireSRWLockExclusive(&runtime->subscription_lock);
-                    gateway_member_request_rate_limited(&runtime->member_requests, limited, now_ms);
-                    runtime->member_deadline_ms =
-                        gateway_member_request_deadline(runtime->member_requests, now_ms);
-                    gateway_channel_info_rate_limited(&runtime->channel_info, limited, now_ms);
-                    runtime->channel_info_deadline_ms = gateway_channel_info_deadline(runtime->channel_info, now_ms);
-                    ReleaseSRWLockExclusive(&runtime->subscription_lock);
-                }
-                checkpoint_resume_sequence(runtime);
-                continue;
-            }
             if (named == Named::auth_session) {
                 // The session's auth session changed (a password reset, say): its new hash replaces READY's.
                 publish_auth_session_change(client, runtime, event.envelope, index, now_ms);
@@ -512,8 +494,6 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                         .ok()) {
                     AcquireSRWLockExclusive(&runtime->subscription_lock);
                     gateway_member_request_complete(&runtime->member_requests, receipt);
-                    runtime->member_deadline_ms =
-                        gateway_member_request_deadline(runtime->member_requests, now_ms);
                     ReleaseSRWLockExclusive(&runtime->subscription_lock);
                 }
             }
