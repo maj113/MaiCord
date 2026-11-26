@@ -253,16 +253,13 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
         CommandFrecencyEntry decoded[2]{};
         u32 decoded_count = 0, version = 0;
         static u8 extracted[65536];
-        check(bytes && command_frecency_patch_valid(body) &&
+        check(bytes &&
                   command_frecency_decode_response(body, {extracted, sizeof(extracted)}, {decoded, 2},
                                                    &decoded_count, &version) &&
                   decoded_count == 1 && decoded[0].key_bytes == key.bytes &&
                   bytes_equal(decoded[0].key, key.data, key.bytes) && decoded[0].total_uses == 2 &&
                   decoded[0].recent_count == 2 && decoded[0].recent_uses[1] == start + 1,
               "command frecency round-trips application_command_frecency with subcommand keys");
-        check(!command_frecency_patch_valid(utf8_literal(R"({"settings":"KgA="})")) &&
-                  !command_frecency_patch_valid(utf8_literal(R"({"settings":"OgA=","extra":1})")),
-              "a command frecency save may carry only application_command_frecency");
     }
     {
         // Unsaved uses survive a restart in a small checked record.

@@ -1,11 +1,7 @@
 #include "maicord/protocol/user/emoji_preferences.hpp"
-#include "maicord/protocol/encoding/base64.hpp"
-#include "../encoding/json_fields.hpp"
 #include "../encoding/proto_wire.hpp"
 #include "frecency_wire.hpp"
-#include "maicord/core/json_reader.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/utf.hpp"
 
 
@@ -439,36 +435,5 @@ EmojiPreferencesWriteResult emoji_preferences_write_patch(const EmojiPreferences
         return fail(E::capacity);
     proto_write_settings_patch({scratch.data, proto.at}, patch.required_data_version, json, true);
     return {json_bytes, proto.at, patch.favorite_edits.count ? favorite_count : 0, E::none};
-}
-
-EmojiPreferencesError emoji_preferences_validate_patch_json(Utf8View input) noexcept {
-    if (input.bytes > kEmojiPreferencesMaximumPatchBytes)
-        return E::input;
-    Utf8View encoded{};
-    if (settings_patch_members(input, &encoded) != 3 || !encoded.bytes)
-        return E::envelope;
-    const auto measured = base64_decode(encoded, {});
-    if (measured.error != Base64Error::output_too_small && !measured.ok())
-        return E::envelope;
-    if (!measured.bytes || measured.bytes > 3 * (kEmojiPreferencesMaximumGroupBytes + 8))
-        return E::capacity;
-    u8* raw = static_cast<u8*>(commit_pages(measured.bytes));
-    if (!raw)
-        return E::capacity;
-    E error = base64_decode(encoded, {raw, measured.bytes}).ok() ? E::none : E::envelope;
-    Reader r{raw, 0, measured.bytes};
-    while (error == E::none && r.at < r.end) {
-        u32 f = 0, t = 0, stop = 0;
-        if (!r.tag(f, t) || t != 2 || (f != kFavorites && f != kFrecency && f != kReactionFrecency) ||
-            !r.length(stop)) {
-            error = E::envelope;
-            break;
-        }
-        const ConstSlice<u8> part{raw + r.at, stop - r.at};
-        error = part.count > kEmojiPreferencesMaximumGroupBytes ? E::capacity : check_group(part, f != kFavorites);
-        r.at = stop;
-    }
-    pages_release(raw, measured.bytes);
-    return error;
 }
 } // namespace maicord

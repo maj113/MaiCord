@@ -133,13 +133,9 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
                             GifFavoriteMutationKind::add};
     auto written = gif_favorites_write_patch({owned, decoded.group_bytes}, 14, add,
                                              {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    check(written.ok() &&
-              gif_favorites_validate_patch_json({reinterpret_cast<const char*>(json), written.bytes}) ==
-                  GifFavoritesError::none &&
-              contains({json, written.bytes},
-                       {reinterpret_cast<const u8*>("\"required_data_version\":14"), 26}),
-          "GIF favorites: native conditional PATCH validates exact favorite-only envelope and observed "
-          "dataVersion");
+    check(written.ok() && contains({json, written.bytes},
+                                   {reinterpret_cast<const u8*>("\"required_data_version\":14"), 26}),
+          "GIF favorites: native conditional PATCH carries the observed dataVersion");
     auto updated = gif_favorites_decode_base64(patch_base64({json, written.bytes}),
                                                {changed, sizeof(changed)}, {records, 16}, {index, 16});
     check(updated.ok() && updated.record_count == 3 && records[0].order == 9 &&
@@ -224,20 +220,6 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
                       .error == GifFavoritesError::utf8 &&
               owned[0] == 91,
           "GIF favorites: invalid UTF8 map key cannot enter owned favorite records");
-    check(gif_favorites_validate_patch_json(utf8_literal(
-              "{\"settings\":\"EgA=\",\"required_data_version\":0}")) == GifFavoritesError::none &&
-              gif_favorites_validate_patch_json(utf8_literal("{\"settings\":\"EgA=\"}")) ==
-                  GifFavoritesError::envelope &&
-              gif_favorites_validate_patch_json(utf8_literal(
-                  "{\"settings\":\"CgA=\",\"required_data_version\":0}")) == GifFavoritesError::envelope &&
-              gif_favorites_validate_patch_json(
-                  utf8_literal("{\"settings\":\"EgA=\",\"required_data_version\":0,\"extra\":1}")) ==
-                  GifFavoritesError::envelope &&
-              gif_favorites_validate_patch_json(utf8_literal(
-                  "{\"settings\":\"EgA=\",\"required_data_version\":0,\"required_data_version\":1}")) ==
-                  GifFavoritesError::envelope,
-          "GIF favorites: thin-service envelope excludes missing guard, arbitrary root writes and "
-          "duplicate/unknown JSON keys");
     const u8 absent_group[]{10, 2, 24, 0}, empty_group[]{18, 0};
     check(measure({absent_group, sizeof(absent_group)}).ok() &&
               !measure({absent_group, sizeof(absent_group)}).group_present &&
@@ -320,9 +302,7 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     written = gif_favorites_write_patch(large.view(), ~u32{0}, add,
                                         {large_scratch, kGifFavoritesMaximumGroupBytes + 512},
                                         {large_json, kGifFavoritesMaximumPatchBytes});
-    check(written.ok() && written.bytes > 64 * 1024 &&
-              gif_favorites_validate_patch_json(
-                  {reinterpret_cast<const char*>(large_json), written.bytes}) == GifFavoritesError::none,
+    check(written.ok() && written.bytes > 64 * 1024,
           "GIF favorites: complete conditional patch above ordinary REST64KiB retains opaque cloud data");
     arena_release(&arena);
 

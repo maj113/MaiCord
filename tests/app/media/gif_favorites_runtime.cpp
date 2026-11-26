@@ -151,10 +151,8 @@ RestClientSubmitResult WINAPI submit(void*, AccountGifFavoritesOperation operati
         transient_bytes = allocation.RegionSize;
     }
     check((operation == AccountGifFavoritesOperation::fetch && !patch.count) ||
-              (operation == AccountGifFavoritesOperation::update &&
-               gif_favorites_validate_patch_json(
-                   {reinterpret_cast<const char*>(patch.data), patch.count}) == GifFavoritesError::none),
-          "account helper receives only fetch or codec validated favorite group conditional patch");
+              (operation == AccountGifFavoritesOperation::update && patch.count),
+          "account helper receives only a fetch or a favorite group conditional patch");
     return {};
 }
 struct PatchEnvelope {

@@ -21,7 +21,6 @@ enum class EmojiPreferencesError : u8 {
     protobuf,
     utf8,
     capacity,
-    envelope,
 };
 
 struct EmojiPreferencesSnapshot {
@@ -98,6 +97,4 @@ struct EmojiPreferencesWriteResult {
 // Adding past 250 favorites fails with capacity; outputs may change on failure.
 EmojiPreferencesWriteResult emoji_preferences_write_patch(const EmojiPreferencesPatch&, Slice<u8> scratch,
                                                           Slice<u8> json) noexcept;
-// Accepts only that envelope with root groups 5, 6 and/or 13.
-EmojiPreferencesError emoji_preferences_validate_patch_json(Utf8View) noexcept;
 } // namespace maicord

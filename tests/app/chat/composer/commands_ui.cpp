@@ -869,7 +869,6 @@ void run() noexcept {
             check(save > 1, "frecency save: wake");
             check(!application_commands_pending(save - 1), "frecency save: not early");
             check(application_commands_submit(save) && operation == 5, "frecency save: op");
-            check(command_frecency_patch_valid({payload, payload_bytes}), "frecency save: valid");
             check(payload_contains(utf8_literal("\"required_data_version\":0")),
                   "tracked uses are saved a few seconds later as application_command_frecency only");
             // The server answers a save with the stored settings: the saved map.

@@ -34,41 +34,4 @@ __declspec(noinline) inline bool number(const JsonValue& v, u64* n) noexcept {
     return v.kind == JsonValueKind::string ? json_value_to_snowflake(v, n) : json_value_to_u64(v, n);
 }
 
-// The settings-proto PATCH body {"settings":"<base64>","required_data_version":N}:
-// seen bit 1 is settings (kept undecoded in encoded), bit 2 the version.
-struct SettingsPatchEnvelope {
-    Utf8View encoded;
-    u8 seen;
-};
-inline bool settings_patch_member(void* opaque, JsonString key, JsonValue value) noexcept {
-    auto& result = *static_cast<SettingsPatchEnvelope*>(opaque);
-    if (json_string_equals_ascii(key, utf8_literal("settings"))) {
-        JsonString encoded{};
-        if ((result.seen & 1) || !json_value_as_string(value, &encoded) || encoded.has_escapes)
-            return false;
-        result.seen |= 1;
-        result.encoded = encoded.encoded;
-        return true;
-    }
-    if (json_string_equals_ascii(key, utf8_literal("required_data_version"))) {
-        u64 version = 0;
-        if ((result.seen & 2) || !json_value_to_u64(value, &version) || version > ~u32{0})
-            return false;
-        result.seen |= 2;
-        return true;
-    }
-    return false;
-}
-// The member bits of a body that holds only those two members (0 when it holds anything else or is malformed)
-// and the undecoded settings.
-__declspec(noinline) inline u8 settings_patch_members(Utf8View json, Utf8View* encoded) noexcept {
-    u32 structurals[16];
-    const auto scan = json_scan_structurals_avx1(json, {structurals, 16});
-    SettingsPatchEnvelope parsed{};
-    if (!scan.ok() || !json_visit_root_object(json, {structurals, scan.count}, 2, settings_patch_member, &parsed).ok())
-        return 0;
-    *encoded = parsed.encoded;
-    return parsed.seen;
-}
-
 } // namespace maicord::protocol_detail

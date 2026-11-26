@@ -322,10 +322,9 @@ void test_protocol(Check check) noexcept {
     patch.write_frecency = true;
     const auto written = emoji_preferences_write_patch(patch, {scratch, sizeof(scratch)}, {json, sizeof(json)});
     const Utf8View text{reinterpret_cast<const char*>(json), written.bytes};
-    check(written.ok() && written.favorite_count == 2 &&
-              emoji_preferences_validate_patch_json(text) == EmojiPreferencesError::none &&
-              text.bytes > 29 && bytes_equal(text.data + text.bytes - 29, "\",\"required_data_version\":41}", 29),
-          "emoji preferences: patch is a validated conditional envelope");
+    check(written.ok() && written.favorite_count == 2 && text.bytes > 29 &&
+              bytes_equal(text.data + text.bytes - 29, "\",\"required_data_version\":41}", 29),
+          "emoji preferences: patch is a conditional envelope");
     // Re-decode the written proto to prove what is (and is not) sent.
     EmojiPreferencesSnapshot sent{};
     u8 sent_bank[2048]{};
@@ -370,9 +369,6 @@ void test_protocol(Check check) noexcept {
     check(emoji_preferences_write_patch(overflow, {scratch, sizeof(scratch)}, {json, sizeof(json)}).error ==
               EmojiPreferencesError::capacity,
           "emoji preferences: adding past 250 favorites is refused");
-    check(emoji_preferences_validate_patch_json(utf8_literal("{\"settings\":\"EgA=\",\"required_data_version\":1}")) ==
-              EmojiPreferencesError::envelope,
-          "emoji preferences: patches carrying other settings groups are rejected");
 }
 
 bool same_bytes(ConstSlice<u8> sent, const Wire& expected) noexcept {

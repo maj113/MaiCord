@@ -23,8 +23,7 @@ enum class GifFavoritesError : u8 {
     utf8,
     capacity,
     missing,
-    order_overflow,
-    envelope
+    order_overflow
 };
 // URLs stay as the original UTF-8 strings. URL validation/normalization and UI
 // identifiers are handled by the callers, not by the protobuf codec.
@@ -90,9 +89,6 @@ using GifFavoritesWriteResult = ByteResult<GifFavoritesError>;
 GifFavoritesWriteResult gif_favorites_write_patch(ConstSlice<u8> observed_group, u32 required_data_version,
                                                   const GifFavoriteMutation&, Slice<u8> proto_scratch,
                                                   Slice<u8> json_output) noexcept;
-// Accepts only the conditional envelope written above: one favoriteGifs group2,
-// no versions/frecency/other root writes.
-GifFavoritesError gif_favorites_validate_patch_json(Utf8View) noexcept;
 // FavoriteGIF key and src as the official client saves them. The key of a
 // Discord attachment URL (CDN or media proxy host, /attachments/ or
 // /ephemeral-attachments/) drops its ex/is/hm signature parameters. A .webp,

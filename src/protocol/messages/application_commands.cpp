@@ -1149,24 +1149,6 @@ u32 command_frecency_write_patch(ConstSlice<CommandFrecencyEntry> entries, u32 d
         return 0;
     return bytes;
 }
-
-bool command_frecency_patch_valid(Utf8View json) noexcept {
-    Utf8View encoded{};
-    if (!(settings_patch_members(json, &encoded) & 1))
-        return false;
-    const auto measured = base64_decode(encoded, {});
-    if ((!measured.ok() && measured.error != Base64Error::output_too_small) || !measured.bytes)
-        return false;
-    const ProtoSource w{{}, encoded, measured.bytes};
-    for (u32 p = 0; p < w.size;) {
-        u32 field = 0, type = 0, stop = 0;
-        if (!proto_tag(w, p, w.size, field, type) || field != kFrecencyField || type != 2 ||
-            !proto_length(w, p, w.size, stop))
-            return false;
-        p = stop;
-    }
-    return true;
-}
 namespace {
 constexpr u8 kPendingMagic[] = {'M', 'C', 'C', 'F'};
 constexpr u8 kPendingVersion = 1;

@@ -1,13 +1,8 @@
 #include "maicord/app/media/account_gif_favorites.hpp"
-#include "maicord/protocol/user/emoji_preferences.hpp"
-#include "maicord/protocol/messages/application_commands.hpp"
 #include "maicord/app/net/rest_client.hpp"
-#include "maicord/protocol/user/gif_favorites.hpp"
 namespace maicord {
-namespace {
-using PatchValidator = bool (*)(ConstSlice<u8>) noexcept;
-RestClientSubmitResult settings_proto(RestClient* rest, AccountGifFavoritesOperation operation,
-                                      ConstSlice<u8> patch, u64 request, PatchValidator valid) noexcept {
+RestClientSubmitResult account_frecency_settings(RestClient* rest, AccountGifFavoritesOperation operation,
+                                                 ConstSlice<u8> patch, u64 request) noexcept {
     const RestClientSubmitResult invalid{RestClientSubmitError::invalid_input};
     if (!rest || !request)
         return invalid;
@@ -16,12 +11,10 @@ RestClientSubmitResult settings_proto(RestClient* rest, AccountGifFavoritesOpera
             return invalid;
         return rest_client_cancel_result(rest, request);
     }
-    if (operation > AccountGifFavoritesOperation::update ||
-        (operation == AccountGifFavoritesOperation::fetch && patch.count) ||
-        (operation == AccountGifFavoritesOperation::update && !valid(patch)))
+    const bool update = operation == AccountGifFavoritesOperation::update;
+    if (operation > AccountGifFavoritesOperation::update || update != (patch.count != 0))
         return invalid;
     static constexpr char target[] = "/api/v9/users/@me/settings-proto/2";
-    const bool update = operation == AccountGifFavoritesOperation::update;
     return rest_client_submit_user_settings(
         rest,
         {{reinterpret_cast<const u8*>(target), sizeof(target) - 1},
@@ -32,30 +25,5 @@ RestClientSubmitResult settings_proto(RestClient* rest, AccountGifFavoritesOpera
          kRestClientDefaultTimeoutMs,
          update},
         kRestClientMaximumResponseBytes);
-}
-Utf8View text(const ConstSlice<u8>& patch) noexcept {
-    return {reinterpret_cast<const char*>(patch.data), patch.count};
-}
-} // namespace
-RestClientSubmitResult account_gif_favorites(RestClient* rest,
-                                             AccountGifFavoritesOperation operation,
-                                             ConstSlice<u8> patch, u64 request) noexcept {
-    return settings_proto(rest, operation, patch, request, [](ConstSlice<u8> value) noexcept {
-        return gif_favorites_validate_patch_json(text(value)) == GifFavoritesError::none;
-    });
-}
-RestClientSubmitResult account_emoji_preferences(RestClient* rest,
-                                                 AccountGifFavoritesOperation operation,
-                                                 ConstSlice<u8> patch, u64 request) noexcept {
-    return settings_proto(rest, operation, patch, request, [](ConstSlice<u8> value) noexcept {
-        return emoji_preferences_validate_patch_json(text(value)) == EmojiPreferencesError::none;
-    });
-}
-RestClientSubmitResult account_command_frecency(RestClient* rest,
-                                                AccountGifFavoritesOperation operation,
-                                                ConstSlice<u8> patch, u64 request) noexcept {
-    return settings_proto(rest, operation, patch, request, [](ConstSlice<u8> value) noexcept {
-        return command_frecency_patch_valid(text(value));
-    });
 }
 } // namespace maicord

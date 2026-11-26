@@ -1,7 +1,6 @@
 #include "maicord/protocol/user/gif_favorites.hpp"
 #include "maicord/core/ascii.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
-#include "../encoding/json_fields.hpp"
 #include "../encoding/proto_wire.hpp"
 #include "maicord/core/json_reader.hpp"
 #include "maicord/core/memory.hpp"
@@ -566,25 +565,6 @@ GifFavoritesWriteResult gif_favorites_write_patch(ConstSlice<u8> observed, u32 d
     proto_write_settings_patch({scratch.data, encoded.at}, data_version, output, true);
     return {json_bytes, E::none};
 }
-GifFavoritesError gif_favorites_validate_patch_json(Utf8View input) noexcept {
-    if (input.bytes > kGifFavoritesMaximumPatchBytes)
-        return E::input;
-    Utf8View encoded{};
-    if (settings_patch_members(input, &encoded) != 3)
-        return E::envelope;
-    ProtoSource w{};
-    E error{};
-    if (!encoded_wire(encoded, &w, &error))
-        return error;
-    u32 p = 0, f = 0, t = 0, stop = 0;
-    if (!proto_tag(w, p, w.size, f, t) || f != 2 || t != 2 || !proto_length(w, p, w.size, stop) || stop != w.size)
-        return E::envelope;
-    if (stop - p > kGifFavoritesMaximumGroupBytes)
-        return E::capacity;
-    GifFavoritesResult group{};
-    return favorites(w, p, stop, group);
-}
-
 namespace {
 // An absolute URL's host, path, query (without '?') and fragment (with '#').
 struct UrlParts {

@@ -664,7 +664,7 @@ RestClientSubmitResult account_module_application_command(void* instance, u64 ch
     }
     // 4/5: GET / PATCH the command frecency in settings-proto/2.
     if (operation >= 4)
-        return account_command_frecency(
+        return account_frecency_settings(
             rest, operation == 4 ? AccountGifFavoritesOperation::fetch : AccountGifFavoritesOperation::update,
             {reinterpret_cast<const u8*>(data.data), data.bytes}, request_id);
     if (operation <= 1)
@@ -1110,7 +1110,7 @@ RestClientSubmitResult account_module_media_catalog(void* instance, AccountMedia
 
 RestClientSubmitResult account_module_gif_favorites(void* instance, AccountGifFavoritesOperation operation,
                                                     ConstSlice<u8> patch_json, u64 request_id) noexcept {
-    return account_gif_favorites(module_rest(instance), operation, patch_json, request_id);
+    return account_frecency_settings(module_rest(instance), operation, patch_json, request_id);
 }
 
 RestClientSubmitResult account_module_channel_overview(void* instance, ChannelOverviewOperation operation,
@@ -1126,7 +1126,7 @@ RestClientSubmitResult account_module_bulk_message_ack(void* instance, const Bul
 
 RestClientSubmitResult account_module_emoji_preferences(void* instance, AccountGifFavoritesOperation operation,
                                                         ConstSlice<u8> patch_json, u64 request_id) noexcept {
-    return account_emoji_preferences(module_rest(instance), operation, patch_json, request_id);
+    return account_frecency_settings(module_rest(instance), operation, patch_json, request_id);
 }
 
 bool account_module_voice_user_audio(void* instance, u64 user_id, u32 gain_percent, bool muted) noexcept {

@@ -151,8 +151,6 @@ void command_frecency_track(Slice<CommandFrecencyEntry> entries, u32* count, con
 // application_command_frecency. Zero on capacity failure.
 u32 command_frecency_write_patch(ConstSlice<CommandFrecencyEntry> entries, u32 data_version, Slice<u8> scratch,
                                  Slice<u8> json) noexcept;
-// Accepts only such a body (root field 7 alone).
-bool command_frecency_patch_valid(Utf8View json) noexcept;
 // Uses not yet saved, kept on disk so a restart
 // replays them over the next fetched copy. A record: "MCCF", version 1, the
 // count, each use (unix ms u64 LE, key length, key), and a 32-bit hash.
