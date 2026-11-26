@@ -705,6 +705,13 @@ void test_composer_autocomplete() noexcept {
                           whisky_insertion),
            "emoji_autocomplete_weighs_a_frequent_custom_substring_match_by_its_frecency");
 
+    // Suggestions find the official client's names (its alias thumbup, shown as the primary name thumbsup), not the
+    // names of other alias sets (gemoji's basketball_man).
+    const Utf8View thumbs_up[] = {utf8_literal("thumbsup")};
+    expect(build(utf8_literal(":thumbup"), nullptr) && emoji_suggestions_lead(autocomplete, thumbs_up, 1) &&
+               build(utf8_literal(":basketball_man"), nullptr) && autocomplete.count == 0,
+           "emoji_autocomplete_finds_only_names_the_official_client_knows");
+
     // Skin tones: base emoji only; a toned key is its own entry and does not
     // weigh the base, which the official client scores by its own name.
     const ReactionPreferenceRemoteUsage toned_used[] = {message_use(utf8_literal("thumbsup_tone3"), 5, now_ms)};

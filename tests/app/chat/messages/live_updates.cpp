@@ -68,6 +68,12 @@ void test_message_live_updates(void (*check)(bool, const char*) noexcept) noexce
                          utf8_literal("\342\235\244\357\270\217 :heart: :heart: :unknownemoji:")) &&
               (styles[0] & text_style_bold),
           "live_emoji_aliases_respect_markdown_code_escape_and_unknown");
+    // The official client's aliases and the primary names convert; names of other alias sets stay text.
+    parsed = parse(utf8_literal(":sweden: :ad: :thumbup: :pouting_face: "
+                                ":hand_with_index_and_middle_fingers_crossed_tone2:"));
+    check(parsed.ok() && utf8_equal(parsed.text, utf8_literal(":sweden: :ad: \360\237\221\215 \360\237\230\241 "
+                                                              "\360\237\244\236\360\237\217\274")),
+          "live_emoji_names_follow_the_official_client");
     parsed = parse(utf8_literal(":v:"));
     check(parsed.ok() && parsed.text.bytes == 6 && (styles[0] & text_style_jumbo_emoji),
           "live_emoji_alias_expansion_and_jumbo");
