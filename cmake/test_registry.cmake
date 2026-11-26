@@ -2328,7 +2328,7 @@ maicord_font_test(MaiCordArabicMarksTests maicord_arabic_marks_tests_entry text/
     TEST maicord_native_arabic_marks)
 maicord_test(MaiCordBidiTests ENTRY maicord_bidi_tests_entry SOURCES tests/text/unicode/bidi_test.cpp
     LIBS maicord_core maicord_unicode kernel32
-    BUNDLE MaiCordTextUnitTests STANDALONE TEST maicord_native_bidi)
+    BUNDLE MaiCordTextUnitTests TEST maicord_native_bidi)
 # The TZif reader and POSIX rules (pure; the same test runs in the Linux suite) against zic's output and Python's zoneinfo.
 maicord_test(MaiCordTzifTests ENTRY maicord_tzif_entry
     SOURCES tests/platform/time/tzif_test.cpp
@@ -2433,19 +2433,19 @@ maicord_test(MaiCordTextPointerSelectionTests ENTRY maicord_text_pointer_selecti
     BUNDLE MaiCordUiUnitTests TIMEOUT 10 TEST maicord_text_pointer_selection)
 maicord_test(MaiCordLineBreakTests ENTRY maicord_line_break_entry SOURCES tests/text/unicode/line_break_test.cpp
     LIBS maicord_core maicord_unicode kernel32
-    BUNDLE MaiCordTextUnitTests STANDALONE TEST maicord_native_line_break)
-maicord_font_test(MaiCordLayoutTableTests maicord_layout_tables_entry text/opentype/layout_tables_test STANDALONE
+    BUNDLE MaiCordTextUnitTests TEST maicord_native_line_break)
+maicord_font_test(MaiCordLayoutTableTests maicord_layout_tables_entry text/opentype/layout_tables_test
     TEST maicord_native_layout_tables)
-maicord_font_test(MaiCordGdefTests maicord_gdef_tests_entry text/opentype/gdef_test STANDALONE TEST maicord_native_gdef)
-maicord_font_test(MaiCordLayoutDirectoryTests maicord_layout_directory_entry text/opentype/layout_directory_test STANDALONE
+maicord_font_test(MaiCordGdefTests maicord_gdef_tests_entry text/opentype/gdef_test TEST maicord_native_gdef)
+maicord_font_test(MaiCordLayoutDirectoryTests maicord_layout_directory_entry text/opentype/layout_directory_test
     TEST maicord_native_layout_directory)
-maicord_font_test(MaiCordGsubTests maicord_gsub_tests_entry text/opentype/gsub_test STANDALONE TEST maicord_native_gsub)
-maicord_font_test(MaiCordContextTests maicord_context_tests_entry text/opentype/context_test STANDALONE TEST maicord_native_context)
-maicord_font_test(MaiCordGlyphBufferTests maicord_glyph_buffer_entry text/opentype/glyph_buffer_test STANDALONE)
-maicord_font_test(MaiCordGsubExecuteTests maicord_gsub_execute_entry text/opentype/gsub_execute_test STANDALONE)
-maicord_font_test(MaiCordClustersTests maicord_clusters_entry text/shaping/clusters_test STANDALONE)
+maicord_font_test(MaiCordGsubTests maicord_gsub_tests_entry text/opentype/gsub_test TEST maicord_native_gsub)
+maicord_font_test(MaiCordContextTests maicord_context_tests_entry text/opentype/context_test TEST maicord_native_context)
+maicord_font_test(MaiCordGlyphBufferTests maicord_glyph_buffer_entry text/opentype/glyph_buffer_test)
+maicord_font_test(MaiCordGsubExecuteTests maicord_gsub_execute_entry text/opentype/gsub_execute_test)
+maicord_font_test(MaiCordClustersTests maicord_clusters_entry text/shaping/clusters_test)
 maicord_font_test(MaiCordComponentShapingTests maicord_component_shaping_entry text/opentype/component_shaping_test UNICODE
-    STANDALONE TEST maicord_native_component_shaping)
+    TEST maicord_native_component_shaping)
 maicord_font_test(MaiCordSyllabicShapeTests maicord_syllabic_shape_entry text/scripts/syllabic_shape_test UNICODE TIMEOUT 5
     LABELS native-text-syllabic TEST maicord_native_syllabic_shape)
 maicord_add_tests(MaiCordSyllabicShapeTests ONLY WINDOWS TIMEOUT 5 LABELS native-text-syllabic
@@ -2517,7 +2517,7 @@ maicord_test(MaiCordEmojiPresentationTests ONLY WINDOWS ENTRY maicord_emoji_pres
 maicord_font_test(MaiCordEmojiLineTests maicord_emoji_line_entry text/scripts/emoji_line_test TEST maicord_native_emoji_lines)
 maicord_font_test(MaiCordEmojiParagraphTests maicord_emoji_paragraph_entry text/scripts/emoji_paragraph_test
     TEST maicord_native_emoji_paragraphs)
-maicord_font_test(MaiCordScriptTests maicord_script_tests_entry text/unicode/script_test UNICODE STANDALONE
+maicord_font_test(MaiCordScriptTests maicord_script_tests_entry text/unicode/script_test UNICODE
     TEST maicord_native_scripts)
 maicord_test(MaiCordZstdStreamTests ENTRY maicord_zstd_stream_entry SOURCES tests/media/compression/zstd_stream.cpp
     BUNDLE MaiCordCoreUnitTests TEST maicord_zstd_stream)
@@ -2937,31 +2937,31 @@ maicord_add_tests(MaiCordNativeAppLineTests
     TEST maicord_native_style_cluster_parity ${maicord_bundled_fonts} --style-clusters
     TEST maicord_native_style_continuity_pixelify --continuity-profile
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Pixelify.ttf" 400)
-maicord_font_test(MaiCordCursiveDeferredTests maicord_cursive_deferred_entry text/opentype/cursive_deferred_test STANDALONE
+maicord_font_test(MaiCordCursiveDeferredTests maicord_cursive_deferred_entry text/opentype/cursive_deferred_test
     TEST maicord_native_cursive_deferred)
-maicord_font_test(MaiCordLookupPlanTests maicord_lookup_plan_entry text/opentype/lookup_plan_test STANDALONE
+maicord_font_test(MaiCordLookupPlanTests maicord_lookup_plan_entry text/opentype/lookup_plan_test
     TEST maicord_native_lookup_plan)
 maicord_font_test(MaiCordNominalParticipationTests maicord_nominal_participation_entry text/opentype/nominal_participation_test
-    STANDALONE TEST maicord_native_nominal_participation)
-maicord_font_test(MaiCordNominalSourcesTests maicord_nominal_sources_entry text/opentype/nominal_sources_test STANDALONE
+    TEST maicord_native_nominal_participation)
+maicord_font_test(MaiCordNominalSourcesTests maicord_nominal_sources_entry text/opentype/nominal_sources_test
     TEST maicord_native_nominal_sources)
-maicord_font_test(MaiCordNominalVariationsTests maicord_nominal_variations_entry text/opentype/nominal_variations_test STANDALONE
+maicord_font_test(MaiCordNominalVariationsTests maicord_nominal_variations_entry text/opentype/nominal_variations_test
     TEST maicord_native_nominal_variations)
-maicord_font_test(MaiCordMetricVariationsTests maicord_metric_variations_entry text/opentype/metric_variations_test STANDALONE
+maicord_font_test(MaiCordMetricVariationsTests maicord_metric_variations_entry text/opentype/metric_variations_test
     TEST maicord_native_metric_variations)
-maicord_font_test(MaiCordGvarOutlineTests maicord_gvar_outline_entry text/opentype/gvar_outline_test STANDALONE
+maicord_font_test(MaiCordGvarOutlineTests maicord_gvar_outline_entry text/opentype/gvar_outline_test
     TEST maicord_native_gvar_outlines)
-maicord_font_test(MaiCordTtInterpreterTests maicord_tt_interpreter_entry text/opentype/tt_interpreter_test STANDALONE)
+maicord_font_test(MaiCordTtInterpreterTests maicord_tt_interpreter_entry text/opentype/tt_interpreter_test)
 maicord_font_test(MaiCordTtOrientationTests maicord_tt_orientation_entry text/opentype/tt_orientation_test
     TEST maicord_native_tt_orientation)
 maicord_add_tests(MaiCordTtInterpreterTests TEST maicord_native_tt_interpreter)
-maicord_font_test(MaiCordTtOutlineTests maicord_tt_outline_entry text/opentype/tt_outline_test STANDALONE
+maicord_font_test(MaiCordTtOutlineTests maicord_tt_outline_entry text/opentype/tt_outline_test
     TEST maicord_native_tt_bold bold
     TEST maicord_native_tt_bold_oblique bold-oblique
     TEST maicord_native_tt_outlines normal
     TEST maicord_native_tt_oblique oblique
     TEST maicord_native_tt_positioning position)
-maicord_font_test(MaiCordFontInstanceTests maicord_font_store_entry text/fonts/store_test STANDALONE TIMEOUT 5
+maicord_font_test(MaiCordFontInstanceTests maicord_font_store_entry text/fonts/store_test TIMEOUT 5
     LABELS native-text-font-instance TEST maicord_native_font_instances)
 # The font store, catalog check and handle stamp over real files, through the files seam.
 maicord_test(MaiCordFontStoreFilesTests ENTRY maicord_font_store_files_entry SOURCES
@@ -3041,11 +3041,11 @@ if(MAICORD_LINUX)
             XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-profile/maicord_native_text_catalog_desktop_font/config
         TEST maicord_native_text_catalog_desktop_font --desktop-font)
 endif()
-maicord_font_test(MaiCordGposTests maicord_gpos_tests_entry text/opentype/gpos_test STANDALONE)
+maicord_font_test(MaiCordGposTests maicord_gpos_tests_entry text/opentype/gpos_test)
 # Basic, mark, cursive and ligature placement corpora in one run.
-maicord_font_test(MaiCordGposExecuteTests maicord_gpos_execute_tests_entry text/opentype/gpos_execute_test STANDALONE TIMEOUT 5
+maicord_font_test(MaiCordGposExecuteTests maicord_gpos_execute_tests_entry text/opentype/gpos_execute_test TIMEOUT 5
     LABELS native-text-gpos-marks TEST maicord_native_gpos_execute)
-maicord_font_test(MaiCordGposAttachmentTests maicord_gpos_attachment_tests_entry text/opentype/gpos_attachment_test STANDALONE
+maicord_font_test(MaiCordGposAttachmentTests maicord_gpos_attachment_tests_entry text/opentype/gpos_attachment_test
     TEST maicord_native_gpos_attachments)
 maicord_add_tests(MaiCordGposTests TEST maicord_native_gpos)
 maicord_add_tests(MaiCordClustersTests TEST maicord_native_clusters)
@@ -3056,11 +3056,11 @@ maicord_test(MaiCordFontTests ENTRY maicord_font_tests_entry
         tests/text/opentype/truetype_outline_test.cpp tests/text/opentype/cff_outline_test.cpp tests/text/opentype/color_font_test.cpp
         tests/text/opentype/variation_store_test.cpp tests/text/fonts/axes_test.cpp
     LIBS maicord_core maicord_font kernel32
-    BUNDLE MaiCordTextUnitTests STANDALONE TEST maicord_native_font)
+    BUNDLE MaiCordTextUnitTests TEST maicord_native_font)
 maicord_test(MaiCordColrProgramTests ONLY WINDOWS ENTRY maicord_colr_program_tests_entry
     SOURCES tests/render/effects/colr_program_test.cpp tests/render/effects/colr_source_test.cpp
     LIBS maicord_core maicord_font maicord_paint_program kernel32
-    BUNDLE MaiCordTextUnitTests STANDALONE TEST maicord_colr_program)
+    BUNDLE MaiCordTextUnitTests TEST maicord_colr_program)
 # The Lottie geometry engine on a fixed list of shapes, combinations and strokes, against what Direct2D answered for
 # them (tests/render/effects/golden/lottie_geometry.bin), and on cases with exact answers.
 maicord_test(MaiCordLottieGeometryTests ENTRY maicord_lottie_geometry_entry

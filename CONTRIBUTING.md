@@ -158,7 +158,7 @@ maicord_test(MaiCordFooTests ENTRY maicord_foo_tests_entry
 - Small tests share an executable with `BUNDLE <name>`, which needs no `LIBS`: `maicord_test_bundle()` at the top of
   `test_registry.cmake` declares the executable's libraries and include directories (add what a new member needs there). Each
   case runs its own entry symbol (`MAICORD_TEST_ENTRY`), so a bundled test must not define symbols another member or library
-  defines. `STANDALONE` also builds the test's own executable on Windows, for the offline tools that run it directly.
+  defines.
 - Application and UI fixtures that need no Win32 window run on Linux over the headless window
   (`maicord_linux_app_test_libs`); `tests/support/win32_test_compat.hpp` supplies the few Win32 file, console and process
   calls shared tests make, for tests only.

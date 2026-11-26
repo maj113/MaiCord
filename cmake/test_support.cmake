@@ -66,13 +66,12 @@ function(maicord_test_start variable)
 endfunction()
 
 # maicord_test(<target> [ONLY WINDOWS|LINUX] <maicord_program arguments>... [WINDOWS|LINUX|BOTH <argument>...]...
-#              [BUNDLE <bundle>] [STANDALONE] [USES_CLIENT <target>...] [<test properties>] [TEST <name> [<argument>...]]...)
+#              [BUNDLE <bundle>] [USES_CLIENT <target>...] [<test properties>] [TEST <name> [<argument>...]]...)
 # A test executable or fixture (see maicord_program) and the CTest cases that run it, on both systems unless ONLY names
 # one; WINDOWS and LINUX mark the program arguments of one system (maicord_test_select). USES_CLIENT, the test
 # properties and the TEST rows come last; they are passed to maicord_test_uses_client() and maicord_add_tests(). BUNDLE
 # links the sources into the shared executable <bundle> instead (declared with maicord_test_bundle, which also lists
-# its libraries); <target> then only names the test, unless STANDALONE also builds it on its own on Windows for the
-# tools that run it directly.
+# its libraries); <target> then only names the test.
 function(maicord_test target)
     list(FIND ARGN TEST first)
     foreach(keyword IN ITEMS TIMEOUT COST LABELS RESOURCE_LOCK ENVIRONMENT ENVIRONMENT_MODIFICATION WORKING_DIRECTORY
@@ -97,7 +96,6 @@ function(maicord_test target)
     set(bundle)
     set(part program)
     set(bundle_name FALSE)
-    set(standalone FALSE)
     foreach(word IN LISTS words)
         if(bundle_name)
             set(bundle "${word}")
@@ -106,25 +104,22 @@ function(maicord_test target)
             set(part client)
         elseif(part STREQUAL "program" AND word STREQUAL "BUNDLE")
             set(bundle_name TRUE)
-        elseif(part STREQUAL "program" AND word STREQUAL "STANDALONE")
-            set(standalone TRUE)
         else()
             list(APPEND ${part} "${word}")
         endif()
     endforeach()
     if(bundle)
         maicord_test_bundle_member(${bundle} ${target} ${program})
-    endif()
-    maicord_test_start(program)
-    if(MAICORD_LINUX)
-        if(NOT bundle)
-            # The shared tests make a few Win32 file and console calls (tests/support/win32_test_compat.hpp) and #embed their
-            # fixtures.
+    else()
+        maicord_test_start(program)
+        if(MAICORD_LINUX)
+            # The shared tests make a few Win32 file and console calls (tests/support/win32_test_compat.hpp) and #embed
+            # their fixtures.
             maicord_program(${target} ${program}
                 OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp" -Wno-c23-extensions)
+        else()
+            maicord_program(${target} ${program})
         endif()
-    elseif(NOT bundle OR standalone)
-        maicord_program(${target} ${program})
     endif()
     if(client)
         maicord_test_uses_client(${target} ${client})
