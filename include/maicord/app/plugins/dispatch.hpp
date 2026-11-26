@@ -76,13 +76,6 @@ struct PluginDraftResult {
 // subscribes or the text exceeds what the ABI can carry. Allocates nothing.
 PluginDraftResult plugin_dispatch_draft(PluginHook hook, const PluginDraft& draft) noexcept;
 
-// Memory committed since process start; for tests.
-struct PluginDispatchStats {
-    // Times the dispatcher committed memory (when the first plugin subscribes).
-    u32 allocations;
-};
-const PluginDispatchStats& plugin_dispatch_stats() noexcept;
-
 // The result of an operation a plugin started (an HTTP request, a modal, a banner), delivered to its
 // completion hook. Pointers in it are read during the call only.
 enum class PluginCompletionKind : u8 { none, http, modal, banner };

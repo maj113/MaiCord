@@ -30,7 +30,6 @@ struct List {
 List g_lists[static_cast<u32>(PluginHook::count)];
 u8* g_buffers;
 u32 g_subscribed_plugins;
-PluginDispatchStats g_stats;
 
 void remove_from(List& list, const PluginBinding* binding) noexcept {
     u32 kept = 0;
@@ -52,7 +51,6 @@ bool plugin_dispatch_add(PluginBinding* binding) noexcept {
     if (!g_buffers) {
         g_buffers = static_cast<u8*>(commit_pages(3 * kBufferBytes));
         if (!g_buffers) return false;
-        ++g_stats.allocations;
     }
     ++g_subscribed_plugins;
     for (u32 i = 0; i < descriptor.hook_count; ++i) {
@@ -124,10 +122,6 @@ PluginDraftResult plugin_dispatch_draft(PluginHook hook, const PluginDraft& draf
         result.text = current;
     }
     return result;
-}
-
-const PluginDispatchStats& plugin_dispatch_stats() noexcept {
-    return g_stats;
 }
 
 ConstSlice<PluginSubscriber> plugin_dispatch_subscribers(PluginHook hook) noexcept {

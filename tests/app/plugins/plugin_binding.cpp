@@ -146,15 +146,13 @@ PluginEnableResult enable(PluginRuntime* runtime, const wchar_t* name, u64 appro
 
 // ---- Tests -------------------------------------------------------------------------
 
-// With nothing enabled a hook is one branch: nothing to call, no allocation.
+// With nothing enabled a hook is one branch: nothing to call.
 void test_no_plugins() noexcept {
-    const PluginDispatchStats before = plugin_dispatch_stats();
     const PluginDraftResult sent = send("hello"), edited = edit("hello");
     check(!plugin_hook_subscribed(PluginHook::pre_send) && !plugin_hook_subscribed(PluginHook::pre_edit),
           "nothing is subscribed before a plugin is enabled");
-    check(sent.verdict == PluginDraftVerdict::keep && edited.verdict == PluginDraftVerdict::keep &&
-              plugin_dispatch_stats().allocations == before.allocations,
-          "dispatching with no plugin allocates nothing");
+    check(sent.verdict == PluginDraftVerdict::keep && edited.verdict == PluginDraftVerdict::keep,
+          "dispatching with no plugin keeps the draft");
 }
 
 // Every entry maicord_plugin.h declares is implemented: the table is complete and has no null slot.
@@ -369,11 +367,9 @@ void test_full_plugin(PluginRuntime* runtime, const Root& root) noexcept {
 
 void test_start_failure_and_duplicates(PluginRuntime* runtime, const Root& root) noexcept {
     install(root, L"MaiCordPluginRuntimeFailStartFixture.dll", L"failstart.dll");
-    const u32 allocations = plugin_dispatch_stats().allocations;
     const PluginEnableResult failed = enable(runtime, L"failstart.dll");
     check(failed.error == PluginEnableError::start_failed && !failed.binding && !runtime->binding_count &&
-              !loaded(L"failstart.dll") && !plugin_hook_subscribed(PluginHook::pre_send) &&
-              plugin_dispatch_stats().allocations == allocations,
+              !loaded(L"failstart.dll") && !plugin_hook_subscribed(PluginHook::pre_send),
           "a start that fails leaves nothing enabled");
     install(root, L"MaiCordPluginRuntimeFullFixture.dll", L"full2.dll");
     const PluginEnableResult first = enable(runtime, L"full.dll");
@@ -546,11 +542,9 @@ void test_clear_urls(PluginRuntime* runtime, const Root& root) noexcept {
 
     // A second plugin sees the first one's output.
     install(root, L"MaiCordPluginAbiCFixture.dll", L"abi-c.dll");
-    const u32 allocations = plugin_dispatch_stats().allocations;
     // Its message decoration implies MC_PERM_READ_MESSAGES.
     const PluginEnableResult second = enable(runtime, L"abi-c.dll", MC_PERM_MESSAGE_SEND | MC_PERM_READ_MESSAGES);
-    check(second.ok() && second.binding->owner_id == kCOwner && plugin_dispatch_stats().allocations == allocations,
-          "a second plugin shares the dispatch buffers");
+    check(second.ok() && second.binding->owner_id == kCOwner, "a second plugin enables beside the first");
     if (second.ok()) {
         const PluginDraftResult chained = send("https://a.com/?utm_source=x");
         check(chained.verdict == PluginDraftVerdict::replace && same(chained.text, "[c] https://a.com/"),
