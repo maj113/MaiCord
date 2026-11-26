@@ -74,21 +74,6 @@ __forceinline GpuDevice* gpu_context_device(GpuContext* context) {
     return device;
 }
 
-__forceinline GpuStatus gpu_format_check(GpuDevice* device, GpuFormat format, u8 bind) {
-    UINT support;
-    const HRESULT result = device->CheckFormatSupport(gpu_d3d11::dxgi_format(format), &support);
-    UINT required = D3D11_FORMAT_SUPPORT_TEXTURE2D;
-    if (bind & gpu_bind_srv)
-        required |= D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
-    if (bind & gpu_bind_rtv)
-        required |= D3D11_FORMAT_SUPPORT_RENDER_TARGET;
-    if (bind & gpu_bind_uav)
-        required |= D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
-    if (FAILED(result) || (support & required) != required)
-        return FAILED(result) ? result : kGpuUnsupported;
-    return S_OK;
-}
-
 // ---- Resources -------------------------------------------------------------------------------------------
 
 // A texture view covers the whole texture in the texture's own format.

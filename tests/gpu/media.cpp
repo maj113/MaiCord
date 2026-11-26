@@ -105,8 +105,6 @@ void run() noexcept {
     }
     test_write_text("device: ");
     test_write_line(gpu_device_description(device));
-    check(gpu_ok(gpu_format_check(device, GpuFormat::rgba8, gpu_bind_srv | gpu_bind_rtv | gpu_bind_uav)),
-          "an RGBA8 atlas can be sampled, rendered to and written by compute");
     check(gpu_caps(device).max_compute_invocations >= 64, "the compute group fits an 8 x 8 tile");
     check(gpu_caps(device).max_compute_storage_buffers >= 3, "a decode dispatch binds its storage buffers");
 

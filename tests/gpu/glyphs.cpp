@@ -85,9 +85,6 @@ void run() noexcept {
     }
     test_write_text("device: ");
     test_write_line(gpu_device_description(device));
-    // Coverage is written by compute, so a device where the atlas cannot be a storage image has no glyph path.
-    check(gpu_ok(gpu_format_check(device, GpuFormat::r8, gpu_bind_srv | gpu_bind_uav)),
-          "an R8 atlas can be a sampled storage image");
     check(gpu_caps(device).max_compute_invocations >= 64, "the compute group fits an 8 x 8 tile");
 
     // The atlas is a paged surface of 4 pages (the glyph shaders' t0): the rasters write page 1, which is copied to

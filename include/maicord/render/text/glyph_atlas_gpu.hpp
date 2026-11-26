@@ -33,7 +33,6 @@ static_assert(sizeof(GlyphAtlasGpu)==88);
 enum class GlyphAtlasGpuError : u8 {
     none,
     invalid_input,
-    unsupported_format,
     command_capacity,
     create_resource,
     upload,

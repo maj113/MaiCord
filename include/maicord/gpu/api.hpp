@@ -164,9 +164,6 @@ bool gpu_device_prestarted(const GpuDevice* device);
 GpuContext1* gpu_context_1(GpuContext* context);
 // The device a context belongs to, not counted.
 MAICORD_GPU_INLINE GpuDevice* gpu_context_device(GpuContext* context);
-// Whether textures of `format` support every use in the GpuBind bits `bind` (shader sampling, render target,
-// unordered access). kGpuOk when they do, kGpuUnsupported when not, the driver's error otherwise.
-MAICORD_GPU_INLINE GpuStatus gpu_format_check(GpuDevice* device, GpuFormat format, u8 bind);
 
 // ---- Resources -------------------------------------------------------------------------------------------
 

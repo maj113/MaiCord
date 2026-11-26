@@ -66,9 +66,7 @@ GlyphAtlasGpuResult start(GlyphAtlasGpu* gpu, GpuDevice* device, u16 width, u16 
     gpu->width = width;
     gpu->height = height;
     gpu->command_capacity = static_cast<u16>(command_capacity);
-    const GpuStatus result = gpu_format_check(device, GpuFormat::r8, static_cast<u8>(gpu_bind_srv | gpu_bind_uav));
-    return gpu_ok(result) ? gpu_error(GlyphAtlasGpuError::none)
-                          : gpu_error(GlyphAtlasGpuError::unsupported_format, result);
+    return gpu_error(GlyphAtlasGpuError::none);
 }
 
 } // namespace

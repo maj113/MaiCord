@@ -204,14 +204,6 @@ GpuStatus gpu_texture_create(GpuDevice* device, const GpuTextureDesc& desc, cons
     return kGpuOk;
 }
 
-GpuStatus gpu_format_check(GpuDevice* device, GpuFormat format, u8 bind) {
-    if (format == GpuFormat::bgra8 && (bind & (gpu_bind_rtv | gpu_bind_uav)))
-        return kGpuUnsupported;
-    FormatInfo info{};
-    bool wide = false;
-    return texture_format(*device, format, bind, &info, &wide) ? kGpuOk : kGpuUnsupported;
-}
-
 // The views take a resource just made with the matching bind (and, for buffers, the raw or typed layout the view
 // names): every caller makes the view right after the resource, so only the slab can refuse.
 GpuStatus gpu_srv_create(GpuDevice* device, GpuTexture* texture, const GpuViewDesc&, GpuSrv** view) {
@@ -438,9 +430,6 @@ GpuStatus gpu_paged_texture_create(GpuDevice* device, const GpuPagedTextureDesc&
         desc.page_rows > device->caps.max_texture_size || desc.pages == 0 ||
         desc.pages > kGpuPagedTextureMaximumPages || (desc.bind & gpu_bind_rtv))
         return kGpuInvalidArgument;
-    const GpuStatus supported = gpu_format_check(device, desc.format, desc.bind);
-    if (!gpu_ok(supported))
-        return supported;
     auto* paged = static_cast<GpuPagedTexture*>(heap_allocate(sizeof(GpuPagedTexture), true));
     if (!paged)
         return kGpuOutOfMemory;
