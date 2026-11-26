@@ -1,12 +1,20 @@
 // The parts of the Go Live encoder that are the same on both systems, included inside namespace maicord by
 // src/platform/encode/gpu_stream_encoder.cpp (Windows) and src/platform/encode/linux/gpu_stream_encoder.cpp after their
-// GpuStreamEncoder. Each defines now_us, and feed, which hands the pending picture on (into the transform when it asked
+// GpuStreamEncoder. Each defines feed after it, which hands the pending picture on (into the transform when it asked
 // for input on Windows; by waking the encoder thread on Linux).
 
 namespace {
 
 // How long the capture must have sent nothing before a keyframe request encodes its newest picture again.
 constexpr u64 kStillUs = 100'000;
+
+// The rate pictures are timed at: max_fps, or 60 without a cap.
+inline u32 fps_of(const GpuStreamEncoderSettings& s) noexcept {
+    return s.max_fps ? s.max_fps : 60;
+}
+
+// Under the lock: hands the pending picture on.
+void feed(GpuStreamEncoder* e) noexcept;
 
 // Under the lock: a converted picture becomes the newest and the pending one (the newest pending wins; one replaced
 // while the encoder holds was never meant to be encoded).
@@ -29,9 +37,8 @@ void repeat_newest(GpuStreamEncoder* e) noexcept {
     if (!e->keyframe_requested || e->pending != kNone || e->newest == kNone || e->ended ||
         e->slots[e->newest].in_flight)
         return;
-    const u32 fps = e->options.settings.max_fps ? e->options.settings.max_fps : 60;
-    const u64 interval = 1'000'000u / fps;
-    const u64 now = now_us();
+    const u64 interval = 1'000'000u / fps_of(e->options.settings);
+    const u64 now = clock_now_microseconds();
     if (now >= e->last_accepted_us + (interval > kStillUs ? interval : kStillUs))
         enqueue(e, e->newest, now);
 }
@@ -69,7 +76,7 @@ void gpu_stream_encoder_hold(GpuStreamEncoder* e, bool hold) noexcept {
         // stamped now, as a still capture's keyframe is.
         if (!hold) {
             e->keyframe_requested = true;
-            if (e->pending != kNone && now_us() < e->slots[e->pending].timestamp_us + kStillUs) {
+            if (e->pending != kNone && clock_now_microseconds() < e->slots[e->pending].timestamp_us + kStillUs) {
                 feed(e);
             } else {
                 e->pending = kNone;

@@ -388,11 +388,9 @@ struct GpuStreamEncoder {
     u32 parameter_bytes;
 };
 
-namespace {
+#include "gpu_stream_encoder_shared.inc"
 
-u64 now_us() noexcept {
-    return clock_now_microseconds();
-}
+namespace {
 
 // Under the lock: the pending picture into the transform when it asked for input (never while held).
 void feed(GpuStreamEncoder* e) noexcept {
@@ -410,20 +408,13 @@ void feed(GpuStreamEncoder* e) noexcept {
     if (e->keyframe_requested && SUCCEEDED(set_value(t.codec_api, kForceKeyframe, 1)))
         e->keyframe_requested = false;
     slot.sample->SetSampleTime(static_cast<LONGLONG>(slot.timestamp_us * 10));
-    const u32 fps = e->options.settings.max_fps ? e->options.settings.max_fps : 60;
-    slot.sample->SetSampleDuration(static_cast<LONGLONG>(10'000'000 / fps));
+    slot.sample->SetSampleDuration(static_cast<LONGLONG>(10'000'000 / fps_of(e->options.settings)));
     if (SUCCEEDED(t.transform->ProcessInput(t.input_id, slot.sample, 0))) {
         --e->need_input;
         slot.in_flight = true;
         slot.submitted_us = slot.timestamp_us;
     }
 }
-
-} // namespace
-
-#include "gpu_stream_encoder_shared.inc"
-
-namespace {
 
 void slot_release(Slot* slot) noexcept {
     com_release(slot->sample);

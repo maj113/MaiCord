@@ -184,25 +184,13 @@ struct GpuStreamEncoder {
     u32 parameter_bytes;
 };
 
-namespace {
-
-inline u64 now_us() noexcept {
-    return clock_now_microseconds();
-}
-
-// Under the lock: wakes the encoder thread for the pending picture.
-inline void feed(GpuStreamEncoder* e) noexcept {
-    event_set(e->wake);
-}
-
-} // namespace
-
 #include "../gpu_stream_encoder_shared.inc"
 
 namespace {
 
-inline u32 fps_of(const GpuStreamEncoderSettings& s) noexcept {
-    return s.max_fps ? s.max_fps : 60;
+// Under the lock: wakes the encoder thread for the pending picture.
+void feed(GpuStreamEncoder* e) noexcept {
+    event_set(e->wake);
 }
 
 // The matrix of the converted pictures: AV1 signals BT.709 in its sequence header. H.264 and H.265 streams carry no

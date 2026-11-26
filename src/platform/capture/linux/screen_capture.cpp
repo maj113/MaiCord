@@ -55,20 +55,16 @@ struct Runtime {
     u64 link_deadline_ms;
 };
 
-u64 now_ms() noexcept {
-    return clock_monotonic_milliseconds();
-}
-
 // Serves the connection until `*done`, the stop event, `also`, the connection's end or `abandon`; true for `*done`.
 bool serve_until(Runtime& r, const volatile bool* done, Waitable also = nullptr,
                  bool (*abandon)(const Runtime&) noexcept = nullptr) noexcept {
     while (!*done) {
         Waitable waitables[]{r.stop, connection_waitable(r.connection), also};
-        const u32 timeout = minimum(connection_wait_ms(r.connection, now_ms()), 250u);
+        const u32 timeout = minimum(connection_wait_ms(r.connection, clock_monotonic_milliseconds()), 250u);
         const u32 waited = wait_any(waitables, also ? 3u : 2u, timeout);
         if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED || waited == WAIT_OBJECT_0 + 2)
             return false;
-        connection_process(r.connection, now_ms(), waited == WAIT_OBJECT_0 + 1);
+        connection_process(r.connection, clock_monotonic_milliseconds(), waited == WAIT_OBJECT_0 + 1);
         if (!connection_alive(r.connection) || (abandon && abandon(r)))
             return false;
     }
@@ -243,9 +239,10 @@ CaptureEnd run(Runtime& r) noexcept {
     r.consumer = pipewire::consumer_open(fd, r.node, cursor, r.options.max_fps, r.sink, r.stream_ended);
     if (!r.consumer)
         return CaptureEnd::failed;
-    r.link_deadline_ms = now_ms() + kLinkTimeoutMs;
+    r.link_deadline_ms = clock_monotonic_milliseconds() + kLinkTimeoutMs;
     const auto unlinked = [](const Runtime& runtime) noexcept {
-        return !pipewire::consumer_linked(runtime.consumer) && now_ms() >= runtime.link_deadline_ms;
+        return !pipewire::consumer_linked(runtime.consumer) &&
+               clock_monotonic_milliseconds() >= runtime.link_deadline_ms;
     };
     const bool stopped =
         !serve_until(r, &r.session_closed, r.stream_ended, unlinked) && wait_one(r.stop, 0) == WAIT_OBJECT_0;
@@ -264,7 +261,7 @@ u32 capture_thread(void* parameter) noexcept {
     const CaptureEnd end = run(r);
     if (r.connection) {
         close_session(r);
-        connection_process(r.connection, now_ms(), false); // flushes the Close
+        connection_process(r.connection, clock_monotonic_milliseconds(), false); // flushes the Close
         connection_close(r.connection);
         r.connection = nullptr;
     }
