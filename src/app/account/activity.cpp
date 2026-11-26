@@ -1,6 +1,7 @@
 #include "activity.hpp"
+#include "self_status.hpp"
+#include "../settings/user_settings.hpp"
 #include "../shell/state.hpp"
-#include "../net/rest_rate_retry.hpp"
 #include "account_access.hpp"
 #include "maicord/app/account/presence_idle.hpp"
 #include "maicord/core/deadline.hpp"
@@ -11,6 +12,7 @@
 #include "maicord/core/time.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/core/virtual_memory.hpp"
+#include "maicord/protocol/user/settings_proto.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/app/gateway/client.hpp"
@@ -50,10 +52,6 @@ struct ActivityState {
     bool published_valid;
     u32 choice_count;
     u64 choices_at;
-    // Share my activity request lane (PRIMARY).
-    u64 request_id, retry_at, profile_id, self_user_id;
-    u8 attempts;
-    bool desired_share, queued, failed;
     // Text written before each read, so reset leaves its 15 KiB unwritten.
     // "Add it!" choices (read below choice_count): programs owning a visible window that no game or added program names.
     char choice_text[kChoiceMaximum * kRegisteredGameExecutableBytes];
@@ -103,8 +101,6 @@ void reset() noexcept {
 void scope() noexcept {
     if (g.account_scope == g_app.plugin_account_scope_serial)
         return;
-    if (g.request_id)
-        return; // The primary lane still owns this completion.
     reset();
     g.account_scope = g_app.plugin_account_scope_serial;
 }
@@ -402,9 +398,6 @@ u64 application_activity_next_wake() noexcept {
 #endif
     if (g_app.preferences.game_detection || g_app.preferences.streamer_auto)
         wake = earliest_deadline(wake, g.scan_at ? g.scan_at : 1);
-    if (g.queued && !g.request_id && g.retry_at &&
-        g_app.message_history_request_owner == MessageHistoryRequestOwner::none)
-        wake = earliest_deadline(wake, g.retry_at);
     return wake;
 }
 #if defined(_WIN32)
@@ -432,8 +425,7 @@ void application_activity_clear() noexcept {
     // Account stop and exit: the refresh worker joins and the scan buffers go.
     release_detectables();
     game_detection_release();
-    if (!g.request_id)
-        reset();
+    reset();
 }
 bool application_activity_streamer_tool_running() noexcept {
     return g.streamer_tool;
@@ -473,64 +465,14 @@ bool application_activity_set_plugin(u64 owner_id, const ApplicationPluginActivi
     return true;
 }
 
-bool application_activity_sharing_pending(u64 now_ms) noexcept {
-    scope();
-    return g.queued && !g.request_id && g.retry_at && g.retry_at <= now_ms && g_app.account.instance &&
-           sharing().known;
-}
-// The history lanes give ids from next_message_history_request_id, which are never zero.
-bool application_activity_sharing_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_activity_sharing_pending(now_ms))
-        return false;
-    const auto self = account_module_self_status_snapshot(g_app.account.instance);
-    const auto submitted = account_module_activity_sharing(g_app.account.instance, self.profile_id,
-                                                              self.self_user_id, g.desired_share, request_id);
-    if (submit_busy(submitted, g.retry_at, now_ms, 50))
-        return false;
-    if (!submitted.ok()) {
-        log_u64(LogLevel::warning, "activity", "sharing_submit_error", static_cast<u64>(submitted.error));
-        g.queued = false;
-        g.failed = true;
-        g.retry_at = 0;
-        return false;
-    }
-    g.request_id = request_id;
-    g.profile_id = self.profile_id;
-    g.self_user_id = self.self_user_id;
-    g.retry_at = 0;
-    ++g.attempts;
-    return true;
-}
-bool application_activity_sharing_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!g.request_id || response.request_id != g.request_id)
-        return false;
-    const bool consumed = g_app.account.instance &&
-                          account_module_self_status_complete(g_app.account.instance, g.profile_id,
-                                                                 g.self_user_id, g.request_id, &response, body);
-    g.request_id = 0;
-    const bool ok = consumed && response.succeeded();
-    if (const u64 retry = rest_rate_retry_deadline(response); !ok && retry && g.attempts < 3) {
-        g.retry_at = retry;
-    } else {
-        if (!ok)
-            log_u64(LogLevel::warning, "activity", "sharing_response_status", response.status_code);
-        g.queued = false;
-        g.failed = !ok;
-    }
-    application_request_frame();
-    return true;
-}
-
 bool application_activity_settings_project(SettingBinding binding, UiSettingsControl* control) noexcept {
     scope();
     switch (binding) {
     case SettingBinding::share_activity: {
         const auto value = sharing();
-        control->checked = g.queued ? g.desired_share : value.share;
-        control->enabled = value.known && !g.request_id;
-        if (g.failed)
-            control->description = utf8_literal("Couldn't save this change. Try again.");
-        else if (!value.known)
+        control->checked = value.share;
+        control->enabled = value.known;
+        if (!value.known)
             control->description = utf8_literal("Available once MaiCord connects.");
         return true;
     }
@@ -571,18 +513,16 @@ bool application_activity_settings_project(SettingBinding binding, UiSettingsCon
 bool application_activity_settings_activate(SettingBinding binding, bool checked, u32 choice, bool* result) noexcept {
     scope();
     switch (binding) {
-    case SettingBinding::share_activity:
-        *result = sharing().known;
-        if (*result) {
-            g.desired_share = checked;
-            g.queued = true;
-            g.failed = false;
-            g.attempts = 0;
-            if (!g.request_id)
-                g.retry_at = 1;
-            application_request_frame();
-        }
+    case SettingBinding::share_activity: {
+        // "Share my activity" rewrites the status group, which the settings store saves.
+        ConstSlice<u8> group{};
+        u8 output[kSelfStatusSettingsMaximumGroupBytes + 16];
+        const auto written = sharing().known && application_user_settings_group(user_settings_status, &group)
+                                 ? self_status_settings_write_show_game(group, checked, {output, sizeof(output)})
+                                 : GatewayCommandWriteResult{0, GatewayCommandError::invalid_input};
+        *result = written.ok() && application_self_status_publish({output, written.bytes});
         return true;
+    }
     case SettingBinding::current_game:
         load_games();
         *result = g.game && toggle_detection(shown_entry(true));

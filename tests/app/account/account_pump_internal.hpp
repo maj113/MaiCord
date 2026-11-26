@@ -123,7 +123,7 @@ MessageReadBadge application_notifications_read_badge(void*, const GatewayClient
 
 extern u64 loading_spinner_wake;
 
-extern u64 search_request_wake, search_caret_wake, self_status_wake;
+extern u64 search_request_wake, search_caret_wake, user_settings_wake;
 
 extern u64 overview_request_wake, overview_caret_wake;
 

@@ -12,7 +12,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/model/user/activity.hpp"
 #include "maicord/model/user/store.hpp"
-#include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/protocol/gateway/client_status.hpp"
 #include "maicord/protocol/gateway/payload.hpp"
 #include "maicord/protocol/gateway/presence.hpp"
@@ -564,30 +563,21 @@ void opcode3() noexcept {
               (b.game_ends_ms = 20, gateway_local_presence_valid(b)),
           "op 3: rich activity fields take part in validation and change detection");
 
-    // StatusSettings.show_current_game: absent is shared; patches keep siblings.
+    // StatusSettings.show_current_game: absent is shared; the rewritten group keeps its siblings.
     const u8 group[] = {0x0a, 0x08, 0x0a, 0x06, 'o', 'n', 'l', 'i', 'n', 'e'};
     bool share = false;
-    u8 scratch_bytes[64], body[256];
+    u8 written[64];
     check(self_status_settings_read_show_game({group, sizeof(group)}, &share) && share,
           "share: an absent show_current_game reads as shared");
-    const auto patch = self_status_settings_write_show_game_patch({group, sizeof(group)}, false,
-                                                                   {scratch_bytes, sizeof(scratch_bytes)},
-                                                                   {body, sizeof(body)});
-    u8 decoded[64];
-    Base64Result b64{};
-    if (patch.ok() && patch.bytes > 15)
-        b64 = base64_decode({reinterpret_cast<const char*>(body) + 13, patch.bytes - 15}, {decoded, sizeof(decoded)});
-    const u8 expected[] = {0x5a, 0x0c, 0x0a, 0x08, 0x0a, 0x06, 'o', 'n', 'l', 'i', 'n', 'e', 0x1a, 0x00};
+    const auto patch = self_status_settings_write_show_game({group, sizeof(group)}, false, {written, sizeof(written)});
+    const u8 expected[] = {0x0a, 0x08, 0x0a, 0x06, 'o', 'n', 'l', 'i', 'n', 'e', 0x1a, 0x00};
     bool shared_after = true;
-    check(patch.ok() && bytes_equal(body, "{\"settings\":\"", 13) && b64.ok() && b64.bytes == sizeof(expected) &&
-              bytes_equal(decoded, expected, sizeof(expected)) &&
-              self_status_settings_read_show_game({decoded + 2, b64.bytes - 2}, &shared_after) && !shared_after,
+    check(patch.ok() && patch.bytes == sizeof(expected) && bytes_equal(written, expected, sizeof(expected)) &&
+              self_status_settings_read_show_game({written, patch.bytes}, &shared_after) && !shared_after,
           "share: turning sharing off writes an empty BoolValue and keeps the status");
     const u8 off[] = {0x1a, 0x00, 0x0a, 0x08, 0x0a, 0x06, 'o', 'n', 'l', 'i', 'n', 'e'};
-    const auto on = self_status_settings_write_show_game_patch({off, sizeof(off)}, true, {scratch_bytes, 64},
-                                                                {body, sizeof(body)});
-    b64 = on.ok() ? base64_decode({reinterpret_cast<const char*>(body) + 13, on.bytes - 15}, {decoded, 64}) : Base64Result{};
-    check(on.ok() && b64.ok() && self_status_settings_read_show_game({decoded + 2, b64.bytes - 2}, &share) && share,
+    const auto on = self_status_settings_write_show_game({off, sizeof(off)}, true, {written, sizeof(written)});
+    check(on.ok() && self_status_settings_read_show_game({written, on.bytes}, &share) && share,
           "share: turning sharing on replaces the old value");
 }
 

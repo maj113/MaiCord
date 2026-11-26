@@ -36,21 +36,10 @@ GatewayClientSelfStatusSnapshot account_module_self_status_snapshot(void* instan
     return gateway_client_self_status_snapshot(&runtime->coordinator.gateway);
 }
 
-RestClientSubmitResult account_module_self_status_submit(void* instance, u64 profile_id,
-                                                         u64 self_user_id,
-                                                         SelfStatusSettingsOperation operation,
-                                                         GatewayUserStatus status, u64 request_id,
-                                                         u64 unix_now_ms) noexcept {
-    auto* runtime = static_cast<AccountModuleRuntime*>(instance);
-    return gateway_client_self_status_submit(&runtime->coordinator.gateway, &runtime->coordinator.rest, profile_id,
-                                             self_user_id, operation, status, request_id, unix_now_ms);
-}
-
-bool account_module_self_status_complete(void* instance, u64 profile_id, u64 self_user_id, u64 request_id,
-                                         const RestClientResponse* response, Utf8View body) noexcept {
-    auto* runtime = static_cast<AccountModuleRuntime*>(instance);
-    return gateway_client_self_status_complete(&runtime->coordinator.gateway, profile_id, self_user_id, request_id,
-                                               response, body);
+bool account_module_self_status_observe(void* instance, u64 profile_id, u64 self_user_id,
+                                        ConstSlice<u8> group) noexcept {
+    return gateway_client_self_status_observe(&static_cast<AccountModuleRuntime*>(instance)->coordinator.gateway,
+                                              profile_id, self_user_id, group);
 }
 
 namespace account_module_detail {

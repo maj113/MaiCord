@@ -38,7 +38,7 @@ bool clipboard_write_utf8(const Utf8View&) noexcept {
 
 namespace maicord::app_detail {
 void test_activity_retry(void (*)(bool, const char*) noexcept) noexcept;
-void test_custom_status_retry(void (*)(bool, const char*) noexcept) noexcept;
+void test_custom_status_save(void (*)(bool, const char*) noexcept) noexcept;
 void test_notification_retry(void (*)(bool, const char*) noexcept) noexcept;
 void test_community_retry(void (*)(bool, const char*) noexcept) noexcept;
 void test_invite_retry(void (*)(bool, const char*) noexcept) noexcept;
@@ -1088,7 +1088,7 @@ void run() noexcept {
 extern "C" void maicord_command_ui_tests_entry() noexcept {
     maicord::run();
     maicord::app_detail::test_activity_retry(maicord::check);
-    maicord::app_detail::test_custom_status_retry(maicord::check);
+    maicord::app_detail::test_custom_status_save(maicord::check);
     maicord::app_detail::test_notification_retry(maicord::check);
     maicord::app_detail::test_community_retry(maicord::check);
     maicord::test_process_exit(maicord::failures ? 1 : 0);

@@ -15,8 +15,12 @@ bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept; // r
 bool application_user_settings_response(const RestClientResponse&, Utf8View body) noexcept;
 u64 application_user_settings_next_wake() noexcept;
 void application_user_settings_release() noexcept;
-// Saves a whole group (guild folders, 14) through the store's lane; false while the synced settings are not loaded.
+// Saves a whole group (guild folders 14, status 11) through the store's lane; false while the synced settings are
+// not loaded.
 bool application_user_settings_replace_group(u32 group, ConstSlice<u8> bytes) noexcept;
+// The effective bytes of a group (*bytes, when not null): the whole-group edit that waits or is in flight, else the
+// server's. False while the synced settings are not loaded. *pending: an edit of the group has not settled.
+bool application_user_settings_group(u32 group, ConstSlice<u8>* bytes, bool* pending = nullptr) noexcept;
 // Reapplies display consumers (compact mode and its avatars, group spacing, time format, UI Density and the Chat
 // page: media, embeds, reactions, animation, spoilers, image descriptions) and mirrors the account's Developer
 // Mode into the local preferences.

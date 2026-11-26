@@ -47,16 +47,14 @@ void test_gateway_self_status(void (*check)(bool, const char*) noexcept) noexcep
               projection.created_at_ms == 123 && projection.group_bytes == sizeof(original_group) &&
               bytes_equal(group, original_group, sizeof(original_group)),
           "self status: real settings field11 extracts status/expiry/creation and retains opaque siblings");
-    u8 scratch[1024]{}, patch[2048]{};
-    const auto written = self_status_settings_write_patch({group, projection.group_bytes}, GatewayUserStatus::invisible,
-                                                          1'234'567, {scratch, sizeof(scratch)}, {patch, sizeof(patch)});
     u8 changed[512]{};
+    const auto written = self_status_settings_write_status({group, projection.group_bytes}, GatewayUserStatus::invisible,
+                                                           1'234'567, {changed, sizeof(changed)});
     SelfStatusSettingsProjection updated{};
-    const Utf8View encoded{reinterpret_cast<const char*>(patch + 13), written.bytes >= 15 ? written.bytes - 15 : 0};
-    check(written.ok() && self_status_settings_decode_base64(encoded, {changed, sizeof(changed)}, &updated) ==
-              SelfStatusSettingsError::none && updated.known && updated.status == GatewayUserStatus::invisible &&
-              updated.expires_at_ms == 0 && updated.created_at_ms == 1'234'567,
-          "self status: settings PATCH roundtrip changes desired status and createdAt and clears expiry");
+    check(written.ok() && self_status_settings_project({changed, written.bytes}, &updated) && updated.known &&
+              updated.status == GatewayUserStatus::invisible && updated.expires_at_ms == 0 &&
+              updated.created_at_ms == 1'234'567,
+          "self status: the rewritten group changes the status and createdAt and clears the expiry, as desktop does");
     const auto contains = [&](const u8* data, u32 count) noexcept {
         for (u32 i = 0; i + count <= updated.group_bytes; ++i)
             if (bytes_equal(changed + i, data, count)) return true;
@@ -84,40 +82,25 @@ void test_gateway_self_status(void (*check)(bool, const char*) noexcept) noexcep
 
     GatewaySelfStatusOwner owner{};
     check(gateway_self_status_initialize(&owner, 7, {0, GatewayUserStatus::online, false, false}) &&
-              !owner.authoritative && gateway_self_status_bind(&owner, 9) &&
-              !gateway_self_status_request(&owner, 7, 9, GatewayUserStatus::invisible),
+              !owner.authoritative && gateway_self_status_bind(&owner, 9),
           "self status: Identify seed never masquerades as saved desired status");
     // Saved settings without a status (Userdoccers: "unknown" by default) confirm nothing, but the user's
-    // choice is still taken and saved from an empty group.
-    GatewaySelfStatusOwner unsaved{};
-    const bool seeded = gateway_self_status_initialize(&unsaved, 7, {0, GatewayUserStatus::online, false, false}) &&
-                        gateway_self_status_bind(&unsaved, 9);
-    unsaved.settings_known = true;
-    u8 empty_scratch[128]{}, empty_patch[256]{}, chosen_group[64]{};
-    const auto chosen = self_status_settings_write_patch({group, 0}, GatewayUserStatus::dnd, 5,
-                                                         {empty_scratch, sizeof(empty_scratch)},
-                                                         {empty_patch, sizeof(empty_patch)});
+    // choice is still written from an empty group.
+    u8 chosen_group[64]{};
+    const auto chosen = self_status_settings_write_status({group, 0}, GatewayUserStatus::dnd, 5,
+                                                          {chosen_group, sizeof(chosen_group)});
     SelfStatusSettingsProjection saved{};
-    check(seeded && gateway_self_status_request(&unsaved, 7, 9, GatewayUserStatus::dnd) && !unsaved.authoritative &&
-              unsaved.desired.status == GatewayUserStatus::dnd && chosen.ok() &&
-              self_status_settings_decode_base64(
-                  {reinterpret_cast<const char*>(empty_patch + 13), chosen.bytes - 15},
-                  {chosen_group, sizeof(chosen_group)}, &saved) == SelfStatusSettingsError::none &&
-              saved.known && saved.status == GatewayUserStatus::dnd,
+    check(chosen.ok() && self_status_settings_project({chosen_group, chosen.bytes}, &saved) && saved.known &&
+              saved.status == GatewayUserStatus::dnd,
           "self status: an unknown saved status still takes and saves the user's choice");
     gateway_self_status_observe(&owner, GatewayUserStatus::idle);
-    check(owner.authoritative && owner.confirmed_status == GatewayUserStatus::idle &&
-              !gateway_self_status_bind(&owner, 10) &&
-              !gateway_self_status_request(&owner, 8, 9, GatewayUserStatus::online) &&
-              !gateway_self_status_request(&owner, 7, 10, GatewayUserStatus::online),
-          "self status: authenticated self and exact account protect status requests");
+    check(owner.authoritative && owner.desired.status == GatewayUserStatus::idle && !gateway_self_status_bind(&owner, 10),
+          "self status: the observed status is the session's, for its own user only");
     const u64 original_revision = owner.revision;
-    check(gateway_self_status_request(&owner, 7, 9, GatewayUserStatus::idle) && owner.revision == original_revision &&
-              gateway_self_status_request(&owner, 7, 9, GatewayUserStatus::invisible) &&
-              owner.desired.status == GatewayUserStatus::invisible && owner.confirmed_status == GatewayUserStatus::idle,
-          "self status: desired and remotely confirmed values are distinct and duplicate selection coalesces");
+    gateway_self_status_observe(&owner, GatewayUserStatus::idle);
+    check(owner.revision == original_revision, "self status: an unchanged status coalesces");
     gateway_self_status_admit(&owner, owner.revision, 100);
-    gateway_self_status_request(&owner, 7, 9, GatewayUserStatus::dnd);
+    gateway_self_status_observe(&owner, GatewayUserStatus::dnd);
     gateway_self_status_complete(&owner, true);
     check(gateway_self_status_pending(owner) && owner.desired.status == GatewayUserStatus::dnd &&
               owner.transmitted_revision != owner.revision,

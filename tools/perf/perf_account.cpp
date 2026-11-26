@@ -809,17 +809,6 @@ RestClientSubmitResult WINAPI module_history_submit(void* instance, u64 channel_
     return push_work(*m, work) ? submitted() : rejected();
 }
 
-RestClientSubmitResult WINAPI module_self_status_submit(void* instance, u64, u64, SelfStatusSettingsOperation,
-                                                        GatewayUserStatus, u64 request_id, u64) noexcept {
-    auto* m = static_cast<Module*>(instance);
-    if (!m || !request_id)
-        return rejected();
-    Work work{};
-    work.kind = WorkKind::rest_error;
-    work.request_id = request_id;
-    return push_work(*m, work) ? submitted() : rejected();
-}
-
 RestClientTakeResult WINAPI module_rest_take(void* instance, RestClientResponse* response,
                                              Slice<u8> body) noexcept {
     auto* m = static_cast<Module*>(instance);
@@ -1254,8 +1243,7 @@ bool fill_api(AccountFake* api) noexcept {
     MC_STUB(43, login_start_browser);
     MC_STUB(44, login_copy_browser_url);
     MC_STUB(45, self_status_snapshot);
-    api->self_status_submit = module_self_status_submit;
-    MC_STUB(47, self_status_complete);
+    MC_STUB(46, self_status_observe);
     MC_STUB(48, media_catalog);
     MC_STUB(49, catalog_preview_request);
     MC_STUB(50, frecency_settings);
@@ -1285,8 +1273,6 @@ bool fill_api(AccountFake* api) noexcept {
     MC_STUB(76, action_captcha);
     MC_STUB(77, poll_create);
     MC_STUB(78, private_channel);
-    MC_STUB(79, custom_status_snapshot);
-    MC_STUB(80, custom_status_submit);
     MC_STUB(81, guild_settings);
     MC_STUB(82, mentions);
     MC_STUB(83, guild_assets);
@@ -1299,7 +1285,6 @@ bool fill_api(AccountFake* api) noexcept {
     MC_STUB(94, user_social);
     MC_STUB(95, guild_community);
     MC_STUB(96, local_presence);
-    MC_STUB(97, activity_sharing);
     MC_STUB(98, soundboard);
     MC_STUB(99, soundboard_audio);
     MC_STUB(100, voice_message);

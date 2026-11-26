@@ -335,13 +335,13 @@ void test_frame_deadlines() noexcept {
     check(application_nonvisual_wake_due(1000) && application_wait_timeout(1000, 1000000, true) == 0,
           "search_indexing_retry_runs_account_work_when_due");
     search_request_wake = 0;
-    self_status_wake = 1400;
+    user_settings_wake = 1400;
     check(application_wait_timeout(1000, 1000000, true) == 400 &&
               !application_visual_frame_requested(1000, 1000000),
           "saved_status_retry_waits_on_network_deadline_without_animation");
-    self_status_wake = 1000;
+    user_settings_wake = 1000;
     check(application_nonvisual_wake_due(1000), "saved_status_deadline_runs_account_work");
-    self_status_wake = 0;
+    user_settings_wake = 0;
     g_app.account.login_instance = reinterpret_cast<void*>(1);
     g_app.account.login_status.phase = AccountLoginPhase::browser_waiting;
     g_app.account.login_status.browser_deadline_ms = 1400;

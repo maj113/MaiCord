@@ -149,38 +149,21 @@ bool patch_buffers_valid(const ConstSlice<u8>& observed) noexcept {
     return observed.count <= kSelfStatusSettingsMaximumGroupBytes;
 }
 // Copies the observed group's fields, except those `dropped` matches, byte for
-// byte to scratch after five bytes reserved for finish_patch; returns the end
-// of the copy.
+// byte to output; returns the end of the copy.
 template <class Dropped>
-u32 copy_kept_fields(const Wire& w, ConstSlice<u8> observed, u8* scratch, Dropped dropped) noexcept {
-    u32 p = 0, at = 5;
+u32 copy_kept_fields(const Wire& w, ConstSlice<u8> observed, u8* output, Dropped dropped) noexcept {
+    u32 p = 0, at = 0;
     while (p < w.size) {
         const u32 begin = p;
         u32 f = 0, t = 0;
         proto_tag(w, p, w.size, f, t);
         proto_skip(w, p, w.size, t, f);
         if (!dropped(f)) {
-            copy_bytes(scratch + at, observed.data + begin, p - begin);
+            copy_bytes(output + at, observed.data + begin, p - begin);
             at += p - begin;
         }
     }
     return at;
-}
-// Wraps the group in scratch[5, at) as settings field 11, in front of it in
-// the reserved bytes, and writes the PATCH body for that settings message.
-GatewayCommandWriteResult finish_patch(Slice<u8> scratch, u32 at, Slice<u8> output) noexcept {
-    u8 prefix[5]{};
-    ProtoWriter head{{prefix, 5}, 0, true};
-    head.tag(11, 2);
-    head.varint(at - 5);
-    copy_bytes(scratch.data + 5 - head.at, prefix, head.at);
-    const ConstSlice<u8> proto{scratch.data + 5 - head.at, at - 5 + head.at};
-    const u32 required = proto_settings_patch_bytes(proto.count, 0);
-    if (output.count < required)
-        return {0, GatewayCommandError::output_too_small};
-    if (!proto_write_settings_patch(proto, 0, output))
-        return {0, GatewayCommandError::invalid_input};
-    return {required, GatewayCommandError::none};
 }
 } // namespace
 E self_status_settings_decode_base64(Utf8View input, Slice<u8> output,
@@ -192,13 +175,18 @@ E self_status_settings_decode_base64(Utf8View input, Slice<u8> output,
         return E::base64;
     return decode({{}, input, valid.bytes}, output, result);
 }
-GatewayCommandWriteResult self_status_settings_write_patch(ConstSlice<u8> observed,
-                                                           GatewayUserStatus status, u64 unix_now_ms,
-                                                           Slice<u8> scratch, Slice<u8> output) noexcept {
+bool self_status_settings_project(ConstSlice<u8> observed, SelfStatusSettingsProjection* projection) noexcept {
+    reset_value(projection);
+    projection->present = true;
+    projection->group_bytes = observed.count;
+    return patch_buffers_valid(observed) && group({observed, {}, observed.count}, 0, observed.count, *projection);
+}
+GatewayCommandWriteResult self_status_settings_write_status(ConstSlice<u8> observed, GatewayUserStatus status,
+                                                            u64 unix_now_ms, Slice<u8> output) noexcept {
     const auto name = gateway_user_status_name(status);
     if (!name.bytes || !unix_now_ms || !patch_buffers_valid(observed))
         return {0, GatewayCommandError::invalid_input};
-    if (scratch.count < observed.count + 64)
+    if (output.count < observed.count + 64)
         return {0, GatewayCommandError::output_too_small};
     Wire w{observed, {}, observed.count};
     SelfStatusSettingsProjection valid{};
@@ -206,7 +194,7 @@ GatewayCommandWriteResult self_status_settings_write_patch(ConstSlice<u8> observ
         return {0, GatewayCommandError::invalid_input};
     // Preserve opaque siblings byte-for-byte, including custom status, game
     // visibility and unknown tags.
-    u32 at = copy_kept_fields(w, observed, scratch.data,
+    u32 at = copy_kept_fields(w, observed, output.data,
                               [](u32 f) noexcept { return f == 1 || f == 4 || f == 5; });
     const auto replace_wrapper = [&](u32 wrapper_field, bool text) noexcept {
         const u32 begin = at;
@@ -227,12 +215,12 @@ GatewayCommandWriteResult self_status_settings_write_patch(ConstSlice<u8> observ
                 proto_tag(w, read, stop, inner, inner_type);
                 proto_skip(w, read, stop, inner_type, inner);
                 if (inner != 1) {
-                    copy_bytes(scratch.data + at, observed.data + old_begin, read - old_begin);
+                    copy_bytes(output.data + at, observed.data + old_begin, read - old_begin);
                     at += read - old_begin;
                 }
             }
         }
-        ProtoWriter value{scratch, at, true};
+        ProtoWriter value{output, at, true};
         if (text) {
             value.tag(1, 2);
             value.varint(name.bytes);
@@ -251,13 +239,13 @@ GatewayCommandWriteResult self_status_settings_write_patch(ConstSlice<u8> observ
         // survive a known value change as well as their unknown siblings.
         const u32 contents = at - begin - 4;
         for (u32 i = 0; i < contents; ++i)
-            scratch.data[begin + bytes + i] = scratch.data[begin + 4 + i];
-        copy_bytes(scratch.data + begin, prefix, bytes);
+            output.data[begin + bytes + i] = output.data[begin + 4 + i];
+        copy_bytes(output.data + begin, prefix, bytes);
         at = begin + bytes + contents;
     };
     replace_wrapper(1, true);
     replace_wrapper(5, false);
-    return finish_patch(scratch, at, output);
+    return {at, GatewayCommandError::none};
 }
 bool self_status_settings_read_custom(const ConstSlice<u8>& group, SelfCustomStatus* output) noexcept {
     const Wire w{group, {}, group.count};
@@ -290,22 +278,21 @@ bool self_custom_status_equal(const SelfCustomStatus& a, const SelfCustomStatus&
            a.emoji_name_bytes == b.emoji_name_bytes && bytes_equal(a.text, b.text, a.text_bytes) &&
            bytes_equal(a.emoji_name, b.emoji_name, a.emoji_name_bytes);
 }
-GatewayCommandWriteResult self_status_settings_write_custom_patch(ConstSlice<u8> observed,
-                                                                  const SelfCustomStatus* custom,
-                                                                  Slice<u8> scratch, Slice<u8> output) noexcept {
+GatewayCommandWriteResult self_status_settings_write_custom(ConstSlice<u8> observed, const SelfCustomStatus* custom,
+                                                            Slice<u8> output) noexcept {
     if (!patch_buffers_valid(observed) ||
         (custom && (custom->text_bytes > kSelfCustomStatusTextBytes ||
                     custom->emoji_name_bytes > kSelfCustomStatusEmojiBytes ||
                     !utf8_validate({custom->text, custom->text_bytes}).valid ||
                     !utf8_validate({custom->emoji_name, custom->emoji_name_bytes}).valid)))
         return {0, GatewayCommandError::invalid_input};
-    if (scratch.count < observed.count + 704)
+    if (output.count < observed.count + 704)
         return {0, GatewayCommandError::output_too_small};
     const Wire w{observed, {}, observed.count};
     SelfStatusSettingsProjection valid{};
     if (!group(w, 0, w.size, valid))
         return {0, GatewayCommandError::invalid_input};
-    u32 at = copy_kept_fields(w, observed, scratch.data, [](u32 f) noexcept { return f == 2; });
+    u32 at = copy_kept_fields(w, observed, output.data, [](u32 f) noexcept { return f == 2; });
     const bool keep = custom && (custom->text_bytes || custom->emoji_id || custom->emoji_name_bytes);
     if (keep) {
         u8 inner[kSelfCustomStatusTextBytes + kSelfCustomStatusEmojiBytes + 48];
@@ -332,13 +319,13 @@ GatewayCommandWriteResult self_status_settings_write_custom_patch(ConstSlice<u8>
             message.tag(5, 1);
             message.fixed64(custom->created_at_ms);
         }
-        ProtoWriter status{scratch, at, true};
+        ProtoWriter status{output, at, true};
         status.tag(2, 2);
         status.varint(message.at);
         status.bytes(inner, message.at);
         at = status.at;
     }
-    return finish_patch(scratch, at, output);
+    return {at, GatewayCommandError::none};
 }
 bool self_status_settings_read_show_game(const ConstSlice<u8>& group, bool* share) noexcept {
     *share = true; // An absent BoolValue keeps the server default: shared.
@@ -373,26 +360,26 @@ bool self_status_settings_read_show_game(const ConstSlice<u8>& group, bool* shar
     }
     return true;
 }
-GatewayCommandWriteResult self_status_settings_write_show_game_patch(ConstSlice<u8> observed, bool share,
-                                                                     Slice<u8> scratch, Slice<u8> output) noexcept {
+GatewayCommandWriteResult self_status_settings_write_show_game(ConstSlice<u8> observed, bool share,
+                                                               Slice<u8> output) noexcept {
     if (!patch_buffers_valid(observed))
         return {0, GatewayCommandError::invalid_input};
-    if (scratch.count < observed.count + 16)
+    if (output.count < observed.count + 16)
         return {0, GatewayCommandError::output_too_small};
     const Wire w{observed, {}, observed.count};
     SelfStatusSettingsProjection valid{};
     if (!group(w, 0, w.size, valid))
         return {0, GatewayCommandError::invalid_input};
     // Every other StatusSettings field is kept byte for byte.
-    u32 at = copy_kept_fields(w, observed, scratch.data, [](u32 f) noexcept { return f == 3; });
-    scratch.data[at++] = 26;
+    u32 at = copy_kept_fields(w, observed, output.data, [](u32 f) noexcept { return f == 3; });
+    output.data[at++] = 26;
     if (share) {
-        scratch.data[at++] = 2;
-        scratch.data[at++] = 8;
-        scratch.data[at++] = 1;
+        output.data[at++] = 2;
+        output.data[at++] = 8;
+        output.data[at++] = 1;
     } else
-        scratch.data[at++] = 0;
-    return finish_patch(scratch, at, output);
+        output.data[at++] = 0;
+    return {at, GatewayCommandError::none};
 }
 namespace {
 // Today ends at the next local midnight, given the local time of day in milliseconds.

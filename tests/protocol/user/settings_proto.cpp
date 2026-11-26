@@ -44,8 +44,8 @@ void test_user_settings_proto(void (*check)(bool, const char*) noexcept) noexcep
     const auto ex = extract_raw({kProto, sizeof(kProto)}, {extracted, sizeof(extracted)});
     const ConstSlice<u8> message{extracted, ex.bytes};
     const auto text = user_settings_proto_group(message, 6);
-    check(ex.ok() && ex.present_mask == ((1u << 1) | (1u << 6) | (1u << 8) | (1u << 13)) &&
-              !user_settings_proto_group(message, 3).count && !user_settings_proto_group(message, 11).count &&
+    check(ex.ok() && ex.present_mask == ((1u << 1) | (1u << 6) | (1u << 8) | (1u << 11) | (1u << 13)) &&
+              !user_settings_proto_group(message, 3).count && user_settings_proto_group(message, 11).count &&
               text.count == sizeof(kText) + sizeof(kText2) && bytes_equal(text.data, kText, sizeof(kText)) &&
               bytes_equal(text.data + sizeof(kText), kText2, sizeof(kText2)),
           "user settings: extraction keeps stored groups only and merges repeated groups in order");
@@ -230,7 +230,7 @@ void test_user_settings_proto(void (*check)(bool, const char*) noexcept) noexcep
         whole_bytes = user_settings_store_begin(store, {patch, sizeof(patch)}, &required, &pinned);
         const auto group = user_settings_proto_group({patch, whole_bytes}, 14);
         return whole_bytes && group.count == sizeof(layout) && bytes_equal(group.data, expected, sizeof(layout)) &&
-               store->inflight_group == 14 && !store->dirty_group;
+               store->inflight_groups == 1u << 14 && !store->dirty_groups;
     };
     check(user_settings_store_replace_group(store, 14, {layout, sizeof(layout)}, 700) &&
               user_settings_store_set(store, hour_cycle, user_settings_number(2), 700) &&
@@ -238,16 +238,30 @@ void test_user_settings_proto(void (*check)(bool, const char*) noexcept) noexcep
               user_settings_proto_group({patch, whole_bytes}, 13).count,
           "user settings: a whole-group edit is due at once and goes beside the field edits");
     user_settings_store_complete(store, UserSettingsOutcome::rate_limited, {}, 900);
-    check(store->dirty_group == 14 && store->due_ms == 900 && sent_group(layout),
+    check(store->dirty_groups == 1u << 14 && store->due_ms == 900 && sent_group(layout),
           "user settings: a 429 sends the whole group again");
     check(user_settings_store_replace_group(store, 14, {newer, sizeof(newer)}, 1000), "user settings: a newer layout");
     user_settings_store_complete(store, UserSettingsOutcome::rate_limited, {}, 1100);
     check(sent_group(newer), "user settings: a newer whole-group edit replaces the one in flight");
-    user_settings_store_complete(store, UserSettingsOutcome::failed, {}, 0);
-    check(!store->dirty_group && !store->inflight_group && !user_settings_store_due(*store, ~u64{0}) &&
+    auto settled = user_settings_store_complete(store, UserSettingsOutcome::failed, {}, 0);
+    check(settled.settled == 1u << 14 && settled.rolled_back && !store->dirty_groups && !store->inflight_groups &&
+              !user_settings_store_due(*store, ~u64{0}) &&
               !user_settings_store_replace_group(store, 1, {layout, sizeof(layout)}, 0) &&
               !user_settings_store_replace_group(store, 32, {layout, sizeof(layout)}, 0),
           "user settings: a settled whole-group edit leaves nothing due, and only groups 2 to 31 take one");
+    // The status group (11) beside the folders: two slots, one PATCH, both settle; the server's group shows again.
+    const u8 status[]{10, 6, 10, 4, 'i', 'd', 'l', 'e'};
+    check(user_settings_store_replace_group(store, 11, {status, sizeof(status)}, 0) &&
+              user_settings_store_replace_group(store, 14, {layout, sizeof(layout)}, 0) &&
+              !user_settings_store_replace_group(store, 12, {layout, sizeof(layout)}, 0) &&
+              user_settings_store_group(*store, 11).count == sizeof(status),
+          "user settings: two groups take whole-group edits, a third waits for a free slot");
+    whole_bytes = user_settings_store_begin(store, {patch, sizeof(patch)}, &required, &pinned);
+    settled = user_settings_store_complete(store, UserSettingsOutcome::failed, {}, 0);
+    check(user_settings_proto_group({patch, whole_bytes}, 11).count == sizeof(status) &&
+              user_settings_proto_group({patch, whole_bytes}, 14).count == sizeof(layout) &&
+              settled.settled == (1u << 11 | 1u << 14) && !user_settings_store_group(*store, 11).count,
+          "user settings: both whole-group edits go in one PATCH and settle with it");
     pages_release(store);
 }
 

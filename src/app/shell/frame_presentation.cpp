@@ -321,7 +321,7 @@ bool application_present_frame() noexcept {
     // Idle while away, one the Gateway confirmed) shows at once; member rows that carry the old one (their dimming,
     // name and activity line) are projected again.
     const UiPresence self =
-        application_self_status_synchronize(g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0);
+        application_self_presence(g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0);
     if (g_app.account_ui && g_app.account_ui->navigation_view.self_presence != self) {
         g_app.account_ui->navigation_view.self_presence = self;
         if (g_app.member_list_scene.active &&

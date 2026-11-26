@@ -64,7 +64,7 @@ bool application_friends_notification_gates(u64, u32* gates) noexcept {
 }
 GatewayClientSelfStatusSnapshot application_self_status_snapshot() noexcept {
     GatewayClientSelfStatusSnapshot status{};
-    status.status = status.confirmed_status = GatewayUserStatus::online;
+    status.status = GatewayUserStatus::online;
     status.available = status.authoritative = true;
     return status;
 }

@@ -617,7 +617,6 @@ void dump_account_deadlines() noexcept {
     line.kv("media_picker_next_wake", relative(application_media_picker_next_wake()));
     line.kv("frecency_settings_next_wake", relative(application_frecency_settings_next_wake()));
     line.kv("action_captcha_next_wake", relative(application_action_captcha_next_wake()));
-    line.kv("self_status_next_wake", relative(application_self_status_next_wake()));
     line.kv("user_settings_next_wake", relative(application_user_settings_next_wake()));
     line.kv("custom_status_next_wake", relative(application_custom_status_next_wake()));
     line.kv("activity_next_wake", relative(application_activity_next_wake()));

@@ -1322,13 +1322,10 @@ bool application_thread_browser_response(const RestClientResponse& response, Utf
     details_flights[3] = 0;
     return true;
 }
-INACTIVE_REQUEST_OWNER(self_status, true)
 INACTIVE_REQUEST_OWNER(user_settings, true)
 INACTIVE_REQUEST_OWNER(test_mode, true)
 INACTIVE_REQUEST_OWNER(account_settings, true)
 INACTIVE_REQUEST_OWNER(notification_controls, true)
-INACTIVE_REQUEST_OWNER(custom_status, true)
-INACTIVE_REQUEST_OWNER(activity_sharing, false)
 INACTIVE_REQUEST_OWNER(inbox, true)
 INACTIVE_REQUEST_OWNER(stream_preview, true)
 INACTIVE_REQUEST_OWNER(stage, true)

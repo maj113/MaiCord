@@ -172,7 +172,6 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
         self_settings_observe_locked(runtime, event.ready.user_settings_proto, false);
     else {
         runtime->self_status.authoritative = runtime->self_status.settings_known = false;
-        runtime->self_status_error = GatewaySelfStatusError::settings;
         ++runtime->self_status.revision_serial;
     }
     runtime->sent_subscription_revision = 0;

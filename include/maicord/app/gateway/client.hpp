@@ -21,20 +21,10 @@ struct GoLiveSnapshot;
 inline constexpr u32 kGatewayGoLiveCommands = 8;
 struct GatewayClient;
 struct RestClient;
-struct RestClientResponse;
 struct RestClientSubmitResult;
-enum class GatewaySelfStatusError : u8 {
-    none,
-    unavailable,
-    settings,
-    transport,
-    rejected,
-    out_of_date
-};
 struct GatewayClientSelfStatusSnapshot {
-    u64 profile_id, self_user_id, revision, settings_revision;
-    GatewayUserStatus status, confirmed_status;
-    GatewaySelfStatusError last_error;
+    u64 profile_id, self_user_id, revision;
+    GatewayUserStatus status;
     bool available, authoritative, pending;
     // Saved settings without a status: unconfirmed, but a status choice may be saved.
     bool settings_known;
@@ -42,21 +32,11 @@ struct GatewayClientSelfStatusSnapshot {
     bool idle;
 };
 GatewayClientSelfStatusSnapshot gateway_client_self_status_snapshot(const GatewayClient*) noexcept;
-RestClientSubmitResult gateway_client_self_status_submit(GatewayClient*, RestClient*,
-                                                         u64 profile_id, u64 self_user_id,
-                                                         SelfStatusSettingsOperation operation,
-                                                         GatewayUserStatus status, u64 request_id,
-                                                         u64 unix_now_ms) noexcept;
-bool gateway_client_self_status_complete(GatewayClient*, u64 profile_id, u64 self_user_id, u64 request_id,
-                                         const RestClientResponse*, Utf8View response_body) noexcept;
-// Custom status (StatusSettings field 2) of the observed settings group; false
-// while the group is not authoritative.
-bool gateway_client_custom_status_snapshot(const GatewayClient*, SelfCustomStatus* output) noexcept;
-// Replaces (null clears) the custom status with a settings-proto PATCH that
-// keeps the rest of the status group. Completes through self_status_complete.
-RestClientSubmitResult gateway_client_custom_status_submit(GatewayClient*, RestClient*,
-                                                           u64 profile_id, u64 self_user_id,
-                                                           const SelfCustomStatus*, u64 request_id) noexcept;
+// The status group (settings-proto/1 group 11) that the settings store holds: the user's edit at once, the server's
+// when a save settled. The session publishes its status, custom status and shared game. False for another account
+// or a malformed group.
+bool gateway_client_self_status_observe(GatewayClient*, u64 profile_id, u64 self_user_id,
+                                        ConstSlice<u8> group) noexcept;
 // "Share my activity" (StatusSettings.show_current_game) as last observed.
 struct GatewayActivitySharing {
     bool known, share;
@@ -71,11 +51,6 @@ bool gateway_client_local_presence(GatewayClient*, const GatewayLocalPresence* i
                                    GatewayActivitySharing* output) noexcept;
 // Wakes the worker after the client's focus changed in its session metadata.
 void gateway_client_activity_changed(GatewayClient*) noexcept;
-// Sets show_current_game with a settings-proto PATCH that keeps the rest of
-// the status group. Completes through self_status_complete.
-RestClientSubmitResult gateway_client_activity_sharing_submit(GatewayClient*, RestClient*,
-                                                              u64 profile_id, u64 self_user_id, bool share,
-                                                              u64 request_id) noexcept;
 AccountRequirement gateway_client_required_action(const GatewayClient* client) noexcept;
 
 struct GatewayClient {

@@ -98,8 +98,6 @@ enum class RestContentEncoding : u8;
 enum class RestContentType : u8;
 struct SecureBuffer;
 struct SecureBufferResult;
-struct SelfCustomStatus;
-enum class SelfStatusSettingsOperation : u8;
 struct SoundboardAudioCommand;
 struct SoundboardRequest;
 struct StageRequest;
@@ -404,11 +402,8 @@ RestClientSubmitResult account_module_message_search(void* instance, AccountMess
 AccountLoginStatus account_module_login_start_browser(void*, u64 generation, u32 timeout_ms) noexcept;
 SecureBufferResult account_module_login_copy_browser_url(void*, u64 generation, SecureBuffer*) noexcept;
 GatewayClientSelfStatusSnapshot account_module_self_status_snapshot(void*) noexcept;
-RestClientSubmitResult account_module_self_status_submit(void*, u64 profile_id, u64 self_user_id,
-                                                         SelfStatusSettingsOperation, GatewayUserStatus, u64 request_id,
-                                                         u64 unix_now_ms) noexcept;
-bool account_module_self_status_complete(void*, u64 profile_id, u64 self_user_id, u64 request_id,
-                                         const RestClientResponse*, Utf8View) noexcept;
+// The status group the settings store holds; the session publishes it (gateway_client_self_status_observe).
+bool account_module_self_status_observe(void*, u64 profile_id, u64 self_user_id, ConstSlice<u8> group) noexcept;
 RestClientSubmitResult account_module_media_catalog(void* instance, AccountMediaCatalogOperation operation,
                                                     const MediaCatalogQuery* query, u64 request_id) noexcept;
 AccountMediaRequestResult account_module_catalog_preview_request(void*, const AccountMediaCatalogPreviewRequest*, u64,
@@ -486,17 +481,10 @@ CaptchaBridgeStatus account_module_action_captcha(void*, const AccountActionCapt
 // Poll message create on DETAILS; a null poll cancels only this request ID.
 RestClientSubmitResult account_module_poll_create(void*, u64 channel_id, u64 nonce, const PollCreate*,
                                                   u64 request_id) noexcept;
-// Group DM create, membership, rename, leave and call ringing on DETAILS;
-// a null request cancels only this request ID.
+// Group DM create, membership, rename, leave and call ringing on DETAILS, and message request accept/ignore and DM
+// safety warning acknowledgements; a null request cancels only this request ID.
 RestClientSubmitResult account_module_private_channel(void* instance, const PrivateChannelActionRequest* request,
                                                       u64 request_id) noexcept;
-// StatusSettings custom status (settings-proto field 11.2); false until the
-// status group is authoritative.
-bool account_module_custom_status_snapshot(void*, SelfCustomStatus*) noexcept;
-// Replaces (null clears) the custom status on PRIMARY, keeping the rest of
-// the status group; completes through self_status_complete.
-RestClientSubmitResult account_module_custom_status_submit(void*, u64 profile_id, u64 self_user_id,
-                                                           const SelfCustomStatus*, u64 request_id) noexcept;
 // Notification settings PATCH on DETAILS; a null patch cancels only this ID.
 RestClientSubmitResult account_module_guild_settings(void* instance, const UserGuildSettingsPatch* request,
                                                      u64 request_id) noexcept;
@@ -554,11 +542,6 @@ RestClientSubmitResult account_module_guild_community(void* instance, const Guil
 // local presence (automatic idle, the shared game) merged into
 // opcode 3 by the worker; a null input only reads "Share my activity".
 bool account_module_local_presence(void*, const GatewayLocalPresence*, GatewayActivitySharing*) noexcept;
-// StatusSettings.show_current_game PATCH on PRIMARY; completes
-// through self_status_complete. Also, private_channel carries
-// message request accept/ignore and DM safety warning acknowledgements.
-RestClientSubmitResult account_module_activity_sharing(void*, u64 profile_id, u64 self_user_id, bool share,
-                                                       u64 request_id) noexcept;
 // soundboard sends, guild/default sound lists and the Manage
 // Expressions page on DETAILS (creates take the large-body path). probe
 // checks a picked file locally (any request ID). A null request cancels

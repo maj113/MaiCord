@@ -516,7 +516,6 @@ void application_prepare_account_stop() noexcept {
     reset_message_reaction();
     application_message_history_reset_reaction_turn();
     application_downloads_prepare_account_stop();
-    application_self_status_clear();
     application_custom_status_clear();
     application_activity_clear();
     application_notification_controls_clear();

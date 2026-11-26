@@ -277,14 +277,11 @@ GatewayClientSelfStatusSnapshot gateway_client_self_status_snapshot(const Gatewa
     const auto& owner = runtime->self_status;
     result.profile_id = owner.profile_id;
     result.self_user_id = owner.self_user_id;
-    result.settings_revision = owner.settings_revision;
     result.status = owner.desired.status;
-    result.confirmed_status = owner.confirmed_status;
-    result.last_error = runtime->self_status_error;
     result.authoritative = owner.authoritative;
     result.settings_known = owner.settings_known;
     result.available = owner.self_user_id && load_phase(client) == GatewayClientPhase::ready;
-    result.pending = owner.request_id || (owner.authoritative && gateway_self_status_pending(owner));
+    result.pending = owner.authoritative && gateway_self_status_pending(owner);
     // Matches gateway_presence_effective, which reads the same local presence.
     result.idle = runtime->local_presence.idle && runtime->local_presence.idle_since_ms;
     result.revision = owner.revision_serial * 8 + (result.authoritative ? 1 : 0) + (result.available ? 2 : 0) +
@@ -293,187 +290,18 @@ GatewayClientSelfStatusSnapshot gateway_client_self_status_snapshot(const Gatewa
     return result;
 }
 
-namespace {
-
-// Sends the self-status settings-proto/1 GET (fetch) or PATCH (update) with the
-// subscription lock held, and records an accepted request on the owner.
-RestClientSubmitResult submit_self_settings_locked(GatewayClientRuntime* runtime,
-                                                   RestClient* rest,
-                                                   SelfStatusSettingsOperation operation,
-                                                   const ConstSlice<u8>& body, u64 request_id) noexcept {
-    const bool update = operation == SelfStatusSettingsOperation::update;
-    static constexpr char target[] = "/api/v9/users/@me/settings-proto/1";
-    const RestClientRequest rest_request{{reinterpret_cast<const u8*>(target), sizeof(target) - 1},
-                                         body,
-                                         {0x5354415455535052ull, 0,
-                                          update ? RestMethod::patch : RestMethod::get,
-                                          RestMajorParameter::none},
-                                         request_id,
-                                         kRestClientDefaultTimeoutMs,
-                                         update};
-    const auto submitted = rest_client_submit(rest, rest_request);
-    if (submitted.ok()) {
-        auto& owner = runtime->self_status;
-        owner.request_id = request_id;
-        owner.request_settings_revision = owner.settings_revision;
-        ++owner.revision_serial;
-        runtime->self_status_error = GatewaySelfStatusError::none;
-    }
-    return submitted;
-}
-
-// A settings-proto PATCH that rewrites one part of the observed status group: `encode(argument, group,
-// scratch, body)` writes it under the same lock as the checks and the enqueue.
-using StatusGroupEncode = GatewayCommandWriteResult (*)(const void* argument, ConstSlice<u8> group,
-                                                        Slice<u8> scratch, Slice<u8> body) noexcept;
-RestClientSubmitResult submit_status_group_patch(GatewayClient* client, RestClient* rest, u64 profile,
-                                                 u64 self, u64 request_id, StatusGroupEncode encode,
-                                                 const void* argument) noexcept {
-    const RestClientSubmitResult invalid{RestClientSubmitError::invalid_input};
+bool gateway_client_self_status_observe(GatewayClient* client, u64 profile, u64 self, ConstSlice<u8> group) noexcept {
     auto* runtime = user_runtime(client);
-    // The custom status and activity sharing submits pass the REST client that account_module_requests.cpp gives:
-    // its coordinator's.
-    if (!runtime || !request_id || !profile || !self ||
-        load_phase(client) != GatewayClientPhase::ready)
-        return invalid;
-    u8 scratch[kSelfStatusSettingsMaximumGroupBytes + 704];
-    u8 body[kSelfStatusSettingsMaximumPatchBytes + 1024];
+    SelfStatusSettingsProjection projection{};
+    if (!runtime || !self_status_settings_project(group, &projection))
+        return false;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
-    const auto& owner = runtime->self_status;
-    if (load_phase(client) != GatewayClientPhase::ready || owner.profile_id != profile ||
-        owner.self_user_id != self || owner.request_id || !owner.authoritative) {
-        ReleaseSRWLockExclusive(&runtime->subscription_lock);
-        return invalid;
-    }
-    const auto encoded =
-        encode(argument, ConstSlice<u8>{runtime->self_status_group, runtime->self_status_group_bytes},
-               Slice<u8>{scratch, sizeof(scratch)}, Slice<u8>{body, sizeof(body)});
-    if (!encoded.ok()) {
-        ReleaseSRWLockExclusive(&runtime->subscription_lock);
-        return invalid;
-    }
-    const auto submitted = submit_self_settings_locked(runtime, rest, SelfStatusSettingsOperation::update,
-                                                       {body, encoded.bytes}, request_id);
+    const bool current = runtime->self_status.profile_id == profile && runtime->self_status.self_user_id == self &&
+                         self_settings_apply_locked(runtime, group, projection);
     ReleaseSRWLockExclusive(&runtime->subscription_lock);
-    SecureZeroMemory(scratch, sizeof(scratch));
-    SecureZeroMemory(body, sizeof(body));
-    return submitted;
-}
-
-} // namespace
-
-RestClientSubmitResult gateway_client_self_status_submit(GatewayClient* client,
-                                                         RestClient* rest, u64 profile,
-                                                         u64 self,
-                                                         SelfStatusSettingsOperation operation,
-                                                         GatewayUserStatus status, u64 request_id,
-                                                         u64 unix_now_ms) noexcept {
-    const RestClientSubmitResult invalid{RestClientSubmitError::invalid_input};
-    auto* runtime = user_runtime(client);
-    // The caller (account_module_login.cpp) passes its coordinator's REST client.
-    if (!runtime || !request_id || !profile || !self ||
-        operation > SelfStatusSettingsOperation::update || status > GatewayUserStatus::invisible ||
-        load_phase(client) != GatewayClientPhase::ready)
-        return invalid;
-    // Submit copies synchronously; hold one existing lock through validation,
-    // body construction and enqueueing so a remote update cannot race the patch.
-    u8 scratch[kSelfStatusSettingsMaximumGroupBytes + 64];
-    u8 body[kSelfStatusSettingsMaximumPatchBytes];
-    AcquireSRWLockExclusive(&runtime->subscription_lock);
-    auto& owner = runtime->self_status;
-    if (load_phase(client) != GatewayClientPhase::ready || owner.profile_id != profile ||
-        owner.self_user_id != self || owner.request_id ||
-        (operation == SelfStatusSettingsOperation::update && !owner.authoritative && !owner.settings_known)) {
-        ReleaseSRWLockExclusive(&runtime->subscription_lock);
-        return invalid;
-    }
-    GatewayCommandWriteResult encoded{};
-    if (operation == SelfStatusSettingsOperation::update) {
-        encoded = self_status_settings_write_patch(
-            {runtime->self_status_group, runtime->self_status_group_bytes}, status, unix_now_ms,
-            {scratch, sizeof(scratch)}, {body, sizeof(body)});
-        if (!encoded.ok()) {
-            ReleaseSRWLockExclusive(&runtime->subscription_lock);
-            return invalid;
-        }
-    }
-    const auto submitted =
-        submit_self_settings_locked(runtime, rest, operation, {body, encoded.bytes}, request_id);
-    if (submitted.ok() && operation == SelfStatusSettingsOperation::update)
-        gateway_self_status_request(&owner, profile, self, status);
-    ReleaseSRWLockExclusive(&runtime->subscription_lock);
-    SecureZeroMemory(scratch, sizeof(scratch));
-    SecureZeroMemory(body, sizeof(body));
-    if (submitted.ok())
+    if (current)
         post_subscription_change(client, runtime);
-    return submitted;
-}
-bool gateway_client_self_status_complete(GatewayClient* client, u64 profile, u64 self, u64 request_id,
-                                         const RestClientResponse* response,
-                                         Utf8View body) noexcept {
-    // The three callers (self_status.cpp, custom_status.cpp, activity.cpp) pass the response of their own nonzero
-    // request id, which they compared before.
-    auto* runtime = user_runtime(client);
-    if (!runtime)
-        return false;
-    SelfSettingsJson parsed{};
-    const bool success = response->transport_ok() && response->status_code >= 200 &&
-                         response->status_code < 300 && self_settings_json(body, &parsed) &&
-                         (parsed.seen & 1) && !parsed.out_of_date;
-    AcquireSRWLockExclusive(&runtime->subscription_lock);
-    auto& owner = runtime->self_status;
-    // A disconnected worker does not invalidate the primary REST request ID. The
-    // UI observer contract excludes stop/join; account/request ID guards
-    // allow its completion to be consumed without making controls available during reconnect.
-    if (owner.profile_id != profile || owner.self_user_id != self || owner.request_id != request_id) {
-        ReleaseSRWLockExclusive(&runtime->subscription_lock);
-        return false;
-    }
-    owner.request_id = 0;
-    ++owner.revision_serial;
-    if (owner.settings_revision == owner.request_settings_revision) {
-        if (success)
-            self_settings_observe_locked(runtime, parsed.encoded, false);
-        else {
-            runtime->self_status_error = parsed.out_of_date          ? GatewaySelfStatusError::out_of_date
-                                         : !response->transport_ok() ? GatewaySelfStatusError::transport
-                                                                     : GatewaySelfStatusError::rejected;
-            if (owner.authoritative && owner.desired.status != owner.confirmed_status) {
-                owner.desired = {0, owner.confirmed_status, false, false};
-                if (++owner.revision == 0)
-                    owner.revision = 1;
-            }
-        }
-    }
-    ReleaseSRWLockExclusive(&runtime->subscription_lock);
-    post_subscription_change(client, runtime);
-    return true;
-}
-
-// Every caller passes a local (custom_status.cpp through account_module_custom_status_snapshot).
-bool gateway_client_custom_status_snapshot(const GatewayClient* client, SelfCustomStatus* output) noexcept {
-    reset_value(output);
-    auto* runtime = user_runtime(client);
-    if (!runtime)
-        return false;
-    AcquireSRWLockShared(&runtime->subscription_lock);
-    const bool known = runtime->self_status.authoritative && runtime->self_status_group &&
-                       self_status_settings_read_custom({runtime->self_status_group, runtime->self_status_group_bytes},
-                                                        output);
-    ReleaseSRWLockShared(&runtime->subscription_lock);
-    return known;
-}
-RestClientSubmitResult gateway_client_custom_status_submit(GatewayClient* client, RestClient* rest,
-                                                           u64 profile, u64 self,
-                                                           const SelfCustomStatus* custom,
-                                                           u64 request_id) noexcept {
-    return submit_status_group_patch(
-        client, rest, profile, self, request_id,
-        [](const void* argument, ConstSlice<u8> group, Slice<u8> scratch, Slice<u8> body) noexcept {
-            return self_status_settings_write_custom_patch(
-                group, static_cast<const SelfCustomStatus*>(argument), scratch, body);
-        },
-        custom);
+    return current;
 }
 
 bool gateway_client_local_presence(GatewayClient* client, const GatewayLocalPresence* input,
@@ -508,17 +336,6 @@ void gateway_client_activity_changed(GatewayClient* client) noexcept {
     if (user_runtime(client))
         network_signal_post(&client->worker.loop,
                             &static_cast<GatewayClientRuntime*>(client->runtime)->subscription_signal, 1);
-}
-RestClientSubmitResult gateway_client_activity_sharing_submit(GatewayClient* client, RestClient* rest,
-                                                              u64 profile, u64 self, bool share,
-                                                              u64 request_id) noexcept {
-    return submit_status_group_patch(
-        client, rest, profile, self, request_id,
-        [](const void* argument, ConstSlice<u8> group, Slice<u8> scratch, Slice<u8> body) noexcept {
-            return self_status_settings_write_show_game_patch(group, *static_cast<const bool*>(argument),
-                                                              scratch, body);
-        },
-        &share);
 }
 
 bool gateway_client_request_voice_state(GatewayClient* client,

@@ -1,5 +1,4 @@
 #pragma once
-#include "../account/self_status.hpp"
 #include "../media/gif_favorites.hpp"
 #include "surface_motion.hpp"
 #include "maicord/app/shell/quick_switcher_controller.hpp"
@@ -148,7 +147,6 @@ enum class MessageHistoryRequestOwner : u8 {
     friends,
     read_state_ack,
     message_search,
-    self_status,
     media_catalog,
     frecency_settings,
     channel_overview,
@@ -168,13 +166,11 @@ enum class MessageHistoryRequestOwner : u8 {
     account_settings,
     private_channel,
     guild_notification_settings,
-    custom_status,
     inbox_mentions,
     stream_preview,
     stage,
     message_components,
     invite_cards,
-    activity_sharing,
     soundboard,
     reaction_tooltip,
     dm_profile,
@@ -375,7 +371,6 @@ struct Application {
     ApplicationGifFavorites* gif_favorites;
     ApplicationSurfaceMotionOwner surface_motion;
     u64 media_picker_scope_serial, media_picker_item_serial;
-    ApplicationSelfStatusRequest self_status;
     u64 video_lifetime_serial;
     u64 read_last_activity_ms;
     ClientPreferences preferences;

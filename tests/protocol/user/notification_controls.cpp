@@ -2,7 +2,6 @@
 #include "maicord/protocol/user/self_status_settings.hpp"
 #include "maicord/protocol/gateway/presence.hpp"
 #include "maicord/protocol/messages/history.hpp"
-#include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/core/memory.hpp"
 
 namespace maicord {
@@ -25,15 +24,6 @@ bool equals(const char* data, u32 bytes, Utf8View expected) noexcept {
 bool request(const Written& w, Utf8View target, Utf8View body) noexcept {
     return w.result.ok && equals(w.target, w.result.target_bytes, target) &&
            equals(w.body, w.result.body_bytes, body);
-}
-// Decodes the base64 settings payload of a settings-proto PATCH body.
-u32 patch_proto(const u8* body, u32 bytes, u8* proto, u32 capacity) noexcept {
-    constexpr u32 prefix = sizeof("{\"settings\":\"") - 1;
-    if (bytes < prefix + 2)
-        return 0;
-    const auto decoded = base64_decode({reinterpret_cast<const char*>(body) + prefix, bytes - prefix - 2},
-                                       {proto, capacity});
-    return decoded.ok() ? decoded.bytes : 0;
 }
 
 void guild_settings_bodies(Check check) noexcept {
@@ -153,24 +143,19 @@ void custom_status_codec(Check check) noexcept {
     next.emoji_name_bytes = 4;
     next.expires_at_ms = 0x0102030405060708ull;
     next.created_at_ms = 0x1112131415161718ull;
-    u8 scratch[sizeof(group) + 704]{}, body[2048]{}, proto[1024]{};
-    const auto written = self_status_settings_write_custom_patch({group, sizeof(group)}, &next, {scratch, sizeof(scratch)},
-                                                                 {body, sizeof(body)});
-    const u32 bytes = written.ok() ? patch_proto(body, written.bytes, proto, sizeof(proto)) : 0;
-    // Outer group 11 holds the kept fields, then the new custom status.
-    const u8 expected_prefix[] = {0x5a, 0, 0x0a, 5, 0x0a, 3, 'd', 'n', 'd', 0x1a, 2, 8, 1, 0x48, 7, 0x12};
+    u8 proto[1024]{};
+    const auto written = self_status_settings_write_custom({group, sizeof(group)}, &next, {proto, sizeof(proto)});
+    const u32 bytes = written.ok() ? written.bytes : 0;
+    // The kept fields, then the new custom status.
+    const u8 expected_prefix[] = {0x0a, 5, 0x0a, 3, 'd', 'n', 'd', 0x1a, 2, 8, 1, 0x48, 7, 0x12};
     bool prefix = bytes > sizeof(expected_prefix);
     for (u32 i = 0; prefix && i < sizeof(expected_prefix); ++i)
-        prefix = i == 1 || proto[i] == expected_prefix[i];
+        prefix = proto[i] == expected_prefix[i];
     SelfCustomStatus round{};
-    check(prefix && proto[1] == bytes - 2 &&
-              self_status_settings_read_custom({proto + 2, bytes - 2}, &round) &&
-              self_custom_status_equal(round, next),
-          "custom status: patch keeps status, game and unknown fields and replaces the custom status");
-    const auto cleared = self_status_settings_write_custom_patch({group, sizeof(group)}, nullptr,
-                                                                 {scratch, sizeof(scratch)}, {body, sizeof(body)});
-    const u32 clear_bytes = cleared.ok() ? patch_proto(body, cleared.bytes, proto, sizeof(proto)) : 0;
-    check(clear_bytes == 2 + 13 && proto[0] == 0x5a && self_status_settings_read_custom({proto + 2, 13}, &round) &&
+    check(prefix && self_status_settings_read_custom({proto, bytes}, &round) && self_custom_status_equal(round, next),
+          "custom status: the group keeps status, game and unknown fields and replaces the custom status");
+    const auto cleared = self_status_settings_write_custom({group, sizeof(group)}, nullptr, {proto, sizeof(proto)});
+    check(cleared.ok() && cleared.bytes == 13 && self_status_settings_read_custom({proto, 13}, &round) &&
               !round.present,
           "custom status: clearing drops only field 2");
     SelfCustomStatus expiring = next;

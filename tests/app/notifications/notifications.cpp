@@ -1,4 +1,6 @@
 #include "../../support/test_output.hpp"
+#include "../../support/account_module_fake.hpp"
+#include "maicord/app/gateway/client.hpp"
 #include "../../support/model_store_fixtures.hpp"
 #include "maicord/core/time.hpp"
 #include "../../../src/app/notifications/notifications.hpp"
@@ -629,12 +631,20 @@ void controls_regressions(void(*check)(bool,const char*) noexcept) noexcept {
     auto& f = fixture;
     if (!initialize() || !hydrate(ready, 10)) { check(false, "notification controls: fixture hydrates"); return; }
     const u32 base = f.delivered;
-    g_app.self_status.queued = true;
-    g_app.self_status.desired = GatewayUserStatus::dnd;
+    // The session publishes the user's choice at once (application_self_status_publish).
+    void* const instance = g_app.account.instance;
+    g_app.account.instance = &f;
+    g_account_fake.self_status_snapshot = [](void*) noexcept {
+        GatewayClientSelfStatusSnapshot dnd{};
+        dnd.authoritative = true;
+        dnd.status = GatewayUserStatus::dnd;
+        return dnd;
+    };
     const u32 flashes = taskbar_flashes;
     check(message(900, 100) && f.delivered == base && taskbar_flashes == flashes,
         "notification controls: the account's own Do Not Disturb choice silences popups and taskbar flashes at once");
-    g_app.self_status = {};
+    g_account_fake.self_status_snapshot = nullptr;
+    g_app.account.instance = instance;
     check(message(901, 101) && f.delivered == base + 1 && taskbar_flashes == flashes + 1,
         "notification controls: leaving Do Not Disturb resumes notifications");
     MessageNotificationSetting muted{};

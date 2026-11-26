@@ -138,7 +138,6 @@ bool viewable(const ChatStateStore& state,const ChannelRecord* channel) noexcept
     return channel && chat_state_store_channel_visible(state,*channel) && (channel->actions&channel_action_view);
 }
 bool local_dnd(const Application& a) noexcept {
-    if(a.self_status.queued) return a.self_status.desired==GatewayUserStatus::dnd;
     if(!a.account.instance) return false;
     const auto snapshot=account_module_self_status_snapshot(a.account.instance);
     return snapshot.authoritative && snapshot.status==GatewayUserStatus::dnd;

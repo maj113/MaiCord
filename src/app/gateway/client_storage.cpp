@@ -914,7 +914,7 @@ namespace {
 bool self_settings_json_member(void* opaque, JsonString key, JsonValue value) noexcept {
     auto& parsed = *static_cast<SelfSettingsJson*>(opaque);
     const u8 field = static_cast<u8>(
-        protocol_detail::member_bit<"settings", "proto", "type", "partial", "out_of_date">(key));
+        protocol_detail::member_bit<"settings", "proto", "type", "partial">(key));
     if (!field)
         return true;
     if (parsed.seen & field)
@@ -931,7 +931,7 @@ bool self_settings_json_member(void* opaque, JsonString key, JsonValue value) no
     }
     if (field == 4)
         return json_value_to_u64(value, &parsed.type);
-    return json_value_to_bool(value, field == 8 ? &parsed.partial : &parsed.out_of_date);
+    return json_value_to_bool(value, &parsed.partial);
 }
 
 } // namespace
@@ -986,7 +986,6 @@ namespace client_detail {
 
 bool self_settings_observe_locked(GatewayClientRuntime* runtime, JsonValue value, bool partial) noexcept {
     observe_settings_metadata(runtime, value, partial);
-    auto& owner = runtime->self_status;
     JsonString encoded{};
     u8 group[kSelfStatusSettingsMaximumGroupBytes];
     SelfStatusSettingsProjection projection{};
@@ -995,19 +994,23 @@ bool self_settings_observe_locked(GatewayClientRuntime* runtime, JsonValue value
                                                             &projection) == SelfStatusSettingsError::none;
     if (decoded && !projection.present && partial)
         return true;
-    ++owner.settings_revision;
+    if (decoded)
+        return self_settings_apply_locked(runtime, {group, projection.group_bytes}, projection);
+    auto& owner = runtime->self_status;
     ++owner.revision_serial;
-    if (!decoded) {
-        owner.authoritative = owner.settings_known = false;
-        runtime->self_status_error = GatewaySelfStatusError::settings;
-        runtime->self_status_group_bytes = 0;
-        return false;
-    }
+    owner.authoritative = owner.settings_known = false;
+    runtime->self_status_group_bytes = 0;
+    return false;
+}
+
+bool self_settings_apply_locked(GatewayClientRuntime* runtime, ConstSlice<u8> group,
+                                const SelfStatusSettingsProjection& projection) noexcept {
+    auto& owner = runtime->self_status;
+    ++owner.revision_serial;
     if (!runtime->self_status_group)
         runtime->self_status_group = static_cast<u8*>(commit_pages(kSelfStatusSettingsMaximumGroupBytes));
     if (!runtime->self_status_group) {
         owner.authoritative = owner.settings_known = false;
-        runtime->self_status_error = GatewaySelfStatusError::unavailable;
         return false;
     }
     SelfCustomStatus before{}, after{};
@@ -1015,8 +1018,8 @@ bool self_settings_observe_locked(GatewayClientRuntime* runtime, JsonValue value
     self_status_settings_read_custom({runtime->self_status_group, runtime->self_status_group_bytes}, &before);
     self_status_settings_read_show_game({runtime->self_status_group, runtime->self_status_group_bytes},
                                         &shared_before);
-    copy_bytes(runtime->self_status_group, group, projection.group_bytes);
-    runtime->self_status_group_bytes = projection.group_bytes;
+    copy_bytes(runtime->self_status_group, group.data, group.count);
+    runtime->self_status_group_bytes = group.count;
     self_status_settings_read_custom({runtime->self_status_group, runtime->self_status_group_bytes}, &after);
     self_status_settings_read_show_game({runtime->self_status_group, runtime->self_status_group_bytes},
                                         &shared_after);
@@ -1027,7 +1030,6 @@ bool self_settings_observe_locked(GatewayClientRuntime* runtime, JsonValue value
         ++owner.revision == 0)
         owner.revision = 1;
     owner.settings_known = true;
-    runtime->self_status_error = GatewaySelfStatusError::none;
     // No saved status (Userdoccers: "unknown" by default) stays unconfirmed, never a fabricated Online.
     if (!projection.present || !projection.known)
         owner.authoritative = false;

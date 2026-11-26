@@ -113,23 +113,6 @@ bool account_module_local_presence(void* instance, const GatewayLocalPresence* i
     return gateway_client_local_presence(&static_cast<AccountModuleRuntime*>(instance)->coordinator.gateway, input,
                                          output);
 }
-RestClientSubmitResult account_module_activity_sharing(void* instance, u64 profile_id, u64 self_user_id,
-                                                       bool share, u64 request_id) noexcept {
-    auto* runtime = static_cast<AccountModuleRuntime*>(instance);
-    return gateway_client_activity_sharing_submit(&runtime->coordinator.gateway, &runtime->coordinator.rest,
-                                                  profile_id, self_user_id, share, request_id);
-}
-bool account_module_custom_status_snapshot(void* instance, SelfCustomStatus* output) noexcept {
-    return gateway_client_custom_status_snapshot(&static_cast<AccountModuleRuntime*>(instance)->coordinator.gateway,
-                                                 output);
-}
-RestClientSubmitResult account_module_custom_status_submit(void* instance, u64 profile_id, u64 self_user_id,
-                                                           const SelfCustomStatus* custom,
-                                                           u64 request_id) noexcept {
-    auto* runtime = static_cast<AccountModuleRuntime*>(instance);
-    return gateway_client_custom_status_submit(&runtime->coordinator.gateway, &runtime->coordinator.rest, profile_id,
-                                               self_user_id, custom, request_id);
-}
 RestClientSubmitResult account_module_guild_assets(void* instance, const GuildAssetRequest* request,
                                                    u64 request_id) noexcept {
     // The image probe needs no lane or request id.

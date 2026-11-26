@@ -22,12 +22,12 @@ enum UserSettingsGroup : u8 {
 constexpr u32 user_settings_group_bit(u32 group) noexcept {
     return group && group < 32 ? 1u << group : 0u;
 }
-// Status (11) has a dedicated owner. Guild folders (14) keep their own server copy and save whole-group edits.
+// The status group (11) and guild folders (14) save whole-group edits; guild folders keep their own server copy.
 inline constexpr u32 kUserSettingsStoredGroups =
     user_settings_group_bit(user_settings_versions) | user_settings_group_bit(user_settings_voice_and_video) |
     user_settings_group_bit(user_settings_text_and_images) | user_settings_group_bit(user_settings_notifications) |
-    user_settings_group_bit(user_settings_privacy) | user_settings_group_bit(user_settings_localization) |
-    user_settings_group_bit(user_settings_appearance);
+    user_settings_group_bit(user_settings_privacy) | user_settings_group_bit(user_settings_status) |
+    user_settings_group_bit(user_settings_localization) | user_settings_group_bit(user_settings_appearance);
 // FrecencyUserSettings (settings-proto type 2) groups the client reads: versions, favorite GIFs (2), sticker
 // frecency (4), favorite emojis (5), emoji frecency (6), application command frecency (7) and emoji reaction
 // frecency (13). The codec of each feature bounds its group.
@@ -119,8 +119,8 @@ u32 user_settings_proto_merge(ConstSlice<u8> base, ConstSlice<u8> update, u32 ma
 // PATCH /users/@me/settings-proto/1 body: {"settings":"<base64>"} plus
 // "required_data_version" when nonzero or `required` (an edit made offline
 // pins the data version it was made against, which may be 0). The partial message holds only length-delimited
-// top-level groups 2..31 other than status, of at most kUserSettingsPartialMaximumBytes (user_settings_store_begin
-// writes it). The output range must be valid (account_settings_write_request checks it).
+// top-level groups 2..31, of at most kUserSettingsPartialMaximumBytes (user_settings_store_begin writes it). The output
+// range must be valid (account_settings_write_request checks it).
 u32 user_settings_proto_write_patch_json(ConstSlice<u8> partial, u32 required_data_version,
                                          Slice<u8> output, bool required = false) noexcept;
 // {"settings":"<base64>","out_of_date":bool} from GET/PATCH. A string with JSON escapes is refused (capacity).
@@ -137,19 +137,26 @@ struct UserSettingsEdit {
     UserSettingsField field;
     UserSettingsValue value;
 };
+// The bytes of the last whole-group edit of one group (0: the slot is free).
+struct UserSettingsGroupEdit {
+    u8 bytes[kUserSettingsPartialMaximumBytes];
+    u32 count;
+    u8 group;
+};
+// Guild folders (14) and the status group (11).
+inline constexpr u32 kUserSettingsGroupEdits = 2;
 struct UserSettingsStore {
     u8 server[kUserSettingsProtoArenaBytes];
     u8 scratch[kUserSettingsProtoArenaBytes];
-    // The bytes of the last whole-group edit (guild folders, group 14).
-    u8 group_edit[kUserSettingsPartialMaximumBytes];
+    UserSettingsGroupEdit group_edits[kUserSettingsGroupEdits];
     UserSettingsEdit dirty[kUserSettingsEditCapacity];
     UserSettingsEdit inflight[kUserSettingsEditCapacity];
     char session_hash[kUserSettingsSessionHashBytes];
     u64 revision, due_ms;
     u32 server_bytes, present_mask, data_version, dirty_count, inflight_count;
-    u32 offline_data_version, group_edit_bytes;
-    // The group of the pending whole-group edit and of the one in flight (0: none).
-    u8 dirty_group, inflight_group;
+    u32 offline_data_version;
+    // The groups (bits) of the whole-group edits that wait and of those in flight.
+    u32 dirty_groups, inflight_groups;
     u8 session_hash_bytes;
     bool loaded, live, inflight_active, refetch;
     // An offline edit pinned offline_data_version (which may be 0).
@@ -159,6 +166,8 @@ struct UserSettingsStore {
 };
 enum class UserSettingsOutcome : u8 { saved, out_of_date, rate_limited, invalid_data, failed };
 struct UserSettingsCompletion {
+    // The groups (bits) whose whole-group edit settled: no newer edit of them waits.
+    u32 settled;
     bool rolled_back;
 };
 void user_settings_store_reset(UserSettingsStore*) noexcept;
@@ -171,10 +180,13 @@ bool user_settings_store_read(const UserSettingsStore&, UserSettingsField, UserS
 // Edits are keyed by field and ID, so toggles of different IDs batch together.
 bool user_settings_store_contains(const UserSettingsStore&, UserSettingsField, u64 id) noexcept;
 ConstSlice<u8> user_settings_store_server_group(const UserSettingsStore&, u32 group) noexcept;
+// Effective group: the whole-group edit that waits or is in flight, else the server's.
+ConstSlice<u8> user_settings_store_group(const UserSettingsStore&, u32 group) noexcept;
 // Records an edit. The batch is due after the edit's delay class (the shortest wins) unless a
 // rate-limit retry is pending. Edits while offline pin the data version for conflict checks.
 bool user_settings_store_set(UserSettingsStore*, UserSettingsField, const UserSettingsValue&, u64 now_ms) noexcept;
-// Records an edit that replaces a whole group (2..31) with bytes, at once. Field edits of the group apply on top.
+// Records an edit that replaces a whole group (2..31) with bytes, at once; false when no slot is free. Field edits
+// of the group apply on top.
 bool user_settings_store_replace_group(UserSettingsStore*, u32 group, ConstSlice<u8> bytes, u64 now_ms) noexcept;
 bool user_settings_store_due(const UserSettingsStore&, u64 now_ms) noexcept;
 // Serializes the dirty groups into a partial message and moves the edits in

@@ -1,5 +1,6 @@
 #include "user_settings.hpp"
 #include "../guild/folders.hpp"
+#include "../account/self_status.hpp"
 #include "../account/account_access.hpp"
 #include "../shell/owner.hpp"
 #include "account_broker.hpp"
@@ -291,6 +292,14 @@ void mark_failed(Utf8View status) noexcept {
     g_owner.status = status;
     log_write(LogLevel::warning, "user_settings", "save_failed");
 }
+// The whole-group edits that settled: the server holds the folder layout, or the rail shows the server's again; the
+// Gateway's presence takes the status group the server holds.
+void settled(u32 groups, bool saved) noexcept {
+    if (groups & user_settings_group_bit(kGuildFoldersSettingsField))
+        application_guild_folders_saved(saved);
+    if (groups & user_settings_group_bit(user_settings_status))
+        application_self_status_settled();
+}
 } // namespace
 
 void application_user_settings_gateway(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
@@ -351,9 +360,9 @@ bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept {
         clear_bytes(s->dirty, sizeof(s->dirty));
         s->dirty_count = 0;
         s->due_ms = 0;
-        if (s->dirty_group == kGuildFoldersSettingsField)
-            application_guild_folders_saved(false);
-        s->dirty_group = 0;
+        const u32 dropped = s->dirty_groups;
+        s->dirty_groups = 0;
+        settled(dropped, false);
         mark_failed(utf8_literal("Couldn't save your settings."));
         application_user_settings_apply_display();
         return false;
@@ -413,17 +422,13 @@ bool application_user_settings_response(const RestClientResponse& response, Utf8
         if (account_settings_error_code(body, {structurals, 64}) == kInvalidUserSettingsData)
             outcome = UserSettingsOutcome::invalid_data;
     }
-    const u8 group = s->inflight_group;
     const auto completion = user_settings_store_complete(
         s, outcome, outcome == UserSettingsOutcome::saved || outcome == UserSettingsOutcome::out_of_date ? extracted
                                                                                                         : ConstSlice<u8>{},
         response.retry_at_ms);
-    if (outcome != UserSettingsOutcome::rate_limited) {
+    if (outcome != UserSettingsOutcome::rate_limited)
         g_owner.attempts = 0;
-        // The folder layout settles unless a newer one waits.
-        if (group == kGuildFoldersSettingsField && !s->dirty_group)
-            application_guild_folders_saved(!completion.rolled_back);
-    }
+    settled(completion.settled, !completion.rolled_back);
     if (outcome == UserSettingsOutcome::out_of_date)
         mark_failed(utf8_literal("Your settings changed on another device. Showing the latest."));
     else if (completion.rolled_back)
@@ -443,7 +448,7 @@ u64 application_user_settings_next_wake() noexcept {
         return 0;
     if (s->refetch)
         return g_owner.retry_at_ms ? g_owner.retry_at_ms : 1;
-    return (s->dirty_count || s->dirty_group) && !s->inflight_active ? maximum(s->due_ms, g_owner.retry_at_ms) : 0;
+    return (s->dirty_count || s->dirty_groups) && !s->inflight_active ? maximum(s->due_ms, g_owner.retry_at_ms) : 0;
 }
 
 bool application_user_settings_replace_group(u32 group, ConstSlice<u8> bytes) noexcept {
@@ -451,6 +456,17 @@ bool application_user_settings_replace_group(u32 group, ConstSlice<u8> bytes) no
     if (!s || !user_settings_store_replace_group(s, group, bytes, clock_monotonic_milliseconds()))
         return false;
     application_request_frame();
+    return true;
+}
+
+bool application_user_settings_group(u32 group, ConstSlice<u8>* bytes, bool* pending) noexcept {
+    const auto* s = store();
+    if (!s || !s->loaded)
+        return false;
+    if (bytes)
+        *bytes = user_settings_store_group(*s, group);
+    if (pending)
+        *pending = (s->dirty_groups | s->inflight_groups) & user_settings_group_bit(group);
     return true;
 }
 

@@ -139,7 +139,6 @@ struct GatewayClientRuntime {
     GatewayChannelInfoRequests channel_info; // Under subscription_lock.
     u8* self_status_group;
     u32 self_status_group_bytes;
-    GatewaySelfStatusError self_status_error;
     u64 self_status_deadline_ms;
     GatewayLocalPresence local_presence; // Under subscription_lock.
     GatewayVoiceControl voice;
@@ -444,11 +443,14 @@ struct SelfSettingsJson {
     JsonValue encoded;
     u64 type;
     u8 seen;
-    bool partial, out_of_date, typed_settings;
+    bool partial, typed_settings;
 };
 
 bool self_settings_json(Utf8View source, SelfSettingsJson* parsed) noexcept;
 bool self_settings_observe_locked(GatewayClientRuntime* runtime, JsonValue value, bool partial) noexcept;
+// The status group of a settings message, or of the settings store, becomes the session's status group.
+bool self_settings_apply_locked(GatewayClientRuntime* runtime, ConstSlice<u8> group,
+                                const SelfStatusSettingsProjection& projection) noexcept;
 // USER_SETTINGS_PROTO_UPDATE, parsed once by self_settings_json for both.
 bool self_settings_dispatch(GatewayClient* client, GatewayClientRuntime* runtime,
                             const SelfSettingsJson& parsed) noexcept;

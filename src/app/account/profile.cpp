@@ -3,6 +3,7 @@
 #include "../shell/scrolling.hpp"
 #include "maicord/model/guild/role_policy.hpp"
 #include "profile.hpp"
+#include "self_status.hpp"
 #include "../guild/card.hpp"
 #include "friends.hpp"
 #include "../chat/composer/text_input.hpp"

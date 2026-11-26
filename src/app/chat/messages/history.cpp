@@ -202,11 +202,6 @@ struct RequestLane {
 
 // Short settings-style requests on the primary lane. Search yields to a pending message jump.
 static constexpr RequestLane kPrimaryLanes[] = {
-    {application_self_status_pending, application_self_status_submit, MessageHistoryRequestOwner::self_status},
-    {application_custom_status_pending, application_custom_status_submit,
-     MessageHistoryRequestOwner::custom_status},
-    {application_activity_sharing_pending, application_activity_sharing_submit,
-     MessageHistoryRequestOwner::activity_sharing},
     {application_user_settings_pending, application_user_settings_submit,
      MessageHistoryRequestOwner::user_settings},
     {application_search_pending, application_search_submit, MessageHistoryRequestOwner::message_search},
@@ -223,8 +218,8 @@ static constexpr RequestLane kPrimaryLanes[] = {
      MessageHistoryRequestOwner::interaction_data},
     {application_friends_pending, application_friends_submit, MessageHistoryRequestOwner::friends},
 };
-static constexpr u32 kPrimaryLaneSearch = 4, kPrimaryLaneMedia = 5, kPrimaryLaneFriends = 9,
-                     kPrimaryLaneEnd = 10;
+static constexpr u32 kPrimaryLaneSearch = 1, kPrimaryLaneMedia = 2, kPrimaryLaneFriends = 6,
+                     kPrimaryLaneEnd = 7;
 static_assert(sizeof(kPrimaryLanes) / sizeof(kPrimaryLanes[0]) == kPrimaryLaneEnd);
 
 // The first pending lane in [first, last) takes the pump's turn, whether or not its submit was
@@ -642,11 +637,6 @@ struct ResponseRoute {
     }
 };
 
-static bool route_activity_sharing(const RestClientResponse& response, Utf8View body, u64) noexcept {
-    application_activity_sharing_response(response, body);
-    return true;
-}
-
 static bool route_read_state(const RestClientResponse& response, Utf8View body, u64 now_ms) noexcept {
     return application_read_state_response(response, reinterpret_cast<const u8*>(body.data), body.bytes,
                                            now_ms);
@@ -668,11 +658,8 @@ static constexpr ResponseRoute kResponseRoutes[] = {
     {MessageHistoryRequestOwner::search_navigation, application_search_navigation_response},
     {MessageHistoryRequestOwner::channel_overview, application_channel_overview_response},
     {MessageHistoryRequestOwner::pinned_messages, application_pinned_messages_response},
-    {MessageHistoryRequestOwner::self_status, application_self_status_response},
     {MessageHistoryRequestOwner::user_settings, application_user_settings_response},
     {MessageHistoryRequestOwner::guild_notification_settings, application_notification_controls_response},
-    {MessageHistoryRequestOwner::custom_status, application_custom_status_response},
-    {MessageHistoryRequestOwner::activity_sharing, route_activity_sharing},
     {MessageHistoryRequestOwner::inbox_mentions, application_inbox_response},
     {MessageHistoryRequestOwner::stream_preview, application_stream_preview_response},
     {MessageHistoryRequestOwner::stage, application_stage_response},

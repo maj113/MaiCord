@@ -433,7 +433,7 @@ u64 application_mention_member_query_next_wake() noexcept {
     // No composer here: no '@' member search waits on its debounce.
     return 0;
 }
-u64 search_request_wake, search_caret_wake, self_status_wake;
+u64 search_request_wake, search_caret_wake, user_settings_wake;
 u64 overview_request_wake, overview_caret_wake;
 u64 pins_request_wake;
 u64 browser_request_wake;
@@ -507,9 +507,6 @@ u64 application_channel_overview_next_wake() noexcept {
 u64 application_channel_overview_caret_wake() noexcept {
     return overview_caret_wake;
 }
-u64 application_self_status_next_wake() noexcept {
-    return self_status_wake;
-}
 u64 application_search_next_wake() noexcept {
     return search_request_wake;
 }
@@ -551,7 +548,7 @@ u64 application_inbox_next_wake() noexcept {
     return 0;
 }
 u64 application_user_settings_next_wake() noexcept {
-    return 0;
+    return user_settings_wake;
 }
 u64 application_account_settings_next_wake() noexcept {
     return 0;

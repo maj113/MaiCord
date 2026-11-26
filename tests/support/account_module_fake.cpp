@@ -344,17 +344,9 @@ SecureBufferResult account_module_login_copy_browser_url(void* instance, u64 gen
 GatewayClientSelfStatusSnapshot account_module_self_status_snapshot(void* instance) noexcept {
     return run<GatewayClientSelfStatusSnapshot>(g_account_fake.self_status_snapshot, instance);
 }
-RestClientSubmitResult account_module_self_status_submit(void* instance, u64 profile_id, u64 self_user_id,
-                                                         SelfStatusSettingsOperation operation,
-                                                         GatewayUserStatus status, u64 request_id,
-                                                         u64 unix_now_ms) noexcept {
-    return run<RestClientSubmitResult>(g_account_fake.self_status_submit, instance, profile_id, self_user_id,
-        operation, status, request_id, unix_now_ms);
-}
-bool account_module_self_status_complete(void* instance, u64 profile_id, u64 self_user_id, u64 request_id,
-                                         const RestClientResponse* response, Utf8View argument) noexcept {
-    return run<bool>(g_account_fake.self_status_complete, instance, profile_id, self_user_id, request_id, response,
-        argument);
+bool account_module_self_status_observe(void* instance, u64 profile_id, u64 self_user_id,
+                                        ConstSlice<u8> group) noexcept {
+    return run<bool>(g_account_fake.self_status_observe, instance, profile_id, self_user_id, group);
 }
 RestClientSubmitResult account_module_media_catalog(void* instance, AccountMediaCatalogOperation operation,
                                                     const MediaCatalogQuery* query, u64 request_id) noexcept {
@@ -481,14 +473,6 @@ RestClientSubmitResult account_module_private_channel(void* instance, const Priv
                                                       u64 request_id) noexcept {
     return run<RestClientSubmitResult>(g_account_fake.private_channel, instance, request, request_id);
 }
-bool account_module_custom_status_snapshot(void* instance, SelfCustomStatus* status) noexcept {
-    return run<bool>(g_account_fake.custom_status_snapshot, instance, status);
-}
-RestClientSubmitResult account_module_custom_status_submit(void* instance, u64 profile_id, u64 self_user_id,
-                                                           const SelfCustomStatus* status, u64 request_id) noexcept {
-    return run<RestClientSubmitResult>(g_account_fake.custom_status_submit, instance, profile_id, self_user_id,
-        status, request_id);
-}
 RestClientSubmitResult account_module_guild_settings(void* instance, const UserGuildSettingsPatch* request,
                                                      u64 request_id) noexcept {
     return run<RestClientSubmitResult>(g_account_fake.guild_settings, instance, request, request_id);
@@ -544,11 +528,6 @@ RestClientSubmitResult account_module_guild_community(void* instance, const Guil
 bool account_module_local_presence(void* instance, const GatewayLocalPresence* presence,
                                    GatewayActivitySharing* sharing) noexcept {
     return run<bool>(g_account_fake.local_presence, instance, presence, sharing);
-}
-RestClientSubmitResult account_module_activity_sharing(void* instance, u64 profile_id, u64 self_user_id, bool share,
-                                                       u64 request_id) noexcept {
-    return run<RestClientSubmitResult>(g_account_fake.activity_sharing, instance, profile_id, self_user_id, share,
-        request_id);
 }
 RestClientSubmitResult account_module_soundboard(void* instance, const SoundboardRequest* request,
                                                  u64 request_id) noexcept {

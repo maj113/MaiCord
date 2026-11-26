@@ -13,12 +13,22 @@
 #include "../../../src/app/account/account_ui_runtime.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/protocol/user/settings_proto.hpp"
+#include "maicord/protocol/user/self_status_settings.hpp"
 
 namespace maicord::app_detail {
 // Guild folder layouts save through the settings store: count how their saves settle.
 u32 folder_layouts_saved, folder_layouts_failed;
 void application_guild_folders_saved(bool saved) noexcept {
     ++(saved ? folder_layouts_saved : folder_layouts_failed);
+}
+// The status group saves through the settings store: count how its saves settle.
+u32 status_settled;
+void application_self_status_settled() noexcept {
+    ++status_settled;
+}
+// The Activity page's "Share my activity" saves through self_status.cpp, which this runtime leaves out.
+bool application_self_status_publish(ConstSlice<u8> group) noexcept {
+    return application_user_settings_replace_group(user_settings_status, group);
 }
 const ApplicationTextFormRequest* settings_runtime_text_form() noexcept;
 u32 settings_runtime_link_opens(Utf8View*, bool*) noexcept;
@@ -663,6 +673,30 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
     application_user_settings_response(reply(9011, 500), {});
     check(folder_layouts_saved == 1 && folder_layouts_failed == 1 && !application_user_settings_pending(now + 99'000),
           "user settings runtime: a refused PATCH gives the folder layout back to the server's");
+    // The status group (11) is a whole-group edit too. Its PATCH is the request desktop sends for a status: the
+    // settings-proto/1 endpoint, the group alone, the status with its creation time and no expiry, and no
+    // required_data_version.
+    u8 status_group[64]{};
+    const auto chosen =
+        self_status_settings_write_status({}, GatewayUserStatus::dnd, 1'790'856'000'000, {status_group, sizeof(status_group)});
+    check(chosen.ok() && application_user_settings_replace_group(11, {status_group, chosen.bytes}) &&
+              application_user_settings_submit(9012, now + 8000) &&
+              captured.operation == AccountSettingsOperation::settings_patch && !captured.required_data_version &&
+              !captured.required_data_version_present,
+          "user settings runtime: a status goes as a settings PATCH without required_data_version");
+    json = body_of(body, kUserSettingsPatchBytes, target, sizeof(target), &path);
+    const auto status_sent = decode_sent(json, sent, sizeof(sent));
+    const auto status_group_sent = user_settings_proto_group({sent, status_sent.bytes}, 11);
+    SelfStatusSettingsProjection projected{};
+    check(status_sent.ok() && utf8_equal(path, utf8_literal("/api/v9/users/@me/settings-proto/1")) &&
+              status_group_sent.count == chosen.bytes && !user_settings_proto_group({sent, status_sent.bytes}, 14).count &&
+              self_status_settings_project(status_group_sent, &projected) &&
+              projected.status == GatewayUserStatus::dnd && projected.created_at_ms == 1'790'856'000'000 &&
+              !projected.expires_at_ms,
+          "user settings runtime: the status PATCH carries the status group alone, as desktop sends it");
+    application_user_settings_response(reply(9012, 500), {});
+    check(status_settled == 1 && folder_layouts_failed == 1,
+          "user settings runtime: a refused status PATCH settles the status group alone, so the presence reverts");
 
     // Per-server Privacy settings: each switch edits one privacy.*_guild_ids
     // list; the PATCH carries the whole privacy group with packed fixed64 IDs.

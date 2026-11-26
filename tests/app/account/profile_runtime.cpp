@@ -234,7 +234,7 @@ void own_status(const UiRect& anchor) noexcept {
     self_status.profile_id = 4;
     self_status.self_user_id = 99;
     self_status.available = self_status.authoritative = true;
-    self_status.status = self_status.confirmed_status = GatewayUserStatus::idle;
+    self_status.status = GatewayUserStatus::idle;
     g_account_fake.self_status_snapshot = read_self_status;
     const bool member_row =
         guild_member_store_initialize(&members, {member_records, 2}, {member_order, 2}) &&
@@ -782,6 +782,13 @@ bool text_edit_layout_hit_test(const TextEditLayoutOwner&, float, float, u32*) n
     return false;
 }
 namespace app_detail {
+// The synced settings are not loaded here: the status shows as the session publishes it.
+bool application_user_settings_group(u32, ConstSlice<u8>*, bool*) noexcept {
+    return false;
+}
+bool application_user_settings_replace_group(u32, ConstSlice<u8>) noexcept {
+    return false;
+}
 UiRect application_viewport_dips() noexcept {
     return {0, 0, 1280, 900};
 }

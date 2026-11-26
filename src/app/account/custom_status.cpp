@@ -1,15 +1,15 @@
 #include "custom_status.hpp"
 #include "account_presentation.hpp"
+#include "self_status.hpp"
 #include "../guild/channel_overview.hpp"
 #include "../settings/layer.hpp"
 #include "../settings/modal.hpp"
+#include "../settings/user_settings.hpp"
 #include "../shell/state.hpp"
-#include "../net/rest_rate_retry.hpp"
 #include "account_access.hpp"
 #include "maicord/model/chat/bounded_edit.hpp"
-#include "maicord/core/deadline.hpp"
 #include "maicord/core/decimal.hpp"
-#include "maicord/core/log.hpp"
+#include "maicord/protocol/user/settings_proto.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/name_list.hpp"
 #include "maicord/core/time.hpp"
@@ -21,26 +21,21 @@
 namespace maicord::app_detail {
 namespace {
 struct Request {
-    SelfCustomStatus desired;
     SelfCustomStatus projected;
-    u64 account_scope, profile_id, self_user_id, request_id, retry_at, expired_created_at, expires_at_ms;
-    u32 revision, submitted_revision;
-    u8 attempts;
-    bool queued, projected_known;
+    u64 account_scope, expired_created_at, expires_at_ms;
+    bool projected_known;
 } request;
 
-GatewayClientSelfStatusSnapshot identity() noexcept {
-    return g_app.account.instance ? account_module_self_status_snapshot(g_app.account.instance)
-                                  : GatewayClientSelfStatusSnapshot{};
-}
+// The custom status the settings store holds: the user's edit, else the server's.
 bool saved(SelfCustomStatus* output) noexcept {
-    return g_app.account.instance && account_module_custom_status_snapshot(g_app.account.instance, output);
+    ConstSlice<u8> group{};
+    reset_value(output);
+    return application_user_settings_group(user_settings_status, &group) &&
+           self_status_settings_read_custom(group, output);
 }
 void scope() noexcept {
     if (request.account_scope == g_app.plugin_account_scope_serial)
         return;
-    if (request.request_id)
-        return; // The primary lane still owns this completion.
     reset_value(&request);
     request.account_scope = g_app.plugin_account_scope_serial;
 }
@@ -246,35 +241,25 @@ constexpr SettingsLayerHooks kHooks{editor_hook,
 
 bool application_custom_status_snapshot(SelfCustomStatus* output) noexcept {
     scope();
-    if (request.queued) {
-        copy_value(output, request.desired);
-        return true;
-    }
     return saved(output);
 }
 
 bool application_custom_status_available() noexcept {
     SelfCustomStatus ignored;
-    const auto self = identity();
-    return self.available && self.authoritative && saved(&ignored);
+    return g_app.account.instance && account_module_self_status_snapshot(g_app.account.instance).available &&
+           saved(&ignored);
 }
 
 bool application_custom_status_request(const SelfCustomStatus* status) noexcept {
     scope();
-    if (!application_custom_status_available())
+    ConstSlice<u8> group{};
+    u8 output[kSelfStatusSettingsMaximumGroupBytes + 704];
+    if (!application_user_settings_group(user_settings_status, &group))
         return false;
-    if (status && (status->text_bytes || status->emoji_name_bytes || status->emoji_id))
-        copy_value(&request.desired, *status);
-    else
-        reset_value(&request.desired);
-    request.queued = true;
-    request.attempts = 0;
-    if (++request.revision == 0)
-        request.revision = 1;
-    if (!request.request_id)
-        request.retry_at = 1;
+    const auto written = self_status_settings_write_custom(group, status, {output, sizeof(output)});
+    if (!written.ok() || !application_self_status_publish({output, written.bytes}))
+        return false;
     project_appearance(clock_unix_milliseconds());
-    application_request_frame();
     return true;
 }
 
@@ -283,89 +268,24 @@ void application_custom_status_tick(u64) noexcept {
     const u64 unix_now = clock_unix_milliseconds();
     // One read of the saved settings serves the expiry check and the projection.
     SelfCustomStatus current;
-    const bool known = !request.queued && saved(&current);
+    const bool known = saved(&current);
     // The client clears an expired status itself; do it once per status.
-    if (known && !request.request_id && current.present && current.expires_at_ms &&
-        current.expires_at_ms <= unix_now && request.expired_created_at != current.created_at_ms + 1) {
+    if (known && current.present && current.expires_at_ms && current.expires_at_ms <= unix_now &&
+        request.expired_created_at != current.created_at_ms + 1) {
         request.expired_created_at = current.created_at_ms + 1;
         application_custom_status_request(nullptr);
+        return;
     }
-    if (request.queued)
-        copy_value(&current, request.desired);
-    project_appearance(unix_now, known || request.queued, current);
-}
-
-bool application_custom_status_pending(u64 now_ms) noexcept {
-    scope();
-    return request.queued && !request.request_id && request.retry_at && request.retry_at <= now_ms &&
-           application_custom_status_available();
-}
-
-// The history lanes give ids from next_message_history_request_id, which are never zero.
-bool application_custom_status_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_custom_status_pending(now_ms))
-        return false;
-    const auto self = identity();
-    const bool clear = !request.desired.present;
-    const auto submitted = account_module_custom_status_submit(g_app.account.instance, self.profile_id, self.self_user_id,
-                                                       clear ? nullptr : &request.desired, request_id);
-    if (submit_busy(submitted, request.retry_at, now_ms, 50))
-        return false;
-    if (!submitted.ok()) {
-        log_u64(LogLevel::warning, "account", "custom_status_submit_error", static_cast<u64>(submitted.error));
-        request.queued = false;
-        request.retry_at = 0;
-        return false;
-    }
-    request.request_id = request_id;
-    request.profile_id = self.profile_id;
-    request.self_user_id = self.self_user_id;
-    request.submitted_revision = request.revision;
-    request.retry_at = 0;
-    ++request.attempts;
-    return true;
-}
-
-bool application_custom_status_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!request.request_id || response.request_id != request.request_id)
-        return false;
-    const bool consumed = g_app.account.instance &&
-                          account_module_self_status_complete(g_app.account.instance, request.profile_id,
-                                                      request.self_user_id, request.request_id, &response, body);
-    request.request_id = 0;
-    const bool ok = consumed && response.succeeded();
-    if (const u64 retry = rest_rate_retry_deadline(response); !ok && retry && request.attempts < 3) {
-        request.retry_at = retry;
-    } else if (!ok) {
-        // An ambiguous settings write is never silently resent.
-        log_u64(LogLevel::warning, "account", "custom_status_response_status", response.status_code);
-        request.queued = false;
-    } else if (request.revision != request.submitted_revision) {
-        request.retry_at = 1;
-        request.attempts = 0;
-    } else {
-        request.queued = false;
-    }
-    project_appearance(clock_unix_milliseconds());
-    application_request_frame();
-    return true;
+    project_appearance(unix_now, known, current);
 }
 
 u64 application_custom_status_next_wake() noexcept {
-    u64 wake = 0;
-    if (request.queued && !request.request_id && request.retry_at &&
-        g_app.message_history_request_owner == MessageHistoryRequestOwner::none)
-        wake = request.retry_at;
     // A past expiry is handled once by the tick; only a future one schedules.
     const u64 expiry = request.expires_at_ms, unix_now = expiry ? clock_unix_milliseconds() : 0;
-    if (expiry > unix_now)
-        wake = earliest_deadline(wake, clock_monotonic_milliseconds() + (expiry - unix_now));
-    return wake;
+    return expiry > unix_now ? clock_monotonic_milliseconds() + (expiry - unix_now) : 0;
 }
 
 void application_custom_status_clear() noexcept {
-    if (request.request_id)
-        return;
     reset_value(&request);
 }
 

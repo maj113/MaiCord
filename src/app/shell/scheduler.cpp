@@ -94,7 +94,7 @@ constexpr WakeSource kWakeSources[]{
     application_profile_next_wake,       application_commands_next_wake,      application_friends_next_wake,
     application_forum_preview_next_wake, application_composer_preview_next_wake, application_search_next_wake,
     application_media_picker_next_wake,  application_frecency_settings_next_wake,
-    application_action_captcha_next_wake, application_self_status_next_wake, application_user_settings_next_wake,
+    application_action_captcha_next_wake, application_user_settings_next_wake,
     application_custom_status_next_wake, application_activity_next_wake,
     application_notification_controls_next_wake, application_message_components_next_wake,
     application_invite_cards_next_wake,  application_channel_overview_next_wake, application_read_state_next_wake,

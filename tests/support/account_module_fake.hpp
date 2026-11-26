@@ -65,8 +65,7 @@ struct AccountFake {
     decltype(&account_module_login_start_browser) login_start_browser;
     decltype(&account_module_login_copy_browser_url) login_copy_browser_url;
     decltype(&account_module_self_status_snapshot) self_status_snapshot;
-    decltype(&account_module_self_status_submit) self_status_submit;
-    decltype(&account_module_self_status_complete) self_status_complete;
+    decltype(&account_module_self_status_observe) self_status_observe;
     decltype(&account_module_media_catalog) media_catalog;
     decltype(&account_module_catalog_preview_request) catalog_preview_request;
     decltype(&account_module_frecency_settings) frecency_settings;
@@ -99,8 +98,6 @@ struct AccountFake {
     decltype(&account_module_action_captcha) action_captcha;
     decltype(&account_module_poll_create) poll_create;
     decltype(&account_module_private_channel) private_channel;
-    decltype(&account_module_custom_status_snapshot) custom_status_snapshot;
-    decltype(&account_module_custom_status_submit) custom_status_submit;
     decltype(&account_module_guild_settings) guild_settings;
     decltype(&account_module_mentions) mentions;
     decltype(&account_module_guild_assets) guild_assets;
@@ -117,7 +114,6 @@ struct AccountFake {
     decltype(&account_module_user_social) user_social;
     decltype(&account_module_guild_community) guild_community;
     decltype(&account_module_local_presence) local_presence;
-    decltype(&account_module_activity_sharing) activity_sharing;
     decltype(&account_module_soundboard) soundboard;
     decltype(&account_module_soundboard_audio) soundboard_audio;
     decltype(&account_module_voice_message) voice_message;
