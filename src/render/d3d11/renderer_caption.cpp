@@ -786,13 +786,12 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
     };
     const float blend_factor[4]{};
     const u32 paint_stride = sizeof(PaintQuad);
-    // The paint pipeline over the shared state (target, rasterizer, blend,
-    // frame constants, sampler), which other pipelines here leave bound.
+    // The paint pipeline over the shared state (target, topology, rasterizer,
+    // blend, frame constants, sampler), which other pipelines here leave bound.
     const auto bind_paint_pipeline = [&]() noexcept {
         GpuBuffer* pixel_constants[2]{pipeline.ui_frame_buffer,
                                       pipeline.background_active ? pipeline.background_buffer : nullptr};
         gpu_set_constants(context, GpuStage::pixel, 0, 2, pixel_constants);
-        gpu_set_strip_topology(context);
         gpu_set_input_layout(context, pipeline.ui_input_layout);
         gpu_set_vertex_buffer(context, caption->paint_buffer, paint_stride, 0);
         gpu_set_shader(context, pipeline.ui_vertex_shader);
@@ -802,6 +801,7 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
     };
     const auto bind_paint = [&]() noexcept {
         gpu_set_render_target(context, gpu_surface_target(&renderer->graphics.surface));
+        gpu_set_strip_topology(context);
         gpu_set_raster(context, pipeline.ui_rasterizer_state);
         gpu_set_viewport(context, 0, 0, static_cast<float>(renderer->width), static_cast<float>(renderer->caption_height));
         gpu_set_scissor(context, scissor);

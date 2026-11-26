@@ -833,31 +833,21 @@ bool draw_settings_backdrop(D3D11Renderer* renderer, DrawSubmissionState* submis
                                         1, 0, 0, 0, shell};
     gpu_unmap(renderer->graphics.context, renderer->settings_backdrop_quad);
     auto* context = renderer->graphics.context;
-    // The backdrop binds its own quad and view over the shared media pipeline.
-    draw_submission_reset(submission);
-    gpu_set_render_target(context, gpu_surface_target(&renderer->graphics.surface));
-    const float blend_factor[4]{0, 0, 0, 0};
-    gpu_set_blend(context, renderer->pipeline.ui_blend_state, blend_factor);
-    gpu_set_raster(context, renderer->pipeline.ui_rasterizer_state);
-    gpu_set_strip_topology(context);
+    // The backdrop draws its own quad and view through the media shaders over the shared state.
+    bind_shared_state(renderer, submission);
+    draw_submission_bind_other(submission);
     gpu_set_input_layout(context, renderer->pipeline.media_input_layout);
     gpu_set_vertex_buffer(context, renderer->settings_backdrop_quad, sizeof(MediaQuad), 0);
     gpu_set_shader(context, renderer->pipeline.media_vertex_shader);
-    gpu_set_constants(context, GpuStage::vertex, 0, 1, &renderer->pipeline.ui_frame_buffer);
     gpu_set_shader(context, renderer->pipeline.media_pixel_shader);
     GpuSrv* views[3]{renderer->settings_backdrop_view, nullptr, nullptr};
     gpu_set_srvs(context, GpuStage::pixel, 0, 3, views);
-    gpu_set_samplers(context, GpuStage::pixel, 0, 1, &renderer->pipeline.glyph_sampler);
     RECT scissor{0, 0, static_cast<LONG>(renderer->width), static_cast<LONG>(renderer->height)};
     if (intersect_scissor(&scissor, damage)) {
-        scissor.top += static_cast<LONG>(renderer->target_origin_y);
-        scissor.bottom += static_cast<LONG>(renderer->target_origin_y);
-        gpu_set_scissor(context, {scissor.left, scissor.top, scissor.right, scissor.bottom});
+        set_scissor(renderer, submission, {scissor.left, scissor.top, scissor.right, scissor.bottom});
         gpu_draw_instanced(context, 4, 1, 0, 0);
         ++renderer->draw_calls_last_frame;
     }
-    GpuSrv* null_views[3]{};
-    gpu_set_srvs(context, GpuStage::pixel, 0, 3, null_views);
     return true;
 }
 

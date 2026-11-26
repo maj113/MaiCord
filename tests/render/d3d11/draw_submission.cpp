@@ -34,21 +34,17 @@ void test_state() noexcept {
     check(draw_submission_scissor(&state, clip) && !draw_submission_scissor(&state, clip) &&
               draw_submission_scissor(&state, {1, 2, 3, 5}),
           "state: a repeated scissor is not set again");
-    draw_submission_reset(&state);
-    check(draw_submission_bind_shared(&state) &&
-              draw_submission_select(&state, DrawPipeline::paint) && draw_submission_scissor(&state, clip),
-          "state: after another user binds, everything binds again");
-    check(!draw_submission_rebind_blend(&state), "state: a full rebind restores the blend state");
+    draw_submission_bind_other(&state);
+    check(!draw_submission_bind_shared(&state) && draw_submission_select(&state, DrawPipeline::paint) &&
+              !draw_submission_scissor(&state, {1, 2, 3, 5}) && !draw_submission_rebind_blend(&state) &&
+              draw_submission_scissor(&state, clip),
+          "state: after the backdrop, the pipeline binds again, not the shared state or scissor");
     // The background effect: only the pipeline and the blend state bind again.
     draw_submission_reset_pipeline(&state, false);
     check(!draw_submission_bind_shared(&state) && draw_submission_rebind_blend(&state) &&
               !draw_submission_rebind_blend(&state) && draw_submission_select(&state, DrawPipeline::paint) &&
               !draw_submission_scissor(&state, clip),
           "state: after the effect, the pipeline and blend bind again, not the shared state or scissor");
-    draw_submission_reset_pipeline(&state, false);
-    draw_submission_reset(&state);
-    check(draw_submission_bind_shared(&state) && !draw_submission_rebind_blend(&state),
-          "state: a full reset after the effect binds the blend state once");
     draw_submission_begin(&state);
     draw_submission_reset_pipeline(&state, true);
     check(!draw_submission_rebind_blend(&state), "state: nothing bound, nothing to restore");
@@ -85,11 +81,9 @@ void test_state() noexcept {
     draw_submission_reset_pipeline(&state, true);
     check(!draw_submission_input(&state, DrawPipeline::glyph) && draw_submission_views(&state, DrawPipeline::media),
           "views: a plugin effect clears them");
-    draw_submission_reset(&state);
+    draw_submission_bind_other(&state);
     check(draw_submission_input(&state, DrawPipeline::glyph) && draw_submission_views(&state, DrawPipeline::glyph),
-          "input: another user's binds are rebound");
-    draw_submission_reset(&state);
-    check(draw_submission_pixel_constants(&state, false, nullptr), "constants: another user's binds are rebound");
+          "input: the backdrop's input and views are rebound");
 }
 
 // Media rows: whether a batch's quads all lie inside its clip, which lets the

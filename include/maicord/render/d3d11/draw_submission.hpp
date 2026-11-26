@@ -10,9 +10,8 @@ namespace maicord {
 // frame constants (VS b0) and the sampler: those bind once per stream, and a
 // pass that switches pipelines binds only its own topology, input layout,
 // vertex stream, shaders, pixel constants and views, and only when it draws.
-// Anything else that binds over the shared state (the settings backdrop)
-// resets the state, so the next pass binds everything again; the background
-// effect replaces only the pipeline and the blend state.
+// The settings backdrop binds its own input, shaders and views over the shared
+// state; the background effect replaces only the pipeline and the blend state.
 enum class DrawPipeline : u8 {
     none,
     paint,
@@ -45,11 +44,12 @@ inline void draw_submission_begin(DrawSubmissionState* state) noexcept {
     reset_value<DrawSubmissionState>(state);
 }
 
-// Another user bound over the context: rebind everything at the next draw. Only pipeline_bound stays.
-inline void draw_submission_reset(DrawSubmissionState* state) noexcept {
-    const bool bound = state->pipeline_bound;
-    reset_value<DrawSubmissionState>(state);
-    state->pipeline_bound = bound;
+// The settings backdrop bound its own input layout, vertex stream, shaders and
+// views over the shared state: the next pass binds its pipeline, input and
+// views again, and the stream's end releases the views.
+inline void draw_submission_bind_other(DrawSubmissionState* state) noexcept {
+    state->pipeline = state->input_pipeline = state->views_pipeline = DrawPipeline::none;
+    state->pipeline_bound = true;
 }
 
 // The background effect bound its shaders, pixel constant slot 0 and blend
