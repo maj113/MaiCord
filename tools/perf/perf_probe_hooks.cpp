@@ -47,10 +47,16 @@ void* g_context_original[kContextSlots]{};
 template <class F> F context_original(u32 slot) noexcept {
     return reinterpret_cast<F>(g_context_original[slot]);
 }
+// The runtime keeps the context's table in the context object and rewrites some of its slots each time its state
+// changes (a flush, then the first draw, clear or copy after it): the dispatch, copy, update and clear slots lose their
+// hooks and take the variant for the new state. Every hook puts them back after its call, taking that variant as
+// the original (defined after the hooks).
+void rearm(ID3D11DeviceContext* c) noexcept;
 #define MC_CTX_BIND(slot, counter, ...)                                                                            \
     void STDMETHODCALLTYPE hook_slot_##slot(ID3D11DeviceContext* c, UINT a, UINT b, __VA_ARGS__ p) noexcept {      \
         InterlockedIncrement64(&g_gpu_api.counter);                                                                \
         context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, __VA_ARGS__)>(slot)(c, a, b, p); \
+        rearm(c);                                                                                                  \
     }
 
 MC_CTX_BIND(7, constant_binds, ID3D11Buffer* const*)
@@ -65,6 +71,7 @@ void STDMETHODCALLTYPE hook_shader(ID3D11DeviceContext* c, Shader* s, ID3D11Clas
     InterlockedIncrement64(Slot == 69 ? &g_gpu_api.compute_binds : &g_gpu_api.shader_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, Shader*, ID3D11ClassInstance* const*, UINT)>(
         Slot)(c, s, i, n);
+    rearm(c);
 }
 HRESULT STDMETHODCALLTYPE hook_map(ID3D11DeviceContext* c, ID3D11Resource* r, UINT s, D3D11_MAP type, UINT flags,
                                    D3D11_MAPPED_SUBRESOURCE* mapped) noexcept {
@@ -78,6 +85,7 @@ HRESULT STDMETHODCALLTYPE hook_map(ID3D11DeviceContext* c, ID3D11Resource* r, UI
         context_original<HRESULT(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, D3D11_MAP, UINT,
                                                      D3D11_MAPPED_SUBRESOURCE*)>(14)(c, r, s, type, flags, mapped);
     owners_set_tag(0);
+    rearm(c);
     return result;
 }
 void STDMETHODCALLTYPE hook_update(ID3D11DeviceContext* c, ID3D11Resource* r, UINT s, const D3D11_BOX* box,
@@ -86,44 +94,53 @@ void STDMETHODCALLTYPE hook_update(ID3D11DeviceContext* c, ID3D11Resource* r, UI
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, const D3D11_BOX*,
                                               const void*, UINT, UINT)>(48)(c, r, s, box, data, row, depth);
     owners_set_tag(0);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_input_layout(ID3D11DeviceContext* c, ID3D11InputLayout* layout) noexcept {
     InterlockedIncrement64(&g_gpu_api.input_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11InputLayout*)>(17)(c, layout);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_vertex_buffers(ID3D11DeviceContext* c, UINT a, UINT n, ID3D11Buffer* const* b,
                                            const UINT* strides, const UINT* offsets) noexcept {
     InterlockedIncrement64(&g_gpu_api.input_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11Buffer* const*, const UINT*,
                                               const UINT*)>(18)(c, a, n, b, strides, offsets);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_topology(ID3D11DeviceContext* c, D3D11_PRIMITIVE_TOPOLOGY topology) noexcept {
     InterlockedIncrement64(&g_gpu_api.input_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, D3D11_PRIMITIVE_TOPOLOGY)>(24)(c, topology);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_targets(ID3D11DeviceContext* c, UINT n, ID3D11RenderTargetView* const* t,
                                     ID3D11DepthStencilView* d) noexcept {
     InterlockedIncrement64(&g_gpu_api.output_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, ID3D11RenderTargetView* const*,
                                               ID3D11DepthStencilView*)>(33)(c, n, t, d);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_blend(ID3D11DeviceContext* c, ID3D11BlendState* s, const FLOAT f[4], UINT m) noexcept {
     InterlockedIncrement64(&g_gpu_api.output_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11BlendState*, const FLOAT*, UINT)>(35)(
         c, s, f, m);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_dispatch(ID3D11DeviceContext* c, UINT x, UINT y, UINT z) noexcept {
     InterlockedIncrement64(&g_gpu_api.dispatches);
     InterlockedAdd64(&g_gpu_api.dispatch_groups, static_cast<LONG64>(x) * y * z);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, UINT)>(41)(c, x, y, z);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_raster_state(ID3D11DeviceContext* c, ID3D11RasterizerState* s) noexcept {
     InterlockedIncrement64(&g_gpu_api.raster_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11RasterizerState*)>(43)(c, s);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_viewports(ID3D11DeviceContext* c, UINT n, const D3D11_VIEWPORT* v) noexcept {
     InterlockedIncrement64(&g_gpu_api.raster_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, const D3D11_VIEWPORT*)>(44)(c, n, v);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_scissors(ID3D11DeviceContext* c, UINT n, const D3D11_RECT* r) noexcept {
     InterlockedIncrement64(&g_gpu_api.scissors);
@@ -134,6 +151,7 @@ void STDMETHODCALLTYPE hook_scissors(ID3D11DeviceContext* c, UINT n, const D3D11
         g_last_scissor = *r;
     }
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, const D3D11_RECT*)>(45)(c, n, r);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_copy_region(ID3D11DeviceContext* c, ID3D11Resource* d, UINT ds, UINT x, UINT y, UINT z,
                                         ID3D11Resource* s, UINT ss, const D3D11_BOX* box) noexcept {
@@ -143,33 +161,59 @@ void STDMETHODCALLTYPE hook_copy_region(ID3D11DeviceContext* c, ID3D11Resource* 
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, UINT, UINT, UINT,
                                               ID3D11Resource*, UINT, const D3D11_BOX*)>(46)(c, d, ds, x, y, z, s, ss,
                                                                                             box);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_copy_resource(ID3D11DeviceContext* c, ID3D11Resource* d, ID3D11Resource* s) noexcept {
     InterlockedIncrement64(&g_gpu_api.copies);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, ID3D11Resource*)>(47)(c, d, s);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_clear_target(ID3D11DeviceContext* c, ID3D11RenderTargetView* t, const FLOAT f[4]) noexcept {
     InterlockedIncrement64(&g_gpu_api.clears);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11RenderTargetView*, const FLOAT*)>(50)(c, t,
                                                                                                                f);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_uavs(ID3D11DeviceContext* c, UINT a, UINT n, ID3D11UnorderedAccessView* const* u,
                                  const UINT* counts) noexcept {
     InterlockedIncrement64(&g_gpu_api.compute_binds);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11UnorderedAccessView* const*,
                                               const UINT*)>(68)(c, a, n, u, counts);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_flush(ID3D11DeviceContext* c) noexcept {
     InterlockedIncrement64(&g_gpu_api.flushes);
     owners_set_tag(kStartupTagFlush);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*)>(111)(c);
     owners_set_tag(0);
+    rearm(c);
 }
 void STDMETHODCALLTYPE hook_clear_view(ID3D11DeviceContext* c, ID3D11View* v, const FLOAT f[4], const D3D11_RECT* r,
                                        UINT n) noexcept {
     InterlockedIncrement64(&g_gpu_api.clears);
     context_original<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11View*, const FLOAT*, const D3D11_RECT*,
                                               UINT)>(132)(c, v, f, r, n);
+    rearm(c);
+}
+
+void rearm(ID3D11DeviceContext* c) noexcept {
+    struct Volatile {
+        u32 slot;
+        void* hook;
+    };
+    static const Volatile kVolatile[]{{41, reinterpret_cast<void*>(hook_dispatch)},
+                                      {46, reinterpret_cast<void*>(hook_copy_region)},
+                                      {47, reinterpret_cast<void*>(hook_copy_resource)},
+                                      {48, reinterpret_cast<void*>(hook_update)},
+                                      {50, reinterpret_cast<void*>(hook_clear_target)},
+                                      {132, reinterpret_cast<void*>(hook_clear_view)}};
+    void** table = *reinterpret_cast<void***>(c);
+    for (const Volatile& slot : kVolatile) {
+        if (table[slot.slot] != slot.hook) {
+            g_context_original[slot.slot] = table[slot.slot];
+            table[slot.slot] = slot.hook;
+        }
+    }
 }
 
 } // namespace
