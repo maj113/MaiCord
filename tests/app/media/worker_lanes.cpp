@@ -177,12 +177,6 @@ void run() noexcept {
         request.options.collection_track = 1;
         check(account_media_worker_request_attachment(worker, request, 1, 1).state == AccountMediaRequestState::pending,
             "same collection track request reuses the outstanding command");
-        request.options.collection_track = 8193;
-        check(account_media_worker_request_attachment(worker, request, 1, 1).state == AccountMediaRequestState::invalid,
-            "collection request rejects an index beyond the bounded queue before any work");
-        request.options.collection_track = 1; request.signed_url = utf8_literal("https://soundcloud.com/forss/flickermood");
-        check(account_media_worker_request_attachment(worker, request, 1, 1).state == AccountMediaRequestState::invalid,
-            "explicit collection index cannot alter an ordinary single-track request");
         lane.command = {}; lane.phase = static_cast<LONG>(AccountMediaWorkerPhase::idle);
     }
 

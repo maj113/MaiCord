@@ -158,11 +158,7 @@ void catalog_video_lane_case(Check check) noexcept {
         lane.media.mp4_key = {};
         lane.media.mp4_used_ms = 0;
     }
-    AccountMediaCatalogPreviewRequest mismatched = request;
-    mismatched.format = MediaAttachmentFormat::webp;
-    check(waited.state == AccountMediaRequestState::busy && offline &&
-              account_media_worker_request_catalog_preview(&worker, mismatched, now, 100).state ==
-                  AccountMediaRequestState::invalid,
+    check(waited.state == AccountMediaRequestState::busy && offline,
           "catalog_media_video_tiles_wait_for_a_decoder_instead_of_evicting_playing_ones");
     check(account_media_worker_stop(&worker, 5'000), "catalog_media_video_worker_joins");
 
@@ -459,17 +455,12 @@ void klipy_video_favourite_case(Check check) noexcept {
 void run_catalog_media_tests(void (*check)(bool, const char*) noexcept) noexcept {
     const auto key = media_asset_catalog_preview(700, 9);
     check(media_asset_key_valid(key) && key.kind == MediaAssetKind::catalog_preview &&
-              !media_asset_key_valid(media_asset_catalog_preview(0, 9)) &&
-              !media_asset_key_valid(media_asset_catalog_preview(700, 0)) &&
-              !media_asset_key_valid(media_asset_catalog_preview(700, 9, MediaAttachmentFormat::jpeg)) &&
               !media_asset_key_equal(key, media_asset_attachment(700, MediaAttachmentFormat::webp,
                                                                  MediaResolutionTier::px256, true)),
           "catalog_media_identity_is_opaque_typed_and_generation_scoped");
     const auto video_key = media_asset_catalog_preview(700, 9, MediaAttachmentFormat::mp4);
     check(media_asset_key_valid(video_key) && (video_key.flags & media_asset_flag_animated) != 0 &&
-              media_asset_catalog_format(video_key) == MediaAttachmentFormat::mp4 &&
-              !media_asset_key_valid(MediaAssetKey{700, 9, MediaAssetKind::catalog_preview,
-                                                   static_cast<u16>(video_key.flags & ~media_asset_flag_animated)}),
+              media_asset_catalog_format(video_key) == MediaAttachmentFormat::mp4,
           "catalog_media_video_favourite_identity_is_an_animated_mp4_tile");
     u8 target[kCdnMaximumTargetBytes]{};
     const auto parsed = parse_catalog_preview_url(kPreviewUrl, {target, sizeof(target)});

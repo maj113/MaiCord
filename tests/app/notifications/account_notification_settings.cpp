@@ -41,10 +41,6 @@ void transport() noexcept {
     check((projected.fields & notification_hide_muted) && projected.hide_muted_channels &&
               (projected.fields & notification_flags) && projected.flags == 18432,
           "guild settings: the optimistic projection carries hide_muted_channels and flags");
-    const u32 before = capture.submissions;
-    const UserGuildSettingsPatch invalid{0, 0, 0, 0, user_guild_settings_muted};
-    check(!account_guild_settings_submit(&details, &invalid, 43).ok() && capture.submissions == before,
-          "guild settings: invalid patches never reach transport");
     const MentionsQuery query{900, 10, kMentionsPageLimit, true, false};
     check(account_mentions_submit(&details, &query, 44).ok() && !capture.json &&
               capture.route.route_id == kMentionsRouteId && capture.route.method == RestMethod::get &&

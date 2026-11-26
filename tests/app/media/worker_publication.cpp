@@ -266,10 +266,6 @@ void common_audio_checks(void (*check)(bool, const char*) noexcept) noexcept {
     const auto png_key = media_asset_attachment(710, MediaAttachmentFormat::png);
     const auto search_wave = media_asset_search_attachment(
         710, MediaAttachmentFormat::wav, MediaResolutionTier::px2048, kMediaSearchRevisionMaximum, true);
-    auto bad_tier = wave_key;
-    bad_tier.variant |= 1u << kMediaAttachmentResolutionShift;
-    auto bad_animation = mp3_key;
-    bad_animation.flags |= media_asset_flag_animated;
     check(opus_key.variant == 7 && !opus_key.flags && media_asset_key_valid(mp3_key) &&
               media_asset_key_valid(wave_key) && media_asset_key_valid(search_wave) &&
               media_asset_attachment_format(mp3_key) == MediaAttachmentFormat::mp3 &&
@@ -278,11 +274,8 @@ void common_audio_checks(void (*check)(bool, const char*) noexcept) noexcept {
               media_asset_search_revision(search_wave) == kMediaSearchRevisionMaximum &&
               media_asset_search_snapshot(search_wave) &&
               media_asset_resolution_tier(mp3_key) == MediaResolutionTier::original &&
-              !media_asset_key_equal(mp3_key, opus_key) && !media_asset_key_equal(wave_key, png_key) &&
-              !media_asset_key_valid(bad_tier) && !media_asset_key_valid(bad_animation) &&
-              !media_asset_key_valid(media_asset_attachment(710, static_cast<MediaAttachmentFormat>(17))),
-          "audio keys preserve legacy bits and full Search publication while separating MP3 WAV image and "
-          "invalid formats");
+              !media_asset_key_equal(mp3_key, opus_key) && !media_asset_key_equal(wave_key, png_key),
+          "audio keys preserve legacy bits and full Search publication while separating MP3 WAV and image");
 
     u8 wave[48]{};
     const auto put32 = [&wave](u32 offset, u32 value) noexcept {

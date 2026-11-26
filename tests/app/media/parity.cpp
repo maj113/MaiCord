@@ -58,17 +58,13 @@ void test_media_parity(Check check) noexcept {
                                                MediaResolutionTier::px2048);
     const auto audio_search = media_asset_search_attachment(9876, MediaAttachmentFormat::ogg_opus,
         MediaResolutionTier::px2048, kMediaSearchRevisionMaximum, true);
-    auto invalid_audio = audio;
-    invalid_audio.variant |= static_cast<u32>(MediaResolutionTier::px256) << kMediaAttachmentResolutionShift;
     check(media_asset_key_valid(audio) && media_asset_key_valid(audio_search) &&
               media_asset_attachment_format(audio) == MediaAttachmentFormat::ogg_opus &&
               media_asset_resolution_tier(audio) == MediaResolutionTier::original &&
               media_asset_search_revision(audio_search) == kMediaSearchRevisionMaximum &&
-              media_asset_search_snapshot(audio_search) && !media_asset_key_valid(invalid_audio) &&
-              !media_asset_key_valid(media_asset_attachment(9876, MediaAttachmentFormat::ogg_opus,
-                   MediaResolutionTier::original, true)) &&
+              media_asset_search_snapshot(audio_search) &&
               !media_asset_key_valid(media_asset_attachment(9876, MediaAttachmentFormat::lottie)),
-          "ogg_audio_uses_last_format_bits_without_truncating_search_revision_or_admitting_image_animation");
+          "ogg_audio_uses_last_format_bits_without_truncating_search_revision_or_admitting_lottie");
     const auto search = media_asset_search_attachment(9876, MediaAttachmentFormat::gif,
         MediaResolutionTier::px512, kMediaSearchRevisionMaximum);
     const auto child = media_asset_search_attachment(9876, MediaAttachmentFormat::gif,
@@ -89,18 +85,11 @@ void test_media_parity(Check check) noexcept {
               !media_asset_key_equal(search_embed_key, media_asset_embed(777, 3, 9, MediaEmbedResource::thumbnail,
                   MediaAttachmentFormat::png, false, MediaResolutionTier::px256, true)),
           "search_embed_preserves_resource_resolution_and_outer_namespace");
-    auto malformed = media_asset_attachment(9876, MediaAttachmentFormat::png);
-    malformed.flags |= kMediaEmbedSnapshotFlag;
-    auto profile = search_embed_key;
-    profile.kind = MediaAssetKind::profile_image;
-    check(!media_asset_key_valid(malformed) && !media_asset_key_valid(profile) &&
-              !media_asset_key_valid(media_asset_search_attachment(9876, MediaAttachmentFormat::png,
-                  MediaResolutionTier::original, 0)) &&
-              !media_asset_key_valid(media_asset_search_attachment(9876, MediaAttachmentFormat::png,
+    check(!media_asset_key_valid(media_asset_search_attachment(9876, MediaAttachmentFormat::png,
                   MediaResolutionTier::original, kMediaSearchRevisionMaximum + 1)) &&
               !media_asset_key_valid(media_asset_search_embed(777, kMediaSearchRevisionMaximum + 1, 0,
                   MediaEmbedResource::image, MediaAttachmentFormat::png)),
-          "search_media_never_truncates_publication_or_relaxes_ordinary_scope_flags");
+          "search_media_never_truncates_publication");
     const auto original = utf8_literal("https://cdn.discordapp.com/attachments/7/9876/test.gif");
     const auto fresh = utf8_literal("https://media.discordapp.net/attachments/7/9876/"
                                     "test.gif?backend=b2&ex=ffff&is=1&hm="

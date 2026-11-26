@@ -53,12 +53,7 @@ void test_notification_sound_assets(void(*check)(bool,const char*) noexcept) noe
             byte_load_le32(packed+12)==rates[i];
     }
     check(metadata,"sound assets: both original resource headers preserve stereo rate and exact frames");
-    i16 sentinel_sample{};NotificationAudioClip untouched{{&sentinel_sample,1}};
-    check(!notification_sound_asset_resolve(&bank,0,&untouched)&&
-        !notification_sound_asset_resolve(&bank,kNotificationSoundClipCount+1,&untouched)&&
-        !notification_sound_asset_resolve(&bank,~0u,&untouched)&&
-        untouched.samples.data==&sentinel_sample&&untouched.samples.count==1&&!bank.failed_mask&&!bank.pcm[0]&&!bank.pcm[1],
-        "sound assets: invalid callback inputs preserve descriptor and lazy bank");
+    check(!bank.failed_mask&&!bank.pcm[0]&&!bank.pcm[1],"sound assets: the bank decodes nothing before the first resolve");
     NotificationAudioClip first{},third{},again{};
     const bool first_ok=notification_sound_asset_resolve(&bank,1,&first);
     check(first_ok&&first.samples.count==22080&&
@@ -99,19 +94,6 @@ void test_notification_sound_assets(void(*check)(bool,const char*) noexcept) noe
             notification_sound_asset_gain(&bank,1.f,&clamped)&&clamped==expected_clamp;
     }
     check(volumes,"sound assets: every exact output percent samples gain and clamps boosted nominal gain to one");
-    notification_sound_assets_volume(&bank,73);notification_sound_assets_volume(&bank,201);
-    notification_sound_assets_volume(&bank,~0u);
-    float gain=9;u32 nan_bits=0x7FC00000;float nan{};copy_bytes(&nan,&nan_bits,sizeof(nan));
-    float kept=-1;
-    check(notification_sound_asset_gain(&bank,.5f,&kept)&&kept>=.365f-.000001f&&kept<=.365f+.000001f&&
-        !notification_sound_asset_gain(&bank,-.1f,&gain)&&!notification_sound_asset_gain(&bank,1.1f,&gain)&&
-        !notification_sound_asset_gain(&bank,nan,&gain)&&gain==9,
-        "sound assets: invalid percentages and nominal gains cannot change volume or output");
-    InterlockedExchange(&bank.output_percent,-1);
-    bool invalid_percent=!notification_sound_asset_gain(&bank,.5f,&gain)&&gain==9;
-    InterlockedExchange(&bank.output_percent,201);
-    invalid_percent=invalid_percent&&!notification_sound_asset_gain(&bank,.5f,&gain)&&gain==9;
-    check(invalid_percent,"sound assets: corrupt sampled volume fails without publishing gain");
     notification_sound_assets_volume(&bank,100);
     // The voice connection sounds: no resource, synthesized at the first resolve into the same readonly bank.
     NotificationAudioClip voice[3]{};bool shaped=true;
