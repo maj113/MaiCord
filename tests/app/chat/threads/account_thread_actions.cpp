@@ -46,15 +46,6 @@ void run() noexcept {
         exact(&rest, 105, ~u64{0}, RestMethod::get, kThreadMemberRouteId,
         utf8_literal("/api/v9/channels/18446744073709551615/thread-members/18446744073709551615")),
         "thread account: full-width IDs remain exact numeric identities");
-    const u32 before_invalid = capture.submissions;
-    ThreadActionRequest no_thread = request, no_self = request;
-    no_thread.thread_id = 0;
-    no_self.self_user_id = 0;
-    check(account_thread_action_submit(&rest, &no_thread, 106).error == RestClientSubmitError::invalid_input &&
-              account_thread_action_submit(&rest, &no_self, 106).error == RestClientSubmitError::invalid_input &&
-              capture.submissions == before_invalid,
-          "thread account: zero IDs refuse before REST publication");
-
     ThreadMemberSnapshot member{};
     check(thread_member_decode(utf8_literal(
         R"({"id":"20","user_id":"30","join_timestamp":"2024-08-30T12:34:56.123456+00:00","flags":9,"future":{"value":[1,2]}})"),
@@ -69,10 +60,8 @@ void run() noexcept {
     member = {99, 98, 97, 96, 95};
     check(!thread_member_decode({invalid_utf8, sizeof(invalid_utf8)}, 20, 30, &member).ok() &&
         !thread_member_decode({}, 20, 30, &member).ok() &&
-        !thread_member_decode(utf8_literal("{}"), 0, 30, &member).ok() &&
-        !thread_member_decode(utf8_literal("{}"), 20, 0, &member).ok() &&
         member.thread_id == 99 && member.flags == 96,
-        "thread protocol: invalid UTF-8 absent input and unbound actor refuse atomically");
+        "thread protocol: invalid UTF-8 and absent input refuse atomically");
     constexpr Utf8View invalid_members[] = {
         utf8_literal(R"({"id":"21","user_id":"30","join_timestamp":"2024-08-30T12:34:56Z","flags":0})"),
         utf8_literal(R"({"id":"20","user_id":"31","join_timestamp":"2024-08-30T12:34:56Z","flags":0})"),

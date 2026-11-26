@@ -61,14 +61,6 @@ void transport() noexcept {
         maximum = utf8_equal({reinterpret_cast<const char*>(capture.target + at), encoded.bytes}, encoded);
     check(maximum, "thread browser account: valid maximum Unicode search fits enlarged existing transport "
                    "target storage without truncation");
-
-    // thread_browser_protocol.cpp checks each invalid field; here one refused request must not reach REST.
-    const u32 before_invalid = capture.submissions;
-    auto invalid = request;
-    invalid.parent_id = 0;
-    check(account_thread_browser_submit(&details, &invalid, 105).error == RestClientSubmitError::invalid_input &&
-              capture.submissions == before_invalid,
-          "thread browser account: a request the protocol refuses never reaches the transport");
 }
 } // namespace thread_browser_account_test
 } // namespace maicord

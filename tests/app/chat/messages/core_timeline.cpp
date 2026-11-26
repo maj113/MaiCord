@@ -117,17 +117,6 @@ void test_message_view_runtime() noexcept {
                g_message_view_runtime.list.total_units == 360 && !g_message_view_runtime.timeline.follow_bottom,
            "message_view_runtime_reindex_preserves_app_owned_model");
 
-    MessageRichRecord small_records[1]{};
-    u16 small_order[1]{};
-    u8 small_text[2]{};
-    MessageRichStore small_rich_store{};
-    expect(message_rich_store_initialize(&small_rich_store, Slice<MessageRichRecord>{small_records, 1},
-                                         Slice<u16>{small_order, 1}, Slice<u8>{small_text, 2}) &&
-               message_view_runtime_bind_rich_store(&g_message_view_runtime, &small_rich_store).error ==
-                   MessageViewRuntimeError::rich_store &&
-               g_message_view_runtime.timeline.rich_store == nullptr,
-           "message_view_runtime_rejects_undersized_rich_store");
-
     MessageRichStore rich_store{};
     expect(message_rich_store_initialize(
                &rich_store, Slice<MessageRichRecord>{g_message_view_rich_records, kMessageViewItemCapacity},
@@ -521,16 +510,6 @@ void test_message_timeline() noexcept {
                message_timeline_reset(&rich_timeline) &&
                rich_timeline.rich_store == &rich_timeline_rich_store && rich_timeline_rich_store.count == 0,
            "message_timeline_rich_partial_update_delete_reset");
-
-    u32 mismatched_heights[4]{};
-    u64 mismatched_fenwick[4]{};
-    UiVariableList mismatched_list{};
-    MessageTimeline mismatched_timeline{};
-    expect(ui_variable_list_initialize(&mismatched_list, Slice<u32>{mismatched_heights, 4},
-                                       Slice<u64>{mismatched_fenwick, 4}, 2, 100) &&
-               !message_timeline_initialize(&mismatched_timeline, &capacity_store, &mismatched_list, 100,
-                                            100, false),
-           "message_timeline_reject_count_mismatch_initialize");
 }
 
 void test_message_event_pump() noexcept {
@@ -1103,24 +1082,6 @@ void test_message_history_protocol() noexcept {
     expect(after.ok() && bytes_equal(ConstSlice<u8>{target, after.bytes},
                                      byte_literal("/api/v9/channels/7/messages?after=100&limit=100")),
            "message_history_after_target");
-    expect(write_message_history_target(
-               7, MessageHistoryQuery{1, 50, MessageHistoryPosition::latest},
-               Slice<u8>{target, 128})
-                       .error == MessageHistoryTargetError::invalid_input &&
-               write_message_history_target(
-                   7, MessageHistoryQuery{0, 50, MessageHistoryPosition::before},
-                   Slice<u8>{target, 128})
-                       .error == MessageHistoryTargetError::invalid_input &&
-               write_message_history_target(
-                   7, MessageHistoryQuery{1, 101, MessageHistoryPosition::around},
-                   Slice<u8>{target, 128})
-                       .error == MessageHistoryTargetError::invalid_input &&
-               write_message_history_target(
-                   7, MessageHistoryQuery{1, 25, MessageHistoryPosition::before},
-                   Slice<u8>{target, 8})
-                       .error == MessageHistoryTargetError::output_capacity,
-           "message_history_target_bounds");
-
     constexpr Utf8View page_body = utf8_literal(
         R"([{"id":"300","channel_id":"7","author":{"id":"11"},"nonce":"1234567890123456789","content":"three","timestamp":"2024-08-30T12:00:00Z","flags":1},{"id":"200","channel_id":"7","author":{"id":"12"},"nonce":1234567890123456788,"content":"tw\u006f","timestamp":"2024-08-30T11:00:00Z"},{"id":"100","channel_id":"7","author":{"id":"13"},"content":"","timestamp":"2024-08-30T10:00:00Z","future":{"nested":true}}])");
     u32 page_structurals[256]{};

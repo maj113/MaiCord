@@ -42,6 +42,79 @@ bool refresh_account_text(bool force) noexcept {
     return true;
 }
 
+struct WakeSource {
+    u64* wake;
+    u64 future;
+    const char* label;
+};
+
+// Account work: a future deadline is a timed wait, a due one pumps the account. Neither asks for a frame.
+void check_account_deadlines() noexcept {
+    const WakeSource sources[]{
+        {&reaction_wake, 1400, "reaction_network_deadline_waits_then_wakes_the_account_without_a_visual_timer"},
+        {&scoped_read_wake, 1400, "scoped_read_deadline_is_nonvisual_account_work_even_with_dxgi_armed"},
+        {&overview_request_wake, 1400, "overview_retry_deadline_pumps_account_without_requesting_visual_frames"},
+        {&search_request_wake, 1400, "search_indexing_retry_is_network_deadline_not_animation"},
+        {&user_settings_wake, 1400, "saved_status_retry_waits_on_network_deadline_without_animation"},
+        {&command_wake, 1400, "command_deadline_still_runs_account_work_while_dxgi_waits"},
+        {&friends_wake, 1040, "friends_retry_uses_deadline_without_polling"},
+        {&notification_wake, 1040, "sound_trailing_deadline_runs_account_work_while_dxgi_waits"},
+    };
+    for (const auto& source : sources) {
+        *source.wake = source.future;
+        bool ok = application_wait_timeout(1000, 1000000, true) == source.future - 1000 &&
+                  !application_nonvisual_wake_due(1000) && !application_visual_frame_requested(1000, 1000000);
+        *source.wake = 1000;
+        ok = ok && application_wait_timeout(1000, 1000000, true) == 0 && application_nonvisual_wake_due(1000) &&
+             !application_visual_frame_requested(1000, 1000000);
+        *source.wake = 0;
+        check(ok, source.label);
+    }
+}
+
+// Visual deadlines: a future one waits on the timer fallback only, a due one asks for a display slot. Neither
+// pumps the account.
+void check_visual_deadlines() noexcept {
+    const WakeSource sources[]{
+        {&video_wake, 1032, "buffering_spinner_uses_visual_deadline_without_account_polling"},
+        {&tooltip_wake, 1400, "pending_tooltip_has_one_visual_deadline_without_account_polling"},
+        {&surface_wake, 1016, "surface_motion_uses_visual_deadline_without_account_work"},
+        {&loading_spinner_wake, 1032, "visible_loading_spinner_schedules_its_next_frame_without_account_work"},
+        {&search_caret_wake, 1400, "search_caret_wait_is_visual_without_rest_work"},
+        {&overview_caret_wake, 1400, "overview_caret_is_visual_only_and_uses_timer_fallback_without_dxgi"},
+    };
+    for (const auto& source : sources) {
+        *source.wake = source.future;
+        bool ok = !application_visual_frame_requested(1000, 1000000) &&
+                  application_wait_timeout(1000, 1000000, false) == source.future - 1000 &&
+                  application_wait_timeout(1000, 1000000, true) == INFINITE && !application_nonvisual_wake_due(1000);
+        *source.wake = 1000;
+        ok = ok && application_visual_frame_requested(1000, 1000000) &&
+             application_wait_timeout(1000, 1000000, true) == INFINITE &&
+             application_wait_timeout(1000, 1000000, false) == 0 && !application_nonvisual_wake_due(1000);
+        *source.wake = 0;
+        check(ok, source.label);
+    }
+}
+
+// Login cooldowns keep the server's deadline, however long, and wake only the UI when it ends.
+void check_cooldown_deadlines() noexcept {
+    const WakeSource sources[]{
+        {&recovery_wake, 50'001'000, "recovery_cooldown_keeps_long_server_deadline_and_wakes_ui_without_account_work"},
+        {&reset_wake, 50'001'000, "reset_cooldown_keeps_server_deadline_and_wakes_ui_without_account_work"},
+        {&phone_wake, 50'001'000, "phone_cooldown_keeps_server_deadline_and_wakes_ui_without_account_work"},
+    };
+    for (const auto& source : sources) {
+        *source.wake = source.future;
+        bool ok = application_wait_timeout(1000, 1000000, true) == source.future - 1000 &&
+                  !application_nonvisual_wake_due(1000);
+        *source.wake = 1000;
+        ok = ok && application_wait_timeout(1000, 1000000, true) == 0 && !application_nonvisual_wake_due(1000);
+        *source.wake = 0;
+        check(ok, source.label);
+    }
+}
+
 void test_frame_deadlines() noexcept {
     g_app.frame_pending = false;
     // Active but idle account, with no real workers. The production scheduler
@@ -55,13 +128,6 @@ void test_frame_deadlines() noexcept {
           "overdue_effect_does_not_poll_while_waiting_for_dxgi");
     check(application_wait_timeout(1000, 1000000, false) == 0, "overdue_effect_wakes_without_dxgi_clock");
     check(!application_nonvisual_wake_due(1000), "visual_effect_does_not_pump_idle_account");
-    reaction_wake = 1400;
-    check(application_wait_timeout(1000, 1000000, true) == 400 && !application_nonvisual_wake_due(1000),
-          "reaction_network_deadline_waits_without_polling_the_idle_account");
-    reaction_wake = 1000;
-    check(application_wait_timeout(1000, 1000000, true) == 0 && application_nonvisual_wake_due(1000),
-          "due_reaction_deadline_wakes_the_account_without_a_visual_timer");
-    reaction_wake = 0;
     g_app.renderer.text_effect_next_ms = 1042;
     check(!application_visual_frame_requested(1000, 1000000) && !application_effect_frame_due(1000) &&
               application_wait_timeout(1000, 1000000, false) == 42,
@@ -110,42 +176,7 @@ void test_frame_deadlines() noexcept {
     check(application_wait_timeout(1000, 1000000, true) == 0 && !application_nonvisual_wake_due(1000),
           "form_caret_wakes_ui_without_pumping_account");
     form_wake = 0;
-    video_wake = 1032;
-    check(!application_visual_frame_requested(1000, 1000000) &&
-              application_wait_timeout(1000, 1000000, false) == 32 && !application_nonvisual_wake_due(1000),
-          "buffering_spinner_uses_visual_deadline_without_account_polling");
-    video_wake = 1000;
-    check(application_visual_frame_requested(1000, 1000000) &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              application_wait_timeout(1000, 1000000, false) == 0 && !application_nonvisual_wake_due(1000),
-          "overdue_spinner_waits_for_dxgi_and_has_bounded_timer_fallback");
-    video_wake = 0;
-    // Isolate tooltip deadlines from the deliberately active 42-ms text effect.
     g_app.renderer.text_effect_animated = false;
-    tooltip_wake = 1400;
-    check(!application_visual_frame_requested(1000, 1000000) &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              application_wait_timeout(1000, 1000000, false) == 400 &&
-              !application_nonvisual_wake_due(1000),
-          "pending_tooltip_has_one_visual_deadline_without_account_polling");
-    tooltip_wake = 1000;
-    check(application_visual_frame_requested(1000, 1000000) &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              application_wait_timeout(1000, 1000000, false) == 0 && !application_nonvisual_wake_due(1000),
-          "due_tooltip_uses_dxgi_or_timer_fallback_without_network_work");
-    tooltip_wake = 0;
-    surface_wake = 1016;
-    check(!application_visual_frame_requested(1000, 1000000) &&
-              application_wait_timeout(1000, 1000000, false) == 16 &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              !application_nonvisual_wake_due(1000),
-          "surface_motion_uses_visual_deadline_without_account_work");
-    surface_wake = 1000;
-    check(application_visual_frame_requested(1000, 1000000) &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              application_wait_timeout(1000, 1000000, false) == 0 && !application_nonvisual_wake_due(1000),
-          "due_surface_motion_is_paced_by_dxgi_or_timer_fallback");
-    surface_wake = 0;
     // A theme glide steps on every display frame while it runs, and asks for none once it has settled.
     theme_transition = true;
     check(application_visual_frame_requested(1000, 1000000) &&
@@ -156,61 +187,13 @@ void test_frame_deadlines() noexcept {
     check(!application_visual_frame_requested(1000, 1000000) &&
               application_wait_timeout(1000, 1000000, false) == INFINITE,
           "settled_theme_glide_requests_no_frames");
-    // Pins/inbox/thread-browser loading spinners share one visual frame clock.
-    loading_spinner_wake = 1032;
-    check(!application_visual_frame_requested(1000, 1000000) && !application_effect_frame_due(1000) &&
-              application_wait_timeout(1000, 1000000, false) == 32 &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE && !application_nonvisual_wake_due(1000),
-          "visible_loading_spinner_schedules_its_next_frame_without_account_work");
+    check_visual_deadlines();
     loading_spinner_wake = 1000;
-    check(application_visual_frame_requested(1000, 1000000) && application_effect_frame_due(1000) &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              application_wait_timeout(1000, 1000000, false) == 0 && !application_nonvisual_wake_due(1000),
-          "due_loading_spinner_requests_one_paced_frame");
+    check(application_effect_frame_due(1000), "due_loading_spinner_requests_one_paced_frame");
     loading_spinner_wake = 0;
-    scoped_read_wake = 1400;
-    check(application_wait_timeout(1000, 1000000, true) == 400 && !application_nonvisual_wake_due(1000) &&
-              !application_visual_frame_requested(1000, 1000000),
-          "scoped_read_future_deadline_is_nonvisual_account_work");
-    scoped_read_wake = 1000;
-    check(application_wait_timeout(1000, 1000000, true) == 0 && application_nonvisual_wake_due(1000) &&
-              !application_visual_frame_requested(1000, 1000000),
-          "scoped_read_due_deadline_wakes_account_even_with_dxgi_armed");
-    scoped_read_wake = 0;
-    search_caret_wake = 1400;
-    check(application_wait_timeout(1000, 1000000, false) == 400 &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              !application_nonvisual_wake_due(1000),
-          "search_caret_wait_is_visual_without_rest_work");
-    search_caret_wake = 1000;
-    check(application_visual_frame_requested(1000, 1000000) && !application_nonvisual_wake_due(1000) &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE,
-          "due_search_caret_waits_for_dxgi_without_polling");
-    search_caret_wake = 0;
-    overview_request_wake = 1400;
-    check(application_wait_timeout(1000, 1000000, true) == 400 &&
-              application_wait_timeout(1000, 1000000, false) == 400 &&
-              !application_nonvisual_wake_due(1000) && !application_visual_frame_requested(1000, 1000000),
-          "overview_retry_deadline_waits_for_account_work_without_requesting_visual_frames");
-    overview_request_wake = 1000;
-    check(application_nonvisual_wake_due(1000) && application_wait_timeout(1000, 1000000, true) == 0 &&
-              !application_visual_frame_requested(1000, 1000000),
-          "overview_due_retry_pumps_account_even_when_dxgi_clock_is_armed");
-    overview_request_wake = 0;
-    overview_caret_wake = 1400;
-    check(application_wait_timeout(1000, 1000000, false) == 400 &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              !application_nonvisual_wake_due(1000) && !application_visual_frame_requested(1000, 1000000),
-          "overview_future_caret_is_visual_only_and_uses_timer_fallback_without_dxgi");
-    overview_caret_wake = 1000;
-    check(application_visual_frame_requested(1000, 1000000) && !application_nonvisual_wake_due(1000) &&
-              application_wait_timeout(1000, 1000000, true) == INFINITE &&
-              application_wait_timeout(1000, 1000000, false) == 0,
-          "overview_due_caret_waits_for_display_slot_without_pumping_account");
-    overview_caret_wake = 0;
     check(application_wait_timeout(1000, 1000000, false) == INFINITE &&
               !application_nonvisual_wake_due(1000) && !application_visual_frame_requested(1000, 1000000),
-          "overview_cleared_retry_and_caret_deadlines_return_to_wait_driven_idle");
+          "cleared_retry_and_caret_deadlines_return_to_wait_driven_idle");
     // A stopped account keeps its shell; deadlines only the pump serves must not poll.
     scoped_read_wake = 1000;
     reconnect_wake = 1400;
@@ -327,21 +310,6 @@ void test_frame_deadlines() noexcept {
               !application_nonvisual_wake_due(1300),
           "hidden_thread_release_admission_has_no_residual_scheduler_deadline");
     thread_member_list_subscription_complete(&thread_interest);
-    search_request_wake = 1400;
-    check(application_wait_timeout(1000, 1000000, true) == 400 &&
-              !application_visual_frame_requested(1000, 1000000),
-          "search_indexing_retry_is_network_deadline_not_animation");
-    search_request_wake = 1000;
-    check(application_nonvisual_wake_due(1000) && application_wait_timeout(1000, 1000000, true) == 0,
-          "search_indexing_retry_runs_account_work_when_due");
-    search_request_wake = 0;
-    user_settings_wake = 1400;
-    check(application_wait_timeout(1000, 1000000, true) == 400 &&
-              !application_visual_frame_requested(1000, 1000000),
-          "saved_status_retry_waits_on_network_deadline_without_animation");
-    user_settings_wake = 1000;
-    check(application_nonvisual_wake_due(1000), "saved_status_deadline_runs_account_work");
-    user_settings_wake = 0;
     g_app.account.login_instance = reinterpret_cast<void*>(1);
     g_app.account.login_status.phase = AccountLoginPhase::browser_waiting;
     g_app.account.login_status.browser_deadline_ms = 1400;
@@ -355,48 +323,8 @@ void test_frame_deadlines() noexcept {
     g_app.account.login_status = {};
     g_app.account.login_instance = nullptr;
     g_app.renderer.text_effect_animated = true;
-    command_wake = 1000;
-    check(application_wait_timeout(1000, 1000000, true) == 0 && application_nonvisual_wake_due(1000),
-          "command_deadline_still_runs_account_work_while_dxgi_waits");
-    command_wake = 0;
-    friends_wake = 1040;
-    check(!application_nonvisual_wake_due(1000) && application_wait_timeout(1000, 1000000, true) == 40,
-          "friends_retry_uses_deadline_without_polling");
-    friends_wake = 1000;
-    check(application_wait_timeout(1000, 1000000, true) == 0 && application_nonvisual_wake_due(1000),
-          "friends_deadline_runs_account_work_while_dxgi_waits");
-    friends_wake = 0;
-    notification_wake = 1040;
-    check(!application_nonvisual_wake_due(1000) && application_wait_timeout(1000, 1000000, true) == 40,
-          "sound_trailing_deadline_waits_without_account_polling");
-    notification_wake = 1000;
-    check(application_wait_timeout(1000, 1000000, true) == 0 && application_nonvisual_wake_due(1000),
-          "sound_trailing_deadline_runs_account_work_while_dxgi_waits");
-    notification_wake = 0;
-    recovery_wake = 50'001'000;
-    check(application_wait_timeout(1000, 1000000, true) == 50'000'000 &&
-              !application_nonvisual_wake_due(1000),
-          "recovery_cooldown_keeps_long_server_deadline_without_account_polling");
-    recovery_wake = 1000;
-    check(application_wait_timeout(1000, 1000000, true) == 0 && !application_nonvisual_wake_due(1000),
-          "recovery_cooldown_expiry_wakes_ui_without_account_work");
-    recovery_wake = 0;
-    reset_wake = 50'001'000;
-    check(application_wait_timeout(1000, 1000000, true) == 50'000'000 &&
-              !application_nonvisual_wake_due(1000),
-          "reset_cooldown_keeps_server_deadline_without_account_polling");
-    reset_wake = 1000;
-    check(application_wait_timeout(1000, 1000000, true) == 0 && !application_nonvisual_wake_due(1000),
-          "reset_cooldown_expiry_wakes_ui_without_submitting_or_pumping_account_work");
-    reset_wake = 0;
-    phone_wake = 50'001'000;
-    check(application_wait_timeout(1000, 1000000, true) == 50'000'000 &&
-              !application_nonvisual_wake_due(1000),
-          "phone_cooldown_retains_server_deadline_without_account_polling");
-    phone_wake = 1000;
-    check(application_wait_timeout(1000, 1000000, true) == 0 && !application_nonvisual_wake_due(1000),
-          "phone_cooldown_expiry_wakes_only_ui_without_automatic_verify_or_resend");
-    phone_wake = 0;
+    check_account_deadlines();
+    check_cooldown_deadlines();
     check(application_wait_timeout(1000, 1000000, true) == INFINITE,
           "cleared_phone_deadline_returns_to_wait_driven_idle");
     g_app.account.status.next_wake_at_ms = 1000;

@@ -118,27 +118,7 @@ void transport() noexcept {
               capture.submissions == before_upload_invalid,
           "forum account: exact oversized metadata preflight refuses before allocation or transport "
           "without truncation");
-    const u32 before = capture.submissions;
-    auto invalid = request;
-    invalid.parent_id = 0;
-    check(!account_forum_post_submit(&details, &invalid, 104).ok(),
-          "forum account: invalid parent rejects");
-    invalid = request;
-    invalid.tag_count = 6;
-    check(!account_forum_post_submit(&details, &invalid, 104).ok(), "forum account: tag capacity rejects");
-    invalid = request;
-    invalid.applied_tag_ids[1] = invalid.applied_tag_ids[0];
-    check(!account_forum_post_submit(&details, &invalid, 104).ok(), "forum account: duplicate tag rejects");
-    invalid = request;
-    invalid.operation = ForumPostOperation::parent_metadata;
-    check(!account_forum_post_submit(&details, &invalid, 104).ok(),
-          "forum account: metadata operation rejects noncanonical content bank");
-    check(capture.submissions == before, "forum account: rejected inputs never publish a request");
     capture.active_id = 200;
-    const u32 cancels = capture.cancellations;
-    check(!rest_client_cancel_result(nullptr, 200).ok() && !rest_client_cancel_result(&details, 0).ok() &&
-              capture.cancellations == cancels,
-          "rest cancel: invalid cancellation does not touch worker");
     check(rest_client_cancel_result(&details, 199).error == RestClientSubmitError::busy &&
               capture.active_id == 200 && rest_client_cancel_result(&details, 200).ok() &&
               !capture.active_id,

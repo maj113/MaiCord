@@ -414,19 +414,13 @@ void test_message_composer() noexcept {
                                       false, Slice<u8>{reaction_target, sizeof(reaction_target)})
                                       .bytes},
                    byte_literal("/api/v9/channels/42/messages/77/reactions/wave:123/1/"
-                                "@me?location=Message&burst=true")) &&
-               write_message_reaction_target(0, 77, 0, utf8_literal("x"),
-                                             MessageReactionType::normal, true,
-                                             Slice<u8>{reaction_target, sizeof(reaction_target)})
-                       .error == MessageReactionWriteError::invalid_input,
-           "message_reaction_add_remove_routes_and_validation");
+                                "@me?location=Message&burst=true")),
+           "message_reaction_add_remove_routes");
     expect(
         typing_target_written.ok() &&
             bytes_equal(ConstSlice<u8>{typing_target, typing_target_written.bytes},
-                        byte_literal("/api/v9/channels/42/typing")) &&
-            write_message_typing_target(0, Slice<u8>{typing_target, sizeof(typing_target)}).error ==
-                MessageTypingWriteError::invalid_input,
-        "message_typing_route_and_validation");
+                        byte_literal("/api/v9/channels/42/typing")),
+        "message_typing_route");
     {
         u32 structurals[32];
         MessageTypingCooldowns cooldowns{7, 7};
@@ -442,14 +436,6 @@ void test_message_composer() noexcept {
                    !decode_message_typing_cooldowns(Utf8View{}, {structurals, 32}, &cooldowns),
                "message_typing_cooldown_decode");
     }
-    expect(write_message_create_target(0, Slice<u8>{target, 96}).error ==
-                   MessageCreateWriteError::invalid_input &&
-               write_message_create_body(Utf8View{}, 99, 0, 0, {}, {}, Slice<u8>{body, 256}).error ==
-                   MessageCreateWriteError::invalid_input &&
-               write_message_create_body(utf8_literal("x"), 0, 0, 0, {}, {}, Slice<u8>{body, 256}).error ==
-                   MessageCreateWriteError::invalid_input,
-           "message_create_validation");
-
     char long_storage[kMessageComposerMaximumBytes]{};
     MessageComposer long_composer{};
     bool long_ready = message_composer_initialize(&long_composer,

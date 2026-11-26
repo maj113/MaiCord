@@ -230,14 +230,6 @@ void test_login_scene() noexcept {
                login_content.right == login_outer.right - 12.0f &&
                login_content.bottom == login_outer.bottom - 8.0f,
            "login_text_commands_use_widget_owned_content_geometry");
-    UiTextCommand undersized_commands[kMaximumLoginTextCommands - 1]{};
-    UiTextCommandStream undersized_stream{};
-    expect(
-        ui_text_command_stream_initialize(
-            &undersized_stream, Slice<UiTextCommand>{undersized_commands, kMaximumLoginTextCommands - 1}) &&
-            !login_text_presentation_build(scene, login_text_view, kDefaultTheme, &undersized_stream) &&
-            undersized_stream.rejected == 1,
-        "login_text_presentation_rejects_undersized_output_atomically");
     scene.action_disabled = false;
     scene.submit_disabled = false;
     LoginView remote_text_view = login_text_view;

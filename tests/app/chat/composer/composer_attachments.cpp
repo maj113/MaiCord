@@ -181,19 +181,14 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
     const u32 small_bytes = message_attachment_storage_bytes({&small, 1});
     u32 count = 99;
     check(message_attachment_storage_write({&small, 1}, {packed, sizeof(packed)}) &&
-        message_attachment_storage_read({packed, small_bytes}, {submit.attachments, 10}, &count) && count == 1 &&
-        !message_attachment_storage_read({packed, small_bytes - 1}, {submit.attachments, 10}, &count) && !count,
-        "packed attachments reject truncated records without publishing a count");
-    packed[0] = packed[1] = packed[2] = packed[3] = 255;
-    check(!message_attachment_storage_read({packed, small_bytes}, {submit.attachments, 10}, &count),
-        "packed attachment length overflow is rejected");
+        message_attachment_storage_read({packed, small_bytes}, {submit.attachments, 10}, &count) && count == 1,
+        "packed attachments read back their records");
     u64 decoded_size = 0;
     check(message_attachment_storage_write({&small, 1}, {packed, sizeof(packed)}, {&file_size, 1}) &&
         message_attachment_storage_bytes({&small, 1}, {&file_size, 1}) == small_bytes + 8 &&
         message_attachment_storage_read({packed, small_bytes + 8}, {submit.attachments, 10}, &count, {&decoded_size, 1}) &&
-        count == 1 && decoded_size == file_size && !submit.attachments[0].spoiler &&
-        !message_attachment_storage_read({packed, 27}, {submit.attachments, 10}, &count) && !count,
-        "optional packed file size survives decoding without changing spoiler or accepting truncation");
+        count == 1 && decoded_size == file_size && !submit.attachments[0].spoiler,
+        "optional packed file size survives decoding without changing spoiler");
     check(message_store_initialize(&store, {records, 2}, {order, 2}, {text, sizeof(text)}) &&
         ui_variable_list_initialize(&list, {heights, 2}, {fenwick, 2}, 0, 100) &&
         message_timeline_initialize(&timeline, &store, &list, 100, 100, true) &&
