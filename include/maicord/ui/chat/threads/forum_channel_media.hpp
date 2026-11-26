@@ -14,11 +14,7 @@ inline bool forum_channel_avatar_media_resolve(const UiThreadBrowserScene& scene
     if (!ui_forum_channel_avatar(scene, index, &rectangle, &clip))
         return false;
     const auto& post = scene.view->forum->posts[index];
-    MediaAssetKey key;
-    if (!post.author_id || !avatar_media_key(post.author_id, post.avatar_hash, &key))
-        return false;
-    *out = {key, post.avatar_hash, rectangle, clip};
-    return true;
+    return avatar_media_place(post.author_id, post.avatar_hash, rectangle, clip, out);
 }
 
 // First image of a visible post's starter message. The proxy request follows

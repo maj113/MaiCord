@@ -9,14 +9,8 @@ namespace maicord {
 // the user cache still resolve. Culled cards never admit media.
 inline bool inbox_avatar_media_resolve(const UiInboxScene& scene, u32 slot, AvatarMedia* out) noexcept {
     UiRect rectangle{}, clip{};
-    if (!ui_inbox_scene_avatar(scene, slot, &rectangle, &clip))
-        return false;
-    const auto& row = scene.visible[slot];
-    MediaAssetKey key;
-    if (!row.author_id || !avatar_media_key(row.author_id, row.avatar_hash, &key))
-        return false;
-    *out = {key, row.avatar_hash, rectangle, clip};
-    return true;
+    return ui_inbox_scene_avatar(scene, slot, &rectangle, &clip) &&
+           avatar_media_place(scene.visible[slot].author_id, scene.visible[slot].avatar_hash, rectangle, clip, out);
 }
 
 inline bool inbox_avatar_media_current(const UiInboxScene& scene, MediaAssetKey key) noexcept {

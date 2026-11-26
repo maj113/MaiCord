@@ -10,14 +10,8 @@ namespace maicord {
 inline bool pinned_messages_avatar_media_resolve(const UiPinnedMessagesScene& scene, u32 slot,
                                                  AvatarMedia* out) noexcept {
     UiRect rectangle{}, clip{};
-    if (!ui_pinned_messages_scene_avatar(scene, slot, &rectangle, &clip))
-        return false;
-    const auto& row = scene.visible[slot];
-    MediaAssetKey key;
-    if (!row.author_id || !avatar_media_key(row.author_id, row.avatar_hash, &key))
-        return false;
-    *out = {key, row.avatar_hash, rectangle, clip};
-    return true;
+    return ui_pinned_messages_scene_avatar(scene, slot, &rectangle, &clip) &&
+           avatar_media_place(scene.visible[slot].author_id, scene.visible[slot].avatar_hash, rectangle, clip, out);
 }
 
 inline bool pinned_messages_avatar_media_current(const UiPinnedMessagesScene& scene,

@@ -9,14 +9,9 @@ namespace maicord {
 inline bool poll_voters_avatar_media_resolve(const UiPollVotersScene& scene, u32 index,
                                              AvatarMedia* out) noexcept {
     UiRect rectangle{}, clip{};
-    if (!ui_poll_voters_avatar(scene, index, &rectangle, &clip))
-        return false;
-    const auto& voter = scene.state.voters[index];
-    MediaAssetKey key;
-    if (!voter.id || !avatar_media_key(voter.id, voter.avatar_hash, &key))
-        return false;
-    *out = {key, voter.avatar_hash, rectangle, clip};
-    return true;
+    return ui_poll_voters_avatar(scene, index, &rectangle, &clip) &&
+           avatar_media_place(scene.state.voters[index].id, scene.state.voters[index].avatar_hash, rectangle, clip,
+                              out);
 }
 
 inline bool poll_voters_avatar_media_current(const UiPollVotersScene& scene, MediaAssetKey key) noexcept {

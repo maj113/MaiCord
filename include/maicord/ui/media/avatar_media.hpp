@@ -68,6 +68,15 @@ __forceinline bool avatar_media_key(u64 user_id, const Utf8View& hash, MediaAsse
     *key = user_avatar_key(user_id, hash);
     return key->kind != MediaAssetKind::none;
 }
+// A scene row's avatar at rectangle within clip; false without a user (id 0) or for a malformed hash.
+__forceinline bool avatar_media_place(u64 user_id, const Utf8View& hash, const UiRect& rectangle, const UiRect& clip,
+                                      AvatarMedia* out) noexcept {
+    MediaAssetKey key;
+    if (!user_id || !avatar_media_key(user_id, hash, &key))
+        return false;
+    *out = {key, hash, rectangle, clip};
+    return true;
+}
 
 // Whether resolve(slot, &media) admits `key` for a slot in [first, end).
 template <class Resolve>
