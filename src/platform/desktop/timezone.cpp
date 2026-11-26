@@ -3,8 +3,7 @@
 
 namespace maicord {
 u32 host_iana_timezone(Slice<char> output) noexcept {
-    if (!output.data || !output.count)
-        return 0;
+    // The callers give an array of their own (kIanaTimezoneMaximumBytes + 1, or the tests' smaller ones).
     output[0] = 0;
     // Windows supplies ICU from 1903 onward. Resolve it from System32 only;
     // older/missing components leave this optional metadata absent.

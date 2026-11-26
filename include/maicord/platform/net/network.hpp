@@ -332,7 +332,7 @@ NetworkResult network_datagram_receive_slot(NetworkDatagram* datagram, u32 slot,
 inline NetworkResult network_datagram_receive(NetworkDatagram* datagram, Slice<u8> buffer) noexcept {
     return network_datagram_receive_slot(datagram, 0, buffer);
 }
-// Best-effort SO_RCVBUF so kernel buffering absorbs video packet bursts.
+// Best-effort SO_RCVBUF so kernel buffering absorbs video packet bursts; `bytes` is 1 to 2^31 - 1.
 bool network_datagram_set_receive_buffer(NetworkDatagram* datagram, u32 bytes) noexcept;
 NetworkResult network_datagram_send(NetworkDatagram* datagram, ConstSlice<u8> buffer) noexcept;
 void network_datagram_close(NetworkDatagram* datagram) noexcept;

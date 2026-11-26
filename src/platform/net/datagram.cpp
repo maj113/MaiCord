@@ -58,7 +58,7 @@ NetworkResult network_datagram_receive_slot(NetworkDatagram* datagram, u32 slot,
     return network_socket_start(datagram->socket, datagram->loop, &receive, pending, bit, earlier_reads);
 }
 bool network_datagram_set_receive_buffer(NetworkDatagram* datagram, u32 bytes) noexcept {
-    if (!datagram || !datagram->open || !bytes || bytes > 0x7fffffff)
+    if (!datagram->open)
         return false;
     const int value = static_cast<int>(bytes);
     return setsockopt(datagram->socket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&value),

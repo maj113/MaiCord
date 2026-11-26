@@ -214,10 +214,9 @@ void window_invalidate(Window window) noexcept {
 }
 
 void window_set_cursor(Window, UiCursor cursor) noexcept {
-    const u32 index = static_cast<u32>(cursor) < kStockCursorCount ? static_cast<u32>(cursor) : 0;
-    HCURSOR& handle = g_stock_cursors[index];
+    HCURSOR& handle = g_stock_cursors[static_cast<u32>(cursor)];
     if (!handle)
-        if (const wchar_t* resource = cursor_resource(static_cast<UiCursor>(index)))
+        if (const wchar_t* resource = cursor_resource(cursor))
             handle = LoadCursorW(nullptr, resource);
     SetCursor(handle);
 }
