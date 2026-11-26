@@ -50,7 +50,7 @@ bool avatar_row_animates(bool row_hovered) noexcept {
 u64 animated_avatar_message(const Application& application) noexcept {
     const MessageScene& scene = application.message_scene;
     const u64 hovered = application.message_action_bar.message_id;
-    if (!scene.active || !scene.timeline || !scene.timeline->store || !avatar_row_animates(hovered != 0))
+    if (!scene.active || !avatar_row_animates(hovered != 0))
         return application.message_media.avatar_hover_message_id;
     for (u32 i = 0; i < scene.count; ++i) {
         const MessageRecord* record = message_store_resolve(*scene.timeline->store, scene.rows[i].message);

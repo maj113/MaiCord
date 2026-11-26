@@ -451,7 +451,7 @@ void message_media_controller_begin_asset_scan(MessageMediaController* controlle
 }
 
 bool message_media_primary_visible(const MessageScene& scene, u64 message_id, MediaAssetKey key) noexcept {
-    if (!scene.active || !scene.timeline || !scene.timeline->store || !scene.timeline->rich_store)
+    if (!scene.active || !scene.timeline->rich_store)
         return false;
     const auto found = message_store_find(*scene.timeline->store, message_id);
     const auto* row = found.ok() ? message_scene_find_row(scene, found.order_index) : nullptr;
