@@ -17,6 +17,7 @@
 #include "../../support/released_memory.hpp"
 #include "maicord/app/account/user_account_coordinator.hpp"
 #include "../../support/model_store_fixtures.hpp"
+#include "maicord/app/chat/messages/event_pump.hpp"
 
 namespace maicord {
 namespace ready_probe {
@@ -273,20 +274,25 @@ void worker_projection(void (*check)(bool, const char*) noexcept) noexcept {
 
 // Issue #37: a DM call that the other user started. The users already in the call come only in CALL_CREATE's
 // voice_states; our own join comes as a VOICE_STATE_UPDATE without guild_id. The call grid draws the channel's voice
-// states, so both users must reach them. Runs on the READY session of worker_projection (self is user 1).
+// states, so both users must reach them; CALL_DELETE takes them away again, also without leave updates. The frames
+// go through the shipping worker on the READY session of worker_projection (self is user 1), and its events through
+// the UI's event pump into the voice state store.
 bool dispatch_frame(Utf8View frame) noexcept {
+    const u32 head = frame.bytes < 126 ? 2 : 4;
     output[0] = 0x81;
-    output[1] = 126;
+    output[1] = static_cast<u8>(head == 2 ? frame.bytes : 126);
     output[2] = static_cast<u8>(frame.bytes >> 8);
     output[3] = static_cast<u8>(frame.bytes);
-    copy_bytes(output + 4, frame.data, frame.bytes);
-    return frame.bytes >= 126 && gateway_session_push(&runtime.session, {output, frame.bytes + 4}) &&
+    copy_bytes(output + head, frame.data, frame.bytes);
+    return gateway_session_push(&runtime.session, {output, frame.bytes + head}) &&
            process_session(&client, &runtime, GetTickCount64()) == PlaintextDrive::receive;
 }
 void private_call_roster(void (*check)(bool, const char*) noexcept) noexcept {
     VoiceState records[8];
     VoiceStateStore store{};
-    const bool stored = voice_state_store_initialize_sparse(&store, {records, 8});
+    MessageEventPump pump{};
+    const bool stored = voice_state_store_initialize_sparse(&store, {records, 8}) &&
+                        message_event_pump_set_voice_state_store(&pump, &store);
     bool rung = false;
     const auto apply = [&]() noexcept {
         GatewayClientEvent event{};
@@ -294,8 +300,7 @@ void private_call_roster(void (*check)(bool, const char*) noexcept) noexcept {
             const auto popped = spsc_mailbox_pop(&runtime.events, &event, {output, sizeof(output)});
             if (!popped.ok())
                 return popped.error == SpscMailboxError::empty;
-            if (event.dispatch_kind == GatewayClientDispatchKind::voice_state_snapshot)
-                voice_state_store_apply_batch(&store, {output, popped.payload_bytes});
+            message_event_pump_consume(&pump, event, {output, popped.payload_bytes});
             rung = rung || (event.dispatch_kind == GatewayClientDispatchKind::call_update && event.state.id == 12 &&
                             event.state.record_count == 1);
         }
@@ -317,6 +322,21 @@ void private_call_roster(void (*check)(bool, const char*) noexcept) noexcept {
     check(stored && created && joined && rung && roster.count == 2 && roster[0].user_id == 2 && !roster[0].guild_id &&
               roster[1].user_id == 1,
           "DM call: the users already in the call (CALL_CREATE voice_states) and the own join reach the call roster");
+    const bool guild =
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"VOICE_STATE_UPDATE","s":91,"d":{"guild_id":"5","user_id":"3","suppress":false,)"
+            R"("session_id":"guild-session","self_video":false,"self_mute":true,"self_deaf":false,"mute":false,)"
+            R"("deaf":false,"channel_id":"7"}})")) &&
+        apply();
+    const u32 revision = store.revision;
+    const bool deleted =
+        dispatch_frame(
+            utf8_literal(R"({"op":0,"t":"CALL_DELETE","s":92,"d":{"channel_id":"12","unavailable":true}})")) &&
+        apply();
+    const auto kept = voice_state_store_channel(store, 7);
+    check(guild && deleted && !voice_state_store_channel(store, 12).count && store.revision != revision &&
+              kept.count == 1 && kept[0].user_id == 3 && kept[0].guild_id == 5,
+          "DM call: CALL_DELETE without leave updates clears the call roster and keeps a guild channel's voice states");
 }
 
 // The worker's oversized guild record: routed into its reservation, handed to

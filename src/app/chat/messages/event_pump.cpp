@@ -339,6 +339,13 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         result.repaint = cached != nullptr;
         return result;
     }
+    if (event.dispatch_kind == GatewayClientDispatchKind::call_delete && pump->voice_states) {
+        // As the desktop client: an ended call takes its voice states, also those no leave update removed.
+        result.kind = MessageEventPumpConsumeKind::state_applied;
+        result.repaint =
+            voice_state_store_clear_channel(pump->voice_states, event.state.id) == VoiceStateResult::changed;
+        return result;
+    }
     if (event.dispatch_kind == GatewayClientDispatchKind::guild_delete && pump->voice_states)
         voice_state_store_clear_guild(pump->voice_states, event.state.id);
     if (gateway_client_dispatch_is_state(event.dispatch_kind)) {

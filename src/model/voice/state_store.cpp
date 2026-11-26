@@ -348,15 +348,26 @@ VoiceStateResult voice_state_store_apply_batch(VoiceStateStore* store, ConstSlic
     return changed ? VoiceStateResult::changed : VoiceStateResult::unchanged;
 }
 
-VoiceStateResult voice_state_store_clear_guild(VoiceStateStore* store,
-                                                              u64 guild_id) noexcept {
+namespace {
+VoiceStateResult clear(VoiceStateStore* store, u64 VoiceState::*field, u64 value) noexcept {
     if (!store_valid(*store))
         return VoiceStateResult::invalid_input;
-    if (!remove_guild(store, guild_id))
+    const u32 kept = compact(store->records.data, store->count, field, value);
+    if (kept == store->count)
         return VoiceStateResult::unchanged;
+    store->count = kept;
     trim(store);
     saturating_increment(store->revision);
     return VoiceStateResult::changed;
+}
+} // namespace
+
+VoiceStateResult voice_state_store_clear_guild(VoiceStateStore* store, u64 guild_id) noexcept {
+    return clear(store, &VoiceState::guild_id, guild_id);
+}
+
+VoiceStateResult voice_state_store_clear_channel(VoiceStateStore* store, u64 channel_id) noexcept {
+    return clear(store, &VoiceState::channel_id, channel_id);
 }
 
 const VoiceState* voice_state_store_find(const VoiceStateStore& store, u64 guild_id,
