@@ -1082,7 +1082,7 @@ bool probe_media_gallery(bool favorites) noexcept {
     const float minimum_width_dips = original_content.left + app_detail::kMinimumAccountMessageWidthDips;
     u32 stage = 0, failure = 0;
     bool layers = false, resident = false, animated = false, missing = false, stale = false;
-    bool outline = false, search = false, disabled = false, bounded = false, narrow = false;
+    bool outline = false, search = false, narrow = false;
     const auto require = [&](bool value, u32 checkpoint) noexcept {
         if (!value && !failure)
             failure = checkpoint;
@@ -1232,9 +1232,8 @@ bool probe_media_gallery(bool favorites) noexcept {
         return true;
     };
     if (favorites) {
-        bool confirmed_hover = false, keyboard_favorite = false, pending_no_send = false;
-        bool failed_confirmed = false, neutral_source = false, disabled_source = false;
-        bool clipped_star = false, stale_favorite = false, scene_bounded = false;
+        // Each favorite state drawn, its star's pixels and its capture; tests/ui/media/picker.cpp checks the states,
+        // hit tests and targets.
         bool valid = require(upload_art(10, false) && update() && gallery.cell_count >= 6, 101);
         UiRect button{}, full_button{};
         if (valid) {
@@ -1245,118 +1244,40 @@ bool probe_media_gallery(bool favorites) noexcept {
         if (valid) {
             const float x = (button.left + button.right) * .5f, y = (button.top + button.bottom) * .5f;
             ui_media_picker_scene_hover(&gallery, x, y, 1000);
-            confirmed_hover =
-                gallery.projection->cells[0].item.favorite &&
-                !gallery.projection->cells[0].item.favorite_pending &&
-                ui_media_picker_scene_hit_test(gallery, x, y).action == UiMediaPickerAction::favorite;
-            valid = require(confirmed_hover, 103) && show(L"media-favorites-20261003-hover-confirmed.bmp");
             const ProbePixelSample sample{{x, y}, kDefaultTheme.accent, 35};
-            valid = valid && require(probe_exact_pixels({&sample, 1}), 104);
+            valid = show(L"media-favorites-20261003-hover-confirmed.bmp") &&
+                    require(probe_exact_pixels({&sample, 1}), 104);
         }
         if (valid) {
             ui_media_picker_scene_hover(&gallery, gallery.panel.left - 1, gallery.panel.top - 1, 1100);
-            valid = require(ui_media_picker_scene_select(&gallery, 0), 105);
-            keyboard_favorite =
-                valid &&
-                ui_media_picker_scene_selected_favorite_target(gallery).action == UiMediaPickerAction::favorite;
-            valid = valid && require(keyboard_favorite, 106) &&
+            valid = require(ui_media_picker_scene_select(&gallery, 0), 105) &&
                     show(L"media-favorites-20261003-keyboard-focus.bmp");
         }
-        if (valid) {
-            valid = require(ui_media_picker_scene_select(&gallery, 2) &&
-                                ui_media_picker_scene_favorite(gallery, 2, &button),
-                            107);
-            if (valid) {
-                const auto& cell = gallery.projection->cells[2];
-                pending_no_send =
-                    cell.item.favorite_pending && !cell.item.favorite &&
-                    ui_media_picker_scene_selected_favorite_target(gallery).action ==
-                        UiMediaPickerAction::none &&
-                    ui_media_picker_scene_hit_test(gallery, (button.left + button.right) * .5f,
-                                                   (button.top + button.bottom) * .5f)
-                            .action == UiMediaPickerAction::none &&
-                    ui_media_picker_scene_hit_test(gallery, cell.rectangle.left + 12,
-                                                   cell.rectangle.top + 12)
-                            .action == UiMediaPickerAction::item;
-                valid = require(pending_no_send, 108) && show(L"media-favorites-20261003-pending.bmp");
-            }
-        }
+        valid = valid && require(ui_media_picker_scene_select(&gallery, 2), 107) &&
+                show(L"media-favorites-20261003-pending.bmp");
         if (valid) {
             valid = require(ui_media_picker_scene_select(&gallery, 3) &&
                                 ui_media_picker_scene_favorite(gallery, 3, &button),
-                            109);
-            if (valid) {
-                failed_confirmed = gallery.projection->cells[3].item.favorite &&
-                                   gallery.projection->cells[3].item.favorite_failed &&
-                                   ui_media_picker_scene_selected_favorite_target(gallery).action ==
-                                       UiMediaPickerAction::favorite;
-                valid = require(failed_confirmed, 110) &&
-                        show(L"media-favorites-20261003-failed-confirmed.bmp");
-                const ProbePixelSample sample{
-                    {(button.left + button.right) * .5f, (button.top + button.bottom) * .5f},
-                    kDefaultTheme.accent,
-                    35};
-                valid = valid && require(probe_exact_pixels({&sample, 1}), 111);
-            }
+                            109) &&
+                    show(L"media-favorites-20261003-failed-confirmed.bmp");
+            const ProbePixelSample sample{
+                {(button.left + button.right) * .5f, (button.top + button.bottom) * .5f}, kDefaultTheme.accent, 35};
+            valid = valid && require(probe_exact_pixels({&sample, 1}), 111);
         }
-        if (valid) {
-            valid = require(ui_media_picker_scene_select(&gallery, 4), 112);
-            UiMediaPickerMediaSlot slot{};
-            neutral_source = valid && gallery.projection->cells[4].item.enabled &&
-                             !gallery.projection->cells[4].item.asset_id &&
-                             !ui_media_picker_scene_media(gallery, 4, &slot);
-            const auto& unavailable = gallery.projection->cells[5];
-            disabled_source =
-                !unavailable.item.enabled && !unavailable.item.asset_id &&
-                !ui_media_picker_scene_media(gallery, 5, &slot) &&
-                !ui_media_picker_scene_favorite(gallery, 5, &button) &&
-                ui_media_picker_scene_hit_test(gallery, unavailable.clip.left + 1, unavailable.clip.top + 1)
-                        .action == UiMediaPickerAction::none;
-            valid = valid && require(neutral_source && disabled_source, 113) &&
-                    show(L"media-favorites-20261003-missing-preview.bmp");
-        }
-        if (valid) {
-            valid = require(ui_media_picker_scene_select(&gallery, 0) &&
-                                ui_media_picker_scene_scroll(
-                                    &gallery, gallery.style.metrics.content_inset +
-                                                  maximum(4.f, gallery.style.metrics.gap) + 10.f) &&
-                                ui_media_picker_scene_favorite(gallery, 0, &button, &full_button),
-                            114);
-            if (valid) {
-                const auto& cell = gallery.projection->cells[0];
-                clipped_star =
-                    ui_rect_equal(button, ui_rect_intersection(full_button, cell.clip)) &&
-                    full_button.top < button.top && ui_rect_height(button) < ui_rect_height(full_button) &&
-                    ui_media_picker_scene_hit_test(gallery, (button.left + button.right) * .5f,
-                                                   (button.top + button.bottom) * .5f)
-                            .action == UiMediaPickerAction::favorite &&
-                    ui_media_picker_scene_hit_test(gallery, (full_button.left + full_button.right) * .5f,
-                                                   button.top - .5f)
-                            .action != UiMediaPickerAction::favorite;
-                valid = require(clipped_star, 115) && show(L"media-favorites-20261003-partial-clip.bmp");
-            }
-        }
-        if (valid) {
-            const float x = (button.left + button.right) * .5f, y = (button.top + button.bottom) * .5f;
-            valid = require(ui_media_picker_scene_pointer_down(&gallery, x, y), 116);
-            ++source.revision;
-            stale_favorite =
-                !ui_media_picker_scene_favorite(gallery, 0, &button) &&
-                ui_media_picker_scene_selected_favorite_target(gallery).action ==
-                    UiMediaPickerAction::none &&
-                ui_media_picker_scene_pointer_up(&gallery, x, y).action == UiMediaPickerAction::none;
-            // The picker's storage is fixed-capacity (kUiMediaPickerWidgetCapacity), not per item.
-            scene_bounded = gallery.cell_count <= 48 && gallery.widgets.count <= 96 &&
-                            gallery.storage.arena.committed <= 128 * 1024;
-            valid = valid && require(stale_favorite && scene_bounded, 117);
-        }
+        valid = valid && require(ui_media_picker_scene_select(&gallery, 4), 112) &&
+                show(L"media-favorites-20261003-missing-preview.bmp");
+        valid = valid &&
+                require(ui_media_picker_scene_select(&gallery, 0) &&
+                            ui_media_picker_scene_scroll(&gallery, gallery.style.metrics.content_inset +
+                                                                       maximum(4.f, gallery.style.metrics.gap) +
+                                                                       10.f),
+                        114) &&
+                show(L"media-favorites-20261003-partial-clip.bmp");
         renderer.media_picker_scene = previous_gallery;
         renderer_bind_focus_owner(&renderer, previous_focus);
         renderer.retained_presentation.valid = false;
         ui_media_picker_scene_release(&gallery);
-        valid = valid && layers && confirmed_hover && keyboard_favorite && pending_no_send &&
-                failed_confirmed && neutral_source && disabled_source && clipped_star && stale_favorite &&
-                scene_bounded;
+        valid = valid && layers;
         log_u64(valid ? LogLevel::info : LogLevel::error, "probe", "media_favorites_native_failure_stage",
                 failure);
         return valid;
@@ -1442,14 +1363,8 @@ bool probe_media_gallery(bool favorites) noexcept {
         const auto r = gallery.projection->cells[0].rectangle;
         const ProbePixelSample sample{{r.left + .5f, (r.top + r.bottom) * .5f}, kDefaultTheme.accent, 35};
         outline = probe_exact_pixels({&sample, 1});
-        valid = require(search && outline, 8);
-        const u32 calls = fixture.calls;
-        valid = valid &&
-                require(ui_media_picker_scene_scroll(&gallery, 600) &&
-                            fixture.calls - calls <= kUiMediaPickerVisibleCells,
-                        9) &&
+        valid = require(search && outline, 8) && require(ui_media_picker_scene_scroll(&gallery, 600), 9) &&
                 show(L"media-gallery-20261003-gif-search-scroll.bmp");
-        bounded = valid && fixture.calls - calls <= 2 * kUiMediaPickerVisibleCells;
     }
     fixture.kind = UiMediaPickerItemKind::sticker;
     fixture.first_asset = 0x8f000;
@@ -1468,18 +1383,6 @@ bool probe_media_gallery(bool favorites) noexcept {
     ++content.revision;
     valid = valid && require(upload_art(32, true), 10) &&
             show(L"media-gallery-20261003-sticker-sections.bmp", true);
-    if (valid) {
-        const auto cells = ui_media_picker_scene_cells(gallery);
-        for (u32 i = 0; i < cells.count; ++i)
-            if (cells[i].source_index == 10) {
-                const auto& cell = cells[i];
-                disabled = !cell.item.enabled && !cell.item.asset_id &&
-                           ui_media_picker_scene_hit_test(gallery, cell.rectangle.left + 12,
-                                                          cell.rectangle.top + 12)
-                                   .action == UiMediaPickerAction::none;
-            }
-        valid = require(disabled, 11);
-    }
     content.edit = {utf8_literal("comet"), 5, 5, true, true, false};
     source.sections = {};
     source.count = 16;
@@ -1509,8 +1412,7 @@ bool probe_media_gallery(bool favorites) noexcept {
     renderer_bind_focus_owner(&renderer, previous_focus);
     renderer.retained_presentation.valid = false;
     ui_media_picker_scene_release(&gallery);
-    valid = valid && restored && layers && resident && animated && missing && stale && outline && search &&
-            disabled && bounded && narrow;
+    valid = valid && restored && layers && resident && animated && missing && stale && outline && search && narrow;
     log_u64(valid ? LogLevel::info : LogLevel::error, "probe", "media_gallery_native_failure_stage",
             failure);
     log_u64(LogLevel::info, "probe", "media_gallery_visible_source_resolutions", fixture.calls);

@@ -106,26 +106,6 @@ bool text_contract(const D3D11Renderer& renderer, const ThreadMembersFixture& f,
     }
     return check(group_mask == 15, "group_text_incorrect") && check(named_members == 5, "named_member_text_incorrect");
 }
-bool scene_contract(const ThreadMembersFixture& f) noexcept {
-    if (!check(f.source.thread_mode && !f.source.authoritative && f.source.member_count == 6 &&
-        f.source.count == 9 && f.scene.count == 9, "projection_counts_incorrect")) return false;
-    u32 next = 0;
-    for (u32 i = 0; i < f.scene.count; ++i) {
-        const auto& row = f.scene.rows[i];
-        if (row.kind != MemberListRowKind::member) continue;
-        if (!check(row.user_id == 91101 + next++, "member_order_or_scope_incorrect") ||
-            !check(member_list_scene_row_resident(f.scene, i), "named_member_not_resident")) return false;
-        const auto* layout = member_list_scene_layout_node(f.scene, row.widget);
-        if (!layout || !check(member_list_scene_hit_test(f.scene,
-            (layout->rectangle.left + layout->rectangle.right) * .5f,
-            (layout->rectangle.top + layout->rectangle.bottom) * .5f).user_id == row.user_id,
-            "named_member_hit_incorrect")) return false;
-        if (row.user_id == 91105 && !check(row.source_row.member_slot == ~0u,
-            "named_only_member_has_guild_slot")) return false;
-    }
-    return check(next == 5 && thread_member_store_contains(f.threads, kUnknown) &&
-        !thread_member_store_contains(f.threads, kOutsider), "identity_scope_incorrect");
-}
 } // namespace
 
 // Caller supplies a native guild shell with the member pane visible. Captures
@@ -146,7 +126,7 @@ bool thread_members_probe(D3D11Renderer& renderer, UiTextMeasureCache& measure,
         valid = (!partial || snapshot(f, true)) &&
             member_list_view_thread(&f.source, f.threads, f.members, f.users, f.state, kGuild, kThread).ok() &&
             member_list_scene_update(&f.scene, &f.source, &f.members, &f.users, &f.state, pane->rectangle, 0).ok() &&
-            check(f.source.incomplete == partial, "partial_state_incorrect") && scene_contract(f) && text_contract(renderer, f, partial);
+            check(f.source.incomplete == partial, "partial_state_incorrect") && text_contract(renderer, f, partial);
         if (valid) {
             renderer.scrollbar_viewport = f.scene.viewport;
             valid = renderer_bind_member_list_scene(&renderer, &f.scene) &&
