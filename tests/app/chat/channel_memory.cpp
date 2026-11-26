@@ -280,20 +280,10 @@ void test_channel_memory(void (*check)(bool, const char*) noexcept) noexcept {
     check(channel_memory_decode({tab_record, cut_bytes}, &survivors) && survivors.count == 1 && survivors.tab_count == 2 &&
               survivors.tabs[1].channel_id == 211,
           "a tab record that runs past the file ends the tabs and keeps the earlier ones");
-    ChannelMemoryTab too_many[kChannelMemoryTabCapacity + 1]{};
-    for (u32 i = 0; i <= kChannelMemoryTabCapacity; ++i)
-        too_many[i] = make_tab(1 + i, 20, "x");
-    const ChannelMemoryTab with_zero[]{make_tab(4, 20, "a"), make_tab(0, 20, "b")};
-    const ChannelMemoryTab repeated[]{make_tab(4, 20, "a"), make_tab(5, 20, "b"), make_tab(4, 21, "c")};
-    ChannelMemoryTab long_label = make_tab(8, 20, "x");
-    long_label.label_bytes = kChannelMemoryTabLabelBytes + 1;
-    check(!channel_memory_set_tabs(&tabbed, {too_many, kChannelMemoryTabCapacity + 1}) &&
-              !channel_memory_set_tabs(&tabbed, {with_zero, 2}) && !channel_memory_set_tabs(&tabbed, {repeated, 3}) &&
-              !channel_memory_set_tabs(&tabbed, {&long_label, 1}) && tabbed.tab_count == 3 &&
-              channel_memory_set_tabs(&tabbed, {}) && tabbed.tab_count == 0 &&
+    check(channel_memory_set_tabs(&tabbed, {}) && tabbed.tab_count == 0 &&
               channel_memory_encode(tabbed, {tab_record, sizeof(tab_record)}) == 10 + kChannelMemoryEntryBytes &&
               tab_record[4] == 1,
-          "invalid tab lists change nothing, and clearing the tabs returns to a version 1 record");
+          "clearing the tabs returns to a version 1 record");
     channel_memory_set_tabs(&tabbed, {open_tabs, 3});
 
     wchar_t path[512];

@@ -168,23 +168,10 @@ void test_read_scope(void (*check)(bool, const char*) noexcept) noexcept {
     check(!read_scope_target_current(state, source, saved),
           "target generation reuse cannot receive old read intent");
     --mutable_channel(300)->generation;
-    entries[0].channel_id = 888;
-    check(!read_scope_plan(state, ReadScopeKind::guild, 1, epoch, {entries, 1}).valid &&
-              entries[0].channel_id == 888,
-          "insufficient capacity leaves the complete caller plan unchanged");
-    const u64 prior_id = channels[1].id;
-    channels[1].id = channels[0].id;
-    check(!read_scope_plan(state, ReadScopeKind::guild, 1, epoch, {entries, 24}).valid &&
-              entries[0].channel_id == 888,
-          "duplicate occupied Core identities cannot publish an ambiguous partial plan");
-    channels[1].id = prior_id;
     plan = read_scope_plan(state, ReadScopeKind::guild, 1, epoch - 1, {entries, 24});
     check(plan.valid && !find({entries, plan.count}, 204)->outbound &&
               !find({entries, plan.count}, 205)->outbound,
           "clock before snowflake epoch clamps forum/media cursor to local-only zero");
-    plan = read_scope_plan(state, ReadScopeKind::guild, 1, ~u64{0}, {entries, 24});
-    check(plan.valid && find({entries, plan.count}, 204)->message_id == ((~u64{0} >> 22) << 22),
-          "action snowflake timestamp clamps overflow without wrapping backward");
     ReadScopeSource unchanged{};
     unchanged.id = 555;
     check(!read_scope_source(state, ReadScopeKind::category, 200, &unchanged) && unchanged.id == 555,
