@@ -80,7 +80,7 @@ void queue_command(u64 application, u64 author, const Utf8View& name, u16 type) 
     c.send_application = application;
     c.send_channel = c.channel;
     c.send_guild = c.guild;
-    c.nonce = next_nonce();
+    c.nonce = snowflake_nonce(&c.nonce_serial);
     application_message_components_expect_modal(c.nonce, application);
     if (!g_app.account_ui || g_app.account_ui->active_channel_id != c.channel)
         return;

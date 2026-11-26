@@ -162,7 +162,7 @@ struct MessageComposerController {
     u32 request_text_wasted;
     u32 request_count;
     u32 request_sequence;
-    u32 nonce_sequence;
+    u64 nonce_serial;
     // The transport request stays reserved across a delivery completion or local
     // timeout. Only observing the response (or submission failure) releases it.
     u64 inflight_nonce;

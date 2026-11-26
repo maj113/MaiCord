@@ -96,12 +96,6 @@ bool ensure_owner() noexcept {
     return owner_ensure(owner) != nullptr;
 }
 
-u64 next_nonce() noexcept {
-    const u64 stamp = (clock_unix_milliseconds() - kSnowflakeEpochMilliseconds) << 22;
-    owner->nonce_serial = maximum(owner->nonce_serial + 1, stamp);
-    return owner->nonce_serial;
-}
-
 void publish_feedback() noexcept {
     const bool pending = owner && owner->phase != Phase::idle && !owner->modal_active;
     MessageSceneInteraction value{};
@@ -174,7 +168,7 @@ bool queue_component(const Resolved& message, u16 index, const ConstSlice<Utf8Vi
     request.channel_id = message.record->channel_id;
     request.message_id = message.record->id;
     request.message_flags = message.record->flags;
-    request.nonce = next_nonce();
+    request.nonce = snowflake_nonce(&owner->nonce_serial);
     request.data_bytes = data.used;
     request.type = MessageInteractionType::message_component;
     if (!message_interaction_request_valid(request))
@@ -454,7 +448,7 @@ bool queue_modal_submit() noexcept {
     request.application_id = owner->modal.application_id;
     request.guild_id = owner->modal_guild_id;
     request.channel_id = owner->modal.channel_id;
-    request.nonce = next_nonce();
+    request.nonce = snowflake_nonce(&owner->nonce_serial);
     request.data_bytes = data.used;
     request.type = MessageInteractionType::modal_submit;
     if (!message_interaction_request_valid(request))
@@ -498,7 +492,7 @@ void open_modal(Utf8View body) noexcept {
         }
         return;
     }
-    owner->modal_serial = next_nonce();
+    owner->modal_serial = snowflake_nonce(&owner->nonce_serial);
     owner->modal_step = 0;
     owner->modal_active = true;
     owner->advance = false;

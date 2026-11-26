@@ -144,4 +144,11 @@ __declspec(noinline) inline u64 clock_unix_milliseconds() noexcept {
 #endif
 }
 
+// A nonce shaped as the snowflake of `unix_ms` (milliseconds above bit 22), or one more than the last nonce of
+// `serial` when that is larger: the nonces of one serial always increase.
+inline u64 snowflake_nonce(u64* serial, u64 unix_ms = clock_unix_milliseconds()) noexcept {
+    const u64 since_epoch = unix_ms > kSnowflakeEpochMilliseconds ? unix_ms - kSnowflakeEpochMilliseconds : unix_ms;
+    return *serial = maximum(*serial + 1, since_epoch << 22);
+}
+
 } // namespace maicord

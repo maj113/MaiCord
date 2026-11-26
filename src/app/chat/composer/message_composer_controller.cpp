@@ -78,14 +78,10 @@ MessageComposerRequest* find_request(MessageComposerController* controller, u64 
     return nullptr;
 }
 
-// The send time as a snowflake with a sequence, which no request or resident message holds.
+// The send time as a snowflake above the last nonce, which no request or resident message holds.
 u64 next_nonce(MessageComposerController* controller, u64 now_unix_ms) noexcept {
-    const u64 epoch_ms =
-        now_unix_ms > kSnowflakeEpochMilliseconds ? now_unix_ms - kSnowflakeEpochMilliseconds : now_unix_ms;
     for (u32 attempt = 0; attempt < kMessageComposerRequestCapacity + 1; ++attempt) {
-        if (!++controller->nonce_sequence) ++controller->nonce_sequence;
-        u64 nonce = (epoch_ms << 22) | (controller->nonce_sequence & 0x3FFFFFu);
-        if (nonce == 0) nonce = controller->nonce_sequence;
+        const u64 nonce = snowflake_nonce(&controller->nonce_serial, now_unix_ms);
         if (!find_request(controller, nonce) &&
             message_store_find(*controller->timeline->store, nonce).error == MessageStoreError::not_found)
             return nonce;

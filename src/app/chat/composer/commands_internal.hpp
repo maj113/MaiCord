@@ -241,7 +241,6 @@ void check_options(const CommandArgumentSpan* spans, u32 count, u32 active_slot,
 void reset_option_states(Commands& c) noexcept;
 void update_focus(Utf8View input) noexcept;
 bool autocomplete_enabled() noexcept;
-u64 next_nonce() noexcept;
 Utf8View focused_query() noexcept;
 float list_item_height(const PopupItem& item) noexcept;
 bool render_command(const UiLayoutNode& surface) noexcept;

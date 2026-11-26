@@ -431,7 +431,7 @@ bool application_commands_submit(u64 now) noexcept {
     if (!c.queued && !indexes && !suggest)
         return false;
     const u8 op = c.queued ? 2 : indexes ? slot : 3;
-    u64 nonce = op == 2 ? c.nonce : op == 3 ? next_nonce() : 0;
+    u64 nonce = op == 2 ? c.nonce : op == 3 ? snowflake_nonce(&c.nonce_serial) : 0;
     u64 application = op == 2 ? c.send_application : 0;
     Utf8View payload = op == 2 ? Utf8View{c.payload, c.payload_bytes} : Utf8View{};
     if (op == 3) {

@@ -517,12 +517,6 @@ bool autocomplete_enabled() noexcept {
     const auto& c = *commands;
     return c.selected.command && c.focused_option.source.bytes && option_flag(c.focused_option, "autocomplete");
 }
-u64 next_nonce() noexcept {
-    const u64 stamp = (clock_unix_milliseconds() - kSnowflakeEpochMilliseconds) << 22;
-    auto& serial = commands->nonce_serial;
-    serial = maximum(serial + 1, stamp);
-    return serial;
-}
 // The focused option's text, used to query its choices.
 Utf8View focused_query() noexcept {
     const auto& c = *commands;
