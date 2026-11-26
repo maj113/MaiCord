@@ -723,25 +723,31 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
             stage = __LINE__;
         valid = valid && show(f, renderer, page, viewport, name, capture, theme, before);
     };
+    // The owner's review screens for store-ui.md only capture: they draw only when a capture directory is set.
+    const bool reviewing = GetEnvironmentVariableW(L"MAICORD_UI_PROBE_CAPTURE_DIR", nullptr, 0) != 0;
+    const auto review = [&](const wchar_t* name, UiPageKey page, const Theme& theme) noexcept {
+        if (reviewing)
+            next(name, page, nullptr, theme);
+    };
     // 01 Plugins > Browse
     plugins();
     f.model.items[3].installed = f.model.items[3].enabled = false; // Reverse Image Search: not installed yet
     f.state[0].tab = StoreTab::browse;
-    next(L"store-01-browse-plugins.bmp", kPlugins, nullptr, sunset);
+    review(L"store-01-browse-plugins.bmp", kPlugins, sunset);
     // 11 the same page in the flat dark theme
-    next(L"store-11-browse-plugins-dark.bmp", kPlugins, nullptr, kDefaultTheme);
+    review(L"store-11-browse-plugins-dark.bmp", kPlugins, kDefaultTheme);
     // 14 an install under way: the card's spinner sits before its "Installing..." label
     plugins();
     f.model.items[3].installed = f.model.items[3].enabled = false;
     f.model.items[3].busy = 1;
     f.state[0].tab = StoreTab::browse;
-    next(L"store-14-installing-card.bmp", kPlugins, nullptr, sunset);
+    review(L"store-14-installing-card.bmp", kPlugins, sunset);
     // 02 Themes > Browse
     themes();
     f.state[1].tab = StoreTab::browse;
-    next(L"store-02-browse-themes.bmp", kThemes, nullptr, sunset);
+    review(L"store-02-browse-themes.bmp", kThemes, sunset);
     // 12 the first card with the keyboard focus ring: the ring sits past the column's start edge and stays whole.
-    if (valid) {
+    if (valid && reviewing) {
         stage = __LINE__;
         u32 card = 0;
         for (u32 i = 0; !card && i < f.store.count; ++i)
@@ -764,7 +770,7 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
     }
     // The same page mid-entrance: the host page's cards, focus ring, pictures and glyphs move and fade with the
     // modal.
-    if (valid) {
+    if (valid && reviewing) {
         stage = __LINE__;
         renderer_set_settings_modal_progress(&renderer, .5f);
         valid = probe_present(&renderer, sunset) && capture(L"store-mid-open.bmp", sunset);
@@ -780,16 +786,16 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
         st.detail_from = StoreTab::browse;
         copy_bytes(st.slug, "translate", 10);
     }
-    next(L"store-03-plugin-detail.bmp", kPlugins, nullptr, sunset);
+    review(L"store-03-plugin-detail.bmp", kPlugins, sunset);
     // 15 the same detail while it installs: the stretched button centres the spinner and the label
     if (const u32 translate = store_find_item(f.model, CatalogKind::plugin, utf8_literal("translate")); translate < f.model.count)
         f.model.items[translate].busy = 1;
-    next(L"store-15-installing-detail.bmp", kPlugins, nullptr, sunset);
+    review(L"store-15-installing-detail.bmp", kPlugins, sunset);
     f.state[0].detail = false;
     // 04 effect knobs: Aurora is the window background, so its live tile has the effect to show
     effects();
     knobs();
-    if (valid) {
+    if (valid && reviewing) {
         stage = __LINE__;
         valid = run_aurora(renderer);
     }
@@ -799,7 +805,7 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
         st.detail_from = StoreTab::installed;
         copy_bytes(st.slug, "aurora", 7);
     }
-    next(L"store-04-effect-knobs.bmp", kEffects, nullptr, sunset);
+    review(L"store-04-effect-knobs.bmp", kEffects, sunset);
     // 16, 17 every sample's knob page shows its effect live in the preview, whether it is the saved background
     // (16) or another effect (17): the host draws the page's effect as the window background
     // (application_effects_preview) and the tile turns live once it is the effect drawing. The plate holds effect
@@ -952,8 +958,8 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
     renderer_clear_effect(&renderer);
     plugins();
     f.state[0].tab = StoreTab::installed;
-    next(L"store-05-installed.bmp", kPlugins, nullptr, sunset);
-    if (valid) {
+    review(L"store-05-installed.bmp", kPlugins, sunset);
+    if (valid && reviewing) {
         stage = __LINE__;
         UiRect anchor{};
         u32 item = 0, seen = 0;
@@ -983,7 +989,7 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
     f.model.consent.author = utf8_literal("MaiCord");
     f.model.consent.bytes = 9216;
     f.state[0].dialog_check = true;
-    next(L"store-06-consent.bmp", kPlugins, nullptr, sunset);
+    review(L"store-06-consent.bmp", kPlugins, sunset);
     // 07 theme detail: installed, not the applied one, so it offers Apply theme and Try it
     themes();
     f.model.items[1].active = false;
@@ -994,7 +1000,7 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
         st.detail_from = StoreTab::browse;
         copy_bytes(st.slug, "fjord", 6);
     }
-    next(L"store-07-theme-detail.bmp", kThemes, nullptr, sunset);
+    review(L"store-07-theme-detail.bmp", kThemes, sunset);
     f.state[1].detail = false;
     // 13 Themes > Installed: a catalog theme to Apply, and an imported file (an edited copy) in use, read as Applied.
     themes();
@@ -1011,7 +1017,7 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
             local.swatches[i] = sw[i];
     }
     f.state[1].tab = StoreTab::installed;
-    next(L"store-13-themes-installed.bmp", kThemes, nullptr, sunset);
+    review(L"store-13-themes-installed.bmp", kThemes, sunset);
     f.state[1].tab = StoreTab::browse;
     // 08 install from link (an unreviewed effect), previewing live at the Low budget
     effects();
@@ -1031,11 +1037,11 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
     f.model.link.cost_level = 0;
     f.model.link.cost_text = utf8_literal("Light \xC2\xB7 0.6 ms");
     f.model.link.previewing = true;
-    if (valid) {
+    if (valid && reviewing) {
         stage = __LINE__;
         valid = run_aurora(renderer);
     }
-    next(L"store-08-install-from-link.bmp", kEffects, nullptr, sunset);
+    review(L"store-08-install-from-link.bmp", kEffects, sunset);
     renderer_clear_effect(&renderer);
     f.model.link = {};
     // 09 first load
@@ -1043,14 +1049,14 @@ bool store_ui_probe(D3D11Renderer& renderer, PopupScene&, UiTextMeasureCache& ca
     f.model.catalog = StoreCatalogState::loading;
     f.model.count = 0;
     f.state[2].tab = StoreTab::browse;
-    next(L"store-09-loading-skeleton.bmp", kEffects, nullptr, sunset);
+    review(L"store-09-loading-skeleton.bmp", kEffects, sunset);
     // 10 the catalog is unreachable
     plugins();
     f.model.catalog = StoreCatalogState::unreachable;
     f.model.error_text = utf8_literal("the connection timed out after 15 s");
     f.state[0].tab = StoreTab::browse;
     f.state[0].show_saved = false;
-    next(L"store-10-catalog-unavailable.bmp", kPlugins, nullptr, sunset);
+    review(L"store-10-catalog-unavailable.bmp", kPlugins, sunset);
     if (!valid)
         log_u64(LogLevel::error, "probe", "store_ui_failure_line", stage);
     log_write(valid ? LogLevel::info : LogLevel::error, "probe", valid ? "store_ui_pages_passed" : "store_ui_failed");
