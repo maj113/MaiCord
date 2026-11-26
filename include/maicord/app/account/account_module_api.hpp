@@ -526,8 +526,8 @@ RestClientSubmitResult account_module_stream_preview(void*, const GatewayStreamK
 // Stage channels on DETAILS: request to speak, speaker/audience moves and
 // stage instances (start, topic, end). A null request cancels only this ID.
 RestClientSubmitResult account_module_stage(void* instance, const StageRequest* request, u64 request_id) noexcept;
-// Message component and modal submit interactions (POST /interactions)
-// on the command lane; the module adds the Gateway session_id. The
+// Message component and modal submit interactions (POST /interactions) on the command lane, of a request
+// that passed message_interaction_request_valid; the module adds the Gateway session_id. The
 // response is 204; lifecycle events arrive as interaction_* dispatches.
 RestClientSubmitResult account_module_message_interaction(void*, const MessageInteractionRequest*,
                                                           u64 request_id) noexcept;

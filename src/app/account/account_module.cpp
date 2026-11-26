@@ -684,7 +684,7 @@ RestClientSubmitResult account_module_message_interaction(void* instance,
                                                           u64 request_id) noexcept {
     auto* runtime = static_cast<AccountModuleRuntime*>(instance);
     auto* rest = user_account_coordinator_rest(&runtime->coordinator, true);
-    if (!rest || !request_id || !message_interaction_request_valid(*request))
+    if (!rest || !request_id)
         return kInvalidSubmit;
     return submit_interaction(
         runtime, rest, request->data_bytes + 1024u,
