@@ -587,10 +587,10 @@ void test_video_scene(void (*check)(bool, const char*) noexcept) noexcept {
           "video scene: host text style changes invalidate native glyph text");
     controls = {};
     Theme alternative = kDefaultTheme;
-    alternative.text_primary.red = .7f;
+    alternative.text_secondary.red = .7f;
     check(ui_video_scene_project(&s, state, bounds, bounds, controls, style, alternative) &&
               s.text_revision != initial_text,
-          "video scene: host theme change invalidates native glyph text");
+          "video scene: a host theme colour of the status text invalidates native glyph text");
     project(bounds);
     ui_video_scene_blur(&s);
     const auto play = center(s.projection.controls[0].bounds);

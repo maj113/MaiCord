@@ -193,8 +193,11 @@ bool symbol(PaintStream* paint, const UiRect& bounds, UiVideoControl id, const U
                                                                      : UiIcon::speaker;
     return ui_icon_paint(paint, icon, {left, top, left + size, top + size}, color);
 }
+// ui_video_scene_text_output reads two theme colours (the status line); its other colours are kDefaultTheme's. One
+// span from the first to the second (the syntax colours lie between them) keeps the single hash call.
 u64 text_revision(const UiVideoScene& scene, const Theme& theme) noexcept {
-    u64 hash = hash64_words(kHash64Seed, &theme, sizeof(theme));
+    u64 hash = hash64_words(kHash64Seed, &theme.notification, __builtin_offsetof(Theme, text_secondary) +
+                                                                  sizeof(Color) - __builtin_offsetof(Theme, notification));
     hash = hash64_words(hash, &scene.projection.bounds, sizeof(UiRect));
     hash = hash64_words(hash, &scene.clip, sizeof(UiRect));
     for (const auto& control : scene.projection.controls) {
