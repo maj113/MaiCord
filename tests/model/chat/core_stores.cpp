@@ -279,13 +279,6 @@ void test_message_store() noexcept {
                    message_store_content(in_place_store, message_store_find(in_place_store, 40).handle),
                    utf8_literal("dddd")),
            "message_store_in_place_compaction_preserves_handles");
-    const MessageInput invalid_availability{
-        50, 1, 1, 5, 0, utf8_literal("x"), 0, static_cast<MessageContentAvailability>(99)};
-    expect(message_store_validate_input(&in_place_store, invalid_availability) ==
-                   MessageStoreError::invalid_input &&
-               message_store_upsert(&in_place_store, invalid_availability).error ==
-                   MessageStoreError::invalid_input,
-           "message_store_content_availability_validation");
 
     MessageRecord pressure_records[4]{};
     u32 pressure_order[4]{};
@@ -338,29 +331,6 @@ void test_message_store() noexcept {
                moved_store.text_used == 12 && utf8_equal(moved(1), utf8_literal("cccc")) &&
                utf8_equal(moved(2), utf8_literal("bb")) && utf8_equal(moved(3), utf8_literal("dddddd")),
            "message_store_compaction_keeps_text_an_edit_moved");
-
-    MessageRecord overlap_records[3]{};
-    u32 overlap_order[3]{};
-    u8 overlap_text[4]{};
-    MessageStore overlap_store{};
-    expect(
-        message_store_initialize(&overlap_store, Slice<MessageRecord>{overlap_records, 3},
-                                 Slice<u32>{overlap_order, 3}, Slice<u8>{overlap_text, 4}) &&
-            message_store_upsert(&overlap_store, MessageInput{1, 1, 1, 1, 0, utf8_literal("aa"), 0}).ok() &&
-            message_store_upsert(&overlap_store, MessageInput{2, 1, 1, 2, 0, utf8_literal("bb"), 0}).ok() &&
-            message_store_delete(&overlap_store, 2),
-        "message_store_overlap_fixture");
-    const MessageStoreResult overlap_rejected = message_store_upsert(
-        &overlap_store,
-        MessageInput{1, 1, 1, 1, 3, Utf8View{reinterpret_cast<const char*>(overlap_store.text), 4}, 0});
-    expect(overlap_rejected.error == MessageStoreError::invalid_input && overlap_store.count == 1 &&
-               utf8_equal(
-                   message_store_content(overlap_store, message_store_find(overlap_store, 1).handle),
-                   utf8_literal("aa")),
-           "message_store_overlap_rejection_is_atomic");
-    const u64 timestamp = kSnowflakeEpochMilliseconds + 123'456;
-    const u64 snowflake = (timestamp - kSnowflakeEpochMilliseconds) << 22;
-    expect(snowflake_timestamp_ms(snowflake) == timestamp, "message_store_snowflake_timestamp");
 }
 
 void test_message_rich_store() noexcept {

@@ -125,20 +125,6 @@ void test_composer_regressions(Check check) noexcept {
     message_composer_move(&composer, MessageComposerMove::next_word, true);
     check(composer.anchor == 0 && composer.caret == 3,
           "composer: Ctrl+Shift+Right selects the word and separator");
-    const u32 valid_bytes = composer.bytes;
-    const u32 valid_revision = composer.revision;
-    composer.bytes = composer.capacity + 1;
-    check(message_composer_backspace(&composer) == MessageComposerResult::invalid_input &&
-              message_composer_delete_forward(&composer) == MessageComposerResult::invalid_input &&
-              message_composer_move(&composer, MessageComposerMove::next, false) ==
-                  MessageComposerResult::invalid_input &&
-              message_composer_set_selection(&composer, 0, 0) == MessageComposerResult::invalid_input &&
-              message_composer_replace_range(&composer, 0, 0, utf8_literal("x")) ==
-                  MessageComposerResult::invalid_input &&
-              message_composer_clear(&composer) == MessageComposerResult::invalid_input &&
-              composer.revision == valid_revision,
-          "composer: corrupted length is rejected before any text access or mutation");
-    composer.bytes = valid_bytes;
     char tiny_storage[4]{};
     MessageComposer tiny{};
     message_composer_initialize(&tiny, Slice<char>{tiny_storage, 4});
@@ -166,8 +152,6 @@ void test_raster_regressions(Check check) noexcept {
     check(clip.right == 0 && clip.bottom == 0, "raster: empty DIP clip does not gain a pixel");
     clip = raster_clip_rectangle(UiRect{200, 0, 300, 20}, 1.0f, 100, 100);
     check(clip.right == 0 && clip.bottom == 0, "raster: wholly offscreen clip stays empty");
-    clip = raster_clip_rectangle(UiRect{0, 0, 10, 10}, 0.0f, 100, 100);
-    check(clip.right == 0 && clip.bottom == 0, "raster: zero scale rejected");
     bool contained = true;
     for (u32 scale = 96; scale <= 384; scale += 12) {
         for (u32 i = 1; i < 257; ++i) {

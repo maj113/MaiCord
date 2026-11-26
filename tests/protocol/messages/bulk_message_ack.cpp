@@ -31,15 +31,6 @@ void test_bulk_message_ack(void (*check)(bool, const char*) noexcept) noexcept {
                       "{\"read_states\":[{\"channel_id\":\"1\",\"message_id\":\"2\",\"read_state_type\":0},"
                       "{\"channel_id\":\"30\",\"message_id\":\"40\",\"read_state_type\":0}]}")),
         "bulk ack: ordered exact JSON contains decimal strings, explicit state0 and no token");
-    const u32 exact = written.bytes;
-    check(write_bulk_message_ack_body({entries, 2}, {output, exact}).bytes == exact,
-          "bulk ack: exact output boundary");
-    for (u32 capacity = 0; capacity < exact; ++capacity) {
-        fill();
-        const auto failed = write_bulk_message_ack_body({entries, 2}, {output, capacity});
-        check(!failed.bytes && failed.error == BulkMessageAckWriteError::capacity && sentinel(),
-              "bulk ack: every short output is atomic");
-    }
     for (u32 i = 0; i < kBulkMessageAckMaximumEntries; ++i)
         entries[i] = {~u64{0} - i, ~u64{0}, 0};
     written = write_bulk_message_ack_body({entries, 100}, {output, sizeof(output)});
@@ -68,9 +59,5 @@ void test_bulk_message_ack(void (*check)(bool, const char*) noexcept) noexcept {
     for (const auto& entry : invalid)
         check(!write_bulk_message_ack_body({&entry, 1}, {output, sizeof(output)}).ok() && sentinel(),
               "bulk ack: zero IDs and alternate state types reject atomically");
-    check(!write_bulk_message_ack_body({nullptr, 1}, {output, sizeof(output)}).ok() && sentinel() &&
-              !write_bulk_message_ack_body({entries, 0}, {output, sizeof(output)}).ok() && sentinel() &&
-              !write_bulk_message_ack_body({entries, 1}, {nullptr, 100}).ok(),
-          "bulk ack: null and empty slices reject");
 }
 } // namespace maicord

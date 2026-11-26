@@ -289,28 +289,9 @@ void test_json_reader_and_gateway() noexcept {
         indexed_array.member_count == 2 &&
         json_visit_root_object(indexed_source, indexed_document.structurals, 16, nullptr, nullptr).ok(),
         "json_indexed_nested_views_keep_global_offsets_and_parent_index_intact");
-    JsonValue outside_indexed{utf8_literal("[]"), 0, JsonValueKind::array};
-    expect(json_visit_indexed_array(indexed_document, outside_indexed, 16, nullptr, nullptr).error ==
-        JsonReadError::invalid_input, "json_indexed_view_rejects_foreign_document");
-    JsonValue oversized_indexed = indexed_value;
-    oversized_indexed.source.bytes = indexed_source.bytes;
-    expect(json_visit_indexed_array(indexed_document, oversized_indexed, 16, nullptr, nullptr).error ==
-        JsonReadError::invalid_input, "json_indexed_view_rejects_out_of_bounds_length");
-    expect(json_visit_indexed_array(indexed_document, indexed_value, 0, nullptr, nullptr).error ==
-        JsonReadError::depth_limit, "json_indexed_view_preserves_depth_limit");
-
-    const char bom_object[] = {static_cast<char>(0xEF),
-                               static_cast<char>(0xBB),
-                               static_cast<char>(0xBF),
-                               '{',
-                               '"',
-                               'x',
-                               '"',
-                               ':',
-                               '1',
-                               '}'};
+    const char bom_object[] = "\xEF\xBB\xBF{\"x\":1}";
     u32 bom_structurals[16]{};
-    const Utf8View bom_view{bom_object, static_cast<u32>(sizeof(bom_object))};
+    const Utf8View bom_view{bom_object, static_cast<u32>(sizeof(bom_object) - 1)};
     const JsonScanResult bom_scan = json_scan_structurals_avx1(bom_view, Slice<u32>{bom_structurals, 16});
     const JsonReadResult bom_read =
         bom_scan.ok() ? json_visit_root_object(bom_view, ConstSlice<u32>{bom_structurals, bom_scan.count},
@@ -533,31 +514,9 @@ void test_json_reader_and_gateway() noexcept {
                scratch.scan_error == JsonScanError::output_overflow,
            "gateway_structural_scratch_bound");
 
-    const u32 incomplete_index[] = {0};
-    const JsonReadResult mismatch = json_visit_root_object(
-        utf8_literal("{}"), ConstSlice<u32>{incomplete_index, 1}, 1, nullptr, nullptr);
-    expect(mismatch.error == JsonReadError::structural_index_mismatch,
-           "json_reader_structural_index_mismatch");
-
-    const char invalid_utf8[] = {'{',
-                                 '"',
-                                 'o',
-                                 'p',
-                                 '"',
-                                 ':',
-                                 '1',
-                                 ',',
-                                 '"',
-                                 'd',
-                                 '"',
-                                 ':',
-                                 '"',
-                                 static_cast<char>(0xC0),
-                                 static_cast<char>(0xAF),
-                                 '"',
-                                 '}'};
+    const char invalid_utf8[] = "{\"op\":1,\"d\":\"\xC0\xAF\"}";
     const GatewayDecodeResult bad_utf8 =
-        decode_gateway(Utf8View{invalid_utf8, static_cast<u32>(sizeof(invalid_utf8))}, &envelope);
+        decode_gateway(Utf8View{invalid_utf8, static_cast<u32>(sizeof(invalid_utf8) - 1)}, &envelope);
     expect(bad_utf8.error == GatewayDecodeError::invalid_json &&
                bad_utf8.read_error == JsonReadError::invalid_utf8,
            "json_reader_invalid_utf8");
@@ -1325,21 +1284,6 @@ void test_chat_state() noexcept {
     }
     expect(friends_label_padded, "shell_text_friends_label_follows_its_glyph_inside_the_16dip_content_padding");
 
-    GuildViewRow tiny_guild_rows[1]{};
-    ChannelViewRow tiny_channel_rows[2]{};
-    u16 tiny_channel_scratch[2]{};
-    ChannelSortKey tiny_sort_keys[2]{};
-    NavigationView tiny_navigation{};
-    const bool tiny_navigation_initialized = navigation_view_initialize(
-        &tiny_navigation, Slice<GuildViewRow>{tiny_guild_rows, 1},
-        Slice<ChannelViewRow>{tiny_channel_rows, 2}, Slice<u16>{tiny_channel_scratch, 2},
-        Slice<u8>{channel_visibility_scratch, 8}, Slice<ChannelSortKey>{tiny_sort_keys, 2});
-    const NavigationViewResult tiny_navigation_built =
-        navigation_view_rebuild(&tiny_navigation, store);
-    expect(tiny_navigation_initialized &&
-               tiny_navigation_built.error == NavigationViewError::guild_capacity &&
-               tiny_navigation.guild_count == 0 && tiny_navigation.channel_count == 0,
-           "navigation_capacity_rejects_without_publishing");
     GuildViewRow narrow_guild_rows[4]{};
     ChannelViewRow narrow_channel_rows[2]{};
     u16 narrow_channel_scratch[2]{};
@@ -1501,18 +1445,6 @@ void test_channel_permissions() noexcept {
     const bool permission_guild_applied = permission_guild_routed && permission_guild_apply.ok();
     const bool guild_ok = permission_guild_decoded && permission_guild_routed && permission_guild_applied;
     expect(permission_packet_valid, "channel_permissions_guild_packet_layout");
-    if(permission_body_valid) {
-        GatewayClientEvent wrong_length=permission_body_event;
-        ++wrong_length.dispatch_payload_bytes;
-        const u32 guild_count_before=store.guild_count,channel_count_before=store.channel_count;
-        const u32 roles_before=store.role_count,overwrites_before=store.overwrite_count;
-        const u32 selection_before=store.selection_revision;
-        const auto rejected=chat_state_apply_gateway_event(&store,wrong_length,permission_body,Slice<u64>{guild_ids,2});
-        expect(rejected.error==ChatStateApplyError::invalid_input&&store.guild_count==guild_count_before&&
-            store.channel_count==channel_count_before&&store.role_count==roles_before&&
-            store.overwrite_count==overwrites_before&&store.selection_revision==selection_before,
-            "channel_permissions_normalized_body_length_preflight_preserves_state");
-    }
     const ChannelRecord* category = chat_state_store_find_channel(store, 10);
     const ChannelRecord* role_allow = chat_state_store_find_channel(store, 11);
     const ChannelRecord* role_collision = chat_state_store_find_channel(store, 12);

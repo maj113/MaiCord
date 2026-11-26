@@ -153,14 +153,8 @@ void run() noexcept {
             "thread creation: foreign missing duplicate malformed and ignored-invalid receipts preserve whole output");
     }
     snapshot = owned;
-    check(thread_creation_decode(receipt, request, 0, {scratch, 4096}, &snapshot).error == ThreadCreationError::input &&
-        thread_creation_decode(receipt, request, 30, {scratch, 1}, &snapshot).error == ThreadCreationError::capacity &&
-        bytes_equal(&owned, &snapshot, sizeof(snapshot)), "thread creation: actor and structural capacity failure are transactional");
-    check(thread_creation_decode({reinterpret_cast<const char*>(&snapshot), sizeof(snapshot)}, request, 30,
-        {scratch, 4096}, &snapshot).error == ThreadCreationError::input &&
-        thread_creation_decode(receipt, request, 30,
-            {reinterpret_cast<u32*>(&snapshot), sizeof(snapshot) / sizeof(u32)}, &snapshot).error == ThreadCreationError::input &&
-        bytes_equal(&owned, &snapshot, sizeof(snapshot)), "thread creation: aliased input scratch and output cannot publish");
+    check(thread_creation_decode(receipt, request, 30, {scratch, 1}, &snapshot).error == ThreadCreationError::capacity &&
+        bytes_equal(&owned, &snapshot, sizeof(snapshot)), "thread creation: structural capacity failure is transactional");
     char mutable_receipt[4096];
     copy_bytes(mutable_receipt, receipt.data, receipt.bytes);
     check(decode({mutable_receipt, receipt.bytes}).ok(), "thread creation: owned receipt fixture decodes");

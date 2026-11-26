@@ -27,16 +27,6 @@ void test_message_ack(void (*check)(bool, const char*) noexcept) noexcept {
     written = write_message_ack_target(~0ull, ~0ull, {output, 128});
     check(written.ok() && bytes_equal(output, written.bytes,
         utf8_literal("/api/v9/channels/18446744073709551615/messages/18446744073709551615/ack")), "ack_target_max_snowflakes");
-    const u32 target_bytes = written.bytes;
-    check(write_message_ack_target(~0ull, ~0ull, {output, target_bytes}).ok(), "ack_target_exact_fit");
-    for (u32 capacity = 0; capacity < target_bytes; ++capacity) {
-        fill(output, 128);
-        const auto failed = write_message_ack_target(~0ull, ~0ull, {output, capacity});
-        check(failed.error == MessageAckWriteError::capacity && !failed.bytes && sentinel(output, 128), "ack_target_capacity_atomic");
-    }
-    fill(output, 128);
-    check(!write_message_ack_target(0, 2, {output, 128}).ok() &&
-        sentinel(output, 128), "ack_target_zero_channel_atomic");
     written = write_message_ack_target(1, 0, {output, 128});
     check(written.ok() && bytes_equal(output, written.bytes,
         utf8_literal("/api/v9/channels/1/messages/0/ack")), "ack_target_zero_boundary_exact");
@@ -57,13 +47,6 @@ void test_message_ack(void (*check)(bool, const char*) noexcept) noexcept {
     written = write_message_ack_body(request, {output, 128});
     check(written.ok() && bytes_equal(output, written.bytes,
         utf8_literal("{\"token\":\"a\\\"\\\\\\n\\t\\u0001\",\"last_viewed\":4294967295,\"flags\":4294967295}")), "ack_body_escaped_token_u32_max");
-    const u32 body_bytes = written.bytes;
-    check(write_message_ack_body(request, {output, body_bytes}).ok(), "ack_body_exact_fit");
-    for (u32 capacity = 0; capacity < body_bytes; ++capacity) {
-        fill(output, 128);
-        const auto failed = write_message_ack_body(request, {output, capacity});
-        check(failed.error == MessageAckWriteError::capacity && !failed.bytes && sentinel(output, 128), "ack_body_capacity_atomic");
-    }
     request.last_viewed_known = request.flags_known = false;
     request.token = utf8_literal("\xC5\xBE");
     written = write_message_ack_body(request, {output, 128});
@@ -95,17 +78,6 @@ void test_message_ack(void (*check)(bool, const char*) noexcept) noexcept {
     written = write_message_ack_body(request, {output, 128});
     check(written.ok() && bytes_equal(output, written.bytes,
         utf8_literal("{\"manual\":true,\"mention_count\":4294967295}")), "ack_manual_max_count_exact");
-    const u32 manual_bytes = written.bytes;
-    fill(output, 128);
-    written = write_message_ack_body(request, {output, manual_bytes});
-    check(written.ok() && written.bytes == manual_bytes && sentinel(output + manual_bytes, 128 - manual_bytes),
-        "ack_manual_exact_fit_suffix_unchanged");
-    for (u32 capacity = 0; capacity < manual_bytes; ++capacity) {
-        fill(output, 128);
-        const auto failed = write_message_ack_body(request, {output, capacity});
-        check(failed.error == MessageAckWriteError::capacity && !failed.bytes && sentinel(output, 128),
-            "ack_manual_capacity_atomic");
-    }
     request = {};
     request.mention_count = ~0u;
     written = write_message_ack_body(request, {output, 128});

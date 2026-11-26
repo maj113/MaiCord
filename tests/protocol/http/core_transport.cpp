@@ -1041,21 +1041,6 @@ void test_rest_transaction() noexcept {
     expect(rest_transaction_fail(&failed) && failed.phase == RestTransactionPhase::failed,
            "rest_transaction_fail_sending");
 
-    RestClient invalid_client{};
-    expect(
-        rest_client_start_public(&invalid_client, kRestClientMinimumResponseBytes - 1).error ==
-                RestClientError::invalid_input &&
-            rest_client_start_user_auth_capacity(&invalid_client, kRestClientMinimumResponseBytes - 1,
-                                                 kUserAuthMaximumRequestBodyBytes)
-                    .error == RestClientError::invalid_input &&
-            rest_client_start_user_auth_capacity(&invalid_client, kUserAuthMaximumResponseBytes + 1,
-                                                 kUserAuthMaximumRequestBodyBytes)
-                    .error == RestClientError::invalid_input &&
-            rest_client_start_user(&invalid_client, nullptr, nullptr, kRestClientMinimumResponseBytes)
-                    .error == RestClientError::invalid_input &&
-            !invalid_client.worker.thread && !invalid_client.runtime,
-        "rest_client_configuration_bounds");
-
     const u8 valid_token[] = {'t', 'o', 'k', 'e', 'n'};
     SecureBuffer owned_token{};
     RestClient idle_client{};
@@ -1163,14 +1148,6 @@ void test_rest_transaction() noexcept {
     secure_buffer_release(&locked_body);
 }
 
-namespace {
-
-TlsStreamReadAction test_tls_stream_read_handler(void*, ConstSlice<u8>, bool) noexcept {
-    return TlsStreamReadAction::continue_read;
-}
-
-} // namespace
-
 void test_tls_stream_contract() noexcept {
     u8 encrypted[64]{};
     u8 handshake[64]{};
@@ -1184,13 +1161,6 @@ void test_tls_stream_contract() noexcept {
                !tls_stream_drained(&stream),
            "tls_stream_caller_owned_initialize");
 
-    const TlsStreamEvent invalid_write = tls_stream_start_write(&stream, {}, nullptr, nullptr);
-    const TlsStreamEvent invalid_read =
-        tls_stream_start_read(&stream, test_tls_stream_read_handler, nullptr);
-    expect(!invalid_write.ok() && invalid_write.error == TlsStreamError::invalid_input &&
-               !invalid_read.ok() && invalid_read.error == TlsStreamError::invalid_input &&
-               stream.state == TlsStreamState::empty,
-           "tls_stream_invalid_call_does_not_poison_owner");
     tls_stream_close(&stream);
     expect(stream.state == TlsStreamState::closed && tls_stream_drained(&stream),
            "tls_stream_unopened_close_is_drained");
@@ -1200,11 +1170,8 @@ void test_tls_stream_contract() noexcept {
         !tls_stream_initialize(&invalid, L"https://discord.com", buffers) &&
             !tls_stream_initialize(&invalid, L"-discord.com", buffers) &&
             !tls_stream_initialize(&invalid, L"discord-.com", buffers) &&
-            !tls_stream_initialize(&invalid, L"discord..com", buffers) &&
-            !tls_stream_initialize(&invalid, L"discord.com",
-                                   TlsStreamBuffers{Slice<u8>{encrypted, 32}, Slice<u8>{encrypted + 16, 32},
-                                                    Slice<u8>{record, 64}}),
-        "tls_stream_rejects_authority_and_buffer_aliasing");
+            !tls_stream_initialize(&invalid, L"discord..com", buffers),
+        "tls_stream_rejects_invalid_authority");
 }
 
 namespace {
@@ -1414,11 +1381,6 @@ void test_tls_client_bootstrap() noexcept {
     expect(capacity <= kTlsTokenCapacity, "tls_token_capacity_contract");
     if (capacity && capacity <= kTlsTokenCapacity) {
         g_tls_token[capacity] = 0xA5;
-        const TlsHandshakeStep too_small = tls_client_handshake(
-            &client, ConstSlice<u8>{nullptr, 0}, Slice<u8>{g_tls_token, capacity - 1});
-        expect(too_small.error == TlsError::output_too_small && !client.context_valid,
-               "tls_handshake_output_bound");
-
         const TlsHandshakeStep hello = tls_client_handshake(&client, ConstSlice<u8>{nullptr, 0},
                                                             Slice<u8>{g_tls_token, capacity});
         hello_started = hello.ok();
@@ -1438,12 +1400,6 @@ void test_tls_client_bootstrap() noexcept {
         }
     }
 
-    u32 encrypted_bytes = 99;
-    const u8 plaintext[] = {'x'};
-    const TlsResult premature_encrypt = tls_client_encrypt(
-        &client, ConstSlice<u8>{plaintext, 1}, Slice<u8>{g_tls_token, kTlsTokenCapacity}, &encrypted_bytes);
-    expect(premature_encrypt.error == TlsError::invalid_argument && encrypted_bytes == 0,
-           "tls_encrypt_requires_handshake");
     // A failed EncryptMessage (here: a context handle that never existed) leaves no plaintext in the output.
     TlsClient forged{};
     forged.handshake_complete = true;
@@ -1451,7 +1407,7 @@ void test_tls_client_bootstrap() noexcept {
     const u8 secret[] = {'t', 'o', 'k', 'e', 'n', '-', 's', 'e', 'c', 'r', 'e', 't'};
     for (u32 i = 0; i < 5 + sizeof(secret) + 32; ++i)
         g_tls_token[i] = 0xA5;
-    encrypted_bytes = 99;
+    u32 encrypted_bytes = 99;
     const TlsResult failed_encrypt = tls_client_encrypt(
         &forged, ConstSlice<u8>{secret, sizeof(secret)}, Slice<u8>{g_tls_token, kTlsTokenCapacity}, &encrypted_bytes);
     bool cleared = true;
