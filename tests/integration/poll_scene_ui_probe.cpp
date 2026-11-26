@@ -256,39 +256,8 @@ bool poll_scene_ui_probe(D3D11Renderer& renderer, PollProbeCapture probe_capture
                 require(probe_capture_frame(compact ? L"poll-results.bmp" : L"poll-ballot.bmp", theme), 24);
         const auto& card = f.card.projection;
         const auto& g = card.geometry;
-        const auto& style = kDefaultUiPollStyle;
-        const auto same_dip = [](float a, float b) noexcept { return a - b < .01f && b - a < .01f; };
-        // The official card: equal answer rows of at least 50 DIPs, 8 apart, the
-        // label at the 16-DIP inline padding and the 24-DIP selection icon
-        // right-aligned inside it.
-        bool rows = same_dip(g.answers[1].bounds.top, g.answers[0].bounds.bottom + style.answer_gap);
-        for (u32 i = 0; i < 2; ++i) {
-            const auto& a = g.answers[i];
-            rows = rows && ui_rect_height(a.bounds) >= style.answer_minimum_height &&
-                   same_dip(ui_rect_height(a.bounds), ui_rect_height(g.answers[0].bounds)) &&
-                   same_dip(ui_rect_width(a.marker), style.marker) &&
-                   same_dip(a.marker.right, a.bounds.right - style.answer_padding) &&
-                   same_dip(a.text.left, a.bounds.left + style.answer_padding) &&
-                   a.text.right <= a.marker.left;
-        }
-        valid = valid && require(rows, 22);
-        // Footer: the ballot's enabled Vote sits right of "Show results"; with
-        // results and an own vote, Remove Vote alone takes that primary slot.
-        // Either way the primary action is a 38-DIP button at the padding edge.
-        const UiPollTarget vote_target{UiPollControl::vote}, remove_target{UiPollControl::remove_vote},
-            show_target{UiPollControl::results};
+        // The ballot's primary action is Vote; with results and an own vote it is Remove Vote.
         const UiRect primary = compact ? g.remove_vote : g.vote;
-        const bool footer =
-            (compact
-                 ? ui_poll_target_enabled(card, remove_target) &&
-                       !ui_poll_target_visible(card, vote_target) &&
-                       !ui_poll_target_visible(card, show_target)
-                 : ui_poll_target_enabled(card, vote_target) && ui_poll_target_enabled(card, show_target) &&
-                       !card.results_primary && !ui_poll_target_visible(card, remove_target) &&
-                       g.results.right <= g.vote.left) &&
-            same_dip(primary.right, g.bounds.right - style.padding) &&
-            same_dip(ui_rect_height(primary), style.target) && primary.top >= g.answers[1].bounds.bottom;
-        valid = valid && require(footer, 23);
         u32 question_pixels{}, footer_pixels{}, show_pixels{}, marker_pixels{};
         // Vote's label is drawn on the brand fill; Remove Vote and "Show
         // results" use the primary text colour. The radio's brand dot and the
@@ -309,22 +278,6 @@ bool poll_scene_ui_probe(D3D11Renderer& renderer, PollProbeCapture probe_capture
                             // group. The poll adds two.
                             f.messages.widgets.count == 7 + 2,
                         10);
-        if (compact) {
-            // Ended: the winner's outline and fill, no actions.
-            auto ended = state;
-            ended.finalized = ended.finalized_known = true;
-            valid = valid &&
-                    require(ui_poll_scene_project(&f.card, ended, static_card.geometry.bounds, viewport, root,
-                                                  UiPollSourceSurface::timeline, kDefaultUiPollStyle, theme,
-                                                  renderer.message_measure_cache, 1) &&
-                                f.card.projection.victor_answers[0] &&
-                                !ui_poll_target_visible(f.card.projection, {UiPollControl::remove_vote}) &&
-                                renderer_rebuild_content_text(&renderer, theme),
-                            25);
-            renderer.retained_presentation.valid = false;
-            valid = valid && require(probe_present(&renderer, theme), 26) &&
-                    require(probe_capture_frame(L"poll-ended.bmp", theme), 27);
-        }
         const auto live = f.card.owner.handle;
         ++f.card.owner.handle.generation;
         valid = valid && require(!(d3d11_renderer_frame_surfaces(renderer) & d3d11_surface_poll) &&

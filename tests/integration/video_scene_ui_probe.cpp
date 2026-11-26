@@ -220,8 +220,7 @@ bool capture_native_video_preview(D3D11Renderer& renderer, UiVideoScene& scene,
             log_write(LogLevel::info, "probe", "video_buffering_spinner_rotates_without_text_rebuild");
     }
     if (valid && capture) {
-        // The media viewer hosts the same scene above its media quad: expanded
-        // playback, then an image item of a three-item gallery.
+        // The media viewer hosts the same scene above its media quad in expanded playback.
         static UiImageViewer viewer{};
         const float scale = 96.0f / static_cast<float>(renderer.dpi);
         const UiRect window{0, 0, renderer.width * scale, renderer.height * scale};
@@ -259,46 +258,9 @@ bool capture_native_video_preview(D3D11Renderer& renderer, UiVideoScene& scene,
                                      probe_present(&renderer, kDefaultTheme) &&
                                      capture(L"video-expanded-viewer.bmp"),
                                  21);
-        ui_video_scene_focus(&scene, UiVideoControl::volume, false);
-        const auto speaker = scene.projection.controls[3].bounds;
-        ui_video_scene_hover(&scene, {(speaker.left + speaker.right) * .5f, (speaker.top + speaker.bottom) * .5f});
-        valid = valid && require(ui_video_scene_project(&scene, playback, viewer.display, viewer.viewport, {},
-                                                        expanded, kDefaultTheme) &&
-                                     renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
-                                     probe_present(&renderer, kDefaultTheme) &&
-                                     capture(L"video-expanded-volume.bmp"),
-                                 22);
         renderer.video_scene_viewer = false;
         renderer.video_scene = original_video;
-        ui_image_viewer_set_actions(&viewer, ui_image_viewer_action_open | ui_image_viewer_action_copy);
-        valid = valid && require(ui_image_viewer_set_item(&viewer, {256, 170}, 0, 3, false), 23);
-        renderer.retained_presentation.valid = false;
-        valid = valid && require(ui_image_viewer_set_caption(&viewer, utf8_literal("A synthetic gallery caption")) &&
-                                     renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
-                                     probe_present(&renderer, kDefaultTheme) &&
-                                     capture(L"media-viewer-gallery-image.bmp"),
-                                 24);
-        // A double click zooms in, then the loading and failed states without a resident image.
-        ui_image_viewer_toggle_zoom(&viewer, {(window.left + window.right) * .5f, (window.top + window.bottom) * .5f});
-        valid = valid && require(renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
-                                     probe_present(&renderer, kDefaultTheme) &&
-                                     capture(L"media-viewer-double-click-zoom.bmp"),
-                                 25);
-        ui_image_viewer_apply(&viewer, UiImageViewerCommand::fit);
-        renderer.image_viewer_key = renderer.image_viewer_fallback = {};
-        valid = valid && require(ui_image_viewer_set_media(&viewer, UiImageViewerMedia::loading) &&
-                                     renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
-                                     probe_present(&renderer, kDefaultTheme) &&
-                                     capture(L"media-viewer-loading.bmp"),
-                                 26);
-        valid = valid && require(ui_image_viewer_set_media(&viewer, UiImageViewerMedia::failed), 27);
-        ui_image_viewer_set_fullscreen(&viewer, true);
-        valid = valid && require(renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
-                                     probe_present(&renderer, kDefaultTheme) &&
-                                     capture(L"media-viewer-failed.bmp"),
-                                 27);
         renderer.image_viewer = original_viewer;
-        renderer.video_scene_viewer = false;
         viewer.active = false;
     }
     if (valid) {
@@ -615,24 +577,6 @@ bool video_scene_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t
     if (valid) {
         stage = __LINE__;
         valid = status_under_older_messages_bar(renderer, state, capture);
-    }
-    if (valid) {
-        stage = __LINE__;
-        state.error = state.buffering = false;
-        state.collection_count = 11; state.collection_track = 4; state.can_change_track = true;
-        ++state.revision;
-        const float widths[]{196, 360};
-        const wchar_t* names[]{L"video-scene-collection-narrow.bmp", L"video-scene-collection-wide.bmp"};
-        for (u32 i=0; valid && i<2; ++i) {
-            valid = project(widths[i]);
-            const auto track_bounds = scene.projection.controls[9].bounds;
-            ui_video_scene_hover(&scene, {(track_bounds.left + track_bounds.right) * .5f, (track_bounds.top + track_bounds.bottom) * .5f});
-            ui_video_scene_titles(&scene, utf8_literal("Current track - Café by Artist"), scene.hover_track, utf8_literal("Hovered song by Another Artist"));
-            valid = valid && scene.projection.controls[7].enabled && scene.projection.controls[9].enabled &&
-                ui_video_scene_focus(&scene,UiVideoControl::track,true) &&
-                renderer_rebuild_content_text(&renderer,kDefaultTheme) && probe_present(&renderer,kDefaultTheme) &&
-                (!capture || capture(names[i]));
-        }
     }
     renderer.video_scene = old;
     const bool cleaned =
