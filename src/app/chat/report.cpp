@@ -66,7 +66,7 @@ struct Owner : SettingsDialog {
 Owner* owner;
 
 bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.gateway_ready &&
+    return application_account_connected() &&
            g_app.account.status.required_action == AccountRequirement::none;
 }
 bool scope_current() noexcept {

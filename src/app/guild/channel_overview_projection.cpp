@@ -115,9 +115,6 @@ bool available() noexcept {
 } // namespace channel_overview_detail
 namespace {
 
-bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.running && g_app.account.status.gateway_ready;
-}
 bool busy() noexcept {
     return owner->queued || owner->request_id;
 }
@@ -479,7 +476,8 @@ bool footer_can_save() noexcept {
     if (!editable() || busy())
         return false;
     if (selected_permissions())
-        return p.can_permissions && overwrites_dirty() && !p.overwrite_conflict && connected();
+        return p.can_permissions && overwrites_dirty() && !p.overwrite_conflict &&
+               application_account_connected();
     if (p.text) {
         const bool conflict = p.controller.phase == ChannelOverviewPhase::conflict;
         return p.controller.dirty_fields && !conflict &&
@@ -489,7 +487,8 @@ bool footer_can_save() noexcept {
                                              p.controller.draft.nsfw});
     }
     ChannelPatch patch{};
-    return p.can_overview && !p.conflict && connected() && channel_settings_patch(p.base, p.draft, &patch);
+    return p.can_overview && !p.conflict && application_account_connected() &&
+           channel_settings_patch(p.base, p.draft, &patch);
 }
 bool resolve_color(void*, u64 id, u32 choice, BackgroundTheme* theme) noexcept {
     if (choice != kUiSettingsAccentChoice || id < kTargetBase ||

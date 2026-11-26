@@ -178,8 +178,7 @@ const MessagePollRecord* capture(u64 id, ApplicationPollSource* out) noexcept {
     return p;
 }
 bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.running && g_app.account.status.gateway_ready &&
-           !g_app.account.stop_failed &&
+    return application_account_connected() && !g_app.account.stop_failed &&
            g_app.account.status.required_action == AccountRequirement::none;
 }
 PollControllerSnapshot snapshot(const ApplicationPollSource& source, const MessagePollRecord& p) noexcept {

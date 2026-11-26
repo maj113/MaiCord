@@ -557,8 +557,7 @@ bool rebuild_account_text_cache(bool scroll_refresh, bool scroll_moving) noexcep
     MessageTextCoordinatorTrace trace;
     ui.message_poll_binding.now_ms = clock_unix_milliseconds();
     ui.message_poll_binding.can_vote =
-        g_app.account.status.gateway_ready != 0 &&
-        g_app.account.status.required_action == AccountRequirement::none;
+        g_app.account.status.running && g_app.account.status.required_action == AccountRequirement::none;
     if (!application_poll_synchronize())
         return false;
     const bool reveal_spoilers = application_user_settings_reveal_spoilers(ui.active_channel_id);

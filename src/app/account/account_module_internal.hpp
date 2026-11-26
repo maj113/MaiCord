@@ -50,7 +50,6 @@ struct AccountModuleRuntime {
     u32 session_save_skips;
     u32 session_save_failures;
     u32 session_native_error;
-    AccountSessionStoreError session_error;
     u64 logout_request_id;
     bool logout_submitted;
     AccountActionCaptcha action_captcha;

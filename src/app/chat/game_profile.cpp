@@ -181,9 +181,6 @@ const GameRecord* known_game(u64 id) noexcept {
     return record && record->state == GameState::known ? record : nullptr;
 }
 
-bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.gateway_ready;
-}
 bool scope_current() noexcept {
     return owner && application_account_available() && owner->account_scope == g_app.plugin_account_scope_serial &&
            owner->profile_id == g_app.account.status.profile_id;
@@ -294,7 +291,7 @@ bool project() noexcept {
         add(control_status, utf8_literal("Couldn't load this game's details"),
             utf8_literal("Check your connection and try again."), UiSettingsControlKind::notice);
         add(control_retry, utf8_literal("Try again"), {}, UiSettingsControlKind::action, utf8_literal("Retry"));
-        p.controls[p.control_count - 1].enabled = connected();
+        p.controls[p.control_count - 1].enabled = application_account_connected();
         break;
     case Phase::loaded:
         if (p.game.summary_bytes)
@@ -342,7 +339,7 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
     if (target.kind != UiSettingsTargetKind::control)
         return;
     const u64 id = target.control_id;
-    if (id == control_retry && p.phase == Phase::failed && connected()) {
+    if (id == control_retry && p.phase == Phase::failed && application_account_connected()) {
         request();
         repaint();
     } else if (id == control_credit) {

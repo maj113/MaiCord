@@ -639,7 +639,6 @@ DWORD WINAPI churn_thread(void* context) noexcept {
 AccountModuleStatus status_of(Module& m) noexcept {
     AccountModuleStatus status{};
     status.profile_id = 0x5045'5246'0000'0001ull;
-    status.gateway_ready = 1;
     status.running = true;
     status.coordinator_phase = static_cast<u8>(UserAccountCoordinatorPhase::running);
     (void)m;

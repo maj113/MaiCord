@@ -527,6 +527,10 @@ inline u64 application_account_scope() noexcept {
 inline bool application_account_available() noexcept {
     return g_app.account_ui && !g_app.login.visible && g_app.account.status.running;
 }
+// The account module runs a ready Gateway session.
+inline bool application_account_connected() noexcept {
+    return g_app.account.instance && g_app.account.status.running;
+}
 
 // The caret's blink interval as the system sets it (INFINITE when it does not blink).
 __declspec(noinline) inline u32 application_caret_blink_ms() noexcept {

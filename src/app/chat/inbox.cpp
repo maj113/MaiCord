@@ -78,9 +78,6 @@ struct InboxRetained {
 bool front() noexcept {
     return g_app.account_ui && !g_app.login.visible && application_panel_uncovered();
 }
-bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.running;
-}
 inline u64 server_filter() noexcept {
     const auto& state = g_app.account_ui->chat_state;
     return !state.home_selected ? state.selected_guild_id : 0;
@@ -500,15 +497,15 @@ bool application_inbox_synchronize() noexcept {
     }
     value.source.count = value.tab == UiInboxTab::mentions ? value.mention_count : value.unread_count;
     value.source.revision = value.revision;
-    const bool loading = value.queued || value.request_id;
-    value.content = {value.failed           ? utf8_literal("Check your connection and try again.")
-                     : !connected()          ? utf8_literal("Your inbox loads when MaiCord is connected.")
-                                             : Utf8View{},
+    const bool loading = value.queued || value.request_id, connected = application_account_connected();
+    value.content = {value.failed ? utf8_literal("Check your connection and try again.")
+                     : !connected  ? utf8_literal("Your inbox loads when MaiCord is connected.")
+                                   : Utf8View{},
                      value.revision,
                      value.tab,
                      value.tab == UiInboxTab::unreads ? UiInboxPhase::ready
                      : value.failed                   ? UiInboxPhase::failed
-                     : value.loaded || !connected()   ? UiInboxPhase::ready
+                     : value.loaded || !connected     ? UiInboxPhase::ready
                                                       : UiInboxPhase::loading,
                      value.this_server,
                      server,
@@ -525,7 +522,7 @@ bool application_inbox_synchronize() noexcept {
     return true;
 }
 bool application_inbox_pending(u64 now_ms) noexcept {
-    return inbox && inbox->open && inbox->queued && !inbox->request_id && connected() &&
+    return inbox && inbox->open && inbox->queued && !inbox->request_id && application_account_connected() &&
            (!inbox->retry_at || inbox->retry_at <= now_ms) &&
            inbox->account_scope == g_app.plugin_account_scope_serial;
 }
@@ -594,7 +591,7 @@ u64 application_inbox_opens() noexcept {
     return inbox ? inbox->opens : retained.valid ? retained.opens : 0;
 }
 u64 application_inbox_next_wake() noexcept {
-    return inbox && inbox->open && inbox->queued && !inbox->request_id && connected()
+    return inbox && inbox->open && inbox->queued && !inbox->request_id && application_account_connected()
                ? (inbox->retry_at ? inbox->retry_at : 1)
                : 0;
 }

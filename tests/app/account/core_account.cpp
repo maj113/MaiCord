@@ -495,7 +495,7 @@ void test_account_host_contract() noexcept {
 
     AccountModuleStatus observed{};
     observed.coordinator_phase = 4;
-    observed.gateway_ready = 1;
+    observed.running = true;
     observed.session_saves = 2;
     observed.session_save_failures = 3;
     observed.next_wake_at_ms = 150;

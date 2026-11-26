@@ -149,7 +149,6 @@ struct AccountModuleStatus {
     u64 retry_at_ms;
     u64 next_wake_at_ms;
     u32 native_error;
-    u32 gateway_ready;
     u32 session_saves;
     u32 session_save_skips;
     u32 session_save_failures;
@@ -159,7 +158,6 @@ struct AccountModuleStatus {
     u8 coordinator_error;
     u8 rest_error;
     u8 gateway_error;
-    u8 session_error;
     AccountModuleError error;
     bool running;
     bool failed;
@@ -292,8 +290,8 @@ inline AccountLoginStatus account_login_invalid_input() noexcept {
     return status;
 }
 
-static_assert(sizeof(AccountModuleStatus) == 64);
-static_assert(sizeof(AccountModuleStartResult) == 80);
+static_assert(sizeof(AccountModuleStatus) == 56);
+static_assert(sizeof(AccountModuleStartResult) == 72);
 static_assert(sizeof(AccountLoginStatus) == 120);
 
 // The account module's entry points (src/app/account/account_module*.cpp), called by name. The module loads the DPAPI

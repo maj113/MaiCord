@@ -55,7 +55,7 @@ struct AccountHost {
     bool stop_failed;
 };
 
-static_assert(sizeof(AccountHost) == 224);
+static_assert(sizeof(AccountHost) == 216);
 
 // Attaches `module` to an empty host; an attached host keeps its module.
 AccountHostResult account_host_attach(AccountHost* host, HMODULE module) noexcept;

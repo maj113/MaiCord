@@ -163,7 +163,6 @@ struct Owner : SettingsModal {
 
 extern Owner* owner;
 extern u64 lifetime_serial;
-bool connected() noexcept;
 ChatStateStore& state() noexcept;
 // The UI thread's transient JSON scratch (AccountUiRuntime::message_history_page_structurals): a response is decoded
 // and applied before its handler returns.

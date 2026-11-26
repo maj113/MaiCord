@@ -31,16 +31,6 @@ Background* background;
 ScheduledEventStore* events;
 u32 published_events_revision;
 
-} // namespace community_detail
-namespace {
-
-bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.gateway_ready;
-}
-
-} // namespace
-namespace community_detail {
-
 ChatStateStore& state() noexcept {
     return g_app.account_ui->chat_state;
 }
@@ -457,7 +447,8 @@ void project_rules(Bank& bank) noexcept {
     if (!status.bytes && !complete)
         status = utf8_literal("Agree to the rules to start talking.");
     set_footer(status, utf8_literal("Submit"), utf8_literal("Cancel"), true,
-               complete && connected() && p.phase != Phase::submitting && p.phase != Phase::done,
+               complete && application_account_connected() && p.phase != Phase::submitting &&
+                   p.phase != Phase::done,
                p.phase == Phase::submitting, p.failed);
 }
 
@@ -511,7 +502,8 @@ void project_onboarding(Bank& bank) noexcept {
     }
     if (!p.flow_count) {
         notice(control_notice, utf8_literal("You're all set"), utf8_literal("This server has no questions for you."));
-        set_footer({}, utf8_literal("Finish"), utf8_literal("Close"), true, connected(), false, false);
+        set_footer({}, utf8_literal("Finish"), utf8_literal("Close"), true, application_account_connected(),
+                   false, false);
         return;
     }
     const u32 step = minimum(p.step, p.flow_count - 1);
@@ -540,8 +532,8 @@ void project_onboarding(Bank& bank) noexcept {
     }
     set_footer(bank.since(status_start), last ? utf8_literal("Finish") : utf8_literal("Next"),
                step ? utf8_literal("Back") : utf8_literal("Skip"), true,
-               answered && p.phase != Phase::submitting && (!last || connected()), p.phase == Phase::submitting,
-               p.failed);
+               answered && p.phase != Phase::submitting && (!last || application_account_connected()),
+               p.phase == Phase::submitting, p.failed);
 }
 
 void project_events(Bank& bank) noexcept {
@@ -550,7 +542,8 @@ void project_events(Bank& bank) noexcept {
     if (can_manage_events(p.guild_id))
         add_control(control_create_event, utf8_literal("Create event"),
                     utf8_literal("Schedule an event for any planned activity in your server."),
-                    UiSettingsControlKind::action, connected(), false, UiSettingsVariant::primary)
+                    UiSettingsControlKind::action, application_account_connected(), false,
+                    UiSettingsVariant::primary)
             .action_label = utf8_literal("Create");
     if (!p.listed_count) {
         notice(control_notice, utf8_literal("There are no upcoming events."),
@@ -605,7 +598,8 @@ void project_event(Bank& bank) noexcept {
     const Utf8View count = interested_text(bank, *e);
     add_control(control_interested, utf8_literal("Interested"),
                 count.bytes ? count : utf8_literal("Get notified when this event starts."),
-                UiSettingsControlKind::toggle, connected() && (!background || background->interest_event != e->id),
+                UiSettingsControlKind::toggle,
+                application_account_connected() && (!background || background->interest_event != e->id),
                 e->interested);
     const bool copied = p.copied_until && clock_monotonic_milliseconds() < p.copied_until;
     add_control(control_copy_link, utf8_literal("Share"), utf8_literal("Copy a link to this event."),
@@ -698,7 +692,8 @@ void project_create() noexcept {
                : p.phase == Phase::submitting ? utf8_literal("Creating your event\xE2\x80\xA6")
                                               : hint,
                utf8_literal("Create event"), utf8_literal("Cancel"), true,
-               error == ScheduledEventCreateError::none && connected() && p.phase != Phase::submitting,
+               error == ScheduledEventCreateError::none && application_account_connected() &&
+                   p.phase != Phase::submitting,
                p.phase == Phase::submitting, p.failed);
 }
 

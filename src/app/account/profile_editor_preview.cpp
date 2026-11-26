@@ -32,9 +32,6 @@ namespace profile_editor_detail {
 Owner* owner;
 u64 lifetime_serial;
 
-bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.gateway_ready;
-}
 ChatStateStore& state() noexcept {
     return g_app.account_ui->chat_state;
 }
@@ -662,7 +659,7 @@ void project_controls(TextBank& bank) noexcept {
     auto& p = *owner;
     p.control_count = 0;
     const auto g = shown_gate();
-    const bool edit = editable() && connected();
+    const bool edit = editable() && application_account_connected();
     const bool guild = p.tab == ProfileEditorTab::guild;
     const bool known = p.loaded && !p.load_failed;
     p.tab_choices[0] = utf8_literal("Main Profile");
@@ -876,7 +873,7 @@ bool project() noexcept {
                 utf8_literal("Save Changes"),
                 utf8_literal("Reset"),
                 changed != 0 || saving() || p.failed,
-                changed && valid && connected() && !busy(),
+                changed && valid && application_account_connected() && !busy(),
                 saving(),
                 p.failed};
     p.content.controls = {p.controls, p.control_count};

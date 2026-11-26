@@ -483,7 +483,7 @@ void application_log_account_observations(const AccountModuleStatus& status, u32
             .write(LogLevel::info, "account");
     }
     if ((observations & account_host_observation_ready) != 0) {
-        log_u64(LogLevel::info, "account", "gateway_ready", status.gateway_ready);
+        log_u64(LogLevel::info, "account", "gateway_ready", status.running);
     }
     if ((observations & account_host_observation_session_saves) != 0) {
         log_u64(LogLevel::info, "account", "session_saves", status.session_saves);

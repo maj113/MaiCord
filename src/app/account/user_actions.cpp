@@ -389,7 +389,7 @@ bool lane_free() noexcept {
     return g_app.details_request_owner == MessageHistoryRequestOwner::none;
 }
 bool connected() noexcept {
-    return available() && g_app.account.status.gateway_ready &&
+    return available() && g_app.account.status.running &&
            g_app.account.status.required_action == AccountRequirement::none;
 }
 bool claim(u64 id, Work work, u64 user) noexcept {

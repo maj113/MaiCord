@@ -107,7 +107,7 @@ namespace {
 
 void start_pick(Pick pick) noexcept {
     auto& p = *owner;
-    if (p.picker.runtime || !connected() || !editable())
+    if (p.picker.runtime || !application_account_connected() || !editable())
         return;
     p.picker_consumed = false;
     p.picking = pick;

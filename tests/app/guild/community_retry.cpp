@@ -168,7 +168,6 @@ void test_community_forms(void (*check)(bool, const char*) noexcept) noexcept {
     auto* saved_ui = g_app.account_ui;
     const auto saved_instance = g_app.account.instance;
     const auto saved_submit = g_account_fake.guild_community;
-    const bool saved_ready = g_app.account.status.gateway_ready;
     const bool saved_running = g_app.account.status.running;
     const bool saved_login = g_app.login.visible;
     const bool saved_renderer = g_app.renderer_ready;
@@ -183,7 +182,7 @@ void test_community_forms(void (*check)(bool, const char*) noexcept) noexcept {
     g_app.account_ui = ui;
     g_app.account.instance = &retry_background;
     g_account_fake.guild_community = community_submit;
-    g_app.account.status.gateway_ready = true;
+    g_app.account.status.running = true;
     g_app.renderer_ready = false;
     retry_background = {};
     retry_background.account_scope = g_app.plugin_account_scope_serial;
@@ -829,7 +828,6 @@ void test_community_forms(void (*check)(bool, const char*) noexcept) noexcept {
     g_app.account_ui = saved_ui;
     g_app.account.instance = saved_instance;
     g_account_fake.guild_community = saved_submit;
-    g_app.account.status.gateway_ready = saved_ready;
     g_app.account.status.running = saved_running;
     g_app.login.visible = saved_login;
     g_app.renderer_ready = saved_renderer;

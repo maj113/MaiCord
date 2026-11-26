@@ -166,9 +166,6 @@ inline void reset_background() noexcept {
     clear_bytes(&g_background, static_cast<u32>(offsetof(Background, positions)));
 }
 
-bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.gateway_ready;
-}
 ChatStateStore& state() noexcept {
     return g_app.account_ui->chat_state;
 }
@@ -353,7 +350,7 @@ bool resolve_color(void*, u64 id, u32 choice, BackgroundTheme* theme) noexcept {
 Utf8View footer_status(Bank& bank) noexcept {
     if (owner->failed && owner->status.bytes)
         return owner->status;
-    if (!connected())
+    if (!application_account_connected())
         return utf8_literal("Available when MaiCord is connected.");
     switch (owner->mode) {
     case Mode::invite:
@@ -396,7 +393,7 @@ void project_invite(Bank& bank) noexcept {
                 utf8_literal("Temporary members leave when they go offline unless they get a role."),
                 UiSettingsControlKind::toggle, edit, p.temporary);
     p.footer = {footer_status(bank), utf8_literal("Generate a new link"), utf8_literal("Close"), true,
-                connected() && !busy() && options_changed(), busy(), p.failed};
+                application_account_connected() && !busy() && options_changed(), busy(), p.failed};
     const auto* channel = chat_state_store_find_channel(state(), p.channel_id);
     const auto* guild = chat_state_store_find_guild(state(), p.guild_id);
     const u32 start = bank.used;
@@ -422,7 +419,7 @@ void project_create(Bank& bank) noexcept {
     const Utf8View icon_text = p.icon.data ? bank.since(start)
                                            : utf8_literal("Optional. PNG, GIF, JPEG or WebP; square works best.");
     add_control(control_icon, utf8_literal("Server icon"), icon_text, UiSettingsControlKind::action,
-                edit && connected() && !p.picker.runtime)
+                edit && application_account_connected() && !p.picker.runtime)
         .action_label = p.icon.data ? utf8_literal("Change") : utf8_literal("Upload");
     if (p.icon.data)
         add_control(control_icon_remove, utf8_literal("Remove icon"), {}, UiSettingsControlKind::action, edit, false,
@@ -443,7 +440,7 @@ void project_create(Bank& bank) noexcept {
         visible = visible || name.data[i] != ' ';
     const bool ready = valid.valid && valid.codepoints >= kGuildCreateNameMinimum && visible;
     p.footer = {footer_status(bank), utf8_literal("Create"), utf8_literal("Cancel"), true,
-                ready && connected() && !busy() && !p.created_guild_id,
+                ready && application_account_connected() && !busy() && !p.created_guild_id,
                 busy() || p.created_guild_id, p.failed};
     p.content.description =
         utf8_literal("Give your new server a personality with a name and an icon. You can always change it later.");
@@ -463,8 +460,8 @@ void project_folder(Bank& bank) noexcept {
     auto& colors = add_control(control_color, utf8_literal("Folder colour"), {}, UiSettingsControlKind::swatches, known);
     colors.choices = {p.color_labels, kGuildRoleColorCount + 1};
     colors.selected_choice = p.color_index;
-    p.footer = {footer_status(bank), utf8_literal("Done"), utf8_literal("Cancel"), true, known && connected(), false,
-                p.failed};
+    p.footer = {footer_status(bank), utf8_literal("Done"), utf8_literal("Cancel"), true,
+                known && application_account_connected(), false, p.failed};
     reset_value(&p.content.description);
 }
 // Privacy settings: the official client's per-server modal. Each switch edits one
@@ -482,7 +479,8 @@ bool privacy_allowed(u64 control) noexcept {
 void project_privacy(Bank& bank) noexcept {
     auto& p = *owner;
     p.settings_revision = application_user_settings_revision();
-    const bool ready = application_user_settings_ready() && connected();
+    const bool connected = application_account_connected();
+    const bool ready = application_user_settings_ready() && connected;
     const bool dms = privacy_allowed(control_privacy_dms);
     add_control(control_privacy_dms, utf8_literal("Direct messages"),
                 utf8_literal("Allow direct messages from other members in this server."),
@@ -499,7 +497,7 @@ void project_privacy(Bank& bank) noexcept {
     const Utf8View failure = application_user_settings_failure();
     const Utf8View status = p.failed && p.status.bytes ? p.status
                             : failure.bytes            ? failure
-                            : !connected()             ? utf8_literal("Available when MaiCord is connected.")
+                            : !connected               ? utf8_literal("Available when MaiCord is connected.")
                             : !ready                   ? utf8_literal("Loading your Discord settings\xE2\x80\xA6")
                                                        : Utf8View{};
     p.footer = {status, utf8_literal("Done"), utf8_literal("Global settings"), true, true, false,
@@ -556,7 +554,7 @@ void copy_link() noexcept {
 }
 void start_pick() noexcept {
     auto& p = *owner;
-    if (p.picker.runtime || !connected() || !editable())
+    if (p.picker.runtime || !application_account_connected() || !editable())
         return;
     p.picker_consumed = false;
     if (native_file_picker_start(&p.picker, g_app.window, 1, utf8_literal("Choose a server icon")) !=
@@ -1170,7 +1168,7 @@ bool application_guild_lifecycle_submit(u64 now) noexcept {
     if (!owner || !owner->queued || owner->request_id || (owner->retry_at && owner->retry_at > now))
         return false;
     auto& p = *owner;
-    if (!scope_current() || !connected()) {
+    if (!scope_current() || !application_account_connected()) {
         p.queued = false;
         p.failed = true;
         p.status = utf8_literal("Couldn't reach Discord. Try again.");

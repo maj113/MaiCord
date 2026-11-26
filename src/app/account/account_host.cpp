@@ -68,8 +68,8 @@ u32 account_host_observe(AccountHost* host, const AccountModuleStatus& status) n
         host->last_phase = status.coordinator_phase;
         observations |= account_host_observation_phase;
     }
-    if (host->last_ready != status.gateway_ready) {
-        host->last_ready = status.gateway_ready;
+    if (host->last_ready != status.running) {
+        host->last_ready = status.running;
         observations |= account_host_observation_ready;
     }
     if (host->last_session_saves != status.session_saves) {

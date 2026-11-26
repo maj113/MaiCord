@@ -126,7 +126,7 @@ bool scope_current() noexcept {
            owner->profile_id == g_app.account.status.profile_id && owner->self_user_id == state().self_user_id;
 }
 bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.running && g_app.account.status.gateway_ready;
+    return application_account_connected();
 }
 bool busy() noexcept {
     return owner->request.queued || owner->request_id;

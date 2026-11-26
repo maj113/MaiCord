@@ -457,7 +457,7 @@ bool application_profile_editor_submit(u64 now) noexcept {
         queue(Op::product);
     if (!p.queued)
         return false;
-    if (!scope_current() || !connected()) {
+    if (!scope_current() || !application_account_connected()) {
         p.queued = false;
         if (p.op == Op::fetch)
             p.load_failed = true;

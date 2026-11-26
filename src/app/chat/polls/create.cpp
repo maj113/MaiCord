@@ -66,9 +66,6 @@ struct Form : SettingsDialog {
 Form* owner;
 u64 lifetime_serial, nonce_sequence;
 
-bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.gateway_ready;
-}
 bool scope_current() noexcept {
     if (!owner || !application_account_available() || owner->account_scope != g_app.plugin_account_scope_serial ||
         owner->profile_id != g_app.account.status.profile_id)
@@ -133,7 +130,8 @@ void push(const UiSettingsControl& control) noexcept {
 inline Utf8View footer_status(PollDraftIssue issue) noexcept {
     if (owner->request_id || owner->queued) return utf8_literal("Posting poll…");
     if (owner->failed && owner->status.bytes) return owner->status;
-    if (!connected()) return utf8_literal("Polls can be posted when MaiCord is connected.");
+    if (!application_account_connected())
+        return utf8_literal("Polls can be posted when MaiCord is connected.");
     return issue == PollDraftIssue::none ? utf8_literal("Ready to post.") : poll_draft_issue_text(issue);
 }
 bool project() noexcept {
@@ -173,7 +171,7 @@ bool project() noexcept {
                 utf8_literal("Post poll"),
                 utf8_literal("Clear"),
                 true,
-                issue == PollDraftIssue::none && connected() && !busy(),
+                issue == PollDraftIssue::none && application_account_connected() && !busy(),
                 busy(),
                 p.failed};
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, p.channel_id);
@@ -208,7 +206,7 @@ void open_duration_menu(UiRect anchor) noexcept {
 }
 void post() noexcept {
     auto& p = *owner;
-    if (busy() || !connected() || !poll_draft_build(p.draft, &p.poll))
+    if (busy() || !application_account_connected() || !poll_draft_build(p.draft, &p.poll))
         return;
     const u64 now_ms = clock_unix_milliseconds();
     // A snowflake-shaped nonce, like the official client's; the server deduplicates by it.
@@ -403,7 +401,7 @@ bool application_poll_create_submit(u64 now) noexcept {
         g_app.details_request_owner != MessageHistoryRequestOwner::none || (owner->retry_at && owner->retry_at > now))
         return false;
     auto& p = *owner;
-    bool sent = scope_current() && connected();
+    bool sent = scope_current() && application_account_connected();
     if (sent) {
         const u64 id = application_next_request_id();
         const auto submitted = account_module_poll_create(g_app.account.instance, p.channel_id, p.nonce, &p.poll, id);

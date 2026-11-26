@@ -102,7 +102,7 @@ bool rebuild() noexcept {
     return synchronize_navigation_view() && refresh_retained_projection(false);
 }
 bool online() noexcept {
-    return g_app.account_ui && g_app.account.instance && g_app.account.status.gateway_ready;
+    return g_app.account_ui && application_account_connected();
 }
 // The rail as an editable canonical layout (every shown guild listed).
 bool editable_layout(ApplicationGuildFolders& folders) noexcept {

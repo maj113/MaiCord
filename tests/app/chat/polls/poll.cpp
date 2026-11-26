@@ -217,7 +217,6 @@ void reset() noexcept {
     application_poll_release();
     g_app.account.instance = &actor_token;
     g_app.account.status.running = true;
-    g_app.account.status.gateway_ready = 1;
     g_app.account.status.profile_id = 2;
     g_app.account.status.required_action = AccountRequirement::none;
     g_account_fake.poll = submit;
@@ -620,13 +619,13 @@ void run() noexcept {
               application_poll_submit(112, now),
           "poll app: after recovery a new exact vote is admitted");
     const u32 cancels_before_disconnect = cancellations;
-    g_app.account.status.gateway_ready = 0;
+    g_app.account.status.running = false;
     application_poll_synchronize();
     check(cancellations == cancels_before_disconnect,
           "poll app: disconnect retires the vote flight without cancelling a PUT that may have landed, "
           "and invalidates prior checked authority");
     receipt(112, 500);
-    g_app.account.status.gateway_ready = 1;
+    g_app.account.status.running = true;
     application_poll_synchronize();
     check(state(&value) && !value.can_vote && application_poll_submit(113, now) &&
               submitted.operation == PollOperation::refresh,

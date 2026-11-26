@@ -102,7 +102,7 @@ void run() noexcept {
     guilds[0].permissions_resolved = true; // the owner holds every permission
     g_app.plugin_account_scope_serial = 7;
     g_app.account.status.profile_id = 4;
-    g_app.account.status.running = g_app.account.status.gateway_ready = true;
+    g_app.account.status.running = true;
     g_app.account.instance = guilds;
     g_account_fake.guild_admin = guild_admin;
     g_app.renderer_ready = true;

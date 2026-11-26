@@ -80,7 +80,6 @@ bool save_snapshot(AccountModuleRuntime* runtime, const GatewayUserSessionSnapsh
     }
     const AccountSessionStoreResult saved =
         account_user_session_store_save(runtime->session_path, stored, heartbeat, &runtime->cookies);
-    runtime->session_error = saved.error;
     runtime->session_native_error = saved.native_error;
     if (!saved.ok()) {
         ++runtime->session_save_failures;
@@ -131,7 +130,6 @@ AccountModuleStatus build_status(AccountModuleRuntime* runtime) noexcept {
     status.profile_id = coordinator.profile_id;
     status.required_action = gateway_client_required_action(&runtime->coordinator.gateway);
     status.native_error = coordinator.native_error;
-    status.gateway_ready = coordinator.phase == UserAccountCoordinatorPhase::running ? 1u : 0u;
     status.session_saves = runtime->session_saves;
     status.session_save_skips = runtime->session_save_skips;
     status.session_save_failures = runtime->session_save_failures;
@@ -140,7 +138,6 @@ AccountModuleStatus build_status(AccountModuleRuntime* runtime) noexcept {
     status.coordinator_error = static_cast<u8>(coordinator.error);
     status.rest_error = static_cast<u8>(coordinator.rest_error);
     status.gateway_error = static_cast<u8>(coordinator.gateway_error);
-    status.session_error = static_cast<u8>(runtime->session_error);
     status.running = coordinator.phase == UserAccountCoordinatorPhase::running;
     status.failed = coordinator.phase == UserAccountCoordinatorPhase::failed;
     // A failed Gateway worker restarts at this deadline (see the coordinator).
@@ -214,7 +211,6 @@ AccountModuleStartResult account_module_start(const wchar_t* profile_path, const
     ClientHeartbeatSession restored_heartbeat{};
     const AccountSessionStoreResult session = account_user_session_store_load(
         session_path, profile.metadata.profile_id, &restored, &restored_heartbeat, &runtime->cookies);
-    runtime->session_error = session.error;
     runtime->session_native_error = session.native_error;
     result.session_error = static_cast<u8>(session.error);
     result.session_loaded = session.ok();

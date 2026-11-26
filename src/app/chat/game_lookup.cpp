@@ -40,10 +40,6 @@ struct Lookup {
 };
 Lookup* g_lookup;
 
-bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.running && g_app.account.status.gateway_ready;
-}
-
 Lookup* lookup() noexcept {
     if (g_lookup || !g_app.account_ui)
         return g_lookup;
@@ -166,7 +162,7 @@ void game_lookup_profile_cancel() noexcept {
 
 bool application_game_lookup_pending(u64 now) noexcept {
     Lookup* l = g_lookup;
-    if (!l || l->request != Request::none || now < l->retry_at || !connected())
+    if (!l || l->request != Request::none || now < l->retry_at || !application_account_connected())
         return false;
     if (l->search_due && now >= l->due_at)
         invoke(*l, now);

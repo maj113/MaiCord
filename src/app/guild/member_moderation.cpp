@@ -69,8 +69,8 @@ bool actor_current(const Actor& actor) noexcept {
 }
 
 bool connected() noexcept {
-    return g_app.account.instance && g_app.account.status.running && g_app.account.status.gateway_ready &&
-           !g_app.account.stop_failed && g_app.account.status.required_action == AccountRequirement::none;
+    return application_account_connected() && !g_app.account.stop_failed &&
+           g_app.account.status.required_action == AccountRequirement::none;
 }
 
 u64 now_seconds() noexcept {
