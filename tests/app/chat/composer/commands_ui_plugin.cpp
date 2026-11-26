@@ -51,24 +51,9 @@ bool equals(const char* text, const char* expected) noexcept {
 void plugin_cases() noexcept {
     auto& ui = *g_app.account_ui;
     auto& composer = g_app.message_composer;
-    const auto saved_state = ui.chat_state;
-    const u64 saved_active_channel = ui.active_channel_id;
-    const u64 saved_composer_channel = composer.channel_id;
-    GuildRecord guilds[1]{};
-    ChannelRecord channels[1]{};
-    u16 guild_order[1]{}, channel_order[1]{};
-    u8 names[128]{};
-    ChannelInput channel{};
-    channel.id = 9;
-    channel.guild_id = 55;
-    channel.name = utf8_literal("general");
-    const bool initialized =
-        chat_state_store_initialize(&ui.chat_state, {guilds, 1}, {guild_order, 1}, {channels, 1},
-                                    {channel_order, 1}, {names, sizeof(names)}) &&
-        chat_state_store_upsert_guild(&ui.chat_state, {55, utf8_literal("Guild"), GuildMutationKind::create, 1})
-            .ok() &&
-        chat_state_store_upsert_channel(&ui.chat_state, channel).ok() &&
-        message_composer_controller_select_channel(&ui.message_composer_controller, 9).ok();
+    OneChannelServer fixture;
+    ChannelRecord* channels = fixture.channels;
+    const bool initialized = fixture.start(utf8_literal("general"));
     check(initialized, "plugin command fixture initializes");
 
     // The fixture DLL in a plugins directory of its own.
@@ -113,7 +98,6 @@ void plugin_cases() noexcept {
         check(enabled.ok(), "the plugin fixture is enabled");
     }
     if (binding) {
-        ui.active_channel_id = 9;
         ui.chat_state.self_user_id = 1;
         channels[0].permissions_resolved = true;
         channels[0].effective_permissions = kPermissionViewChannel | kPermissionSendMessages |
@@ -193,16 +177,7 @@ void plugin_cases() noexcept {
         plugin_runtime_close(&runtime);
         remove_tree(base);
     }
-    message_composer_clear(&composer);
-    popup_scene_close(&g_app.popup_scene);
-    set_popup_owner(PopupOwnerKind::none);
-    ui.chat_state = saved_state;
-    ui.active_channel_id = saved_active_channel;
-    message_composer_controller_select_channel(&ui.message_composer_controller, saved_composer_channel);
-    edit(utf8_literal("/"));
-    message_composer_clear(&composer);
-    popup_scene_close(&g_app.popup_scene);
-    set_popup_owner(PopupOwnerKind::none);
+    fixture.restore_after_picker();
 }
 
 } // namespace commands_ui_detail

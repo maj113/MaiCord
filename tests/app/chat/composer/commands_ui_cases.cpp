@@ -14,36 +14,60 @@ extern u32 shake_offsets;
 namespace maicord {
 namespace commands_ui_detail {
 
-void command_index_invalidation_cases() noexcept {
+OneChannelServer::OneChannelServer() noexcept
+    : saved_state(g_app.account_ui->chat_state), saved_active_channel(g_app.account_ui->active_channel_id),
+      saved_composer_channel(g_app.message_composer.channel_id) {
+}
+
+bool OneChannelServer::start(Utf8View channel_name) noexcept {
     auto& ui = *g_app.account_ui;
-    auto& composer = g_app.message_composer;
-    const auto saved_state = ui.chat_state;
-    const u64 saved_active_channel = ui.active_channel_id;
-    const u64 saved_composer_channel = composer.channel_id;
-    GuildRecord guilds[1]{};
-    ChannelRecord channels[1]{};
-    u16 guild_order[1]{}, channel_order[1]{};
-    u8 names[128]{};
     ChannelInput channel{};
     channel.id = 9;
     channel.guild_id = 55;
-    channel.name = utf8_literal("commands");
+    channel.name = channel_name;
+    const bool started =
+        chat_state_store_initialize(&ui.chat_state, {guilds, 1}, {guild_order, 1}, {channels, 1},
+                                    {channel_order, 1}, {names, sizeof(names)}) &&
+        chat_state_store_upsert_guild(&ui.chat_state, {55, utf8_literal("Guild"), GuildMutationKind::create, 1})
+            .ok() &&
+        chat_state_store_upsert_channel(&ui.chat_state, channel).ok() &&
+        message_composer_controller_select_channel(&ui.message_composer_controller, 9).ok();
+    if (started)
+        ui.active_channel_id = 9;
+    return started;
+}
+
+void OneChannelServer::restore() noexcept {
+    auto& ui = *g_app.account_ui;
+    ui.chat_state = saved_state;
+    ui.active_channel_id = saved_active_channel;
+    message_composer_controller_select_channel(&ui.message_composer_controller, saved_composer_channel);
+}
+
+void OneChannelServer::restore_after_picker() noexcept {
+    message_composer_clear(&g_app.message_composer);
+    popup_scene_close(&g_app.popup_scene);
+    set_popup_owner(PopupOwnerKind::none);
+    restore();
+    // Rebind the picker to the fixture's own channel (and its server) again.
+    edit(utf8_literal("/"));
+    message_composer_clear(&g_app.message_composer);
+    popup_scene_close(&g_app.popup_scene);
+    set_popup_owner(PopupOwnerKind::none);
+}
+
+void command_index_invalidation_cases() noexcept {
+    auto& ui = *g_app.account_ui;
+    auto& composer = g_app.message_composer;
+    OneChannelServer server_fixture;
     application_commands_release();
     const u32 unbound_calls = calls;
     application_commands_invalidate_guild(55);
     check(!application_commands_next_wake() && calls == unbound_calls,
           "command invalidation leaves an unbound catalog idle");
-    const bool initialized =
-        chat_state_store_initialize(&ui.chat_state, {guilds, 1}, {guild_order, 1}, {channels, 1},
-                                    {channel_order, 1}, {names, sizeof(names)}) &&
-        chat_state_store_upsert_guild(&ui.chat_state,
-                                      {55, utf8_literal("Guild"), GuildMutationKind::create, 1})
-            .ok() &&
-        chat_state_store_upsert_channel(&ui.chat_state, channel).ok() &&
-        message_composer_controller_select_channel(&ui.message_composer_controller, 9).ok();
+    const bool initialized = server_fixture.start(utf8_literal("commands"));
     check(initialized, "command invalidation guild fixture initializes");
     if (initialized) {
-        ui.active_channel_id = 9;
         constexpr auto server = utf8_literal(
             R"({"applications":[{"id":"10","name":"Guild app"}],"application_commands":[{"id":"100","application_id":"10","version":"2","name":"guild","description":"Guild command","type":1},{"id":"102","application_id":"10","version":"2","name":"Inspect user","type":2}]})");
         constexpr auto stale = utf8_literal(
@@ -216,9 +240,7 @@ void command_index_invalidation_cases() noexcept {
     application_commands_release();
     popup_scene_close(&g_app.popup_scene);
     set_popup_owner(PopupOwnerKind::none);
-    ui.chat_state = saved_state;
-    ui.active_channel_id = saved_active_channel;
-    message_composer_controller_select_channel(&ui.message_composer_controller, saved_composer_channel);
+    server_fixture.restore();
     edit({});
 }
 void composer_slowmode_cases() noexcept {
@@ -417,27 +439,11 @@ namespace commands_ui_detail {
 void builtin_cases() noexcept {
     auto& ui = *g_app.account_ui;
     auto& composer = g_app.message_composer;
-    const auto saved_state = ui.chat_state;
-    const u64 saved_active_channel = ui.active_channel_id;
-    const u64 saved_composer_channel = composer.channel_id;
-    GuildRecord guilds[1]{};
-    ChannelRecord channels[1]{};
-    u16 guild_order[1]{}, channel_order[1]{};
-    u8 names[128]{};
-    ChannelInput channel{};
-    channel.id = 9;
-    channel.guild_id = 55;
-    channel.name = utf8_literal("general");
-    const bool initialized =
-        chat_state_store_initialize(&ui.chat_state, {guilds, 1}, {guild_order, 1}, {channels, 1},
-                                    {channel_order, 1}, {names, sizeof(names)}) &&
-        chat_state_store_upsert_guild(&ui.chat_state, {55, utf8_literal("Guild"), GuildMutationKind::create, 1})
-            .ok() &&
-        chat_state_store_upsert_channel(&ui.chat_state, channel).ok() &&
-        message_composer_controller_select_channel(&ui.message_composer_controller, 9).ok();
+    OneChannelServer fixture;
+    ChannelRecord* channels = fixture.channels;
+    const bool initialized = fixture.start(utf8_literal("general"));
     check(initialized, "built-in command fixture initializes");
     if (initialized) {
-        ui.active_channel_id = 9;
         ui.chat_state.self_user_id = 1;
         channels[0].permissions_resolved = true;
         channels[0].effective_permissions = kPermissionViewChannel | kPermissionSendMessages |
@@ -664,34 +670,13 @@ void builtin_cases() noexcept {
                   left_silent,
               "/leave asks to leave the group, silently when asked");
     }
-    message_composer_clear(&composer);
-    popup_scene_close(&g_app.popup_scene);
-    set_popup_owner(PopupOwnerKind::none);
-    ui.chat_state = saved_state;
-    ui.active_channel_id = saved_active_channel;
-    message_composer_controller_select_channel(&ui.message_composer_controller, saved_composer_channel);
-    // Rebind the picker to the fixture's own channel (and its server) again.
-    edit(utf8_literal("/"));
-    message_composer_clear(&composer);
-    popup_scene_close(&g_app.popup_scene);
-    set_popup_owner(PopupOwnerKind::none);
+    fixture.restore_after_picker();
 }
 // The bot's avatar in the channel's server comes first (its member avatar),
 // as a still WebP by URL, in the picker and the composer.
 void guild_picture_cases() noexcept {
     auto& ui = *g_app.account_ui;
-    auto& composer = g_app.message_composer;
-    const auto saved_state = ui.chat_state;
-    const u64 saved_active_channel = ui.active_channel_id;
-    const u64 saved_composer_channel = composer.channel_id;
-    GuildRecord guilds[1]{};
-    ChannelRecord channels[1]{};
-    u16 guild_order[1]{}, channel_order[1]{};
-    u8 names[128]{};
-    ChannelInput channel{};
-    channel.id = 9;
-    channel.guild_id = 55;
-    channel.name = utf8_literal("general");
+    OneChannelServer fixture;
     UserAppearance member{};
     member.user_id = 21;
     member.guild_id = 55;
@@ -699,16 +684,9 @@ void guild_picture_cases() noexcept {
     copy_bytes(member.avatar.data, "fedcba9876543210fedcba9876543210", 32);
     member.avatar.bytes = 32;
     const bool initialized =
-        chat_state_store_initialize(&ui.chat_state, {guilds, 1}, {guild_order, 1}, {channels, 1},
-                                    {channel_order, 1}, {names, sizeof(names)}) &&
-        chat_state_store_upsert_guild(&ui.chat_state, {55, utf8_literal("Guild"), GuildMutationKind::create, 1})
-            .ok() &&
-        chat_state_store_upsert_channel(&ui.chat_state, channel).ok() &&
-        message_composer_controller_select_channel(&ui.message_composer_controller, 9).ok() &&
-        user_appearance_upsert(&ui.user_store.appearance, member);
+        fixture.start(utf8_literal("general")) && user_appearance_upsert(&ui.user_store.appearance, member);
     check(initialized, "server picture fixture initializes");
     if (initialized) {
-        ui.active_channel_id = 9;
         edit(utf8_literal("/"));
         const bool loaded = application_commands_submit(clock_monotonic_milliseconds()) && operation == 0;
         respond(200, fixture_index);
@@ -735,16 +713,7 @@ void guild_picture_cases() noexcept {
                   utf8_equal(picture_url(g_app.message_composer_scene.command.avatar, bar_url), expected),
               "the composer's command bar shows the same picture as the picker");
     }
-    message_composer_clear(&composer);
-    popup_scene_close(&g_app.popup_scene);
-    set_popup_owner(PopupOwnerKind::none);
-    ui.chat_state = saved_state;
-    ui.active_channel_id = saved_active_channel;
-    message_composer_controller_select_channel(&ui.message_composer_controller, saved_composer_channel);
-    edit(utf8_literal("/"));
-    message_composer_clear(&composer);
-    popup_scene_close(&g_app.popup_scene);
-    set_popup_owner(PopupOwnerKind::none);
+    fixture.restore_after_picker();
 }
 
 } // namespace commands_ui_detail

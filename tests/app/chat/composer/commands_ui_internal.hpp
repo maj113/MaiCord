@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../../../src/app/shell/state.hpp"
+#include "../../../../src/app/account/account_ui_runtime.hpp"
 #include "maicord/ui/media/picker.hpp"
 
 namespace maicord::app_detail {
@@ -66,6 +67,24 @@ Utf8View picture_url(MediaAssetKey key, char (&url)[160]) noexcept;
 void edit(Utf8View text) noexcept;
 
 void respond(u16 status, Utf8View body = {}) noexcept;
+
+// Server 55 with its channel 9 in the account's chat state, open in the composer. The constructor keeps the
+// account's state. restore() puts it back, and restore_after_picker() also closes the command picker.
+struct OneChannelServer {
+    ChatStateStore saved_state;
+    u64 saved_active_channel;
+    u64 saved_composer_channel;
+    GuildRecord guilds[1]{};
+    ChannelRecord channels[1]{};
+    u16 guild_order[1]{};
+    u16 channel_order[1]{};
+    u8 names[128]{};
+
+    OneChannelServer() noexcept;
+    bool start(Utf8View channel_name) noexcept;
+    void restore() noexcept;
+    void restore_after_picker() noexcept;
+};
 
 void command_index_invalidation_cases() noexcept;
 
