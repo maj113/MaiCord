@@ -76,10 +76,11 @@ bool media_packet_payload(ConstSlice<u8> packet, MediaPacketLayout* layout) noex
                 (offset == 0 && bytes < 8))
                 return false;
             if (part[0] & 0x20) {
-                // RTCP padding belongs only to the last packet in a compound.
+                // RTCP padding belongs only to the last packet in a compound. Its count need not be a multiple of
+                // four: transport-wide feedback as libwebrtc writes it pads its last chunk or delta to a word with
+                // 1 to 3 bytes.
                 const u8 padding = part[bytes - 1];
-                if (offset + bytes != packet.count || !padding || (padding & 3) ||
-                    padding > bytes - (offset == 0 ? 8u : 4u))
+                if (offset + bytes != packet.count || !padding || padding > bytes - (offset == 0 ? 8u : 4u))
                     return false;
                 value.padding_bytes = padding;
                 value.padded = true;
