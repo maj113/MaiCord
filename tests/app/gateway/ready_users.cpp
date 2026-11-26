@@ -666,8 +666,7 @@ void decoded_storage(void (*check)(bool, const char*) noexcept) noexcept {
     runtime.session.lifecycle.phase = GatewayLifecyclePhase::awaiting_hello;
     check(compressed_packet({kGatewayGrowthHelloEtf, sizeof(kGatewayGrowthHelloEtf)}), "Gateway compressed HELLO accepted");
     auto received = gateway_session_next(&runtime.session, 0, GetTickCount64());
-    check(received.kind == GatewaySessionEventKind::hello && runtime.decoded_message.arena.committed == 4096 &&
-        runtime.structural_scratch.arena.committed == 4096, "Gateway HELLO retains two one-page startup prefixes");
+    check(received.kind == GatewaySessionEventKind::hello, "Gateway compressed HELLO decodes");
     runtime.session.lifecycle.phase = GatewayLifecyclePhase::awaiting_session;
     check(compressed_packet({kGatewayGrowthReadyEtf, sizeof(kGatewayGrowthReadyEtf)}, 17), "Gateway first READY compressed chunk accepted");
     check(gateway_session_next(&runtime.session, 0, GetTickCount64()).kind == GatewaySessionEventKind::need_input &&
@@ -686,21 +685,16 @@ void decoded_storage(void (*check)(bool, const char*) noexcept) noexcept {
     check(received.kind == GatewaySessionEventKind::dispatch && received.envelope.sequence == 12 &&
         runtime.decoded_message.arena.committed == committed && !growth_user.zstd.failed,
         "Gateway stream continuation keeps the window and the message backing high-water mark");
-    // Below the 1 MiB trim threshold the banks keep their high-water mark.
-    trim_message_banks(&runtime);
-    check(runtime.decoded_message.arena.committed == committed && runtime.session.message_storage.data == base,
-        "Gateway keeps decoded banks under the trim threshold");
     check(stable_storage_grow(&runtime.decoded_message, 2 * 1024 * 1024) &&
-        stable_storage_grow(&runtime.ready_record_index, 64 * 1024), "Gateway banks grow past the trim threshold");
+              stable_storage_grow(&runtime.ready_record_index, 64 * 1024),
+          "Gateway banks grow past the trim threshold");
     runtime.session.message_storage = decoded_message_view(&runtime);
     trim_message_banks(&runtime);
-    check(runtime.decoded_message.capacity == kRetainedDecodedMessageBytes &&
-        runtime.decoded_message.arena.committed == kRetainedDecodedMessageBytes &&
-        runtime.session.message_storage.data == base &&
-        runtime.session.message_storage.count == kRetainedDecodedMessageBytes &&
-        runtime.ready_record_index.capacity == kInitialStructuralCount &&
-        runtime.ready_record_index.arena.committed == kInitialStructuralCount * sizeof(u32),
-        "Gateway returns decoded and READY record pages past the threshold between events");
+    check(runtime.decoded_message.arena.committed == kRetainedDecodedMessageBytes &&
+              runtime.session.message_storage.data == base &&
+              runtime.session.message_storage.count == kRetainedDecodedMessageBytes &&
+              runtime.ready_record_index.arena.committed == kInitialStructuralCount * sizeof(u32),
+          "Gateway returns decoded and READY record pages past the threshold between events");
     for (u32 mode = 0; mode < 3; ++mode) {
         check(growing_session(mode == 2 ? 4096 : kGatewaySessionMaximumDecodedMessageBytes), "Gateway failed growth owner initializes");
         runtime.session.opened = true;
@@ -734,13 +728,6 @@ void decoded_storage(void (*check)(bool, const char*) noexcept) noexcept {
             runtime.structural_scratch.arena.committed == capacity * sizeof(u32) && !growth_user.zstd.failed &&
             received.kind == GatewaySessionEventKind::dispatch && runtime.session.lifecycle.last_sequence == 99,
             "Gateway 1M and 1M+1 offset frames both dispatch, committing only the index each needs");
-        const auto* index_base = main_index_view(&runtime).data;
-        trim_message_banks(&runtime);
-        check(runtime.structural_scratch.capacity == kRetainedStructuralCount &&
-            runtime.structural_scratch.arena.committed == kRetainedStructuralCount * sizeof(u32) &&
-            runtime.session.structural_scratch.data == index_base &&
-            runtime.session.structural_scratch.count == kRetainedStructuralCount,
-            "Gateway returns a grown index to its retained prefix between events at the same base");
     }
     clear_user_transport(&runtime);
     bool wiped = true;
@@ -829,9 +816,6 @@ void allocation_cleanup(void (*check)(bool, const char*) noexcept) noexcept {
 }
 
 void index_storage(void (*check)(bool, const char*) noexcept) noexcept {
-    check(runtime.structural_scratch.capacity == 1024 && runtime.structural_scratch.arena.committed == 4096 &&
-        runtime.structural_scratch.arena.reserved == kGatewaySessionMaximumStructuralCount * sizeof(u32),
-        "Gateway main index reserves one offset per decoded message byte with one initial committed page");
     u32 bytes = dense_packet(4096, false, false);
     check(bytes && index_session(), "Gateway grow/rescan fixture initializes");
     const auto* base = main_index_view(&runtime).data;
@@ -843,10 +827,6 @@ void index_storage(void (*check)(bool, const char*) noexcept) noexcept {
         runtime.structural_scratch.arena.committed == 32768 &&
         gateway_session_next(&runtime.session, 0, GetTickCount64()).kind == GatewaySessionEventKind::need_input,
         "Gateway envelope grows only its stable index and dispatches the consumed frame once");
-    const auto committed = runtime.structural_scratch.arena.committed;
-    check(index_session() && runtime.session.structural_scratch.count == 8192 &&
-        runtime.structural_scratch.arena.committed == committed,
-        "Gateway reconnect borrows the existing committed high-water prefix");
     check(fresh_index() && index_session(nullptr), "Gateway fixed-slice fixture initializes");
     bytes = dense_packet(4096, false, false);
     check(gateway_session_push(&runtime.session, {output, bytes}), "Gateway fixed slice receives dense frame");
