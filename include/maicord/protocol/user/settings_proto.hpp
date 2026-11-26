@@ -22,7 +22,7 @@ enum UserSettingsGroup : u8 {
 constexpr u32 user_settings_group_bit(u32 group) noexcept {
     return group && group < 32 ? 1u << group : 0u;
 }
-// Status (11) and guild folders (14) have dedicated owners and are excluded.
+// Status (11) has a dedicated owner. Guild folders (14) keep their own server copy and save whole-group edits.
 inline constexpr u32 kUserSettingsStoredGroups =
     user_settings_group_bit(user_settings_versions) | user_settings_group_bit(user_settings_voice_and_video) |
     user_settings_group_bit(user_settings_text_and_images) | user_settings_group_bit(user_settings_notifications) |
@@ -119,9 +119,8 @@ u32 user_settings_proto_merge(ConstSlice<u8> base, ConstSlice<u8> update, u32 ma
 // PATCH /users/@me/settings-proto/1 body: {"settings":"<base64>"} plus
 // "required_data_version" when nonzero or `required` (an edit made offline
 // pins the data version it was made against, which may be 0). The partial message holds only length-delimited
-// top-level groups 2..31 other than status, and guild folders (group 14) travel alone: the two writers
-// (user_settings_store_begin and guild_folders_encode_settings_patch) make only such messages, of at most
-// kUserSettingsPartialMaximumBytes. The output range must be valid (account_settings_write_request checks it).
+// top-level groups 2..31 other than status, of at most kUserSettingsPartialMaximumBytes (user_settings_store_begin
+// writes it). The output range must be valid (account_settings_write_request checks it).
 u32 user_settings_proto_write_patch_json(ConstSlice<u8> partial, u32 required_data_version,
                                          Slice<u8> output, bool required = false) noexcept;
 // {"settings":"<base64>","out_of_date":bool} from GET/PATCH. A string with JSON escapes is refused (capacity).
@@ -141,12 +140,16 @@ struct UserSettingsEdit {
 struct UserSettingsStore {
     u8 server[kUserSettingsProtoArenaBytes];
     u8 scratch[kUserSettingsProtoArenaBytes];
+    // The bytes of the last whole-group edit (guild folders, group 14).
+    u8 group_edit[kUserSettingsPartialMaximumBytes];
     UserSettingsEdit dirty[kUserSettingsEditCapacity];
     UserSettingsEdit inflight[kUserSettingsEditCapacity];
     char session_hash[kUserSettingsSessionHashBytes];
     u64 revision, due_ms;
     u32 server_bytes, present_mask, data_version, dirty_count, inflight_count;
-    u32 offline_data_version;
+    u32 offline_data_version, group_edit_bytes;
+    // The group of the pending whole-group edit and of the one in flight (0: none).
+    u8 dirty_group, inflight_group;
     u8 session_hash_bytes;
     bool loaded, live, inflight_active, refetch;
     // An offline edit pinned offline_data_version (which may be 0).
@@ -171,6 +174,8 @@ ConstSlice<u8> user_settings_store_server_group(const UserSettingsStore&, u32 gr
 // Records an edit. The batch is due after the edit's delay class (the shortest wins) unless a
 // rate-limit retry is pending. Edits while offline pin the data version for conflict checks.
 bool user_settings_store_set(UserSettingsStore*, UserSettingsField, const UserSettingsValue&, u64 now_ms) noexcept;
+// Records an edit that replaces a whole group (2..31) with bytes, at once. Field edits of the group apply on top.
+bool user_settings_store_replace_group(UserSettingsStore*, u32 group, ConstSlice<u8> bytes, u64 now_ms) noexcept;
 bool user_settings_store_due(const UserSettingsStore&, u64 now_ms) noexcept;
 // Serializes the dirty groups into a partial message and moves the edits in
 // flight. Returns the message bytes (0 when nothing to send or on failure).

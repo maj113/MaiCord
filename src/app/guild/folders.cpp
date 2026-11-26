@@ -1,6 +1,7 @@
 #include "folders.hpp"
 #include "maicord/ui/guild/folder_open.hpp"
 #include "../account/account_presentation.hpp"
+#include "../settings/user_settings.hpp"
 #include "../shell/retained_projection.hpp"
 #include "../shell/state.hpp"
 #include "../shell/window_state.hpp"
@@ -13,7 +14,6 @@
 
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
-#include "maicord/protocol/user/account_settings.hpp"
 #include "../account/account_ui_runtime.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 
@@ -24,16 +24,14 @@ struct ApplicationGuildFolders {
     GuildFolderSettings settings;
     // Last layout the server confirmed (READY or USER_SETTINGS_PROTO_UPDATE).
     GuildFolderSettings server;
-    u8 partial[kUserSettingsPartialMaximumBytes];
+    // The encoded layout that goes to the settings store.
+    u8 group[kUserSettingsPartialMaximumBytes];
     u64 expanded[kGuildFoldersMaximumFolders];
     u32 expanded_count;
     const AccountUiRuntime* ui;
     u64 account_serial;
-    u64 request_id, retry_at_ms;
-    u32 attempts;
     bool pending;
-    bool dirty;    // settings holds an edit not yet sent
-    bool edited;   // settings differs from server (sent or not)
+    bool edited; // settings differs from server: a save is on its way
     u64 followed_guild; // the selection "Open the folder of the selected server" last handled
 };
 ApplicationGuildFolders* g_folders;
@@ -113,18 +111,24 @@ bool editable_layout(ApplicationGuildFolders& folders) noexcept {
 }
 void restore_server(ApplicationGuildFolders& folders) noexcept {
     copy_settings(folders.settings, folders.server);
-    folders.dirty = folders.edited = false;
+    folders.edited = false;
     invalidate(folders);
 }
-// Keeps a successful edit for sending; a refused one leaves the layout as the server last confirmed it.
+// Saves a successful edit; a refused one leaves the layout as the server last confirmed it.
 GuildFolderEditError commit_edit(ApplicationGuildFolders& folders, GuildFolderEditError result) noexcept {
     if (result != GuildFolderEditError::none) {
         if (!folders.edited)
             copy_settings(folders.settings, folders.server);
         return result;
     }
-    folders.dirty = folders.edited = true;
-    folders.attempts = 0;
+    const u32 bytes = guild_folders_encode(folders.settings, {folders.group, sizeof(folders.group)});
+    if ((!bytes && folders.settings.folder_count + folders.settings.position_count) ||
+        !application_user_settings_replace_group(kGuildFoldersSettingsField, {folders.group, bytes})) {
+        log_write(LogLevel::warning, "guild_folders", "encode_failed");
+        restore_server(folders);
+        return GuildFolderEditError::capacity;
+    }
+    folders.edited = true;
     invalidate(folders);
     return GuildFolderEditError::none;
 }
@@ -300,73 +304,18 @@ GuildFolderEditError application_guild_folders_edit(u64 folder_id, Utf8View name
     return commit_edit(*folders, guild_folders_edit(&folders->settings, folder_id, name, color, has_color));
 }
 
-bool application_guild_folders_pending(u64 now_ms) noexcept {
-    return g_folders && g_folders->ui == g_app.account_ui && g_folders->dirty && !g_folders->request_id &&
-           online() && now_ms >= g_folders->retry_at_ms;
-}
-
-// The history lanes give ids from next_message_history_request_id, which are never zero.
-bool application_guild_folders_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_guild_folders_pending(now_ms))
-        return false;
-    auto& folders = *g_folders;
-    const u32 bytes = guild_folders_encode_settings_patch(folders.settings, {folders.partial, sizeof(folders.partial)});
-    if (!bytes) {
-        log_write(LogLevel::warning, "guild_folders", "encode_failed");
-        restore_server(folders);
-        return false;
+void application_guild_folders_saved(bool saved) noexcept {
+    auto* folders = g_folders;
+    if (!folders || folders->ui != g_app.account_ui || !folders->edited)
+        return;
+    if (!saved) {
+        log_write(LogLevel::warning, "guild_folders", "save_failed");
+        restore_server(*folders);
+        return;
     }
-    AccountSettingsRequest request{};
-    request.operation = AccountSettingsOperation::settings_patch;
-    request.payload = {folders.partial, bytes};
-    const auto admitted = account_module_account_settings(g_app.account.instance, &request, request_id);
-    secure_clear_bytes(folders.partial, bytes);
-    if (!admitted.ok()) {
-        folders.retry_at_ms = now_ms + 500;
-        return false;
-    }
-    folders.dirty = false;
-    folders.request_id = request_id;
-    return true;
-}
-
-bool application_guild_folders_owns_response(u64 request_id) noexcept {
-    return g_folders && request_id && g_folders->request_id == request_id;
-}
-
-bool application_guild_folders_response(const RestClientResponse& response, Utf8View) noexcept {
-    if (!application_guild_folders_owns_response(response.request_id))
-        return false;
-    auto& folders = *g_folders;
-    folders.request_id = 0;
-    if (folders.ui != g_app.account_ui)
-        return true;
-    const bool ok = response.succeeded();
-    if (ok) {
-        folders.attempts = 0;
-        // Later edits are still queued; otherwise the sent layout is current
-        // until the server's USER_SETTINGS_PROTO_UPDATE echo replaces it.
-        if (!folders.dirty) {
-            copy_settings(folders.server, folders.settings);
-            folders.edited = false;
-        }
-        return true;
-    }
-    if (response.transport_ok() && response.rate_limited && response.status_code == 429 &&
-        response.retry_at_ms != 0 && ++folders.attempts < 4) {
-        folders.dirty = true;
-        folders.retry_at_ms = response.retry_at_ms;
-        return true;
-    }
-    log_u64(LogLevel::warning, "guild_folders", "save_failed", response.status_code);
-    restore_server(folders);
-    return true;
-}
-
-u64 application_guild_folders_request_wake() noexcept {
-    if (!g_folders || !g_folders->dirty || g_folders->request_id)
-        return 0;
-    return g_folders->retry_at_ms ? g_folders->retry_at_ms : 1;
+    // The sent layout is current until the server's USER_SETTINGS_PROTO_UPDATE echo replaces it.
+    copy_settings(folders->server, folders->settings);
+    folders->edited = false;
 }
 
 u32 application_guild_folders_capture(Slice<u8> group, Slice<u64> expanded, u32* expanded_count) noexcept {

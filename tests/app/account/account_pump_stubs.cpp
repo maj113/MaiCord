@@ -553,9 +553,6 @@ u64 application_inbox_next_wake() noexcept {
 u64 application_user_settings_next_wake() noexcept {
     return 0;
 }
-u64 application_guild_folders_request_wake() noexcept {
-    return 0;
-}
 u64 application_account_settings_next_wake() noexcept {
     return 0;
 }

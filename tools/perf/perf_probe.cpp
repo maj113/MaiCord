@@ -619,7 +619,6 @@ void dump_account_deadlines() noexcept {
     line.kv("action_captcha_next_wake", relative(application_action_captcha_next_wake()));
     line.kv("self_status_next_wake", relative(application_self_status_next_wake()));
     line.kv("user_settings_next_wake", relative(application_user_settings_next_wake()));
-    line.kv("guild_folders_request_wake", relative(application_guild_folders_request_wake()));
     line.kv("custom_status_next_wake", relative(application_custom_status_next_wake()));
     line.kv("activity_next_wake", relative(application_activity_next_wake()));
     line.kv("notification_controls_next_wake", relative(application_notification_controls_next_wake()));

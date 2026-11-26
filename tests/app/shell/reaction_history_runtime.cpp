@@ -1334,9 +1334,6 @@ INACTIVE_REQUEST_OWNER(stream_preview, true)
 INACTIVE_REQUEST_OWNER(stage, true)
 INACTIVE_REQUEST_OWNER(message_components, true)
 void application_message_components_tick(u64) noexcept {}
-bool application_guild_folders_pending(u64) noexcept {
-    return false;
-}
 u32 application_guild_folders_capture(Slice<u8>, Slice<u64>, u32* expanded) noexcept {
     *expanded = 0;
     return 0;
@@ -1345,9 +1342,6 @@ bool application_guild_folders_restore(ConstSlice<u8>, ConstSlice<u64>) noexcept
     return true;
 }
 bool application_account_logout_blocked() noexcept {
-    return false;
-}
-bool application_guild_folders_submit(u64, u64) noexcept {
     return false;
 }
 INACTIVE_REQUEST_OWNER(invite_cards, true)

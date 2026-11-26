@@ -209,9 +209,6 @@ static constexpr RequestLane kPrimaryLanes[] = {
      MessageHistoryRequestOwner::activity_sharing},
     {application_user_settings_pending, application_user_settings_submit,
      MessageHistoryRequestOwner::user_settings},
-    // Guild folder layout edits share the settings-proto lane and owner.
-    {application_guild_folders_pending, application_guild_folders_submit,
-     MessageHistoryRequestOwner::user_settings},
     {application_search_pending, application_search_submit, MessageHistoryRequestOwner::message_search},
     {application_media_picker_pending, application_media_picker_submit,
      MessageHistoryRequestOwner::media_catalog},
@@ -226,8 +223,8 @@ static constexpr RequestLane kPrimaryLanes[] = {
      MessageHistoryRequestOwner::interaction_data},
     {application_friends_pending, application_friends_submit, MessageHistoryRequestOwner::friends},
 };
-static constexpr u32 kPrimaryLaneSearch = 5, kPrimaryLaneMedia = 6, kPrimaryLaneFriends = 10,
-                     kPrimaryLaneEnd = 11;
+static constexpr u32 kPrimaryLaneSearch = 4, kPrimaryLaneMedia = 5, kPrimaryLaneFriends = 9,
+                     kPrimaryLaneEnd = 10;
 static_assert(sizeof(kPrimaryLanes) / sizeof(kPrimaryLanes[0]) == kPrimaryLaneEnd);
 
 // The first pending lane in [first, last) takes the pump's turn, whether or not its submit was

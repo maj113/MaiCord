@@ -49,7 +49,5 @@ GuildFoldersError guild_folders_decode(const ConstSlice<u8>& group, GuildFolderS
 // guild_positions last. Returns the bytes written, 0 on invalid input or short
 // output (output is then unspecified).
 u32 guild_folders_encode(const GuildFolderSettings& settings, Slice<u8> output) noexcept;
-// A partial PreloadedUserSettings message holding only field 14 (the group).
-u32 guild_folders_encode_settings_patch(const GuildFolderSettings& settings, Slice<u8> output) noexcept;
 
 } // namespace maicord

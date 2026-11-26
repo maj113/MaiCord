@@ -456,8 +456,8 @@ void user_settings_store_reset(UserSettingsStore* store) noexcept {
     clear_bytes(store->inflight, sizeof(store->inflight));
     clear_bytes(store->session_hash, sizeof(store->session_hash));
     store->server_bytes = store->present_mask = store->data_version = 0;
-    store->dirty_count = store->inflight_count = store->offline_data_version = 0;
-    store->session_hash_bytes = 0;
+    store->dirty_count = store->inflight_count = store->offline_data_version = store->group_edit_bytes = 0;
+    store->session_hash_bytes = store->dirty_group = store->inflight_group = 0;
     store->due_ms = 0;
     store->loaded = store->live = store->inflight_active = store->refetch = store->offline_pinned = store->rate_limited = false;
     store->revision = revision;
@@ -526,6 +526,17 @@ bool base_value(const UserSettingsStore& store, UserSettingsField field, u64 key
     reset_value(value);
     return user_settings_proto_read(group, field, value);
 }
+// The edits are due at `at` (the earliest wins unless a 429 holds them); an edit made offline pins the data version.
+bool schedule(UserSettingsStore* store, u64 at) noexcept {
+    if (!store->due_ms || (at < store->due_ms && !store->rate_limited))
+        store->due_ms = at;
+    if (!store->live && !store->offline_pinned) {
+        store->offline_data_version = store->data_version;
+        store->offline_pinned = true;
+    }
+    ++store->revision;
+    return true;
+}
 } // namespace
 
 bool user_settings_store_read(const UserSettingsStore& store, UserSettingsField field,
@@ -568,7 +579,7 @@ bool user_settings_store_set(UserSettingsStore* store, UserSettingsField field, 
         for (u32 i = index + 1; i < store->dirty_count; ++i)
             store->dirty[i - 1] = store->dirty[i];
         reset_value(&store->dirty[--store->dirty_count]);
-        if (!store->dirty_count)
+        if (!store->dirty_count && !store->dirty_group)
             store->due_ms = 0;
         ++store->revision;
         return true;
@@ -580,27 +591,28 @@ bool user_settings_store_set(UserSettingsStore* store, UserSettingsField field, 
     }
     store->dirty[index] = {field, value};
     // 0 means no write is pending.
-    const u64 at = maximum<u64>(1, now_ms + (field.kind == K::id_member ? kUserSettingsFrequentMilliseconds
-                                                                       : kUserSettingsImmediateMilliseconds));
-    if (!store->due_ms || (at < store->due_ms && !store->rate_limited))
-        store->due_ms = at;
-    if (!store->live && !store->offline_pinned) {
-        store->offline_data_version = store->data_version;
-        store->offline_pinned = true;
-    }
-    ++store->revision;
-    return true;
+    return schedule(store, maximum<u64>(1, now_ms + (field.kind == K::id_member ? kUserSettingsFrequentMilliseconds
+                                                                                 : kUserSettingsImmediateMilliseconds)));
+}
+
+bool user_settings_store_replace_group(UserSettingsStore* store, u32 group, ConstSlice<u8> bytes, u64 now_ms) noexcept {
+    if (!store->loaded || group < 2 || group > 31 || bytes.count > sizeof(store->group_edit))
+        return false;
+    copy_bytes(store->group_edit, bytes.data, bytes.count);
+    store->group_edit_bytes = bytes.count;
+    store->dirty_group = static_cast<u8>(group);
+    return schedule(store, maximum<u64>(1, now_ms + kUserSettingsImmediateMilliseconds));
 }
 
 bool user_settings_store_due(const UserSettingsStore& store, u64 now_ms) noexcept {
-    return store.loaded && store.live && store.dirty_count && !store.inflight_active && store.due_ms &&
-           now_ms >= store.due_ms;
+    return store.loaded && store.live && (store.dirty_count || store.dirty_group) && !store.inflight_active &&
+           store.due_ms && now_ms >= store.due_ms;
 }
 
 u32 user_settings_store_begin(UserSettingsStore* store, Slice<u8> partial, u32* version, bool* required) noexcept {
-    if (!store->dirty_count || store->inflight_active)
+    if ((!store->dirty_count && !store->dirty_group) || store->inflight_active)
         return 0;
-    u32 groups = 0;
+    u32 groups = 1u << store->dirty_group;
     for (u32 i = 0; i < store->dirty_count; ++i)
         groups |= 1u << store->dirty[i].field.group;
     constexpr u32 half = kUserSettingsProtoArenaBytes / 2;
@@ -608,7 +620,8 @@ u32 user_settings_store_begin(UserSettingsStore* store, Slice<u8> partial, u32* 
     for (u32 group = 2; group < 32; ++group) {
         if (!(groups & (1u << group)))
             continue;
-        ConstSlice<u8> current = user_settings_store_server_group(*store, group);
+        ConstSlice<u8> current = group == store->dirty_group ? ConstSlice<u8>{store->group_edit, store->group_edit_bytes}
+                                                             : user_settings_store_server_group(*store, group);
         u32 which = 0;
         for (u32 i = 0; i < store->dirty_count; ++i) {
             if (store->dirty[i].field.group != group)
@@ -632,6 +645,8 @@ u32 user_settings_store_begin(UserSettingsStore* store, Slice<u8> partial, u32* 
     clear_bytes(store->dirty, sizeof(store->dirty));
     store->dirty_count = 0;
     store->due_ms = 0;
+    store->inflight_group = store->dirty_group;
+    store->dirty_group = 0;
     store->rate_limited = false;
     store->inflight_active = true;
     *version = store->offline_data_version;
@@ -659,6 +674,9 @@ UserSettingsCompletion user_settings_store_complete(UserSettingsStore* store, Us
         copy_bytes(store->dirty, merged, sizeof(merged));
         store->dirty_count = count;
         store->due_ms = retry_at_ms ? retry_at_ms : 1;
+        // A newer whole-group edit replaces the one in flight; else its bytes go again.
+        if (!store->dirty_group)
+            store->dirty_group = store->inflight_group;
         store->rate_limited = true;
     } else {
         const bool snapshot = (outcome == UserSettingsOutcome::saved || outcome == UserSettingsOutcome::out_of_date) &&
@@ -666,11 +684,12 @@ UserSettingsCompletion user_settings_store_complete(UserSettingsStore* store, Us
         result.rolled_back = outcome != UserSettingsOutcome::saved || !snapshot;
         store->refetch = outcome == UserSettingsOutcome::invalid_data ||
                          (outcome == UserSettingsOutcome::saved && !snapshot);
-        if (store->dirty_count && !store->due_ms)
+        if ((store->dirty_count || store->dirty_group) && !store->due_ms)
             store->due_ms = 1;
     }
     clear_bytes(store->inflight, sizeof(store->inflight));
     store->inflight_count = 0;
+    store->inflight_group = 0;
     store->inflight_active = false;
     ++store->revision;
     return result;

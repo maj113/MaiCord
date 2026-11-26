@@ -351,6 +351,9 @@ bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept {
         clear_bytes(s->dirty, sizeof(s->dirty));
         s->dirty_count = 0;
         s->due_ms = 0;
+        if (s->dirty_group == kGuildFoldersSettingsField)
+            application_guild_folders_saved(false);
+        s->dirty_group = 0;
         mark_failed(utf8_literal("Couldn't save your settings."));
         application_user_settings_apply_display();
         return false;
@@ -372,8 +375,6 @@ bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept {
 }
 
 bool application_user_settings_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (application_guild_folders_owns_response(response.request_id))
-        return application_guild_folders_response(response, body);
     if (!g_owner.request_id || response.request_id != g_owner.request_id)
         return false;
     g_owner.request_id = 0;
@@ -412,12 +413,17 @@ bool application_user_settings_response(const RestClientResponse& response, Utf8
         if (account_settings_error_code(body, {structurals, 64}) == kInvalidUserSettingsData)
             outcome = UserSettingsOutcome::invalid_data;
     }
+    const u8 group = s->inflight_group;
     const auto completion = user_settings_store_complete(
         s, outcome, outcome == UserSettingsOutcome::saved || outcome == UserSettingsOutcome::out_of_date ? extracted
                                                                                                         : ConstSlice<u8>{},
         response.retry_at_ms);
-    if (outcome != UserSettingsOutcome::rate_limited)
+    if (outcome != UserSettingsOutcome::rate_limited) {
         g_owner.attempts = 0;
+        // The folder layout settles unless a newer one waits.
+        if (group == kGuildFoldersSettingsField && !s->dirty_group)
+            application_guild_folders_saved(!completion.rolled_back);
+    }
     if (outcome == UserSettingsOutcome::out_of_date)
         mark_failed(utf8_literal("Your settings changed on another device. Showing the latest."));
     else if (completion.rolled_back)
@@ -437,7 +443,15 @@ u64 application_user_settings_next_wake() noexcept {
         return 0;
     if (s->refetch)
         return g_owner.retry_at_ms ? g_owner.retry_at_ms : 1;
-    return s->dirty_count && !s->inflight_active ? maximum(s->due_ms, g_owner.retry_at_ms) : 0;
+    return (s->dirty_count || s->dirty_group) && !s->inflight_active ? maximum(s->due_ms, g_owner.retry_at_ms) : 0;
+}
+
+bool application_user_settings_replace_group(u32 group, ConstSlice<u8> bytes) noexcept {
+    auto* s = store();
+    if (!s || !user_settings_store_replace_group(s, group, bytes, clock_monotonic_milliseconds()))
+        return false;
+    application_request_frame();
+    return true;
 }
 
 void application_user_settings_release() noexcept {

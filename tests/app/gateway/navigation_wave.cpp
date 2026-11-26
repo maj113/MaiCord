@@ -260,11 +260,9 @@ void folders() noexcept {
               guild_folders_new_id(work, 12345) == fresh,
           "folders: new folder ids are unused, 31-bit and deterministic per seed");
 
-    // Write-back: the encoded group decodes to the same layout and is a valid
-    // folders-only settings PATCH.
-    static u8 group[kGuildFoldersMaximumGroupBytes], patch[kGuildFoldersMaximumGroupBytes + 8];
+    // Write-back: the encoded group decodes to the same layout.
+    static u8 group[kGuildFoldersMaximumGroupBytes];
     const u32 group_bytes = guild_folders_encode(work, {group, sizeof(group)});
-    const u32 patch_bytes = guild_folders_encode_settings_patch(work, {patch, sizeof(patch)});
     bool same = group_bytes && guild_folders_decode({group, group_bytes}, &g_decoded) == GuildFoldersError::none &&
                 g_decoded.folder_count == work.folder_count && g_decoded.guild_id_count == work.guild_id_count &&
                 g_decoded.position_count == work.position_count;
@@ -276,9 +274,6 @@ void folders() noexcept {
     }
     same = same && bytes_equal(work.guild_ids, g_decoded.guild_ids, work.guild_id_count * 8);
     check(same, "folders: encoding round-trips ids, names, colours and positions");
-    check(patch_bytes == group_bytes + 1 + (group_bytes > 127 ? 2u : 1u) && patch[0] == 0x72 &&
-              bytes_equal(patch + patch_bytes - group_bytes, group, group_bytes),
-          "folders: the settings PATCH carries field 14 alone");
     // A small layout encodes exactly as the official client's protobuf writer does.
     static GuildFolderSettings tiny;
     tiny = {};

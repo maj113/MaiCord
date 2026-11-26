@@ -15,12 +15,10 @@
 #include "maicord/protocol/user/settings_proto.hpp"
 
 namespace maicord::app_detail {
-// Guild folder layout writes share the settings lane; none run here.
-bool application_guild_folders_owns_response(u64) noexcept {
-    return false;
-}
-bool application_guild_folders_response(const RestClientResponse&, Utf8View) noexcept {
-    return false;
+// Guild folder layouts save through the settings store: count how their saves settle.
+u32 folder_layouts_saved, folder_layouts_failed;
+void application_guild_folders_saved(bool saved) noexcept {
+    ++(saved ? folder_layouts_saved : folder_layouts_failed);
 }
 const ApplicationTextFormRequest* settings_runtime_text_form() noexcept;
 u32 settings_runtime_link_opens(Utf8View*, bool*) noexcept;
@@ -645,6 +643,26 @@ void test_application_user_settings_runtime(void (*check)(bool, const char*) noe
     check(project(SettingBinding::message_display) && c.selected_choice == 1 && g_app.message_scene.display.compact &&
               !project(SettingBinding::user_settings_notice) && !application_user_settings_pending(now + 99'000),
           "user settings runtime: a saved PATCH adopts the returned settings");
+    // A guild folder layout saves as a whole group on the same lane and settles with its PATCH. Before, it had a lane
+    // of its own.
+    const u8 layout[]{10, 2, 8, 1};
+    check(application_user_settings_replace_group(14, {layout, sizeof(layout)}) &&
+              application_user_settings_submit(9010, now + 6000),
+          "user settings runtime: a guild folder layout goes as a settings PATCH");
+    json = body_of(body, kUserSettingsPatchBytes, target, sizeof(target), &path);
+    const auto folder_sent = decode_sent(json, sent, sizeof(sent));
+    const auto folder_group = user_settings_proto_group({sent, folder_sent.bytes}, 14);
+    check(folder_sent.ok() && folder_group.count == sizeof(layout) &&
+              bytes_equal(folder_group.data, layout, sizeof(layout)),
+          "user settings runtime: the PATCH carries the whole folder group");
+    application_user_settings_response(reply(9010, 200), {echo_json, settings_json({echo, sizeof(echo)}, echo_json)});
+    check(folder_layouts_saved == 1 && !folder_layouts_failed,
+          "user settings runtime: the saved PATCH settles the folder layout");
+    application_user_settings_replace_group(14, {layout, sizeof(layout)});
+    application_user_settings_submit(9011, now + 7000);
+    application_user_settings_response(reply(9011, 500), {});
+    check(folder_layouts_saved == 1 && folder_layouts_failed == 1 && !application_user_settings_pending(now + 99'000),
+          "user settings runtime: a refused PATCH gives the folder layout back to the server's");
 
     // Per-server Privacy settings: each switch edits one privacy.*_guild_ids
     // list; the PATCH carries the whole privacy group with packed fixed64 IDs.

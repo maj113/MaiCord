@@ -222,6 +222,32 @@ void test_user_settings_proto(void (*check)(bool, const char*) noexcept) noexcep
     pinned = true;
     check(user_settings_store_begin(store, {patch, sizeof(patch)}, &required, &pinned) && !required && !pinned,
           "user settings: live edits send no required_data_version");
+    // Guild folders save a whole group: it goes beside field edits, a 429 sends it again and a newer layout wins.
+    user_settings_store_complete(store, UserSettingsOutcome::saved, {}, 0);
+    const u8 layout[]{10, 2, 8, 1}, newer[]{10, 2, 8, 2};
+    u32 whole_bytes = 0;
+    const auto sent_group = [&](const u8* expected) noexcept {
+        whole_bytes = user_settings_store_begin(store, {patch, sizeof(patch)}, &required, &pinned);
+        const auto group = user_settings_proto_group({patch, whole_bytes}, 14);
+        return whole_bytes && group.count == sizeof(layout) && bytes_equal(group.data, expected, sizeof(layout)) &&
+               store->inflight_group == 14 && !store->dirty_group;
+    };
+    check(user_settings_store_replace_group(store, 14, {layout, sizeof(layout)}, 700) &&
+              user_settings_store_set(store, hour_cycle, user_settings_number(2), 700) &&
+              user_settings_store_due(*store, 700) && sent_group(layout) &&
+              user_settings_proto_group({patch, whole_bytes}, 13).count,
+          "user settings: a whole-group edit is due at once and goes beside the field edits");
+    user_settings_store_complete(store, UserSettingsOutcome::rate_limited, {}, 900);
+    check(store->dirty_group == 14 && store->due_ms == 900 && sent_group(layout),
+          "user settings: a 429 sends the whole group again");
+    check(user_settings_store_replace_group(store, 14, {newer, sizeof(newer)}, 1000), "user settings: a newer layout");
+    user_settings_store_complete(store, UserSettingsOutcome::rate_limited, {}, 1100);
+    check(sent_group(newer), "user settings: a newer whole-group edit replaces the one in flight");
+    user_settings_store_complete(store, UserSettingsOutcome::failed, {}, 0);
+    check(!store->dirty_group && !store->inflight_group && !user_settings_store_due(*store, ~u64{0}) &&
+              !user_settings_store_replace_group(store, 1, {layout, sizeof(layout)}, 0) &&
+              !user_settings_store_replace_group(store, 32, {layout, sizeof(layout)}, 0),
+          "user settings: a settled whole-group edit leaves nothing due, and only groups 2 to 31 take one");
     pages_release(store);
 }
 

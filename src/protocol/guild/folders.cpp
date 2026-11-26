@@ -264,23 +264,6 @@ u32 guild_folders_encode(const GuildFolderSettings& settings, Slice<u8> output) 
     return out.ok ? out.at : 0;
 }
 
-u32 guild_folders_encode_settings_patch(const GuildFolderSettings& settings, Slice<u8> output) noexcept {
-    // Field 14 tag (0x72), a varint length of up to 3 bytes, then the group.
-    const Slice<u8> body{output.data + 4, output.count - 4};
-    const u32 bytes = guild_folders_encode(settings, body);
-    if (!bytes && settings.folder_count + settings.position_count)
-        return 0;
-    const u32 header = 1 + proto_varint_size(bytes);
-    if (header > 4 || bytes > output.count - header)
-        return 0;
-    // Close the gap between the reserved header and the group.
-    output[0] = static_cast<u8>((kGuildFoldersSettingsField << 3) | 2);
-    ProtoWriter length{{output.data + 1, 3}, 0, true};
-    length.varint(bytes);
-    copy_bytes(output.data + header, output.data + 4, bytes);
-    return header + bytes;
-}
-
 GuildFoldersError guild_folders_extract_base64(Utf8View settings, Slice<u8> group, u32* bytes,
                                                bool* present) noexcept {
     if (settings.bytes > base64_encoded_size(kUserSettingsProtoMaximumProtoBytes))
