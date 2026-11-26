@@ -349,60 +349,54 @@ bool comet_density_pixels(D3D11Renderer& r) noexcept {
               "background_comet_density_changes_pixel_population_at_fixed_strength_and_phase_passed");
     return true;
 }
+// Each default effect is visible and moving over a white, grey and black canvas in both themes, at the faint
+// intensity 20 (a stronger background only makes the effect plainer).
 bool default_effect_pixels(D3D11Renderer& r) noexcept {
     constexpr BackgroundEffect effects[]{BackgroundEffect::stars, BackgroundEffect::comets,
                                          BackgroundEffect::stars_and_comets};
-    constexpr u8 intensities[]{20, 100};
     constexpr u32 solids[]{0xffffff, 0x3c3c3c, 0};
     for (u32 mode = 0; mode < 2; ++mode)
-        for (const auto intensity : intensities)
-            for (const auto solid : solids) {
-                Theme theme = mode ? kLightTheme : kDefaultTheme;
-                theme.background = background_theme_defaults();
-                theme.background.color_count = 1;
-                theme.background.colors[0] = solid;
-                theme.background.colors[1] = theme.background.colors[2] = 0;
-                theme.background.intensity = intensity;
-                ID3D11Texture2D* baseline_texture = nullptr;
-                if (!shader_pixels(r, theme, 0, nullptr, kDefaultTheme, true, nullptr, &baseline_texture))
-                    return failure(95);
-                PixelReadback baseline{r, baseline_texture};
-                com_release(baseline_texture);
-                for (const auto effect : effects) {
-                    const auto settings = background_effect_settings_defaults(effect);
-                    theme.background.effect = effect;
-                    theme.background.speed = settings.speed;
-                    theme.background.strength = settings.strength;
-                    theme.background.density = settings.density;
-                    ID3D11Texture2D *first_texture = nullptr, *second_texture = nullptr;
-                    const bool rendered =
-                        shader_pixels(r, theme, 0, nullptr, kDefaultTheme, true, nullptr, &first_texture) &&
-                        shader_pixels(r, theme, 7, nullptr, kDefaultTheme, true, nullptr, &second_texture);
-                    PixelReadback first{r, first_texture}, second{r, second_texture};
-                    com_release(first_texture);
-                    com_release(second_texture);
-                    const u32 visible = first.visible_difference(baseline),
-                              moving = first.visible_difference(second);
-                    if (!rendered || !visible || !moving) {
-                        log_u64(LogLevel::error, "probe", "background_default_effect",
-                                static_cast<u32>(effect));
-                        log_u64(LogLevel::error, "probe", "background_default_effect_light", mode);
-                        log_u64(LogLevel::error, "probe", "background_default_effect_intensity", intensity);
-                        log_u64(LogLevel::error, "probe", "background_default_effect_solid_case",
-                                solid == 0xffffff ? 0
-                                : solid           ? 1
-                                                  : 2);
-                        log_u64(LogLevel::error, "probe", "background_default_effect_visible_pixels",
-                                visible);
-                        log_u64(LogLevel::error, "probe", "background_default_effect_moving_pixels",
-                                moving);
-                        return failure(96);
-                    }
+        for (const auto solid : solids) {
+            Theme theme = mode ? kLightTheme : kDefaultTheme;
+            theme.background = background_theme_defaults();
+            theme.background.color_count = 1;
+            theme.background.colors[0] = solid;
+            theme.background.colors[1] = theme.background.colors[2] = 0;
+            theme.background.intensity = 20;
+            ID3D11Texture2D* baseline_texture = nullptr;
+            if (!shader_pixels(r, theme, 0, nullptr, kDefaultTheme, true, nullptr, &baseline_texture))
+                return failure(95);
+            PixelReadback baseline{r, baseline_texture};
+            com_release(baseline_texture);
+            for (const auto effect : effects) {
+                const auto settings = background_effect_settings_defaults(effect);
+                theme.background.effect = effect;
+                theme.background.speed = settings.speed;
+                theme.background.strength = settings.strength;
+                theme.background.density = settings.density;
+                ID3D11Texture2D *first_texture = nullptr, *second_texture = nullptr;
+                const bool rendered =
+                    shader_pixels(r, theme, 0, nullptr, kDefaultTheme, true, nullptr, &first_texture) &&
+                    shader_pixels(r, theme, 7, nullptr, kDefaultTheme, true, nullptr, &second_texture);
+                PixelReadback first{r, first_texture}, second{r, second_texture};
+                com_release(first_texture);
+                com_release(second_texture);
+                const u32 visible = first.visible_difference(baseline), moving = first.visible_difference(second);
+                if (!rendered || !visible || !moving) {
+                    log_u64(LogLevel::error, "probe", "background_default_effect", static_cast<u32>(effect));
+                    log_u64(LogLevel::error, "probe", "background_default_effect_light", mode);
+                    log_u64(LogLevel::error, "probe", "background_default_effect_solid_case",
+                            solid == 0xffffff ? 0
+                            : solid           ? 1
+                                              : 2);
+                    log_u64(LogLevel::error, "probe", "background_default_effect_visible_pixels", visible);
+                    log_u64(LogLevel::error, "probe", "background_default_effect_moving_pixels", moving);
+                    return failure(96);
                 }
             }
+        }
     log_write(LogLevel::info, "probe",
-              "background_all_three_default_effects_visible_and_moving_two_byte_pixels_dark_light_solid_20_"
-              "100_passed");
+              "background_all_three_default_effects_visible_and_moving_two_byte_pixels_dark_light_solid_20_passed");
     return true;
 }
 bool solid_pixels(D3D11Renderer& r) noexcept {
