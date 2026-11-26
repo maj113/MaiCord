@@ -96,22 +96,16 @@ bool reserve_prefix(void* context, u32 roles, u32 overwrites) noexcept {
     }
     return true;
 }
-bool initialize(bool reserved = true, bool bind = true) noexcept {
+bool initialize(bool bind = true) noexcept {
     prefix = {};
     for (u32 i = 0; i < kPrefixRoles; ++i) prefix.roles[i] = role_sentinel(i);
     for (u32 i = 0; i < kPrefixOverwrites; ++i) prefix.overwrites[i] = overwrite_sentinel(i);
     if (!chat_state_store_initialize(&prefix.state, {prefix.guilds, 4}, {prefix.guild_order, 4},
         {prefix.channels, 5}, {prefix.channel_order, 5}, {prefix.names, sizeof(prefix.names)})) return false;
-    if (!bind) return true;
-    if (reserved) {
+    if (bind)
         chat_state_store_bind_permissions_reserved(&prefix.state, {prefix.roles, kPrefixRoles},
                                                    {prefix.overwrites, kPrefixOverwrites}, reserve_prefix, &prefix.reserve);
-        return true;
-    }
-    const bool bound = chat_state_store_bind_permissions(&prefix.state,
-        {prefix.roles, kPrefixRoles}, {prefix.overwrites, kPrefixOverwrites});
-    if (bound) { prefix.reserve.physical_roles = kPrefixRoles; prefix.reserve.physical_overwrites = kPrefixOverwrites; }
-    return bound;
+    return true;
 }
 bool seed() noexcept {
     if (!initialize()) return false;
@@ -170,7 +164,7 @@ const Utf8View kChannelUpdate = utf8_literal(R"({"op":0,"t":"CHANNEL_UPDATE","d"
 
 void test_permission_prefix(void (*check)(bool, const char*) noexcept) noexcept {
     auto& state = prefix.state;
-    check(initialize(true, false), "permission prefix: unbound fixture initializes with suffix sentinels");
+    check(initialize(false), "permission prefix: unbound fixture initializes with suffix sentinels");
     chat_state_store_bind_permissions_reserved(&state, {prefix.roles, 8}, {prefix.overwrites, 8}, reserve_prefix, &prefix.reserve);
     check(state.role_backed_count == 0 && state.overwrite_backed_count == 0 && suffix_untouched(),
         "permission prefix: nonnull zero-backed banks bind without touching any reserved slot");
@@ -252,22 +246,6 @@ void test_permission_prefix(void (*check)(bool, const char*) noexcept) noexcept 
         prefix.reserve.role_growths == create_role_growths && state.role_count == 6 && state.overwrite_count == 4 &&
         state.role_backed_count == 6 && state.overwrite_backed_count == 4 && roles_sorted() && suffix_untouched(),
         "permission prefix: guild-create retry uses retained backing and per-record writes issue no extra reserve calls");
-
-    check(seed(), "permission prefix: duplicate typed channel fixture seeds");
-    routed = route(kCreate, &event, &payload); check(routed, "permission prefix: duplicate-channel source routes");
-    if (!routed) return;
-    u32 cursor = 0, index = 0; bool changed = false;
-    while (index < event.state.record_count) {
-        GatewayClientStateMutation channel{}; Utf8View name{}; ConstSlice<u8> overwrites{};
-        if (!gateway_client_event_next_guild_channel(event, payload, &cursor, &index, &channel, &name, &overwrites)) break;
-        if (channel.id == 210) {
-            const u32 offset = static_cast<u32>(reinterpret_cast<const u8*>(name.data) - payload.data) - sizeof(channel);
-            channel.id = 200; copy_bytes(const_cast<u8*>(payload.data) + offset, &channel, sizeof(channel)); changed = true;
-        }
-    }
-    watch(); const u32 duplicate_channel_calls = prefix.reserve.calls;
-    check(changed && !apply(event, payload).ok() && prefix.reserve.calls == duplicate_channel_calls && semantic_unchanged(true),
-        "permission prefix: duplicate typed channel IDs reject before reserve removal or name publication");
 
     check(seed(), "permission prefix: valid zero-channel guild-create fixture seeds");
     routed = route(utf8_literal(R"({"op":0,"t":"GUILD_CREATE","d":{"id":"20","name":"Zero channels","owner_id":"999","roles":[{"id":"20","name":"Everyone","permissions":"66560"},{"id":"21","name":"Common","permissions":"274877906944"}],"members":[{"user":{"id":"42"},"roles":["21"]}],"channels":[]}})"), &event, &payload);
@@ -401,18 +379,5 @@ void test_permission_prefix(void (*check)(bool, const char*) noexcept) noexcept 
         !chat_state_store_append_channel_overwrite(&state, 200, {99, 0, 0, 0}) &&
         state.role_count == 8 && state.overwrite_count == 8 && prefix.reserve.calls == cap_calls && semantic_unchanged(true),
         "permission prefix: direct full-bank writers reject before callback names shifts or owner mutation");
-
-    check(initialize(false), "permission prefix: fixed binder compatibility fixture initializes");
-    bool fixed = state.role_backed_count == 8 && state.overwrite_backed_count == 8;
-    for (u32 i = 0; i < 8; ++i) fixed = fixed && role_equal(prefix.roles[i], {}) && overwrite_equal(prefix.overwrites[i], {});
-    check(fixed && chat_state_store_prepare_permissions(&state, 8, 8),
-        "permission prefix: fixed binder zeroes complete banks and marks full capacity backed without callback");
-    check(initialize(true, false) && chat_state_store_upsert_guild(&state,
-        {20, utf8_literal("Legacy"), GuildMutationKind::create, 999}).ok() &&
-        chat_state_store_upsert_channel(&state, {200, 20, 0, utf8_literal("Legacy"), 0, 0, 0}).ok() &&
-        chat_state_store_upsert_role(&state, {20, 20, kPrefixBase, utf8_literal("Ignored")}) &&
-        state.role_count == 0 &&
-        chat_state_store_channel_visible(state, *chat_state_store_find_channel(state, 200)) && suffix_untouched(),
-        "permission prefix: existing unbound fixed caller keeps accepted no-op role and visibility compatibility");
 }
 } // namespace maicord

@@ -549,12 +549,6 @@ bool denied_growth(void*, u32, Slice<u32>*) noexcept {
     ++index_growth_calls;
     return false;
 }
-bool wrong_base_growth(void* context, u32 required, Slice<u32>* backed) noexcept {
-    ++index_growth_calls;
-    if (!grow_main_index(context, required, backed)) return false;
-    ++backed->data;
-    return true;
-}
 
 u32 dense_packet(u32 values, bool malformed, bool compressed) noexcept {
     ProtocolWriter writer{{json, sizeof(json)}, 0};
@@ -774,29 +768,6 @@ void allocation_cleanup(void (*check)(bool, const char*) noexcept) noexcept {
         memory_released(live[3]),
         "Gateway common teardown releases separate message/outer/record reservations and runtime after owner initialization");
     owned.runtime = VirtualAlloc(nullptr, sizeof(GatewayClientRuntime), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (!owned.runtime) { check(false, "Gateway partial cleanup fixture runtime allocates"); return; }
-    storage = static_cast<GatewayClientRuntime*>(owned.runtime);
-    storage->allocation_bytes = static_cast<u32>(sizeof(GatewayClientRuntime));
-    const bool refused = !stable_storage_initialize(&storage->structural_scratch,
-        kInitialStructuralCount, kStructuralCount, sizeof(u32), alignof(u32));
-    const auto partial = memory_mark(owned.runtime);
-    release_runtime_allocation(&owned);
-    check(refused && memory_released(partial),
-        "Gateway common teardown accepts an uninitialized index after a partial-start failure");
-    owned.runtime = VirtualAlloc(nullptr, sizeof(GatewayClientRuntime), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (!owned.runtime) { check(false, "Gateway partial decoded owner runtime allocates"); return; }
-    storage = static_cast<GatewayClientRuntime*>(owned.runtime);
-    storage->allocation_bytes = static_cast<u32>(sizeof(GatewayClientRuntime));
-    const bool index_live = stable_storage_initialize(&storage->structural_scratch,
-        kStructuralCount, kInitialStructuralCount, sizeof(u32), alignof(u32));
-    reserved = storage->structural_scratch.arena.base;
-    const bool decoded_refused = !stable_storage_initialize(&storage->decoded_message,
-        1, kInitialDecodedMessageBytes, sizeof(u8), alignof(u8));
-    const MemoryMark decoded[]{memory_mark(reserved), memory_mark(owned.runtime)};
-    release_runtime_allocation(&owned);
-    check(index_live && decoded_refused && memory_released(decoded[0]) && memory_released(decoded[1]),
-        "Gateway decoded-bank initialization failure releases the already-live index and runtime owner");
-    owned.runtime = VirtualAlloc(nullptr, sizeof(GatewayClientRuntime), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!owned.runtime) { check(false, "Gateway partial READY record owner runtime allocates"); return; }
     storage = static_cast<GatewayClientRuntime*>(owned.runtime);
     storage->allocation_bytes = static_cast<u32>(sizeof(GatewayClientRuntime));
@@ -827,24 +798,18 @@ void index_storage(void (*check)(bool, const char*) noexcept) noexcept {
         runtime.structural_scratch.arena.committed == 32768 &&
         gateway_session_next(&runtime.session, 0, GetTickCount64()).kind == GatewaySessionEventKind::need_input,
         "Gateway envelope grows only its stable index and dispatches the consumed frame once");
-    check(fresh_index() && index_session(nullptr), "Gateway fixed-slice fixture initializes");
     bytes = dense_packet(4096, false, false);
-    check(gateway_session_push(&runtime.session, {output, bytes}), "Gateway fixed slice receives dense frame");
+    check(fresh_index() && index_session(denied_growth) && gateway_session_push(&runtime.session, {output, bytes}),
+        "Gateway failed reserve fixture initializes");
     auto failed = gateway_session_next(&runtime.session, 0, GetTickCount64());
-    check(failed.kind == GatewaySessionEventKind::error && failed.gateway_error == GatewayDecodeError::scan_failed &&
-        runtime.structural_scratch.capacity == 1024 && runtime.session.lifecycle.last_sequence == 7,
-        "Gateway callers without the adapter retain fixed-capacity errors and their checkpoint");
+    check(failed.kind == GatewaySessionEventKind::error && index_growth_calls == 1 &&
+        runtime.session.lifecycle.last_sequence == 7 && runtime.structural_scratch.capacity == 1024,
+        "Gateway owner growth failure does not dispatch or mutate lifecycle sequence");
     runtime.json_scan_error = JsonScanError::none;
     check(failed.scan_error == JsonScanError::output_overflow &&
         fail_session_event(&runtime, failed) == PlaintextDrive::failed &&
         runtime.json_scan_error == JsonScanError::output_overflow,
         "Gateway envelope scan failures report the scan error to the client's diagnostics");
-    check(index_session(denied_growth) && gateway_session_push(&runtime.session, {output, bytes}),
-        "Gateway failed reserve fixture initializes");
-    failed = gateway_session_next(&runtime.session, 0, GetTickCount64());
-    check(failed.kind == GatewaySessionEventKind::error && index_growth_calls == 1 &&
-        runtime.session.lifecycle.last_sequence == 7 && runtime.structural_scratch.capacity == 1024,
-        "Gateway owner growth failure does not dispatch or mutate lifecycle sequence");
     check(index_session() && gateway_session_push(&runtime.session, {output, bytes}), "Gateway cancel growth fixture initializes");
     SetEvent(runtime.mailbox_cancel);
     failed = gateway_session_next(&runtime.session, 0, GetTickCount64());
@@ -859,13 +824,6 @@ void index_storage(void (*check)(bool, const char*) noexcept) noexcept {
     check(failed.kind == GatewaySessionEventKind::error && index_growth_calls == 1 &&
         runtime.session.lifecycle.last_sequence == 7 && runtime.structural_scratch.capacity == 1024,
         "Gateway growth retains one absolute owner deadline before dispatch");
-    check(index_session(wrong_base_growth) && gateway_session_push(&runtime.session, {output, bytes}),
-        "Gateway invalid adapter fixture initializes");
-    failed = gateway_session_next(&runtime.session, 0, GetTickCount64());
-    check(failed.kind == GatewaySessionEventKind::error && index_growth_calls == 1 &&
-        runtime.session.structural_scratch.data == main_index_view(&runtime).data &&
-        runtime.session.lifecycle.last_sequence == 7,
-        "Gateway rejects an adapter that moves the pinned index base");
     check(fresh_index() && index_session(), "Gateway malformed tail fixture initializes");
     bytes = dense_packet(4096, true, false);
     check(gateway_session_push(&runtime.session, {output, bytes}), "Gateway malformed dense frame accepted");

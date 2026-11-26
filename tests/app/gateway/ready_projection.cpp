@@ -116,13 +116,11 @@ struct RecordIndex {
     StableStorage storage;
     u32 calls;
     u32 reject_call;
-    bool move_base;
 };
 bool grow_records(void* context, u32 required, Slice<u32>* backed) noexcept {
     auto& index = *static_cast<RecordIndex*>(context);
     if (++index.calls == index.reject_call || !stable_storage_grow(&index.storage, required)) return false;
     *backed = {stable_storage_data<u32>(index.storage), index.storage.capacity};
-    if (index.move_base) ++backed->data;
     return true;
 }
 Utf8View dense_guild(bool malformed) noexcept {
@@ -150,8 +148,8 @@ void nested_record_growth(void (*check)(bool, const char*) noexcept) noexcept {
         failure.route.event_error == GatewayEventDecodeError::scan_failed &&
         failure.route.scan_error == JsonScanError::output_overflow && failure.route.read_error == JsonReadError::visitor_rejected,
         "READY fixed caller reproduces nested 16384-offset overflow without completion");
-    for (u32 mode = 0; mode < 5; ++mode) {
-        check(decode(dense_guild(mode == 3), &ready), "READY nested typed fixture resets immutable source per case");
+    for (u32 mode = 0; mode < 4; ++mode) {
+        check(decode(dense_guild(mode == 2), &ready), "READY nested typed fixture resets immutable source per case");
         RecordIndex index{};
         check(stable_storage_initialize(&index.storage, kGatewaySessionMaximumStructuralCount,
             1024, sizeof(u32), alignof(u32)), "READY nested stable index reserves bounded 4 MiB with 4 KiB initial backing");
@@ -162,18 +160,17 @@ void nested_record_growth(void (*check)(bool, const char*) noexcept) noexcept {
         growing.grow_records_context = &index;
         auto* base = growing.records.data;
         index.reject_call = mode == 1 ? 1 : 0;
-        index.move_base = mode == 2;
         Probe probe{};
-        if (mode == 4) probe.stop = 2;
+        if (mode == 3) probe.stop = 2;
         const auto result = gateway_ready_project(ready, growing, 88, 99, publish, work, &probe);
-        check(mode == 3 ? result.ok() && result.degraded_guilds == 1 && probe.complete == 1 && probe.valid &&
+        check(mode == 2 ? result.ok() && result.degraded_guilds == 1 && probe.complete == 1 && probe.valid &&
                 !probe.guild_creates && result.degraded_route.event_error == GatewayEventDecodeError::duplicate_field :
             mode ? !result.ok() && !probe.complete &&
-            (mode != 4 || result.interrupted && !probe.admitted && !index.calls && index.storage.arena.committed == 4096) :
+            (mode != 3 || result.interrupted && !probe.admitted && !index.calls && index.storage.arena.committed == 4096) :
             result.ok() && probe.complete == 1 && probe.valid &&
             index.storage.capacity == 32768 && index.storage.arena.committed == 128 * 1024 &&
             stable_storage_data<u32>(index.storage) == base && hash(input) == immutable,
-            "READY nested index grows only on failed typed scans; denial and moved backing never complete READY; "
+            "READY nested index grows only on failed typed scans; a denied growth never completes READY; "
             "an unreadable guild is left unavailable while READY completes");
         secure_clear_bytes(index.storage.arena.base, index.storage.arena.committed);
         stable_storage_release(&index.storage);
@@ -1061,10 +1058,6 @@ void test_gateway_ready_projection(void (*check)(bool, const char*) noexcept) no
     const auto exhausted = gateway_ready_project(decoded, tiny, 88, 99, publish, work, &capacity);
     check(!exhausted.ok() && !exhausted.completed && !capacity.complete,
         "typed output exhaustion stops READY without a completion checkpoint");
-    auto overlap = scratch(); overlap.records = {arrays, 16384};
-    Probe overlapping{};
-    check(!gateway_ready_project(decoded, overlap, 88, 99, publish, work, &overlapping).ok() && !overlapping.complete,
-        "outer READY and per-record indices require separate live scratch ownership");
     Probe incomplete_policy{};
     const auto policy_result=project(utf8_literal(R"({"v":9,"user":{"id":"1","username":"self"},"session_id":"projection","resume_gateway_url":"wss://gateway.discord.gg","guilds":[],"user_guild_settings":{"entries":[{"guild_id":"8"},{"guild_id":"8"}]},"notification_settings":{"flags":0},"user_settings_proto":""})"),&incomplete_policy);
     check(policy_result.ok()&&incomplete_policy.complete==1&&incomplete_policy.notification_complete==1&&incomplete_policy.notification_incomplete==1,

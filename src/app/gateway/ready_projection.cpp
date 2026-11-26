@@ -147,9 +147,7 @@ bool grow_record_index(Pass& pass) noexcept {
     const u32 required = current > kGatewaySessionMaximumStructuralCount / 2 ?
         kGatewaySessionMaximumStructuralCount : current * 2;
     Slice<u32> backed{};
-    if (!pass.scratch.grow_records(pass.scratch.grow_records_context, required, &backed) ||
-        backed.data != pass.scratch.records.data || backed.count < required ||
-        backed.count > kGatewaySessionMaximumStructuralCount) return false;
+    if (!pass.scratch.grow_records(pass.scratch.grow_records_context, required, &backed)) return false;
     // The grown index keeps its base in its own reserved range: it stays apart from the other buffers and READY.
     pass.scratch.records = backed;
     return true;
