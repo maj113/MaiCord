@@ -18,6 +18,53 @@
 
 namespace maicord::app_detail {
 
+namespace {
+
+// Binds the command index to `channel_id`. True when the move to another server (or a DM) released the guild
+// index, and with it a command selected from that index.
+bool bind_channel(Commands& c, u64 channel_id) noexcept {
+    const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
+    const u64 guild = channel ? channel->guild_id : 0;
+    bool released = false;
+    if (c.channel != channel_id) {
+        advance_channel_index_epoch(c);
+        released = c.guild != guild || !guild;
+        if (released) {
+            c.loaded[0] = false;
+            if (c.selected.index == &c.index[0])
+                reset_value(&c.selected);
+            command_index_release(&c.index[0]);
+            c.attempts[0] = 0;
+        }
+        c.channel = channel_id;
+        c.guild = guild;
+        c.filter_app = 0;
+        c.revision = 0;
+    }
+    if (!c.loaded[0])
+        c.pending |= 1;
+    if (!c.loaded[1])
+        c.pending |= 2;
+    return released;
+}
+
+// Binds the command index to the active channel without disturbing a draft. A queued or sent command keeps the
+// channel; the released index leaves no picker rows behind.
+bool bind_context_channel() noexcept {
+    if (!g_app.account_ui || !ensure_commands())
+        return false;
+    auto& c = *commands;
+    const u64 channel_id = g_app.account_ui->active_channel_id;
+    if (!channel_id || (c.channel != channel_id && (c.queued || c.sending)) ||
+        (bind_channel(c, channel_id) && !project({})))
+        return false;
+    if (c.pending)
+        c.context_wanted = true;
+    return true;
+}
+
+} // namespace
+
 bool application_commands_sync(bool* handled) noexcept {
     *handled = false;
     const auto input = message_composer_text(g_app.message_composer);
@@ -44,27 +91,10 @@ bool application_commands_sync(bool* handled) noexcept {
         // The built-in's inline results are its autocomplete: dismissed with it.
         return builtin_command_results(nullptr, {}, {});
     }
-    const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state,
-                                                           g_app.message_composer.channel_id);
-    const u64 guild = channel ? channel->guild_id : 0;
-    if (c.channel != g_app.message_composer.channel_id) {
-        advance_channel_index_epoch(c);
-        if (c.guild != guild || !guild) {
-            c.loaded[0] = false;
-            c.pending |= 1;
-            command_index_release(&c.index[0]);
-            c.attempts[0] = 0;
-        }
-        c.channel = g_app.message_composer.channel_id;
-        c.guild = guild;
+    // The draft of another channel has no selected command.
+    if (c.channel != g_app.message_composer.channel_id)
         reset_value(&c.selected);
-        c.filter_app = 0;
-        c.revision = 0;
-    }
-    if (!c.loaded[0])
-        c.pending |= 1;
-    if (!c.loaded[1])
-        c.pending |= 2;
+    bind_channel(c, g_app.message_composer.channel_id);
     if (c.selected.command) {
         const auto name = c.selected.command->name;
         if (input.bytes < name.bytes + 1 || !utf8_equal({input.data + 1, name.bytes}, name) ||
@@ -985,47 +1015,6 @@ u64 application_commands_next_wake() noexcept {
         return wake;
     return earliest_deadline(wake, c.retry_at ? c.retry_at : 1);
 }
-
-namespace {
-
-// Binds the command index to the active channel without disturbing a draft.
-bool bind_context_channel() noexcept {
-    if (!g_app.account_ui || !ensure_commands())
-        return false;
-    auto& c = *commands;
-    const u64 channel_id = g_app.account_ui->active_channel_id;
-    if (!channel_id)
-        return false;
-    const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
-    const u64 guild = channel ? channel->guild_id : 0;
-    if (c.channel != channel_id) {
-        if (c.queued || c.sending)
-            return false;
-        advance_channel_index_epoch(c);
-        if (c.guild != guild || !guild) {
-            c.loaded[0] = false;
-            if (c.selected.index == &c.index[0])
-                reset_value(&c.selected);
-            command_index_release(&c.index[0]);
-            c.attempts[0] = 0;
-            if (!project({}))
-                return false;
-        }
-        c.channel = channel_id;
-        c.guild = guild;
-        c.filter_app = 0;
-        c.revision = 0;
-    }
-    if (!c.loaded[0])
-        c.pending |= 1;
-    if (!c.loaded[1])
-        c.pending |= 2;
-    if (c.pending)
-        c.context_wanted = true;
-    return true;
-}
-
-} // namespace
 
 u32 application_commands_context(u8 type, Slice<ApplicationContextCommand> output, bool* loading) noexcept {
     *loading = false;
