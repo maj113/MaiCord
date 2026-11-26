@@ -89,8 +89,8 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
         visited = &ready_document;
     }
     // The zero-copy READY packet stays in the current session message
-    // backing while both passes run. No push/next/compaction occurs
-    // until all typed routes validate and the commit has finished.
+    // backing while the projection runs. No push/next/compaction occurs
+    // until it has finished.
     const auto projection = gateway_ready_project(
         event.ready,
         {arrays,
@@ -100,7 +100,6 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
          grow_ready_record_index,
          runtime,
          {acquire_large_record, runtime},
-         runtime->ready_staging.base ? &runtime->ready_staging : nullptr,
          visited},
         captured_state.sequence, now_ms, publish_ready_projection, ready_projection_work, &binding);
     settle_large_record(runtime);
@@ -996,7 +995,6 @@ GatewayClientResult start_client(GatewayClient* client, SecureBuffer* credential
                                    sizeof(u32), alignof(u32)) ||
         !stable_storage_initialize(&runtime->ready_arrays, kStructuralCount, kInitialStructuralCount,
                                    sizeof(u32), alignof(u32)) ||
-        !reserved_bytes_initialize(&runtime->ready_staging, kReadyStagingBytes) ||
         !reserved_bytes_initialize(&runtime->compressed_spill, kGatewaySessionMaximumDecodedMessageBytes) ||
         !stable_storage_initialize(&runtime->zstd_storage, kZstdStorageBytes, kZstdInitialStorageBytes,
                                    sizeof(u8), alignof(u8))) {

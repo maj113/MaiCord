@@ -17,9 +17,8 @@ u32 arrays[32768], records[16384];
 char payload[128 * 1024], header[4096];
 u8 source[128 * 1024];
 struct Probe {
-    GatewayReadyProjectionPhase phase;
-    u32 preflight_checks, publication_checks, admitted, users, batches, complete;
-    u32 stop_preflight, stop_publication, fail_admission = ~u32{0};
+    u32 checks, admitted, users, batches, complete;
+    u32 stop, fail_admission = ~u32{0};
     bool valid = true;
     u32 notification_complete, notification_incomplete;
     GatewayClientDispatchKind order[32];
@@ -29,24 +28,15 @@ struct Probe {
     GatewayClientUserMutation self_content;
     GatewayClientStateMutation huge;
     u64 digest = 14695981039346656037ull;
-    // Set by the staged tests: payloads published from the staging pages.
-    const ReservedBytes* staging;
-    u32 staged_payloads;
 };
-bool work(void* opaque, GatewayReadyProjectionPhase phase) noexcept {
-    auto& probe = *static_cast<Probe*>(opaque); probe.phase = phase;
-    auto& count = phase == GatewayReadyProjectionPhase::preflight ? probe.preflight_checks : probe.publication_checks;
-    const u32 stop = phase == GatewayReadyProjectionPhase::preflight ? probe.stop_preflight : probe.stop_publication;
-    ++count; return !stop || count < stop;
+bool work(void* opaque) noexcept {
+    auto& probe = *static_cast<Probe*>(opaque);
+    ++probe.checks; return !probe.stop || probe.checks < probe.stop;
 }
 bool publish(void* opaque, const GatewayClientEvent& event, ConstSlice<u8> bytes) noexcept {
     auto& probe = *static_cast<Probe*>(opaque);
-    probe.valid = probe.valid && probe.phase == GatewayReadyProjectionPhase::publication &&
-        event.sequence == 88 && event.has_sequence && event.timestamp_ms == 99 &&
+    probe.valid = probe.valid && event.sequence == 88 && event.has_sequence && event.timestamp_ms == 99 &&
         event.dispatch_payload_bytes == bytes.count;
-    if (probe.staging && bytes.count && bytes.data >= probe.staging->base &&
-        bytes.data < probe.staging->base + probe.staging->reserved)
-        ++probe.staged_payloads;
     if (probe.admitted == probe.fail_admission) return false;
     probe.digest = (probe.digest ^ static_cast<u8>(event.dispatch_kind) ^ (u64{event.state.record_count} << 8)) *
                    1099511628211ull;
@@ -156,10 +146,10 @@ void nested_record_growth(void (*check)(bool, const char*) noexcept) noexcept {
     const auto immutable = hash(input);
     Probe fixed{};
     const auto failure = gateway_ready_project(ready, scratch(), 88, 99, publish, work, &fixed);
-    check(!failure.ok() && !fixed.admitted && failure.failure_stage == GatewayClientFailureStage::ready_route &&
+    check(!failure.ok() && !fixed.complete && failure.failure_stage == GatewayClientFailureStage::ready_route &&
         failure.route.event_error == GatewayEventDecodeError::scan_failed &&
         failure.route.scan_error == JsonScanError::output_overflow && failure.route.read_error == JsonReadError::visitor_rejected,
-        "READY fixed caller reproduces nested 16384-offset overflow before publication");
+        "READY fixed caller reproduces nested 16384-offset overflow without completion");
     for (u32 mode = 0; mode < 5; ++mode) {
         check(decode(dense_guild(mode == 3), &ready), "READY nested typed fixture resets immutable source per case");
         RecordIndex index{};
@@ -174,16 +164,16 @@ void nested_record_growth(void (*check)(bool, const char*) noexcept) noexcept {
         index.reject_call = mode == 1 ? 1 : 0;
         index.move_base = mode == 2;
         Probe probe{};
-        if (mode == 4) probe.stop_preflight = 2;
+        if (mode == 4) probe.stop = 2;
         const auto result = gateway_ready_project(ready, growing, 88, 99, publish, work, &probe);
         check(mode == 3 ? result.ok() && result.degraded_guilds == 1 && probe.complete == 1 && probe.valid &&
                 !probe.guild_creates && result.degraded_route.event_error == GatewayEventDecodeError::duplicate_field :
-            mode ? !result.ok() && !probe.admitted && !probe.complete &&
-            (mode != 4 || result.interrupted && !index.calls && index.storage.arena.committed == 4096) :
+            mode ? !result.ok() && !probe.complete &&
+            (mode != 4 || result.interrupted && !probe.admitted && !index.calls && index.storage.arena.committed == 4096) :
             result.ok() && probe.complete == 1 && probe.valid &&
             index.storage.capacity == 32768 && index.storage.arena.committed == 128 * 1024 &&
             stable_storage_data<u32>(index.storage) == base && hash(input) == immutable,
-            "READY nested index grows only on failed typed scans; denial and moved backing publish no prefix; "
+            "READY nested index grows only on failed typed scans; denial and moved backing never complete READY; "
             "an unreadable guild is left unavailable while READY completes");
         secure_clear_bytes(index.storage.arena.base, index.storage.arena.committed);
         stable_storage_release(&index.storage);
@@ -986,11 +976,10 @@ void test_gateway_ready_projection(void (*check)(bool, const char*) noexcept) no
     const u64 immutable = hash(input);
     Probe valid{};
     const auto success = project(input, &valid);
-    check(success.ok() && success.phase == GatewayReadyProjectionPhase::publication && valid.valid &&
-        valid.preflight_checks && valid.publication_checks && valid.users == 130 && valid.batches == 4 &&
+    check(success.ok() && valid.valid && valid.checks >= valid.admitted && valid.users == 130 && valid.batches == 4 &&
         valid.batch_counts[0] == 1 && valid.batch_counts[1] == 64 && valid.batch_counts[2] == 64 &&
         valid.batch_counts[3] == 1 && valid.complete == 1 && hash(input) == immutable,
-        "READY preflight is callback-free and immutable before valid users publish in existing 64-record batches");
+        "READY is immutable and valid users publish in existing 64-record batches, each behind the guard");
     // An empty user_settings_proto still publishes: the official client loads
     // every setting at its default.
     check(valid.admitted == 15 && valid.order[5] == GatewayClientDispatchKind::notification_snapshot_begin &&
@@ -1003,32 +992,6 @@ void test_gateway_ready_projection(void (*check)(bool, const char*) noexcept) no
         valid.order[13] == GatewayClientDispatchKind::relationship_snapshot_complete &&
         valid.order[14] == GatewayClientDispatchKind::ready_state_complete &&valid.notification_complete==1&&!valid.notification_incomplete,
         "READY projection keeps header users guilds reads relationships and completion order");
-
-    // Publication replayed from the preflight's staged records matches
-    // routing READY again: the same descriptors, bytes, order and guards.
-    ReservedBytes staging{};
-    check(reserved_bytes_initialize(&staging, 1024 * 1024), "READY staging reservation");
-    GatewayReady staged_ready{};
-    check(decode(input, &staged_ready), "READY staged fixture decodes");
-    auto staged_scratch = scratch();
-    staged_scratch.staging = &staging;
-    Probe staged{};
-    staged.staging = &staging;
-    const auto replayed = gateway_ready_project(staged_ready, staged_scratch, 88, 99, publish, work, &staged);
-    bool same_order = staged.admitted == valid.admitted;
-    for (u32 i = 0; i < 32 && i < valid.admitted && same_order; ++i) same_order = staged.order[i] == valid.order[i];
-    check(replayed.ok() && staged.valid && same_order && staged.digest == valid.digest && staged.users == valid.users &&
-        staged.batches == valid.batches && staged.complete == 1 && staged.publication_checks >= staged.admitted &&
-        staged.preflight_checks == valid.preflight_checks && staged.staged_payloads && !staging.committed &&
-        hash(input) == immutable,
-        "READY publication replays staged preflight records byte-for-byte and decommits the staging pages");
-    Probe staged_stop{}; staged_stop.stop_publication = 6;
-    const auto staged_partial = gateway_ready_project(staged_ready, staged_scratch, 88, 99, publish, work, &staged_stop);
-    check(staged_partial.interrupted && staged_partial.publication_started && !staged_partial.completed &&
-        staged_stop.admitted == 5 && !staged_stop.complete &&
-        staged_partial.failure_stage == GatewayClientFailureStage::ready_publish && !staging.committed,
-        "staged READY publication stops at its guard with the admitted prefix and releases staging");
-    reserved_bytes_release(&staging);
 
     // A READY the client cannot fully type still opens the session: the rows it cannot hold are left out, so a
     // new field shape, channel or relationship type never sends it into the re-identify loop.
@@ -1074,28 +1037,21 @@ void test_gateway_ready_projection(void (*check)(bool, const char*) noexcept) no
         !published(reads, GatewayClientDispatchKind::read_state_snapshot),
         "read states READY cannot type are left to the live events; READY completes");
 
-    Probe cancel{}; cancel.stop_preflight = 10;
-    const auto cancelled = project(fixture(129), &cancel);
-    check(cancelled.interrupted && !cancelled.completed &&
-        cancelled.phase == GatewayReadyProjectionPhase::preflight && !cancel.admitted,
-        "preflight cancellation or expired deadline stops between records without owner publication");
-    Probe before_begin{}; before_begin.stop_publication = 1;
+    Probe before_begin{}; before_begin.stop = 1;
     const auto before = project(fixture(1), &before_begin);
-    check(before.interrupted && !before.completed && !before.publication_started &&
-        before.phase == GatewayReadyProjectionPhase::publication &&
-        !before_begin.admitted && before.failure_stage == GatewayClientFailureStage::ready_publish,
-        "guard can reject publication after successful preflight before first READY event");
+    check(before.interrupted && !before.completed && !before.publication_started && !before_begin.admitted,
+        "cancellation or an expired deadline before the first READY event publishes nothing");
     Probe admission{}; admission.fail_admission = 3;
     const auto interrupted = project(fixture(129), &admission);
     check(interrupted.interrupted && interrupted.publication_started && !interrupted.completed &&
         admission.admitted == 3 && !admission.complete &&
-        interrupted.phase == GatewayReadyProjectionPhase::publication &&
         interrupted.failure_stage == GatewayClientFailureStage::ready_publish,
         "post-begin callback failure reports incomplete admitted prefix without a completion checkpoint");
-    Probe during{}; during.stop_publication = 12;
+    Probe during{}; during.stop = 12;
     const auto partial = project(fixture(129), &during);
-    check(partial.interrupted && !partial.completed && during.admitted && !during.complete,
-        "publication cancellation retains its admitted prefix and cannot claim transaction rollback");
+    check(partial.interrupted && partial.publication_started && !partial.completed && during.admitted &&
+        !during.complete && partial.failure_stage == GatewayClientFailureStage::ready_publish,
+        "cancellation between records retains the published prefix and cannot claim transaction rollback");
 
     GatewayReady decoded{};
     const auto small = fixture(1);
@@ -1103,11 +1059,11 @@ void test_gateway_ready_projection(void (*check)(bool, const char*) noexcept) no
     Probe capacity{};
     auto tiny = scratch(); tiny.payload.count = 1;
     const auto exhausted = gateway_ready_project(decoded, tiny, 88, 99, publish, work, &capacity);
-    check(!exhausted.ok() && !capacity.admitted && exhausted.phase == GatewayReadyProjectionPhase::preflight,
-        "current typed output exhaustion is discovered before destructive READY publication");
+    check(!exhausted.ok() && !exhausted.completed && !capacity.complete,
+        "typed output exhaustion stops READY without a completion checkpoint");
     auto overlap = scratch(); overlap.records = {arrays, 16384};
     Probe overlapping{};
-    check(!gateway_ready_project(decoded, overlap, 88, 99, publish, work, &overlapping).ok() && !overlapping.admitted,
+    check(!gateway_ready_project(decoded, overlap, 88, 99, publish, work, &overlapping).ok() && !overlapping.complete,
         "outer READY and per-record indices require separate live scratch ownership");
     Probe incomplete_policy{};
     const auto policy_result=project(utf8_literal(R"({"v":9,"user":{"id":"1","username":"self"},"session_id":"projection","resume_gateway_url":"wss://gateway.discord.gg","guilds":[],"user_guild_settings":{"entries":[{"guild_id":"8"},{"guild_id":"8"}]},"notification_settings":{"flags":0},"user_settings_proto":""})"),&incomplete_policy);

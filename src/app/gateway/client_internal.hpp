@@ -53,9 +53,6 @@ inline constexpr u32 kInitialDecodedMessageBytes = 4096;
 inline constexpr u32 kPlainOutputBytes = 64 * 1024;
 inline constexpr u32 kRecordOutputBytes = 20 * 1024;
 inline constexpr u64 kPhaseTimeoutMs = 15'000;
-// Typed READY records are far smaller than the decoded READY; a larger
-// projection routes twice instead of staging.
-inline constexpr u32 kReadyStagingBytes = 16u * 1024u * 1024u;
 // zstd-stream storage: the window plus one message's ETF, growing for a
 // large READY and trimmed back afterwards.
 inline constexpr u32 kZstdInitialStorageBytes = 384u * 1024u;
@@ -113,9 +110,6 @@ struct GatewayClientRuntime {
     // copied the payload out, the consumer owns it and decommits it.
     ReservedBytes large_record;
     volatile LONG large_record_lease;
-    // READY preflight records, replayed by publication (address space only
-    // outside gateway_ready_project).
-    ReservedBytes ready_staging;
     // Compressed payloads beyond handshake_output's first half (a large READY);
     // committed only while such a payload is received and inflated.
     ReservedBytes compressed_spill;
@@ -436,7 +430,7 @@ struct ReadyProjectionBinding {
     bool cancelled;
 };
 
-bool ready_projection_work(void* opaque, GatewayReadyProjectionPhase) noexcept;
+bool ready_projection_work(void* opaque) noexcept;
 bool publish_ready_projection(void* opaque, const GatewayClientEvent& event,
                               ConstSlice<u8> payload) noexcept;
 u32 next_worker_wait(const GatewayClient* client, const GatewayClientRuntime* runtime,

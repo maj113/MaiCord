@@ -137,7 +137,6 @@ void release_runtime_allocation(GatewayClient* client) noexcept {
     const u32 bytes = runtime->allocation_bytes;
     release_wiped_storage(&runtime->structural_scratch);
     reserved_bytes_release(&runtime->large_record);
-    reserved_bytes_release(&runtime->ready_staging);
     reserved_bytes_release(&runtime->compressed_spill);
     release_wiped_storage(&runtime->decoded_message);
     release_wiped_storage(&runtime->zstd_storage);
@@ -806,7 +805,7 @@ void apply_go_live(GatewayClient* client, GatewayClientRuntime* runtime, u64 now
         publish_voice_snapshot(client, runtime);
 }
 
-bool ready_projection_work(void* opaque, GatewayReadyProjectionPhase) noexcept {
+bool ready_projection_work(void* opaque) noexcept {
     auto& binding = *static_cast<ReadyProjectionBinding*>(opaque);
     const auto& runtime = *binding.runtime;
     const u64 now = clock_monotonic_milliseconds();
@@ -822,8 +821,7 @@ bool publish_ready_projection(void* opaque, const GatewayClientEvent& event,
                               ConstSlice<u8> payload) noexcept {
     auto& binding = *static_cast<ReadyProjectionBinding*>(opaque);
     if (event.kind == GatewayClientEventKind::ready) {
-        // Invoked only by the commit pass after every supported READY
-        // child has passed its typed route. Preflight cannot change state.
+        // The first record of READY: the projection publishes the rest as it routes it.
         InterlockedExchange(&binding.client->required_action, static_cast<LONG>(binding.required_action));
         binding.runtime->self_user_id = event.state.id;
         reset_value(&binding.runtime->reaction_batch);

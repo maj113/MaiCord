@@ -96,8 +96,6 @@ struct Pass {
     GatewayReadyProjectionResult result;
     RecordKind kind;
     u32 user_bytes, user_count;
-    bool staging;
-    u32 staged_bytes, staged_records;
     MemberArrayCursor members;
     bool merged_invalid;
     // The document that the current array is visited through (null: the array's own scan), and the array's
@@ -107,46 +105,20 @@ struct Pass {
     // *document, or the array's own scan: users are read through it.
     JsonIndexedDocument index;
 };
-// A staged record: descriptor, payload size, then the payload, 8-byte aligned.
-struct StagedRecord {
-    GatewayClientEvent event;
-    u32 payload_bytes;
-    u32 reserved;
-};
-constexpr u32 staged_size(u32 payload_bytes) noexcept {
-    return (static_cast<u32>(sizeof(StagedRecord)) + payload_bytes + 7u) & ~7u;
-}
-void stage(Pass& pass, const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
-    ReservedBytes* staging = pass.scratch.staging;
-    const u32 bytes = staged_size(payload.count);
-    if (payload.count > kGatewayClientDispatchPayloadCapacity || bytes > staging->reserved - pass.staged_bytes ||
-        !reserved_bytes_commit(staging, pass.staged_bytes + bytes)) {
-        pass.staging = false;
-        return;
-    }
-    auto* record = reinterpret_cast<StagedRecord*>(staging->base + pass.staged_bytes);
-    record->event = event;
-    record->payload_bytes = payload.count;
-    copy_bytes(record + 1, payload.data, payload.count);
-    pass.staged_bytes += bytes;
-    ++pass.staged_records;
-}
 bool allowed(Pass& pass) noexcept {
-    if (!pass.work || pass.work(pass.context, pass.result.phase)) return true;
+    if (!pass.work || pass.work(pass.context)) return true;
     pass.result.interrupted = true;
     return false;
 }
+// Each record is published as it is routed. A record that the mailbox refuses stops READY with the published prefix.
 bool emit(Pass& pass, const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
     if (!allowed(pass)) return false;
-    if (pass.result.phase == GatewayReadyProjectionPhase::preflight) {
-        if (pass.staging) stage(pass, event, payload);
-        return true;
-    }
     if (pass.publish(pass.context, event, payload)) {
         pass.result.publication_started = true;
         return true;
     }
     pass.result.interrupted = true;
+    pass.result.failure_stage = GatewayClientFailureStage::ready_publish;
     return false;
 }
 GatewayClientEvent descriptor(const Pass& pass, GatewayClientDispatchKind kind) noexcept {
@@ -362,54 +334,18 @@ bool run(Pass& pass) noexcept {
     pass.result.completed = true; pass.result.failure_stage = GatewayClientFailureStage::none;
     return true;
 }
-// Publication from the preflight's records: the same descriptors and bytes in
-// the same order, with the same guard before each one.
-void replay(Pass& pass) noexcept {
-    pass.result.failure_stage = GatewayClientFailureStage::ready_route;
-    const u8* cursor = pass.scratch.staging->base;
-    for (u32 index = 0; index < pass.staged_records; ++index) {
-        const auto* record = reinterpret_cast<const StagedRecord*>(cursor);
-        if (!emit(pass, record->event, {reinterpret_cast<const u8*>(record + 1), record->payload_bytes})) return;
-        cursor += staged_size(record->payload_bytes);
-    }
-    pass.result.completed = true;
-    pass.result.failure_stage = GatewayClientFailureStage::none;
-}
-// The one caller (client_session.cpp) passes a READY that gateway_decode_ready accepted and its own distinct,
-// nonempty session buffers, apart from the READY packet. A staging area must be empty.
-bool valid(GatewayReadyProjectionScratch scratch) noexcept {
-    return !scratch.staging || (scratch.staging->base && !scratch.staging->committed);
-}
 } // namespace
+// One pass: READY is routed and published record by record. A guild or private channel that its typed route refuses
+// is degraded, not fatal. Another failure stops READY with the published prefix (publication_started).
 GatewayReadyProjectionResult gateway_ready_project(const GatewayReady& ready,
     GatewayReadyProjectionScratch scratch, u64 sequence, u64 now_ms,
     GatewayReadyPublish publish, GatewayReadyContinue work, void* context) noexcept {
     Pass pass{};
     pass.ready = &ready; pass.scratch = scratch; pass.publish = publish; pass.work = work;
     pass.context = context; pass.sequence = sequence; pass.now_ms = now_ms;
-    if (!valid(scratch)) {
-        pass.result.route.error = GatewayClientDispatchRouteError::invalid_input;
-        return pass.result;
-    }
-    pass.staging = scratch.staging != nullptr;
-    const bool preflight = run(pass);
-    const bool staged = preflight && pass.staging;
-    if (preflight) {
-        const auto degraded_route = pass.result.degraded_route;
-        const u32 degraded_guilds = pass.result.degraded_guilds;
-        reset_value(&pass.result);
-        pass.result.phase = GatewayReadyProjectionPhase::publication;
-        if (staged) {
-            pass.result.degraded_route = degraded_route;
-            pass.result.degraded_guilds = degraded_guilds;
-            replay(pass);
-        } else {
-            run(pass);
-        }
-        if (pass.result.interrupted)
-            pass.result.failure_stage = GatewayClientFailureStage::ready_publish;
-    }
-    if (scratch.staging) reserved_bytes_decommit(scratch.staging);
+    run(pass);
+    if (pass.result.interrupted && pass.result.publication_started)
+        pass.result.failure_stage = GatewayClientFailureStage::ready_publish;
     return pass.result;
 }
 

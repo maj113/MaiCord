@@ -200,16 +200,14 @@ bool projection_packet(bool malformed) noexcept {
 void worker_projection(void (*check)(bool, const char*) noexcept) noexcept {
     ReadyProjectionBinding binding{&client, &runtime, AccountRequirement::none};
     runtime.mailbox_deadline_ms = GetTickCount64();
-    check(!ready_projection_work(&binding, GatewayReadyProjectionPhase::preflight) &&
-        !ready_projection_work(&binding, GatewayReadyProjectionPhase::publication),
-        "shipping READY guard applies the same absolute deadline to preflight and publication");
+    check(!ready_projection_work(&binding), "shipping READY guard applies the absolute deadline to every record");
     check(projection_packet(true), "READY malformed-tail worker fixture initializes");
     const u64 before_failure = GetTickCount64();
     const auto failed = process_session(&client, &runtime, before_failure);
     GatewayClientEvent event{};
     bool reported = false, scheduled = false, prefix = false;
     u32 report_delay = ~0u, scheduled_delay = 0;
-    for (u32 i = 0; i < 16 && spsc_mailbox_pop(&runtime.events, &event, {output, sizeof(output)}).ok(); ++i) {
+    for (u32 i = 0; i < 64 && spsc_mailbox_pop(&runtime.events, &event, {output, sizeof(output)}).ok(); ++i) {
         const bool report = event.kind == GatewayClientEventKind::reconnecting &&
                             event.error == GatewayClientError::session &&
                             event.failure_stage == GatewayClientFailureStage::ready_route;
@@ -223,14 +221,14 @@ void worker_projection(void (*check)(bool, const char*) noexcept) noexcept {
         prefix = prefix || event.kind == GatewayClientEventKind::ready ||
                  event.kind == GatewayClientEventKind::dispatch;
     }
-    // A READY that cannot be projected is never a logout: no READY prefix is
-    // published, the categorical reason is reported, and a fresh IDENTIFY is
-    // scheduled after the READY-failure floor instead of ending the worker.
-    check(failed == PlaintextDrive::reconnecting && reported && scheduled && !prefix &&
-        runtime.self_user_id == 77 && !runtime.resume.valid &&
+    // A READY that cannot be projected is never a logout: the records before the failure are published, the
+    // categorical reason is reported, and a fresh IDENTIFY is scheduled after the READY-failure floor instead of
+    // ending the worker.
+    check(failed == PlaintextDrive::reconnecting && reported && scheduled && prefix &&
+        runtime.self_user_id == 1 && !runtime.resume.valid &&
         runtime.reconnecting && runtime.ready_failures == 1 &&
         runtime.reconnect_deadline_ms >= before_failure + gateway_ready_failure_delay(1),
-        "shipping READY worker reports an unprojectable READY and re-identifies later without publishing a prefix");
+        "shipping READY worker reports an unprojectable READY and re-identifies later after its published prefix");
     runtime.reconnecting = false;
     // The connection indicator counts down the scheduled wait; the report before it carries none.
     check(report_delay == 0 && scheduled_delay >= gateway_ready_failure_delay(1) &&
@@ -247,7 +245,7 @@ void worker_projection(void (*check)(bool, const char*) noexcept) noexcept {
     check(cancelled == PlaintextDrive::failed && cancelled_empty.error == SpscMailboxError::empty &&
         runtime.self_user_id == 77 && runtime.voice_snapshot.user_id == 77 &&
         bytes_equal(&cancelled_checkpoint, &runtime.resume, sizeof(cancelled_checkpoint)),
-        "shipping READY cancellation during preflight leaves old producer checkpoint and owners untouched");
+        "shipping READY cancellation before the first record leaves old producer checkpoint and owners untouched");
     ResetEvent(runtime.mailbox_cancel);
     check(projection_packet(false), "READY accepted worker fixture initializes");
     const auto accepted = process_session(&client, &runtime, GetTickCount64());
