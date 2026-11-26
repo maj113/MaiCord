@@ -46,13 +46,6 @@ bool constant_time_equal(ConstSlice<u8> first, ConstSlice<u8> second) noexcept {
     return difference == 0;
 }
 
-bool valid_user_payload(ConstSlice<u8> payload) noexcept {
-    RemoteAuthUserPreview preview{};
-    return remote_auth_parse_user_preview(
-               Utf8View{reinterpret_cast<const char*>(payload.data), payload.count}, &preview)
-        .ok();
-}
-
 RemoteAuthHandshakeResult crypto_failure(
     RemoteAuthHandshake* handshake, RemoteAuthCryptoError error,
     RemoteAuthHandshakeStage stage = RemoteAuthHandshakeStage::none) noexcept {
@@ -259,19 +252,20 @@ RemoteAuthHandshakeResult remote_auth_handshake_handle(RemoteAuthHandshake* hand
             secure_clear_bytes(plaintext, sizeof(plaintext));
             return crypto_failure(handshake, decrypted.error);
         }
-        if (!valid_user_payload(ConstSlice<u8>{plaintext, decrypted.bytes})) {
-            secure_clear_bytes(plaintext, sizeof(plaintext));
-            return fail(handshake, RemoteAuthHandshakeError::invalid_user_payload);
-        }
-        if (!copy_bytes(data.data, data.count, plaintext, decrypted.bytes)) {
-            secure_clear_bytes(plaintext, sizeof(plaintext));
-            return fail(handshake, RemoteAuthHandshakeError::output_too_small, decrypted.bytes);
-        }
+        RemoteAuthUserPreview user{};
+        const bool parsed = remote_auth_parse_user_preview(
+            Utf8View{reinterpret_cast<const char*>(plaintext), decrypted.bytes}, &user);
+        const bool copied = parsed && copy_bytes(data.data, data.count, user.username.data, user.username.bytes);
         secure_clear_bytes(plaintext, sizeof(plaintext));
+        if (!copied) {
+            return parsed ? fail(handshake, RemoteAuthHandshakeError::output_too_small, user.username.bytes)
+                          : fail(handshake, RemoteAuthHandshakeError::invalid_user_payload);
+        }
         event->kind = RemoteAuthHandshakeEventKind::user_pending;
-        event->data_bytes = decrypted.bytes;
+        event->data_bytes = user.username.bytes;
+        event->user_id = user.user_id;
         event->next_wake_at_ms = remote_auth_handshake_next_wake(*handshake);
-        return result(RemoteAuthHandshakeError::none, decrypted.bytes);
+        return result(RemoteAuthHandshakeError::none, user.username.bytes);
     }
 
     if (packet.kind == RemoteAuthPacketKind::pending_login) {

@@ -34,7 +34,7 @@ bool prepare_runtime(RemoteAuthClient* client) noexcept {
 bool prepare_remote(RemoteAuthClient* client, HANDLE* release) noexcept {
     *release = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!prepare_runtime(client) || !*release) return false;
-    store_user(client, utf8_literal("42:0:0:synthetic"));
+    store_user(client, 42, utf8_literal("synthetic"));
     held = {client, *release};
     client->thread = reinterpret_cast<Thread*>(CreateThread(nullptr, 0, held_authenticated_worker, &held, 0, nullptr));
     return client->thread && WaitForSingleObject(client->ready_event, 3000) == WAIT_OBJECT_0;

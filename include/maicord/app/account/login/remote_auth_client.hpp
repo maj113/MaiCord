@@ -140,6 +140,8 @@ struct RemoteAuthClient {
     volatile LONG stop_requested;
     volatile LONG token_taken;
     volatile LONG64 next_wake_at_ms;
+    // The user of the mobile preview, set before its mobile_pending event: the ID and the username.
+    volatile LONG64 user_id;
     char qr_url[kRemoteAuthQrUrlBytes];
     char user[kRemoteAuthMaximumUserPayloadBytes];
     u32 qr_url_bytes;

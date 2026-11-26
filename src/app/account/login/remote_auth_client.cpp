@@ -334,11 +334,12 @@ void store_qr(RemoteAuthClient* client, Utf8View fingerprint) noexcept {
     SecureZeroMemory(qr, sizeof(qr));
 }
 
-void store_user(RemoteAuthClient* client, Utf8View user) noexcept {
+void store_user(RemoteAuthClient* client, u64 user_id, Utf8View username) noexcept {
     AcquireSRWLockExclusive(client->snapshot_lock.native());
     SecureZeroMemory(client->user, sizeof(client->user));
-    copy_bytes(client->user, user.data, user.bytes);
-    client->user_bytes = user.bytes;
+    copy_bytes(client->user, username.data, username.bytes);
+    client->user_bytes = username.bytes;
+    InterlockedExchange64(&client->user_id, static_cast<LONG64>(user_id));
     ReleaseSRWLockExclusive(client->snapshot_lock.native());
 }
 
@@ -451,7 +452,7 @@ bool handle_message(RemoteAuthClient* client, RemoteAuthClientRuntime* runtime, 
         publish_phase(client, RemoteAuthClientPhase::qr_ready);
         publish_event(client, runtime, RemoteAuthClientEventKind::qr_ready);
     } else if (event.kind == RemoteAuthHandshakeEventKind::user_pending) {
-        store_user(client, Utf8View{data, event.data_bytes});
+        store_user(client, event.user_id, Utf8View{data, event.data_bytes});
         publish_phase(client, RemoteAuthClientPhase::mobile_pending);
         publish_event(client, runtime, RemoteAuthClientEventKind::mobile_pending);
     } else if (event.kind == RemoteAuthHandshakeEventKind::ticket_ready) {

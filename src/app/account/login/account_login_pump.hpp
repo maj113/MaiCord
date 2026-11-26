@@ -1,5 +1,6 @@
 #pragma once
 
+#include "maicord/core/interlocked.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/app/net/signed_out_session.hpp"
@@ -10,26 +11,6 @@
 // Only translation units that drive the owner include this; those that read its status do not.
 namespace maicord {
 namespace {
-
-bool load_remote_user_id(AccountLoginRuntime* runtime) noexcept {
-    char payload[kRemoteAuthMaximumUserPayloadBytes];
-    u32 payload_bytes = 0;
-    const bool copied = remote_auth_client_copy_user(
-        runtime->remote_auth, Slice<char>{payload, static_cast<u32>(sizeof(payload))}, &payload_bytes);
-    RemoteAuthUserPreview preview{};
-    const RemoteAuthUserPreviewResult parsed =
-        copied ? remote_auth_parse_user_preview(Utf8View{payload, payload_bytes}, &preview)
-               : RemoteAuthUserPreviewResult{0, RemoteAuthUserPreviewError::invalid_input};
-    secure_clear_bytes(payload, sizeof(payload));
-    if (!parsed.ok() || preview.user_id == 0) {
-        runtime->error = AccountLoginError::remote_auth;
-        runtime->remote_status.native_error = ERROR_INVALID_DATA;
-        runtime->remote_status.handshake_error = RemoteAuthHandshakeError::invalid_user_payload;
-        return false;
-    }
-    runtime->user_id = preview.user_id;
-    return true;
-}
 
 bool profile_failure(AccountLoginRuntime* runtime, u32 native_error) noexcept {
     runtime->error = AccountLoginError::profile;
@@ -57,7 +38,13 @@ bool commit_login_profile(AccountLoginRuntime* runtime) noexcept {
 }
 
 bool stage_remote_profile(AccountLoginRuntime* runtime) noexcept {
-    if (runtime->user_id == 0 && !load_remote_user_id(runtime)) {
+    // The worker publishes the ID with the mobile preview; a login without that preview has none.
+    if (runtime->user_id == 0)
+        runtime->user_id = static_cast<u64>(read_acquire(&runtime->remote_auth.user_id));
+    if (runtime->user_id == 0) {
+        runtime->error = AccountLoginError::remote_auth;
+        runtime->remote_status.native_error = ERROR_INVALID_DATA;
+        runtime->remote_status.handshake_error = RemoteAuthHandshakeError::invalid_user_payload;
         return false;
     }
     AccountProfile profile{};
@@ -114,11 +101,6 @@ AccountLoginStatus pump_remote_auth(AccountLoginRuntime* runtime) noexcept {
             runtime->authenticated_pending = true;
     }
     runtime->remote_status = remote_auth_client_status(&runtime->remote_auth);
-    if (runtime->last_remote_event == RemoteAuthClientEventKind::mobile_pending &&
-        !load_remote_user_id(runtime)) {
-        remote_auth_client_cancel(&runtime->remote_auth);
-        return login_status(runtime);
-    }
     const bool profile_retry = account_profile_promotion_has_credential(runtime->promotion);
     if ((runtime->authenticated_pending || profile_retry) &&
         !runtime->profile_saved) {

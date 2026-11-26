@@ -1041,30 +1041,13 @@ bool application_login_pump() noexcept {
         return application_refresh_login_view();
     }
     if (host.login_status.remote_event == RemoteAuthClientEventKind::mobile_pending) {
-        char payload[kRemoteAuthMaximumUserPayloadBytes];
-        u32 payload_bytes = 0;
-        const bool copied = account_module_login_copy_remote_auth_user(
-            host.login_instance, Slice<char>{payload, static_cast<u32>(sizeof(payload))}, &payload_bytes);
-        RemoteAuthUserPreview preview{};
-        const RemoteAuthUserPreviewResult parsed =
-            copied ? remote_auth_parse_user_preview(Utf8View{payload, payload_bytes}, &preview)
-                   : RemoteAuthUserPreviewResult{0, RemoteAuthUserPreviewError::invalid_input};
-        const bool displayable = parsed.ok() && preview.username.bytes != 0 &&
-                                 preview.username.bytes <= sizeof(g_app.login.remote_user);
-        if (displayable) {
-            secure_clear_bytes(g_app.login.remote_user, sizeof(g_app.login.remote_user));
-            copy_bytes(g_app.login.remote_user, preview.username.data, preview.username.bytes);
-            g_app.login.remote_user_bytes = preview.username.bytes;
-        }
-        secure_clear_bytes(payload, sizeof(payload));
-        if (!displayable) {
-            account_module_login_cancel_remote_auth(host.login_instance);
-            stop_login_owner();
-            application_account_module_release();
-            g_app.login.remote_active = false;
-            g_app.login.qr_ready = false;
-            return present(LoginStatus::rejected, LoginControl::login);
-        }
+        // The worker checked the username: valid UTF-8, not empty, and at most this buffer's size.
+        u32 bytes = 0;
+        secure_clear_bytes(g_app.login.remote_user, sizeof(g_app.login.remote_user));
+        g_app.login.remote_user_bytes = account_module_login_copy_remote_auth_user(
+            host.login_instance,
+            Slice<char>{g_app.login.remote_user, static_cast<u32>(sizeof(g_app.login.remote_user))}, &bytes)
+            ? bytes : 0;
         g_app.login.remote_active = true;
         g_app.login.remote_status = LoginRemoteStatus::mobile_pending;
         g_app.login.remote_restart_at_ms = 0;

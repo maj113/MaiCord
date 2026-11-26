@@ -1,9 +1,7 @@
 #include "maicord/protocol/auth/remote_auth.hpp"
-#include "maicord/core/ascii.hpp"
 
 #include "maicord/core/memory.hpp"
 #include "maicord/core/utf.hpp"
-#include "maicord/model/chat/asset_hash.hpp"
 #include "../encoding/json_field_lists.hpp"
 #include "maicord/protocol/encoding/base64url.hpp"
 
@@ -245,97 +243,23 @@ RemoteAuthDecodeResult remote_auth_decode_server_packet(Utf8View body, Slice<u32
     return failure(RemoteAuthError::none);
 }
 
-RemoteAuthUserPreviewResult remote_auth_parse_user_preview(Utf8View payload,
-                                                           RemoteAuthUserPreview* preview) noexcept {
-    const auto user_failure = [](RemoteAuthUserPreviewError error, u32 offset = 0) noexcept {
-        return RemoteAuthUserPreviewResult{offset, error};
-    };
-    if (payload.bytes == 0) {
-        return user_failure(RemoteAuthUserPreviewError::invalid_input);
-    }
-    if (payload.bytes > kRemoteAuthMaximumUserPayloadBytes) {
-        return user_failure(RemoteAuthUserPreviewError::payload_too_large);
-    }
-    const Utf8Validation validated = utf8_validate(payload);
-    if (!validated.valid) {
-        return user_failure(RemoteAuthUserPreviewError::invalid_utf8, validated.error_offset);
-    }
-    u32 separators[3];
-    u32 separator_count = 0;
-    for (u32 index = 0; index < payload.bytes; ++index) {
-        const u8 value = static_cast<u8>(payload.data[index]);
-        if (value < 0x20 || value == 0x7F) {
-            return user_failure(RemoteAuthUserPreviewError::invalid_username, index);
-        }
-        if (value == ':') {
-            if (separator_count == 3) {
-                return user_failure(RemoteAuthUserPreviewError::invalid_username, index);
-            }
-            separators[separator_count++] = index;
-        }
-    }
-    if (separator_count != 3 || separators[0] == 0 || separators[1] == separators[0] + 1 ||
-        separators[2] == separators[1] + 1 || separators[2] + 1 >= payload.bytes) {
-        return user_failure(RemoteAuthUserPreviewError::missing_field);
-    }
-
+bool remote_auth_parse_user_preview(Utf8View payload, RemoteAuthUserPreview* preview) noexcept {
     u64 user_id = 0;
-    for (u32 index = 0; index < separators[0]; ++index) {
-        const u8 value = static_cast<u8>(payload.data[index]);
-        if (value < '0' || value > '9') {
-            return user_failure(RemoteAuthUserPreviewError::invalid_user_id, index);
-        }
-        const u32 digit = value - '0';
-        if (user_id > (~0ull - digit) / 10ull) {
-            return user_failure(RemoteAuthUserPreviewError::invalid_user_id, index);
-        }
+    u32 index = 0;
+    for (; index < payload.bytes && payload.data[index] != ':'; ++index) {
+        const u32 digit = static_cast<u8>(payload.data[index]) - u32{'0'};
+        if (digit > 9 || user_id > (~0ull - digit) / 10ull)
+            return false;
         user_id = user_id * 10ull + digit;
     }
-    if (user_id == 0) {
-        return user_failure(RemoteAuthUserPreviewError::invalid_user_id);
-    }
-
-    const Utf8View discriminator{payload.data + separators[0] + 1, separators[1] - separators[0] - 1};
-    bool valid_discriminator = discriminator.bytes == 1 && discriminator.data[0] == '0';
-    if (!valid_discriminator && discriminator.bytes == 4) {
-        valid_discriminator = true;
-        for (u32 index = 0; index < discriminator.bytes; ++index) {
-            valid_discriminator =
-                valid_discriminator && discriminator.data[index] >= '0' && discriminator.data[index] <= '9';
-        }
-    }
-    if (!valid_discriminator) {
-        return user_failure(RemoteAuthUserPreviewError::invalid_discriminator, separators[0] + 1);
-    }
-
-    const Utf8View avatar{payload.data + separators[1] + 1, separators[2] - separators[1] - 1};
-    u32 avatar_hex_offset = 0;
-    bool valid_avatar = avatar.bytes == 1 && avatar.data[0] == '0';
-    if (!valid_avatar && asset_hash_animated(avatar)) {
-        avatar_hex_offset = 2;
-        valid_avatar = true;
-    } else if (!valid_avatar && avatar.bytes == 32) {
-        valid_avatar = true;
-    }
-    for (u32 index = avatar_hex_offset; valid_avatar && index < avatar.bytes; ++index) {
-        const char value = avatar.data[index];
-        valid_avatar = ascii_is_hex_digit(value);
-    }
-    if (!valid_avatar) {
-        return user_failure(RemoteAuthUserPreviewError::invalid_avatar, separators[1] + 1);
-    }
-
-    const Utf8View username{payload.data + separators[2] + 1, payload.bytes - separators[2] - 1};
-    const Utf8Validation username_validation = utf8_validate(username);
-    if (!username_validation.valid || username_validation.codepoints == 0 ||
-        username_validation.codepoints > 32) {
-        return user_failure(RemoteAuthUserPreviewError::invalid_username,
-                            separators[2] + 1 +
-                                (username_validation.valid ? username.bytes : username_validation.error_offset));
-    }
-
-    *preview = RemoteAuthUserPreview{user_id, discriminator, avatar, username};
-    return user_failure(RemoteAuthUserPreviewError::none);
+    // The username follows the third separator and may hold more.
+    for (u32 separators = 0; index < payload.bytes && separators < 3; ++index)
+        separators += payload.data[index] == ':';
+    const Utf8View username{payload.data + index, payload.bytes - index};
+    if (user_id == 0 || username.bytes == 0 || !utf8_validate(username).valid)
+        return false;
+    *preview = RemoteAuthUserPreview{user_id, username};
+    return true;
 }
 
 RemoteAuthWriteResult remote_auth_write_init(Utf8View encoded_public_key, Slice<char> output) noexcept {

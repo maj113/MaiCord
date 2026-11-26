@@ -63,32 +63,9 @@ enum class RemoteAuthWriteError : u8 {
 
 using RemoteAuthWriteResult = ByteResult<RemoteAuthWriteError>;
 
-enum class RemoteAuthUserPreviewError : u8 {
-    none,
-    invalid_input,
-    payload_too_large,
-    invalid_utf8,
-    missing_field,
-    invalid_user_id,
-    invalid_discriminator,
-    invalid_avatar,
-    invalid_username,
-};
-
 struct RemoteAuthUserPreview {
     u64 user_id;
-    Utf8View discriminator;
-    Utf8View avatar;
     Utf8View username;
-};
-
-struct RemoteAuthUserPreviewResult {
-    u32 error_offset;
-    RemoteAuthUserPreviewError error;
-
-    constexpr bool ok() const noexcept {
-        return error == RemoteAuthUserPreviewError::none;
-    }
 };
 
 // Decodes one complete Remote Auth gateway v2 server packet. text receives the
@@ -99,10 +76,10 @@ RemoteAuthDecodeResult remote_auth_decode_server_packet(
     Utf8View body, Slice<u32> structural_scratch, u32 maximum_depth,
     Slice<char> text, RemoteAuthPacket* packet) noexcept;
 
-// Parses the decrypted `id:discriminator:avatar:username` mobile preview.
-// Returned views borrow the input and output remains untouched on failure.
-RemoteAuthUserPreviewResult remote_auth_parse_user_preview(
-    Utf8View payload, RemoteAuthUserPreview* preview) noexcept;
+// Reads the user ID and the username of the decrypted `id:discriminator:avatar:username` mobile preview. The
+// discriminator and the avatar are not read, so their format does not matter. False, with preview untouched,
+// without a nonzero decimal ID or a nonempty UTF-8 username; the username borrows the payload.
+bool remote_auth_parse_user_preview(Utf8View payload, RemoteAuthUserPreview* preview) noexcept;
 
 // Client gateway v2 packet writers. Inputs use the canonical wire encoding:
 // padded standard Base64 for SPKI and unpadded Base64url for the decrypted

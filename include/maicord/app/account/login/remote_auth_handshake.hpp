@@ -77,6 +77,7 @@ struct RemoteAuthHandshakeEvent {
     u32 command_bytes;
     u32 data_bytes;
     u64 next_wake_at_ms;
+    u64 user_id; // user_pending: the ID of the user in the mobile preview
 };
 
 struct RemoteAuthHandshake {
@@ -98,9 +99,9 @@ void remote_auth_handshake_release(RemoteAuthHandshake* handshake) noexcept;
 u64 remote_auth_handshake_next_wake(const RemoteAuthHandshake& handshake) noexcept;
 
 // Consumes one validated server message. Command receives init, nonce proof,
-// or heartbeat JSON. Data receives the verified fingerprint, decrypted user
-// preview, or one-time login ticket according to event.kind. Both outputs are
-// transactional.
+// or heartbeat JSON. Data receives the verified fingerprint, the username of
+// the mobile preview, or one-time login ticket according to event.kind. Both
+// outputs are transactional.
 RemoteAuthHandshakeResult remote_auth_handshake_handle(RemoteAuthHandshake* handshake, Utf8View body,
                                                        Slice<u32> structural_scratch, u32 maximum_depth,
                                                        u64 now_ms, Slice<char> command, Slice<char> data,

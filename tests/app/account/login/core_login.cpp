@@ -669,26 +669,19 @@ void test_remote_auth_protocol() noexcept {
                    .ok(),
            "remote_auth_write_heartbeat_and_ticket");
 
-    constexpr Utf8View preview_payload =
-        utf8_literal("400000000000000042:0:0123456789abcdef0123456789abcdef:doodles");
+    // The discriminator and the avatar may have any format; the username is the rest, colons included.
     RemoteAuthUserPreview preview{};
-    RemoteAuthUserPreviewResult preview_result = remote_auth_parse_user_preview(preview_payload, &preview);
-    expect(preview_result.ok() && preview.user_id == 400000000000000042ull &&
-               preview.discriminator.bytes == 1 && preview.discriminator.data[0] == '0' &&
-               preview.avatar.bytes == 32 && preview.username.bytes == 7 &&
-               preview.username.data[0] == 'd' && preview.username.data[6] == 's',
+    expect(remote_auth_parse_user_preview(utf8_literal("400000000000000042:12:a_short:doodles:x"), &preview) &&
+               preview.user_id == 400000000000000042ull && utf8_equal(preview.username, utf8_literal("doodles:x")),
            "remote_auth_user_preview_parse");
     const RemoteAuthUserPreview retained = preview;
-    preview_result =
-        remote_auth_parse_user_preview(utf8_literal("18446744073709551616:0:0:user"), &preview);
-    expect(preview_result.error == RemoteAuthUserPreviewError::invalid_user_id &&
-               preview.user_id == retained.user_id && preview.username.data == retained.username.data &&
-               remote_auth_parse_user_preview(utf8_literal("123:12:0:user"), &preview).error ==
-                   RemoteAuthUserPreviewError::invalid_discriminator &&
-               remote_auth_parse_user_preview(utf8_literal("123:0:short:user"), &preview).error ==
-                   RemoteAuthUserPreviewError::invalid_avatar &&
-               remote_auth_parse_user_preview(utf8_literal("123:0:0:user:extra"), &preview).error ==
-                   RemoteAuthUserPreviewError::invalid_username,
+    expect(!remote_auth_parse_user_preview(utf8_literal("18446744073709551616:0:0:user"), &preview) &&
+               !remote_auth_parse_user_preview(utf8_literal("0:0:0:user"), &preview) &&
+               !remote_auth_parse_user_preview(utf8_literal("12a:0:0:user"), &preview) &&
+               !remote_auth_parse_user_preview(utf8_literal("123:0:user"), &preview) &&
+               !remote_auth_parse_user_preview(utf8_literal("123:0:0:"), &preview) &&
+               !remote_auth_parse_user_preview(utf8_literal("123:0:0:\xC3"), &preview) &&
+               preview.user_id == retained.user_id && preview.username.data == retained.username.data,
            "remote_auth_user_preview_rejects_invalid_atomic");
 
     packet.kind = RemoteAuthPacketKind::cancel;
@@ -793,8 +786,8 @@ void test_remote_auth_handshake() noexcept {
                event.data_bytes == kRemoteAuthFingerprintEncodedBytes,
            "remote_auth_handshake_verified_qr");
 
-    constexpr Utf8View user_payload =
-        utf8_literal("123456789:0:0123456789abcdef0123456789abcdef:Native User");
+    // A discriminator and an avatar in other formats than today's still give the user.
+    constexpr Utf8View user_payload = utf8_literal("123456789:12:a_short:Native User");
     encrypted = remote_auth_encrypt_fixture(
         handshake.crypto.rsa_key,
         ConstSlice<u8>{reinterpret_cast<const u8*>(user_payload.data), user_payload.bytes},
@@ -809,9 +802,7 @@ void test_remote_auth_handshake() noexcept {
         Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)}, &event);
     expect(
         encrypted && handled.ok() && event.kind == RemoteAuthHandshakeEventKind::user_pending &&
-            event.data_bytes == user_payload.bytes &&
-            bytes_equal(ConstSlice<u8>{reinterpret_cast<const u8*>(data), event.data_bytes},
-                        ConstSlice<u8>{reinterpret_cast<const u8*>(user_payload.data), user_payload.bytes}),
+            event.user_id == 123456789 && utf8_equal(Utf8View{data, event.data_bytes}, utf8_literal("Native User")),
         "remote_auth_handshake_user_preview");
 
     handled = remote_auth_handshake_handle(
