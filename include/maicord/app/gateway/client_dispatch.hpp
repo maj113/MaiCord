@@ -63,7 +63,7 @@ GatewayClientDispatchRouteResult gateway_client_publish_relationship_snapshot(
 enum class GatewayVoiceStateSource : u8 {
     guild,  // The voice_states value of a READY guild or GUILD_CREATE object: replaces guild_id's states.
     update, // VOICE_STATE_UPDATE data.
-    batch,  // VOICE_STATE_UPDATE_BATCH data.
+    batch,  // VOICE_STATE_UPDATE_BATCH or CALL_CREATE data: the rows of its voice_states.
 };
 // Queues session-free voice_state_snapshot chunks, preceded by user_snapshot
 // batches for embedded member users. Every row validates before anything is

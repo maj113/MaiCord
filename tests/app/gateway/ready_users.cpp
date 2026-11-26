@@ -16,6 +16,7 @@
 #include "maicord/sys/winsock.hpp"
 #include "../../support/released_memory.hpp"
 #include "maicord/app/account/user_account_coordinator.hpp"
+#include "../../support/model_store_fixtures.hpp"
 
 namespace maicord {
 namespace ready_probe {
@@ -268,6 +269,54 @@ void worker_projection(void (*check)(bool, const char*) noexcept) noexcept {
         runtime.self_user_id == 1 && runtime.resume.session_id_bytes == 17 &&
         load_phase(&client) == GatewayClientPhase::ready,
         "shipping READY checkpoints fresh sequence only after ordered complete projection enters the mailbox");
+}
+
+// Issue #37: a DM call that the other user started. The users already in the call come only in CALL_CREATE's
+// voice_states; our own join comes as a VOICE_STATE_UPDATE without guild_id. The call grid draws the channel's voice
+// states, so both users must reach them. Runs on the READY session of worker_projection (self is user 1).
+bool dispatch_frame(Utf8View frame) noexcept {
+    output[0] = 0x81;
+    output[1] = 126;
+    output[2] = static_cast<u8>(frame.bytes >> 8);
+    output[3] = static_cast<u8>(frame.bytes);
+    copy_bytes(output + 4, frame.data, frame.bytes);
+    return frame.bytes >= 126 && gateway_session_push(&runtime.session, {output, frame.bytes + 4}) &&
+           process_session(&client, &runtime, GetTickCount64()) == PlaintextDrive::receive;
+}
+void private_call_roster(void (*check)(bool, const char*) noexcept) noexcept {
+    VoiceState records[8];
+    VoiceStateStore store{};
+    const bool stored = voice_state_store_initialize_sparse(&store, {records, 8});
+    bool rung = false;
+    const auto apply = [&]() noexcept {
+        GatewayClientEvent event{};
+        for (;;) {
+            const auto popped = spsc_mailbox_pop(&runtime.events, &event, {output, sizeof(output)});
+            if (!popped.ok())
+                return popped.error == SpscMailboxError::empty;
+            if (event.dispatch_kind == GatewayClientDispatchKind::voice_state_snapshot)
+                voice_state_store_apply_batch(&store, {output, popped.payload_bytes});
+            rung = rung || (event.dispatch_kind == GatewayClientDispatchKind::call_update && event.state.id == 12 &&
+                            event.state.record_count == 1);
+        }
+    };
+    const bool created =
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"CALL_CREATE","s":89,"d":{"voice_states":[{"user_id":"2","suppress":false,)"
+            R"("session_id":"other-session","self_video":false,"self_mute":false,"self_deaf":false,"mute":false,)"
+            R"("deaf":false,"channel_id":"12"}],"ringing":["1"],"region":"rotterdam","message_id":"50",)"
+            R"("embedded_activities":[],"channel_id":"12"}})")) &&
+        apply();
+    const bool joined =
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"VOICE_STATE_UPDATE","s":90,"d":{"user_id":"1","suppress":false,)"
+            R"("session_id":"worker-projection","self_video":false,"self_mute":false,"self_deaf":false,)"
+            R"("request_to_speak_timestamp":null,"mute":false,"deaf":false,"channel_id":"12"}})")) &&
+        apply();
+    const auto roster = voice_state_store_channel(store, 12);
+    check(stored && created && joined && rung && roster.count == 2 && roster[0].user_id == 2 && !roster[0].guild_id &&
+              roster[1].user_id == 1,
+          "DM call: the users already in the call (CALL_CREATE voice_states) and the own join reach the call roster");
 }
 
 // The worker's oversized guild record: routed into its reservation, handed to
@@ -1257,6 +1306,7 @@ void test_gateway_ready_users(void (*check)(bool, const char*) noexcept) noexcep
           !name.bytes && !username.bytes && !appearance.count && cursor == writer.used,
           "id-only users do not read unused appearance storage");
     worker_projection(check);
+    private_call_roster(check);
     oversized_record(check);
     failure_receipt(check);
     mailbox_wakeups(check);

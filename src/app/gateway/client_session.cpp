@@ -293,12 +293,13 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                 poll_votes,
                 reactions,
                 guild_create,
-                auth_session
+                auth_session,
+                call_create
             };
             const auto named = static_cast<Named>(protocol_detail::member_index<
                 "RATE_LIMITED", "USER_SETTINGS_PROTO_UPDATE", "VOICE_STATE_UPDATE_BATCH", "VOICE_STATE_UPDATE",
-                "PASSIVE_UPDATE_V2", "READY_SUPPLEMENTAL", "MESSAGE_POLL_VOTE_ADD_MANY",
-                "MESSAGE_REACTION_ADD_MANY", "GUILD_CREATE", "AUTH_SESSION_CHANGE">(event.envelope.event_name));
+                "PASSIVE_UPDATE_V2", "READY_SUPPLEMENTAL", "MESSAGE_POLL_VOTE_ADD_MANY", "MESSAGE_REACTION_ADD_MANY",
+                "GUILD_CREATE", "AUTH_SESSION_CHANGE", "CALL_CREATE">(event.envelope.event_name));
             // Neither grows while one dispatch is handled.
             const Slice<u32> index = main_index_view(runtime);
             const Slice<char> scratch = dispatch_scratch(runtime);
@@ -362,6 +363,16 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                 if (!gateway_client_publish_passive_voice_states(
                         event.envelope, index, scratch,
                         event.envelope.sequence, now_ms, publish_relationship_stream, &binding))
+                    return resume_reconnect(client, runtime, now_ms);
+            }
+            if (named == Named::call_create) {
+                // The users already in a DM or group call arrive only in its voice_states, as a batch lists them.
+                // The call itself routes below.
+                JsonIndexedDocument frame;
+                if (gateway_frame_index(event.envelope, index, &frame).ok() &&
+                    !gateway_client_publish_voice_states(frame, event.envelope.data, GatewayVoiceStateSource::batch,
+                                                         0, scratch, event.envelope.sequence, now_ms,
+                                                         publish_relationship_stream, &binding))
                     return resume_reconnect(client, runtime, now_ms);
             }
             GatewayClientEvent dispatch{};
