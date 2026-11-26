@@ -95,7 +95,7 @@ void test_message_forward_controller(void (*check)(bool, const char*) noexcept) 
         message_composer_controller_mark_submitted(&f.outbox, submit.nonce).ok(), "forward submit carries caption and immutable origin reference");
     const auto first_nonce = submit.nonce;
     check(message_composer_controller_observe_http(&f.outbox, 200, MessageSendHttpDisposition::success, 103).ok(),
-        "forward HTTP receipt follows the existing tracker");
+        "forward HTTP receipt follows the shared outbox");
     GatewayMessageEvent response{}; response.id = 600; response.channel_id = 101; response.author_id = 3;
     response.nonce = first_nonce; response.content = utf8_literal("Caption"); response.timestamp_ms = 1725012296790ull;
     response.fields = gateway_message_field_id | gateway_message_field_channel_id | gateway_message_field_author_id |
@@ -129,7 +129,7 @@ void test_message_forward_controller(void (*check)(bool, const char*) noexcept) 
         message_composer_controller_mark_submitted(&f.outbox, submit.nonce).ok() &&
         message_forward_cancel_pending(&f.forward, &f.outbox) && f.outbox.request_count == 1 && f.outbox.inflight_nonce == submit.nonce,
         "explicit cancellation removes unsent destinations while preserving an in-flight receipt");
-    const MessageSendCompletion success{submit.nonce, submit.channel_id, 700, 0, 0, 200, 0, MessageSendCompletionKind::accepted};
+    const MessageSendCompletion success{submit.nonce, submit.channel_id, 0, 0, 200, MessageSendCompletionKind::accepted};
     check(message_forward_observe_completion(&f.forward, success) &&
         !message_forward_observe_completion(&f.forward, success), "completion observation is idempotent without draining shared completions");
     auto scope = f.scope; ++scope.account_serial;

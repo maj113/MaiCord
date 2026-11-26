@@ -893,8 +893,8 @@ bool message_event_pump_set_thread_member_store(MessageEventPump* pump,
     return message_event_pump_synchronize_thread_scope(pump);
 }
 
-void message_event_pump_set_send_tracker(MessageEventPump* pump, MessageSendTracker* sends) noexcept {
-    pump->sends = sends;
+void message_event_pump_set_outbox(MessageEventPump* pump, MessageComposerController* outbox) noexcept {
+    pump->outbox = outbox;
 }
 
 } // namespace maicord

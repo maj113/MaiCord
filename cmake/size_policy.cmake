@@ -377,7 +377,7 @@ maicord_fold_helpers(
 maicord_fold_helpers(
     INCLUDE "(^|/)src/app/account/(account_(host|module|module_login|profile|session_store))\\.cpp$"
         "(^|/)src/app/account/login/(account_credential_forget(_io)?|browser_sign_in_receiver|captcha_bridge|captcha_challenge|remote_auth_client|remote_auth_handshake)\\.cpp$"
-        "(^|/)src/app/gateway/client(_outputs|_storage)?\\.cpp$" "(^|/)src/app/chat/messages/send_tracker\\.cpp$"
+        "(^|/)src/app/gateway/client(_outputs|_storage)?\\.cpp$"
         "(^|/)src/app/media/(account_media_requests|regional_flag_assets)\\.cpp$" "(^|/)src/app/packages/(link|mcfx)\\.cpp$"
         "(^|/)src/app/plugins/(api|binding|catalog_index|catalog_service|catalog_state|http|http_network|keep|pipeline_api|settings_page)\\.cpp$"
         "(^|/)src/app/settings/(catalog|client_theme_document)\\.cpp$" "(^|/)src/app/shell/startup_shell_state\\.cpp$"

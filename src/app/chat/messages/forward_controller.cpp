@@ -229,7 +229,7 @@ bool message_forward_refresh(MessageForwardController* c, const MessageComposerC
         auto& d = c->destinations[i];
         if (!d.nonce || d.state == MessageForwardDestinationState::sent || d.state == MessageForwardDestinationState::cancelled) continue;
         const auto* r = request(outbox, d.nonce);
-        if (!r) continue; // The host forwards finished tracker completions.
+        if (!r) continue; // The host forwards finished send completions.
         auto next = d.state;
         switch (r->phase) {
         case MessageComposerRequestPhase::queued: next = MessageForwardDestinationState::queued; break;
@@ -240,9 +240,6 @@ bool message_forward_refresh(MessageForwardController* c, const MessageComposerC
         }
         if (next != d.state || d.http_status != r->http_status) { d.state = next; d.http_status = r->http_status; did_change = true; }
     }
-    const auto& tracker = outbox.sends;
-    for (u32 i = 0; i < tracker.completion_count; ++i)
-        did_change = message_forward_observe_completion(c, tracker.completions[(tracker.completion_read + i) % kMessageSendTrackerCapacity]) || did_change;
     if (did_change) changed(c); return did_change;
 }
 bool message_forward_cancel_pending(MessageForwardController* c, MessageComposerController* outbox) noexcept {

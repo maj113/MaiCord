@@ -6,8 +6,8 @@
 #include "maicord/app/gateway/client_dispatch.hpp"
 #include "maicord/app/chat/messages/history_sync.hpp"
 #include "maicord/app/chat/messages/edit_runtime.hpp"
-#include "maicord/app/chat/messages/send_tracker.hpp"
-#include "../../../support/send_tracker_probe.hpp"
+#include "maicord/app/chat/composer/message_composer_controller.hpp"
+#include "maicord/model/chat/message_composer.hpp"
 #include "maicord/app/chat/messages/view_runtime.hpp"
 #include "maicord/protocol/gateway/reaction_events.hpp"
 #include "maicord/ui/chat/composer/message_composer_scene.hpp"
@@ -533,164 +533,6 @@ void test_message_timeline() noexcept {
            "message_timeline_reject_count_mismatch_initialize");
 }
 
-void test_message_send_tracker() noexcept {
-    MessageRecord records[8]{};
-    u32 order[8]{};
-    u8 text[512]{};
-    MessageStore store{};
-    u32 heights[8]{};
-    u64 fenwick[8]{};
-    UiVariableList list{};
-    MessageTimeline timeline{};
-    MessageSendTracker tracker{};
-    expect(message_store_initialize(&store, Slice<MessageRecord>{records, 8}, Slice<u32>{order, 8},
-                                    Slice<u8>{text, 512}) &&
-               ui_variable_list_initialize(&list, Slice<u32>{heights, 8}, Slice<u64>{fenwick, 8}, 0, 100) &&
-               message_timeline_initialize(&timeline, &store, &list, 100, 100, true),
-           "message_send_tracker_fixture");
-
-    const MessageSendBeginResult http_first = message_send_tracker_begin(
-        &tracker, &timeline, 7, 11, utf8_literal("hello"), 1'725'012'296'789ull, 100);
-    const MessageRecord* http_first_record = message_store_find_record(store, http_first.nonce);
-    expect(http_first.ok() && http_first.nonce != 0 && http_first_record &&
-               http_first_record->delivery == MessageDeliveryState::pending && store.count == 1 &&
-               list.count == 1 && http_first.invalidation.structural,
-           "message_send_tracker_inserts_pending_local_row");
-    const MessageSendObserveResult http_ack = message_send_tracker_observe_http(
-        &tracker, &timeline, http_first.nonce, 200, MessageSendHttpDisposition::success, 110);
-    const MessageSendObserveResult premature_retry =
-        message_send_tracker_retry(&tracker, &timeline, http_first.nonce, 111);
-    expect(http_ack.ok() && !http_ack.completed && !http_ack.changed && send_tracker_active(tracker) == 1 &&
-               premature_retry.error == MessageSendTrackerError::not_found &&
-               message_store_find(store, http_first.nonce).ok(),
-           "message_send_tracker_http_before_gateway_waits_for_echo");
-    const MessageSendObserveResult gateway_after_http =
-        message_send_tracker_observe_gateway(&tracker, &timeline, http_first.nonce, 7, 11, 900, 115);
-    MessageSendCompletion completion{};
-    expect(gateway_after_http.ok() && gateway_after_http.completed && gateway_after_http.changed &&
-               message_store_find(store, http_first.nonce).error == MessageStoreError::not_found &&
-               store.count == 0 && list.count == 0 &&
-               message_send_tracker_take_completion(&tracker, &completion) &&
-               completion.kind == MessageSendCompletionKind::accepted &&
-               completion.nonce == http_first.nonce && completion.authoritative_id == 900 &&
-               completion.http_observed && completion.gateway_observed && completion.api_elapsed_ms == 10 &&
-               completion.gateway_elapsed_ms == 15,
-           "message_send_tracker_http_gateway_completion");
-
-    const MessageSendBeginResult gateway_first = message_send_tracker_begin(
-        &tracker, &timeline, 7, 11, utf8_literal("world"), 1'725'012'296'790ull, 200);
-    const MessageSendObserveResult gateway_ack =
-        message_send_tracker_observe_gateway(&tracker, &timeline, gateway_first.nonce, 7, 11, 901, 205);
-    const MessageSendObserveResult http_after_gateway = message_send_tracker_observe_http(
-        &tracker, &timeline, gateway_first.nonce, 200, MessageSendHttpDisposition::success, 215);
-    completion = MessageSendCompletion{};
-    expect(gateway_first.ok() && gateway_ack.ok() && !gateway_ack.completed &&
-               !message_store_find(store, gateway_first.nonce).ok() && http_after_gateway.ok() &&
-               http_after_gateway.completed && !send_tracker_active(tracker) &&
-               message_send_tracker_take_completion(&tracker, &completion) &&
-               completion.kind == MessageSendCompletionKind::accepted &&
-               completion.authoritative_id == 901 && completion.api_elapsed_ms == 15 &&
-               completion.gateway_elapsed_ms == 5,
-           "message_send_tracker_gateway_http_completion");
-
-    const MessageSendBeginResult retry_send = message_send_tracker_begin(
-        &tracker, &timeline, 7, 11, utf8_literal("retry"), 1'725'012'296'791ull, 300);
-    const MessageSendObserveResult failed = message_send_tracker_observe_http(
-        &tracker, &timeline, retry_send.nonce, 400, MessageSendHttpDisposition::terminal_failure, 310);
-    const MessageRecord* failed_record = message_store_find_record(store, retry_send.nonce);
-    expect(retry_send.ok() && failed.ok() && !failed.completed && failed.changed && failed_record &&
-               failed_record->delivery == MessageDeliveryState::failed,
-           "message_send_tracker_terminal_failure_marks_row");
-    const MessageSendObserveResult retried =
-        message_send_tracker_retry(&tracker, &timeline, retry_send.nonce, 320);
-    const MessageRecord* retried_record = message_store_find_record(store, retry_send.nonce);
-    bool expiry_changed = false;
-    expect(retried.ok() && retried.changed && retried_record &&
-               retried_record->delivery == MessageDeliveryState::pending &&
-               message_send_tracker_tick(&tracker, &timeline, 320 + kMessageSendTrackerTimeoutMs,
-                                         &expiry_changed) &&
-               expiry_changed && send_tracker_active(tracker) == 1 &&
-               message_send_tracker_take_completion(&tracker, &completion) &&
-               completion.kind == MessageSendCompletionKind::expired && completion.retries == 1,
-           "message_send_tracker_retry_and_expiry");
-    const MessageRecord* expired_record = message_store_find_record(store, retry_send.nonce);
-    const bool expiry_left_failed_row =
-        expired_record && expired_record->delivery == MessageDeliveryState::failed;
-    const MessageSendObserveResult retry_after_expiry = message_send_tracker_retry(
-        &tracker, &timeline, retry_send.nonce, 321 + kMessageSendTrackerTimeoutMs);
-    const MessageSendObserveResult failed_after_expiry =
-        retry_after_expiry.ok()
-            ? message_send_tracker_observe_http(&tracker, &timeline, retry_send.nonce, 503,
-                                                MessageSendHttpDisposition::terminal_failure,
-                                                322 + kMessageSendTrackerTimeoutMs)
-            : MessageSendObserveResult{};
-    const MessageSendObserveResult discarded =
-        failed_after_expiry.ok() ? message_send_tracker_discard(&tracker, &timeline, retry_send.nonce)
-                                 : MessageSendObserveResult{};
-    expect(expiry_left_failed_row && retry_after_expiry.ok() && failed_after_expiry.ok() &&
-               discarded.ok() && discarded.invalidation.structural && !send_tracker_active(tracker) &&
-               message_store_find(store, retry_send.nonce).error == MessageStoreError::not_found,
-           "message_send_tracker_expiry_retry_and_discard");
-
-    const MessageSendBeginResult rate_limited = message_send_tracker_begin(
-        &tracker, &timeline, 7, 11, utf8_literal("later"), 1'725'012'296'792ull, 40'000);
-    const MessageSendObserveResult deferred =
-        message_send_tracker_observe_http(&tracker, &timeline, rate_limited.nonce, 429,
-                                          MessageSendHttpDisposition::retry_wait, 40'010, 100'000);
-    bool prematurely_expired = false;
-    const bool retained_through_wait =
-        message_send_tracker_tick(&tracker, &timeline, 80'000, &prematurely_expired);
-    const MessageSendObserveResult deferred_gateway =
-        message_send_tracker_observe_gateway(&tracker, &timeline, rate_limited.nonce, 7, 11, 902, 100'010);
-    const MessageSendObserveResult deferred_http = message_send_tracker_observe_http(
-        &tracker, &timeline, rate_limited.nonce, 200, MessageSendHttpDisposition::success, 100'020);
-    completion = MessageSendCompletion{};
-    expect(rate_limited.ok() && deferred.ok() && retained_through_wait && !prematurely_expired &&
-               deferred_gateway.ok() && !deferred_gateway.completed && deferred_http.ok() &&
-               deferred_http.completed && message_send_tracker_take_completion(&tracker, &completion) &&
-               completion.kind == MessageSendCompletionKind::accepted &&
-               completion.authoritative_id == 902 && completion.retries == 1,
-           "message_send_tracker_rate_limit_extends_echo_deadline");
-
-    const MessageSendObserveResult unmatched =
-        message_send_tracker_observe_gateway(&tracker, &timeline, 44, 7, 11, 903, 100'100);
-    const MessageSendBeginResult mismatch_send = message_send_tracker_begin(
-        &tracker, &timeline, 7, 11, utf8_literal("mismatch"), 1'725'012'296'793ull, 100'200);
-    const MessageSendObserveResult mismatch =
-        message_send_tracker_observe_gateway(&tracker, &timeline, mismatch_send.nonce, 8, 11, 904, 100'205);
-    expect(unmatched.ok() && !unmatched.changed && !unmatched.completed &&
-               mismatch.error == MessageSendTrackerError::channel_mismatch &&
-               message_store_find(store, mismatch_send.nonce).ok(),
-           "message_send_tracker_unmatched_and_channel_collision_guards");
-    expect(message_send_tracker_observe_gateway(&tracker, &timeline, mismatch_send.nonce, 7, 12, 904, 100'206).error ==
-               MessageSendTrackerError::author_mismatch && message_store_find(store, mismatch_send.nonce).ok() &&
-               message_timeline_reset(&timeline) &&
-               message_send_tracker_observe_gateway(&tracker, &timeline, mismatch_send.nonce, 7, 12, 904, 100'207).error ==
-                   MessageSendTrackerError::author_mismatch && send_tracker_active(tracker) == 1 && !store.count,
-           "message_send_tracker_author_identity_survives_local_eviction");
-    const auto first_identity = message_send_tracker_observe_gateway(&tracker, &timeline, mismatch_send.nonce, 7, 11, 904, 100'210);
-    const auto replay_identity = message_send_tracker_observe_gateway(&tracker, &timeline, mismatch_send.nonce, 7, 11, 904, 100'220);
-    const auto conflicting_identity = message_send_tracker_observe_gateway(&tracker, &timeline, mismatch_send.nonce, 7, 11, 905, 100'225);
-    const auto wrong_rest_author = message_send_tracker_confirm(&tracker, &timeline, mismatch_send.nonce, 7, 12, 904,
-        MessageSendConfirmationSource::history);
-    expect(first_identity.ok() && replay_identity.ok() && !replay_identity.changed &&
-               conflicting_identity.error == MessageSendTrackerError::message_mismatch &&
-               wrong_rest_author.error == MessageSendTrackerError::author_mismatch &&
-               message_send_tracker_observe_http(&tracker, &timeline, mismatch_send.nonce, 200,
-                   MessageSendHttpDisposition::success, 100'230).completed &&
-               message_send_tracker_take_completion(&tracker, &completion) && completion.authoritative_id == 904 &&
-               completion.gateway_elapsed_ms == 10 && completion.api_elapsed_ms == 30,
-           "message_send_tracker_replay_preserves_first_identity_and_observation_time");
-    const auto other_author = message_send_tracker_begin(&tracker, &timeline, 7, 12, utf8_literal("other"), 1'725'012'296'794ull, 100'300);
-    expect(other_author.ok() &&
-               message_send_tracker_observe_gateway(&tracker, &timeline, other_author.nonce, 7, 11, 906, 100'301).error ==
-                   MessageSendTrackerError::author_mismatch &&
-               message_send_tracker_confirm(&tracker, &timeline, other_author.nonce, 7, 12, 906,
-                   MessageSendConfirmationSource::response).completed &&
-               message_send_tracker_take_completion(&tracker, &completion) && !send_tracker_active(tracker),
-           "message_send_tracker_retains_author_per_attempt");
-}
-
 void test_message_event_pump() noexcept {
     MessageRecord records[8]{};
     u32 order[8]{};
@@ -960,52 +802,65 @@ void test_message_event_pump() noexcept {
                drain_pump.last_sequence == 4,
            "message_event_pump_bounded_drain_and_damage_merge");
 
-    MessageSendTracker drain_sends{};
-    message_event_pump_set_send_tracker(&drain_pump, &drain_sends);
-    const MessageSendBeginResult optimistic = message_send_tracker_begin(
-        &drain_sends, &drain_timeline, 7, 11, utf8_literal("echo"), 1'725'012'296'900ull, 100);
-    const MessageSendObserveResult optimistic_http = message_send_tracker_observe_http(
-        &drain_sends, &drain_timeline, optimistic.nonce, 200, MessageSendHttpDisposition::success, 110);
+    char outbox_composer_text[16]{};
+    u8 outbox_draft_text[64]{}, outbox_request_text[64]{};
+    MessageDraftRecord outbox_draft_records[2]{};
+    MessageComposer outbox_composer{};
+    MessageDraftStore outbox_drafts{};
+    MessageComposerController outbox{};
+    expect(message_composer_initialize(&outbox_composer, {outbox_composer_text, sizeof(outbox_composer_text)}) &&
+               message_draft_store_initialize(&outbox_drafts, {outbox_draft_records, 2},
+                                              {outbox_draft_text, sizeof(outbox_draft_text)}) &&
+               message_composer_controller_initialize(&outbox, &outbox_composer, &outbox_drafts, &drain_timeline,
+                                                      {outbox_request_text, sizeof(outbox_request_text)}),
+           "message_event_pump_outbox_fixture");
+    message_composer_reset(&outbox_composer, 7, false);
+    message_event_pump_set_outbox(&drain_pump, &outbox);
+    // Queues `text` in channel 7 and answers its POST: only the Gateway echo is missing.
+    const auto answered_send = [&](Utf8View text, u64 now) noexcept {
+        message_composer_insert_utf8(&outbox_composer, text);
+        const auto queued = message_composer_controller_queue_send(&outbox, true, 11, 1'725'012'296'900ull, now);
+        return queued.ok() && message_composer_controller_mark_submitted(&outbox, queued.nonce).ok() &&
+            message_composer_controller_observe_http(&outbox, 200, MessageSendHttpDisposition::success, now + 10).ok()
+            ? queued.nonce : 0;
+    };
+    const u64 optimistic = answered_send(utf8_literal("echo"), 100);
     GatewayClientEvent optimistic_echo =
         timeline_message_event(GatewayClientDispatchKind::message_create, 400, 7, 11,
                                create_fields | gateway_message_field_nonce, 4);
-    optimistic_echo.message.nonce = optimistic.nonce;
+    optimistic_echo.message.nonce = optimistic;
     optimistic_echo.timestamp_ms = 115;
     const MessageEventPumpConsumeResult echo_applied =
         message_event_pump_consume(&drain_pump, optimistic_echo, byte_literal("echo"));
     MessageSendCompletion echo_completion{};
-    expect(optimistic.ok() && optimistic_http.ok() && echo_applied.ok() &&
+    expect(optimistic && echo_applied.ok() &&
                echo_applied.kind == MessageEventPumpConsumeKind::applied && echo_applied.repaint &&
                echo_applied.invalidation.structural &&
-               message_store_find(drain_store, optimistic.nonce).error == MessageStoreError::not_found &&
+               message_store_find(drain_store, optimistic).error == MessageStoreError::not_found &&
                message_store_find(drain_store, 400).ok() && drain_store.count == 4 &&
-               message_send_tracker_take_completion(&drain_sends, &echo_completion) &&
-               echo_completion.kind == MessageSendCompletionKind::accepted &&
-               echo_completion.authoritative_id == 400 && echo_completion.api_elapsed_ms == 10 &&
-               echo_completion.gateway_elapsed_ms == 15,
+               message_composer_controller_take_completion(&outbox, &echo_completion) &&
+               echo_completion.kind == MessageSendCompletionKind::accepted && echo_completion.nonce == optimistic &&
+               echo_completion.api_elapsed_ms == 10 && echo_completion.gateway_elapsed_ms == 15,
            "message_event_pump_reconciles_optimistic_nonce_echo");
 
     message_timeline_reset(&drain_timeline);
-    const auto collision_send = message_send_tracker_begin(&drain_sends, &drain_timeline, 7, 11,
-        utf8_literal("ours"), 1'725'012'296'901ull, 200);
-    const bool collision_submitted = message_send_tracker_observe_http(&drain_sends, &drain_timeline,
-        collision_send.nonce, 200, MessageSendHttpDisposition::success, 210).ok();
+    const u64 collision = answered_send(utf8_literal("ours"), 200);
     auto unrelated_echo = timeline_message_event(GatewayClientDispatchKind::message_create, 500, 7, 12,
         create_fields | gateway_message_field_nonce, 4);
-    unrelated_echo.message.nonce = collision_send.nonce; unrelated_echo.timestamp_ms = 215;
+    unrelated_echo.message.nonce = collision; unrelated_echo.timestamp_ms = 215;
     const auto unrelated_applied = message_event_pump_consume(&drain_pump, unrelated_echo, byte_literal("them"));
-    expect(collision_send.ok() && collision_submitted && unrelated_applied.ok() &&
+    expect(collision && unrelated_applied.ok() &&
         unrelated_applied.kind == MessageEventPumpConsumeKind::applied &&
-        !drain_pump.resync_required && message_store_find(drain_store, collision_send.nonce).ok() &&
-        message_store_find(drain_store, 500).ok() && send_tracker_active(drain_sends) == 1 &&
-        !message_send_tracker_take_completion(&drain_sends, &echo_completion),
+        !drain_pump.resync_required && message_store_find(drain_store, collision).ok() &&
+        message_store_find(drain_store, 500).ok() && outbox.request_count == 1 &&
+        !message_composer_controller_take_completion(&outbox, &echo_completion),
         "message_event_pump_renders_unrelated_author_without_confirming_colliding_nonce");
     unrelated_echo.message.author_id = 11; unrelated_echo.message.id = 501; unrelated_echo.timestamp_ms = 220;
     const auto own_applied = message_event_pump_consume(&drain_pump, unrelated_echo, byte_literal("ours"));
     expect(own_applied.ok() && !drain_pump.resync_required && drain_store.count == 2 &&
         message_store_find(drain_store, 500).ok() && message_store_find(drain_store, 501).ok() &&
-        !message_store_find(drain_store, collision_send.nonce).ok() &&
-        message_send_tracker_take_completion(&drain_sends, &echo_completion) && echo_completion.authoritative_id == 501,
+        !message_store_find(drain_store, collision).ok() &&
+        message_composer_controller_take_completion(&outbox, &echo_completion) && echo_completion.nonce == collision,
         "message_event_pump_only_matching_author_confirms_local_send");
 
     // A record beyond the largest (guild) record capacity is refused and kept.

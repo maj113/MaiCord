@@ -3,7 +3,6 @@
 #include "maicord/ui/chat/messages/rich_layout.hpp"
 #include "maicord/app/chat/messages/history_sync.hpp"
 #include "maicord/model/chat/message_composer.hpp"
-#include "../../../support/send_tracker_probe.hpp"
 
 namespace maicord {
 void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexcept {
@@ -101,7 +100,7 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
     check(alias.error == MessageComposerControllerError::invalid_input && controller.request_count == 2,
         "request bank aliases are rejected before compaction invalidates views");
     const auto full = message_composer_controller_queue_send(&controller, true, 11, 1725012296791ull, 103, 0, {&attachment, 1});
-    check(full.error == MessageComposerControllerError::text_capacity && controller.request_count == 2 && send_tracker_active(controller.sends) == 2,
+    check(full.error == MessageComposerControllerError::text_capacity && controller.request_count == 2,
         "attachment bank exhaustion cannot create an unowned local send");
     check(message_composer_controller_mark_submitted(&controller, first.nonce).ok() &&
         message_composer_controller_observe_http(&controller, 400, MessageSendHttpDisposition::terminal_failure, 104).ok(),
@@ -132,7 +131,7 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         "rate-limited attachment retry remains bound to its original channel and upload reference");
     check(message_composer_controller_mark_submitted(&controller, second.nonce).ok() &&
         message_composer_controller_observe_http(&controller, 200, MessageSendHttpDisposition::success, 510).ok() &&
-        message_send_tracker_observe_gateway(&controller.sends, &timeline, second.nonce, 7, 11, 900, 515).ok(),
+        message_composer_controller_observe_gateway(&controller, second.nonce, 7, 11, 900, 515).ok(),
         "attachment-only message enters normal HTTP and Gateway reconciliation");
     MessageSendCompletion completion{};
     check(message_composer_controller_take_completion(&controller, &completion) && completion.nonce == second.nonce &&
@@ -146,20 +145,27 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         !controller.request_text_used && !controller.request_text_wasted,
         "last request discard resets the shared attachment bank");
     check(!rich.count, "accepted or discarded local attachments release rich records");
+    message_composer_insert_utf8(&composer, utf8_literal("no room"));
+    const u32 store_text = store.text_capacity;
+    store.text_capacity = 2;
+    const auto unshown = message_composer_controller_queue_send(&controller, true, 11, 1725012296799ull, 539);
+    store.text_capacity = store_text;
+    check(!unshown.ok() && !controller.request_count && !store.count && !list.count && composer.bytes == 7,
+        "a send whose local row cannot be inserted is not queued and keeps its text");
+    message_composer_reset(&composer, composer.channel_id, false);
     GatewayMessageAttachment invalid_local{};
     invalid_local.filename = utf8_literal("broken.txt");
-    const auto rejected_local = message_send_tracker_begin(&controller.sends, &timeline, 8, 11,
-        {}, 1725012296799ull, 539, {&invalid_local, 1});
-    check(!rejected_local.ok() && !store.count && !list.count && !rich.count && !send_tracker_active(controller.sends),
-        "failed local rich insertion cannot leave an orphan send or timeline row");
+    MessageInput orphan{1999, 8, 11, 1725012296799ull, 0, {}, 0, MessageContentAvailability::available,
+        MessageDeliveryState::pending};
+    check(!message_timeline_insert_local(&timeline, orphan, {&invalid_local, 1}).ok() && !store.count && !list.count &&
+        !rich.count, "failed local rich insertion leaves no timeline row");
     bool full_history = true;
     for (u32 i = 0; i < 8; ++i) full_history = message_timeline_insert_local(&timeline,
         {1000 + i, 8, 11, 1725012296800ull + i, 0, utf8_literal("retained"), 0,
             MessageContentAvailability::available, MessageDeliveryState::pending}).ok() && full_history;
-    const auto invalid_full = message_send_tracker_begin(&controller.sends, &timeline, 8, 11,
-        {}, 1725012296899ull, 540, {&invalid_local, 1});
-    check(full_history && !invalid_full.ok() && store.count == 8 && list.count == 8 &&
-        message_store_find(store, 1000).ok() && !send_tracker_active(controller.sends),
+    orphan.timestamp_ms = 1725012296899ull;
+    check(full_history && !message_timeline_insert_local(&timeline, orphan, {&invalid_local, 1}).ok() &&
+        store.count == 8 && list.count == 8 && message_store_find(store, 1000).ok(),
         "invalid attachment metadata is rejected before resident history eviction");
     for (u32 i = 0; i < 8; ++i) message_timeline_remove_local(&timeline, 1000 + i);
     bool erased = true;
@@ -209,8 +215,8 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         message_timeline_set_scroll(&timeline, 0, true) &&
         message_composer_controller_restore_local(&controller, 8, &restored) && restored && store.count == 2,
         "older history browsing stays untouched until returning to newest messages");
-    check(message_send_tracker_observe_gateway(&controller.sends, &timeline, nonces[0], 8, 11, 800, 610).ok() &&
-        message_send_tracker_observe_gateway(&controller.sends, &timeline, nonces[2], 8, 11, 802, 611).ok() &&
+    check(message_composer_controller_observe_gateway(&controller, nonces[0], 8, 11, 800, 610).ok() &&
+        message_composer_controller_observe_gateway(&controller, nonces[2], 8, 11, 802, 611).ok() &&
         message_timeline_reset(&timeline) && message_composer_controller_restore_local(&controller, 8, &restored) &&
         store.count == 1 && message_store_find(store, nonces[1]).ok() &&
         message_composer_controller_mark_submitted(&controller, nonces[2]).ok() &&
@@ -245,13 +251,13 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         message_composer_controller_observe_history(&controller, {&history, 1}, &confirmed) && confirmed &&
         message_composer_controller_take_completion(&controller, &completion) && completion.history_observed &&
         !completion.gateway_observed && !completion.gateway_elapsed_ms && completion.http_observed && completion.api_elapsed_ms == 10 &&
-        completion.authoritative_id == history.id && completion.kind == MessageSendCompletionKind::accepted &&
+        completion.nonce == recovered.nonce && completion.kind == MessageSendCompletionKind::accepted &&
         !controller.request_count && !controller.request_text_used && !rich.count &&
         message_composer_controller_restore_local(&controller, 8, &restored) && !restored && store.count == 1,
-        "applied history confirms delivery releases attachment payload and never fabricates Gateway latency");
+        "applied history confirms delivery and releases attachment payload");
     check(message_composer_controller_observe_history(&controller, {&history, 1}, &confirmed) && !confirmed &&
         !message_composer_controller_take_completion(&controller, &completion) &&
-        message_send_tracker_observe_gateway(&controller.sends, &timeline, recovered.nonce, 8, 11, history.id, 1020).ok() &&
+        message_composer_controller_observe_gateway(&controller, recovered.nonce, 8, 11, history.id, 1020).ok() &&
         !message_composer_controller_take_completion(&controller, &completion),
         "repeated history and late Gateway acknowledgement cannot complete twice");
 
@@ -276,7 +282,8 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
             !controller.inflight_nonce, "confirmed send drains its late HTTP response without resubmitting or releasing the next send early");
         if (!drain_first) check(message_composer_controller_take_completion(&controller, &completion),
             "transport receipt may precede consumption of delivery completion");
-        check(completion.history_observed && !completion.http_observed && !completion.gateway_observed &&
+        check(completion.nonce == pending.nonce && completion.history_observed && !completion.http_observed &&
+            !completion.gateway_observed &&
             message_composer_controller_prepare_submit(&controller, 1302, &submit).ok() && submit.nonce == next.nonce &&
             message_composer_controller_mark_submitted(&controller, next.nonce).ok() &&
             message_composer_controller_observe_http(&controller, 400, MessageSendHttpDisposition::terminal_failure, 1303).ok(),
@@ -291,7 +298,7 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         message_composer_insert_utf8(&composer, utf8_literal("slow response"));
         const auto slow = message_composer_controller_queue_send(&controller, true, 11,
             1725012298300ull + rate_limited, 2000);
-        const u64 due = 2000 + kMessageSendTrackerTimeoutMs;
+        const u64 due = 2000 + kMessageSendTimeoutMs;
         bool expired_changed = false;
         check(slow.ok() && message_composer_controller_mark_submitted(&controller, slow.nonce).ok() &&
             message_composer_controller_tick(&controller, due, &expired_changed) &&
@@ -317,9 +324,10 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
     bool expired_changed = false;
     history.nonce = expired_send.nonce; history.id = 3000;
     check(expired_send.ok() && message_composer_controller_mark_submitted(&controller, expired_send.nonce).ok() &&
-        message_composer_controller_tick(&controller, 3000 + kMessageSendTrackerTimeoutMs, &expired_changed) &&
+        message_composer_controller_tick(&controller, 3000 + kMessageSendTimeoutMs, &expired_changed) &&
         message_composer_controller_observe_history(&controller, {&history, 1}, &confirmed) && confirmed &&
         message_composer_controller_take_completion(&controller, &completion) && completion.kind == MessageSendCompletionKind::expired &&
+        !completion.history_observed && !completion.http_observed &&
         message_composer_controller_observe_http(&controller, 200, MessageSendHttpDisposition::success, 34000).ok() &&
         message_composer_controller_take_completion(&controller, &completion) && completion.history_observed &&
         completion.kind == MessageSendCompletionKind::accepted && !controller.request_count && !controller.inflight_nonce,

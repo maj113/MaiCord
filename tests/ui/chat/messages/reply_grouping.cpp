@@ -6,7 +6,6 @@
 #include "maicord/ui/chat/messages/action_bar.hpp"
 #include "maicord/ui/shell/navigation_view.hpp"
 #include "maicord/ui/chat/messages/unread_divider.hpp"
-#include "maicord/app/chat/messages/send_tracker.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/local_time.hpp"
 
@@ -58,14 +57,24 @@ bool set_reply(Fixture& f, u64 id, GatewayMessageReferenceState state) noexcept 
 // Optimistic sends: synthetic channel 7, self author 9.
 constexpr u64 kSelf = 9;
 constexpr u64 kStart = 1'700'000'000'000ull;
-MessageSendTracker tracker;
 
 constexpr u64 snowflake_at(u64 unix_ms, u64 low) noexcept {
     return ((unix_ms - kSnowflakeEpochMilliseconds) << 22) | low;
 }
 
+// The pending local row of a send sent at `sent_at`, with the outbox's first nonce.
+u64 pending_send(Fixture& f, Utf8View content, u64 sent_at) noexcept {
+    const u64 nonce = snowflake_at(sent_at, 1);
+    return message_timeline_insert_local(&f.timeline, {nonce, 7, kSelf, sent_at, 0, content, 0,
+        MessageContentAvailability::available, MessageDeliveryState::pending}).ok() ? nonce : 0;
+}
+
+bool show_delivery(Fixture& f, u64 nonce, MessageDeliveryState delivery) noexcept {
+    MessageTimelineInvalidation invalidation{};
+    return message_timeline_set_delivery(&f.timeline, nonce, delivery, &invalidation);
+}
+
 bool setup_send(Fixture& f, u64 previous_author) noexcept {
-    tracker = {};
     return message_store_initialize(&f.store, {f.records, count}, {f.order, count}, {f.text, sizeof(f.text)}) &&
         message_rich_store_initialize(&f.rich, {f.rich_records, count}, {f.rich_order, count},
                                       {f.rich_text, sizeof(f.rich_text)}) &&
@@ -130,7 +139,7 @@ bool echo(Fixture& f, u64 nonce, u64 id, u64 timestamp, Utf8View content, u64 re
         event.reference.content = utf8_literal("earlier");
         event.reference.state = GatewayMessageReferenceState::available;
     }
-    return message_send_tracker_observe_gateway(&tracker, &f.timeline, nonce, 7, kSelf, id, 50).ok() &&
+    return message_timeline_remove_local(&f.timeline, nonce).ok() &&
         message_timeline_apply_created(&f.timeline, event).ok();
 }
 
@@ -138,27 +147,25 @@ void test_pending_grouping(void (*check)(bool, const char*) noexcept) noexcept {
     Fixture& f = fixture;
     const u64 sent_at = kStart + 6 * 60'000ull;
     bool ready = setup_send(f, kSelf);
-    const auto begun = ready ? message_send_tracker_begin(&tracker, &f.timeline, 7, kSelf, utf8_literal("pending"),
-                                                          sent_at, 10) : MessageSendBeginResult{};
-    ready = ready && begun.ok() && send_frame(f);
+    const u64 begun = ready ? pending_send(f, utf8_literal("pending"), sent_at) : 0;
+    ready = ready && begun && send_frame(f);
     const SendRow pending = send_row(f);
     check(ready && pending.ok && pending.grouped && !pending.header &&
               pending.delivery == MessageDeliveryState::pending,
           "pending_send_after_own_message_within_seven_minutes_is_grouped");
-    const bool failed = ready && message_send_tracker_observe_http(&tracker, &f.timeline, begun.nonce, 400,
-        MessageSendHttpDisposition::terminal_failure, 20).ok() && send_frame(f);
+    const bool failed = ready && show_delivery(f, begun, MessageDeliveryState::failed) && send_frame(f);
     const SendRow failed_row = send_row(f);
     check(failed && failed_row.ok && failed_row.grouped && failed_row.units == pending.units &&
               failed_row.delivery == MessageDeliveryState::failed,
           "failed_send_keeps_grouping_and_height");
-    const bool retried = failed && message_send_tracker_retry(&tracker, &f.timeline, begun.nonce, 30).ok() &&
+    const bool retried = failed && show_delivery(f, begun, MessageDeliveryState::pending) &&
         send_frame(f);
     const SendRow retried_row = send_row(f);
     check(retried && retried_row.ok && retried_row.grouped && retried_row.units == pending.units &&
               retried_row.delivery == MessageDeliveryState::pending,
           "retried_send_keeps_grouping_and_height");
     const u64 id = snowflake_at(sent_at + 300, 2);
-    const bool echoed = retried && echo(f, begun.nonce, id, sent_at + 300, utf8_literal("pending"), 0) &&
+    const bool echoed = retried && echo(f, begun, id, sent_at + 300, utf8_literal("pending"), 0) &&
         message_scene_update(&f.scene, f.scene.viewport).ok();
     const auto* unmeasured = message_scene_find_row(f.scene, 1);
     const bool grouped_first_frame = echoed && unmeasured && unmeasured->grouped && unmeasured->message_id == id;
@@ -170,13 +177,12 @@ void test_pending_grouping(void (*check)(bool, const char*) noexcept) noexcept {
     message_scene_release(&f.scene);
 
     ready = setup_send(f, 10) &&
-        message_send_tracker_begin(&tracker, &f.timeline, 7, kSelf, utf8_literal("pending"), kStart + 60'000, 10).ok() &&
+        pending_send(f, utf8_literal("pending"), kStart + 60'000) &&
         send_frame(f);
     const SendRow other_author = send_row(f);
     message_scene_release(&f.scene);
     ready = ready && setup_send(f, kSelf) &&
-        message_send_tracker_begin(&tracker, &f.timeline, 7, kSelf, utf8_literal("pending"),
-                                   kStart + kMessageGroupIntervalMilliseconds + 1'000, 10).ok() &&
+        pending_send(f, utf8_literal("pending"), kStart + kMessageGroupIntervalMilliseconds + 1'000) &&
         send_frame(f);
     const SendRow stale = send_row(f);
     check(ready && other_author.ok && !other_author.grouped && stale.ok && !stale.grouped,
@@ -184,12 +190,11 @@ void test_pending_grouping(void (*check)(bool, const char*) noexcept) noexcept {
     message_scene_release(&f.scene);
 
     ready = setup_send(f, kSelf);
-    const auto reply = ready ? message_send_tracker_begin(&tracker, &f.timeline, 7, kSelf, utf8_literal("reply"),
-                                                          sent_at, 10) : MessageSendBeginResult{};
-    ready = ready && reply.ok() && message_timeline_set_local_reply(&f.timeline, reply.nonce, snowflake_at(kStart, 1)) &&
+    const u64 reply = ready ? pending_send(f, utf8_literal("reply"), sent_at) : 0;
+    ready = ready && reply && message_timeline_set_local_reply(&f.timeline, reply, snowflake_at(kStart, 1)) &&
         send_frame(f);
     const SendRow quoted = send_row(f);
-    const bool reply_echoed = ready && echo(f, reply.nonce, snowflake_at(sent_at + 300, 3), sent_at + 300,
+    const bool reply_echoed = ready && echo(f, reply, snowflake_at(sent_at + 300, 3), sent_at + 300,
                                             utf8_literal("reply"), snowflake_at(kStart, 1)) && send_frame(f);
     const SendRow reply_confirmed = send_row(f);
     check(ready && quoted.ok && !quoted.grouped && quoted.header && reply_echoed && reply_confirmed.ok &&

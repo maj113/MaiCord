@@ -547,13 +547,11 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
             result.repaint = result.repaint || stopped.changed;
         }
         if (event.dispatch_kind == GatewayClientDispatchKind::message_create && event.message.nonce != 0 &&
-            pump->sends) {
-            const MessageSendObserveResult observed = message_send_tracker_observe_gateway(
-                pump->sends, pump->timeline, event.message.nonce, event.message.channel_id,
-                event.message.author_id, event.message.id, event.timestamp_ms);
-            if (!observed.ok() && observed.error != MessageSendTrackerError::channel_mismatch &&
-                observed.error != MessageSendTrackerError::author_mismatch &&
-                observed.error != MessageSendTrackerError::message_mismatch) {
+            pump->outbox) {
+            const MessageComposerControllerResult observed = message_composer_controller_observe_gateway(
+                pump->outbox, event.message.nonce, event.message.channel_id, event.message.author_id,
+                event.message.id, event.timestamp_ms);
+            if (!observed.ok()) {
                 reject_resync(pump, &result, MessageEventPumpRejectReason::message_send, static_cast<u8>(observed.error));
                 return result;
             }

@@ -6,7 +6,7 @@
 #include "maicord/model/chat/chat_state.hpp"
 #include "maicord/app/gateway/client_dispatch.hpp"
 #include "maicord/model/voice/state_store.hpp"
-#include "maicord/app/chat/messages/send_tracker.hpp"
+#include "maicord/app/chat/composer/message_composer_controller.hpp"
 #include "maicord/app/chat/messages/event_scratch.hpp"
 
 namespace maicord {

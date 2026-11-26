@@ -267,7 +267,7 @@ maicord_library(maicord_message_runtime
     src/app/gateway/user_store_dispatch.cpp src/app/chat/messages/event_pump.cpp src/app/chat/messages/event_pump_observers.cpp
     src/app/chat/read_ack_controller.cpp
     src/app/chat/read_scope.cpp src/app/chat/bulk_read_ack_controller.cpp src/app/chat/messages/history_sync.cpp
-    src/app/media/url_resolver.cpp src/app/chat/messages/send_tracker.cpp src/app/chat/messages/timeline.cpp
+    src/app/media/url_resolver.cpp src/app/chat/messages/timeline.cpp
     src/app/chat/messages/view_runtime.cpp src/app/chat/messages/snapshot_cache.cpp src/model/chat/message_reconcile.cpp
     src/app/chat/messages/interaction_rules.cpp src/app/shell/startup_shell.cpp src/app/shell/startup_shell_state.cpp
     LIBS maicord_core maicord_model maicord_protocol maicord_app_core maicord_platform maicord_ui kernel32)

@@ -10,7 +10,7 @@ namespace maicord {
 
 struct VoiceStateStore;
 
-struct MessageSendTracker;
+struct MessageComposerController;
 
 enum class MessageReadBadge : u8;
 
@@ -173,7 +173,7 @@ struct MessageEventPump {
     ThreadMemberStore* thread_members;
     TypingStore* typing;
     VoiceStateStore* voice_states;
-    MessageSendTracker* sends;
+    MessageComposerController* outbox;
     MessageReadAckCancelFunction read_ack_cancel;
     MessageReadTokenResetFunction read_token_reset;
     void* read_ack_cancel_context;
@@ -250,7 +250,7 @@ bool message_event_pump_set_thread_member_store(MessageEventPump* pump,
 bool message_event_pump_synchronize_thread_scope(MessageEventPump* pump) noexcept;
 bool message_event_pump_set_typing_store(MessageEventPump* pump, TypingStore* typing) noexcept;
 bool message_event_pump_set_voice_state_store(MessageEventPump* pump, VoiceStateStore* voice_states) noexcept;
-void message_event_pump_set_send_tracker(MessageEventPump* pump, MessageSendTracker* sends) noexcept;
+void message_event_pump_set_outbox(MessageEventPump* pump, MessageComposerController* outbox) noexcept;
 void message_event_pump_set_read_ack_cancel(MessageEventPump* pump, MessageReadAckCancelFunction cancel,
                                             void* context) noexcept;
 // Called after a validated Gateway ACK commits its model state, for ordinary

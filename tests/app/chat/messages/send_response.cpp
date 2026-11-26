@@ -139,7 +139,7 @@ void test_message_send_response(void (*check)(bool, const char*) noexcept) noexc
 
     for (u32 deleted = 0; deleted < 2; ++deleted) {
         check(reset(), "Gateway precedence fixture resets"); nonce = queue();
-        check(message_send_tracker_observe_gateway(&controller.sends, &timeline, nonce, 7, 11, 900, 105).ok(),
+        check(message_composer_controller_observe_gateway(&controller, nonce, 7, 11, 900, 105).ok(),
             "Gateway confirms before the HTTP response");
         GatewayMessageEvent newer{}; newer.id = 900; newer.channel_id = 7; newer.author_id = 11;
         newer.timestamp_ms = 1725012296789ull; newer.content = utf8_literal("newer edit");
@@ -151,14 +151,15 @@ void test_message_send_response(void (*check)(bool, const char*) noexcept) noexc
         const auto resident = message_store_find(store, 900);
         check(accepted.http.ok() && accepted.message.ok() && !accepted.message.changed &&
             (deleted ? !store.count : resident.ok() && utf8_equal(message_store_content(store, resident.handle), utf8_literal("newer edit"))) &&
-            message_composer_controller_take_completion(&controller, &completion) && completion.gateway_observed && !completion.response_observed,
+            message_composer_controller_take_completion(&controller, &completion) && completion.gateway_observed &&
+            !completion.response_observed && completion.gateway_elapsed_ms == 5,
             "late POST body cannot overwrite a Gateway edit or resurrect a deleted message");
     }
 
     for (u32 take_failed = 0; take_failed < 2; ++take_failed) {
         check(reset(), "queued Gateway completion fixture resets"); nonce = queue(); bool changed = false;
-        check(message_send_tracker_observe_gateway(&controller.sends, &timeline, nonce, 7, 11, 900, 105).ok() &&
-            message_composer_controller_tick(&controller, 100 + kMessageSendTrackerTimeoutMs, &changed),
+        check(message_composer_controller_observe_gateway(&controller, nonce, 7, 11, 900, 105).ok() &&
+            message_composer_controller_tick(&controller, 100 + kMessageSendTimeoutMs, &changed),
             "Gateway observation reaches deadline before HTTP receipt");
         const bool drained = take_failed ? message_composer_controller_submit_failed(&controller, nonce, 30200).ok() :
             message_send_accept_response(&controller, response, body, scratch, 7, 11, 30200).http.ok();

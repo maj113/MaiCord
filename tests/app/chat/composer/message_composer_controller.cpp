@@ -1,7 +1,7 @@
 #include "maicord/app/chat/composer/message_composer_controller.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/model/chat/message_composer.hpp"
-#include "../../../support/send_tracker_probe.hpp"
+#include "maicord/protocol/gateway/message_data.hpp"
 
 namespace maicord {
 namespace {
@@ -118,7 +118,7 @@ void test_reply_draft_authority(void (*check)(bool, const char*) noexcept) noexc
         message_composer_controller_set_reply(&controller, 74).ok() &&
         message_composer_controller_clear_reply(&controller, 7, 73).ok() &&
         message_composer_controller_observe_http(&controller, 200, MessageSendHttpDisposition::success, 31).ok() &&
-        message_send_tracker_observe_gateway(&controller.sends, &timeline, admitted.nonce, 7, 11, 900, 32).ok(),
+        message_composer_controller_observe_gateway(&controller, admitted.nonce, 7, 11, 900, 32).ok(),
         "source deletion does not prevent successful response from already admitted transport");
     MessageSendCompletion completion{};
     check(message_composer_controller_take_completion(&controller, &completion) && completion.nonce == admitted.nonce &&
@@ -173,10 +173,126 @@ void test_detached_text_send(void (*check)(bool, const char*) noexcept) noexcept
               second->suppress_notifications && second->text_bytes == 2,
           "detached text send pings the replied author by default and honours a typed @silent");
 }
+// One send from queue to outcome: the local row, the HTTP and Gateway order, retries, the expiry and the echo identity.
+void test_send_record(void (*check)(bool, const char*) noexcept) noexcept {
+    MessageRecord records[8]{}; u32 order[8]{}, heights[8]{}; u64 fenwick[8]{};
+    u8 text[512]{}, draft_text[128]{}, request_text[kMessageComposerMaximumBytes]{};
+    char composer_text[128]{}; MessageDraftRecord draft_records[4]{};
+    MessageStore store{}; UiVariableList list{}; MessageTimeline timeline{};
+    MessageComposer composer{}; MessageDraftStore drafts{}; MessageComposerController controller{};
+    const bool initialized = message_store_initialize(&store, {records, 8}, {order, 8}, {text, sizeof(text)}) &&
+        ui_variable_list_initialize(&list, {heights, 8}, {fenwick, 8}, 0, 100) &&
+        message_timeline_initialize(&timeline, &store, &list, 100, 100, true) &&
+        message_composer_initialize(&composer, {composer_text, sizeof(composer_text)}) &&
+        message_draft_store_initialize(&drafts, {draft_records, 4}, {draft_text, sizeof(draft_text)}) &&
+        message_composer_controller_initialize(&controller, &composer, &drafts, &timeline, {request_text, sizeof(request_text)});
+    check(initialized, "send record fixture initializes");
+    if (!initialized) return;
+    message_composer_reset(&composer, 7, false);
+    MessageTimelineInvalidation queued{};
+    // Queues one message by `author` at monotonic time `now` and submits it.
+    const auto send = [&](u64 author, u64 now) noexcept {
+        message_composer_insert_utf8(&composer, utf8_literal("hello"));
+        const auto result = message_composer_controller_queue_send(&controller, true, author, 1725012296789ull, now);
+        queued = result.invalidation;
+        return result.ok() && message_composer_controller_mark_submitted(&controller, result.nonce).ok() ? result.nonce : 0;
+    };
+    // A Gateway MESSAGE_CREATE echo as the event pump gives it, received at monotonic time `now`.
+    const auto gateway = [&](u64 nonce, u64 channel_id, u64 author_id, u64 id, u64 now = 1) noexcept {
+        return message_composer_controller_observe_gateway(&controller, nonce, channel_id, author_id, id, now).ok();
+    };
+    const auto http = [&](u16 status, MessageSendHttpDisposition disposition, u64 now, u64 retry_at = 0) noexcept {
+        return message_composer_controller_observe_http(&controller, status, disposition, now, retry_at).ok();
+    };
+    const auto shows = [&](u64 nonce, MessageDeliveryState delivery) noexcept {
+        const auto* record = message_store_find_record(store, nonce);
+        return record && record->delivery == delivery;
+    };
+    MessageSendCompletion completion{};
+    const auto completed = [&](u64 nonce, MessageSendCompletionKind kind) noexcept {
+        return message_composer_controller_take_completion(&controller, &completion) && completion.nonce == nonce &&
+            completion.kind == kind && !message_composer_controller_take_completion(&controller, &completion);
+    };
+    constexpr auto accepted = MessageSendCompletionKind::accepted;
+    u64 nonce = send(11, 100);
+    check(nonce && queued.structural && store.count == 1 && list.count == 1 &&
+        shows(nonce, MessageDeliveryState::pending) && http(200, MessageSendHttpDisposition::success, 110) &&
+        message_composer_controller_retry(&controller, nonce, 111).error == MessageComposerControllerError::not_found &&
+        shows(nonce, MessageDeliveryState::pending) && !message_composer_controller_take_completion(&controller, &completion),
+        "an answered send keeps its pending row until its Gateway echo");
+    check(gateway(nonce, 7, 11, 900, 115) && !store.count && !list.count && completed(nonce, accepted) &&
+        completion.http_observed && completion.api_elapsed_ms == 10 && completion.gateway_observed &&
+        completion.gateway_elapsed_ms == 15 && !completion.history_observed && !completion.response_observed &&
+        !controller.request_count, "the Gateway echo after the answer removes the local row and delivers the send");
+    nonce = send(11, 200);
+    check(gateway(nonce, 7, 11, 901, 205) && !store.count &&
+        !message_composer_controller_take_completion(&controller, &completion) &&
+        http(200, MessageSendHttpDisposition::success, 215) && completed(nonce, accepted) &&
+        completion.api_elapsed_ms == 15 && completion.gateway_elapsed_ms == 5 && !controller.request_count,
+        "a Gateway echo before the answer removes the local row and the answer delivers the send");
+    nonce = send(11, 300);
+    check(http(400, MessageSendHttpDisposition::terminal_failure, 310) && shows(nonce, MessageDeliveryState::failed) &&
+        message_composer_controller_retry(&controller, nonce, 320).ok() && shows(nonce, MessageDeliveryState::pending),
+        "a terminal answer shows the row failed and a retry shows it pending");
+    bool changed = false;
+    check(message_composer_controller_tick(&controller, 320 + kMessageSendTimeoutMs - 1, &changed) && !changed &&
+        message_composer_controller_next_wake_at(controller) == 320 + kMessageSendTimeoutMs &&
+        message_composer_controller_tick(&controller, 320 + kMessageSendTimeoutMs, &changed) && changed &&
+        shows(nonce, MessageDeliveryState::failed) && completed(nonce, MessageSendCompletionKind::expired) &&
+        !completion.http_observed && !completion.gateway_observed && controller.request_count == 1 &&
+        !message_composer_controller_next_wake_at(controller),
+        "a send without an outcome 30 s after its retry expires once and stays for the user");
+    check(message_composer_controller_retry(&controller, nonce, 30400).ok() && shows(nonce, MessageDeliveryState::pending) &&
+        message_composer_controller_mark_submitted(&controller, nonce).ok() &&
+        http(503, MessageSendHttpDisposition::terminal_failure, 30410) && !message_composer_controller_next_wake_at(controller) &&
+        message_composer_controller_discard_failed(&controller, nonce).ok() && !store.count && !controller.request_count,
+        "an expired send can be retried, fail again without a timeout and be discarded with its row");
+    nonce = send(11, 40000);
+    MessageComposerSubmit submit{};
+    check(http(429, MessageSendHttpDisposition::retry_wait, 40010, 100000) &&
+        message_composer_controller_tick(&controller, 129999, &changed) && !changed &&
+        !message_composer_controller_take_completion(&controller, &completion) &&
+        message_composer_controller_next_wake_at(controller) == 100000 && shows(nonce, MessageDeliveryState::pending) &&
+        gateway(nonce, 7, 11, 902) && !store.count && !message_composer_controller_take_completion(&controller, &completion) &&
+        message_composer_controller_prepare_submit(&controller, 100000, &submit).ok() && submit.nonce == nonce &&
+        message_composer_controller_mark_submitted(&controller, nonce).ok() &&
+        http(200, MessageSendHttpDisposition::success, 100020) && completed(nonce, accepted),
+        "a rate-limited send expires only 30 s after its retry time; the echo and the next answer deliver it");
+    nonce = send(11, 100200);
+    check(gateway(44, 7, 11, 903) && gateway(nonce, 8, 11, 904) && gateway(nonce, 7, 12, 904) &&
+        shows(nonce, MessageDeliveryState::pending) && message_timeline_reset(&timeline) &&
+        gateway(nonce, 7, 12, 904) && controller.request_count == 1 &&
+        !message_composer_controller_take_completion(&controller, &completion),
+        "an echo of another nonce, channel or author is not this send's echo, also after its row leaves the timeline");
+    GatewayMessageEvent page{}; page.id = 905; page.channel_id = 7; page.author_id = 12; page.nonce = nonce;
+    page.fields = gateway_message_field_id | gateway_message_field_channel_id | gateway_message_field_author_id |
+        gateway_message_field_nonce;
+    bool confirmed = false;
+    check(gateway(nonce, 7, 11, 904, 100210) && gateway(nonce, 7, 11, 904, 100220) && gateway(nonce, 7, 11, 905, 100225) &&
+        message_composer_controller_observe_history(&controller, {&page, 1}, &confirmed) && !confirmed,
+        "the first echo fixes the message id: a replay or another id changes nothing, nor does another author's page");
+    page.author_id = 11;
+    check(!message_composer_controller_observe_history(&controller, {&page, 1}, &confirmed) &&
+        !message_composer_controller_take_completion(&controller, &completion) &&
+        http(200, MessageSendHttpDisposition::success, 100230) && completed(nonce, accepted) &&
+        completion.gateway_elapsed_ms == 10 && completion.api_elapsed_ms == 30,
+        "the first echo's time stays; another message id on a history page fails and the answer delivers the send");
+    nonce = send(12, 100300);
+    GatewayMessageEvent response{}; response.id = 906; response.channel_id = 7; response.author_id = 12;
+    response.nonce = nonce; response.content = utf8_literal("hello"); response.timestamp_ms = 1725012296790ull;
+    response.fields = page.fields | gateway_message_field_content | gateway_message_field_timestamp;
+    check(gateway(nonce, 7, 11, 906) && shows(nonce, MessageDeliveryState::pending) &&
+        http(200, MessageSendHttpDisposition::success, 100310) &&
+        message_composer_controller_observe_response(&controller, nonce, response, 7).changed &&
+        completed(nonce, accepted) && completion.response_observed && completion.api_elapsed_ms == 10 &&
+        !completion.gateway_observed && store.count == 1 && message_store_find(store, 906).ok(),
+        "each send keeps its own author: another author's echo is not its echo and its POST response confirms it");
+}
 } // namespace
 void test_message_composer_stickers(void (*check)(bool, const char*) noexcept) noexcept {
     test_reply_draft_authority(check);
     test_detached_text_send(check);
+    test_send_record(check);
     MessageRecord records[8]{}; u32 order[8]{}, heights[8]{}; u64 fenwick[8]{};
     u8 text[512]{}, draft_text[128]{}, request_text[kMessageComposerMaximumBytes]{};
     char composer_text[128]{};
@@ -294,7 +410,7 @@ void test_message_composer_stickers(void (*check)(bool, const char*) noexcept) n
         submit.nonce == forward.nonce && submit.forward_reference.channel_id == 7 && submit.forward_reference.guild_id == 6,
         "forward automatic and manual retry preserve nonce and source while inflight cancellation is refused");
     check(message_composer_controller_cancel_unsent(&controller, forward.nonce).ok() &&
-        controller.request_count == 1 && send_tracker_active(controller.sends) == 1 &&
+        controller.request_count == 1 &&
         message_composer_controller_prepare_submit(&controller, 703, &submit).ok() &&
         submit.nonce == second_forward.nonce && submit.channel_id == 9 && !submit.content.bytes &&
         submit.forward_reference.message_id == 80 &&
@@ -305,7 +421,7 @@ void test_message_composer_stickers(void (*check)(bool, const char*) noexcept) n
     check(message_composer_controller_restore_local(&controller, 9, &forward_restored) && forward_restored && store.count == 1,
         "destination outbox can restore empty forward preview without fabricating a server snapshot");
     check(message_composer_controller_cancel_unsent(&controller, second_forward.nonce).ok() &&
-        !store.count && !controller.request_count && !send_tracker_active(controller.sends),
+        !store.count && !controller.request_count,
         "cancelling last unsent forward removes restored preview");
 }
 } // namespace maicord

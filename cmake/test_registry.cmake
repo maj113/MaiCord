@@ -980,7 +980,7 @@ maicord_test(MaiCordAccountPermissionStorageTests ONLY WINDOWS ENTRY maicord_acc
 maicord_test(MaiCordHistoryDecodeStorageTests ONLY WINDOWS ENTRY maicord_history_decode_storage_entry
     SOURCES ${maicord_account_fake}
     SOURCES tests/app/chat/messages/history_decode_storage.cpp src/app/chat/messages/send.cpp src/app/chat/threads/actions.cpp
-        src/app/chat/messages/edit.cpp src/app/shell/state.cpp src/core/log.cpp tests/support/pipeline_host_stubs.cpp
+        src/app/chat/messages/edit.cpp src/app/shell/state.cpp tests/support/log_capture.cpp tests/support/pipeline_host_stubs.cpp
     LIBS maicord_core maicord_platform maicord_protocol maicord_app_core maicord_message_runtime maicord_ui
         maicord_model maicord_render_core kernel32 user32
     INCLUDES src/app

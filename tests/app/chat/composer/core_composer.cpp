@@ -4,7 +4,6 @@
 #include "maicord/model/guild/member_store.hpp"
 #include "../../../support/layout_validation.hpp"
 #include "maicord/app/chat/composer/message_composer_controller.hpp"
-#include "../../../support/send_tracker_probe.hpp"
 #include "maicord/protocol/messages/edit.hpp"
 #include "maicord/protocol/messages/typing.hpp"
 #include "maicord/protocol/messages/delete.hpp"
@@ -817,11 +816,11 @@ void test_message_composer_controller() noexcept {
         utf8_equal(message_composer_text(composer), utf8_literal("alpha"));
     const MessageComposerControllerResult http = message_composer_controller_observe_http(
         &controller, 200, MessageSendHttpDisposition::success, 110);
-    const MessageSendObserveResult gateway = message_send_tracker_observe_gateway(
-        message_composer_controller_send_tracker(&controller), &timeline, queued.nonce, 8, 11, 900, 115);
+    const MessageComposerControllerResult gateway =
+        message_composer_controller_observe_gateway(&controller, queued.nonce, 8, 11, 900, 115);
     MessageSendCompletion completion{};
     const bool completed = message_composer_controller_take_completion(&controller, &completion);
-    expect(request_owned && switched_while_inflight && http.ok() && gateway.ok() && gateway.completed &&
+    expect(request_owned && switched_while_inflight && http.ok() && gateway.ok() &&
                completed && completion.kind == MessageSendCompletionKind::accepted &&
                completion.nonce == queued.nonce && controller.request_count == 0 &&
                utf8_equal(message_composer_text(composer), utf8_literal("alpha")),
@@ -858,7 +857,7 @@ void test_message_composer_controller() noexcept {
         retry_submit.ok() &&
         message_composer_controller_mark_submitted(&controller, retry_submit.nonce).ok();
     bool timeout_changed = false;
-    const u64 timeout_at = 520 + kMessageSendTrackerTimeoutMs;
+    const u64 timeout_at = 520 + kMessageSendTimeoutMs;
     const bool timeout_tick =
         retry_marked && message_composer_controller_tick(&controller, timeout_at, &timeout_changed);
     completion = MessageSendCompletion{};
@@ -894,7 +893,6 @@ void test_message_composer_controller() noexcept {
                completion.kind == MessageSendCompletionKind::expired && retry_after_timeout.ok() &&
                discard_prepare.ok() && discard_marked && discard_failure.ok() && discarded.ok() &&
                discarded.invalidation.structural && controller.request_count == 0 &&
-               send_tracker_active(controller.sends) == 0 &&
                message_store_find(message_store, deferred_send.nonce).error == MessageStoreError::not_found,
            "message_composer_controller_timeout_retry_and_discard");
     char profile_text[128]{};

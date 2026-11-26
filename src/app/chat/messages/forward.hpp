@@ -3,7 +3,7 @@
 #include "maicord/ui/core/input_router.hpp"
 #include "maicord/platform/window/event.hpp"
 #include "maicord/ui/core/geometry.hpp"
-#include "maicord/app/chat/messages/send_tracker.hpp"
+#include "maicord/app/chat/composer/message_composer_controller.hpp"
 
 namespace maicord::app_detail {
 struct ApplicationMessageForward;

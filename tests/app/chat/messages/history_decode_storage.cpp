@@ -16,6 +16,7 @@
 #include "maicord/model/guild/permission_bits.hpp"
 #include "../../../support/released_memory.hpp"
 #include "../../../support/long_message_page.hpp"
+#include "../../../support/log_capture.hpp"
 
 namespace maicord::history_decode_storage_test {
 using namespace app_detail;
@@ -621,8 +622,8 @@ void send_lifecycle(AccountUiRuntime& ui) noexcept {
     for (u32 drained = 0; drained < 2; ++drained) {
         if (!reset_models(ui)) { check(false, "send Gateway-first cooldown fixture initializes"); return; }
         const u64 nonce = queue_send(ui);
-        check(nonce && message_send_tracker_observe_gateway(&controller.sends, &g_app.message_view.timeline,
-            nonce, 7, 11, 900, clock_monotonic_milliseconds()).ok(),
+        check(nonce && message_composer_controller_observe_gateway(&controller, nonce, 7, 11, 900,
+            clock_monotonic_milliseconds()).ok(),
             "send Gateway-first cooldown observes delivery before its response");
         if (drained) {
             bool changed = false;
@@ -640,6 +641,55 @@ void send_lifecycle(AccountUiRuntime& ui) noexcept {
             drained ? "send drained late success has no request channel and cannot cool down the current channel"
                     : "send matched Gateway-first success predicts slowmode even without another model change");
     }
+
+    // The send log lines, as master wrote them for each completion: queue, answer and echo times are explicit.
+    if (!reset_models(ui)) { check(false, "send log fixture initializes"); return; }
+    const auto queue_at = [&](u64 now) noexcept {
+        message_composer_insert_utf8(&g_app.message_composer, utf8_literal("local"));
+        const auto queued = message_composer_controller_queue_send(&controller, true, 11, 1725012296789ull, now);
+        return queued.ok() && message_composer_controller_mark_submitted(&controller, queued.nonce).ok() ? queued.nonce : 0;
+    };
+    // The send lines a consume writes, one after another.
+    const auto logs = [&](const char* expected) noexcept {
+        g_log_capture.bytes = 0;
+        if (!consume_message_send_completions()) return false;
+        char lines[512]; u32 bytes = 0;
+        for (u32 at = 0; at < g_log_capture.bytes;) {
+            u32 end = at;
+            while (end < g_log_capture.bytes && g_log_capture.text[end] != '\n') ++end;
+            constexpr Utf8View send_line = utf8_literal("[message] message_send_");
+            if (end - at >= send_line.bytes && bytes_equal(g_log_capture.text + at, send_line.data, send_line.bytes) &&
+                bytes + end + 1 - at <= sizeof(lines)) {
+                copy_bytes(lines + bytes, g_log_capture.text + at, end + 1 - at);
+                bytes += end + 1 - at;
+            }
+            at = end + 1;
+        }
+        u32 length = 0;
+        while (expected[length]) ++length;
+        return bytes == length && bytes_equal(lines, expected, length);
+    };
+    u64 nonce = queue_at(1000);
+    check(nonce && message_composer_controller_observe_http(&controller, 200, MessageSendHttpDisposition::success, 1010).ok() &&
+        message_composer_controller_observe_gateway(&controller, nonce, 7, 11, 900, 1025).ok() &&
+        logs("[message] message_send_api_elapsed_ms=10\n[message] message_send_gateway_elapsed_ms=25\n"),
+        "send log gives the API and Gateway latency of an answered and echoed send");
+    nonce = queue_at(2000);
+    GatewayMessageEvent page{}; page.id = 901; page.channel_id = 7; page.author_id = 11; page.nonce = nonce;
+    page.fields = gateway_message_field_id | gateway_message_field_channel_id | gateway_message_field_author_id |
+        gateway_message_field_nonce;
+    bool confirmed = false;
+    check(nonce && message_composer_controller_observe_http(&controller, 200, MessageSendHttpDisposition::success, 2010).ok() &&
+        message_composer_controller_observe_history(&controller, {&page, 1}, &confirmed) && confirmed &&
+        logs("[message] message_send_api_elapsed_ms=10\n[message] message_send_history_confirmed\n"),
+        "send log gives the API latency and the history confirmation");
+    nonce = queue_at(3000);
+    bool expired = false;
+    check(nonce && message_composer_controller_tick(&controller, 3000 + kMessageSendTimeoutMs, &expired) && logs("") &&
+        message_composer_controller_observe_http(&controller, 200, MessageSendHttpDisposition::success, 33005).ok() &&
+        message_composer_controller_observe_gateway(&controller, nonce, 7, 11, 902, 33007).ok() &&
+        logs("[message] message_send_api_elapsed_ms=30005\n[message] message_send_gateway_elapsed_ms=30007\n"),
+        "send log gives nothing for an expiry before an answer and the full latency of the late delivery");
 }
 
 void edit(AccountUiRuntime& ui) noexcept {
