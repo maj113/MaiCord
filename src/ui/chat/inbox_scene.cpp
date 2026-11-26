@@ -175,14 +175,15 @@ float ui_inbox_scene_scroll_maximum(const UiInboxScene& s) noexcept {
 }
 bool ui_inbox_scene_update(UiInboxScene* s, const UiInboxSource* source, const UiInboxContent* content,
                            UiRect viewport) noexcept {
+    // A current scene accepted this content and source at their revisions: they were valid then.
+    if (current(*s) && s->source == source && s->content == content && ui_rect_equal(s->viewport, viewport))
+        return true;
     if (content->tab > UiInboxTab::unreads || content->phase > UiInboxPhase::failed ||
         !utf8_validate(content->status).valid || !ui_rect_valid(viewport) || ui_rect_width(viewport) < 240 ||
         ui_rect_height(viewport) < 200 ||
         (source && (!source->resolve || source->count > kUiInboxMaximumRows ||
                     (source->current && !source->current(source->context)))))
         return false;
-    if (current(*s) && s->source == source && s->content == content && ui_rect_equal(s->viewport, viewport))
-        return true;
     float offsets[kUiInboxMaximumRows + 1]{};
     const u32 count = source ? source->count : 0;
     const float width = minimum(kUiInboxPreferredWidth, ui_rect_width(viewport) - 16);

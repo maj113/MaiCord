@@ -102,13 +102,13 @@ float ui_pinned_messages_scene_scroll_maximum(const UiPinnedMessagesScene& s) no
 }
 bool ui_pinned_messages_scene_update(UiPinnedMessagesScene* s, const UiPinnedMessagesSource* source,
                                     const UiPinnedMessagesContent* content, const UiRect& viewport) noexcept {
+    if (current(*s) && s->source == source && s->content == content &&
+        ui_rect_equal(s->viewport, viewport)) return true;
     if (!content->channel_id || content->phase > UiPinnedMessagesPhase::failed ||
         !utf8_validate(content->channel).valid || !utf8_validate(content->status).valid ||
         !ui_rect_valid(viewport) || ui_rect_width(viewport) < 180 || ui_rect_height(viewport) < 128 ||
         (source && (!source->resolve || source->count > kUiPinnedMessagesPageCapacity ||
                     (source->current && !source->current(source->context))))) return false;
-    if (current(*s) && s->source == source && s->content == content &&
-        ui_rect_equal(s->viewport, viewport)) return true;
     float offsets[kUiPinnedMessagesPageCapacity + 1]{};
     const u32 count = source ? source->count : 0;
     u64 first_message = 0;

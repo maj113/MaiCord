@@ -168,12 +168,12 @@ bool ui_thread_browser_scene_spinner_visible(const UiThreadBrowserScene& s) noex
 }
 bool ui_thread_browser_scene_update(UiThreadBrowserScene* s, const UiThreadBrowserView* view,
     const UiRect& viewport) noexcept {
+    if (current(*s) && s->view == view && ui_rect_equal(s->viewport, viewport)) return true;
     if (!view->source_publication || view->rows.count > kUiThreadBrowserPageCapacity ||
         (view->rows.count && !view->rows.data) || view->tab > UiThreadBrowserTab::search ||
         !utf8_validate(view->title).valid || !utf8_validate(view->status).valid || !ui_rect_valid(viewport) ||
         ui_rect_width(viewport) < 180 || ui_rect_height(viewport) < style.header_height +
             style.tabs_height + style.status_height + style.footer_height + 24) return false;
-    if (current(*s) && s->view == view && ui_rect_equal(s->viewport, viewport)) return true;
     // The browser builds the forum posts with its rows, one each and in the same order, and its sources hold each
     // thread once (app/chat/threads/browser.cpp project_forum, chat-state walk, decoded pages).
     if (view->forum && !ui_forum_view_valid(*view->forum))

@@ -123,6 +123,7 @@ float ui_quick_switcher_scene_scroll_maximum(const UiQuickSwitcherScene& s) noex
 }
 bool ui_quick_switcher_scene_update(UiQuickSwitcherScene* s, const UiQuickSwitcherSource* source,
     const UiQuickSwitcherContent* content, const UiRect& viewport) noexcept {
+    if (current(*s) && s->source == source && s->content == content && ui_rect_equal(s->viewport, viewport)) return true;
     if (!ui_rect_valid(viewport) || ui_rect_width(viewport) < 240 ||
         ui_rect_height(viewport) < 224 || content->phase > UiQuickSwitcherPhase::unavailable ||
         !utf8_validate(content->edit.text).valid || content->edit.anchor > content->edit.text.bytes ||
@@ -131,7 +132,6 @@ bool ui_quick_switcher_scene_update(UiQuickSwitcherScene* s, const UiQuickSwitch
         !utf8_validate(content->action).valid || (content->checked.count && !content->checked.data) ||
         (source && (source->count > kUiQuickSwitcherMaximumRows || !source->resolve ||
                    (source->current && !source->current(source->context))))) return false;
-    if (current(*s) && s->source == source && s->content == content && ui_rect_equal(s->viewport, viewport)) return true;
     const bool receipt = !s->active || s->source != source ||
         s->source_revision != (source ? source->revision : 0) || s->accepted_count != (source ? source->count : 0);
     const u32 count = source ? source->count : 0;

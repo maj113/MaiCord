@@ -123,13 +123,13 @@ bool ui_shortcuts_scene_current(const UiShortcutsScene& s) noexcept {
     return current(s);
 }
 bool ui_shortcuts_scene_update(UiShortcutsScene* s, const UiShortcutsContent* content, UiRect viewport) noexcept {
+    if (current(*s) && s->content == content && ui_rect_equal(s->viewport, viewport))
+        return true;
     if (!ui_rect_valid(viewport) || ui_rect_width(viewport) < 240 ||
         ui_rect_height(viewport) < 240 || content->rows.count > kUiShortcutsMaximumRows ||
         (content->rows.count && !content->rows.data) || !valid_view(content->title, 128) ||
         !valid_view(content->query, 256) || !valid_view(content->placeholder, 128) || !valid_view(content->empty, 256))
         return false;
-    if (current(*s) && s->content == content && ui_rect_equal(s->viewport, viewport))
-        return true;
     for (u32 i = 0; i < content->rows.count; ++i)
         if (!valid_row(content->rows[i]))
             return false;
