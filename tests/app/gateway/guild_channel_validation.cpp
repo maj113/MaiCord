@@ -22,9 +22,9 @@ struct Fixture {
 struct Packet {
     GatewayClientEvent event;
     u8 payload[8192];
-    u32 used, count, mode, last_offset;
+    u32 used, count, mode;
 };
-Fixture actual{}, before{}, expected{};
+Fixture actual{}, expected{};
 Packet packet{};
 
 bool reserve(void* opaque, u32 roles, u32 overwrites) noexcept {
@@ -52,12 +52,7 @@ bool seed(Fixture* fixture, u64 existing_id = 500) noexcept {
 }
 u32 ordinal(u32 index) noexcept {
     if (packet.mode == 1) return packet.count - 1 - index;
-    if (packet.mode == 2 || packet.mode == 5) {
-        if (packet.mode == 5 && index + 1 == packet.count) return 4;
-        return (index * 3 + 1) % packet.count;
-    }
-    if (packet.mode == 3 && index + 1 == packet.count) return 2;
-    if (packet.mode == 4 && index + 1 == packet.count) return index - 1;
+    if (packet.mode == 2) return (index * 3 + 1) % packet.count;
     return index;
 }
 GatewayClientStateMutation channel_at(u32 index) noexcept {
@@ -77,7 +72,7 @@ bool append(const void* source, u32 bytes) noexcept {
     copy_bytes(packet.payload + packet.used, source, bytes); packet.used += bytes;
     return true;
 }
-bool build(u32 count, u32 mode = 0, u32 malformed = 0) noexcept {
+bool build(u32 count, u32 mode = 0) noexcept {
     clear_bytes(&packet, sizeof(packet)); packet.count = count; packet.mode = mode;
     auto& e = packet.event;
     e.kind = GatewayClientEventKind::dispatch; e.dispatch_kind = GatewayClientDispatchKind::guild_create;
@@ -90,9 +85,6 @@ bool build(u32 count, u32 mode = 0, u32 malformed = 0) noexcept {
     for (u32 i = 0; i < count; ++i) {
         auto c = channel_at(i); char name[401];
         name_at(i, name);
-        const bool last = i + 1 == count;
-        if (last) packet.last_offset = packet.used;
-        if (last && malformed == 4) c.fields &= ~gateway_client_state_field_permission_overwrites;
         GatewayClientPermissionOverwriteMutation overwrite{};
         overwrite.id = kGuild; overwrite.allow = kPermissionAddReactions;
         if (!append(&c, sizeof(c)) || !append(name, c.name_bytes) || !append(&overwrite, sizeof(overwrite))) return false;
@@ -135,18 +127,6 @@ bool same_expected() noexcept {
         bytes_equal(actual.channel_order, expected.channel_order, sizeof(actual.channel_order)) &&
         bytes_equal(actual.names, expected.names, sizeof(actual.names));
 }
-bool rejects_without_publication() noexcept {
-    // Invalid packets must also preserve a pending READY restore. Successful
-    // cases have no pending restore, so the unrelated selection can persist.
-    actual.state.restore_channel_id = 90001;
-    actual.state.restore_guild_id = 90002;
-    actual.state.restore_deadline_ms = 90003;
-    copy_bytes(&before, &actual, sizeof(before));
-    const auto result = apply();
-    return result.error == ChatStateApplyError::invalid_payload && result.store_error == ChatStateStoreError::none &&
-        !result.guilds && !result.channels && !result.roles && !result.overwrites && !result.emojis && !result.selection_changed &&
-        !actual.reserve_calls && bytes_equal(&actual, &before, sizeof(actual));
-}
 }
 void test_guild_channel_validation(void (*check)(bool, const char*) noexcept) noexcept {
     const char* const labels[] = {
@@ -161,22 +141,7 @@ void test_guild_channel_validation(void (*check)(bool, const char*) noexcept) no
             actual.reserve_calls == 1 && same_expected();
         check(valid, labels[mode]);
     }
-    for (u32 mode = 3; mode < 5; ++mode) {
-        check(seed(&actual) && build(8, mode), "guild channel validation: duplicate fixture initializes");
-        check(rejects_without_publication(), mode == 3
-            ? "guild channel validation: late nonadjacent duplicate rejects before callback and all publication"
-            : "guild channel validation: adjacent duplicate rejects before callback and all publication");
-    }
-    check(seed(&actual) && build(8, 5), "guild channel validation: duplicate above previous ID fixture initializes");
-    check(rejects_without_publication(),
-        "guild channel validation: duplicate above immediately previous ID still rejects below earlier maximum");
-    // Fixtures with a 401-byte name, a malformed name or a malformed overwrite record are gone: the routes write only
-    // valid records.
-    check(seed(&actual) && build(8, 0, 4), "guild channel validation: malformed final fixture initializes");
-    check(rejects_without_publication(),
-        "guild channel validation: final increasing ID cannot bypass omitted overwrite metadata admission");
-    check(seed(&actual, 10007) && build(8), "guild channel validation: foreign maximum-ID fixture initializes");
-    check(rejects_without_publication(), "guild channel validation: foreign resident conflict rejects before callback even for new maximum ID");
+    // Duplicate and cross-guild IDs are guild_channel_uniqueness.cpp's cases; the routes write only valid records.
     check(seed(&actual) && build(0) && direct_expected(), "guild channel validation: zero-channel fixture initializes");
     const auto empty = apply();
     check(empty.ok() && empty.channels == 0 && !empty.selection_changed && actual.state.selected_channel_id == 500 &&

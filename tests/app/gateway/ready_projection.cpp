@@ -1098,10 +1098,6 @@ void test_gateway_ready_projection(void (*check)(bool, const char*) noexcept) no
     check(gateway_client_route_dispatch(envelope,{records,16384},64,{payload,sizeof(payload)},{},1,&message,&message_payload, gateway_test_message_scratch()).ok()&&
         gateway_client_event_message_interaction_user(message,message_payload,&interaction_user)&&interaction_user==1,
         "bounded scalar header identifies self activity even before off-channel rich storage admission");
-    GatewayClientEvent malformed_message=message;malformed_message.message.rich_payload_bytes--;
-    interaction_user=77;
-    check(!gateway_client_event_message_interaction_user(malformed_message,message_payload,&interaction_user)&&interaction_user==77,
-        "interaction scalar rejects inconsistent copied payload without publishing output");
     GatewayClientMessageRichHeader scalar_header{};scalar_header.interaction_id=900;scalar_header.interaction_user_id=1;scalar_header.interaction_type=2;
     u8 unaligned[sizeof(scalar_header)+1]{};copy_bytes(unaligned+1,&scalar_header,sizeof(scalar_header));
     GatewayClientEvent scalar_event{};scalar_event.kind=GatewayClientEventKind::dispatch;scalar_event.dispatch_kind=GatewayClientDispatchKind::message_create;

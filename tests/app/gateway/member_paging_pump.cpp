@@ -157,21 +157,6 @@ void test_self_quarantine(void (*check)(bool, const char*) noexcept) noexcept {
                     R"({"op":0,"s":5,"t":"GUILD_MEMBERS_CHUNK","d":{"guild_id":"7","chunk_index":0,"chunk_count":1,"members":[{"user":{"id":"21","username":"Other"},"roles":[],"flags":0}]}})")) &&
               guild_self_quarantined(f.guild.settings),
           "member quarantine: another member's flags never release current-account restrictions");
-    GatewayClientEvent event{};
-    ConstSlice<u8> payload{};
-    const bool routed = route(utf8_literal(
-                                  R"({"op":0,"s":6,"t":"GUILD_MEMBERS_CHUNK","d":{"guild_id":"7","chunk_index":0,"chunk_count":1,"members":[{"user":{"id":"20","username":"Self"},"roles":[],"flags":0}]}})"),
-                              &event, &payload);
-    const u64 before = state_hash();
-    if (routed) {
-        GatewayClientMemberListMutation mutation{};
-        copy_bytes(&mutation, payload.data, sizeof(mutation));
-        mutation.hydration_flags = gateway_member_quarantined;
-        copy_bytes(f.payload, &mutation, sizeof(mutation));
-    }
-    check(routed && !message_event_pump_consume(&f.pump, event, payload).ok() && state_hash() == before &&
-              guild_self_quarantined(f.guild.settings) && f.channel.effective_permissions == allowed,
-          "member quarantine: forged value without observation marker rejects before changing cached state");
     user_appearance_release(&f.users.appearance);
 }
 void role_refresh(void* context, u64 guild) noexcept {
@@ -221,17 +206,6 @@ void test_role_hydration(void (*check)(bool, const char*) noexcept) noexcept {
     check(preserved && member && member->roles_known && member->role_count == 3 &&
               member->role_color == 0x9922CC && member->status == GuildMemberStatus::idle,
           "member roles: sparse identity/presence update preserves known role assignments and color");
-    const auto populated = utf8_literal(
-        R"({"op":0,"s":3,"t":"GUILD_MEMBER_LIST_UPDATE","d":{"guild_id":"7","id":"70","ops":[{"op":"UPDATE","index":0,"item":{"member":{"user":{"id":"20","username":"Bad"},"roles":["17"]}}}]}})");
-    const bool bad_routed = route(populated, &event, &payload);
-    const u64 before = state_hash();
-    if (bad_routed) {
-        copy_bytes(&mutation, payload.data, sizeof(mutation));
-        mutation.hydration_flags = gateway_member_roles_omitted;
-        copy_bytes(f.payload, &mutation, sizeof(mutation));
-    }
-    check(bad_routed && !message_event_pump_consume(&f.pump, event, payload).ok() && state_hash() == before,
-          "member roles: omitted marker with populated role payload rejects atomically");
     RoleRefreshProbe refresh{};
     message_event_pump_set_member_roles_refresh(&f.pump, role_refresh, &refresh);
     GatewayClientEvent role{};

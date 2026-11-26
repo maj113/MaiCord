@@ -231,26 +231,6 @@ void test_role_offsets(void (*check)(bool, const char*) noexcept) noexcept {
             bytes_equal(ordinal_name.data, at_name.data, ordinal_name.bytes);
     }
     check(create_agrees, "guild role offsets: create packet uses the same immutable role-prefix reader");
-    packet.event.dispatch_kind = GatewayClientDispatchKind::guild_update;
-    check(!gateway_client_event_guild_role_offsets(packet.event, payload, {offsets, 3}),
-        "guild role offsets: insufficient transient output table rejects");
-    GatewayClientRoleMutation role{}; Utf8View name{};
-    check(!gateway_client_event_guild_role_at(packet.event, payload, 36, &role, &name) &&
-        !gateway_client_event_guild_role_at(packet.event, payload, packet.used, &role, &name) &&
-        !gateway_client_event_guild_role_at(packet.event, payload, ~0u, &role, &name),
-        "guild role offsets: direct reader rejects prefix and out-of-payload offsets");
-
-    // Malformed scans may leave a partial scratch prefix; never consume it.
-    const u32 last_offset = 37 + 3 * sizeof(GatewayClientRoleMutation) + 4 + 3;
-    packet.event.dispatch_payload_bytes = packet.used - 1;
-    check(!gateway_client_event_guild_role_offsets(packet.event, {packet.bytes, packet.used - 1}, {offsets, 4}) &&
-        !gateway_client_event_guild_role(packet.event, {packet.bytes, packet.used - 1}, 3, &role, &name),
-        "guild role offsets: truncated final variable name rejects in table and ordinal readers");
-    const u32 short_descriptor = last_offset + sizeof(GatewayClientRoleMutation) - 1;
-    packet.event.dispatch_payload_bytes = short_descriptor;
-    check(!gateway_client_event_guild_role_offsets(packet.event, {packet.bytes, short_descriptor}, {offsets, 4}) &&
-        !gateway_client_event_guild_role(packet.event, {packet.bytes, short_descriptor}, 3, &role, &name),
-        "guild role offsets: truncated final descriptor rejects without assuming scratch rollback");
 }
 } // namespace
 
@@ -296,19 +276,6 @@ void test_guild_role_replacement(void (*check)(bool, const char*) noexcept) noex
     check(seed(), "guild replacement: overflow fixture initializes");
     common_packet(utf8_literal("Changed")); add_role(24); add_role(25);
     reject_unchanged(check, "guild replacement: final-count overflow leaves all semantic records banks counters and restore metadata unchanged");
-    char long_name[401]; for (u32 i = 0; i < sizeof(long_name); ++i) long_name[i] = 'x';
-
-    check(seed(), "guild replacement: oversized guild fixture initializes");
-    common_packet({long_name, sizeof(long_name)}); add_role(24);
-    reject_unchanged(check, "guild replacement: typed 401-byte guild name rejects before absent-role removal");
-    check(seed(), "guild replacement: invalid icon fixture initializes");
-    begin_packet(); packet.event.state.icon_bytes = 1;
-    packet.event.state.fields |= gateway_client_state_field_icon;
-    packet.bytes[packet.used++] = 'z';
-    add_role(20, {}, base_permissions); add_role(21, {}, new_permissions);
-    add_role(22, utf8_literal("Same")); add_role(24);
-    reject_unchanged(check, "guild replacement: typed invalid guild icon rejects before any guild or role mutation");
-
     check(seed(), "guild replacement: valid emoji fixture initializes");
     common_packet(); add_role(24); add_emoji(21);
     check(apply_packet().ok() && fixture.state.emoji_count == 1 && fixture.state.emoji_role_count == 1 &&

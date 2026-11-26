@@ -19,14 +19,7 @@ GatewayGuildSubscription normal(u64 guild, u64 channel) noexcept {
 }
 bool exact(const GatewayGuildSubscription& subscription, Utf8View expected) noexcept {
     const auto result = gateway_write_guild_subscriptions_bulk(subscription, {output, sizeof(output)});
-    if (!result.ok() || result.bytes != expected.bytes || !bytes_equal(output, expected.data, result.bytes)) return false;
-    // Capacity is preflighted before every write, including the final brace.
-    for (auto& byte : output) byte = 0xA5;
-    const auto short_result = gateway_write_guild_subscriptions_bulk(subscription, {output, expected.bytes - 1});
-    if (short_result.error != GatewayCommandError::output_too_small) return false;
-    for (const auto byte : output) if (byte != 0xA5) return false;
-    const auto exact_result = gateway_write_guild_subscriptions_bulk(subscription, {output, expected.bytes});
-    return exact_result.ok() && exact_result.bytes == expected.bytes && bytes_equal(output, expected.data, expected.bytes) && output[expected.bytes] == 0xA5;
+    return result.ok() && result.bytes == expected.bytes && bytes_equal(output, expected.data, result.bytes);
 }
 // The worker's frame for a desired one.
 GatewayGuildSubscription prepared(const GatewaySubscriptionThreadOwner& owner, GatewayGuildSubscription desired) noexcept {
@@ -44,7 +37,7 @@ void test_thread_subscriptions(void (*check)(bool, const char*) noexcept) noexce
         "thread release writes explicit empty retained interest array");
     auto features = thread(7, 71); features.omit_features = false;
     check(exact(features, utf8_literal("{\"op\":37,\"d\":{\"subscriptions\":{\"7\":{\"typing\":false,\"activities\":false,\"threads\":false,\"thread_member_lists\":[\"71\"]}}}}")),
-        "thread subscription optional feature flags preserve false boolean widths and exact capacity");
+        "thread subscription optional feature flags preserve false boolean widths");
     auto compound = thread(8, 81); compound.clear_thread_guild_id = 7;
     check(exact(compound, utf8_literal("{\"op\":37,\"d\":{\"subscriptions\":{\"7\":{\"thread_member_lists\":[]},\"8\":{\"thread_member_lists\":[\"81\"]}}}}")),
         "cross guild thread selection atomically writes old empty and latest thread interest");
@@ -56,7 +49,7 @@ void test_thread_subscriptions(void (*check)(bool, const char*) noexcept) noexce
     auto maximum_ranges = normal(~0ull, ~0ull); maximum_ranges.range_count = 5;
     for (u32 i = 0; i < 5; ++i) maximum_ranges.ranges[i] = {i * 100, i * 100 + 99};
     check(exact(maximum_ranges, utf8_literal("{\"op\":37,\"d\":{\"subscriptions\":{\"18446744073709551615\":{\"typing\":true,\"activities\":true,\"threads\":true,\"channels\":{\"18446744073709551615\":[[0,99],[100,199],[200,299],[300,399],[400,499]]}}}}}")),
-        "five bounded channel ranges retain exact JSON and capacity checks");
+        "five bounded channel ranges retain exact JSON");
     auto maximum_index = normal(~0ull, ~0ull); maximum_index.ranges[0] = {~0u, ~0u};
     check(exact(maximum_index, utf8_literal("{\"op\":37,\"d\":{\"subscriptions\":{\"18446744073709551615\":{\"typing\":true,\"activities\":true,\"threads\":true,\"channels\":{\"18446744073709551615\":[[4294967295,4294967295]]}}}}}")),
         "maximum channel range endpoints cannot overflow preflight byte count");

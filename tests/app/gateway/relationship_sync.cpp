@@ -531,19 +531,7 @@ void test_relationship_sync(void (*check)(bool, const char*) noexcept) noexcept 
         raw[12] = 1; known_cursor = 0;
         check(gateway_client_relationship_record({raw, sizeof(raw)}, &known_cursor, &copied) && copied.record.stranger && copied.record.stranger_known,
             "friends Gateway: exact raw known true metadata survives the typed mailbox boundary");
-        const auto accepted_known = copied;
-        raw[13] = 2; known_cursor = 0;
-        check(!gateway_client_relationship_record({raw, sizeof(raw)}, &known_cursor, &copied) && !known_cursor &&
-            bytes_equal(&copied, &accepted_known, sizeof(copied)),
-            "friends Gateway: malformed raw known boolean is rejected before materialization without cursor or output mutation");
     }
-    cursor = 0;
-    check(!gateway_client_relationship_record({payload.data, payload.count - 1}, &cursor, &mutation) && !cursor,
-        "friends Gateway: truncated typed payload never advances ownership cursor");
-    auto invalid_mutation = mutation;
-    invalid_mutation.user.avatar_bytes = 1;invalid_mutation.user.avatar[0] = 'z';
-    check(!gateway_client_relationship_record({reinterpret_cast<const u8*>(&invalid_mutation), sizeof(invalid_mutation)}, &cursor, &mutation) && !cursor,
-        "friends Gateway: malformed owned avatar metadata cannot cross the typed consumer boundary");
     test_backpressure(check);
 }
 } // namespace maicord

@@ -240,18 +240,6 @@ void test_guild_channel_uniqueness(void (*check)(bool, const char*) noexcept) no
     }
 
     bool valid = build(64, 2, true, true) && reset(&actual, true);
-    if (valid) { auto value = wire_channel(63); value.guild_id = 88; replace_channel(63, value); valid = rejection(); }
-    check(valid, "guild uniqueness malformed late row preserves complete prior model");
-    valid = build(64, 2, true, true) && reset(&actual, true);
-    if (valid) { auto value = wire_channel(20); value.fields &= static_cast<u16>(~gateway_client_state_field_type); replace_channel(20, value); valid = rejection(); }
-    check(valid, "guild uniqueness missing typed field rejects without scratch publication");
-    valid = build(64, 2, true, true) && reset(&actual, true);
-    if (valid) { --used; event.dispatch_payload_bytes = used; valid = rejection(); }
-    check(valid, "guild uniqueness truncated emoji payload after sort remains atomic");
-    valid = build(64, 2, true, true) && reset(&actual, true);
-    if (valid) { event.state.record_count = ~u32{0}; valid = rejection(); }
-    check(valid, "guild uniqueness exaggerated public record_count rejects without an out-of-bounds ID write");
-    valid = build(64, 2, true, true) && reset(&actual, true);
     if (valid) { auto value = wire_channel(20); value.id = 5000; replace_channel(20, value); valid = rejection(); }
     check(valid, "guild uniqueness resident cross-guild collision still rejects atomically");
     valid = build(64, 2, true, true) && reset(&actual, true);

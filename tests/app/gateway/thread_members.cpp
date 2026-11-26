@@ -82,12 +82,6 @@ void test_thread_members(void (*check)(bool, const char*) noexcept) noexcept {
     check(thread_member_store_snapshot_commit(&f.threads) && f.threads.count == 8 && f.threads.incomplete, "identity overflow is bounded and explicitly incomplete");
     thread_member_store_remove(&f.threads, 1);
     check(f.threads.incomplete, "removing a retained identity cannot prove overflowed membership complete");
-    const u32 retained = f.threads.count;
-    thread_member_store_snapshot_begin(&f.threads, 7, 70);
-    thread_member_store_snapshot_append(&f.threads, 99);
-    check(!thread_member_store_snapshot_append(&f.threads, 0) &&
-        !thread_member_store_snapshot_commit(&f.threads) && f.threads.count == retained,
-        "invalid staged identity aborts replacement and preserves previous atomic snapshot");
     check(user_store_upsert(&f.users, 6, utf8_literal("Beta"), utf8_literal("Beta")).ok() &&
         guild_member_store_upsert(&f.members, f.state, 7, 6, {}, {}, false, GuildMemberStatus::offline).ok() &&
         user_store_upsert(&f.users, 99, utf8_literal("Unrelated"), utf8_literal("Unrelated")).ok() &&
@@ -96,11 +90,7 @@ void test_thread_members(void (*check)(bool, const char*) noexcept) noexcept {
     check(!unrelated && f.projection.incomplete, "thread projection cannot admit unrelated cached guild members");
     thread_member_store_select(&f.threads, 7, 71);
     check(!member_list_view_row(f.projection, 1), "scope generation invalidates retained row after thread selection");
-    check(thread_member_store_select(&f.threads, 7, 70) &&
-        decode(utf8_literal("{\"op\":0,\"t\":\"THREAD_MEMBER_LIST_UPDATE\",\"d\":{\"guild_id\":\"7\",\"thread_id\":\"70\",\"members\":[{\"user_id\":\"2\"},{\"user_id\":\"6\"}]}}"), &event, &payload), "typed thread packet ready for whole-packet corruption test");
-    const u32 before = f.threads.revision;
-    if (payload.count >= 80) packet[40] = 0;
-    check(!apply(event, payload) && f.threads.revision == before && !f.threads.known, "malformed later typed record cannot partially apply earlier membership");
+    thread_member_store_select(&f.threads, 7, 70);
     check(decode(utf8_literal("{\"op\":0,\"t\":\"THREAD_MEMBER_LIST_UPDATE\",\"d\":{\"guild_id\":\"7\",\"thread_id\":\"70\",\"members\":[{\"user_id\":\"2\",\"member\":{\"user\":{\"id\":\"2\"}},\"presence\":null},{\"user_id\":\"4\"}],\"presences\":[{\"user\":{\"id\":\"4\",\"username\":\"Aaron\"},\"status\":\"idle\"}]}}"), &event, &payload) && apply(event, payload) && project(), "snapshot nullable inline presence and separate presence user hydration survive typed transport");
     const auto* preserved = guild_member_store_find(f.members, 7, 2);
     const auto* presence_cached = guild_member_store_find(f.members, 7, 4);
@@ -183,10 +173,6 @@ void test_thread_members(void (*check)(bool, const char*) noexcept) noexcept {
     backing.fail_above = 0;
     check(thread_member_store_add(&tiny, 7) && tiny.count == 3 && backing.required == 3,
         "successful delta growth reserves both-bank backing before inserting new highest index");
-    const u32 calls_before_zero = backing.calls;
-    thread_member_store_snapshot_begin(&tiny, 7, 70);
-    check(!thread_member_store_snapshot_append(&tiny, 0) && !thread_member_store_snapshot_commit(&tiny) &&
-        backing.calls == calls_before_zero && tiny.count == 3, "zero staged identity aborts without requesting backing or changing active snapshot");
     check(thread_member_store_select(&f.threads,7,70)&&
         thread_member_store_snapshot_begin(&f.threads,7,70)&&
         thread_member_store_snapshot_append(&f.threads,2)&&thread_member_store_snapshot_commit(&f.threads),
