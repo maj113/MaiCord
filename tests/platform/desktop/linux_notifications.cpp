@@ -108,7 +108,7 @@ void test_show() noexcept {
 // sound, and what a click and the removal of the toast do.
 
 dbus::Connection* g_control;
-char g_lines[16][1024];
+char g_lines[64][1024];
 u32 g_line_count;
 
 bool starts_with(const char* text, const char* prefix) noexcept {
@@ -144,7 +144,7 @@ void take_log() noexcept {
     dbus::Reader r;
     dbus::message_reader(reply, &r);
     if (dbus::reader_enter_array(&r)) {
-        while (dbus::reader_more(r) && g_line_count < 16) {
+        while (dbus::reader_more(r) && g_line_count < 64) {
             const char* text = nullptr;
             u32 length = 0;
             if (!dbus::reader_string(&r, &text, &length))
@@ -191,6 +191,30 @@ void serve(u32 milliseconds) noexcept {
             wait_many(&waitable, 1, 20, 0);
         dbus::session_bus_process(clock_monotonic_milliseconds());
     }
+}
+
+// The number the daemon gave the toast it logged last (its "NotifyId" line), else 0.
+u32 notify_id() noexcept {
+    const char* numbered = find_line("NotifyId ");
+    u32 id = 0;
+    for (const char* digit = numbered ? numbered + 9 : ""; *digit >= '0' && *digit <= '9'; ++digit)
+        id = id * 10 + static_cast<u32>(*digit - '0');
+    return id;
+}
+
+// The daemon is told to close the toast it numbered `id`.
+bool closed_is(u32 id) noexcept {
+    const char* closed = wait_for_line("CloseNotification", 3000);
+    char want_close[48] = "CloseNotification u:";
+    u32 want_length = 20;
+    char reversed[12];
+    u32 digits = 0;
+    for (u32 n = id; n || digits == 0; n /= 10)
+        reversed[digits++] = static_cast<char>('0' + n % 10);
+    while (digits)
+        want_close[want_length++] = reversed[--digits];
+    want_close[want_length] = 0;
+    return closed != nullptr && same_text(closed, want_close);
 }
 
 void test_mock() noexcept {
@@ -243,10 +267,7 @@ void test_mock() noexcept {
     }
 
     // The daemon says how it numbered the toast (the mock logs it); a click on the toast is an activation of the message.
-    const char* numbered = find_line("NotifyId ");
-    u32 id = 0;
-    for (const char* digit = numbered ? numbered + 9 : ""; *digit >= '0' && *digit <= '9'; ++digit)
-        id = id * 10 + static_cast<u32>(*digit - '0');
+    const u32 id = notify_id();
     check(id != 0, "the daemon numbered it");
     dbus::Builder b;
     dbus::builder_init(&b);
@@ -264,17 +285,26 @@ void test_mock() noexcept {
     // The message was read elsewhere: its toast is withdrawn.
     take_log();
     check(desktop_notifications_remove_message(&notifications, {1, 2, 3}).ok(), "the toast of the message is removed");
-    const char* closed = wait_for_line("CloseNotification", 3000);
-    char want_close[48] = "CloseNotification u:";
-    u32 want_length = 20;
-    char reversed[12];
-    u32 digits = 0;
-    for (u32 n = id; n || digits == 0; n /= 10)
-        reversed[digits++] = static_cast<char>('0' + n % 10);
-    while (digits)
-        want_close[want_length++] = reversed[--digits];
-    want_close[want_length] = 0;
-    check(closed != nullptr && same_text(closed, want_close), "the daemon was told to close that toast");
+    check(closed_is(id), "the daemon was told to close that toast");
+
+    // Electron keeps at most 20 toasts of a channel: the 21st closes that channel's oldest, no other channel's.
+    message.target = {1, 4, 40};
+    bool shown_all = desktop_notifications_show_once(&notifications, message).result.ok();
+    serve(300);
+    take_log();
+    message.target = {1, 5, 50};
+    shown_all = desktop_notifications_show_once(&notifications, message).result.ok() && shown_all;
+    const u32 oldest = wait_for_line("NotifyId ", 3000) ? notify_id() : 0;
+    for (u32 i = 1; i < 20; ++i) {
+        message.target.message_id = 50 + i;
+        shown_all = desktop_notifications_show_once(&notifications, message).result.ok() && shown_all;
+    }
+    serve(300);
+    take_log();
+    check(shown_all && oldest != 0 && !find_line("CloseNotification"), "twenty toasts of one channel stay open");
+    message.target.message_id = 70;
+    check(desktop_notifications_show_once(&notifications, message).result.ok() && closed_is(oldest),
+          "the twenty-first toast of a channel closes that channel's oldest");
     desktop_notifications_release(&notifications);
     dbus::connection_close(g_control);
 }

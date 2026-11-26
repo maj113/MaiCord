@@ -24,7 +24,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/model/notifications/desktop_notification_queue.hpp"
-#include "maicord/model/notifications/retention.hpp"
 #include "maicord/model/notifications/sound_admission.hpp"
 #include "maicord/app/notifications/sound_assets.hpp"
 #include "maicord/app/voice/connection_sound.hpp"
@@ -118,7 +117,6 @@ struct ApplicationNotifications {
     DesktopNotificationActivation pending;
     Seen seen[256];
     Display* display;
-    NotificationRetention retention;
     u64 generation;
     u64 profile, audio_epoch, audio_failures_logged, selected, create_sequence;
     // Toast withdrawals deferred out of sent window messages (WM_ACTIVATE):
@@ -227,43 +225,6 @@ void reset_ingress(ApplicationNotifications& n) noexcept {
     n.create_sequence=0; n.has_create_sequence=false;
     clear_bytes(n.seen,sizeof(n.seen));
 }
-void release_retention(ApplicationNotifications& n) noexcept {
-    auto* rows=n.retention.rows.data; auto* index=n.retention.index.data;
-    reset_value(&n.retention);
-    if(rows) pages_release(rows);
-    if(index) pages_release(index);
-}
-bool retention_unavailable(ApplicationNotifications& n) noexcept {
-    n.status=utf8_literal("Notifications are unavailable right now.");
-    log_write(LogLevel::warning,"notifications","retention_storage_unavailable");
-    return false;
-}
-bool retention_room(ApplicationNotifications& n,u64 channel) noexcept {
-    const auto room=notification_retention_room(&n.retention,channel);
-    if(room.ok()) return true;
-    // Two replacement banks grow only when a new channel needs a slot. The
-    // old banks remain valid until both allocations and rebind succeed.
-    const u32 old_capacity=n.retention.rows.count;
-    // Slice counts/index slots must remain representable; this is not a
-    // policy channel cap. Ordinary allocation failure occurs independently.
-    if(old_capacity>=(u32{1}<<30)) return retention_unavailable(n);
-    const u32 capacity=old_capacity?old_capacity*2:16;
-    const u32 slots=capacity*2;
-    // VirtualAlloc commits whole pages, so the byte counts need no rounding here.
-    const u64 row_bytes=u64{capacity}*sizeof(NotificationRetentionRow);
-    const u64 index_bytes=u64{slots}*sizeof(u32);
-    auto* rows=commit_pages<NotificationRetentionRow>(static_cast<SIZE_T>(row_bytes));
-    auto* index=rows?commit_pages<u32>(static_cast<SIZE_T>(index_bytes)):nullptr;
-    if(!rows || !index) {
-        if(rows) pages_release(rows);
-        return retention_unavailable(n);
-    }
-    auto* old_rows=n.retention.rows.data; auto* old_index=n.retention.index.data;
-    notification_retention_rebind(&n.retention,{rows,capacity},{index,slots});
-    if(old_rows) pages_release(old_rows);
-    if(old_index) pages_release(old_index);
-    return true;
-}
 // Where the notification workers and the continuation post their wakes.
 Waker wake_target(const Application& a) noexcept {
     return a.window?Waker{window_surface_native(a.window),wake_notifications}:Waker{};
@@ -357,11 +318,6 @@ void transport_error(ApplicationNotifications& n,DesktopNotificationResult resul
     n.status=MAICORD_OS_TEXT("Windows could not deliver desktop notifications. Check notification settings.",
                              "Your desktop could not deliver notifications. Check notification settings.");
     log_u64(LogLevel::warning,"notifications","native_error",result.native_error);
-}
-void retention_close(ApplicationNotifications& n,DesktopNotificationActivation target) noexcept {
-    // Windows closes a stable profile/message tag. Source permits duplicate
-    // opaque request IDs; its private IPC does not prove a unique close nonce.
-    if(n.enrolled) transport_error(n,desktop_notifications_remove_message(&n.native,target));
 }
 // The message's server names its roles, as in the official client.
 struct EntityScope { Application* app; u64 guild_id; };
@@ -652,7 +608,6 @@ namespace {
 void acknowledge(Application* a,u64 channel,bool defer_removal) noexcept {
     if(!a->notifications || !channel) return;
     auto& n=*a->notifications;
-    notification_retention_discard_channel(&n.retention,channel);
     if(n.display) {
         desktop_notification_queue_purge_channel(&n.display->queue,n.profile,n.generation,channel);
         if(n.backpressured) post_continuation(*a,n);
@@ -779,9 +734,7 @@ void application_notifications_drain(Application* a) noexcept {
                 (channel->actions&channel_action_view) && policy_channel &&
                 chat_state_store_channel_visible(a->account_ui->chat_state,*policy_channel) &&
                 (policy_channel->actions&channel_action_view) && !(window_focused && selected);
-            // Failure to reserve metadata cancels this queued intent and
-            // follows the normal failed-Show sound fallback, before any Show.
-            if(valid && retention_room(n,id.channel_id)) {
+            if(valid) {
                 // The official client flashes as it shows the popup; focus stops it.
                 if(a->preferences.taskbar_flash) application_taskbar_attention_notify();
                 const DesktopNotificationPayload projected{{id.profile_id,id.channel_id,id.message_id},
@@ -793,32 +746,16 @@ void application_notifications_drain(Application* a) noexcept {
                 else transport_error(n,shown.result);
             }
             const auto completed=desktop_notification_queue_complete(&n.display->queue,outcome);
-            if(outcome==DesktopNotificationQueueOutcome::submitted && !completed.canceled) {
-                // Source's async callback has no epoch guard. Keep native
-                // privacy/cancellation barriers if Show pumps READY/account
-                // events; the activation channel decides retention.
-                if(id.profile_id==n.profile && id.profile_id==a->account.status.profile_id && id.generation==n.generation) {
-                    const auto retained=notification_retention_append(&n.retention,id.channel_id,id.message_id);
-                    if(retained.ok()) {
-                        if(retained.evicted) retention_close(n,{id.profile_id,id.channel_id,retained.evicted_ticket});
-                    } else {
-                        // Preflight guarantees a slot without a borrowed view
-                        // across Show. An invariant failure still cleans up an
-                        // untracked native tag rather than keeping it hidden.
-                        log_write(LogLevel::warning,"notifications","retention_append_failed");
-                        retention_close(n,{id.profile_id,id.channel_id,id.message_id});
-                    }
-                } else retention_close(n,{id.profile_id,id.channel_id,id.message_id});
-            }
+            if(outcome==DesktopNotificationQueueOutcome::submitted && !completed.canceled && n.enrolled &&
+                (id.profile_id!=n.profile || id.profile_id!=a->account.status.profile_id || id.generation!=n.generation))
+                // Show can pump READY or account events, and the toast's callback has no epoch guard: a toast of an
+                // older session goes at once.
+                transport_error(n,desktop_notifications_remove_message(&n.native,{id.profile_id,id.channel_id,id.message_id}));
             if(valid && outcome==DesktopNotificationQueueOutcome::failed && !completed.canceled && id.sound_id)
                 sound_throttled(n,id.sound_id,id.sound_epoch);
-            if(completed.removal_required) {
-                // Existing canceled-Show cleanup removes the whole Windows
-                // channel, including earlier retained successes. Cancel its
-                // metadata too, but never erase a new profile's channel.
-                if(id.profile_id==n.profile) notification_retention_discard_channel(&n.retention,id.channel_id);
-                if(n.enrolled) transport_error(n,desktop_notifications_remove_channel(&n.native,id.profile_id,id.channel_id));
-            }
+            if(completed.removal_required && n.enrolled)
+                // A Show of a canceled intent withdraws the whole channel.
+                transport_error(n,desktop_notifications_remove_channel(&n.native,id.profile_id,id.channel_id));
         }
     }
     DesktopNotificationQueueRow next{};
@@ -848,7 +785,6 @@ void application_notifications_account_stop(Application* a) noexcept {
     audio_reset(n,false);
     if(n.enrolled && n.profile) transport_error(n,desktop_notifications_remove_profile(&n.native,n.profile));
     n.ready=n.live=false; n.snapshot=false; n.profile=0; reset_value(&n.pending); reset_value(&n.global); n.mention_on_all=false;
-    release_retention(n);
     if(n.display) desktop_notification_queue_reset(&n.display->queue,0,0);
     reset_ingress(n);
     n.selected=0; n.focused=false; n.deferred_removal_count=0;
@@ -865,7 +801,7 @@ void application_notifications_release(Application* a) noexcept {
         audio_error(n,joined); log_write(LogLevel::warning,"notifications","audio_join_retains_owner"); return;
     }
     notification_sound_assets_release(&n.sound_assets);
-    desktop_notifications_release(&n.native); release_storage(n); release_retention(n);
+    desktop_notifications_release(&n.native); release_storage(n);
     if(n.display) pages_release(n.display);
     pages_release(a->notifications); a->notifications=nullptr;
 }
@@ -960,11 +896,8 @@ void application_notifications_gateway(Application* a,const GatewayClientEvent& 
     auto* n=a->notifications;
     if(event.kind==GatewayClientEventKind::ready) {
         n=ensure(a); if(!n) return;
-        if(n->profile!=a->account.status.profile_id) {
-            message_notifications_clear(&n->settings); release_retention(*n);
-        }
-        // Same-profile READY changes queue/ingress epochs, not successful
-        // notification history. The source ledger has no READY reset hook.
+        if(n->profile!=a->account.status.profile_id) message_notifications_clear(&n->settings);
+        // READY changes the queue and ingress epochs; shown toasts stay.
         // Same-account partial READY settings retain omitted guild/override
         // rows. A full snapshot clears them at its typed begin boundary.
         n->settings.thread_count=0; ++n->settings.revision;

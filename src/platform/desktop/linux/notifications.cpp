@@ -2,8 +2,9 @@
 // in a sandbox) over platform/dbus/notifications.hpp. The calls keep their Windows meaning: show_once makes at most one
 // Notify call, the removals close what is still shown, and a click on a toast becomes an activation the UI thread takes
 // after the wake. Everything runs on the UI thread, inside the session bus processing, so nothing here locks. The
-// Windows side keeps the history of the Action Center; Linux servers do not expose one, so the shown toasts of this
-// process (the last kToasts) are what the removals reach.
+// Windows side keeps the history of the Action Center (at most 20 toasts of the app); Linux servers do not expose one,
+// so the shown toasts of this process (the last kToasts) are what the removals reach, and a channel keeps at most
+// kChannelToasts of them open, as in Electron.
 #include "maicord/platform/desktop/notifications.hpp"
 #include "maicord/core/ascii.hpp"
 #include "maicord/core/memory.hpp"
@@ -18,6 +19,7 @@ constexpr u32 kToasts = 64;
 constexpr u32 kTitleBytes = 1024;
 constexpr u32 kBodyBytes = 4096;
 constexpr u32 kIconBytes = 1024;
+constexpr u32 kChannelToasts = 20;
 
 struct Toast {
     u64 cookie; // zero: the slot is free
@@ -63,11 +65,11 @@ Toast* claim(Runtime* runtime) noexcept {
     return oldest;
 }
 
+// Closes a toast now, or when the server names it.
 void close_toast(Toast* toast) noexcept {
+    toast->close_requested = true;
     if (toast->id)
         dbus::notification_close(toast->id);
-    else
-        toast->close_requested = true; // the server has not named it yet: closed when it does
 }
 
 // Closes every toast that `match` accepts. A toast that never got an id is forgotten when it arrives.
@@ -203,6 +205,19 @@ DesktopNotificationShowResult desktop_notifications_show_once(DesktopNotificatio
         shown.result = {DesktopNotificationError::transport, 0};
         return shown;
     }
+    // The 21st toast of a channel closes the channel's oldest.
+    Toast* oldest = nullptr;
+    u32 open = 0;
+    for (Toast& other : runtime->toasts) {
+        if (!other.cookie || other.close_requested || other.target.profile_id != payload.target.profile_id ||
+            other.target.channel_id != payload.target.channel_id)
+            continue;
+        ++open;
+        if (!oldest || other.cookie < oldest->cookie)
+            oldest = &other;
+    }
+    if (open > kChannelToasts)
+        close_toast(oldest);
     shown.state = DesktopNotificationShowState::submitted;
     shown.result = {};
     return shown;

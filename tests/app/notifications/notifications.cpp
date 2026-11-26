@@ -77,11 +77,7 @@ struct Fixture {
     DesktopNotificationShowState show_state;
     u64 channel_removed;
     u32 removal_count, channel_removals, show_action;
-    // The retention banks the owner holds (rows and index), the row banks it was given and the rows of the last one.
-    // refuse_pages: 1 refuses the rows, 2 the index that follows granted rows.
-    void* banks[8];
-    u32 bank_count, row_banks, row_capacity, refuse_pages;
-    bool relationship_known, hold_completion, sink_valid, auto_drain, enroll, index_next;
+    bool relationship_known, hold_completion, sink_valid, auto_drain, enroll;
     ReadStateEntry read_pending[32];
     PrivateChannelRecord private_records[8];
     u64 private_recipients[32];
@@ -145,7 +141,6 @@ bool initialize(bool enrolled = true) noexcept {
     f.last = {}; f.completion = {}; f.consumed = {};
     f.removal_count=f.channel_removals=f.show_action=0; f.channel_removed=0; f.removal_result={};
     f.show_state=DesktopNotificationShowState::submitted;
-    f.bank_count=f.row_banks=f.row_capacity=f.refuse_pages=0; f.index_next=false;
     clear_bytes(f.removals,sizeof(f.removals));
     g_app.preferences = client_preferences_defaults();
     g_app.account.status.profile_id = 77;
@@ -480,143 +475,50 @@ void voice_sound_regressions(void(*check)(bool,const char*) noexcept) noexcept {
     application_notifications_release(&g_app);
 }
 
-// Retention allocation failure is visible to the user through the status line.
-bool notification_unavailable() noexcept {
-    return utf8_equal(application_notifications_status(&g_app), utf8_literal("Notifications are unavailable right now."));
-}
-bool retention_channel(u64 channel) noexcept {
-    auto& f=fixture;
-    ProtocolWriter w{{reinterpret_cast<u8*>(f.header),sizeof(f.header)},0};
-    return protocol_writer_append_literal(&w,"{\"id\":\"") && protocol_writer_append_u64(&w,channel) &&
-        protocol_writer_append_literal(&w,"\",\"guild_id\":\"10\",\"type\":0,\"name\":\"retained\",\"nsfw\":false,\"permission_overwrites\":[]}") &&
-        dispatch(utf8_literal("CHANNEL_CREATE"),{f.header,w.used});
-}
-// Sends `count` messages of `type` to `channel`, with ids and sequences counting up from `id` and `sequence`.
-bool burst(u64 channel,u64 id,u64 sequence,u32 count,u16 type=0) noexcept {
-    bool sent=true;
-    for(u32 i=0;i<count;++i)
-        sent=message(id+i,sequence+i,channel,utf8_literal("\"hello\""),2,{},utf8_literal("Peer"),0,type) && sent;
-    return sent;
-}
 // The desktop closed `count` toast tags, the last one of `message_id` in `channel` of `profile`.
 bool retired(u32 count,u64 profile,u64 channel,u64 message_id) noexcept {
     const auto& f=fixture;
     return f.removal_count==count && f.removals[count-1].profile_id==profile && f.removals[count-1].channel_id==channel &&
         f.removals[count-1].message_id==message_id;
 }
-void retention_regressions(void(*check)(bool,const char*) noexcept) noexcept {
+void withdrawal_regressions(void(*check)(bool,const char*) noexcept) noexcept {
     auto& f=fixture;
-    check(initialize() && hydrate(ready,1) && !f.row_banks && !f.bank_count,
-        "notification retention: initialization and READY allocate no ledger");
-    g_app.preferences.message_sounds_enabled=false; application_notifications_settings_refresh(&g_app);
-    check(burst(21,2000,2,20) && f.delivered==20 && f.last.silent && !f.removal_count && f.row_banks==1 &&
-        f.row_capacity==16 && f.bank_count==2,
-        "notification retention: exactly20 successful silent Shows keep one 16-channel ledger and retire nothing");
-    f.removal_result={DesktopNotificationError::transport,5};
-    check(message(2020,22) && retired(1,77,21,2000),
-        "notification retention: 21st success retires the oldest toast even when native tag close fails");
-    f.show_state=DesktopNotificationShowState::failed;
-    check(message(2021,23) && f.removal_count==1,"notification retention: failed Show excludes successful ledger");
-    f.auto_drain=false; f.show_state=DesktopNotificationShowState::retry_required;
-    check(message(2022,24) && f.removal_count==1,"notification retention: pending queue intent excludes successful ledger");
-    const u32 shows=f.delivered;
-    application_notifications_drain(&g_app);
-    check(f.delivered==shows+1 && f.removal_count==1,"notification retention: first native retry excludes successful ledger");
-    f.show_state=DesktopNotificationShowState::submitted;
-    application_notifications_drain(&g_app); f.auto_drain=true;
-    check(f.delivered==shows+2 && retired(2,77,21,2001),
-        "notification retention: successful retry appends once and evicts one FIFO ticket");
-    const u32 delivered=f.delivered, withdrawn=f.channel_removals;
+    check(initialize() && hydrate(ready,1) && message(2000,2),"notification withdrawal: a shown toast prepares the ACK");
+    const u32 delivered=f.delivered;
     application_notifications_ack(&g_app,21);
-    check(f.channel_removals==withdrawn+1 && f.channel_removed==21 && message(2005,25) && f.delivered==delivered,
-        "notification retention: channel ACK withdraws its toasts without clearing receive replay state");
-    check(message(2030,26) && f.delivered==delivered+1 && f.removal_count==2,
-        "notification retention: channel ACK deletes the success owner, so the next success retires nothing");
+    check(f.channel_removals==1 && f.channel_removed==21 && !f.removal_count && message(2000,3) && f.delivered==delivered,
+        "notification withdrawal: channel ACK withdraws its toasts without clearing receive replay state");
     const bool selected=chat_state_store_select_channel(&f.ui.chat_state,21).ok();
-    application_notifications_selection(&g_app); application_notifications_drain(&g_app);
-    check(selected && f.channel_removals==withdrawn+2 && f.channel_removed==21,
-        "notification retention: selecting a channel withdraws its toasts at the next drain");
-    check(message(2031,27),"notification retention: blurred selected channel prepares focused ACK");
+    application_notifications_selection(&g_app);
+    const u32 deferred=f.channel_removals;
+    application_notifications_drain(&g_app);
+    check(selected && deferred==1 && f.channel_removals==2 && f.channel_removed==21,
+        "notification withdrawal: selecting a channel withdraws its toasts at the next drain");
     focus(true); application_notifications_selection(&g_app); application_notifications_drain(&g_app);
-    check(f.channel_removals==withdrawn+3 && f.channel_removed==21,
-        "notification retention: regained focus withdraws the selected channel's toasts independently of Seen");
-
-    check(initialize() && hydrate(ready,1) && message(2100,2) && hydrate(ready,1) && message(2100,2) && f.delivered==2,
-        "notification retention: same-profile READY resets ingress, so the same message shows again");
-    check(burst(21,2101,3,18) && hydrate(ready,1) && !f.removal_count && message(2100,2) && retired(1,77,21,2100),
-        "notification retention: READY keeps duplicate opaque tags, so the 21st success retires the first one");
-    g_app.account.status.profile_id=88;
-    check(hydrate(ready,1) && !f.bank_count && message(2200,2) && f.row_banks==2 && f.row_capacity==16,
-        "notification retention: native profile change frees prior private success metadata");
-
-    check(initialize() && hydrate(ready,1) && message(2300,2),"notification retention: first success prepares geometric growth");
-    bool populated=true;
-    for(u32 i=0;i<15;++i) populated=retention_channel(100+i) && message(2301+i,3+i,100+i) && populated;
-    check(populated && f.row_banks==1 && f.row_capacity==16 && !f.removal_count,
-        "notification retention: separate successful channels fill initial geometry without global FIFO eviction");
-    f.refuse_pages=1;
-    check(message(2400,18) && retention_channel(115) && message(2316,19,115),
-        "notification retention: existing channel and new capacity demand exercise isolated allocation failure");
-    check(f.delivered==17 && f.bank_count==2 && notification_unavailable() && application_notifications_can_pop(&g_app),
-        "notification retention: failed growth keeps both banks; existing capacity works and failed intent retires before Show");
-    f.refuse_pages=2;
-    check(message(2317,20,115) && f.delivered==17 && f.row_banks==2 && f.bank_count==2,
-        "notification retention: second-bank OOM frees replacement rows while preserving the old banks");
-    f.refuse_pages=0;
-    check(message(2318,21,115) && f.delivered==18 && f.last.target.message_id==2318 && f.row_capacity==32 &&
-        f.bank_count==2,
-        "notification retention: recovered geometric growth replaces both banks and shows the next message, no refused one");
-    check(hydrate(ready,1) && burst(21,2401,2,18) && !f.removal_count && message(2419,20) && retired(1,77,21,2300),
-        "notification retention: rebind and a READY omitting historical channels keep their tickets");
-    bool historical=true;
-    for(u32 i=0;i<16;++i) historical=retention_channel(200+i) && message(2420+i,21+i,200+i) && historical;
-    check(historical && f.row_capacity==64 && f.removal_count==1 && f.ui.chat_state.channel_count<33,
-        "notification retention: historical success owners grow beyond current channel-store capacity without global eviction");
-    application_notifications_account_stop(&g_app);
-    check(!f.bank_count,"notification retention: account stop frees both successful metadata banks");
-
-    check(initialize() && hydrate(ready,1),"notification retention: full queue prepares pre-Show OOM fallback");
-    f.auto_drain=false; f.refuse_pages=1;
-    check(burst(21,2500,2,32) && !application_notifications_can_pop(&g_app),
-        "notification retention: deferred burst reaches existing full display queue");
-    f.sound_now=2000;
-    for(u32 i=0;i<32;++i) application_notifications_drain(&g_app);
-    check(!f.delivered && !f.row_banks && notification_unavailable() && application_notifications_can_pop(&g_app) &&
-        f.sound_count==3 && application_notifications_next_wake(&g_app)==3000,
-        "notification retention: preflight OOM retires every full-queue intent with no untracked Show and preserves trailing failure fallback");
-    f.sound_now=3000; application_notifications_drain(&g_app);
-    check(f.sound_count==4 && f.sounds[3].clip_id==1 && !application_notifications_next_wake(&g_app),
-        "notification retention: failed preflight fallback consumes normal H deadline without polling or blocking ingress");
-    f.refuse_pages=0; application_notifications_drain(&g_app); f.auto_drain=true;
-    check(!f.delivered && message(2600,34) && f.delivered==1 && f.row_banks==1 && f.bank_count==2,
-        "notification retention: allocation recovery admits and tracks next success, and no refused intent stays queued");
-
+    check(f.channel_removals==3 && f.channel_removed==21,
+        "notification withdrawal: regained focus withdraws the selected channel's toasts independently of Seen");
+    check(initialize() && hydrate(ready,1) && message(2100,2) && hydrate(ready,1) && message(2100,2) && f.delivered==2 &&
+        !f.removal_count,
+        "notification withdrawal: same-profile READY resets ingress, so the same message shows again and nothing closes");
     check(initialize() && hydrate(ready,1) && dispatch(utf8_literal("THREAD_CREATE"),
         utf8_literal(R"({"id":"30","guild_id":"10","parent_id":"21","type":11,"name":"starter","thread_metadata":{"archived":false},"member":{"id":"30","user_id":"1","join_timestamp":"2026-10-01T00:00:00Z","flags":8}})")) &&
-        message(2700,2,30,utf8_literal("\"thread starter\""),2,{},utf8_literal("Peer"),0,21),
-        "notification retention: a thread starter in a joined NONE thread prepares the thread ledger");
-    application_notifications_ack(&g_app,21);
-    check(dispatch(utf8_literal("MESSAGE_DELETE"),utf8_literal(R"({"id":"2700","channel_id":"30","guild_id":"10"})")) &&
-        burst(30,2701,3,19,21) && !f.removal_count && message(2720,22,30,utf8_literal("\"hello\""),2,{},utf8_literal("Peer"),0,21) &&
-        retired(1,77,30,2700),
-        "notification retention: normalized parent policy retains the actual thread, which parent ACK and message deletion leave");
-    const u32 thread_withdrawals=f.channel_removals;
+        message(2700,2,30,utf8_literal("\"thread starter\""),2,{},utf8_literal("Peer"),0,21) && f.last.target.channel_id==30,
+        "notification withdrawal: normalized parent policy shows the toast of the actual thread");
     check(dispatch(utf8_literal("CHANNEL_DELETE"),utf8_literal(R"({"id":"30","guild_id":"10","type":11})")) &&
-        f.channel_removals==thread_withdrawals+1 && f.channel_removed==30,
-        "notification retention: existing stronger native channel-delete ACK withdraws the thread's toasts");
+        f.channel_removals==1 && f.channel_removed==30,
+        "notification withdrawal: channel delete withdraws the thread's toasts");
+    // During Show: 1 ACK, 2 account stop, 3 READY, 4 a profile id changed under the session, 5 READY of a new profile.
     for(u32 action=1;action<=5;++action) {
-        bool prepared=initialize() && hydrate(ready,1) && message(2800,2);
+        bool prepared=initialize() && hydrate(ready,1);
         f.auto_drain=false; f.show_action=action;
         prepared=message(2801,3) && prepared; application_notifications_drain(&g_app);
-        // A profile id changed under the running session (4) closes the shown toast at once and keeps 2800.
-        const bool closed=action==4?retired(1,77,21,2801):!f.removal_count;
+        const u32 shown=f.delivered;
         if(action==4) g_app.account.status.profile_id=77;
-        const u32 shown=f.delivered, kept=action==4?1:0;
         application_notifications_drain(&g_app);
-        f.auto_drain=true;
-        check(prepared && closed && f.delivered==shown && hydrate(ready,1) && burst(21,2810,2,20-kept) &&
-            f.removal_count==kept && message(2830,22) && retired(kept+1,action==5?88:77,21,action==4?2800:2810),
-            "notification retention: reentrant ACK/account-stop/READY/profile-change during Show retires canceled whole-channel history without stale append or loss of the next profile's history");
+        const bool withdrawn=action==4?retired(1,77,21,2801) && !f.channel_removals:
+            !f.removal_count && f.channel_removed==21;
+        check(prepared && shown==1 && withdrawn && f.delivered==shown,
+            "notification withdrawal: a toast shown while ACK, account stop, READY or a profile change cancels it goes at once and shows no more");
     }
     application_notifications_account_stop(&g_app); application_notifications_release(&g_app);
 }
@@ -1099,7 +1001,7 @@ void test_application_notifications(void (*check)(bool, const char*) noexcept) n
     sound_regressions(check);
     voice_sound_regressions(check);
     controls_regressions(check);
-    retention_regressions(check);
+    withdrawal_regressions(check);
     check(initialize()&&hydrate(),"read badge host: production settings and relationship owner initialize");
     const auto badge_channel=[&]() noexcept {return chat_state_store_find_channel(f.ui.chat_state,21);};
     g_app.preferences.desktop_enabled=false;g_app.preferences.message_sounds_enabled=false;
@@ -1245,36 +1147,10 @@ NotificationAudioResult notification_audio_release(NotificationAudio* audio, u32
 }
 } // namespace maicord
 
-// The clock and page calls of the owner (notifications_fixture.hpp).
+// The clock of the owner (notifications_fixture.hpp).
 namespace maicord::notification_fixture {
 u64 now() noexcept {
     return fixture.sound_now;
-}
-void* pages(usize bytes, u32 kind) noexcept {
-    auto& f = fixture;
-    const bool index = kind == 2 && f.index_next;
-    if (kind == 2)
-        f.index_next = false;
-    if ((kind == 1 && f.refuse_pages == 1) || (index && f.refuse_pages == 2))
-        return nullptr;
-    void* block = pages_allocate(bytes);
-    if (block && kind == 1) {
-        f.index_next = true;
-        ++f.row_banks;
-        f.row_capacity = static_cast<u32>(bytes / sizeof(NotificationRetentionRow));
-    }
-    if (block && (kind == 1 || index) && f.bank_count < 8)
-        f.banks[f.bank_count++] = block;
-    return block;
-}
-bool release(void* base) noexcept {
-    auto& f = fixture;
-    for (u32 i = 0; i < f.bank_count; ++i)
-        if (f.banks[i] == base) {
-            f.banks[i] = f.banks[--f.bank_count];
-            break;
-        }
-    return pages_release_call(base) != 0;
 }
 } // namespace maicord::notification_fixture
 

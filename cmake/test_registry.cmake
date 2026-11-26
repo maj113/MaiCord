@@ -82,11 +82,6 @@ maicord_test(MaiCordAccountLoginHandoffTests ONLY WINDOWS ENTRY maicord_account_
     LIBS maicord_core maicord_platform maicord_protocol kernel32 ${maicord_tls_libs}
     INCLUDES src/app
     TIMEOUT 15 TEST maicord_account_login_handoff)
-maicord_test(MaiCordNotificationRetentionTests ENTRY maicord_notification_retention_tests_entry
-    SOURCES tests/model/notifications/retention.cpp
-    LIBS maicord_model
-    BUNDLE MaiCordCoreUnitTests
-    TEST maicord_notification_retention)
 maicord_test(MaiCordNotificationSoundAssetTests ONLY WINDOWS ENTRY maicord_notification_sound_assets_tests_entry
     SOURCES tests/app/notifications/sound_assets.cpp "${MAICORD_NOTIFICATION_SOUND_RESOURCE}"
     LIBS maicord_notification_sound_assets kernel32 bcrypt
@@ -1740,8 +1735,7 @@ maicord_test(MaiCordNativeNotificationTests ONLY WINDOWS ENTRY maicord_native_no
 # The notification owner over link-time fakes: the test defines the calls of
 # src/platform/desktop/notifications.cpp, notification_identity.cpp and the
 # notification audio worker, so it never registers with Windows, shows a toast
-# or opens an endpoint. The forced include gives the owner the test's clock and
-# page commits (the retention banks can fail).
+# or opens an endpoint. The forced include gives the owner the test's clock.
 maicord_test(MaiCordApplicationNotificationTests ONLY WINDOWS ENTRY maicord_application_notifications_tests_entry
     SOURCES ${maicord_account_fake}
     SOURCES tests/app/notifications/notifications.cpp src/app/notifications/notifications.cpp src/app/shell/state.cpp

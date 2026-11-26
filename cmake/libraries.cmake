@@ -340,7 +340,7 @@ maicord_library(maicord_model
     windows:src/app/voice/dave/connection_dave.cpp
     src/app/voice/log.cpp src/app/voice/log_record.cpp
     src/model/notifications/desktop_notification_queue.cpp src/model/notifications/sound_policy.cpp
-    src/model/notifications/sound_admission.cpp src/model/notifications/retention.cpp
+    src/model/notifications/sound_admission.cpp
     src/model/guild/permission_grid.cpp src/model/guild/settings_model.cpp src/model/guild/channel_settings_model.cpp
     src/model/guild/detail_store.cpp src/model/guild/member_search.cpp src/model/guild/server_tag.cpp
     src/model/guild/community_settings.cpp src/model/voice/channel_info_store.cpp
