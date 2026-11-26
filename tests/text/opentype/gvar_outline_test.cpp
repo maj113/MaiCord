@@ -30,8 +30,7 @@ bool guard_table(ConstSlice<u8> table,u16 axis_count,u16 glyph_count,const SfntT
 bool corpus() noexcept {
     Reader reader{{gvar_outline_fixture,sizeof(gvar_outline_fixture)},8};u32 count=0;if(!bytes_equal(reader.bytes.data,"MCGVAR1\0",8) || !reader.word(&count))return false;
     for(u32 f=0;f<count;++f){u32 size=0,cases=0;ConstSlice<u8> bytes{};SfntFace face{};SfntTrueType font{};FontAxes axes{};FontAxisMappings mappings{};AxisSegmentMap maps[16];
-        if(!reader.word(&size)||!reader.word(&cases)||!reader.take(size,&bytes)||sfnt_open(bytes,0,&face)!=SfntStatus::ok || sfnt_truetype_open(face,&font,true)!=SfntStatus::ok || font_axes_open(face,&axes)!=SfntStatus::ok || axes.axis_count>16 || font_axis_mappings_open(face,axes.axis_count,{maps,16},&mappings)!=SfntStatus::ok)return fail(f,0,1);
-        SfntTrueType rejected{};if(sfnt_truetype_open(face,&rejected)!=SfntStatus::unsupported)return fail(f,0,2);++invalid;
+        if(!reader.word(&size)||!reader.word(&cases)||!reader.take(size,&bytes)||sfnt_open(bytes,0,&face)!=SfntStatus::ok || sfnt_truetype_open(face,&font)!=SfntStatus::ok || font_axes_open(face,&axes)!=SfntStatus::ok || axes.axis_count>16 || font_axis_mappings_open(face,axes.axis_count,{maps,16},&mappings)!=SfntStatus::ok)return fail(f,0,1);
         SfntGvar gvar{};u32 used=0;if(sfnt_gvar_open(font.gvar,axes.axis_count,font.metrics.glyph_count,&gvar,1000000,&used)!=SfntStatus::ok)return fail(f,0,3);
         const u32 full=used;for(u32 work=0;work<=full;++work){const auto status=sfnt_gvar_open(font.gvar,axes.axis_count,font.metrics.glyph_count,&gvar,work,&used);++budgets;if(status!=(work<full?SfntStatus::resource_limit:SfntStatus::ok)||used>work)return fail(f,0,4);}
         if(!guard_table(font.gvar,axes.axis_count,font.metrics.glyph_count,font))return fail(f,0,5);++fonts;

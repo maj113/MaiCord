@@ -64,7 +64,7 @@ bool form_units() noexcept {
     const u16 combine[]{1,8,1,14,1,1,6,1,4,8,3,7,2}; // 6,7,2 -> 8
     u8 data[5][32]{};const ConstSlice<u8> tables[]{encode(local,data[0]),encode(reph,data[1]),encode(below,data[2]),encode(expand,data[3]),encode(combine,data[4])};
     const u16 types[]{1,4,4,2,4};SfntGsubExecutableSubtable subtables[6]{};SfntGsubExecutableLookup lookups[6]{};
-    for(u32 i=0;i<5;++i){CHECK(sfnt_gsub_subtable_open(tables[i],types[i],16,&subtables[i].basic,1000000,nullptr,true)==SfntStatus::ok);
+    for(u32 i=0;i<5;++i){CHECK(sfnt_gsub_subtable_open(tables[i],types[i],16,&subtables[i].basic)==SfntStatus::ok);
         lookups[i].type=types[i];lookups[i].subtables={&subtables[i],1};}
     // ChainContextSubst format 3: backtrack [9], input [2][3], no lookahead, no actions.
     const u16 chain[]{3,1,16,2,22,28,0,0,1,1,9,1,1,2,1,1,3};u8 chain_bytes[34]{};SfntCoverage coverages[3]{};

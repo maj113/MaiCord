@@ -30,7 +30,7 @@ SfntStatus prepare_substitution(SfntGsubLookupSource* source,u16 index) noexcept
     SfntGsubLookupStorage storage{take<SfntGsubExecutableSubtable>(*owner.pool,need.subtables),
         take<SfntCoverage>(*owner.pool,need.coverages),take<SfntClassDef>(*owner.pool,need.classes)};
     if(!filled(storage.subtables)||!filled(storage.coverages)||!filled(storage.classes))return SfntStatus::resource_limit;
-    status=sfnt_gsub_prepare_lookup(owner.layout,index,owner.program.gdef,owner.program.glyph_limit,storage,prepared,work,work,true,true);
+    status=sfnt_gsub_prepare_lookup(owner.layout,index,owner.program.gdef,owner.program.glyph_limit,storage,prepared,work,work);
     if(status!=SfntStatus::ok)return status;
     owner.used+=owner.pool->offset-mark.offset;owner.lookups[index]=prepared;published=true;return SfntStatus::ok;
 }

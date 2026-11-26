@@ -39,10 +39,9 @@ struct SfntGsubLookupStorage {Slice<SfntGsubExecutableSubtable> subtables;Slice<
 // visited directory entries.
 SfntStatus sfnt_gsub_lookup_requirements(const SfntLayout&,u16,SfntGsubProgramRequirements*,u32 directory_limit=1000000) noexcept;
 SfntStatus sfnt_gsub_prepare_lookup(const SfntLayout&,u16,const SfntGdef&,u32 glyph_limit,
-    SfntGsubLookupStorage,SfntGsubExecutableLookup*,u32 payload_work_limit=1000000,u32 directory_limit=1000000,
-    bool ignore_empty_sequences=false,bool ignore_unreachable_single_substitutions=false) noexcept;
-// The final compatibility option accepts a type-1 subtable only if it validates
-// in the complete 16-bit glyph space and every covered input is outside the
+    SfntGsubLookupStorage,SfntGsubExecutableLookup*,u32 payload_work_limit=1000000,u32 directory_limit=1000000) noexcept;
+// A type-1 subtable that fails validation is still accepted if it validates in
+// the complete 16-bit glyph space and every covered input is outside the
 // font's actual glyph range. Its prepared coverage is empty: no valid input can
 // reach its replacements. Reachable invalid outputs and malformed/truncated
 // payloads remain errors. Both validation attempts consume the shared budget.

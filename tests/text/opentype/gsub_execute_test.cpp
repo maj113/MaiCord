@@ -85,7 +85,7 @@ bool guards() noexcept {
     for(u32 i=0;i<10000 && ok;++i){Fixture f{};if(!fixture(i%fixture_count,&f) || f.gsub.count>page){ok=false;break;}random^=random<<13;random^=random>>17;random^=random<<5;
         const u32 size=i<fixture_count?f.gsub.count:random%(f.gsub.count+1);u8* data=memory+page-size;copy_bytes(data,f.gsub.data,size);if(i>=fixture_count && size)data[(random>>8)%size]^=static_cast<u8>(random>>16);
         SfntLayout layout{};SfntGdef gdef{};SfntGsubProgram program{};auto s=sfnt_layout_open({data,size},SfntLayoutKind::substitution,&layout);guard_observations=guard_observations+static_cast<u32>(s)+1;if(s!=SfntStatus::ok)continue;
-        if(sfnt_gdef_open(f.gdef,f.limit,&gdef)!=SfntStatus::ok){ok=false;break;}s=prepare_gsub_program(layout,gdef,f.limit,storage(),&program,false,false,1000);guard_observations=guard_observations+static_cast<u32>(s)+1;if(s!=SfntStatus::ok)continue;
+        if(sfnt_gdef_open(f.gdef,f.limit,&gdef)!=SfntStatus::ok){ok=false;break;}s=prepare_gsub_program(layout,gdef,f.limit,storage(),&program,1000);guard_observations=guard_observations+static_cast<u32>(s)+1;if(s!=SfntStatus::ok)continue;
         if(!records.open(f.input.data,f.count,1024)){ok=false;break;}
         SfntGsubExecutionResult result{};s=records.execute(program,0,0,f.count,0,scratch(),{10000,1000},&result);guard_observations=guard_observations+static_cast<u32>(s)+result.input_end+1;
         if(result.operations>10000 || records.count()>1024)ok=false;
@@ -97,12 +97,11 @@ bool corpus(ConstSlice<u8> bytes) noexcept {
     for(u32 c=0;c<cases;++c){u32 limit=0,gs=0,gd=0,n=0,start=0,end=0,index=0,alt=0,expected_count=0,kind=0,windows_count=0;ConstSlice<u8> gsub{},gdef{},input{},expected{},windows{};
         if(!r.word(&limit)||!r.word(&gs)||!r.word(&gd)||!r.word(&n)||!r.word(&start)||!r.word(&end)||!r.word(&index)||!r.word(&alt)||!r.word(&expected_count)||!r.word(&kind)||!r.word(&windows_count)||!limit||limit>65536||n>512||expected_count>512||windows_count>512||kind>3||index>65535||!r.take(gs,&gsub)||!r.take(gd,&gdef)||!r.take(n*4,&input)||!r.take(expected_count*2,&expected)||!r.take(windows_count*2,&windows))return false;
         SfntLayout layout{};SfntGdef definition{};SfntGsubProgram program{};
-        const bool ignore_empty=(kind&2)!=0;
-        // Bit one selects the separately observed empty-sequence compatibility
-        // policy. Bit zero retains the existing explicit-difference marker.
+        // Bit one selected a strict empty-sequence policy, which shaping never uses. Bit zero retains the existing
+        // explicit-difference marker.
         if(sfnt_layout_open(gsub,SfntLayoutKind::substitution,&layout)!=SfntStatus::ok || sfnt_gdef_open(gdef,limit,&definition)!=SfntStatus::ok ||
-           prepare_gsub_program(layout,definition,limit,storage(),&program,ignore_empty)!=SfntStatus::ok)return false;kind&=1;
-        if(!direct_preparation(layout,definition,limit,ignore_empty))return false;
+           prepare_gsub_program(layout,definition,limit,storage(),&program)!=SfntStatus::ok)return false;kind&=1;
+        if(!direct_preparation(layout,definition,limit))return false;
         const SfntGsubExecutableLookup* sparse_entries[128];SfntGsubLookupSource sparse{nullptr,sparse_entries};
         u16 prepared_bounds[128];for(u32 i=0;i<program.lookups.count;++i){sparse_entries[i]=direct_lookups+i;prepared_bounds[i]=lookups[i].bounds.ready;if(prepared_bounds[i]&2)++shared_certificates;}
         // Every gap location checks no certificate, interval-only bounds and

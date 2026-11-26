@@ -5,7 +5,7 @@ bool gvar_metrics_units() noexcept {
     u32 checked=0,shapes=0;
     for(u32 f=0;f<count;++f){u32 size=0,cases=0;ConstSlice<u8> bytes{};SfntFace face{};SfntTrueType font{};FontAxes axes{};FontAxisMappings mappings{};AxisSegmentMap maps[16];SfntGvar gvar{};
         if(!reader.word(&size)||!reader.word(&cases)||!reader.take(size,&bytes)||sfnt_open(bytes,0,&face)!=SfntStatus::ok||
-           sfnt_truetype_open(face,&font,true)!=SfntStatus::ok||font_axes_open(face,&axes)!=SfntStatus::ok||axes.axis_count>16||
+           sfnt_truetype_open(face,&font)!=SfntStatus::ok||font_axes_open(face,&axes)!=SfntStatus::ok||axes.axis_count>16||
            font_axis_mappings_open(face,axes.axis_count,{maps,16},&mappings)!=SfntStatus::ok||
            sfnt_gvar_open(font.gvar,axes.axis_count,font.metrics.glyph_count,&gvar)!=SfntStatus::ok)return fail(f,0,30);
         for(u32 c=0;c<cases;++c){u32 weight=0,glyphs=0;if(!reader.word(&weight)||!reader.word(&glyphs)||glyphs!=font.metrics.glyph_count)return false;

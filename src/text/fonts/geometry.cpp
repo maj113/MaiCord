@@ -5,7 +5,7 @@ namespace maicord {
 __attribute__((minsize)) SfntStatus font_geometry_open(const SfntFace& face,FontGeometry* output) noexcept {
     reset_value(output);auto& font=*output;font.face=face;
     const bool cff=face.version==sfnt_tag('O','T','T','O');font.kind=cff?FontGeometryKind::cff:FontGeometryKind::truetype;
-    auto status=cff?cff_open(face,&font.outline.cff):sfnt_truetype_open(face,&font.outline.truetype,true);
+    auto status=cff?cff_open(face,&font.outline.cff):sfnt_truetype_open(face,&font.outline.truetype);
 #if !defined(_WIN32)
     // A colour bitmap font (CBLC/CBDT: Noto Color Emoji on Debian, Ubuntu and nixpkgs) has no outlines; its cmap, layout
     // tables and horizontal metrics are everything the text engine reads of it, and bitmap_color.hpp the images.

@@ -26,7 +26,7 @@ inline SfntStatus lookup_requirements(const SfntLookup& lookup,SfntGsubProgramRe
 struct LookupBuilder {
     SfntGsubLookupStorage storage;u32 subwork,shared_work,subat=0,covat=0,classat=0;
     SfntStatus prepare(const SfntLookup& lookup,const SfntGdef& gdef,u32 limit,u16 lookup_count,
-        SfntGsubExecutableLookup& dest,bool ignore_empty,bool ignore_unreachable) noexcept {
+        SfntGsubExecutableLookup& dest) noexcept {
         SfntStatus s;
         if(lookup.subtable_count>storage.subtables.count-subat)return SfntStatus::output_too_small;
         reset_value(&dest);dest.type=lookup.type;dest.subtables={storage.subtables.data?storage.subtables.data+subat:nullptr,lookup.subtable_count};
@@ -36,11 +36,11 @@ struct LookupBuilder {
             if(need.coverages>storage.coverages.count-covat||need.classes>storage.classes.count-classat)return SfntStatus::output_too_small;
             auto& sub=storage.subtables.data[subat++];Slice<SfntCoverage> cv{storage.coverages.data?storage.coverages.data+covat:nullptr,need.coverages};Slice<SfntClassDef> cl{storage.classes.data?storage.classes.data+classat:nullptr,need.classes};
             u32 charged=0;
-            if(lookup.type<=4)s=sfnt_gsub_subtable_open(bytes,lookup.type,limit,&sub.basic,subwork,&charged,ignore_empty);
+            if(lookup.type<=4)s=sfnt_gsub_subtable_open(bytes,lookup.type,limit,&sub.basic,subwork,&charged);
             else if(lookup.type==8)s=sfnt_gsub_reverse_open(bytes,limit,cv,&sub.reverse,subwork,&charged);
             else s=sfnt_context_open(bytes,lookup.type==5?SfntContextKind::sequence:SfntContextKind::chained,limit,lookup_count,cv,cl,&sub.context,subwork,&charged);
             subwork-=charged;
-            if(s==SfntStatus::malformed&&ignore_unreachable&&lookup.type==1&&limit<65536){
+            if(s==SfntStatus::malformed&&lookup.type==1&&limit<65536){
                 SfntGsubSubtable candidate{};charged=0;
                 const auto retry=sfnt_gsub_subtable_open(bytes,1,65536,&candidate,subwork,&charged);subwork-=charged;
                 if(retry==SfntStatus::resource_limit)return retry;
@@ -265,7 +265,7 @@ SfntStatus sfnt_gsub_lookup_requirements(const SfntLayout& layout,u16 index,Sfnt
     s=lookup_requirements(lookup,result,work);if(s==SfntStatus::ok)*output=result;return s;
 }
 SfntStatus sfnt_gsub_prepare_lookup(const SfntLayout& layout,u16 index,const SfntGdef& gdef,u32 limit,
-    SfntGsubLookupStorage storage,SfntGsubExecutableLookup* output,u32 subwork,u32 budget,bool ignore_empty,bool ignore_unreachable) noexcept {
+    SfntGsubLookupStorage storage,SfntGsubExecutableLookup* output,u32 subwork,u32 budget) noexcept {
     if(!output)return SfntStatus::invalid_input;reset_value(output);
     if(layout.kind!=SfntLayoutKind::substitution||!limit||limit>65536||(gdef.table.data&&gdef.glyph_limit!=limit)||
        !filled(storage.subtables)||!filled(storage.coverages)||!filled(storage.classes))return SfntStatus::invalid_input;
@@ -273,7 +273,7 @@ SfntStatus sfnt_gsub_prepare_lookup(const SfntLayout& layout,u16 index,const Sfn
     SfntLookup lookup{};auto s=sfnt_layout_lookup(layout,index,&lookup);if(s!=SfntStatus::ok)return s;
     if(lookup.subtable_count>budget-1)return SfntStatus::resource_limit;
     LookupBuilder builder{storage,subwork,minimum(subwork,65536u)};SfntGsubExecutableLookup result{};
-    s=builder.prepare(lookup,gdef,limit,layout.lookup_count,result,ignore_empty,ignore_unreachable);
+    s=builder.prepare(lookup,gdef,limit,layout.lookup_count,result);
     if(s==SfntStatus::ok)*output=result;return s;
 }
 #pragma clang attribute pop

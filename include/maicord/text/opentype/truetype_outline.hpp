@@ -53,7 +53,7 @@ struct SfntOutlineVariation {
 // geometry is a raw/varied outline with no hinting. Component attachments by
 // contour point are supported; attachments to the four phantom points return
 // unsupported (no phantom metric resolution).
-SfntStatus sfnt_truetype_open(const SfntFace& face, SfntTrueType* font,bool allow_variations=false) noexcept;
+SfntStatus sfnt_truetype_open(const SfntFace& face, SfntTrueType* font) noexcept;
 // Conservative command bound for a simple glyph, including contour delimiters.
 // Zero means unknown (composite/invalid view). The ordinary decoder still must
 // validate the glyph; this query neither executes instructions nor changes it.

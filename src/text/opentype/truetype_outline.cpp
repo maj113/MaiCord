@@ -384,12 +384,11 @@ u32 sfnt_truetype_outline_capacity(const SfntTrueType& font,u16 glyph) noexcept 
 
 // Once per face: compiled for size.
 __attribute__((minsize))
-SfntStatus sfnt_truetype_open(const SfntFace& face, SfntTrueType* font,bool allow_variations) noexcept {
+SfntStatus sfnt_truetype_open(const SfntFace& face, SfntTrueType* font) noexcept {
     reset_value(font);
     if (face.version == sfnt_tag('O','T','T','O')) return SfntStatus::unsupported;
     ConstSlice<u8> gvar{};
     const auto variation = sfnt_table(face, sfnt_tag('g','v','a','r'), &gvar);
-    if (variation == SfntStatus::ok && !allow_variations) return SfntStatus::unsupported;
     if (variation != SfntStatus::missing_table && variation!=SfntStatus::ok) return variation;
     SfntTrueType result{};
     result.gvar=gvar;

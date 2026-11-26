@@ -32,9 +32,9 @@ bool units() noexcept {
     for(u16 i=0;i<3;++i)if(sfnt_gsub_replacement(result,i,&out)!=SfntStatus::ok || out!=i+2)return false;
     if(sfnt_gsub_subtable_open({b,size},3,8,&sub)!=SfntStatus::ok || sfnt_gsub_subtable_match_view(sub,{},filter,sfnt_glyph_view({input,1}),0,1,{positions,8},&result)!=SfntStatus::ok || result.single!=3)return false;
     if(sfnt_gsub_subtable_match_view(sub,{},filter,sfnt_glyph_view({input,1}),0,3,{positions,8},&result)!=SfntStatus::ok || result.matched)return false;
-    put(b,14,0);if(sfnt_gsub_subtable_open({b,size},2,8,&sub)!=SfntStatus::malformed || sfnt_gsub_subtable_open({b,size},3,8,&sub)!=SfntStatus::ok || sfnt_gsub_subtable_match_view(sub,{},filter,sfnt_glyph_view({input,1}),0,0,{positions,8},&result)!=SfntStatus::ok || result.matched)return false;
+    put(b,14,0);if(sfnt_gsub_subtable_open({b,size},3,8,&sub)!=SfntStatus::ok || sfnt_gsub_subtable_match_view(sub,{},filter,sfnt_glyph_view({input,1}),0,0,{positions,8},&result)!=SfntStatus::ok || result.matched)return false;
     SfntGsubSubtable peers[2]{};u8 second[32];copy_bytes(second,b,size);put(second,14,1);put(second,16,5);
-    if(sfnt_gsub_subtable_open({b,size},2,8,peers,1000000,nullptr,true)!=SfntStatus::ok||sfnt_gsub_subtable_match_view(peers[0],{},filter,sfnt_glyph_view({input,1}),0,0,{positions,8},&result)!=SfntStatus::ok||result.matched)return false;
+    if(sfnt_gsub_subtable_open({b,size},2,8,peers)!=SfntStatus::ok||sfnt_gsub_subtable_match_view(peers[0],{},filter,sfnt_glyph_view({input,1}),0,0,{positions,8},&result)!=SfntStatus::ok||result.matched)return false;
     if(sfnt_gsub_subtable_open({second,size},2,8,peers+1)!=SfntStatus::ok)return false;
     if(sfnt_gsub_subtable_match_view(peers[1],{},filter,sfnt_glyph_view({input,1}),0,0,{positions,8},&result)!=SfntStatus::ok||!result.matched||result.output_count!=1||sfnt_gsub_replacement(result,0,&out)!=SfntStatus::ok||out!=5)return false;
     size=ligature_fixture(b);if(sfnt_gsub_subtable_open({b,size},4,8,&sub)!=SfntStatus::ok)return false;
