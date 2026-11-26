@@ -9,16 +9,11 @@ RestClientSubmitResult account_message_search(RestClient* rest,
     if (!rest || !request_id) {
         return {RestClientSubmitError::invalid_input};
     }
-    if (operation == AccountMessageSearchOperation::cancel) {
-        if (query) {
-            return {RestClientSubmitError::invalid_input};
-        }
+    if (operation == AccountMessageSearchOperation::cancel)
         return rest_client_cancel_result(rest, request_id);
-    }
     // The account module boundary checks the query once; the writers trust it.
-    if (operation != AccountMessageSearchOperation::submit || !query || !message_search_query_valid(*query)) {
+    if (!message_search_query_valid(*query))
         return {RestClientSubmitError::invalid_input};
-    }
     u8 target[kMessageSearchMaximumTargetBytes];
     if (query->endpoint == MessageSearchEndpoint::tabs) {
         u8 body[kMessageSearchMaximumBodyBytes];

@@ -54,11 +54,6 @@ float application_surface_motion_update(ApplicationSurfaceMotionOwner* owner, Re
         // Account/source replacement is not an opening animation. Popup opens
         // supply their own lifetime, so their entrance can start.
         const bool entrance = animate && (!successor || surface != RendererLayerSurface::gallery);
-        if (owner->scope_serial == ~u64{0}) {
-            ui_motion_transition_cancel(&slot.motion);
-            slot.motion.value = 1;
-            return 1;
-        }
         const UiMotionScope scope{static_cast<u64>(surface) + 1, ++owner->scope_serial};
         ui_motion_transition_reset(&slot.motion, scope, entrance ? 0.0f : 1.0f);
     }

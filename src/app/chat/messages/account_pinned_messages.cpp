@@ -6,11 +6,6 @@ RestClientSubmitResult account_pinned_messages_submit(
     RestClient* rest, const MessagePinsRequest* request, u64 request_id) noexcept {
     const bool fetch = request->operation == MessagePinsOperation::fetch;
     const bool pin = request->operation == MessagePinsOperation::pin;
-    const bool unpin = request->operation == MessagePinsOperation::unpin;
-    if ((!fetch && !pin && !unpin) || (fetch && request->message_id) ||
-        (!fetch && (!request->message_id || request->query.before.bytes ||
-                    (request->query.limit && request->query.limit != kMessagePinsPageLimit))))
-        return {RestClientSubmitError::invalid_input};
     u8 target[kMessagePinsMaximumTargetBytes];
     const auto written = fetch
         ? write_message_pins_target(request->query, {target, sizeof(target)})

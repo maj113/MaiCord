@@ -56,13 +56,12 @@ TextWriter version_writer(u64 version, Slice<char> output, Utf8View preview_tag)
 } // namespace
 
 u32 update_version_text(u64 version, const Slice<char>& output) noexcept {
-    if (!output.data) return 0;
     const TextWriter w = version_writer(version, output, utf8_literal("-preview."));
     return w.ok ? w.used : 0;
 }
 
 u32 update_build_version_text(u64 version, Utf8View commit, Slice<char> output) noexcept {
-    if (!output.data || commit.bytes > 12) return 0;
+    if (commit.bytes > 12) return 0;
     TextWriter w = version_writer(version, output, utf8_literal("-dev."));
     if (commit.bytes) { w.add("+", 1); w.add(commit); }
     return w.ok ? w.used : 0;
