@@ -21,8 +21,7 @@ namespace {
 void announce_new_message(const UiAccessTree& tree) noexcept {
     const auto& scene = g_app.message_scene;
     const auto* state = chat_state();
-    if (!state || g_app.login.visible || application_friends_active() || !scene.active || !scene.timeline ||
-        !scene.timeline->store)
+    if (!state || g_app.login.visible || application_friends_active() || !scene.active)
         return;
     const u32 count = message_scene_source_count(scene);
     const MessageRecord* record =
@@ -109,7 +108,7 @@ void observe_sends(StatusObserver& status, bool primed) noexcept {
     const auto& scene = g_app.message_scene;
     const auto* state = chat_state();
     u32 failed = 0;
-    if (state && scene.active && scene.timeline && scene.timeline->store) {
+    if (state && scene.active) {
         const u32 count = message_scene_source_count(scene);
         for (u32 index = count > 8 ? count - 8 : 0; index < count; ++index) {
             const auto* record = message_store_resolve(*scene.timeline->store, message_scene_source_handle(scene, index));

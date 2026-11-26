@@ -986,7 +986,7 @@ void attribute_message_bodies(UiAccessTree* tree) noexcept {
 // Grouped messages draw no author; the list item still starts with it.
 void prefix_grouped_authors(UiAccessTree* tree) noexcept {
     const auto& scene = g_app.message_scene;
-    if (!scene.active || !scene.timeline || !scene.timeline->store || !g_app.account_ui)
+    if (!scene.active || !g_app.account_ui)
         return;
     const auto& users = g_app.account_ui->user_store;
     for (u32 index = 0; index < scene.count; ++index) {

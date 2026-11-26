@@ -123,14 +123,14 @@ bool presence_visible(void*, u64 guild_id, u64 user_id) noexcept {
         return false;
     const MemberListScene& members = g_app.member_list_scene;
     if (members.active)
-        for (u32 index = 0; index < members.count && index < members.rows.count; ++index)
+        for (u32 index = 0; index < members.count; ++index)
             if (members.rows[index].user_id == user_id)
                 return true;
     if (guild_id != ui->chat_state.selected_guild_id)
         return false;
     const MessageScene& messages = g_app.message_scene;
-    if (messages.active && messages.timeline && messages.timeline->store)
-        for (u32 index = 0; index < messages.count && index < messages.rows.count; ++index) {
+    if (messages.active)
+        for (u32 index = 0; index < messages.count; ++index) {
             const MessageRecord* record = message_store_resolve(*messages.timeline->store, messages.rows[index].message);
             if (record && record->author_id == user_id)
                 return true;
