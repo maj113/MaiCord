@@ -37,22 +37,22 @@ void test_notification_sound_admission(void(*check)(bool,const char*)noexcept) n
     f.policy.gates=notification_gate_streamer|notification_gate_overlay|notification_gate_restricted_hours|
         notification_gate_required_action|notification_gate_changelog;
     check(message_notification_admit(f.policy)==R::special&&notification_sound_ordinary_admit(f.policy)==R::eligible,
-        "ordinary p excludes only later NotificationStore and popup transport gates");
+        "the ordinary sound excludes only later NotificationStore and popup transport gates");
     f.policy.gates=notification_gate_active_application;
-    check(notification_sound_ordinary_admit(f.policy)==R::special,"active embedded application remains an ordinary lx gate");
+    check(notification_sound_ordinary_admit(f.policy)==R::special,"active embedded application remains an ordinary gate");
     f.policy.gates=notification_gate_rpc_suppressed;
     check(notification_sound_ordinary_admit(f.policy)==R::special,"normalized applicable RPC suppression remains an ordinary gate");
     f.policy.gates=0;f.policy.focused=f.policy.selected=true;
-    check(notification_sound_ordinary_admit(f.policy)==R::selected,"focused normalized main channel suppresses ordinary p");
+    check(notification_sound_ordinary_admit(f.policy)==R::selected,"focused normalized main channel suppresses the ordinary sound");
     f.policy.selected=false;f.policy.sidebar_selected=true;
-    check(notification_sound_ordinary_admit(f.policy)==R::selected,"focused sidebar selection also suppresses ordinary p");
+    check(notification_sound_ordinary_admit(f.policy)==R::selected,"focused sidebar selection also suppresses the ordinary sound");
     f.policy.focused=false;
-    check(notification_sound_ordinary_admit(f.policy)==R::eligible,"blurred selected scope remains eligible for ordinary p");
+    check(notification_sound_ordinary_admit(f.policy)==R::eligible,"blurred selected scope remains eligible for the ordinary sound");
     f.policy.sidebar_selected=false;f.sound.selected_preference=f.sound.original_main_selected=true;
     f.policy.message_flags=4096;
     pair=notification_sound_admissions(f.sound);
     check(pair.ordinary==A::denied&&notification_sound_ordinary_admit(f.policy)==R::silent&&pair.selected==A::allowed,
-        "selected kY does not inherit ordinary suppress-notifications message flag");
+        "the selected sound does not inherit ordinary suppress-notifications message flag");
     f.policy.message_flags=0;f.policy.gates=notification_gate_age_access|notification_gate_lurking|
         notification_gate_request|notification_gate_own_activity|notification_gate_active_application|notification_gate_rpc_suppressed;
     pair=notification_sound_admissions(f.sound);
@@ -96,7 +96,7 @@ void test_notification_sound_admission(void(*check)(bool,const char*)noexcept) n
     check(message_notifications_upsert_thread(&f.store,thread)==MessageNotificationApplyError::none,"joined thread mute fixture admitted");
     pair=notification_sound_admissions(f.sound);
     check(notification_sound_ordinary_admit(f.policy)==R::muted&&pair.selected==A::allowed,
-        "joined thread-specific mute suppresses p but is absent from generic selected kY");
+        "joined thread-specific mute suppresses the ordinary sound but is absent from the generic selected sound");
     thread.setting.muted=false;thread.setting.flags=8;message_notifications_upsert_thread(&f.store,thread);
     pair=notification_sound_admissions(f.sound);
     check(notification_sound_ordinary_admit(f.policy)==R::nothing&&pair.selected==A::allowed,"thread-specific NONE remains distinct from selected generic level");
@@ -117,17 +117,17 @@ void test_notification_sound_admission(void(*check)(bool,const char*)noexcept) n
     auto parent=level(20,L::none);
     check(f.settings({&parent,1})&&notification_sound_ordinary_admit(f.policy)==R::nothing&&
         notification_sound_selected_admit(f.sound)==R::nothing,"generic immediate parent NONE still rejects even explicit thread ALL");
-    check(f.settings(),"type21 fixture restores clear generic authority");
+    check(f.settings(),"thread starter fixture restores clear generic authority");
 
-    // Scope is normalized to original thread's parent20; original main selected
-    // remains30. Source p checks20 while T first compares raw channel30.
+    // Scope is normalized to the original thread's parent 20; the original main selection stays 30. The ordinary
+    // sound checks 20, while the selected sound first compares the raw channel 30.
     f.policy.channel_id=20;f.policy.parent_id=21;f.policy.category_id=21;f.policy.channel_type=0;f.policy.message_type=21;
     f.policy.focused=true;f.policy.selected=false;f.sound.original_main_selected=true;
     pair=notification_sound_admissions(f.sound);
-    check(pair.ordinary==A::allowed&&pair.selected==A::allowed,"type21 original selected thread can admit both normalized parent p and raw-selection T");
+    check(pair.ordinary==A::allowed&&pair.selected==A::allowed,"a thread starter in the selected thread admits both the normalized parent's ordinary sound and the raw selection's sound");
     f.policy.selected=true;f.sound.original_main_selected=false;
     pair=notification_sound_admissions(f.sound);
-    check(notification_sound_ordinary_admit(f.policy)==R::selected&&pair.selected==A::denied,"type21 selected parent is not fabricated original thread selection");
+    check(notification_sound_ordinary_admit(f.policy)==R::selected&&pair.selected==A::denied,"a selected parent of a thread starter is not the original thread selection");
     f.policy.selected=false;f.policy.focused=false;f.sound.original_main_selected=true;
     f.policy.global.fields=15;f.policy.global.status=MessageNotificationStatus::dnd;f.policy.global.quiet=true;
     f.policy.global.status_expires_ms=f.policy.global.focus_expires_ms=100;
