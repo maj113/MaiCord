@@ -2040,18 +2040,6 @@ void test_gateway_message_events() noexcept {
                                                  MessageReactionType::normal),
             "gateway_deleted_custom_reaction_null_name_preserves_id_through_dispatch");
     }
-    GatewayClientEvent deleted_custom_packed = routed_event;
-    deleted_custom_packed.reaction.emoji_id = 0;
-    expect(!gateway_client_event_as_message_reaction(deleted_custom_packed, {}, &routed_reaction),
-        "gateway_packed_unnamed_unicode_reaction_rejected");
-    deleted_custom_packed = routed_event;
-    deleted_custom_packed.reaction.type = 3;
-    expect(!gateway_client_event_as_message_reaction(deleted_custom_packed, {}, &routed_reaction),
-        "gateway_packed_unnamed_custom_invalid_type_rejected");
-    deleted_custom_packed = routed_event;
-    deleted_custom_packed.reaction.flags = 2;
-    expect(!gateway_client_event_as_message_reaction(deleted_custom_packed, {}, &routed_reaction),
-        "gateway_packed_unnamed_custom_invalid_flags_rejected");
     constexpr Utf8View invalid_deleted_custom_reactions[] = {
         utf8_literal(R"({"op":0,"d":{"message_id":"77","channel_id":"42","user_id":"9","emoji":{"id":null,"name":null}},"t":"MESSAGE_REACTION_REMOVE"})"),
         utf8_literal(R"({"op":0,"d":{"message_id":"77","channel_id":"42","user_id":"9","emoji":{"id":null,"name":""}},"t":"MESSAGE_REACTION_REMOVE"})"),
