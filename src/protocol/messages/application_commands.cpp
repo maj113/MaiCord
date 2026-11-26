@@ -1120,9 +1120,8 @@ void command_frecency_track(Slice<CommandFrecencyEntry> entries, u32* count, con
     entry.recent_uses[entry.recent_count++] = now_unix_ms;
 }
 
-u32 command_frecency_write_patch(ConstSlice<CommandFrecencyEntry> entries, u32 data_version, Slice<u8> scratch,
-                                 Slice<u8> json) noexcept {
-    ProtoWriter out{scratch, 0, true};
+u32 command_frecency_write(ConstSlice<CommandFrecencyEntry> entries, Slice<u8> output) noexcept {
+    ProtoWriter out{output, 0, true};
     frecency_group_write(out, kFrecencyField, [&](ProtoWriter& group) noexcept {
         for (u32 n = 0; n < entries.count; ++n) {
             FrecencyItem item = entries[n];
@@ -1130,12 +1129,7 @@ u32 command_frecency_write_patch(ConstSlice<CommandFrecencyEntry> entries, u32 d
             frecency_entry_write(group, {entries[n].key, entries[n].key_bytes}, item);
         }
     });
-    if (!out.ok)
-        return 0;
-    const u32 bytes = proto_settings_patch_bytes(out.at, data_version, true);
-    if (!bytes || bytes > json.count || !proto_write_settings_patch({scratch.data, out.at}, data_version, json, true))
-        return 0;
-    return bytes;
+    return out.at;
 }
 namespace {
 constexpr u8 kPendingMagic[] = {'M', 'C', 'C', 'F'};

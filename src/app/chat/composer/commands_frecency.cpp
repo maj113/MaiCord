@@ -123,7 +123,8 @@ void frecency_track(const ApplicationCommand& command, u64 guild) noexcept {
         f->save_due = clock_monotonic_milliseconds() + frecency_save_delay_ms;
 }
 // Drops the uses a save confirmed. Once the settings-proto/2 copy changed, reads its application_command_frecency
-// again and replays the uses it does not hold yet. False when the group cannot be read.
+// again and replays the uses it does not hold yet; after a failed GET the next one waits a pause. False when the
+// group cannot be read.
 bool frecency_read(u32 confirmed) noexcept {
     auto& f = *frecency;
     copy_bytes(f.pending, f.pending + confirmed, (f.pending_count - confirmed) * sizeof(CommandFrecencyUse));
@@ -131,10 +132,14 @@ bool frecency_read(u32 confirmed) noexcept {
     if (confirmed)
         frecency_store_write();
     const u64 revision = application_frecency_settings_revision();
-    const ConstSlice<u8> message = application_frecency_settings_message();
-    if ((f.settings_revision == revision && !confirmed) || !message.data)
+    if (f.settings_revision == revision && !confirmed)
         return true;
     f.settings_revision = revision;
+    if (application_frecency_settings_failed())
+        f.retry_after = clock_monotonic_milliseconds() + frecency_retry_ms;
+    const ConstSlice<u8> message = application_frecency_settings_message();
+    if (!message.data)
+        return true;
     u32 count = 0;
     f.loaded = command_frecency_decode(user_settings_proto_group(message, 7),
                                        {f.entries, kCommandFrecencyMaximumEntries}, &count);
@@ -148,21 +153,53 @@ bool frecency_read(u32 confirmed) noexcept {
                                        clock_unix_milliseconds());
     return true;
 }
-// Settings travel only while the account session runs, as for emoji frecency.
-bool frecency_ready() noexcept {
-    const auto* f = frecency;
-    return f && !f->fetching && !f->saving && g_app.account.status.running && !g_app.account.status.failed &&
-           g_app.account.status.required_action == AccountRequirement::none;
+
+} // namespace commands_detail
+namespace {
+
+u32 frecency_write(Slice<u8> output) noexcept {
+    auto* f = frecency;
+    if (!f || !f->loaded)
+        return 0;
+    f->sent_pending = f->pending_count;
+    return command_frecency_write({f->entries, f->count}, output);
 }
-bool frecency_fetch_due(u64 now) noexcept {
-    const auto* f = frecency;
-    return frecency_ready() && now >= f->retry_after && !frecency_current() &&
-           (g_app.popup_owner_kind == PopupOwnerKind::commands || f->pending_count);
+// A saved or overtaken save spends the uses it carried (an out_of_date answer discards them, as Discord's client
+// does). A failed one is tried again over a fresh copy after a pause.
+void frecency_saved(FrecencySaveOutcome outcome) noexcept {
+    auto* f = frecency;
+    if (!f)
+        return;
+    const u64 now = clock_monotonic_milliseconds();
+    if (outcome == FrecencySaveOutcome::failed || outcome == FrecencySaveOutcome::rejected) {
+        f->loaded = false;
+        f->retry_after = now + frecency_retry_ms;
+    } else
+        frecency_read(f->sent_pending);
+    f->sent_pending = 0;
+    f->save_due = f->loaded && f->pending_count ? maximum(f->save_due, now + frecency_save_delay_ms) : 0;
+    frecency_schedule();
 }
-bool frecency_save_due(u64 now) noexcept {
+constexpr FrecencyWriter kFrecencyWriter{frecency_write, frecency_saved};
+
+} // namespace
+namespace commands_detail {
+
+// Tells the settings lane what the command frecency needs while the account session runs: a current copy while the
+// picker shows commands or uses wait, then the save a few seconds after a use. After a failure both wait a pause.
+void frecency_schedule() noexcept {
     const auto* f = frecency;
-    return frecency_ready() && now >= f->retry_after && frecency_current() && f->pending_count && f->save_due &&
-           now >= f->save_due;
+    if (!f)
+        return;
+    const bool ready = g_app.account.status.running && !g_app.account.status.failed &&
+                       g_app.account.status.required_action == AccountRequirement::none;
+    const bool current = frecency_current();
+    const u64 retry = maximum<u64>(1, f->retry_after);
+    application_frecency_settings_want(
+        &kFrecencyWriter,
+        ready && !current && (g_app.popup_owner_kind == PopupOwnerKind::commands || f->pending_count) ? retry : 0);
+    application_frecency_settings_save(
+        &kFrecencyWriter, ready && current && f->pending_count && f->save_due ? maximum(f->save_due, retry) : 0);
 }
 // The command's entry in the account's command frecency. The picker reads the
 // copy it has while a newer one is fetched.

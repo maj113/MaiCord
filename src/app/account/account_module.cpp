@@ -660,14 +660,9 @@ RestClientSubmitResult account_module_application_command(void* instance, u64 ch
         return bytes ? rest_client_submit(rest, {target, bytes}, {}, interaction_data_route(channel), request_id, false)
                      : invalid;
     }
-    // 4/5: GET / PATCH the command frecency in settings-proto/2.
-    if (operation >= 4)
-        return account_frecency_settings(
-            rest, operation == 4 ? AccountGifFavoritesOperation::fetch : AccountGifFavoritesOperation::update,
-            {reinterpret_cast<const u8*>(data.data), data.bytes}, request_id);
     if (operation <= 1)
         return app_detail::submit_command_index(rest, operation == 1, guild, channel, request_id);
-    if (!channel || !application || !nonce || !data.bytes || !utf8_validate(data).valid)
+    if (operation > 3 || !channel || !application || !nonce || !data.bytes || !utf8_validate(data).valid)
         return invalid;
     struct Command {
         u64 application, guild, channel, nonce;
@@ -1106,8 +1101,8 @@ RestClientSubmitResult account_module_media_catalog(void* instance, AccountMedia
     return account_media_catalog(module_rest(instance), operation, query, request_id);
 }
 
-RestClientSubmitResult account_module_gif_favorites(void* instance, AccountGifFavoritesOperation operation,
-                                                    ConstSlice<u8> patch_json, u64 request_id) noexcept {
+RestClientSubmitResult account_module_frecency_settings(void* instance, AccountGifFavoritesOperation operation,
+                                                        ConstSlice<u8> patch_json, u64 request_id) noexcept {
     return account_frecency_settings(module_rest(instance), operation, patch_json, request_id);
 }
 
@@ -1120,11 +1115,6 @@ RestClientSubmitResult account_module_channel_overview(void* instance, ChannelOv
 RestClientSubmitResult account_module_bulk_message_ack(void* instance, const BulkMessageAckEntry* entries, u32 count,
                                                        u64 request_id) noexcept {
     return account_bulk_message_ack_submit(module_rest(instance), entries, count, request_id);
-}
-
-RestClientSubmitResult account_module_emoji_preferences(void* instance, AccountGifFavoritesOperation operation,
-                                                        ConstSlice<u8> patch_json, u64 request_id) noexcept {
-    return account_frecency_settings(module_rest(instance), operation, patch_json, request_id);
 }
 
 bool account_module_voice_user_audio(void* instance, u64 user_id, u32 gain_percent, bool muted) noexcept {

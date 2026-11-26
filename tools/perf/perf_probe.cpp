@@ -22,7 +22,7 @@
 #include "../../src/app/guild/invite_cards.hpp"
 #include "../../src/app/chat/messages/components.hpp"
 #include "../../src/app/account/login/action_captcha.hpp"
-#include "../../src/app/settings/emoji_preferences.hpp"
+#include "../../src/app/settings/frecency_settings.hpp"
 #include "../../src/app/chat/messages/feedback.hpp"
 #include "../../src/app/voice/stream.hpp"
 #include "../../src/app/voice/stage.hpp"
@@ -615,8 +615,7 @@ void dump_account_deadlines() noexcept {
     line.kv("member_moderation_next_wake", relative(application_member_moderation_next_wake()));
     line.kv("account_settings_next_wake", relative(application_account_settings_next_wake()));
     line.kv("media_picker_next_wake", relative(application_media_picker_next_wake()));
-    line.kv("gif_favorites_next_wake", relative(application_gif_favorites_next_wake()));
-    line.kv("emoji_preferences_next_wake", relative(application_emoji_preferences_next_wake()));
+    line.kv("frecency_settings_next_wake", relative(application_frecency_settings_next_wake()));
     line.kv("action_captcha_next_wake", relative(application_action_captcha_next_wake()));
     line.kv("self_status_next_wake", relative(application_self_status_next_wake()));
     line.kv("user_settings_next_wake", relative(application_user_settings_next_wake()));

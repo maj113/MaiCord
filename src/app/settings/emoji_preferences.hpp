@@ -1,5 +1,4 @@
 #pragma once
-#include "maicord/app/net/rest_client.hpp"
 #include "maicord/model/chat/reaction_preferences.hpp"
 
 namespace maicord::app_detail {
@@ -25,12 +24,5 @@ void application_emoji_preferences_synchronize() noexcept;
 // The account's synced sticker frecency group (settings-proto/2 field 4) for
 // emoji_preferences_visit_frecency; empty when not loaded for this account.
 ConstSlice<u8> application_emoji_preferences_sticker_frecency() noexcept;
-bool application_emoji_preferences_pending(u64 now_ms) noexcept;
-bool application_emoji_preferences_submit(u64 request_id, u64 now_ms) noexcept; // request_id: the lane's, never 0
-bool application_emoji_preferences_response(const RestClientResponse&, Utf8View body) noexcept;
-void application_emoji_preferences_response_drained() noexcept;
-Slice<u8> application_emoji_preferences_response_buffer() noexcept;
-u64 application_emoji_preferences_next_wake() noexcept;
-// Call after pending responses were handled or the account worker joined.
 void application_emoji_preferences_release() noexcept;
 } // namespace maicord::app_detail

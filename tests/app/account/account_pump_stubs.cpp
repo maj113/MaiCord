@@ -519,10 +519,7 @@ u64 application_media_picker_next_wake() noexcept {
 bool application_thread_starters_sync() noexcept {
     return false;
 }
-u64 application_emoji_preferences_next_wake() noexcept {
-    return 0;
-}
-u64 application_gif_favorites_next_wake() noexcept {
+u64 application_frecency_settings_next_wake() noexcept {
     return 0;
 }
 u64 application_custom_status_next_wake() noexcept {

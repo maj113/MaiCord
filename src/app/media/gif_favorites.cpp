@@ -3,10 +3,8 @@
 #include "../chat/channel_authority.hpp"
 #include "picker.hpp"
 #include "../settings/account_broker.hpp"
-#include "../net/rest_rate_retry.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/protocol/media/media_catalog.hpp"
 
 
@@ -66,7 +64,7 @@ FavoriteBank* decode(ConstSlice<u8> group) noexcept {
 struct ApplicationGifFavorites : AccountBroker {
     FavoriteBank* bank;
     FavoriteAction* queue;
-    u64 due_at, hover_retry_at, revision, data_revision;
+    u64 hover_retry_at, revision, data_revision;
     u64 hover_scope, hover_channel, hover_epoch;
     u32 queue_count;
     bool visible, hovered, failed;
@@ -75,6 +73,10 @@ struct ApplicationGifFavorites : AccountBroker {
     Utf8View status;
 };
 namespace {
+u32 write(Slice<u8> output) noexcept;
+void saved(FrecencySaveOutcome outcome) noexcept;
+constexpr FrecencyWriter kWriter{write, saved};
+
 bool interested(const ApplicationGifFavorites& p) noexcept {
     return p.visible || p.hovered;
 }
@@ -136,12 +138,11 @@ void replace_bank(ApplicationGifFavorites& p, FavoriteBank* bank) noexcept {
     release_bank(old);
 }
 void clear_scope(ApplicationGifFavorites& p) noexcept {
-    p.generation = next_generation(p.generation);
     p.authoritative = false;
     p.hovered = false;
     p.hover_scope = p.hover_channel = p.hover_epoch = 0;
     p.fetch_wanted = false;
-    p.due_at = p.hover_retry_at = 0;
+    p.hover_retry_at = 0;
     dispose(p.queue, kQueueCapacity * sizeof(FavoriteAction));
     p.queue = nullptr;
     p.queue_count = 0;
@@ -151,41 +152,24 @@ void clear_scope(ApplicationGifFavorites& p) noexcept {
     p.settings_revision = 0;
     replace_bank(p, nullptr);
 }
-void bind_scope(ApplicationGifFavorites& p) noexcept {
-    broker_bind(p);
-    p.fetch_wanted = interested(p);
-    p.due_at = p.fetch_wanted ? 1 : 0;
+// Tells the settings lane what the favorites need: a current copy while the picker or a GIF hover shows them, or
+// while a queued change waits for one, then the save of the head change. A copy only a hover wants waits out a
+// failed load's hold, so a pointer crossing GIFs does not ask on every entry.
+void schedule(ApplicationGifFavorites& p) noexcept {
+    if (p.queue_count && !p.authoritative)
+        p.fetch_wanted = true;
+    const bool want = p.fetch_wanted && (interested(p) || p.queue_count);
+    application_frecency_settings_want(
+        &kWriter, !want ? 0 : p.visible || p.queue_count ? 1 : maximum<u64>(1, p.hover_retry_at));
+    application_frecency_settings_save(&kWriter, p.queue_count && p.authoritative ? 1 : 0);
 }
-void cancel_fetch(ApplicationGifFavorites& p) noexcept {
-    if (!p.request_id || p.operation != AccountGifFavoritesOperation::fetch)
-        return;
-    if (g_app.account.instance)
-        account_module_gif_favorites(g_app.account.instance, AccountGifFavoritesOperation::cancel, {}, p.request_id);
-}
-// Without interest nothing new is asked for, but an admitted fetch completes: its snapshot serves the
-// next hover or opening, and cancelling it would only send it again on the next pointer entry.
+// Without interest nothing new is asked for, but a GET in flight completes: its copy serves the next hover or
+// opening.
 void withdraw_unused_interest(ApplicationGifFavorites& p) noexcept {
     if (interested(p) || p.queue_count)
         return;
     p.fetch_wanted = false;
-    p.due_at = 0;
-}
-// When the next request may go. A fetch only a GIF hover wants waits out a failed load's hold, so a
-// pointer crossing GIFs does not resubmit it on every entry; the picker and queued changes do not wait.
-u64 submit_at(const ApplicationGifFavorites& p) noexcept {
-    return p.due_at && !p.visible && !p.queue_count ? maximum(p.due_at, p.hover_retry_at) : p.due_at;
-}
-void schedule(ApplicationGifFavorites& p) noexcept {
-    if (p.request_id)
-        return;
-    p.admission_busy = false;
-    if (p.queue_count && !p.authoritative)
-        p.fetch_wanted = true;
-    // An unrelated queued action must not shorten the rejected head action's
-    // server deadline. The accepted submission clears this fence.
-    if (p.due_at > 1)
-        return;
-    p.due_at = (p.queue_count || (interested(p) && p.fetch_wanted)) ? 1 : 0;
+    schedule(p);
 }
 // Reads the settings-proto/2 copy again once it changed: the favorites it holds, and whether a write may build on
 // them. Without a current copy (none yet, or a new session) the favorites are fetched when something wants them.
@@ -196,16 +180,76 @@ void read_settings(ApplicationGifFavorites& p) noexcept {
     p.settings_revision = revision;
     const ConstSlice<u8> message = application_frecency_settings_message();
     FavoriteBank* bank = message.data ? decode(user_settings_proto_group(message, 2)) : nullptr;
-    p.authoritative = bank && application_frecency_settings_current();
-    if (!p.authoritative) {
+    const bool current = application_frecency_settings_current();
+    p.authoritative = bank && current;
+    if (p.authoritative) {
+        p.fetch_wanted = false;
+        p.hover_retry_at = 0;
+    } else if (application_frecency_settings_failed() || current) {
+        // The GET failed, or its favorites cannot be read: a GIF hover asks again only after a hold, the picker
+        // when it opens again.
+        if (p.fetch_wanted) {
+            mark_failure(p, utf8_literal("Couldn't load favorites. Try again."));
+            p.fetch_wanted = false;
+            p.hover_retry_at = clock_monotonic_milliseconds() + kHoverRetryHoldMs;
+        }
+    } else {
         p.fetch_wanted = true;
         p.failed = false;
-        schedule(p);
     }
     if (bank)
         replace_bank(p, bank);
     else
         changed(p);
+    schedule(p);
+}
+// The head change written on the copy's favorites; 0 when the copy already holds it.
+u32 write(Slice<u8> output) noexcept {
+    const auto* p = g_app.gif_favorites;
+    if (!p || !p->queue_count || !p->bank)
+        return 0;
+    const auto& action = p->queue[0];
+    if (favorite(*p, url(action)) == action.desired)
+        return 0;
+    const u32 index_bytes = gif_favorites_index_words(p->bank->entry_count) * static_cast<u32>(sizeof(u32));
+    u8* index = index_bytes ? commit_pages<u8>(index_bytes) : nullptr;
+    if (index_bytes && !index)
+        return ~0u;
+    const GifFavoriteMutation mutation{url(action),
+                                       {action.src, action.src_bytes},
+                                       action.width,
+                                       action.height,
+                                       0,
+                                       action.format,
+                                       action.desired ? GifFavoriteMutationKind::add : GifFavoriteMutationKind::remove};
+    const auto written =
+        gif_favorites_write_group({p->bank->group, p->bank->group_bytes}, mutation, {index, index_bytes}, output);
+    dispose(index, index_bytes);
+    return written.ok() ? written.bytes : ~0u;
+}
+// The answer to the save of the head change: it holds the change, or the change fails with a status.
+void saved(FrecencySaveOutcome outcome) noexcept {
+    auto* p = g_app.gif_favorites;
+    if (!p || !broker_scope(*p) || !p->queue_count)
+        return;
+    read_settings(*p);
+    const auto& action = p->queue[0];
+    if (outcome == FrecencySaveOutcome::saved && favorite(*p, url(action)) == action.desired) {
+        if (utf8_equal({p->failed_url, p->failed_url_bytes}, url(action)))
+            p->failed_url_bytes = 0;
+        drop_action(*p);
+        p->failed = false;
+        reset_value(&p->status);
+    } else
+        mark_failure(*p,
+                     outcome == FrecencySaveOutcome::failed
+                         ? utf8_literal("Couldn't confirm the change. Check your favorites.")
+                     : outcome == FrecencySaveOutcome::rejected
+                         ? utf8_literal("Couldn't update favorites. You may have reached the limit.")
+                         : utf8_literal("Favorites changed on another device. Try again."),
+                     true);
+    schedule(*p);
+    changed(*p);
 }
 
 bool open_interest(bool hover) noexcept {
@@ -215,7 +259,6 @@ bool open_interest(bool hover) noexcept {
         g_app.gif_favorites = commit_pages<ApplicationGifFavorites>();
         if (!g_app.gif_favorites)
             return false;
-        g_app.gif_favorites->generation = 1;
     }
     auto& p = *g_app.gif_favorites;
     application_gif_favorites_synchronize();
@@ -228,17 +271,14 @@ bool open_interest(bool hover) noexcept {
     } else {
         p.visible = true;
     }
-    if (!broker_scope(p) && !p.request_id)
-        bind_scope(p);
     bool scheduled = false;
-    if (!p.authoritative && !p.request_id && (!p.fetch_wanted || !p.due_at) &&
-        (!p.failed || became_visible)) {
+    if (!p.authoritative && !p.fetch_wanted && (!p.failed || became_visible)) {
         p.fetch_wanted = true;
-        p.due_at = 1;
         p.failed = false;
         reset_value(&p.status);
         scheduled = true;
     }
+    schedule(p);
     if (became_visible || scheduled)
         changed(p);
     return broker_scope(p);
@@ -279,10 +319,11 @@ void application_gif_favorites_release() noexcept {
     if (!p)
         return;
     g_app.gif_favorites = nullptr;
+    application_frecency_settings_want(&kWriter, 0);
+    application_frecency_settings_save(&kWriter, 0);
     application_media_picker_favorites_changed();
     release_bank(p->bank);
     dispose(p->queue, kQueueCapacity * sizeof(FavoriteAction));
-    broker_drop_response(*p);
     dispose(p, sizeof(ApplicationGifFavorites));
 }
 void application_gif_favorites_synchronize() noexcept {
@@ -291,26 +332,18 @@ void application_gif_favorites_synchronize() noexcept {
         return;
     if (!broker_scope(*p)) {
         if (p->profile_id || p->self_user_id) {
-            cancel_fetch(*p);
             clear_scope(*p);
             p->profile_id = p->self_user_id = 0;
         }
-        if (!p->request_id && account_online()) {
-            bind_scope(*p);
-            read_settings(*p);
-        }
-        return;
+        if (!account_online())
+            return;
+        broker_bind(*p);
+        p->fetch_wanted = interested(*p);
     }
     if (p->hovered && !hover_current(*p)) {
+        // The hover's source is gone (another account scope, channel or visit).
         p->hovered = false;
         p->hover_scope = p->hover_channel = p->hover_epoch = 0;
-        // The hover's source is gone (another account scope, channel or visit): a fetch only it
-        // wanted is cancelled and its snapshot not admitted.
-        if (!interested(*p) && !p->queue_count && p->request_id &&
-            p->operation == AccountGifFavoritesOperation::fetch) {
-            p->generation = next_generation(p->generation);
-            cancel_fetch(*p);
-        }
         withdraw_unused_interest(*p);
         changed(*p);
     }
@@ -325,8 +358,7 @@ ApplicationGifFavoritesView application_gif_favorites_view() noexcept {
             p->revision,
             p->data_revision,
             p->authoritative,
-            (p->request_id && p->operation == AccountGifFavoritesOperation::fetch) ||
-                (p->fetch_wanted && (interested(*p) || p->queue_count)),
+            p->fetch_wanted && (interested(*p) || p->queue_count),
             p->failed,
             p->status};
 }
@@ -413,178 +445,8 @@ bool application_gif_favorites_toggle(Utf8View key, Utf8View src, u32 width, u32
     reset_value(&p.status);
     if (utf8_equal({p.failed_url, p.failed_url_bytes}, key))
         p.failed_url_bytes = 0;
-    if (!p.request_id && p.queue_count == 1)
-        p.attempts = 0;
     schedule(p);
     changed(p);
     return true;
-}
-bool application_gif_favorites_pending(u64 now_ms) noexcept {
-    application_gif_favorites_synchronize();
-    const auto* p = g_app.gif_favorites;
-    return p && broker_scope(*p) && account_online() && !p->request_id && !p->response_body && submit_at(*p) &&
-           submit_at(*p) <= now_ms;
-}
-bool application_gif_favorites_submit(u64 id, u64 now_ms) noexcept {
-    if (!id || !application_gif_favorites_pending(now_ms))
-        return false;
-    auto& p = *g_app.gif_favorites;
-    const auto operation = p.authoritative && p.queue_count ? AccountGifFavoritesOperation::update
-                                                            : AccountGifFavoritesOperation::fetch;
-    u8* write = nullptr;
-    u32 write_bytes = 0;
-    ConstSlice<u8> patch{};
-    if (operation == AccountGifFavoritesOperation::update) {
-        const auto& action = p.queue[0];
-        // A distinct queued action can already have been satisfied by a newer
-        // authoritative snapshot. Complete it without writing redundant data.
-        if (favorite(p, url(action)) == action.desired) {
-            drop_action(p);
-            schedule(p);
-            changed(p);
-            return false;
-        }
-        const u32 group_bound =
-            minimum(kGifFavoritesMaximumGroupBytes,
-                    p.bank->group_bytes + (action.desired ? action.url_bytes + action.src_bytes + 96 : 0));
-        const u32 scratch_bytes = gif_favorites_write_scratch_bytes(group_bound, p.bank->entry_count);
-        const u32 json_bytes =
-            minimum(kGifFavoritesMaximumPatchBytes, base64_encoded_size(group_bound + 6) + 128);
-        write_bytes = scratch_bytes + json_bytes;
-        write = commit_pages<u8>(write_bytes);
-        if (!write) {
-            mark_failure(p, utf8_literal("Couldn't update favorites. Try again."), true);
-            schedule(p);
-            changed(p);
-            return false;
-        }
-        const GifFavoriteMutation mutation{url(action),
-                                           {action.src, action.src_bytes},
-                                           action.width,
-                                           action.height,
-                                           0,
-                                           action.format,
-                                           action.desired ? GifFavoriteMutationKind::add
-                                                          : GifFavoriteMutationKind::remove};
-        const auto encoded =
-            gif_favorites_write_patch({p.bank->group, p.bank->group_bytes}, application_frecency_settings_version(),
-                                      mutation,
-                                      {write, scratch_bytes}, {write + scratch_bytes, json_bytes});
-        if (!encoded.ok()) {
-            dispose(write, write_bytes);
-            mark_failure(
-                p, utf8_literal("Couldn't update favorites. You may have reached the limit."),
-                true);
-            schedule(p);
-            changed(p);
-            return false;
-        }
-        patch = {write + scratch_bytes, encoded.bytes};
-    }
-    p.response_body = commit_pages<u8>(kRestClientMaximumResponseBytes);
-    if (!p.response_body) {
-        dispose(write, write_bytes);
-        mark_failure(p, utf8_literal("Couldn't load favorites. Try again."),
-                     operation == AccountGifFavoritesOperation::update);
-        p.due_at = 0;
-        changed(p);
-        return false;
-    }
-    const auto admitted = account_module_gif_favorites(g_app.account.instance, operation, patch, id);
-    dispose(write, write_bytes);
-    if (!admitted.ok()) {
-        broker_drop_response(p);
-        p.admission_busy = admitted.error == RestClientSubmitError::busy;
-        if (!p.admission_busy) {
-            mark_failure(p, utf8_literal("Couldn't update favorites. Try again."),
-                         operation == AccountGifFavoritesOperation::update);
-            p.due_at = 0;
-        }
-        changed(p);
-        return false;
-    }
-    broker_admitted(p, id, operation);
-    p.due_at = 0;
-    ++p.attempts;
-    changed(p);
-    return true;
-}
-bool application_gif_favorites_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!broker_awaits(g_app.gif_favorites, response.request_id))
-        return false;
-    auto& p = *g_app.gif_favorites;
-    const auto operation = p.operation;
-    const bool current = broker_scope(p) && p.submitted_generation == p.generation;
-    // The response is unusable: the snapshot is no longer authoritative and no fetch follows.
-    const auto fail_response = [&](Utf8View status) noexcept {
-        mark_failure(p, status, operation == AccountGifFavoritesOperation::update);
-        p.authoritative = false;
-        p.fetch_wanted = false;
-        p.due_at = 0;
-        if (operation == AccountGifFavoritesOperation::fetch)
-            p.hover_retry_at = clock_monotonic_milliseconds() + kHoverRetryHoldMs;
-        if (operation == AccountGifFavoritesOperation::update && p.queue_count)
-            schedule(p);
-    };
-    broker_received(p);
-    if (!current) {
-        // Stale writes have an ambiguous outcome. Discard this action; preserve
-        // distinct queued choices for a fresh authoritative rebase.
-        if (broker_scope(p) && operation == AccountGifFavoritesOperation::update)
-            mark_failure(p, utf8_literal("Favorites changed on another device. Try again."), true);
-        p.authoritative = false;
-        p.fetch_wanted = broker_scope(p) && (interested(p) || p.queue_count);
-        schedule(p);
-    } else if (const u64 retry_at = rest_rate_retry_deadline(response); retry_at && p.attempts < 3) {
-        p.due_at = retry_at;
-    } else if (response.succeeded()) {
-        bool conflict = false;
-        const bool answered = application_frecency_settings_answer(body, &conflict);
-        if (answered)
-            read_settings(p);
-        if (answered && p.authoritative) {
-            const bool target_ok = operation != AccountGifFavoritesOperation::update ||
-                                   (p.queue_count && favorite(p, url(p.queue[0])) == p.queue[0].desired);
-            p.fetch_wanted = false;
-            p.hover_retry_at = 0;
-            if (operation == AccountGifFavoritesOperation::update && (conflict || !target_ok))
-                mark_failure(
-                    p,
-                    utf8_literal("Favorites changed on another device. Try again."),
-                    true);
-            else {
-                if (operation == AccountGifFavoritesOperation::update) {
-                    if (p.queue_count && utf8_equal({p.failed_url, p.failed_url_bytes}, url(p.queue[0])))
-                        p.failed_url_bytes = 0;
-                    drop_action(p);
-                }
-                p.failed = false;
-                reset_value(&p.status);
-            }
-            p.attempts = 0;
-            schedule(p);
-        } else
-            fail_response(utf8_literal("Couldn't update favorites. Try again."));
-    } else
-        fail_response(operation == AccountGifFavoritesOperation::update
-                          ? utf8_literal("Couldn't confirm the change. Check your favorites.")
-                          : utf8_literal("Couldn't load favorites. Try again."));
-    changed(p);
-    return true;
-}
-void application_gif_favorites_response_drained() noexcept {
-    auto* p = g_app.gif_favorites;
-    if (broker_drain(p) && !broker_scope(*p))
-        application_gif_favorites_synchronize();
-}
-Slice<u8> application_gif_favorites_response_buffer() noexcept {
-    return broker_response_buffer(g_app.gif_favorites);
-}
-u64 application_gif_favorites_next_wake() noexcept {
-    const auto* p = g_app.gif_favorites;
-    return p && broker_scope(*p) && account_online() && !p->request_id && !p->response_body && !p->admission_busy &&
-                   g_app.message_history_request_owner == MessageHistoryRequestOwner::none
-               ? submit_at(*p)
-               : 0;
 }
 } // namespace maicord::app_detail

@@ -90,7 +90,6 @@ bool collect_item(void* context, Utf8View key, const FrecencyItem& item) noexcep
     return collect(&items.keys, key);
 }
 u8 scratch[3 * (kEmojiPreferencesMaximumGroupBytes + 8) + 32];
-u8 json[kEmojiPreferencesMaximumPatchBytes];
 
 // The application's identity: custom IDs, or a tagged catalog index.
 u64 identity(Utf8View key) noexcept {
@@ -314,16 +313,13 @@ void test_protocol(Check check) noexcept {
     patch.observed_reaction_frecency = snapshot.reaction_frecency;
     patch.frecency = {&ours, 1};
     patch.identity = identity;
-    patch.required_data_version = 41;
     patch.write_frecency = true;
-    const auto written = emoji_preferences_write_patch(patch, {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    const Utf8View text{reinterpret_cast<const char*>(json), written.bytes};
-    check(written.ok() && written.favorite_count == 2 && text.bytes > 29 &&
-              bytes_equal(text.data + text.bytes - 29, "\",\"required_data_version\":41}", 29),
-          "emoji preferences: patch is a conditional envelope");
+    const auto written = emoji_preferences_write(patch, {scratch, sizeof(scratch)});
+    check(written.ok() && written.favorite_count == 2 && written.bytes <= sizeof(scratch),
+          "emoji preferences: the groups fit the output");
     // Re-decode the written proto to prove what is (and is not) sent.
     EmojiPreferencesSnapshot sent{};
-    const auto sent_result = emoji_preferences_decode({scratch, written.proto_bytes}, &sent);
+    const auto sent_result = emoji_preferences_decode({scratch, written.bytes}, &sent);
     Keys sent_favorites{};
     Items sent_frecency{}, sent_reaction{};
     emoji_preferences_visit_favorites(sent.favorites, collect, &sent_favorites);
@@ -334,8 +330,8 @@ void test_protocol(Check check) noexcept {
         unknown_favorite_field |= sent.favorites[i] == 7 * 8 && sent.favorites[i + 1] == 1;
     for (u32 i = 0; i + 1 < sent.frecency.count; ++i)
         unknown_group_field |= sent.frecency[i] == 9 * 8 && sent.frecency[i + 1] == 3;
-    for (u32 i = 0; i < written.proto_bytes; ++i)
-        gif_sent |= scratch[i] == 'g' && i + 3 < written.proto_bytes && scratch[i + 1] == 'i' && scratch[i + 2] == 'f';
+    for (u32 i = 0; i < written.bytes; ++i)
+        gif_sent |= scratch[i] == 'g' && i + 3 < written.bytes && scratch[i + 1] == 'i' && scratch[i + 2] == 'f';
     check(sent_result == EmojiPreferencesError::none && !gif_sent && sent_favorites.count == 2 &&
               has(sent_favorites, utf8_literal("thumbsup")) && has(sent_favorites, utf8_literal("123456789012345678")) &&
               !has(sent_favorites, utf8_literal("heart")) && unknown_favorite_field,
@@ -361,7 +357,7 @@ void test_protocol(Check check) noexcept {
     const EmojiFavoriteEdit add[] = {{utf8_literal("thumbsup"), true}};
     overflow.observed_favorites = full.view();
     overflow.favorite_edits = {add, 1};
-    check(emoji_preferences_write_patch(overflow, {scratch, sizeof(scratch)}, {json, sizeof(json)}).error ==
+    check(emoji_preferences_write(overflow, {scratch, sizeof(scratch)}).error ==
               EmojiPreferencesError::capacity,
           "emoji preferences: adding past 250 favorites is refused");
 }
@@ -426,9 +422,9 @@ void test_interop(Check check) noexcept {
     patch.identity = identity;
     patch.write_frecency = true;
     EmojiPreferencesSnapshot sent{};
-    auto written = emoji_preferences_write_patch(patch, {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    bool sent_ok = written.ok() &&
-                   emoji_preferences_decode({scratch, written.proto_bytes}, &sent) == EmojiPreferencesError::none;
+    auto written = emoji_preferences_write(patch, {scratch, sizeof(scratch)});
+    bool sent_ok =
+        written.ok() && emoji_preferences_decode({scratch, written.bytes}, &sent) == EmojiPreferencesError::none;
     Wire appended = favorites;
     appended.string(1, utf8_literal("grinning"));
     check(decoded && own_keys && sent_ok && written.favorite_count == 5 && same_bytes(sent.favorites, appended) &&
@@ -442,9 +438,8 @@ void test_interop(Check check) noexcept {
     message[2] = grin;
     const EmojiFavoriteEdit removal[] = {{reactions[0].key, false}};
     patch.favorite_edits = {removal, 1};
-    written = emoji_preferences_write_patch(patch, {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    sent_ok = written.ok() &&
-              emoji_preferences_decode({scratch, written.proto_bytes}, &sent) == EmojiPreferencesError::none;
+    written = emoji_preferences_write(patch, {scratch, sizeof(scratch)});
+    sent_ok = written.ok() && emoji_preferences_decode({scratch, written.bytes}, &sent) == EmojiPreferencesError::none;
     Wire kept{}, updated{}, item{}, packed{}, single{};
     kept.string(1, utf8_literal("thumbup"));
     kept.scalar(7, 1);

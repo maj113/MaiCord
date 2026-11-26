@@ -405,7 +405,7 @@ bool application_commands_pending(u64 now) noexcept {
     const bool lane = c.queued || builtin_commands_pending() ||
                       ((c.pending || suggest) && (c.context_wanted || g_app.popup_owner_kind == PopupOwnerKind::commands ||
                                                   command_in_draft()));
-    return !c.sending && c.retry_at <= now && (lane || frecency_fetch_due(now) || frecency_save_due(now));
+    return !c.sending && c.retry_at <= now && lane;
 }
 bool application_commands_submit(u64 now) noexcept {
     if (!application_commands_pending(now)) return false;
@@ -428,24 +428,12 @@ bool application_commands_submit(u64 now) noexcept {
     const bool indexes = c.pending && (c.context_wanted || popup || command_in_draft());
     const bool suggest = popup && c.autocomplete.phase == CommandAutocompletePhase::debounce &&
                          now >= c.autocomplete.due_at;
-    const bool fetch = frecency_fetch_due(now), save = !fetch && frecency_save_due(now);
-    if (!c.queued && !indexes && !suggest && !fetch && !save)
+    if (!c.queued && !indexes && !suggest)
         return false;
-    const u8 op = c.queued ? 2 : indexes ? slot : suggest ? 3 : fetch ? 4 : 5;
+    const u8 op = c.queued ? 2 : indexes ? slot : 3;
     u64 nonce = op == 2 ? c.nonce : op == 3 ? next_nonce() : 0;
     u64 application = op == 2 ? c.send_application : 0;
     Utf8View payload = op == 2 ? Utf8View{c.payload, c.payload_bytes} : Utf8View{};
-    if (op == 5) {
-        auto& f = *frecency;
-        const u32 bytes = command_frecency_write_patch({f.entries, f.count}, application_frecency_settings_version(),
-                                                       {f.scratch, sizeof(f.scratch)}, {f.json, sizeof(f.json)});
-        if (!bytes) {
-            log_write(LogLevel::warning, "commands", "frecency_patch_capacity");
-            f.save_due = 0;
-            return true;
-        }
-        payload = {reinterpret_cast<const char*>(f.json), bytes};
-    }
     if (op == 3) {
         char name_storage[128], options[16384];
         const auto name = field_text(*c.selected.index, c.focused_option, "name", {name_storage, 128});
@@ -482,10 +470,6 @@ bool application_commands_submit(u64 now) noexcept {
         if (op == 3) {
             command_autocomplete_transport(&c.autocomplete, nonce, false);
             c.suggestions_dirty = true;
-        } else if (op >= 4) {
-            // Refused locally: try again with the next picker after a pause.
-            log_u64(LogLevel::warning, "commands", "frecency_refused", static_cast<u64>(result.error));
-            frecency->retry_after = now + frecency_retry_ms;
         } else if (op == 2) {
             c.queued = false;
             application_attachment_complete(nonce);
@@ -515,11 +499,6 @@ bool application_commands_submit(u64 now) noexcept {
         c.sending = true;
     } else if (op < 2) {
         c.pending &= ~(1u << slot);
-    } else if (op == 4) {
-        frecency->fetching = true;
-    } else if (op == 5) {
-        frecency->saving = true;
-        frecency->sent_pending = frecency->pending_count;
     }
     g_app.details_request_owner = MessageHistoryRequestOwner::commands;
     g_app.details_request_id = request_id;
@@ -543,33 +522,6 @@ bool application_commands_response(const RestClientResponse& response, Utf8View 
             command_autocomplete_transport(&c.autocomplete, c.issued_nonce, response.succeeded()) ||
             c.suggestions_dirty;
         return application_commands_tick(clock_monotonic_milliseconds());
-    }
-    if (c.operation >= 4) {
-        if (!frecency)
-            return true;
-        auto& f = *frecency;
-        const bool save = c.operation == 5;
-        const u64 now = clock_monotonic_milliseconds();
-        f.fetching = f.saving = false;
-        bool out_of_date = false;
-        const bool ok = response.succeeded() && application_frecency_settings_answer(body, &out_of_date) &&
-                        frecency_read(save ? f.sent_pending : 0);
-        f.sent_pending = 0;
-        if (!ok) {
-            log_u64(LogLevel::warning, "commands", save ? "frecency_save_status" : "frecency_fetch_status",
-                    response.status_code);
-            // A refused save is retried over a fresh copy, after a pause.
-            if (save)
-                f.loaded = false;
-            f.retry_after = now + frecency_retry_ms;
-        }
-        f.save_due = f.loaded && f.pending_count ? maximum(f.save_due, now + frecency_save_delay_ms) : 0;
-        if (!ok || g_app.popup_owner_kind != PopupOwnerKind::commands || c.selected.command)
-            return true;
-        const auto input = message_composer_text(g_app.message_composer);
-        if (input.bytes && !project({input.data + 1, input.bytes - 1}))
-            return false;
-        return refresh_message_composer_ui();
     }
     if (c.operation == 2) {
         c.sending = false;
@@ -988,6 +940,15 @@ bool application_commands_tick(u64 now) noexcept {
         if (!refresh_message_composer_ui())
             return false;
     }
+    // The command frecency changed (a GET, a save or an update from another device): the picker ranks again.
+    const u64 frecency_revision = frecency ? frecency->settings_revision : 0;
+    frecency_schedule();
+    if (frecency && frecency->settings_revision != frecency_revision &&
+        g_app.popup_owner_kind == PopupOwnerKind::commands && !c.selected.command) {
+        const auto input = message_composer_text(g_app.message_composer);
+        if ((input.bytes && !project({input.data + 1, input.bytes - 1})) || !refresh_message_composer_ui())
+            return false;
+    }
     if (!g_app.popup_scene.active || g_app.popup_owner_kind != PopupOwnerKind::commands) {
         command_autocomplete_cancel(&c.autocomplete);
         c.suggestions_dirty = false;
@@ -1018,13 +979,6 @@ u64 application_commands_next_wake() noexcept {
         wake = earliest_deadline(wake, c.retry_at ? c.retry_at : 1);
     if (c.autocomplete.phase == CommandAutocompletePhase::debounce)
         wake = earliest_deadline(wake, maximum(c.autocomplete.due_at, c.retry_at));
-    // One deadline each for a wanted frecency fetch and the pending save.
-    if (const auto* f = frecency; f && !c.sending && frecency_ready()) {
-        if (!frecency_current() && (g_app.popup_owner_kind == PopupOwnerKind::commands || f->pending_count))
-            wake = earliest_deadline(wake, maximum<u64>(maximum(f->retry_after, c.retry_at), 1));
-        else if (frecency_current() && f->pending_count && f->save_due)
-            wake = earliest_deadline(wake, maximum(maximum(f->save_due, f->retry_after), c.retry_at));
-    }
     if (c.sending ||
         (!c.queued && (!c.pending || (g_app.popup_owner_kind != PopupOwnerKind::commands && !c.context_wanted &&
                                       !command_in_draft()))))

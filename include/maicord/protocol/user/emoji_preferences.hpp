@@ -12,8 +12,6 @@ inline constexpr u32 kEmojiPreferencesMaximumGroupBytes = 128 * 1024;
 inline constexpr u32 kEmojiPreferencesMaximumKeyBytes = 96;
 inline constexpr u32 kEmojiPreferencesMaximumFavorites = 250;
 inline constexpr u32 kEmojiPreferencesMaximumFrecencyEntries = 100;
-inline constexpr u32 kEmojiPreferencesMaximumPatchBytes =
-    ((3 * (kEmojiPreferencesMaximumGroupBytes + 8) + 2) / 3) * 4 + 64;
 
 enum class EmojiPreferencesError : u8 {
     none,
@@ -71,19 +69,16 @@ struct EmojiPreferencesPatch {
     ConstSlice<u8> observed_frecency, observed_reaction_frecency;
     ConstSlice<EmojiFrecencyEntry> frecency, reaction_frecency;
     EmojiPreferenceIdentity identity;
-    u32 required_data_version;
     bool write_frecency;
 };
 struct EmojiPreferencesWriteResult {
-    u32 bytes, proto_bytes, favorite_count;
+    u32 bytes, favorite_count;
     EmojiPreferencesError error;
     constexpr bool ok() const noexcept {
         return error == EmojiPreferencesError::none;
     }
 };
-// Writes {"settings":"<base64>","required_data_version":N}. Scratch holds the
-// raw proto (kEmojiPreferencesMaximumGroupBytes * 3 + 32 always suffices).
-// Adding past 250 favorites fails with capacity; outputs may change on failure.
-EmojiPreferencesWriteResult emoji_preferences_write_patch(const EmojiPreferencesPatch&, Slice<u8> scratch,
-                                                          Slice<u8> json) noexcept;
+// Writes the changed groups (framed top-level fields) into output when they fit; bytes is their size either way.
+// Adding past 250 favorites fails with capacity.
+EmojiPreferencesWriteResult emoji_preferences_write(const EmojiPreferencesPatch&, Slice<u8> output) noexcept;
 } // namespace maicord

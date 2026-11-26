@@ -7,7 +7,6 @@ inline constexpr u32 kGifFavoritesMaximumGroupBytes = 762'880;
 // Local cache limits. Exceeding either rejects the whole snapshot; no partial
 // result is kept or sent as a cloud write.
 inline constexpr u32 kGifFavoritesMaximumEntries = 65'536;
-inline constexpr u32 kGifFavoritesMaximumPatchBytes = ((kGifFavoritesMaximumGroupBytes + 8) / 3) * 4 + 64;
 enum class GifFavoriteFormat : i32 {
     none = 0,
     image = 1,
@@ -44,12 +43,6 @@ constexpr u32 gif_favorites_index_words(u32 entries) noexcept {
     // Two words for each bucket: the buckets are the smallest power of two at least twice the entries.
     return 4u << (31 - __builtin_clz(entries * 2 - 1));
 }
-constexpr u32 gif_favorites_write_scratch_bytes(u32 group_bytes, u32 entries) noexcept {
-    if (group_bytes > kGifFavoritesMaximumGroupBytes || entries > kGifFavoritesMaximumEntries)
-        return 0;
-    const u32 index_bytes = gif_favorites_index_words(entries) * static_cast<u32>(sizeof(u32));
-    return group_bytes + 6 > index_bytes ? group_bytes + 6 : index_bytes;
-}
 // The bytes of the favorite_gifs group (empty when absent: no favorites).
 GifFavoritesResult gif_favorites_measure(ConstSlice<u8> group) noexcept;
 // Validates and measures first, then copies the group and writes the
@@ -79,14 +72,11 @@ struct GifFavoriteMutation {
 using GifFavoritesWriteResult = ByteResult<GifFavoritesError>;
 // Add/re-add uses max(saved order)+1; remove deletes every matching map entry;
 // reorder changes only the supplied key's order. Unknown group/entry/value fields
-// are preserved; the PATCH carries only root group2. required_data_version is
-// the server's latest dataVersion and guards the write; on a conflict, fetch a
-// fresh snapshot instead of replaying.
-// Scratch must hold max(resulting group bytes+6, index_words*sizeof(u32)) and may
-// change on failure; JSON output never does.
-GifFavoritesWriteResult gif_favorites_write_patch(ConstSlice<u8> observed_group, u32 required_data_version,
-                                                  const GifFavoriteMutation&, Slice<u8> proto_scratch,
-                                                  Slice<u8> json_output) noexcept;
+// are preserved. Writes the changed group (field 2, framed) into output when it
+// fits; bytes is its size either way. Scratch holds the index of the observed
+// group: gif_favorites_index_words(entries) words, entries as measured.
+GifFavoritesWriteResult gif_favorites_write_group(ConstSlice<u8> observed_group, const GifFavoriteMutation&,
+                                                  Slice<u8> index_scratch, Slice<u8> output) noexcept;
 // FavoriteGIF key and src as the official client saves them. The key of a
 // Discord attachment URL (CDN or media proxy host, /attachments/ or
 // /ephemeral-attachments/) drops its ex/is/hm signature parameters. A .webp,

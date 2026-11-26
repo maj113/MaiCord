@@ -365,9 +365,9 @@ AccountMediaRequestResult account_module_catalog_preview_request(void* instance,
                                                                  u64 value, u64 value2) noexcept {
     return run<AccountMediaRequestResult>(g_account_fake.catalog_preview_request, instance, request, value, value2);
 }
-RestClientSubmitResult account_module_gif_favorites(void* instance, AccountGifFavoritesOperation operation,
-                                                    ConstSlice<u8> patch_json, u64 request_id) noexcept {
-    return run<RestClientSubmitResult>(g_account_fake.gif_favorites, instance, operation, patch_json, request_id);
+RestClientSubmitResult account_module_frecency_settings(void* instance, AccountGifFavoritesOperation operation,
+                                                        ConstSlice<u8> patch_json, u64 request_id) noexcept {
+    return run<RestClientSubmitResult>(g_account_fake.frecency_settings, instance, operation, patch_json, request_id);
 }
 RestClientSubmitResult account_module_channel_overview(void* instance, ChannelOverviewOperation operation,
                                                        u64 channel_id, const ChannelOverviewPatch* patch,
@@ -464,10 +464,6 @@ bool account_module_voice_audio_status(void* instance, VoiceAudioStatus* status)
 RestClientSubmitResult account_module_guild_invite(void* instance, const GuildInviteRequest* request,
                                                    u64 request_id) noexcept {
     return run<RestClientSubmitResult>(g_account_fake.guild_invite, instance, request, request_id);
-}
-RestClientSubmitResult account_module_emoji_preferences(void* instance, AccountGifFavoritesOperation operation,
-                                                        ConstSlice<u8> patch_json, u64 request_id) noexcept {
-    return run<RestClientSubmitResult>(g_account_fake.emoji_preferences, instance, operation, patch_json, request_id);
 }
 RestClientSubmitResult account_module_account_settings(void* instance, const AccountSettingsRequest* request,
                                                        u64 request_id) noexcept {

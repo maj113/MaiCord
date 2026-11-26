@@ -69,7 +69,7 @@ struct AccountFake {
     decltype(&account_module_self_status_complete) self_status_complete;
     decltype(&account_module_media_catalog) media_catalog;
     decltype(&account_module_catalog_preview_request) catalog_preview_request;
-    decltype(&account_module_gif_favorites) gif_favorites;
+    decltype(&account_module_frecency_settings) frecency_settings;
     decltype(&account_module_channel_overview) channel_overview;
     decltype(&account_module_guild_members_request) guild_members_request;
     decltype(&account_module_pinned_messages) pinned_messages;
@@ -95,7 +95,6 @@ struct AccountFake {
     decltype(&account_module_voice_audio_configure) voice_audio_configure;
     decltype(&account_module_voice_audio_status) voice_audio_status;
     decltype(&account_module_guild_invite) guild_invite;
-    decltype(&account_module_emoji_preferences) emoji_preferences;
     decltype(&account_module_account_settings) account_settings;
     decltype(&account_module_action_captcha) action_captcha;
     decltype(&account_module_poll_create) poll_create;

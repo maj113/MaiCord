@@ -5,7 +5,7 @@
 #include "../../guild/invite_cards.hpp"
 #include "components.hpp"
 #include "../../account/login/action_captcha.hpp"
-#include "../../settings/emoji_preferences.hpp"
+#include "../../settings/frecency_settings.hpp"
 #include "../../guild/invite.hpp"
 #include "../composer/commands.hpp"
 #include "history.hpp"
@@ -116,14 +116,9 @@ struct LargeDecodeRelease {
 struct MessageHistoryResponseErase {
     u8* data;
     u32 bytes;
-    bool favorites = false;
 
     ~MessageHistoryResponseErase() noexcept {
         secure_clear_bytes(data, bytes);
-        if (favorites) {
-            application_gif_favorites_response_drained();
-            application_emoji_preferences_response_drained();
-        }
     }
 };
 
@@ -223,17 +218,16 @@ static constexpr RequestLane kPrimaryLanes[] = {
     // The emoji/sticker popout's sticker, pack list and retired pack.
     {application_expression_card_pending, application_expression_card_submit,
      MessageHistoryRequestOwner::expression_card},
-    {application_gif_favorites_pending, application_gif_favorites_submit,
-     MessageHistoryRequestOwner::gif_favorites},
+    // settings-proto/2: GIF favorites, emoji preferences and command frecency.
+    {application_frecency_settings_pending, application_frecency_settings_submit,
+     MessageHistoryRequestOwner::frecency_settings},
     // The command chip popout's interaction data.
     {application_interaction_card_pending, application_interaction_card_submit,
      MessageHistoryRequestOwner::interaction_data},
-    {application_emoji_preferences_pending, application_emoji_preferences_submit,
-     MessageHistoryRequestOwner::emoji_preferences},
     {application_friends_pending, application_friends_submit, MessageHistoryRequestOwner::friends},
 };
-static constexpr u32 kPrimaryLaneSearch = 5, kPrimaryLaneMedia = 6, kPrimaryLaneFriends = 11,
-                     kPrimaryLaneEnd = 12;
+static constexpr u32 kPrimaryLaneSearch = 5, kPrimaryLaneMedia = 6, kPrimaryLaneFriends = 10,
+                     kPrimaryLaneEnd = 11;
 static_assert(sizeof(kPrimaryLanes) / sizeof(kPrimaryLanes[0]) == kPrimaryLaneEnd);
 
 // The first pending lane in [first, last) takes the pump's turn, whether or not its submit was
@@ -693,8 +687,7 @@ static constexpr ResponseRoute kResponseRoutes[] = {
     {MessageHistoryRequestOwner::media_catalog, application_media_picker_response},
     {MessageHistoryRequestOwner::expression_card, application_expression_card_response},
     {MessageHistoryRequestOwner::interaction_data, application_interaction_card_response},
-    {MessageHistoryRequestOwner::gif_favorites, application_gif_favorites_response},
-    {MessageHistoryRequestOwner::emoji_preferences, application_emoji_preferences_response},
+    {MessageHistoryRequestOwner::frecency_settings, application_frecency_settings_response},
     {MessageHistoryRequestOwner::message_search, application_search_response},
     {MessageHistoryRequestOwner::read_state_ack, route_read_state},
     {MessageHistoryRequestOwner::scoped_read, application_scoped_read_response},
@@ -760,15 +753,7 @@ static bool pump_message_history_main(bool admit) noexcept {
                                 application_startup_history_replay_due();
     if (g_app.message_history_request_owner != MessageHistoryRequestOwner::none ||
         g_app.details_request_owner != MessageHistoryRequestOwner::none || startup_replay) {
-        const bool emoji_buffer =
-            g_app.message_history_request_owner == MessageHistoryRequestOwner::emoji_preferences;
-        const bool favorites_buffer =
-            emoji_buffer || g_app.message_history_request_owner == MessageHistoryRequestOwner::gif_favorites;
-        Slice<u8> body_output = emoji_buffer ? application_emoji_preferences_response_buffer()
-                                : favorites_buffer
-                                    ? application_gif_favorites_response_buffer()
-                                    : Slice<u8>{g_app.account_ui->response_shape_scratch.response,
-                                                kAccountHistoryResponseBytes};
+        Slice<u8> body_output{g_app.account_ui->response_shape_scratch.response, kAccountHistoryResponseBytes};
         if (!body_output.data || !body_output.count)
             return false;
         RestClientResponse response{};
@@ -790,8 +775,8 @@ static bool pump_message_history_main(bool admit) noexcept {
                 return true;
         }
         if (taken.error != RestClientTakeError::empty) {
-            const MessageHistoryResponseErase erase{
-                body_output.data, minimum(taken.body_bytes, body_output.count), favorites_buffer};
+            const MessageHistoryResponseErase erase{body_output.data,
+                                                    minimum(taken.body_bytes, body_output.count)};
             const bool details =
                 response.request_id != 0 && response.request_id == g_app.details_request_id;
             if (!details && response.request_id != g_app.primary_request_id) {

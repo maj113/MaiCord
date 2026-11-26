@@ -1697,6 +1697,7 @@ maicord_test(MaiCordMediaPickerRuntimeTests ONLY WINDOWS ENTRY maicord_applicati
 maicord_test(MaiCordGifFavoritesRuntimeTests ONLY WINDOWS ENTRY maicord_application_gif_favorites_runtime_entry
     SOURCES ${maicord_account_fake}
     SOURCES tests/app/media/gif_favorites_runtime.cpp src/app/shell/state.cpp src/app/settings/frecency_settings.cpp
+        src/core/log.cpp
     LIBS ${maicord_app_test_libs} kernel32 user32
     INCLUDES src/app
     TIMEOUT 15 TEST maicord_gif_favorites_runtime)

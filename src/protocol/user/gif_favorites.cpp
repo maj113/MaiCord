@@ -413,9 +413,8 @@ void write_group(const ProtoSource& group, const GifFavoriteMutation& mutation, 
         out.scalar(2, 1);
 }
 } // namespace
-GifFavoritesWriteResult gif_favorites_write_patch(ConstSlice<u8> observed, u32 data_version,
-                                                  const GifFavoriteMutation& mutation, Slice<u8> scratch,
-                                                  Slice<u8> output) noexcept {
+GifFavoritesWriteResult gif_favorites_write_group(ConstSlice<u8> observed, const GifFavoriteMutation& mutation,
+                                                  Slice<u8> scratch, Slice<u8> output) noexcept {
     const auto fail = [](E error) noexcept { return GifFavoritesWriteResult{0, error}; };
     if (observed.count > kGifFavoritesMaximumGroupBytes || !mutation.url.bytes ||
         mutation.url.bytes > kGifFavoritesMaximumGroupBytes ||
@@ -466,17 +465,13 @@ GifFavoritesWriteResult gif_favorites_write_patch(ConstSlice<u8> observed, u32 d
     ProtoWriter prefix{};
     prefix.varint(18);
     prefix.varint(counted.at);
-    const u32 proto_bytes = prefix.at + counted.at;
-    const u32 json_bytes = proto_settings_patch_bytes(proto_bytes, data_version, true);
-    if (proto_bytes > scratch.count || json_bytes > output.count ||
-        json_bytes > kGifFavoritesMaximumPatchBytes)
-        return fail(E::capacity);
-    ProtoWriter encoded{scratch, 0, true};
-    encoded.varint(18);
-    encoded.varint(counted.at);
-    write_group(group, mutation, plan, encoded);
-    proto_write_settings_patch({scratch.data, encoded.at}, data_version, output, true);
-    return {json_bytes, E::none};
+    if (prefix.at + counted.at <= output.count) {
+        ProtoWriter encoded{output, 0, true};
+        encoded.varint(18);
+        encoded.varint(counted.at);
+        write_group(group, mutation, plan, encoded);
+    }
+    return {prefix.at + counted.at, E::none};
 }
 namespace {
 // An absolute URL's host, path, query (without '?') and fragment (with '#').

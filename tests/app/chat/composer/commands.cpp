@@ -248,16 +248,13 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
         check(count == 1 && table[0].total_uses == 2 && table[0].recent_count == 2 && table[0].score == 100 &&
                   table[0].frecency == 1,
               "command frecency weighs uses by age like the client (20 days: 50% each)");
-        u8 proto[1024], json[2048];
-        const u32 bytes = command_frecency_write_patch({table, count}, 7, {proto, sizeof(proto)}, {json, sizeof(json)});
-        const Utf8View body{reinterpret_cast<const char*>(json), bytes};
+        u8 proto[1024];
+        const u32 bytes = command_frecency_write({table, count}, {proto, sizeof(proto)});
         CommandFrecencyEntry decoded[2]{};
         u32 decoded_count = 0;
-        static u8 extracted[65536];
-        const auto sent = user_settings_proto_decode_response(body, 1u << 7, {extracted, sizeof(extracted)});
-        check(bytes && sent.extracted.ok() &&
-                  command_frecency_decode(user_settings_proto_group({extracted, sent.extracted.bytes}, 7),
-                                          {decoded, 2}, &decoded_count) &&
+        check(bytes && bytes <= sizeof(proto) &&
+                  command_frecency_decode(user_settings_proto_group({proto, bytes}, 7), {decoded, 2},
+                                          &decoded_count) &&
                   decoded_count == 1 && decoded[0].key_bytes == key.bytes &&
                   bytes_equal(decoded[0].key, key.data, key.bytes) && decoded[0].total_uses == 2 &&
                   decoded[0].recent_count == 2 && decoded[0].recent_uses[1] == start + 1,

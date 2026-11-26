@@ -1145,8 +1145,8 @@ void run() noexcept {
           "picker runtime: modal front retires native capture, projection and caret ownership");
     settings = false;
     favorites_enabled = true;
-    g_account_fake.gif_favorites = [](void*, AccountGifFavoritesOperation, ConstSlice<u8>,
-                                      u64) noexcept -> RestClientSubmitResult { return {}; };
+    g_account_fake.frecency_settings = [](void*, AccountGifFavoritesOperation, ConstSlice<u8>,
+                                          u64) noexcept -> RestClientSubmitResult { return {}; };
     saved_gifs[0] = {};
     saved_gifs[0].url = utf8_literal("https://klipy.com/gifs/HELLO-world_animated");
     saved_gifs[0].src =

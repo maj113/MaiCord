@@ -58,14 +58,6 @@ bool contains(ConstSlice<u8> bytes, ConstSlice<u8> needle) noexcept {
             return true;
     return false;
 }
-Utf8View patch_base64(ConstSlice<u8> json) noexcept {
-    // Test the writer's fixed conditional envelope independently of its JSON reader.
-    u32 end = 13;
-    while (end < json.count && json.data[end] != '"')
-        ++end;
-    return end < json.count ? Utf8View{reinterpret_cast<const char*>(json.data + 13), end - 13}
-                            : Utf8View{};
-}
 // Snapshots arrive as base64; encode raw protobuf fixtures first. An encoding
 // failure yields text the decoder rejects.
 char g_encoded[4096];
@@ -148,13 +140,11 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
                             999,
                             GifFavoriteFormat::image,
                             GifFavoriteMutationKind::add};
-    auto written = gif_favorites_write_patch({owned, decoded.group_bytes}, 14, add,
-                                             {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    check(written.ok() && contains({json, written.bytes},
-                                   {reinterpret_cast<const u8*>("\"required_data_version\":14"), 26}),
-          "GIF favorites: native conditional PATCH carries the observed dataVersion");
-    auto updated = decode_text(patch_base64({json, written.bytes}), {changed, sizeof(changed)}, {records, 16},
-                               {index, 16});
+    auto written = gif_favorites_write_group({owned, decoded.group_bytes}, add, {scratch, sizeof(scratch)},
+                                             {json, sizeof(json)});
+    check(written.ok() && written.bytes <= sizeof(json) && json[0] == 18,
+          "GIF favorites: a write carries the favorite_gifs group alone");
+    auto updated = decode({json, written.bytes}, {changed, sizeof(changed)}, {records, 16}, {index, 16});
     check(updated.ok() && updated.record_count == 3 && records[0].order == 9 &&
               utf8_equal(records[0].url, add.url) && records[0].width == 640 && records[0].height == 360 &&
               updated.hide_tooltip,
@@ -162,10 +152,9 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     const u8 group_unknown[]{232, 1, 77}, value_unknown[]{72, 51}, entry_unknown[]{64, 52};
     add.url = key_a;
     add.src = utf8_literal("https://example.test/replaced.webp");
-    written = gif_favorites_write_patch({owned, decoded.group_bytes}, 14, add, {scratch, sizeof(scratch)},
+    written = gif_favorites_write_group({owned, decoded.group_bytes}, add, {scratch, sizeof(scratch)},
                                         {json, sizeof(json)});
-    updated = decode_text(patch_base64({json, written.bytes}), {changed, sizeof(changed)}, {records, 16},
-                          {index, measured.index_words});
+    updated = decode({json, written.bytes}, {changed, sizeof(changed)}, {records, 16}, {index, measured.index_words});
     check(written.ok() && updated.ok() && updated.record_count == 2 && records[0].order == 9 &&
               utf8_equal(records[0].url, key_a) && utf8_equal(records[0].src, add.src) &&
               contains({changed, updated.group_bytes}, {group_unknown, sizeof(group_unknown)}) &&
@@ -176,10 +165,9 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
           "older duplicate bytes");
     GifFavoriteMutation reorder{
         key_b, {}, 0, 0, 1, GifFavoriteFormat::none, GifFavoriteMutationKind::reorder};
-    written = gif_favorites_write_patch({owned, decoded.group_bytes}, 14, reorder,
-                                        {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    updated = decode_text(patch_base64({json, written.bytes}), {changed, sizeof(changed)}, {records, 16},
-                          {index, measured.index_words});
+    written = gif_favorites_write_group({owned, decoded.group_bytes}, reorder, {scratch, sizeof(scratch)},
+                                        {json, sizeof(json)});
+    updated = decode({json, written.bytes}, {changed, sizeof(changed)}, {records, 16}, {index, measured.index_words});
     const auto* legacy =
         gif_favorites_find({records, updated.record_count}, {index, updated.index_words}, key_b);
     check(
@@ -189,10 +177,9 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
         "GIF favorites: explicit reorder changes order only and retains unsupported legacy video metadata");
     GifFavoriteMutation remove{
         key_a, {}, 0, 0, 0, GifFavoriteFormat::none, GifFavoriteMutationKind::remove};
-    written = gif_favorites_write_patch({owned, decoded.group_bytes}, 14, remove,
-                                        {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    updated = decode_text(patch_base64({json, written.bytes}), {changed, sizeof(changed)}, {records, 16},
-                          {index, 4});
+    written = gif_favorites_write_group({owned, decoded.group_bytes}, remove, {scratch, sizeof(scratch)},
+                                        {json, sizeof(json)});
+    updated = decode({json, written.bytes}, {changed, sizeof(changed)}, {records, 16}, {index, 4});
     check(written.ok() && updated.ok() && updated.entry_count == 1 && updated.record_count == 1 &&
               utf8_equal(records[0].url, key_b) &&
               contains({changed, updated.group_bytes}, {group_unknown, sizeof(group_unknown)}),
@@ -200,17 +187,16 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
           "favorite");
     remove.url = utf8_literal("https://example.test/not-saved");
     json[0] = 93;
-    check(gif_favorites_write_patch({owned, decoded.group_bytes}, 14, remove, {scratch, sizeof(scratch)},
+    check(gif_favorites_write_group({owned, decoded.group_bytes}, remove, {scratch, sizeof(scratch)},
                                     {json, sizeof(json)})
                       .error == GifFavoritesError::missing &&
               json[0] == 93,
           "GIF favorites: absent-key removal produces no fake successful or destructive patch");
     json[0] = 93;
-    check(gif_favorites_write_patch({owned, decoded.group_bytes}, 14, add, {scratch, sizeof(scratch)},
-                                    {json, 1})
-                      .error == GifFavoritesError::capacity &&
-              json[0] == 93,
-          "GIF favorites: insufficient JSON capacity leaves complete publication untouched");
+    const auto measured_only =
+        gif_favorites_write_group({owned, decoded.group_bytes}, add, {scratch, sizeof(scratch)}, {json, 1});
+    check(measured_only.ok() && measured_only.bytes > 1 && json[0] == 93,
+          "GIF favorites: an output too small takes nothing and gets the size");
     owned[0] = 91;
     records[0].width = 987;
     check(decode(root.view(), {owned, 1}, {records, 16}, {index, measured.index_words})
@@ -263,9 +249,8 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     u8 overflow_group[512]{};
     FixtureWire overflow{{overflow_group, sizeof(overflow_group)}};
     favorite(overflow, key_b, src_a, ~u32{0}, 1, 1);
-    check(
-        gif_favorites_write_patch(overflow.view(), 7, add, {scratch, sizeof(scratch)}, {json, sizeof(json)})
-                .error == GifFavoritesError::order_overflow,
+    check(gif_favorites_write_group(overflow.view(), add, {scratch, sizeof(scratch)}, {json, sizeof(json)}).error ==
+              GifFavoritesError::order_overflow,
         "GIF favorites: max uint32 saved order cannot wrap and reorder cloud favorites unexpectedly");
     Arena arena{};
     check(arena_initialize(&arena, 4 * 1024 * 1024, 0),
@@ -274,7 +259,7 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
         return;
     auto* large_group = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes);
     auto* large_scratch = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes + 512);
-    auto* large_json = arena_allocate<u8>(&arena, kGifFavoritesMaximumPatchBytes);
+    auto* large_json = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes + 16);
     if (!large_group || !large_scratch || !large_json) {
         check(false, "GIF favorites: complete bounded cap fixture allocation succeeds");
         arena_release(&arena);
@@ -290,9 +275,8 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     check(large_measured.ok() && large_measured.group_bytes == kGifFavoritesMaximumGroupBytes,
           "GIF favorites: official raw group cap accepts complete opaque fields");
     large_json[0] = 89;
-    check(gif_favorites_write_patch(large.view(), 1, add,
-                                    {large_scratch, kGifFavoritesMaximumGroupBytes + 512},
-                                    {large_json, kGifFavoritesMaximumPatchBytes})
+    check(gif_favorites_write_group(large.view(), add, {large_scratch, kGifFavoritesMaximumGroupBytes + 512},
+                                    {large_json, kGifFavoritesMaximumGroupBytes + 16})
                       .error == GifFavoritesError::capacity &&
               large_json[0] == 89,
           "GIF favorites: add beyond official group cap rejects rather than truncating cloud favorites");
@@ -301,11 +285,10 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     large.number(70'000);
     for (u32 i = 0; i < 70'000; ++i)
         large.bytes[large.used++] = static_cast<u8>(i);
-    written = gif_favorites_write_patch(large.view(), ~u32{0}, add,
-                                        {large_scratch, kGifFavoritesMaximumGroupBytes + 512},
-                                        {large_json, kGifFavoritesMaximumPatchBytes});
+    written = gif_favorites_write_group(large.view(), add, {large_scratch, kGifFavoritesMaximumGroupBytes + 512},
+                                        {large_json, kGifFavoritesMaximumGroupBytes + 16});
     check(written.ok() && written.bytes > 64 * 1024,
-          "GIF favorites: complete conditional patch above ordinary REST64KiB retains opaque cloud data");
+          "GIF favorites: a complete group above ordinary REST 64 KiB retains opaque cloud data");
     arena_release(&arena);
 
     // The official client's save-time normalisation.

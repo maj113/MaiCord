@@ -11,11 +11,10 @@
 
 namespace maicord::gif_favorites_runtime_test {
 using namespace app_detail;
-u32 failures, submits, cancels, callbacks;
-u64 cancelled_id;
+u32 failures, submits, callbacks;
 AccountGifFavoritesOperation submitted_operation;
 RestClientSubmitError admission;
-u8 captured_patch[kGifFavoritesMaximumPatchBytes];
+u8 captured_patch[1024 * 1024];
 u32 captured_bytes;
 FavoriteBank* watch_bank;
 bool callback_before_free;
@@ -108,24 +107,21 @@ RestClientResponse response(u64 id, u16 code = 200) noexcept {
     return result;
 }
 bool complete(const RestClientResponse& result, Utf8View body) noexcept {
-    const auto buffer = application_gif_favorites_response_buffer();
-    if (body.bytes)
-        copy_bytes(buffer.data, body.data, body.bytes);
-    const bool accepted = application_gif_favorites_response(
-        result, {reinterpret_cast<const char*>(buffer.data), body.bytes});
-    // Match Main's erase guard: erase first, then release the temporary bank.
-    if (body.bytes)
-        secure_clear_bytes(buffer.data, body.bytes);
-    application_gif_favorites_response_drained();
+    const bool accepted = application_frecency_settings_response(result, body);
+    application_gif_favorites_synchronize();
     return accepted;
 }
+// The request lane's turn, as the pump takes it after the favorites synchronized.
+bool pending(u64 now) noexcept {
+    application_gif_favorites_synchronize();
+    return application_frecency_settings_pending(now);
+}
+bool send(u64 id, u64 now) noexcept {
+    application_gif_favorites_synchronize();
+    return application_frecency_settings_submit(id, now);
+}
 RestClientSubmitResult WINAPI submit(void*, AccountGifFavoritesOperation operation, ConstSlice<u8> patch,
-                                     u64 id) noexcept {
-    if (operation == AccountGifFavoritesOperation::cancel) {
-        ++cancels;
-        cancelled_id = id;
-        return {};
-    }
+                                     u64) noexcept {
     if (admission != RestClientSubmitError::none)
         return {admission};
     ++submits;
@@ -196,7 +192,7 @@ bool contains(ConstSlice<u8> bytes, ConstSlice<u8> pattern) noexcept {
 }
 void configure() noexcept {
     g_app.account.instance = reinterpret_cast<void*>(1);
-    g_account_fake.gif_favorites = submit;
+    g_account_fake.frecency_settings = submit;
     g_app.account.status.profile_id = 4;
     g_app.account.status.running = true;
     g_app.account_ui = static_cast<AccountUiRuntime*>(
@@ -205,11 +201,20 @@ void configure() noexcept {
     if (g_app.account_ui)
         g_app.account_ui->chat_state.self_user_id = 7;
 }
+// A READY: a new session, whose missed updates never arrive.
+void new_session() noexcept {
+    GatewayClientEvent ready{};
+    ready.kind = GatewayClientEventKind::ready;
+    application_frecency_settings_gateway(ready, {});
+    application_gif_favorites_synchronize();
+}
+// The shown favorites, from a GET of a new session.
 void load(u64 id, u32 version, bool first = true, bool second = false) noexcept {
     if (g_app.gif_favorites && g_app.gif_favorites->failed && g_app.gif_favorites->visible)
         application_gif_favorites_set_visible(false); // explicit close/reopen retry
+    new_session();
     const bool opened = application_gif_favorites_open();
-    check(opened && application_gif_favorites_pending(1) && application_gif_favorites_submit(id, 1),
+    check(opened && pending(1) && send(id, 1),
           "lazy visible Favorites submits only through existing account primary API");
     const auto fixture = proto(version, first, second);
     check(complete(response(id), envelope(fixture.view())) &&
@@ -220,13 +225,6 @@ void load(u64 id, u32 version, bool first = true, bool second = false) noexcept 
 void release() noexcept {
     application_gif_favorites_release();
     application_frecency_settings_release();
-}
-// A READY: a new session, whose missed updates never arrive.
-void new_session() noexcept {
-    GatewayClientEvent ready{};
-    ready.kind = GatewayClientEventKind::ready;
-    application_frecency_settings_gateway(ready, {});
-    application_gif_favorites_synchronize();
 }
 // A partial USER_SETTINGS_PROTO_UPDATE of type 2 as the Gateway hands it over: the base64 text and the flag.
 void remote_update(const Binary& groups) noexcept {
@@ -256,39 +254,35 @@ void hover_interest() noexcept {
     ++g_app.plugin_account_scope_serial;
 
     application_gif_favorites_set_hovered(true);
-    check(g_app.gif_favorites && g_app.gif_favorites->hovered && !g_app.gif_favorites->visible &&
-              application_gif_favorites_submit(300, 1),
+    check(g_app.gif_favorites && g_app.gif_favorites->hovered && !g_app.gif_favorites->visible && send(300, 1),
           "hover interest: readable message hover owns a fetch without pretending the picker is visible");
     if (!g_app.gif_favorites) return;
     auto limited = response(300, 429);
     limited.rate_limited = true;
     limited.retry_at_ms = clock_monotonic_milliseconds() + 60'000;
-    check(complete(limited, {}) && application_gif_favorites_next_wake() == limited.retry_at_ms,
+    check(complete(limited, {}) && application_frecency_settings_next_wake() == limited.retry_at_ms,
           "hover interest: authoritative 429 delays hover fetch at the exact server floor");
     application_gif_favorites_set_hovered(false);
     const u32 left_submits = submits, left_callbacks = callbacks;
     const u64 left_revision = application_gif_favorites_view().revision;
     bool idle = true;
-    for (u32 frame = 0; frame < 8; ++frame) {
-        application_gif_favorites_synchronize();
-        idle = idle && !application_gif_favorites_pending(limited.retry_at_ms) &&
-               !application_gif_favorites_next_wake();
-    }
+    for (u32 frame = 0; frame < 8; ++frame)
+        idle = idle && !pending(limited.retry_at_ms) && !application_frecency_settings_next_wake();
     check(idle && !g_app.gif_favorites->hovered && !g_app.gif_favorites->visible &&
               !g_app.gif_favorites->fetch_wanted && submits == left_submits && callbacks == left_callbacks &&
               application_gif_favorites_view().revision == left_revision,
           "hover interest: leaving during delayed 429 retires all retry work and stays unchanged for 8 frames");
 
     application_gif_favorites_set_hovered(true);
-    check(application_gif_favorites_open() && application_gif_favorites_submit(301, 1),
-          "hover interest: picker and message hover can independently share one broker fetch");
+    check(application_gif_favorites_open() && !pending(limited.retry_at_ms - 1) && send(301, limited.retry_at_ms),
+          "hover interest: picker and message hover share one fetch, still after the server floor");
     limited.request_id = 301;
+    limited.retry_at_ms += 1000;
     check(complete(limited, {}), "hover interest: shared fetch receives an authoritative retry deadline");
     application_gif_favorites_set_hovered(false);
     check(g_app.gif_favorites->visible && !g_app.gif_favorites->hovered &&
-              application_gif_favorites_next_wake() == limited.retry_at_ms &&
-              !application_gif_favorites_pending(limited.retry_at_ms - 1) &&
-              application_gif_favorites_submit(302, limited.retry_at_ms),
+              application_frecency_settings_next_wake() == limited.retry_at_ms && !pending(limited.retry_at_ms - 1) &&
+              send(302, limited.retry_at_ms),
           "hover interest: hover leave preserves the visible picker's interest and complete server floor");
     const auto authority = proto(80);
     check(complete(response(302), envelope(authority.view())) && application_gif_favorites_state(saved).confirmed,
@@ -297,16 +291,12 @@ void hover_interest() noexcept {
 
     check(application_gif_favorites_open(), "hover interest: picker opens a fresh broker");
     application_gif_favorites_set_hovered(true);
-    check(application_gif_favorites_submit(303, 1), "hover interest: shared in-flight fetch starts");
-    const auto held = application_gif_favorites_response_buffer();
-    const u32 before_close = cancels;
+    check(send(303, 1), "hover interest: shared in-flight fetch starts");
     application_gif_favorites_set_visible(false);
     const u32 reused_callbacks = callbacks;
     const u64 reused_revision = application_gif_favorites_view().revision;
     for (u32 frame = 0; frame < 8; ++frame) application_gif_favorites_set_hovered(true);
-    check(g_app.gif_favorites->hovered && !g_app.gif_favorites->visible && cancels == before_close &&
-              g_app.gif_favorites->request_id == 303 &&
-              application_gif_favorites_response_buffer().data == held.data &&
+    check(g_app.gif_favorites->hovered && !g_app.gif_favorites->visible && !pending(~u64{0}) &&
               callbacks == reused_callbacks && application_gif_favorites_view().revision == reused_revision,
           "hover interest: picker close preserves message hover and 8 repeated source refreshes reuse the exact fetch");
     // A pointer crossing GIFs leaves and re-enters hover many times while the load is in flight.
@@ -314,44 +304,37 @@ void hover_interest() noexcept {
     bool quiet = true;
     for (u32 crossing = 0; crossing < 8; ++crossing) {
         application_gif_favorites_set_hovered(false);
-        quiet = quiet && !application_gif_favorites_pending(~u64{0});
+        quiet = quiet && !pending(~u64{0});
         application_gif_favorites_set_hovered(true);
-        quiet = quiet && !application_gif_favorites_pending(~u64{0});
+        quiet = quiet && !pending(~u64{0});
     }
     application_gif_favorites_set_hovered(false);
-    check(quiet && cancels == before_close && submits == crossing_submits &&
-              g_app.gif_favorites->request_id == 303 && application_gif_favorites_response_buffer().data == held.data,
-          "hover interest: leaving and re-entering hover keeps the one admitted GET without a cancel or a resubmit");
-    const auto held_mark = memory_mark(held.data);
-    check(complete(response(303), envelope(authority.view())) && memory_released(held_mark) &&
-              application_gif_favorites_view().authoritative && application_gif_favorites_state(saved).confirmed &&
-              !application_gif_favorites_next_wake(),
+    check(quiet && submits == crossing_submits,
+          "hover interest: leaving and re-entering hover keeps the one admitted GET without a resubmit");
+    check(complete(response(303), envelope(authority.view())) && application_gif_favorites_view().authoritative &&
+              application_gif_favorites_state(saved).confirmed && !application_frecency_settings_next_wake(),
           "hover interest: the GET completes after the hover left and publishes its snapshot");
     for (u32 crossing = 0; crossing < 8; ++crossing) {
         application_gif_favorites_set_hovered(true);
         application_gif_favorites_set_hovered(false);
     }
     application_gif_favorites_set_hovered(true);
-    check(submits == crossing_submits && !application_gif_favorites_pending(~u64{0}),
+    check(submits == crossing_submits && !pending(~u64{0}),
           "hover interest: later hovers reuse the snapshot without another request");
     // A failed load: a GIF hover asks again only after a hold, the picker at once.
     new_session();
-    application_gif_favorites_synchronize();
-    check(application_gif_favorites_submit(400, 1) && complete(response(400, 500), {}) &&
-              application_gif_favorites_view().failed,
+    check(send(400, 1) && complete(response(400, 500), {}) && application_gif_favorites_view().failed,
           "hover interest: the hovered reload of a newer snapshot fails");
     const u32 failed_submits = submits;
     for (u32 crossing = 0; crossing < 8; ++crossing) {
         application_gif_favorites_set_hovered(false);
         application_gif_favorites_set_hovered(true);
     }
-    const u64 now = clock_monotonic_milliseconds(), wake = application_gif_favorites_next_wake();
-    check(submits == failed_submits && wake > now && !application_gif_favorites_pending(wake - 1) &&
-              application_gif_favorites_pending(wake),
+    const u64 now = clock_monotonic_milliseconds(), wake = application_frecency_settings_next_wake();
+    check(submits == failed_submits && wake > now && !pending(wake - 1) && pending(wake),
           "hover interest: re-entering hover retries a failed load only after its hold");
-    check(application_gif_favorites_open() && application_gif_favorites_pending(now) &&
-              application_gif_favorites_submit(401, now) && complete(response(401), envelope(authority.view())) &&
-              application_gif_favorites_view().authoritative,
+    check(application_gif_favorites_open() && pending(now) && send(401, now) &&
+              complete(response(401), envelope(authority.view())) && application_gif_favorites_view().authoritative,
           "hover interest: opening the picker retries the failed load at once");
     release();
 
@@ -367,47 +350,39 @@ void hover_interest() noexcept {
                   GifFavoriteFormat::video,
           "animated WebP favourites store IMAGE, MP4 stays VIDEO");
     application_gif_favorites_set_hovered(true);
-    check(application_gif_favorites_toggle(another, source, 160, 90, GifFavoriteFormat::image) &&
-              application_gif_favorites_submit(305, 1),
+    check(application_gif_favorites_toggle(another, source, 160, 90, GifFavoriteFormat::image) && send(305, 1),
           "hover interest: explicit queued mutation owns its prerequisite authority fetch");
     limited.request_id = 305;
+    limited.retry_at_ms = clock_monotonic_milliseconds() + 60'000;
     check(complete(limited, {}), "hover interest: mutation authority fetch receives delayed 429");
-    const u32 queued_cancels = cancels;
     application_gif_favorites_set_hovered(false);
-    check(!g_app.gif_favorites->visible && !g_app.gif_favorites->hovered &&
-              g_app.gif_favorites->queue_count == 1 && cancels == queued_cancels &&
-              application_gif_favorites_next_wake() == limited.retry_at_ms &&
-              !application_gif_favorites_pending(limited.retry_at_ms - 1) &&
-              application_gif_favorites_submit(306, limited.retry_at_ms),
+    check(!g_app.gif_favorites->visible && !g_app.gif_favorites->hovered && g_app.gif_favorites->queue_count == 1 &&
+              application_frecency_settings_next_wake() == limited.retry_at_ms && !pending(limited.retry_at_ms - 1) &&
+              send(306, limited.retry_at_ms),
           "hover interest: leaving preserves queued mutation authority and never shortens its delayed server floor");
     const auto empty = proto(81, false, false);
-    check(complete(response(306), envelope(empty.view())) && application_gif_favorites_submit(307, 1) &&
+    check(complete(response(306), envelope(empty.view())) && send(307, 1) &&
               submitted_operation == AccountGifFavoritesOperation::update &&
               complete(response(307), reply_patch(82)) && application_gif_favorites_state(another).confirmed &&
-              !application_gif_favorites_next_wake() && !application_gif_favorites_pending(~u64{0}),
+              !application_frecency_settings_next_wake() && !pending(~u64{0}),
           "hover interest: queued choice confirms through one closed-UI mutation then returns to dormant scheduling");
     release();
 
     application_gif_favorites_set_hovered(true);
-    check(application_gif_favorites_submit(308, 1), "hover interest: source scope transition retains an old ticket");
-    const auto old = application_gif_favorites_response_buffer();
+    check(send(308, 1), "hover interest: a hover fetch starts");
     auto* const reused_owner = g_app.gif_favorites;
-    const u32 scope_cancels = cancels;
     ++g_app.plugin_account_scope_serial;
     application_gif_favorites_synchronize();
-    check(!reused_owner->hovered && cancels == scope_cancels + 1 && cancelled_id == 308 &&
-              application_gif_favorites_response_buffer().data == old.data,
-          "hover interest: source scope replacement withdraws stale hover and cancels its exact ticket");
+    check(!reused_owner->hovered && !pending(~u64{0}),
+          "hover interest: source scope replacement withdraws the stale hover");
     application_gif_favorites_set_hovered(true);
     check(g_app.gif_favorites == reused_owner && reused_owner->hovered &&
               reused_owner->hover_scope == g_app.plugin_account_scope_serial &&
               complete(response(308), envelope(authority.view())) &&
-              !application_gif_favorites_view().authoritative && application_gif_favorites_submit(309, 1) &&
-              complete(response(309), envelope(authority.view())),
-          "hover interest: repeated setter rebinds a reused owner to the new source without admitting the stale snapshot");
+              application_gif_favorites_view().authoritative && !pending(~u64{0}),
+          "hover interest: the account's fetch serves the rebound hover without a second request");
     new_session();
-    application_gif_favorites_synchronize();
-    check(application_gif_favorites_submit(310, 1), "hover interest: profile transition starts with an old-scope take buffer");
+    check(send(310, 1), "hover interest: profile transition starts with an old-scope request");
     ++g_app.account.status.profile_id;
     ++ui.chat_state.self_user_id;
     application_gif_favorites_synchronize();
@@ -416,35 +391,35 @@ void hover_interest() noexcept {
     application_gif_favorites_set_hovered(true);
     check(g_app.gif_favorites == reused_owner && complete(response(310), envelope(authority.view())) &&
               !application_gif_favorites_view().authoritative &&
-              reused_owner->profile_id == g_app.account.status.profile_id &&
-              application_gif_favorites_submit(311, 1) && complete(response(311), envelope(authority.view())),
+              reused_owner->profile_id == g_app.account.status.profile_id && send(311, 1) &&
+              complete(response(311), envelope(authority.view())),
           "hover interest: explicit new-profile hover reuses owner only after draining old receipt and fetching new authority");
     ui.active_channel_id = ui.chat_state.selected_channel_id = 80;
     application_gif_favorites_synchronize();
     check(!reused_owner->hovered, "hover interest: changing containing channel withdraws the old source");
     application_gif_favorites_set_hovered(true);
     check(reused_owner->hovered && reused_owner->hover_channel == 80 &&
-              g_app.gif_favorites == reused_owner && !application_gif_favorites_next_wake(),
+              g_app.gif_favorites == reused_owner && !application_frecency_settings_next_wake(),
           "hover interest: same owner rebinds a fresh readable channel without refetching account-wide authority");
     ++g_app.load_trace.channel_epoch;
     application_gif_favorites_synchronize();
-    check(!reused_owner->hovered && !application_gif_favorites_next_wake(),
+    check(!reused_owner->hovered && !application_frecency_settings_next_wake(),
           "hover interest: channel ABA retires an old source even when active and selected IDs match again");
     application_gif_favorites_set_hovered(true);
     check(g_app.gif_favorites == reused_owner && reused_owner->hovered &&
-              reused_owner->hover_epoch == g_app.load_trace.channel_epoch && !application_gif_favorites_next_wake(),
+              reused_owner->hover_epoch == g_app.load_trace.channel_epoch && !application_frecency_settings_next_wake(),
           "hover interest: repeated setter admits a fresh channel epoch on the same retained owner");
     ui.chat_state.selected_channel_id = 70;
     application_gif_favorites_synchronize();
     application_gif_favorites_set_hovered(true);
-    check(!reused_owner->hovered && !application_gif_favorites_next_wake(),
+    check(!reused_owner->hovered && !application_frecency_settings_next_wake(),
           "hover interest: stale selected-channel mismatch cannot retain or reestablish message interest");
     ui.chat_state.selected_channel_id = 80;
     application_gif_favorites_set_hovered(true);
     ui.channel_record_storage[1].actions = 0;
     application_gif_favorites_synchronize();
     application_gif_favorites_set_hovered(true);
-    check(!reused_owner->hovered && !application_gif_favorites_next_wake(),
+    check(!reused_owner->hovered && !application_frecency_settings_next_wake(),
           "hover interest: unreadable containing channel cannot retain or reestablish message interest");
     release();
 }
@@ -461,15 +436,15 @@ void discord_form() noexcept {
     root.message(1, versions.view());
     add(group, saved_key, 1);
     root.message(2, group.view());
-    check(application_gif_favorites_open() && application_gif_favorites_pending(1) &&
-              application_gif_favorites_submit(400, 1) && complete(response(400), envelope(root.view())) &&
+    check(application_gif_favorites_open() && pending(1) && send(400, 1) &&
+              complete(response(400), envelope(root.view())) &&
               application_gif_favorites_state(signed_url).confirmed &&
               application_gif_favorites_state(saved_key).confirmed,
           "Discord form: a favourite saved without the attachment signature reads as favourited from the signed URL");
     const auto webp = utf8_literal("https://cdn.discordapp.com/attachments/1/3/dog.webp?ex=ff&is=1&hm=ab");
     const auto webp_src = utf8_literal("https://media.discordapp.net/attachments/1/3/dog.webp?ex=ff&is=1&hm=ab");
     check(application_gif_favorites_toggle(webp, webp_src, 320, 180, GifFavoriteFormat::video) &&
-              application_gif_favorites_state(webp).pending && application_gif_favorites_submit(401, 1),
+              application_gif_favorites_state(webp).pending && send(401, 1),
           "Discord form: saving an animated WebP attachment queues one update");
     u32 required{};
     const auto patch = patch_proto(&required);
@@ -496,16 +471,15 @@ void remote_changes() noexcept {
     const u32 before = submits;
     remote_update(proto(81, true, true));
     check(application_gif_favorites_state(another).confirmed && application_gif_favorites_view().authoritative &&
-              !application_gif_favorites_pending(~u64{0}) && submits == before,
+              !pending(~u64{0}) && submits == before,
           "a favorite saved on another device shows without a GET");
     Binary stickers{};
     stickers.message(3, {});
     const u64 revision = application_gif_favorites_view().revision;
     remote_update(stickers);
-    check(application_gif_favorites_view().revision == revision && !application_gif_favorites_pending(~u64{0}),
+    check(application_gif_favorites_view().revision == revision && !pending(~u64{0}),
           "an update of a group no feature reads changes nothing");
-    check(application_gif_favorites_toggle(third, source, 90, 90, GifFavoriteFormat::image) &&
-              application_gif_favorites_submit(501, 1),
+    check(application_gif_favorites_toggle(third, source, 90, 90, GifFavoriteFormat::image) && send(501, 1),
           "a save starts");
     u32 required{};
     const auto sent = patch_proto(&required);
@@ -516,13 +490,69 @@ void remote_changes() noexcept {
     echo.message(1, versions.view());
     echo.raw(sent.view());
     remote_update(echo);
-    check(required == 81 && application_gif_favorites_state(third).confirmed &&
-              !application_gif_favorites_pending(~u64{0}),
+    check(required == 81 && application_gif_favorites_state(third).confirmed && !pending(~u64{0}),
           "the echo of a save, ahead of its answer, shows the saved favorite");
     check(complete(response(501), reply_patch(82)) && !application_gif_favorites_state(third).pending &&
-              !application_gif_favorites_view().failed && !application_gif_favorites_pending(~u64{0}) &&
-              submits == before + 1,
+              !application_gif_favorites_view().failed && !pending(~u64{0}) && submits == before + 1,
           "the save's echo and answer cost no GET");
+    release();
+}
+// Another feature on the settings lane: one group (application_command_frecency) it writes whole.
+bool other_saved;
+u32 other_write(Slice<u8> output) noexcept {
+    constexpr u8 group[]{7 * 8 + 2, 2, 8, 1};
+    if (output.count >= sizeof(group))
+        copy_bytes(output.data, group, sizeof(group));
+    return sizeof(group);
+}
+void other_answer(FrecencySaveOutcome outcome) noexcept {
+    other_saved = outcome == FrecencySaveOutcome::saved;
+}
+constexpr FrecencyWriter kOther{other_write, other_answer};
+// Saves by two features share one copy and one data version: a save by one leaves the other's copy current. On master
+// each feature held its own copy and version, and a save by one sent the other to GET settings-proto/2 again.
+void shared_lane() noexcept {
+    load(600, 90);
+    const u32 before = submits;
+    check(application_gif_favorites_toggle(third, source, 90, 90, GifFavoriteFormat::image) && send(601, 1),
+          "shared lane: a favorite save starts");
+    application_frecency_settings_save(&kOther, 1);
+    check(!pending(~u64{0}), "shared lane: the second feature's save waits for the first answer");
+    u32 required{};
+    const auto first = patch_proto(&required);
+    check(required == 90 && user_settings_proto_group(first.view(), 2).count &&
+              !user_settings_proto_group(first.view(), 7).count &&
+              complete(response(601), reply_patch(91)) && application_gif_favorites_state(third).confirmed,
+          "shared lane: the first save carries its group alone and its answer confirms it");
+    check(send(602, 1) && submitted_operation == AccountGifFavoritesOperation::update,
+          "shared lane: the second save goes next");
+    const auto second = patch_proto(&required);
+    check(required == 91 && user_settings_proto_group(second.view(), 7).count &&
+              !user_settings_proto_group(second.view(), 2).count,
+          "shared lane: the second save builds on the data version of the first answer");
+    // The server answers with every group: the favorites of the first save and the second save's group.
+    Binary stored{}, versions{};
+    versions.scalar(1, 1);
+    versions.scalar(2, 1);
+    versions.scalar(3, 92);
+    stored.message(1, versions.view());
+    stored.raw(first.view());
+    stored.raw(second.view());
+    check(complete(response(602), envelope(stored.view())) && other_saved &&
+              application_gif_favorites_state(third).confirmed && !pending(~u64{0}) && submits == before + 2,
+          "shared lane: two saves by two features cost no GET");
+    // Both features due at once: one PATCH carries both groups.
+    other_saved = false;
+    application_frecency_settings_save(&kOther, 1);
+    check(application_gif_favorites_toggle(another, source, 90, 90, GifFavoriteFormat::image) && send(603, 1),
+          "shared lane: two due saves start");
+    const auto both = patch_proto(&required);
+    check(required == 92 && user_settings_proto_group(both.view(), 2).count &&
+              user_settings_proto_group(both.view(), 7).count && complete(response(603), reply_patch(93)) &&
+              other_saved && !application_gif_favorites_state(another).pending && !pending(~u64{0}) &&
+              submits == before + 3,
+          "shared lane: due saves by two features go in one PATCH");
+    application_frecency_settings_save(&kOther, 0);
     release();
 }
 void run() noexcept {
@@ -530,13 +560,11 @@ void run() noexcept {
     if (!g_app.account_ui)
         return;
     for (u32 i = 0; i < 8; ++i) {
-        application_gif_favorites_synchronize();
-        application_gif_favorites_pending(1);
+        pending(1);
         application_gif_favorites_view();
         application_gif_favorites_state(saved);
     }
-    check(!g_app.gif_favorites && !submits &&
-              !application_gif_favorites_response_buffer().data && !application_gif_favorites_next_wake(),
+    check(!g_app.gif_favorites && !submits && !application_frecency_settings_next_wake(),
           "dormant broker commits zero owner banks and performs zero account work");
     load(101, 10);
     const auto original = application_gif_favorites_view();
@@ -551,14 +579,13 @@ void run() noexcept {
     }
     check(callbacks == stable_callbacks && submits == stable_submits &&
               application_gif_favorites_view().revision == original.revision &&
-              !application_gif_favorites_next_wake(),
+              !application_frecency_settings_next_wake(),
           "repeated visible open is idempotent with no revision invalidation frame callbacks or network "
           "wake");
     const auto identical_bank = g_app.gif_favorites->bank;
     new_session();
-    application_gif_favorites_synchronize();
     const auto identical_snapshot = proto(10);
-    check(application_gif_favorites_submit(1000, 1) &&
+    check(send(1000, 1) &&
               complete(response(1000), envelope(identical_snapshot.view())) &&
               g_app.gif_favorites->bank == identical_bank &&
               application_gif_favorites_view().data_revision == original.data_revision,
@@ -573,7 +600,7 @@ void run() noexcept {
           "pending state changes keep confirmed bank and preview data revision immutable");
     check(!application_gif_favorites_toggle(another, source, 160, 90, GifFavoriteFormat::image),
           "same URL cannot enqueue conflicting actions while pending");
-    check(application_gif_favorites_submit(102, 1) &&
+    check(send(102, 1) &&
               submitted_operation == AccountGifFavoritesOperation::update,
           "conditional favorite update serializes through primary API");
     check(
@@ -588,122 +615,91 @@ void run() noexcept {
             contains(patch.view(), {entry_unknown, sizeof(entry_unknown)}) &&
             contains(patch.view(), {value_unknown, sizeof(value_unknown)}),
         "write uses last authoritative dataVersion and preserves every opaque group entry and value field");
-    const auto held = application_gif_favorites_response_buffer();
-    check(held.data && held.count == 2 * 1024 * 1024,
-          "exact ticket owns temporary 2MiB take buffer before submission");
-    check(!application_gif_favorites_response(response(999), {}) &&
-              application_gif_favorites_response_buffer().data == held.data,
-          "unrelated receipt leaves exact Favorites ticket and take buffer unchanged");
-    application_gif_favorites_response_drained();
-    check(application_gif_favorites_response_buffer().data == held.data,
-          "details erase drain cannot release still pending primary take buffer");
-    const auto updated = reply_patch(11);
-    copy_bytes(held.data, updated.data, updated.bytes);
+    check(!application_frecency_settings_response(response(999), {}) && !pending(~u64{0}),
+          "an unrelated receipt leaves the exact request in flight");
     watch_bank = g_app.gif_favorites->bank;
     callback_before_free = false;
     const auto old_bank = memory_mark(watch_bank);
-    check(application_gif_favorites_response(response(102),
-                                             {reinterpret_cast<const char*>(held.data), updated.bytes}) &&
-              application_gif_favorites_state(another).confirmed &&
+    check(complete(response(102), reply_patch(11)) && application_gif_favorites_state(another).confirmed &&
               !application_gif_favorites_state(another).pending &&
               application_gif_favorites_view().data_revision != original.data_revision &&
-              callback_before_free && memory_released(old_bank) &&
-              application_gif_favorites_response_buffer().data == held.data &&
-              !application_gif_favorites_pending(1),
-          "verified result swaps immutable bank with callback before borrowed old bank free and defers "
-          "take buffer drain");
+              callback_before_free && memory_released(old_bank) && !pending(1),
+          "verified result swaps immutable bank with callback before borrowed old bank free");
     watch_bank = nullptr;
-    secure_clear_bytes(held.data, updated.bytes);
-    const auto held_buffer = memory_mark(held.data);
-    application_gif_favorites_response_drained();
-    check(memory_released(held_buffer) && !application_gif_favorites_response_buffer().data,
-          "take buffer remains writable for RAII erase then is freed by exact response drain");
     const bool bank_owned = g_app.gif_favorites && g_app.gif_favorites->bank && g_app.gif_favorites->bank->bytes;
-    check(application_gif_favorites_toggle(saved, source, 160, 90, GifFavoriteFormat::image) &&
-              application_gif_favorites_submit(103, 1),
+    check(application_gif_favorites_toggle(saved, source, 160, 90, GifFavoriteFormat::image) && send(103, 1),
           "confirmed removal is pending");
     application_gif_favorites_set_visible(false);
     check(application_gif_favorites_state(saved).confirmed && g_app.gif_favorites->queue_count == 1 &&
-              g_app.gif_favorites->request_id == 103 && !cancels,
+              !pending(~u64{0}),
           "closing gallery preserves account owned explicit mutation and confirmed star");
     auto failed = response(103);
     failed.error = RestClientError::timeout;
     check(complete(failed, {}) && application_gif_favorites_state(saved).confirmed &&
               application_gif_favorites_state(saved).failed &&
               !application_gif_favorites_state(saved).pending &&
-              !application_gif_favorites_pending(~u64{0}) && !application_gif_favorites_next_wake(),
+              !pending(~u64{0}) && !application_frecency_settings_next_wake(),
           "ambiguous mutation failure preserves confirmed star and never blindly replays action");
     load(104, 11, true, true);
     check(application_gif_favorites_toggle(saved, source, 160, 90, GifFavoriteFormat::image) &&
-              application_gif_favorites_toggle(third, source, 100, 100, GifFavoriteFormat::image) &&
-              application_gif_favorites_submit(105, 1),
+              application_gif_favorites_toggle(third, source, 100, 100, GifFavoriteFormat::image) && send(105, 1),
           "distinct queued actions serialize");
     const auto conflict_snapshot = proto(20, true, true);
+    check(complete(response(105), envelope(conflict_snapshot.view(), true)) &&
+              application_gif_favorites_state(saved).pending && !application_gif_favorites_view().failed &&
+              send(106, 1),
+          "an out-of-date answer writes the change once more on the returned settings");
+    patch_proto(&required);
+    check(required == 20, "the second write uses the returned dataVersion");
+    const auto second_conflict = proto(21, true, true);
     check(
-        complete(response(105), envelope(conflict_snapshot.view(), true)) &&
+        complete(response(106), envelope(second_conflict.view(), true)) &&
             application_gif_favorites_state(saved).confirmed &&
             application_gif_favorites_state(saved).failed &&
             !application_gif_favorites_state(saved).pending &&
             application_gif_favorites_state(third).pending && application_gif_favorites_view().failed &&
             application_gif_favorites_view().status.bytes,
-        "out of date publishes returned authority discards conflicting action and requires explicit retry");
-    check(application_gif_favorites_submit(106, 1),
-          "other queued action rebases on returned authoritative conflict snapshot");
+        "a second out-of-date answer discards the conflicting action and requires explicit retry");
+    check(send(107, 1), "other queued action rebases on returned authoritative conflict snapshot");
     patch_proto(&required);
-    check(required == 20, "distinct queued update uses newly returned dataVersion");
-    auto limited = response(106, 429);
+    check(required == 21, "distinct queued update uses newly returned dataVersion");
+    auto limited = response(107, 429);
     limited.rate_limited = true;
     limited.retry_at_ms = clock_monotonic_milliseconds() + 1000;
-    check(complete(limited, {}) && application_gif_favorites_next_wake() == limited.retry_at_ms &&
-              !application_gif_favorites_pending(limited.retry_at_ms - 1) &&
-              application_gif_favorites_submit(107, limited.retry_at_ms),
+    check(complete(limited, {}) && application_frecency_settings_next_wake() == limited.retry_at_ms &&
+              !pending(limited.retry_at_ms - 1) && send(1070, limited.retry_at_ms),
           "server rejected rate limit retry respects exact bounded deadline");
-    check(complete(response(107), reply_patch(21)) && application_gif_favorites_state(third).confirmed,
+    check(complete(response(1070), reply_patch(22)) && application_gif_favorites_state(third).confirmed,
           "verified rebased queued action completes after bounded rate retry");
     // Gateway type2/READY/RESUMED revision invalidates admission without timers.
     application_gif_favorites_set_visible(false);
     new_session();
-    application_gif_favorites_synchronize();
-    check(!application_gif_favorites_pending(~u64{0}) && !application_gif_favorites_next_wake(),
+    check(!pending(~u64{0}) && !application_frecency_settings_next_wake(),
           "hidden Gateway settings update performs no idle network poll");
-    check(application_gif_favorites_open() && application_gif_favorites_submit(108, 1),
-          "visible invalidated cache lazily reloads");
-    const auto closed_buffer = application_gif_favorites_response_buffer();
+    check(application_gif_favorites_open() && send(108, 1), "visible invalidated cache lazily reloads");
     application_gif_favorites_set_visible(false);
-    check(!cancels && g_app.gif_favorites->request_id == 108 &&
-              application_gif_favorites_response_buffer().data == closed_buffer.data,
-          "closing keeps the admitted fetch in flight instead of cancelling it");
+    check(!pending(~u64{0}), "closing keeps the admitted fetch in flight instead of cancelling it");
     const auto closed_snapshot = proto(25);
-    const auto closed_mark = memory_mark(closed_buffer.data);
     check(complete(response(108), envelope(closed_snapshot.view())) && application_gif_favorites_view().authoritative &&
-              !application_gif_favorites_pending(~u64{0}) && !application_gif_favorites_next_wake() &&
-              memory_released(closed_mark),
+              !pending(~u64{0}) && !application_frecency_settings_next_wake(),
           "the closed fetch publishes its snapshot and starts nothing more");
-    new_session();
-    application_gif_favorites_synchronize();
     load(109, 30, true, false);
-    check(application_gif_favorites_toggle(another, source, 160, 90, GifFavoriteFormat::image) &&
-              application_gif_favorites_submit(110, 1),
+    check(application_gif_favorites_toggle(another, source, 160, 90, GifFavoriteFormat::image) && send(110, 1),
           "source generation fixture submits mutation");
     new_session();
     check(complete(response(110), reply_patch(31)) && application_gif_favorites_state(another).confirmed &&
               !application_gif_favorites_state(another).pending && !application_gif_favorites_state(another).failed &&
-              !application_gif_favorites_pending(1),
+              !pending(1),
           "a new session during a save keeps the save's answer, which confirms the action");
     new_session();
-    check(application_gif_favorites_submit(111, 1), "a new session fetches the shown favorites again");
-    const auto before_switch = application_gif_favorites_response_buffer();
+    check(send(111, 1), "a new session fetches the shown favorites again");
     ++g_app.account.status.profile_id;
     ++g_app.account_ui->chat_state.self_user_id;
     application_gif_favorites_synchronize();
-    check(!application_gif_favorites_view().records.count &&
-              !application_gif_favorites_state(saved).confirmed &&
-              application_gif_favorites_response_buffer().data == before_switch.data,
-          "account scope switch invalidates borrowed confirmed data retaining exact old take receipt");
+    check(!application_gif_favorites_view().records.count && !application_gif_favorites_state(saved).confirmed,
+          "account scope switch invalidates borrowed confirmed data");
     const auto foreign = proto(99, true, true);
-    const auto switched = memory_mark(before_switch.data);
-    check(complete(response(111), envelope(foreign.view())) &&
-              !application_gif_favorites_view().records.count && memory_released(switched) &&
+    check(complete(response(111), envelope(foreign.view())) && !application_gif_favorites_view().records.count &&
               g_app.gif_favorites->profile_id == g_app.account.status.profile_id,
           "old profile self completion drains without publishing into new scope");
     release();
@@ -726,23 +722,20 @@ void run() noexcept {
               g_app.gif_favorites->queue_count == 8,
           "queue copies exact action strings allocates only lazily and rejects ninth without truncation");
     admission = RestClientSubmitError::busy;
-    check(!application_gif_favorites_submit(113, 1) && !application_gif_favorites_response_buffer().data &&
-              !application_gif_favorites_next_wake(),
-          "busy primary admission frees take buffer and cannot spin on zero deadline");
+    check(!send(113, 1) && !application_frecency_settings_next_wake(),
+          "busy primary admission cannot spin on zero deadline");
     admission = RestClientSubmitError::none;
-    check(application_gif_favorites_submit(114, 1),
-          "primary lane completion can retry busy admission normally");
+    check(send(114, 1), "primary lane completion can retry busy admission normally");
     // Joined-account release may retire exact pending receipt directly.
-    const MemoryMark teardown[]{memory_mark(application_gif_favorites_response_buffer().data),
+    const MemoryMark teardown[]{memory_mark(application_frecency_settings_message().data),
                                 memory_mark(g_app.gif_favorites->queue), memory_mark(g_app.gif_favorites->bank),
                                 memory_mark(g_app.gif_favorites)};
     release();
     check(!g_app.gif_favorites && memory_released(teardown[0]) && memory_released(teardown[1]) &&
               memory_released(teardown[2]) && memory_released(teardown[3]),
-          "joined teardown releases all owner queue confirmed and pending response commitments");
+          "joined teardown releases the settings copy, the owner, its queue and its confirmed bank");
     load(115, 50, true, false);
-    check(application_gif_favorites_toggle(third, source, 90, 90, GifFavoriteFormat::image) &&
-              application_gif_favorites_submit(116, 1),
+    check(application_gif_favorites_toggle(third, source, 90, 90, GifFavoriteFormat::image) && send(116, 1),
           "bounded rate retry fixture starts explicit action");
     for (u32 attempt = 0; attempt < 3; ++attempt) {
         auto rejected = response(116 + attempt, 429);
@@ -750,29 +743,28 @@ void run() noexcept {
         rejected.retry_at_ms = clock_monotonic_milliseconds() + 1000;
         check(complete(rejected, {}), "bounded rate receipt drains exact rejected attempt");
         if (attempt < 2)
-            check(application_gif_favorites_submit(117 + attempt, rejected.retry_at_ms),
+            check(send(117 + attempt, rejected.retry_at_ms),
                   "rejected rate retry is admitted only within three attempt bound");
     }
-    check(!application_gif_favorites_pending(~u64{0}) && !application_gif_favorites_state(third).pending &&
+    check(!pending(~u64{0}) && !application_gif_favorites_state(third).pending &&
               application_gif_favorites_state(third).failed &&
               application_gif_favorites_state(saved).confirmed,
           "third rejected rate receipt stops retries preserving confirmed authority display");
     const auto failed_callbacks = callbacks;
     application_gif_favorites_open();
     application_gif_favorites_set_visible(true);
-    check(callbacks == failed_callbacks && !application_gif_favorites_pending(~u64{0}) &&
-              !application_gif_favorites_next_wake(),
+    check(callbacks == failed_callbacks && !pending(~u64{0}) && !application_frecency_settings_next_wake(),
           "repeated open after failure cannot restart an idle retry loop");
     for (u32 terminal = 0; terminal < 2; ++terminal) {
         load(1900 + terminal * 2, 55 + terminal, true, false);
         check(application_gif_favorites_toggle(third, source, 90, 90, GifFavoriteFormat::image) &&
-                  application_gif_favorites_submit(1901 + terminal * 2, 1),
+                  send(1901 + terminal * 2, 1),
               "terminal rate fixture starts one explicit favorite action");
         auto rejected = response(1901 + terminal * 2, 429);
         rejected.rate_limited = terminal != 0;
         rejected.retry_at_ms = terminal ? 0 : clock_monotonic_milliseconds() + 5000;
-        check(complete(rejected, {}) && !application_gif_favorites_pending(~u64{0}) &&
-                  !application_gif_favorites_next_wake() && application_gif_favorites_state(third).failed &&
+        check(complete(rejected, {}) && !pending(~u64{0}) && !application_frecency_settings_next_wake() &&
+                  application_gif_favorites_state(third).failed &&
                   !application_gif_favorites_state(third).pending,
               "terminal 429 or missing server deadline retires the action without automatic retry");
     }
@@ -800,7 +792,7 @@ void run() noexcept {
         }
     }
     check(g_app.gif_favorites->queue_count == 3 && g_app.gif_favorites->queue[0].url[0] == 'h' &&
-              g_app.gif_favorites->queue[0].src_bytes == 2048 && application_gif_favorites_submit(201, 1),
+              g_app.gif_favorites->queue[0].src_bytes == 2048 && send(201, 1),
           "full catalog 2048 byte key survives copied queue and bounded patch planning");
     const auto long_patch = patch_proto(&required);
     check(required == 60 && gif_favorites_measure(user_settings_proto_group(long_patch.view(), 2)).ok() &&
@@ -810,28 +802,21 @@ void run() noexcept {
     // A fetch required by an explicit queued change is account-owned, even if
     // the gallery that originated the action closes before authority arrives.
     check(application_gif_favorites_open() &&
-              application_gif_favorites_toggle(another, source, 160, 90, GifFavoriteFormat::image) &&
-              application_gif_favorites_submit(202, 1),
+              application_gif_favorites_toggle(another, source, 160, 90, GifFavoriteFormat::image) && send(202, 1),
           "queued change fetch fixture begins before first authoritative snapshot");
-    const auto fetch_generation = g_app.gif_favorites->generation;
-    const auto fetch_buffer = application_gif_favorites_response_buffer();
-    const auto cancellations_before_close = cancels;
     application_gif_favorites_set_visible(false);
-    check(cancels == cancellations_before_close && g_app.gif_favorites->generation == fetch_generation &&
-              g_app.gif_favorites->request_id == 202 &&
-              application_gif_favorites_response_buffer().data == fetch_buffer.data,
-          "closing preserves exact authority fetch required by account owned queued action without cancel "
-          "and refetch");
+    check(g_app.gif_favorites->queue_count == 1 && !pending(~u64{0}),
+          "closing preserves exact authority fetch required by account owned queued action without refetch");
     const auto empty_authority = proto(70, false, false);
-    check(complete(response(202), envelope(empty_authority.view())) &&
-              application_gif_favorites_pending(1) && application_gif_favorites_submit(203, 1) &&
+    check(complete(response(202), envelope(empty_authority.view())) && pending(1) && send(203, 1) &&
               submitted_operation == AccountGifFavoritesOperation::update,
           "closed queued action proceeds from confirmed authority through the existing primary lane");
     check(complete(response(203), reply_patch(71)) && application_gif_favorites_state(another).confirmed &&
-              !application_gif_favorites_pending(~u64{0}) && !application_gif_favorites_next_wake(),
+              !pending(~u64{0}) && !application_frecency_settings_next_wake(),
           "closed queued mutation confirms once and returns to dormant scheduling");
     release();
     remote_changes();
+    shared_lane();
     hover_interest();
     discord_form();
     check(bank_owned,

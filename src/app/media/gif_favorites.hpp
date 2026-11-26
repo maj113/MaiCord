@@ -2,10 +2,6 @@
 #include "maicord/core/ascii.hpp"
 #include "maicord/protocol/user/gif_favorites.hpp"
 
-namespace maicord {
-struct RestClientResponse;
-} // namespace maicord
-
 namespace maicord::app_detail {
 struct ApplicationGifFavorites;
 struct ApplicationGifFavoritesView {
@@ -47,12 +43,4 @@ inline bool application_gif_favorites_image_src(Utf8View src) noexcept {
            application_gif_favorites_src_ends(src, ".gif", 4);
 }
 void application_gif_favorites_synchronize() noexcept;
-bool application_gif_favorites_pending(u64 now_ms) noexcept;
-bool application_gif_favorites_submit(u64 request_id, u64 now_ms) noexcept;
-bool application_gif_favorites_response(const RestClientResponse&, Utf8View body) noexcept;
-// The primary response guard calls this after erasing its output slice. Details
-// responses cannot release a buffer while the Favorites request remains pending.
-void application_gif_favorites_response_drained() noexcept;
-Slice<u8> application_gif_favorites_response_buffer() noexcept;
-u64 application_gif_favorites_next_wake() noexcept;
 } // namespace maicord::app_detail

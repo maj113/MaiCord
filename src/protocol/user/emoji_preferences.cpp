@@ -318,9 +318,8 @@ EmojiPreferencesError emoji_preferences_visit_frecency(ConstSlice<u8> group, Emo
     return visit_group(group, true, {nullptr, visit, context});
 }
 
-EmojiPreferencesWriteResult emoji_preferences_write_patch(const EmojiPreferencesPatch& patch, Slice<u8> scratch,
-                                                          Slice<u8> json) noexcept {
-    const auto fail = [](E error) noexcept { return EmojiPreferencesWriteResult{0, 0, 0, error}; };
+EmojiPreferencesWriteResult emoji_preferences_write(const EmojiPreferencesPatch& patch, Slice<u8> output) noexcept {
+    const auto fail = [](E error) noexcept { return EmojiPreferencesWriteResult{0, 0, error}; };
     const ConstSlice<u8> groups[]{patch.observed_favorites, patch.observed_frecency,
                                   patch.observed_reaction_frecency};
     for (const auto observed : groups)
@@ -372,16 +371,12 @@ EmojiPreferencesWriteResult emoji_preferences_write_patch(const EmojiPreferences
     body(counted);
     if (full)
         return fail(E::capacity);
-    if (counted.at > scratch.count || counted.at > 3 * (kEmojiPreferencesMaximumGroupBytes + 8))
+    if (counted.at > 3 * (kEmojiPreferencesMaximumGroupBytes + 8))
         return fail(E::capacity);
-    const u32 json_bytes = proto_settings_patch_bytes(counted.at, patch.required_data_version, true);
-    if (json_bytes > json.count || json_bytes > kEmojiPreferencesMaximumPatchBytes)
-        return fail(E::capacity);
-    ProtoWriter proto{scratch, 0, true};
-    body(proto);
-    if (!proto.ok || proto.at != counted.at)
-        return fail(E::capacity);
-    proto_write_settings_patch({scratch.data, proto.at}, patch.required_data_version, json, true);
-    return {json_bytes, proto.at, patch.favorite_edits.count ? favorite_count : 0, E::none};
+    if (counted.at <= output.count) {
+        ProtoWriter proto{output, 0, true};
+        body(proto);
+    }
+    return {counted.at, patch.favorite_edits.count ? favorite_count : 0, E::none};
 }
 } // namespace maicord

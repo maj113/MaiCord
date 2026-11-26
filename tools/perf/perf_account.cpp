@@ -1258,7 +1258,7 @@ bool fill_api(AccountFake* api) noexcept {
     MC_STUB(47, self_status_complete);
     MC_STUB(48, media_catalog);
     MC_STUB(49, catalog_preview_request);
-    MC_STUB(50, gif_favorites);
+    MC_STUB(50, frecency_settings);
     MC_STUB(51, channel_overview);
     MC_STUB(52, pinned_messages);
     MC_STUB(53, message_forward);
@@ -1281,7 +1281,6 @@ bool fill_api(AccountFake* api) noexcept {
     MC_STUB(71, voice_audio_configure);
     MC_STUB(72, voice_audio_status);
     MC_STUB(73, guild_invite);
-    MC_STUB(74, emoji_preferences);
     MC_STUB(75, account_settings);
     MC_STUB(76, action_captcha);
     MC_STUB(77, poll_create);

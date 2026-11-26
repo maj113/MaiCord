@@ -1243,22 +1243,11 @@ bool application_pinned_messages_response(const RestClientResponse&, Utf8View) n
 INACTIVE_REQUEST_OWNER(media_picker, true)
 INACTIVE_REQUEST_OWNER(expression_card, true)
 INACTIVE_REQUEST_OWNER(interaction_card, true)
-INACTIVE_REQUEST_OWNER(emoji_preferences, true)
-void application_emoji_preferences_response_drained() noexcept {
-}
-Slice<u8> application_emoji_preferences_response_buffer() noexcept {
-    return {};
-}
+INACTIVE_REQUEST_OWNER(frecency_settings, true)
 ApplicationEmojiUse application_emoji_preferences_scan(Utf8View) noexcept {
     return {};
 }
 void application_emoji_preferences_track_message(const ApplicationEmojiUse&) noexcept {
-}
-INACTIVE_REQUEST_OWNER(gif_favorites, true)
-void application_gif_favorites_response_drained() noexcept {
-}
-Slice<u8> application_gif_favorites_response_buffer() noexcept {
-    return {};
 }
 u64 application_channel_overview_next_wake() noexcept {
     return 0;

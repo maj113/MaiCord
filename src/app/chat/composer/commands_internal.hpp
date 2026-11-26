@@ -169,9 +169,7 @@ struct Frecency {
     u64 settings_revision, save_due, retry_after;
     // The profile whose unsaved uses were read from disk.
     u64 store_profile;
-    bool loaded, fetching, saving, store_read;
-    u8 scratch[64 * 1024];
-    u8 json[96 * 1024];
+    bool loaded, store_read;
 };
 
 extern Frecency* frecency;
@@ -179,9 +177,7 @@ Frecency* ensure_frecency() noexcept;
 bool frecency_current() noexcept;
 void frecency_track(const ApplicationCommand& command, u64 guild) noexcept;
 bool frecency_read(u32 confirmed) noexcept;
-bool frecency_ready() noexcept;
-bool frecency_fetch_due(u64 now) noexcept;
-bool frecency_save_due(u64 now) noexcept;
+void frecency_schedule() noexcept;
 const CommandFrecencyEntry* frecency_entry(const ApplicationCommand& command, u64 guild) noexcept;
 i32 frequently_score(const ApplicationCommand& command, u64 guild) noexcept;
 void advance_channel_index_epoch(Commands& c) noexcept;

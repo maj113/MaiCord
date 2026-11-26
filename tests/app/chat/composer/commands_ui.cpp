@@ -1,6 +1,9 @@
 #include "commands_ui_internal.hpp"
 #include "../../../../src/app/chat/composer/commands.hpp"
 #include "maicord/app/gateway/client_event.hpp"
+#include "maicord/app/media/account_gif_favorites.hpp"
+#include "maicord/protocol/encoding/base64.hpp"
+#include "../../../../src/app/settings/frecency_settings.hpp"
 #include "../../../support/account_module_fake.hpp"
 #include "../../../../src/app/plugins/plugins.hpp"
 #include "../../../../src/app/chat/composer/text_form.hpp"
@@ -225,6 +228,21 @@ RestClientSubmitResult WINAPI submit(void*, u64 channel, u64 guild, u64 applicat
         copy_bytes(payload, data.data, data.bytes);
     return {submit_error};
 }
+AccountGifFavoritesOperation settings_operation;
+RestClientSubmitResult settings_submit(void*, AccountGifFavoritesOperation op, ConstSlice<u8> patch, u64) noexcept {
+    settings_operation = op;
+    payload_bytes = patch.count;
+    copy_bytes(payload, patch.data, patch.count);
+    return {};
+}
+// A settings-proto/2 answer as the settings lane takes it.
+void settings_respond(u64 request, Utf8View body) noexcept {
+    RestClientResponse response{};
+    response.request_id = request;
+    response.status_code = 200;
+    check(application_frecency_settings_response(response, body) && application_commands_tick(1),
+          "settings answer refresh");
+}
 
 } // namespace
 
@@ -350,6 +368,10 @@ void run() noexcept {
     g_app.account_ui = arena_allocate_zero<AccountUiRuntime>(&arena);
     if (!g_app.account_ui) { arena_release(&arena); return; }
     g_account_fake.application_command = submit;
+    g_account_fake.frecency_settings = settings_submit;
+    // The account whose settings-proto/2 the command frecency reads.
+    g_app.account.status.profile_id = 1;
+    g_app.account_ui->chat_state.self_user_id = 1;
     g_app.renderer.dpi = 96;
     char input[kMessageComposerMaximumBytes]{};
     UiWidget widgets[70]{}; UiLayoutNode nodes[70]{};
@@ -835,7 +857,7 @@ void run() noexcept {
                              utf8_literal("text")),
               "a failed option is checked again as its value changes");
 
-        // Frequently Used: settings-proto/2 command frecency, read and saved.
+        // Frequently Used: settings-proto/2 command frecency, read and saved through the settings lane.
         {
             static CommandFrecencyEntry seeded[2];
             u32 seeded_count = 0;
@@ -843,17 +865,28 @@ void run() noexcept {
             for (u32 use = 0; use < 3; ++use)
                 command_frecency_track({seeded, 2}, &seeded_count, utf8_literal("101"), today - use);
             seeded_count = command_frecency_compute({seeded, 2}, seeded_count, today);
-            static u8 proto_scratch[4096], settings_body[8192];
-            const u32 body_bytes = command_frecency_write_patch({seeded, seeded_count}, 3,
-                                                                {proto_scratch, sizeof(proto_scratch)},
-                                                                {settings_body, sizeof(settings_body)});
-            const Utf8View settings{reinterpret_cast<const char*>(settings_body), body_bytes};
+            static u8 proto_scratch[4096];
+            static char settings_body[8192];
+            const u32 proto_bytes = command_frecency_write({seeded, seeded_count}, {proto_scratch, sizeof(proto_scratch)});
+            u32 body_bytes = 0;
+            const auto append = [&](const char* text, u32 bytes) noexcept {
+                copy_bytes(settings_body + body_bytes, text, bytes);
+                body_bytes += bytes;
+            };
+            append("{\"settings\":\"", 13);
+            body_bytes += base64_encode({proto_scratch, proto_bytes},
+                                        {settings_body + body_bytes, u32{sizeof(settings_body)} - body_bytes - 2})
+                              .bytes;
+            append("\"}", 2);
+            void* const instance = g_app.account.instance;
+            g_app.account.instance = &failures;
             g_app.account.status.running = true;
             edit(utf8_literal("/"));
-            check(body_bytes && application_commands_pending(5000) && application_commands_submit(5000) &&
-                      operation == 4,
-                  "an open picker fetches the account's command frecency from settings-proto/2");
-            respond(200, settings);
+            check(application_commands_tick(5000) && application_frecency_settings_pending(5000) &&
+                      application_frecency_settings_submit(1, 5000) &&
+                      settings_operation == AccountGifFavoritesOperation::fetch,
+                  "an open picker gets the account's command frecency from settings-proto/2");
+            settings_respond(1, {settings_body, body_bytes});
             u32 first_row = 0;
             while (first_row < g_app.popup_scene.item_count &&
                    !(g_app.popup_scene.items[first_row].flags & popup_item_command_row))
@@ -864,17 +897,19 @@ void run() noexcept {
                       first_row && (g_app.popup_scene.items[first_row - 1].flags & popup_item_command_section),
                   "Frequently Used leads the picker by frecency score, replaying uses not saved yet");
             check(application_commands_tick(1), "pending local-message repaints drain first");
-            const u64 save = application_commands_next_wake();
+            const u64 save = application_frecency_settings_next_wake();
             check(save > 1, "frecency save: wake");
-            check(!application_commands_pending(save - 1), "frecency save: not early");
-            check(application_commands_submit(save) && operation == 5, "frecency save: op");
+            check(!application_frecency_settings_pending(save - 1), "frecency save: not early");
+            check(application_frecency_settings_submit(2, save) &&
+                      settings_operation == AccountGifFavoritesOperation::update,
+                  "frecency save: op");
             check(payload_contains(utf8_literal("\"required_data_version\":0")),
                   "tracked uses are saved a few seconds later as application_command_frecency only");
             // The server answers a save with the stored settings: the saved map.
             static char saved[96 * 1024];
             copy_bytes(saved, payload, payload_bytes);
-            respond(200, Utf8View{saved, payload_bytes});
-            check(!application_commands_pending(save + 60000) && application_commands_next_wake() != save,
+            settings_respond(2, {saved, payload_bytes});
+            check(!application_frecency_settings_pending(save + 60000) && !application_frecency_settings_next_wake(),
                   "a confirmed save leaves no pending frecency work");
             {
                 const auto rail_item = [](Utf8View label) noexcept -> const PopupItem* {
@@ -983,6 +1018,7 @@ void run() noexcept {
             check(action_named(utf8_literal("/shrug")) != 0,
                   "a used built-in command is listed under Frequently Used");
             g_app.account.status.running = false;
+            g_app.account.instance = instance;
         }
 
         builtin_cases();

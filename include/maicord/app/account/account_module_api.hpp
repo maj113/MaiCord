@@ -374,8 +374,7 @@ AccountLoginStatus account_module_login_stop(void** instance, u32 timeout_ms) no
 // (Application Test Mode's access check, `user` the application).
 RestClientSubmitResult account_module_profile_get(void* instance, u64 user, u64 guild, u64 request_id, u8 operation,
                                                   Utf8View value) noexcept;
-// operation: 0 channel/guild index, 1 user index, 2 execute, 3 autocomplete,
-// 4 command frecency GET, 5 frecency PATCH (data = settings JSON body),
+// operation: 0 channel/guild index, 1 user index, 2 execute, 3 autocomplete (4 and 5 are refused),
 // 6 GET the interaction data of message `nonce` in `channel_id` (the command chip's card),
 // 7 the built-in /nick in `guild_id`, 8 the built-in /thread in `channel_id` (data = JSON body).
 RestClientSubmitResult account_module_application_command(void* instance, u64 channel_id, u64 guild_id,
@@ -414,8 +413,10 @@ RestClientSubmitResult account_module_media_catalog(void* instance, AccountMedia
                                                     const MediaCatalogQuery* query, u64 request_id) noexcept;
 AccountMediaRequestResult account_module_catalog_preview_request(void*, const AccountMediaCatalogPreviewRequest*, u64,
                                                                  u64) noexcept;
-RestClientSubmitResult account_module_gif_favorites(void* instance, AccountGifFavoritesOperation operation,
-                                                    ConstSlice<u8> patch_json, u64 request_id) noexcept;
+// settings-proto/2 (GIF favorites, emoji preferences and command frecency) on the PRIMARY lane: a GET, a PATCH of
+// the groups in patch_json, or the cancel of a request (an empty patch).
+RestClientSubmitResult account_module_frecency_settings(void* instance, AccountGifFavoritesOperation operation,
+                                                        ConstSlice<u8> patch_json, u64 request_id) noexcept;
 RestClientSubmitResult account_module_channel_overview(void* instance, ChannelOverviewOperation operation,
                                                        u64 channel_id, const ChannelOverviewPatch* patch,
                                                        u64 request_id) noexcept;
@@ -475,10 +476,6 @@ bool account_module_voice_audio_status(void* instance, VoiceAudioStatus* status)
 // Invite resolve/accept on the DETAILS worker; a null request cancels this ID.
 RestClientSubmitResult account_module_guild_invite(void* instance, const GuildInviteRequest* request,
                                                    u64 request_id) noexcept;
-// settings-proto/2 emoji favorites/frecency on the PRIMARY lane; updates
-// carry only groups 5, 6 and 13. Cancel takes an empty patch.
-RestClientSubmitResult account_module_emoji_preferences(void* instance, AccountGifFavoritesOperation operation,
-                                                        ConstSlice<u8> patch_json, u64 request_id) noexcept;
 // settings-proto/1 on PRIMARY, account pages (devices, apps, profile) on
 // DETAILS. Bodies are built in the module; a null request cancels this ID.
 // A settings_patch may carry the guild folders group alone.

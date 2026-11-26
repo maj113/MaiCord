@@ -145,10 +145,9 @@ u32 command_frecency_compute(Slice<CommandFrecencyEntry> entries, u32 count, u64
 // frecent entry when the table is full.
 void command_frecency_track(Slice<CommandFrecencyEntry> entries, u32* count, const Utf8View& key,
                             u64 now_unix_ms) noexcept;
-// PATCH body {"settings":"<base64>","required_data_version":N} carrying only
-// application_command_frecency. Zero on capacity failure.
-u32 command_frecency_write_patch(ConstSlice<CommandFrecencyEntry> entries, u32 data_version, Slice<u8> scratch,
-                                 Slice<u8> json) noexcept;
+// The application_command_frecency group (framed) of the entries. Written when it fits output; returns its bytes
+// either way.
+u32 command_frecency_write(ConstSlice<CommandFrecencyEntry> entries, Slice<u8> output) noexcept;
 // Uses not yet saved, kept on disk so a restart
 // replays them over the next fetched copy. A record: "MCCF", version 1, the
 // count, each use (unix ms u64 LE, key length, key), and a 32-bit hash.
