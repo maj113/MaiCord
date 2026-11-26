@@ -106,9 +106,8 @@ bool receipt(u64 id, u16 status, Utf8View value = {}, u64 retry = 0,
 }
 ApplicationThreadCreationTicket begin(u64 id) noexcept {
     select_parent(); put(id);
-    ApplicationThreadCreationTicket ticket{};
-    check(application_thread_creation_begin(id, &ticket), "creation: fresh resident intent begins");
-    return ticket;
+    check(application_thread_creation_begin(id), "creation: fresh resident intent begins");
+    return application_thread_creation_view().ticket;
 }
 bool start(const ApplicationThreadCreationTicket& ticket, u64 flight) noexcept {
     return application_thread_creation_name_submit(ticket, utf8_literal("Captured name")) &&
@@ -221,7 +220,7 @@ void run() noexcept {
         receipt(51, 200, payload(906)), "creation: transmitted cancellation retains per-source uncertainty across reopen");
     reset_owner(); ticket = begin(907); check(start(ticket, 60), "creation: Gateway progress fixture starts");
     check(put(907, has_thread) && gateway_thread(907), "creation: actual canonical Gateway model publication");
-    application_thread_creation_gateway(7, 70, 907);
+    application_thread_creation_gateway(7, 70);
     const auto gateway_nav = navigations;
     check(creation_owner->phase == Phase::settled && creation_owner->flight.active && creation_owner->flight.retired &&
         receipt(60, 500) && navigations == gateway_nav &&
@@ -229,13 +228,13 @@ void run() noexcept {
         "creation: Gateway+HAS_THREAD settles before HTTP; failed stale receipt never rolls it back");
     reset_owner(); ticket = begin(908); check(start(ticket, 61) && gateway_thread(908, utf8_literal("Incomplete"), false),
         "creation: incomplete Gateway fixture starts");
-    application_thread_creation_gateway(7, 70, 908);
+    application_thread_creation_gateway(7, 70);
     check(creation_owner->phase == Phase::creating && receipt(61, 200, payload(908)) &&
         application_thread_creation_view().uncertain && !row(908)->thread_archived_known,
         "creation: incomplete newer Gateway metadata forces read reconciliation and wins stale HTTP");
     reset_owner(); ticket = begin(909); check(start(ticket, 62), "creation: deleted Gateway fixture starts");
     gateway_thread(909); chat_state_store_remove_channel(&g_app.account_ui->chat_state, 909);
-    application_thread_creation_gateway(7, 70, 909);
+    application_thread_creation_gateway(7, 70);
     check(receipt(62, 200, payload(909)) && !row(909) && application_thread_creation_view().uncertain,
         "creation: Gateway create-delete batch cannot be resurrected by HTTP");
     reset_owner(); ticket = begin(910); check(start(ticket, 70), "creation: permission withdrawal starts");

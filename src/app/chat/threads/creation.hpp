@@ -49,7 +49,7 @@ struct ApplicationThreadCreationView {
 };
 bool application_thread_creation_available(u64 message_id) noexcept;
 // begin prepares a source-owned intent; open additionally opens the native name form.
-bool application_thread_creation_begin(u64 message_id, ApplicationThreadCreationTicket* = nullptr) noexcept;
+bool application_thread_creation_begin(u64 message_id) noexcept;
 bool application_thread_creation_open(u64 message_id) noexcept;
 ApplicationThreadCreationView application_thread_creation_view() noexcept;
 bool application_thread_creation_current(const ApplicationThreadCreationTicket&) noexcept;
@@ -61,6 +61,6 @@ bool application_thread_creation_submit(u64 request_id, u64 now_ms) noexcept;
 bool application_thread_creation_response(const RestClientResponse&, Utf8View) noexcept;
 bool application_thread_creation_synchronize() noexcept;
 u64 application_thread_creation_next_wake() noexcept;
-void application_thread_creation_gateway(u64 guild_id = 0, u64 parent_id = 0, u64 thread_id = 0) noexcept;
+void application_thread_creation_gateway(u64 guild_id = 0, u64 parent_id = 0) noexcept;
 void application_thread_creation_release() noexcept;
 } // namespace maicord::app_detail

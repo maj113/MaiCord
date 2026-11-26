@@ -260,15 +260,13 @@ bool application_thread_creation_available(u64 id) noexcept {
         g_app.account_ui->chat_state.selected_channel_id == parent->id &&
         g_app.account_ui->chat_state.selected_guild_id == parent->guild_id;
 }
-bool application_thread_creation_begin(u64 id, ApplicationThreadCreationTicket* output) noexcept {
+bool application_thread_creation_begin(u64 id) noexcept {
     if (!application_thread_creation_available(id)) return false;
     if (!owner_ensure(creation_owner)) return false;
     auto& owner = *creation_owner;
     if (!owner.retired && owner.source.message == id && source_current(owner) &&
-        (owner.phase == Phase::editing || queued(owner) || owner.flight.active)) {
-        if (output) *output = ticket(owner);
+        (owner.phase == Phase::editing || queued(owner) || owner.flight.active))
         return true;
-    }
     MessageHandle handle{};
     const auto* message = resident(id, &handle);
     const auto* parent = message ? application_channel_record(message->channel_id) : nullptr;
@@ -295,7 +293,6 @@ bool application_thread_creation_begin(u64 id, ApplicationThreadCreationTicket* 
     owner.form = {owner.source.account_scope, owner.source.parent, owner.serial};
     ++owner.revision;
     publish(owner, Phase::editing, owner.uncertain ? utf8_literal("Your thread may already exist. Checking first.") : Utf8View{});
-    if (output) *output = ticket(owner);
     return true;
 }
 bool application_thread_creation_open(u64 id) noexcept {
@@ -511,11 +508,10 @@ u64 application_thread_creation_next_wake() noexcept {
         g_app.account.status.required_action == AccountRequirement::none
         ? maximum(u64{1}, maximum(creation_owner->due, creation_owner->actor_floor)) : 0;
 }
-void application_thread_creation_gateway(u64 guild, u64 parent, u64 thread) noexcept {
+void application_thread_creation_gateway(u64 guild, u64 parent) noexcept {
     if (!creation_owner) return;
     auto& owner = *creation_owner;
-    if ((!guild || guild == owner.source.guild) && (!parent || parent == owner.source.parent) &&
-        (!thread || thread == owner.source.message)) {
+    if ((!guild || guild == owner.source.guild) && (!parent || parent == owner.source.parent)) {
         ++owner.gateway_serial;
         application_thread_creation_synchronize();
     }

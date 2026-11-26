@@ -441,7 +441,7 @@ u64 creation_request_wake;
 bool application_thread_creation_synchronize() noexcept {
     return true;
 }
-void application_thread_creation_gateway(u64, u64, u64) noexcept {
+void application_thread_creation_gateway(u64, u64) noexcept {
 }
 u64 application_thread_creation_next_wake() noexcept {
     return creation_request_wake;
