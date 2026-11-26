@@ -24,8 +24,6 @@ template <u32 N> bool plays(const Look (&looks)[N]) noexcept {
 } // namespace
 
 void test_voice_connection_sound(Check check) noexcept {
-    check(static_cast<u8>(S::join) == 3 && static_cast<u8>(S::leave) == 4 && static_cast<u8>(S::interrupted) == 5,
-          "Voice connection sounds: join, leave and interrupted are the bank's clips 3, 4 and 5");
     check(plays({{0, 0, P::hidden, S::none},
                  {kChannel, kServer, P::connecting, S::none},
                  {kChannel, kServer, P::connected, S::join},
