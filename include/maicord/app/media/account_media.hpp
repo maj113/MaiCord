@@ -19,8 +19,8 @@ struct AccountMediaCollection;
 inline constexpr u32 kAccountMediaCacheEntryCapacity = 2'048;
 inline constexpr u32 kAccountMediaCachePageCapacity = 4'096;
 inline constexpr u32 kAccountMediaCacheIndexCapacity = 4'096;
-// Negative media results are cached in a small four-way hash table. A visible
-// channel can contain far more than sixteen unsupported external embed URLs,
+// Negative media results are cached in small four-way hash tables (AccountMediaFailureTable): one per media lane, and
+// the worker's admission table. A visible channel can contain far more than sixteen unsupported external embed URLs,
 // so a linear cache would retry and log every bad URL on each paint pump.
 inline constexpr u32 kAccountMediaFailureCapacity = 128;
 inline constexpr u32 kAccountMediaFailureWays = 4;
@@ -234,10 +234,18 @@ struct AccountMediaGuildIconRequest {
 
 struct AccountMediaFailure {
     MediaAssetKey key;
-    u64 retry_at_ms;
+    u64 retry_at_ms; // 0: an empty entry; ~0: never retried
     // A request that waits out the failure reports it again, so the pump can show a missing decoder.
     AccountMediaVideoFailure video_failure;
 };
+struct AccountMediaFailureTable {
+    AccountMediaFailure entries[kAccountMediaFailureCapacity];
+};
+// The key's entry, or null.
+AccountMediaFailure* account_media_failure_find(AccountMediaFailureTable* table, const MediaAssetKey& key) noexcept;
+// Into the key's entry, else the bucket's first empty way, else its first way eligible soonest.
+void account_media_failure_remember(AccountMediaFailureTable* table, const MediaAssetKey& key, u64 retry_at_ms,
+                                    AccountMediaVideoFailure video_failure) noexcept;
 
 struct AccountMediaEncodedAudioSource {
     MediaAssetKey key;
@@ -313,7 +321,7 @@ struct AccountMedia {
     u32 active_catalog_generation;
     u32 frame_catalog_generation;
     AccountMediaRequestResult last_failure;
-    AccountMediaFailure failed[kAccountMediaFailureCapacity];
+    AccountMediaFailureTable failed;
     bool active;
     bool frame_ready;
     bool client_started;

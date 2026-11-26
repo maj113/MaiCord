@@ -10,8 +10,6 @@ namespace maicord {
 inline constexpr u32 kAccountMediaWorkerTextCapacity = kCdnMaximumTargetBytes + 64;
 inline constexpr u32 kAccountMediaWorkerStackBytes = 1024u * 1024u;
 inline constexpr u32 kAccountMediaDecodeLaneCount = 8;
-inline constexpr u32 kAccountMediaWorkerRetryCapacity = 128;
-inline constexpr u32 kAccountMediaWorkerRetryWays = 4;
 
 enum class AccountMediaWorkKind : u8 {
     none,
@@ -100,15 +98,6 @@ struct AccountMediaWorkerLane {
     u8 reserved;
 };
 
-struct AccountMediaWorkerRetry {
-    MediaAssetKey key;
-    u64 retry_at_ms;
-    // Reported again with retry_wait: a video without a decoder stays labelled (AccountMediaFailure).
-    AccountMediaVideoFailure video_failure;
-};
-
-static_assert(sizeof(AccountMediaWorkerRetry) == 32);
-
 // Eight bounded media lanes share one immutable, leased encoded-byte cache.
 // Each lane owns its parser workspaces and scanline output, so cold decodes can
 // run concurrently without any UI-thread codec work or per-lane source-cache
@@ -120,8 +109,9 @@ struct AccountMediaWorker {
     AccountMediaWorkerLane lanes[kAccountMediaDecodeLaneCount];
     // UI-thread admission cache shared by every decode lane.  Per-lane codec
     // caches protect the decoder itself; this table prevents cached failures
-    // from being re-enqueued through a different lane every paint pump.
-    AccountMediaWorkerRetry retries[kAccountMediaWorkerRetryCapacity];
+    // from being re-enqueued through a different lane every paint pump. A retained
+    // failure is reported again with retry_wait (a video without a decoder stays labelled).
+    AccountMediaFailureTable retries;
     HANDLE stop_event;
     HANDLE output_event;
     // Admission and frame leasing run on the UI thread.

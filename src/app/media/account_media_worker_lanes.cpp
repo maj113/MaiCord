@@ -71,44 +71,13 @@ bool finish_poster_release(AccountMediaWorkerLane* lane) noexcept {
     return stopped;
 }
 
-AccountMediaWorkerRetry* find_retry(AccountMediaWorker* worker, MediaAssetKey key) noexcept {
-    static_assert(kAccountMediaWorkerRetryCapacity % kAccountMediaWorkerRetryWays == 0);
-    constexpr u32 bucket_count = kAccountMediaWorkerRetryCapacity / kAccountMediaWorkerRetryWays;
-    static_assert((bucket_count & (bucket_count - 1u)) == 0);
-    const u32 begin =
-        (static_cast<u32>(media_asset_hash(key)) & (bucket_count - 1u)) * kAccountMediaWorkerRetryWays;
-    for (u32 index = begin; index < begin + kAccountMediaWorkerRetryWays; ++index) {
-        if (worker->retries[index].retry_at_ms != 0 &&
-            media_asset_key_equal(worker->retries[index].key, key)) {
-            return &worker->retries[index];
-        }
-    }
-    return nullptr;
-}
-
-void remember_retry(AccountMediaWorker* worker, MediaAssetKey key, u64 now_ms,
+// Without the lane's deadline, the retry waits the default minute.
+void remember_retry(AccountMediaWorker* worker, const MediaAssetKey& key, u64 now_ms,
                     const AccountMediaRequestResult& failure) noexcept {
-    const u64 retry_at_ms = failure.retry_at_ms;
-    AccountMediaWorkerRetry* slot = find_retry(worker, key);
-    if (!slot) {
-        constexpr u32 bucket_count = kAccountMediaWorkerRetryCapacity / kAccountMediaWorkerRetryWays;
-        const u32 begin =
-            (static_cast<u32>(media_asset_hash(key)) & (bucket_count - 1u)) * kAccountMediaWorkerRetryWays;
-        slot = &worker->retries[begin];
-        for (u32 index = begin; index < begin + kAccountMediaWorkerRetryWays; ++index) {
-            if (worker->retries[index].retry_at_ms == 0) {
-                slot = &worker->retries[index];
-                break;
-            }
-            if (worker->retries[index].retry_at_ms < slot->retry_at_ms) {
-                slot = &worker->retries[index];
-            }
-        }
-    }
-    slot->key = key;
-    slot->retry_at_ms =
-        retry_at_ms != 0 ? retry_at_ms : deadline_after(now_ms, kAccountMediaFailureRetryMs);
-    slot->video_failure = failure.video_failure;
+    account_media_failure_remember(&worker->retries, key,
+                                   failure.retry_at_ms ? failure.retry_at_ms
+                                                       : deadline_after(now_ms, kAccountMediaFailureRetryMs),
+                                   failure.video_failure);
 }
 
 } // namespace
@@ -121,7 +90,7 @@ AccountMediaRequestResult retry_wait_until(u64 retry_at_ms) noexcept {
 }
 
 // A retained failure reports its video failure again: the pump marks a video without a decoder from it.
-AccountMediaRequestResult retry_wait_for(const AccountMediaWorkerRetry& retry) noexcept {
+AccountMediaRequestResult retry_wait_for(const AccountMediaFailure& retry) noexcept {
     AccountMediaRequestResult waiting = retry_wait_until(retry.retry_at_ms);
     waiting.video_failure = retry.video_failure;
     return waiting;
@@ -676,13 +645,13 @@ AccountMediaRequestResult queue(AccountMediaWorker* worker, const AccountMediaWo
     if (account_media_worker_stop_requested(worker))
         return request_result(AccountMediaRequestState::failed, AccountMediaError::client);
     collect_collection_titles(worker);
-    AccountMediaWorkerRetry* retry = work.collection ? nullptr : find_retry(worker, work.key);
+    AccountMediaFailure* retry = work.collection ? nullptr : account_media_failure_find(&worker->retries, work.key);
     const u64 retry_now_ms =
         retry && work.monotonic_now_ms == 0 ? clock_monotonic_milliseconds() : work.monotonic_now_ms;
     if (retry && retry_now_ms < retry->retry_at_ms)
         return retry_wait_for(*retry);
     if (retry) {
-        reset_value<AccountMediaWorkerRetry>(retry);
+        reset_value<AccountMediaFailure>(retry);
     }
     reclaim_leased_lanes(worker);
 
@@ -822,7 +791,7 @@ AccountMediaRequestResult queue(AccountMediaWorker* worker, const AccountMediaWo
     // The reclaimed output may use another request kind for this same asset.
     // Its newly preserved cooldown must apply to this request as well.
     if (reclaimed_at_ms && !work.collection) {
-        retry = find_retry(worker, work.key);
+        retry = account_media_failure_find(&worker->retries, work.key);
         if (retry && reclaimed_at_ms < retry->retry_at_ms)
             return retry_wait_for(*retry);
     }

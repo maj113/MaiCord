@@ -6,7 +6,8 @@
 //    install text applies;
 //  - the lane's failure cache keeps a missing decoder for the session and reports it again while it waits, and a
 //    refused stream is tried again after 60 s;
-//  - the worker's retained failure reports the missing decoder again.
+//  - the worker's retained failure reports the missing decoder again;
+//  - the failure table both caches use takes a bucket's empty ways first, then the way eligible soonest.
 // The decoders' own status is maicord_mp4_decoder_missing (Linux).
 #include "../../support/test_output.hpp"
 #include "maicord/app/media/account_media.hpp"
@@ -89,13 +90,34 @@ void cache() noexcept {
 }
 
 void worker() noexcept {
-    const AccountMediaWorkerRetry retry{media_asset_attachment(71, MediaAttachmentFormat::mp4,
-                                                               MediaResolutionTier::px512),
-                                        ~0ull, AccountMediaVideoFailure::missing_hevc_decoder};
+    const AccountMediaFailure retry{media_asset_attachment(71, MediaAttachmentFormat::mp4, MediaResolutionTier::px512),
+                                    ~0ull, AccountMediaVideoFailure::missing_hevc_decoder};
     const auto waiting = account_media_worker_detail::retry_wait_for(retry);
     check(waiting.state == AccountMediaRequestState::retry_wait && waiting.retry_at_ms == ~0ull &&
               waiting.video_failure == AccountMediaVideoFailure::missing_hevc_decoder,
           "worker: a retained missing decoder is reported again");
+}
+
+// One bucket of the shared failure table: empty ways first, then the first way eligible soonest.
+void failure_table() noexcept {
+    constexpr u64 mask = kAccountMediaFailureCapacity / kAccountMediaFailureWays - 1;
+    MediaAssetKey keys[6];
+    for (u32 found = 0, id = 1; found != 6; ++id) {
+        keys[found] = media_asset_attachment(id, MediaAttachmentFormat::png, MediaResolutionTier::px512);
+        found += (media_asset_hash(keys[found]) & mask) == (media_asset_hash(keys[0]) & mask) ? 1u : 0u;
+    }
+    AccountMediaFailureTable table{};
+    const AccountMediaFailure* ways = table.entries + (media_asset_hash(keys[0]) & mask) * kAccountMediaFailureWays;
+    const auto at = [&](u32 key) noexcept { return account_media_failure_find(&table, keys[key]); };
+    const auto remember = [&](u32 key, u64 retry_at_ms) noexcept {
+        account_media_failure_remember(&table, keys[key], retry_at_ms, AccountMediaVideoFailure::none);
+    };
+    remember(0, 5000), remember(1, 3000), reset_value(at(0)), remember(2, 9000);
+    check(at(2) == ways && at(1) == ways + 1 && !at(0), "failure table: an empty way is taken first");
+    remember(3, 7000), remember(4, 8000), remember(5, 10000);
+    check(at(5) == ways + 1 && !at(1), "failure table: a full bucket gives up the way eligible soonest");
+    remember(2, ~0ull), remember(5, ~0ull), remember(3, ~0ull), remember(4, ~0ull), remember(0, 1);
+    check(at(0) == ways && !at(2) && at(5) == ways + 1, "failure table: a bucket never retried gives up its first way");
 }
 
 #if !defined(_WIN32)
@@ -117,6 +139,7 @@ MAICORD_TEST_ENTRY(maicord_video_decoder_missing_entry) {
     results();
     cache();
     worker();
+    failure_table();
 #if !defined(_WIN32)
     labels();
 #endif

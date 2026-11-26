@@ -491,7 +491,7 @@ void account_media_worker_expire_retries(AccountMediaWorker* worker, u64 now_ms)
         return;
     // A deadline wakes the UI once even when its image left the viewport.
     // Visible work is retried when requested again; invisible failures must not spin the wait loop.
-    for (auto& retry : worker->retries) {
+    for (auto& retry : worker->retries.entries) {
         if (retry.retry_at_ms && retry.retry_at_ms <= now_ms)
             reset_value(&retry);
     }
@@ -506,8 +506,8 @@ u64 account_media_worker_next_wake_at_ms(const AccountMediaWorker* worker) noexc
     // for retry. Completed workers keep their output for frame leasing, so do not
     // cache a wake deadline in a worker: an expired deadline would stay live after
     // the worker goes idle and turn the application wait into a zero-timeout scan loop.
-    for (u32 index = 0; index < kAccountMediaWorkerRetryCapacity; ++index)
-        earliest = earliest_deadline(earliest, worker->retries[index].retry_at_ms);
+    for (const auto& retry : worker->retries.entries)
+        earliest = earliest_deadline(earliest, retry.retry_at_ms);
     return earliest;
 }
 

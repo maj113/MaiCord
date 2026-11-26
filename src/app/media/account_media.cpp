@@ -103,25 +103,43 @@ bool catalog_png_cached_animation(AccountMedia* media, const MediaAssetKey& key,
 } // namespace account_media_detail
 namespace {
 
-AccountMediaFailure* find_failure(AccountMedia* media, const MediaAssetKey& key) noexcept {
-    static_assert(kAccountMediaFailureCapacity % kAccountMediaFailureWays == 0);
+AccountMediaFailure* bucket(AccountMediaFailureTable* table, const MediaAssetKey& key) noexcept {
     constexpr u32 bucket_count = kAccountMediaFailureCapacity / kAccountMediaFailureWays;
-    static_assert((bucket_count & (bucket_count - 1)) == 0);
-    const u32 first = static_cast<u32>(media_asset_hash(key)) & (bucket_count - 1u);
-    const u32 begin = first * kAccountMediaFailureWays;
-    for (u32 index = begin; index < begin + kAccountMediaFailureWays; ++index) {
-        if (media->failed[index].retry_at_ms != 0 && media_asset_key_equal(media->failed[index].key, key)) {
-            return &media->failed[index];
-        }
-    }
-    return nullptr;
+    static_assert(bucket_count * kAccountMediaFailureWays == kAccountMediaFailureCapacity &&
+                  (bucket_count & (bucket_count - 1)) == 0);
+    return table->entries + (static_cast<u32>(media_asset_hash(key)) & (bucket_count - 1u)) * kAccountMediaFailureWays;
 }
 
 } // namespace
+
+AccountMediaFailure* account_media_failure_find(AccountMediaFailureTable* table, const MediaAssetKey& key) noexcept {
+    AccountMediaFailure* ways = bucket(table, key);
+    for (u32 way = 0; way != kAccountMediaFailureWays; ++way)
+        if (ways[way].retry_at_ms != 0 && media_asset_key_equal(ways[way].key, key))
+            return ways + way;
+    return nullptr;
+}
+
+void account_media_failure_remember(AccountMediaFailureTable* table, const MediaAssetKey& key, u64 retry_at_ms,
+                                    AccountMediaVideoFailure video_failure) noexcept {
+    // The key's way, else the first way eligible soonest; an empty way (0) is eligible soonest of all.
+    AccountMediaFailure* ways = bucket(table, key);
+    AccountMediaFailure* slot = ways;
+    for (u32 way = 0; way != kAccountMediaFailureWays; ++way) {
+        if (ways[way].retry_at_ms != 0 && media_asset_key_equal(ways[way].key, key)) {
+            slot = ways + way;
+            break;
+        }
+        if (ways[way].retry_at_ms < slot->retry_at_ms)
+            slot = ways + way;
+    }
+    *slot = {key, retry_at_ms, video_failure};
+}
+
 namespace account_media_detail {
 
 void clear_failure(AccountMedia* media, const MediaAssetKey& key) noexcept {
-    if (AccountMediaFailure* failed = find_failure(media, key))
+    if (AccountMediaFailure* failed = account_media_failure_find(&media->failed, key))
         reset_value<AccountMediaFailure>(failed);
 }
 
@@ -130,27 +148,13 @@ AccountMediaRequestResult remember_failure(AccountMedia* media, const MediaAsset
                                            const AccountMediaRequestResult& failure_view) noexcept {
     const MediaAssetKey key = key_view; // the media state is rewritten below
     AccountMediaRequestResult failure = failure_view;
-    AccountMediaFailure* slot = find_failure(media, key);
-    if (!slot) {
-        // The bucket's first empty way (retry_at_ms 0), else the transient entry eligible soonest; a bucket of
-        // permanent parse/target failures (retry_at_ms ~0) gives up its first way.
-        constexpr u32 bucket_count = kAccountMediaFailureCapacity / kAccountMediaFailureWays;
-        const u32 begin =
-            (static_cast<u32>(media_asset_hash(key)) & (bucket_count - 1u)) * kAccountMediaFailureWays;
-        slot = &media->failed[begin];
-        for (u32 index = begin + 1; index < begin + kAccountMediaFailureWays; ++index)
-            if (media->failed[index].retry_at_ms < slot->retry_at_ms)
-                slot = &media->failed[index];
-    }
     const bool permanent = failure.state == AccountMediaRequestState::invalid ||
                            failure.state == AccountMediaRequestState::unsupported ||
                            failure.error == AccountMediaError::invalid_input ||
                            failure.error == AccountMediaError::target;
-    slot->key = key;
-    slot->retry_at_ms = permanent ? ~0ull : maximum(failure.retry_at_ms,
-                                                    deadline_after(now_ms, kAccountMediaFailureRetryMs));
-    slot->video_failure = failure.video_failure;
-    failure.retry_at_ms = slot->retry_at_ms;
+    failure.retry_at_ms =
+        permanent ? ~0ull : maximum(failure.retry_at_ms, deadline_after(now_ms, kAccountMediaFailureRetryMs));
+    account_media_failure_remember(&media->failed, key, failure.retry_at_ms, failure.video_failure);
     media->last_failure = failure;
     return failure;
 }
@@ -910,7 +914,7 @@ bool request_in_flight(const AccountMedia* media, const MediaAssetKey& key,
 // A remembered failure still cooling down settles the request; an expired one is forgotten.
 bool failure_cooling(AccountMedia* media, const MediaAssetKey& key, u64 now_ms,
                      AccountMediaRequestResult* settled) noexcept {
-    AccountMediaFailure* failed = find_failure(media, key);
+    AccountMediaFailure* failed = account_media_failure_find(&media->failed, key);
     if (!failed)
         return false;
     if (now_ms >= failed->retry_at_ms) {
