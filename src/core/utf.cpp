@@ -4,9 +4,7 @@
 #include "maicord/sys/simd.hpp"
 
 namespace maicord {
-namespace {
-
-__forceinline Utf8DecodeResult decode_utf8_scalar(const char* input, u32 available) noexcept {
+Utf8DecodeResult utf8_decode_one(const char* input, u32 available) noexcept {
     if (!input || available == 0) {
         return Utf8DecodeResult{0, 0, false};
     }
@@ -51,12 +49,6 @@ __forceinline Utf8DecodeResult decode_utf8_scalar(const char* input, u32 availab
         return Utf8DecodeResult{0, 1, false};
     }
     return Utf8DecodeResult{codepoint, width, true};
-}
-
-} // namespace
-
-Utf8DecodeResult utf8_decode_one(const char* input, u32 available) noexcept {
-    return decode_utf8_scalar(input, available);
 }
 
 Utf8Validation utf8_validate(const Utf8View& input) noexcept {
