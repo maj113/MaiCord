@@ -337,7 +337,7 @@ def serialise(sections, panels, nodes):
     return bytes(out), choice_texts
 
 
-def pack(data):
+def search(data):
     """The smallest zlib stream of `data`: the repository's size-optimal encoder (about two seconds for this
     stream), or zlib's own when that is smaller."""
     best = optimal_deflate.zlib_stream(data)
@@ -349,6 +349,14 @@ def pack(data):
                 best = candidate
     assert zlib.decompress(best) == data
     return best
+
+
+def pack(data, namespace="settings_catalog"):
+    """search(data), from tools/deflate_cache.txt when the cache holds it."""
+    cache = optimal_deflate.DeflateCache(namespace)
+    stream = cache.stream(data, search, exact=True)
+    cache.save()
+    return stream
 
 
 def generate(data_path, binding_header, scene_header, schema_header, icon_manifest):

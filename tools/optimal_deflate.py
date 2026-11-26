@@ -26,7 +26,10 @@ the SHA-256 of the data. A build reads it; a data change that misses it gets the
 plain zlib stream and a warning (an error with MAICORD_REQUIRE_DEFLATE_CACHE=1,
 which CI sets). The build target ``maicord_update_deflate_cache`` (that is,
 MAICORD_UPDATE_DEFLATE_CACHE=1 for the generators) searches the misses and
-rewrites each generator's own lines; commit the result.
+rewrites each generator's own lines; commit the result. The small tables
+(the settings catalog, the permission grid, the built-in commands) search a miss
+in the build instead: their streams do not depend on the cache, only the build
+time does.
 
 The cache also holds zstd frames, for data that repeats over more than the 32 KB
 window of deflate (the regional flags). The update target makes a missing frame
@@ -485,17 +488,19 @@ class DeflateCache:
                 name, key, packed = line.split(" ")
                 self.entries[(name, key)] = base64.b64decode(packed)
 
-    def stream(self, data, fallback):
-        """The cached stream for ``data``; ``fallback(data)`` (zlib) when missing."""
+    def stream(self, data, fallback, exact=False):
+        """The cached stream for ``data``; ``fallback(data)`` (zlib) when missing. With ``exact`` the fallback is this
+        search itself, so a miss costs build time, not bytes: it neither warns nor fails."""
         key = hashlib.sha256(data).hexdigest()
         stream = self.entries.get((self.namespace, key))
         # A build cannot decode a zstd frame, so it trusts the key. The tests of the data decode the frame.
         if stream is None or not (self.zstd or zlib.decompress(stream) == data):
             stream = fallback(data)
             if self.update:
-                searched = zstd_frame(data) if self.zstd else zlib_stream(data)
-                stream = searched if len(searched) < len(stream) else stream
-            else:
+                if not exact:
+                    searched = zstd_frame(data) if self.zstd else zlib_stream(data)
+                    stream = searched if len(searched) < len(stream) else stream
+            elif not exact:
                 self.missing += 1
                 message = (f"{self.namespace}: no cached stream for {key[:12]} ({len(data)} bytes); "
                            "using zlib. Run the maicord_update_deflate_cache target and commit tools/deflate_cache.txt.")

@@ -186,7 +186,8 @@ add_custom_command(
 # repeat over more than the window of deflate. A build never searches, and for data the cache lacks it uses zlib
 # and warns (MAICORD_REQUIRE_DEFLATE_CACHE=1 makes that an error). After changing an icon,
 # flag, shader or emoji table, build this target, which searches the missing streams (a minute or so for
-# the icons; a zstd frame needs Python 3.14 for compression.zstd) and rewrites the cache, then commit it.
+# the icons; a zstd frame needs Python 3.14 for compression.zstd) and rewrites the cache, then commit it. It also
+# caches the streams of the packed tables (cmake/packed_data.cmake), which a build searches when the cache lacks them.
 add_custom_target(maicord_update_deflate_cache
     COMMAND ${CMAKE_COMMAND} -E env MAICORD_UPDATE_DEFLATE_CACHE=1 "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_icon_pack.py" build
@@ -204,5 +205,8 @@ add_custom_target(maicord_update_deflate_cache
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_emoji_pools.py" "${MAICORD_EMOJI_POOL_INCLUDE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/text/unicode_emoji_16.inc"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/text/emoji_shortcodes.inc"
+    COMMAND ${CMAKE_COMMAND} -E env MAICORD_UPDATE_DEFLATE_CACHE=1 ${maicord_settings_catalog_command}
+    COMMAND ${CMAKE_COMMAND} -E env MAICORD_UPDATE_DEFLATE_CACHE=1 ${maicord_permission_grid_command}
+    COMMAND ${CMAKE_COMMAND} -E env MAICORD_UPDATE_DEFLATE_CACHE=1 ${maicord_builtin_commands_command}
     DEPENDS ${MAICORD_PACKED_SHADER_HEADERS}
     VERBATIM)

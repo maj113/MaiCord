@@ -66,17 +66,20 @@ add_custom_command(
 
 # The settings catalog (src/app/settings/catalog_data.inc) ships as a zlib stream that catalog.cpp inflates on first
 # use; tests/app/settings/catalog_pack.cpp checks the decoded catalog against the data file. The source property
-# applies to every target that compiles catalog.cpp (the client and its tests).
+# applies to every target that compiles catalog.cpp (the client and its tests). This table, the permission grid and
+# the built-in commands search their stream when tools/deflate_cache.txt lacks it, so the cache saves only build time
+# (maicord_update_deflate_cache runs these commands too).
 set(MAICORD_SETTINGS_CATALOG_PACK "${MAICORD_GENERATED_DIRECTORY}/settings_catalog_pack.inc")
+set(maicord_settings_catalog_command "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_settings_catalog.py" "${MAICORD_SETTINGS_CATALOG_PACK}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/app/settings/catalog_data.inc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/app/settings/catalog.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/ui/settings/scene.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/ui/settings/schema.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/ui/widgets/icon_ids.inc")
 add_custom_command(
     OUTPUT "${MAICORD_SETTINGS_CATALOG_PACK}"
-    COMMAND "${Python3_EXECUTABLE}" -B
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_settings_catalog.py" "${MAICORD_SETTINGS_CATALOG_PACK}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/app/settings/catalog_data.inc"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/app/settings/catalog.hpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/ui/settings/scene.hpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/ui/settings/schema.hpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/ui/widgets/icon_ids.inc"
+    COMMAND ${maicord_settings_catalog_command}
     DEPENDS tools/pack_settings_catalog.py tools/optimal_deflate.py tools/embed_fixture.py
         src/app/settings/catalog_data.inc
         src/app/settings/catalog.hpp include/maicord/ui/settings/scene.hpp include/maicord/ui/settings/schema.hpp
@@ -86,14 +89,15 @@ add_custom_command(
 # The permission grid (src/model/guild/permission_grid_data.inc) ships as a zlib stream its owner inflates on first
 # use; tests/model/guild/settings_model.cpp checks the decoded table against the data file.
 set(MAICORD_PERMISSION_GRID_PACK "${MAICORD_GENERATED_DIRECTORY}/permission_grid_pack.inc")
+set(maicord_permission_grid_command "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_tables.py" "${MAICORD_GENERATED_DIRECTORY}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/model/guild/permission_grid_data.inc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/model/guild/permission_grid.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/model/guild/permission_bits.hpp")
 add_custom_command(
     OUTPUT "${MAICORD_PERMISSION_GRID_PACK}"
     BYPRODUCTS "${MAICORD_GENERATED_DIRECTORY}/permission_grid_packed.bin"
-    COMMAND "${Python3_EXECUTABLE}" -B
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_tables.py" "${MAICORD_GENERATED_DIRECTORY}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/model/guild/permission_grid_data.inc"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/model/guild/permission_grid.hpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/model/guild/permission_bits.hpp"
+    COMMAND ${maicord_permission_grid_command}
     DEPENDS tools/pack_tables.py tools/pack_settings_catalog.py tools/optimal_deflate.py
         tools/embed_fixture.py
         src/model/guild/permission_grid_data.inc include/maicord/model/guild/permission_grid.hpp
@@ -103,12 +107,13 @@ add_custom_command(
 # Cold text that is large and repetitive ships as a zlib stream its owner inflates on first use
 # (tools/pack_text_blobs.py): the built-in slash-command index.
 set(MAICORD_BUILTIN_COMMANDS_PACK "${MAICORD_GENERATED_DIRECTORY}/builtin_commands_pack.inc")
+set(maicord_builtin_commands_command "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_text_blobs.py" "${MAICORD_GENERATED_DIRECTORY}"
+    "BuiltinCommands=${CMAKE_CURRENT_SOURCE_DIR}/src/app/chat/composer/builtin_commands.json")
 add_custom_command(
     OUTPUT "${MAICORD_BUILTIN_COMMANDS_PACK}"
     BYPRODUCTS "${MAICORD_GENERATED_DIRECTORY}/builtin_commands_packed.bin"
-    COMMAND "${Python3_EXECUTABLE}" -B
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_text_blobs.py" "${MAICORD_GENERATED_DIRECTORY}"
-        "BuiltinCommands=${CMAKE_CURRENT_SOURCE_DIR}/src/app/chat/composer/builtin_commands.json"
+    COMMAND ${maicord_builtin_commands_command}
     DEPENDS tools/pack_text_blobs.py tools/optimal_deflate.py tools/embed_fixture.py
         src/app/chat/composer/builtin_commands.json
     VERBATIM)
