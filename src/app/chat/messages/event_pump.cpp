@@ -348,6 +348,9 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
     }
     if (event.dispatch_kind == GatewayClientDispatchKind::guild_delete && pump->voice_states)
         voice_state_store_clear_guild(pump->voice_states, event.state.id);
+    // As the desktop client: a deleted channel takes its voice states with it.
+    if (event.dispatch_kind == GatewayClientDispatchKind::channel_delete && pump->voice_states)
+        voice_state_store_clear_channel(pump->voice_states, event.state.id);
     if (gateway_client_dispatch_is_state(event.dispatch_kind)) {
         if (!pump->state) {
             ignore(&result);

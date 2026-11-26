@@ -67,7 +67,7 @@ VoiceStateResult voice_state_store_apply(VoiceStateStore* store, u64 guild_id,
 // would, sorting the joins once. Returns capacity when any row was dropped.
 VoiceStateResult voice_state_store_apply_batch(VoiceStateStore* store, ConstSlice<u8> packed) noexcept;
 VoiceStateResult voice_state_store_clear_guild(VoiceStateStore* store, u64 guild_id) noexcept;
-// Removes every state in channel_id: a private call that ended.
+// Removes every state in channel_id: a private call that ended or a deleted channel.
 VoiceStateResult voice_state_store_clear_channel(VoiceStateStore* store, u64 channel_id) noexcept;
 const VoiceState* voice_state_store_find(const VoiceStateStore& store, u64 guild_id,
                                                         u64 user_id) noexcept;

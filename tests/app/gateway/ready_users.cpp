@@ -335,6 +335,22 @@ void private_call_roster(void (*check)(bool, const char*) noexcept) noexcept {
     check(guild && deleted && !voice_state_store_channel(store, 12).count && store.revision != revision &&
               kept.count == 1 && kept[0].user_id == 3 && kept[0].guild_id == 5,
           "DM call: CALL_DELETE without leave updates clears the call roster and keeps a guild channel's voice states");
+    // A deleted channel takes its voice states with it, as in the desktop client; other channels keep theirs.
+    const bool other =
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"VOICE_STATE_UPDATE","s":93,"d":{"guild_id":"5","user_id":"4","suppress":false,)"
+            R"("session_id":"other-guild-session","self_video":false,"self_mute":false,"self_deaf":false,)"
+            R"("mute":false,"deaf":false,"channel_id":"8"}})")) &&
+        apply();
+    const bool removed =
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"CHANNEL_DELETE","s":94,"d":{"id":"7","type":2,"guild_id":"5","name":"Voice",)"
+            R"("position":0,"parent_id":null,"bitrate":64000,"user_limit":0,"permission_overwrites":[]}})")) &&
+        apply();
+    const auto remaining = voice_state_store_channel(store, 8);
+    check(other && removed && !voice_state_store_channel(store, 7).count && remaining.count == 1 &&
+              remaining[0].user_id == 4 && store.count == 1,
+          "CHANNEL_DELETE clears its channel's voice states and keeps another channel's");
 }
 
 // The worker's oversized guild record: routed into its reservation, handed to
