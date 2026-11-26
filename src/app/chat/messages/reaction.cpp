@@ -248,9 +248,7 @@ bool project(const MessageReactionTarget& target, const MessageReactionProjectio
     return applied;
 }
 
-bool restore_current_source(const MessageReactionIntent& intent, bool* model_changed = nullptr) noexcept {
-    if (model_changed)
-        *model_changed = false;
+bool restore_current_source(const MessageReactionIntent& intent) noexcept {
     if (!owner || !same_actor(actor(), owner->controller.actor))
         return false;
     const auto* channel =
@@ -260,9 +258,7 @@ bool restore_current_source(const MessageReactionIntent& intent, bool* model_cha
     if (!channel || channel->generation != intent.source.channel_generation || !record ||
         !same_handle(handle, intent.source.handle) || record->revision != intent.source.revision)
         return false;
-    return project(intent.target,
-                   {intent.authority, intent.authority.mine_normal, intent.authority.mine_burst},
-                   model_changed);
+    return project(intent.target, {intent.authority, intent.authority.mine_normal, intent.authority.mine_burst});
 }
 void release_owner() noexcept {
     if (!owner)

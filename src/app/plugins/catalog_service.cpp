@@ -328,11 +328,11 @@ void apply_revocations() noexcept {
     }
     if (changed) save_state();
 }
-void set_index(CatalogIndex* index, bool fresh) noexcept {
+void set_index(CatalogIndex* index) noexcept {
     if (g->index != g->held) catalog_worker_free(g->index);
     g->index = index;
     g->view.index = index;
-    g->view.installable = fresh && !index->expired;
+    g->view.installable = !index->expired;
     g->view.status = index->expired ? CatalogStatus::stale : CatalogStatus::ok;
     if (g->attempted_sequence != index->sequence) {
         g->attempted_sequence = index->sequence;
@@ -648,7 +648,7 @@ __declspec(noinline) void take_results() noexcept {
         switch (r.kind) {
         case CatalogJobKind::load_cache:
             if (r.serial == g->cache_job) g->cache_job = 0;
-            if (r.index && !g->index) set_index(r.index, true);
+            if (r.index && !g->index) set_index(r.index);
             else if (r.index) catalog_worker_free(r.index);
             break;
         case CatalogJobKind::check:
@@ -661,7 +661,7 @@ __declspec(noinline) void take_results() noexcept {
                 g->state.checked_unix = now_unix();
                 g->view.checked_unix = g->view.fetched_unix = g->state.checked_unix;
                 g->next_check_unix = g->state.checked_unix + kCheckIntervalSeconds;
-                set_index(r.index, true);
+                set_index(r.index);
                 save_state();
             } else {
                 const u64 retry = now_unix() + kRetrySeconds;

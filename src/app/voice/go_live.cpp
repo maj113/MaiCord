@@ -377,9 +377,9 @@ Utf8View preset_detail(char (&buffer)[64], const Utf8View& lead, StreamQuality q
 }
 // The menus open at 248 DIPs and grow to their rows' text up to 320, the official client's menu width; a longer
 // second line ("Hide stream preview") wraps below its label.
-bool show_menu(Menu menu, const UiRect& anchor, ConstSlice<PopupItem> items, bool above) noexcept {
+bool show_menu(Menu menu, const UiRect& anchor, ConstSlice<PopupItem> items) noexcept {
     const auto opened = popup_scene_open(&g_app.popup_scene, PopupKind::context_menu, kMenuOwner, items, anchor,
-                                         application_viewport_dips(), 248.0f, above);
+                                         application_viewport_dips(), 248.0f, true);
     if (!opened.ok() || !popup_scene_fit_content(&g_app.popup_scene, g_app.renderer.message_measure_cache, 320.0f)) {
         log_u64(LogLevel::warning, "go_live", "menu_popup_error", static_cast<u64>(opened.error));
         return false;
@@ -422,7 +422,7 @@ bool open_options(const UiRect& anchor) noexcept {
                      utf8_literal("Users will not be able to see a preview of your stream before joining."));
     items[n++] = row(utf8_literal("Unlock all qualities"), kUnlockQuality, checked(prefs().stream_unlocked),
                      utf8_literal("Every resolution and frame rate, without Nitro or server boosts."));
-    return show_menu(Menu::options, anchor, {items, n}, true);
+    return show_menu(Menu::options, anchor, {items, n});
 }
 // While live: stop, change the source, stream audio and the quality, as the official client's stream menu.
 bool open_manage(const UiRect& anchor) noexcept {
@@ -451,7 +451,7 @@ bool open_manage(const UiRect& anchor) noexcept {
     for (u32 i = 0; i < 5; ++i)
         items[n++] = quality_row(kResolutions[i], kLiveResolutionFirst + i, {kStreamResolutions[i], fps},
                                  s.resolution == kStreamResolutions[i], premium, tier);
-    return show_menu(Menu::manage, anchor, {items, n}, true);
+    return show_menu(Menu::manage, anchor, {items, n});
 }
 
 void set_notice(const Utf8View& message) noexcept {
@@ -713,7 +713,7 @@ bool application_go_live_viewers_open(const UiRect& anchor) noexcept {
         item.media_id = s.viewer_ids[i];
         items[n++] = item;
     }
-    return show_menu(Menu::viewers, anchor, {items, n}, true);
+    return show_menu(Menu::viewers, anchor, {items, n});
 }
 
 void application_go_live_stop() noexcept {

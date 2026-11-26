@@ -75,10 +75,10 @@ bool in_set(char c, const char* set) noexcept {
             return true;
     return false;
 }
-bool charset(const char* s, u32 n, bool lower, bool digit, bool upper, const char* extra) noexcept {
-    for (u32 i = 0; i < n; ++i) {
-        const char c = s[i];
-        if (!((lower && c >= 'a' && c <= 'z') || (digit && c >= '0' && c <= '9') || (upper && c >= 'A' && c <= 'Z') ||
+bool charset(const char* s, bool upper, const char* extra) noexcept {
+    for (; *s; ++s) {
+        const char c = *s;
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (upper && c >= 'A' && c <= 'Z') ||
               in_set(c, extra)))
             return false;
     }
@@ -123,12 +123,12 @@ struct Parse {
 };
 
 // Decodes a string value into `out` (NUL-terminated), 1..capacity bytes, clean text.
-bool text_value(Parse& p, JsonValue value, char* out, u32 capacity, bool allow_empty = false) noexcept {
+bool text_value(Parse& p, JsonValue value, char* out, u32 capacity) noexcept {
     JsonString s{};
     if (!json_value_as_string(value, &s))
         return p.fail(value.source_offset);
     const auto decoded = json_string_decode_utf8(s, {out, capacity});
-    if (!decoded.ok() || (!decoded.bytes && !allow_empty) || !text_clean(out, decoded.bytes))
+    if (!decoded.ok() || !decoded.bytes || !text_clean(out, decoded.bytes))
         return p.fail(value.source_offset);
     out[decoded.bytes] = 0;
     return true;
@@ -206,7 +206,7 @@ bool knob_member(void* context, JsonString name, JsonValue value) noexcept {
     switch (id) {
     case k_id:
         return text_value(p, value, k.id, kMcfxIdBytes) && k.id[0] >= 'a' && k.id[0] <= 'z' &&
-                       charset(k.id, c_string_length(k.id), true, true, false, "_")
+                       charset(k.id, false, "_")
                    ? true
                    : p.fail(value.source_offset);
     case k_label: return text_value(p, value, k.label, kMcfxLabelBytes);
@@ -315,7 +315,7 @@ bool author_member(void* context, JsonString name, JsonValue value) noexcept {
     if (json_string_equals_ascii(name, utf8_literal("github")) && !(p.seen & 0x20000)) {
         p.seen |= 0x20000;
         char login[40];
-        return text_value(p, value, login, 39) && charset(login, c_string_length(login), true, true, true, "-")
+        return text_value(p, value, login, 39) && charset(login, true, "-")
                    ? true
                    : p.fail(value.source_offset);
     }
@@ -558,13 +558,11 @@ bool root_member(void* context, JsonString name, JsonValue value) noexcept {
                    : p.fail(value.source_offset);
     case r_name: return text_value(p, value, out.name, kMcfxNameBytes);
     case r_version:
-        return text_value(p, value, out.version, kMcfxVersionBytes) &&
-                       charset(out.version, c_string_length(out.version), true, true, true, ".+-")
+        return text_value(p, value, out.version, kMcfxVersionBytes) && charset(out.version, true, ".+-")
                    ? true
                    : p.fail(value.source_offset);
     case r_license:
-        return text_value(p, value, out.license, kMcfxLicenseBytes) &&
-                       charset(out.license, c_string_length(out.license), true, true, true, ".+-")
+        return text_value(p, value, out.license, kMcfxLicenseBytes) && charset(out.license, true, ".+-")
                    ? true
                    : p.fail(value.source_offset);
     case r_authors:

@@ -374,14 +374,13 @@ bool store(Plugin& plugin, u32 kind, u64 key, u64 scope, u32 revision, u8 state,
     return had || size || wrapped;
 }
 
-// The entry holding the plugin's current verdict for the entity: a push wins, else a pulled one answering revision
-// (any_revision: any pulled verdict, for the queries that don't know the revision).
-const Entry* current_entry(Plugin& plugin, u32 kind, u64 key, u64 scope, u64 push_scope, u32 revision,
-                           bool any_revision) noexcept {
+// The entry holding the plugin's current verdict for the entity: a push (scope zero) wins, else a pulled one
+// answering revision (any_revision: any pulled verdict, for the queries that don't know the revision).
+const Entry* current_entry(Plugin& plugin, u32 kind, u64 key, u64 scope, u32 revision, bool any_revision) noexcept {
     if (!plugin.memory) return nullptr;
     Cache& cache = plugin.caches[kind];
     if (plugin.pushed & (1u << kind)) {
-        Entry* pushed = find(cache, key, push_scope, false);
+        Entry* pushed = find(cache, key, 0, false);
         if (pushed && pushed->state == 2) return pushed;
     }
     Entry* pulled = find(cache, key, scope, false);
@@ -479,7 +478,7 @@ bool render_query(u64 message_id, u32 revision, UiPluginRenderDecoration* out) n
     bool any = false, affix = false;
     for (u32 i = 0; i < g_plugin_count; ++i) {
         Plugin& plugin = g_plugins[i];
-        const Entry* entry = current_entry(plugin, kKindMessage, message_id, 0, 0, revision, false);
+        const Entry* entry = current_entry(plugin, kKindMessage, message_id, 0, revision, false);
         const u8* record = entry ? record_of(plugin, kKindMessage, *entry) : nullptr;
         if (!record) continue;
         Decoded decoded;
@@ -491,7 +490,7 @@ bool render_query(u64 message_id, u32 revision, UiPluginRenderDecoration* out) n
     if (const u64 author = author_of(message_id)) {
         for (u32 i = 0; i < g_plugin_count; ++i) {
             Plugin& plugin = g_plugins[i];
-            const Entry* entry = current_entry(plugin, kKindUser, author, kPluginUserMessageAuthor, 0, 0, true);
+            const Entry* entry = current_entry(plugin, kKindUser, author, kPluginUserMessageAuthor, 0, true);
             const u8* record = entry ? record_of(plugin, kKindUser, *entry) : nullptr;
             if (!record) continue;
             Decoded decoded;
@@ -507,11 +506,11 @@ bool render_query(u64 message_id, u32 revision, UiPluginRenderDecoration* out) n
 }
 
 // The nodes of every plugin's verdict for one entity: badges (rows, names, icons) or accessories (profile rows).
-u32 entity_nodes(u32 kind, u64 key, u64 scope, u64 push_scope, bool accessories, Slice<UiPluginSlotNode> output) noexcept {
+u32 entity_nodes(u32 kind, u64 key, u64 scope, bool accessories, Slice<UiPluginSlotNode> output) noexcept {
     u32 count = 0;
     for (u32 i = 0; i < g_plugin_count && count < output.count; ++i) {
         Plugin& plugin = g_plugins[i];
-        const Entry* entry = current_entry(plugin, kind, key, scope, push_scope, 0, true);
+        const Entry* entry = current_entry(plugin, kind, key, scope, 0, true);
         const u8* record = entry ? record_of(plugin, kind, *entry) : nullptr;
         if (!record) continue;
         Decoded decoded;
@@ -532,7 +531,7 @@ u32 member_name_nodes(u64 user_id, Slice<UiPluginSlotNode> output) noexcept {
     u8 tone = 0;
     for (u32 i = 0; i < g_plugin_count; ++i) {
         Plugin& plugin = g_plugins[i];
-        const Entry* entry = current_entry(plugin, kKindUser, user_id, kPluginUserMemberRow, 0, 0, true);
+        const Entry* entry = current_entry(plugin, kKindUser, user_id, kPluginUserMemberRow, 0, true);
         const u8* record = entry ? record_of(plugin, kKindUser, *entry) : nullptr;
         if (!record) continue;
         Decoded decoded;
@@ -552,19 +551,19 @@ u32 slot_query(u32 surface, u64 channel_id, u64 message_id, u64 user_id, u64 gui
     u32 count = 0;
     switch (surface) {
     case kUiPluginSlotMessageAccessory:
-        return entity_nodes(kKindUser, user_id, MC_USER_MESSAGE_AUTHOR, 0, false, output);
+        return entity_nodes(kKindUser, user_id, MC_USER_MESSAGE_AUTHOR, false, output);
     case kUiPluginSlotMemberBadge:
-        return entity_nodes(kKindUser, user_id, MC_USER_MEMBER_ROW, 0, false, output);
+        return entity_nodes(kKindUser, user_id, MC_USER_MEMBER_ROW, false, output);
     case kUiPluginSlotMemberName: return member_name_nodes(user_id, output);
     case kUiPluginSlotProfileSection:
-        return entity_nodes(kKindUser, user_id, MC_USER_PROFILE, 0, true, output);
-    case kUiPluginSlotChannelRow: return entity_nodes(kKindChannel, channel_id, 0, 0, false, output);
-    case kUiPluginSlotGuildRail: return entity_nodes(kKindGuild, guild_id, 0, 0, false, output);
+        return entity_nodes(kKindUser, user_id, MC_USER_PROFILE, true, output);
+    case kUiPluginSlotChannelRow: return entity_nodes(kKindChannel, channel_id, 0, false, output);
+    case kUiPluginSlotGuildRail: return entity_nodes(kKindGuild, guild_id, 0, false, output);
     case kUiPluginSlotHeaderToolbar:
         // The header has room for one chip: a button, being actionable, comes before a decoration.
         count = button_slots(surface, 0, output);
-        return count + entity_nodes(kKindHeader, MC_HEADER_CHANNEL, 0, 0, false, {output.data + count, output.count - count});
-    case kUiPluginSlotMemberListHeader: return entity_nodes(kKindHeader, MC_HEADER_MEMBER_LIST, 0, 0, false, output);
+        return count + entity_nodes(kKindHeader, MC_HEADER_CHANNEL, 0, false, {output.data + count, output.count - count});
+    case kUiPluginSlotMemberListHeader: return entity_nodes(kKindHeader, MC_HEADER_MEMBER_LIST, 0, false, output);
     default: return button_slots(surface, message_id, output);
     }
 }
@@ -782,7 +781,7 @@ bool plugin_surfaces_activate(u64 owner_id, const PluginSurfaceTarget& target, u
     for (u32 s = 0; s < source_count; ++s) {
         const NodeSource& source = sources[s];
         // The node must be in the plugin's current verdict: a click on something it no longer shows does nothing.
-        const Entry* entry = current_entry(*plugin, source.kind, source.key, source.scope, 0, 0, true);
+        const Entry* entry = current_entry(*plugin, source.kind, source.key, source.scope, 0, true);
         const u8* record = entry ? record_of(*plugin, source.kind, *entry) : nullptr;
         if (!record) continue;
         Decoded decoded;

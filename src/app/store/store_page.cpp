@@ -165,10 +165,8 @@ UiStoreNode& subtle(Ctx& c, const Utf8View& value, u16 flags) noexcept {
 UiStoreNode& subtle(Ctx& c, const char* value, u16 flags) noexcept {
     return c.b.text(value, UiStoreType::small, UiStoreInk::subtle, flags);
 }
-void card_open(Ctx& c, UiStoreFill fill, u32 action) noexcept {
-    auto& n = c.b.open(UiStoreKind::card);
-    n.fill = static_cast<u8>(fill);
-    n.action = action;
+void card_open(Ctx& c, UiStoreFill fill) noexcept {
+    c.b.open(UiStoreKind::card).fill = static_cast<u8>(fill);
 }
 __declspec(noinline) UiStoreNode& text_column(Ctx& c) noexcept {
     auto& n = c.b.open(UiStoreKind::column);

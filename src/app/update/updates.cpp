@@ -795,8 +795,8 @@ ApplicationUpdatesChangelogRows* page_rows() noexcept {
     return rows;
 }
 } // namespace
-bool application_updates_project(SettingBinding binding, UiSettingsControl* control, UiSettingsControlPresentation* presentation,
-    u16* meter) noexcept {
+bool application_updates_project(SettingBinding binding, UiSettingsControl* control,
+                                 UiSettingsControlPresentation* presentation) noexcept {
     if (binding == SettingBinding::update_changelog) {
         const auto* rows = page_rows();
         return rows && application_updates_changelog_heading(*rows, control);
@@ -812,7 +812,7 @@ bool application_updates_project(SettingBinding binding, UiSettingsControl* cont
     case SettingBinding::update_channel: slot = 1; break;
     default: break;
     }
-    return application_updates_project_view(g_view, now_unix(), binding, &g_text[slot], control, presentation, meter);
+    return application_updates_project_view(g_view, now_unix(), binding, &g_text[slot], control, presentation);
 }
 u32 application_updates_settings_list(Slice<UiSettingsControl> controls, Slice<UiSettingsControlPresentation> presentation) noexcept {
     const auto* rows = page_rows();

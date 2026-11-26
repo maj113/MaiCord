@@ -38,7 +38,7 @@ Utf8View compose(UiStoreBuilder&, const char* pattern, const Utf8View& a, const 
 // Leaves.
 UiStoreNode& subtle(Ctx&, const Utf8View& value, u16 flags = 0) noexcept;
 UiStoreNode& subtle(Ctx&, const char* value, u16 flags = 0) noexcept;
-void card_open(Ctx&, UiStoreFill fill = UiStoreFill::subtle, u32 action = 0) noexcept;
+void card_open(Ctx&, UiStoreFill fill = UiStoreFill::subtle) noexcept;
 UiStoreNode& hairline_row(Ctx&, bool last, float pad_x = 16, float pad_y = 12) noexcept;
 // A column of text lines (gap 2, takes the row's free space).
 UiStoreNode& text_column(Ctx&) noexcept;

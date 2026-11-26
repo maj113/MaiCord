@@ -145,8 +145,7 @@ void application_updates_relaunch() noexcept;
 HANDLE application_updates_notification() noexcept;
 // Refreshes Settings on change. True once Restart asked this window to close.
 bool application_updates_poll() noexcept;
-bool application_updates_project(SettingBinding, UiSettingsControl*, UiSettingsControlPresentation*,
-    u16* meter = nullptr) noexcept;
+bool application_updates_project(SettingBinding, UiSettingsControl*, UiSettingsControlPresentation*) noexcept;
 // The Updates page's changelog rows after its heading, and the status card's
 // progress meter. The rows are built when the page asks for them, from the
 // changelog the worker published; the page's visibility frees them.
