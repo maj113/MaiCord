@@ -37,49 +37,41 @@ double product_error(double a,double b,double product) noexcept {
     const double ca=split*a,cb=split*b,ah=ca-(ca-a),bh=cb-(cb-b),al=a-ah,bl=b-bh;
     return ((ah*bh-product)+ah*bl+al*bh)+al*bl;
 }
-void sincos_halfturn(double angle,bool quantized,double* sine,double* cosine,bool short_polynomial=true) noexcept {
+void sincos_halfturn(double angle,double* sine,double* cosine,bool short_polynomial=true) noexcept {
     constexpr double pi=3.1415926535897932384626433832795;
-    double x=0,sign=1;
-    if(quantized) {
-        // Windows first converts half turns to float radians. Preserve that
-        // rounding even for large varied angles, then reduce accurately.
-        const float radians=scalar(angle)*3.1415927410125732421875f;
-        if(short_polynomial) {
-            // The Windows reader math uses ninth/tenth-degree Taylor kernels
-            // on a nearest-quadrant reduction. Higher-degree evaluation can
-            // round to a different float near a rounding boundary.
-            const double quotient=static_cast<double>(radians)/(pi*.5);
-            const i64 quadrant=static_cast<i64>(quotient+(quotient<0?-.5:.5));
-            const double n=static_cast<double>(quadrant),product=n*(pi*.5);
-            const double r=((static_cast<double>(radians)-product)-product_error(n,pi*.5,product))-n*6.123233995736766035e-17;
-            const double z=r*r;
-            const double sv=r+(r*z)*(-1.0/6+z*(1.0/120+z*(-1.0/5040+z/362880)));
-            const double cv=(1-z*.5)+(z*z)*(1.0/24+z*(-1.0/720+z*(1.0/40320-z/3628800)));
-            switch(static_cast<u64>(quadrant)&3u) {
-            case 0:*sine=sv;*cosine=cv;break;
-            case 1:*sine=cv;*cosine=-sv;break;
-            case 2:*sine=-sv;*cosine=-cv;break;
-            default:*sine=-cv;*cosine=sv;break;
-            }
-            return;
+    // Windows first converts half turns to float radians. Preserve that
+    // rounding even for large varied angles, then reduce accurately.
+    const float radians=scalar(angle)*3.1415927410125732421875f;
+    if(short_polynomial) {
+        // The Windows reader math uses ninth/tenth-degree Taylor kernels
+        // on a nearest-quadrant reduction. Higher-degree evaluation can
+        // round to a different float near a rounding boundary.
+        const double quotient=static_cast<double>(radians)/(pi*.5);
+        const i64 quadrant=static_cast<i64>(quotient+(quotient<0?-.5:.5));
+        const double n=static_cast<double>(quadrant),product=n*(pi*.5);
+        const double r=((static_cast<double>(radians)-product)-product_error(n,pi*.5,product))-n*6.123233995736766035e-17;
+        const double z=r*r;
+        const double sv=r+(r*z)*(-1.0/6+z*(1.0/120+z*(-1.0/5040+z/362880)));
+        const double cv=(1-z*.5)+(z*z)*(1.0/24+z*(-1.0/720+z*(1.0/40320-z/3628800)));
+        switch(static_cast<u64>(quadrant)&3u) {
+        case 0:*sine=sv;*cosine=cv;break;
+        case 1:*sine=cv;*cosine=-sv;break;
+        case 2:*sine=-sv;*cosine=-cv;break;
+        default:*sine=-cv;*cosine=sv;break;
         }
-        const double quotient=static_cast<double>(radians)/(2*pi);
-        const i64 turns=static_cast<i64>(quotient+(quotient<0?-.5:.5));
-        const double n=static_cast<double>(turns),product=n*(2*pi);
-        x=((static_cast<double>(radians)-product)-product_error(n,2*pi,product))-n*2.449293598294706414e-16;
-        if(x>pi*.5){x=pi-x;sign=-1;}else if(x < -pi*.5){x=-pi-x;sign=-1;}
-    } else {
-        const i64 turns=static_cast<i64>(angle*.5);angle-=static_cast<double>(turns)*2;
-        if(angle>1)angle-=2;if(angle < -1)angle+=2;
-        if(angle>.5){angle=1-angle;sign=-1;}else if(angle < -.5){angle=-1-angle;sign=-1;}
-        x=angle*pi;
+        return;
     }
+    const double quotient=static_cast<double>(radians)/(2*pi);
+    const i64 turns=static_cast<i64>(quotient+(quotient<0?-.5:.5));
+    const double n=static_cast<double>(turns),product=n*(2*pi);
+    double x=((static_cast<double>(radians)-product)-product_error(n,2*pi,product))-n*2.449293598294706414e-16,sign=1;
+    if(x>pi*.5){x=pi-x;sign=-1;}else if(x < -pi*.5){x=-pi-x;sign=-1;}
     const double xx=x*x;
     double st=x,ct=1,sv=x,cv=1;
     for(u32 i=1;i<=12;++i){st*=-xx/((2*i)*(2*i+1.0));ct*=-xx/((2*i-1.0)*(2*i));sv+=st;cv+=ct;}
     *sine=sv;*cosine=cv*sign;
 }
-float tangent(double angle,bool quantized) noexcept {double s=0,c=0;sincos_halfturn(angle,quantized,&s,&c,false);return scalar(s/c);}
+float tangent(double angle) noexcept {double s=0,c=0;sincos_halfturn(angle,&s,&c,false);return scalar(s/c);}
 ColrMatrix multiply(ColrMatrix a,ColrMatrix b) noexcept {
     return {a.m11*b.m11+a.m12*b.m21,a.m11*b.m12+a.m12*b.m22,
             a.m21*b.m11+a.m22*b.m21,a.m21*b.m12+a.m22*b.m22,
@@ -93,9 +85,8 @@ ColrMatrix transform(const ColrNativeSource& s,u32 format,const double* v) noexc
     if(format==14){m.dx=distance(s,v[0]);m.dy=-distance(s,v[1]);return m;}
     if(format==16 || format==18){m.m11=scalar(v[0]);m.m22=scalar(v[1]);if(format==18){cx=distance(s,v[2]);cy=-distance(s,v[3]);m.dx=cx*(1-m.m11);m.dy=cy*(1-m.m22);}return m;}
     if(format==20 || format==22){m.m11=m.m22=scalar(v[0]);if(format==22){cx=distance(s,v[1]);cy=-distance(s,v[2]);m.dx=cx*(1-m.m11);m.dy=cy*(1-m.m22);}return m;}
-    const bool quantized=s.variation->mode==ColrVariationMode::quantized;
-    if(format==24 || format==26){double sn=0,cs=0;sincos_halfturn(v[0],quantized,&sn,&cs);m.m11=m.m22=scalar(cs);m.m12=negative(scalar(sn));m.m21=scalar(sn);if(format==26){cx=distance(s,v[1]);cy=negative(distance(s,v[2]));}}
-    if(format==28 || format==30){m.m21=tangent(v[0],quantized);m.m12=negative(tangent(v[1],quantized));if(format==30){cx=distance(s,v[2]);cy=negative(distance(s,v[3]));}}
+    if(format==24 || format==26){double sn=0,cs=0;sincos_halfturn(v[0],&sn,&cs);m.m11=m.m22=scalar(cs);m.m12=negative(scalar(sn));m.m21=scalar(sn);if(format==26){cx=distance(s,v[1]);cy=negative(distance(s,v[2]));}}
+    if(format==28 || format==30){m.m21=tangent(v[0]);m.m12=negative(tangent(v[1]));if(format==30){cx=distance(s,v[2]);cy=negative(distance(s,v[3]));}}
     m.dx=cx-(cx*m.m11+cy*m.m21);m.dy=cy-(cx*m.m12+cy*m.m22);
     return m;
 }
@@ -107,7 +98,7 @@ bool resolve(ColrNativeSource& s,ColrSourceFrame& frame,const ColrPaint& raw,Col
         out->kind=ColrPaintKind::solid_glyph;p.solidGlyph.glyphIndex=raw.glyph;return color(s,raw.palette,1,&p.solidGlyph.color.value);
     }
     ColrPaintValues values;const double* v=raw.values;
-    if(raw.variable || (raw.format==2 && s.variation->mode==ColrVariationMode::standard)) {
+    if(raw.variable) {
         const auto status=colr_resolve_paint_values(*s.variation,raw,&values);
         if(status!=SfntStatus::ok)return failed(s,status);v=values.values;
     }
@@ -122,10 +113,8 @@ bool resolve(ColrNativeSource& s,ColrSourceFrame& frame,const ColrPaint& raw,Col
         const u32 extend=line.extend;
         if(format==4){out->kind=ColrPaintKind::linear_gradient;p.linearGradient={extend,line.count,distance(s,v[0]),-distance(s,v[1]),distance(s,v[2]),-distance(s,v[3]),distance(s,v[4]),-distance(s,v[5])};}
         else if(format==6){
-            // Quantized mode sign-extends encoded radius words; standard COLR
-            // radii stay unsigned before variations apply.
-            const bool quantized=s.variation->mode==ColrVariationMode::quantized;
-            const double r0=v[2]-(quantized && raw.values[2]>=32768?65536:0),r1=v[5]-(quantized && raw.values[5]>=32768?65536:0);
+            // Encoded radius words sign-extend, as the system COLR reader reads them.
+            const double r0=v[2]-(raw.values[2]>=32768?65536:0),r1=v[5]-(raw.values[5]>=32768?65536:0);
             out->kind=ColrPaintKind::radial_gradient;p.radialGradient={extend,line.count,distance(s,v[0]),-distance(s,v[1]),distance(s,r0),distance(s,v[3]),-distance(s,v[4]),distance(s,r1)};
         }
         else {out->kind=ColrPaintKind::sweep_gradient;p.sweepGradient={extend,line.count,distance(s,v[0]),-distance(s,v[1]),scalar((v[2]+1)*180),scalar((v[3]+1)*180)};}
@@ -143,8 +132,7 @@ bool resolve(ColrNativeSource& s,ColrSourceFrame& frame,const ColrPaint& raw,Col
             const auto* encoded=s.font->table.data+raw.child[0];
             const u16 palette=byte_load_be16(encoded+1);
             if(palette!=0xffff && palette>=s.font->palette.entry_count)return failed(s,SfntStatus::malformed);
-            double alpha=static_cast<i16>(byte_load_be16(encoded+3))/16384.0;
-            if(s.variation->mode==ColrVariationMode::standard)alpha=alpha<0?0:alpha>1?1:alpha;
+            const double alpha=static_cast<i16>(byte_load_be16(encoded+3))/16384.0;
             out->kind=ColrPaintKind::solid_glyph;p.solidGlyph.glyphIndex=raw.glyph;
             return color(s,palette,alpha,&p.solidGlyph.color.value);
         }
@@ -157,7 +145,7 @@ bool resolve(ColrNativeSource& s,ColrSourceFrame& frame,const ColrPaint& raw,Col
     }
     if(format==11){frame.child[0]=raw.child[0];out->kind=ColrPaintKind::color_glyph;p.colorGlyph.glyphIndex=raw.glyph;frame.child_count=1;return clip_box(s,raw.glyph,&p.colorGlyph.clipBox);}
     if(format>=12 && format<=30){
-        if(raw.variable && s.variation->mode==ColrVariationMode::quantized && format==18) {
+        if(raw.variable && format==18) {
             // Windows reader quirk in nonuniform VarScaleAroundCenter:
             // both center deltas modify X; Y retains its unvaried coordinate.
             values.values[2]+=values.values[3]-raw.values[3];values.values[3]=raw.values[3];
