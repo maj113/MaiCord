@@ -13,6 +13,7 @@ void rest_transaction_acquire(RestTransaction* transaction, u64 deadline_ms, boo
     transaction->deadline_ms = deadline_ms;
     transaction->phase = RestTransactionPhase::acquired;
     transaction->reused_connection = reused_connection;
+    transaction->answered = false;
 }
 
 // Once per acquired transaction, with the nonzero bytes of its head and body.

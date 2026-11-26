@@ -25,7 +25,7 @@ struct Probe : RestClientProbe {
     bool begin_commits() noexcept {
         if (!signal()) return false;
         client.request_state = request_state_active;
-        rest_transaction_acquire(&runtime->transaction, 1000, true);
+        rest_transaction_acquire(&runtime->transaction, 1000, false);
         rest_transaction_begin_send(&runtime->transaction, runtime->command.body_bytes + 17);
         memset(runtime->request_head, 'h', 17);
         request_plaintext_committed(runtime, {runtime->request_head, 17});

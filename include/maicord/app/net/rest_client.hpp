@@ -48,6 +48,8 @@ struct RestTransaction {
     u32 committed_bytes;
     RestTransactionPhase phase;
     bool reused_connection;
+    // A byte of the answer arrived: the request is never sent again.
+    bool answered;
 };
 
 void rest_transaction_acquire(RestTransaction* transaction, u64 deadline_ms, bool reused_connection) noexcept;

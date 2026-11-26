@@ -755,6 +755,13 @@ static bool retryable_transport_error(RestClientError error) noexcept {
            error == RestClientError::send || error == RestClientError::receive || error == RestClientError::response;
 }
 
+// A request on a reused keep-alive connection that failed before any byte of its answer: the server had closed the
+// idle connection. It is sent once more, at once, on a new connection, as Chromium and hyper do; never after an
+// answer byte. A signed-out request's head is not written again, so it is not sent again.
+static bool resendable(const RestClientRuntime* runtime) noexcept {
+    return runtime->transaction.reused_connection && !runtime->transaction.answered && !runtime->user_auth_mode;
+}
+
 NetworkWorkerStep finish_drain(RestClient* client, RestClientRuntime* runtime) noexcept {
     if (!tls_stream_drained(&runtime->transport)) {
         return NetworkWorkerStep{INFINITE, false};
@@ -768,16 +775,30 @@ NetworkWorkerStep finish_drain(RestClient* client, RestClientRuntime* runtime) n
     runtime->pending_native_error = 0;
     runtime->draining = false;
     const u64 now_ms = clock_monotonic_milliseconds();
+    if ((error == RestClientError::send || error == RestClientError::receive ||
+         error == RestClientError::response) && resendable(runtime)) {
+        erase_response_storage(runtime);
+        reset_value<RestTransaction>(&runtime->transaction);
+        runtime->waiting_for_peer = false;
+        runtime->rate_wait_until_ms = now_ms;
+        publish_worker_phase(client, runtime, RestClientPhase::rate_wait);
+        return NetworkWorkerStep{0, false};
+    }
     if (retryable_transport_error(error) && schedule_retry(client, runtime, now_ms))
         return NetworkWorkerStep{next_wait(runtime, now_ms), false};
     publish_request_error(client, runtime, error, native_error);
     return NetworkWorkerStep{INFINITE, false};
 }
 
+// Erases each committed span, except the body of a request that may be sent again (resendable): its first answer
+// byte erases that.
 static void request_plaintext_committed(void* opaque, ConstSlice<u8> committed) noexcept {
     auto* runtime = static_cast<RestClientRuntime*>(opaque);
     rest_transaction_commit_plaintext(&runtime->transaction, committed.count);
-    secure_clear_bytes(const_cast<u8*>(committed.data), committed.count);
+    const bool body = committed.data >= runtime->request_body &&
+                      committed.data < runtime->request_body + runtime->command.body_bytes;
+    if (!body || !resendable(runtime))
+        secure_clear_bytes(const_cast<u8*>(committed.data), committed.count);
 }
 
 // Commits the default body through `bytes` of the response capacity, in steps of 64 KiB. False when the system
@@ -800,6 +821,12 @@ static bool commit_response_body(RestClientRuntime* runtime, u32 bytes) noexcept
 TlsStreamReadAction response_plaintext_received(void* opaque, ConstSlice<u8> plaintext,
                                                 bool peer_closed) noexcept {
     auto* runtime = static_cast<RestClientRuntime*>(opaque);
+    if (plaintext.count && !runtime->transaction.answered) {
+        // The kept body of a resendable request goes before the answer may overwrite part of it.
+        if (resendable(runtime))
+            secure_clear_bytes(runtime->request_body, runtime->command.body_bytes);
+        runtime->transaction.answered = true;
+    }
     if (plaintext.count && !runtime->first_byte_counter) {
         runtime->first_byte_counter = clock_now();
         TraceRecord line("first_byte");

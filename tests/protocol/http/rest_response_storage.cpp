@@ -70,7 +70,9 @@ struct RestStorageProbe {
         for (u32 i = 0; i < request_bytes; ++i) runtime->request_body[i] = static_cast<u8>(i * 37u + 1);
         for (u32 i = 0; i < request_bytes; i += 16384)
             request_plaintext_committed(runtime, {runtime->request_body + i, minimum(16384u, request_bytes - i)});
-        for (u32 i = 0; i < request_bytes; ++i) if (runtime->request_body[i]) return false;
+        // A reused connection keeps the body until the first answer byte, so it can be sent again.
+        for (u32 i = 0; i < request_bytes; ++i)
+            if (runtime->request_body[i] != (reusable ? static_cast<u8>(i * 37u + 1) : 0)) return false;
         if (runtime->transaction.phase != RestTransactionPhase::receiving) return false;
         client.request_state = request_state_active;
         rest_response_initialize(&runtime->response, {runtime->response_input, kRestMaximumHeaderBytes},
@@ -907,7 +909,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
     check(valid, "rest_maximum_request_preserves_small_and_empty_responses");
     if (valid) {
         auto* r = small.runtime;
-        rest_transaction_acquire(&r->transaction, 1000, true);
+        rest_transaction_acquire(&r->transaction, 1000, false);
         rest_transaction_begin_send(&r->transaction, kRestClientMaximumRequestBodyBytes);
         r->command.body_bytes = kRestClientMaximumRequestBodyBytes;
         for (u32 i = 0; i < r->command.body_bytes; ++i) r->request_body[i] = 0xA5;
@@ -1056,6 +1058,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         if (valid) {
             auto* l = lost.runtime;
             l->command.retries_left = 1;
+            l->transaction.reused_connection = false;
             begin_drain(&lost.client, l, RestClientError::receive, 0, false);
             const auto step = finish_drain(&lost.client, l);
             valid = !step.exit && lost.client.request_state == request_state_active &&
@@ -1068,6 +1071,51 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                     !retryable_transport_error(RestClientError::account_restricted);
         }
         check(valid, "rest_transport_failure_replays_a_get_and_never_a_cancellation");
+    }
+    {
+        // A request on a reused keep-alive connection that the server had closed (a reset or EOF before any answer
+        // byte, or a failed write) goes once more at once with its body; never after an answer byte, nor when the
+        // connection was new.
+        constexpr u32 body_bytes = 6;
+        constexpr u8 answer_byte[]{'H'};
+        const struct {
+            bool reused, eof, answered;
+            RestClientError error;
+            bool resent;
+        } cases[]{{true, false, false, RestClientError::receive, true},
+                  {true, true, false, RestClientError::response, true},
+                  {true, false, false, RestClientError::send, true},
+                  {true, false, true, RestClientError::receive, false},
+                  {false, false, false, RestClientError::receive, false}};
+        bool valid = true;
+        for (const auto& test : cases) {
+            RestStorageProbe probe;
+            valid = valid && probe.initialize(4096) && probe.begin_request(test.reused, body_bytes);
+            if (!valid)
+                break;
+            auto* r = probe.runtime;
+            if (test.eof)
+                response_plaintext_received(r, {}, true);
+            if (test.answered)
+                response_plaintext_received(r, {answer_byte, 1}, false);
+            begin_drain(&probe.client, r, test.error, 0, false);
+            const u64 before = clock_monotonic_milliseconds();
+            const auto step = finish_drain(&probe.client, r);
+            bool body_kept = true, body_erased = true;
+            for (u32 i = 0; i < body_bytes; ++i) {
+                body_kept = body_kept && r->request_body[i] == static_cast<u8>(i * 37u + 1);
+                body_erased = body_erased && !r->request_body[i];
+            }
+            valid = !step.exit &&
+                    (test.resent ? probe.client.request_state == request_state_active && !step.wait_milliseconds &&
+                                       r->rate_wait_until_ms >= before &&
+                                       r->transaction.phase == RestTransactionPhase::idle &&
+                                       !r->transaction.reused_connection && r->command.body_bytes == body_bytes &&
+                                       body_kept && !r->command.failed_requests && !probe.client.responses
+                                 : probe.client.request_state == request_state_ready &&
+                                       r->completed.error == test.error && body_erased);
+        }
+        check(valid, "rest_request_on_a_closed_keep_alive_connection_is_sent_once_more_before_any_answer_byte");
     }
     {
         // A response of one lane wakes the other lane only while that lane waits for admission.
