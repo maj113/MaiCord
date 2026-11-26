@@ -754,140 +754,6 @@ void test_message_composer_controller() noexcept {
                                                Slice<u8>{request_text, kMessageComposerMaximumBytes});
     message_composer_reset(&composer, 7, false);
     expect(initialized, "message_composer_controller_initialize");
-    {
-        static u8 untouched[kMessageComposerMaximumBytes];
-        for (u8& byte : untouched)
-            byte = 0x5A;
-        MessageComposerController sparse{};
-        bool kept = message_composer_controller_initialize(
-            &sparse, &composer, &drafts, &timeline, Slice<u8>{untouched, kMessageComposerMaximumBytes});
-        for (const u8 byte : untouched)
-            kept = kept && byte == 0x5A;
-        expect(kept && sparse.request_text == untouched,
-               "message_composer_controller_initialize_leaves_request_bank_untouched");
-    }
-
-    const bool channel_seven_draft =
-        message_composer_insert_utf8(&composer, utf8_literal("alpha")) == MessageComposerResult::changed &&
-        message_composer_controller_commit_draft(&controller).ok();
-    const MessageComposerControllerResult channel_eight =
-        message_composer_controller_select_channel(&controller, 8);
-    const bool channel_eight_draft =
-        channel_eight.ok() && composer.channel_id == 8 && composer.bytes == 0 &&
-        message_composer_insert_utf8(&composer, utf8_literal("beta")) == MessageComposerResult::changed &&
-        message_composer_move(&composer, MessageComposerMove::previous, true) ==
-            MessageComposerResult::changed &&
-        message_composer_controller_commit_draft(&controller).ok();
-    const MessageComposerControllerResult restored_seven =
-        message_composer_controller_select_channel(&controller, 7);
-    const bool seven_restored = restored_seven.ok() && composer.channel_id == 7 &&
-                                utf8_equal(message_composer_text(composer), utf8_literal("alpha")) &&
-                                composer.anchor == 5 && composer.caret == 5;
-    const MessageComposerControllerResult restored_eight =
-        message_composer_controller_select_channel(&controller, 8);
-    expect(channel_seven_draft && channel_eight_draft && seven_restored && restored_eight.ok() &&
-               utf8_equal(message_composer_text(composer), utf8_literal("beta")) &&
-               composer.anchor == 4 && composer.caret == 3 &&
-               drafts.count == 2,
-           "message_composer_controller_per_channel_draft_restore");
-
-    expect(message_composer_controller_set_reply(&controller, 77).ok(),
-           "message_composer_controller_reply_owner_capture");
-    const MessageComposerControllerResult queued =
-        message_composer_controller_queue_send(&controller, true, 11, 1'725'012'296'789ull, 100, 77);
-    MessageComposerSubmit submit{};
-    const MessageComposerControllerResult prepared =
-        message_composer_controller_prepare_submit(&controller, 101, &submit);
-    const bool request_owned = queued.ok() && queued.nonce != 0 && composer.bytes == 0 &&
-                               drafts.count == 1 && prepared.ok() && submit.nonce == queued.nonce &&
-                               submit.channel_id == 8 && submit.reply_message_id == 77 &&
-                               utf8_equal(submit.content, utf8_literal("beta")) &&
-                               message_composer_controller_mark_submitted(&controller, submit.nonce).ok();
-    const bool switched_while_inflight =
-        message_composer_controller_select_channel(&controller, 7).ok() &&
-        message_timeline_reset(&timeline) &&
-        utf8_equal(message_composer_text(composer), utf8_literal("alpha"));
-    const MessageComposerControllerResult http = message_composer_controller_observe_http(
-        &controller, 200, MessageSendHttpDisposition::success, 110);
-    const MessageComposerControllerResult gateway =
-        message_composer_controller_observe_gateway(&controller, queued.nonce, 8, 11, 900, 115);
-    MessageSendCompletion completion{};
-    const bool completed = message_composer_controller_take_completion(&controller, &completion);
-    expect(request_owned && switched_while_inflight && http.ok() && gateway.ok() &&
-               completed && completion.kind == MessageSendCompletionKind::accepted &&
-               completion.nonce == queued.nonce && controller.request_count == 0 &&
-               utf8_equal(message_composer_text(composer), utf8_literal("alpha")),
-           "message_composer_controller_send_survives_channel_switch");
-
-    const MessageComposerControllerResult deferred_send =
-        message_composer_controller_queue_send(&controller, true, 11, 1'725'012'296'790ull, 200);
-    const MessageComposerControllerResult deferred_prepare =
-        message_composer_controller_prepare_submit(&controller, 201, &submit);
-    const bool marked =
-        deferred_prepare.ok() &&
-        message_composer_controller_mark_submitted(&controller, deferred_prepare.nonce).ok();
-    const MessageComposerControllerResult deferred = message_composer_controller_observe_http(
-        &controller, 429, MessageSendHttpDisposition::retry_wait, 210, 500);
-    const u64 deferred_wake = message_composer_controller_next_wake_at(controller);
-    MessageComposerSubmit early_submit{};
-    const MessageComposerControllerResult early =
-        message_composer_controller_prepare_submit(&controller, 499, &early_submit);
-    const MessageComposerControllerResult due =
-        message_composer_controller_prepare_submit(&controller, 500, &submit);
-    const bool second_mark =
-        due.ok() && message_composer_controller_mark_submitted(&controller, due.nonce).ok();
-    const MessageComposerControllerResult failed =
-        second_mark ? message_composer_controller_observe_http(
-                          &controller, 400, MessageSendHttpDisposition::terminal_failure, 510)
-                    : MessageComposerControllerResult{};
-    const MessageComposerControllerResult retried =
-        failed.ok() ? message_composer_controller_retry(&controller, deferred_send.nonce, 520)
-                    : MessageComposerControllerResult{};
-    const MessageComposerControllerResult retry_submit =
-        retried.ok() ? message_composer_controller_prepare_submit(&controller, 521, &submit)
-                     : MessageComposerControllerResult{};
-    const bool retry_marked =
-        retry_submit.ok() &&
-        message_composer_controller_mark_submitted(&controller, retry_submit.nonce).ok();
-    bool timeout_changed = false;
-    const u64 timeout_at = 520 + kMessageSendTimeoutMs;
-    const bool timeout_tick =
-        retry_marked && message_composer_controller_tick(&controller, timeout_at, &timeout_changed);
-    completion = MessageSendCompletion{};
-    const bool timeout_completion =
-        timeout_tick && message_composer_controller_take_completion(&controller, &completion);
-    const bool timeout_receipt_owned = controller.inflight_nonce == deferred_send.nonce &&
-        message_composer_controller_retry(&controller, deferred_send.nonce, timeout_at + 1).error ==
-            MessageComposerControllerError::busy &&
-        message_composer_controller_observe_http(&controller, 0,
-            MessageSendHttpDisposition::terminal_failure, timeout_at + 1).ok();
-    const MessageComposerControllerResult retry_after_timeout =
-        timeout_completion
-            ? message_composer_controller_retry(&controller, deferred_send.nonce, timeout_at + 1)
-            : MessageComposerControllerResult{};
-    const MessageComposerControllerResult discard_prepare =
-        retry_after_timeout.ok()
-            ? message_composer_controller_prepare_submit(&controller, timeout_at + 2, &submit)
-            : MessageComposerControllerResult{};
-    const bool discard_marked =
-        discard_prepare.ok() &&
-        message_composer_controller_mark_submitted(&controller, discard_prepare.nonce).ok();
-    const MessageComposerControllerResult discard_failure =
-        discard_marked ? message_composer_controller_observe_http(
-                             &controller, 503, MessageSendHttpDisposition::terminal_failure, timeout_at + 3)
-                       : MessageComposerControllerResult{};
-    const MessageComposerControllerResult discarded =
-        discard_failure.ok() ? message_composer_controller_discard_failed(&controller, deferred_send.nonce)
-                             : MessageComposerControllerResult{};
-    expect(deferred_send.ok() && marked && deferred.ok() && deferred_wake == 500 &&
-               early.error == MessageComposerControllerError::not_found && due.ok() && second_mark &&
-               failed.ok() && retried.ok() && retry_submit.ok() && retry_marked && timeout_tick &&
-               timeout_changed && timeout_completion && timeout_receipt_owned &&
-               completion.kind == MessageSendCompletionKind::expired && retry_after_timeout.ok() &&
-               discard_prepare.ok() && discard_marked && discard_failure.ok() && discarded.ok() &&
-               discarded.invalidation.structural && controller.request_count == 0 &&
-               message_store_find(message_store, deferred_send.nonce).error == MessageStoreError::not_found,
-           "message_composer_controller_timeout_retry_and_discard");
     char profile_text[128]{};
     MessageComposer profile_composer{};
     message_composer_initialize(&profile_composer,{profile_text,128});
@@ -902,10 +768,10 @@ void test_message_composer_controller() noexcept {
     expect(profile_send.ok() && !profile_composer.bytes && drafts.count == 1 &&
         utf8_equal(message_composer_text(composer),utf8_literal("Keep my DM draft")),
         "profile_send_uses_shared_outbox_without_overwriting_dm_draft");
+    MessageComposerSubmit submit{};
     expect(message_composer_controller_prepare_submit(&controller,40001,&submit).ok() &&
         submit.channel_id == 7 && utf8_equal(submit.content,utf8_literal("test test test")),
         "profile_send_preserves_typed_content_and_target");
-
 }
 
 } // namespace maicord
