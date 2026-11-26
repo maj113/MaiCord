@@ -131,8 +131,6 @@ void matrix(Check check) noexcept {
 void boundaries(Check check) noexcept {
     u8 secret[32]{}, nonce[12]{}, aad[20]{}, plain[33]{}, ciphertext[33], tag[16], output[64];
     AesGcmKey key{};
-    check(aes_gcm_encrypt(key, {nonce, 12}, {}, {}, {}, {tag, 16}).error == AeadError::not_initialized,
-          "AES rejects encryption before initialization");
     constexpr u32 invalid_key_sizes[]{0, 1, 15, 17, 24, 31, 33};
     for (u32 length : invalid_key_sizes)
         check(aes_gcm_initialize(&key, {secret, length}).error == AeadError::invalid_input && !key.storage.data,

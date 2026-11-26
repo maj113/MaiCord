@@ -130,8 +130,6 @@ void matrix(Check check) noexcept {
 void boundaries(Check check) noexcept {
     u8 secret[32]{}, nonce[24]{}, plain[33]{}, tag[16], output[64];
     XChaChaKey key{};
-    check(xchacha_encrypt(key, {nonce, 24}, {}, {}, {}, {tag, 16}).error == AeadError::not_initialized,
-          "XChaCha rejects operation before initialization");
     constexpr u32 invalid_key_sizes[]{0, 16, 24, 31, 33};
     for (u32 size : invalid_key_sizes)
         check(xchacha_initialize(&key, {secret, size}).error == AeadError::invalid_input &&

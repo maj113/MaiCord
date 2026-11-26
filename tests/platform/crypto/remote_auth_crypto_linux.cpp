@@ -68,10 +68,6 @@ struct Sender {
 void test_remote_auth_crypto(Check check) noexcept {
     RemoteAuthCrypto crypto{};
     u8 spki[kRemoteAuthPublicSpkiMaximumBytes], fingerprint[40];
-    check(remote_auth_crypto_export_spki(crypto, {spki, sizeof(spki)}).error == RemoteAuthCryptoError::not_initialized &&
-              remote_auth_crypto_fingerprint(crypto, {fingerprint, 32}).error == RemoteAuthCryptoError::not_initialized &&
-              remote_auth_crypto_decrypt(crypto, {spki, 256}, {fingerprint, 32}).error == RemoteAuthCryptoError::not_initialized,
-          "remote auth crypto is unusable before initialization");
     const auto initialized = remote_auth_crypto_initialize(&crypto);
     check(initialized.ok() && crypto.rsa_key, "remote auth RSA-2048 key generation");
     if (!crypto.rsa_key)

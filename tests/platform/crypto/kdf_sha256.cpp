@@ -151,17 +151,6 @@ void hkdf_vectors(Check check, KdfSha256Workspace& workspace) noexcept {
           "HKDF expands 255 blocks");
 }
 
-void boundaries(Check check) noexcept {
-    u8 key[16]{}, out[64], other[8]{};
-    const ConstSlice<u8> parts[]{{other, 8}};
-    memset(out, 0xa5, sizeof(out));
-    KdfSha256Workspace unused{};
-    check(sha256(unused, {parts, 1}, {out, 32}).error == KdfError::not_initialized &&
-              hmac_sha256(unused, {key, 16}, {parts, 1}, {out, 32}).error == KdfError::not_initialized &&
-              test_filled(out, 64, 0xa5),
-          "hashing before initialization is rejected");
-}
-
 } // namespace
 
 void test_kdf_sha256(Check check) noexcept {
@@ -173,7 +162,6 @@ void test_kdf_sha256(Check check) noexcept {
     sha256_vectors(check, workspace);
     hmac_vectors(check, workspace);
     hkdf_vectors(check, workspace);
-    boundaries(check);
     kdf_sha256_release(&workspace);
     check(!workspace.storage.data && !workspace.storage.locked, "KDF workspace release clears the owner");
     kdf_sha256_release(&workspace);

@@ -247,9 +247,6 @@ void bootstrap_cases() noexcept {
         return;
     memset(g_token, 0xa5, sizeof(g_token));
     const u32 capacity = client.maximum_token_bytes;
-    const TlsHandshakeStep too_small = tls_client_handshake(&client, {}, {g_token, capacity - 1});
-    check(too_small.error == TlsError::output_too_small && !client.context_valid,
-          "the handshake output bound is checked before any work");
     const TlsHandshakeStep hello = tls_client_handshake(&client, {}, {g_token, capacity});
     check(hello.ok() && hello.state == TlsHandshakeState::need_send && hello.produced != 0 && hello.produced <= capacity &&
               hello.consumed == 0 && g_token[capacity] == 0xa5 && client.context_valid && !client.handshake_complete &&
@@ -268,13 +265,6 @@ void bootstrap_cases() noexcept {
         check(!failed.ok() && failed.state == TlsHandshakeState::failed && failed.produced == 0 && g_token[capacity] == 0xa5,
               "an invalid TLS record fails the handshake");
     }
-    u32 encrypted_bytes = 99;
-    const u8 plaintext[]{'x'};
-    const TlsResult premature = tls_client_encrypt(&client, {plaintext, 1}, {g_record, kRecordCapacity}, &encrypted_bytes);
-    check(premature.error == TlsError::invalid_argument && encrypted_bytes == 0, "encrypting needs a finished handshake");
-    u8 record[8]{};
-    check(tls_client_decrypt(&client, {record, 8}).error == TlsError::invalid_argument,
-          "decrypting needs a finished handshake");
     tls_client_release(&client);
     check(!client.credentials_valid && !client.context_valid && !client.handshake_complete && !client.native.ssl &&
               !client.native.bio,

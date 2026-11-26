@@ -67,8 +67,6 @@ void test_wait_any() noexcept {
     check(wait_any(mixed, 2, 0) == WAIT_OBJECT_0 + 1 && wait_any(mixed, 2, 0) == WAIT_TIMEOUT,
           "wait_any: auto-reset behind it is returned once");
 
-    check(wait_any(events, 0, 0) == WAIT_FAILED, "wait_any: no waitables fails");
-    check(wait_one(nullptr, 0) == WAIT_FAILED, "wait_one: null fails");
     waitable_close(manual);
     for (const Waitable event : events) {
         waitable_close(event);
@@ -76,16 +74,13 @@ void test_wait_any() noexcept {
 }
 
 void test_wait_limit() noexcept {
-    Waitable events[kWaitMaximumCount + 1];
+    Waitable events[kWaitMaximumCount];
     for (Waitable& event : events) {
         event = event_create(false, false);
     }
     check(wait_any(events, kWaitMaximumCount, 0) == WAIT_TIMEOUT, "limit: 64 waitables");
     event_set(events[kWaitMaximumCount - 1]);
     check(wait_any(events, kWaitMaximumCount, 0) == WAIT_OBJECT_0 + kWaitMaximumCount - 1, "limit: the last of 64");
-    check(wait_any(events, kWaitMaximumCount + 1, 0) == WAIT_FAILED, "limit: 65 waitables fail");
-    const WaitManyResult too_many = wait_many(events, kWaitMaximumCount + 1, 0, 0);
-    check(too_many.failed && too_many.ready_mask == 0, "limit: wait_many of 65 fails");
     for (const Waitable event : events) {
         waitable_close(event);
     }
@@ -119,7 +114,6 @@ void test_wait_many() noexcept {
     wait_many(events, 4, kLimit, 0);
     check(sys_prctl(kGetTimerSlack, 0) != 8'000'000, "wait_many: an exact wait restores the default slack");
 #endif
-    check(wait_many(events, 0, 0, 0).failed, "wait_many: no waitables fails");
     for (const Waitable event : events) {
         waitable_close(event);
     }

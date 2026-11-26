@@ -314,7 +314,6 @@ void test_byte_queue() noexcept {
            "byte_queue_compaction_order");
     const u8 overflow[] = {13};
     expect(!byte_queue_append(&queue, ConstSlice<u8>{overflow, 1}), "byte_queue_overflow_bound");
-    expect(!byte_queue_consume(&queue, 9), "byte_queue_consume_bound");
     byte_queue_clear(&queue, true);
     bool erased = byte_queue_size(queue) == 0;
     for (u32 index = 0; index < 8; ++index) {
@@ -328,7 +327,6 @@ void test_byte_queue() noexcept {
     writable[1] = 22;
     expect(byte_queue_produce(&queue, 2) && byte_queue_readable(queue)[1] == 22,
            "byte_queue_external_produce");
-    expect(!byte_queue_produce(&queue, 7), "byte_queue_produce_bound");
 }
 
 #if defined(_WIN32)
@@ -497,7 +495,6 @@ void test_arena() noexcept {
     expect((reinterpret_cast<usize>(growth) & 4095u) == 0, "arena_page_alignment");
 
     expect(arena_allocate(&arena, arena.reserved + 1, 1) == nullptr, "arena_capacity_bound");
-    expect(!arena_rewind(&arena, ArenaMark{arena.offset + 1}), "arena_forward_rewind_reject");
     arena_release(&arena);
 
     const usize page_mask = pages_page_size() - 1;

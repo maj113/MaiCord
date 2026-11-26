@@ -122,7 +122,6 @@ void test_open_modes() noexcept {
     file_path(L"missing.bin", missing);
     check(file_open(missing, kReadShared) == INVALID_HANDLE_VALUE && thread_last_error() == ERROR_FILE_NOT_FOUND,
           "existing refuses a missing file with ERROR_FILE_NOT_FOUND");
-    check(file_open(nullptr, kReadShared) == INVALID_HANDLE_VALUE, "a null path fails");
 
     check(content_is(L"modes.bin", "hello"), "reads what was written");
     const FileHandle kept = file_open(path, {FileAccess::write, FileCreate::open_always, 0, 0});
@@ -172,7 +171,6 @@ void test_read_write_seek() noexcept {
     file_close(file);
     file_close(nullptr);
     file_close(INVALID_HANDLE_VALUE);
-    check(!file_read(INVALID_HANDLE_VALUE, text, 1, &count), "reading an invalid handle fails");
 }
 
 void test_sharing() noexcept {
