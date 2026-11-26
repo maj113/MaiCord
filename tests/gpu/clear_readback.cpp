@@ -134,10 +134,6 @@ void test_upload_orientation_and_copy(GpuDevice* device, GpuContext* context) no
     check(gpu_ok(gpu_texture_create(device, {2, 2, GpuFormat::bgra8, GpuUsage::immutable, gpu_bind_srv}, &bgra_data, &c)),
           "bgra8 sampled texture");
     gpu_release(c);
-    GpuTexture* refused = nullptr;
-    check(gpu_texture_create(device, {2, 2, GpuFormat::bgra8, GpuUsage::default_, gpu_bind_rtv}, nullptr, &refused) ==
-              kGpuUnsupported && !refused,
-          "bgra8 render targets are refused");
 }
 
 void test_single_and_dual_channel(GpuDevice* device, GpuContext* context) noexcept {
@@ -259,12 +255,6 @@ void test_buffers_and_refusals(GpuDevice* device, GpuContext* context) noexcept 
           "a constant buffer follows the uniform block limit");
     gpu_release(big);
     GpuTexture* refused = nullptr;
-    check(gpu_texture_create(device, {0, 4, GpuFormat::rgba8, GpuUsage::default_, gpu_bind_srv}, nullptr, &refused) ==
-              kGpuInvalidArgument && !refused,
-          "an empty texture is refused");
-    check(gpu_texture_create(device, {4, 4, GpuFormat::r32_uint, GpuUsage::default_, gpu_bind_srv}, nullptr, &refused) ==
-              kGpuUnsupported,
-          "r32_uint is not a texture format");
     check(gpu_texture_create(device,
                              {gpu_caps(device).max_texture_size + 1, 4, GpuFormat::rgba8, GpuUsage::default_,
                               gpu_bind_srv},

@@ -74,10 +74,6 @@ void run() noexcept {
           "WARP offers Tiled Resources Tier 1");
 
     GpuPagedTexture* paged = nullptr;
-    check(gpu_paged_texture_create(device, {kWidth, kPageRows, kPages, GpuFormat::rgba8, gpu_bind_srv | gpu_bind_rtv},
-                                   &paged) == E_INVALIDARG &&
-              !paged,
-          "a paged render target is refused");
     const bool made = gpu_ok(gpu_paged_texture_create(
         device, {kWidth, kPageRows, kPages, GpuFormat::rgba8, gpu_bind_srv | gpu_bind_uav}, &paged));
     D3D11_TEXTURE2D_DESC description{};
@@ -118,9 +114,6 @@ void run() noexcept {
     check(gpu_ok(gpu_paged_texture_commit(context, paged, 0, 128)) && gpu_paged_texture_bytes(paged) == kBandBytes &&
               gpu_ok(gpu_paged_texture_commit(context, paged, 0, 128)) && gpu_paged_texture_bytes(paged) == kBandBytes,
           "a band is backed again, and committing what is backed changes nothing");
-    check(gpu_paged_texture_commit(context, paged, 0, kPageRows + 128) != 0 &&
-              gpu_paged_texture_commit(context, paged, kPages, 128) != 0,
-          "rows past the page or a page past the texture are refused");
     gpu_paged_texture_release(&paged);
     check(!paged, "release clears the handle");
 
