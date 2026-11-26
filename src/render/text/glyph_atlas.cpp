@@ -41,12 +41,6 @@ u32 commit_units(const GlyphAtlasAllocator& atlas, u32 rows) noexcept {
 // Backs (or returns) memory so that exactly the rows [0, used) of the page are covered.
 void commit_to(GlyphAtlasAllocator* atlas, GlyphAtlasPage* page) noexcept {
     const u32 units = commit_units(*atlas, page->used);
-    const u32 current = commit_units(*atlas, page->committed);
-    if (units > current) {
-        atlas->commits += units - current;
-    } else {
-        atlas->decommits += current - units;
-    }
     page->committed = static_cast<u16>(
         atlas->whole_pages ? (units ? atlas->page_rows : 0u)
                            : minimum<u32>(units * atlas->commit_rows, atlas->page_rows));
@@ -98,9 +92,7 @@ void evict_entry(GlyphAtlasAllocator* atlas, u32 slot) noexcept {
     }
     entry.occupied = false;
     entry.visibility_epoch = 0;
-    if (--row.occupied_entries == 0) {
-        ++atlas->evicted_rows;
-    }
+    --row.occupied_entries;
     --atlas->entry_count;
     ++atlas->evicted_entries;
     atlas->free_cursor = minimum(atlas->free_cursor, slot);
@@ -544,9 +536,6 @@ void glyph_atlas_clear_pins(GlyphAtlasAllocator* atlas) noexcept {
             atlas->rows[index].pinned_entries = 0;
         }
         atlas->visibility_epoch = 1;
-        if (atlas->visibility_rebases != 0xFFFFu) {
-            ++atlas->visibility_rebases;
-        }
     }
 }
 
@@ -733,7 +722,6 @@ inline void index_rebuild(GlyphAtlasIndex* index, const GlyphAtlasAllocator& atl
         index->buckets[bucket] = 0;
     }
     index->used = 0;
-    ++index->rebuilds;
     for (u32 slot = 0, live = atlas.entry_count; slot < atlas.entry_capacity && live; ++slot) {
         if (atlas.entries[slot].occupied) {
             index_place(index, atlas.entries[slot].key, slot);
@@ -771,7 +759,7 @@ bool glyph_atlas_index_initialize(GlyphAtlasIndex* index, Slice<u16> buckets) no
         (buckets.count & (buckets.count - 1)) != 0) {
         return false;
     }
-    *index = GlyphAtlasIndex{buckets.data, static_cast<u16>(buckets.count - 1), 0, 0};
+    *index = GlyphAtlasIndex{buckets.data, static_cast<u16>(buckets.count - 1), 0};
     for (u32 bucket = 0; bucket < buckets.count; ++bucket) {
         buckets[bucket] = 0;
     }

@@ -236,10 +236,10 @@ void test_profile_sequence(void (*check)(bool, const char*) noexcept) noexcept {
     u64 now = 0;
     advance(&session.atlas, &now, 20'000);
     const u64 deadline = media_atlas_trim_deadline(session.atlas);
-    const u32 decommits = allocations.decommits;
+    const u32 committed = glyph_atlas_committed_rows(allocations);
     const u32 evicted = deadline && deadline <= now ? media_atlas_trim(&session.atlas) : 0;
     const u32 expected = committed_rows_of(allocations, 66) + committed_rows_of(allocations, 3 * 86);
-    check(evicted != 0 && allocations.decommits > decommits && glyph_atlas_committed_rows(allocations) == expected &&
+    check(evicted != 0 && committed > expected && glyph_atlas_committed_rows(allocations) == expected &&
               untouched(session.atlas, list, kMembers) && media_atlas_trim_deadline(session.atlas) == 0,
           "atlas_idle_trim_returns_every_row_but_the_visible_set");
 }
@@ -254,21 +254,21 @@ void test_commit_accounting(void (*check)(bool, const char*) noexcept) noexcept 
               glyph_atlas_configure_paging(&atlas, {512, 2, false, 128, 0, 0, false, {}});
     const auto first = glyph_atlas_allocate_unique(&atlas, 1, 64, 100);
     const auto second = glyph_atlas_allocate_unique(&atlas, 2, 64, 100);
-    const u32 commits_after_one_shelf = atlas.commits;
+    const u32 rows_after_one_shelf = glyph_atlas_committed_rows(atlas);
     const auto tall = glyph_atlas_allocate_unique(&atlas, 3, 64, 200);
-    ok = ok && first.ok() && second.ok() && tall.ok() && commits_after_one_shelf == 1 && second.y == first.y &&
-         tall.y == 100 && atlas.commits == 3 && glyph_atlas_committed_rows(atlas) == 384;
+    ok = ok && first.ok() && second.ok() && tall.ok() && rows_after_one_shelf == 128 && second.y == first.y &&
+         tall.y == 100 && glyph_atlas_committed_rows(atlas) == 384;
     glyph_atlas_clear_pins(&atlas);
     glyph_atlas_pin(&atlas, first.handle);
     glyph_atlas_pin(&atlas, second.handle);
     const bool released = glyph_atlas_release(&atlas, tall.handle);
     const u32 kept = glyph_atlas_committed_rows(atlas);
     glyph_atlas_trim(&atlas);
-    const bool returned = kept == 384 && atlas.decommits == 2 && glyph_atlas_committed_rows(atlas) == 128 &&
+    const bool returned = kept == 384 && glyph_atlas_committed_rows(atlas) == 128 &&
                           glyph_atlas_validate(atlas, first.handle) && glyph_atlas_validate(atlas, second.handle);
     glyph_atlas_clear_pins(&atlas);
     glyph_atlas_trim(&atlas);
-    check(ok && released && returned && atlas.decommits == 3 && glyph_atlas_committed_rows(atlas) == 0 &&
+    check(ok && released && returned && glyph_atlas_committed_rows(atlas) == 0 &&
               atlas.pages[0].used == 0 && atlas.row_count == 0,
           "atlas_commits_bands_and_returns_them_when_pages_empty");
 
@@ -277,13 +277,14 @@ void test_commit_accounting(void (*check)(bool, const char*) noexcept) noexcept 
     ok = glyph_atlas_initialize(&pages, 256, 256, 0, {entries, 16}, {rows, 16}) &&
          glyph_atlas_configure_paging(&pages, {256, 2, true, 0, 0, 0, false, {}});
     const auto top = glyph_atlas_allocate_unique(&pages, 1, 256, 200);
-    const u32 one_page = pages.commits;
+    const u32 one_page = glyph_atlas_committed_rows(pages);
     const auto next = glyph_atlas_allocate_unique(&pages, 2, 256, 200);
+    const u32 two_pages = glyph_atlas_committed_rows(pages);
     glyph_atlas_clear_pins(&pages);
     glyph_atlas_pin(&pages, top.handle);
     glyph_atlas_trim(&pages);
-    check(ok && top.ok() && next.ok() && one_page == 1 && next.y == 256 && pages.commits == 2 &&
-              pages.decommits == 1 && glyph_atlas_committed_rows(pages) == 256,
+    check(ok && top.ok() && next.ok() && one_page == 256 && next.y == 256 && two_pages == 512 &&
+              glyph_atlas_committed_rows(pages) == 256,
           "atlas_whole_pages_commit_and_decommit_a_page_at_a_time");
 
     // Glyph mode (allocations count recent use as visible): with every page full of recently used glyphs the

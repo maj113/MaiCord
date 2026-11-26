@@ -3258,8 +3258,7 @@ void test_glyph_atlas_allocator() noexcept {
     expect(glyph_atlas_find_indexed(&lru, &lru_keys, 2).ok(), "glyph_atlas_lru_touch");
     const GlyphAtlasAllocation replacement = glyph_atlas_allocate_unique_indexed(&lru, &lru_keys, 3, 16, 8);
     expect(replacement.ok() && replacement.evicted_entries == 1 &&
-               !glyph_atlas_validate(lru, old_row.handle) && glyph_atlas_validate(lru, live_row.handle) &&
-               lru.evicted_rows == 1,
+               !glyph_atlas_validate(lru, old_row.handle) && glyph_atlas_validate(lru, live_row.handle),
            "glyph_atlas_row_lru_eviction");
 
     // Two shelves holding nothing visible become one for a taller glyph; no full reset.
@@ -3322,7 +3321,7 @@ void test_glyph_atlas_allocator() noexcept {
     const bool duplicate_pin = glyph_atlas_pin(&epoch_atlas, epoch_first);
     expect(epoch_ok && epoch_atlas.entry_count == 8 && epoch_atlas.visibility_epoch == 1 &&
                stale_pin_cleared && repinned_after_wrap && duplicate_pin && pinned_count == 1 &&
-               epoch_atlas.visibility_rebases == 1 && epoch_rows[pinned_row].pinned_entries == 1,
+               epoch_rows[pinned_row].pinned_entries == 1,
            "glyph_atlas_visibility_epoch_wrap_is_bounded_and_alias_safe");
 
     const GlyphAtlasHandle before_reset = reset_allocation.handle;
@@ -3362,7 +3361,7 @@ void test_glyph_atlas_allocator() noexcept {
                    fast.ok() == (slow != 64) && (!fast.ok() || fast.handle.slot == slow);
     }
     const GlyphAtlasAllocation cached_indexed = glyph_atlas_find_indexed(&indexed, &index, 1'064 * 0x10001ull);
-    index_ok = index_ok && index.rebuilds != 0 && indexed.evicted_entries != 0 && cached_indexed.ok() &&
+    index_ok = index_ok && indexed.evicted_entries != 0 && cached_indexed.ok() &&
                cached_indexed.cached && cached_indexed.width == 4 && cached_indexed.height == 4;
     glyph_atlas_reset(&indexed);
     index_ok = index_ok && !glyph_atlas_find_indexed(&indexed, &index, 1'064 * 0x10001ull).ok() &&

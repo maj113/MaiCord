@@ -82,13 +82,9 @@ struct GlyphAtlasAllocator {
     u32 entry_count;
     u32 row_count;
     u32 evicted_entries;
-    u32 evicted_rows;
     u32 full_resets;
     u32 free_cursor;
-    u32 commits;   // commit units (or pages) backed
-    u32 decommits; // commit units (or pages) returned
     u16 visibility_epoch;
-    u16 visibility_rebases;
     u16 width;
     u16 height; // page_rows * page_count
     u16 padding;
@@ -108,7 +104,7 @@ struct GlyphAtlasAllocator {
     u64 now_ms;
     u64 last_activity_ms; // last new allocation
     bool trim_pending;
-    u8 reserved[7];
+    u8 reserved[15];
     GlyphAtlasPage pages[kGlyphAtlasMaximumPages];
 };
 inline constexpr u32 kGlyphAtlasClockTimeShift = 20;
@@ -200,7 +196,6 @@ struct GlyphAtlasIndex {
     u16* buckets;
     u16 mask;
     u16 used;
-    u32 rebuilds;
 };
 static_assert(sizeof(GlyphAtlasIndex) == 16);
 
