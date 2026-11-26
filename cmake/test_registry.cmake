@@ -3363,7 +3363,7 @@ maicord_ui_probe_test(maicord_idle_glyph_trim_warp_probe IDLE_GLYPH_TRIM_PROBE B
 # COLR compute bindings: layered, narrow and wide kernels over hand-built
 # programs, upload growth, owner changes and failed-submission unbinding.
 maicord_ui_probe_test(maicord_colr_binding_probe COLR_BINDING_PROBE TIMEOUT 15 LABELS gpu)
-# Live-resize stress in a shown window: 64 WM_SIZE steps down and back, each
+# Live-resize stress in a shown window: 16 WM_SIZE steps down and back, each
 # painted once as a clipped update with no swap-chain reallocation.
 maicord_ui_probe_test(maicord_resize_stress_probe UI_PROBE_RESIZE_STRESS TIMEOUT 15 LABELS gpu display)
 # The bundled regional flags through popup emoji cells at three DPIs and two atlas shapes.

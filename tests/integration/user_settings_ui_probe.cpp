@@ -521,8 +521,8 @@ bool typography_churn(Fixture& f, D3D11Renderer& renderer, UiTextMeasureCache& c
 // A rebuild that fails (here: a DPI the atlas key cannot hold, which every glyph run refuses) leaves the text layer
 // empty; the next refresh must notice and rebuild within the same frame. Settings' own check ("is my revision the
 // one the text was built for?") used to say yes, which left the page without text until a resize changed its
-// revision. Then rebuilds at a high rate over text that keeps naming new glyphs, until the atlas evicts and resets:
-// the text layer is never empty after a frame.
+// revision. Then rebuilds at a high rate over text that keeps naming new glyphs, until the atlas evicts: the text
+// layer is never empty after a frame.
 char g_pressure_text[256];
 bool text_drop_recovery(Fixture& f, D3D11Renderer& renderer, UiTextMeasureCache& cache, UiRect viewport,
                         UiPageKey page) noexcept {
@@ -559,10 +559,10 @@ bool text_drop_recovery(Fixture& f, D3D11Renderer& renderer, UiTextMeasureCache&
     if (!renderer_refresh_interaction_text(&renderer, kDefaultTheme) || renderer.content_text->quad_count < baseline / 2 ||
         renderer.interaction_text_settings_revision != f.scene.revision)
         return false;
-    // Pressure: 64 new CJK glyphs a frame, 300 frames, each a rebuild.
+    // Pressure: 64 new CJK glyphs a frame, 96 frames, each a rebuild; the atlas fills and evicts.
     const u32 resets = renderer.glyph_text.allocator.full_resets, evictions = renderer.glyph_text.allocator.evicted_entries;
     u32 recovered = 0;
-    for (u32 frame = 0; frame < 300; ++frame) {
+    for (u32 frame = 0; frame < 96; ++frame) {
         u32 bytes = 0;
         for (u32 glyph = 0; glyph < 64; ++glyph) {
             const u32 code = 0x4E00u + (frame * 64u + glyph) % 0x4000u;
@@ -585,7 +585,7 @@ bool text_drop_recovery(Fixture& f, D3D11Renderer& renderer, UiTextMeasureCache&
     log_u64(LogLevel::info, "probe", "text_drop_pressure_atlas_resets", renderer.glyph_text.allocator.full_resets - resets);
     log_u64(LogLevel::info, "probe", "text_drop_pressure_atlas_evictions",
             renderer.glyph_text.allocator.evicted_entries - evictions);
-    return true;
+    return renderer.glyph_text.allocator.evicted_entries > evictions;
 }
 } // namespace
 

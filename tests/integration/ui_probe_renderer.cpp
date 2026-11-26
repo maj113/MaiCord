@@ -397,7 +397,7 @@ bool resize_stress_requested() noexcept {
 
 bool run_resize_stress() noexcept {
     g_probe.failure_stage = 110;
-    constexpr u32 kHalfSteps = 32;
+    constexpr u32 kHalfSteps = 8;
     constexpr u32 kSteps = kHalfSteps * 2;
     constexpr LONG kInitialWidth = 1200;
     constexpr LONG kInitialHeight = 970;

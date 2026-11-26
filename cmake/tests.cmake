@@ -168,7 +168,7 @@ endforeach()
 # durations measured under the full 16-job suite. The GPU-locked probe chains
 # (COST 60) start immediately and overlap the CPU-bound tests ranked below them
 # (COST 59.xx). These independent window/readback probes also need an early
-# start: resize paints 64 native WM_SIZE steps; surface motion reads back
+# start: resize paints 16 native WM_SIZE steps; surface motion reads back
 # multiple alpha frames. Neither belongs to the serialized native_gpu chains.
 if(MAICORD_LINUX)
     return()
