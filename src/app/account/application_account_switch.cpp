@@ -12,6 +12,7 @@
 #include "maicord/app/account/account_inventory.hpp"
 #include "maicord/app/account/account_logout_stop.hpp"
 #include "maicord/app/account/account_switch.hpp"
+#include "maicord/app/net/signed_out_session.hpp"
 #include "maicord/model/chat/asset_hash.hpp"
 #include "maicord/ui/account/login_view.hpp"
 #include "maicord/core/log.hpp"
@@ -148,6 +149,7 @@ void clear_login_hints() noexcept {
     auto& scene = g_app.login_scene;
     scene.add_account = scene.account_return = scene.switching_accounts = false;
     g_switch.add_mode = false;
+    signed_out_set_add_account(false);
     g_switch.return_known = false;
 }
 
@@ -670,8 +672,12 @@ bool account_switch_attach() noexcept {
 }
 
 bool account_switch_open_login() noexcept {
-    if (!show_login())
+    // Set before the sign-in starts, so that its first request already comes from the add-account page.
+    signed_out_set_add_account(true);
+    if (!show_login()) {
+        signed_out_set_add_account(false);
         return false;
+    }
     g_switch.add_mode = true;
     g_app.login_scene.switching_accounts = false;
     g_app.login_scene.account_return = false;
@@ -691,6 +697,7 @@ void account_switch_commit(u32 slot) noexcept {
     save_inventory();
     g_switch.add_mode = false;
     g_app.login_scene.add_account = false;
+    signed_out_set_add_account(false);
 }
 
 } // namespace maicord

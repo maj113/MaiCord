@@ -128,12 +128,15 @@ bool user_auth_browser_handoff_request_valid(Utf8View body, Slice<u32> structura
 // Capacity and every field are validated before the destination is touched.
 // user_headers carries the client properties, locale, the experiments
 // fingerprint and the installation ID; cookie is the signed-out jar's Cookie value. The experiments
-// request names the page it comes from in X-Context-Properties.
+// request names the page it comes from in X-Context-Properties. With add_account
+// (the signed-in app's add-account page) the Referer is the app's, and the
+// password login and the phone verification of a password reset carry an empty
+// authorization header, as the desktop client's do.
 UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u64 content_length,
                                                  const UserAuthCaptchaHeaders& captcha,
                                                  Slice<u8> output,
                                                  const RestUserRequestHeaders* user_headers = nullptr,
-                                                 ConstSlice<u8> cookie = {}) noexcept;
+                                                 ConstSlice<u8> cookie = {}, bool add_account = false) noexcept;
 // The `fingerprint` and `installation` of an experiments response (or of
 // READY's apex_experiments object), each copied into its output
 // (kRestUserFingerprintMaximumBytes, kRestUserInstallationMaximumBytes); each

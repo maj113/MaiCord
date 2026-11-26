@@ -52,6 +52,11 @@ u32 run() noexcept {
               bytes_equal(installation, installed.data, installed.bytes) && !installation_id_copy({installation, 8}),
           "installation: the first ID Discord gives is kept for good; a later one is ignored");
     signed_out_signed_in(42);
+    // The add-account page belongs to the signed-in app: it loads no login page, so it mints no fingerprint.
+    signed_out_set_add_account(true);
+    const bool add_account_page = signed_out_add_account() && !signed_out_claim_page_load();
+    signed_out_set_add_account(false);
+    check(add_account_page && !signed_out_add_account(), "signed out: the add-account page loads no login page");
     check(!signed_out_fingerprint({fingerprint, sizeof(fingerprint)}) && signed_out_claim_page_load() &&
               installation_id_copy({installation, sizeof(installation)}) == installed.bytes,
           "signed out: sign-in drops the fingerprint and the next login page loads afresh; the installation ID stays");

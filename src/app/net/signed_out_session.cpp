@@ -18,6 +18,8 @@ struct SignedOutSession {
     u32 fingerprint_bytes;
     // The login page's own requests went out (or were attempted) since the last sign-in.
     bool page_loaded;
+    // The add-account sign-in shows.
+    bool add_account;
     char fingerprint[kRestUserFingerprintMaximumBytes];
 };
 
@@ -70,10 +72,24 @@ bool signed_out_set_fingerprint(Utf8View fingerprint) noexcept {
 
 bool signed_out_claim_page_load() noexcept {
     AcquireSRWLockExclusive(g_signed_out.lock.native());
-    const bool first = !g_signed_out.page_loaded;
-    g_signed_out.page_loaded = true;
+    const bool first = !g_signed_out.page_loaded && !g_signed_out.add_account;
+    if (first)
+        g_signed_out.page_loaded = true;
     ReleaseSRWLockExclusive(g_signed_out.lock.native());
     return first;
+}
+
+void signed_out_set_add_account(bool add_account) noexcept {
+    AcquireSRWLockExclusive(g_signed_out.lock.native());
+    g_signed_out.add_account = add_account;
+    ReleaseSRWLockExclusive(g_signed_out.lock.native());
+}
+
+bool signed_out_add_account() noexcept {
+    AcquireSRWLockShared(g_signed_out.lock.native());
+    const bool add_account = g_signed_out.add_account;
+    ReleaseSRWLockShared(g_signed_out.lock.native());
+    return add_account;
 }
 
 void signed_out_signed_in(u64 profile_id) noexcept {

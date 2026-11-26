@@ -560,7 +560,7 @@ UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u6
                                                  const UserAuthCaptchaHeaders& captcha,
                                                  Slice<u8> output,
                                                  const RestUserRequestHeaders* user_headers,
-                                                 ConstSlice<u8> cookie) noexcept {
+                                                 ConstSlice<u8> cookie, bool add_account) noexcept {
     const Utf8View target = user_auth_target(operation);
     const bool get = user_auth_operation_is_get(operation);
     u32 captcha_bytes = 0;
@@ -591,7 +591,10 @@ UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u6
                         false,
                         cookie,
                         0,
-                        experiments},
+                        experiments,
+                        add_account && (operation == UserAuthOperation::password ||
+                                        operation == UserAuthOperation::phone_verify),
+                        add_account},
         Slice<u8>{output.data, output.count - captcha_bytes});
     if (!base.ok())
         return UserAuthWriteResult{0, base.error == RestRequestError::output_capacity

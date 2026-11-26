@@ -286,8 +286,8 @@ RestClientSubmitResult rest_client_submit_user_auth(
     }
 
     // The login page's state goes on every signed-out request: the
-    // experiments fingerprint, the installation ID and the cookies Discord set
-    // on earlier answers.
+    // experiments fingerprint, the installation ID, the cookies Discord set
+    // on earlier answers, and whether the page is the add-account one.
     char fingerprint[kRestUserFingerprintMaximumBytes];
     const u32 fingerprint_bytes = signed_out_fingerprint({fingerprint, sizeof(fingerprint)});
     char installation[kRestUserInstallationMaximumBytes];
@@ -309,7 +309,7 @@ RestClientSubmitResult rest_client_submit_user_auth(
         UserAuthCaptchaHeaders{locked_utf8(request.captcha_key), locked_utf8(request.captcha_rqtoken),
                                locked_utf8(request.captcha_session_id)},
         Slice<u8>{runtime->request_head, runtime->request_head_capacity}, &user_headers,
-        {runtime->cookie_header, cookie_bytes});
+        {runtime->cookie_header, cookie_bytes}, signed_out_add_account());
     secure_clear_bytes(runtime->cookie_header, cookie_bytes);
     if (!head.ok() || !copy_bytes(runtime->request_body, runtime->request_body_capacity, body.data,
                                   body.count)) {

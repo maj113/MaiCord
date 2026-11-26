@@ -511,9 +511,13 @@ u32 emit_request_head(Writer& writer, const RestRequestHead& request, const Extr
         writer.put("sec-ch-ua: ", Utf8View{kClientBrandList.text, kClientBrandList.bytes},
                    "\r\nsec-ch-ua-mobile: ?0\r\nsec-ch-ua-platform: ", kClientSecChUaPlatform, "\r\n");
     // The desktop client sets the request's own headers before its request
-    // preparation adds the page's: the caller's (the experiments fetch's
-    // identity, a CAPTCHA answer, an MFA token, an original MD5), then the
-    // audit-log reason, the context properties and the failed tries.
+    // preparation adds the page's: the caller's (the add-account login's empty
+    // authorization, the experiments fetch's identity, a CAPTCHA answer, an MFA
+    // token, an original MD5), then the audit-log reason, the context
+    // properties and the failed tries. A CAPTCHA retry merges its answer after
+    // the empty authorization.
+    if (request.send_empty_authorization)
+        writer.put("authorization: \r\n");
     const u32 caller_headers_at = static_cast<u32>(writer.at);
     const bool caller_identity = page && request.caller_sets_identity;
     if (caller_identity)
@@ -559,7 +563,7 @@ u32 emit_request_head(Writer& writer, const RestRequestHead& request, const Extr
         if (request.method != RestMethod::get && request.method != RestMethod::head)
             writer.put("Origin: https://discord.com\r\n");
         writer.put("Sec-Fetch-Site: same-origin\r\nSec-Fetch-Mode: cors\r\nSec-Fetch-Dest: empty\r\n");
-        if (request.authorization == RestAuthorization::normal_user)
+        if (request.authorization == RestAuthorization::normal_user || request.app_page)
             writer.put("Referer: https://discord.com/channels/@me\r\n");
         else
             writer.put("Referer: https://discord.com/login\r\n");
@@ -591,6 +595,7 @@ RestRequestWriteResult write_rest_request_head(const RestRequestHead& request,
         (!request.json_body && request.content_length != 0) ||
         !rest_audit_reason_valid(request.audit_reason) ||
         (request.send_empty_audit_reason && request.method == RestMethod::get) ||
+        (request.send_empty_authorization && request.authorization != RestAuthorization::none) ||
         !lines.valid ||
         (request.cookie.count && !request.user_headers) || request.cookie.count > kCookieHeaderMaximumBytes ||
         !http_field_value_valid(request.cookie))

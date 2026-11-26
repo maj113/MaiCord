@@ -23,8 +23,16 @@ u32 signed_out_fingerprint(Slice<char> output) noexcept;
 bool signed_out_set_fingerprint(Utf8View fingerprint) noexcept;
 // The login page's own requests (experiments, location metadata) go out once
 // per signed-out period: true for the first caller after start or a sign-in,
-// whatever their outcome, so a refreshing QR code never repeats them.
+// whatever their outcome, so a refreshing QR code never repeats them. Never
+// on the add-account page.
 bool signed_out_claim_page_load() noexcept;
+
+// The add-account page: the desktop client adds an account from its signed-in
+// app, which loads no login page (no experiments fingerprint), sends that
+// app's Referer, and gives its password login an empty authorization header.
+// Set while the add-account sign-in shows.
+void signed_out_set_add_account(bool add_account) noexcept;
+bool signed_out_add_account() noexcept;
 
 // The account profile_id signed in: the fingerprint is dropped and the
 // cookies are kept for that account's start.

@@ -90,6 +90,13 @@ struct RestRequestHead {
     // The experiments fetch sets X-Super-Properties, X-Fingerprint and
     // X-Installation-ID itself, so they come first, before its context.
     bool caller_sets_identity = false;
+    // The desktop client's add-account login sets "authorization" to "" as its
+    // own first header, so that the signed-in account's token does not go out:
+    // an empty authorization header. Only with RestAuthorization::none.
+    bool send_empty_authorization = false;
+    // A signed-out request from the signed-in app's page (the add-account
+    // login): its Referer is the app's, as on a normal-user request.
+    bool app_page = false;
 };
 
 // RFC 2046 boundary restricted to [A-Za-z0-9_-], 1..70 bytes.
@@ -107,7 +114,8 @@ enum class RestRequestError : u8 {
 struct RestRequestWriteResult {
     u32 bytes;
     RestRequestError error;
-    // Where the request's own headers begin: a CAPTCHA answer goes here.
+    // Where a CAPTCHA answer goes: the start of the request's own headers,
+    // after an empty authorization header.
     u32 caller_headers_at;
 
     constexpr bool ok() const noexcept {

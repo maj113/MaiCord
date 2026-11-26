@@ -2049,6 +2049,36 @@ void test_user_auth_protocol() noexcept {
                !user_auth_write_request_head(UserAuthOperation::password, 0, {}, {output, sizeof(output)},
                     &metadata).ok(),
            "user_auth_login_carries_fingerprint_captcha_headers_and_cookies");
+    // The desktop client's add-account login (isMultiAccount) sets "authorization" to "" as its first own header,
+    // before a CAPTCHA retry's answer, and comes from the signed-in app's page. Its MFA and other requests carry
+    // the app's Referer only.
+    const auto added_login = user_auth_write_request_head(UserAuthOperation::password, 32,
+        UserAuthCaptchaHeaders{utf8_literal("solution"), {}, {}}, {output, sizeof(output)}, &metadata, cookie, true);
+    const ConstSlice<u8> added_bytes{output, added_login.bytes};
+    const bool added_password =
+        added_login.ok() &&
+        header_count(added_bytes, byte_literal("\r\nsec-ch-ua-platform: \"Windows\"\r\nauthorization: \r\n"
+                                               "X-Captcha-Key: solution\r\nX-Super-Properties: e30=\r\n")) == 1 &&
+        header_count(added_bytes, byte_literal("uthorization")) == 1 &&
+        header_count(added_bytes, byte_literal("\r\nReferer: https://discord.com/channels/@me\r\n")) == 1;
+    const auto added_phone = user_auth_write_request_head(UserAuthOperation::phone_verify, 32, {},
+        {output, sizeof(output)}, &metadata, cookie, true);
+    const bool added_phone_verify =
+        added_phone.ok() && header_count({output, added_phone.bytes},
+                                         byte_literal("\r\nsec-ch-ua-platform: \"Windows\"\r\nauthorization: \r\n"
+                                                      "X-Super-Properties: e30=\r\n")) == 1;
+    const auto added_mfa = user_auth_write_request_head(UserAuthOperation::mfa_totp, 32, {},
+        {output, sizeof(output)}, &metadata, cookie, true);
+    const bool added_mfa_head =
+        added_mfa.ok() && header_count({output, added_mfa.bytes}, byte_literal("uthorization")) == 0 &&
+        header_count({output, added_mfa.bytes}, byte_literal("\r\nReferer: https://discord.com/channels/@me\r\n")) == 1;
+    const auto signed_out_login = user_auth_write_request_head(UserAuthOperation::password, 32, {},
+        {output, sizeof(output)}, &metadata, cookie);
+    expect(added_password && added_phone_verify && added_mfa_head && signed_out_login.ok() &&
+               header_count({output, signed_out_login.bytes}, byte_literal("uthorization")) == 0 &&
+               header_count({output, signed_out_login.bytes},
+                            byte_literal("\r\nReferer: https://discord.com/login\r\n")) == 1,
+           "user_auth_add_account_login_sends_empty_authorization_from_the_app_page");
     char fingerprint[kRestUserFingerprintMaximumBytes]{};
     char installation[kRestUserInstallationMaximumBytes]{};
     u32 fingerprint_scratch[64]{};
