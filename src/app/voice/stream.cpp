@@ -106,7 +106,7 @@ void close_card(bool keep_hover = false) noexcept {
     stream.leave_ms = 0;
     stream.card_pressed = false;
     if (stream.card.active) {
-        ui_stream_card_close(&stream.card);
+        ui_hover_card_close(&stream.card);
         application_repaint();
     }
     if (g_app.renderer.stream_card_scene == &stream.card)
@@ -182,7 +182,7 @@ bool menu_open() noexcept {
 void release_press() noexcept {
     stream.card_pressed = false;
     reset_value(&stream.press_key);
-    ui_stream_card_set_pressed(&stream.card, false);
+    ui_hover_card_set_pressed(&stream.card, false);
     if (stream.captured) {
         stream.captured = false;
         application_release_capture();
@@ -421,7 +421,7 @@ bool application_stream_window_event(const WindowEvent& event) noexcept {
             return false;
     } else
         point = {client_dip_x(event), client_dip_y(event)};
-    const bool over_card = ui_stream_card_contains(stream.card, point.x, point.y);
+    const bool over_card = ui_hover_card_contains(stream.card, point.x, point.y);
     GatewayStreamKey key{};
     UiRect row{}, badge{};
     const bool live = !over_card && live_at(point.x, point.y, &key, &row, &badge);
@@ -469,7 +469,7 @@ bool application_stream_window_event(const WindowEvent& event) noexcept {
         if (over_card) {
             if (ui_stream_card_hit(stream.card, point.x, point.y) == UiStreamCardControl::watch) {
                 stream.card_pressed = true;
-                ui_stream_card_set_pressed(&stream.card, true);
+                ui_hover_card_set_pressed(&stream.card, true);
                 window_capture_pointer(g_app.window);
                 stream.captured = true;
                 application_repaint();

@@ -1246,10 +1246,10 @@ void names_card_cases() noexcept {
           "names popout: a server picture is drawn where it has one; a server without is a disc with its initial");
     const UiRect low{30, 560, 54, 584};
     check(ui_names_card_show(&card, 123, content, low, viewport, 0, true, &ui.text_measure_cache) &&
-              card.panel.bottom <= low.top && ui_names_card_contains(card, card.panel.left + 20, card.panel.top + 20),
+              card.panel.bottom <= low.top && ui_hover_card_contains(card, card.panel.left + 20, card.panel.top + 20),
           "names popout: opens above the avatar when the window ends below it");
-    ui_names_card_close(&card);
-    check(!card.active && !ui_names_card_contains(card, 40, 40), "names popout: closing hides it");
+    ui_hover_card_close(&card);
+    check(!card.active && !ui_hover_card_contains(card, 40, 40), "names popout: closing hides it");
 }
 
 void run() noexcept {

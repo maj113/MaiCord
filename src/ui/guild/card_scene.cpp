@@ -346,7 +346,7 @@ bool ui_guild_card_show(UiGuildCardScene* s, u64 identity, const UiGuildCardCont
     if (!identity || !ui_rect_valid(viewport) || !ui_rect_has_area(viewport) ||
         !ui_hover_card_initialize(*s, utf8_literal("Server profile"))) {
         if (s->active)
-            ui_guild_card_close(s);
+            ui_hover_card_close(s);
         return false;
     }
     const bool fresh = !s->active || s->identity != identity;
@@ -404,7 +404,7 @@ bool ui_guild_card_show(UiGuildCardScene* s, u64 identity, const UiGuildCardCont
     s->progress = s->pinned ? 1.f : s->entrance.value;
     place_panel(*s);
     if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok()) {
-        ui_guild_card_close(s);
+        ui_hover_card_close(s);
         return false;
     }
     u64 hash = hash64_mix(kHash64Seed, identity);
@@ -436,10 +436,6 @@ bool ui_guild_card_show(UiGuildCardScene* s, u64 identity, const UiGuildCardCont
     return true;
 }
 
-void ui_guild_card_close(UiGuildCardScene* s) noexcept {
-    ui_hover_card_close(s);
-}
-
 bool ui_guild_card_tick(UiGuildCardScene* s, u64 now_ms, bool reduced_motion) noexcept {
     if (!ui_hover_card_advance(s, kEntrance, now_ms, reduced_motion))
         return false;
@@ -450,10 +446,6 @@ bool ui_guild_card_tick(UiGuildCardScene* s, u64 now_ms, bool reduced_motion) no
 
 u64 ui_guild_card_next_wake(const UiGuildCardScene& s, bool reduced_motion) noexcept {
     return ui_hover_card_next_wake(s, kEntrance, reduced_motion);
-}
-
-bool ui_guild_card_contains(const UiGuildCardScene& s, float x, float y) noexcept {
-    return ui_hover_card_contains(s, x, y);
 }
 
 UiGuildCardControl ui_guild_card_hit(const UiGuildCardScene& s, float x, float y) noexcept {
@@ -528,10 +520,6 @@ UiGuildCardBadge ui_guild_card_badge(const UiGuildCardServer& server) noexcept {
 
 bool ui_guild_card_set_hover(UiGuildCardScene* s, float x, float y) noexcept {
     return ui_hover_card_set_hovered(s, ui_guild_card_hit(*s, x, y) == UiGuildCardControl::action);
-}
-
-bool ui_guild_card_set_pressed(UiGuildCardScene* s, bool pressed) noexcept {
-    return ui_hover_card_set_pressed(s, pressed);
 }
 
 bool ui_guild_card_spinner_visible(const UiGuildCardScene& s) noexcept {

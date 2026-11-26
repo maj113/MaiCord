@@ -330,7 +330,7 @@ void application_guild_card_close() noexcept {
         return;
     g_card->phase = Phase::closed;
     g_card->pressed = false;
-    ui_guild_card_close(&g_card->scene);
+    ui_hover_card_close(&g_card->scene);
     if (g_app.renderer.guild_card_scene == &g_card->scene)
         g_app.renderer.guild_card_scene = nullptr;
     application_request_frame();
@@ -411,7 +411,7 @@ bool application_guild_card_window_event(const WindowEvent& event) noexcept {
     UiPoint point{};
     if (!client_event_dip(event, &point))
         return false;
-    const bool over = ui_guild_card_contains(c.scene, point.x, point.y);
+    const bool over = ui_hover_card_contains(c.scene, point.x, point.y);
     const auto hit = ui_guild_card_hit(c.scene, point.x, point.y);
     if (move) {
         if (ui_guild_card_set_hover(&c.scene, point.x, point.y))
@@ -431,14 +431,14 @@ bool application_guild_card_window_event(const WindowEvent& event) noexcept {
             return true;
         }
         c.pressed = hit != UiGuildCardControl::none;
-        if (ui_guild_card_set_pressed(&c.scene, hit == UiGuildCardControl::action))
+        if (ui_hover_card_set_pressed(&c.scene, hit == UiGuildCardControl::action))
             application_request_frame();
         return true;
     }
     if (release) {
         const bool pressed = c.pressed;
         c.pressed = false;
-        if (ui_guild_card_set_pressed(&c.scene, false))
+        if (ui_hover_card_set_pressed(&c.scene, false))
             application_request_frame();
         if (!over)
             return pressed;

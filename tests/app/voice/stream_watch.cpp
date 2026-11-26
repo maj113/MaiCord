@@ -308,7 +308,7 @@ void card(Check check) noexcept {
           "stream card: the entrance settles on the card's place");
     const auto button = middle(scene.button);
     check(ui_stream_card_hit(scene, button.x, button.y) == UiStreamCardControl::watch &&
-              ui_stream_card_contains(scene, button.x, button.y) &&
+              ui_hover_card_contains(scene, button.x, button.y) &&
               ui_stream_card_set_hover(&scene, button.x, button.y) && scene.hovered,
           "stream card: Watch stream is the card's action");
     UiStreamCardMedia media{};
@@ -324,8 +324,8 @@ void card(Check check) noexcept {
     check(ui_stream_card_show(&scene, 6, content, edge, viewport, now, true) && scene.settled.right <= edge.left &&
               scene.settled.bottom <= viewport.bottom && scene.progress >= 1,
           "stream card: near the window edge it opens on the other side, inside the window");
-    ui_stream_card_close(&scene);
-    check(!scene.active && !ui_stream_card_contains(scene, button.x, button.y), "stream card: closing hides it");
+    ui_hover_card_close(&scene);
+    check(!scene.active && !ui_hover_card_contains(scene, button.x, button.y), "stream card: closing hides it");
 }
 } // namespace
 

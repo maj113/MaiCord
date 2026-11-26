@@ -813,7 +813,7 @@ bool resolve_target(UiPoint point, bool keyboard, UiTooltipTarget* target, UiToo
             return composer_target(point, true, scope, target);
         return false;
     }
-    if (const auto* card = g_app.renderer.guild_card_scene; card && ui_guild_card_contains(*card, point.x, point.y))
+    if (const auto* card = g_app.renderer.guild_card_scene; card && ui_hover_card_contains(*card, point.x, point.y))
         return guild_card_target(point, scope, target, style);
     if (g_app.renderer.media_picker_scene &&
         ui_rect_contains(g_app.renderer.media_picker_scene->panel, point.x, point.y))

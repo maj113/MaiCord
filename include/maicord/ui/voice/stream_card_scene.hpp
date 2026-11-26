@@ -43,14 +43,11 @@ struct UiStreamCardScene : UiHoverCard {
 // A new identity restarts the spring entrance.
 bool ui_stream_card_show(UiStreamCardScene*, u64 identity, const UiStreamCardContent&, UiRect anchor,
                          UiRect viewport, u64 now_ms, bool reduced_motion) noexcept;
-void ui_stream_card_close(UiStreamCardScene*) noexcept;
 bool ui_stream_card_tick(UiStreamCardScene*, u64 now_ms, bool reduced_motion) noexcept;
 u64 ui_stream_card_next_wake(const UiStreamCardScene&, bool reduced_motion) noexcept;
-bool ui_stream_card_contains(const UiStreamCardScene&, float x, float y) noexcept;
 UiStreamCardControl ui_stream_card_hit(const UiStreamCardScene&, float x, float y) noexcept;
 // True when hover/pressed state changed.
 bool ui_stream_card_set_hover(UiStreamCardScene*, float x, float y) noexcept;
-bool ui_stream_card_set_pressed(UiStreamCardScene*, bool pressed) noexcept;
 bool ui_stream_card_spinner_visible(const UiStreamCardScene&) noexcept;
 // Where the host draws the preview (rectangle, rounded clip, opacity).
 struct UiStreamCardMedia {

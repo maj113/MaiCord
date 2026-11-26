@@ -58,7 +58,7 @@ bool ui_names_card_show(UiNamesCardScene* s, u64 identity, const UiNamesCardCont
     if (!identity || !content.row_count || !ui_rect_valid(viewport) || !ui_rect_has_area(anchor) ||
         !ui_hover_card_initialize(*s, utf8_literal("Other names"))) {
         if (s->active)
-            ui_names_card_close(s);
+            ui_hover_card_close(s);
         return false;
     }
     const bool fresh = !s->active || s->identity != identity;
@@ -113,16 +113,12 @@ bool ui_names_card_show(UiNamesCardScene* s, u64 identity, const UiNamesCardCont
     s->progress = s->entrance.value;
     layout(*s, username_width);
     if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok()) {
-        ui_names_card_close(s);
+        ui_hover_card_close(s);
         return false;
     }
     hash = hash64_bytes(hash, &s->panel, sizeof(s->panel));
     ui_hover_card_publish(s, hash);
     return true;
-}
-
-void ui_names_card_close(UiNamesCardScene* s) noexcept {
-    ui_hover_card_close(s);
 }
 
 bool ui_names_card_tick(UiNamesCardScene* s, u64 now_ms, bool reduced_motion) noexcept {
@@ -134,10 +130,6 @@ bool ui_names_card_tick(UiNamesCardScene* s, u64 now_ms, bool reduced_motion) no
 
 u64 ui_names_card_next_wake(const UiNamesCardScene& s, bool reduced_motion) noexcept {
     return ui_hover_card_next_wake(s, kEntrance, reduced_motion);
-}
-
-bool ui_names_card_contains(const UiNamesCardScene& s, float x, float y) noexcept {
-    return ui_hover_card_contains(s, x, y);
 }
 
 bool ui_names_card_media(const UiNamesCardScene& s, u32 index, UiNamesCardMedia* output) noexcept {

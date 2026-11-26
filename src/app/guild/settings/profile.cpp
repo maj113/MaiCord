@@ -692,7 +692,7 @@ void profile_close_preview() noexcept {
     if (g_app.renderer.settings_guild_preview == &owner->preview)
         g_app.renderer.settings_guild_preview = nullptr;
     if (owner->preview.active)
-        ui_guild_card_close(&owner->preview);
+        ui_hover_card_close(&owner->preview);
 }
 
 u32 profile_icon_color() noexcept {

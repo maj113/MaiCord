@@ -43,7 +43,7 @@ bool blocked() noexcept {
 void close_card() noexcept {
     header.user = header.channel_id = header.leave_ms = 0;
     if (header.card.active) {
-        ui_names_card_close(&header.card);
+        ui_hover_card_close(&header.card);
         application_repaint();
     }
     if (g_app.renderer.names_card_scene == &header.card)
@@ -192,7 +192,7 @@ bool application_private_header_window_event(const WindowEvent& event) noexcept 
     UiPoint point{};
     if (!client_event_dip(event, &point))
         return false;
-    const bool over_card = ui_names_card_contains(header.card, point.x, point.y);
+    const bool over_card = ui_hover_card_contains(header.card, point.x, point.y);
     UiPrivateHeaderIdentity identity{};
     const bool over = !over_card && identity_at(point.x, point.y, &identity);
     if (cursor) {

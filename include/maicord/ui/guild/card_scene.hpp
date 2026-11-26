@@ -129,10 +129,8 @@ struct UiGuildCardScene : UiHoverCard {
 // inside viewport; measure sizes the description and traits when given.
 bool ui_guild_card_show(UiGuildCardScene*, u64 identity, const UiGuildCardContent&, const UiRect& anchor,
                         const UiRect& viewport, u64 now_ms, bool reduced_motion, UiTextMeasureCache* measure) noexcept;
-void ui_guild_card_close(UiGuildCardScene*) noexcept;
 bool ui_guild_card_tick(UiGuildCardScene*, u64 now_ms, bool reduced_motion) noexcept;
 u64 ui_guild_card_next_wake(const UiGuildCardScene&, bool reduced_motion) noexcept;
-bool ui_guild_card_contains(const UiGuildCardScene&, float x, float y) noexcept;
 UiGuildCardControl ui_guild_card_hit(const UiGuildCardScene&, float x, float y) noexcept;
 // The tooltip of what lies under the pointer, as the official card offers them: the server badge (a card: its kind,
 // then who can join and its boost level; below it), "+ N more" (the folded traits as chips; above it), a game icon
@@ -155,7 +153,6 @@ u32 ui_guild_card_desaturate(u32 rgb, float saturation) noexcept;
 // unless the final trait ends it.
 u32 ui_guild_card_visible_traits(const float* widths, u32 count, float overflow_width, float width, u32 lines) noexcept;
 bool ui_guild_card_set_hover(UiGuildCardScene*, float x, float y) noexcept;
-bool ui_guild_card_set_pressed(UiGuildCardScene*, bool pressed) noexcept;
 bool ui_guild_card_spinner_visible(const UiGuildCardScene&) noexcept;
 // Media the host draws: 0 the icon, 1 the tag badge, 2 the banner picture,
 // kUiGuildCardGameMedia + i the shown game icons, then the dimmed icon under

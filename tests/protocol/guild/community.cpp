@@ -697,7 +697,7 @@ void test_guild_profile() noexcept {
             utf8_equal({card.established_text, card.established_bytes}, utf8_literal("Est. Apr 2024")) &&
             ui_guild_card_hit(card, bx, by) == UiGuildCardControl::action &&
             ui_guild_card_hit(card, panel.left + 4, panel.top + 4) == UiGuildCardControl::none &&
-            ui_guild_card_contains(card, panel.left + 4, panel.top + 4) && !ui_guild_card_contains(card, 10, 10);
+            ui_hover_card_contains(card, panel.left + 4, panel.top + 4) && !ui_hover_card_contains(card, 10, 10);
     check(valid, "guild card: name with its tag chip on one line, counts, founding month, description, traits and "
                  "Join stack in the card");
     const u32 revision = card.revision;
@@ -715,7 +715,7 @@ void test_guild_profile() noexcept {
     content.phase = UiGuildCardPhase::loading;
     valid = valid && ui_guild_card_show(&card, 99, content, {1200, 300, 1260, 320}, viewport, 1000, true, nullptr) &&
             card.panel.right <= 1200 && ui_guild_card_spinner_visible(card);
-    ui_guild_card_close(&card);
+    ui_hover_card_close(&card);
     // The card's counts use the core grouping: "1,234 Online".
     const auto grouped = [](u64 value, const char* expected) noexcept {
         char digits[32];
@@ -864,7 +864,7 @@ void test_guild_card_tag() noexcept {
     valid = valid && ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr) &&
             ui_rect_has_area(card.game_name) && card.game_name.left == card.games[0].right + 8 &&
             !ui_rect_has_area(card.games_more) && !centre_hint(card.games[0], nullptr);
-    ui_guild_card_close(&card);
+    ui_hover_card_close(&card);
     check(valid, "guild card: games row icons, +N over the sixth with the rest as its tooltip, a lone game's name");
 }
 

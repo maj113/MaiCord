@@ -566,7 +566,7 @@ bool call_scene_ui_probe(D3D11Renderer& renderer, bool (*capture)(const wchar_t*
         const UiStreamCardScene* previous;
         ~CardRestore() noexcept {
             renderer.stream_card_scene = previous;
-            ui_stream_card_close(&card);
+            ui_hover_card_close(&card);
         }
     } card_restore{renderer, renderer.stream_card_scene};
     renderer.call_scene = nullptr;

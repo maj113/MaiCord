@@ -54,7 +54,7 @@ bool ui_stream_card_show(UiStreamCardScene* s, u64 identity, const UiStreamCardC
     if (!identity || !ui_rect_valid(viewport) || !ui_rect_has_area(anchor) ||
         !ui_hover_card_initialize(*s, utf8_literal("Stream preview"))) {
         if (s->active)
-            ui_stream_card_close(s);
+            ui_hover_card_close(s);
         return false;
     }
     const bool fresh = !s->active || s->identity != identity;
@@ -72,7 +72,7 @@ bool ui_stream_card_show(UiStreamCardScene* s, u64 identity, const UiStreamCardC
     s->progress = s->entrance.value;
     layout(*s);
     if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok()) {
-        ui_stream_card_close(s);
+        ui_hover_card_close(s);
         return false;
     }
     u64 hash = hash64_mix(kHash64Seed, identity);
@@ -83,10 +83,6 @@ bool ui_stream_card_show(UiStreamCardScene* s, u64 identity, const UiStreamCardC
     hash = hash64_mix(hash, (u64{static_cast<u8>(s->preview_state)} << 8) | (s->watching ? 1u : 0u));
     ui_hover_card_publish(s, hash);
     return true;
-}
-
-void ui_stream_card_close(UiStreamCardScene* s) noexcept {
-    ui_hover_card_close(s);
 }
 
 bool ui_stream_card_tick(UiStreamCardScene* s, u64 now_ms, bool reduced_motion) noexcept {
@@ -101,20 +97,12 @@ u64 ui_stream_card_next_wake(const UiStreamCardScene& s, bool reduced_motion) no
     return ui_hover_card_next_wake(s, kEntrance, reduced_motion);
 }
 
-bool ui_stream_card_contains(const UiStreamCardScene& s, float x, float y) noexcept {
-    return ui_hover_card_contains(s, x, y);
-}
-
 UiStreamCardControl ui_stream_card_hit(const UiStreamCardScene& s, float x, float y) noexcept {
     return s.active && ui_rect_contains(s.button, x, y) ? UiStreamCardControl::watch : UiStreamCardControl::none;
 }
 
 bool ui_stream_card_set_hover(UiStreamCardScene* s, float x, float y) noexcept {
-    return s && ui_hover_card_set_hovered(s, ui_stream_card_hit(*s, x, y) == UiStreamCardControl::watch);
-}
-
-bool ui_stream_card_set_pressed(UiStreamCardScene* s, bool pressed) noexcept {
-    return ui_hover_card_set_pressed(s, pressed);
+    return ui_hover_card_set_hovered(s, ui_stream_card_hit(*s, x, y) == UiStreamCardControl::watch);
 }
 
 bool ui_stream_card_spinner_visible(const UiStreamCardScene& s) noexcept {

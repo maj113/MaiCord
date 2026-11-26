@@ -706,7 +706,7 @@ bool guild_card_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache* measure,
         const UiGuildCardScene* previous;
         ~Restore() noexcept {
             renderer.guild_card_scene = previous;
-            ui_guild_card_close(&card);
+            ui_hover_card_close(&card);
         }
     } restore{renderer, renderer.guild_card_scene};
     const float scale = 96.0f / renderer.dpi;
