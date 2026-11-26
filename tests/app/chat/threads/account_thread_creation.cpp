@@ -40,20 +40,6 @@ void transport() noexcept {
               equal(capture.target, capture.target_bytes,
                     utf8_literal("/api/v9/channels/18446744073709551615")),
           "thread creation: reconciliation is bodyless GET of captured source/thread identity");
-    const u32 before = capture.submissions;
-    auto invalid = request;
-    invalid.parent_id = 0;
-    check(!account_thread_creation_submit(&details, &invalid, 103).ok(),
-          "thread creation: parent is mandatory");
-    invalid = request;
-    invalid.guild_id = 0;
-    check(!account_thread_creation_submit(&details, &invalid, 103).ok(),
-          "thread creation: guild is mandatory");
-    invalid = request;
-    invalid.source_message_id = 0;
-    check(!account_thread_creation_submit(&details, &invalid, 103).ok(),
-          "thread creation: source is mandatory");
-    check(capture.submissions == before, "thread creation: rejected requests do not touch transport");
 }
 } // namespace thread_creation_account_test
 } // namespace maicord

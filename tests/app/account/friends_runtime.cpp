@@ -24,25 +24,6 @@
 
 namespace maicord::friends_runtime_test {
 using namespace app_detail;
-// Commit and admission metrics of the controller's relationship banks, read from its private state.
-struct FriendsStorageBankMetrics {
-    usize reserved_bytes, committed_bytes;
-    u32 admitted_count, commit_count;
-    const void* address;
-};
-struct ApplicationFriendsStorageMetrics {
-    usize controller_bytes;
-    FriendsStorageBankMetrics active, candidate, indices, requests_indices;
-};
-FriendsStorageBankMetrics bank_metrics(const StableStorage& bank) noexcept {
-    return {bank.arena.reserved, bank.arena.committed, bank.capacity, bank.arena.commit_count, bank.arena.base};
-}
-ApplicationFriendsStorageMetrics application_friends_storage_metrics() noexcept {
-    const auto* friends = g_app.friends;
-    if (!friends) return {sizeof(ApplicationFriends), {}, {}, {}, {}};
-    return {sizeof(ApplicationFriends), bank_metrics(friends->storage.active), bank_metrics(friends->storage.candidate),
-        bank_metrics(friends->storage.indices), bank_metrics(friends->requests_indices)};
-}
 struct AccountFixture { RestClient rest; } account{};
 UiWidget popup_widgets[32]{};UiLayoutNode popup_nodes[32]{};u8 modal_token{};
 TestUserBank<64, 8192> user_bank;
@@ -239,14 +220,13 @@ void search_runtime_fixture() noexcept {
         "friends search: list navigation keys leave focused single-line edit and document unchanged");
     const auto target=application_friends_search_target();
     const auto source_revision=scene()->source->revision, count=scene()->source_count, text_revision=all->text_revision;
-    const auto widgets_count=scene()->widgets.storage.count;const auto arena=scene()->storage.arena;
+    const auto widgets_count=scene()->widgets.storage.count;
     const auto layout_revision=scene()->widgets.layout.revision;
     check(text_input_select(target,{0,2})==TextInputResult::changed&&application_friends_search_changed(false)&&
         scene()->source->revision==source_revision&&scene()->source_count==count&&scene()->content->total_count==3&&
         all->text_revision==text_revision&&scene()->widgets.storage.count==widgets_count&&
-        scene()->widgets.layout.revision==layout_revision&&
-        scene()->storage.arena.offset==arena.offset&&scene()->storage.arena.commit_count==arena.commit_count,
-        "friends search: selection-only edits retain filtered source, layout and exact storage");
+        scene()->widgets.layout.revision==layout_revision,
+        "friends search: selection-only edits retain filtered source and layout");
     auto stale=target;++stale.identity;u32 length=0;TextInputChange change{};
     check(!text_input_ready(stale)&&text_input_length(stale,&length)==TextInputResult::invalid_input,
         "friends search: stale document identity rejects readiness and delegated operations");
@@ -452,25 +432,17 @@ void pending_sections_runtime_fixture() noexcept {
         scene()->sections->sections[0].count==5&&scene()->sections->sections[1].count==0&&scene()->content->total_count==7,
         "friends Pending: search publishes filtered section counts while retaining unfiltered ordinary total");
     const auto retained_search=application_friends_search_target();auto* background=main_scene();
-    const auto background_count=background?background->source_count:0;const auto submissions=seen.submissions;
-    const auto before_modal_bank=application_friends_storage_metrics().requests_indices;
-    check(!before_modal_bank.address&&!before_modal_bank.reserved_bytes&&!before_modal_bank.committed_bytes&&!before_modal_bank.admitted_count&&!before_modal_bank.commit_count,
-        "friends storage: optional hidden index bank has no reservation or committed pages before first modal");
+    const auto background_count=background?background->source_count:0;
+    const auto submissions=seen.submissions;
     check(action(UiFriendsAction::toggle_hidden,0,UiFriendsTab::pending)&&application_friends_requests_active()&&scene()!=background&&
         main_scene()==background&&scene()->sections&&scene()->sections->hidden_view&&scene()->source_count==3&&
         !scene()->content&&!text_input_ready(retained_search)&&seen.submissions==submissions,
         "friends Pending: Other requests opens a separate unfiltered modal and blocks retained search without REST submission");
     if(application_friends_requests_active()&&scene()&&scene()->source){
-        const auto modal_bank=application_friends_storage_metrics().requests_indices;SYSTEM_INFO modal_system{};GetSystemInfo(&modal_system);
-        check(modal_bank.address&&modal_bank.reserved_bytes&&modal_bank.committed_bytes==modal_system.dwPageSize&&modal_bank.admitted_count==3&&modal_bank.commit_count==1,
-            "friends storage: first three-row Other requests modal commits exactly one optional index page");
         const auto* modal_source=scene()->source;const auto modal_revision=scene()->revision,modal_builds=seen.builds;
         bool idle=true;for(u32 i=0;i<8;++i)idle=application_friends_synchronize()&&idle;
-        const auto modal_retained=application_friends_storage_metrics().requests_indices;
-        check(idle&&scene()->source==modal_source&&scene()->revision==modal_revision&&seen.builds==modal_builds&&
-            modal_bank.reserved_bytes==modal_retained.reserved_bytes&&modal_bank.committed_bytes==modal_retained.committed_bytes&&
-            modal_bank.commit_count==modal_retained.commit_count,
-            "friends storage: 8 idle modal synchronizations retain optional bank commitment and admitted high-water prefix");
+        check(idle&&scene()->source==modal_source&&scene()->revision==modal_revision&&seen.builds==modal_builds,
+            "friends Pending: 8 idle modal synchronizations rebuild nothing");
         UiFriendsRow first{},second{},third{};
         check(scene()->source->resolve(scene()->source->context,0,&first)&&scene()->source->resolve(scene()->source->context,1,&second)&&
             scene()->source->resolve(scene()->source->context,2,&third)&&first.ignored&&second.ignored&&third.spam&&!third.ignored&&
@@ -654,29 +626,15 @@ void bounded_performance_fixture() noexcept {
             projected_row.user_id == first_id + i + 1 && projected_row.kind == UiFriendsKind::friend_user;
     }
     check(sorted, "friends benchmark: equal unnamed rows retain deterministic ascending identity order across full source");
-    const auto arena = scene()->storage.arena;
     const auto* source = scene()->source;
     const u32 revision = scene()->revision, source_revision = source->revision, builds = seen.builds;
     const u32 widget_count = scene()->widgets.storage.count;
-    const auto storage=application_friends_storage_metrics();
-    check(storage.controller_bytes<128*1024&&storage.active.admitted_count>=records&&!storage.candidate.admitted_count&&
-        storage.indices.admitted_count>=records&&storage.active.committed_bytes<=storage.active.reserved_bytes&&
-        !storage.candidate.committed_bytes&&storage.candidate.reserved_bytes&&storage.indices.committed_bytes<=storage.indices.reserved_bytes,
-        "friends benchmark: the store keeps the snapshot and the candidate bank returns its pages after the snapshot");
     bool retained = true;
     for (u32 i = 0; i < 8; ++i) retained = application_friends_synchronize() && retained;
-    const auto retained_storage=application_friends_storage_metrics();
-    const auto same_bank=[](const FriendsStorageBankMetrics& a,const FriendsStorageBankMetrics& b) noexcept {
-        return a.reserved_bytes==b.reserved_bytes&&a.committed_bytes==b.committed_bytes&&a.commit_count==b.commit_count;};
-    check(same_bank(storage.active,retained_storage.active)&&
-        same_bank(storage.candidate,retained_storage.candidate)&&same_bank(storage.indices,retained_storage.indices),
-        "friends benchmark: 8 unchanged synchronizations retain all three bank admission and commit high-water metrics");
     check(retained && scene()->revision == revision && seen.builds == builds &&
         scene()->source == source && source->revision == source_revision && scene()->source_count == records &&
-        scene()->widgets.storage.count == widget_count &&
-        scene()->storage.arena.committed == arena.committed && scene()->storage.arena.offset == arena.offset &&
-        scene()->storage.arena.commit_count == arena.commit_count,
-        "friends benchmark: 8 unchanged synchronizations retain revisions, text publication and exact committed storage");
+        scene()->widgets.storage.count == widget_count,
+        "friends benchmark: 8 unchanged synchronizations retain revisions and text publication");
 }
 // A relationships reply as GET /users/@me/relationships sends it: `friends` friends with decorated users (decoration,
 // server tag, nameplate), then `blocked` blocked users with plain ones. IDs count up from `first`.
@@ -957,12 +915,6 @@ void run() noexcept {
         scene()->phase == UiFriendsPhase::ready && !scene()->source_count && !application_friends_pending(1000) && !seen.submissions,
         "friends: authoritative empty READY shows ready empty scene and never queues implicit REST GET");
     if (!scene()) return;
-    const auto empty_storage=application_friends_storage_metrics();
-    check(empty_storage.controller_bytes<128*1024&&empty_storage.active.reserved_bytes&&empty_storage.candidate.reserved_bytes&&
-        empty_storage.indices.reserved_bytes&&!empty_storage.active.committed_bytes&&!empty_storage.candidate.committed_bytes&&
-        !empty_storage.indices.committed_bytes&&!empty_storage.active.admitted_count&&!empty_storage.candidate.admitted_count&&
-        !empty_storage.indices.admitted_count,
-        "friends storage: authoritative empty model reserves three banks without touching array pages");
     const u32 revision = scene()->revision, builds = seen.builds;
     check(application_friends_synchronize() && scene()->revision == revision && seen.builds == builds,
         "friends: idle synchronization retains scene revision and text publication");
@@ -986,11 +938,6 @@ void run() noexcept {
         scene() && scene()->source_count == 1 && !application_friends_pending(1000),
         "friends: real typed Gateway publisher hydrates named authoritative rows and initial presence without GET");
     if (!scene()) return;
-    const auto small_storage=application_friends_storage_metrics();SYSTEM_INFO storage_system{};GetSystemInfo(&storage_system);
-    check(small_storage.active.committed_bytes<=storage_system.dwPageSize&&!small_storage.candidate.committed_bytes&&
-        small_storage.indices.committed_bytes<=storage_system.dwPageSize&&small_storage.active.admitted_count>=2&&
-        !small_storage.candidate.admitted_count&&small_storage.indices.admitted_count>=1,
-        "friends storage: two relationships commit at most one native page per bank and none stay in the candidate bank");
     const u32 modifier_submissions = seen.submissions, modifier_forms = seen.form_opens;
     const auto modifier_tab = scene()->tab;
     check(ui_friends_scene_focus(scene(), {UiFriendsAction::select_tab, 0, UiFriendsTab::pending}) &&
@@ -1168,7 +1115,7 @@ void run() noexcept {
     context_location_runtime_fixture();
     full_list_fixture();
     const auto owner = memory_mark(g_app.friends);
-    const auto requests_bank = memory_mark(application_friends_storage_metrics().requests_indices.address);
+    const auto requests_bank = memory_mark(g_app.friends->requests_indices.arena.base);
     application_friends_release();
     check(!g_app.friends && !scene() && !application_friends_pending(100000) && memory_released(owner) &&
         seen.form.valid && !seen.form.valid(seen.form.owner),

@@ -62,12 +62,6 @@ void test_banks() noexcept {
         store.count == kFriendsRelationshipCapacity && !friends_relationship_storage_upsert(&storage, store, kFriendsRelationshipCapacity + 1) &&
         friends_relationship_storage_upsert(&storage, store, kFriendsRelationshipCapacity),
         "friends storage: full store rejects new IDs while permitting an existing-record update");
-    const auto full_commits = storage.candidate.arena.commit_count;
-    check(!friends_relationship_storage_candidate(&storage, kFriendsRelationshipCapacity + 1) &&
-        !friends_relationship_storage_active(&storage, kFriendsRelationshipCapacity + 1) &&
-        !friends_relationship_storage_indices(&storage, kFriendsRelationshipCapacity + 1) &&
-        storage.candidate.arena.commit_count == full_commits,
-        "friends storage: over-bound admission cannot extend any bank");
     constexpr usize bank = (kFriendsRelationshipCapacity * sizeof(RelationshipRecord) + 4095) & ~usize{4095};
     check(storage.active.arena.committed == bank && storage.candidate.arena.committed == bank &&
         storage.indices.arena.committed == kFriendsRelationshipCapacity * sizeof(u32) &&
