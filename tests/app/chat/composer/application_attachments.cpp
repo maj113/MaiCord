@@ -231,6 +231,29 @@ void test_application_attachments(void (*check)(bool, const char*) noexcept) noe
         oversized->phase = MessageAttachmentDraftPhase::waiting_url; oversized->failure = MessageAttachmentDraftFailure::none;
         state->notice_bytes = 0;
     }
+    {
+        // Discord refused a sent message as too large after its files were uploaded (the allowance shrank after the
+        // files were attached, or Discord's is lower than the client's): the size notice names the largest file of
+        // that send, as when Discord refuses the upload.
+        g_app.account_ui->active_channel_id = 7;
+        const wchar_t small_path[] = L"C:\\c.txt", large_path[] = L"C:\\b.mp4";
+        const MessageAttachmentFile sent[2]{{{small_path, 8}, {{15, 16, 17, 0}, 8}}, {{large_path, 8}, {{18, 19, 20, 0}, 25'503'846}}};
+        u64 sent_ids[2]{};
+        check(message_attachment_drafts_add(&state->drafts, 7, {sent, 2}, {sent_ids, 2}) == MessageAttachmentDraftError::none &&
+            message_attachment_drafts_uploaded(&state->drafts, sent_ids[0], utf8_literal("fixture/c.txt")) &&
+            message_attachment_drafts_uploaded(&state->drafts, sent_ids[1], utf8_literal("fixture/b.mp4")),
+            "two uploaded files are ready to send");
+        application_attachment_did_queue({sent_ids, 2}, 4242);
+        check(application_attachment_send_refused(4243) && !state->notice_bytes && !g_app.popup_scene.active,
+            "a refused send without files leaves the attachment notice alone");
+        check(application_attachment_send_refused(4242) &&
+            utf8_equal({state->notice, state->notice_bytes}, utf8_literal("b.mp4 is 24.3 MB, over the 20 MB limit.")) &&
+            g_app.popup_scene.active && g_app.popup_scene.items[0].action == popup_action_attachment_title,
+            "Discord's refusal of a sent message names its largest file, its size and the known limit");
+        popup_scene_close(&g_app.popup_scene); set_popup_owner(PopupOwnerKind::none);
+        application_attachment_complete(4242); state->notice_bytes = 0;
+        g_app.account_ui->active_channel_id = 8;
+    }
     check(application_attachment_submit_url(101, 0, &submitted) && submitted && fake.channel == 7 &&
         !application_attachment_input().label.bytes, "attachment URL request retains channel across navigation");
     RestClientResponse response{}; response.request_id = 101; response.status_code = 429; response.retry_at_ms = 300;

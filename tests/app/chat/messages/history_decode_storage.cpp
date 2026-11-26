@@ -944,6 +944,7 @@ bool application_commands_send(bool* handled) noexcept { *handled = false; retur
 bool application_plugins_compose(bool* handled) noexcept { *handled = false; return true; }
 bool application_attachment_prepare_send(u64, Slice<UploadedAttachment>, Slice<u64>, u32* count, Slice<u64>) noexcept { *count = 0; return true; }
 void application_attachment_did_queue(ConstSlice<u64>, u64) noexcept {}
+bool application_attachment_send_refused(u64) noexcept { return true; }
 void application_attachment_complete(u64) noexcept {}
 void application_message_forward_completion(const MessageSendCompletion&) noexcept {}
 }

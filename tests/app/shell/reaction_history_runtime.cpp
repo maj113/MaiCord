@@ -1193,6 +1193,9 @@ void application_attachment_did_queue(ConstSlice<u64>, u64) noexcept {
 }
 void application_attachment_complete(u64) noexcept {
 }
+bool application_attachment_send_refused(u64) noexcept {
+    return true;
+}
 INACTIVE_REQUEST_OWNER(search, true)
 void application_search_navigation_synchronize() noexcept {
 }

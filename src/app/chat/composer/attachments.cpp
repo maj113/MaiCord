@@ -624,6 +624,21 @@ void application_attachment_did_queue(ConstSlice<u64> ids, u64 nonce) noexcept {
     for (u32 i = 0; g_app.attachments && i < ids.count; ++i) application_composer_preview_retire(ids[i]);
     if (ids.count) close_menu();
 }
+bool application_attachment_send_refused(u64 nonce) noexcept {
+    auto* state = g_app.attachments;
+    if (!current(state)) return true;
+    u64 id = 0; const MessageAttachmentDraft* largest = nullptr;
+    for (u32 slot = 0; slot < kMessageAttachmentDraftCapacity; ++slot) {
+        const auto& record = state->drafts.records[slot];
+        if (record.occupied && record.phase == MessageAttachmentDraftPhase::queued && record.nonce == nonce &&
+            (!largest || record.source.bytes > largest->source.bytes)) {
+            largest = &record; id = (static_cast<u64>(record.generation) << 32) | (slot + 1);
+        }
+    }
+    if (!largest) return true;
+    refused_notice(state, id, *largest);
+    return largest->channel_id != g_app.account_ui->active_channel_id || application_manage_attachments();
+}
 bool application_attachment_channel_pending(u64 channel_id) noexcept {
     const auto* state = g_app.attachments;
     return current(state) && channel_id &&

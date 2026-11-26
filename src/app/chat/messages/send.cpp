@@ -130,10 +130,10 @@ bool accept_message_send_response(const RestClientResponse& response, Utf8View b
         log_write(LogLevel::error, "message", "history_decode_storage_admission_failed");
         return false;
     }
-    u64 request_channel = 0;
+    u64 request_channel = 0, request_nonce = 0;
     for (const auto& request : ui.message_composer_controller.requests) {
         if (request.occupied && request.nonce == ui.message_composer_controller.inflight_nonce) {
-            request_channel = request.channel_id;
+            request_channel = request.channel_id; request_nonce = request.nonce;
             g_app.message_rejection = response.rejection;
             g_app.message_rejection_channel_id = request.channel_id;
             // Retrying this failed message opens the browser challenge.
@@ -156,6 +156,11 @@ bool accept_message_send_response(const RestClientResponse& response, Utf8View b
         if (!inserted.ok())
             log_write(LogLevel::warning, "message", "rejection_notice_insert_failed");
     }
+    // Discord refused the message as too large after its files were uploaded (the allowance shrank after the files
+    // were attached, or Discord's is lower than the client's): the size notice names the file, as at upload.
+    if (request_nonce && response.transport_ok() && api_rejection_too_large(response.status_code, response.rejection) &&
+        !application_attachment_send_refused(request_nonce))
+        return false;
     if (!accepted.http.ok()) {
         log_u64(LogLevel::error, "message", "message_send_http_controller_error",
                 static_cast<u64>(accepted.http.error));

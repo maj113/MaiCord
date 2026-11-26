@@ -1771,6 +1771,12 @@ void application_attachment_complete(u64) noexcept {
     fixture->refresh_ok = false;
     log_write(LogLevel::error, "probe", "composer_native_unexpected_attachment_completion");
 }
+bool application_attachment_send_refused(u64) noexcept {
+    ++fixture->unexpected_completions;
+    fixture->refresh_ok = false;
+    log_write(LogLevel::error, "probe", "composer_native_unexpected_attachment_refusal");
+    return true;
+}
 bool application_thread_actions_channel_sendable(u64 channel) noexcept {
     const auto* record = chat_state_store_find_channel(g_app.account_ui->chat_state, channel);
     return channel == kSource && application_channel_readable(g_app, channel) && record &&
