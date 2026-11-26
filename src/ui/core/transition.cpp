@@ -45,9 +45,8 @@ bool ui_opacity_transition_tick(UiOpacityTransition* transition, float requested
     return transition->value != previous;
 }
 
-u64 ui_opacity_transition_next_wake(const UiOpacityTransition& transition, u64 now_ms, bool reduced_motion,
-                                    bool visible) noexcept {
-    if (!transition.active || reduced_motion || !visible || now_ms > ~u64{0} - kUiTransitionFrameMs)
+u64 ui_opacity_transition_next_wake(const UiOpacityTransition& transition, u64 now_ms, bool visible) noexcept {
+    if (!transition.active || !visible || now_ms > ~u64{0} - kUiTransitionFrameMs)
         return 0;
     const u64 elapsed = now_ms >= transition.started_ms ? now_ms - transition.started_ms : 0;
     if (elapsed >= transition.duration_ms)

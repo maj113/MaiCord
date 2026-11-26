@@ -495,7 +495,7 @@ bool ui_search_scene_filter_choice_avatar(const UiSearchScene& scene, u32 source
     UiRect row{}, row_clip{};
     UiMenuRowGeometry geometry{};
     // The row geometry succeeds only for a row with a current widget.
-    if (!rectangle || !clip || !ui_search_scene_filter_choice_geometry(scene, source_index, &row, &row_clip) ||
+    if (!ui_search_scene_filter_choice_geometry(scene, source_index, &row, &row_clip) ||
         !choice_person(*scene.choice_source, scene.choice_source->rows[source_index]) ||
         !choice_menu_geometry(scene, row, &geometry))
         return false;

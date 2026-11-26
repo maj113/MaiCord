@@ -190,8 +190,7 @@ void application_surface_motion_synchronize(u64 now_ms) noexcept {
             pose = ui_motion_scale(value, kUiMotionPopoutScaleFrom);
             origin_y = rectangle.top;
         } else if (popover) {
-            pose = ui_motion_slide(value, ui_motion_edge(g_app.popup_scene.anchor, rectangle),
-                                   kUiMotionPopoutDistance, false);
+            pose = ui_motion_slide(value, ui_motion_edge(g_app.popup_scene.anchor, rectangle));
         } else if (tooltip) {
             pose = ui_motion_scale(value, kUiMotionTooltipScale);
         } else if (modal) {

@@ -201,7 +201,7 @@ static __declspec(noinline) bool title_output(const UiScene& scene, const ChatSt
     if (title_label && navigation_page_row(visual_selected_channel_id))
         title_text_rectangle.left += 28.0f;
     UiPluginSlotBadge header_slot{};
-    if (title_label && ui_plugin_slot_line_badge(kUiPluginSlotHeaderToolbar, 0, 0, 0, ui_scene_widget(scene, UiSemantic::title_label),
+    if (title_label && ui_plugin_slot_line_badge(kUiPluginSlotHeaderToolbar, 0, ui_scene_widget(scene, UiSemantic::title_label),
                                                  title_text_rectangle, nullptr, &header_slot))
         title_text_rectangle.right = header_slot.badge.rectangle.left - 8;
     if (header_slot.badge.label.bytes && !ui_badge_text_output(header_slot.badge, scene.widgets, theme, stream))

@@ -693,7 +693,7 @@ u64 ui_video_scene_next_wake(const UiVideoScene& scene, u64 now_ms, bool reduced
     const u64 spinner =
         ui_spinner_next_wake(now_ms, rectangle(ui_rect_overlap(scene.buffering_indicator, scene.clip)), false);
     const u64 transition =
-        ui_opacity_transition_next_wake(scene.controls_transition, now_ms, false,
+        ui_opacity_transition_next_wake(scene.controls_transition, now_ms,
                                         rectangle(ui_rect_overlap(scene.projection.bounds, scene.clip)));
     return earliest_deadline(earliest_deadline(wake, spinner), transition);
 }

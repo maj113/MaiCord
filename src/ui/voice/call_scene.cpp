@@ -399,10 +399,9 @@ inline bool control_visible(const UiCallScene& s, UiCallControl control) noexcep
 }
 } // namespace
 
-UiCallGridLayout ui_call_grid_measure(float width, float height, u32 count, float gap, float minimum_width) noexcept {
+// place_tiles passes a positive count and area and a gap the scene keeps in [0, 48].
+UiCallGridLayout ui_call_grid_measure(float width, float height, u32 count, float gap) noexcept {
     UiCallGridLayout best{};
-    if (!count || !(width > 0) || !(height > 0) || !(gap >= 0))
-        return best;
     for (u32 columns = 1; columns <= count; ++columns) {
         const u32 rows = (count + columns - 1) / columns;
         float tile_width = (width - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns);
@@ -417,9 +416,9 @@ UiCallGridLayout ui_call_grid_measure(float width, float height, u32 count, floa
         if (tile_width > best.tile_width + .01f)
             best = {columns, rows, tile_width, tile_height, 0};
     }
-    if (count > 1 && best.tile_width < minimum_width && minimum_width > 0) {
+    if (count > 1 && best.tile_width < kUiCallMinimumTileWidth) {
         // Too many to fit: keep the minimum tile and scroll vertically.
-        u32 columns = static_cast<u32>((width + gap) / (minimum_width + gap));
+        u32 columns = static_cast<u32>((width + gap) / (kUiCallMinimumTileWidth + gap));
         columns = columns < 1 ? 1 : columns > count ? count : columns;
         best.columns = columns;
         best.rows = (count + columns - 1) / columns;
@@ -434,8 +433,6 @@ UiCallGridLayout ui_call_grid_measure(float width, float height, u32 count, floa
 
 bool ui_call_grid_place(UiRect area, u32 count, float gap, float scroll, Slice<UiRect> tiles,
                         UiCallGridLayout* output) noexcept {
-    if (!count || tiles.count < count || !ui_rect_has_area(area))
-        return false;
     const auto layout = ui_call_grid_measure(ui_rect_width(area), ui_rect_height(area), count, gap);
     if (!layout.columns)
         return false;
@@ -453,8 +450,7 @@ bool ui_call_grid_place(UiRect area, u32 count, float gap, float scroll, Slice<U
         const float y = top + static_cast<float>(row) * (layout.tile_height + gap);
         tiles[i] = {left, y, left + layout.tile_width, y + layout.tile_height};
     }
-    if (output)
-        *output = layout;
+    *output = layout;
     return true;
 }
 

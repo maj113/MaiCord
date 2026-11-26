@@ -18,8 +18,7 @@ struct UiOpacityTransition {
 void ui_opacity_transition_reset(UiOpacityTransition*, float value = 0) noexcept;
 bool ui_opacity_transition_tick(UiOpacityTransition*, float target, u64 now_ms, u32 duration_ms,
                                 bool reduced_motion, bool visible) noexcept;
-u64 ui_opacity_transition_next_wake(const UiOpacityTransition&, u64 now_ms, bool reduced_motion,
-                                    bool visible) noexcept;
+u64 ui_opacity_transition_next_wake(const UiOpacityTransition&, u64 now_ms, bool visible) noexcept;
 
 static_assert(sizeof(UiOpacityTransition) == 32);
 
@@ -101,11 +100,11 @@ constexpr UiMotionPose ui_motion_fade(float value) noexcept {
 constexpr UiMotionPose ui_motion_scale(float value, float from) noexcept {
     return {value, from + (1 - from) * value, 0, 0};
 }
-// Starts `distance` DIPs away from the anchor on `edge` (none: above, as the official popouts do) and slides to
-// rest; fades with value when `fade`.
-constexpr UiMotionPose ui_motion_slide(float value, UiMotionEdge edge, float distance, bool fade) noexcept {
-    const float away = (1 - value) * distance;
-    return {fade ? value : 1, 1, edge == UiMotionEdge::left ? -away : edge == UiMotionEdge::right ? away : 0,
+// Starts kUiMotionPopoutDistance DIPs away from the anchor on `edge` (none: above, as the official popouts do) and
+// slides to rest at full opacity.
+constexpr UiMotionPose ui_motion_slide(float value, UiMotionEdge edge) noexcept {
+    const float away = (1 - value) * kUiMotionPopoutDistance;
+    return {1, 1, edge == UiMotionEdge::left ? -away : edge == UiMotionEdge::right ? away : 0,
             edge == UiMotionEdge::bottom ? away : edge == UiMotionEdge::left || edge == UiMotionEdge::right ? 0 : -away};
 }
 // The edge of `anchor` that `surface` sits on: below, above, then beside it.

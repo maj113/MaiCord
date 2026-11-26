@@ -9,7 +9,7 @@ PopupSceneResult ui_account_menu_open_popup(PopupScene* scene, const UiAccountMe
         popup_scene_open(scene, PopupKind::popover, model.user_id, ui_account_menu_items(model), anchor,
                          viewport, kUiAccountMenuWidth, true);
     if (opened.ok() && scene->active)
-        popup_scene_set_panel_material(scene, PopupPanelMaterial::gradient);
+        popup_scene_set_gradient_panel(scene);
     return opened;
 }
 namespace {

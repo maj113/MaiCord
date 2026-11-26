@@ -34,15 +34,11 @@ struct UiGuildImageMedia {
 // the hash's first frame.
 bool ui_guild_banner_media(u64 guild_id, const Utf8View& hash, u32 dpi, bool animate, bool gif,
                            UiGuildImageMedia* output) noexcept;
-// Invite and discovery splash URLs: JPEG at ui_media_proxy_size(min(size_dips*dpr, 512)):
-//   https://cdn.discordapp.com/splashes|discovery-splashes/{guild}/{hash}.jpg?size=N
-// The CDN scales the splash to N px wide (a 16:9 splash: N x 9N/16).
-bool ui_guild_splash_media(u64 guild_id, Utf8View hash, bool discovery, u32 size_dips, u32 dpi,
-                           UiGuildImageMedia* output) noexcept;
-// The server tag card's banner: a DISCOVERABLE profile's custom banner, from
-// the discovery-splash path at 512 DIPs (size 512 * dpr). False (the card's
-// colour glow, ui_guild_profile_banner_paint) for any other profile or a
-// malformed hash.
+// The server tag card's banner: a DISCOVERABLE profile's custom banner, from the discovery-splash path, JPEG at
+// ui_media_proxy_size(min(512*dpr, 512)):
+//   https://cdn.discordapp.com/discovery-splashes/{guild}/{hash}.jpg?size=N
+// The CDN scales the splash to N px wide (a 16:9 splash: N x 9N/16). False (the card's colour glow,
+// ui_guild_profile_banner_paint) for any other profile or a malformed hash.
 inline constexpr u32 kUiGuildCardBannerRequestDips = 512;
 bool ui_guild_card_banner_media(u64 guild_id, Utf8View custom_banner, bool discoverable, u32 dpi,
                                 UiGuildImageMedia* output) noexcept;

@@ -630,10 +630,8 @@ struct UiSettingsPaintRanges {
 };
 bool ui_settings_scene_page_owner(const UiSettingsScene&, UiWidgetReference) noexcept;
 // The host-drawn aside (UiSettingsPageContent::aside_*) in page coordinates:
-// its heading line, its card and the visible clip; beside reports the
-// two-column layout. False when the page has none or it is out of view.
-bool ui_settings_scene_aside(const UiSettingsScene&, UiRect* heading, UiRect* card, UiRect* clip,
-                             bool* beside = nullptr) noexcept;
+// its heading line, its card and the visible clip. False when the page has none or it is out of view.
+bool ui_settings_scene_aside(const UiSettingsScene&, UiRect* heading, UiRect* card, UiRect* clip) noexcept;
 // Visible avatar rows with media and glyph tiles with a picture (UiSettingsGlyphTile::media), in page coordinates
 // (before the modal layer transform), one each call; false after the last one.
 struct UiSettingsAvatarGeometry {

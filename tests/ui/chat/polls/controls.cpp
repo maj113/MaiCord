@@ -406,7 +406,7 @@ void voter_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept
     const auto up = ui_poll_voters_scene_pointer(&scene, UiPollPointerEvent::up, point);
     check(down.request_capture && up.action_requested && up.action.id == 1000,
           "poll voters pointer: exact visible user action is release-bound and publication fenced");
-    check(ui_poll_voters_scene_focus(&scene, {UiPollVotersControl::user, 1099}, true) && scene.scroll > 0 &&
+    check(ui_poll_voters_scene_focus(&scene, {UiPollVotersControl::user, 1099}) && scene.scroll > 0 &&
               contained(scene.geometry.body, ui_poll_voters_row_rectangle(scene, 99)) &&
               ui_poll_voters_scene_key(&scene, UiPollKey::activate).action_requested,
           "poll voters keyboard: last page user scrolls fully into the clipped native body before "

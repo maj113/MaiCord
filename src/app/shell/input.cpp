@@ -55,7 +55,7 @@ UiPluginSlotBadge header_plugin_hit(float x, float y) noexcept {
     UiRect line = label->rectangle;
     line.top = title->rectangle.top;
     line.bottom = title->rectangle.bottom;
-    if (!ui_plugin_slot_line_badge(kUiPluginSlotHeaderToolbar, 0, 0, 0, ui_scene_widget(g_app.shell_scene, UiSemantic::title_label),
+    if (!ui_plugin_slot_line_badge(kUiPluginSlotHeaderToolbar, 0, ui_scene_widget(g_app.shell_scene, UiSemantic::title_label),
                                    line, nullptr, &badge) ||
         !ui_rect_contains(badge.badge.rectangle, x, y))
         reset_value(&badge);

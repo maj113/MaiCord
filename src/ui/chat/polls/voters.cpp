@@ -337,8 +337,7 @@ UiPollVotersTarget ui_poll_voters_scene_hit(const UiPollVotersScene& scene, UiPo
     }
     return {};
 }
-bool ui_poll_voters_scene_focus(UiPollVotersScene* scene, UiPollVotersTarget target,
-                                bool keyboard) noexcept {
+bool ui_poll_voters_scene_focus(UiPollVotersScene* scene, UiPollVotersTarget target) noexcept {
     if (!ui_poll_voters_target_enabled(*scene, target))
         return false;
     if (target.control == UiPollVotersControl::user) {
@@ -349,7 +348,7 @@ bool ui_poll_voters_scene_focus(UiPollVotersScene* scene, UiPollVotersTarget tar
             publish_scroll(*scene, scene->scroll + row.bottom - scene->geometry.body.bottom);
     }
     scene->focus = target;
-    scene->keyboard_focus = keyboard;
+    scene->keyboard_focus = true;
     return true;
 }
 UiPollVotersSceneResult ui_poll_voters_scene_pointer(UiPollVotersScene* scene, UiPollPointerEvent event,
@@ -404,7 +403,7 @@ UiPollVotersSceneResult ui_poll_voters_scene_key(UiPollVotersScene* scene, UiPol
     u32 next = key == UiPollKey::last || key == UiPollKey::previous ? available - 1 : 0;
     if (focused < available && (key == UiPollKey::next || key == UiPollKey::previous))
         next = key == UiPollKey::next ? (focused + 1) % available : (focused + available - 1) % available;
-    result.handled = ui_poll_voters_scene_focus(scene, enabled[next], true);
+    result.handled = ui_poll_voters_scene_focus(scene, enabled[next]);
     return result;
 }
 } // namespace maicord

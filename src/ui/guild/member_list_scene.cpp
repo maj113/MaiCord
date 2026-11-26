@@ -466,7 +466,7 @@ UiPluginSlotBadge member_list_plugin_badge(const MemberListScene& s, u32 index) 
     auto line = label->content_rectangle;
     line.top = (line.top + line.bottom) * .5f - 10;
     line.bottom = line.top + 20;
-    if (!ui_plugin_slot_line_badge(kUiPluginSlotMemberBadge, 0, 0, row.user_id, row.label, line, s.measure, &plugin))
+    if (!ui_plugin_slot_line_badge(kUiPluginSlotMemberBadge, row.user_id, row.label, line, s.measure, &plugin))
         return plugin;
     const auto tag = member_list_badge(s, index);
     if (tag.label.bytes && plugin.badge.rectangle.left < tag.rectangle.right + 4) reset_value(&plugin);

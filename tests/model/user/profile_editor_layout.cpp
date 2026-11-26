@@ -143,14 +143,14 @@ void test_page(Check check) noexcept {
         if (!built)
             continue;
         UiRect heading{}, card{}, clip{};
-        bool beside = false;
-        const bool aside = ui_settings_scene_aside(scene, &heading, &card, &clip, &beside);
+        const bool aside = ui_settings_scene_aside(scene, &heading, &card, &clip);
         const float column = ui_rect_width(scene.layout.column);
+        const bool beside = column >= 300 + 36 + 280;
         const auto tabs = find(&scene, 1);
         const auto name = find(&scene, 2);
         const auto first_tab = find(&scene, 1, 0), second_tab = find(&scene, 1, 1);
         check(aside && close_to(ui_rect_width(card), minimum(300.f, column)) && close_to(ui_rect_height(card), 420) &&
-                  close_to(heading.bottom + 8, card.top) && beside == (column >= 300 + 36 + 280),
+                  close_to(heading.bottom + 8, card.top) && (card.left > scene.layout.column.left + .5f) == beside,
               "profile editor page: the preview column is 300 DIP wide under its heading, beside the form when it fits");
         check(close_to(first_tab.left, scene.layout.column.left) && second_tab.left >= first_tab.right + 31 &&
                   close_to(ui_rect_width(tabs), column) && close_to(ui_rect_height(tabs), 37),

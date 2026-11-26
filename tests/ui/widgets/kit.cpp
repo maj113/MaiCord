@@ -29,8 +29,7 @@ void test_segmented(Check check, const UiSettingsThemeTokens& t) noexcept {
     const float labels[]{40, 60};
     const float item = ui_segmented_item_width(t, labels, 2);
     const float width = ui_segmented_width(t, item, 2);
-    check(near(item, 88) && near(width, 184) && near(ui_segmented_item_width(t, labels, 0), 72) &&
-              near(ui_segmented_height(t, false), 40) && near(ui_segmented_height(t, true), 32),
+    check(near(item, 88) && near(width, 184) && near(ui_segmented_item_width(t, labels, 0), 72),
           "segmented: items are as wide as the widest label plus padding, at least 72; the track adds its padding");
     const UiRect track{100, 50, 100 + width, 90};
     const auto first = ui_segmented_option(t, track, 2, 0), second = ui_segmented_option(t, track, 2, 1);
@@ -80,9 +79,8 @@ void test_segmented(Check check, const UiSettingsThemeTokens& t) noexcept {
 }
 
 void test_dropdown(Check check, const UiSettingsThemeTokens& t) noexcept {
-    check(near(ui_dropdown_width(t, 0, 100, 320), t.metric.select_width) &&
-              near(ui_dropdown_width(t, 0, 300, 320), 320) && near(ui_dropdown_width(t, 0, 300, 100), t.metric.select_width) &&
-              ui_dropdown_width(t, 40, 200, 500) > ui_dropdown_width(t, 0, 200, 500),
+    check(near(ui_dropdown_width(t, 100, 320), t.metric.select_width) && near(ui_dropdown_width(t, 300, 320), 320) &&
+              near(ui_dropdown_width(t, 300, 100), t.metric.select_width),
           "dropdown: width follows the value within the select width and the row's share");
 }
 

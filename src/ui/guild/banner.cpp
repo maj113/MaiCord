@@ -72,27 +72,20 @@ bool ui_guild_banner_media(u64 guild_id, const Utf8View& hash, u32 dpi, bool ani
     return finish(w, animated && gif ? MediaAttachmentFormat::gif : MediaAttachmentFormat::webp, animated, output);
 }
 
-bool ui_guild_splash_media(u64 guild_id, Utf8View hash, bool discovery, u32 size_dips, u32 dpi,
-                           UiGuildImageMedia* output) noexcept {
-    if (!guild_id || !hash_valid(hash))
-        return false;
-    reset_value(output);
-    TextWriter w{{output->url, kUiGuildImageUrlBytes}};
-    w.add(discovery ? utf8_literal("https://cdn.discordapp.com/discovery-splashes/")
-                    : utf8_literal("https://cdn.discordapp.com/splashes/"));
-    w.number(guild_id);
-    w.add("/");
-    w.add(hash);
-    w.add(".jpg?size=");
-    w.number(ui_guild_image_request_size(size_dips, dpi));
-    return finish(w, MediaAttachmentFormat::jpeg, false, output);
-}
-
 bool ui_guild_card_banner_media(u64 guild_id, Utf8View custom_banner, bool discoverable, u32 dpi,
                                 UiGuildImageMedia* output) noexcept {
     reset_value(output);
-    return discoverable && custom_banner.bytes &&
-           ui_guild_splash_media(guild_id, custom_banner, true, kUiGuildCardBannerRequestDips, dpi, output);
+    // hash_valid refuses an empty hash.
+    if (!discoverable || !guild_id || !hash_valid(custom_banner))
+        return false;
+    TextWriter w{{output->url, kUiGuildImageUrlBytes}};
+    w.add("https://cdn.discordapp.com/discovery-splashes/");
+    w.number(guild_id);
+    w.add("/");
+    w.add(custom_banner);
+    w.add(".jpg?size=");
+    w.number(ui_guild_image_request_size(kUiGuildCardBannerRequestDips, dpi));
+    return finish(w, MediaAttachmentFormat::jpeg, false, output);
 }
 
 bool ui_guild_tag_badge_media(u64 guild_id, const Utf8View& hash, u32 size_dips, u32 dpi,

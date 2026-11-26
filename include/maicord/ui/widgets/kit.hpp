@@ -37,11 +37,10 @@ float ui_kit_styled_text_height(UiTextMeasureCache*, const Utf8View&, ConstSlice
 // Fixed chip metrics that are not theme tokens.
 inline constexpr float kUiKitChipHeight = 24, kUiKitChipGap = 8;
 
-// SegmentedControl: equal measured items in a bordered track (40 high, 32 compact).
+// SegmentedControl: equal measured items in a bordered track, control_height high.
 inline constexpr u32 kUiSegmentedMaximum = 5;
 float ui_segmented_item_width(const UiSettingsLayoutTokens&, const float* label_widths, u32 count) noexcept;
 float ui_segmented_width(const UiSettingsLayoutTokens&, float item_width, u32 count) noexcept;
-float ui_segmented_height(const UiSettingsLayoutTokens&, bool compact) noexcept;
 UiRect ui_segmented_option(const UiSettingsLayoutTokens&, const UiRect& track, u32 count, u32 index) noexcept;
 // The plate of an option: its rectangle with the neighbouring plates a track padding away (outer edges unchanged).
 UiRect ui_segmented_cell(const UiSettingsLayoutTokens&, const UiRect& track, u32 count, u32 index) noexcept;
@@ -61,9 +60,8 @@ bool ui_segmented_paint(PaintStream*, const UiSettingsTokens&, const UiRect& tra
 // A track wider than 60% of its row does not fit beside the label.
 bool ui_segmented_fits(float track_width, float row_width) noexcept;
 
-// The select shell's width: its padding, an optional label and the widest value, within the row's share.
-float ui_dropdown_width(const UiSettingsLayoutTokens&, float label_width, float widest_value_width,
-                        float maximum_width) noexcept;
+// The select shell's width: its padding and the widest value, within the row's share.
+float ui_dropdown_width(const UiSettingsLayoutTokens&, float widest_value_width, float maximum_width) noexcept;
 
 // The neutral hairline between rows of a card.
 bool ui_card_hairline_paint(PaintStream*, const UiSettingsTokens&, const UiRect& row) noexcept;

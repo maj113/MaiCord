@@ -56,8 +56,6 @@ void grid_cases(Check check) noexcept {
               ui_call_grid_place(small, 40, 8, 1e6f, {scrolled, 40}, &layout) &&
               close_to(scrolled[39].bottom, 400),
           "call grid: scrolling offsets rows and clamps at the end");
-    check(!ui_call_grid_place(small, 0, 8, 0, {tiles, 40}) && !ui_call_grid_place(small, 3, 8, 0, {tiles, 2}),
-          "call grid: rejects empty and undersized output");
 }
 
 void fit_cases(Check check) noexcept {

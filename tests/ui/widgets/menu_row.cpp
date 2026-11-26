@@ -548,8 +548,7 @@ void test_menu_row(void (*check)(bool, const char*) noexcept) noexcept {
         const UiRect short_viewport{0, 0, 320, 64 + 80 + kPopupOuterMargin};
         bool below = popup_scene_initialize(&header.scene, {header.items, 4}, {header.rows, 4},
                                             {header.widgets, 10}, {header.nodes, 10}) &&
-                     popup_scene_open_below(&header.scene, PopupKind::context_menu, 5, {rows, 4}, anchor,
-                                            short_viewport, 220)
+                     popup_scene_open_below(&header.scene, 5, {rows, 4}, anchor, short_viewport, 220)
                          .ok() &&
                      header.scene.anchored_below && header.scene.rectangle.top == anchor.bottom &&
                      header.scene.rectangle.bottom == short_viewport.bottom - kPopupOuterMargin &&

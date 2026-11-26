@@ -79,9 +79,6 @@ float ui_segmented_item_width(const UiSettingsLayoutTokens&, const float* label_
 float ui_segmented_width(const UiSettingsLayoutTokens& t, float item_width, u32 count) noexcept {
     return item_width * static_cast<float>(count) + t.metric.segment_padding * 2;
 }
-float ui_segmented_height(const UiSettingsLayoutTokens& t, bool compact) noexcept {
-    return compact ? t.metric.button_small : t.metric.control_height;
-}
 UiRect ui_segmented_option(const UiSettingsLayoutTokens& t, const UiRect& track, u32 count, u32 index) noexcept {
     if (index >= count)
         return {};
@@ -141,10 +138,8 @@ bool ui_segmented_fits(float track_width, float row_width) noexcept {
     return track_width <= row_width * .6f;
 }
 
-float ui_dropdown_width(const UiSettingsLayoutTokens& t, float label_width, float widest_value_width,
-                        float maximum_width) noexcept {
-    const float wanted = t.metric.field_padding + (label_width > 0 ? label_width + 8 : 0) + widest_value_width +
-                         t.metric.control_height;
+float ui_dropdown_width(const UiSettingsLayoutTokens& t, float widest_value_width, float maximum_width) noexcept {
+    const float wanted = t.metric.field_padding + widest_value_width + t.metric.control_height;
     return clamped(wanted, t.metric.select_width, maximum(t.metric.select_width, maximum_width));
 }
 

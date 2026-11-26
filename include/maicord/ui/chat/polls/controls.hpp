@@ -276,7 +276,8 @@ bool ui_poll_voters_avatar(const UiPollVotersScene&, u32 index, UiRect* rectangl
 UiRect ui_poll_voters_target_rectangle(const UiPollVotersScene&, UiPollVotersTarget) noexcept;
 bool ui_poll_voters_target_enabled(const UiPollVotersScene&, UiPollVotersTarget) noexcept;
 UiPollVotersTarget ui_poll_voters_scene_hit(const UiPollVotersScene&, UiPoint) noexcept;
-bool ui_poll_voters_scene_focus(UiPollVotersScene*, UiPollVotersTarget, bool keyboard) noexcept;
+// Keyboard focus on an enabled target, scrolled into the body.
+bool ui_poll_voters_scene_focus(UiPollVotersScene*, UiPollVotersTarget) noexcept;
 UiPollVotersSceneResult ui_poll_voters_scene_pointer(UiPollVotersScene*, UiPollPointerEvent,
                                                      UiPoint) noexcept;
 UiPollVotersSceneResult ui_poll_voters_scene_key(UiPollVotersScene*, UiPollKey) noexcept;

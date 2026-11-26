@@ -837,7 +837,7 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
         line.top = title->rectangle.top;
         line.bottom = title->rectangle.bottom;
         UiPluginSlotBadge header{};
-        if (ui_plugin_slot_line_badge(kUiPluginSlotHeaderToolbar, 0, 0, 0, ui_scene_widget(scene, UiSemantic::title_label), line, nullptr, &header) &&
+        if (ui_plugin_slot_line_badge(kUiPluginSlotHeaderToolbar, 0, ui_scene_widget(scene, UiSemantic::title_label), line, nullptr, &header) &&
             !ui_plugin_slot_badge_paint(header, scene.widgets, theme, stream))
             return false;
         // A content page's row glyph leads its name, as in the official client's header.

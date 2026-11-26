@@ -40,30 +40,30 @@ void test_ui_transition(void (*check)(bool, const char*) noexcept) noexcept {
     check(pill.height.value == 0 && pill.visibility.value == 0 && !guild_rail_indicator_next_wake(pill),
           "guild pill: rematerialized identity cannot borrow another server's animation");
     UiOpacityTransition transition{};
-    check(!ui_opacity_transition_next_wake(transition, 0, false, true),
+    check(!ui_opacity_transition_next_wake(transition, 0, true),
           "opacity transition: settled state schedules no idle frame");
     ui_opacity_transition_tick(&transition, 1, 100, 120, false, true);
     check(transition.active && transition.value == 0 &&
-              ui_opacity_transition_next_wake(transition, 100, false, true) == 116,
+              ui_opacity_transition_next_wake(transition, 100, true) == 116,
           "opacity transition: explicit clock starts a bounded frame deadline");
     ui_opacity_transition_tick(&transition, 0, 160, 120, false, true);
     check(transition.active && transition.value == .5f && transition.from == .5f,
           "opacity transition: reversal samples the current trajectory without jumping");
     ui_opacity_transition_tick(&transition, 0, 280, 120, false, true);
     check(!transition.active && transition.value == 0 &&
-              !ui_opacity_transition_next_wake(transition, 280, false, true),
+              !ui_opacity_transition_next_wake(transition, 280, true),
           "opacity transition: completed fade retires its wake");
     ui_opacity_transition_tick(&transition, 1, 300, 120, true, true);
     check(transition.value == 1 && !transition.active &&
-              !ui_opacity_transition_next_wake(transition, 300, true, true),
+              !ui_opacity_transition_next_wake(transition, 300, true),
           "opacity transition: reduced motion snaps without a timer");
     ui_opacity_transition_tick(&transition, 0, 400, 120, false, false);
     check(transition.value == 0 && !transition.active &&
-              !ui_opacity_transition_next_wake(transition, 400, false, false),
+              !ui_opacity_transition_next_wake(transition, 400, false),
           "opacity transition: hidden surfaces retire interpolation rather than polling");
     ui_opacity_transition_tick(&transition, 1, ~u64{0} - 8, 120, false, true);
     check(transition.value == 1 && !transition.active &&
-              !ui_opacity_transition_next_wake(transition, ~u64{0} - 8, false, true),
+              !ui_opacity_transition_next_wake(transition, ~u64{0} - 8, true),
           "opacity transition: deadline overflow settles safely without wrapping");
     ui_opacity_transition_tick(&transition, 0, 500, 0, false, true);
     check(transition.value == 0 && !transition.active,
@@ -171,11 +171,11 @@ void test_ui_transition(void (*check)(bool, const char*) noexcept) noexcept {
               ui_motion_style_valid(kUiMotionTooltip) && ui_motion_style_valid(kUiMotionModalExit) &&
               ui_motion_style_valid(kUiMotionHover) && !ui_motion_style_valid({120, UiMotionCurve::count}),
           "motion: the tooltip spring nears its target by 50 ms, the exit spring is overdamped");
-    const UiMotionPose slide_down = ui_motion_slide(0, UiMotionEdge::bottom, 10, false);
-    const UiMotionPose slide_left = ui_motion_slide(.5f, UiMotionEdge::left, 10, true);
+    const UiMotionPose slide_down = ui_motion_slide(0, UiMotionEdge::bottom);
+    const UiMotionPose slide_left = ui_motion_slide(.5f, UiMotionEdge::left);
     const UiMotionPose grown = ui_motion_scale(.5f, .9f);
     check(slide_down.y == 10 && slide_down.x == 0 && slide_down.opacity == 1 && slide_left.x == -5 &&
-              slide_left.y == 0 && slide_left.opacity == .5f && ui_motion_slide(0, UiMotionEdge::top, 10, false).y == -10 &&
+              slide_left.y == 0 && slide_left.opacity == 1 && ui_motion_slide(0, UiMotionEdge::top).y == -10 &&
               grown.scale == .95f && grown.opacity == .5f,
           "motion: poses start away from the anchor and grow toward rest");
     check(ui_motion_edge({0, 0, 10, 10}, {0, 12, 40, 40}) == UiMotionEdge::bottom &&

@@ -66,21 +66,15 @@ void test_urls() noexcept {
               media_asset_embed_format(gif.key) == MediaAttachmentFormat::gif &&
               !media_asset_key_equal(still.key, hidpi.key) && !media_asset_key_equal(moving.key, gif.key),
           "urls: each representation is its own profile_image identity");
-    UiGuildImageMedia splash{}, discovery{}, rejected{};
-    check(ui_guild_splash_media(10, kStill, false, 300, 96, &splash) &&
-              utf8_equal(splash.url_view(), utf8_literal("https://cdn.discordapp.com/splashes/10/"
-                                                         "0123456789abcdef0123456789abcdef.jpg?size=300")) &&
-              ui_guild_splash_media(10, kStill, false, 640, 96, &splash) &&
-              utf8_equal(splash.url_view(), utf8_literal("https://cdn.discordapp.com/splashes/10/"
-                                                         "0123456789abcdef0123456789abcdef.jpg?size=512")) &&
-              ui_guild_splash_media(10, kStill, true, 512, 144, &discovery) &&
+    UiGuildImageMedia discovery{}, rejected{};
+    check(ui_guild_card_banner_media(10, kStill, true, 144, &discovery) &&
               utf8_equal(discovery.url_view(), utf8_literal("https://cdn.discordapp.com/discovery-splashes/10/"
                                                             "0123456789abcdef0123456789abcdef.jpg?size=512")) &&
               media_asset_embed_format(discovery.key) == MediaAttachmentFormat::jpeg &&
               !ui_guild_banner_media(10, utf8_literal("zz"), 96, false, false, &rejected) &&
               !ui_guild_banner_media(0, kStill, 96, false, false, &rejected) &&
-              !ui_guild_splash_media(10, utf8_literal("a_zz"), true, 512, 96, &rejected),
-          "urls: splashes are JPEG at the surface's size up to 512 px; malformed hashes build nothing");
+              !ui_guild_card_banner_media(10, utf8_literal("a_zz"), true, 96, &rejected),
+          "urls: the card's splash is JPEG at 512 DIPs up to 512 px; malformed hashes build nothing");
 }
 
 // The server tag's saved badge: the CDN's clan-badges PNG at the size the surface draws it at (a 32 DIP picker tile, the
@@ -465,7 +459,7 @@ void test_card() noexcept {
     content.phase = UiGuildCardPhase::ready;
     content.name = utf8_literal("Server");
     UiGuildImageMedia splash{};
-    ui_guild_splash_media(10, kStill, true, 512, 96, &splash);
+    ui_guild_card_banner_media(10, kStill, true, 96, &splash);
     content.banner = splash.key;
     const bool shown = ui_guild_card_show(&scene, 10, content, {400, 300, 460, 320}, {0, 0, 1280, 800}, 1000, true,
                                           nullptr);

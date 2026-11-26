@@ -148,7 +148,7 @@ bool publish(ApplicationAccountMenu& owner, UiRect anchor, u32 selected_index = 
                                   ui_account_switcher_items(owner.switcher), anchor, application_viewport_dips(),
                                   kUiAccountMenuWidth, true);
         if (opened.ok() && g_app.popup_scene.active)
-            popup_scene_set_panel_material(&g_app.popup_scene, PopupPanelMaterial::gradient);
+            popup_scene_set_gradient_panel(&g_app.popup_scene);
     } else {
         opened = ui_account_menu_open_popup(&g_app.popup_scene, owner.model, anchor, application_viewport_dips());
     }

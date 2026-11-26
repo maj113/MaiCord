@@ -181,9 +181,8 @@ bool application_guild_menu_toggle(bool keyboard) noexcept {
     // space below shortens and scrolls; it never flips or slides over the header.
     const float left = (source.left + source.right - kGuildHeaderMenuWidth) * .5f;
     const UiRect anchor{left, source.top, left + kGuildHeaderMenuWidth, source.bottom + kGuildHeaderMenuSpacing};
-    const auto opened = popup_scene_open_below(&g_app.popup_scene, PopupKind::context_menu, guild,
-                                               {items, count}, anchor, application_viewport_dips(),
-                                               kGuildHeaderMenuWidth);
+    const auto opened = popup_scene_open_below(&g_app.popup_scene, guild, {items, count}, anchor,
+                                               application_viewport_dips(), kGuildHeaderMenuWidth);
     if (!opened.ok()) {
         log_u64(LogLevel::warning, "ui", "guild_menu_popup_error", static_cast<u64>(opened.error));
         return false;

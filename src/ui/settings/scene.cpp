@@ -1114,8 +1114,7 @@ bool ui_settings_scene_palette_hover(UiSettingsScene* scene, const UiSettingsTar
     ++scene->revision;
     return true;
 }
-bool ui_settings_scene_aside(const UiSettingsScene& scene, UiRect* heading, UiRect* card, UiRect* clip,
-                             bool* beside) noexcept {
+bool ui_settings_scene_aside(const UiSettingsScene& scene, UiRect* heading, UiRect* card, UiRect* clip) noexcept {
     if (!current(scene))
         return false;
     const auto aside = aside_layout(scene);
@@ -1146,8 +1145,6 @@ bool ui_settings_scene_aside(const UiSettingsScene& scene, UiRect* heading, UiRe
         *card = body;
     if (clip)
         *clip = visible;
-    if (beside)
-        *beside = aside.beside;
     return true;
 }
 bool ui_settings_scene_page_owner(const UiSettingsScene& scene, UiWidgetReference owner) noexcept {

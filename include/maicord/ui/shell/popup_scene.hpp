@@ -163,8 +163,7 @@ constexpr bool popup_items_command_picker(ConstSlice<PopupItem> items) noexcept 
 PopupItem popup_placeholder_row(u32 action, u32 seed, u16 flags = popup_item_none) noexcept;
 // Fills one menu row (every other field zero) from a label, an action and flags; the one shared body of the
 // row literals that would each store the zeroed tail fields inline.
-void popup_item_set(PopupItem* item, Utf8View label, u32 action, u16 flags = popup_item_none,
-                    u16 shortcut = popup_shortcut_none) noexcept;
+void popup_item_set(PopupItem* item, Utf8View label, u32 action, u16 flags = popup_item_none) noexcept;
 
 UiMenuRowPresentation popup_item_menu_presentation(const PopupItem& item) noexcept;
 
@@ -283,9 +282,8 @@ PopupSceneResult popup_scene_open(PopupScene* scene, PopupKind kind, u64 owner_i
 // popup_scene_open for a header popout: always below the anchor, capped to the
 // height left below it. A later open with the same anchor (a follow-up menu
 // that replaces the popout) keeps this placement.
-PopupSceneResult popup_scene_open_below(PopupScene* scene, PopupKind kind, u64 owner_id,
-                                        ConstSlice<PopupItem> items, const UiRect& anchor, const UiRect& viewport,
-                                        float preferred_width) noexcept;
+PopupSceneResult popup_scene_open_below(PopupScene* scene, u64 owner_id, ConstSlice<PopupItem> items,
+                                        const UiRect& anchor, const UiRect& viewport, float preferred_width) noexcept;
 // Sizes an open menu to its content, as the official client's menus are: wider (from its preferred width up to
 // maximum_width) until each row's label and second line fit on one line, then a second line still too long wraps
 // onto up to kUiMenuDetailLinesMaximum lines. Without a measure or for an autocomplete, the command picker or a
@@ -303,7 +301,8 @@ bool popup_scene_set_feedback(PopupScene*, const Utf8View& text, bool error = fa
 UiRect popup_feedback_slider(const PopupScene&) noexcept;
 bool popup_scene_set_feedback_slider(PopupScene*, u16 value) noexcept;
 bool popup_scene_close(PopupScene* scene) noexcept;
-bool popup_scene_set_panel_material(PopupScene*, PopupPanelMaterial) noexcept;
+// An open popup's panel takes the gradient material (the account menu).
+void popup_scene_set_gradient_panel(PopupScene*) noexcept;
 PopupHit popup_scene_hit_test(const PopupScene& scene, float x, float y) noexcept;
 // Actionable pointer hover transfers focus. Padding, disabled rows and leaving
 // the popup clear pointer hover while preserving its visible keyboard selection.

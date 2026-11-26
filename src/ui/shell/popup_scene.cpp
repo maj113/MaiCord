@@ -834,21 +834,17 @@ PopupSceneResult popup_scene_open(PopupScene* scene, PopupKind kind, u64 owner_i
                       grid_scroll_fraction, category_scroll_fraction, source_revision, feedback, false);
 }
 
-PopupSceneResult popup_scene_open_below(PopupScene* scene, PopupKind kind, u64 owner_id,
-                                        ConstSlice<PopupItem> items, const UiRect& anchor, const UiRect& viewport,
-                                        float preferred_width) noexcept {
-    return open_popup(scene, kind, owner_id, items, anchor, viewport, preferred_width, false, 0.f, 0.f, 0,
-                      nullptr, true);
+PopupSceneResult popup_scene_open_below(PopupScene* scene, u64 owner_id, ConstSlice<PopupItem> items,
+                                        const UiRect& anchor, const UiRect& viewport, float preferred_width) noexcept {
+    return open_popup(scene, PopupKind::context_menu, owner_id, items, anchor, viewport, preferred_width, false, 0.f,
+                      0.f, 0, nullptr, true);
 }
 
-bool popup_scene_set_panel_material(PopupScene* scene, PopupPanelMaterial material) noexcept {
-    if (!scene->active || material > PopupPanelMaterial::gradient)
-        return false;
-    if (scene->panel_material != material) {
-        scene->panel_material = material;
+void popup_scene_set_gradient_panel(PopupScene* scene) noexcept {
+    if (scene->panel_material != PopupPanelMaterial::gradient) {
+        scene->panel_material = PopupPanelMaterial::gradient;
         ++scene->revision;
     }
-    return true;
 }
 
 bool popup_scene_close(PopupScene* scene) noexcept {
@@ -1230,9 +1226,8 @@ PopupItem popup_placeholder_row(u32 action, u32 seed, u16 flags) noexcept {
 }
 
 // One out-of-line fill for the many menu rows built from a label, an action and flags: every other field is zero.
-__declspec(noinline) void popup_item_set(PopupItem* item, Utf8View label, u32 action, u16 flags,
-                                         u16 shortcut) noexcept {
-    *item = PopupItem{label, action, flags, shortcut};
+__declspec(noinline) void popup_item_set(PopupItem* item, Utf8View label, u32 action, u16 flags) noexcept {
+    *item = PopupItem{label, action, flags};
 }
 
 UiMenuRowPresentation popup_item_menu_presentation(const PopupItem& item) noexcept {

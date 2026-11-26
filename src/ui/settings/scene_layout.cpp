@@ -339,7 +339,7 @@ float text_block(const UiSettingsMetrics& m, const Utf8View& label, const Utf8Vi
 __forceinline float dropdown_width(const UiSettingsLayoutTokens& t, const UiSettingsControl& c, float row_width,
                      UiTextMeasureCache* measure) noexcept {
     const Utf8View value = c.selected_choice < c.choices.count ? c.choices[c.selected_choice] : utf8_literal("Select\xE2\x80\xA6");
-    return ui_dropdown_width(t, 0, ui_kit_text_width(measure, value, kUiKitTextLabel), minimum(320.f, row_width * .4f));
+    return ui_dropdown_width(t, ui_kit_text_width(measure, value, kUiKitTextLabel), minimum(320.f, row_width * .4f));
 }
 // Segmented text look: equal items measured from the labels, bold so the selected one fits.
 float segmented_width(const UiSettingsLayoutTokens& t, const UiSettingsControl& c, UiTextMeasureCache* measure) noexcept {
@@ -789,7 +789,7 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
     else if (c.kind == UiSettingsControlKind::segments && tristate)
         control_width = ui_tristate_width(t), control_height = m.segment_size;
     else if (c.kind == UiSettingsControlKind::segments)
-        control_width = segmented_width(t, c, measure), control_height = ui_segmented_height(t, false);
+        control_width = segmented_width(t, c, measure), control_height = m.control_height;
     else if (card && c.kind == UiSettingsControlKind::choice)
         control_width = dropdown_width(t, c, width, measure), control_height = m.control_height;
     else if (trailing_slider)
