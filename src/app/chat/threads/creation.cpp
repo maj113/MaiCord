@@ -490,7 +490,6 @@ bool application_thread_creation_response(const RestClientResponse& response, Ut
         if (application_thread_creation_receipt_input(owner.candidate, application_channel_record(owner.candidate.id), &input) &&
             chat_state_store_preflight_channel(state, input) == ChatStateStoreError::none &&
             chat_state_store_upsert_channel(&state, input).ok()) {
-            chat_state_store_recompute_guild_permissions(&state, owner.source.guild);
             application_thread_create_note_created(owner.source.parent);
             if (settle(owner)) return true;
         }

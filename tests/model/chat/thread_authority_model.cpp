@@ -237,5 +237,40 @@ void test_thread_authority_model(void (*check)(bool, const char*) noexcept) noex
               !chat_state_store_set_thread_self_membership(&state, 32, 5, true),
           "unavailable guild retires authority and rejects stale observations without erasing raw "
           "permissions");
+
+    ThreadAuthorityFixture stored{};
+    check(stored.initialize(), "stored thread fixture establishes real parent permissions");
+    auto& store = stored.state;
+    ChannelInput created{34, 10, 20, utf8_literal("Created"), 0, 0, 11};
+    u32 permission_mutations = store.permission_mutations;
+    check(chat_state_store_upsert_channel(&store, created).ok() && stored.channel(34).permissions_resolved &&
+              stored.channel(34).effective_permissions == stored.channel(20).effective_permissions &&
+              (stored.channel(34).actions & channel_action_send_messages) != 0 &&
+              store.permission_mutations == permission_mutations + 1,
+          "a stored thread takes its parent's permissions and actions without a guild recompute");
+    ChannelInput unread{35, 10, 20, utf8_literal("Unread"), 0, 0, 12};
+    unread.last_message_id = 500;
+    unread.last_message_known = true;
+    unread.thread_self_joined = true;
+    unread.thread_self_joined_known = true;
+    check(chat_state_store_upsert_channel(&store, unread).ok() && stored.channel(35).actions != 0,
+          "a stored joined private thread takes its parent's permissions");
+    const GuildRecord& guild = *chat_state_store_find_guild(store, 10);
+    const u32 unread_channels = guild.unread_channels;
+    const u32 channel_mutations = store.channel_mutations;
+    const u32 actions = stored.channel(34).actions;
+    chat_state_store_recompute_guild_permissions(&store, 10);
+    check(unread_channels == 1 && guild.unread_channels == unread_channels &&
+              store.channel_mutations == channel_mutations && stored.channel(34).actions == actions,
+          "a guild recompute after stored threads changes no thread and no unread total");
+    permission_mutations = store.permission_mutations;
+    check(chat_state_store_upsert_channel(&store, created).ok() && store.permission_mutations == permission_mutations,
+          "a thread update that keeps the thread's permissions does not advance permission_mutations");
+    created.thread_archived = true;
+    created.thread_archived_known = true;
+    check(chat_state_store_upsert_channel(&store, created).ok() &&
+              !(stored.channel(34).actions & channel_action_send_messages) &&
+              store.permission_mutations == permission_mutations + 1,
+          "a thread update that changes the thread's actions advances permission_mutations");
 }
 } // namespace maicord

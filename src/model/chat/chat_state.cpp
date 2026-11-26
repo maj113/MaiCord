@@ -986,8 +986,9 @@ ChatStateStoreResult chat_state_store_upsert_channel(ChatStateStore* store,
         record.effective_permissions = 0;
         record.permissions_resolved = true;
         record.actions = channel_actions(input.type, 0, true);
-    } else if (channel_is_thread(record.type)) {
-        record.actions = chat_state_store_thread_actions(*store, record);
+    } else if (channel_is_thread(record.type) && inherit_thread_permissions(*store, &record)) {
+        // A thread has no overwrites: its parent's permissions resolve it without a guild recompute.
+        ++store->permission_mutations;
     }
     if (input.member_list_id_known)
         record.member_list_id = input.member_list_id;

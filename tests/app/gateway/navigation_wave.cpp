@@ -1007,6 +1007,11 @@ void thread_join_gateway() noexcept {
     constexpr u64 created[]{10, 25, 21, 23};
     check(joined_at(25) == kBase + 120 && w.listed(created),
           "thread joins: a thread's own member object carries the join time");
+    const u32 permissions = w.store.permission_mutations;
+    const auto* renamed = chat_state_store_find_channel(w.store, 25);
+    check(w.apply(utf8_literal(R"({"op":0,"t":"THREAD_UPDATE","d":{"id":"25","guild_id":"7","parent_id":"10","type":11,"name":"renamed"}})")) &&
+              w.store.permission_mutations == permissions && renamed && renamed->actions != 0 && w.listed(created),
+          "thread joins: a THREAD_UPDATE that keeps the thread's permissions runs no guild recompute");
 
     // A time the sync leaves out, or one that is not a time, leaves the order unknown without failing the sync.
     check(w.apply(utf8_literal(

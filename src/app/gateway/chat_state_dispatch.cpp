@@ -556,7 +556,6 @@ ChatStateApplyResult chat_state_apply_thread_authority(
                 chat_state_store_set_thread_self_membership(store, channel.id, sync.self_user_id, false);
         }
     }
-    chat_state_store_recompute_guild_permissions(store, sync.guild_id);
     result.channels = sync.thread_count;
     return result;
 }
@@ -1181,7 +1180,8 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
             !apply_overwrites(store, event.state.id, overwrites, event.state.overwrite_count)) {
             return apply_error(ChatStateApplyError::capacity);
         }
-        chat_state_store_recompute_guild_permissions(store, event.state.guild_id);
+        if (!channel_is_thread(input.type))
+            chat_state_store_recompute_guild_permissions(store, event.state.guild_id);
         if (event.state.channel_event_flags & gateway_client_channel_new_thread)
             chat_state_store_note_thread(store, input.parent_id, input.id, event.state.owner_id);
         result.channels = 1;

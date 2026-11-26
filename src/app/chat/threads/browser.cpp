@@ -621,7 +621,6 @@ bool apply_page(ApplicationThreadBrowser& value, BrowserBank& bank, const Browse
         ChannelInput input{};
         if (!read_input(&context, i, &input) || !chat_state_store_upsert_channel(&state, input).ok()) return false;
     }
-    if (context.count) chat_state_store_recompute_guild_permissions(&state, value.scope.guild);
     return true;
 }
 }

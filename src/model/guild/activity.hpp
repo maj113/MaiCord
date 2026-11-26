@@ -28,4 +28,7 @@ ChannelActivity channel_activity(const ChatStateStore& store, const ChannelRecor
 // Moves the guild aggregate from a channel's `old` contribution to its current one.
 void commit_channel_activity(ChatStateStore* store, const ChannelRecord& channel, ChannelActivity old) noexcept;
 
+// Gives a thread its parent's permissions and the actions they allow. Returns whether one of them changed.
+bool inherit_thread_permissions(const ChatStateStore& store, ChannelRecord* thread) noexcept;
+
 } // namespace maicord::chat_activity_detail

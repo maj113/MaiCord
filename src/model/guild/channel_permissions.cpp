@@ -313,6 +313,20 @@ u32 chat_state_store_thread_actions(const ChatStateStore& store,
     return actions;
 }
 
+bool chat_activity_detail::inherit_thread_permissions(const ChatStateStore& store, ChannelRecord* thread) noexcept {
+    const ChannelRecord* parent = chat_state_store_find_channel(store, thread->parent_id);
+    const bool resolved = parent && parent->guild_id == thread->guild_id && parent->permissions_resolved;
+    const u64 effective = resolved ? parent->effective_permissions : 0;
+    const u32 actions = thread->actions;
+    const bool changed = thread->permissions_resolved != resolved || thread->effective_permissions != effective;
+    // Keep inherited raw permissions for Join/Unarchive prerequisite
+    // planning, while the shared policy masks inaccessible/new writes.
+    thread->permissions_resolved = resolved;
+    thread->effective_permissions = effective;
+    thread->actions = chat_state_store_thread_actions(store, *thread);
+    return changed || thread->actions != actions;
+}
+
 bool chat_state_store_channel_unread(const ChatStateStore& store,
                                         const ChannelRecord& channel) noexcept {
     return channel_activity_visible(store, channel);
@@ -387,10 +401,7 @@ bool chat_state_store_restore_channel(ChatStateStore* store, u64 channel_id, u64
     if (channel_is_private(channel->type)) {
         channel->last_message_id = last_message_id;
     } else if (channel_is_thread(channel->type)) {
-        const ChannelRecord* parent = chat_state_store_find_channel(*store, channel->parent_id);
-        channel->permissions_resolved = parent && parent->guild_id == channel->guild_id && parent->permissions_resolved;
-        channel->effective_permissions = channel->permissions_resolved ? parent->effective_permissions : 0;
-        channel->actions = chat_state_store_thread_actions(*store, *channel);
+        inherit_thread_permissions(*store, channel);
     } else {
         channel->permissions_resolved = true;
         channel->effective_permissions = permissions;
@@ -813,20 +824,7 @@ void chat_state_store_recompute_guild_permissions(ChatStateStore* store, u64 gui
         if (!channel_is_thread(channel.type)) {
             continue;
         }
-        const ChannelRecord* parent = chat_state_store_find_channel(*store, channel.parent_id);
-        const bool thread_resolved = parent && parent->guild_id == guild_id && parent->permissions_resolved;
-        const u64 effective = thread_resolved ? parent->effective_permissions : 0;
-        // Keep inherited raw permissions for Join/Unarchive prerequisite
-        // planning, while the shared policy masks inaccessible/new writes.
-        ChannelRecord resolved_channel = channel;
-        resolved_channel.effective_permissions = effective;
-        resolved_channel.permissions_resolved = thread_resolved;
-        const u32 actions = chat_state_store_thread_actions(*store, resolved_channel);
-        if (channel.permissions_resolved != thread_resolved || channel.effective_permissions != effective ||
-            channel.actions != actions) {
-            channel.permissions_resolved = thread_resolved;
-            channel.effective_permissions = effective;
-            channel.actions = actions;
+        if (inherit_thread_permissions(*store, &channel)) {
             saturating_increment(channel.revision);
             changed = true;
         }

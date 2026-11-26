@@ -388,7 +388,6 @@ bool forum_publish_thread(ForumOwner& owner, const ForumFlight& flight) noexcept
             chat_state_store_preflight_channel(state, input) != ChatStateStoreError::none ||
             !chat_state_store_upsert_channel(&state, input).ok())
             return false;
-        chat_state_store_recompute_guild_permissions(&state, owner.source.guild);
     }
     const auto* parent = application_channel_record(receipt.parent_id);
     const u64 previous_parent_cursor = parent ? parent->last_read_message_id : 0;
