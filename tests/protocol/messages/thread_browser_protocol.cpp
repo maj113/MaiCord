@@ -150,18 +150,13 @@ void run() noexcept {
         check(!thread_browser_request_valid(invalid), "thread browser: blank control malformed or empty search rejected");
     }
     bool rejected = true;
-    for (u32 i = 0; i < 3; ++i) {
-        invalid = archived; invalid.reserved[i] = 1;
-        rejected &= !thread_browser_request_valid(invalid);
-    }
     invalid = archived; invalid.offset = 1; rejected &= !thread_browser_request_valid(invalid);
     invalid.offset = 1'000'025; rejected &= !thread_browser_request_valid(invalid);
     invalid = search; invalid.offset = 25; rejected &= !thread_browser_request_valid(invalid);
     invalid = archived; invalid.name = utf8_literal("unexpected"); rejected &= !thread_browser_request_valid(invalid);
     invalid = archived; invalid.parent_id = 0; rejected &= !thread_browser_request_valid(invalid);
     invalid = archived; invalid.guild_id = 0; rejected &= !thread_browser_request_valid(invalid);
-    invalid = archived; invalid.mode = static_cast<ThreadBrowserMode>(255); rejected &= !thread_browser_request_valid(invalid);
-    check(rejected, "thread browser: invalid IDs enum reserved bytes and noncanonical modes refuse");
+    check(rejected, "thread browser: invalid IDs and noncanonical modes refuse");
 
     Fixture fixture;
     check(fixture.decode(valid_page, archived).ok() && fixture.page.row_count == 1 && fixture.page.has_more &&

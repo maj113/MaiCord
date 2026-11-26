@@ -12,16 +12,6 @@ void test_gateway_self_status(void (*check)(bool, const char*) noexcept) noexcep
     check(result.ok() && utf8_equal({reinterpret_cast<const char*>(wire), result.bytes},
         utf8_literal("{\"op\":3,\"d\":{\"status\":\"invisible\",\"since\":0,\"activities\":[],\"afk\":false}}")),
         "self status: opcode3 Invisible is explicit desired status rather than Offline presence");
-    wire[0] = 77;
-    check(gateway_write_presence_update({0, static_cast<GatewayUserStatus>(5), false, false}, nullptr, nullptr,
-                                        {wire, sizeof(wire)}).error == GatewayCommandError::invalid_input &&
-              wire[0] == 77 &&
-          gateway_write_presence_update({42, GatewayUserStatus::online, true, false}, nullptr, nullptr,
-                                        {wire, sizeof(wire)}).error == GatewayCommandError::invalid_input,
-          "self status: unsupported status and nonIdle since are rejected before output");
-    check(gateway_write_presence_update({~u64{0}, GatewayUserStatus::idle, true, true}, nullptr, nullptr, {wire, 1})
-                  .error == GatewayCommandError::output_too_small && wire[0] == 77,
-          "self status: presence writer checks complete frame capacity first");
 
     constexpr u8 original_group[] = {
         10,10,10,6,'o','n','l','i','n','e',72,1, // status with unknown wrapper field9

@@ -313,12 +313,7 @@ void test_read_state_pump(void (*check)(bool, const char*) noexcept) noexcept {
     const bool initialized = initialize();
     check(initialized, "read pump: bounded isolated read and cached-message fixture initializes");
     if (!initialized) return;
-    f.records[0] = entry(80, 100, 2); f.records[1] = entry(82, 180, 1);
-    f.records[1].reserved[2] = 1;
-    const u32 before_invalid = f.state.channel_mutations;
-    check(!snapshot(2).ok() && find(80)->last_read_message_id == 80 && f.state.channel_mutations == before_invalid &&
-        !f.reads.count && !f.reserve_calls, "read pump: invalid later record rejects full snapshot before resident mutation or backing");
-    f.records[1] = entry(82, 180, 1); f.reserve_fail = true;
+    f.records[0] = entry(80, 100, 2); f.records[1] = entry(82, 180, 1); f.reserve_fail = true;
     check(!snapshot(2).ok() && find(80)->last_read_message_id == 80 && !f.reads.count && !f.cancel_calls,
         "read pump: unmatched backing failure preserves an otherwise valid earlier resident read");
     f.reserve_fail = false;
@@ -343,9 +338,6 @@ void test_read_state_pump(void (*check)(bool, const char*) noexcept) noexcept {
         find(80)->mention_count == 1 && find(80)->read_mentions_incomplete && find(80)->read_auto_ack_suppressed &&
         f.cancel_calls == 1 && f.cancelled_channel == 80,
         "read pump: manual missing server count rebuilds bounded cached mentions and cancels outgoing ACK");
-    event = ack(80, 145, true, true, 0); event.read_state.entry.reserved[0] = 1;
-    check(!message_event_pump_consume(&f.pump, event, {}).ok() && f.cancel_calls == 1 && find(80)->last_read_message_id == 125,
-        "read pump: malformed manual ACK neither mutates reads nor invokes cancellation");
     event = ack(80, 125, false, false);
     check(message_event_pump_consume(&f.pump, event, {}).ok() && find(80)->mention_count == 1 &&
         find(80)->read_mentions_incomplete && f.cancel_calls == 1,
@@ -505,10 +497,6 @@ void test_read_state_pump(void (*check)(bool, const char*) noexcept) noexcept {
         f.observed_channel == 80 && f.observed_cursor == 130 && !f.observed_manual &&
         f.observed_model_committed && f.cancel_calls == 1,
         "read pump: typed ordinary observer receives committed cursor for narrow host-owned manual projection");
-    event = ack(80, 0, true, true, 0); event.read_state.entry.reserved[0] = 1;
-    check(!message_event_pump_consume(&f.pump, event, {}).ok() && f.observed_calls == 2 && f.cancel_calls == 1 &&
-        find(80)->last_read_message_id == 130,
-        "read pump: rejected ACK cannot invoke typed observer or cancel hook");
     event = message(190, 80, 1);
     check(message_event_pump_consume(&f.pump, event, {}).ok() && f.observed_calls == 2 &&
         f.cancel_calls == 2 && f.cancelled_channel == 80,

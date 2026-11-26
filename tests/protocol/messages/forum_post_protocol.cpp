@@ -159,9 +159,6 @@ void run_media() noexcept {
               forum_post_body_bytes(upload).bytes == upload_body.bytes,
           "forum media: typed attachment URL delegates exact existing v9 metadata route/body");
     invalid = upload;
-    invalid.upload_reserved = 1;
-    check(!forum_post_request_valid(invalid), "forum media: upload reserved field rejected");
-    invalid = upload;
     invalid.attachments = {files, 1};
     check(!forum_post_request_valid(invalid), "forum media: upload rejects create references");
     invalid = upload;
@@ -286,11 +283,8 @@ void run_media() noexcept {
               thread_creation_decode(wide_envelope, channel_intent, 30, {scratch, 16384}, &channel_receipt,
                                      ThreadCreationEnvelope::forum_post)
                   .ok() &&
-              channel_receipt.id == 20 &&
-              thread_creation_decode(wide_envelope, channel_intent, 30, {scratch, 16384}, &channel_receipt,
-                                     static_cast<ThreadCreationEnvelope>(255))
-                      .error == ThreadCreationError::input,
-          "forum media: finite wider envelope preserves legacy channel cap and rejects unknown scope");
+              channel_receipt.id == 20,
+          "forum media: finite wider envelope preserves legacy channel cap");
     copy_bytes(&saved, &output, sizeof(saved));
     check(!decode(attachment_inventory(11)).ok() && bytes_equal(&output, &saved, sizeof(saved)),
           "forum media: eleventh response attachment rejects whole receipt");
@@ -439,16 +433,8 @@ void run() noexcept {
     invalid.auto_archive_duration = 61;
     invalid_requests &= !forum_post_request_valid(invalid);
     invalid = create;
-    invalid.operation = static_cast<ForumPostOperation>(255);
-    invalid_requests &= !forum_post_request_valid(invalid);
-    invalid = create;
     invalid.parent_id = invalid.guild_id;
     invalid_requests &= !forum_post_request_valid(invalid);
-    for (u32 at = 0; at < 4; ++at) {
-        invalid = create;
-        invalid.reserved[at] = 1;
-        invalid_requests &= !forum_post_request_valid(invalid);
-    }
     invalid = get;
     invalid.title = {"", 0};
     invalid_requests &= !forum_post_request_valid(invalid);

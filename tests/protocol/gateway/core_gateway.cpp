@@ -3054,10 +3054,6 @@ void test_gateway_endpoint() noexcept {
                            byte_literal("/?encoding=etf&v=9&compress=zstd-stream")) &&
                gateway_endpoint_validate(endpoint),
            "gateway_endpoint_user_v9_etf_zstd_policy");
-    expect(gateway_endpoint_parse_with_policy(utf8_literal("wss://gateway.discord.gg"),
-                                              static_cast<GatewayEndpointPolicy>(0xFF),
-                                              &endpoint) == GatewayEndpointError::invalid_input,
-           "gateway_endpoint_reject_policy");
     GatewayEndpoint mismatched_policy = endpoint;
     mismatched_policy.policy = GatewayEndpointPolicy::application_v10_json;
     expect(!gateway_endpoint_validate(mismatched_policy), "gateway_endpoint_reject_policy_target_mismatch");

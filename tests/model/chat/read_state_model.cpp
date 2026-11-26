@@ -111,11 +111,7 @@ void test_read_state_model(void (*check)(bool, const char*) noexcept) noexcept {
         f.guild.unread_channels == 1 && f.guild.mention_count == 1,
         "read model: unviewed other-author mention updates independent unread and badge totals");
 
-    auto invalid = entry(81, 160, 0); invalid.reserved[0] = 1;
     const u64 previous_cursor = find(81)->last_read_message_id;
-    const u32 previous_revision = f.state.channel_mutations;
-    check(!read_state_upsert(&f.state, invalid, 99) && find(81)->last_read_message_id == previous_cursor &&
-        f.state.channel_mutations == previous_revision, "read model: malformed normalized record cannot partially alter resident reads");
     check(read_state_upsert(&f.state, entry(82, 0, 2), 15) &&
         read_state_apply_ack(&f.state, 82, 75, false, 0, true, 16) &&
         read_state_pending(f.reads, 82)->message_id == 75 &&

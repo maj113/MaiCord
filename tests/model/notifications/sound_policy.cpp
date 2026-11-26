@@ -32,8 +32,8 @@ void test_notification_sound_policy(void(*check)(bool,const char*)noexcept) noex
     selected.global.status=MessageNotificationStatus::invisible;
     check(notification_selected_sound_admission(selected)==A::allowed,"selected invisible does not suppress sound");
     selected.global.quiet=true;check(notification_selected_sound_admission(selected)==A::denied,"selected quiet independent of presence");
-    selected=selected_input();selected.global.status=static_cast<MessageNotificationStatus>(255);
-    check(notification_selected_sound_admission(selected)==A::unknown,"unsupported selected status value cannot fabricate non-DND admission");
+    selected=selected_input();selected.global.status=MessageNotificationStatus::unknown;
+    check(notification_selected_sound_admission(selected)==A::unknown,"an unknown selected status cannot fabricate non-DND admission");
     selected=selected_input();selected.gates=notification_gate_age_access|notification_gate_request|notification_gate_own_activity;
     check(notification_selected_sound_admission(selected)==A::allowed,"selected source predicate does not inherit unrelated popup gates");
 

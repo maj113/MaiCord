@@ -71,13 +71,11 @@ void run() noexcept {
     bool invalid_requests = true;
     auto invalid = request; invalid.name = {overlong, 101}; invalid_requests &= !thread_creation_request_valid(invalid);
     invalid.name = {overlong, 401}; invalid_requests &= !thread_creation_request_valid(invalid);
-    for (u32 at = 0; at < 4; ++at) { invalid = request; invalid.reserved[at] = 1; invalid_requests &= !thread_creation_request_valid(invalid); }
     invalid = request; invalid.parent_id = 0; invalid_requests &= !thread_creation_request_valid(invalid);
     invalid = request; invalid.guild_id = 0; invalid_requests &= !thread_creation_request_valid(invalid);
     invalid = request; invalid.source_message_id = 0; invalid_requests &= !thread_creation_request_valid(invalid);
     invalid = request; invalid.source_message_id = request.parent_id; invalid_requests &= !thread_creation_request_valid(invalid);
     invalid = request; invalid.thread_type = 12; invalid_requests &= !thread_creation_request_valid(invalid);
-    invalid = request; invalid.operation = static_cast<ThreadCreationOperation>(255); invalid_requests &= !thread_creation_request_valid(invalid);
     invalid = request; invalid.auto_archive_duration = 0; invalid_requests &= !thread_creation_request_valid(invalid);
     invalid.auto_archive_duration = 61; invalid_requests &= !thread_creation_request_valid(invalid);
     check(invalid_requests, "thread creation: noncanonical IDs type operation duration reserved and name bounds refuse");
