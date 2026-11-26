@@ -7,6 +7,7 @@
 #include "maicord/ui/settings/scene.hpp"
 #include "maicord/ui/shell/text_presentation.hpp"
 #include "maicord/ui/account/member_media_cache.hpp"
+#include "maicord/ui/guild/member_list_scene.hpp"
 
 namespace maicord {
 inline bool popup_scene_initialize(PopupScene* scene, Slice<PopupItem> items, Slice<PopupRowWidget> rows,
@@ -28,7 +29,7 @@ inline MemberMediaCache* test_member_media_cache() noexcept {
     return &cache;
 }
 
-// The shell text as a command stream. The shipping client builds it into a text output.
+// The shell text as a command stream, then the member list's rows. The shipping client builds them into a text output.
 inline bool shell_text_presentation_build(const UiScene& scene, const ChatStateStore& state,
                                           const NavigationView& navigation, const Theme& theme,
                                           const ShellNavigationScene& channel_scene,
@@ -38,8 +39,10 @@ inline bool shell_text_presentation_build(const UiScene& scene, const ChatStateS
                                           u64 visual_selected_channel_id = 0) noexcept {
     UiTextOutput output{stream, nullptr};
     return shell_text_presentation_build_output(scene, state, navigation, theme, channel_scene, composer_scene,
-                                                member_scene, composer_text_rectangle, &output, users, guild_scene,
-                                                visual_selected_channel_id);
+                                                member_scene ? member_scene->members : nullptr,
+                                                composer_text_rectangle, &output, users, guild_scene,
+                                                visual_selected_channel_id) &&
+           (!member_scene || shell_text_presentation_member_output(*member_scene, theme, &output));
 }
 
 // The most rows a test message scene may grow to (message_scene_initialize_owned's maximum_rows).

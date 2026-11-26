@@ -262,7 +262,8 @@ bool project_shell_static_text(D3D11Renderer* renderer, u32 shown, const Theme& 
     if (!settings &&
         !shell_text_presentation_build_output(
             *renderer->ui_scene, *renderer->chat_state, *renderer->navigation_view, theme,
-            *renderer->shell_navigation_scene, hidden ? nullptr : renderer->message_composer_scene, nullptr,
+            *renderer->shell_navigation_scene, hidden ? nullptr : renderer->message_composer_scene,
+            renderer->message_text ? renderer->message_text->guild_members : nullptr,
             composer, &output, renderer->user_store, renderer->guild_rail_scene,
             browser ? renderer->thread_browser_scene->view->parent_id : page ? renderer->content_page_row : 0,
             renderer->message_measure_cache))

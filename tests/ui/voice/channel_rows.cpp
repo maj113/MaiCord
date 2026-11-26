@@ -2,6 +2,11 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/ui/chat/messages/mention_badge.hpp"
 #include "maicord/ui/shell/navigation_scene.hpp"
+#include "maicord/model/guild/member_store.hpp"
+#include "maicord/model/voice/state_store.hpp"
+#include "maicord/model/user/store.hpp"
+#include "maicord/ui/core/scene.hpp"
+#include "maicord/ui/shell/text_presentation.hpp"
 
 // The "Invite to Voice" countdown and the geometry of a voice channel row.
 namespace maicord {
@@ -167,6 +172,75 @@ void duration_cases(Check check) noexcept {
     check(says(3'600, "1 hour") && says(3'723, "1 hour, 2 minutes, 3 seconds") && says(7'200 + 5, "2 hours, 5 seconds"),
           "hours read singular and plural, skipping zero parts");
 }
+
+// A voice channel's user reads as the official channel list names them: the server nickname first, and with
+// "Role colors everywhere" in the member's role colour.
+void participant_name_cases(Check check) noexcept {
+    struct Fixture {
+        UiScene shell;
+        ChatStateStore state;
+        GuildRecord guild;
+        ChannelRecord channel;
+        u16 guild_order[1], channel_order[1];
+        u8 names[512];
+        NavigationView view;
+        ChannelViewRow row;
+        ShellNavigationScene navigation;
+        ShellNavigationRowWidget rows[1];
+        UiWidget widgets[8];
+        UiLayoutNode nodes[8];
+        VoiceStateStore voices;
+        UserStore users;
+        GuildMemberStore members;
+        GuildMemberRecord member_records[1];
+        u32 member_order[1];
+        UiTextCommand commands[256];
+        char bytes[4096];
+        UiTextCommandStream stream;
+    };
+    static Fixture f;
+    f = {};
+    ChannelInput lounge{};
+    lounge.id = 89; lounge.guild_id = 7; lounge.type = 2;
+    lounge.name = utf8_literal("Lounge"); lounge.name_known = true;
+    f.row.id = 89; f.row.type = 2; f.row.voice_count = 1; f.row.selectable = true;
+    f.view.channel_rows = &f.row; f.view.channel_count = f.view.channel_capacity = 1;
+    f.view.channel_revision = 1; f.view.selected_guild_id = 7; f.view.voice_states = &f.voices; f.view.role_colors = true;
+    const bool ready =
+        ui_scene_initialize_bootstrap(&f.shell) &&
+        ui_scene_layout_with_metrics(&f.shell, UiShellView::guild_channel,
+                                     ui_guild_channel_shell_layout_metrics(kUiThemeMetricsDefault), 1280, 800) &&
+        chat_state_store_initialize(&f.state, {&f.guild, 1}, {f.guild_order, 1}, {&f.channel, 1}, {f.channel_order, 1},
+                                    {f.names, sizeof(f.names)}) &&
+        chat_state_store_upsert_guild(&f.state, {7, utf8_literal("Guild"), GuildMutationKind::create, 1}).ok() &&
+        chat_state_store_upsert_channel(&f.state, lounge).ok() &&
+        voice_state_store_initialize_owned(&f.voices, 4) &&
+        voice_state_store_apply(&f.voices, 7, 89, 501, 0) == VoiceStateResult::changed &&
+        user_store_initialize_owned(&f.users, 4, 256) &&
+        user_store_upsert(&f.users, 501, utf8_literal("Global Name")).ok() &&
+        guild_member_store_initialize(&f.members, {f.member_records, 1}, {f.member_order, 1}) &&
+        guild_member_store_restore_display(&f.members, f.state, 7, 501, utf8_literal("Server Nick"), 0xE79A45) &&
+        shell_navigation_scene_initialize(&f.navigation, {f.rows, 1}, {f.widgets, 8}, {f.nodes, 8}) &&
+        shell_navigation_scene_update(&f.navigation, &f.view,
+                                      ui_scene_node(f.shell, UiSemantic::channel_navigation)->rectangle, 0).ok() &&
+        ui_text_command_stream_initialize(&f.stream, {f.commands, 256}, {f.bytes, sizeof(f.bytes)});
+    UiTextOutput output{&f.stream, nullptr};
+    const bool built = ready && shell_text_presentation_build_output(f.shell, f.state, f.view, kDefaultTheme,
+                                                                     f.navigation, nullptr, &f.members, nullptr,
+                                                                     &output, &f.users, nullptr);
+    const UiTextCommand* name = nullptr;
+    for (u32 i = 0; built && i < f.stream.count; ++i)
+        if (utf8_equal(f.commands[i].text, utf8_literal("Server Nick")) ||
+            utf8_equal(f.commands[i].text, utf8_literal("Global Name")))
+            name = &f.commands[i];
+    check(name && utf8_equal(name->text, utf8_literal("Server Nick")),
+          "a voice user reads as their server nickname");
+    check(name && name->color.red > name->color.blue,
+          "with Role colors everywhere a voice user takes the role colour");
+    user_store_release(&f.users);
+    voice_state_store_release(&f.voices);
+    guild_member_store_release(&f.members);
+}
 } // namespace
 
 void test_voice_channel_rows(Check check) noexcept {
@@ -175,5 +249,6 @@ void test_voice_channel_rows(Check check) noexcept {
     trailing_cases(check);
     limit_cases(check);
     duration_cases(check);
+    participant_name_cases(check);
 }
 } // namespace maicord

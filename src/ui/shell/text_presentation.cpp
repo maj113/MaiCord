@@ -380,7 +380,7 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                                           const NavigationView& navigation, const Theme& theme,
                                           const ShellNavigationScene& channel_scene,
                                           const MessageComposerScene* composer_scene,
-                                          const MemberListScene* member_scene,
+                                          const GuildMemberStore* members,
                                           const UiRect* composer_text_rectangle, UiTextOutput* stream,
                                           const UserStore* users,
                                           const GuildRailScene* guild_scene,
@@ -781,10 +781,9 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                     // Voice members are named by their server nickname first. A
                     // member absent from the caches still occupies its row while
                     // the account requests it.
-                    const auto* member = member_scene && member_scene->members
-                                             ? guild_member_store_find(*member_scene->members,
-                                                                       voice.state->guild_id, voice.state->user_id)
-                                             : nullptr;
+                    const auto* member =
+                        members ? guild_member_store_find(*members, voice.state->guild_id, voice.state->user_id)
+                                : nullptr;
                     const Utf8View nickname = member ? guild_member_store_nickname(*member) : Utf8View{};
                     const Utf8View voice_name = nickname.bytes ? nickname
                                                 : user         ? user_store_name(*users, *user)
@@ -922,9 +921,7 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                            typing_color, measure, stream))
             return reject(stream);
     }
-    if (!footer_output(scene, state, navigation, theme, stream, users))
-        return false;
-    return !member_scene || shell_text_presentation_member_output(*member_scene, theme, stream);
+    return footer_output(scene, state, navigation, theme, stream, users);
 }
 
 bool shell_text_presentation_member_output(const MemberListScene& member_list, const Theme& theme,
