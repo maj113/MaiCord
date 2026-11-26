@@ -666,7 +666,8 @@ u32 remote_auth_thread(void* parameter) noexcept {
         if (pumped == PumpState::stopped) {
             break;
         }
-        if (pumped == PumpState::failed) {
+        // Until hello the handshake has no wake time of its own: a timeout is the phase deadline.
+        if (pumped == PumpState::failed || (pumped == PumpState::timeout && handshake_wake == 0)) {
             connected = false;
             native_error = pump_error;
             error = RemoteAuthClientError::network;

@@ -1,4 +1,4 @@
-// Production ticket/CAPTCHA owners and real CNG, with a synchronous REST boundary.
+// Production ticket/CAPTCHA owners and real CNG, with a synchronous REST boundary and a scripted QR socket.
 #include "maicord/app/account/login/remote_auth_ticket_exchange.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
@@ -87,6 +87,62 @@ void event(void* context, const RemoteAuthTicketExchangeEvent& value) noexcept {
     }
 }
 DWORD WINAPI completed_outer_thread(void*) noexcept { return 0; }
+// The QR socket's server: it completes the upgrade and then sends nothing, so each wait runs to its deadline.
+struct SilentServer { TlsStreamReadHandler reader; void* context; u32 polls; } silent{};
+} // namespace maicord::remote_auth_cancellation_test
+
+namespace maicord {
+// A known client key, so the server's accept value is a constant.
+SecureRandomResult secure_random_fill(Slice<u8> output) noexcept {
+    clear_bytes(output.data, output.count);
+    return {};
+}
+NetworkResult network_loop_initialize(NetworkLoop*) noexcept { return {}; }
+void network_loop_release(NetworkLoop*) noexcept {}
+NetworkResult network_signal_post(NetworkLoop*, NetworkSignal*, u32) noexcept { return {}; }
+// Every wait times out; the eighth fails, to end a client that keeps waiting.
+NetworkPollResult network_loop_poll(NetworkLoop*, u32) noexcept {
+    using namespace remote_auth_cancellation_test;
+    return {{}, ++silent.polls < 8 ? NetworkPollState::timeout : NetworkPollState::error};
+}
+bool tls_stream_initialize_endpoint(TlsStream*, const wchar_t*, u16, TlsStreamBuffers) noexcept { return true; }
+TlsStreamEvent tls_stream_begin_connect(TlsStream*, NetworkLoop*) noexcept {
+    return {0, TlsStreamEventKind::ready, TlsStreamError::none};
+}
+TlsStreamEvent tls_stream_start_duplex(TlsStream*, TlsStreamReadHandler reader, void* context) noexcept {
+    remote_auth_cancellation_test::silent.reader = reader;
+    remote_auth_cancellation_test::silent.context = context;
+    return {0, TlsStreamEventKind::waiting, TlsStreamError::none};
+}
+// The one write is the opening request: the server answers it with the upgrade.
+TlsStreamEvent tls_stream_start_write(TlsStream*, ConstSlice<ConstSlice<u8>>, TlsStreamCommitHandler, void*) noexcept {
+    constexpr auto upgrade = utf8_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                                          "Connection: Upgrade\r\nSec-WebSocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=\r\n\r\n");
+    remote_auth_cancellation_test::silent.reader(remote_auth_cancellation_test::silent.context,
+                                                 {reinterpret_cast<const u8*>(upgrade.data), upgrade.bytes}, false);
+    return {0, TlsStreamEventKind::write_complete, TlsStreamError::none};
+}
+TlsStreamEvent tls_stream_handle_completion(TlsStream*, NetworkLoop*, const NetworkCompletion&) noexcept {
+    return {ERROR_INVALID_STATE, TlsStreamEventKind::failed, TlsStreamError::receive};
+}
+void tls_stream_close(TlsStream*) noexcept {}
+bool tls_stream_drained(TlsStream*) noexcept { return true; }
+} // namespace maicord
+
+namespace maicord::remote_auth_cancellation_test {
+// No hello within the deadline ends the QR session with a timeout after one wait.
+void silent_server() noexcept {
+    signed_out_claim_page_load(); // the login page loaded before: the worker requests nothing over REST
+    RemoteAuthClient client{};
+    const bool started = remote_auth_client_start(&client).ok();
+    const bool ended = started && thread_wait(client.thread, 10'000);
+    const RemoteAuthClientResult status = remote_auth_client_status(&client);
+    check(ended && status.phase == RemoteAuthClientPhase::failed && status.error == RemoteAuthClientError::network &&
+              status.native_error == WAIT_TIMEOUT && silent.polls == 1,
+          "remote auth: a server that never sends hello ends the session with a timeout after one wait");
+    if (started)
+        check(remote_auth_client_stop(&client, 1000).ok(), "remote auth: the timed-out session stops");
+}
 } // namespace maicord::remote_auth_cancellation_test
 
 namespace maicord {
@@ -334,5 +390,6 @@ void run() noexcept {
 } // namespace maicord::remote_auth_cancellation_test
 extern "C" __declspec(noreturn) void WINAPI maicord_remote_auth_cancellation_entry() noexcept {
     maicord::remote_auth_cancellation_test::run();
+    maicord::remote_auth_cancellation_test::silent_server();
     maicord::test_process_exit(maicord::remote_auth_cancellation_test::failures ? 1 : 0);
 }
