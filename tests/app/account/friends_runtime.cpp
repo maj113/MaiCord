@@ -1182,7 +1182,6 @@ namespace maicord {
 bool text_edit_layout_hit_test(const TextEditLayoutOwner&,float,float,u32*) noexcept {return false;}
 ClipboardTextResult clipboard_read_utf8(const Slice<char>& output) noexcept {
     const auto& state=friends_runtime_test::seen;
-    if(!output.data&&output.count)return {0,ClipboardTextError::invalid_input};
     if(state.clipboard_bytes>output.count)return {0,ClipboardTextError::capacity};
     for(u32 i=0;i<state.clipboard_bytes;++i)output[i]=state.clipboard[i];
     return {state.clipboard_bytes,ClipboardTextError::none};

@@ -6,7 +6,6 @@ namespace maicord {
 
 enum class ClipboardTextError : u8 {
     none,
-    invalid_input,
     unavailable,
     open_failed,
     data_failed,
@@ -23,7 +22,8 @@ struct ClipboardTextResult {
     }
 };
 
-// The system clipboard of the main window; no window handle or native memory in the interface.
+// The system clipboard of the main window; no window handle or native memory in the interface. The callers give
+// arrays and text of their own, below 2 GiB.
 ClipboardTextResult clipboard_read_utf8(const Slice<char>& output) noexcept;
 bool clipboard_has_text() noexcept;
 // One replace-all transaction: every format is published together or the clipboard is left alone.

@@ -12,8 +12,6 @@
 namespace maicord {
 namespace {
 
-inline constexpr u32 kWin32ConversionMaximum = 0x7FFFFFFFu;
-
 constexpr u32 kAppendFailed = ~0u;
 u32 append(const Slice<char>& output, u32 used, const char* text, u32 bytes) noexcept {
     if (used == kAppendFailed || bytes > output.count || used > output.count - bytes)
@@ -56,9 +54,7 @@ bool clipboard_commit(const Slice<ClipboardPayload>& payloads) noexcept {
 } // namespace
 
 ClipboardTextResult clipboard_read_utf8(const Slice<char>& output) noexcept {
-    if ((!output.data && output.count != 0) || output.count > kWin32ConversionMaximum) {
-        return ClipboardTextResult{0, ClipboardTextError::invalid_input};
-    }
+    // The callers read into their own arrays (at most a few KiB), so every count below fits an int.
     if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) {
         return ClipboardTextResult{0, ClipboardTextError::unavailable};
     }
@@ -81,8 +77,6 @@ ClipboardTextResult clipboard_read_utf8(const Slice<char>& output) noexcept {
         if (units == scan_units) {
             result.error = scan_units < available_units ? ClipboardTextError::capacity
                                                         : ClipboardTextError::invalid_text;
-        } else if (units > kWin32ConversionMaximum) {
-            result.error = ClipboardTextError::capacity;
         } else if (units == 0) {
             result = ClipboardTextResult{0, ClipboardTextError::none};
         } else {
@@ -114,9 +108,6 @@ bool clipboard_has_text() noexcept {
 }
 
 bool clipboard_write_utf8(const Utf8View& text) noexcept {
-    if ((!text.data && text.bytes != 0) || text.bytes > kWin32ConversionMaximum) {
-        return false;
-    }
     const int units = text.bytes == 0 ? 0
                                       : MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data,
                                                             static_cast<int>(text.bytes), nullptr, 0);
