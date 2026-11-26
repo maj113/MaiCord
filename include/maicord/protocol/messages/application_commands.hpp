@@ -133,11 +133,9 @@ struct CommandFrecencyEntry : FrecencyItem {
     u8 key_bytes;
     char key[kCommandFrecencyKeyBytes];
 };
-// A settings-proto/2 GET or PATCH response: the entries (last duplicate key
-// wins; longer keys are left out) and the data version. scratch holds the
-// extracted groups (64 KiB suffices for 500 entries).
-bool command_frecency_decode_response(Utf8View body, Slice<u8> scratch, Slice<CommandFrecencyEntry> entries,
-                                      u32* count, u32* data_version) noexcept;
+// The application_command_frecency group (7) of settings-proto/2: the entries
+// (last duplicate key wins; longer keys are left out).
+bool command_frecency_decode(ConstSlice<u8> group, Slice<CommandFrecencyEntry> entries, u32* count) noexcept;
 // The frecency at now: each recent use weighs 100/70/50/30/10/1 by
 // age in whole days (up to 3/15/30/45/80/older) times 1%; frecency is
 // ceil(total_uses * score / recent uses). Entries without a score are dropped;

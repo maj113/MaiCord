@@ -849,7 +849,6 @@ void run() noexcept {
                                                                 {settings_body, sizeof(settings_body)});
             const Utf8View settings{reinterpret_cast<const char*>(settings_body), body_bytes};
             g_app.account.status.running = true;
-            g_app.account.status.frecency_settings_revision = 4;
             edit(utf8_literal("/"));
             check(body_bytes && application_commands_pending(5000) && application_commands_submit(5000) &&
                       operation == 4,

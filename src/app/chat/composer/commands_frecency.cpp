@@ -1,4 +1,5 @@
 #include "commands_internal.hpp"
+#include "../../settings/frecency_settings.hpp"
 #include "maicord/app/net/file_persistence.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/scratch_pages.hpp"
@@ -62,7 +63,7 @@ Frecency* ensure_frecency() noexcept {
     return frecency;
 }
 bool frecency_current() noexcept {
-    return frecency && frecency->loaded && frecency->revision == g_app.account.status.frecency_settings_revision;
+    return frecency && frecency_read(0) && frecency->loaded && application_frecency_settings_current();
 }
 
 } // namespace commands_detail
@@ -121,20 +122,25 @@ void frecency_track(const ApplicationCommand& command, u64 guild) noexcept {
     if (!f->save_due)
         f->save_due = clock_monotonic_milliseconds() + frecency_save_delay_ms;
 }
-// Installs a fetched or saved copy and replays uses it does not hold yet.
-bool frecency_install(Utf8View body, u32 confirmed) noexcept {
+// Drops the uses a save confirmed. Once the settings-proto/2 copy changed, reads its application_command_frecency
+// again and replays the uses it does not hold yet. False when the group cannot be read.
+bool frecency_read(u32 confirmed) noexcept {
     auto& f = *frecency;
-    u32 count = 0, version = 0;
-    if (!command_frecency_decode_response(body, {f.scratch, sizeof(f.scratch)},
-                                          {f.entries, kCommandFrecencyMaximumEntries}, &count, &version))
-        return false;
-    f.count = count;
-    f.data_version = version;
-    f.loaded = true;
     copy_bytes(f.pending, f.pending + confirmed, (f.pending_count - confirmed) * sizeof(CommandFrecencyUse));
     f.pending_count -= confirmed;
     if (confirmed)
         frecency_store_write();
+    const u64 revision = application_frecency_settings_revision();
+    const ConstSlice<u8> message = application_frecency_settings_message();
+    if ((f.settings_revision == revision && !confirmed) || !message.data)
+        return true;
+    f.settings_revision = revision;
+    u32 count = 0;
+    f.loaded = command_frecency_decode(user_settings_proto_group(message, 7),
+                                       {f.entries, kCommandFrecencyMaximumEntries}, &count);
+    if (!f.loaded)
+        return false;
+    f.count = count;
     for (u32 n = 0; n < f.pending_count; ++n)
         command_frecency_track({f.entries, kCommandFrecencyMaximumEntries}, &f.count,
                                {f.pending[n].key, f.pending[n].key_bytes}, f.pending[n].at);

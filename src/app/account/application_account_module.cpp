@@ -18,6 +18,7 @@
 #include "../settings/emoji_preferences.hpp"
 #include "../guild/folders.hpp"
 #include "../settings/user_settings.hpp"
+#include "../settings/frecency_settings.hpp"
 #include "../settings/account_settings.hpp"
 #include "../media/downloads.hpp"
 #include "../chat/messages/feedback.hpp"
@@ -292,6 +293,7 @@ GatewayClientPopResult application_pop_account_gateway(void* source, GatewayClie
     application_friends_gateway(*event, {payload_output.data, popped.payload_bytes});
     application_guild_folders_gateway(*event, {payload_output.data, popped.payload_bytes});
     application_user_settings_gateway(*event, {payload_output.data, popped.payload_bytes});
+    application_frecency_settings_gateway(*event, {payload_output.data, popped.payload_bytes});
     application_private_channel_gateway(*event);
     application_stage_gateway(*event, {payload_output.data, popped.payload_bytes});
     application_voice_channels_gateway(*event, popped.payload_bytes <= payload_output.count
@@ -493,6 +495,7 @@ namespace {
 void release_account_owners() noexcept {
     application_gif_favorites_release();
     application_emoji_preferences_release();
+    application_frecency_settings_release();
     application_action_captcha_release();
     application_user_settings_release();
     application_account_settings_release();

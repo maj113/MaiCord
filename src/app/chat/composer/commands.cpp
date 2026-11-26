@@ -1,4 +1,5 @@
 #include "commands_internal.hpp"
+#include "../../settings/frecency_settings.hpp"
 #include "commands.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "../../shell/scrolling.hpp"
@@ -436,7 +437,7 @@ bool application_commands_submit(u64 now) noexcept {
     Utf8View payload = op == 2 ? Utf8View{c.payload, c.payload_bytes} : Utf8View{};
     if (op == 5) {
         auto& f = *frecency;
-        const u32 bytes = command_frecency_write_patch({f.entries, f.count}, f.data_version,
+        const u32 bytes = command_frecency_write_patch({f.entries, f.count}, application_frecency_settings_version(),
                                                        {f.scratch, sizeof(f.scratch)}, {f.json, sizeof(f.json)});
         if (!bytes) {
             log_write(LogLevel::warning, "commands", "frecency_patch_capacity");
@@ -516,7 +517,6 @@ bool application_commands_submit(u64 now) noexcept {
         c.pending &= ~(1u << slot);
     } else if (op == 4) {
         frecency->fetching = true;
-        frecency->revision = g_app.account.status.frecency_settings_revision;
     } else if (op == 5) {
         frecency->saving = true;
         frecency->sent_pending = frecency->pending_count;
@@ -551,8 +551,9 @@ bool application_commands_response(const RestClientResponse& response, Utf8View 
         const bool save = c.operation == 5;
         const u64 now = clock_monotonic_milliseconds();
         f.fetching = f.saving = false;
-        const bool ok = response.succeeded() &&
-                        frecency_install(body, save ? f.sent_pending : 0);
+        bool out_of_date = false;
+        const bool ok = response.succeeded() && application_frecency_settings_answer(body, &out_of_date) &&
+                        frecency_read(save ? f.sent_pending : 0);
         f.sent_pending = 0;
         if (!ok) {
             log_u64(LogLevel::warning, "commands", save ? "frecency_save_status" : "frecency_fetch_status",

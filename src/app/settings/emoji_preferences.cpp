@@ -5,7 +5,6 @@
 #include "account_broker.hpp"
 #include "../shell/state.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/protocol/user/emoji_preferences.hpp"
 #include "maicord/ui/chat/messages/reaction_picker.hpp"
 
@@ -25,31 +24,22 @@ struct Broker : AccountBroker {
     EmojiFavoriteEdit edits[kPatchEdits];
     char edit_keys[kPatchEdits][kKeyBytes];
     u32 remote_count[kReactionPreferenceKindCount], remote_favorite_count;
-    u8* groups; // observed snapshot groups
-    u32 group_bytes;
+    // Borrowed from the settings-proto/2 copy of settings_revision (read_settings).
     EmojiPreferencesSnapshot snapshot;
     u64 retry_at;
     u32 submitted_edits, submitted_uses;
-    bool stale, terminal_rate_limit;
+    bool terminal_rate_limit;
 };
 Broker* broker;
 
 ReactionPreferenceStore* store() noexcept {
     return g_app.account_ui ? &g_app.account_ui->reaction_preferences : nullptr;
 }
-void replace_groups(Broker& p, u8* groups, u32 bytes, const EmojiPreferencesSnapshot& snapshot) noexcept {
-    dispose(p.groups, p.group_bytes);
-    p.groups = groups;
-    p.group_bytes = bytes;
-    // An account without emoji groups still has a data version to write against.
-    p.snapshot = snapshot;
-    if (!groups)
-        p.snapshot.favorites = p.snapshot.frecency = p.snapshot.reaction_frecency = p.snapshot.sticker_frecency = {};
-}
 __forceinline void clear_scope(Broker& p) noexcept {
     p.generation = next_generation(p.generation);
-    replace_groups(p, nullptr, 0, {});
-    p.authoritative = p.stale = p.fetch_wanted = p.terminal_rate_limit = false;
+    reset_value(&p.snapshot);
+    p.settings_revision = 0;
+    p.authoritative = p.fetch_wanted = p.terminal_rate_limit = false;
     p.attempts = 0;
     p.retry_at = 0;
 }
@@ -66,56 +56,6 @@ Broker* ensure() noexcept {
             broker->generation = 1;
     }
     return broker;
-}
-
-// Base64 settings to an owned group bank; false on any malformed input.
-__forceinline bool decode_settings(Utf8View settings, u8** groups, u32* group_bytes, EmojiPreferencesSnapshot* snapshot) noexcept {
-    const auto measured = base64_decode(settings, {});
-    if (measured.error != Base64Error::output_too_small && !measured.ok())
-        return false;
-    if (!measured.bytes) {
-        // An empty proto is a valid account without frecency settings.
-        *groups = nullptr;
-        *group_bytes = 0;
-        reset_value(snapshot);
-        return true;
-    }
-    if (measured.bytes > kRestClientMaximumResponseBytes)
-        return false;
-    u8* raw = commit_pages<u8>(measured.bytes);
-    if (!raw)
-        return false;
-    bool ok = base64_decode(settings, {raw, measured.bytes}).ok();
-    const ConstSlice<u8> proto{raw, measured.bytes};
-    EmojiPreferencesSnapshot measure{};
-    const auto size = ok ? emoji_preferences_decode(proto, {}, &measure) : EmojiPreferencesResult{};
-    ok = ok && size.ok();
-    u8* bank = ok && size.group_bytes ? commit_pages<u8>(size.group_bytes) : nullptr;
-    ok = ok && (bank || !size.group_bytes) &&
-         emoji_preferences_decode(proto, {bank, size.group_bytes}, snapshot).ok();
-    dispose(raw, measured.bytes);
-    if (!ok) {
-        dispose(bank, size.group_bytes);
-        return false;
-    }
-    *groups = bank;
-    *group_bytes = size.group_bytes;
-    return true;
-}
-__forceinline bool decode_response(Utf8View body, bool* out_of_date, u8** groups, u32* group_bytes,
-                     EmojiPreferencesSnapshot* snapshot) noexcept {
-    struct Target {
-        u8** groups;
-        u32* group_bytes;
-        EmojiPreferencesSnapshot* snapshot;
-    } target{groups, group_bytes, snapshot};
-    return application_settings_envelope(
-        body, out_of_date,
-        [](void* context, Utf8View settings) noexcept {
-            const auto& found = *static_cast<Target*>(context);
-            return decode_settings(settings, found.groups, found.group_bytes, found.snapshot);
-        },
-        &target);
 }
 
 bool visit_favorite(void* context, Utf8View key) noexcept {
@@ -171,6 +111,21 @@ __forceinline void apply_snapshot(Broker& p) noexcept {
     // Open ':' suggestions rank by this snapshot.
     if (g_app.composer_autocomplete.kind == ComposerAutocompleteKind::emoji)
         refresh_active_autocomplete();
+}
+// Reads the settings-proto/2 copy again once it changed. Its groups are borrowed: whatever reads p.snapshot reads
+// through here first. Without a current copy (none yet, or a new session) the next picker opening or write fetches.
+void read_settings(Broker& p) noexcept {
+    const u64 revision = application_frecency_settings_revision();
+    if (p.settings_revision == revision)
+        return;
+    p.settings_revision = revision;
+    const ConstSlice<u8> message = application_frecency_settings_message();
+    const bool valid = message.data && emoji_preferences_decode(message, &p.snapshot) == EmojiPreferencesError::none;
+    if (!valid)
+        reset_value(&p.snapshot);
+    p.authoritative = valid && application_frecency_settings_current();
+    if (valid)
+        apply_snapshot(p);
 }
 
 // Keys match observed entries by emoji, so keys other clients wrote are sent
@@ -265,7 +220,10 @@ void application_emoji_preferences_track_message(const ApplicationEmojiUse& uses
 
 ConstSlice<u8> application_emoji_preferences_sticker_frecency() noexcept {
     const auto* p = broker;
-    return p && broker_scope(*p) ? p->snapshot.sticker_frecency : ConstSlice<u8>{};
+    // Borrowed from the copy, so only while the copy is the one read last.
+    return p && broker_scope(*p) && p->settings_revision == application_frecency_settings_revision()
+               ? p->snapshot.sticker_frecency
+               : ConstSlice<u8>{};
 }
 
 void application_emoji_preferences_open() noexcept {
@@ -274,7 +232,7 @@ void application_emoji_preferences_open() noexcept {
     application_emoji_preferences_synchronize();
     auto& p = *broker;
     p.terminal_rate_limit = false;
-    if (broker_scope(p) && (p.stale || !p.authoritative) && !p.request_id) {
+    if (broker_scope(p) && !p.authoritative && !p.request_id) {
         p.fetch_wanted = true;
         p.retry_at = 0;
     }
@@ -285,7 +243,7 @@ void application_emoji_preferences_load() noexcept {
         return;
     application_emoji_preferences_synchronize();
     auto& p = *broker;
-    if (broker_scope(p) && (p.stale || !p.authoritative) && !p.request_id && !p.terminal_rate_limit)
+    if (broker_scope(p) && !p.authoritative && !p.request_id && !p.terminal_rate_limit)
         p.fetch_wanted = true;
 }
 
@@ -302,17 +260,7 @@ void application_emoji_preferences_synchronize() noexcept {
             bind_scope(*p);
         return;
     }
-    const bool running = g_app.account.status.running;
-    if (running && !p->was_running) {
-        p->fetch_wanted = true;
-        p->stale = true;
-    }
-    p->was_running = running;
-    if (p->gateway_revision != g_app.account.status.frecency_settings_revision) {
-        // Another session (or this one's own write) changed the settings.
-        p->gateway_revision = g_app.account.status.frecency_settings_revision;
-        p->stale = true;
-    }
+    read_settings(*p);
 }
 
 bool application_emoji_preferences_pending(u64 now_ms) noexcept {
@@ -385,7 +333,7 @@ bool application_emoji_preferences_submit(u64 id, u64 now_ms) noexcept {
             request.frecency = {p.entries[1], counts[1]};
         }
         request.identity = preference_identity;
-        request.required_data_version = p.snapshot.data_version;
+        request.required_data_version = application_frecency_settings_version();
         if (!request.favorite_edits.count && !request.write_frecency) {
             // Only unrepresentable edits remain; nothing can be written.
             reaction_preferences_commit(preferences, sending, 0);
@@ -452,14 +400,10 @@ bool application_emoji_preferences_response(const RestClientResponse& response, 
         return true;
     }
     bool out_of_date = false;
-    u8* groups = nullptr;
-    u32 group_bytes = 0;
-    EmojiPreferencesSnapshot snapshot{};
-    if (!decode_response(body, &out_of_date, &groups, &group_bytes, &snapshot)) {
+    if (!application_frecency_settings_answer(body, &out_of_date)) {
         fail(p, operation);
         return true;
     }
-    replace_groups(p, groups, group_bytes, snapshot);
     if (operation == AccountGifFavoritesOperation::update) {
         if (out_of_date) {
             // Rejected against newer settings: rebase the same edits and retry.
@@ -473,11 +417,11 @@ bool application_emoji_preferences_response(const RestClientResponse& response, 
         }
     } else
         p.attempts = 0;
-    p.authoritative = true;
-    p.stale = false;
     p.fetch_wanted = false;
     p.retry_at = 0;
-    apply_snapshot(p);
+    // Applied after the commit, as the answer always was (it may also be older than the copy).
+    p.settings_revision = 0;
+    read_settings(p);
     return true;
 }
 
@@ -502,7 +446,6 @@ void application_emoji_preferences_release() noexcept {
     if (!p)
         return;
     broker = nullptr;
-    dispose(p->groups, p->group_bytes);
     broker_drop_response(*p);
     dispose(p, sizeof(Broker));
 }

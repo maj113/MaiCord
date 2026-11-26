@@ -1,8 +1,6 @@
 #include "maicord/protocol/user/gif_favorites.hpp"
 #include "maicord/core/ascii.hpp"
-#include "maicord/protocol/encoding/base64.hpp"
 #include "../encoding/proto_wire.hpp"
-#include "maicord/core/json_reader.hpp"
 #include "maicord/core/memory.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
@@ -17,7 +15,7 @@ struct Entry {
     u32 width, height, order;
     GifFavoriteFormat format;
 };
-// Each read of the source is a call (and a base64 decode for a base64 source). An ASCII lead byte is read alone, so a
+// Each read of the source is a call. An ASCII lead byte is read alone, so a
 // URL costs one read for each byte. A lead byte of a longer sequence reads up to three bytes after it.
 bool utf8(const ProtoSource& w, u32 begin, u32 end) noexcept {
     while (begin < end) {
@@ -124,73 +122,6 @@ E favorites(const ProtoSource& w, u32 p, u32 end, GifFavoritesResult& result) no
             return E::protobuf;
     }
     return E::none;
-}
-E versions(const ProtoSource& w, u32 p, u32 end, GifFavoritesResult& result) noexcept {
-    while (p < end) {
-        u32 f = 0, t = 0;
-        u64 n = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return E::protobuf;
-        if (f >= 1 && f <= 3) {
-            if (t != 0 || !proto_varint(w, p, end, n) || n > ~u32{0})
-                return E::protobuf;
-            if (f == 3)
-                result.data_version = static_cast<u32>(n);
-        } else if (!proto_skip(w, p, end, t, f))
-            return E::protobuf;
-    }
-    return E::none;
-}
-GifFavoritesResult measure(const ProtoSource& w) noexcept {
-    GifFavoritesResult result{};
-    u32 p = 0;
-    while (p < w.size) {
-        u32 f = 0, t = 0;
-        if (!proto_tag(w, p, w.size, f, t)) {
-            result.error = E::protobuf;
-            return result;
-        }
-        if (f == 1 || f == 2) {
-            u32 stop = 0;
-            if (t != 2 || !proto_length(w, p, w.size, stop)) {
-                result.error = E::protobuf;
-                return result;
-            }
-            if (f == 1) {
-                result.versions_present = true;
-                result.error = versions(w, p, stop, result);
-            } else {
-                result.group_present = true;
-                if (stop - p > kGifFavoritesMaximumGroupBytes - result.group_bytes) {
-                    result.error = E::capacity;
-                    return result;
-                }
-                result.group_bytes += stop - p;
-                result.error = favorites(w, p, stop, result);
-            }
-            if (!result.ok())
-                return result;
-            p = stop;
-        } else if (!proto_skip(w, p, w.size, t, f)) {
-            result.error = E::protobuf;
-            return result;
-        }
-    }
-    result.index_words = gif_favorites_index_words(result.entry_count);
-    return result;
-}
-bool encoded_wire(Utf8View input, ProtoSource* wire, E* error) noexcept {
-    if (input.bytes > base64_encoded_size(kGifFavoritesMaximumProtoBytes)) {
-        *error = E::input;
-        return false;
-    }
-    const auto decoded = base64_decode(input, {});
-    if (!decoded.ok() && decoded.error != Base64Error::output_too_small) {
-        *error = E::base64;
-        return false;
-    }
-    *wire = {{}, input, decoded.bytes};
-    return true;
 }
 u32 hash(const ProtoSource& w, u32 begin, u32 end) noexcept {
     u32 n = 2166136261u;
@@ -328,9 +259,21 @@ void record_index(ConstSlice<GifFavoriteRecord> records, Index index) noexcept {
         }
     }
 }
-GifFavoritesResult decode(const ProtoSource& input, Slice<u8> output, Slice<GifFavoriteRecord> records,
-                          Slice<u32> scratch) noexcept {
-    auto result = measure(input);
+} // namespace
+GifFavoritesResult gif_favorites_measure(ConstSlice<u8> group) noexcept {
+    GifFavoritesResult result{};
+    if (group.count > kGifFavoritesMaximumGroupBytes) {
+        result.error = E::capacity;
+        return result;
+    }
+    result.group_bytes = group.count;
+    result.error = favorites(proto_source(group), 0, group.count, result);
+    result.index_words = gif_favorites_index_words(result.entry_count);
+    return result;
+}
+GifFavoritesResult gif_favorites_decode(ConstSlice<u8> input, Slice<u8> output, Slice<GifFavoriteRecord> records,
+                                        Slice<u32> scratch) noexcept {
+    auto result = gif_favorites_measure(input);
     if (!result.ok())
         return result;
     if (output.count < result.group_bytes || records.count < result.entry_count ||
@@ -338,21 +281,8 @@ GifFavoritesResult decode(const ProtoSource& input, Slice<u8> output, Slice<GifF
         result.error = E::capacity;
         return result;
     }
-    // No failure remains after this admission: validated group fragments
-    // concatenate in protobuf merge order, then all records fit their bank.
-    u32 p = 0, copied = 0;
-    while (p < input.size) {
-        u32 f = 0, t = 0;
-        proto_tag(input, p, input.size, f, t);
-        if (f != 2) {
-            proto_skip(input, p, input.size, t, f);
-            continue;
-        }
-        u32 stop = 0;
-        proto_length(input, p, input.size, stop);
-        while (p < stop)
-            output.data[copied++] = input.at(p++);
-    }
+    // No failure remains after this admission: all records fit their bank.
+    copy_bytes(output.data, input.data, input.count);
     ProtoSource group{{output.data, result.group_bytes}, {}, result.group_bytes};
     Index index{reinterpret_cast<u8*>(scratch.data), result.index_words};
     result.record_count = index_group(group, index);
@@ -365,23 +295,6 @@ GifFavoritesResult decode(const ProtoSource& input, Slice<u8> output, Slice<GifF
     sort_records({records.data, written});
     record_index({records.data, written}, index);
     return result;
-}
-} // namespace
-GifFavoritesResult gif_favorites_measure_base64(Utf8View input) noexcept {
-    ProtoSource wire{};
-    GifFavoritesResult result{};
-    if (!encoded_wire(input, &wire, &result.error))
-        return result;
-    return measure(wire);
-}
-GifFavoritesResult gif_favorites_decode_base64(Utf8View input, Slice<u8> output,
-                                               Slice<GifFavoriteRecord> records,
-                                               Slice<u32> scratch) noexcept {
-    ProtoSource wire{};
-    GifFavoritesResult result{};
-    if (!encoded_wire(input, &wire, &result.error))
-        return result;
-    return decode(wire, output, records, scratch);
 }
 const GifFavoriteRecord* gif_favorites_find(ConstSlice<GifFavoriteRecord> records, ConstSlice<u32> scratch,
                                             Utf8View url) noexcept {

@@ -14,8 +14,6 @@ enum class FrecencyWire : u8 { ok, protobuf, utf8 };
 FrecencyWire frecency_entry_decode(const ProtoSource& w, u32 p, u32 stop, Utf8View* key, FrecencyItem* item) noexcept;
 // One entry as a repeated field 1 of the map: key and item, zero fields omitted.
 void frecency_entry_write(ProtoWriter& out, const Utf8View& key, const FrecencyItem& item) noexcept;
-// The data version (field 3) of the settings proto's versions group [p, end); other fields are skipped.
-bool settings_data_version(const ProtoSource& w, u32 p, u32 end, u32* version) noexcept;
 
 // A length-delimited group of `field`: the body runs twice, once to size it.
 template <class Body> void frecency_group_write(ProtoWriter& out, u32 field, Body body) noexcept {

@@ -181,7 +181,6 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
     ReleaseSRWLockExclusive(&runtime->subscription_lock);
     gateway_reconnect_reset(&runtime->reconnect_backoff);
     runtime->deadline_ms = 0;
-    InterlockedIncrement64(&client->frecency_settings_revision);
     publish_phase(client, GatewayClientPhase::ready);
     queue_ready_outputs(runtime);
     client_session_ready(runtime);
@@ -266,7 +265,6 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
             continue;
         }
         if (event.kind == GatewaySessionEventKind::resumed) {
-            InterlockedIncrement64(&client->frecency_settings_revision);
             AcquireSRWLockExclusive(&runtime->subscription_lock);
             gateway_channel_info_reset_session(&runtime->channel_info);
             ReleaseSRWLockExclusive(&runtime->subscription_lock);

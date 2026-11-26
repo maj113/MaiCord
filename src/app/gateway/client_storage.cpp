@@ -4,7 +4,6 @@
 #include "maicord/app/gateway/user_settings.hpp"
 #include "maicord/app/account/user_client_configuration.hpp"
 #include "maicord/protocol/user/settings_proto.hpp"
-#include "maicord/protocol/user/gif_favorites.hpp"
 #include "../../protocol/encoding/json_field_lists.hpp"
 
 namespace maicord {
@@ -1037,28 +1036,9 @@ bool self_settings_observe_locked(GatewayClientRuntime* runtime, JsonValue value
     return true;
 }
 
-// One classifier serves the live dispatch and the controlled offline fixture.
-// Typed settings2 invalidates the lazy Favorites snapshot only after its
-// complete canonical protobuf validates; malformed envelopes cannot fabricate
-// a remote settings revision. No settings bank is allocated on this path.
+// USER_SETTINGS_PROTO_UPDATE of type 1: its status group.
 bool self_settings_dispatch(GatewayClient* client, GatewayClientRuntime* runtime,
                             const SelfSettingsJson& parsed) noexcept {
-    if (parsed.type == 2) {
-        if (!parsed.typed_settings || (parsed.seen & 7) != 7)
-            return false;
-        JsonString encoded{};
-        if (!json_value_as_string(parsed.encoded, &encoded) || encoded.has_escapes)
-            return false;
-        const auto settings = gif_favorites_measure_base64(encoded.encoded);
-        if (!settings.ok())
-            return false;
-        if (parsed.partial && !settings.group_present && !settings.versions_present)
-            return true;
-        InterlockedIncrement64(&client->frecency_settings_revision);
-        if (client->notification_event)
-            event_set(client->notification_event);
-        return true;
-    }
     if (parsed.type != 1)
         return false;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
@@ -1070,12 +1050,17 @@ bool self_settings_dispatch(GatewayClient* client, GatewayClientRuntime* runtime
 }
 
 // Type 1 settings carry the guild folder layout beside the status group, and feed the app's user
-// settings store.
+// settings store. Type 2 settings carry the groups of GIF favorites, emoji preferences and command frecency.
 void settings_stores_dispatch(GatewayClient* client, GatewayClientRuntime* runtime, const SelfSettingsJson& parsed,
                               const GatewayEnvelope& envelope, u64 now_ms) noexcept {
+    RelationshipStreamBinding binding{client, runtime};
+    if (parsed.type == 2 && parsed.typed_settings && (parsed.seen & 7) == 7)
+        gateway_client_publish_frecency_settings(parsed.encoded, parsed.partial, dispatch_scratch(runtime),
+                                                 {acquire_large_record, runtime}, envelope.sequence,
+                                                 envelope.has_sequence, now_ms, publish_relationship_stream,
+                                                 &binding);
     if (parsed.type != 1 || parsed.encoded.kind != JsonValueKind::string)
         return;
-    RelationshipStreamBinding binding{client, runtime};
     gateway_client_publish_guild_folders(parsed.encoded, parsed.partial, dispatch_scratch(runtime),
                                          envelope.sequence, envelope.has_sequence, now_ms,
                                          publish_relationship_stream, &binding);

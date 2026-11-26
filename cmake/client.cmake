@@ -130,7 +130,7 @@ else()
         src/app/settings/keybinds_settings.cpp src/app/chat/messages/pinned_messages.cpp
         src/app/media/picker.cpp src/app/media/picker_projection.cpp src/app/media/picker_stickers.cpp
         src/app/media/picker_input.cpp src/app/media/gif_favorites.cpp
-        src/app/media/gif_favorite_star.cpp
+        src/app/media/gif_favorite_star.cpp src/app/settings/frecency_settings.cpp
         src/app/settings/emoji_preferences.cpp src/app/account/login/action_captcha.cpp
         src/app/guild/channel_overview.cpp src/app/guild/channel_overview_projection.cpp src/app/settings/layer.cpp
         src/app/settings/modal.cpp

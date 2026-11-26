@@ -1217,6 +1217,47 @@ void auth_session_change(void (*check)(bool, const char*) noexcept) noexcept {
     client.runtime = nullptr;
 }
 
+// A USER_SETTINGS_PROTO_UPDATE of type 2 reaches the app, which reads the groups it carries, so a change on another
+// device costs no GET. On master the update only advanced a counter, and each feature then fetched
+// settings-proto/2 whole.
+void frecency_settings_update(void (*check)(bool, const char*) noexcept) noexcept {
+    client.runtime = &runtime;
+    secure_clear_bytes(&runtime.events, sizeof(runtime.events));
+    GatewayEnvelope envelope{};
+    envelope.sequence = 5;
+    envelope.has_sequence = true;
+    const auto dispatch = [&](Utf8View text) noexcept {
+        SelfSettingsJson parsed{};
+        if (self_settings_json(text, &parsed))
+            settings_stores_dispatch(&client, &runtime, parsed, envelope, 10);
+        GatewayClientEvent event{};
+        const auto popped = spsc_mailbox_pop(&runtime.events, &event, {output, sizeof(output)});
+        return popped.ok() && event.dispatch_kind == GatewayClientDispatchKind::frecency_settings
+                   ? ConstSlice<u8>{output, popped.payload_bytes}
+                   : ConstSlice<u8>{};
+    };
+    // Both land in the same output buffer: each is checked before the next.
+    const auto partial = dispatch(utf8_literal(R"({"settings":{"type":2,"proto":"CgIYBxIAGgA="},"partial":true})"));
+    const bool partial_ok = partial.count == 13 && bytes_equal(partial.data, "CgIYBxIAGgA=", 12) && partial[12] == 1;
+    const auto full = dispatch(utf8_literal(R"({"settings":{"type":2,"proto":"GgA="},"partial":false})"));
+    check(partial_ok && full.count == 5 && bytes_equal(full.data, "GgA=", 4) && !full[4],
+          "Gateway hands a type 2 settings update to the app: its text and whether it is partial");
+    constexpr Utf8View dropped[]{
+        utf8_literal(R"({"settings":{"type":2,"proto":7},"partial":true})"),
+        utf8_literal(R"({"settings":{"type":2},"partial":true})"),
+        utf8_literal(R"({"settings":{"type":2,"type":2,"proto":"EgA="},"partial":true})"),
+        utf8_literal(R"({"settings":{"type":"2","proto":"EgA="},"partial":true})"),
+        utf8_literal(R"({"settings":{"proto":"EgA="},"partial":true})"),
+        utf8_literal(R"({"type":2,"proto":"EgA=","partial":true})"),
+        utf8_literal(R"({"settings":{"type":3,"proto":"EgA="},"partial":true})")};
+    bool none = true;
+    for (const auto text : dropped)
+        none = !dispatch(text).data && none;
+    check(none, "Gateway drops malformed settings updates and other types");
+    secure_clear_bytes(&runtime.events, sizeof(runtime.events));
+    client.runtime = nullptr;
+}
+
 // After an invalid session the UI re-requests the subscriptions it already holds: the same request keeps its
 // revision, so each is sent once on the new session (MaiCordWire reconnect.jsonl:125-147).
 void subscription_once(void (*check)(bool, const char*) noexcept) noexcept {
@@ -1350,6 +1391,7 @@ void test_gateway_ready_users(void (*check)(bool, const char*) noexcept) noexcep
     token_refresh(check);
     password_change_close(check);
     auth_session_change(check);
+    frecency_settings_update(check);
     subscription_once(check);
     user_audio_through_worker(check);
     // As the desktop client: a drop without a close frame keeps the session but resumes against the main Gateway, not

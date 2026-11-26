@@ -2,12 +2,10 @@
 #include "maicord/core/slice.hpp"
 
 namespace maicord {
-// Limit on the raw FavoriteGIFs group before base64.
+// favorite_gifs, group 2 of settings-proto/2. Limit on the raw group before base64.
 inline constexpr u32 kGifFavoritesMaximumGroupBytes = 762'880;
 // Local cache limits. Exceeding either rejects the whole snapshot; no partial
 // result is kept or sent as a cloud write.
-// The proto size limit is the raw-byte ceiling that fits the 2 MiB base64 response buffer.
-inline constexpr u32 kGifFavoritesMaximumProtoBytes = 1536 * 1024;
 inline constexpr u32 kGifFavoritesMaximumEntries = 65'536;
 inline constexpr u32 kGifFavoritesMaximumPatchBytes = ((kGifFavoritesMaximumGroupBytes + 8) / 3) * 4 + 64;
 enum class GifFavoriteFormat : i32 {
@@ -18,7 +16,6 @@ enum class GifFavoriteFormat : i32 {
 enum class GifFavoritesError : u8 {
     none,
     input,
-    base64,
     protobuf,
     utf8,
     capacity,
@@ -34,9 +31,9 @@ struct GifFavoriteRecord {
     u32 first_entry_offset;
 };
 struct GifFavoritesResult {
-    u32 group_bytes, entry_count, record_count, index_words, data_version;
+    u32 group_bytes, entry_count, record_count, index_words;
     GifFavoritesError error;
-    bool group_present, versions_present, hide_tooltip;
+    bool hide_tooltip;
     constexpr bool ok() const noexcept {
         return error == GifFavoritesError::none;
     }
@@ -53,15 +50,16 @@ constexpr u32 gif_favorites_write_scratch_bytes(u32 group_bytes, u32 entries) no
     const u32 index_bytes = gif_favorites_index_words(entries) * static_cast<u32>(sizeof(u32));
     return group_bytes + 6 > index_bytes ? group_bytes + 6 : index_bytes;
 }
-GifFavoritesResult gif_favorites_measure_base64(Utf8View) noexcept;
-// Validates and measures first, then copies the favorite group and writes the
+// The bytes of the favorite_gifs group (empty when absent: no favorites).
+GifFavoritesResult gif_favorites_measure(ConstSlice<u8> group) noexcept;
+// Validates and measures first, then copies the group and writes the
 // records (last key wins, sorted by descending saved order) only once all
 // capacities suffice. Record strings borrow owned_group. Size owned_group,
 // records and index_scratch from measure (group_bytes, entry_count,
 // index_words); all buffers must be disjoint. On failure only index_scratch
 // may have changed.
-GifFavoritesResult gif_favorites_decode_base64(Utf8View, Slice<u8> owned_group, Slice<GifFavoriteRecord>,
-                                               Slice<u32> index_scratch) noexcept;
+GifFavoritesResult gif_favorites_decode(ConstSlice<u8> group, Slice<u8> owned_group, Slice<GifFavoriteRecord>,
+                                        Slice<u32> index_scratch) noexcept;
 // Decode leaves a hash index in index_scratch for gif_favorites_find. Hashes only
 // pick buckets; full UTF-8 equality decides membership. Keep this bank together
 // with its records. index.count must be the decode result's index_words, not the bank capacity.

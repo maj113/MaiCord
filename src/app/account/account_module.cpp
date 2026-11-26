@@ -129,8 +129,6 @@ AccountModuleStatus build_status(AccountModuleRuntime* runtime) noexcept {
     const UserAccountCoordinatorResult coordinator = user_account_coordinator_status(&runtime->coordinator);
     AccountModuleStatus status{};
     status.profile_id = coordinator.profile_id;
-    status.frecency_settings_revision =
-        static_cast<u64>(ReadAcquire64(&runtime->coordinator.gateway.frecency_settings_revision));
     status.required_action = gateway_client_required_action(&runtime->coordinator.gateway);
     status.native_error = coordinator.native_error;
     status.gateway_ready = coordinator.phase == UserAccountCoordinatorPhase::running ? 1u : 0u;

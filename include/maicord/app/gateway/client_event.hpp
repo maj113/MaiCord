@@ -225,6 +225,8 @@ enum class GatewayClientDispatchKind : u8 {
     webhooks_update,
     integrations_update,
     command_permissions_update,
+    // USER_SETTINGS_PROTO_UPDATE of type 2: its base64 text and a partial flag byte (user_settings.hpp).
+    frecency_settings,
 };
 
 enum class GatewayClientDispatchRouteError : u8 {

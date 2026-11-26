@@ -177,7 +177,9 @@ struct ProtoWriter {
         copy_bytes(output.data + at, data, count);
         at += count;
     }
-    // Copies source bytes [begin, end), decoding base64 sources on the way.
+    // Copies source bytes [begin, end), decoding base64 sources on the way: the whole quartets inside the range
+    // in one base64_decode pass (they hold no padding: only the last quartet of the text can), the bytes around
+    // them one at a time.
     void copy(const ProtoSource& source, u32 begin, u32 end) noexcept {
         if (source.raw.data) {
             bytes(source.raw.data + begin, end - begin);
@@ -188,9 +190,14 @@ struct ProtoWriter {
             at += end - begin;
             return;
         }
-        for (u32 i = begin; i < end; ++i)
-            output.data[at + i - begin] = source.at(i);
-        at += end - begin;
+        u32 p = begin;
+        for (; p < end && p % 3; ++p)
+            output.data[at++] = source.at(p);
+        const u32 whole = (end - p) / 3 * 3;
+        base64_decode({source.encoded.data + p / 3 * 4, whole / 3 * 4}, {output.data + at, whole});
+        at += whole;
+        for (p += whole; p < end; ++p)
+            output.data[at++] = source.at(p);
     }
 };
 

@@ -16,7 +16,7 @@ constexpr u32 kQueueCapacity = 8, kUrlBytes = kMediaCatalogMaximumUrlBytes;
 // After a failed load, how long a GIF hover alone waits before asking again.
 constexpr u64 kHoverRetryHoldMs = 5'000;
 struct FavoriteBank {
-    u32 bytes, group_bytes, record_count, index_words, data_version, entry_count;
+    u32 bytes, group_bytes, record_count, index_words, entry_count;
     u8* group;
     GifFavoriteRecord* records;
     u32* index;
@@ -34,9 +34,9 @@ void release_bank(FavoriteBank* bank) noexcept {
     if (bank)
         dispose(bank, bank->bytes);
 }
-FavoriteBank* decode(Utf8View settings) noexcept {
-    const auto measure = gif_favorites_measure_base64(settings);
-    if (!measure.ok() || !measure.versions_present)
+FavoriteBank* decode(ConstSlice<u8> group) noexcept {
+    const auto measure = gif_favorites_measure(group);
+    if (!measure.ok())
         return nullptr;
     const u32 records_offset = (static_cast<u32>(sizeof(FavoriteBank)) + measure.group_bytes + 7) & ~7u;
     const u32 index_offset =
@@ -49,28 +49,16 @@ FavoriteBank* decode(Utf8View settings) noexcept {
     bank->group = reinterpret_cast<u8*>(bank) + sizeof(FavoriteBank);
     bank->records = reinterpret_cast<GifFavoriteRecord*>(reinterpret_cast<u8*>(bank) + records_offset);
     bank->index = reinterpret_cast<u32*>(reinterpret_cast<u8*>(bank) + index_offset);
-    const auto result = gif_favorites_decode_base64(settings, {bank->group, measure.group_bytes},
-                                                    {bank->records, measure.entry_count},
-                                                    {bank->index, measure.index_words});
-    if (!result.ok() || !result.versions_present) {
+    const auto result = gif_favorites_decode(group, {bank->group, measure.group_bytes},
+                                             {bank->records, measure.entry_count}, {bank->index, measure.index_words});
+    if (!result.ok()) {
         release_bank(bank);
         return nullptr;
     }
     bank->group_bytes = result.group_bytes;
     bank->record_count = result.record_count;
     bank->index_words = result.index_words;
-    bank->data_version = result.data_version;
     bank->entry_count = result.entry_count;
-    return bank;
-}
-FavoriteBank* decode_response(Utf8View body, bool* conflict) noexcept {
-    FavoriteBank* bank = nullptr;
-    application_settings_envelope(
-        body, conflict,
-        [](void* context, Utf8View settings) noexcept {
-            return (*static_cast<FavoriteBank**>(context) = decode(settings)) != nullptr;
-        },
-        &bank);
     return bank;
 }
 } // namespace
@@ -80,7 +68,7 @@ struct ApplicationGifFavorites : AccountBroker {
     FavoriteAction* queue;
     u64 due_at, hover_retry_at, revision, data_revision;
     u64 hover_scope, hover_channel, hover_epoch;
-    u32 queue_count, data_version;
+    u32 queue_count;
     bool visible, hovered, failed;
     char failed_url[kUrlBytes];
     u32 failed_url_bytes;
@@ -134,18 +122,15 @@ void mark_failure(ApplicationGifFavorites& p, Utf8View status, bool drop = false
 }
 void replace_bank(ApplicationGifFavorites& p, FavoriteBank* bank) noexcept {
     auto* old = p.bank;
-    p.data_version = bank ? bank->data_version : 0;
     if (old && bank && old->group_bytes == bank->group_bytes &&
         bytes_equal(old->group, bank->group, bank->group_bytes)) {
-        // Only the conditional version/authority changed. Preserve immutable
+        // Only the version or the authority changed. Preserve immutable
         // record borrows and visible preview identities for identical data.
         release_bank(bank);
-        p.authoritative = true;
         changed(p);
         return;
     }
     p.bank = bank;
-    p.authoritative = bank != nullptr;
     // Refresh borrowed picker records before disposing any previous bank.
     changed(p, true);
     release_bank(old);
@@ -163,6 +148,7 @@ void clear_scope(ApplicationGifFavorites& p) noexcept {
     p.failed_url_bytes = 0;
     p.failed = false;
     reset_value(&p.status);
+    p.settings_revision = 0;
     replace_bank(p, nullptr);
 }
 void bind_scope(ApplicationGifFavorites& p) noexcept {
@@ -200,6 +186,26 @@ void schedule(ApplicationGifFavorites& p) noexcept {
     if (p.due_at > 1)
         return;
     p.due_at = (p.queue_count || (interested(p) && p.fetch_wanted)) ? 1 : 0;
+}
+// Reads the settings-proto/2 copy again once it changed: the favorites it holds, and whether a write may build on
+// them. Without a current copy (none yet, or a new session) the favorites are fetched when something wants them.
+void read_settings(ApplicationGifFavorites& p) noexcept {
+    const u64 revision = application_frecency_settings_revision();
+    if (p.settings_revision == revision)
+        return;
+    p.settings_revision = revision;
+    const ConstSlice<u8> message = application_frecency_settings_message();
+    FavoriteBank* bank = message.data ? decode(user_settings_proto_group(message, 2)) : nullptr;
+    p.authoritative = bank && application_frecency_settings_current();
+    if (!p.authoritative) {
+        p.fetch_wanted = true;
+        p.failed = false;
+        schedule(p);
+    }
+    if (bank)
+        replace_bank(p, bank);
+    else
+        changed(p);
 }
 
 bool open_interest(bool hover) noexcept {
@@ -291,7 +297,7 @@ void application_gif_favorites_synchronize() noexcept {
         }
         if (!p->request_id && account_online()) {
             bind_scope(*p);
-            changed(*p);
+            read_settings(*p);
         }
         return;
     }
@@ -308,19 +314,7 @@ void application_gif_favorites_synchronize() noexcept {
         withdraw_unused_interest(*p);
         changed(*p);
     }
-    const bool running = g_app.account.status.running;
-    const bool reconnect = running && !p->was_running;
-    const bool update = p->gateway_revision != g_app.account.status.frecency_settings_revision;
-    p->was_running = running;
-    p->gateway_revision = g_app.account.status.frecency_settings_revision;
-    if (reconnect || update) {
-        p->generation = next_generation(p->generation);
-        p->authoritative = false;
-        p->fetch_wanted = true;
-        p->failed = false;
-        schedule(*p);
-        changed(*p);
-    }
+    read_settings(*p);
 }
 ApplicationGifFavoritesView application_gif_favorites_view() noexcept {
     const auto* p = g_app.gif_favorites;
@@ -473,7 +467,8 @@ bool application_gif_favorites_submit(u64 id, u64 now_ms) noexcept {
                                            action.desired ? GifFavoriteMutationKind::add
                                                           : GifFavoriteMutationKind::remove};
         const auto encoded =
-            gif_favorites_write_patch({p.bank->group, p.bank->group_bytes}, p.data_version, mutation,
+            gif_favorites_write_patch({p.bank->group, p.bank->group_bytes}, application_frecency_settings_version(),
+                                      mutation,
                                       {write, scratch_bytes}, {write + scratch_bytes, json_bytes});
         if (!encoded.ok()) {
             dispose(write, write_bytes);
@@ -544,14 +539,12 @@ bool application_gif_favorites_response(const RestClientResponse& response, Utf8
         p.due_at = retry_at;
     } else if (response.succeeded()) {
         bool conflict = false;
-        auto* bank = decode_response(body, &conflict);
-        if (bank) {
-            const bool target_ok =
-                operation != AccountGifFavoritesOperation::update ||
-                (p.queue_count &&
-                 (gif_favorites_find({bank->records, bank->record_count}, {bank->index, bank->index_words},
-                                     url(p.queue[0])) != nullptr) == p.queue[0].desired);
-            replace_bank(p, bank);
+        const bool answered = application_frecency_settings_answer(body, &conflict);
+        if (answered)
+            read_settings(p);
+        if (answered && p.authoritative) {
+            const bool target_ok = operation != AccountGifFavoritesOperation::update ||
+                                   (p.queue_count && favorite(p, url(p.queue[0])) == p.queue[0].desired);
             p.fetch_wanted = false;
             p.hover_retry_at = 0;
             if (operation == AccountGifFavoritesOperation::update && (conflict || !target_ok))

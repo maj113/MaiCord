@@ -1,6 +1,7 @@
 #pragma once
 #include "maicord/app/media/account_gif_favorites.hpp"
 #include "envelope.hpp"
+#include "frecency_settings.hpp"
 #include "../account/account_ui_runtime.hpp"
 #include "../shell/state.hpp"
 
@@ -15,15 +16,15 @@ __declspec(noinline) inline bool account_online() noexcept {
 }
 
 // One account's settings request as the brokers that fetch and patch an account setting (emoji preferences, GIF
-// favorites) track it: the account it belongs to, the request in flight with its response buffer, and what the
-// responses so far established.
+// favorites) track it: the account it belongs to, the request in flight with its response buffer, and the revision
+// of the settings-proto/2 copy (frecency_settings.hpp) last read.
 struct AccountBroker {
     u8* response_body;
-    u64 profile_id, self_user_id, request_id, gateway_revision;
+    u64 profile_id, self_user_id, request_id, settings_revision;
     u32 generation, submitted_generation;
     AccountGifFavoritesOperation operation;
     u8 attempts;
-    bool authoritative, fetch_wanted, was_running, receipt_consumed, admission_busy;
+    bool authoritative, fetch_wanted, receipt_consumed, admission_busy;
 };
 
 // The broker was bound to the open account.
@@ -32,12 +33,10 @@ __declspec(noinline) inline bool broker_scope(const AccountBroker& p) noexcept {
            p.profile_id == g_app.account.status.profile_id &&
            p.self_user_id == g_app.account_ui->chat_state.self_user_id;
 }
-// Binds to the open account and starts following its gateway state.
+// Binds to the open account.
 __declspec(noinline) inline void broker_bind(AccountBroker& p) noexcept {
     p.profile_id = g_app.account.status.profile_id;
     p.self_user_id = g_app.account_ui->chat_state.self_user_id;
-    p.gateway_revision = g_app.account.status.frecency_settings_revision;
-    p.was_running = g_app.account.status.running;
 }
 // A request is in flight for this id.
 inline bool broker_awaits(const AccountBroker* p, u64 request_id) noexcept {

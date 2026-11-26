@@ -1,4 +1,5 @@
 #include "maicord/protocol/user/gif_favorites.hpp"
+#include "maicord/protocol/user/settings_proto.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/core/arena.hpp"
 #include "maicord/core/memory.hpp"
@@ -72,12 +73,29 @@ Utf8View encode(ConstSlice<u8> proto) noexcept {
     const auto base = base64_encode(proto, {g_encoded, sizeof(g_encoded)});
     return base.ok() ? Utf8View{g_encoded, base.bytes} : utf8_literal("*");
 }
+// The favorite_gifs group as the settings-proto/2 copy holds it (user_settings_proto_extract_base64): repeated
+// occurrences merged in order. A message that does not parse fails as a protobuf error.
+u8 g_extracted[4096];
+GifFavoritesResult measure_text(Utf8View text, ConstSlice<u8>* group = nullptr) noexcept {
+    const auto extracted =
+        user_settings_proto_extract_base64(text, 1u << 2, {}, {g_extracted, sizeof(g_extracted)}, ~0u);
+    const auto favorites = user_settings_proto_group({g_extracted, extracted.bytes}, 2);
+    if (group)
+        *group = favorites;
+    return extracted.ok() ? gif_favorites_measure(favorites) : GifFavoritesResult{0, 0, 0, 0, GifFavoritesError::protobuf};
+}
+GifFavoritesResult decode_text(Utf8View text, Slice<u8> owned, Slice<GifFavoriteRecord> records,
+                               Slice<u32> index) noexcept {
+    ConstSlice<u8> group{};
+    const auto measured = measure_text(text, &group);
+    return measured.ok() ? gif_favorites_decode(group, owned, records, index) : measured;
+}
 GifFavoritesResult measure(ConstSlice<u8> proto) noexcept {
-    return gif_favorites_measure_base64(encode(proto));
+    return measure_text(encode(proto));
 }
 GifFavoritesResult decode(ConstSlice<u8> proto, Slice<u8> owned, Slice<GifFavoriteRecord> records,
                           Slice<u32> index) noexcept {
-    return gif_favorites_decode_base64(encode(proto), owned, records, index);
+    return decode_text(encode(proto), owned, records, index);
 }
 } // namespace
 void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
@@ -100,9 +118,8 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     root.scalar(28, 123);
     const auto measured = measure(root.view());
     check(measured.ok() && measured.entry_count == 3 && measured.group_bytes == first.used + second.used &&
-              measured.group_present && measured.versions_present &&
-              measured.data_version == 14 && !measured.hide_tooltip,
-          "GIF favorites: real proto2 versions/map fields and repeated group merge measure completely");
+              !measured.hide_tooltip,
+          "GIF favorites: real proto2 map fields and repeated group merge measure completely");
     u8 owned[2048]{}, changed[2048]{}, scratch[4096]{}, json[4096]{};
     GifFavoriteRecord records[16]{};
     u32 index[64]{};
@@ -136,20 +153,19 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     check(written.ok() && contains({json, written.bytes},
                                    {reinterpret_cast<const u8*>("\"required_data_version\":14"), 26}),
           "GIF favorites: native conditional PATCH carries the observed dataVersion");
-    auto updated = gif_favorites_decode_base64(patch_base64({json, written.bytes}),
-                                               {changed, sizeof(changed)}, {records, 16}, {index, 16});
+    auto updated = decode_text(patch_base64({json, written.bytes}), {changed, sizeof(changed)}, {records, 16},
+                               {index, 16});
     check(updated.ok() && updated.record_count == 3 && records[0].order == 9 &&
               utf8_equal(records[0].url, add.url) && records[0].width == 640 && records[0].height == 360 &&
-              updated.hide_tooltip && !updated.versions_present,
-          "GIF favorites: add uses canonical maxorder plus1, sets tooltip policy above2 and omits "
-          "unrelated root groups");
+              updated.hide_tooltip,
+          "GIF favorites: add uses canonical maxorder plus1 and sets tooltip policy above2");
     const u8 group_unknown[]{232, 1, 77}, value_unknown[]{72, 51}, entry_unknown[]{64, 52};
     add.url = key_a;
     add.src = utf8_literal("https://example.test/replaced.webp");
     written = gif_favorites_write_patch({owned, decoded.group_bytes}, 14, add, {scratch, sizeof(scratch)},
                                         {json, sizeof(json)});
-    updated = gif_favorites_decode_base64(patch_base64({json, written.bytes}), {changed, sizeof(changed)},
-                                          {records, 16}, {index, measured.index_words});
+    updated = decode_text(patch_base64({json, written.bytes}), {changed, sizeof(changed)}, {records, 16},
+                          {index, measured.index_words});
     check(written.ok() && updated.ok() && updated.record_count == 2 && records[0].order == 9 &&
               utf8_equal(records[0].url, key_a) && utf8_equal(records[0].src, add.src) &&
               contains({changed, updated.group_bytes}, {group_unknown, sizeof(group_unknown)}) &&
@@ -162,8 +178,8 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
         key_b, {}, 0, 0, 1, GifFavoriteFormat::none, GifFavoriteMutationKind::reorder};
     written = gif_favorites_write_patch({owned, decoded.group_bytes}, 14, reorder,
                                         {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    updated = gif_favorites_decode_base64(patch_base64({json, written.bytes}), {changed, sizeof(changed)},
-                                          {records, 16}, {index, measured.index_words});
+    updated = decode_text(patch_base64({json, written.bytes}), {changed, sizeof(changed)}, {records, 16},
+                          {index, measured.index_words});
     const auto* legacy =
         gif_favorites_find({records, updated.record_count}, {index, updated.index_words}, key_b);
     check(
@@ -175,8 +191,8 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
         key_a, {}, 0, 0, 0, GifFavoriteFormat::none, GifFavoriteMutationKind::remove};
     written = gif_favorites_write_patch({owned, decoded.group_bytes}, 14, remove,
                                         {scratch, sizeof(scratch)}, {json, sizeof(json)});
-    updated = gif_favorites_decode_base64(patch_base64({json, written.bytes}), {changed, sizeof(changed)},
-                                          {records, 16}, {index, 4});
+    updated = decode_text(patch_base64({json, written.bytes}), {changed, sizeof(changed)}, {records, 16},
+                          {index, 4});
     check(written.ok() && updated.ok() && updated.entry_count == 1 && updated.record_count == 1 &&
               utf8_equal(records[0].url, key_b) &&
               contains({changed, updated.group_bytes}, {group_unknown, sizeof(group_unknown)}),
@@ -210,9 +226,8 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
         decode(root.view(), {owned, sizeof(owned)}, {records, 16},
                                    {index, measured.index_words})
                     .error == GifFavoritesError::protobuf &&
-            owned[0] == 91 && records[0].width == 987 &&
-            gif_favorites_measure_base64(utf8_literal("AB==")).error == GifFavoritesError::base64,
-        "GIF favorites: malformed unrelated protobuf and noncanonical base64 reject the complete snapshot");
+            owned[0] == 91 && records[0].width == 987,
+        "GIF favorites: malformed unrelated protobuf rejects the complete snapshot");
     --root.used;
     const u8 invalid_utf8[]{18, 9, 10, 7, 10, 1, 255, 18, 2, 8, 1};
     check(decode({invalid_utf8, sizeof(invalid_utf8)}, {owned, sizeof(owned)},
@@ -220,12 +235,6 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
                       .error == GifFavoritesError::utf8 &&
               owned[0] == 91,
           "GIF favorites: invalid UTF8 map key cannot enter owned favorite records");
-    const u8 absent_group[]{10, 2, 24, 0}, empty_group[]{18, 0};
-    check(measure({absent_group, sizeof(absent_group)}).ok() &&
-              !measure({absent_group, sizeof(absent_group)}).group_present &&
-              measure({empty_group, sizeof(empty_group)}).group_present &&
-              measure({empty_group, sizeof(empty_group)}).entry_count == 0,
-          "GIF favorites: absent lazy group stays distinct from an observed empty favorites group");
     u8 collision_group[512]{}, collision_root[1024]{};
     FixtureWire collisions{{collision_group, sizeof(collision_group)}},
         collision_top{{collision_root, sizeof(collision_root)}};
@@ -247,7 +256,7 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     changed[0] = 95;
     records[0].width = 987;
     const Utf8View collision_text = encode(collision_top.view());
-    check(gif_favorites_decode_base64(collision_text, {changed, sizeof(changed)}, {records, 16}, {index, 1})
+    check(decode_text(collision_text, {changed, sizeof(changed)}, {records, 16}, {index, 1})
                       .error == GifFavoritesError::capacity &&
               changed[0] == 95 && records[0].width == 987,
           "GIF favorites: a short index rejects before owned publication");
@@ -264,10 +273,9 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     if (!arena.base)
         return;
     auto* large_group = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes);
-    auto* large_proto = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes + 16);
     auto* large_scratch = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes + 512);
     auto* large_json = arena_allocate<u8>(&arena, kGifFavoritesMaximumPatchBytes);
-    if (!large_group || !large_proto || !large_scratch || !large_json) {
+    if (!large_group || !large_scratch || !large_json) {
         check(false, "GIF favorites: complete bounded cap fixture allocation succeeds");
         arena_release(&arena);
         return;
@@ -278,15 +286,9 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     for (u32 i = large.used; i < kGifFavoritesMaximumGroupBytes; ++i)
         large_group[i] = static_cast<u8>(i);
     large.used = kGifFavoritesMaximumGroupBytes;
-    FixtureWire top{{large_proto, kGifFavoritesMaximumGroupBytes + 16}};
-    top.message(2, large.view());
-    const auto large_text =
-        base64_encode(top.view(), {reinterpret_cast<char*>(large_json), kGifFavoritesMaximumPatchBytes});
-    const auto large_measured =
-        gif_favorites_measure_base64({reinterpret_cast<const char*>(large_json), large_text.bytes});
-    check(large_text.ok() && large_measured.ok() && large_measured.group_bytes == kGifFavoritesMaximumGroupBytes,
-          "GIF favorites: official raw group cap accepts complete opaque fields without counting base64 "
-          "overhead");
+    const auto large_measured = gif_favorites_measure(large.view());
+    check(large_measured.ok() && large_measured.group_bytes == kGifFavoritesMaximumGroupBytes,
+          "GIF favorites: official raw group cap accepts complete opaque fields");
     large_json[0] = 89;
     check(gif_favorites_write_patch(large.view(), 1, add,
                                     {large_scratch, kGifFavoritesMaximumGroupBytes + 512},

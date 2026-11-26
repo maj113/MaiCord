@@ -164,8 +164,9 @@ constexpr u64 frecency_save_delay_ms = 5000, frecency_retry_ms = 30000;
 struct Frecency {
     CommandFrecencyEntry entries[kCommandFrecencyMaximumEntries];
     CommandFrecencyUse pending[frecency_pending_uses];
-    u32 count, data_version, pending_count, sent_pending;
-    u64 revision, save_due, retry_after;
+    u32 count, pending_count, sent_pending;
+    // The revision of the settings-proto/2 copy the entries were read from.
+    u64 settings_revision, save_due, retry_after;
     // The profile whose unsaved uses were read from disk.
     u64 store_profile;
     bool loaded, fetching, saving, store_read;
@@ -177,7 +178,7 @@ extern Frecency* frecency;
 Frecency* ensure_frecency() noexcept;
 bool frecency_current() noexcept;
 void frecency_track(const ApplicationCommand& command, u64 guild) noexcept;
-bool frecency_install(Utf8View body, u32 confirmed) noexcept;
+bool frecency_read(u32 confirmed) noexcept;
 bool frecency_ready() noexcept;
 bool frecency_fetch_due(u64 now) noexcept;
 bool frecency_save_due(u64 now) noexcept;

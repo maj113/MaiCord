@@ -350,10 +350,9 @@ void klipy_video_favourite_case(Check check) noexcept {
     constexpr auto page = utf8_literal("https://klipy.com/gifs/cat-drool-1");
     constexpr auto mp4 = utf8_literal(
         "https://static.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/80/4e/BgpWPn9XyO5HDdwMMc.mp4");
-    u8 value_bytes[256]{}, entry_bytes[512]{}, group_bytes[640]{}, versions_bytes[32]{}, root_bytes[768]{};
+    u8 value_bytes[256]{}, entry_bytes[512]{}, group_bytes[640]{};
     ProtoWriter value{value_bytes, sizeof(value_bytes), 0}, entry{entry_bytes, sizeof(entry_bytes), 0};
-    ProtoWriter group{group_bytes, sizeof(group_bytes), 0}, versions{versions_bytes, sizeof(versions_bytes), 0};
-    ProtoWriter root{root_bytes, sizeof(root_bytes), 0};
+    ProtoWriter group{group_bytes, sizeof(group_bytes), 0};
     value.scalar(1, 2); // GIFType VIDEO
     value.string(2, mp4);
     value.scalar(3, 498);
@@ -362,22 +361,16 @@ void klipy_video_favourite_case(Check check) noexcept {
     entry.string(1, page);
     entry.message(2, value_bytes, value.used);
     group.message(1, entry_bytes, entry.used);
-    versions.scalar(1, 7);
-    versions.scalar(3, 9);
-    root.message(1, versions_bytes, versions.used);
-    root.message(2, group_bytes, group.used);
-    static char settings_text[base64_encoded_size(sizeof(root_bytes))];
-    const auto encoded = base64_encode({root_bytes, root.used}, {settings_text, sizeof(settings_text)});
-    const Utf8View settings{settings_text, encoded.ok() ? encoded.bytes : 0};
-    const auto measured = gif_favorites_measure_base64(settings);
+    const ConstSlice<u8> favorites{group_bytes, group.used};
+    const auto measured = gif_favorites_measure(favorites);
     static u8 owned[1024];
     static GifFavoriteRecord records[4];
     static u32 index[64];
     const auto decoded =
         measured.ok() && measured.group_bytes <= sizeof(owned) && measured.entry_count <= 4 &&
                 measured.index_words <= 64
-            ? gif_favorites_decode_base64(settings, {owned, measured.group_bytes}, {records, measured.entry_count},
-                                          {index, measured.index_words})
+            ? gif_favorites_decode(favorites, {owned, measured.group_bytes}, {records, measured.entry_count},
+                                   {index, measured.index_words})
             : GifFavoritesResult{};
     const GifFavoriteRecord& record = records[0];
     check(decoded.ok() && decoded.record_count == 1 && utf8_equal(record.url, page) &&

@@ -88,7 +88,6 @@ struct GatewayClient {
     volatile LONG close_code;
     volatile LONG required_action;
     volatile LONG64 hello_elapsed_us;
-    volatile LONG64 frecency_settings_revision;
 };
 
 // Resume state is profile-bound and contains only the one user session.

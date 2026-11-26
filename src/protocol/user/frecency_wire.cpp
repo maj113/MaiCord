@@ -119,21 +119,4 @@ void frecency_entry_write(ProtoWriter& out, const Utf8View& key, const FrecencyI
     write_item(out, item);
 }
 
-bool settings_data_version(const ProtoSource& w, u32 p, u32 end, u32* version) noexcept {
-    while (p < end) {
-        u32 f = 0, t = 0;
-        u64 n = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return false;
-        if (f == 3 && t == 0) {
-            if (!proto_varint(w, p, end, n) || n > ~u32{0})
-                return false;
-            *version = static_cast<u32>(n);
-        } else if (!proto_skip(w, p, end, t, f)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 } // namespace maicord::protocol_detail

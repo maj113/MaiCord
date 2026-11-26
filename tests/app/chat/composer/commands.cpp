@@ -1,4 +1,5 @@
 #include "maicord/protocol/messages/application_commands.hpp"
+#include "maicord/protocol/user/settings_proto.hpp"
 #include "../../../support/ui_scene_fixtures.hpp"
 #include "maicord/media/core/asset.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
@@ -251,11 +252,12 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
         const u32 bytes = command_frecency_write_patch({table, count}, 7, {proto, sizeof(proto)}, {json, sizeof(json)});
         const Utf8View body{reinterpret_cast<const char*>(json), bytes};
         CommandFrecencyEntry decoded[2]{};
-        u32 decoded_count = 0, version = 0;
+        u32 decoded_count = 0;
         static u8 extracted[65536];
-        check(bytes &&
-                  command_frecency_decode_response(body, {extracted, sizeof(extracted)}, {decoded, 2},
-                                                   &decoded_count, &version) &&
+        const auto sent = user_settings_proto_decode_response(body, 1u << 7, {extracted, sizeof(extracted)});
+        check(bytes && sent.extracted.ok() &&
+                  command_frecency_decode(user_settings_proto_group({extracted, sent.extracted.bytes}, 7),
+                                          {decoded, 2}, &decoded_count) &&
                   decoded_count == 1 && decoded[0].key_bytes == key.bytes &&
                   bytes_equal(decoded[0].key, key.data, key.bytes) && decoded[0].total_uses == 2 &&
                   decoded[0].recent_count == 2 && decoded[0].recent_uses[1] == start + 1,

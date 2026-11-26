@@ -88,21 +88,13 @@ Binary proto(u32 version, bool first = true, bool second = false) noexcept {
     return root;
 }
 u8 body_storage[32768];
-Utf8View envelope(ConstSlice<u8> input, bool conflict = false, bool escaped = false) noexcept {
+Utf8View envelope(ConstSlice<u8> input, bool conflict = false) noexcept {
     char encoded[12000]{};
     const auto b64 = base64_encode(input, {encoded, sizeof(encoded)});
     check(b64.ok(), "fixture base64 encoding succeeds");
     ProtocolWriter writer{{body_storage, sizeof(body_storage)}, 0};
     protocol_writer_append_literal(&writer, "{\"settings\":\"");
-    for (u32 i = 0; i < b64.bytes; ++i) {
-        if (escaped && i == 0) {
-            protocol_writer_append_literal(&writer, "\\u00");
-            const char hex[]{"0123456789abcdef"[static_cast<u8>(encoded[i]) >> 4],
-                             "0123456789abcdef"[static_cast<u8>(encoded[i]) & 15]};
-            protocol_writer_append_bytes(&writer, {reinterpret_cast<const u8*>(hex), 2});
-        } else
-            protocol_writer_append_bytes(&writer, {reinterpret_cast<const u8*>(encoded + i), 1});
-    }
+    protocol_writer_append_bytes(&writer, {reinterpret_cast<const u8*>(encoded), b64.bytes});
     if (conflict)
         protocol_writer_append_literal(&writer, "\",\"out_of_date\":true}");
     else
@@ -207,23 +199,45 @@ void configure() noexcept {
     g_account_fake.gif_favorites = submit;
     g_app.account.status.profile_id = 4;
     g_app.account.status.running = true;
-    g_app.account.status.frecency_settings_revision = 1;
     g_app.account_ui = static_cast<AccountUiRuntime*>(
         VirtualAlloc(nullptr, sizeof(AccountUiRuntime), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(g_app.account_ui != nullptr, "synthetic account identity allocation succeeds");
     if (g_app.account_ui)
         g_app.account_ui->chat_state.self_user_id = 7;
 }
-void load(u64 id, u32 version, bool first = true, bool second = false, bool escaped = false) noexcept {
+void load(u64 id, u32 version, bool first = true, bool second = false) noexcept {
     if (g_app.gif_favorites && g_app.gif_favorites->failed && g_app.gif_favorites->visible)
         application_gif_favorites_set_visible(false); // explicit close/reopen retry
     const bool opened = application_gif_favorites_open();
     check(opened && application_gif_favorites_pending(1) && application_gif_favorites_submit(id, 1),
           "lazy visible Favorites submits only through existing account primary API");
     const auto fixture = proto(version, first, second);
-    check(complete(response(id), envelope(fixture.view(), false, escaped)) &&
+    check(complete(response(id), envelope(fixture.view())) &&
               application_gif_favorites_view().authoritative,
           "complete bounded snapshot publishes authoritative saved data");
+}
+// The account goes away: the favorites and the shared settings-proto/2 copy with them.
+void release() noexcept {
+    application_gif_favorites_release();
+    application_frecency_settings_release();
+}
+// A READY: a new session, whose missed updates never arrive.
+void new_session() noexcept {
+    GatewayClientEvent ready{};
+    ready.kind = GatewayClientEventKind::ready;
+    application_frecency_settings_gateway(ready, {});
+    application_gif_favorites_synchronize();
+}
+// A partial USER_SETTINGS_PROTO_UPDATE of type 2 as the Gateway hands it over: the base64 text and the flag.
+void remote_update(const Binary& groups) noexcept {
+    static char payload[12000];
+    const auto encoded = base64_encode(groups.view(), {payload, sizeof(payload) - 1});
+    payload[encoded.bytes] = 1;
+    GatewayClientEvent event{};
+    event.kind = GatewayClientEventKind::dispatch;
+    event.dispatch_kind = GatewayClientDispatchKind::frecency_settings;
+    application_frecency_settings_gateway(event, {reinterpret_cast<const u8*>(payload), encoded.bytes + 1});
+    application_gif_favorites_synchronize();
 }
 void hover_interest() noexcept {
     auto& ui = *g_app.account_ui;
@@ -279,7 +293,7 @@ void hover_interest() noexcept {
     const auto authority = proto(80);
     check(complete(response(302), envelope(authority.view())) && application_gif_favorites_state(saved).confirmed,
           "hover interest: surviving picker fetch publishes one confirmed snapshot");
-    application_gif_favorites_release();
+    release();
 
     check(application_gif_favorites_open(), "hover interest: picker opens a fresh broker");
     application_gif_favorites_set_hovered(true);
@@ -321,7 +335,7 @@ void hover_interest() noexcept {
     check(submits == crossing_submits && !application_gif_favorites_pending(~u64{0}),
           "hover interest: later hovers reuse the snapshot without another request");
     // A failed load: a GIF hover asks again only after a hold, the picker at once.
-    ++g_app.account.status.frecency_settings_revision;
+    new_session();
     application_gif_favorites_synchronize();
     check(application_gif_favorites_submit(400, 1) && complete(response(400, 500), {}) &&
               application_gif_favorites_view().failed,
@@ -339,7 +353,7 @@ void hover_interest() noexcept {
               application_gif_favorites_submit(401, now) && complete(response(401), envelope(authority.view())) &&
               application_gif_favorites_view().authoritative,
           "hover interest: opening the picker retries the failed load at once");
-    application_gif_favorites_release();
+    release();
 
     // A star on an animated WebP embed/attachment saves its proxy src as IMAGE (the
     // picker shows an <img>); only an MP4/WebM src is VIDEO.
@@ -372,7 +386,7 @@ void hover_interest() noexcept {
               complete(response(307), reply_patch(82)) && application_gif_favorites_state(another).confirmed &&
               !application_gif_favorites_next_wake() && !application_gif_favorites_pending(~u64{0}),
           "hover interest: queued choice confirms through one closed-UI mutation then returns to dormant scheduling");
-    application_gif_favorites_release();
+    release();
 
     application_gif_favorites_set_hovered(true);
     check(application_gif_favorites_submit(308, 1), "hover interest: source scope transition retains an old ticket");
@@ -391,7 +405,7 @@ void hover_interest() noexcept {
               !application_gif_favorites_view().authoritative && application_gif_favorites_submit(309, 1) &&
               complete(response(309), envelope(authority.view())),
           "hover interest: repeated setter rebinds a reused owner to the new source without admitting the stale snapshot");
-    ++g_app.account.status.frecency_settings_revision;
+    new_session();
     application_gif_favorites_synchronize();
     check(application_gif_favorites_submit(310, 1), "hover interest: profile transition starts with an old-scope take buffer");
     ++g_app.account.status.profile_id;
@@ -432,7 +446,7 @@ void hover_interest() noexcept {
     application_gif_favorites_set_hovered(true);
     check(!reused_owner->hovered && !application_gif_favorites_next_wake(),
           "hover interest: unreadable containing channel cannot retain or reestablish message interest");
-    application_gif_favorites_release();
+    release();
 }
 // A FavoriteGIF the official client saved (key without the attachment
 // signature) reads as favourited from the signed URL a message carries, and a
@@ -473,7 +487,43 @@ void discord_form() noexcept {
     check(complete(response(401), reply_patch(91)) &&
               application_gif_favorites_state(webp).confirmed,
           "Discord form: the saved WebP reads as favourited from its signed URL");
-    application_gif_favorites_release();
+    release();
+}
+// A change on another device and the echo of this client's save arrive as USER_SETTINGS_PROTO_UPDATE, which carries
+// the changed group: neither costs a GET. On master each one sent the next shown picker to GET settings-proto/2.
+void remote_changes() noexcept {
+    load(500, 80);
+    const u32 before = submits;
+    remote_update(proto(81, true, true));
+    check(application_gif_favorites_state(another).confirmed && application_gif_favorites_view().authoritative &&
+              !application_gif_favorites_pending(~u64{0}) && submits == before,
+          "a favorite saved on another device shows without a GET");
+    Binary stickers{};
+    stickers.message(3, {});
+    const u64 revision = application_gif_favorites_view().revision;
+    remote_update(stickers);
+    check(application_gif_favorites_view().revision == revision && !application_gif_favorites_pending(~u64{0}),
+          "an update of a group no feature reads changes nothing");
+    check(application_gif_favorites_toggle(third, source, 90, 90, GifFavoriteFormat::image) &&
+              application_gif_favorites_submit(501, 1),
+          "a save starts");
+    u32 required{};
+    const auto sent = patch_proto(&required);
+    Binary echo{}, versions{};
+    versions.scalar(1, 1);
+    versions.scalar(2, 1);
+    versions.scalar(3, 82);
+    echo.message(1, versions.view());
+    echo.raw(sent.view());
+    remote_update(echo);
+    check(required == 81 && application_gif_favorites_state(third).confirmed &&
+              !application_gif_favorites_pending(~u64{0}),
+          "the echo of a save, ahead of its answer, shows the saved favorite");
+    check(complete(response(501), reply_patch(82)) && !application_gif_favorites_state(third).pending &&
+              !application_gif_favorites_view().failed && !application_gif_favorites_pending(~u64{0}) &&
+              submits == before + 1,
+          "the save's echo and answer cost no GET");
+    release();
 }
 void run() noexcept {
     configure();
@@ -488,12 +538,12 @@ void run() noexcept {
     check(!g_app.gif_favorites && !submits &&
               !application_gif_favorites_response_buffer().data && !application_gif_favorites_next_wake(),
           "dormant broker commits zero owner banks and performs zero account work");
-    load(101, 10, true, false, true);
+    load(101, 10);
     const auto original = application_gif_favorites_view();
     check(original.records.count == 1 && utf8_equal(original.records[0].url, saved) &&
               application_gif_favorites_state(saved).confirmed &&
               !application_gif_favorites_state(another).confirmed,
-          "escaped JSON settings decode owns exact sorted record URLs and membership accelerator");
+          "JSON settings decode owns exact sorted record URLs and membership accelerator");
     const u32 stable_callbacks = callbacks, stable_submits = submits;
     for (u32 i = 0; i < 8; ++i) {
         application_gif_favorites_open();
@@ -505,7 +555,7 @@ void run() noexcept {
           "repeated visible open is idempotent with no revision invalidation frame callbacks or network "
           "wake");
     const auto identical_bank = g_app.gif_favorites->bank;
-    ++g_app.account.status.frecency_settings_revision;
+    new_session();
     application_gif_favorites_synchronize();
     const auto identical_snapshot = proto(10);
     check(application_gif_favorites_submit(1000, 1) &&
@@ -612,7 +662,7 @@ void run() noexcept {
           "verified rebased queued action completes after bounded rate retry");
     // Gateway type2/READY/RESUMED revision invalidates admission without timers.
     application_gif_favorites_set_visible(false);
-    ++g_app.account.status.frecency_settings_revision;
+    new_session();
     application_gif_favorites_synchronize();
     check(!application_gif_favorites_pending(~u64{0}) && !application_gif_favorites_next_wake(),
           "hidden Gateway settings update performs no idle network poll");
@@ -629,20 +679,19 @@ void run() noexcept {
               !application_gif_favorites_pending(~u64{0}) && !application_gif_favorites_next_wake() &&
               memory_released(closed_mark),
           "the closed fetch publishes its snapshot and starts nothing more");
-    ++g_app.account.status.frecency_settings_revision;
+    new_session();
     application_gif_favorites_synchronize();
     load(109, 30, true, false);
     check(application_gif_favorites_toggle(another, source, 160, 90, GifFavoriteFormat::image) &&
               application_gif_favorites_submit(110, 1),
           "source generation fixture submits mutation");
-    ++g_app.account.status.frecency_settings_revision;
-    application_gif_favorites_synchronize();
-    check(complete(response(110), reply_patch(31)) && !application_gif_favorites_state(another).confirmed &&
-              !application_gif_favorites_state(another).pending &&
-              application_gif_favorites_state(another).failed && application_gif_favorites_pending(1),
-          "Gateway source generation change rejects stale write publication and action replay");
-    check(application_gif_favorites_submit(111, 1),
-          "stale write requires fresh snapshot before next action");
+    new_session();
+    check(complete(response(110), reply_patch(31)) && application_gif_favorites_state(another).confirmed &&
+              !application_gif_favorites_state(another).pending && !application_gif_favorites_state(another).failed &&
+              !application_gif_favorites_pending(1),
+          "a new session during a save keeps the save's answer, which confirms the action");
+    new_session();
+    check(application_gif_favorites_submit(111, 1), "a new session fetches the shown favorites again");
     const auto before_switch = application_gif_favorites_response_buffer();
     ++g_app.account.status.profile_id;
     ++g_app.account_ui->chat_state.self_user_id;
@@ -657,7 +706,7 @@ void run() noexcept {
               !application_gif_favorites_view().records.count && memory_released(switched) &&
               g_app.gif_favorites->profile_id == g_app.account.status.profile_id,
           "old profile self completion drains without publishing into new scope");
-    application_gif_favorites_release();
+    release();
     // Queue allocation is lazy and bounded, and it copies caller strings.
     load(112, 40, false, false);
     const bool queue_lazy = !g_app.gif_favorites->queue;
@@ -687,7 +736,7 @@ void run() noexcept {
     const MemoryMark teardown[]{memory_mark(application_gif_favorites_response_buffer().data),
                                 memory_mark(g_app.gif_favorites->queue), memory_mark(g_app.gif_favorites->bank),
                                 memory_mark(g_app.gif_favorites)};
-    application_gif_favorites_release();
+    release();
     check(!g_app.gif_favorites && memory_released(teardown[0]) && memory_released(teardown[1]) &&
               memory_released(teardown[2]) && memory_released(teardown[3]),
           "joined teardown releases all owner queue confirmed and pending response commitments");
@@ -754,12 +803,10 @@ void run() noexcept {
               g_app.gif_favorites->queue[0].src_bytes == 2048 && application_gif_favorites_submit(201, 1),
           "full catalog 2048 byte key survives copied queue and bounded patch planning");
     const auto long_patch = patch_proto(&required);
-    static char long_text[base64_encoded_size(sizeof(long_patch.bytes))];
-    const auto long_encoded = base64_encode(long_patch.view(), {long_text, sizeof(long_text)});
-    check(required == 60 && long_encoded.ok() &&
-              gif_favorites_measure_base64({long_text, long_encoded.bytes}).ok() && memory_released(transient),
+    check(required == 60 && gif_favorites_measure(user_settings_proto_group(long_patch.view(), 2)).ok() &&
+              memory_released(transient),
           "full catalog key emits complete valid protobuf and releases derived transient storage");
-    application_gif_favorites_release();
+    release();
     // A fetch required by an explicit queued change is account-owned, even if
     // the gallery that originated the action closes before authority arrives.
     check(application_gif_favorites_open() &&
@@ -783,7 +830,8 @@ void run() noexcept {
     check(complete(response(203), reply_patch(71)) && application_gif_favorites_state(another).confirmed &&
               !application_gif_favorites_pending(~u64{0}) && !application_gif_favorites_next_wake(),
           "closed queued mutation confirms once and returns to dormant scheduling");
-    application_gif_favorites_release();
+    release();
+    remote_changes();
     hover_interest();
     discord_form();
     check(bank_owned,

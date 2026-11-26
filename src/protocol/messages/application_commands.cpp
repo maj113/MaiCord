@@ -5,7 +5,6 @@
 #include "maicord/core/ascii_search.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/utf.hpp"
-#include "maicord/protocol/user/settings_proto.hpp"
 #include "../encoding/json_fields.hpp"
 #include "../encoding/json_helpers.hpp"
 #include "../encoding/proto_wire.hpp"
@@ -1025,7 +1024,7 @@ bool command_interaction_failure(Utf8View body, Slice<u32> scratch, Slice<char> 
 
 namespace {
 using namespace protocol_detail;
-constexpr u32 kFrecencyField = 7, kVersionsField = 1;
+constexpr u32 kFrecencyField = 7;
 i64 find_frecency(ConstSlice<CommandFrecencyEntry> entries, u32 count, Utf8View key) noexcept {
     for (u32 n = 0; n < count; ++n)
         if (entries[n].key_bytes == key.bytes && bytes_equal(entries[n].key, key.data, key.bytes))
@@ -1037,19 +1036,8 @@ u64 last_use(const CommandFrecencyEntry& entry) noexcept {
 }
 } // namespace
 
-bool command_frecency_decode_response(Utf8View body, Slice<u8> scratch, Slice<CommandFrecencyEntry> entries,
-                                      u32* count, u32* data_version) noexcept {
+bool command_frecency_decode(ConstSlice<u8> group, Slice<CommandFrecencyEntry> entries, u32* count) noexcept {
     *count = 0;
-    *data_version = 0;
-    const auto response =
-        user_settings_proto_decode_response(body, (1u << kVersionsField) | (1u << kFrecencyField), scratch);
-    if (!response.extracted.ok())
-        return false;
-    const ConstSlice<u8> extracted{scratch.data, response.extracted.bytes};
-    const ConstSlice<u8> versions = user_settings_proto_group(extracted, kVersionsField);
-    if (!settings_data_version(proto_source(versions), 0, versions.count, data_version))
-        return false;
-    const ConstSlice<u8> group = user_settings_proto_group(extracted, kFrecencyField);
     const ProtoSource w = proto_source(group);
     for (u32 p = 0; p < w.size;) {
         u32 field = 0, type = 0, stop = 0;

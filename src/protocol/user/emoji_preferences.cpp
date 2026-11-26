@@ -1,4 +1,5 @@
 #include "maicord/protocol/user/emoji_preferences.hpp"
+#include "maicord/protocol/user/settings_proto.hpp"
 #include "../encoding/proto_wire.hpp"
 #include "frecency_wire.hpp"
 #include "maicord/core/memory.hpp"
@@ -286,78 +287,25 @@ bool entries_valid(ConstSlice<EmojiFrecencyEntry> entries) noexcept {
 }
 } // namespace
 
-EmojiPreferencesResult emoji_preferences_decode(ConstSlice<u8> proto, Slice<u8> output,
-                                                EmojiPreferencesSnapshot* snapshot) noexcept {
-    EmojiPreferencesResult result{};
+EmojiPreferencesError emoji_preferences_decode(ConstSlice<u8> message, EmojiPreferencesSnapshot* snapshot) noexcept {
     reset_value(snapshot);
-    u32 sizes[4]{};
-    bool sticker_ok = true;
-    // Pass 0 validates and measures; pass 1 copies once everything fits.
-    for (u32 pass = 0; pass < 2; ++pass) {
-        u32 offsets[4]{0, sizes[0], sizes[0] + sizes[1], sizes[0] + sizes[1] + sizes[2]}, written[4]{};
-        Reader r{proto.data, 0, proto.count};
-        while (r.at < r.end) {
-            u32 f = 0, t = 0;
-            if (!r.tag(f, t)) {
-                result.error = E::protobuf;
-                return result;
-            }
-            const u32 slot = f == kFavorites           ? 0
-                             : f == kFrecency          ? 1
-                             : f == kReactionFrecency  ? 2
-                             : f == kStickerFrecency   ? 3
-                                                       : 4;
-            if ((slot < 4 || f == 1) && t == 2) {
-                u32 stop = 0;
-                if (!r.length(stop)) {
-                    result.error = E::protobuf;
-                    return result;
-                }
-                if (f == 1) {
-                    if (!pass)
-                        result.error = settings_data_version(r.source(), r.at, stop, &snapshot->data_version)
-                                           ? E::none
-                                           : E::protobuf;
-                } else if (!pass) {
-                    const ConstSlice<u8> part{r.data + r.at, stop - r.at};
-                    const E checked = check_group(part, slot != 0);
-                    const bool fits = part.count <= kEmojiPreferencesMaximumGroupBytes - sizes[slot];
-                    // Sticker frecency only weighs results: a bad group is dropped, never fatal.
-                    if (slot == 3 && (checked != E::none || !fits))
-                        sticker_ok = false;
-                    else
-                        result.error = !fits ? E::capacity : checked;
-                    sizes[slot] += part.count;
-                } else if (slot != 3 || sticker_ok) {
-                    copy_bytes(output.data + offsets[slot] + written[slot], r.data + r.at, stop - r.at);
-                    written[slot] += stop - r.at;
-                }
-                if (!result.ok())
-                    return result;
-                r.at = stop;
-            } else if (!r.skip(t, f)) {
-                result.error = E::protobuf;
-                return result;
-            }
-        }
-        if (!sticker_ok)
-            sizes[3] = 0;
-        result.group_bytes = sizes[0] + sizes[1] + sizes[2] + sizes[3];
-        if (!pass) {
-            if (!output.data)
-                return result;
-            if (output.count < result.group_bytes) {
-                result.error = E::capacity;
-                return result;
-            }
-        } else {
-            snapshot->favorites = {output.data, sizes[0]};
-            snapshot->frecency = {output.data + offsets[1], sizes[1]};
-            snapshot->reaction_frecency = {output.data + offsets[2], sizes[2]};
-            snapshot->sticker_frecency = {output.data + offsets[3], sizes[3]};
-        }
+    const u32 fields[] = {kFavorites, kFrecency, kReactionFrecency, kStickerFrecency};
+    ConstSlice<u8> groups[4];
+    for (u32 slot = 0; slot < 4; ++slot) {
+        groups[slot] = user_settings_proto_group(message, fields[slot]);
+        const E checked = groups[slot].count > kEmojiPreferencesMaximumGroupBytes ? E::capacity
+                                                                                 : check_group(groups[slot], slot != 0);
+        // Sticker frecency only weighs results: a bad group is dropped, never fatal.
+        if (slot == 3 && checked != E::none)
+            groups[slot] = {};
+        else if (checked != E::none)
+            return checked;
     }
-    return result;
+    snapshot->favorites = groups[0];
+    snapshot->frecency = groups[1];
+    snapshot->reaction_frecency = groups[2];
+    snapshot->sticker_frecency = groups[3];
+    return E::none;
 }
 
 EmojiPreferencesError emoji_preferences_visit_favorites(ConstSlice<u8> group, EmojiFavoriteVisitor visit,

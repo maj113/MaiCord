@@ -28,6 +28,10 @@ inline constexpr u32 kUserSettingsStoredGroups =
     user_settings_group_bit(user_settings_text_and_images) | user_settings_group_bit(user_settings_notifications) |
     user_settings_group_bit(user_settings_privacy) | user_settings_group_bit(user_settings_localization) |
     user_settings_group_bit(user_settings_appearance);
+// FrecencyUserSettings (settings-proto type 2) groups the client reads: versions, favorite GIFs (2), sticker
+// frecency (4), favorite emojis (5), emoji frecency (6), application command frecency (7) and emoji reaction
+// frecency (13). The codec of each feature bounds its group.
+inline constexpr u32 kFrecencySettingsGroups = 1u << 1 | 1u << 2 | 1u << 4 | 1u << 5 | 1u << 6 | 1u << 7 | 1u << 13;
 inline constexpr u32 kUserSettingsProtoMaximumProtoBytes = 16 * 1024 * 1024;
 inline constexpr u32 kUserSettingsProtoArenaBytes = 64 * 1024;
 inline constexpr u32 kUserSettingsProtoMaximumGroupBytes = 24 * 1024;
@@ -92,19 +96,25 @@ u32 user_settings_proto_rewrite(ConstSlice<u8> group, UserSettingsField, const U
                                 Slice<u8> output) noexcept;
 // Copies the masked top-level fields, each repeated group concatenated in
 // merge order into a single occurrence, ascending by field number. A non-null
-// session hash is appended as the private hand-off field.
+// session hash is appended as the private hand-off field. A group larger than
+// group_limit fails with capacity.
 struct UserSettingsExtractResult {
     u32 bytes, present_mask;
     UserSettingsProtoError error;
     constexpr bool ok() const noexcept { return error == UserSettingsProtoError::none; }
 };
 UserSettingsExtractResult user_settings_proto_extract_base64(const Utf8View& base64, u32 mask,
-                                                             const Utf8View& session_hash,
-                                                             const Slice<u8>& output) noexcept;
+                                                             const Utf8View& session_hash, const Slice<u8>& output,
+                                                             u32 group_limit = kUserSettingsProtoMaximumGroupBytes) noexcept;
 // True when an extracted message carries the partial-update marker.
 bool user_settings_proto_partial(ConstSlice<u8> extracted) noexcept;
 // Borrowed group bytes inside an extracted message; empty when absent.
 ConstSlice<u8> user_settings_proto_group(ConstSlice<u8> extracted, u32 group) noexcept;
+// The groups of mask in update and, for a partial update, the groups it lacks from base: each framed once,
+// ascending. Both are extracted messages. Returns the bytes the message needs; it was written only when they fit
+// output. *present receives the groups it holds.
+u32 user_settings_proto_merge(ConstSlice<u8> base, ConstSlice<u8> update, u32 mask, bool partial, Slice<u8> output,
+                              u32* present) noexcept;
 
 // PATCH /users/@me/settings-proto/1 body: {"settings":"<base64>"} plus
 // "required_data_version" when nonzero or `required` (an edit made offline
@@ -119,8 +129,8 @@ struct UserSettingsResponse {
     UserSettingsExtractResult extracted;
     bool out_of_date, settings_present;
 };
-UserSettingsResponse user_settings_proto_decode_response(const Utf8View& body, u32 mask,
-                                                         const Slice<u8>& output) noexcept;
+UserSettingsResponse user_settings_proto_decode_response(const Utf8View& body, u32 mask, const Slice<u8>& output,
+                                                         u32 group_limit = kUserSettingsProtoMaximumGroupBytes) noexcept;
 
 // Optimistic store. Single in-flight PATCH; edits made meanwhile wait for its
 // completion. Server snapshots never discard pending edits: they rebase.

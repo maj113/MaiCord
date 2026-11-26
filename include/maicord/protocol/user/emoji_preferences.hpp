@@ -24,26 +24,15 @@ enum class EmojiPreferencesError : u8 {
 };
 
 struct EmojiPreferencesSnapshot {
-    // Concatenated occurrences of each group in merge order; borrowed from
-    // the caller's owned output. sticker_frecency (field 4, map<string,
-    // FrecencyItem> stickers = 1 keyed by sticker ID) is read only and empty
-    // when malformed; it never makes the decode fail.
+    // Borrowed group bytes of the message. sticker_frecency (field 4,
+    // map<string, FrecencyItem> stickers = 1 keyed by sticker ID) is read only
+    // and empty when malformed; it never makes the decode fail.
     ConstSlice<u8> favorites, frecency, reaction_frecency, sticker_frecency;
-    u32 data_version;
 };
 
-struct EmojiPreferencesResult {
-    u32 group_bytes;
-    EmojiPreferencesError error;
-    constexpr bool ok() const noexcept {
-        return error == EmojiPreferencesError::none;
-    }
-};
-
-// Validates the whole proto. A null output measures; otherwise output must
-// hold result.group_bytes and must not overlap the input.
-EmojiPreferencesResult emoji_preferences_decode(ConstSlice<u8> proto, Slice<u8> output,
-                                                EmojiPreferencesSnapshot* snapshot) noexcept;
+// Validates the groups of an extracted settings-proto/2 message (each group
+// once, user_settings_proto_extract_base64) and borrows them.
+EmojiPreferencesError emoji_preferences_decode(ConstSlice<u8> message, EmojiPreferencesSnapshot* snapshot) noexcept;
 using EmojiFavoriteVisitor = bool (*)(void* context, Utf8View key) noexcept;
 using EmojiFrecencyVisitor = bool (*)(void* context, Utf8View key, const FrecencyItem& item) noexcept;
 // Visit in wire order; for map duplicates the last entry is authoritative.

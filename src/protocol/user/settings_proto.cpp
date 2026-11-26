@@ -137,7 +137,7 @@ bool visit_ids(const Wire& w, u32 number, Visit&& visit) noexcept {
     }
     return true;
 }
-UserSettingsExtractResult extract(const Wire& w, u32 mask, Utf8View hash, Slice<u8> output) noexcept {
+UserSettingsExtractResult extract(const Wire& w, u32 mask, Utf8View hash, Slice<u8> output, u32 limit) noexcept {
     UserSettingsExtractResult result{};
     // One walk validates the message and sums the contents of each group's occurrences.
     u32 totals[32]{}, present = 0;
@@ -157,7 +157,7 @@ UserSettingsExtractResult extract(const Wire& w, u32 mask, Utf8View hash, Slice<
         if (!(mask & present & (1u << group)))
             continue;
         const u32 bytes = totals[group];
-        if (bytes > kUserSettingsProtoMaximumGroupBytes) {
+        if (bytes > limit) {
             result.error = E::capacity;
             return result;
         }
@@ -339,8 +339,8 @@ u32 user_settings_proto_rewrite(ConstSlice<u8> group, UserSettingsField field, c
 }
 
 UserSettingsExtractResult user_settings_proto_extract_base64(const Utf8View& base64, u32 mask,
-                                                             const Utf8View& hash,
-                                                             const Slice<u8>& output) noexcept {
+                                                             const Utf8View& hash, const Slice<u8>& output,
+                                                             u32 group_limit) noexcept {
     UserSettingsExtractResult result{0, 0, E::input};
     if (base64.bytes > base64_encoded_size(kUserSettingsProtoMaximumProtoBytes) ||
         hash.bytes > kUserSettingsSessionHashBytes)
@@ -350,7 +350,7 @@ UserSettingsExtractResult user_settings_proto_extract_base64(const Utf8View& bas
         result.error = E::base64;
         return result;
     }
-    return extract({{}, base64, measured.bytes}, mask, hash, output);
+    return extract({{}, base64, measured.bytes}, mask, hash, output, group_limit);
 }
 
 ConstSlice<u8> user_settings_proto_group(ConstSlice<u8> extracted, u32 group) noexcept {
@@ -361,6 +361,27 @@ ConstSlice<u8> user_settings_proto_group(ConstSlice<u8> extracted, u32 group) no
         if (f.number == group && f.type == 2)
             return {extracted.data + f.body, f.stop - f.body};
     return {};
+}
+
+u32 user_settings_proto_merge(ConstSlice<u8> base, ConstSlice<u8> update, u32 mask, bool partial, Slice<u8> output,
+                              u32* present) noexcept {
+    ProtoWriter out{output, 0, true};
+    *present = 0;
+    for (u32 group = 1; group < 32; ++group) {
+        if (!(mask & (1u << group)))
+            continue;
+        // A group a message holds has a slice inside it (data is not null), even an empty one.
+        ConstSlice<u8> source = user_settings_proto_group(update, group);
+        if (!source.data && partial)
+            source = user_settings_proto_group(base, group);
+        if (!source.data)
+            continue;
+        *present |= 1u << group;
+        out.tag(group, 2);
+        out.varint(source.count);
+        out.bytes(source.data, source.count);
+    }
+    return out.at;
 }
 
 bool user_settings_proto_partial(ConstSlice<u8> extracted) noexcept {
@@ -404,8 +425,8 @@ bool envelope_member(void* opaque, JsonString name, JsonValue value) noexcept {
 }
 } // namespace
 
-UserSettingsResponse user_settings_proto_decode_response(const Utf8View& body, u32 mask,
-                                                         const Slice<u8>& output) noexcept {
+UserSettingsResponse user_settings_proto_decode_response(const Utf8View& body, u32 mask, const Slice<u8>& output,
+                                                         u32 group_limit) noexcept {
     UserSettingsResponse result{{0, 0, E::input}, false, false};
     if (!body.data || !body.bytes)
         return result;
@@ -425,7 +446,7 @@ UserSettingsResponse user_settings_proto_decode_response(const Utf8View& body, u
         result.extracted.error = E::capacity;
         return result;
     }
-    result.extracted = user_settings_proto_extract_base64(envelope.settings.encoded, mask, {}, output);
+    result.extracted = user_settings_proto_extract_base64(envelope.settings.encoded, mask, {}, output, group_limit);
     return result;
 }
 
@@ -450,25 +471,14 @@ bool user_settings_store_apply(UserSettingsStore* store, ConstSlice<u8> extracte
     if (extracted.count > kUserSettingsProtoArenaBytes ||
         !valid(proto_source(extracted), 0, extracted.count))
         return false;
-    ProtoWriter out{{store->scratch, kUserSettingsProtoArenaBytes}, 0, true};
     u32 present = 0;
-    for (u32 group = 1; group < 32; ++group) {
-        if (!(kUserSettingsStoredGroups & (1u << group)))
-            continue;
-        // The message passed `valid`, so a group it holds has a slice inside it (data is not null).
-        const ConstSlice<u8> incoming = user_settings_proto_group(extracted, group);
-        if (!incoming.data && !(partial && (store->present_mask & (1u << group))))
-            continue;
-        const ConstSlice<u8> source = incoming.data ? incoming : user_settings_store_server_group(*store, group);
-        present |= 1u << group;
-        out.tag(group, 2);
-        out.varint(source.count);
-        out.bytes(source.data, source.count);
-    }
-    if (!out.ok)
+    const u32 bytes = user_settings_proto_merge({store->server, store->server_bytes}, extracted,
+                                                kUserSettingsStoredGroups, partial,
+                                                {store->scratch, kUserSettingsProtoArenaBytes}, &present);
+    if (bytes > kUserSettingsProtoArenaBytes)
         return false;
-    copy_bytes(store->server, store->scratch, out.at);
-    store->server_bytes = out.at;
+    copy_bytes(store->server, store->scratch, bytes);
+    store->server_bytes = bytes;
     store->present_mask = present;
     UserSettingsValue version{};
     store->data_version =

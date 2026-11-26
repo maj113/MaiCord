@@ -1167,7 +1167,7 @@ maicord_test(MaiCordCommandUiTests ENTRY maicord_command_ui_tests_entry
     SOURCES ${maicord_account_fake}
     SOURCES tests/app/chat/composer/commands_ui.cpp tests/app/chat/composer/commands_ui_cases.cpp
         tests/app/chat/composer/commands_ui_plugin.cpp src/app/chat/composer/commands.cpp
-        src/app/chat/composer/commands_frecency.cpp src/app/chat/composer/commands_picker.cpp
+        src/app/chat/composer/commands_frecency.cpp src/app/settings/frecency_settings.cpp src/app/chat/composer/commands_picker.cpp
         src/app/chat/composer/commands_draft.cpp src/app/chat/composer/builtin_commands.cpp
         src/app/chat/composer/plugin_commands.cpp src/app/shell/state.cpp src/app/settings/modal.cpp
         src/app/chat/messages/feedback.cpp tests/app/account/activity_retry.cpp src/app/account/game_detection.cpp
@@ -1696,7 +1696,7 @@ maicord_test(MaiCordMediaPickerRuntimeTests ONLY WINDOWS ENTRY maicord_applicati
     TIMEOUT 15 TEST maicord_media_picker_runtime)
 maicord_test(MaiCordGifFavoritesRuntimeTests ONLY WINDOWS ENTRY maicord_application_gif_favorites_runtime_entry
     SOURCES ${maicord_account_fake}
-    SOURCES tests/app/media/gif_favorites_runtime.cpp src/app/shell/state.cpp
+    SOURCES tests/app/media/gif_favorites_runtime.cpp src/app/shell/state.cpp src/app/settings/frecency_settings.cpp
     LIBS ${maicord_app_test_libs} kernel32 user32
     INCLUDES src/app
     TIMEOUT 15 TEST maicord_gif_favorites_runtime)
