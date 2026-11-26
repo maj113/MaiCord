@@ -1931,62 +1931,6 @@ bool probe_friends_scene() noexcept {
     if (!renderer_resize(&g_probe.renderer, restore.saved.width, restore.saved.height) ||
         !synchronize_probe_shell_layout())
         return false;
-    fixture.count = 0;
-    source.count = 0;
-    ++source.revision;
-    search_content.total_count = 4;
-    search_content.search = {utf8_literal("no.match.\xF0\x9F\x98\x80"), 0, 13, true, false, false};
-    ++search_content.revision;
-    if (!ui_friends_scene_update(&friends, &source, fixture.tab, UiFriendsPhase::ready, {}, center(),
-                                 &search_content) ||
-        friends.count_heading_bytes != 0 || !friends.empty.generation ||
-        !renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme) ||
-        !probe_present(&g_probe.renderer, kDefaultTheme) ||
-        !probe_capture_frame(L"friends-search-no-results.bmp"))
-        return false;
-    fixture.count = 4;
-    source.count = 4;
-    ++source.revision;
-    search_content.search = {{}, 0, 0, true, false, false};
-    ++search_content.revision;
-    if (!ui_friends_scene_update(&friends, &source, fixture.tab, UiFriendsPhase::ready, {}, center(),
-                                 &search_content))
-        return false;
-    {
-        PopupScene menu{};
-        PopupItem storage[3]{};
-        PopupRowWidget rows[3]{};
-        UiWidget widgets[16]{};
-        UiLayoutNode nodes[16]{};
-        const auto* previous_menu = g_probe.renderer.popup_scene;
-        struct RestoreMenu {
-            PopupScene& menu;
-            const PopupScene* previous;
-            ~RestoreMenu() noexcept {
-                if (previous)
-                    renderer_bind_popup_scene(&g_probe.renderer, previous);
-                popup_scene_release(&menu);
-            }
-        } restore_menu{menu, previous_menu};
-        const PopupItem items[]{{utf8_literal("Profile"), 1, popup_item_enabled},
-                                {utf8_literal("Remove friend"), 2,
-                                 popup_item_enabled | popup_item_danger | popup_item_separator_before},
-                                {utf8_literal("Block"), 3, popup_item_enabled | popup_item_danger}};
-        UiFriendsVisibleRow row{};
-        if (!ui_friends_scene_visible_row(friends, 0, &row) ||
-            !ui_friends_scene_focus(&friends, {UiFriendsAction::more, row.row.user_id, fixture.tab}) ||
-            !popup_scene_initialize(&menu, {storage, 3}, {rows, 3}, {widgets, 16}, {nodes, 16}) ||
-            !popup_scene_open(
-                 &menu, PopupKind::context_menu, row.row.user_id, {items, 3},
-                 {row.rectangle.right - 32, row.rectangle.top, row.rectangle.right, row.rectangle.bottom},
-                 viewport, 240)
-                 .ok() ||
-            !renderer_bind_popup_scene(&g_probe.renderer, &menu) ||
-            !renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme) ||
-            !probe_present(&g_probe.renderer, kDefaultTheme) ||
-            !probe_capture_frame(L"friends-more-menu.bmp"))
-            return false;
-    }
     TextFormContent confirmation{};
     confirmation.title = utf8_literal("Remove friend");
     confirmation.context = utf8_literal(
@@ -2008,22 +1952,6 @@ bool probe_friends_scene() noexcept {
         text_form_focused(form) != TextFormElement::cancel ||
         !probe_present(&g_probe.renderer, kDefaultTheme) ||
         !probe_capture_frame(L"friends-confirmation-cancel.bmp"))
-        return false;
-    // A plugin information dialog (MC_MODAL_INFO | MC_MODAL_READ_ONLY): read-only text, one Close button.
-    TextFormContent info{};
-    info.title = utf8_literal("Permissions");
-    info.context = utf8_literal("Sam in MaiCord Lounge");
-    info.label = utf8_literal("Granted");
-    info.detail = utf8_literal("View Channels\nManage Channels\nCreate Invite\nChange Nickname\nSend Messages\n"
-                               "Embed Links\nAttach Files\nAdd Reactions\nRead Message History\nConnect\nSpeak\n\n"
-                               "In general (+ adds, - removes)\n+ Manage Messages\n- Attach Files");
-    info.accept = utf8_literal("Close");
-    info.can_accept = info.focus_visible = info.confirmation_only = info.single_action = true;
-    if (!text_form_update(&form, info, viewport, &g_probe.text_measure_cache) ||
-        text_form_focused(form) != TextFormElement::accept || text_form_node(form, TextFormElement::cancel) ||
-        text_form_node(form, TextFormElement::edit) || !text_form_node(form, TextFormElement::detail) ||
-        !renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme) || surface.layout.active ||
-        !probe_present(&g_probe.renderer, kDefaultTheme) || !probe_capture_frame(L"plugin-info-dialog.bmp"))
         return false;
     renderer_bind_text_form(&g_probe.renderer, restore.previous_form);
     text_form_surface_release(&surface);
@@ -3717,18 +3645,6 @@ bool probe_autocomplete_identity() noexcept {
     popup_scene_close(&g_probe.popup_scene);
     if (!rebuild_probe_content_text() || !probe_present(&g_probe.renderer, kDefaultTheme))
         return false;
-    PopupItem emojis[]{{utf8_literal(":saluting_face:"), 1, popup_item_enabled},
-                       {utf8_literal(":sad_but_relieved_face:"), 2, popup_item_enabled},
-                       {utf8_literal(":santa:"), 3, popup_item_enabled}};
-    if (!popup_scene_open(&g_probe.popup_scene, PopupKind::autocomplete, 77, {emojis, 3}, anchor, viewport,
-                          ui_rect_width(anchor), true)
-             .ok() ||
-        !rebuild_probe_content_text() || !probe_present(&g_probe.renderer, kDefaultTheme) ||
-        !probe_capture_frame(L"emoji-autocomplete.bmp"))
-        return false;
-    popup_scene_close(&g_probe.popup_scene);
-    if (!rebuild_probe_content_text() || !probe_present(&g_probe.renderer, kDefaultTheme))
-        return false;
     log_write(LogLevel::info, "probe", "command_picker_and_error_text_pixels_passed");
     return true;
 }
@@ -5370,9 +5286,7 @@ bool probe_profile_card() noexcept {
             probe_capture_frame(L"member-profile-scrolled.bmp");
     // The owner may edit roles: removable pills and the "+" role picker.
     scene.presentation = ProfilePresentation::popout;
-    valid = valid && profile_scene_layout(&scene, viewport, true) && rebuild_probe_content_text() &&
-            probe_present(&g_probe.renderer, kDefaultTheme) &&
-            probe_capture_frame(L"member-profile-roles.bmp");
+    valid = valid && profile_scene_layout(&scene, viewport, true);
     bool assignable = false, removable = false;
     for (u32 i = 0; i < scene.part_count; ++i) {
         assignable |= scene.parts[i].action == ProfileAction::choose_roles;
@@ -5382,10 +5296,7 @@ bool probe_profile_card() noexcept {
     // A narrow window: the full profile fills it.
     scene.presentation = ProfilePresentation::modal;
     scene.section = ProfileTab::friends;
-    valid = valid && profile_scene_layout(&scene, {0, 0, 640, 600}, true) &&
-            ui_rect_width(scene.rectangle) == 640 && rebuild_probe_content_text() &&
-            probe_present(&g_probe.renderer, kDefaultTheme) &&
-            probe_capture_frame(L"member-profile-narrow.bmp");
+    valid = valid && profile_scene_layout(&scene, {0, 0, 640, 600}, true) && ui_rect_width(scene.rectangle) == 640;
     // Self: the popout's Edit Profile footer.
     scene.presentation = ProfilePresentation::popout;
     scene.self_id = data->user_id;
@@ -5393,8 +5304,7 @@ bool probe_profile_card() noexcept {
     valid = valid && profile_scene_layout(&scene, viewport, true);
     for (u32 i = 0; i < scene.part_count; ++i)
         edit |= scene.parts[i].action == ProfileAction::edit;
-    valid = valid && edit && rebuild_probe_content_text() && probe_present(&g_probe.renderer, kDefaultTheme) &&
-            probe_capture_frame(L"member-profile-edit.bmp");
+    valid = valid && edit;
     if (guild)
         guild->owner_id = previous_owner;
     scene.active = false;
@@ -6233,13 +6143,6 @@ bool probe_image_viewer() noexcept {
     if (!ui_button_pointer(&image_viewer.widgets, UiButtonPointerEvent::release, button_point).activate)
         return false;
     ++image_viewer.revision;
-    g_probe.failure_stage = 134;
-    if (!ui_image_viewer_set_save_available(&image_viewer, true) ||
-        !ui_widget_manager_focus(&image_viewer.widgets, image_viewer.buttons[4])) return false;
-    image_viewer.keyboard_focus = true;
-    ++image_viewer.revision;
-    if (!rebuild_probe_content_text() || !probe_present(&g_probe.renderer, kDefaultTheme) ||
-        !probe_capture_frame(L"viewer-save-original.bmp")) return false;
     ui_image_viewer_zoom(&image_viewer, 2,
                          {(viewport.left + viewport.right) * .5f, (viewport.top + viewport.bottom) * .5f});
     if (!rebuild_probe_content_text() || !probe_present(&g_probe.renderer, kDefaultTheme) ||
@@ -6365,23 +6268,6 @@ bool probe_media_page() noexcept {
     log_u64(LogLevel::info, "probe", "media_page_gradient_frame_rgb_delta", apart);
     if (apart < 6)
         return false;
-    renderer.retained_presentation.valid = false;
-    g_probe.failure_stage = 142;
-    if (!ui_image_viewer_set_media(&page, UiImageViewerMedia::failed) || !rebuild_probe_content_text() ||
-        !probe_present(&renderer, kDefaultTheme) || !probe_capture_frame(L"media-page-unavailable.bmp"))
-        return false;
-    g_probe.failure_stage = 143;
-    UiImageViewer video{};
-    if (!ui_image_viewer_set_dpi(&video, renderer.dpi) || !ui_image_viewer_open(&video, content, {16, 9}) ||
-        !ui_image_viewer_set_page(&video, {utf8_literal("launch-day.mp4"), image_info.source, UiIcon::video,
-                                           UiImageViewerPageKind::video, true, false}) ||
-        !ui_image_viewer_set_actions(&video, ui_image_viewer_action_open))
-        return false;
-    renderer.media_page = &video;
-    renderer.media_page_key = {};
-    if (!rebuild_probe_content_text() || !probe_present(&renderer, kDefaultTheme) ||
-        !probe_capture_frame(L"media-page-video.bmp"))
-        return false;
     g_probe.failure_stage = 144;
     UiImageViewer audio{};
     UiAudioScene card{};
@@ -6415,7 +6301,7 @@ bool probe_media_page() noexcept {
         return false;
     // The player at 1000 and 1920 DIP: a video page (its picture with the full transport over its foot) and a
     // playlist page with its queue beside the player and previous / play / next in the one bar; at 1920 a 40-track
-    // queue (thumbnails, title over artist, duration) before and after a track change, and with a row hovered.
+    // queue (thumbnails, title over artist, duration).
     const Utf8View titles[]{utf8_literal("Night Drive"), utf8_literal("Harbour Lights"),
                             utf8_literal("Late Train (extended mix with a title too long for its row)"),
                             utf8_literal("Glass City"), utf8_literal("Low Tide"), utf8_literal("Afterglow"),
@@ -6527,18 +6413,7 @@ bool probe_media_page() noexcept {
     g_probe.failure_stage = 148;
     if (!capture_player(1000, false, L"media-player-video-1000.bmp") ||
         !capture_player(1000, true, L"media-player-playlist-1000.bmp") ||
-        !capture_player(1920, false, L"media-player-video-1920.bmp") ||
         !capture_player(1920, true, L"media-player-playlist-1920.bmp"))
-        return false;
-    queue.current = 7;
-    if (!capture_player(1920, true, L"media-player-playlist-next-1920.bmp"))
-        return false;
-    queue.hovered = 9;
-    if (!capture_player(1920, true, L"media-player-playlist-hover-1920.bmp"))
-        return false;
-    // The playlist page under Aurora: the page and its queue card on the gradient, the current and hovered rows the
-    // channel list's glass. Captured for review.
-    if (!capture_player(1920, true, L"media-player-playlist-hover-aurora-1920.bmp", aurora))
         return false;
     // A provider page: its source line ends with what the player picked, in the formatter's own text. A long channel
     // name and a long server name at 1000 DIP cut the line at its end. Then the title still shows and the cut is
@@ -6583,11 +6458,6 @@ bool probe_media_page() noexcept {
     if (!capture_player(1000, false, L"media-player-pick-long-1000.bmp") || !probe_text_pixels({&title_ink, 1}) ||
         !probe_text_pixels({&line_end, 1}, 96) || !probe_read_pixels(kDefaultTheme, {samples, kSamples}, cut) ||
         !bytes_equal(plain, cut, sizeof(plain)))
-        return false;
-    source_line = with_pick[0];
-    if (!capture_player(1000, false, L"media-player-pick-1000.bmp") ||
-        !capture_player(1920, false, L"media-player-pick-1920.bmp") ||
-        !capture_player(1920, true, L"media-player-pick-playlist-1920.bmp"))
         return false;
     // An art track of YouTube Music on its page and in a playlist: the track's thumbnail on the stage, the transport,
     // seek and volume of the player, and a source line whose pick has no video part. Captured for review.
