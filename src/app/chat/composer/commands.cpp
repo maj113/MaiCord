@@ -1104,12 +1104,8 @@ bool application_commands_retry(u64 message_id) noexcept {
         window_wake(g_app.window);
     return true;
 }
-void application_commands_interaction(GatewayClientDispatchKind kind, Utf8View body) noexcept {
+void application_commands_interaction(GatewayClientDispatchKind kind, const MessageInteractionEvent& event) noexcept {
     if (!commands || !g_app.account_ui)
-        return;
-    MessageInteractionEvent event{};
-    if (!message_interaction_event_decode(
-            body, {g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount}, &event))
         return;
     Echo* echo = find_echo(event.nonce, event.id);
     if (!echo)

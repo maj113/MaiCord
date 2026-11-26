@@ -800,17 +800,14 @@ void application_message_components_expect_modal(u64 nonce, u64 application_id) 
     owner->command_application_id = application_id;
 }
 
-void application_message_components_gateway(GatewayClientDispatchKind kind, Utf8View body) noexcept {
+void application_message_components_gateway(GatewayClientDispatchKind kind, const MessageInteractionEvent& event,
+                                            Utf8View body) noexcept {
     if (!owner || !g_app.account_ui || application_account_scope() != owner->account_scope)
         return;
     if (kind == GatewayClientDispatchKind::interaction_modal_create) {
         open_modal(body);
         return;
     }
-    MessageInteractionEvent event{};
-    if (!message_interaction_event_decode(
-            body, {g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount}, &event))
-        return;
     const bool ours = (event.nonce && event.nonce == owner->nonce) ||
                       (owner->interaction_id && event.id == owner->interaction_id);
     if (!ours || owner->phase == Phase::idle)

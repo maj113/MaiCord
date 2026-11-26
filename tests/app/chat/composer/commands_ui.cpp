@@ -8,6 +8,7 @@
 #include "../../../../src/app/plugins/plugins.hpp"
 #include "../../../../src/app/chat/composer/text_form.hpp"
 #include "maicord/protocol/messages/application_commands.hpp"
+#include "maicord/protocol/messages/interaction.hpp"
 #include "maicord/ui/shell/popup_presentation.hpp"
 #include "../../../support/test_output.hpp"
 #include "maicord/platform/window/key.hpp"
@@ -283,16 +284,7 @@ Utf8View echo_text(const MessageRecord& record) noexcept {
             record.content_bytes};
 }
 void interaction(GatewayClientDispatchKind kind, u64 id, u64 nonce) noexcept {
-    u8 body[128]{};
-    ProtocolWriter writer{{body, sizeof(body)}, 0};
-    bool ok = protocol_writer_append_literal(&writer, "{\"id\":\"") &&
-              protocol_writer_append_u64(&writer, id ? id : 1) && protocol_writer_append_literal(&writer, "\"");
-    if (nonce)
-        ok = ok && protocol_writer_append_literal(&writer, ",\"nonce\":\"") &&
-             protocol_writer_append_u64(&writer, nonce) && protocol_writer_append_literal(&writer, "\"");
-    ok = ok && protocol_writer_append_literal(&writer, "}");
-    check(ok, "interaction event fixture");
-    application_commands_interaction(kind, {reinterpret_cast<const char*>(body), writer.used});
+    application_commands_interaction(kind, {id ? id : 1, nonce});
 }
 
 } // namespace

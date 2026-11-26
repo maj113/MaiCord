@@ -1,6 +1,6 @@
 #pragma once
 #include "maicord/app/net/rest_client.hpp"
-namespace maicord { enum class GatewayClientDispatchKind : u8; }
+namespace maicord { enum class GatewayClientDispatchKind : u8; struct MessageInteractionEvent; }
 #include "maicord/ui/layout/scroll_host.hpp"
 namespace maicord { struct MessageComposerProjectionContext; }
 namespace maicord::app_detail {
@@ -47,11 +47,11 @@ void application_commands_hover() noexcept;
 // when the id is not a current picture.
 u32 application_commands_icon_url(u64 media_id, Slice<char> url) noexcept;
 void application_commands_gateway(Utf8View body) noexcept;
-// Gateway INTERACTION_CREATE / SUCCESS / FAILURE / MODAL_CREATE (verbatim
-// object) and a created message's nonce advance the local command message
+// Gateway INTERACTION_CREATE / SUCCESS / FAILURE / MODAL_CREATE (decoded event)
+// and a created message's nonce advance the local command message
 // ("Sending command...", "<app> is thinking...", failure text) of a command
 // sent from this session, or remove it once answered.
-void application_commands_interaction(GatewayClientDispatchKind kind, Utf8View body) noexcept;
+void application_commands_interaction(GatewayClientDispatchKind kind, const MessageInteractionEvent& event) noexcept;
 void application_commands_message_created(u64 nonce) noexcept;
 // "Retry send" on a failed local command message: sends the same command data
 // again with a new nonce and local message. False when the message is not a

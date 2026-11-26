@@ -1,6 +1,6 @@
 #pragma once
 #include "maicord/app/net/rest_client.hpp"
-namespace maicord { enum class GatewayClientDispatchKind : u8; }
+namespace maicord { enum class GatewayClientDispatchKind : u8; struct MessageInteractionEvent; }
 #include "maicord/ui/core/geometry.hpp"
 #include "maicord/ui/core/widget_manager.hpp"
 #include "maicord/ui/chat/messages/media_policy.hpp"
@@ -15,8 +15,9 @@ namespace maicord::app_detail {
 bool application_message_component_click(u64 message_id, UiWidgetHandle widget, UiRect anchor) noexcept;
 // Popup selections for an open select menu.
 bool application_message_components_popup_action(u32 action) noexcept;
-// Gateway interaction_* dispatches (payload is the verbatim event object).
-void application_message_components_gateway(GatewayClientDispatchKind kind, Utf8View body) noexcept;
+// Gateway interaction_* dispatches: the decoded event and the verbatim object (a modal's form).
+void application_message_components_gateway(GatewayClientDispatchKind, const MessageInteractionEvent&,
+                                            Utf8View body) noexcept;
 // A slash or context command sent with `nonce` may answer with a modal
 // (INTERACTION_MODAL_CREATE carries the command's nonce); its submit goes to
 // `application_id`.

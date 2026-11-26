@@ -27,6 +27,7 @@
 #include "../shell/load_trace.hpp"
 #include "../shell/perf_mark.hpp"
 #include "../chat/composer/commands.hpp"
+#include "maicord/protocol/messages/interaction.hpp"
 #include "application_account_module.hpp"
 #include "../shell/window_state.hpp"
 #include "custom_status.hpp"
@@ -326,8 +327,12 @@ GatewayClientPopResult application_pop_account_gateway(void* source, GatewayClie
             kind == GatewayClientDispatchKind::interaction_success ||
             kind == GatewayClientDispatchKind::interaction_failure ||
             kind == GatewayClientDispatchKind::interaction_modal_create) {
-            application_message_components_gateway(kind, text);
-            application_commands_interaction(kind, text);
+            MessageInteractionEvent interaction{}; // stays zero, matching no interaction, if not decoded
+            if (auto* ui = g_app.account_ui)
+                message_interaction_event_decode(
+                    text, {ui->message_history_page_structurals, kMessageHistoryPageStructuralCount}, &interaction);
+            application_message_components_gateway(kind, interaction, text);
+            application_commands_interaction(kind, interaction);
         } else if (kind == GatewayClientDispatchKind::message_update ||
                    kind == GatewayClientDispatchKind::message_create) {
             application_message_components_message(event->message.id);
