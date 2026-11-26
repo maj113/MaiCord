@@ -2775,12 +2775,9 @@ maicord_add_tests(MaiCordNativeAppLineTests
     TEST maicord_native_hebrew_lines --hebrew-profile --family "Segoe UI" 400
     TEST maicord_native_hangul_lines --hangul-profile --family "Segoe UI" 400)
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 15 LABELS native-text-thai-shaping
-    TEST maicord_native_thai_shaping --thai-shape-profile --family "Segoe UI" 400
-    TEST maicord_native_thai_shaping_private --thai-shape-profile
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BioRhyme.ttf")
+    TEST maicord_native_thai_shaping --thai-shape-profile --family "Segoe UI" 400)
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 15 LABELS native-text-thai-wrapping
-    TEST maicord_native_thai_wrapping --thai-profile --family "Segoe UI" 400
-    TEST maicord_native_thai_wrapping_private --thai-profile "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BioRhyme.ttf")
+    TEST maicord_native_thai_wrapping --thai-profile --family "Segoe UI" 400)
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 15 LABELS native-text-thai-wrapping native-text-thai-context
     TEST maicord_native_thai_context --thai-context-check)
 maicord_add_tests(MaiCordNativeAppLineTests TEST maicord_native_font_range_replay --font-replay-check)
@@ -2795,8 +2792,8 @@ foreach(sample RANGE 0 5)
 endforeach()
 maicord_add_tests(MaiCordNativeAppLineTests
     TEST maicord_native_standard_scripts --standard-script-profile --family "Segoe UI" 400)
-maicord_native_profile_tests(5 tamil-direction "Nirmala UI" PRIVATE)
-maicord_native_profile_tests(5 tamil-app "Nirmala UI" PRIVATE)
+maicord_native_profile_tests(5 tamil-direction "Nirmala UI" DEFAULT)
+maicord_native_profile_tests(5 tamil-app "Nirmala UI")
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 5 LABELS native-text-telugu-cpu
     TEST maicord_native_telugu_cpu --telugu-styled)
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 5 LABELS native-text-kannada-cpu
@@ -2806,7 +2803,7 @@ maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 5 LABELS native-text-arabic-
 maicord_native_profile_tests(5 telugu-app "Nirmala UI")
 maicord_native_profile_tests(5 kannada-app "Nirmala UI")
 maicord_native_profile_tests(5 sinhala-app "Nirmala UI")
-maicord_native_profile_tests(5 khmer-app "Leelawadee UI")
+maicord_native_profile_tests(5 khmer-app "Leelawadee UI" DEFAULT)
 maicord_native_profile_tests(5 myanmar-app "Myanmar Text")
 maicord_native_profile_tests(5 tibetan-app "Microsoft Himalaya")
 maicord_native_profile_tests(5 malayalam-app "Nirmala UI")
@@ -2816,16 +2813,16 @@ maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 5 LABELS native-text-odia-cp
 maicord_native_profile_tests(5 gurmukhi-app "Nirmala UI")
 maicord_native_profile_tests(5 gujarati-app "Nirmala UI")
 maicord_native_profile_tests(5 bengali-app "Nirmala UI")
-maicord_native_profile_tests(10 devanagari-app "Nirmala UI" PRIVATE)
-maicord_native_profile_tests(5 devanagari-direction "Nirmala UI" PRIVATE)
-maicord_native_profile_tests(5 direction-tracking "Nirmala UI" PRIVATE)
+maicord_native_profile_tests(10 devanagari-app "Nirmala UI" DEFAULT PRIVATE)
+maicord_native_profile_tests(5 devanagari-direction "Nirmala UI")
+maicord_native_profile_tests(5 direction-tracking "Nirmala UI")
 maicord_native_profile_tests(5 arabic-context "Nirmala UI" PRIVATE)
-maicord_native_profile_tests(10 devanagari-tracking "Nirmala UI" PRIVATE)
-# Every app profile keeps a _default variant (Segoe UI, the script's glyphs through system fallback); the
-# private-font variant (_private, BioRhyme) runs for the Tamil and Devanagari profiles, the direction and Arabic
-# context profiles, and the Thai, standard and extended script profiles. Tracking under a fallback font runs only in
-# the devanagari, direction, Arabic context and Tamil direction profiles; the other scripts' tracking profiles use
-# their own family.
+maicord_native_profile_tests(10 devanagari-tracking "Nirmala UI")
+# The fallback routes are one code path for every script; tests/text/fonts/fallback_range_test.cpp pins each script's
+# route. So the system route (_default, Segoe UI) runs for Devanagari, Tamil direction and Khmer (routed to
+# Leelawadee UI, not Nirmala UI), and the private catalog scope (_private, BioRhyme) for Devanagari and the Arabic
+# context profile, the one RTL joining run split against a private Latin font. The other scripts' tracking profiles
+# use their own family.
 foreach(maicord_tracking_profile IN ITEMS tamil-direction-shape tamil-tracking-shape tamil-tracking telugu-tracking
         kannada-tracking sinhala-tracking malayalam-tracking odia-tracking gurmukhi-tracking gujarati-tracking
         bengali-tracking)
@@ -2843,13 +2840,9 @@ maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 10 LABELS native-text-devana
     TEST maicord_native_devanagari_memory --devanagari-memory-check)
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 5 LABELS native-text-extended-scripts
     TEST maicord_native_extended_scripts --extended-standard-profile --family "Segoe UI" 400
-    TEST maicord_native_extended_scripts_private --extended-standard-profile
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BioRhyme.ttf"
     TEST maicord_native_extended_scripts_marker --extended-standard-profile
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/extended_scripts.ttf")
 maicord_add_tests(MaiCordNativeAppLineTests
-    TEST maicord_native_standard_scripts_private --standard-script-profile
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BioRhyme.ttf"
     TEST maicord_native_hebrew_wrapping --hebrew-wrap-profile --family "Segoe UI" 400
     TEST maicord_native_mixed_bidi --mixed-bidi-wrap-profile --family "Segoe UI" 400
     TEST maicord_native_mixed_bidi_gates --mixed-bidi-gates

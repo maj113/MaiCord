@@ -329,16 +329,18 @@ function(maicord_font_test target entry source)
         BUNDLE MaiCordTextUnitTests ${ARGN})
 endfunction()
 
-# maicord_native_profile_tests(<timeout> <profile> <family> [PRIVATE])
-# MaiCordNativeAppLineTests --<profile>-profile (an -app suffix is dropped
-# from the option) under <family> and Segoe UI, and with PRIVATE under the bundled BioRhyme too, as
-# maicord_native_<profile>[_default|_private], labelled native-text-<profile>.
+# maicord_native_profile_tests(<timeout> <profile> <family> [DEFAULT] [PRIVATE])
+# MaiCordNativeAppLineTests --<profile>-profile (an -app suffix is dropped from the option) under <family>, with
+# DEFAULT under Segoe UI (the system fallback route) and with PRIVATE under the bundled BioRhyme (the private catalog
+# scope), as maicord_native_<profile>[_default|_private], labelled native-text-<profile>.
 function(maicord_native_profile_tests timeout profile family)
     string(REPLACE "-" "_" test "maicord_native_${profile}")
     string(REGEX REPLACE "-app-profile$" "-profile" option "--${profile}-profile")
-    set(rows TEST ${test} ${option} --family "${family}" 400
-        TEST ${test}_default ${option} --family "Segoe UI" 400)
-    if(ARGV3 STREQUAL "PRIVATE")
+    set(rows TEST ${test} ${option} --family "${family}" 400)
+    if("DEFAULT" IN_LIST ARGN)
+        list(APPEND rows TEST ${test}_default ${option} --family "Segoe UI" 400)
+    endif()
+    if("PRIVATE" IN_LIST ARGN)
         list(APPEND rows TEST ${test}_private ${option} "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/BioRhyme.ttf")
     endif()
     maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT ${timeout} LABELS native-text-${profile} ${rows})
