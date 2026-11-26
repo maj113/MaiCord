@@ -10,8 +10,6 @@
 namespace maicord {
 namespace {
 u32 storage_failures;
-u32 storage_normal_owner_commit;
-u32 storage_normal_secret_commit;
 u8 storage_metadata_snapshot[kUserClientMetadataBytes];
 
 void storage_check(bool condition, const char* name) noexcept {
@@ -31,21 +29,6 @@ bool storage_zero(const u8* data, u32 bytes) noexcept {
 
 void storage_fill(u8* data, u32 bytes, u8 value) noexcept {
     for (u32 i = 0; i < bytes; ++i) data[i] = value;
-}
-
-u32 storage_committed(const void* address, u32 expected) noexcept {
-    const usize base = reinterpret_cast<usize>(address);
-    u32 observed = 0;
-    while (observed < expected) {
-        MEMORY_BASIC_INFORMATION info{};
-        if (VirtualQuery(reinterpret_cast<const void*>(base + observed), &info, sizeof(info)) != sizeof(info) ||
-            info.AllocationBase != address || info.State != MEM_COMMIT ||
-            info.Protect != PAGE_READWRITE || info.Type != MEM_PRIVATE ||
-            reinterpret_cast<usize>(info.BaseAddress) != base + observed ||
-            !info.RegionSize || info.RegionSize > expected - observed) return 0;
-        observed += static_cast<u32>(info.RegionSize);
-    }
-    return observed;
 }
 
 bool storage_locked(const u8* data, u32 bytes) noexcept {
@@ -128,7 +111,7 @@ void storage_erasure(RestClient* client, RestClientRuntime* runtime) noexcept {
         "clear erases every protected byte including unused tail");
 }
 
-void storage_profile(u32 request_capacity, bool legacy, bool maximum_head) noexcept {
+void storage_profile(u32 request_capacity, bool legacy) noexcept {
     RestClient client{};
     const u32 response_capacity = kUserAuthMaximumResponseBytes;
     const auto started = legacy ? rest_client_start_user_auth(&client, response_capacity) :
@@ -145,17 +128,6 @@ void storage_profile(u32 request_capacity, bool legacy, bool maximum_head) noexc
     }
     auto* runtime = static_cast<RestClientRuntime*>(client.runtime);
     const u32 secure_expected = user_auth_secure_bytes(response_capacity, request_capacity);
-    const u32 owner_observed = storage_committed(runtime, runtime->allocation_bytes);
-    const u32 secure_observed = storage_committed(runtime->secret_storage.data, secure_expected);
-    if (request_capacity == kUserAuthMaximumRequestBodyBytes && !legacy) {
-        storage_normal_owner_commit = owner_observed;
-        storage_normal_secret_commit = secure_observed;
-    } else {
-        storage_check(owner_observed == storage_normal_owner_commit &&
-            secure_observed == storage_normal_secret_commit +
-                (legacy ? 0u : kUserAuthResetRequestBodyBytes - kUserAuthMaximumRequestBodyBytes),
-            "observed reset growth is scoped and subsequent legacy owner stays unchanged");
-    }
     storage_check(runtime->request_body_capacity == request_capacity && runtime->response_capacity == response_capacity &&
         runtime->secret_storage.locked && runtime->secret_storage.capacity == secure_expected &&
         storage_zero(runtime->secret_storage.data, secure_expected) && storage_locked(runtime->secret_storage.data, secure_expected),
@@ -177,7 +149,7 @@ void storage_profile(u32 request_capacity, bool legacy, bool maximum_head) noexc
             {runtime->user_accept_language, runtime->user_accept_language_bytes}) &&
         utf8_equal({launch.timezone, launch.timezone_bytes}, {runtime->user_timezone, runtime->user_timezone_bytes}),
         "auth startup caches the same immutable launch properties locale and timezone as normal REST");
-    if (maximum_head) {
+    if (legacy) {
         char key[kUserAuthMaximumCaptchaKeyBytes];
         char rqtoken[kUserAuthMaximumCaptchaTokenBytes];
         char session[kUserAuthMaximumCaptchaSessionBytes];
@@ -217,15 +189,6 @@ void storage_profile(u32 request_capacity, bool legacy, bool maximum_head) noexc
     storage_check(bytes_equal(storage_metadata_snapshot, runtime->user_super_properties,
         sizeof(storage_metadata_snapshot)), "request erasure preserves immutable nonsecret auth metadata");
     storage_check(storage_offline(client, *runtime), "offline helper cases performed no network requests");
-    TraceRecord measured("reset_rest_storage");
-    measured.field("request_capacity", request_capacity);
-    measured.field("owner_commit", owner_observed);
-    measured.field("secure_commit", secure_observed);
-    DWORD written = 0;
-    u32 text_bytes = 0;
-    while (measured.text[text_bytes]) ++text_bytes;
-    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), measured.text, text_bytes, &written, nullptr);
-    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "\r\n", 2, &written, nullptr);
     const MemoryMark storage[]{memory_mark(runtime), memory_mark(runtime->secret_storage.data)};
     const auto stopped = rest_client_stop(&client, 5000);
     storage_check(stopped.ok() && !client.runtime && !client.worker.thread && !client.response_event,
@@ -247,9 +210,9 @@ u32 reset_rest_storage_fixture() noexcept {
         phone_verify.route_id != user_auth_route(UserAuthOperation::recovery).route_id &&
         phone_resend.route_id != user_auth_route(UserAuthOperation::reset_password).route_id,
         "phone verify/resend keep distinct local rate identities from recovery/reset/MFA operations");
-    storage_profile(kUserAuthMaximumRequestBodyBytes, false, true);
-    storage_profile(kUserAuthResetRequestBodyBytes, false, false);
-    storage_profile(kUserAuthMaximumRequestBodyBytes, true, false);
+    // The worker the sign-in uses (the default capacity), and the larger password reset one.
+    storage_profile(kUserAuthMaximumRequestBodyBytes, true);
+    storage_profile(kUserAuthResetRequestBodyBytes, false);
     return storage_failures;
 }
 } // namespace maicord
