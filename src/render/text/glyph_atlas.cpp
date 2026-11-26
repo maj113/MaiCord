@@ -583,26 +583,6 @@ bool glyph_atlas_unpin(GlyphAtlasAllocator* atlas, GlyphAtlasHandle handle) noex
     return true;
 }
 
-GlyphAtlasAllocation glyph_atlas_find(GlyphAtlasAllocator* atlas, u64 key) noexcept {
-    // An allocator never initialized holds no entry: the scan ends at once.
-    // Stop once every live entry has been seen; capacity usually exceeds the
-    // working set.
-    u32 remaining = atlas->entry_count;
-    for (u32 index = 0; index < atlas->entry_capacity && remaining != 0;
-         ++index) {
-        GlyphAtlasEntry& entry = atlas->entries[index];
-        if (!entry.occupied) {
-            continue;
-        }
-        --remaining;
-        if (entry.key == key) {
-            atlas->rows[entry.row].last_used = entry.last_used = atlas_tick(atlas);
-            return allocation_from_entry(entry, index, true);
-        }
-    }
-    return rejected(0, 0, 0, GlyphAtlasError::not_found);
-}
-
 GlyphAtlasAllocation glyph_atlas_allocate_unique(GlyphAtlasAllocator* atlas, u64 key, u16 width, u16 height,
                                                  u8 pool) noexcept {
     if (width == 0 || height == 0 || pool > atlas->pool_count) {
@@ -735,11 +715,6 @@ bool glyph_atlas_release(GlyphAtlasAllocator* atlas, GlyphAtlasHandle handle) no
 
 namespace {
 
-inline bool index_usable(const GlyphAtlasAllocator& atlas, const GlyphAtlasIndex* index) noexcept {
-    return index && index->buckets && atlas.entries &&
-           static_cast<u64>(atlas.entry_capacity) * 2 <= static_cast<u64>(index->mask) + 1;
-}
-
 inline u32 index_home(const GlyphAtlasIndex& index, u64 key) noexcept {
     return static_cast<u32>((key * 0x9E3779B97F4A7C15ull) >> 32) & index.mask;
 }
@@ -769,15 +744,15 @@ inline void index_rebuild(GlyphAtlasIndex* index, const GlyphAtlasAllocator& atl
 
 // The caller guarantees key is absent, so the first dead bucket in its probe
 // sequence can be reused. Never-used buckets bound probe chains: rebuild once
-// three quarters have been written since the last rebuild.
+// three quarters have been written since the last rebuild. Every probe loop
+// therefore meets an empty bucket.
 inline void index_insert(GlyphAtlasIndex* index, const GlyphAtlasAllocator& atlas, u64 key, u32 slot) noexcept {
-    u32 probe = index_home(*index, key);
-    for (u32 step = 0; step <= index->mask; ++step, probe = (probe + 1) & index->mask) {
+    for (u32 probe = index_home(*index, key);; probe = (probe + 1) & index->mask) {
         const u16 bucket = index->buckets[probe];
         if (bucket == 0) {
             break;
         }
-        if (bucket - 1u >= atlas.entry_capacity || !atlas.entries[bucket - 1u].occupied || bucket - 1u == slot) {
+        if (!atlas.entries[bucket - 1u].occupied || bucket - 1u == slot) {
             index->buckets[probe] = static_cast<u16>(slot + 1);
             return;
         }
@@ -803,34 +778,27 @@ bool glyph_atlas_index_initialize(GlyphAtlasIndex* index, Slice<u16> buckets) no
     return true;
 }
 
+// Buckets only ever hold slots the allocator handed out, all below its capacity.
 GlyphAtlasAllocation glyph_atlas_find_indexed(GlyphAtlasAllocator* atlas, GlyphAtlasIndex* index,
                                               u64 key) noexcept {
-    if (!index_usable(*atlas, index)) {
-        return glyph_atlas_find(atlas, key);
-    }
-    u32 probe = index_home(*index, key);
-    for (u32 step = 0; step <= index->mask; ++step, probe = (probe + 1) & index->mask) {
+    for (u32 probe = index_home(*index, key);; probe = (probe + 1) & index->mask) {
         const u16 bucket = index->buckets[probe];
         if (bucket == 0) {
-            break;
+            return rejected(0, 0, 0, GlyphAtlasError::not_found);
         }
-        const u32 slot = bucket - 1u;
-        if (slot < atlas->entry_capacity) {
-            GlyphAtlasEntry& entry = atlas->entries[slot];
-            if (entry.occupied && entry.key == key) {
-                atlas->rows[entry.row].last_used = entry.last_used = atlas_tick(atlas);
-                return allocation_from_entry(entry, slot, true);
-            }
+        GlyphAtlasEntry& entry = atlas->entries[bucket - 1u];
+        if (entry.occupied && entry.key == key) {
+            atlas->rows[entry.row].last_used = entry.last_used = atlas_tick(atlas);
+            return allocation_from_entry(entry, bucket - 1u, true);
         }
     }
-    return rejected(0, 0, 0, GlyphAtlasError::not_found);
 }
 
 GlyphAtlasAllocation glyph_atlas_allocate_unique_indexed(GlyphAtlasAllocator* atlas,
                                                          GlyphAtlasIndex* index, u64 key, u16 width,
                                                          u16 height) noexcept {
     const GlyphAtlasAllocation allocation = glyph_atlas_allocate_unique(atlas, key, width, height);
-    if (allocation.ok() && index_usable(*atlas, index)) {
+    if (allocation.ok()) {
         index_insert(index, *atlas, key, allocation.handle.slot);
     }
     return allocation;

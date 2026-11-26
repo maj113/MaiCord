@@ -115,8 +115,9 @@ GlyphTextStorage* text_storage(D3D11GlyphTextOwner* owner) noexcept {
                                                offsetof(GlyphTextStorage, atlas_origins));
 }
 
+// Lookups run only on an initialized owner, whose storage holds the index until the release.
 GlyphAtlasIndex* atlas_index(D3D11GlyphTextOwner* owner) noexcept {
-    return owner->atlas_origins ? &text_storage(owner)->atlas_index : nullptr;
+    return &text_storage(owner)->atlas_index;
 }
 
 // u follows the atlas width, v the virtual height: both are fixed, so a quad

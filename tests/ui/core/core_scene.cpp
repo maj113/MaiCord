@@ -3222,14 +3222,17 @@ void test_glyph_quad_bounds() noexcept {
 void test_glyph_atlas_allocator() noexcept {
     GlyphAtlasEntry entries[8]{};
     GlyphAtlasRow rows[4]{};
+    u16 buckets[16];
     GlyphAtlasAllocator atlas{};
+    GlyphAtlasIndex keys{};
     expect(glyph_atlas_initialize(&atlas, 64, 32, 1, Slice<GlyphAtlasEntry>{entries, 8},
-                                  Slice<GlyphAtlasRow>{rows, 4}),
+                                  Slice<GlyphAtlasRow>{rows, 4}) &&
+               glyph_atlas_index_initialize(&keys, Slice<u16>{buckets, 16}),
            "glyph_atlas_initialize");
 
-    const GlyphAtlasAllocation first = glyph_atlas_allocate_unique(&atlas, 101, 10, 10);
-    const GlyphAtlasAllocation second = glyph_atlas_allocate_unique(&atlas, 202, 10, 10);
-    const GlyphAtlasAllocation cached = glyph_atlas_find(&atlas, 101);
+    const GlyphAtlasAllocation first = glyph_atlas_allocate_unique_indexed(&atlas, &keys, 101, 10, 10);
+    const GlyphAtlasAllocation second = glyph_atlas_allocate_unique_indexed(&atlas, &keys, 202, 10, 10);
+    const GlyphAtlasAllocation cached = glyph_atlas_find_indexed(&atlas, &keys, 101);
     GlyphAtlasAllocation validated{};
     expect(first.ok() && second.ok() && !first.cached && first.x == 1 && first.y == 1 && second.x == 13 &&
                cached.ok() && cached.cached && cached.handle.slot == first.handle.slot &&
@@ -3237,20 +3240,23 @@ void test_glyph_atlas_allocator() noexcept {
                glyph_atlas_validate(atlas, first.handle, &validated) && validated.x == first.x &&
                validated.width == 10,
            "glyph_atlas_pack_cache_validate");
-    expect(glyph_atlas_find(&atlas, 999).error == GlyphAtlasError::not_found &&
+    expect(glyph_atlas_find_indexed(&atlas, &keys, 999).error == GlyphAtlasError::not_found &&
                glyph_atlas_allocate_unique(&atlas, 303, 64, 32).error == GlyphAtlasError::too_large,
            "glyph_atlas_lookup_dimension_bounds");
 
     GlyphAtlasEntry lru_entries[4]{};
     GlyphAtlasRow lru_rows[2]{};
+    u16 lru_buckets[8];
     GlyphAtlasAllocator lru{};
+    GlyphAtlasIndex lru_keys{};
     expect(glyph_atlas_initialize(&lru, 16, 16, 0, Slice<GlyphAtlasEntry>{lru_entries, 4},
-                                  Slice<GlyphAtlasRow>{lru_rows, 2}),
+                                  Slice<GlyphAtlasRow>{lru_rows, 2}) &&
+               glyph_atlas_index_initialize(&lru_keys, Slice<u16>{lru_buckets, 8}),
            "glyph_atlas_lru_initialize");
-    const GlyphAtlasAllocation old_row = glyph_atlas_allocate_unique(&lru, 1, 16, 8);
-    const GlyphAtlasAllocation live_row = glyph_atlas_allocate_unique(&lru, 2, 16, 8);
-    expect(glyph_atlas_find(&lru, 2).ok(), "glyph_atlas_lru_touch");
-    const GlyphAtlasAllocation replacement = glyph_atlas_allocate_unique(&lru, 3, 16, 8);
+    const GlyphAtlasAllocation old_row = glyph_atlas_allocate_unique_indexed(&lru, &lru_keys, 1, 16, 8);
+    const GlyphAtlasAllocation live_row = glyph_atlas_allocate_unique_indexed(&lru, &lru_keys, 2, 16, 8);
+    expect(glyph_atlas_find_indexed(&lru, &lru_keys, 2).ok(), "glyph_atlas_lru_touch");
+    const GlyphAtlasAllocation replacement = glyph_atlas_allocate_unique_indexed(&lru, &lru_keys, 3, 16, 8);
     expect(replacement.ok() && replacement.evicted_entries == 1 &&
                !glyph_atlas_validate(lru, old_row.handle) && glyph_atlas_validate(lru, live_row.handle) &&
                lru.evicted_rows == 1,
@@ -3258,7 +3264,7 @@ void test_glyph_atlas_allocator() noexcept {
 
     // Two shelves holding nothing visible become one for a taller glyph; no full reset.
     const GlyphAtlasHandle stale_live = live_row.handle;
-    const GlyphAtlasAllocation reset_allocation = glyph_atlas_allocate_unique(&lru, 4, 16, 16);
+    const GlyphAtlasAllocation reset_allocation = glyph_atlas_allocate_unique_indexed(&lru, &lru_keys, 4, 16, 16);
     expect(reset_allocation.ok() && !reset_allocation.atlas_reset && reset_allocation.evicted_entries == 2 &&
                lru.full_resets == 0 && lru.row_count == 1 && !glyph_atlas_validate(lru, stale_live) &&
                glyph_atlas_validate(lru, reset_allocation.handle),
@@ -3349,9 +3355,11 @@ void test_glyph_atlas_allocator() noexcept {
             glyph_atlas_allocate_unique_indexed(&indexed, &index, key * 0x10001ull, 4, 4);
         const u64 probe = (key - (key % 97)) * 0x10001ull;
         const GlyphAtlasAllocation fast = glyph_atlas_find_indexed(&indexed, &index, probe);
-        const GlyphAtlasAllocation slow = glyph_atlas_find(&indexed, probe);
+        u32 slow = 64;
+        for (u32 slot = 0; slot < 64; ++slot)
+            slow = indexed_entries[slot].occupied && indexed_entries[slot].key == probe ? slot : slow;
         index_ok = inserted.ok() && glyph_atlas_find_indexed(&indexed, &index, key * 0x10001ull).ok() &&
-                   fast.ok() == slow.ok() && (!fast.ok() || fast.handle.slot == slow.handle.slot);
+                   fast.ok() == (slow != 64) && (!fast.ok() || fast.handle.slot == slow);
     }
     const GlyphAtlasAllocation cached_indexed = glyph_atlas_find_indexed(&indexed, &index, 1'064 * 0x10001ull);
     index_ok = index_ok && index.rebuilds != 0 && indexed.evicted_entries != 0 && cached_indexed.ok() &&

@@ -158,7 +158,6 @@ void glyph_atlas_clear_pins(GlyphAtlasAllocator* atlas) noexcept;
 bool glyph_atlas_pin(GlyphAtlasAllocator* atlas,
                      GlyphAtlasHandle handle) noexcept;
 bool glyph_atlas_unpin(GlyphAtlasAllocator* atlas, GlyphAtlasHandle handle) noexcept;
-GlyphAtlasAllocation glyph_atlas_find(GlyphAtlasAllocator* atlas, u64 key) noexcept;
 // The caller has already established that key is absent. `pool` (0: the general region; n: pool n - 1) must take
 // the size.
 //
@@ -192,11 +191,11 @@ u32 glyph_atlas_committed_rows(const GlyphAtlasAllocator& atlas) noexcept;
 // Rows of the shelves that hold a visible entry.
 u32 glyph_atlas_visible_rows(const GlyphAtlasAllocator& atlas) noexcept;
 
-// Optional open-addressed key -> slot index for per-glyph lookup. Buckets hold
-// slot + 1 and are validated against the entry on every probe, so evictions,
-// resets and external capacity growth never need to touch the index; stale
-// buckets act as tombstones until the next rebuild. Bucket count must be a
-// power of two of at least twice the atlas entry capacity.
+// Open-addressed key -> slot index for per-glyph lookup. Buckets hold
+// slot + 1 and are validated against the entry on every probe, so evictions
+// and resets never need to touch the index; stale buckets act as tombstones
+// until the next rebuild. One index serves one atlas for its lifetime: bucket
+// count must be a power of two of at least twice the atlas entry capacity.
 struct GlyphAtlasIndex {
     u16* buckets;
     u16 mask;

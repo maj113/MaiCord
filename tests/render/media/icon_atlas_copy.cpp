@@ -50,8 +50,11 @@ extern "C" __declspec(noreturn) void WINAPI maicord_icon_atlas_copy_entry() noex
     check(!resolve(&atlas, context, 8, 0), "icon copy: zero DPI rejection");
     check(bytes_equal(destination + 1, source, 8 * sizeof(PaintQuad)), "icon copy: fallback copies every quad");
     guards(8);
+    // What icon_atlas_initialize sets up before any GPU resource: the allocator and its key index.
     check(glyph_atlas_initialize(&atlas.allocator, kIconAtlasExtent, kIconAtlasExtent, 1,
-        {atlas.entries, kIconAtlasEntries}, {atlas.rows, kIconAtlasRows}), "icon copy: initialize allocator");
+        {atlas.entries, kIconAtlasEntries}, {atlas.rows, kIconAtlasRows}) &&
+        glyph_atlas_index_initialize(&atlas.index, {atlas.index_buckets, kIconAtlasEntries * 2}),
+        "icon copy: initialize allocator");
     atlas.ready = true;
     reset_output();
     check(!resolve(&atlas, context, 8), "icon copy: missing GPU resources reject rasterization");

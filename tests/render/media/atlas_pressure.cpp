@@ -287,18 +287,23 @@ void test_commit_accounting(void (*check)(bool, const char*) noexcept) noexcept 
           "atlas_whole_pages_commit_and_decommit_a_page_at_a_time");
 
     // Glyph mode (allocations count recent use as visible): with every page full of recently used glyphs the
-    // protection gives way, a whole shelf at a time (the least recently used), never a reset.
+    // protection gives way, a whole shelf at a time (the least recently used), never a reset. Glyph atlases look
+    // keys up through their index.
     GlyphAtlasEntry glyph_entries[16]{};
     GlyphAtlasRow glyph_rows[8]{};
+    u16 glyph_buckets[32];
     GlyphAtlasAllocator glyphs{};
+    GlyphAtlasIndex glyph_index{};
     bool glyph_ok = glyph_atlas_initialize(&glyphs, 64, 64, 0, {glyph_entries, 16}, {glyph_rows, 8}) &&
-                    glyph_atlas_configure_paging(&glyphs, {64, 1, true, 0, 0, 2'000, true, {}});
+                    glyph_atlas_configure_paging(&glyphs, {64, 1, true, 0, 0, 2'000, true, {}}) &&
+                    glyph_atlas_index_initialize(&glyph_index, {glyph_buckets, 32});
     for (u64 key = 1; glyph_ok && key <= 16; ++key)
-        glyph_ok = glyph_atlas_allocate_unique(&glyphs, key, 16, 16).ok();
+        glyph_ok = glyph_atlas_allocate_unique_indexed(&glyphs, &glyph_index, key, 16, 16).ok();
     glyph_atlas_observe_time(&glyphs, 1'000);
-    const auto burst = glyph_atlas_allocate_unique(&glyphs, 17, 16, 16);
+    const auto burst = glyph_atlas_allocate_unique_indexed(&glyphs, &glyph_index, 17, 16, 16);
     check(glyph_ok && glyphs.row_count == 4 && burst.ok() && burst.evicted_entries == 4 && burst.y == 0 &&
-              !burst.atlas_reset && glyphs.full_resets == 0 && glyph_atlas_find(&glyphs, 5).ok(),
+              !burst.atlas_reset && glyphs.full_resets == 0 &&
+              glyph_atlas_find_indexed(&glyphs, &glyph_index, 5).ok(),
           "atlas_glyph_mode_full_surface_empties_the_oldest_shelf");
 
     // Glyph mode, out of entry records with pixels to spare: the least recently used shelf that holds nothing used
@@ -306,19 +311,25 @@ void test_commit_accounting(void (*check)(bool, const char*) noexcept) noexcept 
     // a shelf with an entry a lookup marked used stays whole.
     GlyphAtlasEntry record_entries[8]{};
     GlyphAtlasRow record_rows[8]{};
+    u16 record_buckets[16];
     GlyphAtlasAllocator records{};
+    GlyphAtlasIndex record_index{};
     bool records_ok = glyph_atlas_initialize(&records, 64, 64, 0, {record_entries, 8}, {record_rows, 8}) &&
-                      glyph_atlas_configure_paging(&records, {64, 1, true, 0, 0, 2'000, true, {}});
+                      glyph_atlas_configure_paging(&records, {64, 1, true, 0, 0, 2'000, true, {}}) &&
+                      glyph_atlas_index_initialize(&record_index, {record_buckets, 16});
+    const auto record = [&](u64 key) noexcept {
+        return glyph_atlas_allocate_unique_indexed(&records, &record_index, key, 16, 16);
+    };
     GlyphAtlasHandle held[8]{};
     for (u64 key = 1; records_ok && key <= 8; ++key) {
-        const auto allocation = glyph_atlas_allocate_unique(&records, key, 16, 16);
+        const auto allocation = record(key);
         records_ok = allocation.ok();
         held[key - 1] = allocation.handle;
     }
     glyph_atlas_observe_time(&records, 10'000);
-    records_ok = records_ok && glyph_atlas_find(&records, 2).ok();
-    const auto ninth = glyph_atlas_allocate_unique(&records, 9, 16, 16);
-    const auto tenth = glyph_atlas_allocate_unique(&records, 10, 16, 16);
+    records_ok = records_ok && glyph_atlas_find_indexed(&records, &record_index, 2).ok();
+    const auto ninth = record(9);
+    const auto tenth = record(10);
     check(records_ok && ninth.ok() && ninth.evicted_entries == 4 && !ninth.atlas_reset && ninth.y == 32 &&
               tenth.ok() && tenth.evicted_entries == 0 && records.full_resets == 0 && records.entry_count == 6 &&
               glyph_atlas_validate(records, held[0]) && glyph_atlas_validate(records, held[1]) &&
@@ -327,10 +338,10 @@ void test_commit_accounting(void (*check)(bool, const char*) noexcept) noexcept 
           "atlas_glyph_mode_record_pressure_empties_the_oldest_idle_shelf");
     // With every shelf recently used the protection gives way: the least recently used shelf goes whole, and fills
     // again from its left. (The tenth glyph took the shelf the ninth emptied, so the next two go beside it.)
-    const auto eleventh = glyph_atlas_allocate_unique(&records, 11, 16, 16);
-    const auto twelfth = glyph_atlas_allocate_unique(&records, 12, 16, 16);
-    const auto thirteenth = glyph_atlas_allocate_unique(&records, 13, 16, 16);
-    const auto fourteenth = glyph_atlas_allocate_unique(&records, 14, 16, 16);
+    const auto eleventh = record(11);
+    const auto twelfth = record(12);
+    const auto thirteenth = record(13);
+    const auto fourteenth = record(14);
     check(tenth.x == 0 && tenth.y == 16 && eleventh.ok() && eleventh.evicted_entries == 0 && eleventh.x == 16 &&
               eleventh.y == 16 && twelfth.ok() && twelfth.evicted_entries == 0 && thirteenth.ok() &&
               thirteenth.evicted_entries == 4 && thirteenth.x == 48 && thirteenth.y == 16 && fourteenth.ok() &&
@@ -342,16 +353,20 @@ void test_commit_accounting(void (*check)(bool, const char*) noexcept) noexcept 
     // eighth is free (two glyphs a shelf, 32 records: two shelves).
     GlyphAtlasEntry narrow_entries[32]{};
     GlyphAtlasRow narrow_rows[32]{};
+    u16 narrow_buckets[64];
     GlyphAtlasAllocator narrow{};
+    GlyphAtlasIndex narrow_index{};
     bool narrow_ok = glyph_atlas_initialize(&narrow, 32, 512, 0, {narrow_entries, 32}, {narrow_rows, 32}) &&
-                     glyph_atlas_configure_paging(&narrow, {64, 8, true, 0, 0, 2'000, true, {}});
+                     glyph_atlas_configure_paging(&narrow, {64, 8, true, 0, 0, 2'000, true, {}}) &&
+                     glyph_atlas_index_initialize(&narrow_index, {narrow_buckets, 64});
     for (u64 key = 1; narrow_ok && key <= 32; ++key)
-        narrow_ok = glyph_atlas_allocate_unique(&narrow, key, 16, 16).ok();
+        narrow_ok = glyph_atlas_allocate_unique_indexed(&narrow, &narrow_index, key, 16, 16).ok();
     glyph_atlas_observe_time(&narrow, 10'000);
-    const auto thirty_third = glyph_atlas_allocate_unique(&narrow, 33, 16, 16);
+    const auto thirty_third = glyph_atlas_allocate_unique_indexed(&narrow, &narrow_index, 33, 16, 16);
     check(narrow_ok && narrow.row_count == 17 && thirty_third.ok() && thirty_third.evicted_entries == 4 &&
-              !thirty_third.atlas_reset && narrow.entry_count == 29 && !glyph_atlas_find(&narrow, 4).ok() &&
-              glyph_atlas_find(&narrow, 5).ok(),
+              !thirty_third.atlas_reset && narrow.entry_count == 29 &&
+              !glyph_atlas_find_indexed(&narrow, &narrow_index, 4).ok() &&
+              glyph_atlas_find_indexed(&narrow, &narrow_index, 5).ok(),
           "atlas_glyph_mode_record_pressure_frees_an_eighth_of_the_records");
 }
 
