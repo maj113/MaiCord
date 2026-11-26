@@ -24,7 +24,7 @@ bool create_resources(D3D11BackgroundFxOwner* owner, GpuDevice* device) noexcept
     if (SUCCEEDED(result) && !owner->blend_state) {
         // Premultiplied over: dst = src * opacity + dst * (1 - src.a).
         result = gpu_blend_create(device,
-                                  {true, GpuBlendFactor::blend_factor, GpuBlendFactor::inv_src_alpha,
+                                  {GpuBlendFactor::blend_factor, GpuBlendFactor::inv_src_alpha,
                                    GpuBlendFactor::blend_factor, GpuBlendFactor::inv_src_alpha},
                                   &owner->blend_state);
     }

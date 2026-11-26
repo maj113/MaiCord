@@ -157,7 +157,7 @@ void run() noexcept {
     check(gpu_ok(gpu_sampler_create(device, {GpuFilter::linear, GpuAddress::clamp}, &sampler)), "glyph sampler");
     GpuBlend* blend = nullptr;
     check(gpu_ok(gpu_blend_create(device,
-                                  {true, GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
+                                  {GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
                                    GpuBlendFactor::inv_src_alpha},
                                   &blend)),
           "premultiplied blend");

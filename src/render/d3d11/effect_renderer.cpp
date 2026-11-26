@@ -96,7 +96,7 @@ bool create_blend_states(D3D11EffectOwner* owner, GpuDevice* device) noexcept {
         {GpuBlendFactor::blend_factor, GpuBlendFactor::src1_color, GpuBlendFactor::zero, GpuBlendFactor::one},
         {GpuBlendFactor::zero, GpuBlendFactor::src_color, GpuBlendFactor::zero, GpuBlendFactor::one}};
     for (u32 mode = 0; mode < 8; ++mode) {
-        if (FAILED(gpu_blend_create(device, {true, kModes[mode][0], kModes[mode][1], kModes[mode][2], kModes[mode][3]},
+        if (FAILED(gpu_blend_create(device, {kModes[mode][0], kModes[mode][1], kModes[mode][2], kModes[mode][3]},
                                     &owner->blends[mode])))
             return false;
     }

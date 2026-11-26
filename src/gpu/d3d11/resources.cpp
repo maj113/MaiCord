@@ -65,7 +65,7 @@ GpuStatus gpu_sampler_create(GpuDevice* device, const GpuSamplerDesc& desc, GpuS
 GpuStatus gpu_blend_create(GpuDevice* device, const GpuBlendDesc& desc, GpuBlend** blend) {
     D3D11_BLEND_DESC description{};
     D3D11_RENDER_TARGET_BLEND_DESC& target = description.RenderTarget[0];
-    target.BlendEnable = desc.enable ? TRUE : FALSE;
+    target.BlendEnable = TRUE;
     target.SrcBlend = gpu_d3d11::blend_factor(desc.source);
     target.DestBlend = gpu_d3d11::blend_factor(desc.destination);
     target.BlendOp = D3D11_BLEND_OP_ADD;

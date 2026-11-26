@@ -83,7 +83,7 @@ bool create_scene(GpuDevice* device, Scene* scene) noexcept {
                                            &scene->layout, &layout_failed)) &&
            gpu_ok(gpu_pixel_shader_create(device, ShaderId::ui_pixel, &scene->pixel_shader)) &&
            gpu_ok(gpu_blend_create(device,
-                                   {true, GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
+                                   {GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
                                     GpuBlendFactor::inv_src_alpha},
                                    &scene->blend)) &&
            gpu_ok(gpu_raster_create(device, &scene->raster));

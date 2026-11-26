@@ -113,9 +113,8 @@ struct GpuSamplerDesc {
 enum class GpuBlendFactor : u8 {
     zero = 1, one = 2, src_color = 3, inv_src_color = 4, src_alpha = 5, inv_src_alpha = 6, blend_factor = 14, src1_color = 16
 };
-// ADD for colour and alpha, all channels written. enable false is blending off.
+// ADD for colour and alpha, all channels written. Blending off is a null blend (gpu_set_blend).
 struct GpuBlendDesc {
-    bool enable;
     GpuBlendFactor source, destination, source_alpha, destination_alpha;
 };
 

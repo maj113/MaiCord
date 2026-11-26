@@ -71,7 +71,7 @@ D3D11DrawPipelineError create_pipeline_resources(D3D11DrawPipelineOwner* owner, 
 
         failure = D3D11DrawPipelineError::blend_state;
         result = gpu_blend_create(device,
-                                  {true, GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
+                                  {GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
                                    GpuBlendFactor::inv_src_alpha},
                                   &owner->ui_blend_state);
         if (FAILED(result)) {

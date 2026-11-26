@@ -131,9 +131,8 @@ bool apply_graphics(GpuContext& context, u32 first_instance) noexcept {
         context.applied_scissor_valid = true;
     }
     if (!context.applied_blend_valid || context.applied_blend != context.blend ||
-        (context.blend && context.blend->desc.enable &&
-         !same_16_bytes(context.blend_factor, context.applied_blend_factor))) {
-        if (context.blend && context.blend->desc.enable) {
+        (context.blend && !same_16_bytes(context.blend_factor, context.applied_blend_factor))) {
+        if (context.blend) {
             gl::Enum source, destination, source_alpha, destination_alpha;
             blend_factors(context.blend->desc, &source, &destination, &source_alpha, &destination_alpha);
             gl.glEnable(gl::kBlend);

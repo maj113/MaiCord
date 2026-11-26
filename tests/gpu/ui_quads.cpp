@@ -72,7 +72,7 @@ void run() noexcept {
     check(gpu_ok(gpu_pixel_shader_create(device, ShaderId::ui_pixel, &pixel_shader)), "ui pixel shader");
     GpuBlend* blend = nullptr;
     check(gpu_ok(gpu_blend_create(device,
-                                  {true, GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
+                                  {GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
                                    GpuBlendFactor::inv_src_alpha},
                                   &blend)),
           "premultiplied blend");
