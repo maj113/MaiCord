@@ -207,6 +207,21 @@ void test_keys(Check check) noexcept {
               !reaction_emoji_from_settings_key(utf8_literal("thumbsup_tone6")).valid() &&
               !reaction_emoji_from_settings_key(utf8_literal("100_tone2")).valid(),
           "emoji preferences: skin-tone keys round-trip through Unicode tone variants");
+    // The official clients know these keys; the hyphen keys that earlier versions saved still resolve.
+    const u16 blond_woman = catalog_index(utf8_literal("woman_blond_hair"));
+    const u16 blond_man = catalog_index(utf8_literal("man_blond_hair"));
+    const u16 non_potable = catalog_index(utf8_literal("non_potable_water"));
+    check(key_is(blond_woman, utf8_literal("blond_haired_woman")) &&
+              key_is(blond_man, utf8_literal("blond_haired_man")) &&
+              key_is(non_potable, utf8_literal("non_potable_water")) &&
+              key_is(catalog_index(utf8_literal("woman_medium_skin_tone_blond_hair")),
+                     utf8_literal("blond_haired_woman_tone3")) &&
+              reaction_emoji_from_settings_key(utf8_literal("blond-haired_woman")) ==
+                  reaction_emoji_unicode(blond_woman) &&
+              reaction_emoji_from_settings_key(utf8_literal("blond-haired_man")) == reaction_emoji_unicode(blond_man) &&
+              reaction_emoji_from_settings_key(utf8_literal("non-potable_water")) ==
+                  reaction_emoji_unicode(non_potable),
+          "emoji preferences: blond hair and non-potable water keys are names the official clients know");
     // Names other clients store resolve, whichever alias set they come from.
     const auto resolves = [](const char* key, const char* catalog_name) noexcept {
         const Utf8View name{catalog_name, c_string_length(catalog_name)};
