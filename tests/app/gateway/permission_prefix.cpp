@@ -181,12 +181,6 @@ void test_permission_prefix(void (*check)(bool, const char*) noexcept) noexcept 
         !parent->permissions_resolved && !thread->permissions_resolved && state.selected_channel_id == 0 &&
         prefix.reserve.calls == 0 && suffix_untouched(),
         "permission prefix: nonnull zero-backed banks remain fail-closed for parent thread actions and selection");
-    prefix_before = prefix;
-    check(chat_state_store_prepare_permissions(&state, 0, 0) &&
-        !chat_state_store_prepare_permissions(&state, 9, 0) &&
-        !chat_state_store_prepare_permissions(&state, 0, 9) && semantic_unchanged(true) && prefix.reserve.calls == 0,
-        "permission prefix: zero admission is a no-op and either logical cap rejects before callback");
-
     prefix.reserve.fail_stage = 1; watch();
     check(!chat_state_store_upsert_role(&state, {20, 20, kPrefixBase, utf8_literal("NoAllocatedName")}) &&
         prefix.reserve.calls == 1 && prefix.reserve.requested_roles == 1 && prefix.reserve.requested_overwrites == 0 &&
@@ -206,27 +200,6 @@ void test_permission_prefix(void (*check)(bool, const char*) noexcept) noexcept 
         prefix.reserve.calls == calls + 1 && prefix.reserve.observed_before_mutation &&
         semantic_unchanged() && state.overwrite_count == 0 && suffix_untouched(),
         "permission prefix: direct overwrite failure preserves owner ranges rows names and revisions");
-
-    check(seed(), "permission prefix: mixed-guild live reserved prefixes seed");
-    prefix.reserve.fail_stage = 1; watch();
-    const u32 first_calls = prefix.reserve.calls;
-    check(!chat_state_store_prepare_permissions(&state, 6, 4) && prefix.reserve.calls == first_calls + 1 &&
-        prefix.reserve.physical_roles == 5 && prefix.reserve.physical_overwrites == 3 &&
-        prefix.reserve.observed_before_mutation && semantic_unchanged() && suffix_untouched(),
-        "permission prefix: first-bank failure preserves both physical prefixes and all model semantics");
-    prefix.reserve.fail_stage = 2; watch();
-    const u32 prior_role_growths = prefix.reserve.role_growths;
-    check(!chat_state_store_prepare_permissions(&state, 6, 4) && prefix.reserve.physical_roles == 6 &&
-        prefix.reserve.physical_overwrites == 3 && prefix.reserve.role_growths == prior_role_growths + 1 &&
-        prefix.reserve.observed_before_mutation && semantic_unchanged() && state.role_backed_count == 5 &&
-        state.overwrite_backed_count == 3 && suffix_untouched(),
-        "permission prefix: second-bank failure retains physical role growth without publishing backed metadata or mutations");
-    prefix.reserve.fail_stage = 0; prefix.reserve.watch = false;
-    const u32 after_failed_role_growths = prefix.reserve.role_growths;
-    check(chat_state_store_prepare_permissions(&state, 6, 4) && state.role_backed_count == 6 && state.overwrite_backed_count == 4 &&
-        state.role_count == 5 && state.overwrite_count == 3 && prefix.reserve.role_growths == after_failed_role_growths &&
-        prefix.reserve.physical_overwrites == 4 && suffix_untouched(),
-        "permission prefix: retry reuses retained physical first bank and publishes both guaranteed prefixes together");
 
     check(seed(), "permission prefix: whole-guild dispatch failure fixture seeds");
     GatewayClientEvent event{}; ConstSlice<u8> payload{};

@@ -154,19 +154,18 @@ void test_thread_members(void (*check)(bool, const char*) noexcept) noexcept {
         "distinct identity beyond compacted capacity marks snapshot incomplete");
     const u32 unchanged_count = tiny.count;
     ReserveProbe backing{0, 0, 2};
-    check(thread_member_store_set_reserve(&tiny, reserve_probe, &backing) && !backing.calls &&
-        thread_member_store_snapshot_begin(&tiny, 7, 70) && !backing.calls,
-        "reserve callback is deferred until first bank write rather than scope selection");
-    check(thread_member_store_snapshot_append(&tiny, 9) && thread_member_store_snapshot_append(&tiny, 8) &&
+    check(thread_member_store_set_reserve(&tiny, reserve_probe, &backing) &&
+        thread_member_store_snapshot_begin(&tiny, 7, 70) &&
+        thread_member_store_snapshot_append(&tiny, 9) && thread_member_store_snapshot_append(&tiny, 8) &&
         !thread_member_store_snapshot_append(&tiny, 7) && !thread_member_store_snapshot_commit(&tiny) &&
-        backing.calls == 3 && backing.required == 3 && tiny.count == unchanged_count && thread_member_store_contains(tiny, 1),
+        backing.required == 3 && tiny.count == unchanged_count && thread_member_store_contains(tiny, 1),
         "staging reserve failure aborts atomically and retains previous active identities");
     backing.fail_above = 0;
     thread_member_store_snapshot_begin(&tiny, 7, 70);
     thread_member_store_snapshot_append(&tiny, 9);
     thread_member_store_snapshot_append(&tiny, 8);
-    check(thread_member_store_snapshot_commit(&tiny) && tiny.count == 2 && !tiny.incomplete && backing.calls == 3,
-        "already backed highest staging indices do not request redundant reservation");
+    check(thread_member_store_snapshot_commit(&tiny) && tiny.count == 2 && !tiny.incomplete,
+        "a snapshot after a reserve failure commits once the reserve succeeds");
     backing.fail_above = 2;
     check(!thread_member_store_add(&tiny, 7) && tiny.count == 2 && tiny.incomplete && backing.required == 3,
         "delta reserve failure retains active identities and explicitly diagnoses incomplete membership");

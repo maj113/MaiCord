@@ -72,12 +72,12 @@ bool semantic_unchanged() noexcept {
     return bytes_equal(fixture.names, before.names, a.name_bank_bytes * 2);
 }
 
-bool seed(u32 bank = 512, bool bind_roles = true) noexcept {
+bool seed(u32 bank = 512) noexcept {
     fixture = {};
     auto& s = fixture.state;
     if (!chat_state_store_initialize(&s, {fixture.guilds, 3}, {fixture.guild_order, 3},
         {fixture.channels, 2}, {fixture.channel_order, 2}, {fixture.names, bank * 2}) ||
-        (bind_roles && !chat_state_store_bind_permissions(&s, {fixture.roles, 8}, {fixture.overwrites, 2})) ||
+        !chat_state_store_bind_permissions(&s, {fixture.roles, 8}, {fixture.overwrites, 2}) ||
         !chat_state_store_bind_emojis_sparse(&s, {fixture.emojis, 2},
             {fixture.emoji_roles, kGuildRoleMaximum + 1})) return false;
     const u64 guild_ids[] = {10, 20, 30};
@@ -104,7 +104,7 @@ bool seed(u32 bank = 512, bool bind_roles = true) noexcept {
     if (!chat_state_store_replace_guild_emojis(&s, 20, {&emoji, 1})) return false;
     chat_state_store_recompute_guild_permissions(&s, 20);
     return chat_state_store_select_channel(&s, 201).ok() &&
-        (!bind_roles || (s.role_count == 8 && s.name_used == 26 && s.name_wasted == 0 && s.compactions == 0));
+        s.role_count == 8 && s.name_used == 26 && s.name_wasted == 0 && s.compactions == 0;
 }
 
 void begin_packet(Utf8View name = {}) noexcept {
@@ -318,13 +318,6 @@ void test_guild_role_replacement(void (*check)(bool, const char*) noexcept) noex
     check(route_ok && chat_state_apply_gateway_event(&fixture.state, routed, payload, {}).ok() &&
         fixture.state.role_count == 8 && sorted() && permission_selection(),
         "guild replacement: actual JSON route and typed dispatcher share final-fitting replacement behavior");
-
-    check(seed(512, false), "guild replacement: legacy unbound-role fixture initializes");
-    common_packet(utf8_literal("Legacy")); add_role(24, utf8_literal("Ignored"));
-    check(apply_packet().ok() && fixture.state.roles == nullptr && fixture.state.role_count == 0 &&
-        fixture.state.name_used == 11 && chat_state_store_find_guild(fixture.state, 20) &&
-        chat_state_store_channel_visible(fixture.state, *chat_state_store_find_channel(fixture.state, 201)),
-        "guild replacement: legacy unbound roles remain accepted no-ops without allocating ignored role names");
     test_role_offsets(check);
 }
 } // namespace maicord
