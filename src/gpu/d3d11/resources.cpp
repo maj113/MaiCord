@@ -8,9 +8,7 @@ GpuStatus gpu_buffer_create(GpuDevice* device, const GpuBufferDesc& desc, const 
     description.ByteWidth = desc.bytes;
     description.Usage = gpu_d3d11::usage(desc.usage);
     description.BindFlags = desc.bind;
-    description.CPUAccessFlags = desc.usage == GpuUsage::dynamic        ? D3D11_CPU_ACCESS_WRITE
-                                 : desc.usage == GpuUsage::staging_read ? D3D11_CPU_ACCESS_READ
-                                                                        : 0;
+    description.CPUAccessFlags = desc.usage == GpuUsage::dynamic ? D3D11_CPU_ACCESS_WRITE : 0;
     description.MiscFlags = desc.raw ? D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS : 0;
     const D3D11_SUBRESOURCE_DATA data{initial, 0, 0};
     return device->CreateBuffer(&description, initial ? &data : nullptr, buffer);
@@ -27,7 +25,6 @@ GpuStatus gpu_texture_create(GpuDevice* device, const GpuTextureDesc& desc, cons
     description.SampleDesc.Count = 1;
     description.Usage = gpu_d3d11::usage(desc.usage);
     description.BindFlags = desc.bind;
-    description.CPUAccessFlags = desc.usage == GpuUsage::staging_read ? D3D11_CPU_ACCESS_READ : 0;
     const D3D11_SUBRESOURCE_DATA data{initial ? initial->data : nullptr, initial ? initial->pitch : 0, 0};
     return device->CreateTexture2D(&description, initial ? &data : nullptr, texture);
 }

@@ -26,8 +26,7 @@ static_assert(static_cast<UINT>(GpuFormat::rgba8) == DXGI_FORMAT_R8G8B8A8_UNORM 
               static_cast<UINT>(GpuFormat::r32_uint) == DXGI_FORMAT_R32_UINT);
 static_assert(static_cast<UINT>(GpuUsage::default_) == D3D11_USAGE_DEFAULT &&
               static_cast<UINT>(GpuUsage::immutable) == D3D11_USAGE_IMMUTABLE &&
-              static_cast<UINT>(GpuUsage::dynamic) == D3D11_USAGE_DYNAMIC &&
-              static_cast<UINT>(GpuUsage::staging_read) == D3D11_USAGE_STAGING);
+              static_cast<UINT>(GpuUsage::dynamic) == D3D11_USAGE_DYNAMIC);
 static_assert(static_cast<UINT>(gpu_bind_vertex) == D3D11_BIND_VERTEX_BUFFER &&
               static_cast<UINT>(gpu_bind_constant) == D3D11_BIND_CONSTANT_BUFFER &&
               static_cast<UINT>(gpu_bind_srv) == D3D11_BIND_SHADER_RESOURCE &&

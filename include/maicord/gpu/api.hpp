@@ -48,10 +48,9 @@ enum class GpuStage : u8 { vertex, pixel, compute };
 enum class GpuFormat : u8 { rgba8 = 28, bgra8 = 87, r8 = 61, rg8 = 49, r16 = 56, rg16 = 35, rgba16f = 10, rgba32f = 2, r32_uint = 42 };
 
 enum class GpuUsage : u8 {
-    default_ = 0,     // GPU read/write; content set at creation or by the GPU
-    immutable = 1,    // content given at creation, never changed
-    dynamic = 2,      // CPU write through gpu_map (buffers only)
-    staging_read = 3, // CPU readback target (textures; the backend may not create a real one)
+    default_ = 0,  // GPU read/write; content set at creation or by the GPU
+    immutable = 1, // content given at creation, never changed
+    dynamic = 2,   // CPU write through gpu_map (buffers only)
 };
 
 enum GpuBind : u8 {
