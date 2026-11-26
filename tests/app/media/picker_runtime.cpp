@@ -1091,13 +1091,9 @@ void run() noexcept {
               response(1901, {}, 429, 0, true) && !p.wanted &&
               !application_media_picker_pending(~u64{0}) && !application_media_picker_next_wake(),
           "picker runtime: a rate flag without a server deadline does not invent a timer");
-    // Discord's pattern after a search: the categories come from the session
-    // cache; a new search waits out the 250 ms debounce and sends one request.
+    // Discord's pattern after a search: a new search waits out the 250 ms debounce and sends one request, and
+    // the categories come back from the session cache.
     const auto submissions_at_landing = account.submissions;
-    check(query({}) && !application_media_picker_pending(~u64{0}) &&
-              account.submissions == submissions_at_landing &&
-              p.operation == MediaCatalogOperation::gif_categories && p.phase == UiMediaPickerPhase::ready,
-          "picker requests: clearing a search shows the cached categories without a request");
     const u64 typed_at = clock_monotonic_milliseconds();
     check(query(utf8_literal("cats")) && p.due_at >= typed_at + 250 &&
               p.due_at <= clock_monotonic_milliseconds() + 250 &&

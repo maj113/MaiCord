@@ -335,13 +335,18 @@ void run_animation_owner_test(
         return;
     }
     auto& visual = fixture.visuals[published.slot];
-    visual.key = key;
-    visual.generation = 1;
-    visual.cache_generation = 11;
-    visual.kind = frame_kind;
-    visual.occupied = true;
-    visual.source_scope = fixture.records[1].id;
-    visual.source_revision = fixture.records[1].revision;
+    // The retained owner of the animation: message 1's attachment at its current revision.
+    const auto own = [&]() noexcept {
+        visual = AnimationVisualState{};
+        visual.key = key;
+        visual.generation = 1;
+        visual.cache_generation = 11;
+        visual.kind = frame_kind;
+        visual.occupied = true;
+        visual.source_scope = fixture.records[1].id;
+        visual.source_revision = fixture.records[1].revision;
+    };
+    own();
     AccountMediaFrame frame{};
     frame.key = key;
     frame.cache_generation = 11;
@@ -431,14 +436,7 @@ void run_animation_owner_test(
                 "the real new owner");
     const auto new_owner =
         animation_timeline_publish(&g_app.animations.timeline, {key, 1000, 1, 3, 0, true}, 1100);
-    visual = AnimationVisualState{};
-    visual.key = key;
-    visual.generation = 1;
-    visual.cache_generation = 11;
-    visual.kind = frame_kind;
-    visual.occupied = true;
-    visual.source_scope = fixture.records[1].id;
-    visual.source_revision = fixture.records[1].revision;
+    own();
     bool consumed = true;
     check(
         new_owner.ok() && pump.consume_pending_animation_frame(frame, &repaint, &consumed) && !consumed &&
@@ -612,10 +610,9 @@ void run_identity_residency_test(VisibilityFixture& fixture, AccountUiRuntime& u
         g_app.message_scene.rows[index].grouped = grouped[index];
     check(repass(pump).avatar_key_is_current(avatar) &&
               pump.pass(1'000, 1'100, 0, &repaint).request_visible_user_avatar_value(9, hash, &stop) &&
-              identity_requests == before_hidden + 1,
-          "avatar admission: matching visible author still admits its normal cold request");
-    check(media_asset_key_equal(last_identity_key, avatar) && last_identity_size == 64,
-          "avatar admission: a 40-DIP avatar asks the CDN for the 64 px size");
+              identity_requests == before_hidden + 1 && media_asset_key_equal(last_identity_key, avatar) &&
+              last_identity_size == 64,
+          "avatar admission: matching visible author still admits its normal cold request at the 64 px CDN size");
     GuildRecord guild{};
     guild.id = 600;
     guild.occupied = true;
@@ -725,8 +722,14 @@ void run_picker_emoji_visibility_test(ApplicationMediaPump& pump) noexcept {
     content.revision = source.revision = 1;
     source.count = 200;
     source.resolve = picker_emoji_source;
+    MediaAtlasEntry entries[4]{};
+    u32 buckets[8]{};
+    GlyphAtlasEntry allocations[4]{};
+    GlyphAtlasRow atlas_rows[4]{};
+    MediaAtlas atlas{};
     const bool ready =
-        ui_media_picker_scene_update(&scene, &source, &content, {0, 0, 1280, 720}, {312, 672, 1040, 720});
+        ui_media_picker_scene_update(&scene, &source, &content, {0, 0, 1280, 720}, {312, 672, 1040, 720}) &&
+        media_atlas_initialize(&atlas, 128, 128, 0, {entries, 4}, {buckets, 8}, {allocations, 4}, {atlas_rows, 4});
     check(ready && scene.cell_count > 3 && scene.cell_count <= kUiMediaPickerVisibleCells,
           "picker emoji visibility: real shared scene materializes bounded visible rows from 200 items");
     if (!ready) {
@@ -735,18 +738,6 @@ void run_picker_emoji_visibility_test(ApplicationMediaPump& pump) noexcept {
     }
     const auto* previous = g_app.renderer.media_picker_scene;
     auto* previous_atlas = g_app.renderer.media_atlas;
-    MediaAtlasEntry entries[4]{};
-    u32 buckets[8]{};
-    GlyphAtlasEntry allocations[4]{};
-    GlyphAtlasRow atlas_rows[4]{};
-    MediaAtlas atlas{};
-    const bool atlas_ready = media_atlas_initialize(&atlas, 128, 128, 0, {entries, 4}, {buckets, 8},
-                                                    {allocations, 4}, {atlas_rows, 4});
-    check(atlas_ready, "picker emoji visibility: independent ordinary atlas initializes");
-    if (!atlas_ready) {
-        ui_media_picker_scene_release(&scene);
-        return;
-    }
     g_app.renderer.media_picker_scene = &scene;
     g_app.renderer.media_atlas = &atlas;
     observe_picker_requests = true;
@@ -1254,11 +1245,10 @@ void run_profile_editor_preview_test(ApplicationMediaPump& pump) noexcept {
         R"("user_profile":{"bio":"Preview","banner":"a_testbanner"}})");
     preview.presentation = ProfilePresentation::preview;
     preview.phase = ProfilePhase::ready;
-    const bool decoded = user_profile_decode(json, {scratch, 2048}, 4242, 0, &profile);
-    check(decoded && profile.avatar.bytes && profile.banner.bytes, "profile editor preview: fixture profile decodes");
-    bool valid = decoded &&
-                 profile_scene_open(&preview, &profile, nullptr, nullptr, 4242, {0, 0, 300, 400}, {0, 0, 1280, 800});
-    check(valid && preview.part_count, "profile editor preview: fixture card opens");
+    bool valid = user_profile_decode(json, {scratch, 2048}, 4242, 0, &profile) && profile.avatar.bytes &&
+                 profile.banner.bytes &&
+                 profile_scene_open(&preview, &profile, nullptr, nullptr, 4242, {0, 0, 300, 400}, {0, 0, 1280, 800}) &&
+                 preview.part_count;
     UiSettingsControl control{1, utf8_literal("Display Name"), utf8_literal("Native Profile"),
                               UiSettingsControlKind::action, true, false, {}, 0, utf8_literal("Edit"), nullptr};
     UiSettingsPageContent content{utf8_literal("Profiles"), {}, {&control, 1}, 1};
@@ -1266,10 +1256,8 @@ void run_profile_editor_preview_test(ApplicationMediaPump& pump) noexcept {
     UiPageRegistry registry{};
     static UiSettingsScene scene{};
     ui_page_registry_initialize(&registry, {&page, 1});
-    const bool paged = ui_page_registry_register(&registry, {{1, 2}, utf8_literal("Profiles"), &content}).ok() &&
-                       ui_settings_scene_update(&scene, &registry, {0, 0, 1280, 800});
-    check(paged, "profile editor preview: the editor's settings scene opens");
-    valid = valid && paged;
+    valid = valid && ui_page_registry_register(&registry, {{1, 2}, utf8_literal("Profiles"), &content}).ok() &&
+            ui_settings_scene_update(&scene, &registry, {0, 0, 1280, 800});
     auto* previous = g_app.renderer.settings_scene;
     g_app.renderer.settings_scene = &scene;
     MediaAssetKey keys[16]{};
@@ -1283,8 +1271,9 @@ void run_profile_editor_preview_test(ApplicationMediaPump& pump) noexcept {
         avatar = avatar || preview.parts[i].media == ProfileMediaKind::avatar;
         banner = banner || preview.parts[i].media == ProfileMediaKind::banner;
     }
-    check(valid && avatar, "profile editor preview: the card resolves its avatar media");
-    check(valid && banner, "profile editor preview: the card resolves its banner media");
+    check(valid && avatar && banner,
+          "profile editor preview: the decoded card opens beside the editor's Settings scene and resolves its avatar "
+          "and banner media");
     bool hidden = valid && count;
     for (u32 i = 0; i < count; ++i)
         hidden = hidden && !repass(pump).media_key_is_current(keys[i]);

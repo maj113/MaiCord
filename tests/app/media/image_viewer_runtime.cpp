@@ -84,12 +84,18 @@ bool publish_search() noexcept {
            ui_search_scene_update(&search_scene, &search_source, &search_content, {0, 0, 1200, 900},
                                   {0, 0, 1200, 48});
 }
-bool seed() noexcept {
+// Empty Search bank stores holding the source message (800) with `content` at the current publication.
+bool reset_bank(Utf8View content) noexcept {
     if (!message_store_initialize(&bank, {records, 4}, {order, 4}, {text, sizeof(text)}) ||
-        !message_rich_store_initialize(&rich, {rich_records, 8}, {rich_order, 4}, {rich_text, sizeof(rich_text)})) return false;
-    auto inserted = message_store_upsert(&bank, {800, 101, 4, 1000, 0, utf8_literal("Search source")});
+        !message_rich_store_initialize(&rich, {rich_records, 8}, {rich_order, 4}, {rich_text, sizeof(rich_text)}))
+        return false;
+    const auto inserted = message_store_upsert(&bank, {800, 101, 4, 1000, 0, content});
     if (!inserted.ok()) return false;
     records[inserted.handle.slot].revision = publication;
+    return true;
+}
+bool seed() noexcept {
+    if (!reset_bank(utf8_literal("Search source"))) return false;
     GatewayMessageAttachment attachment{};
     attachment.id = 900; attachment.size = 17; attachment.filename = utf8_literal("original.png");
     attachment.url = utf8_literal("https://cdn.discordapp.com/attachments/101/900/original.png");
@@ -114,12 +120,7 @@ bool seed() noexcept {
 }
 // The same source message as a Tenor-style GIFV link: a looping MP4 shown as an image.
 bool seed_gifv(bool publish = true) noexcept {
-    if (!message_store_initialize(&bank, {records, 4}, {order, 4}, {text, sizeof(text)}) ||
-        !message_rich_store_initialize(&rich, {rich_records, 8}, {rich_order, 4}, {rich_text, sizeof(rich_text)}))
-        return false;
-    auto inserted = message_store_upsert(&bank, {800, 101, 4, 1000, 0, utf8_literal("https://tenor.com/view/wave")});
-    if (!inserted.ok()) return false;
-    records[inserted.handle.slot].revision = publication;
+    if (!reset_bank(utf8_literal("https://tenor.com/view/wave"))) return false;
     GatewayMessageEmbed gif{};
     gif.type = GatewayMessageEmbedType::gifv;
     gif.url = utf8_literal("https://tenor.com/view/wave");
@@ -433,9 +434,9 @@ void item_page_source_tests() noexcept {
               utf8_equal(page.title, utf8_literal("clip.mp4")),
           "Item pages: a video attachment is a video page");
     check(application_image_viewer_item_page_source(820, live_revision(820), false, false, 932, &page) &&
-              page.kind == MediaPageKind::audio &&
+              page.kind == MediaPageKind::audio && !page.art.bytes && !media_asset_key_valid(page.fallback) &&
               media_attachment_format_audio_supported(media_asset_attachment_format(page.key)) && page.key.id == 932,
-          "Item pages: an audio attachment is an audio page");
+          "Item pages: an audio attachment is an audio page without artwork");
     check(application_image_viewer_item_page_source(823, live_revision(823), false, false, 934, &page) &&
               page.kind == MediaPageKind::audio && page.key.id == 934,
           "Item pages: a voice message is an audio page");
@@ -482,9 +483,6 @@ void item_page_source_tests() noexcept {
               utf8_equal(page.art, utf8_literal("https://images-ext-1.discordapp.net/external/cover.jpg")) &&
               utf8_starts_with(page.url, utf8_literal("https://open.spotify.com/track/")),
           "Item pages: an audio embed is an audio page whose artwork is its thumbnail, by its own key and URL");
-    check(application_image_viewer_item_page_source(820, live_revision(820), false, false, 932, &page) &&
-              page.kind == MediaPageKind::audio && !page.art.bytes && !media_asset_key_valid(page.fallback),
-          "Item pages: an audio attachment has no artwork");
     for (u32 forwarded = 0; forwarded != 2; ++forwarded) {
         const u64 id = forwarded ? 825 : 824;
         check(application_image_viewer_item_page_source(id, live_revision(id), forwarded != 0, true, 0, &page) &&

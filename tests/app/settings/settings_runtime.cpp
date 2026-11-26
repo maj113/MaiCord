@@ -1282,10 +1282,9 @@ void test_controller() noexcept {
           "input");
     const u32 member_layouts = observed.layout_updates;
     check(activate_control(kAppearancePage, cid("appearance.member_list")) && !g_app.preferences.member_pane_visible &&
-              !g_app.member_pane_visible && observed.layout_updates == member_layouts + 1,
-          "settings: member-pane toggle updates visibility and synchronizes live shell geometry");
-    check(await_save_retained() && !g_app.preferences_save_failed,
-          "settings: member-pane save retains current Appearance scene");
+              !g_app.member_pane_visible && observed.layout_updates == member_layouts + 1 && await_save_retained() &&
+              !g_app.preferences_save_failed,
+          "settings: member-pane toggle updates visibility, synchronizes live shell geometry and saves");
     // Built-in extras (Appearance): each toggle writes its preference and persists; the display ones reach
     // the message scene, none rebuilds the hidden shell.
     const u32 extras_layouts = observed.layout_updates;
@@ -1308,9 +1307,10 @@ void test_controller() noexcept {
         await_save_retained();
     }
     check(folder_toggles && g_app.preferences.show_hidden_channels && g_app.preferences.folders_close_others &&
-              g_app.preferences.folders_close_on_home && g_app.preferences.folders_follow_selection,
-          "settings extras: hidden channels and the three folder options toggle and persist");
-    check(observed.layout_updates == extras_layouts, "settings extras: no toggle rebuilds the hidden shell layout");
+              g_app.preferences.folders_close_on_home && g_app.preferences.folders_follow_selection &&
+              observed.layout_updates == extras_layouts,
+          "settings extras: hidden channels and the three folder options toggle and persist, and no toggle rebuilds "
+          "the hidden shell layout");
     check(!g_app.preferences.tabs_enabled && activate_control(kAppearancePage, cid("appearance.tabs")) &&
               g_app.preferences.tabs_enabled && activate_control(kAppearancePage, cid("appearance.tabs")) &&
               !g_app.preferences.tabs_enabled,
@@ -1369,14 +1369,12 @@ void test_controller() noexcept {
               g_app.renderer.reduced_motion && g_app.scroll_host.immediate &&
               g_app.renderer.content_text_retention.generation != retention_generation &&
               observed.layout_updates == motion_layouts &&
-              observed.account_text_updates == motion_account_text,
+              observed.account_text_updates == motion_account_text && await_save_retained(),
           "settings: reduced motion applies immediate scrolling and animated text invalidation without "
           "hidden shell rebuild");
-    check(await_save_retained(),
-          "settings: Accessibility save completion preserves dormant Storage and current scene");
-    check(activate_control(kAccessibilityPage, cid("accessibility.smooth_scroll")) && !g_app.preferences.smooth_scroll && g_app.scroll_host.immediate,
+    check(activate_control(kAccessibilityPage, cid("accessibility.smooth_scroll")) && !g_app.preferences.smooth_scroll &&
+              g_app.scroll_host.immediate && await_save_retained(),
           "settings: smooth-scroll control applies while reduced motion remains enabled");
-    check(await_save_retained(), "settings: smooth-scroll completion retains current scene");
     check(activate_control(kAccessibilityPage, cid("accessibility.reduced_motion")) && !g_app.preferences.reduced_motion &&
               !g_app.renderer.reduced_motion && g_app.scroll_host.immediate && await_save(),
           "settings: disabling reduced motion retains disabled smooth-scroll policy");
@@ -1498,19 +1496,22 @@ void test_controller() noexcept {
               observed.notifications_refreshes == settled_refreshes &&
               observed.notifications_setups == setup_before,
           "settings: retained Notifications synchronization does not poll or enroll repeatedly");
-    check(activate_control(kNotificationsPage, cid("notifications.desktop")) && !g_app.preferences.desktop_enabled &&
-              g_app.preferences.message_sounds_enabled && await_save_retained() &&
-              client_preferences_load_file(cleanup.path, &loaded).ok() &&
-              client_preferences_equal(loaded, g_app.preferences),
-          "settings: desktop toggle queues existing writer independently while sound remains enabled");
-    check(activate_control(kNotificationsPage, cid("notifications.message_sounds")) && !g_app.preferences.desktop_enabled &&
-              !g_app.preferences.message_sounds_enabled && await_save_retained(),
-          "settings: sound toggle saves independently of disabled desktop notifications");
-    check(activate_control(kNotificationsPage, cid("notifications.desktop")) && g_app.preferences.desktop_enabled &&
-              !g_app.preferences.message_sounds_enabled && await_save_retained(),
-          "settings: desktop notifications can be enabled while message sound remains disabled");
-    check(activate_control(kNotificationsPage, cid("notifications.message_sounds")) && g_app.preferences.message_sounds_enabled && await_save_retained(),
-          "settings: sound choice can be restored independently");
+    // Each step flips one toggle, keeps the other, and saves.
+    const struct {
+        const char* control;
+        bool desktop, sounds;
+    } notification_steps[]{{"notifications.desktop", false, true},
+                           {"notifications.message_sounds", false, false},
+                           {"notifications.desktop", true, false},
+                           {"notifications.message_sounds", true, true}};
+    bool independent = true;
+    for (const auto& step : notification_steps)
+        independent = independent && activate_control(kNotificationsPage, cid(step.control)) &&
+                      g_app.preferences.desktop_enabled == step.desktop &&
+                      g_app.preferences.message_sounds_enabled == step.sounds && await_save_retained() &&
+                      client_preferences_load_file(cleanup.path, &loaded).ok() &&
+                      client_preferences_equal(loaded, g_app.preferences);
+    check(independent, "settings: desktop notifications and message sounds toggle and save independently");
     const auto* selected_sounds =
         ui_settings_scene_control(*scene(), {UiSettingsTargetKind::control, kNotificationsPage, cid("notifications.selected_channel_sounds")});
     const auto* volume = ui_settings_scene_control(*scene(), {UiSettingsTargetKind::control, kNotificationsPage, cid("notifications.volume")});

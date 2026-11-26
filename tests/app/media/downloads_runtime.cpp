@@ -379,25 +379,22 @@ void attachment_menu_tests() noexcept {
           "Attachment menu: an image merges Copy Image, Save Image and its image-link pair into the "
           "message menu");
     check(open_menu(521, 621) && labels_are(gif, 3) && open_menu(522, 622) && labels_are(video, 3) &&
-              open_menu(523, 623) && labels_are(file, 3) && open_menu(525, 625) && labels_are(file, 3),
-          "Attachment menu: gifs save as images with media links; videos, audio and files get Save and "
-          "link rows");
-    check(open_menu(524, 624) && labels_are(file, 3),
-          "Attachment menu: a voice message offers Save File");
+              open_menu(523, 623) && labels_are(file, 3) && open_menu(525, 625) && labels_are(file, 3) &&
+              open_menu(524, 624) && labels_are(file, 3),
+          "Attachment menu: gifs save as images with media links; videos, audio, voice messages and files get "
+          "Save and link rows");
 
     // Copy Link and Open Link act on the exact captured attachment.
-    check(open_menu(520, 620), "Attachment menu: reopen image menu for Copy Link");
     const auto& source = g_app.downloads->menu;
     const u32 opens_before = clipboard.opens;
     check(
-        application_downloads_context_action(row_action("Copy Image Link")) && !g_app.popup_scene.active &&
-            clipboard.opens == opens_before + 1 && clipboard.publishes == 1 &&
+        open_menu(520, 620) && application_downloads_context_action(row_action("Copy Image Link")) &&
+            !g_app.popup_scene.active && clipboard.opens == opens_before + 1 && clipboard.publishes == 1 &&
             clipboard.formats[0] == CF_UNICODETEXT &&
             utf8_equal({clipboard.text, static_cast<u32>(lstrlenA(clipboard.text))},
-                       {source.url, source.url_bytes}),
-        "Attachment menu: Copy Image Link publishes the signed CDN URL as clipboard text");
-    check(newest_toast(UiToastKind::success, utf8_literal("Link Copied!")),
-          "Attachment menu: Copy Image Link confirms with a Link Copied! toast");
+                       {source.url, source.url_bytes}) &&
+            newest_toast(UiToastKind::success, utf8_literal("Link Copied!")),
+        "Attachment menu: Copy Image Link publishes the signed CDN URL as clipboard text and toasts Link Copied!");
     check(!application_downloads_context_action(kReceivedAttachmentActionCopyLink) &&
               clipboard.opens == opens_before + 1,
           "Attachment menu: a consumed menu cannot act again");
@@ -410,22 +407,19 @@ void attachment_menu_tests() noexcept {
     check(open_menu(520, 620) && application_downloads_context_action(row_action("Copy Image")) &&
               rgba_reads >= 4 && clipboard.publishes == 3 && clipboard.formats[0] == CF_DIBV5 &&
               clipboard.formats[1] == RegisterClipboardFormatW(L"PNG") &&
-              clipboard.formats[2] == RegisterClipboardFormatW(L"HTML Format"),
-          "Attachment menu: Copy Image publishes CF_DIBV5, PNG and HTML Format from the resident tier");
-    check(newest_toast(UiToastKind::success, utf8_literal("Image Copied!")),
-          "Attachment menu: Copy Image confirms with an Image Copied! toast");
+              clipboard.formats[2] == RegisterClipboardFormatW(L"HTML Format") &&
+              newest_toast(UiToastKind::success, utf8_literal("Image Copied!")),
+          "Attachment menu: Copy Image publishes CF_DIBV5, PNG and HTML Format from the resident tier and toasts");
     const u32 publishes = clipboard.opens;
     resident_key = {};
     check(open_menu(520, 620) && application_downloads_context_action(row_action("Copy Image")) &&
-              clipboard.opens == publishes,
-          "Attachment menu: Copy Image with no resident pixels leaves the clipboard alone");
-    check(newest_toast(UiToastKind::failure, utf8_literal("Unable to copy image")),
-          "Attachment menu: a failed Copy Image shows the failure toast");
+              clipboard.opens == publishes && newest_toast(UiToastKind::failure, utf8_literal("Unable to copy image")),
+          "Attachment menu: Copy Image with no resident pixels leaves the clipboard alone and shows the failure");
 
     // Stale or foreign menus never act.
-    check(open_menu(523, 623), "Attachment menu: reopen audio menu");
+    const bool reopened = open_menu(523, 623);
     ++g_app.message_context.opens;
-    check(!application_downloads_context_action(row_action("Copy Link")),
+    check(reopened && !application_downloads_context_action(row_action("Copy Link")),
           "Attachment menu: a later message menu invalidates the attachment rows");
     menu_refuse = true;
     check(!open_menu(525, 625) && !application_downloads_context_action(kReceivedAttachmentActionCopyLink),
@@ -573,6 +567,13 @@ void dismiss_all() noexcept {
     for (auto& j : q->jobs)
         if (j.occupied && terminal(j.phase))
             activate(*q, {UiDownloadAction::dismiss, j.id});
+}
+// Runs a queued Save through the chooser: the first pump opens it, the second takes its answer.
+void choose() noexcept {
+    picker_ready = false;
+    application_downloads_pump();
+    picker_ready = true;
+    application_downloads_pump();
 }
 void media_admission_tests() noexcept {
     check(seed(500, 600, utf8_literal("original.bin")), "Downloads policy source seeds");
@@ -782,10 +783,7 @@ void run() noexcept {
     dismiss_all();
     check(application_downloads_begin(502, 602, true),
           "Downloads forwarded attachment begins from enclosing authoritative source");
-    picker_ready = false;
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     check(starts == 2 && submitted_origin == 777 && submitted_attachment == 602,
           "Downloads snapshot transport preserves original attachment channel");
     transfer_reap = false;
@@ -811,11 +809,8 @@ void run() noexcept {
     ui.active_channel_id = 101;
     dismiss_all();
     chosen_executable = true;
-    picker_ready = false;
     application_downloads_begin(500, 600);
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     check(q->jobs[0].phase == JobPhase::warning && starts == 2,
           "Downloads risky chosen extension requires a second default Cancel warning before transport");
     activate(*q, {UiDownloadAction::cancel_confirmation, q->jobs[0].id});
@@ -823,21 +818,15 @@ void run() noexcept {
     chosen_executable = false;
     start_error = HttpsFileDownloadError::worker;
     retain_failed_start = false;
-    picker_ready = false;
     application_downloads_begin(500, 600);
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     check(q->jobs[0].phase == JobPhase::failed && !q->jobs[0].admitted && q->active_job == kNoDownload,
           "Downloads synchronously released startup failure keeps only a retryable receipt");
     dismiss_all();
     retain_failed_start = true;
     transfer_reap = false;
-    picker_ready = false;
     application_downloads_begin(500, 600);
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     check(q->jobs[0].admitted && q->active_job == 0 && resolve_row(q, 0, &row) &&
               row.phase == UiDownloadPhase::failed && !row.retry && !row.dismiss,
           "Downloads retained failed-start worker cannot be replaced or dismissed before drain");
@@ -848,19 +837,13 @@ void run() noexcept {
     dismiss_all();
     start_error = HttpsFileDownloadError::none;
     retain_failed_start = false;
-    picker_ready = false;
     application_downloads_begin(500, 600);
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     transfer_result.status_code = 403;
     finish(HttpsFileDownloadError::http);
     const auto attempts_before_refresh = starts;
     activate(*q, {UiDownloadAction::retry, q->jobs[0].id});
-    picker_ready = false;
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     check(starts == attempts_before_refresh &&
               media_url_resolution_state(g_app.media_urls,
                                          {q->jobs[0].source.url, q->jobs[0].source.url_bytes}) ==
@@ -873,11 +856,8 @@ void run() noexcept {
     check(q->jobs[0].phase == JobPhase::failed && starts == attempts_before_refresh,
           "Downloads failed explicit refresh never automatically admits a second transfer");
     dismiss_all();
-    picker_ready = false;
     application_downloads_begin(502, 602, true);
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     auto cancel_bounds = q->scene.primary_rectangles[0];
     const i64 cancel_point =
         window_test::pack(static_cast<i16>((cancel_bounds.left + cancel_bounds.right) * .5f),
@@ -895,11 +875,8 @@ void run() noexcept {
           "Downloads Cancel remains usable while byte progress advances");
     finish(HttpsFileDownloadError::cancelled);
     dismiss_all();
-    picker_ready = false;
     application_downloads_begin(502, 602, true);
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     cancel_bounds = q->scene.primary_rectangles[0];
     const i64 resized_point =
         window_test::pack(static_cast<i16>((cancel_bounds.left + cancel_bounds.right) * .5f),
@@ -916,11 +893,8 @@ void run() noexcept {
           "Downloads resize retires capture even when the old button geometry returns");
     finish();
     dismiss_all();
-    picker_ready = false;
     application_downloads_begin(502, 602, true);
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     const i64 backdrop = window_test::pack(10, 10);
     application_downloads_window_event(window_test::pointer_down(window_test::x_of(backdrop), window_test::y_of(backdrop)));
     application_downloads_window_event(window_test::pointer_up(window_test::x_of(backdrop), window_test::y_of(backdrop), PointerButton::left));
@@ -1007,14 +981,11 @@ void run() noexcept {
               !application_downloads_embed_available(504, 0),
           "Downloads embed media is saveable only through Discord's media proxy");
     const u32 embed_transfers = starts;
-    picker_ready = false;
     check(application_downloads_begin_embed(503, 0) &&
               utf8_equal({q->jobs[0].source.filename, q->jobs[0].source.filename_bytes},
                          utf8_literal("wave.mp4")),
           "Downloads embed Save names the file after its original media URL");
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     constexpr char proxied_video[] =
         "https://images-ext-1.discordapp.net/external/AbC/https/media.tenor.com/wave.mp4";
     check(starts == embed_transfers + 1 && !submitted_attachment && !submitted_origin &&
@@ -1117,11 +1088,8 @@ void run() noexcept {
     dismiss_all();
     search_ticket.publication_revision = search_publication;
     check(publish_search(), "Downloads replacement Search publication binds its native scene");
-    picker_ready = false;
     application_downloads_begin_search(search_ticket, 900, true);
-    application_downloads_pump();
-    picker_ready = true;
-    application_downloads_pump();
+    choose();
     check(q->jobs[0].admitted && submitted_origin == 777 && submitted_attachment == 900 &&
               submitted_bytes == 7 && starts == search_transfers + 1 && picker_starts == search_dialogs + 2,
           "Downloads Search snapshot Save preserves exact original CDN owner size and attachment identity");

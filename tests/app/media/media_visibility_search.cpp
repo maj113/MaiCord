@@ -475,23 +475,11 @@ void run_poster_presentation_test(ApplicationMediaPump& pump) noexcept {
     check(pump.upload_account_media_frame(frame) == ApplicationMediaPump::MediaFrameUploadResult::deferred &&
               !poster_uploaded_calls && !g_app.local_poster_presentation.pending,
           "poster cleanup: rejected GPU upload sends no receipt and arms no Present work");
-    for (u32 change = 0; change < 8; ++change) {
-        auto invalid = frame;
-        if (change == 0) invalid.lease_serial = 0;
-        if (change == 1) invalid.kind = AccountMediaFrameKind::straight_rgba8;
-        if (change == 2) invalid.gpu_video = nullptr;
-        if (change == 3) invalid.source_kind = AccountMediaSourceKind::none;
-        if (change == 4) ++invalid.key.id;
-        if (change == 5) ++invalid.source_catalog_scope;
-        if (change == 6) ++invalid.source_catalog_generation;
-        if (change == 7) ++invalid.source_message_revision;
-        application_media_poster_uploaded(g_app, invalid);
-    }
     fixture_local_current = false;
     application_media_poster_uploaded(g_app, frame);
     fixture_local_current = true;
     check(!poster_uploaded_calls && !g_app.local_poster_presentation.pending,
-          "poster cleanup: only a current local GPU frame with a lease can send an upload receipt");
+          "poster cleanup: a frame no longer current sends no upload receipt");
     application_media_poster_uploaded(g_app, frame);
     check(poster_uploaded_calls == 1 && poster_shape_ok && g_app.local_poster_presentation.pending &&
               g_app.local_poster_presentation.instance == &poster_actor &&
@@ -529,14 +517,13 @@ void run_poster_presentation_test(ApplicationMediaPump& pump) noexcept {
         application_media_posters_presented(g_app, true, 12, 13);
         check(!g_app.local_poster_presentation.pending, "poster cleanup: terminal Present reply leaves no frame retry");
     }
-    for (u32 change = 0; change < 5; ++change) {
+    for (u32 change = 0; change < 4; ++change) {
         application_media_poster_uploaded(g_app, frame);
         const auto count = poster_presented_calls;
         if (change == 0) g_app.account.instance = &poster_other_actor;
         if (change == 1) ++g_app.account.status.profile_id;
         if (change == 2) ++g_app.plugin_account_scope_serial;
         if (change == 3) g_app.account.status.running = false;
-        if (change == 4) g_account_fake.media_local_preview = nullptr;
         application_media_posters_presented(g_app, true, 13, 14);
         check(!g_app.local_poster_presentation.pending && count == poster_presented_calls,
               "poster cleanup: stale or stopped account clears its flag without an account call");

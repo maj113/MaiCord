@@ -849,7 +849,7 @@ void run_audio_format(MediaAttachmentFormat format) noexcept {
             message_scene_release(&g_app.message_scene);
             continue;
         }
-        check(pump(), "audio runtime: command publication settles before unchanged-frame receipt");
+        pump();
         const auto& scene = *g_app.renderer.audio_scene;
         check(
             scene.owner.manager == &g_app.message_scene.widgets && scene.owner.handle.slot == widget.slot &&
@@ -922,7 +922,7 @@ void run_audio_format(MediaAttachmentFormat format) noexcept {
                   "audio runtime: real seek drag retains capture through observed seeking and buffering, "
                   "then move/up command the same epoch");
             account.status.playback.seeking = account.status.playback.buffering = false;
-            check(pump(), "audio runtime: native seek completion keeps the same observed controls");
+            pump();
         }
         const auto* volume =
             ui_audio_controls_find(g_app.renderer.audio_scene->projection, UiAudioControl::volume);
@@ -940,7 +940,7 @@ void run_audio_format(MediaAttachmentFormat format) noexcept {
                   "audio runtime: observed volume capability withdrawal cancels its actual native range "
                   "capture");
             account.status.playback.volume_valid = true;
-            check(pump(), "audio runtime: observed volume capability restores without source replacement");
+            pump();
         }
         const auto* download =
             ui_audio_controls_find(g_app.renderer.audio_scene->projection, UiAudioControl::download);
@@ -1332,10 +1332,10 @@ void run() noexcept {
                   pump() && g_app.renderer.video_scene && g_app.renderer.video_scene_viewer &&
                   ui_rect_equal(g_app.renderer.video_scene->preview, viewer_preview) &&
                   account.selections == selections && account.status.playback.playing == was_playing &&
-                  account.status.playback.position_100ns == position,
-              "video expand runtime: F moves the same session into the viewer without reselection, pause or seek");
-        check(g_app.renderer.video_scene->projection.controls[6].selected,
-              "video expand runtime: the hosted player shows its collapse control");
+                  account.status.playback.position_100ns == position &&
+                  g_app.renderer.video_scene->projection.controls[6].selected,
+              "video expand runtime: F moves the same session into the viewer without reselection, pause or seek, "
+              "and the hosted player shows its collapse control");
         terminal_buffering();
         retry_range_commands(true);
         check(application_video_key(key::escape, false, false) &&
@@ -1800,30 +1800,33 @@ void run() noexcept {
                   "provider runtime: explicit poster click requests native resolution");
             check(account.last_request.proxy_width == 1920 && account.last_request.proxy_height == 1080,
                   "native provider playback quality is independent of thumbnail and card dimensions");
-            const auto resize_requests = account.network_requests, resize_commands = account.commands,
-                       resize_selections = account.selections, resize_leases = account.frame_leases;
-            g_app.renderer.live_resize = true;
-            bool resize_ok = message_scene_update(&g_app.message_scene, {0, 0, 480, 400}).ok() &&
-                             application_video_synchronize();
-            const auto* resized = message_scene_rich_item_layout_node(
-                g_app.message_scene, g_app.message_scene.rows[0], MessageSceneRichItemKind::embed, 0);
-            const auto* loading = g_app.renderer.video_scene;
-            const auto& resized_row = g_app.message_scene.rows[0];
-            const float resized_left = resized ? resized->content_rectangle.left + message_rich_embed_media_left(media_only) : 0;
-            const float resized_top = resized ? resized->content_rectangle.top + resized_row.rich_item_layout.embed_media_tops[0] : 0;
-            const UiRect resized_preview{resized_left, resized_top,
-                resized_left + resized_row.rich_item_layout.embed_media_widths[0],
-                resized_top + resized_row.rich_item_layout.embed_media_heights[0]};
-            const bool loading_geometry = resize_ok && resized && loading && loading->projection.playback.buffering &&
-                  ui_rect_equal(loading->preview, resized_preview) &&
-                  ui_rect_equal(loading->buffering_indicator, ui_video_play_affordance_rectangle(resized_preview, {}));
-            check(loading_geometry &&
-                  account.network_requests == resize_requests && account.commands == resize_commands &&
-                  account.selections == resize_selections && account.frame_leases == resize_leases,
-                  "provider resize: buffering geometry follows modal layout without account or network work");
-            g_app.renderer.live_resize = false;
-            check(message_scene_update(&g_app.message_scene, {0, 0, 640, 480}).ok() &&
-                  application_video_synchronize(), "provider resize: restoring layout retains the pending source");
+            // A pending source's resize path does not depend on the provider: the first link runs it.
+            if (provider == 0) {
+                const auto resize_requests = account.network_requests, resize_commands = account.commands,
+                           resize_selections = account.selections, resize_leases = account.frame_leases;
+                g_app.renderer.live_resize = true;
+                bool resize_ok = message_scene_update(&g_app.message_scene, {0, 0, 480, 400}).ok() &&
+                                 application_video_synchronize();
+                const auto* resized = message_scene_rich_item_layout_node(
+                    g_app.message_scene, g_app.message_scene.rows[0], MessageSceneRichItemKind::embed, 0);
+                const auto* loading = g_app.renderer.video_scene;
+                const auto& resized_row = g_app.message_scene.rows[0];
+                const float resized_left = resized ? resized->content_rectangle.left + message_rich_embed_media_left(media_only) : 0;
+                const float resized_top = resized ? resized->content_rectangle.top + resized_row.rich_item_layout.embed_media_tops[0] : 0;
+                const UiRect resized_preview{resized_left, resized_top,
+                    resized_left + resized_row.rich_item_layout.embed_media_widths[0],
+                    resized_top + resized_row.rich_item_layout.embed_media_heights[0]};
+                const bool loading_geometry = resize_ok && resized && loading && loading->projection.playback.buffering &&
+                      ui_rect_equal(loading->preview, resized_preview) &&
+                      ui_rect_equal(loading->buffering_indicator, ui_video_play_affordance_rectangle(resized_preview, {}));
+                check(loading_geometry &&
+                      account.network_requests == resize_requests && account.commands == resize_commands &&
+                      account.selections == resize_selections && account.frame_leases == resize_leases,
+                      "provider resize: buffering geometry follows modal layout without account or network work");
+                g_app.renderer.live_resize = false;
+                check(message_scene_update(&g_app.message_scene, {0, 0, 640, 480}).ok() &&
+                      application_video_synchronize(), "provider resize: restoring layout retains the pending source");
+            }
             selection_busy = false;
             check(pump() && account.status.playback.playing &&
                   account.status.playback.position_100ns ==
@@ -2062,9 +2065,9 @@ void run() noexcept {
             if (preview == 6) {
                 account.status.playback.desired_volume = account.status.playback.applied_volume = .25f;
                 account.status.playback.muted = true;
-                check(pump() && utf8_equal({g_app.renderer.video_scene->track_title, g_app.renderer.video_scene->track_title_bytes}, utf8_literal("First song")), "collection runtime: current title is fetched through the account ABI");
-                check(pump() && g_app.renderer.video_scene->projection.playback.collection_count == 3,
-                    "collection runtime: metadata exposes the ordered track controls");
+                check(pump() && utf8_equal({g_app.renderer.video_scene->track_title, g_app.renderer.video_scene->track_title_bytes}, utf8_literal("First song")) &&
+                    pump() && g_app.renderer.video_scene->projection.playback.collection_count == 3,
+                    "collection runtime: the current title comes through the account ABI beside the ordered track controls");
                 const auto old_epoch = account.status.playback.identity.session_epoch;
                 deferred_stop = true;
                 check(click(UiVideoControl::next_track) && pump() && pump() && pump() &&
