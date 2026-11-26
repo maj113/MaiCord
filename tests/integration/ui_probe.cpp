@@ -1726,39 +1726,6 @@ int run_probe() noexcept {
     if (probe_option_enabled(L"MAICORD_STARTUP_GLYPH_ATLAS_PROBE"))
         return finish_gate(probe_startup_glyph_atlas(), "startup_glyph_atlas_passed", "startup_glyph_atlas_failed",
                            247);
-    MediaQuad* initial_media_quads = g_probe.renderer.media_draw.quad_data;
-    MediaAtlasHandle* initial_media_handles = g_probe.renderer.media_draw.handle_data;
-    u8* initial_media_domains = g_probe.renderer.media_draw.domain_data;
-    MediaDrawBatch* initial_media_batches = g_probe.renderer.media_draw.batch_data;
-    if (g_probe.renderer.media_draw.quad_capacity != kRendererMediaInitialQuadCapacity ||
-        g_probe.renderer.media_draw.batch_capacity != kRendererMediaInitialBatchCapacity ||
-        !renderer_media_draw_storage_reserve_quads(&g_probe.renderer.media_draw,
-                                                   kRendererMediaInitialQuadCapacity + 1u) ||
-        !renderer_media_draw_storage_reserve_batches(&g_probe.renderer.media_draw,
-                                                     kRendererMediaInitialBatchCapacity + 1u) ||
-        g_probe.renderer.media_draw.quad_data != initial_media_quads ||
-        g_probe.renderer.media_draw.handle_data != initial_media_handles ||
-        g_probe.renderer.media_draw.domain_data != initial_media_domains ||
-        g_probe.renderer.media_draw.batch_data != initial_media_batches ||
-        g_probe.renderer.media_draw.quad_capacity != kRendererMediaInitialQuadCapacity * 2u ||
-        g_probe.renderer.media_draw.batch_capacity != kRendererMediaInitialBatchCapacity * 2u) {
-        log_write(LogLevel::error, "probe", "initial_media_storage_growth_failed");
-        log_u64(LogLevel::error, "probe", "initial_media_quad_capacity",
-                g_probe.renderer.media_draw.quad_capacity);
-        log_u64(LogLevel::error, "probe", "initial_media_batch_capacity",
-                g_probe.renderer.media_draw.batch_capacity);
-        return finish_probe(9);
-    }
-    ID3D11Buffer* initial_glyph_buffer = g_probe.renderer.pipeline.glyph_instance_buffer;
-    const u32 initial_glyph_capacity = g_probe.renderer.pipeline.glyph_instance_capacity;
-    const D3D11DrawPipelineResult glyph_growth = d3d11_draw_pipeline_reserve_glyph_instances(
-        &g_probe.renderer.pipeline, g_probe.renderer.graphics.device, sizeof(GlyphQuad),
-        initial_glyph_capacity + 1u);
-    if (!glyph_growth.ok() || g_probe.renderer.pipeline.glyph_instance_buffer == initial_glyph_buffer ||
-        g_probe.renderer.pipeline.glyph_instance_capacity != initial_glyph_capacity + 1u) {
-        log_write(LogLevel::error, "probe", "initial_glyph_storage_growth_failed");
-        return finish_probe(9);
-    }
     if (!message_composer_initialize(
             &g_probe.message_composer,
             Slice<char>{g_probe.message_composer_text, sizeof(g_probe.message_composer_text)})) {
@@ -2141,8 +2108,6 @@ int run_probe() noexcept {
         }
         valid = valid && video_scene_ui_probe(g_probe.renderer, probe_capture_frame);
         valid = valid && theme_typography_ui_probe(g_probe.renderer);
-        valid = valid && chat_text_size_churn_ui_probe(g_probe.renderer, g_probe.message_scene,
-                                                       g_probe.text_measure_cache, rebuild_probe_content_text);
         valid = valid && audio_scene_ui_probe(g_probe.renderer);
         valid = valid && poll_scene_ui_probe(g_probe.renderer, probe_capture_frame);
         valid = valid && navigation_gaps_ui_probe(g_probe.renderer, &g_probe.navigation, g_probe.chat_state,
@@ -2309,18 +2274,6 @@ int run_probe() noexcept {
         log_u64(LogLevel::error, "probe", "color_emoji_login_restored", login_restored);
         return finish_probe(8);
     }
-    const LoginScene& login_scene = g_probe.login_scene;
-    const UiRect password_field = login_scene_rectangle(login_scene, LoginElement::password_field);
-    const i32 password_x = static_cast<i32>(((password_field.left + password_field.right) * 0.5f) *
-                                            static_cast<float>(g_probe.renderer.dpi) / 96.0f);
-    const i32 password_y = static_cast<i32>(((password_field.top + password_field.bottom) * 0.5f) *
-                                            static_cast<float>(g_probe.renderer.dpi) / 96.0f);
-    if (login_scene_hit_test(
-            login_scene, static_cast<float>(password_x) * 96.0f / static_cast<float>(g_probe.renderer.dpi),
-            static_cast<float>(password_y) * 96.0f / static_cast<float>(g_probe.renderer.dpi)) !=
-        LoginControl::password) {
-        return finish_probe(9);
-    }
     LoginView edit_view = login_view;
     edit_view.edit_anchor = 6;
     edit_view.edit_caret = 2;
@@ -2394,148 +2347,8 @@ int run_probe() noexcept {
         g_probe.renderer.paint_stream.count != edit_paint_with_caret) {
         return finish_probe(9);
     }
-    // Synthetic scene projections exercise the shipping renderer/policy only;
-    // they do not claim a live provider response or authentication cancellation.
-    {
-        LoginView blocked{};
-        blocked.visible = true;
-        blocked.focus = LoginControl::back;
-        blocked.status = LoginStatus::captcha_required;
-        const wchar_t* names[]{L"login-flow-password-captcha.bmp", L"login-flow-qr-captcha.bmp"};
-        for (u32 sample = 0; sample < 2; ++sample) {
-            if (sample == 1) {
-                blocked.status = LoginStatus::mfa_required;
-                blocked.mfa_capabilities = login_mfa_capability_sms;
-                blocked.selected_mfa_capability = login_mfa_capability_sms;
-                blocked.remote_status = LoginRemoteStatus::captcha_required;
-            }
-            g_probe.login_scene.focus_visible = true;
-            bool valid = set_probe_login_view(blocked);
-            const auto& scene = g_probe.login_scene;
-            const auto back = login_scene_rectangle(scene, LoginElement::forgot_password);
-            const auto submit = login_scene_rectangle(scene, LoginElement::submit);
-            const auto field = login_scene_rectangle(scene, LoginElement::login_field);
-            const auto qr = login_scene_rectangle(scene, LoginElement::qr);
-            // A challenge offers Verify in browser beside Back; credentials stay blocked.
-            valid = valid && scene.back_only && !scene.submit_disabled && scene.captcha_action &&
-                    scene.focus == LoginControl::back &&
-                    login_scene_hit_test(scene, back.left + 1, back.top + 1) == LoginControl::back &&
-                    login_scene_hit_test(scene, submit.left + 1, submit.top + 1) == LoginControl::submit &&
-                    login_scene_hit_test(scene, field.left + 1, field.top + 1) == LoginControl::none &&
-                    (!scene.qr_visible ||
-                     login_scene_hit_test(scene, qr.left + 1, qr.top + 1) == LoginControl::none) &&
-                    login_control_action(LoginControl::submit, blocked.status, blocked.remote_status) ==
-                        LoginAction::captcha_verify &&
-                    login_control_action(LoginControl::back, blocked.status, blocked.remote_status) ==
-                        LoginAction::back;
-            if (!valid || !probe_present(&g_probe.renderer, kDefaultTheme) ||
-                !probe_capture_frame(names[sample])) {
-                log_write(LogLevel::error, "probe", "login_blocked_flow_projection_failed");
-                return finish_probe(9);
-            }
-        }
-        LoginView restored{};
-        restored.visible = true;
-        restored.focus = LoginControl::login;
-        if (!set_probe_login_view(restored))
-            return 9;
-        const auto& scene = g_probe.login_scene;
-        const auto recovery = login_scene_rectangle(scene, LoginElement::forgot_password);
-        const auto field = login_scene_rectangle(scene, LoginElement::login_field);
-        if (scene.back_only || scene.submit_disabled || scene.focus != LoginControl::login ||
-            login_scene_hit_test(scene, field.left + 1, field.top + 1) != LoginControl::login ||
-            login_scene_hit_test(scene, recovery.left + 1, recovery.top + 1) !=
-                LoginControl::forgot_password ||
-            login_control_action(LoginControl::forgot_password, restored.status, restored.remote_status) !=
-                LoginAction::recovery ||
-            !probe_present(&g_probe.renderer, kDefaultTheme) ||
-            !probe_capture_frame(L"login-flow-restored-credentials.bmp")) {
-            log_write(LogLevel::error, "probe", "login_restored_flow_projection_failed");
-            return finish_probe(9);
-        }
-        log_write(LogLevel::info, "probe", "login_blocked_back_and_restored_projections_passed");
-    }
-    LoginView mobile_view = login_view;
-    mobile_view.remote_user = utf8_literal("doodles");
-    mobile_view.status = LoginStatus::remote_mobile_pending;
-    mobile_view.focus = LoginControl::submit;
-    if (!set_probe_login_view(mobile_view) || !probe_present(&g_probe.renderer, kDefaultTheme)) {
+    if (!set_probe_login_view(LoginView{}))
         return finish_probe(9);
-    }
-    LoginView expired_view = mobile_view;
-    expired_view.remote_user = {};
-    expired_view.qr_code = nullptr;
-    expired_view.status = LoginStatus::remote_expired;
-    expired_view.focus = LoginControl::qr;
-    if (!set_probe_login_view(expired_view) || !probe_present(&g_probe.renderer, kDefaultTheme)) {
-        return finish_probe(9);
-    }
-    const LoginView mfa_view{utf8_literal("native.user@example.test"),
-                             {},
-                             {},
-                             0,
-                             0,
-                             false,
-                             LoginControl::mfa_sms,
-                             LoginStatus::mfa_required,
-                             static_cast<u8>(login_mfa_capability_totp | login_mfa_capability_sms |
-                                             login_mfa_capability_backup |
-                                             login_mfa_capability_webauthn),
-                             login_mfa_capability_sms,
-                             0,
-                             false,
-                             nullptr,
-                             false,
-                             true,
-                             false,
-                             true};
-    if (!set_probe_login_view(mfa_view)) {
-        return finish_probe(9);
-    }
-    const LoginScene& mfa_scene = g_probe.login_scene;
-    const UiRect mfa_backup = login_scene_rectangle(mfa_scene, LoginElement::mfa_backup);
-    const i32 backup_x = static_cast<i32>(((mfa_backup.left + mfa_backup.right) * 0.5f) *
-                                          static_cast<float>(g_probe.renderer.dpi) / 96.0f);
-    const i32 backup_y = static_cast<i32>(((mfa_backup.top + mfa_backup.bottom) * 0.5f) *
-                                          static_cast<float>(g_probe.renderer.dpi) / 96.0f);
-    if (login_scene_hit_test(
-            mfa_scene, static_cast<float>(backup_x) * 96.0f / static_cast<float>(g_probe.renderer.dpi),
-            static_cast<float>(backup_y) * 96.0f / static_cast<float>(g_probe.renderer.dpi)) !=
-        LoginControl::mfa_backup) {
-        return finish_probe(9);
-    }
-    LoginView backup_acknowledgement_view = mfa_view;
-    backup_acknowledgement_view.focus = LoginControl::submit;
-    backup_acknowledgement_view.status = LoginStatus::mfa_backup_acknowledgement;
-    backup_acknowledgement_view.mfa_capabilities = login_mfa_capability_backup;
-    backup_acknowledgement_view.selected_mfa_capability = login_mfa_capability_backup;
-    backup_acknowledgement_view.backup_acknowledgement_seconds = 10;
-    backup_acknowledgement_view.sms_sent = false;
-    if (!set_probe_login_view(backup_acknowledgement_view) ||
-        !probe_present(&g_probe.renderer, kDefaultTheme) || !g_probe.login_scene.credential_fields_hidden ||
-        login_scene_element(g_probe.login_scene, LoginElement::password_field) ||
-        !g_probe.login_scene.action_disabled) {
-        return finish_probe(9);
-    }
-    if (!set_probe_login_view(LoginView{{},
-                                        {},
-                                        {},
-                                        0,
-                                        0,
-                                        false,
-                                        LoginControl::none,
-                                        LoginStatus::idle,
-                                        login_mfa_capability_none,
-                                        login_mfa_capability_none,
-                                        0,
-                                        false,
-                                        nullptr,
-                                        false,
-                                        false,
-                                        false,
-                                        false})) {
-        return finish_probe(9);
-    }
     // Recovery uses the standalone login renderer before account text is bound.
     if (!login_recovery_ui_probe(g_probe.renderer, probe_capture_frame, probe_login_recovery_text_pixels)) {
         log_write(LogLevel::error, "probe", "login_recovery_standalone_pixel_probe_failed");

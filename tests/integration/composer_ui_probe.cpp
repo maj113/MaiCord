@@ -1385,6 +1385,7 @@ bool chat_size_churn() noexcept {
             if (!require(built && r.content_text->quad_count >= baseline / 3 && r.content_text->rejected == rejected &&
                              r.content_text->last_error == RendererTextBuildError::none &&
                              r.composer_layout.active && r.composer_layout.em_size == chat_em &&
+                             renderer_text_system(&r, ui_text_face_chat(UiTextFace::normal)).em_size == chat_em &&
                              r.glyph_text.system.em_size == original.body_size,
                          361, "chat_churn_rebuild"))
                 return false;
