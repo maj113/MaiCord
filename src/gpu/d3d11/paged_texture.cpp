@@ -48,6 +48,17 @@ HRESULT map_bands(ID3D11DeviceContext2* context, GpuPagedTexture* paged, u32 ban
                                        0);
 }
 
+// The event a shrink waits for, made on the first unmap: most textures never return memory, and making one took
+// 0.4 ms of the startup worker that makes the glyph atlas, ahead of the first frame.
+HRESULT create_event(ID3D11DeviceContext* context, ID3D11Query** query) noexcept {
+    ID3D11Device* device;
+    context->GetDevice(&device);
+    const D3D11_QUERY_DESC description{D3D11_QUERY_EVENT, 0};
+    const HRESULT result = device->CreateQuery(&description, query);
+    device->Release();
+    return result;
+}
+
 } // namespace
 
 // Creation, commits and release run per atlas page: compiled for size.
@@ -61,9 +72,8 @@ GpuStatus gpu_paged_texture_create(GpuDevice* device, const GpuPagedTextureDesc&
     // before it is used, and whole tiles at that ("Tile access limitations with duplicate mappings"), which the
     // partial clears of atlas entries cannot do. Atlases are written by compute and cleared through their UAV.
     if (!device || desc.width == 0 || desc.pages == 0 || desc.pages > kGpuPagedTextureMaximumPages ||
-        desc.page_rows == 0 || (desc.pages > 1 && desc.page_rows % band_rows != 0) ||
-        (height + band_rows - 1u) / band_rows > 128 || height > 16384 || (texel != 1 && texel != 4) ||
-        (desc.bind & gpu_bind_rtv)) {
+        desc.page_rows == 0 || (desc.pages > 1 && desc.page_rows % band_rows != 0) || height > 16384 ||
+        (texel != 1 && texel != 4) || (desc.bind & gpu_bind_rtv)) {
         return E_INVALIDARG;
     }
     auto* paged = static_cast<GpuPagedTexture*>(heap_allocate(sizeof(GpuPagedTexture), true));
@@ -91,10 +101,6 @@ GpuStatus gpu_paged_texture_create(GpuDevice* device, const GpuPagedTextureDesc&
     }
     if (SUCCEEDED(result) && (desc.bind & gpu_bind_uav)) {
         result = device->CreateUnorderedAccessView(paged->texture, nullptr, &paged->uav);
-    }
-    if (SUCCEEDED(result)) {
-        const D3D11_QUERY_DESC query{D3D11_QUERY_EVENT, 0};
-        result = device->CreateQuery(&query, &paged->unmapped);
     }
     if (FAILED(result)) {
         gpu_paged_texture_release(&paged);
@@ -193,7 +199,8 @@ GpuStatus gpu_paged_texture_commit(GpuContext* context, GpuPagedTexture* paged, 
                 paged->pool_bands = 0;
             } else if (paged->shrinking) {
                 paged->unmapped_again = true;
-            } else {
+            } else if (paged->unmapped || SUCCEEDED(create_event(context, &paged->unmapped))) {
+                // Without the event the pool keeps its size until a later unmap.
                 context->End(paged->unmapped);
                 paged->shrinking = true;
             }

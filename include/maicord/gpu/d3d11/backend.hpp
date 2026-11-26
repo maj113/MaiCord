@@ -90,8 +90,8 @@ inline constexpr bool kGpuPagedBindings = false;
 // A tiled texture (D3D11_RESOURCE_MISC_TILED) with its views and the tile pool backing it: each tile band of the
 // texture maps one band of pool tiles (band_slot holds that band + 1, 0 for none) or nothing. The pool grows by
 // ResizeTilePool, goes when nothing is backed, and otherwise shrinks to its last band in use once the GPU has passed
-// the event `unmapped`, ended after an unmap (`shrinking` while it is pending, `unmapped_again` when another unmap
-// came since); a band takes the lowest free one.
+// the event `unmapped` (made on the first unmap), ended after an unmap (`shrinking` while it is pending,
+// `unmapped_again` when another unmap came since); a band takes the lowest free one.
 struct GpuPagedTexture {
     GpuTexture* texture;
     GpuSrv* view;
