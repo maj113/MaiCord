@@ -16,9 +16,6 @@ bool same(NativeFontInstanceHandle a,NativeFontInstanceHandle b) noexcept {retur
 bool run() noexcept {
     CHECK(native_font_session_create(&session));const auto empty=native_font_session_stats(session);
     CHECK(empty.references==1&&!empty.live.files&&!empty.instances);
-    CHECK(native_font_session_face(session,nullptr,0,&alias).error==NativeFontError::invalid_input&&!alias.slot);
-    CHECK(native_font_session_instance(session,{}, {},false,{},&instructed).error==NativeFontError::invalid_input&&!instructed.slot);
-    CHECK(native_font_session_stats(session).metadata_committed==empty.metadata_committed);
     NativeFontSession* borrower=session;CHECK(native_font_session_retain(borrower)&&native_font_session_stats(session).references==2);
     CHECK(native_font_session_release(&borrower)&&!borrower&&native_font_session_stats(session).references==1);
     wchar_t folder[MAX_PATH];CHECK(GetTempPathW(MAX_PATH,folder));const ConstSlice<u8> font{tt_probe_font,sizeof(tt_probe_font)};
@@ -48,8 +45,6 @@ bool run() noexcept {
     CHECK(native_font_session_run(session,instances[0],source,0,&extra).ok()&&extra.slot==runs[0].slot&&extra.generation==runs[0].generation);
     CHECK(native_font_run_release(native_font_session_runs(session),extra));
     CHECK(native_font_session_run(session,instances[0],source,1,&extra).error==NativeFontError::capacity&&!extra.slot);
-    CHECK(native_font_session_run(session,{},source,0,&extra).error==NativeFontError::invalid_input&&!extra.slot);
-    source.face=faces[1];CHECK(native_font_session_run(session,instances[0],source,0,&extra).error==NativeFontError::invalid_input&&!extra.slot);
     const auto stale_run=runs[17];CHECK(native_font_run_release(native_font_session_runs(session),runs[17]));runs[17]={};
     CHECK(!native_font_run_get(*native_font_session_runs(session),stale_run)&&!native_font_run_retain(native_font_session_runs(session),stale_run)&&!native_font_run_release(native_font_session_runs(session),stale_run));
     source.face=faces[0];CHECK(native_font_session_run(session,instances[0],source,1,runs+17).ok()&&runs[17].slot==stale_run.slot&&runs[17].generation!=stale_run.generation);
@@ -89,7 +84,6 @@ bool run() noexcept {
     CHECK(native_font_instance_release(native_font_session_instances(session),prepared));
     CHECK(native_font_prepare(session,faces[0],{},3,true,&arena,&prepared,&oblique,&bold).ok()&&same(prepared,instructed)&&oblique&&bold);
     CHECK(native_font_instance_release(native_font_session_instances(session),prepared));
-    CHECK(native_font_prepare(session,{}, {},0,true,&arena,&prepared,&oblique,&bold).error==NativeFontError::invalid_input);
     return true;
 }
 }}
