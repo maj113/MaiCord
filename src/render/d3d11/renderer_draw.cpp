@@ -611,7 +611,13 @@ bool draw_paint_batches(D3D11Renderer* renderer, DrawSubmissionState* submission
                            dots.gpu_first};
     // The background effect draws over each canvas right after its base fill,
     // before the quads (and later text and media) that follow it.
-    const bool effects = renderer->background_fx.source != BackgroundFxSource::none || renderer->effect.active;
+    const bool package = renderer->effect.active;
+    const bool effects = renderer->background_fx.source != BackgroundFxSource::none || package;
+    // A canvas quad with a radius is a live tile (a store preview): only a package effect fills it.
+    const auto effect_canvas = [&](u32 quad) noexcept {
+        const PaintQuad& canvas = renderer->paint_stream.quads[quad];
+        return ui_background_canvas_quad(canvas) && (!(canvas.radius > 0) || package);
+    };
     DrawRun run{};
     for (u32 index = first_batch; index < end_batch; ++index) {
         const PaintBatch& batch = renderer->paint_stream.batches[index];
@@ -634,19 +640,19 @@ bool draw_paint_batches(D3D11Renderer* renderer, DrawSubmissionState* submission
                            &scissor, &pixels)) {
             continue;
         }
-        // Quads wholly inside their clip need no scissor (the background effect
-        // pass draws under the batch's own, so effects keep it).
-        if (!effects)
-            widen_scissor(*renderer, damage, renderer->paint_stream.quads + batch.first_quad, sizeof(PaintQuad),
-                          batch.quad_count, pixels, pixel_scale, kDrawQuadNoSign, &scissor);
         u32 first = batch.first_quad;
         const u32 end = batch.first_quad + batch.quad_count;
-        const bool package = renderer->effect.active;
-        for (u32 quad = first; effects && quad < end; ++quad) {
-            const PaintQuad& canvas = renderer->paint_stream.quads[quad];
-            // A canvas quad with a radius is a live tile (a store preview): only a package effect fills it.
-            if (!ui_background_canvas_quad(canvas) || (canvas.radius > 0 && !package))
+        u32 quad = effects ? first : end;
+        while (quad < end && !effect_canvas(quad))
+            ++quad;
+        // Quads wholly inside their clip need no scissor; the background effect draws under its batch's own.
+        if (quad == end)
+            widen_scissor(*renderer, damage, renderer->paint_stream.quads + batch.first_quad, sizeof(PaintQuad),
+                          batch.quad_count, pixels, pixel_scale, kDrawQuadNoSign, &scissor);
+        for (; quad < end; ++quad) {
+            if (!effect_canvas(quad))
                 continue;
+            const PaintQuad& canvas = renderer->paint_stream.quads[quad];
             append_run(target, &run, scissor, first, quad + 1);
             draw_run(target, run);
             reset_value(&run);
