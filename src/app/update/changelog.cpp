@@ -168,7 +168,7 @@ u32 update_changelog_date_text(u64 unix_seconds, bool year, Slice<char> output) 
         text[used++] = ' ';
         used += decimal_write(text + used, civil_year);
     }
-    if (!output.data || used > output.count) return 0;
+    if (used > output.count) return 0;
     copy_bytes(output.data, text, used);
     return used;
 }

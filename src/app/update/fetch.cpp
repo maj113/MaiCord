@@ -61,7 +61,6 @@ u32 update_version_text(u64 version, const Slice<char>& output) noexcept {
 }
 
 u32 update_build_version_text(u64 version, Utf8View commit, Slice<char> output) noexcept {
-    if (commit.bytes > 12) return 0;
     TextWriter w = version_writer(version, output, utf8_literal("-dev."));
     if (commit.bytes) { w.add("+", 1); w.add(commit); }
     return w.ok ? w.used : 0;
@@ -84,7 +83,7 @@ bool update_repository_valid(Utf8View repository) noexcept {
 }
 
 bool update_public_key_from_hex(Utf8View hex, Slice<u8> output) noexcept {
-    if (!hex.data || hex.bytes != 130 || !output.data || output.count < 65) return false;
+    if (hex.bytes != 130) return false;
     u8 key[65];
     for (u32 i = 0; i < 65; ++i) {
         i32 v[2];
