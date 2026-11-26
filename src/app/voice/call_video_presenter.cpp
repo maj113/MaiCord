@@ -117,22 +117,6 @@ const CallVideoStream* call_video_presenter_find(const CallVideoPresenter& prese
     return nullptr;
 }
 
-u32 call_video_unlisted_users(const VoiceStateStore& states, u64 channel_id, ConstSlice<CallVideoTarget> cameras,
-                              Slice<u64> output) noexcept {
-    if (!channel_id || voice_state_store_channel(states, channel_id).count)
-        return 0;
-    u32 count = 0;
-    for (u32 i = 0; i < cameras.count && count < output.count; ++i) {
-        const u64 user = cameras[i].user_id;
-        bool listed = !user;
-        for (u32 j = 0; j < count && !listed; ++j)
-            listed = output[j] == user;
-        if (!listed)
-            output[count++] = user;
-    }
-    return count;
-}
-
 bool call_video_roster_changed(ConstSlice<CallVideoTarget> before, ConstSlice<CallVideoTarget> after) noexcept {
     if (before.count != after.count)
         return true;

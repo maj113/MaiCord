@@ -253,23 +253,6 @@ inline u32 project_participants(u64 channel_id) noexcept {
         if (!stage || application_stage_speaker(state->flags))
             add_participant(&count, state->user_id, state->flags, state->user_id == self);
     }
-    // A camera announced on the call gets a tile without a voice state only
-    // while the channel's are unknown: a user who left stays announced until
-    // the voice server's op 13 (call_video_unlisted_users).
-    if (joined && view.snapshot_valid) {
-        CallVideoTarget cameras[kGatewayVoiceVideoUsers];
-        u64 unlisted[kGatewayVoiceVideoUsers];
-        const u32 unknown = call_video_unlisted_users(ui.voice_states, channel_id,
-                                                      {cameras, camera_targets(view.snapshot, cameras)},
-                                                      {unlisted, kGatewayVoiceVideoUsers});
-        for (u32 i = 0; i < unknown; ++i) {
-            bool present = false;
-            for (u32 j = 0; j < count && !present; ++j)
-                present = view.participants[j].user_id == unlisted[i];
-            if (!present)
-                add_participant(&count, unlisted[i], 0, false);
-        }
-    }
     if (!self_seen && self && !stage) {
         // DM calls and joins in flight: the local user leads the grid.
         const auto& preferences = application_voice_preferences();

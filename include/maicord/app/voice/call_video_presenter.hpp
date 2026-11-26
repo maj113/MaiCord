@@ -1,6 +1,5 @@
 #pragma once
 #include "maicord/app/voice/video_stream_decoders.hpp"
-#include "maicord/model/voice/state_store.hpp"
 
 namespace maicord {
 // Call view video bookkeeping, independent of the window and renderer:
@@ -88,13 +87,6 @@ constexpr u64 call_video_poll_signaled(u64 next_ms, u64 now_ms) noexcept {
 // integer GPU reduction whose result still covers the tile, capped at
 // kCallVideoMaximumExtent. Zero keeps the native picture.
 u32 call_video_reduction_extent(u32 width, u32 height, u32 tile_pixels) noexcept;
-// Cameras the voice server announced (op 12) whose users get a call tile
-// without a voice state in the channel. Only while the channel's voice states
-// are unknown (none yet): once known they are authoritative, and a user who
-// left or moved (VOICE_STATE_UPDATE) stays announced until op 13, which can
-// arrive late or never. Returns the count written to output.
-u32 call_video_unlisted_users(const VoiceStateStore& states, u64 channel_id, ConstSlice<CallVideoTarget> cameras,
-                              Slice<u64> output) noexcept;
 // The announced cameras (users and SSRCs, in order) differ: tiles reproject.
 bool call_video_roster_changed(ConstSlice<CallVideoTarget> before, ConstSlice<CallVideoTarget> after) noexcept;
 } // namespace maicord
