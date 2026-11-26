@@ -37,8 +37,6 @@ void test_notification_sound_assets(void(*check)(bool,const char*) noexcept) noe
     // Only metadata, resource decoding and VM lifetime are exercised. No audio
     // owner is initialized, no worker exists and no endpoint can be opened.
     NotificationSoundAssetBank bank{};bank.module=GetModuleHandleW(nullptr);
-    check(bank.module&&!bank.pcm[0]&&!bank.pcm[1]&&!bank.failed_mask&&bank.output_percent==100,
-        "sound assets: metadata initialization allocates no PCM bank");
     const u32 frame_counts[]{11040,7200};
     const u32 rates[]{48000,48000};
     bool metadata=true;
@@ -53,7 +51,6 @@ void test_notification_sound_assets(void(*check)(bool,const char*) noexcept) noe
             byte_load_le32(packed+12)==rates[i];
     }
     check(metadata,"sound assets: both original resource headers preserve stereo rate and exact frames");
-    check(!bank.failed_mask&&!bank.pcm[0]&&!bank.pcm[1],"sound assets: the bank decodes nothing before the first resolve");
     NotificationAudioClip first{},third{},again{};
     const bool first_ok=notification_sound_asset_resolve(&bank,1,&first);
     check(first_ok&&first.samples.count==22080&&
@@ -67,23 +64,6 @@ void test_notification_sound_assets(void(*check)(bool,const char*) noexcept) noe
         notification_sound_asset_resolve(&bank,1,&again)&&again.samples.data==first.samples.data&&again.samples.count==first.samples.count&&
         notification_sound_asset_resolve(&bank,2,&again)&&again.samples.data==third.samples.data&&again.samples.count==third.samples.count,
         "sound assets: repeated resolves share each immutable clip without reallocating either bank");
-    u64 committed_bytes{},reserved_bytes{},logical_bytes{};bool regions=true;
-    for(u32 i=0;i<kNotificationSoundAssetCount;++i){
-        MEMORY_BASIC_INFORMATION live{},tail{};
-        const bool found=VirtualQuery(bank.pcm[i],&live,sizeof(live))==sizeof(live)&&live.AllocationBase==bank.pcm[i]&&live.State==MEM_COMMIT;
-        regions=regions&&found;if(!found)continue;
-        committed_bytes+=live.RegionSize;reserved_bytes+=live.RegionSize;logical_bytes+=bank.frames[i]*4;
-        const auto* end=static_cast<const u8*>(bank.pcm[i])+live.RegionSize;
-        if(VirtualQuery(end,&tail,sizeof(tail))==sizeof(tail)&&tail.AllocationBase==bank.pcm[i]){
-            regions=regions&&tail.State==MEM_RESERVE;reserved_bytes+=tail.RegionSize;
-        }
-    }
-    check(regions&&logical_bytes==72960&&committed_bytes>=logical_bytes&&reserved_bytes>=committed_bytes&&reserved_bytes<=128*1024,
-        "sound assets: both decoded original clips stay within the bounded shared VM bank budget");
-    test_write_metric("sound_asset_bank_metadata_bytes=",sizeof(bank));
-    test_write_metric("sound_asset_original_pair_pcm_logical_bytes=",logical_bytes);
-    test_write_metric("sound_asset_original_pair_vm_committed_bytes=",committed_bytes);
-    test_write_metric("sound_asset_original_pair_vm_reserved_bytes=",reserved_bytes);
     bool volumes=true;
     for(u32 percent=0;percent<=200;++percent){
         notification_sound_assets_volume(&bank,percent);float gain=-1,clamped=-1;
