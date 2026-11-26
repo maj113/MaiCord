@@ -339,7 +339,10 @@ bool viewer_receive(void*, ConstSlice<u8> packet, const VoiceReceivedPacket& rec
             &g->viewer, received, {packet.data + layout.payload_offset, layout.payload_bytes},
             {g->audio_scratch, sizeof(g->audio_scratch)}, {g->audio_plain, sizeof(g->audio_plain)},
             clock_monotonic_milliseconds());
-        (opened.ok() && !opened.passthrough ? g->received.audio_frames : g->received.audio_failures) += 1;
+        // A sealed frame ends with the 0xFAFA marker; one that opens without it passed through.
+        const u8* end = packet.data + layout.payload_offset + layout.payload_bytes;
+        const bool sealed = layout.payload_bytes >= 2 && end[-1] == 0xfa && end[-2] == 0xfa;
+        (opened.ok() && sealed ? g->received.audio_frames : g->received.audio_failures) += 1;
     }
     return true;
 }

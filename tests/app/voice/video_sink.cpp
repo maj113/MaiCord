@@ -480,7 +480,7 @@ void dave_frames(Check check) noexcept {
     check(dave_session_initialize(&connection.dave_session, 1, kSelf, 0) == MlsStatus::ok,
           "Video DAVE fixture: protocol version 0 session");
     result = voice_connection_dave_decrypt_frame(&connection, kUser, kVideo, frame, {scratch, 64}, {output, 64}, 1);
-    check(result.ok() && result.passthrough && result.bytes == sizeof(kAnnexB) &&
+    check(result.ok() && result.bytes == sizeof(kAnnexB) &&
               bytes_equal(output, kAnnexB, sizeof(kAnnexB)),
           "Video DAVE: unencrypted frames pass through only while the negotiated version is zero");
     check(voice_connection_dave_decrypt_frame(&connection, kUser, kAudio, frame, {scratch, 64}, {output, 64}, 1)

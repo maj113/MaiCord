@@ -27,7 +27,6 @@ enum class UpdatePreparationPhase : u8 {
 struct UpdatePreparationResult {
     UpdatePreparationError error;
     UpdatePreparationPhase phase;
-    bool acceptance_admitted;
     UpdateAcceptanceResult acceptance;
     UpdateArtifactResult artifact;
     constexpr bool ok() const noexcept { return error == UpdatePreparationError::none; }
@@ -42,9 +41,9 @@ struct UpdatePreparationResult {
 // key/workspace, policy and scratch are disjoint, including every path
 // against them. Paths, first-use provisioning and key/freshness policy are
 // trusted caller configuration. Offers supply no trust key or origin.
-// If acceptance_admitted=true, the durable record and policy keep their
-// advancement even if artifact verification fails. Retrying the same signed
-// document is permitted after releasing the context.
+// A failed artifact verification (error artifact) keeps the advancement of the
+// durable record and policy. Retrying the same signed document is permitted
+// after releasing the context.
 // No auto-close: the caller keeps the recoverable context.
 UpdatePreparationResult update_prepare_artifact(UpdatePreparationContext* context,
     const UpdatePreparationRequest& request, const P256Key& trusted_key,

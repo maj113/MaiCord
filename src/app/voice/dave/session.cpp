@@ -730,7 +730,6 @@ DaveMediaResult dave_session_decrypt(DaveSession* session, u64 user_id, const Co
     if (silence || (!marked && now_ms < session->passthrough_until_ms)) {
         copy_bytes(output.data, frame.data, frame.count);
         result.bytes = frame.count;
-        result.passthrough = true;
         return result;
     }
     auto* receiver = find_receiver(*session, user_id);

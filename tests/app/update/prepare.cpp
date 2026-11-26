@@ -108,7 +108,7 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
     signature[3] ^= 1;
     check(run() && prepared.error == UpdatePreparationError::acceptance &&
         prepared.phase == UpdatePreparationPhase::acceptance_commit &&
-        prepared.acceptance.manifest_error == UpdateManifestError::signature && !prepared.acceptance_admitted &&
+        prepared.acceptance.manifest_error == UpdateManifestError::signature &&
         context.acceptance.lock && !context.artifact.file && bytes_equal(&policy, &before_policy, sizeof(policy)) &&
         !exists(record_path),
         "prepare: bad publisher signature retains only caller-owned lock and admits no record or artifact");
@@ -134,7 +134,7 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
     check(update_preparation_release(&context).ok() && !context.acceptance.lock,
         "prepare: explicit owner retry closes the still-owned lock and clears context");
 
-    check(sign(six) && run() && prepared.ok() && prepared.acceptance_admitted &&
+    check(sign(six) && run() && prepared.ok() &&
         context.acceptance.lock && context.artifact.file && context.artifact.version == 6 && context.artifact.bytes == 3 &&
         bytes_equal(context.artifact.sha256, kPreparedAbcDigest, 32) && read_abc(context.artifact.file),
         "prepare: durable current disk admission leads to the retained abc artifact and its expected digest");
@@ -162,14 +162,14 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
 
     request.allow_first_use = false;
     policy = {4, 0, 100, 65536, 1000, UpdateChannel::stable};
-    check(sign(six) && run() && prepared.ok() && prepared.acceptance_admitted && policy.highest_accepted_version == 6 &&
+    check(sign(six) && run() && prepared.ok() && policy.highest_accepted_version == 6 &&
         read_abc(context.artifact.file) && update_preparation_release(&context).ok(),
         "prepare: a restarted same-offer retry reuses the durable admission of the exact accepted signed bytes");
 
     request.document = seven;
     check(write_fixture(artifact_path, wrong_bytes, 3) && sign(seven) && run() &&
         prepared.error == UpdatePreparationError::artifact && prepared.phase == UpdatePreparationPhase::artifact_verify &&
-        prepared.artifact.error == UpdateArtifactError::digest && prepared.acceptance_admitted &&
+        prepared.artifact.error == UpdateArtifactError::digest &&
         policy.highest_accepted_version == 7 && policy.has_accepted_manifest_digest && !context.artifact.file &&
         context.acceptance.lock,
         "prepare: wrong artifact bytes fail admission while keeping successfully committed rollback advancement");
@@ -183,24 +183,24 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
     copy_bytes(changed, seven.data, seven.bytes); changed[seven.bytes] = ' ';
     request.document = {changed, seven.bytes + 1};
     check(sign(request.document) && run() && prepared.error == UpdatePreparationError::acceptance &&
-        prepared.acceptance.manifest_error == UpdateManifestError::rollback && !prepared.acceptance_admitted &&
+        prepared.acceptance.manifest_error == UpdateManifestError::rollback &&
         bytes_equal(&policy, &admitted_policy, sizeof(policy)) && !context.artifact.file &&
         update_preparation_release(&context).ok(),
         "prepare: changed same-version offer remains rejected after an earlier artifact failure");
     request.document = six;
     check(sign(six) && run() && prepared.error == UpdatePreparationError::acceptance &&
-        prepared.acceptance.manifest_error == UpdateManifestError::rollback && !prepared.acceptance_admitted &&
+        prepared.acceptance.manifest_error == UpdateManifestError::rollback &&
         bytes_equal(&policy, &admitted_policy, sizeof(policy)) && update_preparation_release(&context).ok(),
         "prepare: lower signed offer remains rejected after committed acceptance and failed artifact verification");
     request.document = seven;
     check(write_fixture(artifact_path, abc, 3) && sign(seven) && run() && prepared.ok() &&
-        prepared.acceptance_admitted && context.artifact.version == 7 && read_abc(context.artifact.file) &&
+        context.artifact.version == 7 && read_abc(context.artifact.file) &&
         update_preparation_release(&context).ok(),
         "prepare: correcting downloaded bytes permits identical signed-offer retry without lowering acceptance");
 
     check(DeleteFileW(record_path) && sign(seven) && run() && prepared.error == UpdatePreparationError::acceptance &&
         prepared.phase == UpdatePreparationPhase::acceptance_begin && prepared.acceptance.error == UpdateAcceptanceError::missing &&
-        !prepared.acceptance_admitted && !context.acceptance.lock && !context.artifact.file &&
+        !context.acceptance.lock && !context.artifact.file &&
         bytes_equal(&policy, &admitted_policy, sizeof(policy)),
         "prepare: a missing record without first-use provisioning fails closed before artifact open, preserving prior authority");
     u8 record[kUpdateAcceptanceRecordBytes]{};
@@ -208,7 +208,7 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
         "prepare: test restores only its previously captured owned acceptance fixture");
     request.document = preview;
     policy = {4, 0, 100, 65536, 1000, UpdateChannel::preview};
-    check(sign(preview) && run() && prepared.ok() && prepared.acceptance_admitted && context.artifact.version == 9 &&
+    check(sign(preview) && run() && prepared.ok() && context.artifact.version == 9 &&
         update_acceptance_load(storage, &stored).ok() && stored.channels[0].highest_version == 7 && stored.channels[1].highest_version == 9 &&
         update_preparation_release(&context).ok(),
         "prepare: real signed preview preparation retains stable acceptance independently in one record");

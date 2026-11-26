@@ -20,8 +20,6 @@ LocalVideoPosterStep local_video_poster_read(ProgressiveSource* source, Progress
         if (!reader->read(reader->context, first, {reader->scratch, bytes}))
             return LocalVideoPosterStep::read_failed;
         reader->budget -= bytes;
-        reader->bytes_read += bytes;
-        ++reader->reads;
         if (!progressive_source_write(source, first, {reader->scratch, bytes}))
             return LocalVideoPosterStep::read_failed;
     }

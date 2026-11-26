@@ -47,7 +47,7 @@ struct VirtualMovie {
     u8 moov[1024];
     u32 head_bytes, moov_bytes, moov_offset;
     u64 file_bytes;
-    u32 reads;
+    u64 bytes_read;
     bool fail;
 };
 inline constexpr u32 kMoviePayload = 48u * 1024u * 1024u, kFirstSample = 4096;
@@ -124,7 +124,7 @@ void build_movie(VirtualMovie* m, const char* codec, bool fragmented) noexcept {
 }
 bool read_movie(void* context, u64 offset, Slice<u8> output) noexcept {
     auto& m = *static_cast<VirtualMovie*>(context);
-    ++m.reads;
+    m.bytes_read += output.count;
     if (m.fail || offset + output.count > m.file_bytes)
         return false;
     const u64 samples = m.head_bytes;
@@ -151,7 +151,7 @@ bool read_movie(void* context, u64 offset, Slice<u8> output) noexcept {
 LocalVideoPosterStep prepare_movie(VirtualMovie* movie, u64 budget, LocalVideoPosterReader* reader,
                                    ProgressiveSource* source) noexcept {
     static u8 scratch[kLocalVideoPosterScratchBytes];
-    *reader = {read_movie, movie, scratch, budget, 0, 0};
+    *reader = {read_movie, movie, scratch, budget};
     if (!progressive_source_initialize(source, static_cast<u32>(movie->file_bytes)))
         return LocalVideoPosterStep::read_failed;
     return local_video_poster_prepare(source, reader);
@@ -164,7 +164,7 @@ void test_video_posters(Check check) noexcept {
     build_movie(&movie, "avc1", false);
     auto step = prepare_movie(&movie, kLocalVideoPosterReadBudget, &reader, &source);
     const bool first_resident = progressive_source_available(source, movie.head_bytes, kFirstSample);
-    check(step == LocalVideoPosterStep::ready && first_resident && reader.bytes_read <= 2u * 1024u * 1024u &&
+    check(step == LocalVideoPosterStep::ready && first_resident && movie.bytes_read <= 2u * 1024u * 1024u &&
               movie.file_bytes > 48u * 1024u * 1024u &&
               source.resident_blocks * static_cast<u64>(kProgressiveBlockBytes) <= 2u * 1024u * 1024u,
           "MP4 poster reads the head, the trailing moov and the first H.264 sample, never the 48 MiB payload");
@@ -183,7 +183,7 @@ void test_video_posters(Check check) noexcept {
     progressive_source_release(&source);
     build_movie(&movie, "avc1", false);
     step = prepare_movie(&movie, 512u * 1024u, &reader, &source);
-    check(step == LocalVideoPosterStep::budget && reader.bytes_read <= 512u * 1024u,
+    check(step == LocalVideoPosterStep::budget && movie.bytes_read <= 512u * 1024u,
           "a poster never reads past its byte budget");
     progressive_source_release(&source);
     movie.fail = true;

@@ -42,7 +42,6 @@ bool application_frecency_settings_current() noexcept;
 // The last GET failed, and no answer came since.
 bool application_frecency_settings_failed() noexcept;
 u64 application_frecency_settings_revision() noexcept;
-u32 application_frecency_settings_version() noexcept;
 // The copy: an extracted message (user_settings_proto_group reads its groups); data is null when none is held.
 ConstSlice<u8> application_frecency_settings_message() noexcept;
 void application_frecency_settings_gateway(const GatewayClientEvent&, ConstSlice<u8> payload) noexcept;

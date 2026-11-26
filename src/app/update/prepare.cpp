@@ -36,7 +36,6 @@ UpdatePreparationResult update_prepare_artifact(UpdatePreparationContext* contex
         result.phase = UpdatePreparationPhase::acceptance_commit;
         return result;
     }
-    result.acceptance_admitted = true;
     result.artifact = update_artifact_verify(request.artifact_path, approved, &context->artifact);
     if (!result.artifact.ok()) {
         result.error = UpdatePreparationError::artifact;

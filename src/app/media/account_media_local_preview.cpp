@@ -351,7 +351,7 @@ AccountMediaRequestResult account_media_decode_local_video_preview(AccountMedia*
         return result(AccountMediaRequestState::failed, AccountMediaError::memory);
     }
     auto* source = &media->progressive->source;
-    LocalVideoPosterReader reader{read, context, scratch, kLocalVideoPosterReadBudget, 0, 0};
+    LocalVideoPosterReader reader{read, context, scratch, kLocalVideoPosterReadBudget};
     const auto finish = [&](AccountMediaRequestResult value) noexcept {
         pages_release(scratch);
         if (value.state != AccountMediaRequestState::ready)

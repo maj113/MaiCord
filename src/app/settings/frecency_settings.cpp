@@ -146,10 +146,6 @@ u64 application_frecency_settings_revision() noexcept {
     bind();
     return settings.revision;
 }
-u32 application_frecency_settings_version() noexcept {
-    bind();
-    return settings.data_version;
-}
 ConstSlice<u8> application_frecency_settings_message() noexcept {
     bind();
     return {settings.message, settings.bytes};

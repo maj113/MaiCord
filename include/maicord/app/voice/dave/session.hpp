@@ -123,7 +123,6 @@ struct DaveMediaResult {
     DaveSenderOpenResult sender;
     u32 bytes;
     DaveMediaError error;
-    bool passthrough;
     constexpr bool ok() const noexcept {
         return error == DaveMediaError::none;
     }

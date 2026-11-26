@@ -572,7 +572,7 @@ void session(Check check, KdfSha256Workspace& kdf) noexcept {
     opened = dave_session_decrypt(&alice.session, bob.user_id, {f->frame, 64}, 21001,
                                   {f->scratch, sizeof(f->scratch)}, {f->output, sizeof(f->output)});
     check(plain.ok() && plain.bytes == 64 && bytes_equal(f->frame, opus, 64) && opened.ok() &&
-              opened.passthrough,
+              opened.bytes == 64 && bytes_equal(f->output, opus, 64),
           "passthrough media is copied unchanged");
     check(dave_session_execute_transition(&bob.session, 77, 21002) == MlsStatus::state_conflict,
           "an unprepared transition cannot execute");
@@ -746,7 +746,7 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
                                             {opened, sizeof(opened)});
     const auto plain = dave_session_decrypt(&c->dave_session, 2222, {opus, 40}, 104, {work, sizeof(work)},
                                             {opened, sizeof(opened)});
-    check(frame.ok() && result.ok() && result.bytes == 40 && quiet.ok() && quiet.passthrough &&
+    check(frame.ok() && result.ok() && result.bytes == 40 && quiet.ok() && quiet.bytes == 3 &&
               !plain.ok() && plain.error == DaveMediaError::rejected,
           "the member's frames open; silence passes through; other unencrypted frames are refused");
     check(json(R"({"op":31,"seq":8,"d":{"transition_id":5}})") &&
@@ -1098,7 +1098,7 @@ void reference_interop(Check check, KdfSha256Workspace& kdf) noexcept {
         const u32 bytes = reference.seal(bot_base, nonce, {opus, sizeof(opus)}, sealed);
         const auto result = dave_session_decrypt(&c->dave_session, bot_id, {sealed, bytes}, 11, {work, sizeof(work)},
                                                  {opened, sizeof(opened)});
-        backward = backward && bytes && result.ok() && !result.passthrough && result.bytes == sizeof(opus) &&
+        backward = backward && bytes && result.ok() && result.bytes == sizeof(opus) &&
                    bytes_equal(opened, opus, sizeof(opus));
     }
     check(backward, "Reference interop: reference-format frames from the bot open on our side across generations");

@@ -405,7 +405,7 @@ void dave_cases(Check check) noexcept {
                                              {opened, 96});
     const auto after = dave_session_decrypt(&stage->dave_session, 5, {opus, sizeof(opus)},
                                             100 + kDaveEpochGraceMs, {work, 96}, {opened, 96});
-    check(during.ok() && during.passthrough && !after.ok(),
+    check(during.ok() && during.bytes == sizeof(opus) && !after.ok(),
           "stage DAVE: unencrypted frames pass only within the upgrade's transition expiry");
     voice->media.dave_protocol_version = 0;
     check(voice_connection_dave_description(voice) && !voice->dave_session.initialized &&
