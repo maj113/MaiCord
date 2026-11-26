@@ -331,12 +331,10 @@ GpuStatus gpu_blend_create(GpuDevice* device, const GpuBlendDesc& desc, GpuBlend
     return kGpuOk;
 }
 
-GpuStatus gpu_raster_create(GpuDevice* device, GpuRaster** raster) {
-    *raster = nullptr;
-    GpuRaster* result = device->rasters.allocate();
-    if (!result)
-        return kGpuOutOfMemory;
-    *raster = result;
+// The rasterizer state is fixed (gpu_set_raster): every handle is the one empty object.
+GpuStatus gpu_raster_create(GpuDevice*, GpuRaster** raster) {
+    static GpuRaster fixed;
+    *raster = &fixed;
     return kGpuOk;
 }
 
@@ -563,10 +561,7 @@ void gpu_release(GpuBlend*& handle) noexcept {
 }
 
 void gpu_release(GpuRaster*& handle) noexcept {
-    GpuRaster* raster = handle;
     handle = nullptr;
-    if (raster)
-        gles::device().rasters.release(raster);
 }
 
 void gpu_release(GpuInputLayout*& handle) noexcept {

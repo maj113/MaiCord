@@ -363,7 +363,6 @@ GpuStatus create_device_here() noexcept {
     d.rtvs.reset();
     d.samplers.reset();
     d.blends.reset();
-    d.rasters.reset();
     d.vertex_shaders.reset();
     d.pixel_shaders.reset();
     d.compute_shaders.reset();

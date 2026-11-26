@@ -233,7 +233,6 @@ struct GpuDevice {
     GlesSlab<GpuRtv, 128> rtvs;
     GlesSlab<GpuSampler, 32> samplers;
     GlesSlab<GpuBlend, 32> blends;
-    GlesSlab<GpuRaster, 4> rasters;
     GlesSlab<GpuVertexShader, 32> vertex_shaders;
     GlesSlab<GpuPixelShader, 32> pixel_shaders;
     GlesSlab<GpuComputeShader, 24> compute_shaders;
