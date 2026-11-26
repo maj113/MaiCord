@@ -121,8 +121,6 @@ void application_forum_preview_rejected(MediaAssetKey key) noexcept {
         changed();
 }
 bool application_forum_preview_request(u64 now, u64 unix_now) noexcept {
-    if (!now || !unix_now)
-        return true;
     if (owner)
         for (auto& entry : owner->entries) {
             if (!entry.occupied)
