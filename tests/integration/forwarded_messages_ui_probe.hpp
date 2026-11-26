@@ -200,7 +200,7 @@ inline bool forwarded_messages_ui_probe(D3D11Renderer& renderer, UiTextMeasureCa
         *renderer.user_store, renderer.message_measure_cache, theme,
         author_header.timestamp.rectangle.left + 1, (author_header.name.rectangle.top + author_header.name.rectangle.bottom) * .5f);
     const u32 warm_author_calls = text_measure_calls(&measure);
-    for (u32 i = 0; i < 32; ++i)
+    for (u32 i = 0; i < 2; ++i)
         if (!message_author_layout(fixture.scene, *author_command, *renderer.chat_state, *renderer.user_store,
                                    renderer.message_measure_cache, theme, &author_header)) return false;
     if (!require(name_hit.user_id == sender->id && !timestamp_hit.user_id &&

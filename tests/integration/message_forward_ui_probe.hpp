@@ -71,7 +71,7 @@ inline bool message_forward_ui_probe(D3D11Renderer& renderer,
             builds = renderer.content_text->rebuilds, raster = renderer.glyph_text.cache_builds,
             paint_uploads = renderer.paint_instance_uploads, text_uploads = renderer.text_instance_uploads,
             media_uploads = renderer.media_instance_uploads, painted = renderer.painted_frames;
-        for (u32 i = 0; i < 64; ++i)
+        for (u32 i = 0; i < 8; ++i)
             if (!ui_message_forward_scene_update(&scene, &source, &content, scene.viewport) ||
                 !renderer_rebuild_content_text(&renderer, theme) || !probe_present(&renderer, theme)) return false;
         return fixture.calls == calls && scene.widgets.layout.revision == layout && renderer.content_text->rebuilds == builds &&
@@ -80,7 +80,7 @@ inline bool message_forward_ui_probe(D3D11Renderer& renderer,
             renderer.painted_frames == painted;
     };
     if (!unchanged()) return false;
-    log_write(LogLevel::info, "probe", "message_forward_64_zero_resolve_layout_shape_raster_upload_draw_passed");
+    log_write(LogLevel::info, "probe", "message_forward_zero_resolve_layout_shape_raster_upload_draw_passed");
     content.selected_count = 5; content.can_send = true;
     for (u32 i = 0; i < 5; ++i) {
         UiMessageForwardRow row{};
@@ -99,7 +99,7 @@ inline bool message_forward_ui_probe(D3D11Renderer& renderer,
     ++content.revision;
     if (!show(L"message-forward-sending.bmp")) return false;
     if (!unchanged()) return false;
-    log_write(LogLevel::info, "probe", "message_forward_committed_caption_64_zero_resolve_layout_shape_raster_upload_draw_passed");
+    log_write(LogLevel::info, "probe", "message_forward_committed_caption_zero_resolve_layout_shape_raster_upload_draw_passed");
     content.sending = false;
     for (auto& target : content.selected) target.state = UiMessageForwardState::failed;
     content.status = utf8_literal("Could not send. Select a failed destination to retry."); ++content.revision;

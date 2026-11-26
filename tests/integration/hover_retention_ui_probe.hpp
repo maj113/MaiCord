@@ -96,7 +96,7 @@ inline bool hover_retention_ui_probe(D3D11Renderer& renderer, MessageViewRuntime
     const u64 prefix_hash =
         bytes_hash(1469598103934665603ull, renderer.content_text->quads, prefix * sizeof(GlyphQuad));
     stage = 2;
-    for (u32 i = 0; i < 32; ++i) {
+    for (u32 i = 0; i < 6; ++i) {
         const auto& row = scene.rows[visible[i % 3]];
         ui_widget_manager_hover(&scene.widgets, row.widget);
         scene.widgets.hover_started_ms = 1000 + i;

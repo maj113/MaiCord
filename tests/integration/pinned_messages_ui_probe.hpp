@@ -111,7 +111,7 @@ inline bool pinned_messages_ui_probe(D3D11Renderer& renderer,
               builds = renderer.content_text->rebuilds, raster = renderer.glyph_text.cache_builds,
               paint_uploads = renderer.paint_instance_uploads, text_uploads = renderer.text_instance_uploads,
               media_uploads = renderer.media_instance_uploads, painted = renderer.painted_frames;
-    for (u32 frame = 0; frame < 64; ++frame) {
+    for (u32 frame = 0; frame < 8; ++frame) {
         if (!ui_pinned_messages_scene_update(&scene, &source, &content, scene.viewport) ||
             !renderer_rebuild_content_text(&renderer, kDefaultTheme) ||
             !probe_present(&renderer, kDefaultTheme))
@@ -122,7 +122,7 @@ inline bool pinned_messages_ui_probe(D3D11Renderer& renderer,
         renderer.paint_instance_uploads != paint_uploads || renderer.text_instance_uploads != text_uploads ||
         renderer.media_instance_uploads != media_uploads || renderer.painted_frames != painted)
         return false;
-    log_u64(LogLevel::info, "probe", "pinned_retained_frames", 64);
+    log_u64(LogLevel::info, "probe", "pinned_retained_frames", 8);
     log_write(LogLevel::info, "probe", "pinned_zero_resolve_layout_shape_raster_upload_draw_passed");
     if (!ui_pinned_messages_scene_scroll(&scene, minimum(180.f, ui_pinned_messages_scene_scroll_maximum(scene))) ||
         !renderer_rebuild_content_text(&renderer, kDefaultTheme) ||

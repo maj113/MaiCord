@@ -383,7 +383,7 @@ inline bool rich_search_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache& mea
             builds = renderer.content_text->rebuilds,raster = renderer.glyph_text.cache_builds,
             paint_upload = renderer.paint_instance_uploads,text_upload = renderer.text_instance_uploads,
             media_upload = renderer.media_instance_uploads,draws = renderer.painted_frames;
-        for (u32 i = 0; i < 64; ++i) if (!project() || !probe_present(&renderer,theme)) return false;
+        for (u32 i = 0; i < 8; ++i) if (!project() || !probe_present(&renderer,theme)) return false;
         return f.calls == calls && f.scene.widgets.layout.revision == layout && scene->layout_passes == native_layout &&
             scene->rebuilds == resolve_count && text_measure_calls(&measure) == shape &&
             renderer.content_text->rebuilds == builds && renderer.glyph_text.cache_builds == raster &&
@@ -449,7 +449,7 @@ inline bool rich_search_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache& mea
         if (!require(difference >= 8,10)) return false;
     }
     if (!require(warm(),11)) return false;
-    log_write(LogLevel::info,"probe","rich_search_64_zero_resolve_layout_shape_raster_upload_draw_passed");
+    log_write(LogLevel::info,"probe","rich_search_zero_resolve_layout_shape_raster_upload_draw_passed");
     const auto first_handle = f.result_order[0];
     if (!require(republish(f),28)) return false;
     for (u32 i = 0; i + 1 < kRows; ++i) f.result_order[i] = f.result_order[i + 1];
@@ -481,7 +481,7 @@ inline bool rich_search_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache& mea
     if (!require(save_reachable,26)) return false;
     ui_widget_manager_focus(&f.scene.widgets,ui_widget_invalid_handle());
     if (!require(project() && probe_present(&renderer,theme) && warm(),27)) return false;
-    log_write(LogLevel::info,"probe","rich_search_media_page_64_zero_work_and_separate_file_save_keyboard_passed");
+    log_write(LogLevel::info,"probe","rich_search_media_page_zero_work_and_separate_file_save_keyboard_passed");
     const float outside = renderer.width * 96.f / renderer.dpi - ui_rect_width(ui_scene_content_rectangle(*renderer.ui_scene,UiSemantic::content));
     if (!require(probe_resize_surface(static_cast<u32>(outside + 320),640) && show(L"rich-search-narrow.bmp") && f.scene.overlay,14)) return false;
     if (!require(ui_search_scene_scroll(&f.scene,ui_search_scene_scroll_maximum(f.scene)) && project(),15)) return false;

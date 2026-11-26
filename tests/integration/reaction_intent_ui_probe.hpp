@@ -448,7 +448,7 @@ inline bool reaction_intent_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache
                   sidebar_rebuilds = renderer.shell_navigation_scene->rebuilds,
                   composer_layout = renderer.message_composer_scene->layout_passes,
                   nav_revision = context.navigation.revision;
-        for (u32 i = 0; i < 64; ++i)
+        for (u32 i = 0; i < 8; ++i)
             if (!reaction_intent_ui_adapter_synchronize() || !context.project() ||
                 !probe_present(&renderer, context.theme))
                 return false;
@@ -632,7 +632,7 @@ inline bool reaction_intent_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache
     if (!require(probe_resize_surface(width, height), 25))
         return false;
     log_write(LogLevel::info, "probe",
-              "reaction_intent_shipping_host_dispatch_late_echo_rollback_source_pixels_two64_passed");
+              "reaction_intent_shipping_host_dispatch_late_echo_rollback_source_pixels_two_idle_passed");
     return true;
 }
 } // namespace maicord

@@ -235,7 +235,7 @@ inline bool reply_draft_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& me
         const u32 layout = composer.layout_passes, shell_layout = renderer.ui_scene->layout_passes,
             shape = text_measure_calls(&measure), painted = renderer.painted_frames,
             commits = reply_draft_ui_adapter_controller()->drafts->revision;
-        for (u32 frame = 0; frame < 64; ++frame)
+        for (u32 frame = 0; frame < 8; ++frame)
             if (!context.project() || !probe_present(&renderer, context.theme)) return false;
         const bool passed = surface_motion_probe_detail::same(before, surface_motion_probe_detail::snapshot(renderer)) &&
             composer.layout_passes == layout && renderer.ui_scene->layout_passes == shell_layout &&

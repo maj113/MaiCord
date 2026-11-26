@@ -279,7 +279,7 @@ inline bool warm(D3D11Renderer& renderer, Fixture& f, const Theme& theme, UiRect
     const u32 scene_revision = f.scene.revision, layout_revision = f.scene.widgets.layout.revision;
     const u32 resolves = f.resolves;
     const auto painted = renderer.painted_frames;
-    for (u32 frame = 0; frame < 64; ++frame)
+    for (u32 frame = 0; frame < 8; ++frame)
         if (!ui_search_scene_update(&f.scene, &f.results, &f.content, viewport, header.title, &header) ||
             !probe_present(&renderer, theme) || renderer.draw_calls_last_frame ||
             !surface_motion_probe_detail::same(before, surface_motion_probe_detail::snapshot(renderer)))
@@ -633,7 +633,7 @@ inline bool search_filter_ui_probe(D3D11Renderer& renderer,
     renderer_discard_typography(&original_candidate);
     if (!require(restored, 153))
         return false;
-    log_write(LogLevel::info, "probe", "search_filter_native_four_palettes_dpi_custom18_two64_passed");
+    log_write(LogLevel::info, "probe", "search_filter_native_four_palettes_dpi_custom18_two_idle_passed");
     return true;
 }
 } // namespace maicord

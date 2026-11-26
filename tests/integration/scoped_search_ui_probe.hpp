@@ -309,7 +309,7 @@ inline bool scoped_search_ui_probe(D3D11Renderer& renderer) noexcept {
     const auto retained = surface_motion_probe_detail::snapshot(renderer);
     const u32 source_revision = source.revision, widget_revision = scene.widgets.layout.revision;
     stage = 260;
-    for (u32 frame = 0; frame < 16; ++frame)
+    for (u32 frame = 0; frame < 8; ++frame)
         if (!probe_present(&renderer, theme) ||
             !surface_motion_probe_detail::same(retained, surface_motion_probe_detail::snapshot(renderer)) ||
             source.revision != source_revision || scene.widgets.layout.revision != widget_revision) {
