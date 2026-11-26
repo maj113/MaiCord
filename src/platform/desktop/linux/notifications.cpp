@@ -228,17 +228,6 @@ DesktopNotificationResult desktop_notifications_remove_channel(DesktopNotificati
     return {};
 }
 
-DesktopNotificationResult desktop_notifications_history_step(DesktopNotifications* notifications,
-                                                             bool* pending) noexcept {
-    *pending = false;
-    return runtime_of(notifications) ? DesktopNotificationResult{}
-                                     : DesktopNotificationResult{DesktopNotificationError::closed, 0};
-}
-
-bool desktop_notifications_history_pending(const DesktopNotifications*) noexcept {
-    return false;
-}
-
 DesktopNotificationResult desktop_notifications_remove_profile(DesktopNotifications* notifications,
                                                                u64 profile) noexcept {
     Runtime* runtime = runtime_of(notifications);

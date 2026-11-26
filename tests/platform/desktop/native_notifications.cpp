@@ -29,6 +29,70 @@ bool registry_missing(const wchar_t* key,const wchar_t* name) noexcept {
 }
 u32 append(wchar_t* out,u32 at,const wchar_t* text) noexcept {while(*text)out[at++]=*text++;out[at]=0;return at;}
 u32 append_hex(wchar_t* out,u32 at,u64 value) noexcept {for(u32 i=16;i--;)out[at++]=L"0123456789abcdef"[(value>>(i*4))&15];out[at]=0;return at;}
+// A fake Action Center behind the owner's cached transport: Show keeps the tag and group of each toast, and the
+// history removes toasts as Windows does. Nothing reaches the OS.
+struct FakeToast {wchar_t tag[17],group[17];};
+struct FakeCenter {FakeToast shown[8];u32 count;FakeToast next;};
+FakeCenter g_center{};
+constexpr wchar_t kFakeApp[]=L"MaiCord.Probe.Unit";
+bool same(HSTRING h,const wchar_t* text) noexcept {
+    const auto* r=reinterpret_cast<const toast_abi::StringHeader*>(h);u32 n=0;while(text[n])++n;
+    return r&&r->length==n&&bytes_equal(r->text,text,n*sizeof(wchar_t));
+}
+void keep(wchar_t* out,HSTRING h) noexcept {const auto* r=reinterpret_cast<const toast_abi::StringHeader*>(h);copy_bytes(out,r->text,16*sizeof(wchar_t));out[16]=0;}
+// Removes the shown toasts `match` accepts.
+template<class Match> void forget(Match match) noexcept {
+    u32 kept=0;for(u32 i=0;i<g_center.count;++i)if(!match(g_center.shown[i]))g_center.shown[kept++]=g_center.shown[i];g_center.count=kept;
+}
+HRESULT STDMETHODCALLTYPE fake_query(void* self,const GUID*,void** out) noexcept {*out=self;return S_OK;}
+ULONG STDMETHODCALLTYPE fake_reference(void*) noexcept {return 1;}
+void* g_toast_table[9]{};void* g_document_table[7]{};
+toast_abi::Object g_toast{g_toast_table},g_document{g_document_table};
+HRESULT STDMETHODCALLTYPE fake_activate(void*,toast_abi::Object** out) noexcept {*out=&g_document;return S_OK;}
+HRESULT STDMETHODCALLTYPE fake_load(void*,HSTRING) noexcept {return S_OK;}
+HRESULT STDMETHODCALLTYPE fake_create(void*,toast_abi::Object*,toast_abi::Object** out) noexcept {reset_value(&g_center.next);*out=&g_toast;return S_OK;}
+HRESULT STDMETHODCALLTYPE fake_tag(void*,HSTRING tag) noexcept {keep(g_center.next.tag,tag);return S_OK;}
+HRESULT STDMETHODCALLTYPE fake_group(void*,HSTRING group) noexcept {keep(g_center.next.group,group);return S_OK;}
+HRESULT STDMETHODCALLTYPE fake_show(void*,toast_abi::Object*) noexcept {
+    if(g_center.count==8)return E_FAIL;g_center.shown[g_center.count++]=g_center.next;return S_OK;
+}
+HRESULT STDMETHODCALLTYPE fake_remove_group(void*,HSTRING group,HSTRING app) noexcept {
+    if(!same(app,kFakeApp))return E_INVALIDARG;forget([&](const FakeToast& t) noexcept {return same(group,t.group);});return S_OK;
+}
+HRESULT STDMETHODCALLTYPE fake_remove_tag(void*,HSTRING tag,HSTRING group,HSTRING app) noexcept {
+    if(!same(app,kFakeApp))return E_INVALIDARG;forget([&](const FakeToast& t) noexcept {return same(tag,t.tag)&&same(group,t.group);});return S_OK;
+}
+HRESULT STDMETHODCALLTYPE fake_clear(void*,HSTRING app) noexcept {if(!same(app,kFakeApp))return E_INVALIDARG;g_center.count=0;return S_OK;}
+// The center holds the toast of `message` in `channel`.
+bool holds(u64 channel,u64 message) noexcept {
+    wchar_t tag[17],group[17];desktop_notification_hex_id(message,{tag,17});desktop_notification_hex_id(channel,{group,17});
+    for(u32 i=0;i<g_center.count;++i)if(bytes_equal(g_center.shown[i].tag,tag,sizeof(tag))&&bytes_equal(g_center.shown[i].group,group,sizeof(group)))return true;
+    return false;
+}
+// Withdrawals over the fake center. Each toast's group is its channel.
+void test_toast_groups(DesktopNotifications* handle,DesktopNotificationPayload p,void (*check)(bool,const char*) noexcept) noexcept {
+    static void *xml_table[7]{},*notifier_table[7]{},*factory_table[7]{},*history_table[13]{};
+    void** tables[]={g_toast_table,g_document_table,xml_table,notifier_table,factory_table,history_table};
+    for(auto* t:tables){t[0]=reinterpret_cast<void*>(&fake_query);t[1]=t[2]=reinterpret_cast<void*>(&fake_reference);}
+    xml_table[6]=reinterpret_cast<void*>(&fake_activate);g_document_table[6]=reinterpret_cast<void*>(&fake_load);
+    factory_table[6]=reinterpret_cast<void*>(&fake_create);notifier_table[6]=reinterpret_cast<void*>(&fake_show);
+    g_toast_table[6]=reinterpret_cast<void*>(&fake_tag);g_toast_table[8]=reinterpret_cast<void*>(&fake_group);
+    history_table[7]=reinterpret_cast<void*>(&fake_remove_group);history_table[8]=reinterpret_cast<void*>(&fake_remove_tag);
+    history_table[12]=reinterpret_cast<void*>(&fake_clear);
+    static toast_abi::Object xml{xml_table},notifier{notifier_table},factory{factory_table},history{history_table};
+    auto* s=owner(handle);s->enrolled=true;s->xml_factory=&xml;s->notifier=&notifier;s->factory=&factory;s->history=&history;
+    const auto show=[&](u64 channel,u64 message) noexcept {
+        p.target={1,channel,message};return desktop_notifications_show_once(handle,p).state==DesktopNotificationShowState::submitted;
+    };
+    check(show(10,100)&&show(10,101)&&show(20,200)&&g_center.count==3,"toast fake center shows three toasts");
+    check(desktop_notifications_remove_message(handle,{1,10,100}).ok()&&g_center.count==2&&holds(10,101)&&holds(20,200),
+        "toast withdrawal of one message removes only its toast");
+    check(desktop_notifications_remove_channel(handle,1,10).ok()&&g_center.count==1&&holds(20,200),
+        "toast withdrawal of a channel removes its toasts and no other channel's");
+    check(show(10,102)&&desktop_notifications_remove_profile(handle,1).ok()&&!g_center.count,
+        "toast profile removal clears every toast of the app");
+    s->enrolled=false;drop_transport(s);
+}
 // Full create/check/repair/foreign/remove lifecycle against a scratch HKCU key
 // standing in for Software\Classes: nothing is registered with COM or Windows,
 // and the scratch tree is deleted whatever the outcome.
@@ -158,21 +222,7 @@ void test_native_notifications(void (*check)(bool,const char*) noexcept) noexcep
     check(denied_show.state==ShowState::failed && denied_show.result.error==DesktopNotificationError::transport &&
         denied_show.result.native_error==static_cast<u32>(E_ACCESSDENIED) && !denied_show.native_show_attempted,
         "toast nonenrolled transport failure records zero actual Show attempts without emitting");
-    bool history=true;
-    check(desktop_notifications_history_step(&owner,&history).ok()&&!history&&
-        !desktop_notifications_history_pending(&owner),"toast empty history continuation performs no transport work");
-    bool admitted=true;
-    for(u32 i=0;i<8;++i)admitted=admitted&&desktop_notifications_remove_channel(&owner,1,100+i).ok();
-    check(admitted&&desktop_notifications_history_pending(&owner)&&desktop_notifications_remove_channel(&owner,1,100).ok()&&
-        desktop_notifications_remove_channel(&owner,1,200).error==DesktopNotificationError::capacity,
-        "toast cleanup copies8 requests, coalesces repeated target and refuses capacity before broker work");
-    const auto step=desktop_notifications_history_step(&owner,&history);
-    check(!step.ok()&&history&&desktop_notifications_remove_channel(&owner,2,200).ok(),
-        "toast nonenrolled history failure retires one request and releases its capacity");
-    desktop_notifications_remove_profile(&owner,1);
-    check(desktop_notifications_history_pending(&owner),"toast profile cancellation preserves other profile cleanup requests");
-    desktop_notifications_remove_profile(&owner,2);
-    check(!desktop_notifications_history_pending(&owner),"toast profile removal cancels its queued history before OS group call");
+    test_toast_groups(&owner,p,check);
     IClassFactory* factory=nullptr;INotificationActivationCallback* callback=nullptr;
     const bool constructed=desktop_notifications_factory(&owner,reinterpret_cast<void**>(&factory)).ok()&&
         SUCCEEDED(factory->CreateInstance(nullptr,__uuidof(INotificationActivationCallback),reinterpret_cast<void**>(&callback)));

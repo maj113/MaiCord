@@ -57,15 +57,9 @@ DesktopNotificationShowState desktop_notification_show_state(DesktopNotification
 // the synchronous Show call. Submitted does not prove a displayed banner.
 DesktopNotificationShowResult desktop_notifications_show_once(DesktopNotifications*, const DesktopNotificationPayload&) noexcept;
 DesktopNotificationResult desktop_notifications_remove_message(DesktopNotifications*, DesktopNotificationActivation) noexcept;
-// Only queues the request: copies/coalesces at most 8 profile/channel cleanup requests.
-// Never enumerates history here. The UI thread completes the work with history_step.
+// Windows groups a toast by its channel: one call withdraws the channel's toasts.
 DesktopNotificationResult desktop_notifications_remove_channel(DesktopNotifications*, u64 profile, u64 channel) noexcept;
-// Handles at most 4 history items per UI turn and stops between items after a 2 ms
-// QPC deadline. A single synchronous OS broker call can still exceed that budget.
-// Failed requests are dropped; pending reports any remaining requests.
-DesktopNotificationResult desktop_notifications_history_step(DesktopNotifications*, bool* pending) noexcept;
-bool desktop_notifications_history_pending(const DesktopNotifications*) noexcept;
-// Cancels queued/snapshot cleanup for this profile before the OS group removal.
+// Windows: every toast of the app (one profile notifies at a time).
 DesktopNotificationResult desktop_notifications_remove_profile(DesktopNotifications*, u64 profile) noexcept;
 // OS NotificationSetting enum value; Enabled does not promise a visible banner.
 DesktopNotificationResult desktop_notifications_setting(DesktopNotifications*, u32*) noexcept;

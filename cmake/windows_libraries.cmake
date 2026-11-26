@@ -54,7 +54,7 @@ maicord_library(maicord_cdn_media src/app/media/cdn_media_pipeline.cpp
 # maicord_import_library(<target> <def>): an import library built from a .def
 # under src/platform, so MaiCord.exe imports those functions by name from the
 # DLL that implements them instead of a forwarding or API-set DLL.
-# combase: the toast path's Windows Runtime activation and string calls, rather
+# combase: the toast path's Windows Runtime activation call, rather
 # than runtimeobject.lib's api-ms-win-core-winrt API sets. sspicli: the TLS
 # stream's Schannel calls, which secur32.dll only forwards to SspiCli.dll.
 # kernelbase: the registry calls, which advapi32.dll only forwards to it.

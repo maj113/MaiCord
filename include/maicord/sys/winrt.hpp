@@ -46,6 +46,3 @@ MAICORD_SYS_TYPES_END
 extern "C" __declspec(dllimport) HRESULT WINAPI RoInitialize(RO_INIT_TYPE initType);
 extern "C" __declspec(dllimport) HRESULT WINAPI RoGetActivationFactory(HSTRING activatableClassId, const IID& iid,
     void** factory);
-
-// <winstring.h>
-extern "C" HRESULT WINAPI WindowsDeleteString(HSTRING string);

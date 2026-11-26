@@ -49,10 +49,6 @@ void test_lifecycle() noexcept {
     DesktopNotificationActivation activation{};
     check(!desktop_notifications_take_activation(&notifications, &activation), "no activation is queued");
     desktop_notifications_discard_activations(&notifications);
-    bool pending = true;
-    check(desktop_notifications_history_step(&notifications, &pending).ok() && !pending &&
-              !desktop_notifications_history_pending(&notifications),
-          "the history has nothing pending");
     check(desktop_notifications_set_wake(&notifications, {}).ok(), "the wake target can be replaced");
     check(desktop_notifications_remove_message(&notifications, {1, 2, 3}).ok() &&
               desktop_notifications_remove_channel(&notifications, 1, 2).ok() &&

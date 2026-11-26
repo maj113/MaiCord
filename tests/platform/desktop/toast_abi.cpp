@@ -70,14 +70,7 @@ void test_string_reference(void (*check)(bool, const char*) noexcept) noexcept {
               SUCCEEDED(WindowsDuplicateString(reference.get(), &copy)) && copy != reference.get() &&
               SUCCEEDED(WindowsCompareStringOrdinal(reference.get(), copy, &order)) && order == 0,
           "toast ABI: combase reads and copies an in-place string reference");
-    const ConstSlice<wchar_t> owned = local::string_text(copy);
-    read = WindowsGetStringRawBuffer(copy, &read_length);
-    check(owned.data == read && owned.count == length && read_length == length &&
-              bytes_equal(owned.data, text, length * sizeof(wchar_t)),
-          "toast ABI: the text of an owned HSTRING reads from its header");
-    check(SUCCEEDED(WindowsDeleteString(copy)) && !local::string_text(nullptr).data &&
-              !local::string_text(nullptr).count,
-          "toast ABI: a null HSTRING is the empty string");
+    WindowsDeleteString(copy);
 }
 } // namespace
 
@@ -86,7 +79,6 @@ void test_toast_abi(void (*check)(bool, const char*) noexcept) noexcept {
               same_iid<sdk_xml::IXmlDocument>(local::kIidXmlDocument) &&
               same_iid<sdk_xml::IXmlDocumentIO>(local::kIidXmlDocumentIO) &&
               same_iid<sdk_toast::IToastNotification2>(local::kIidToastNotification2) &&
-              same_iid<sdk_toast::IToastNotificationHistory2>(local::kIidToastNotificationHistory2) &&
               same_iid<sdk_toast::IToastNotificationFactory>(local::kIidToastNotificationFactory) &&
               same_iid<sdk_toast::IToastNotificationManagerStatics>(local::kIidToastNotificationManagerStatics) &&
               same_iid<sdk_toast::IToastNotificationManagerStatics2>(local::kIidToastNotificationManagerStatics2),
@@ -103,21 +95,12 @@ void test_toast_abi(void (*check)(bool, const char*) noexcept) noexcept {
     SlotObject object{table};
     check(at(as<IActivationFactory>(object)->ActivateInstance(nullptr), local::kActivateInstance),
           "toast ABI: IActivationFactory slots");
-    check(at(as<sdk_xml::IXmlElement>(object)->GetAttribute(nullptr, nullptr), local::kXmlGetAttribute),
-          "toast ABI: IXmlElement slots");
-    check(at(as<sdk_xml::IXmlDocument>(object)->get_DocumentElement(nullptr), local::kXmlDocumentElement),
-          "toast ABI: IXmlDocument slots");
     check(at(as<sdk_xml::IXmlDocumentIO>(object)->LoadXml(nullptr), local::kXmlLoad),
           "toast ABI: IXmlDocumentIO slots");
-    check(at(as<sdk_toast::IToastNotification>(object)->get_Content(nullptr), local::kToastContent),
-          "toast ABI: IToastNotification slots");
     auto* identity = as<sdk_toast::IToastNotification2>(object);
     check(at(identity->put_Tag(nullptr), local::kToastPutTag) &&
               at(identity->put_Group(nullptr), local::kToastPutGroup),
           "toast ABI: IToastNotification2 slots");
-    auto* view = as<__FIVectorView_1_Windows__CUI__CNotifications__CToastNotification>(object);
-    check(at(view->GetAt(0, nullptr), local::kViewGetAt) && at(view->get_Size(nullptr), local::kViewSize),
-          "toast ABI: IVectorView<ToastNotification> slots");
     auto* notifier = as<sdk_toast::IToastNotifier>(object);
     check(at(notifier->Show(nullptr), local::kNotifierShow) &&
               at(notifier->get_Setting(nullptr), local::kNotifierSetting),
@@ -127,11 +110,9 @@ void test_toast_abi(void (*check)(bool, const char*) noexcept) noexcept {
           "toast ABI: call() reaches the named slot");
     auto* history = as<sdk_toast::IToastNotificationHistory>(object);
     check(at(history->RemoveGroupWithId(nullptr, nullptr), local::kHistoryRemoveGroup) &&
-              at(history->RemoveGroupedTagWithId(nullptr, nullptr, nullptr), local::kHistoryRemoveTag),
+              at(history->RemoveGroupedTagWithId(nullptr, nullptr, nullptr), local::kHistoryRemoveTag) &&
+              at(history->ClearWithId(nullptr), local::kHistoryClear),
           "toast ABI: IToastNotificationHistory slots");
-    check(at(as<sdk_toast::IToastNotificationHistory2>(object)->GetHistoryWithId(nullptr, nullptr),
-             local::kHistoryGetWithId),
-          "toast ABI: IToastNotificationHistory2 slots");
     check(at(as<sdk_toast::IToastNotificationFactory>(object)->CreateToastNotification(nullptr, nullptr),
              local::kCreateToast),
           "toast ABI: IToastNotificationFactory slots");

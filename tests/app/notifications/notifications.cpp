@@ -1197,11 +1197,6 @@ DesktopNotificationResult desktop_notifications_remove_channel(DesktopNotificati
     fixture.channel_removed = channel;
     return {};
 }
-DesktopNotificationResult desktop_notifications_history_step(DesktopNotifications*, bool* pending) noexcept {
-    *pending = false;
-    return {};
-}
-bool desktop_notifications_history_pending(const DesktopNotifications*) noexcept { return false; }
 DesktopNotificationResult desktop_notifications_remove_profile(DesktopNotifications*, u64) noexcept { return {}; }
 DesktopNotificationResult desktop_notifications_setting(DesktopNotifications*, u32* setting) noexcept {
     *setting = 0;

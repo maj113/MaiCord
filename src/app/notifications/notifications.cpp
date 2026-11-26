@@ -129,7 +129,7 @@ struct ApplicationNotifications {
     // audio_preference: message sounds are on. voice_sounds: voice connection sounds are on. The audio worker is on
     // while either one is.
     bool live, ready, snapshot, snapshot_failed, enrolled, focused, has_create_sequence, snapshot_partial, work_pending,
-        backpressured, history_turn, audio_backpressured, audio_failed, audio_preference, voice_sounds, mention_on_all;
+        backpressured, audio_backpressured, audio_failed, audio_preference, voice_sounds, mention_on_all;
     Utf8View status;
 };
 namespace {
@@ -741,7 +741,7 @@ void application_notifications_drain(Application* a) noexcept {
         if(invocation.invoke) sound_submit(n,invocation.request.kind==NotificationSoundKind::message3?2:1,invocation.request.generation);
     }
     const bool display_pending=n.display && desktop_notification_queue_pending(&n.display->queue);
-    if(!n.work_pending && !n.pending.message_id && !display_pending && !desktop_notifications_history_pending(&n.native)) return;
+    if(!n.work_pending && !n.pending.message_id && !display_pending) return;
     // Only now the queue's front row: an idle turn never copies it.
     DesktopNotificationQueueRow front{};
     const bool has_front=n.display && desktop_notification_queue_front(&n.display->queue,&front);
@@ -761,10 +761,8 @@ void application_notifications_drain(Application* a) noexcept {
         n.pending=request;
     }
     if(activations==kDesktopNotificationActivationCapacity) post_continuation(*a,n);
-    const bool history_pending=desktop_notifications_history_pending(&n.native);
-    // Alternate display and history continuations while both have work. Each
-    // dispatch borrows stable copied text and makes at most one actual Show.
-    if(display_pending && display_audio_ready && (!history_pending || !n.history_turn)) {
+    // Each dispatch borrows stable copied text and makes at most one actual Show.
+    if(display_pending && display_audio_ready) {
         DesktopNotificationQueueDispatch dispatch{};
         if(desktop_notification_queue_begin(&n.display->queue,&dispatch).ok()) {
             auto outcome=DesktopNotificationQueueOutcome::failed;
@@ -822,17 +820,12 @@ void application_notifications_drain(Application* a) noexcept {
                 if(n.enrolled) transport_error(n,desktop_notifications_remove_channel(&n.native,id.profile_id,id.channel_id));
             }
         }
-        n.history_turn=true;
-    } else if(history_pending && n.enrolled) {
-        bool pending_history=false;
-        transport_error(n,desktop_notifications_history_step(&n.native,&pending_history));
-        n.history_turn=false;
     }
     DesktopNotificationQueueRow next{};
     const bool next_pending=n.display && desktop_notification_queue_pending(&n.display->queue);
     const bool next_front=n.display && desktop_notification_queue_front(&n.display->queue,&next);
     const bool display_can_progress=next_pending && (!next_front || row_audio_ready(n,next));
-    if(display_can_progress || desktop_notifications_history_pending(&n.native) || audio_can_resume ||
+    if(display_can_progress || audio_can_resume ||
         (n.backpressured && !n.audio_backpressured)) post_continuation(*a,n);
     if(!n.pending.message_id || !n.ready || !a->account_ui || a->login.visible) return;
     request=n.pending; reset_value(&n.pending);
