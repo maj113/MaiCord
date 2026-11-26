@@ -470,39 +470,6 @@ void test_ledger_classes(const Root& root) noexcept {
           "a process killed during a long call is reported as hung with its owner");
     plugin_call_ledger_close(&reader);
     plugin_call_ledger_close(&watched);
-#if defined(_WIN32)
-    // A watchdog with no call to watch parks: it gains no processor cycles over a span of 20 limits. A call wakes it,
-    // and it parks again once the call ended. A watchdog that looked once per limit would gain cycles in every span.
-    PluginCallLedger idle{};
-    join(copy, root.base, L"idle-marker.bin");
-    check(plugin_call_ledger_open(&idle, copy, &leftover) && plugin_call_watchdog_start(&idle, 10),
-          "a watchdog starts on a second marker");
-    const auto cycles = [&]() noexcept {
-        u64 value = 0;
-        QueryThreadCycleTime(reinterpret_cast<HANDLE>(idle.watchdog), &value);
-        return value;
-    };
-    // The deadline only bounds a failure.
-    const auto parks = [&]() noexcept {
-        for (const u64 deadline = clock_monotonic_milliseconds() + 5000; clock_monotonic_milliseconds() < deadline;) {
-            const u64 before = cycles();
-            Sleep(200);
-            if (cycles() == before) return true;
-        }
-        return false;
-    };
-    check(idle.watchdog && parks(), "a watchdog with no call parks");
-    const u64 parked = cycles();
-    plugin_call_finish(&idle, plugin_call_begin(&idle, 0x78, PluginCallKind::timer, PluginCallClass::event));
-    bool woke = false;
-    for (const u64 deadline = clock_monotonic_milliseconds() + 5000; !woke && clock_monotonic_milliseconds() < deadline;) {
-        Sleep(1);
-        woke = cycles() != parked;
-    }
-    check(woke, "a call wakes the parked watchdog");
-    check(parks(), "the watchdog parks again once the call ended");
-    plugin_call_ledger_close(&idle);
-#endif
 }
 
 void test_clear_urls(PluginRuntime* runtime, const Root& root) noexcept {

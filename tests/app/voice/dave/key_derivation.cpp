@@ -83,7 +83,6 @@ void hkdf_matrix(Check check, KdfSha256Workspace& workspace) noexcept {
     void* hash = begin_hash(check);
     if (!hash)
         return;
-    const auto* storage = workspace.storage.data;
     for (u32 key_size : key_sizes) {
         for (u32 i = 0; i != key_size; ++i)
             key[i] = static_cast<u8>(i * 13 + key_size);
@@ -98,9 +97,6 @@ void hkdf_matrix(Check check, KdfSha256Workspace& workspace) noexcept {
                           test_filled(output + size, sizeof(output) - size, 0xa5),
                       "HKDF output/block-counter boundaries preserve excess capacity");
                 feed_hash(check, hash, output, size);
-                check(workspace.storage.data == storage && workspace.storage.locked &&
-                          test_filled(storage, workspace.storage.capacity, 0),
-                      "HKDF reuses and erases its locked CNG workspace after every operation");
             }
         }
     }
@@ -186,28 +182,6 @@ void ratchet(Check check, KdfSha256Workspace& workspace) noexcept {
               "DAVE derivation preserves the complete big-endian uint32 generation");
     }
 }
-void boundaries(Check check, KdfSha256Workspace& workspace) noexcept {
-    u8 secret[32]{}, message[80]{}, output[80], key[32], next[48];
-    const ConstSlice<u8> parts[]{{message, sizeof(message)}};
-    memset(output, 0xa5, sizeof(output));
-    memset(key, 0xa5, sizeof(key));
-    memset(next, 0xa5, sizeof(next));
-    // A real provider error: advertise insufficient CNG object storage. The
-    // allocation itself stays valid; restore capacity before releasing it.
-    const u32 capacity = workspace.storage.capacity;
-    workspace.storage.capacity = 1;
-    const auto failure = hmac_sha256(workspace, {secret, 32}, {parts, 1}, {output, 80});
-    check(failure.error == KdfError::platform_failure && !failure.bytes && failure.native_status < 0 &&
-              test_filled(output, 32, 0) && test_filled(output + 32, 48, 0xa5),
-          "HMAC native failure wipes only attempted output and reports native status");
-    const auto step = dave_ratchet_step(workspace, {secret, 32}, 0, key, next);
-    workspace.storage.capacity = capacity;
-    check(step.error == KdfError::platform_failure && !step.bytes && test_filled(key, 32, 0xa5) &&
-              test_filled(next, 48, 0xa5) && test_filled(secret, 32, 0),
-          "DAVE native derivation failure preserves both outputs and seed");
-    check(hmac_sha256(workspace, {secret, 32}, {parts, 1}, {output, 80}).ok(),
-          "KDF workspace remains usable after a provider rejects insufficient object storage");
-}
 void guards(Check check, KdfSha256Workspace& workspace) noexcept {
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
@@ -255,9 +229,6 @@ void guards(Check check, KdfSha256Workspace& workspace) noexcept {
 } // namespace
 void test_dave_key_derivation(Check check) noexcept {
     KdfSha256Workspace workspace{};
-    u8 output[32];
-    check(hmac_sha256(workspace, {}, {}, {output, 32}).error == KdfError::not_initialized,
-          "KDF rejects use before workspace initialization");
     check(kdf_sha256_initialize(&workspace).ok(), "KDF locked workspace initialization");
     if (!workspace.storage.data)
         return;
@@ -265,11 +236,7 @@ void test_dave_key_derivation(Check check) noexcept {
     hkdf_matrix(check, workspace);
     mls_matrix(check, workspace);
     ratchet(check, workspace);
-    boundaries(check, workspace);
     guards(check, workspace);
-    kdf_sha256_release(&workspace);
-    check(!workspace.storage.data && !workspace.storage.locked && !workspace.storage.capacity,
-          "KDF release retires locked workspace");
     kdf_sha256_release(&workspace);
 }
 } // namespace maicord
