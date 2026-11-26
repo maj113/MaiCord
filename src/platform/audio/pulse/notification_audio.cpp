@@ -12,6 +12,7 @@
 #include "maicord/core/interlocked.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/thread.hpp"
+#include "maicord/os/wait.hpp"
 #include "pulse.hpp"
 #include "timing.hpp"
 
@@ -67,25 +68,11 @@ u64 submitted_of(const NotificationAudioMixer& m, u32 rate) noexcept {
 u64 consumed_of(const NotificationAudioMixer& m, u32 rate) noexcept {
     return rate == kNotificationAudioRate ? m.consumed : m.consumed_48000;
 }
+} // namespace
 
-void notify_locked(Runtime& r) noexcept {
-    if (bytes_equal(&r.status, &r.last_notified, sizeof(r.status)))
-        return;
-    if (!r.wake_pending && r.config.wake.window) {
-        r.wake_pending = window_post(r.config.wake, 0, 0);
-        if (!r.wake_pending)
-            r.status.wake_error = thread_last_error();
-    }
-    r.last_notified = r.status;
-}
-void publish(Runtime& r) noexcept {
-    AcquireSRWLockExclusive(&r.lock);
-    r.status.queued = r.count;
-    r.status.outstanding = r.reserved;
-    r.status.active = r.mixer.count;
-    notify_locked(r);
-    ReleaseSRWLockExclusive(&r.lock);
-}
+#include "../notification_audio_shared.inc"
+
+namespace {
 
 void close_stream(Engine& e) noexcept {
     pulse::track_close(&e.track);
@@ -100,14 +87,6 @@ void close_transport(Transport& t) noexcept {
     close_streams(t);
     pulse::session_close(&t.session);
 }
-
-bool current(Runtime& r, u64 epoch) noexcept {
-    AcquireSRWLockShared(&r.lock);
-    const bool same = !r.stopping && r.status.enabled && r.status.desired_epoch == epoch;
-    ReleaseSRWLockShared(&r.lock);
-    return same;
-}
-
 // Opens the stream of one rate on the default sink (which the server keeps following); returns 0 or the native error.
 u32 open_engine(Runtime& r, Transport& t, Engine& e, u32 rate) noexcept {
     u32 error = 0;
@@ -144,81 +123,10 @@ u32 open_engine(Runtime& r, Transport& t, Engine& e, u32 rate) noexcept {
     return 0;
 }
 
-void retire_played(Runtime& r, u32 padding, u32 rate) noexcept {
-    const u32 n = notification_audio_mixer_played_rate(&r.mixer, padding, rate);
-    if (!n)
-        return;
-    AcquireSRWLockExclusive(&r.lock);
-    r.reserved -= n;
-    add(r.status.completed, n);
-    ReleaseSRWLockExclusive(&r.lock);
-}
-
 void failed_audio(Runtime& r, Transport& t, NotificationAudioError error, u32 native) noexcept {
     close_streams(t);
-    // A failure of an old stream must not discard accepted new-epoch commands that arrived while it was closing.
-    AcquireSRWLockExclusive(&r.lock);
-    if (r.mixer.epoch && r.mixer.epoch != r.status.desired_epoch) {
-        const u32 old = r.mixer.count;
-        r.reserved -= old;
-        add(r.status.canceled, old);
-        notification_audio_mixer_reset(&r.mixer, r.status.desired_epoch);
-        r.status.observed_epoch = r.status.desired_epoch;
-        r.status.stream_open = false;
-        notify_locked(r);
-        ReleaseSRWLockExclusive(&r.lock);
-        return;
-    }
-    add(r.status.failed, r.reserved);
-    r.attention = 1;
-    clear_bytes(r.requests, sizeof(r.requests));
-    r.head = r.count = r.reserved = 0;
-    r.status.error = error;
-    r.status.native_error = native;
-    r.status.stream_open = false;
-    notification_audio_mixer_reset(&r.mixer, r.status.desired_epoch);
-    r.status.observed_epoch = r.status.desired_epoch;
-    notify_locked(r);
-    ReleaseSRWLockExclusive(&r.lock);
+    fail_queue(r, error, native);
 }
-
-void admit_requests(Runtime& r) noexcept {
-    for (u32 i = 0; i < kNotificationAudioQueueCapacity; ++i) {
-        NotificationAudioRequest request{};
-        AcquireSRWLockExclusive(&r.lock);
-        if (!r.count || r.stopping || r.status.desired_epoch != r.mixer.epoch) {
-            ReleaseSRWLockExclusive(&r.lock);
-            break;
-        }
-        request = r.requests[r.head];
-        reset_value(&r.requests[r.head]);
-        r.head = (r.head + 1) % kNotificationAudioQueueCapacity;
-        --r.count;
-        ReleaseSRWLockExclusive(&r.lock);
-        NotificationAudioClip clip{};
-        float gain{};
-        const bool live = current(r, request.epoch);
-        const auto prepared = live ? notification_audio_prepare_request(r.config, request, &clip, &gain)
-                                   : fail(NotificationAudioError::stale_epoch);
-        NotificationAudioResult admitted = fail(NotificationAudioError::stale_epoch);
-        if (prepared.ok() && current(r, request.epoch))
-            admitted = notification_audio_mixer_add(&r.mixer, request.epoch, clip, gain);
-        if (!admitted.ok()) {
-            AcquireSRWLockExclusive(&r.lock);
-            --r.reserved;
-            if (!live || r.status.desired_epoch != request.epoch || !r.status.enabled)
-                add(r.status.canceled);
-            else {
-                add(r.status.failed);
-                r.attention = 1;
-                r.status.error = prepared.ok() ? admitted.error : prepared.error;
-                r.status.native_error = 0;
-            }
-            ReleaseSRWLockExclusive(&r.lock);
-        }
-    }
-}
-
 // Retires the voices the stream has played, queues what the mixer still has for the stream and starts it; returns 0
 // or the native error that makes the stream unusable.
 u32 render_audio(Runtime& r, Transport& t, Engine& e, u32 rate) noexcept {
@@ -345,18 +253,7 @@ u32 worker_main(void* pointer) noexcept {
         }
     }
     close_transport(t);
-    AcquireSRWLockExclusive(&r.lock);
-    add(r.status.canceled, r.reserved);
-    r.reserved = r.count = r.head = 0;
-    clear_bytes(r.requests, sizeof(r.requests));
-    notification_audio_mixer_reset(&r.mixer, r.status.desired_epoch);
-    r.status.queued = r.status.outstanding = r.status.active = 0;
-    r.status.stream_open = false;
-    r.status.observed_epoch = r.status.desired_epoch;
-    r.status.worker_exited = true;
-    r.attention = 1;
-    notify_locked(r);
-    ReleaseSRWLockExclusive(&r.lock);
+    finish_worker(r);
     return 0;
 }
 
@@ -396,127 +293,12 @@ NotificationAudioResult launch(NotificationAudio& owner) noexcept {
     return {};
 }
 } // namespace
-
-NotificationAudioResult notification_audio_initialize(NotificationAudio* owner,
-                                                      const NotificationAudioConfig& config) noexcept {
-    if (owner->initialized || owner->runtime || !config.initial_epoch || config.wake.cause > wake_tray ||
-        (!config.wake.window && config.wake.cause))
-        return fail(NotificationAudioError::invalid_input);
-    *owner = {config, nullptr, config.initial_epoch, true, config.enabled};
-    return {};
-}
-bool notification_audio_can_accept(const NotificationAudio* owner, u32 needed) noexcept {
-    if (!owner->initialized || !owner->enabled || !needed || needed > kNotificationAudioQueueCapacity)
-        return false;
-    auto* r = static_cast<Runtime*>(owner->runtime);
-    if (!r)
-        return true;
-    AcquireSRWLockShared(&r->lock);
-    const bool available = !r->stopping && !r->status.worker_exited && r->status.enabled &&
-                           needed <= kNotificationAudioQueueCapacity - r->count &&
-                           needed <= kNotificationAudioVoiceCapacity - r->reserved;
-    ReleaseSRWLockShared(&r->lock);
-    return available;
-}
 NotificationAudioResult notification_audio_submit(NotificationAudio* owner,
                                                   const NotificationAudioRequest& request) noexcept {
-    if (!owner->initialized || !notification_audio_gain_valid(request.gain) ||
-        (request.clip.samples.count ? !notification_audio_clip_valid(request.clip)
-                                    : !owner->config.resolve || !request.clip_id))
-        return fail(NotificationAudioError::invalid_input);
-    if (request.epoch != owner->epoch)
-        return fail(NotificationAudioError::stale_epoch);
-    if (!owner->enabled)
-        return fail(NotificationAudioError::stopped);
-    if (!owner->runtime) {
-        const auto result = launch(*owner);
-        if (!result.ok())
-            return result;
-    }
-    auto& r = *static_cast<Runtime*>(owner->runtime);
-    AcquireSRWLockExclusive(&r.lock);
-    NotificationAudioResult result{};
-    if (r.stopping || r.status.worker_exited)
-        result = fail(NotificationAudioError::stopped);
-    else if (r.count == kNotificationAudioQueueCapacity)
-        result = fail(NotificationAudioError::full_queue);
-    else if (r.reserved == kNotificationAudioVoiceCapacity)
-        result = fail(NotificationAudioError::full_voices);
-    else {
-        r.requests[(r.head + r.count) % kNotificationAudioQueueCapacity] = request;
-        ++r.count;
-        ++r.reserved;
-        if (!event_set(r.command)) {
-            --r.count;
-            --r.reserved;
-            reset_value(&r.requests[(r.head + r.count) % kNotificationAudioQueueCapacity]);
-            result = fail(NotificationAudioError::event, thread_last_error());
-        } else {
-            add(r.status.accepted);
-            notify_locked(r);
-        }
-    }
-    ReleaseSRWLockExclusive(&r.lock);
-    return result;
-}
-NotificationAudioResult notification_audio_reset(NotificationAudio* owner, u64 epoch, bool enabled) noexcept {
-    if (!owner->initialized || !epoch)
-        return fail(NotificationAudioError::invalid_input);
-    if (epoch <= owner->epoch)
-        return fail(NotificationAudioError::stale_epoch);
-    auto* r = static_cast<Runtime*>(owner->runtime);
-    if (r) {
-        AcquireSRWLockExclusive(&r->lock);
-        if (r->stopping || r->status.worker_exited) {
-            ReleaseSRWLockExclusive(&r->lock);
-            return fail(NotificationAudioError::stopped);
-        }
-        add(r->status.canceled, r->count);
-        r->reserved -= r->count;
-        r->count = r->head = 0;
-        clear_bytes(r->requests, sizeof(r->requests));
-        r->status.desired_epoch = epoch;
-        r->status.enabled = enabled;
-        r->status.error = NotificationAudioError::none;
-        r->status.native_error = 0;
-        owner->epoch = epoch;
-        owner->enabled = enabled;
-        const bool signal = event_set(r->command);
-        const u32 error = signal ? 0 : thread_last_error();
-        notify_locked(*r);
-        ReleaseSRWLockExclusive(&r->lock);
-        return signal ? NotificationAudioResult{} : fail(NotificationAudioError::event, error);
-    }
-    owner->epoch = epoch;
-    owner->enabled = enabled;
-    return {};
-}
-NotificationAudioStatus notification_audio_status(const NotificationAudio* owner) noexcept {
-    if (!owner->initialized)
-        return {};
-    auto* r = static_cast<Runtime*>(owner->runtime);
-    if (!r) {
-        NotificationAudioStatus status{};
-        status.desired_epoch = status.observed_epoch = owner->epoch;
-        status.enabled = owner->enabled;
-        return status;
-    }
-    AcquireSRWLockExclusive(&r->lock);
-    auto status = r->status;
-    status.queued = r->count;
-    status.outstanding = r->reserved;
-    status.worker_started = true;
-    status.stopping = r->stopping;
-    r->wake_pending = false;
-    r->attention = 0;
-    r->last_notified = r->status;
-    ReleaseSRWLockExclusive(&r->lock);
-    return status;
-}
-bool notification_audio_status_pending(const NotificationAudio* owner) noexcept {
-    const auto* r = owner->initialized ? static_cast<const Runtime*>(owner->runtime) : nullptr;
-    // Plain reads: the worker sets both words under the lock, and only this UI thread writes `stopping`.
-    return r && (read_acquire(&r->attention) || *static_cast<const volatile bool*>(&r->wake_pending) || r->stopping);
+    auto result = submit_check(*owner, request);
+    if (result.ok() && !owner->runtime)
+        result = launch(*owner);
+    return result.ok() ? enqueue(*static_cast<Runtime*>(owner->runtime), request) : result;
 }
 NotificationAudioResult notification_audio_release(NotificationAudio* owner, u32 timeout) noexcept {
     auto* r = static_cast<Runtime*>(owner->runtime);

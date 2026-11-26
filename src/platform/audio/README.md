@@ -3,7 +3,8 @@
 The audio interfaces in `include/maicord/platform/audio` name no Windows type: borrowed events are `Waitable`, the cross-thread
 wake of media and notification audio is a `Waker` posted with `window_post`, and the WASAPI test seam of the notification worker is
 `include/maicord/platform/audio/wasapi`. The transport-free halves are shared files (`media_audio_ring.cpp`,
-`notification_audio_mixer.cpp`, helpers in `audio_support.hpp`). `media_audio.cpp`, `notification_audio.cpp`, `voice_audio_*.cpp`
+`notification_audio_mixer.cpp`, helpers in `audio_support.hpp`, and `media_audio_shared.inc` and `notification_audio_shared.inc`:
+the status, failure and control calls both workers include). `media_audio.cpp`, `notification_audio.cpp`, `voice_audio_*.cpp`
 and `speech.cpp` in this directory stay the WASAPI and SAPI code; their Linux counterparts are in `pulse/` and `speechd/`. Change
 bits of endpoint watching are in `endpoint_watch.hpp`; each backend fills them its own way (COM observers, a
 `pa_context_subscribe` subscription).
