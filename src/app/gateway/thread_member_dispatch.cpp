@@ -159,9 +159,15 @@ bool append_record(Array* a, u64 id, JsonValue member_value, bool has_member,
         if (!user_appearance_decode(*a->document, presence.user, id, 0, &extra_global)) return reject(&a->error);
         merge_appearance(&global, extra_global);
     }
-    if (!has_member) reset_value(&guild);
-    else if (!user_appearance_decode(*a->document, member_value, id, a->guild, &guild)) return reject(&a->error);
-    if (has_presence && presence_value.kind == JsonValueKind::object && !activity_decode(*a->document, presence_value, &guild)) return reject(&a->error);
+    const auto member_appearance = [&]() noexcept {
+        if (has_member) return user_appearance_decode(*a->document, member_value, id, a->guild, &guild);
+        reset_value(&guild);
+        return true;
+    };
+    if (!member_appearance()) return reject(&a->error);
+    // As both official clients: activities that do not decode are dropped, and the member still applies.
+    if (has_presence && presence_value.kind == JsonValueKind::object && !activity_decode(*a->document, presence_value, &guild))
+        member_appearance();
     if (!guild.user_id) { guild.user_id = id; guild.guild_id = a->guild; }
     u8 global_bytes[1024], guild_bytes[1024];
     m.user_appearance_bytes = static_cast<u16>(user_appearance_write(global, {global_bytes, sizeof(global_bytes)}));

@@ -102,9 +102,15 @@ GatewayEventDecodeResult gateway_client_decode_presence(
     decoded = read_object(document, context.user, maximum_depth, true, &context);
     if (!decoded.ok()) return decoded;
     if ((context.fields & 8) == 0) return {0, GatewayEventDecodeError::missing_required_field};
-    reset_value(appearance); appearance->user_id = context.value.user_id; appearance->guild_id = context.value.guild_id;
-    if (context.activities_repeated || !activity_decode_list(document, context.activities, appearance))
-        return {0, GatewayEventDecodeError::invalid_data};
+    const auto clear = [&]() noexcept {
+        reset_value(appearance); appearance->user_id = context.value.user_id; appearance->guild_id = context.value.guild_id;
+    };
+    clear();
+    if (context.activities_repeated || !activity_decode_list(document, context.activities, appearance)) {
+        // As both official clients: activities that do not decode are dropped, and the status still applies.
+        clear();
+        context.activities = {};
+    }
     *activities = context.activities;
     *output = context.value;
     return {};

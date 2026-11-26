@@ -392,9 +392,11 @@ __declspec(noinline) bool append_member_appearances(
     if (!user_appearance_decode(document, member_members, user_id, 1, &guild_appearance))
         return reject(error);
     writer->decode_detail = decode_detail(MemberDecodeStage::activities);
+    // As both official clients: activities that do not decode are dropped (the guild appearance is decoded again
+    // without them), and the member still applies.
     if (has_presence &&
         (presence.activities_repeated || !activity_decode_list(document, presence.activities, &guild_appearance)))
-        return reject(error);
+        user_appearance_decode(document, member_members, user_id, 1, &guild_appearance);
     writer->decode_detail = decode_detail(MemberDecodeStage::serialization);
     if (!append_appearance(writer, global_appearance, user_bytes) ||
         !append_appearance(writer, guild_appearance, member_bytes))

@@ -679,6 +679,21 @@ void test_activity_scopes(void (*check)(bool, const char*) noexcept) noexcept {
     }
     check(applied && placed == 6 && active == 6,
           "member pump: a SYNC of members that all carry activities keeps every member and their activities");
+    // As both official clients: activities that do not decode are dropped, and the presence and the members apply.
+    const auto bad_presence = utf8_literal(
+        R"({"op":0,"s":7,"t":"PRESENCE_UPDATE","d":{"user":{"id":"40"},"status":"idle",)"
+        R"("client_status":{"desktop":"idle"},"activities":[{"type":"x"}]}})");
+    check(presence(bad_presence) && user_activity_count(f.users.activities, 40) == 2,
+          "member pump: a presence whose activities do not decode applies without them");
+    const auto bad_sync = utf8_literal(
+        R"({"op":0,"s":8,"t":"GUILD_MEMBER_LIST_UPDATE","d":{"guild_id":"7","id":"70","ops":[{"op":"SYNC",)"
+        R"("range":[0,1],"items":[{"member":{"user":{"id":"50","username":"Good"},"roles":[],)"
+        R"("presence":{"status":"online","activities":[]}}},{"member":{"user":{"id":"51","username":"Bad"},)"
+        R"("roles":[],"presence":{"status":"online","activities":[{"type":"x"}]}}}]}]}})");
+    const auto* bad = apply(bad_sync) ? guild_member_store_find(f.members, 7, 51) : nullptr;
+    check(bad && bad->list_index == 1 && guild_member_store_find(f.members, 7, 50) &&
+              !user_activity_count(f.users.activities, 51),
+          "member pump: a SYNC item whose activities do not decode keeps the update and the member");
     user_activity_release(&f.users.activities);
     user_appearance_release(&f.users.appearance);
 }
