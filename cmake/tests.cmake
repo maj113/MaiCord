@@ -4,6 +4,8 @@ set(MAICORD_TEST_TIMEOUT_SCALE 1 CACHE STRING "Multiplier applied to every per-t
 option(MAICORD_TEST_AUDIO_PLAYBACK "Include the native WASAPI Opus playback contract" OFF)
 option(MAICORD_TEST_PREBUILT_CLIENT
     "Tests use the MaiCord.exe already in the build directory instead of building it" OFF)
+option(MAICORD_TESTS_AFTER_CLIENT
+    "Test compiles wait for the client's, so its link starts early (a run of every test with the client)" ON)
 # tools/build.ps1 gives every test a private TEMP/TMP/LOCALAPPDATA in the profile directory test-profile, which it owns
 # inside the build directory. The name does not change between runs, so a kept build directory does not configure again
 # for a new profile.
@@ -100,9 +102,10 @@ else()
     endforeach()
     maicord_precompile_test_application_sources(maicord_test_targets ${maicord_test_images})
 endif()
-# The compiles of the tests follow the client's, so its LTO link starts early
-# and overlaps them. A client built elsewhere has nothing to wait for.
-if(NOT MAICORD_TEST_PREBUILT_CLIENT)
+# The compiles of the tests follow the client's, so its LTO link starts early and overlaps them. A client built
+# elsewhere has nothing to wait for, and a run of selected tests (tools/build.ps1 -TestNames, -TestShard) does not build
+# the client's objects for tests that do not link it.
+if(MAICORD_TESTS_AFTER_CLIENT AND NOT MAICORD_TEST_PREBUILT_CLIENT)
     maicord_order_tests_after_client(${maicord_test_targets})
 endif()
 set_property(TARGET ${maicord_test_targets} PROPERTY EXCLUDE_FROM_ALL TRUE)

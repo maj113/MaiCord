@@ -15,7 +15,7 @@ param(
     [switch]$SkipClient,
     [ValidateRange(0, 3600)][int]$ClientWaitSeconds = 0,
     # Only these tests (with -Test). The client links and is audited only when one of them uses it (the manifest's
-    # "client" column), or with -SizeReport.
+    # "client" column), or with -SizeReport; the other tests do not wait for the client's objects.
     [string[]]$TestNames = @(),
     # CI shards (maicord-tests.txt, written by CMake): app = tests whose
     # executable links the application core or a shipping library or runs the
@@ -179,6 +179,7 @@ try {
         "-DMAICORD_SIZE_REPORT=$(& $on $SizeReport)",
         "-DMAICORD_STARTUP_PROBE=$(& $on $StartupProbe)", "-DMAICORD_TEST_AUDIO_PLAYBACK=$(& $on $AudioPlaybackProbe)",
         "-DMAICORD_TEST_PREBUILT_CLIENT=$(& $on $SkipClient)", "-DMAICORD_TEST_TIMEOUT_SCALE=$TestTimeoutScale",
+        "-DMAICORD_TESTS_AFTER_CLIENT=$(& $on (!$TestNames -and !$TestShard))",
         "-DMAICORD_TEST_PROFILE_DIRECTORY=$(if ($Test) { $testProfile })")
     # A kept build directory configures again only when the key of the last configure changed (Get-ConfigureKey). The
     # build runs CMake again for a changed CMake file. A test run first has Ninja build build.ninja alone, because it

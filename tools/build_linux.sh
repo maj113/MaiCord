@@ -234,6 +234,7 @@ cmake -S "$source_directory" -B "$build_directory" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DMAICORD_BUILD_TESTS="$(on "$run_tests")" \
     -DMAICORD_TEST_PREBUILT_CLIENT="$(on "$skip_client")" \
+    -DMAICORD_TESTS_AFTER_CLIENT="$([ "${#test_names[@]}" = 0 ] && [ -z "$test_shard" ] && echo ON || echo OFF)" \
     -DMAICORD_TEST_TIMEOUT_SCALE="$timeout_scale" \
     -DMAICORD_SIZE_REPORT="$size_report" \
     -DCMAKE_EXPORT_COMPILE_COMMANDS="$(on "$keep")"
