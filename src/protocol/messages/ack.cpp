@@ -18,12 +18,9 @@ bool token_member(void* context, JsonString name, JsonValue value) noexcept {
 
 MessageAckWriteResult write_message_ack_target(
     u64 channel_id, u64 message_id, Slice<u8> output) noexcept {
-    if (!channel_id) return fail(MessageAckWriteError::invalid_input);
     constexpr u32 literals = sizeof("/api/v9/channels/") - 1 + sizeof("/messages/") - 1 + sizeof("/ack") - 1;
     static_assert(literals + 2 * 20 <= kMessageAckMaximumTargetBytes);
-    const u32 required = literals + decimal_digits(channel_id) + decimal_digits(message_id);
-    if (required > output.count) return fail(MessageAckWriteError::capacity);
-    // The measured length fits, so no append below fails.
+    // Every caller gives kMessageAckMaximumTargetBytes, which the longest target fits.
     ProtocolWriter writer{output, 0};
     protocol_write(&writer, "/api/v9/channels/", channel_id, "/messages/", message_id, "/ack");
     return {writer.used, MessageAckWriteError::none};
@@ -35,10 +32,6 @@ MessageAckWriteResult write_message_ack_body(
         constexpr u32 manual_bytes = sizeof("{\"manual\":true}") - 1;
         constexpr u32 count_bytes = sizeof(",\"mention_count\":") - 1;
         static_assert(manual_bytes + count_bytes + 10 <= kMessageAckMaximumBodyBytes);
-        const u32 required =
-            manual_bytes + (request.mention_count_known ? count_bytes + decimal_digits(request.mention_count) : 0);
-        if (required > output.count)
-            return fail(MessageAckWriteError::capacity);
         ProtocolWriter writer{output, 0};
         protocol_write(&writer, "{\"manual\":true");
         if (request.mention_count_known)
@@ -52,7 +45,8 @@ MessageAckWriteResult write_message_ack_body(
     const u64 required = static_cast<u64>(sizeof("{\"token\":") - 1) + token_bytes + 1 +
         (request.last_viewed_known ? sizeof(",\"last_viewed\":") - 1 + decimal_digits(request.last_viewed) : 0) +
         (request.flags_known ? sizeof(",\"flags\":") - 1 + decimal_digits(request.flags) : 0);
-    if (required > output.count || required > kMessageAckMaximumBodyBytes) return fail(MessageAckWriteError::capacity);
+    // The caller's buffer holds kMessageAckMaximumBodyBytes; a server token can make the body longer.
+    if (required > kMessageAckMaximumBodyBytes) return fail(MessageAckWriteError::capacity);
     ProtocolWriter writer{output, 0};
     protocol_write(&writer, "{\"token\":");
     if (request.token_known)

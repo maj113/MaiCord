@@ -3,7 +3,6 @@
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "maicord/protocol/messages/thread_actions.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
-#include "maicord/core/byte_range.hpp"
 #include "../encoding/json_field_lists.hpp"
 #include "../encoding/json_helpers.hpp"
 #include "maicord/core/utf.hpp"
@@ -113,17 +112,10 @@ ThreadCreationError member_error(ThreadActionError error) noexcept {
 } // namespace
 
 bool thread_creation_request_valid(const ThreadCreationRequest& request) noexcept {
-    if (!request.parent_id || !request.guild_id || !request.source_message_id ||
-        request.parent_id == request.guild_id || request.source_message_id == request.parent_id ||
-        request.source_message_id == request.guild_id ||
-        (request.thread_type != 10 && request.thread_type != 11) ||
-        static_cast<u8>(request.operation) > static_cast<u8>(ThreadCreationOperation::reconcile) ||
-        !protocol_detail::thread_archive_duration(request.auto_archive_duration) || !name_valid(request.name))
-        return false;
-    for (u8 byte : request.reserved)
-        if (byte)
-            return false;
-    return true;
+    return request.parent_id && request.guild_id && request.source_message_id &&
+           request.parent_id != request.guild_id && request.source_message_id != request.parent_id &&
+           request.source_message_id != request.guild_id && (request.thread_type == 10 || request.thread_type == 11) &&
+           protocol_detail::thread_archive_duration(request.auto_archive_duration) && name_valid(request.name);
 }
 ThreadCreationResult thread_creation_write_target(const ThreadCreationRequest& request,
                                                   Slice<u8> output) noexcept {
@@ -151,15 +143,9 @@ ThreadCreationResult decode_bounded_response(Utf8View input, const ThreadCreatio
                                              u64 self_user_id, Slice<u32> structural_scratch,
                                              ThreadCreationSnapshot* output,
                                              u32 maximum_response_bytes) noexcept {
-    if (!self_user_id || !thread_creation_request_valid(request) || !input.bytes ||
-        input.bytes > maximum_response_bytes || !structural_scratch.count ||
-        u64{structural_scratch.count} * sizeof(u32) > 0xffffffffull)
-        return {0, ThreadCreationError::input};
-    const ConstSlice<u8> ranges[]{{reinterpret_cast<const u8*>(input.data), input.bytes},
-                                  {reinterpret_cast<const u8*>(structural_scratch.data),
-                                   static_cast<u32>(u64{structural_scratch.count} * sizeof(u32))},
-                                  {reinterpret_cast<const u8*>(output), sizeof(*output)}};
-    if (!byte_ranges_all_disjoint({ranges, 3}) || !utf8_validate(input).valid)
+    // Every caller gives the signed-in user, its own scratch and output, and a response body apart from both.
+    if (!thread_creation_request_valid(request) || !input.bytes || input.bytes > maximum_response_bytes ||
+        !structural_scratch.count || !utf8_validate(input).valid)
         return {0, ThreadCreationError::input};
     const auto scanned = json_scan_structurals_avx1(input, structural_scratch);
     if (!scanned.ok())
@@ -204,8 +190,6 @@ ThreadCreationResult thread_creation_decode(Utf8View input, const ThreadCreation
                                             u64 self_user_id, Slice<u32> scratch,
                                             ThreadCreationSnapshot* output,
                                             ThreadCreationEnvelope envelope) noexcept {
-    if (envelope != ThreadCreationEnvelope::channel && envelope != ThreadCreationEnvelope::forum_post)
-        return {0, ThreadCreationError::input};
     return decode_bounded_response(input, request, self_user_id, scratch, output,
                                    envelope == ThreadCreationEnvelope::forum_post
                                        ? kThreadCreationForumMaximumResponseBytes

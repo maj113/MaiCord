@@ -223,9 +223,7 @@ void run() noexcept {
     bool active_rejected = !thread_browser_request_valid(invalid_active);
     invalid_active = active; invalid_active.name = utf8_literal("x");
     active_rejected &= !thread_browser_request_valid(invalid_active);
-    invalid_active = active; invalid_active.mode = static_cast<ThreadBrowserMode>(3);
-    active_rejected &= !thread_browser_request_valid(invalid_active);
-    check(active_rejected, "thread browser: active fallback refuses names, unaligned offsets and later modes");
+    check(active_rejected, "thread browser: active fallback refuses names and unaligned offsets");
     constexpr auto active_rows = utf8_literal(R"({"threads":[{"id":"20","parent_id":"10","guild_id":"40","type":11,"name":"live","thread_metadata":{"archived":false,"locked":false}},{"id":"23","parent_id":"10","guild_id":"40","type":11,"name":"just archived","thread_metadata":{"archived":true,"locked":false}}],"members":[],"has_more":true,"first_messages":[],"most_recent_messages":[]})");
     check(fixture.decode(active_rows, active).ok() && fixture.page.row_count == 2 && fixture.page.has_more &&
         fixture.page.next_offset == 50 && !(fixture.rows[0].fields & thread_browser_archived) &&

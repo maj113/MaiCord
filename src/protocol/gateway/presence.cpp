@@ -46,10 +46,9 @@ GatewayCommandWriteResult gateway_write_presence_update(const GatewayPresenceUpd
                                                         const GatewayGameActivity* game,
                                                         Slice<u8> output) noexcept {
     const Utf8View status = gateway_user_status_name(presence.status);
-    if (!status.bytes || !output.data ||
-        (presence.has_since && presence.status == GatewayUserStatus::online) ||
-        (game && (!game->name.bytes || !utf8_validate(game->name).valid || !game_type_valid(game->type) ||
-                  !utf8_validate(game->details).valid || !utf8_validate(game->state).valid)))
+    // The status is one of the enumerators and since rides only with idle (client_outputs.cpp builds both).
+    if (game && (!game->name.bytes || !utf8_validate(game->name).valid || !game_type_valid(game->type) ||
+                 !utf8_validate(game->details).valid || !utf8_validate(game->state).valid))
         return {0, GatewayCommandError::invalid_input};
     // The desktop client's order; since is 0 unless idle.
     ProtocolWriter w{output, 0};

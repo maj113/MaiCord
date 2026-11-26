@@ -411,9 +411,7 @@ bool visit_member(void* opaque, u32 index, JsonValue value) noexcept {
 } // namespace
 
 bool thread_browser_request_valid(const ThreadBrowserRequest& request) noexcept {
-    if (!request.parent_id || !request.guild_id || request.parent_id == request.guild_id ||
-        static_cast<u8>(request.mode) > static_cast<u8>(ThreadBrowserMode::active)) return false;
-    for (u8 byte : request.reserved) if (byte) return false;
+    if (!request.parent_id || !request.guild_id || request.parent_id == request.guild_id) return false;
     if (request.mode == ThreadBrowserMode::search) return !request.offset && valid_name(request.name, true);
     return !request.name.bytes && request.offset <= kThreadBrowserMaximumOffset &&
         request.offset % kThreadBrowserArchivedLimit == 0;

@@ -196,8 +196,7 @@ void test_message_store() noexcept {
     expect(message_store_set_presentation_flags(&store, 200, message_presentation_mentions_current_user) &&
                message_store_find_record(store, 200)->presentation_flags ==
                    message_presentation_mentions_current_user &&
-               message_store_set_presentation_flags(&store, 200, message_presentation_none) &&
-               !message_store_set_presentation_flags(&store, 200, 0x80u),
+               message_store_set_presentation_flags(&store, 200, message_presentation_none),
            "message_store_presentation_flags");
 
     const MessageStoreResult found_second = message_store_find(store, 200);

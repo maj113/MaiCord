@@ -8,8 +8,7 @@ namespace {
 bool valid_entry(const ReadStateEntry& entry) noexcept {
     constexpr u8 fields = read_state_cursor | read_state_mentions | read_state_last_viewed |
         read_state_flags | read_state_manual | read_state_mentions_incomplete;
-    return entry.channel_id && (entry.fields & read_state_cursor) && !(entry.fields & ~fields) &&
-        !entry.reserved[0] && !entry.reserved[1] && !entry.reserved[2];
+    return entry.channel_id && (entry.fields & read_state_cursor) && !(entry.fields & ~fields);
 }
 u32 lower_bound(const ReadStateStore& reads, u64 channel_id) noexcept {
     return sorted_lower_bound(reads.count, [&](u32 at) noexcept { return reads.pending[at].channel_id < channel_id; });

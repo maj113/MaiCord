@@ -37,9 +37,6 @@ enum MessagePresentationFlag : u32 {
 
 inline constexpr u32 kMessagePresentationForwardingObstacles =
     message_presentation_has_poll | message_presentation_has_call | message_presentation_has_activity;
-inline constexpr u32 kMessagePresentationKnownFlags = message_presentation_mentions_current_user |
-    message_presentation_pinned | kMessagePresentationForwardingObstacles |
-    message_presentation_read_badge_known | message_presentation_read_badge;
 
 struct MessageHandle {
     u32 slot;

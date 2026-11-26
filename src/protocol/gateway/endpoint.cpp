@@ -39,10 +39,8 @@ Utf8View endpoint_query(GatewayEndpointPolicy policy) noexcept {
         return utf8_literal("?v=10&encoding=json");
     case GatewayEndpointPolicy::voice_v9_json:
         return utf8_literal("?v=9");
-    case GatewayEndpointPolicy::user_v9_etf_zstd_stream:
+    default: // GatewayEndpointPolicy::user_v9_etf_zstd_stream
         return utf8_literal("?encoding=etf&v=9&compress=zstd-stream"); // The desktop page's order.
-    default:
-        return {};
     }
 }
 
@@ -52,7 +50,7 @@ GatewayEndpointError gateway_endpoint_parse_with_policy(Utf8View url, GatewayEnd
                                                         GatewayEndpoint* endpoint) noexcept {
     static constexpr char scheme[] = "wss://";
     const Utf8View query = endpoint_query(policy);
-    if (!endpoint || !url.data || url.bytes <= sizeof(scheme) - 1 || !query.data) {
+    if (!endpoint || !url.data || url.bytes <= sizeof(scheme) - 1) {
         return GatewayEndpointError::invalid_input;
     }
     if (!bytes_equal(url.data, scheme, sizeof(scheme) - 1)) {

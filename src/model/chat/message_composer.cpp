@@ -67,7 +67,7 @@ inline bool text_boundary(const MessageComposer& composer, u32 position) noexcep
 }
 
 bool usable(const MessageComposer* composer) noexcept {
-    return composer && composer->text && composer->bytes <= composer->capacity;
+    return composer && composer->text;
 }
 
 // An owned draft commits its text in page steps: the arena's offset is the committed prefix, so an edit within it
@@ -304,8 +304,7 @@ Utf8View message_composer_text(const MessageComposer& composer) noexcept {
 
 bool message_composer_can_send(const MessageComposer& composer, bool channel_allows_send,
                                u32 maximum_codepoints, bool has_attachments) noexcept {
-    if (!channel_allows_send || composer.channel_id == 0 || !composer.text ||
-        composer.bytes > composer.capacity || maximum_codepoints == 0 ||
+    if (!channel_allows_send || composer.channel_id == 0 || !composer.text || maximum_codepoints == 0 ||
         composer.phase == MessageComposerPhase::queued || composer.phase == MessageComposerPhase::sending ||
         composer.phase == MessageComposerPhase::retry_wait) return false;
     // utf8_validate also counts the code points: one pass checks the text and the limit.
@@ -325,7 +324,7 @@ bool message_composer_can_send(const MessageComposer& composer, bool channel_all
 }
 
 u32 message_composer_codepoints(const MessageComposer& composer) noexcept {
-    if (!composer.text || composer.bytes > composer.capacity) {
+    if (!composer.text) {
         return ~0u;
     }
     const auto validated = utf8_validate({composer.text, composer.bytes});

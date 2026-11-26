@@ -480,12 +480,8 @@ ForumPostError thread_error(ThreadCreationError error) noexcept {
 
 bool forum_post_request_valid(const ForumPostRequest& request) noexcept {
     if (!request.parent_id || !request.guild_id || request.parent_id == request.guild_id ||
-        static_cast<u8>(request.operation) > static_cast<u8>(ForumPostOperation::attachment_url) ||
-        request.upload_reserved || request.tag_count > kForumPostAppliedTagMaximum)
+        request.tag_count > kForumPostAppliedTagMaximum)
         return false;
-    for (u8 value : request.reserved)
-        if (value)
-            return false;
     for (u32 at = request.tag_count; at < kForumPostAppliedTagMaximum; ++at)
         if (request.applied_tag_ids[at])
             return false;

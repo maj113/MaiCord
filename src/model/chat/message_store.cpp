@@ -47,12 +47,6 @@ bool content_equal(const MessageStore& store, const MessageRecord& record, Utf8V
     return true;
 }
 
-constexpr bool valid_content_availability(MessageContentAvailability availability) noexcept {
-    return availability == MessageContentAvailability::unknown ||
-           availability == MessageContentAvailability::available ||
-           availability == MessageContentAvailability::restricted;
-}
-
 constexpr bool valid_delivery_state(MessageDeliveryState delivery) noexcept {
     return delivery == MessageDeliveryState::authoritative || delivery == MessageDeliveryState::pending ||
            delivery == MessageDeliveryState::failed || delivery == MessageDeliveryState::retained;
@@ -171,8 +165,7 @@ static MessageStoreError validate_fields(const MessageStore* store, const Messag
         input.channel_id == 0 || input.author_id == 0 ||
         (!input.content.data && input.content.bytes != 0) ||
         input.content.bytes > kMaximumMessageContentBytes ||
-        !valid_content_availability(input.content_availability) || !valid_delivery_state(input.delivery) ||
-        (input.presentation_flags & ~kMessagePresentationKnownFlags) != 0) {
+        !valid_delivery_state(input.delivery)) {
         return MessageStoreError::invalid_input;
     }
     return MessageStoreError::none;
@@ -332,7 +325,7 @@ bool message_store_set_delivery(MessageStore* store, u64 id, MessageDeliveryStat
 }
 
 bool message_store_set_presentation_flags(MessageStore* store, MessageHandle handle, u32 flags) noexcept {
-    if ((flags & ~kMessagePresentationKnownFlags) != 0 || !message_store_resolve(*store, handle)) {
+    if (!message_store_resolve(*store, handle)) {
         return false;
     }
     MessageRecord& record = store->records[handle.slot];
