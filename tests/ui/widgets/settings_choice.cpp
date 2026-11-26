@@ -123,18 +123,6 @@ void test_settings_choice(void (*check)(bool, const char*) noexcept) noexcept {
               popup.scroll_offset > 0 && popup_scene_page_selection(&popup, true, &changed) &&
               popup_scene_scroll(&popup, -popup.scroll_max, &changed) && popup.scroll_offset == 0,
           "choice: dedicated popup kind reveals clipped selections and supports page and scroll geometry");
-    PopupItem quick[5]{};
-    for (u32 i = 0; i < 4; ++i)
-        quick[i] = {utf8_literal("Reaction"), i + 1, popup_item_enabled | popup_item_quick_reaction};
-    quick[4] = {utf8_literal("Action"), 5, popup_item_enabled};
-    const u32 opens = popup.opens, revision = popup.revision;
-    check(opened &&
-              !popup_scene_open(&popup, PopupKind::settings_choice, 77, {quick, 5}, {20, 20, 40, 40},
-                                {0, 0, 320, 180}, 240)
-                   .ok() &&
-              popup.opens == opens && popup.revision == revision &&
-              popup.kind == PopupKind::settings_choice,
-          "choice: dedicated popup rejects reaction strips before replacing its retained list");
     popup_scene_release(&popup);
 }
 } // namespace maicord

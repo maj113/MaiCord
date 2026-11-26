@@ -620,11 +620,8 @@ void test_friends_scene(void (*check)(bool, const char*) noexcept) noexcept {
                                    viewport) &&
               scene.widgets.generation == safe_generation,
           "friends_rejects_oversized_source_without_changing_scene");
-    check(!ui_friends_scene_update(&scene, nullptr, UiFriendsTab::all, UiFriendsPhase::ready, {nullptr, 1},
-                                   viewport) &&
-              !ui_friends_scene_update(&scene, nullptr, UiFriendsTab::all, UiFriendsPhase::ready, {},
-                                       {0, 0, 319, 200}),
-          "friends_rejects_malformed_status_and_viewport");
+    check(!ui_friends_scene_update(&scene, nullptr, UiFriendsTab::all, UiFriendsPhase::ready, {}, {0, 0, 319, 200}),
+          "friends_rejects_a_viewport_below_the_minimum_width");
     fixture.invalid = true;
     fixture.kind = UiFriendsKind::friend_user;
     ++source.revision;

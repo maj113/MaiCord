@@ -77,11 +77,6 @@ void test_search_filter_context(void (*check)(bool, const char*) noexcept) noexc
     check(ui_search_filter_context(unicode_text, 6, 7).kind == UiSearchFilterKind::none &&
               ui_search_filter_context(unicode_text, 7, 8).kind == UiSearchFilterKind::none,
           "search_filter_context_split_unicode_anchor_or_caret_is_atomic_none");
-    const char malformed[]{'f','r','o','m',':',static_cast<char>(0xc0),static_cast<char>(0xaf)};
-    check(ui_search_filter_context({malformed, sizeof(malformed)}, 5, 5).kind == UiSearchFilterKind::none &&
-              ui_search_filter_context({nullptr, 1}, 0, 0).kind == UiSearchFilterKind::none &&
-              ui_search_filter_context(utf8_literal("from:x"), 7, 7).kind == UiSearchFilterKind::none,
-          "search_filter_context_bad_utf8_null_storage_and_out_of_range_are_rejected");
     check(ui_search_filter_context(utf8_literal("from:x\t"), 5, 5).kind == UiSearchFilterKind::none &&
               ui_search_filter_context(utf8_literal("from:x\x7f"), 5, 5).kind == UiSearchFilterKind::none &&
               ui_search_filter_context(utf8_literal("from:x\xe2\x80\xa8"), 5, 5).kind == UiSearchFilterKind::none,

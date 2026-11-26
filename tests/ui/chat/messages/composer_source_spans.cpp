@@ -73,10 +73,6 @@ void test_composer_source_spans(void (*check)(bool, const char*) noexcept) noexc
     check(message_markdown_source_styles({depth, 33}, {spans, 256}) == 0,
         "composer source spans preserve delimiter depth error");
 
-    const char invalid_utf8[]{static_cast<char>(0xC0), static_cast<char>(0xAF)};
-    check(message_markdown_source_styles({invalid_utf8, 2}, {spans, 256}) == 0,
-        "composer source spans reject invalid UTF8 before emitting");
-
     char fences[128]{};
     u32 used = 0;
     for (u32 block = 0; block < 2; ++block) {

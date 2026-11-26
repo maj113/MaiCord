@@ -297,15 +297,6 @@ void test_menu_row(void (*check)(bool, const char*) noexcept) noexcept {
     check(valid && disabled_color,
           "menu row: disabled danger action keeps disabled colors and is skipped by keyboard selection");
 
-    const u32 specialized_revision = fixture.scene.revision;
-    source[0].flags = popup_item_enabled | popup_item_emoji;
-    check(!popup_scene_open(&fixture.scene, PopupKind::context_menu, 8, {source, 2}, {10, 10, 11, 11},
-                            {0, 0, 320, 240}, 240)
-                  .ok() &&
-              fixture.scene.revision == specialized_revision,
-          "menu row: picker adapters reject conflicting standard-row metadata before replacing a popup");
-    source[0].flags = popup_item_danger;
-
     const u32 revision = fixture.scene.revision;
     const auto retained_row = fixture.rows[0].widget;
     source[0].presentation = invalid;

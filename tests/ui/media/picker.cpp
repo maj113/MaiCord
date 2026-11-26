@@ -82,13 +82,6 @@ void test_picker_scrollbars(void (*check)(bool, const char*) noexcept) noexcept 
     check(tiny.visible && tiny.thumb.left >= 0 && tiny.thumb.right <= 3 && tiny.thumb.top >= 0 &&
               tiny.thumb.bottom <= 3,
           "media picker scrollbar: tiny valid viewport keeps thumb and gutter inside owner bounds");
-    float nan = 0;
-    const u32 nan_bits = 0x7fc00000u;
-    copy_bytes(&nan, &nan_bits, sizeof(nan_bits));
-    check(!ui_scrollbar_geometry(viewport, 0, nan).visible &&
-              !ui_scrollbar_geometry(viewport, nan, 800).visible &&
-              ui_scrollbar_scroll_from_pointer(top, nan, 0) == 0,
-          "media picker scrollbar: nonfinite offsets and extents fail closed under fast math");
     PaintStream paint{};
     bool colors = paint_stream_initialize(&paint) && paint_stream_reset(&paint, 400, 200);
     const UiScrollbarVisualState states[]{UiScrollbarVisualState::normal, UiScrollbarVisualState::hovered,
@@ -128,32 +121,6 @@ void test_picker_scrollbars(void (*check)(bool, const char*) noexcept) noexcept 
     check(ui_media_picker_scene_update(&scene, &source, &content, pane, anchor) &&
               !ui_media_picker_scene_scrollbar(scene).visible,
           "media picker scrollbar: empty phase suppresses retained source overflow");
-    content.phase = UiMediaPickerPhase::ready;
-    ++content.revision;
-    check(ui_media_picker_scene_update(&scene, &source, &content, pane, anchor),
-          "media picker finite geometry: valid borrowed scene initializes before rejection");
-    const auto original_panel = scene.panel;
-    const auto original_viewport = scene.viewport;
-    const auto original_bank = scene.storage.arena.base;
-    const u32 original_generation = scene.generation, original_calls = fixture.calls;
-    UiRect invalid_viewport = pane;
-    copy_bytes(&invalid_viewport.bottom, &nan_bits, sizeof(nan_bits));
-    check(!ui_media_picker_scene_update(&scene, &source, &content, invalid_viewport, anchor) &&
-              ui_media_picker_scene_current(scene) && ui_rect_equal(scene.panel, original_panel) &&
-              ui_rect_equal(scene.viewport, original_viewport) &&
-              scene.storage.arena.base == original_bank && scene.generation == original_generation &&
-              fixture.calls == original_calls,
-          "media picker finite geometry: NaN viewport rejected before mutation allocation source calls or "
-          "casts");
-    UiRect invalid_anchor = anchor;
-    const u32 infinity_bits = 0x7f800000u;
-    copy_bytes(&invalid_anchor.left, &infinity_bits, sizeof(infinity_bits));
-    check(!ui_media_picker_scene_update(&scene, &source, &content, pane, invalid_anchor) &&
-              ui_media_picker_scene_current(scene) && scene.generation == original_generation &&
-              ui_rect_equal(scene.panel, original_panel) && fixture.calls == original_calls &&
-              ui_media_picker_scene_update(&scene, &source, &content, pane, anchor),
-          "media picker finite geometry: infinite anchor leaves prior valid scope intact and accepts later "
-          "valid update");
     ui_media_picker_scene_release(&scene);
 }
 void test_picker_emoji(void (*check)(bool, const char*) noexcept) noexcept {

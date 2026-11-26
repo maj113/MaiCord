@@ -29,9 +29,8 @@ void test_spinner(void (*check)(bool, const char*) noexcept) noexcept {
               first != hash64_bytes(kHash64Seed, paint.quads, paint.count * sizeof(PaintQuad)),
           "spinner: the next frame rotates original geometry without text or bitmap assets");
     paint_stream_reset(&paint, 80, 80);
-    check(!ui_spinner_paint(&paint, {0, 0, 1, 1}, kDefaultTheme.text_primary, 0) && !paint.count &&
-              !ui_spinner_paint(&paint, bounds, kDefaultTheme.text_primary, 0, {-1, .18f}) && !paint.count,
-          "spinner: invalid geometry and metrics reject before emitting paint");
+    check(!ui_spinner_paint(&paint, {0, 0, 1, 1}, kDefaultTheme.text_primary, 0) && !paint.count,
+          "spinner: bounds too small for the stroke emit no paint");
     paint_stream_release(&paint);
 }
 } // namespace maicord

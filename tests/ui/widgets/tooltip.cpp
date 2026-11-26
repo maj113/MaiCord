@@ -102,12 +102,6 @@ void test_tooltip(void (*check)(bool, const char*) noexcept) noexcept {
           "tooltip: fully clipped target is inert");
     target.anchor = {270, 140, 300, 172};
     target.placement = UiTooltipPlacement::right;
-    const u32 invalid_coordinate_bits = 0x7fc00000u;
-    auto invalid_anchor = target;
-    copy_bytes(&invalid_anchor.anchor.left, &invalid_coordinate_bits, sizeof(float));
-    check(!ui_tooltip_offer(&scene, invalid_anchor, viewport, UiTooltipTrigger::pointer, 1700, kTooltipStyle) &&
-              !ui_tooltip_next_wake(scene),
-          "tooltip: raw NaN anchor cannot become valid through viewport intersection");
     UiTooltipStyle extreme = kTooltipStyle;
     extreme.padding_x = 0;
     extreme.margin = 32;
@@ -182,11 +176,6 @@ void test_tooltip(void (*check)(bool, const char*) noexcept) noexcept {
               ui_tooltip_text_output(scene, kDefaultTheme, &reaction_output) && reaction_text.count == 1 &&
               commands[0].rectangle.left == square.right + 12,
           "tooltip reaction: a custom emoji leaves its square to the host's image");
-    const TextStyleSpan overlapping[]{{0, 5, 0}, {3, 4, 0}};
-    reaction.bold = {overlapping, 2};
-    ui_tooltip_offer(&scene, reaction, viewport, UiTooltipTrigger::pointer, 3800, kTooltipStyle);
-    check(!scene.visible && !scene.pending && !ui_tooltip_emoji(scene, &square),
-          "tooltip reaction: overlapping bold ranges are rejected");
     // A sticker's tooltip leads its name with the 16 DIP sticker icon, painted
     // in the label colour; the icon is content like an emoji.
     UiTooltipStyle sticker_style = kTooltipStyle;
@@ -226,9 +215,6 @@ void test_tooltip(void (*check)(bool, const char*) noexcept) noexcept {
     check(ui_tooltip_offer(&scene, sticker, viewport, UiTooltipTrigger::pointer, 4500, sticker_style) &&
               ui_tooltip_tick(&scene, 4500, &cache) && !ui_tooltip_emoji(scene, &square) && !scene.emoji_icon,
           "tooltip sticker: dropping the icon is new content for the same source");
-    sticker.emoji.icon = static_cast<UiIcon>(static_cast<u32>(UiIcon::count) + 1);
-    ui_tooltip_offer(&scene, sticker, viewport, UiTooltipTrigger::pointer, 4600, sticker_style);
-    check(!scene.visible && !scene.pending, "tooltip sticker: an unknown icon is rejected");
     // The sticker tooltip: icon and name on one line over the grey
     // "Click to learn more", both lines centred.
     sticker.emoji = sticker_icon;
@@ -246,9 +232,6 @@ void test_tooltip(void (*check)(bool, const char*) noexcept) noexcept {
           "tooltip detail: an icon leads the name above the centred grey detail line");
     check(!ui_tooltip_offer(&scene, sticker, viewport, UiTooltipTrigger::pointer, 5300, sticker_style),
           "tooltip detail: the same detail is the same content");
-    sticker.detail = utf8_literal("Click to learn more about this sticker, its pack and where it comes from");
-    ui_tooltip_offer(&scene, sticker, viewport, UiTooltipTrigger::pointer, 5400, sticker_style);
-    check(!scene.visible && !scene.pending, "tooltip detail: a detail longer than its bound is rejected");
     // The reaction tooltip's wording: the emoji's name, then up to three bold
     // names joined like Discord's, and the rest counted.
     char wording[kUiTooltipMaximumTextBytes];

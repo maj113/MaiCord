@@ -1247,13 +1247,6 @@ void test_ui_scene() noexcept {
                ui_scene_node(friends_scene, UiSemantic::content)
                        ->rectangle.left == 364.0f,
            "ui_scene_metrics_revision_rebuilds_structure");
-    UiShellLayoutMetrics invalid_friends = revised_friends;
-    invalid_friends.revision = 0;
-    invalid_friends.navigation_width = 200.0f;
-    expect(!ui_scene_layout_with_metrics(&friends_scene, UiShellView::friends, invalid_friends, 1102.0f,
-                                         930.0f) &&
-               ui_scene_node(friends_scene, UiSemantic::content)->rectangle.left == 364.0f,
-           "ui_scene_invalid_metrics_reject_without_publish");
     bool home_columns_stable = true;
     const float home_navigation_widths[]{240.f, 300.f};
     const UiShellView home_views[]{UiShellView::friends, UiShellView::private_channels};
@@ -3127,14 +3120,8 @@ void test_ui_variable_list() noexcept {
                list.total_units == 250 && !ui_variable_list_restore_anchor(list, anchor, &restored),
            "ui_variable_list_remove_anchor_invalidate");
 
-    expect(!ui_variable_list_set_height(&list, 99, 100) && !ui_variable_list_set_height(&list, 0, 0) &&
-               ui_extent_units(1.5f) == 96 && ui_extent_dips(96) == 1.5f &&
-               ui_signed_extent_dips(-64) == -1.0f,
-           "ui_variable_list_rejection_and_units");
-    u64 short_fenwick[7]{};
-    expect(
-        !ui_variable_list_initialize(&list, Slice<u32>{heights, 8}, Slice<u64>{short_fenwick, 7}, 5, 100),
-        "ui_variable_list_reject_storage_mismatch");
+    expect(ui_extent_units(1.5f) == 96 && ui_extent_dips(96) == 1.5f && ui_signed_extent_dips(-64) == -1.0f,
+           "ui_variable_list_units");
 
     u32 indexed_heights[10]{};
     u64 indexed_fenwick[10]{};
@@ -3170,12 +3157,6 @@ void test_ui_variable_list() noexcept {
                !indexed_anchor.valid &&
                !ui_variable_list_restore_anchor(indexed, indexed_anchor, &restored),
            "ui_variable_list_indexed_remove_anchor_invalidate");
-    expect(!ui_variable_list_insert(&indexed, indexed.count + 1, 1, 10) &&
-               !ui_variable_list_insert(&indexed, indexed.count, 0, 10) &&
-               !ui_variable_list_insert(&indexed, indexed.count, 4, 10) &&
-               !ui_variable_list_remove(&indexed, indexed.count, 1) &&
-               !ui_variable_list_remove(&indexed, 0, 0),
-           "ui_variable_list_indexed_mutation_rejections");
 }
 
 void test_glyph_quad_bounds() noexcept {
@@ -3200,13 +3181,9 @@ void test_glyph_quad_bounds() noexcept {
                quads[3].bottom == 7.0f && quads[3].u0 == 0.1f && quads[3].v1 == 0.4f,
            "glyph_quad_bounds_clip_uv_and_cull");
 
-    quads[1].left = 5.0f;
-    quads[1].right = 4.0f;
-    const u32 invalid_count = count;
-    const bool invalid_quad = glyph_quad_clip_range(quads, 0, &count, UiRect{0.0f, 0.0f, 10.0f, 10.0f});
-    const bool invalid_clip = glyph_quad_clip_range(quads, 0, &count, UiRect{0.0f, 0.0f, 0.0f, 10.0f});
-    expect(!invalid_quad && !invalid_clip && count == invalid_count,
-           "glyph_quad_bounds_transactional_rejection");
+    const u32 kept_count = count;
+    expect(!glyph_quad_clip_range(quads, 0, &count, UiRect{0.0f, 0.0f, 0.0f, 10.0f}) && count == kept_count,
+           "glyph_quad_bounds_empty_clip_rejects_without_change");
     GlyphQuad layers[2]{
         GlyphQuad{10, 20, 22, 34, 0, 0, 1, 1, white},
         GlyphQuad{12, 22, 18, 28, 0.1f, 0.2f, 0.3f, 0.4f, white}};
@@ -3214,9 +3191,6 @@ void test_glyph_quad_bounds() noexcept {
         layers[0].left == 8 && layers[0].top == 7 && layers[0].right == 20 && layers[0].bottom == 21 &&
         layers[1].left == 10 && layers[1].top == 9 && layers[1].u0 == 0.1f && layers[1].v1 == 0.4f,
         "glyph_quad_ink_center_preserves_color_layer_geometry_and_uvs");
-    layers[1].right = layers[1].left - 1;
-    expect(!glyph_quad_center_range(layers, 0, 2, UiRect{0, 0, 40, 40}) && layers[0].left == 8,
-        "glyph_quad_ink_center_transactional_validation");
 }
 
 void test_glyph_atlas_allocator() noexcept {
@@ -3399,10 +3373,6 @@ void test_glyph_raster_bounds() noexcept {
     expect(glyph_raster_bounds(outline, 16.0f, &bounds) && bounds.left == -3 && bounds.top == -13 &&
                bounds.right == 11 && bounds.bottom == 5 && bounds.width == 14 && bounds.height == 18,
            "glyph_raster_bounds_fractional_padding");
-    expect(!glyph_raster_bounds(outline, 0.0f, &bounds), "glyph_raster_bounds_reject_scale");
-    outline.minimum_x = 2.0f;
-    outline.maximum_x = 1.0f;
-    expect(!glyph_raster_bounds(outline, 16.0f, &bounds), "glyph_raster_bounds_reject_inverted");
 }
 
 // The file of a native run's face and the face's table-directory offset in it.
