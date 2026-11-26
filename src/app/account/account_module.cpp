@@ -612,26 +612,23 @@ RestClientSubmitResult account_module_message_reaction(void* instance, u64 chann
                                  add ? RestMethod::put : RestMethod::delete_method, request_id);
 }
 
-// The interaction POST of slash commands and message components: `write` fills a body of up to `capacity`
-// bytes that carries the account's Gateway session id; none without a resumable session.
+// The interaction POST of slash commands and message components: `write` fills g_request_body with a body that
+// carries the account's Gateway session id; none without a resumable session. The body has the REST limit of
+// 64 KiB; the written bytes are wiped after the submit copied them.
 using InteractionBodyWriter = bool (*)(const void* context, Utf8View session_id, ProtocolWriter* body) noexcept;
 __declspec(noinline) RestClientSubmitResult submit_interaction(AccountModuleRuntime* runtime, RestClient* rest,
-                                                               u32 capacity, InteractionBodyWriter write,
-                                                               const void* context, u64 request_id,
-                                                               bool autocomplete) noexcept {
+                                                               InteractionBodyWriter write, const void* context,
+                                                               u64 request_id, bool autocomplete) noexcept {
     GatewayUserSessionSnapshot snapshot;
     if (!user_account_coordinator_snapshot_session(&runtime->coordinator, &snapshot) || !snapshot.has_resume)
         return kInvalidSubmit;
-    Arena storage{};
-    if (!capacity || !arena_initialize(&storage, capacity, 0, 4096))
-        return kInvalidSubmit;
-    u8* bytes = arena_allocate<u8>(&storage, capacity);
-    ProtocolWriter body{{bytes, capacity}, 0};
+    static_assert(sizeof(g_request_body) == kRestClientMaximumRequestBodyBytes);
+    ProtocolWriter body{{g_request_body, sizeof(g_request_body)}, 0};
     auto result = kInvalidSubmit;
-    if (bytes && write(context, {snapshot.resume.session_id, snapshot.resume.session_id_bytes}, &body))
-        result = rest_client_submit(
-            rest, app_detail::application_command_interaction_request({bytes, body.used}, request_id, autocomplete));
-    arena_release(&storage);
+    if (write(context, {snapshot.resume.session_id, snapshot.resume.session_id_bytes}, &body))
+        result = rest_client_submit(rest, app_detail::application_command_interaction_request(
+                                              {g_request_body, body.used}, request_id, autocomplete));
+    SecureZeroMemory(g_request_body, body.used);
     return result;
 }
 
@@ -670,7 +667,7 @@ RestClientSubmitResult account_module_application_command(void* instance, u64 ch
         bool autocomplete;
     } const command{application, guild, channel, nonce, data, operation == 3};
     return submit_interaction(
-        runtime, rest, data.bytes <= ~0u - 1024 ? data.bytes + 1024 : 0,
+        runtime, rest,
         [](const void* context, Utf8View session_id, ProtocolWriter* body) noexcept {
             const auto& c = *static_cast<const Command*>(context);
             return app_detail::application_command_interaction_body(c.autocomplete, c.application, c.guild,
@@ -687,7 +684,7 @@ RestClientSubmitResult account_module_message_interaction(void* instance,
     if (!rest || !request_id)
         return kInvalidSubmit;
     return submit_interaction(
-        runtime, rest, request->data_bytes + 1024u,
+        runtime, rest,
         [](const void* context, Utf8View session_id, ProtocolWriter* body) noexcept {
             return message_interaction_write_body(*static_cast<const MessageInteractionRequest*>(context),
                                                   session_id, body);
