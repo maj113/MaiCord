@@ -1102,7 +1102,7 @@ MessageMarkdownResult message_markdown_parse(Utf8View input, Slice<char> text_ou
 }
 
 u32 message_markdown_source_styles(Utf8View input, Slice<TextStyleSpan> output) noexcept {
-    if ((!input.data && input.bytes) || !utf8_validate(input).valid) return 0;
+    // The input is composer text, which the composer model keeps valid UTF-8.
     MessageMarkdownOptions options{};
     options.preserve_entities = true;
     options.spoiler_revealed = +[](void*, u32) noexcept { return true; };

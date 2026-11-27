@@ -37,8 +37,9 @@ struct UiSearchFilterContext {
 };
 static_assert(sizeof(UiSearchFilterContext) <= 320);
 
-// Tolerates an unfinished quoted value; invalid input/UTF-8/endpoints and
-// selections crossing a value return an entirely empty context. The prefix is
+// The query is composer text (valid UTF-8, endpoints on scalar boundaries).
+// Tolerates an unfinished quoted value; an over-long query, control characters
+// and selections crossing a value return an entirely empty context. The prefix is
 // decoded only through the caret (an unfinished escape pair is excluded);
 // replacement always covers the whole value, including quote delimiters.
 // other_value_count is a lexical count, not distinct IDs: callers must still run
