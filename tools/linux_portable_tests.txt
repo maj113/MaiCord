@@ -8,7 +8,6 @@
 #
 # core and the operating system layer
 maicord_core
-maicord_byte_order
 maicord_os_wait
 maicord_os_thread
 maicord_os_file

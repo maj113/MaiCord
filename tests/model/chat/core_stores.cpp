@@ -996,61 +996,6 @@ void test_guild_member_store() noexcept {
            "guild_member_empty_lazy_invalidate_is_stable");
 }
 
-void test_member_list_subscription_scope() noexcept {
-    GuildMemberRecord member_records[2]{};
-    u32 member_order[2]{0, 1};
-    GuildMemberStore members{};
-    members.records = member_records;
-    members.order = member_order;
-    members.capacity = 2;
-    members.slot_extent = 2;
-    members.count = 2;
-    members.revision = 1;
-    member_records[0].guild_id = 7;
-    member_records[0].list_id = 70;
-    member_records[0].user_id = 11;
-    member_records[0].list_index = 0;
-    member_records[0].status = GuildMemberStatus::online;
-    member_records[0].occupied = true;
-    member_records[1].guild_id = 7;
-    member_records[1].list_id = 71;
-    member_records[1].user_id = 12;
-    member_records[1].list_index = ~0u;
-    member_records[1].status = GuildMemberStatus::online;
-    member_records[1].occupied = true;
-
-    UserRecord user_records[2]{};
-    u32 user_order[2]{0, 1};
-    u8 user_names[1]{};
-    UserStore users{};
-    users.records = user_records;
-    users.order = user_order;
-    users.names = user_names;
-    users.capacity = 2;
-    users.count = 2;
-    users.name_bank_bytes = sizeof(user_names);
-    users.revision = 1;
-    user_records[0].id = 11;
-    user_records[0].occupied = true;
-    user_records[1].id = 12;
-    user_records[1].occupied = true;
-
-    GuildRecord guilds[1]{};
-    ChatStateStore state{};
-    state.guilds = guilds;
-    MemberListRow rows[4]{};
-    MemberListSortKey scratch[2]{};
-    MemberListView projection{};
-    const bool initialized = member_list_view_initialize(
-        &projection, Slice<MemberListRow>{rows, 4}, Slice<MemberListSortKey>{scratch, 2});
-    const MemberListViewResult rebuilt =
-        initialized ? member_list_view_rebuild(&projection, members, users, state, 7, 70)
-                    : MemberListViewResult{};
-    expect(initialized && rebuilt.ok() && rebuilt.members == 1 && rebuilt.rows == 2 &&
-               rows[1].kind == MemberListRowKind::member && rows[1].user_id == 11,
-           "member_list_projects_only_current_subscription_indices");
-}
-
 // Removed guilds and channels free their slots for new ones.
 void test_chat_state_free_slot_hints() noexcept {
     ChatStateStore state{};

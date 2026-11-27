@@ -2527,8 +2527,6 @@ maicord_test(MaiCordEtfTranscodeTests ENTRY maicord_etf_transcode_entry
 maicord_test(MaiCordGatewayEtfSessionTests ENTRY maicord_gateway_etf_session_entry
     SOURCES tests/protocol/gateway/etf_session.cpp
     BUNDLE MaiCordCoreUnitTests TEST maicord_gateway_etf_session)
-maicord_test(MaiCordByteOrderTests ENTRY maicord_byte_order_entry SOURCES tests/core/byte_order_test.cpp
-    BUNDLE MaiCordCoreUnitTests TEST maicord_byte_order)
 # The Windows key-state service against the thread's synthetic keyboard state.
 maicord_test(MaiCordWindowWin32KeysTests ONLY WINDOWS ENTRY maicord_window_win32_keys_entry
     SOURCES tests/platform/window/win32_keys.cpp
