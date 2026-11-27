@@ -161,6 +161,30 @@ FileChooser* start(const FileChooserOptions& options, bool save) noexcept {
 
 } // namespace
 
+bool uri_percent_decode(const char* text, u32 length, char* output, u32 capacity, u32* written) noexcept {
+    u32 used = 0;
+    for (u32 i = 0; i < length; ++i) {
+        char c = text[i];
+        if (c == '%') {
+            if (i + 2 >= length)
+                return false;
+            const i32 first = ascii_hex_value(text[i + 1]);
+            const i32 second = ascii_hex_value(text[i + 2]);
+            if (first < 0 || second < 0)
+                return false;
+            c = static_cast<char>(first * 16 + second);
+            if (c == 0)
+                return false;
+            i += 2;
+        }
+        if (used + 1 > capacity)
+            return false;
+        output[used++] = c;
+    }
+    *written = used;
+    return true;
+}
+
 bool file_uri_to_path(const char* uri, char* path, u32 capacity) noexcept {
     const char scheme[] = "file://";
     for (u32 i = 0; i < sizeof(scheme) - 1; ++i)
@@ -177,22 +201,8 @@ bool file_uri_to_path(const char* uri, char* path, u32 capacity) noexcept {
             return false;
     }
     u32 length = 0;
-    for (const char* p = rest; *p; ++p) {
-        char c = *p;
-        if (c == '%') {
-            const int high = ascii_hex_value(p[1]);
-            const int low = high >= 0 ? ascii_hex_value(p[2]) : -1;
-            if (high < 0 || low < 0)
-                return false;
-            c = static_cast<char>(high * 16 + low);
-            p += 2;
-            if (c == 0)
-                return false;
-        }
-        if (length + 1 >= capacity)
-            return false;
-        path[length++] = c;
-    }
+    if (!uri_percent_decode(rest, c_string_length(rest), path, capacity - 1, &length))
+        return false;
     path[length] = 0;
     return length != 0;
 }

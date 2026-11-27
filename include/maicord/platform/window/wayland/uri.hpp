@@ -23,10 +23,6 @@ struct DroppedFiles {
 
 namespace maicord::wayland {
 
-// Decodes %XX escapes of `length` bytes into `output` (`capacity` bytes); false for a malformed escape, an encoded NUL
-// or a result that does not fit. *written is the decoded length.
-bool uri_percent_decode(const char* text, u32 length, char* output, u32 capacity, u32* written) noexcept;
-
 // The local path of a file: URI ("file:///a%20b" and "file://localhost/a%20b" are "/a b"); false for another scheme or
 // another host, or when it does not fit.
 bool uri_file_path(const char* uri, u32 length, char* output, u32 capacity, u32* written) noexcept;

@@ -51,6 +51,10 @@ void file_chooser_cancel(FileChooser* chooser) noexcept;
 // Frees the chooser; a dialog still up is closed. Safe at any time.
 void file_chooser_release(FileChooser* chooser) noexcept;
 
+// Decodes %XX escapes of `length` bytes into `output` (`capacity` bytes); false for a malformed escape, an encoded NUL
+// or a result that does not fit. *written is the decoded length. The Wayland uri-list reader uses it too.
+bool uri_percent_decode(const char* text, u32 length, char* output, u32 capacity, u32* written) noexcept;
+
 // The file:// URI as a path (percent escapes decoded; only an empty or `localhost` host); false for anything else or a
 // path that does not fit.
 bool file_uri_to_path(const char* uri, char* path, u32 capacity) noexcept;

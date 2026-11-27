@@ -1,5 +1,5 @@
-#include "maicord/core/ascii.hpp"
 #include "maicord/core/heap.hpp"
+#include "maicord/platform/dbus/file_chooser.hpp"
 #include "maicord/platform/window/wayland/uri.hpp"
 #include "maicord/sys/linux/path.hpp"
 
@@ -18,30 +18,6 @@ bool starts_with(const char* text, u32 length, const char* prefix) noexcept {
 
 } // namespace
 
-bool uri_percent_decode(const char* text, u32 length, char* output, u32 capacity, u32* written) noexcept {
-    u32 used = 0;
-    for (u32 i = 0; i < length; ++i) {
-        char c = text[i];
-        if (c == '%') {
-            if (i + 2 >= length)
-                return false;
-            const i32 first = ascii_hex_value(text[i + 1]);
-            const i32 second = ascii_hex_value(text[i + 2]);
-            if (first < 0 || second < 0)
-                return false;
-            c = static_cast<char>(first * 16 + second);
-            if (c == 0)
-                return false;
-            i += 2;
-        }
-        if (used + 1 > capacity)
-            return false;
-        output[used++] = c;
-    }
-    *written = used;
-    return true;
-}
-
 bool uri_file_path(const char* uri, u32 length, char* output, u32 capacity, u32* written) noexcept {
     if (!starts_with(uri, length, "file://"))
         return false;
@@ -58,7 +34,7 @@ bool uri_file_path(const char* uri, u32 length, char* output, u32 capacity, u32*
         rest += host;
         left -= host;
     }
-    return uri_percent_decode(rest, left, output, capacity, written) && *written > 0;
+    return dbus::uri_percent_decode(rest, left, output, capacity, written) && *written > 0;
 }
 
 DroppedFiles* uri_list_files(const u8* text, u32 bytes) noexcept {

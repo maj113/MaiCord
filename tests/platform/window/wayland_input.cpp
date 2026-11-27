@@ -1,4 +1,5 @@
 #include "maicord/core/shared_library.hpp"
+#include "maicord/platform/dbus/file_chooser.hpp"
 #include "maicord/platform/window/wayland/click.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/thread.hpp"
@@ -23,6 +24,7 @@ namespace maicord {
 namespace {
 
 using namespace wayland;
+using dbus::uri_percent_decode;
 
 u32 g_failures = 0;
 
