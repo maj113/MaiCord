@@ -415,11 +415,10 @@ void tls_client_release(TlsClient* client) noexcept {
 }
 
 TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming, Slice<u8> outgoing) noexcept {
-    if (!client || !client->credentials_valid || client->handshake_complete || (!incoming.data && incoming.count != 0) ||
-        !outgoing.data || outgoing.count < client->maximum_token_bytes) {
-        const TlsError error = client && outgoing.data && outgoing.count < client->maximum_token_bytes
-                                   ? TlsError::output_too_small
-                                   : TlsError::invalid_argument;
+    // The TLS stream and the Gateway give their client member, their readable queue and their handshake buffer.
+    if (!client->credentials_valid || client->handshake_complete || outgoing.count < client->maximum_token_bytes) {
+        const TlsError error = outgoing.count < client->maximum_token_bytes ? TlsError::output_too_small
+                                                                            : TlsError::invalid_argument;
         return handshake_failure(error, kStatusInvalidArgument);
     }
     if (client->context_valid && incoming.count == 0) {
