@@ -161,12 +161,12 @@ inline UiRect ui_surface_shadow_bounds(UiRect rectangle, const Theme& theme) noe
 // editors): the shadow paints first in its own clip, which also keeps it in a
 // batch of its own above the base layer; then ui_surface_paint_plate.
 inline bool ui_surface_shadow_paint_isolated(PaintStream* stream, const UiRect& rectangle, const Theme& theme,
-                                             UiElevation elevation, float radius, float alpha = 1) noexcept {
-    if (!ui_surface_casts_shadow(elevation) || !(alpha > 0))
+                                             UiElevation elevation, float radius) noexcept {
+    if (!ui_surface_casts_shadow(elevation))
         return true;
     const auto bounds = ui_surface_shadow_bounds(rectangle, theme);
     return stream && paint_stream_push_clip(stream, bounds) &&
-           ui_surface_shadow_paint(stream, rectangle, theme, elevation, radius, alpha) &&
+           ui_surface_shadow_paint(stream, rectangle, theme, elevation, radius) &&
            paint_stream_pop_clip(stream);
 }
 // The elevation's plate without its shadow (see ui_surface_paint).

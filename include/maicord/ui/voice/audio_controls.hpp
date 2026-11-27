@@ -107,8 +107,7 @@ struct UiAudioAction {
 // One selected borrowed projection; no clocks, allocations or retained child widgets.
 // Static cards and the selected player share these exact responsive dimensions.
 float ui_audio_card_height(const UiAudioControlsStyle&, float width, bool voice = false) noexcept;
-bool ui_audio_card_geometry(const UiRect&, const UiAudioControlsStyle&, UiAudioCardGeometry*, bool voice = false,
-                            bool volume_expanded = false) noexcept;
+bool ui_audio_card_geometry(const UiRect&, const UiAudioControlsStyle&, UiAudioCardGeometry*, bool voice = false) noexcept;
 // A media page's player stage: the card at its widest within the stage, and when the stage has room the artwork
 // square, the title and the source line above it, the whole block centred. Empty when the card cannot fit.
 struct UiAudioPageLayout {
@@ -119,8 +118,7 @@ inline UiRect ui_audio_page_card(const UiRect& stage, const UiAudioControlsStyle
     return ui_audio_page_layout(stage, style).card;
 }
 bool ui_audio_controls_project(const UiAudioPlaybackState&, const UiRect&, const UiAudioControlsStyle&,
-                               const Theme&, UiAudioControlsProjection*,
-                               bool volume_expanded = false) noexcept;
+                               const Theme&, UiAudioControlsProjection*) noexcept;
 const UiAudioControlDescriptor* ui_audio_controls_find(const UiAudioControlsProjection&,
                                                        UiAudioControl) noexcept;
 Utf8View ui_audio_controls_label(const UiAudioControlsProjection&, UiAudioControl) noexcept;

@@ -263,10 +263,10 @@ void test_audio_controls(void (*check)(bool, const char*) noexcept) noexcept {
     auto state = playback();
     UiAudioControlsStyle style{};
     UiAudioControlsProjection projection{};
-    const auto project = [&](float width, bool expanded = false) noexcept {
+    const auto project = [&](float width) noexcept {
         return ui_audio_controls_project(
             state, {10, 20, 10 + width, 20 + ui_audio_card_height(style, width, state.voice)}, style,
-            kDefaultTheme, &projection, expanded);
+            kDefaultTheme, &projection);
     };
     check(project(480) && !projection.geometry.compact && projection.controls[1].value == 2500 &&
               utf8_equal(ui_audio_controls_label(projection, UiAudioControl::time),
@@ -333,8 +333,7 @@ void test_audio_controls(void (*check)(bool, const char*) noexcept) noexcept {
           "independently");
     state.voice = true;
     check(project(160) && !projection.controls[2].hidden && projection.controls[4].hidden &&
-              projection.controls[4].enabled && project(160, true) && projection.controls[2].hidden &&
-              !projection.controls[4].hidden,
+              projection.controls[4].enabled,
           "audio controls: narrow volume replaces time without hiding seek or download and keeps keyboard "
           "volume available");
     UiAudioAction request{};

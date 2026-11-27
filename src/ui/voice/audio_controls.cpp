@@ -78,7 +78,7 @@ UiAudioPageLayout ui_audio_page_layout(const UiRect& stage, const UiAudioControl
     return out;
 }
 bool ui_audio_card_geometry(const UiRect& bounds, const UiAudioControlsStyle& style, UiAudioCardGeometry* out,
-                            bool voice, bool volume_expanded) noexcept {
+                            bool voice) noexcept {
     if (!(ui_coordinate_valid(bounds.left) & ui_coordinate_valid(bounds.top) &
           ui_coordinate_valid(bounds.right) & ui_coordinate_valid(bounds.bottom)))
         return false;
@@ -111,7 +111,8 @@ bool ui_audio_card_geometry(const UiRect& bounds, const UiAudioControlsStyle& st
                                                 top + style.target}
                                        : UiRect{geometry.mute.left - style.gap - style.volume_width, top,
                                                 geometry.mute.left - style.gap, top + style.target};
-    geometry.volume_expanded = !geometry.compact || volume_expanded;
+    // A compact card expands its volume only for the pointer or the keyboard (see expand_volume).
+    geometry.volume_expanded = !geometry.compact;
     if (ui_rect_width(geometry.seek) < style.target || ui_rect_width(geometry.time) < style.target ||
         ui_rect_width(geometry.volume) < style.target)
         return false;
@@ -120,7 +121,7 @@ bool ui_audio_card_geometry(const UiRect& bounds, const UiAudioControlsStyle& st
 }
 bool ui_audio_controls_project(const UiAudioPlaybackState& state, const UiRect& bounds,
                                const UiAudioControlsStyle& style, const Theme& theme,
-                               UiAudioControlsProjection* out, bool volume_expanded) noexcept {
+                               UiAudioControlsProjection* out) noexcept {
     if (!state.owner || !state.generation || !state.revision || state.volume > 100 ||
         (state.has_duration && state.elapsed_ms > state.duration_ms) ||
         state.waveform.count > kUiAudioWaveformMaximum || (state.waveform.count && !state.waveform.data) ||
@@ -128,8 +129,7 @@ bool ui_audio_controls_project(const UiAudioPlaybackState& state, const UiRect& 
         (state.title.bytes && (!state.title.data || !utf8_validate(state.title).valid)))
         return false;
     UiAudioCardGeometry card{};
-    if (!ui_audio_card_geometry(bounds, style, &card, state.voice,
-                                volume_expanded && state.can_volume && !state.error))
+    if (!ui_audio_card_geometry(bounds, style, &card, state.voice))
         return false;
     // Built in place once nothing can reject it, so a rejected projection leaves *out as it was.
     auto& projection = *out;

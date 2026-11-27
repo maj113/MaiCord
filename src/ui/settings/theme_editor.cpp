@@ -579,7 +579,7 @@ bool ui_theme_editor_paint(const UiThemeEditorScene& s, const Theme& theme, Pain
     UiSettingsThemeTokens tokens(theme);
     tokens.metric.control_radius = s.style.control_radius;
     UiPaint p{paint, theme};
-    p.use<ui_surface_shadow_paint_isolated>(s.panel, theme, UiElevation::dialog, s.style.radius, 1.f)
+    p.use<ui_surface_shadow_paint_isolated>(s.panel, theme, UiElevation::dialog, s.style.radius)
         .clip(s.panel)
         .use<ui_surface_paint_plate>(s.panel, theme, UiElevation::dialog, s.style.radius, &theme.surface,
                                      &theme.interactive);
