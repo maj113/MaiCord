@@ -617,8 +617,8 @@ __declspec(noinline) bool prepare_styled_shape(NativeTextContext& owner,const Te
                 default:
                     if (r.binding()->font_flags == emoji_font_flag)
                         status = native_emoji_paragraph_shape(
-                            owner.store, *r.binding()->emoji, input, r.em, segment, group_boundaries, &part,
-                            false, group_rtl, (continuity[first] & ~7u) == arabic_script, begins_paragraph(text, r.first_byte));
+                            owner.store, *r.binding()->emoji, input, r.em, segment, group_boundaries, &part, group_rtl,
+                            (continuity[first] & ~7u) == arabic_script, begins_paragraph(text, r.first_byte));
                     else if (shaping_script == arabic_script)
                         status = native_arabic_paragraph_shape(
                             owner.arabic_store, resolved[shaping_first].binding()->arabic, input,

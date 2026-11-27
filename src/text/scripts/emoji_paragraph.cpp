@@ -6,7 +6,7 @@
 #include "maicord/text/unicode/unicode.hpp"
 namespace maicord {
 SfntStatus native_emoji_paragraph_shape(const NativeRunPlanStore& store,const NativeEmojiPlan& plan,Utf8View input,float em,
-    const NativeAsciiParagraphStorage& s,NativeLatinBoundaryStorage boundaries,NativeParagraphShape* output,bool coverage,bool rtl,bool arabic,bool paragraph_start) noexcept {
+    const NativeAsciiParagraphStorage& s,NativeLatinBoundaryStorage boundaries,NativeParagraphShape* output,bool rtl,bool arabic,bool paragraph_start) noexcept {
     reset_value(output);if(input.bytes>65535)return SfntStatus::resource_limit;
     if(!plan.cmap||(plan.substitution_roots.count&&!plan.substitution_roots.data)||(plan.positioning_roots.count&&!plan.positioning_roots.data)||em>65536||
        (input.bytes&&!input.data)||(s.source_glyphs.count&&!s.source_glyphs.data)||(s.clusters.count&&!s.clusters.data)||
@@ -29,7 +29,7 @@ SfntStatus native_emoji_paragraph_shape(const NativeRunPlanStore& store,const Na
         }
         u32 end=at+cp.width;while(end<input.bytes){const auto next=utf8_decode_one(input.data+end,input.bytes-end);if(!next.valid)return SfntStatus::invalid_input;
             if(native_text_nonvisual(next.codepoint))break;end+=next.width;}
-        NativeAsciiLineResult line{};status=native_emoji_line(store,plan,{input.data+at,end-at},em,s.work,&line,{},coverage,rtl,arabic,true,start);if(status!=SfntStatus::ok)return status;
+        NativeAsciiLineResult line{};status=native_emoji_line(store,plan,{input.data+at,end-at},em,s.work,&line,rtl,arabic,true,start);if(status!=SfntStatus::ok)return status;
         status=native_paragraph_append_line(s,line,shaped);if(status!=SfntStatus::ok)return status;
         at=end;start=false;
     }

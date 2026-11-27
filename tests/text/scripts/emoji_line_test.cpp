@@ -22,9 +22,7 @@ bool line_guards(const NativeEmojiPlan& plan) noexcept {
     CHECK(native_emoji_line(store,plan,utf8_literal("\xf0\x9f\x98\x80\xff"),17.5f,s,&out)==SfntStatus::invalid_input);
     CHECK(native_emoji_line(store,plan,utf8_literal("\xf3\xa0\x81\xa7"),17.5f,s,&out)==SfntStatus::unsupported_sequence);
     CHECK(native_emoji_line(store,plan,utf8_literal("\n"),17.5f,s,&out)==SfntStatus::unsupported_sequence);
-    SfntShapeLimits limits{};limits.stage_work=0;CHECK(native_emoji_line(store,plan,smile,17.5f,s,&out,limits)==SfntStatus::resource_limit&&!out.run.glyph_count);
     const auto missing=utf8_literal("\xf4\x8f\xbf\xbf");CHECK(native_emoji_line(store,plan,missing,17.5f,s,&out)==SfntStatus::ok&&out.run.glyph_count==1&&!s.run.glyphs[0]);
-    CHECK(native_emoji_line(store,plan,missing,17.5f,s,&out,{},true)==SfntStatus::unsupported_sequence&&!out.run.glyph_count);
     return true;
 }
 bool lines_corpus(ConstSlice<u8> data) noexcept {
