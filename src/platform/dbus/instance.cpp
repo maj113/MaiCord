@@ -1,4 +1,5 @@
 #include "maicord/core/decimal.hpp"
+#include "maicord/core/hash.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/slice.hpp"
@@ -46,16 +47,10 @@ const char kApplicationIntrospection[] =
     "<arg type=\"a{sv}\" name=\"platform_data\"/></method>"
     "</interface>";
 
+// FNV-1a of a, 0xFF, b, 0xFF.
 u64 hash_of(const char* a, const char* b) noexcept {
-    u64 hash = 0xCBF29CE484222325ull;
-    const auto mix = [&](const char* text) {
-        for (u32 i = 0; text[i]; ++i)
-            hash = (hash ^ static_cast<u8>(text[i])) * 0x100000001B3ull;
-        hash = (hash ^ 0xFF) * 0x100000001B3ull;
-    };
-    mix(a);
-    mix(b);
-    return hash;
+    const u64 first = hash64_mix(hash64_bytes(kHash64Seed, a, c_string_length(a)), 0xFF);
+    return hash64_mix(hash64_bytes(first, b, c_string_length(b)), 0xFF);
 }
 
 void hex16(u64 value, char* out) noexcept {
