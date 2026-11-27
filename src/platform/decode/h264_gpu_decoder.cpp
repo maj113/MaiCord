@@ -1,4 +1,3 @@
-#include "maicord/core/win32_process.hpp"
 #include "maicord/platform/decode/h264_gpu_decoder.hpp"
 #include "maicord/platform/decode/mp4_decoder.hpp"
 #include "h264_gpu_configuration.hpp"
@@ -12,7 +11,6 @@
 #include "maicord/sys/initguid.hpp"
 #include "maicord/sys/dxva.hpp"
 #include "h264_dxva_parameters.hpp"
-#include "gpu_decoder_fence.hpp"
 #include "gpu_decoder_surfaces.hpp"
 // DXVA submission, once per frame: the slice copy is one memcpy per slice. Compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
@@ -20,22 +18,15 @@
 namespace maicord {
 namespace {
 
-struct State {
+struct State : GpuMovieDecoder {
     H264GpuPicture picture;
     Mp4Demuxer demux;
     Mp4FragmentSource* fragmented;
     i64 first_presentation;
     H264ReferenceState references;
     H264OutputQueue output;
-    ID3D11VideoDevice* device;
-    ID3D11VideoContext* context;
-    ID3D11Multithread* guard;
-    ID3D11VideoDecoder* decoder;
-    GpuDecoderSurfaces surfaces;
-    GpuDecoderFence wait;
     GpuVideoFrame frame;
     VideoDisplayExtent display;
-    u32 feedback;
     H264FragmentSeek seek;
 };
 static_assert(sizeof(State) <= 4'096);
@@ -152,32 +143,15 @@ static bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, ID
          s->picture.sps.transform_bypass))
         probe->parse_error = H264Error::unsupported;
     HRESULT status = probe->parse_error == H264Error::none ? S_OK : E_INVALIDARG;
-    if (SUCCEEDED(status)) status = device->QueryInterface(__uuidof(ID3D11VideoDevice), reinterpret_cast<void**>(&s->device));
-    if (SUCCEEDED(status)) status = context->QueryInterface(__uuidof(ID3D11VideoContext), reinterpret_cast<void**>(&s->context));
-    if (SUCCEEDED(status)) status = context->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&s->guard));
     const auto& a = s->picture.sps;
-    D3D11_VIDEO_DECODER_DESC decoder_desc{D3D11_DECODER_PROFILE_H264_VLD_NOFGT,
-        a.coded_width, a.coded_height, DXGI_FORMAT_NV12};
-    D3D11_VIDEO_DECODER_CONFIG selected{};
-    if (SUCCEEDED(status)) {
-        BOOL supported = FALSE;
-        status = s->device->CheckVideoDecoderFormat(&decoder_desc.Guid, DXGI_FORMAT_NV12, &supported);
-        if (SUCCEEDED(status) && (!supported || !gpu_decoder_surfaces_supported(device)))
-            status = kVideoDecoderMissing;
-    }
+    // DPB plus the renderer lease and current decode. References and
+    // waiting output share slots; displayed but referenced pictures stay.
+    // An unrestricted SPS uses its level's DPB (1080p@4.x: 4 + 2 = 6
+    // surfaces, ~19 MB) instead of the 16-frame maximum (18, ~56 MB).
     if (SUCCEEDED(status))
-        status = gpu_decoder_select_config(s->device, decoder_desc, 2, &selected);
-    if (SUCCEEDED(status)) status = s->device->CreateVideoDecoder(&decoder_desc, &selected, &s->decoder);
-    if (SUCCEEDED(status)) {
-        // DPB plus the renderer lease and current decode. References and
-        // waiting output share slots; displayed but referenced pictures stay.
-        // An unrestricted SPS uses its level's DPB (1080p@4.x: 4 + 2 = 6
-        // surfaces, ~19 MB) instead of the 16-frame maximum (18, ~56 MB).
-        const u32 count = maximum<u32>(selected.ConfigMinRenderTargetBuffCount,
-            maximum<u32>(a.max_references, h264_sps_dpb_frames(a)) + 2u);
-        status = gpu_decoder_surfaces_create(&s->surfaces, device, s->device, decoder_desc.Guid, a.coded_width,
-            a.coded_height, count);
-    }
+        status = gpu_movie_decoder_open(
+            s, device, context, {D3D11_DECODER_PROFILE_H264_VLD_NOFGT, a.coded_width, a.coded_height, DXGI_FORMAT_NV12},
+            2, a.coded_width, a.coded_height, maximum<u32>(a.max_references, h264_sps_dpb_frames(a)) + 2u);
     probe->status = status;
     if (FAILED(status)) {
         const H264Error parse_error = probe->parse_error;
@@ -353,65 +327,18 @@ bool h264_gpu_decoder_seek_start(H264GpuDecoder* decoder) noexcept {
 
 void h264_gpu_decoder_release(H264GpuDecoder* probe) noexcept {
     if (auto* s = static_cast<State*>(probe->state)) {
-        gpu_decoder_surfaces_release(&s->surfaces);
-        com_release(s->decoder);
-        gpu_decoder_fence_release(&s->wait);
-        com_release(s->guard); com_release(s->context); com_release(s->device);
+        gpu_movie_decoder_release(s);
         pages_release(s);
     }
     reset_value(probe);
 }
 
 bool h264_gpu_decoder_busy(const H264GpuDecoder& decoder) noexcept {
-    return decoder.status == E_PENDING || decoder.status == static_cast<HRESULT>(0x8876021C) ||
-        decoder.status == DXGI_ERROR_WAS_STILL_DRAWING;
-}
-
-HRESULT gpu_decoder_fence_wait(GpuDecoderFence* f, ID3D11VideoContext* context, ID3D11Multithread* guard,
-                               u32 timeout_ms) noexcept {
-    // The video context is the device's immediate context; its fence interfaces are the Windows 10 1703 runtime's,
-    // and device creation refused a driver without fences, so only the fence itself can fail.
-    HRESULT status = S_OK;
-    if (!f->context) context->QueryInterface(__uuidof(ID3D11DeviceContext4), reinterpret_cast<void**>(&f->context));
-    if (!f->fence) {
-        ID3D11Device* device = nullptr;
-        ID3D11Device5* device5 = nullptr;
-        context->GetDevice(&device);
-        device->QueryInterface(__uuidof(ID3D11Device5), reinterpret_cast<void**>(&device5));
-        status = device5->CreateFence(0, D3D11_FENCE_FLAG_NONE, __uuidof(ID3D11Fence),
-                                      reinterpret_cast<void**>(&f->fence));
-        device5->Release(); device->Release();
-    }
-    if (SUCCEEDED(status) && !f->wake) {
-        f->wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (!f->wake) status = HRESULT_FROM_WIN32(thread_last_error());
-    }
-    if (SUCCEEDED(status)) {
-        guard->Enter();
-        status = f->context->Signal(f->fence, ++f->signal);
-        if (SUCCEEDED(status)) status = f->fence->SetEventOnCompletion(f->signal, f->wake);
-        f->context->Flush();
-        guard->Leave();
-        if (SUCCEEDED(status)) {
-            const DWORD waited = WaitForSingleObject(f->wake, timeout_ms);
-            if (waited != WAIT_OBJECT_0) status = HRESULT_FROM_WIN32(
-                waited == WAIT_TIMEOUT ? ERROR_TIMEOUT : thread_last_error());
-        }
-    }
-    return status;
-}
-
-void gpu_decoder_fence_release(GpuDecoderFence* f) noexcept {
-    com_release(f->fence); com_release(f->context);
-    if (f->wake) CloseHandle(f->wake);
+    return gpu_decoder_busy(decoder.status);
 }
 
 bool h264_gpu_decoder_wait(H264GpuDecoder* decoder, u32 timeout_ms) noexcept {
-    if (!decoder->state || !timeout_ms || timeout_ms > 16) return false;
-    auto* s = static_cast<State*>(decoder->state);
-    const HRESULT status = gpu_decoder_fence_wait(&s->wait, s->context, s->guard, timeout_ms);
-    if (FAILED(status)) decoder->status = status;
-    return SUCCEEDED(status);
+    return gpu_movie_decoder_wait(decoder, static_cast<State*>(decoder->state), timeout_ms);
 }
 
 } // namespace maicord

@@ -12,15 +12,10 @@
 namespace maicord {
 namespace {
 
-constexpr HRESULT kDrawingBusy = static_cast<HRESULT>(0x8876021C); // D3DERR_WASSTILLDRAWING
-constexpr u32 kBusyRetries = 200;                                  // ~200 ms of 1 ms waits.
+constexpr u32 kBusyRetries = 200; // ~200 ms of 1 ms waits.
 constexpr u32 kGpuStreamSliceBatch = 256;
 constexpr u32 kControlBytes = kGpuStreamSliceBatch * u32{sizeof(DXVA_Slice_HEVC_Short)};
 static_assert(kAv1StreamTiles * sizeof(DXVA_Tile_AV1) <= kControlBytes);
-
-bool busy(HRESULT status) noexcept {
-    return status == E_PENDING || status == kDrawingBusy || status == DXGI_ERROR_WAS_STILL_DRAWING;
-}
 
 struct GpuStreamDecoderDesc {
     const GUID* profile;
@@ -136,7 +131,7 @@ HRESULT gpu_stream_submit(GpuStream* stream, const GpuStreamSubmission& submissi
         stream->guard->Enter();
         status = stream->context->DecoderBeginFrame(stream->decoder, stream->surfaces.views[surface], 0,
                                                     nullptr);
-        if (!busy(status) || attempt == kBusyRetries)
+        if (!gpu_decoder_busy(status) || attempt == kBusyRetries)
             break;
         stream->guard->Leave();
         Sleep(1);

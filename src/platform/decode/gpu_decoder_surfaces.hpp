@@ -6,6 +6,7 @@
 namespace maicord {
 
 struct GpuVideoFrame;
+struct H264GpuDecoder;
 struct H264OutputQueue;
 struct Mp4DecodedFrame;
 struct VideoDisplayExtent;
@@ -23,9 +24,40 @@ struct GpuDecoderSurfaces {
     u8 count;
 };
 
+// Status values of a decoder that is still busy with earlier work.
+inline bool gpu_decoder_busy(HRESULT status) noexcept {
+    return status == E_PENDING || status == static_cast<HRESULT>(0x8876021C) || // D3DERR_WASSTILLDRAWING
+           status == DXGI_ERROR_WAS_STILL_DRAWING;
+}
+
+// The DXVA side of the H.264 and HEVC movie decoders: the video interfaces of the immediate context, the decoder, its
+// surfaces and the fence the waits use (made on the first wait). gpu_movie_decoder_release frees every member.
+struct GpuMovieDecoder {
+    ID3D11VideoDevice* device;
+    ID3D11VideoContext* context;
+    ID3D11Multithread* guard;
+    ID3D11VideoDecoder* decoder;
+    GpuDecoderSurfaces surfaces;
+    ID3D11DeviceContext4* fence_context;
+    ID3D11Fence* fence;
+    HANDLE wake;
+    u64 signal;
+    u32 feedback;
+};
+
 // Hardware decode requires shader-readable NV12 decoder output. Without it the
 // decoders fail with DXGI_ERROR_UNSUPPORTED, as on a GPU without the codec.
 bool gpu_decoder_surfaces_supported(ID3D11Device* device) noexcept;
+// Opens the decoder of description (bitstream_raw as gpu_decoder_select_config) with surfaces of surface_width x
+// surface_height: `surfaces` of them, or the driver's minimum when that is more. kVideoDecoderMissing when the GPU has
+// no such decoder or no shader-readable NV12 output. The caller releases the movie decoder after a failure too.
+HRESULT gpu_movie_decoder_open(GpuMovieDecoder* movie, ID3D11Device* device, ID3D11DeviceContext* context,
+                               const D3D11_VIDEO_DECODER_DESC& description, u8 bitstream_raw, u32 surface_width,
+                               u32 surface_height, u32 surfaces) noexcept;
+void gpu_movie_decoder_release(GpuMovieDecoder* movie) noexcept;
+// Signals the fence on the immediate context (entered through the guard) and waits up to timeout_ms (1 to 16) for the
+// submitted decode work. False without a decoder or for another timeout; a failure is handle->status.
+bool gpu_movie_decoder_wait(H264GpuDecoder* handle, GpuMovieDecoder* movie, u32 timeout_ms) noexcept;
 // Every slice gets a decoder output view and single-slice plane views, so the renderer converts a
 // decoded picture in place. A refused array is DXGI_ERROR_UNSUPPORTED.
 HRESULT gpu_decoder_surfaces_create(GpuDecoderSurfaces* surfaces, ID3D11Device* device,

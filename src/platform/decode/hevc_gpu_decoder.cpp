@@ -9,7 +9,6 @@
 #include "hevc_gpu_geometry.hpp"
 #if defined(_WIN32)
 #include "hevc_dxva_parameters.hpp"
-#include "gpu_decoder_fence.hpp"
 #include "gpu_decoder_surfaces.hpp"
 #include "maicord/sys/d3d11.hpp"
 #include "maicord/sys/initguid.hpp"
@@ -32,20 +31,16 @@
 
 namespace maicord {
 namespace {
+#if defined(_WIN32)
+struct State : GpuMovieDecoder {
+#else
 struct State {
+#endif
     HevcConfiguration config;
     Mp4Demuxer demux;
     HevcReferenceState references;
     H264OutputQueue output;
-#if defined(_WIN32)
-    ID3D11VideoDevice* device;
-    ID3D11VideoContext* context;
-    ID3D11Multithread* guard;
-    ID3D11VideoDecoder* decoder;
-    GpuDecoderSurfaces surfaces;
-    GpuDecoderFence wait;
-    u32 feedback;
-#else
+#if !defined(_WIN32)
     GpuDevice* device;
     vaapi::Session* session;
     StreamSurface slot[kStreamSurfaceLimit];
@@ -228,37 +223,15 @@ bool hevc_gpu_decoder_initialize(H264GpuDecoder* handle, ConstSlice<u8> encoded,
         handle->parse_error = H264Error::unsupported;
         result = E_INVALIDARG;
     }
+    const u32 count = maximum<u32>(a.max_buffering, 1) + 2u;
 #if defined(_WIN32)
     if (SUCCEEDED(result))
-        result = device->QueryInterface(__uuidof(ID3D11VideoDevice), reinterpret_cast<void**>(&s->device));
-    if (SUCCEEDED(result))
-        result =
-            context->QueryInterface(__uuidof(ID3D11VideoContext), reinterpret_cast<void**>(&s->context));
-    if (SUCCEEDED(result))
-        result = context->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&s->guard));
-    D3D11_VIDEO_DECODER_DESC desc{D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, a.coded_width, a.coded_height,
-                                  DXGI_FORMAT_NV12};
-    D3D11_VIDEO_DECODER_CONFIG selected{};
-    if (SUCCEEDED(result)) {
-        BOOL supported{};
-        result = s->device->CheckVideoDecoderFormat(&desc.Guid, DXGI_FORMAT_NV12, &supported);
-        if (SUCCEEDED(result) && (!supported || !gpu_decoder_surfaces_supported(device)))
-            result = kVideoDecoderMissing;
-    }
-    if (SUCCEEDED(result))
-        result = gpu_decoder_select_config(s->device, desc, 1, &selected);
-    if (SUCCEEDED(result))
-        result = s->device->CreateVideoDecoder(&desc, &selected, &s->decoder);
-    if (SUCCEEDED(result)) {
-        const u32 count =
-            maximum<u32>(selected.ConfigMinRenderTargetBuffCount, maximum<u32>(a.max_buffering, 1) + 2);
-        result = gpu_decoder_surfaces_create(&s->surfaces, device, s->device, desc.Guid,
-                                             surface_extent.width, surface_extent.height, count);
-    }
+        result = gpu_movie_decoder_open(
+            s, device, context, {D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, a.coded_width, a.coded_height, DXGI_FORMAT_NV12}, 1,
+            surface_extent.width, surface_extent.height, count);
 #else
     if (SUCCEEDED(result)) {
         const vaapi::Driver* driver = vaapi::driver(device);
-        const u32 count = maximum<u32>(a.max_buffering, 1) + 2u;
         if (!driver || !(driver->codecs & gpu_stream_codec_bit(GpuStreamCodec::h265))) {
             result = kVideoDecoderMissing; // HEVC has no software tier
         } else if (surface_extent.width > driver->max_width[1] || surface_extent.height > driver->max_height[1] ||
@@ -429,12 +402,7 @@ bool hevc_gpu_decoder_seek_start(H264GpuDecoder* handle) noexcept {
 void hevc_gpu_decoder_release(H264GpuDecoder* handle) noexcept {
     if (auto* s = static_cast<State*>(handle->state)) {
 #if defined(_WIN32)
-        gpu_decoder_surfaces_release(&s->surfaces);
-        com_release(s->decoder);
-        gpu_decoder_fence_release(&s->wait);
-        com_release(s->guard);
-        com_release(s->context);
-        com_release(s->device);
+        gpu_movie_decoder_release(s);
 #else
         vaapi::session_destroy(s->session);
         stream_slots_release(s->slot, &s->slots);
@@ -445,13 +413,7 @@ void hevc_gpu_decoder_release(H264GpuDecoder* handle) noexcept {
 }
 #if defined(_WIN32)
 bool hevc_gpu_decoder_wait(H264GpuDecoder* handle, u32 timeout) noexcept {
-    if (!handle->state || !timeout || timeout > 16)
-        return false;
-    auto& s = *static_cast<State*>(handle->state);
-    const HRESULT result = gpu_decoder_fence_wait(&s.wait, s.context, s.guard, timeout);
-    if (FAILED(result))
-        handle->status = result;
-    return SUCCEEDED(result);
+    return gpu_movie_decoder_wait(handle, static_cast<State*>(handle->state), timeout);
 }
 #else
 // The decoder runs on the calling thread: there is no device backpressure to wait for.
