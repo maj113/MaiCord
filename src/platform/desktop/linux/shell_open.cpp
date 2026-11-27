@@ -53,8 +53,6 @@ bool file_uri(const wchar_t* path, u32 units, char* output, u32 capacity) noexce
 } // namespace
 
 bool desktop_open_target(Window, const wchar_t* target) noexcept {
-    if (!target || !*target)
-        return false;
     const u32 units = wide_length(target, ~0u);
     char text[kMaximumUriBytes];
     // A link is opened as written; anything that is not one is an absolute path.
@@ -68,8 +66,6 @@ bool desktop_open_target(Window, const wchar_t* target) noexcept {
 }
 
 bool desktop_reveal_file(const wchar_t* path) noexcept {
-    if (!path || !*path)
-        return false;
     u32 units = wide_length(path, ~0u);
     while (units && path[units - 1] != L'/' && path[units - 1] != L'\\')
         --units;
