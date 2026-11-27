@@ -85,10 +85,6 @@ bool executable_valid(ConstSlice<wchar_t> executable) noexcept {
             return false;
     return true;
 }
-bool scope_valid(const DesktopRegistryScope& s) noexcept {
-    return s.root && s.run_key && s.approved_key && s.classes_key && s.value_name && s.protocol && s.title &&
-           *s.value_name && *s.protocol;
-}
 
 // The program named by a registered command: its quoted (or leading
 // unquoted) first token, compared ordinally without case.
@@ -385,7 +381,7 @@ struct RegistryTexts {
 DesktopRegistration desktop_startup_query(const DesktopRegistryScope& s, ConstSlice<wchar_t> executable) noexcept {
     ScratchPages<RegistryTexts> texts;
     u32 units = 0;
-    if (!scope_valid(s) || !texts.data || !read_string(s.root, s.run_key, s.value_name, texts.data->first, kRegistryText, &units))
+    if (!texts.data || !read_string(s.root, s.run_key, s.value_name, texts.data->first, kRegistryText, &units))
         return DesktopRegistration::absent;
     if (!executable_valid(executable) || !command_names(texts.data->first, units, executable))
         return DesktopRegistration::other;
@@ -393,8 +389,6 @@ DesktopRegistration desktop_startup_query(const DesktopRegistryScope& s, ConstSl
 }
 
 bool desktop_startup_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> executable, bool enable) noexcept {
-    if (!scope_valid(s))
-        return false;
     if (!enable)
         return delete_value(s.root, s.run_key, s.value_name) && delete_value(s.root, s.approved_key, s.value_name);
     ScratchPages<RegistryTexts> texts;
@@ -409,7 +403,7 @@ bool desktop_startup_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> exec
 DesktopRegistration desktop_protocol_query(const DesktopRegistryScope& s, ConstSlice<wchar_t> executable) noexcept {
     ScratchPages<RegistryTexts> texts;
     u32 units = 0;
-    if (!scope_valid(s) || !texts.data || !protocol_path(s, L"\\shell\\open\\command", texts.data->first, kRegistryText))
+    if (!texts.data || !protocol_path(s, L"\\shell\\open\\command", texts.data->first, kRegistryText))
         return DesktopRegistration::absent;
     wchar_t* const key = texts.data->first;
     wchar_t* const command = texts.data->second;
@@ -435,7 +429,7 @@ bool desktop_protocol_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> exe
     wchar_t* const root_key = texts.data->first;
     wchar_t* const icon_key = texts.data->second;
     wchar_t* const command_key = texts.data->third;
-    if (!scope_valid(s) || !protocol_path(s, L"", root_key, kRegistryText) ||
+    if (!protocol_path(s, L"", root_key, kRegistryText) ||
         !protocol_path(s, L"\\DefaultIcon", icon_key, kRegistryText) ||
         !protocol_path(s, L"\\shell\\open\\command", command_key, kRegistryText))
         return false;

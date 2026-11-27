@@ -97,15 +97,6 @@ bool handler_path(const DesktopRegistryScope& s, wchar_t* out, u32 capacity) noe
     return wide_append(out, capacity, &length, id);
 }
 
-bool scope_valid(const DesktopRegistryScope& s) noexcept {
-    if (!s.protocol || !*s.protocol)
-        return false;
-    for (u32 i = 0; s.protocol[i]; ++i)
-        if (!((s.protocol[i] >= L'a' && s.protocol[i] <= L'z') || (s.protocol[i] >= L'0' && s.protocol[i] <= L'9')))
-            return false;
-    return true;
-}
-
 // A path a desktop file's Exec can quote without escapes.
 bool executable_valid(ConstSlice<wchar_t> executable) noexcept {
     if (!executable.data || executable.count < 2 || executable.count > 1024 || executable[0] != L'/')
@@ -265,7 +256,7 @@ DesktopRegistration desktop_protocol_query(const DesktopRegistryScope& s, ConstS
     ScratchPages<Files> files;
     wchar_t path[kPathCapacity], id[kPathCapacity];
     u32 count = 0;
-    if (!scope_valid(s) || !files.data || !handler_id(s, id, kPathCapacity) || !mimeapps_path(path, kPathCapacity) ||
+    if (!files.data || !handler_id(s, id, kPathCapacity) || !mimeapps_path(path, kPathCapacity) ||
         !read_text(path, files.data->first, &count))
         return DesktopRegistration::absent;
     // The default entry for the scheme in [Default Applications]: "x-scheme-handler/<scheme>=<id>.desktop;...".
@@ -347,7 +338,7 @@ static bool set_default(const DesktopRegistryScope& s, const wchar_t* id) noexce
 
 bool desktop_protocol_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> executable, bool enable) noexcept {
     wchar_t desktop[kPathCapacity], id[kPathCapacity];
-    if (!scope_valid(s) || !handler_id(s, id, kPathCapacity) || !handler_path(s, desktop, kPathCapacity))
+    if (!handler_id(s, id, kPathCapacity) || !handler_path(s, desktop, kPathCapacity))
         return false;
     if (!enable) {
         if (desktop_protocol_query(s, executable) != DesktopRegistration::ours)
