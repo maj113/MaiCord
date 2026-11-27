@@ -389,9 +389,9 @@ void run_phone() noexcept {
         !g_app.login.sms_sending && !audit.attachments, "phone native: resent feedback remains code entry, never authenticated");
     check(application_login_cancel_blocked() && restored(), "phone native: editable Back destroys original owner");
 
-    const u32 token_lengths[]{513, kLoginResetMaximumTokenBytes};
-    for (u32 length : token_lengths) {
-        check(seed(false), "phone reset handoff: owned fixture seeds");
+    // The phone flow at its token-ready step with a `length`-byte token.
+    const auto token_ready = [](u32 length, const char* label) noexcept {
+        check(seed(false), label);
         g_app.login.status = LoginStatus::recovery_phone_verify_pending;
         secure_edit_clear(&g_app.login.login); secure_edit_clear(&g_app.login.password); secure_edit_clear(&g_app.login.mfa);
         audit.phone_verify_submits = 1; audit.phone_token_bytes = length;
@@ -399,6 +399,10 @@ void run_phone() noexcept {
         audit.challenge.bytes = length;
         audit.recovery_response = {}; audit.recovery_response.generation = 700;
         audit.recovery_response.phase = AccountLoginPhase::phone_token_ready;
+    };
+    const u32 token_lengths[]{513, kLoginResetMaximumTokenBytes};
+    for (u32 length : token_lengths) {
+        token_ready(length, "phone reset handoff: owned fixture seeds");
         // Token-ready remains consumable after its one-shot event was observed.
         audit.joined_error = length == 513;
         check(application_login_pump() && audit.phone_takes == 1 && audit.stops == 1 && audit.releases == 1 &&
@@ -424,13 +428,7 @@ void run_phone() noexcept {
         for (u32 i = 0; i < kLoginResetMaximumTokenBytes; ++i) full_page_erased = full_page_erased && !full_token_page[i];
         check(full_page_erased, "phone reset handoff: former suffix512..4095 is erased after logical bound shrinks");
     }
-    check(seed(false), "phone reset completion: owned fixture seeds");
-    g_app.login.status = LoginStatus::recovery_phone_verify_pending;
-    secure_edit_clear(&g_app.login.login); secure_edit_clear(&g_app.login.password); secure_edit_clear(&g_app.login.mfa);
-    audit.phone_verify_submits = 1; audit.phone_token_bytes = 513;
-    for (u32 i = 0; i < 513; ++i) audit.challenge.data[i] = 'x'; audit.challenge.bytes = 513;
-    audit.recovery_response = {}; audit.recovery_response.generation = 700;
-    audit.recovery_response.phase = AccountLoginPhase::phone_token_ready;
+    token_ready(513, "phone reset completion: owned fixture seeds");
     check(application_login_pump() && g_app.login.reset_mode, "phone reset completion: phone adopts protected reset edit");
     audit.allow_load = true;
     check(secure_edit_insert_utf8(&g_app.login.password, utf8_literal("synthetic-password")) == SecureEditResult::changed &&
@@ -449,13 +447,7 @@ void run_phone() noexcept {
             {reinterpret_cast<const char*>(g_app.login.login.storage.data), g_app.login.login.storage.bytes}),
         "phone reset completion: reused editor after session expiry accepts an ordinary identifier");
     for (u32 scenario = 0; scenario < 3; ++scenario) {
-        check(seed(false), "phone reset failure: owned fixture seeds");
-        g_app.login.status = LoginStatus::recovery_phone_verify_pending;
-        secure_edit_clear(&g_app.login.login); secure_edit_clear(&g_app.login.password); secure_edit_clear(&g_app.login.mfa);
-        audit.phone_verify_submits = 1; audit.phone_token_bytes = 513;
-        for (u32 i = 0; i < 513; ++i) audit.challenge.data[i] = 'x'; audit.challenge.bytes = 513;
-        audit.recovery_response = {}; audit.recovery_response.generation = 700;
-        audit.recovery_response.phase = AccountLoginPhase::phone_token_ready;
+        token_ready(513, "phone reset failure: owned fixture seeds");
         audit.fail_take = scenario == 0; audit.fail_stop = scenario == 1; audit.fail_release = scenario == 2;
         // The real take gives 1 to kLoginResetMaximumTokenBytes bytes, so empty and oversized tokens are not cases.
         check(application_login_pump() && !g_app.login.reset_mode && editors_clear() && !audit.attachments &&

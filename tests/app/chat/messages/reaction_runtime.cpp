@@ -250,6 +250,15 @@ bool snapshot(ConstSlice<GatewayMessageReaction> reactions) noexcept {
     return true;
 }
 
+// A snapshot in which the user's own reaction is one of five.
+bool own_snapshot() noexcept {
+    GatewayMessageReaction mine{};
+    mine.name = glyph();
+    mine.count = mine.normal_count = 5;
+    mine.me = true;
+    return snapshot({&mine, 1});
+}
+
 bool seed_thread(u8 type = 11, bool locked = false) noexcept {
     if (!seed() ||
         !chat_state_store_upsert_guild(&g_app.account_ui->chat_state,
@@ -294,11 +303,7 @@ void restricted_member_reaction_tests() noexcept {
                       ApplicationMessageReactionEnqueueResult::permission &&
                   !owner && reaction()->count == 4 && !(reaction()->flags & 1),
               "reaction runtime: quarantine and timeout forbid existing emoji additions");
-        GatewayMessageReaction mine{};
-        mine.name = glyph();
-        mine.count = mine.normal_count = 5;
-        mine.me = true;
-        check(snapshot({&mine, 1}) &&
+        check(own_snapshot() &&
                   application_queue_message_reaction(900, reaction_index()) ==
                       ApplicationMessageReactionEnqueueResult::accepted &&
                   send_next() && !submitted_add && complete() && reaction()->count == 4,
@@ -384,11 +389,7 @@ void thread_reaction_tests() noexcept {
                       ApplicationMessageReactionEnqueueResult::permission &&
                   !owner && reaction()->count == 4 && !(reaction()->flags & 1),
               "reaction runtime: archived threads reject existing and new emoji despite stale action bits");
-        GatewayMessageReaction mine{};
-        mine.name = glyph();
-        mine.count = mine.normal_count = 5;
-        mine.me = true;
-        check(snapshot({&mine, 1}) &&
+        check(own_snapshot() &&
                   application_queue_message_reaction(900, reaction_index()) ==
                       ApplicationMessageReactionEnqueueResult::permission &&
                   reaction()->count == 5 && (reaction()->flags & 1) && !send_next() &&
@@ -415,11 +416,7 @@ void thread_reaction_tests() noexcept {
     constexpr bool known_states[]{false, true};
     for (bool known : known_states) {
         check(seed_thread(), "reaction runtime: removal archive authority fixture initializes");
-        GatewayMessageReaction mine{};
-        mine.name = glyph();
-        mine.count = mine.normal_count = 5;
-        mine.me = true;
-        check(snapshot({&mine, 1}) &&
+        check(own_snapshot() &&
                   application_queue_message_reaction(900, reaction_index()) ==
                       ApplicationMessageReactionEnqueueResult::accepted && reaction()->count == 4,
               "reaction runtime: queued removal projects exactly one own contribution");
@@ -434,7 +431,7 @@ void thread_reaction_tests() noexcept {
               "reaction runtime: archived resident removal restores exact server own contribution");
         g_app.account_ui->active_channel_id = 70;
         // Rehydrate the server's own contribution after returning to the source.
-        check(snapshot({&mine, 1}) &&
+        check(own_snapshot() &&
                   chat_state_store_set_thread_archived(&g_app.account_ui->chat_state, 70, 5, false) &&
                   !send_next() && reaction()->count == 5 && (reaction()->flags & 1) &&
                   submissions == before_remove,
@@ -453,11 +450,7 @@ void thread_reaction_tests() noexcept {
           "reaction runtime: archived source cancels due retry without another request or ghost contribution");
 
     check(seed_thread(), "reaction runtime: archive during in-flight own removal fixture initializes");
-    GatewayMessageReaction mine{};
-    mine.name = glyph();
-    mine.count = mine.normal_count = 5;
-    mine.me = true;
-    check(snapshot({&mine, 1}) &&
+    check(own_snapshot() &&
               application_queue_message_reaction(900, reaction_index()) ==
                   ApplicationMessageReactionEnqueueResult::accepted && send_next() && !submitted_add,
           "reaction runtime: own removal holds exact transport request");

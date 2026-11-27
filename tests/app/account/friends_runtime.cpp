@@ -687,6 +687,13 @@ bool control_point(const UiFriendsTarget& target, float* x, float* y) noexcept {
     }
     return false;
 }
+// A Gateway presence update that makes `user` idle.
+void idle_presence(u64 user) noexcept {
+    GatewayClientEvent presence{};
+    presence.kind = GatewayClientEventKind::dispatch;presence.dispatch_kind = GatewayClientDispatchKind::presence_update;
+    presence.presence.user_id = user;presence.presence.status = GatewayClientMemberListStatus::idle;
+    application_friends_gateway(presence, {});
+}
 // Issue #18: a mouse click on a Pending row's Accept did nothing when Gateway traffic rebuilt the list between the press
 // and the release. The click sends the PUT, and the RELATIONSHIP_ADD that follows makes the row a friend.
 void pointer_accept_runtime_fixture() noexcept {
@@ -704,10 +711,7 @@ void pointer_accept_runtime_fixture() noexcept {
     check(application_friends_window_event(window_test::pointer_down(x, y)) && window_pointer_captured(g_app.window),
           "friends pointer Accept: the press captures the pointer");
     // A friend's presence and a message author's name arrive while the button is held, and the next frame rebuilds the list.
-    GatewayClientEvent presence{};
-    presence.kind = GatewayClientEventKind::dispatch;presence.dispatch_kind = GatewayClientDispatchKind::presence_update;
-    presence.presence.user_id = 1002;presence.presence.status = GatewayClientMemberListStatus::idle;
-    application_friends_gateway(presence, {});
+    idle_presence(1002);
     check(user_store_upsert(&g_app.account_ui->user_store, 7777, utf8_literal("Message Author")).ok() &&
               application_friends_synchronize() && scene()->source_revision != rows,
           "friends pointer Accept: Gateway traffic rebuilds the list between the press and the release");
@@ -789,10 +793,7 @@ void pointer_cut_row_runtime_fixture() noexcept {
     check(ui_friends_target_equal(ui_friends_scene_hit_test(*scene(), x, y), {UiFriendsAction::accept, user, UiFriendsTab::pending}) &&
               application_friends_window_event(window_test::pointer_down(x, y)) && scene()->scroll_dips == scroll,
           "friends cut row: the press focuses the cut row's Accept and leaves the list where it is");
-    GatewayClientEvent presence{};
-    presence.kind = GatewayClientEventKind::dispatch;presence.dispatch_kind = GatewayClientDispatchKind::presence_update;
-    presence.presence.user_id = 1250;presence.presence.status = GatewayClientMemberListStatus::idle;
-    application_friends_gateway(presence, {});
+    idle_presence(1250);
     check(application_friends_synchronize() && scene()->source_revision != rows && scene()->scroll_dips == scroll,
           "friends cut row: a rebuild while the button is held keeps the pressed row in place");
     check(application_friends_window_event(window_test::pointer_up(x, y, PointerButton::left)) &&
@@ -1049,10 +1050,7 @@ void run() noexcept {
         "friends: malformed bounded GET response preserves existing authoritative records and exposes Retry");
     check(action(UiFriendsAction::retry) && application_friends_submit(11, 2400),
         "friends: failed GET can be retried explicitly");
-    GatewayClientEvent presence{};
-    presence.kind = GatewayClientEventKind::dispatch;presence.dispatch_kind = GatewayClientDispatchKind::presence_update;
-    presence.presence.user_id = 30;presence.presence.status = GatewayClientMemberListStatus::idle;
-    application_friends_gateway(presence, {});
+    idle_presence(30);
     check(response(11, 200, utf8_literal(R"([{"id":"30","type":1,"nickname":"REST confirmed"}])")) &&
         row(30, &before) && utf8_equal(before.display_name, utf8_literal("REST confirmed")) && before.presence == UiPresence::idle,
         "friends: presence churn does not invalidate GET membership epoch and REST preserves newer presence");
