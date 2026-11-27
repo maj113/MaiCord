@@ -182,8 +182,7 @@ int open_remote(Runtime& r) noexcept {
                 if (reply.fds[i] == fd)
                     reply.fds[i] = -1; // ours now: message_release must not close it
     }
-    if (status == Status::ok || status == Status::error_reply)
-        message_release(&reply);
+    message_release(&reply);
     return fd;
 }
 

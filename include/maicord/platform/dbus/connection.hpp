@@ -64,7 +64,8 @@ using ReplyHandler = void (*)(void* context, Status status, const Message* reply
 bool connection_call(Connection* connection, const CallTarget& target, const Builder* body, u32 timeout_ms,
                      ReplyHandler handler, void* context, u8 flags = 0) noexcept;
 // Sends a call and waits for the reply, dispatching other traffic meanwhile. On Status::ok or Status::error_reply
-// `*reply` holds the message (the caller releases it with message_release). `flags` are connection_call's.
+// `*reply` holds the message, otherwise it is empty; the caller releases it with message_release either way. `flags`
+// are connection_call's.
 Status connection_call_sync(Connection* connection, const CallTarget& target, const Builder* body, u32 timeout_ms,
                             Message* reply, u8 flags = 0) noexcept;
 // What a failed call reports: the error name of an error reply, else `fallback` (the handler's `reply` may be null).

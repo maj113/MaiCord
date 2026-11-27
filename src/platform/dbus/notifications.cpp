@@ -252,8 +252,7 @@ bool daemon_reads_markup(Connection* c) noexcept {
         }
         g_markup = markup ? 1 : 2;
     }
-    if (status == Status::ok || status == Status::error_reply)
-        message_release(&reply);
+    message_release(&reply);
     return g_markup == 1;
 }
 

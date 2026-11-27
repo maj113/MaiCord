@@ -1011,8 +1011,7 @@ u32 connection_name_reply(Connection* c, const char* name, bool request, u32 tim
         message_reader(reply, &reader);
         reader_u32(&reader, &result);  // stays 0 when the reply holds no code
     }
-    if (status == Status::ok || status == Status::error_reply)
-        message_release(&reply);
+    message_release(&reply);
     return result;
 }
 

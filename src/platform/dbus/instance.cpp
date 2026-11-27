@@ -163,8 +163,7 @@ InstanceResult forward_over_bus(Connection* c, const LaunchRequest& request, u32
     Message reply;
     const Status status = connection_call_sync(c, target, &body, timeout_ms, &reply);
     builder_release(&body);
-    if (status == Status::ok || status == Status::error_reply)
-        message_release(&reply);
+    message_release(&reply);
     return status == Status::ok ? InstanceResult::forwarded : InstanceResult::refused;
 }
 

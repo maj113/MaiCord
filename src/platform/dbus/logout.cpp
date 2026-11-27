@@ -18,8 +18,7 @@ bool logout_in_progress() noexcept {
         message_reader(reply, &r);
         reader_bool(&r, &shutting_down);  // stays false when the reply holds no boolean
     }
-    if (status == Status::ok || status == Status::error_reply)
-        message_release(&reply);
+    message_release(&reply);
     return shutting_down;
 }
 
