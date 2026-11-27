@@ -564,8 +564,7 @@ bool probe_ui_surface_motion() noexcept {
         RendererLayerOpacity opacity;
         ~Restore() noexcept {
             renderer.media_picker_scene = old_gallery;
-            if (old_popup)
-                renderer_bind_popup_scene(&renderer, old_popup);
+            renderer.popup_scene = old_popup;
             renderer_bind_settings_scene(&renderer, old_settings);
             renderer_bind_focus_owner(&renderer, old_focus);
             renderer.layer_opacity = opacity;
@@ -2293,8 +2292,7 @@ bool probe_friends_requests_scene() noexcept {
             PopupScene& scene;
             const PopupScene* previous;
             ~RestoreMenu() noexcept {
-                if (previous)
-                    renderer_bind_popup_scene(&g_probe.renderer, previous);
+                g_probe.renderer.popup_scene = previous;
                 popup_scene_release(&scene);
             }
         } menu_restore{menu, g_probe.renderer.popup_scene};
