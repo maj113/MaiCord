@@ -38,10 +38,6 @@ inline bool content_text_retention_base_current(const ContentTextRetentionOwner&
 }
 
 u64 content_text_theme_signature(const Theme& theme) noexcept;
-bool content_text_retention_probe(ContentTextRetentionOwner* owner,
-                                  const ContentTextRetentionKey& key) noexcept;
-void content_text_retention_commit(ContentTextRetentionOwner* owner,
-                                   const ContentTextRetentionKey& key) noexcept;
 void content_text_retention_invalidate(ContentTextRetentionOwner* owner) noexcept;
 void content_text_retention_reset(ContentTextRetentionOwner* owner) noexcept;
 

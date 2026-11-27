@@ -20,17 +20,6 @@ u64 content_text_theme_signature(const Theme& theme) noexcept {
     return hash64_mix(hash64_mix(foreground, static_cast<u64>(theme.appearance)), gradient_ink);
 }
 
-bool content_text_retention_probe(ContentTextRetentionOwner* owner,
-                                  const ContentTextRetentionKey& key) noexcept {
-    return content_text_retention_base_current(*owner, key) && owner->key.popup_signature == key.popup_signature;
-}
-
-void content_text_retention_commit(ContentTextRetentionOwner* owner,
-                                   const ContentTextRetentionKey& key) noexcept {
-    owner->key = key;
-    owner->valid = true;
-}
-
 void content_text_retention_invalidate(ContentTextRetentionOwner* owner) noexcept {
     reset_value<ContentTextRetentionKey>(&owner->key);
     owner->valid = false;

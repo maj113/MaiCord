@@ -809,7 +809,8 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
             return projection_rejected(static_known ? "members" : "shell", shell);
         retention_key.shell_signature = shell_key(shell.signature);
     }
-    if (!shell_moved && content_text_retention_probe(&renderer->content_text_retention, retention_key)) {
+    if (!shell_moved && content_text_retention_base_current(renderer->content_text_retention, retention_key) &&
+        renderer->content_text_retention.key.popup_signature == retention_key.popup_signature) {
         d3d11_renderer_commit_interaction_text_state(renderer, shown);
         storage->last_error = RendererTextBuildError::none;
         return true;
@@ -1078,7 +1079,8 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
     else
         saturating_increment(prefix.base_builds);
     storage->last_error = RendererTextBuildError::none;
-    content_text_retention_commit(&renderer->content_text_retention, retention_key);
+    renderer->content_text_retention.key = retention_key;
+    renderer->content_text_retention.valid = true;
     prefix.shell.retention_generation = renderer->content_text_retention.generation;
     d3d11_renderer_commit_interaction_text_state(renderer, shown);
     return true;
