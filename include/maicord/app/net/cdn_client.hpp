@@ -162,6 +162,5 @@ CdnClientResult cdn_client_status(
     const CdnClient* client) noexcept;
 CdnClientResult cdn_client_stop(
     CdnClient* client, u32 timeout_ms) noexcept;
-u32 cdn_client_runtime_bytes(u32 response_capacity) noexcept;
 
 } // namespace maicord

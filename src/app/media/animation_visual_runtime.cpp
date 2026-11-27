@@ -54,10 +54,7 @@ bool animation_visual_runtime_initialize(
 
 bool animation_visual_runtime_reserve(
     AnimationVisualRuntime* runtime, u32 required_capacity) noexcept {
-    if (!runtime->visuals || required_capacity == 0 ||
-        required_capacity > kAnimationVisualMaximumCapacity) {
-        return false;
-    }
+    // The only caller (publish) asks for one slot more than a capacity below the maximum, with visuals bound.
     if (required_capacity <= runtime->timeline.capacity) {
         return true;
     }

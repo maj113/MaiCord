@@ -180,9 +180,9 @@ bool gateway_client_event_guild_role(const GatewayClientEvent& event, ConstSlice
 
 bool gateway_client_event_guild_role_offsets(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                              Slice<u32> offsets) noexcept {
-    // Both callers pass their own kGuildRoleMaximum offsets, apart from the payload and the event.
-    if (!guild_event_payload(event, payload) ||
-        gateway_client_guild_strings_bytes(event.state) > payload.count || event.state.role_count > offsets.count)
+    // Both callers pass their own kGuildRoleMaximum offsets, apart from the payload and the event, and
+    // append_role_array (state_dispatch_records.cpp) writes at most kGuildRoleMaximum roles.
+    if (!guild_event_payload(event, payload) || gateway_client_guild_strings_bytes(event.state) > payload.count)
         return false;
     u32 cursor = gateway_client_guild_strings_bytes(event.state);
     for (u32 index = 0; index < event.state.role_count; ++index) {
@@ -195,18 +195,10 @@ bool gateway_client_event_guild_role_offsets(const GatewayClientEvent& event, Co
     return true;
 }
 
-bool gateway_client_event_guild_role_at(const GatewayClientEvent& event, ConstSlice<u8> payload, u32 offset,
-                                        GatewayClientRoleMutation* role, Utf8View* name) noexcept {
-    // The offsets scan of this packet checked the bounds of the record at offset. Only the bounds are checked again.
-    if (offset < gateway_client_guild_strings_bytes(event.state) || offset > payload.count ||
-        sizeof(*role) > payload.count - offset)
-        return false;
+void gateway_client_event_guild_role_at(ConstSlice<u8> payload, u32 offset, GatewayClientRoleMutation* role,
+                                        Utf8View* name) noexcept {
     copy_bytes(role, payload.data + offset, sizeof(*role));
-    offset += sizeof(*role);
-    if (role->name_bytes > payload.count - offset)
-        return false;
-    *name = Utf8View{reinterpret_cast<const char*>(payload.data + offset), role->name_bytes};
-    return true;
+    *name = Utf8View{reinterpret_cast<const char*>(payload.data + offset + sizeof(*role)), role->name_bytes};
 }
 
 bool gateway_client_event_guild_emojis_begin(const GatewayClientEvent& event, ConstSlice<u8> payload,

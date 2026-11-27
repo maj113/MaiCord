@@ -96,8 +96,6 @@ bool client_preferences_writer_create(ClientPreferencesWriter** output) noexcept
 bool client_preferences_writer_submit(ClientPreferencesWriter* writer,
                                       const ClientPreferences& preferences,
                                       u64* revision) noexcept {
-    if (!client_preferences_valid(preferences))
-        return reject(ERROR_INVALID_PARAMETER);
     AcquireSRWLockExclusive(writer->lock.native());
     if (writer->stopping) {
         ReleaseSRWLockExclusive(writer->lock.native());

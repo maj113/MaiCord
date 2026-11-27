@@ -298,10 +298,9 @@ bool gateway_client_event_guild_role(const GatewayClientEvent& event, ConstSlice
 // output prefix; only a successful table may be used with guild_role_at.
 bool gateway_client_event_guild_role_offsets(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                              Slice<u32> offsets) noexcept;
-// offset must come from successful guild_role_offsets for this same packet, which checked the record's bounds: this
-// reader checks only its bounds again.
-bool gateway_client_event_guild_role_at(const GatewayClientEvent& event, ConstSlice<u8> payload, u32 offset,
-                                        GatewayClientRoleMutation* role, Utf8View* name) noexcept;
+// offset must come from a successful guild_role_offsets for this same packet, which checked the record's bounds.
+void gateway_client_event_guild_role_at(ConstSlice<u8> payload, u32 offset, GatewayClientRoleMutation* role,
+                                        Utf8View* name) noexcept;
 inline bool gateway_client_event_guild_role(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                             u32 index, GatewayClientRoleMutation* role) noexcept {
     Utf8View name{};

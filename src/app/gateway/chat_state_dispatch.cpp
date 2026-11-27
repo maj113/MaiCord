@@ -229,10 +229,10 @@ bool read_guild_channel_input(const void* opaque, u32 index, ChannelInput* outpu
 
 bool read_guild_role_input(const void* opaque, u32 index, RoleInput* output) noexcept {
     const auto& context = *static_cast<const GuildRoleInputContext*>(opaque);
-    GatewayClientRoleMutation role{};
-    Utf8View name{};
-    if (index >= context.offsets.count || !gateway_client_event_guild_role_at(
-        *context.event, context.payload, context.offsets[index], &role, &name)) return false;
+    GatewayClientRoleMutation role;
+    Utf8View name;
+    if (index >= context.offsets.count) return false;
+    gateway_client_event_guild_role_at(context.payload, context.offsets[index], &role, &name);
     *output = packed_role_input(context.event->state.id, role, name);
     return true;
 }
@@ -247,11 +247,9 @@ bool guild_roles_valid(const GatewayClientEvent& event, ConstSlice<u8> payload, 
     }
     bool everyone = false;
     for (u32 index = 0; index < event.state.role_count; ++index) {
-        GatewayClientRoleMutation role{};
-        Utf8View name{};
-        if (!gateway_client_event_guild_role_at(event, payload, offsets[index], &role, &name)) {
-            return false;
-        }
+        GatewayClientRoleMutation role;
+        Utf8View name;
+        gateway_client_event_guild_role_at(payload, offsets[index], &role, &name);
         ids[index] = role.id;
         everyone = everyone || role.id == event.state.id;
         *end = offsets[index] + static_cast<u32>(sizeof(role)) + name.bytes;
@@ -977,10 +975,10 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                 }
             }
             for (u32 index = 0; index < event.state.role_count; ++index) {
-                GatewayClientRoleMutation role{};
-                Utf8View role_name{};
-                if (!gateway_client_event_guild_role_at(event, payload, offsets[index], &role, &role_name) ||
-                    !chat_state_store_upsert_role(store, packed_role_input(event.state.id, role, role_name))) {
+                GatewayClientRoleMutation role;
+                Utf8View role_name;
+                gateway_client_event_guild_role_at(payload, offsets[index], &role, &role_name);
+                if (!chat_state_store_upsert_role(store, packed_role_input(event.state.id, role, role_name))) {
                     return apply_error(ChatStateApplyError::capacity);
                 }
             }

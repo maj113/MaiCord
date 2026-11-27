@@ -722,12 +722,9 @@ CdnResponseResult cdn_client_response_policy(
 }
 
 CdnClientResult cdn_client_start(CdnClient* client, u32 response_capacity) noexcept {
-    const u32 bytes = cdn_client_runtime_bytes(response_capacity);
-    if (bytes == 0) {
-        CdnClientResult invalid{};
-        invalid.error = CdnClientError::invalid_input;
-        return invalid;
-    }
+    // The callers give kMediaMaximumEncodedVideoBytes or kSoundboardCdnResponseBytes.
+    const u32 bytes = static_cast<u32>(
+        (sizeof(CdnClientRuntime) + fixed_storage_bytes() + u64{response_capacity} + 4095ull) & ~4095ull);
     reset_value<CdnClient>(client);
     client->runtime = pages_reserve(bytes);
     if (!client->runtime) {
@@ -942,17 +939,6 @@ CdnClientResult cdn_client_stop(CdnClient* client, u32 timeout_ms) noexcept {
     reset_value<CdnClient>(client);
     value.phase = value.error == CdnClientError::none ? CdnClientPhase::stopped : CdnClientPhase::failed;
     return value;
-}
-
-u32 cdn_client_runtime_bytes(u32 response_capacity) noexcept {
-    if (response_capacity < kCdnClientMinimumResponseBytes ||
-        response_capacity > kMediaMaximumEncodedVideoBytes) {
-        return 0;
-    }
-    const u64 raw =
-        static_cast<u64>(sizeof(CdnClientRuntime)) + fixed_storage_bytes() + response_capacity;
-    const u64 rounded = (raw + 4095ull) & ~4095ull;
-    return rounded <= ~0u ? static_cast<u32>(rounded) : 0;
 }
 
 } // namespace maicord

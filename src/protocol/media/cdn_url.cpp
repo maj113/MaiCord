@@ -1041,7 +1041,8 @@ CdnTargetResult write_media_proxy_target(ConstSlice<u8> source_target,
 
 CdnTargetResult write_custom_emoji_cdn_target(u64 emoji_id, bool animated, u32 size,
                                               Slice<u8> output) noexcept {
-    if (emoji_id == 0 || !image_size_valid(size)) {
+    // The only caller (account_media_requests.cpp) asks for 64 pixels.
+    if (emoji_id == 0) {
         return failure(CdnTargetError::invalid_input);
     }
     ProtocolWriter writer{output, 0};

@@ -106,8 +106,6 @@ bool client_preferences_valid(const ClientPreferences& preferences) noexcept {
 
 ClientPreferencesResult client_preferences_encode(const ClientPreferences& preferences,
                                                   Slice<u8> record) noexcept {
-    if (!client_preferences_valid(preferences))
-        return failure(ClientPreferencesError::invalid_input);
     clear_bytes(record.data, record.count);
     copy_bytes(record.data, kMagic, sizeof(kMagic));
     byte_store_le32(record.data + 8, kClientPreferencesVersion);

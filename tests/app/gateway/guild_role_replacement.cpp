@@ -212,9 +212,9 @@ void test_role_offsets(void (*check)(bool, const char*) noexcept) noexcept {
     u32 expected = 37;
     for (u32 i = 0; agrees && i < 4; ++i) {
         GatewayClientRoleMutation ordinal{}, at{}; Utf8View ordinal_name{}, at_name{};
+        gateway_client_event_guild_role_at(payload, offsets[i], &at, &at_name);
         agrees = offsets[i] == expected &&
             gateway_client_event_guild_role(packet.event, payload, i, &ordinal, &ordinal_name) &&
-            gateway_client_event_guild_role_at(packet.event, payload, offsets[i], &at, &at_name) &&
             packet_role_equal(ordinal, at) && ordinal_name.bytes == at_name.bytes &&
             bytes_equal(ordinal_name.data, at_name.data, ordinal_name.bytes);
         expected += sizeof(GatewayClientRoleMutation) + ordinal.name_bytes;
@@ -225,8 +225,8 @@ void test_role_offsets(void (*check)(bool, const char*) noexcept) noexcept {
     bool create_agrees = gateway_client_event_guild_role_offsets(packet.event, payload, {offsets, 4});
     for (u32 i = 0; create_agrees && i < 4; ++i) {
         GatewayClientRoleMutation ordinal{}, at{}; Utf8View ordinal_name{}, at_name{};
+        gateway_client_event_guild_role_at(payload, offsets[i], &at, &at_name);
         create_agrees = gateway_client_event_guild_role(packet.event, payload, i, &ordinal, &ordinal_name) &&
-            gateway_client_event_guild_role_at(packet.event, payload, offsets[i], &at, &at_name) &&
             packet_role_equal(ordinal, at) && ordinal_name.bytes == at_name.bytes &&
             bytes_equal(ordinal_name.data, at_name.data, ordinal_name.bytes);
     }

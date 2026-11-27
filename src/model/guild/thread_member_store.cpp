@@ -60,7 +60,6 @@ bool thread_member_store_snapshot_begin(ThreadMemberStore* store, u64 guild_id, 
 }
 bool thread_member_store_snapshot_append(ThreadMemberStore* store, u64 id) noexcept {
     if (!store->staging) return false;
-    if (!id) { store->staging = false; return false; }
     const auto bank = store->banks[store->active_bank ^ 1];
     if (store->staging_count == bank.count) {
         // Free duplicate staging slots before diagnosing a distinct-ID overflow.

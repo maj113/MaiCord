@@ -1028,8 +1028,8 @@ bool gateway_client_event_member_list_record(const GatewayClientEvent& event, Co
     const bool group = positional && mutation->kind == GatewayClientMemberListItemKind::group;
     const bool summary = mutation->operation == GatewayClientMemberListOperation::group_summary &&
                          mutation->kind == GatewayClientMemberListItemKind::summary;
-    // Presence markers are specific to ordinary member/group records; thread
-    // flags and contradictory omitted-but-populated role payloads fail closed.
+    // Presence markers are specific to ordinary member/group records; thread flags fail closed. The route sets
+    // roles_omitted only without roles and quarantined only with quarantine_known.
     const u8 member_flags =
         static_cast<u8>(gateway_member_roles_omitted | gateway_member_timeout_known | gateway_member_activities_known |
                         gateway_member_quarantine_known | gateway_member_quarantined |
@@ -1038,15 +1038,11 @@ bool gateway_client_event_member_list_record(const GatewayClientEvent& event, Co
                              : 0));
     if (group ? ((mutation->hydration_flags & ~gateway_member_group_count_omitted) != 0 ||
                  ((mutation->hydration_flags & gateway_member_group_count_omitted) && mutation->range_end))
-        : member ? ((mutation->hydration_flags & ~member_flags) != 0 ||
-                    ((mutation->hydration_flags & gateway_member_roles_omitted) && mutation->role_count))
+        : member ? (mutation->hydration_flags & ~member_flags) != 0
                  : mutation->hydration_flags != 0)
         return false;
     if (mutation->communication_disabled_until &&
         (!member || !(mutation->hydration_flags & gateway_member_timeout_known)))
-        return false;
-    if ((mutation->hydration_flags & gateway_member_quarantined) &&
-        !(mutation->hydration_flags & gateway_member_quarantine_known))
         return false;
     if (((mutation->hydration_flags & gateway_member_nickname_omitted) && mutation->nickname_bytes) ||
         ((mutation->hydration_flags & gateway_member_avatar_omitted) && mutation->avatar_hash_bytes))

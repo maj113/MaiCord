@@ -69,7 +69,7 @@ __declspec(noinline) inline bool local_draft_preview_request_valid(
     const AccountMediaLocalPreviewRequest& r) noexcept {
     if (r.reserved || r.lease_serial || !r.owner_scope || !r.owner_generation ||
         r.key.kind != MediaAssetKind::local_draft_preview || !media_asset_key_valid(r.key) ||
-        r.snapshot.identity.reserved || !r.snapshot.bytes ||
+        !r.snapshot.bytes ||
         r.snapshot.bytes > (local_draft_preview_thumbnail(r.key)
                                 ? local_draft_preview_thumbnail_limit(media_asset_catalog_format(r.key))
                                 : local_draft_preview_encoded_limit(media_asset_catalog_format(r.key))))

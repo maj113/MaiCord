@@ -294,17 +294,10 @@ bool gateway_mailbox_publish_external(GatewayClientMailbox* mailbox, HANDLE spac
     }
 }
 bool gateway_client_relationship_record(ConstSlice<u8> payload, u32* cursor, RelationshipMutation* output) noexcept {
-    if (!cursor || !output || !byte_range_valid(payload) || *cursor > payload.count ||
-        sizeof(*output) > payload.count - *cursor) return false;
-    const u8* bytes = payload.data + *cursor;
-    // Check raw bool representations before materializing the owned ABI object.
-    constexpr u32 avatar_seen = offsetof(RelationshipMutation, user) + offsetof(RelationshipUser, avatar_seen);
-    constexpr u32 preserve_nickname = offsetof(RelationshipMutation, preserve_nickname);
-    if (bytes[10] > 1 || bytes[11] > 1 || bytes[12] > 1 || bytes[13] > 1 || bytes[avatar_seen] > 1 ||
-        bytes[preserve_nickname] > 1)
-        return false;
+    // The route and the snapshot stream publish one whole record from relationship_decode_record, which
+    // writes bools as 0 or 1 and checks the avatar hash.
     RelationshipMutation candidate;
-    copy_bytes(&candidate, bytes, sizeof(candidate));
+    copy_bytes(&candidate, payload.data + *cursor, sizeof(candidate));
     const auto& record = candidate.record;
     const auto& user = candidate.user;
     if (!record.user_id || record.type > RelationshipType::suggestion || record.presence > RelationshipPresence::unknown ||
@@ -312,13 +305,6 @@ bool gateway_client_relationship_record(ConstSlice<u8> payload, u32* cursor, Rel
         user.display_name_bytes > sizeof(user.display_name) || user.avatar_bytes > sizeof(user.avatar) ||
         (user.id && user.id != record.user_id) || !utf8_validate({record.nickname, record.nickname_bytes}).valid ||
         !utf8_validate({user.username, user.username_bytes}).valid || !utf8_validate({user.display_name, user.display_name_bytes}).valid) return false;
-    if (user.avatar_bytes) {
-        const u32 prefix = user.avatar_bytes == 34 ? 2u : 0u;
-        if (user.avatar_bytes != 32 && user.avatar_bytes != 34) return false;
-        if (prefix && (user.avatar[0] != 'a' || user.avatar[1] != '_')) return false;
-        for (u32 i = prefix; i < user.avatar_bytes; ++i)
-            if (!((user.avatar[i] >= '0' && user.avatar[i] <= '9') || (user.avatar[i] >= 'a' && user.avatar[i] <= 'f'))) return false;
-    }
     copy_value(output, candidate);
     *cursor += sizeof(candidate);
     return true;

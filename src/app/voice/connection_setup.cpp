@@ -73,8 +73,6 @@ bool voice_setup_begin(VoiceConnectionSetup* setup, u64 guild_id, u64 channel_id
     if (!setup->user_id || !setup->login_session.bytes || !channel_id)
         return false;
     voice_setup_leave(setup);
-    if (setup->generation == ~u64{0})
-        return false;
     setup->guild_id = guild_id;
     setup->channel_id = channel_id;
     setup->state_deadline_ms = deadline_after(now_ms, kVoiceStateTimeoutMs);

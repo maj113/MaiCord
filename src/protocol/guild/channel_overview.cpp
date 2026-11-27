@@ -104,8 +104,6 @@ ChannelOverviewResult channel_overview_decode(Utf8View input, ChannelOverviewSna
     return {input.bytes, ChannelOverviewError::none, static_cast<u8>(reader.seen & channel_overview_all)};
 }
 ChannelOverviewResult channel_overview_write_target(u64 channel_id, Slice<u8> output) noexcept {
-    if (!channel_id)
-        return {0, ChannelOverviewError::input};
     ProtocolWriter writer{output, 0};
     if (!protocol_write(&writer, "/api/v9/channels/", channel_id))
         return {0, ChannelOverviewError::capacity};
