@@ -224,15 +224,16 @@ u16 retain_run_font(D3D11GlyphTextOwner* owner, const ShapedText& text, const Te
     if (!run.native_font || !text.native_fonts() || text.native_fonts() != owner->system.native_fonts)
         return 0;
     const NativeFontRunHandle handle = run.native_face;
-    auto* store = native_font_session_runs(owner->system.native_fonts);
-    const auto* source = store ? native_font_run_get(*store, handle) : nullptr;
-    if (!source)
-        return 0;
+    // A recorded face holds a reference on its run, so its handle is live: no store lookup.
     for (u32 i = 0; i < owner->font_face_count; ++i) {
         const auto& face = owner->font_faces[i];
         if (face.native_face.slot == handle.slot && face.native_face.generation == handle.generation)
             return face.id;
     }
+    auto* store = native_font_session_runs(owner->system.native_fonts);
+    const auto* source = store ? native_font_run_get(*store, handle) : nullptr;
+    if (!source)
+        return 0;
     if (!reserve_font_record(owner)) {
         log_u64(LogLevel::error, "render", "glyph_font_face_capacity", owner->font_face_count);
         return 0;
