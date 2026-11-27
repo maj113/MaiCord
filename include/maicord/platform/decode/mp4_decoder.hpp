@@ -30,14 +30,8 @@ inline Mp4FrameInterval mp4_frame_interval(i64 pts,u64 duration,u64 endpoint,boo
 enum class Mp4DecodeError : u8 {
     none,
     invalid_input,
-    runtime,
     stream,
-    reader,
-    media_type,
-    dimensions,
-    memory,
     sample,
-    buffer,
     end_of_stream,
     needs_service,
     // Progressive source: the next sample has not arrived; decoder state is kept.
@@ -45,11 +39,9 @@ enum class Mp4DecodeError : u8 {
 };
 
 struct Mp4DecodedFrame {
-    ConstSlice<u8> rgba8;
     u64 duration_us;
     u32 width;
     u32 height;
-    u32 row_pitch;
     Mp4DecodeError error;
     const GpuVideoFrame* gpu;
     // Natural layout extent; width/height above remain cropped pixel counts.
