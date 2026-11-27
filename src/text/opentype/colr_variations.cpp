@@ -25,7 +25,8 @@ bool before(const ColrResolvedColorStop& a,const ColrResolvedColorStop& b) noexc
 }
 
 // Once per colour face binding: compiled for size.
-__attribute__((minsize)) SfntStatus colr_variation_data_open(const ColrFont& font,ColrVariationData* output,u32 work) noexcept {
+__attribute__((minsize)) SfntStatus colr_variation_data_open(const ColrFont& font,ColrVariationData* output) noexcept {
+    constexpr u32 work=1000000;
     reset_value(output);
     if(!font.table.data)return SfntStatus::invalid_input;
     if(!font.variation_store)return SfntStatus::ok;

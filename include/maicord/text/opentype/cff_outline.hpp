@@ -61,7 +61,6 @@ void cff_bold(GlyphOutline* outline) noexcept;
 // Whether DirectWrite widens the bold advance of the glyph: its control box has width and height. A glyph that draws
 // only a horizontal or vertical line keeps its advance. The coordinates are a CFF2 face's instance, as for
 // cff2_outline (Windows ignores them). Most glyphs answer after their first three path commands.
-SfntStatus cff_glyph_ink(const CffFont& font, u16 glyph, ConstSlice<double> coordinates, bool* ink,
-                         u32 work_limit = 1000000) noexcept;
+SfntStatus cff_glyph_ink(const CffFont& font, u16 glyph, ConstSlice<double> coordinates, bool* ink) noexcept;
 
 } // namespace maicord

@@ -24,7 +24,7 @@ struct ColrResolvedColorStop {
 
 // Open once per font; prepare the scalar cache once per normalized instance.
 // No store means COLR variation indices are ignored as required by OpenType.
-SfntStatus colr_variation_data_open(const ColrFont& font,ColrVariationData* output,u32 work_limit=1000000) noexcept;
+SfntStatus colr_variation_data_open(const ColrFont& font,ColrVariationData* output) noexcept;
 SfntStatus colr_variation_instance_prepare(const ColrVariationData& data,ConstSlice<double> coordinates,
                                           Slice<double> scalar_storage,ColrVariationInstance* output,u32 work_limit=1000000) noexcept;
 SfntStatus colr_resolve_paint_values(const ColrVariationInstance& instance,const ColrPaint& paint,ColrPaintValues* output) noexcept;

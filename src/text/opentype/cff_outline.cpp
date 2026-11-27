@@ -536,7 +536,8 @@ SfntStatus cff2_outline(const CffFont& font, u16 glyph, GlyphOutline* output, Co
 }
 #endif
 
-SfntStatus cff_glyph_ink(const CffFont& font, u16 glyph, ConstSlice<double> coordinates, bool* ink, u32 work_limit) noexcept {
+SfntStatus cff_glyph_ink(const CffFont& font, u16 glyph, ConstSlice<double> coordinates, bool* ink) noexcept {
+    constexpr u32 work_limit = 1000000;
     *ink = false;
     if (!font.table.data || !font.charstrings.count) return SfntStatus::invalid_input;
 #if defined(_WIN32)
