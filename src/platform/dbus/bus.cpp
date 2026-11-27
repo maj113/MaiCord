@@ -135,10 +135,6 @@ bool object_handle_standard(Connection* c, const Message& call, const ExportedOb
     if (!call.interface)
         return false;
     if (c_string_equal(call.interface, "org.freedesktop.DBus.Introspectable") && c_string_equal(call.member, "Introspect")) {
-        if (!object.introspection) {
-            connection_reply_error(c, call, "org.freedesktop.DBus.Error.UnknownMethod", "no introspection data");
-            return true;
-        }
         // The object's own interfaces, in a node with the standard ones this file answers: Properties where the object
         // has any, and Introspectable.
         char text[3072];

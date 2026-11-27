@@ -33,7 +33,7 @@ struct ExportedObject {
     const char* interface;
     const char* properties;  // null for none
     PropertyWriter write;
-    const char* introspection;  // the object's own interfaces as XML (the node and standard interfaces are added); null for none
+    const char* introspection;  // the object's own interfaces as XML (the node and standard interfaces are added)
 };
 
 // Answers org.freedesktop.DBus.Properties (Get, GetAll; Set is refused as read-only), Introspectable.Introspect and
