@@ -117,7 +117,6 @@ void test_parse() noexcept {
         all_refused = all_refused && !test_server_parse(text, &untouched) && untouched.host[0] == 0;
     }
     check(all_refused, "malformed values are refused and leave the endpoint alone");
-    check(!test_server_parse(nullptr, &endpoint) && !test_server_parse(L"a:1", nullptr), "no text, no endpoint");
 }
 
 // The first answer of a lookup of `host`, port `service`, on the loop; false when it does not complete.

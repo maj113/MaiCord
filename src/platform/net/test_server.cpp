@@ -86,8 +86,6 @@ bool add_certificates(HCERTSTORE store, const u8* data, u32 bytes) noexcept {
 } // namespace
 
 bool test_server_parse(const wchar_t* text, TestServerEndpoint* endpoint) noexcept {
-    if (!text || !endpoint)
-        return false;
     u32 length = 0;
     u32 colon = kTestServerTextCapacity;
     while (text[length]) {
@@ -153,8 +151,6 @@ TestTrustState test_trust_file(wchar_t (&path)[kTestTrustPathCapacity]) noexcept
 }
 
 u32 test_trust_verify(const wchar_t* file, PCCERT_CONTEXT certificate, const wchar_t* server_name) noexcept {
-    if (!file || !certificate || !server_name)
-        return ERROR_INVALID_PARAMETER;
     u8 data[kFileCapacity + 1];
     const u32 bytes = read_file(file, data);
     if (bytes == 0)
