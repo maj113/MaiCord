@@ -64,6 +64,7 @@ void builder_string(Builder* builder, const char* text, u32 length) noexcept;
 void builder_string(Builder* builder, const char* text) noexcept;  // NUL terminated
 void builder_object_path(Builder* builder, const char* path) noexcept;
 
+// The signatures of the containers below are complete, valid literals of the code (the builder does not check them).
 // An array of `element_signature` ("s", "{sv}", "(ii)", "ay", ...); append the elements, then close.
 void builder_open_array(Builder* builder, const char* element_signature) noexcept;
 void builder_close_array(Builder* builder) noexcept;

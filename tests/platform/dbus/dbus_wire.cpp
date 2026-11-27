@@ -118,11 +118,6 @@ void test_builder_errors() noexcept {
     builder_release(&b);
 
     builder_init(&b);
-    builder_open_array(&b, "q(");
-    check(b.failed, "an invalid element signature is refused");
-    builder_release(&b);
-
-    builder_init(&b);
     for (u32 i = 0; i < kMaxDepth + 2; ++i)
         builder_open_array(&b, "s");
     check(b.failed, "nesting is bounded");

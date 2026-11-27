@@ -298,10 +298,6 @@ void builder_object_path(Builder* builder, const char* path) noexcept {
 
 void builder_open_array(Builder* builder, const char* element_signature) noexcept {
     const u32 length = c_string_length(element_signature);
-    if (type_length(element_signature, 0) != length) {
-        builder->failed = true;
-        return;
-    }
     if (builder->depth == 0) {
         note(builder, "a", 1);
         note(builder, element_signature, length);
@@ -328,10 +324,6 @@ void builder_close_array(Builder* builder) noexcept {
 
 void builder_open_struct(Builder* builder, const char* full_signature) noexcept {
     const u32 length = c_string_length(full_signature);
-    if (full_signature[0] != '(' || type_length(full_signature, 0) != length) {
-        builder->failed = true;
-        return;
-    }
     note(builder, full_signature, length);
     pad_to(builder, 8);
     push(builder, '(', 0, 0);
@@ -352,10 +344,6 @@ void builder_close_entry(Builder* builder) noexcept {
 
 void builder_open_variant(Builder* builder, const char* value_signature) noexcept {
     const u32 length = c_string_length(value_signature);
-    if (type_length(value_signature, 0) != length) {
-        builder->failed = true;
-        return;
-    }
     note(builder, "v", 1);
     const u8 byte = static_cast<u8>(length);
     put(builder, &byte, 1, 1);
@@ -663,8 +651,9 @@ bool reader_byte_array(Reader* reader, const u8** bytes, u32* count) noexcept {
 
 namespace {
 
-// A header field is a (yv) struct: the code, then a variant of one basic type. The struct, the variant signature and a
-// C string (no NUL inside) are valid by construction, so the Builder's checks of them are not run again here.
+// A header field is a (yv) struct: the code, then a variant of one basic type. The struct, the variant signature, a
+// C string (no NUL inside) and the body signature (the Builder's, made of complete types) are valid by construction,
+// so they are not checked again here.
 void field_head(Builder* b, u8 code, char type) noexcept {
     const u8 head[4] = {code, 1, static_cast<u8>(type), 0};
     put(b, head, 4, 8);
@@ -672,10 +661,6 @@ void field_head(Builder* b, u8 code, char type) noexcept {
 
 void field_string(Builder* b, u8 code, char type, const char* value) noexcept {
     const u32 length = c_string_length(value);
-    if (type == 'g' && !signature_valid(value)) {
-        b->failed = true;
-        return;
-    }
     field_head(b, code, type);
     if (type == 'g') {
         const u8 byte = static_cast<u8>(length);
