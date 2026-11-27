@@ -149,7 +149,7 @@ void test_remote_auth_crypto(Check check) noexcept {
     }
 
     remote_auth_crypto_release(&crypto);
-    check(!crypto.rsa_key && !crypto.rsa_algorithm && !crypto.sha256_algorithm, "release retires the key");
+    check(!crypto.rsa_key, "release retires the key");
     remote_auth_crypto_release(&crypto);
 }
 

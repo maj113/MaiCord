@@ -10,10 +10,6 @@ RemoteAuthCryptoResult result(RemoteAuthCryptoError error, u32 bytes = 0, NTSTAT
     return RemoteAuthCryptoResult{bytes, static_cast<i32>(status), error};
 }
 
-bool initialized(const RemoteAuthCrypto& crypto) noexcept {
-    return crypto.rsa_algorithm && crypto.rsa_key && crypto.sha256_algorithm;
-}
-
 u32 der_length_bytes(u32 length) noexcept {
     return length < 128 ? 1u : length <= 0xFF ? 2u : 3u;
 }
@@ -55,9 +51,7 @@ RemoteAuthCryptoResult remote_auth_crypto_initialize(RemoteAuthCrypto* crypto) n
         return result(RemoteAuthCryptoError::platform_failure, 0, status);
     }
 
-    crypto->rsa_algorithm = BCRYPT_RSA_ALG_HANDLE;
     crypto->rsa_key = key;
-    crypto->sha256_algorithm = BCRYPT_SHA256_ALG_HANDLE;
     return result(RemoteAuthCryptoError::none);
 }
 
@@ -71,10 +65,6 @@ void remote_auth_crypto_release(RemoteAuthCrypto* crypto) noexcept {
 // The callers give a local array (or, in a test, an empty size query).
 RemoteAuthCryptoResult remote_auth_crypto_export_spki(const RemoteAuthCrypto& crypto,
                                                       Slice<u8> output) noexcept {
-    if (!initialized(crypto)) {
-        return result(RemoteAuthCryptoError::not_initialized);
-    }
-
     ULONG blob_bytes = 0;
     NTSTATUS status = BCryptExportKey(static_cast<BCRYPT_KEY_HANDLE>(crypto.rsa_key), nullptr,
                                       BCRYPT_RSAPUBLIC_BLOB, nullptr, 0, &blob_bytes, 0);
@@ -157,7 +147,7 @@ RemoteAuthCryptoResult remote_auth_crypto_fingerprint(const RemoteAuthCrypto& cr
         hashed = result(RemoteAuthCryptoError::output_too_small, kRemoteAuthSha256Bytes);
     } else {
         const NTSTATUS status =
-            BCryptHash(static_cast<BCRYPT_ALG_HANDLE>(crypto.sha256_algorithm), nullptr, 0, spki,
+            BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, spki,
                        exported.bytes, digest.data, kRemoteAuthSha256Bytes);
         hashed = status >= 0 ? result(RemoteAuthCryptoError::none, kRemoteAuthSha256Bytes, status)
                              : result(RemoteAuthCryptoError::platform_failure, 0, status);
@@ -171,9 +161,6 @@ RemoteAuthCryptoResult remote_auth_crypto_decrypt(const RemoteAuthCrypto& crypto
                                                   Slice<u8> plaintext) noexcept {
     if (ciphertext.count != 256) {
         return result(RemoteAuthCryptoError::invalid_input);
-    }
-    if (!initialized(crypto)) {
-        return result(RemoteAuthCryptoError::not_initialized);
     }
     BCRYPT_OAEP_PADDING_INFO padding{BCRYPT_SHA256_ALGORITHM, nullptr, 0};
     ULONG required = 0;

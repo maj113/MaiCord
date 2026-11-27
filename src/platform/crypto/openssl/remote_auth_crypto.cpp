@@ -1,6 +1,6 @@
-// remote_auth_crypto.hpp over the system OpenSSL: `rsa_key` is an EVP_PKEY (RSA-2048, e = 65537); the CNG provider
-// handles of the Windows struct stay null. i2d_PUBKEY writes the SubjectPublicKeyInfo with rsaEncryption and a NULL
-// parameter directly, where the Windows file builds it from the CNG blob.
+// remote_auth_crypto.hpp over the system OpenSSL: `rsa_key` is an EVP_PKEY (RSA-2048, e = 65537). i2d_PUBKEY writes
+// the SubjectPublicKeyInfo with rsaEncryption and a NULL parameter directly, where the Windows file builds it from the
+// CNG blob.
 #include "maicord/platform/crypto/remote_auth_crypto.hpp"
 #include "openssl.hpp"
 #include "maicord/core/memory.hpp"
@@ -14,10 +14,6 @@ RemoteAuthCryptoResult result(RemoteAuthCryptoError error, u32 bytes = 0, i32 st
 
 RemoteAuthCryptoResult failure(const openssl::Crypto& library) noexcept {
     return result(RemoteAuthCryptoError::platform_failure, 0, openssl::error_status(library));
-}
-
-bool initialized(const RemoteAuthCrypto& crypto) noexcept {
-    return crypto.rsa_key != nullptr;
 }
 
 } // namespace
@@ -52,8 +48,6 @@ void remote_auth_crypto_release(RemoteAuthCrypto* crypto) noexcept {
 
 // The callers give a local array (or, in a test, an empty size query).
 RemoteAuthCryptoResult remote_auth_crypto_export_spki(const RemoteAuthCrypto& crypto, Slice<u8> output) noexcept {
-    if (!initialized(crypto))
-        return result(RemoteAuthCryptoError::not_initialized);
     const openssl::Crypto* library = openssl::crypto();
     if (!library)
         return result(RemoteAuthCryptoError::platform_failure, 0, openssl::library_status(openssl::kFailureLibrary));
@@ -110,8 +104,6 @@ RemoteAuthCryptoResult remote_auth_crypto_decrypt(const RemoteAuthCrypto& crypto
                                                   Slice<u8> plaintext) noexcept {
     if (ciphertext.count != 256)
         return result(RemoteAuthCryptoError::invalid_input);
-    if (!initialized(crypto))
-        return result(RemoteAuthCryptoError::not_initialized);
     const openssl::Crypto* library = openssl::crypto();
     if (!library)
         return result(RemoteAuthCryptoError::platform_failure, 0, openssl::library_status(openssl::kFailureLibrary));

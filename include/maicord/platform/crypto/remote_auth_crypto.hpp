@@ -10,7 +10,6 @@ inline constexpr u32 kRemoteAuthSha256Bytes = 32;
 enum class RemoteAuthCryptoError : u8 {
     none,
     invalid_input,
-    not_initialized,
     output_too_small,
     platform_failure,
     invalid_key_blob,
@@ -26,19 +25,17 @@ struct RemoteAuthCryptoResult {
     }
 };
 
-// Holds one process-local ephemeral RSA-2048 key and what the system crypto library needs
-// for Remote Auth v2 (QR sign-in): the CNG algorithm pseudo handles, or on Linux the key alone
-// (the algorithm handles stay null). The handles are opaque; callers must call remote_auth_crypto_release on every exit path.
+// Holds one process-local ephemeral RSA-2048 key for Remote Auth v2 (QR sign-in): a CNG key handle, or on Linux an
+// EVP_PKEY. The handle is opaque; callers must call remote_auth_crypto_release on every exit path.
 struct RemoteAuthCrypto {
-    void* rsa_algorithm;
     void* rsa_key;
-    void* sha256_algorithm;
 };
 
 RemoteAuthCryptoResult remote_auth_crypto_initialize(
     RemoteAuthCrypto* crypto) noexcept;
 void remote_auth_crypto_release(RemoteAuthCrypto* crypto) noexcept;
 
+// The handshake calls the functions below only between a successful remote_auth_crypto_initialize and the release.
 // Exports SubjectPublicKeyInfo DER using rsaEncryption plus a NULL parameter,
 // as the Remote Auth init packet requires.
 RemoteAuthCryptoResult remote_auth_crypto_export_spki(

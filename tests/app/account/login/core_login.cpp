@@ -713,7 +713,7 @@ void test_remote_auth_crypto() noexcept {
            "remote_auth_crypto_spki_der");
 
     remote_auth_crypto_release(&crypto);
-    expect(!crypto.rsa_algorithm && !crypto.rsa_key && !crypto.sha256_algorithm,
+    expect(!crypto.rsa_key,
            "remote_auth_crypto_release");
 }
 
