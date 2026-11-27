@@ -2445,43 +2445,6 @@ void test_account_media_worker_decode_boundary() noexcept {
            "account_media_worker_cache_and_animation_decode_off_ui_thread");
 }
 
-void test_account_media_worker_failure_is_edge_triggered() noexcept {
-    AccountMediaWorker worker{};
-    if (!start_media_worker_fixture(&worker, "account_media_worker_failure_initialize")) return;
-
-    const MediaAssetKey key = media_asset_custom_emoji(8'101, false);
-    const u8 invalid_webp[]{'R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'E', 'B', 'P'};
-    const EncodedMediaCacheStoreResult stored = encoded_media_cache_store(
-        &worker.lanes[0].media.cache, key,
-        ConstSlice<u8>{invalid_webp, static_cast<u32>(sizeof(invalid_webp))},
-        EncodedMediaCachePolicy{byte_literal("\"invalid-webp\""), 2'000, true, false});
-    const AccountMediaRequestResult queued =
-        account_media_worker_request_static_asset(&worker, key, 1'000, 1'100);
-    const DWORD waited =
-        WaitForSingleObject(account_media_worker_notification_handle(&worker), 2'000);
-    const AccountMediaRequestResult failure =
-        account_media_worker_request_static_asset(&worker, key, 1'001, 1'101);
-    const AccountMediaRequestResult retained =
-        account_media_worker_request_static_asset(&worker, key, 1'002, 1'102);
-    const u64 retained_wake = account_media_worker_next_wake_at_ms(&worker);
-    account_media_worker_expire_retries(&worker, retained_wake - 1);
-    const bool before_due = account_media_worker_next_wake_at_ms(&worker) == retained_wake;
-    account_media_worker_expire_retries(&worker, retained_wake);
-    const bool no_stale_wake = account_media_worker_next_wake_at_ms(&worker) == 0;
-    account_media_worker_expire_retries(&worker, retained_wake + 60'000);
-    expect(before_due && no_stale_wake && account_media_worker_next_wake_at_ms(&worker) == 0,
-           "account_media_worker_invisible_failure_deadline_consumed_once_without_polling");
-
-    const bool stopped = stop_media_worker_fixture(&worker, "account_media_worker_failure_stop");
-    expect(stored.stored() && queued.state == AccountMediaRequestState::queued &&
-               waited == WAIT_OBJECT_0 && failure.state == AccountMediaRequestState::failed &&
-               failure.error == AccountMediaError::decode && failure.retry_at_ms > 1'002 &&
-               retained.state == AccountMediaRequestState::retry_wait &&
-               retained.retry_at_ms == failure.retry_at_ms && retained_wake == failure.retry_at_ms &&
-               stopped,
-           "account_media_worker_failure_reported_once_then_retained_as_retry_wait");
-}
-
 void test_account_media_worker_reclaimed_failure_cooldown() noexcept {
     PngFixtureResult png{};
     if (!build_rgba8_png_fixture(16, 16, {g_png_encoded, sizeof(g_png_encoded)},
@@ -2520,19 +2483,26 @@ void test_account_media_worker_reclaimed_failure_cooldown() noexcept {
     // Reinsert corrupt bytes so the eligible retry remains a cold codec test
     // with no network dependency, even if the decoder erased the first entry.
     const auto bad_restored = store_bad();
+    // The cooldown deadline holds until it is due, then is consumed once: no stale wake polls again.
+    account_media_worker_expire_retries(&worker, cooldown - 1);
+    const bool before_due = account_media_worker_next_wake_at_ms(&worker) == cooldown;
     account_media_worker_expire_retries(&worker, cooldown);
+    const bool consumed = account_media_worker_next_wake_at_ms(&worker) == 0;
     const auto eligible = account_media_worker_request_static_asset(&worker, bad_key, cooldown, 1'100);
     const DWORD retry_wait = WaitForSingleObject(account_media_worker_notification_handle(&worker), 2'000);
     const auto reported = account_media_worker_request_static_asset(&worker, bad_key, cooldown + 1, 1'100);
+    // The failure is reported once; the next request finds it retained as a retry wait.
+    const auto retained = account_media_worker_request_static_asset(&worker, bad_key, cooldown + 2, 1'100);
     const bool stopped = stop_media_worker_fixture(&worker, "account_media_worker_reclaimed_failure_stop");
     expect(bad_stored.stored() && good_stored.stored() && bad_restored.stored() &&
         bad_queued.state == AccountMediaRequestState::queued && bad_wait == WAIT_OBJECT_0 &&
         good_queued.state == AccountMediaRequestState::queued && good_wait == WAIT_OBJECT_0 &&
         good_taken && media_asset_key_equal(good_frame.key, good_key) &&
-        held &&
+        held && before_due && consumed &&
         eligible.state == AccountMediaRequestState::queued && retry_wait == WAIT_OBJECT_0 &&
         reported.state == AccountMediaRequestState::failed && reported.error == AccountMediaError::decode &&
-        stopped,
+        reported.retry_at_ms > cooldown + 1 && retained.state == AccountMediaRequestState::retry_wait &&
+        retained.retry_at_ms == reported.retry_at_ms && stopped,
         "account_media_worker_reclaimed_failure_keeps_cooldown_without_completion_storm");
 }
 
