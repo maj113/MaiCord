@@ -13,8 +13,11 @@
 
 namespace maicord::dbus {
 
-// An icon in one size: straight-alpha 0xAARRGGBB, top-down, width * height pixels (what tray_icon_render produces).
-// Several sizes let the host pick (16, 22, 24, 32, 48, 64).
+// The icon sizes the item keeps: further ones are dropped.
+inline constexpr u32 kTrayMaximumPixmaps = 4;
+
+// An icon in one size: straight-alpha 0xAARRGGBB, top-down, width * height pixels (what tray_icon_render produces),
+// at most 64 x 64. Several sizes let the host pick (16, 22, 24, 32, 48).
 struct TrayPixmap {
     u32 width;
     u32 height;

@@ -60,6 +60,9 @@ const u32 kIconBig[4] = {0xFF102030u, 0x80FFFFFFu, 0x00000000u, 0xFFAABBCCu};  /
 const u32 kIconSmall[1] = {0xFF010203u};                                       // 1x1
 
 const TrayPixmap kIcons[2] = {{2, 2, kIconBig}, {1, 1, kIconSmall}};
+// More sizes than the item keeps (kTrayMaximumPixmaps): the last one is dropped.
+const TrayPixmap kManyIcons[kTrayMaximumPixmaps + 1] = {
+    {2, 2, kIconBig}, {1, 1, kIconSmall}, {2, 2, kIconBig}, {1, 1, kIconSmall}, {2, 2, kIconBig}};
 
 const TrayMenuEntry kMenu[4] = {
     {"Open MaiCord", 1, false, false, false},
@@ -321,6 +324,19 @@ void test_tray() noexcept {
     settle(100);
     take_log();
     check(find_line("ItemSignal") == nullptr, "an update that changes nothing sends nothing");
+
+    // More sizes than the item keeps: a later update with the same icons re-sends none of them.
+    const TrayState many{"MaiCord", "no news", kManyIcons, kTrayMaximumPixmaps + 1, changed_menu, 2};
+    tray_update(many);
+    settle(100);
+    clear_log();
+    TrayState retitled = many;
+    retitled.tooltip = "1 unread";
+    tray_update(retitled);
+    settle(100);
+    take_log();
+    check(find_line("ItemSignal NewToolTip /StatusNotifierItem") != nullptr && find_line("ItemSignal NewIcon") == nullptr,
+          "icons beyond the kept sizes do not make an unchanged icon set look changed");
 
     // The watcher goes away and comes back.
     builder_init(&b);

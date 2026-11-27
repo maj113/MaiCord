@@ -293,12 +293,14 @@ void tick_tray(u64 now_ms) noexcept {
         return;
     TrayModel model{};
     const TrayPlan plan = tray_plan(&model, input, true);
-    constexpr u32 kSizes[] = {16, 24, 32, 48, 64};
-    constexpr u32 kPixels = 16 * 16 + 24 * 24 + 32 * 32 + 48 * 48 + 64 * 64;
+    // The sizes the item keeps (dbus::kTrayMaximumPixmaps of them): hosts scale from the nearest.
+    constexpr u32 kSizes[] = {16, 24, 32, 48};
+    static_assert(sizeof(kSizes) / sizeof(kSizes[0]) == dbus::kTrayMaximumPixmaps);
+    constexpr u32 kPixels = 16 * 16 + 24 * 24 + 32 * 32 + 48 * 48;
     ScratchPages<u32[kPixels]> pixels;
     if (!pixels.data)
         return;
-    dbus::TrayPixmap icons[5];
+    dbus::TrayPixmap icons[dbus::kTrayMaximumPixmaps];
     u32 icon_count = 0, used = 0;
     for (const u32 extent : kSizes) {
         u32* plane = *pixels.data + used;

@@ -17,7 +17,6 @@ constexpr const char* kItemPath = "/StatusNotifierItem";
 constexpr const char* kMenuPath = "/MenuBar";
 constexpr const char* kItemInterface = "org.kde.StatusNotifierItem";
 constexpr const char* kMenuInterface = "com.canonical.dbusmenu";
-constexpr u32 kMaxPixmaps = 4;
 constexpr u32 kMaxPixmapPixels = 64 * 64;
 constexpr u32 kMaxItems = 32;  // menu entries and the separators between them
 constexpr u32 kLabelBytes = 96;
@@ -39,9 +38,9 @@ struct Tray {
     char title[64];
     char tooltip[192];
     u32 icon_count;
-    u32 icon_width[kMaxPixmaps];
-    u32 icon_height[kMaxPixmaps];
-    u32 pixels[kMaxPixmaps][kMaxPixmapPixels];
+    u32 icon_width[kTrayMaximumPixmaps];
+    u32 icon_height[kTrayMaximumPixmaps];
+    u32 pixels[kTrayMaximumPixmaps][kMaxPixmapPixels];
     Item items[kMaxItems];
     u32 item_count;
     u32 revision;
@@ -539,15 +538,24 @@ void on_session(Connection* c) noexcept {
     g.watch = connection_watch_name(c, kWatcherName, on_watcher, nullptr);
 }
 
+// Whether the item keeps `icon`: pixels and a size up to 64 x 64.
+bool kept(const TrayPixmap& icon) noexcept {
+    return icon.pixels && icon.width && icon.height && icon.width * icon.height <= kMaxPixmapPixels;
+}
+
+// Whether the icons the item would keep of `state` (the first kTrayMaximumPixmaps it can show) are the ones it holds.
 bool same_icons(const TrayState& state) noexcept {
-    if (state.icon_count != g.icon_count)
-        return false;
-    for (u32 i = 0; i < state.icon_count; ++i) {
-        if (state.icons[i].width != g.icon_width[i] || state.icons[i].height != g.icon_height[i] ||
-            !bytes_equal(state.icons[i].pixels, g.pixels[i], state.icons[i].width * state.icons[i].height * 4))
+    u32 count = 0;
+    for (u32 i = 0; i < state.icon_count && count < kTrayMaximumPixmaps; ++i) {
+        const TrayPixmap& icon = state.icons[i];
+        if (!kept(icon))
+            continue;
+        if (count == g.icon_count || icon.width != g.icon_width[count] || icon.height != g.icon_height[count] ||
+            !bytes_equal(icon.pixels, g.pixels[count], icon.width * icon.height * 4))
             return false;
+        ++count;
     }
-    return true;
+    return count == g.icon_count;
 }
 
 bool same_menu(const TrayState& state) noexcept {
@@ -606,9 +614,9 @@ void tray_update(const TrayState& state) noexcept {
     c_string_copy(g.tooltip, sizeof(g.tooltip), state.tooltip);
     if (icons_changed) {
         g.icon_count = 0;
-        for (u32 i = 0; i < state.icon_count && g.icon_count < kMaxPixmaps; ++i) {
+        for (u32 i = 0; i < state.icon_count && g.icon_count < kTrayMaximumPixmaps; ++i) {
             const TrayPixmap& icon = state.icons[i];
-            if (!icon.pixels || icon.width == 0 || icon.height == 0 || icon.width * icon.height > kMaxPixmapPixels)
+            if (!kept(icon))
                 continue;
             g.icon_width[g.icon_count] = icon.width;
             g.icon_height[g.icon_count] = icon.height;
