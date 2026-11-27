@@ -1,3 +1,4 @@
+#include "maicord/core/intrinsics.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_error.hpp"
@@ -781,7 +782,10 @@ void test_ring_refused(int error, const char* expected) noexcept {
 struct WorkerContext {
     volatile LONG started;
     volatile LONG stopped;
+    volatile LONG deadlines;
     volatile LONG other;
+    u32 deadline_thread;
+    Waitable deadline;
 };
 
 NetworkWorkerStep worker_handler(void* context, NetworkLoop* loop, const NetworkWorkerEvent& event) noexcept {
@@ -789,6 +793,11 @@ NetworkWorkerStep worker_handler(void* context, NetworkLoop* loop, const Network
     switch (event.kind) {
     case NetworkWorkerEventKind::started:
         InterlockedExchange(&state->started, network_loop_ready(*loop) ? 1 : -1);
+        return {10, false};
+    case NetworkWorkerEventKind::deadline:
+        InterlockedIncrement(&state->deadlines);
+        state->deadline_thread = current_thread_id();
+        event_set(state->deadline);
         return {INFINITE, false};
     case NetworkWorkerEventKind::stop_requested:
         InterlockedExchange(&state->stopped, 1);
@@ -801,13 +810,21 @@ NetworkWorkerStep worker_handler(void* context, NetworkLoop* loop, const Network
 
 void test_worker() noexcept {
     WorkerContext context{};
+    context.deadline = event_create(true, false);
     NetworkWorker worker{};
-    check(network_worker_start(&worker, worker_handler, &context).ok(), "start a worker");
+    check(context.deadline && network_worker_start(&worker, worker_handler, &context).ok(), "start a worker");
     check(context.started == 1, "its loop is ready when it starts");
+    check(wait_one(context.deadline, kLimit) == WAIT_OBJECT_0 && context.deadlines == 1 &&
+              context.deadline_thread != current_thread_id(),
+          "the deadline it asked for comes once, on its own thread");
     check(network_worker_request_stop(&worker).ok(), "ask it to stop");
-    check(network_worker_join(&worker, kLimit).ok(), "join it");
-    check(context.stopped == 1 && context.other == 0, "it saw the stop and nothing else");
+    const bool joined = network_worker_join(&worker, kLimit).ok();
+    check(joined && !worker.thread && !worker.ready_event, "join it");
+    // A worker that did not end still uses the context on this stack: end the process before it unwinds.
+    if (!joined) test_exit(g_failures, "network_loop");
+    check(context.stopped == 1 && context.other == 0, "it saw the deadline, the stop and nothing else");
     check(!network_worker_join(&worker, 0).ok(), "a joined worker cannot be joined again");
+    waitable_close(context.deadline);
 }
 
 } // namespace

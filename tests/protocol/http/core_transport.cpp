@@ -1176,66 +1176,6 @@ void test_network_resolver() noexcept {
 
 namespace {
 
-struct TestNetworkWorkerContext {
-    HANDLE deadline_event;
-    u32 caller_thread;
-    u32 worker_thread;
-    u32 deadlines;
-    u32 stops;
-};
-
-NetworkWorkerStep test_network_worker_handler(void* opaque, NetworkLoop*,
-                                              const NetworkWorkerEvent& event) noexcept {
-    auto* context = static_cast<TestNetworkWorkerContext*>(opaque);
-    context->worker_thread = current_thread_id();
-    if (event.kind == NetworkWorkerEventKind::started) {
-        return NetworkWorkerStep{10, false};
-    }
-    if (event.kind == NetworkWorkerEventKind::deadline) {
-        ++context->deadlines;
-        event_set(context->deadline_event);
-        return NetworkWorkerStep{INFINITE, false};
-    }
-    if (event.kind == NetworkWorkerEventKind::stop_requested) {
-        ++context->stops;
-        return NetworkWorkerStep{0, true};
-    }
-    return NetworkWorkerStep{INFINITE, event.kind == NetworkWorkerEventKind::poll_error};
-}
-
-} // namespace
-
-void test_network_worker() noexcept {
-    TestNetworkWorkerContext context{};
-    context.caller_thread = current_thread_id();
-    context.deadline_event = event_create(true, false);
-    expect(context.deadline_event != nullptr, "network_worker_test_event");
-    if (!context.deadline_event) {
-        return;
-    }
-
-    NetworkWorker worker{};
-    const NetworkWorkerResult started =
-        network_worker_start(&worker, test_network_worker_handler, &context);
-    expect(started.ok() && worker.thread && worker.started, "network_worker_start");
-    if (started.ok()) {
-        const u32 deadline = wait_one(context.deadline_event, 2'000);
-        expect(deadline == WAIT_OBJECT_0 && context.deadlines == 1 &&
-                   context.worker_thread != context.caller_thread,
-               "network_worker_deadline_thread_ownership");
-        expect(network_worker_request_stop(&worker).ok(), "network_worker_stop_signal");
-        const NetworkWorkerResult joined = network_worker_join(&worker, 2'000);
-        expect(joined.ok() && context.stops == 1 && !worker.thread && !worker.ready_event,
-               "network_worker_join");
-        // A failed join leaves worker/context owned by the live thread. Do not
-        // unwind this stack fixture and turn a reported timeout into a UAF.
-        if (!joined.ok()) test_process_exit(1);
-    }
-    waitable_close(context.deadline_event);
-}
-
-namespace {
-
 struct TestNetworkDrainContext {
     NetworkResolver resolver;
     HANDLE started_event;
