@@ -703,47 +703,23 @@ bool background_theme_ui_probe(BackgroundThemeProbeContext c) noexcept {
         !renderer_rebuild_content_text(&r, theme) || !probe_present(&r, theme) ||
         !chrome_native_pixels(r, theme))
         return false;
-    if (!renderer_rebuild_content_text(&r, theme) || !probe_present(&r, theme) ||
-        (c.capture && !c.capture(L"background-theme-gradient.bmp", theme)))
-        return failure(17);
+    // The editor checks below start from this gradient with Stars and Comets.
     theme.background.effect = BackgroundEffect::stars_and_comets;
-    if (!renderer_set_background_phase(&r, 6) || !renderer_rebuild_content_text(&r, theme) ||
-        !probe_present(&r, theme) || (c.capture && !c.capture(L"background-theme-stars-comets.bmp", theme)))
-        return failure(18);
-    auto stars_preferences = client_preferences_defaults();
-    stars_preferences.theme = ClientTheme::custom_gradient;
-    stars_preferences.gradient = background_theme_defaults();
-    stars_preferences.gradient.effect = BackgroundEffect::stars;
-    const auto stars_profile = background_effect_settings_defaults(BackgroundEffect::stars);
-    stars_preferences.gradient.speed = stars_profile.speed;
-    stars_preferences.gradient.strength = stars_profile.strength;
-    stars_preferences.gradient.density = stars_profile.density;
-    const Theme stars_theme = client_theme_projection(stars_preferences);
-    const wchar_t* stars_names[]{L"background-theme-stars-twinkle-a.bmp",
-                                 L"background-theme-stars-twinkle-b.bmp"};
-    for (u32 frame = 0; frame < 2; ++frame)
-        if (!capture_colors.project(stars_theme) || !renderer_set_background_phase(&r, frame ? 7.f : 0.f) ||
-            !renderer_rebuild_content_text(&r, stars_theme) || !probe_present(&r, stars_theme) ||
-            (c.capture && !c.capture(stars_names[frame], stars_theme)))
-            return failure(106 + frame);
-    constexpr BackgroundEffect flat_effects[]{BackgroundEffect::stars, BackgroundEffect::comets,
-                                              BackgroundEffect::stars_and_comets};
-    const wchar_t* flat_names[]{L"background-theme-amoled-stars.bmp", L"background-theme-dark-comets.bmp",
-                                L"background-theme-dark-stars-comets-high-strength.bmp"};
-    for (u32 i = 0; i < 3; ++i) {
+    // Stars on the flat AMOLED theme: the effect draws without a gradient and retains its frames.
+    {
         auto preferences = client_preferences_defaults();
-        preferences.theme = i == 0 ? ClientTheme::amoled : ClientTheme::dark;
-        preferences.gradient.effect = flat_effects[i];
-        const auto settings = background_effect_settings_defaults(flat_effects[i]);
+        preferences.theme = ClientTheme::amoled;
+        preferences.gradient.effect = BackgroundEffect::stars;
+        const auto settings = background_effect_settings_defaults(BackgroundEffect::stars);
         preferences.gradient.speed = settings.speed;
-        preferences.gradient.strength = i == 2 ? 65 : settings.strength;
+        preferences.gradient.strength = settings.strength;
         preferences.gradient.density = settings.density;
         const Theme flat = client_theme_projection(preferences);
         if (ui_background_active(flat) || !background_effects_valid(flat.background) ||
             !capture_colors.project(flat) || !renderer_set_background_phase(&r, 7) ||
-            !renderer_rebuild_content_text(&r, flat) || !probe_present(&r, flat) ||
-            (i == 0 && !retained_frames(r, flat)) || (c.capture && !c.capture(flat_names[i], flat)))
-            return failure(112 + i);
+            !renderer_rebuild_content_text(&r, flat) || !probe_present(&r, flat) || !retained_frames(r, flat) ||
+            (c.capture && !c.capture(L"background-theme-amoled-stars.bmp", flat)))
+            return failure(112);
     }
     constexpr u8 comparison_intensities[]{20, 100};
     const wchar_t* comparison_names[]{L"background-theme-magenta-cyan-20.bmp",

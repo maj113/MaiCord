@@ -1792,8 +1792,7 @@ int run_probe() noexcept {
                                                      +[]() noexcept {
                                                          return synchronize_probe_shell_layout() &&
                                                                 rebuild_probe_content_text();
-                                                     },
-                                                     probe_capture_frame}),
+                                                     }}),
                            "guild_rail_icons_native_ui_passed", "guild_rail_icons_native_ui_failed", 275);
     if (probe_option_enabled(L"MAICORD_UI_CONTENT_PAGE_PROBE"))
         return finish_gate(initialize_fixture(true) &&

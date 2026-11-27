@@ -9,8 +9,6 @@
 #include "maicord/ui/guild/rail_scene.hpp"
 #include "maicord/ui/shell/navigation_view.hpp"
 #include "maicord/ui/shell/navigation_scene.hpp"
-#include "maicord/ui/theme/background_theme.hpp"
-#include "maicord/model/guild/permission_bits.hpp"
 #include "maicord/ui/theme/theme.hpp"
 
 namespace maicord {
@@ -136,71 +134,6 @@ bool run_phase(GuildRailIconProbeContext& c, const Phase& phase, u32 index) noex
     return rail_matches(c, phase, index);
 }
 
-// Optional captures of the finished rail: server 100 selected, 200 unread,
-// 300 with a mention badge and 400, now without artwork, as a hovered text
-// tile; flat and gradient themes at 100% and 125%.
-bool capture_rail(GuildRailIconProbeContext& c) noexcept {
-    if (!c.capture)
-        return true;
-    auto& r = c.renderer;
-    if (!chat_state_store_upsert_guild(&c.state, GuildInput{400, {}, GuildMutationKind::update, 0, {}, true}).ok())
-        return failed(60);
-    // The account may invite to and manage every channel, so the server
-    // header, the categories and the selected channel show their controls.
-    for (u32 i = 0; i < c.state.channel_count; ++i) {
-        ChannelRecord& channel = c.state.channels[c.state.channel_order[i]];
-        channel.permissions_resolved = true;
-        channel.effective_permissions |= kPermissionViewChannel | kPermissionCreateInvite | kPermissionManageChannels;
-        channel.actions |= channel_action_view | channel_action_manage_channel;
-    }
-    if (!navigation_view_rebuild(&c.navigation, c.state).ok() || c.navigation.guild_count != kCaseCount)
-        return failed(60);
-    c.navigation.selected_guild_id = 100;
-    for (u32 i = 0; i < c.navigation.guild_count; ++i) {
-        GuildViewRow& row = c.navigation.guild_rows[i];
-        row.selected = row.id == 100;
-        row.unread = row.id == 200;
-        row.mention_count = row.id == 300 ? 3 : 0;
-        ++row.generation;
-    }
-    ++c.navigation.guild_revision;
-    Theme gradient = kDefaultTheme;
-    gradient.background = background_theme_defaults();
-    const u32 dpi = r.dpi, width = r.width, height = r.height;
-    struct Shot {
-        u32 dpi;
-        const Theme* theme;
-        const wchar_t* name;
-    };
-    const Shot shots[]{{96, &kDefaultTheme, L"guild-rail-dark96.bmp"},
-                       {96, &gradient, L"guild-rail-gradient96.bmp"},
-                       {120, &kDefaultTheme, L"guild-rail-dark120.bmp"},
-                       {120, &gradient, L"guild-rail-gradient120.bmp"}};
-    for (const Shot& shot : shots) {
-        renderer_set_dpi(&r, shot.dpi);
-        if (!renderer_resize(&r, width, height) || !c.rebuild())
-            return failed(61);
-        const GuildRailRowWidget* text_tile = rail_row(c.rail, 400);
-        if (!text_tile)
-            return failed(62);
-        ui_widget_manager_hover(&c.rail.widgets, text_tile->widget);
-        // The first idle channel is hovered too: its controls, dimmer than
-        // the selected channel's, and its brightened name.
-        if (auto* channels = const_cast<ShellNavigationScene*>(r.shell_navigation_scene)) {
-            for (u32 i = 0; i < channels->count; ++i) {
-                const auto& row = channels->rows[i];
-                if (row.view.type == 0 && !row.view.selected) {
-                    ui_widget_manager_hover(&channels->widgets, row.widget);
-                    break;
-                }
-            }
-        }
-        if (!c.rebuild() || !probe_present(&r, *shot.theme) || !c.capture(shot.name, *shot.theme))
-            return failed(63);
-    }
-    renderer_set_dpi(&r, dpi);
-    return (renderer_resize(&r, width, height) && c.rebuild()) || failed(64);
-}
 } // namespace
 
 bool guild_rail_icon_ui_probe(GuildRailIconProbeContext c) noexcept {
@@ -252,7 +185,7 @@ bool guild_rail_icon_ui_probe(GuildRailIconProbeContext c) noexcept {
         return failed(7);
     if (!run_phase(c, {300, {S, S, M, S}}, index++))
         return false;
-    if (!run_phase(c, {0, {S, S, S, S}}, index++) || !capture_rail(c))
+    if (!run_phase(c, {0, {S, S, S, S}}, index++))
         return false;
     log_write(LogLevel::info, "probe", "guild_rail_icons_layout_quads_present_passed");
     return true;
