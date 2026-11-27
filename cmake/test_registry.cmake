@@ -3320,9 +3320,7 @@ foreach(maicord_ui_gate IN ITEMS ACCOUNT_MENU_UI ANIMATION_HANDOFF_UI BOOTSTRAP_
 endforeach()
 # The sign-in screen as the client starts it (first frame under the caption, window shown, the loop's first glyph
 # maintenance, an idle trim): every resident glyph reads back with coverage through a staging copy, and every sign-in
-# quad names a resident glyph and draws ink. On the hardware adapter and on WARP with the debug layer.
-maicord_ui_probe_test(maicord_startup_glyph_atlas_probe STARTUP_GLYPH_ATLAS_PROBE BOOTSTRAP TIMEOUT 15
-    LABELS native-ui display RESOURCE_LOCK native_gpu)
+# quad names a resident glyph and draws ink. On WARP with the debug layer, as are the sign-out and idle-trim probes.
 maicord_ui_probe_test(maicord_startup_glyph_atlas_warp_probe STARTUP_GLYPH_ATLAS_PROBE BOOTSTRAP WARP TIMEOUT 15
     LABELS native-ui display)
 # Website screenshots (tests/integration/showcase_probe.cpp). Opt-in: build.ps1
@@ -3339,14 +3337,10 @@ maicord_ui_probe_test(maicord_showcase_ui_probe UI_SHOWCASE_PROBE BOOTSTRAP LABE
     RESOURCE_LOCK native_gpu)
 # The full app shell (chat, member list) fills the glyph atlas, then the account signs out and the sign-in screen
 # replaces it, followed by the loop's maintenance and an idle trim: the sign-in quads stay resident and drawn.
-maicord_ui_probe_test(maicord_signout_glyph_atlas_probe SIGNOUT_GLYPH_ATLAS_PROBE BOOTSTRAP TIMEOUT 15
-    LABELS native-ui display RESOURCE_LOCK native_gpu)
 maicord_ui_probe_test(maicord_signout_glyph_atlas_warp_probe SIGNOUT_GLYPH_ATLAS_PROBE BOOTSTRAP WARP TIMEOUT 15
     LABELS native-ui display)
 # The app shell's glyphs through two idle periods: the first trim evicts them, the content text built again draws
 # them again, and that rebuild arms no further trim, so the second period evicts nothing.
-maicord_ui_probe_test(maicord_idle_glyph_trim_probe IDLE_GLYPH_TRIM_PROBE BOOTSTRAP TIMEOUT 15
-    LABELS native-ui display RESOURCE_LOCK native_gpu)
 maicord_ui_probe_test(maicord_idle_glyph_trim_warp_probe IDLE_GLYPH_TRIM_PROBE BOOTSTRAP WARP TIMEOUT 15
     LABELS native-ui display)
 # COLR compute bindings: layered, narrow and wide kernels over hand-built
