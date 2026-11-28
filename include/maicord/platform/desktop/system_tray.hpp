@@ -34,7 +34,6 @@ struct TrayPlan {
 // available: a window owns the icon and the shell accepted it. A shell restart
 // (TaskbarCreated) resets the model so the next plan adds the icon again.
 TrayPlan tray_plan(TrayModel*, const TrayInput&, bool available) noexcept;
-void tray_model_reset(TrayModel*) noexcept;
 
 // Context menu: Open MaiCord, Mute, Deafen (checked by self state), Quit MaiCord.
 enum TrayCommand : u32 {

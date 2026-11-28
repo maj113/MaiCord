@@ -139,10 +139,6 @@ TrayPlan tray_plan(TrayModel* model, const TrayInput& input, bool available) noe
     return plan;
 }
 
-void tray_model_reset(TrayModel* model) noexcept {
-    reset_value(model);
-}
-
 u32 tray_menu_build(const TrayInput& input, TrayMenuItem* items, u32 capacity) noexcept {
     if (capacity < kTrayMenuItems)
         return 0;
@@ -283,7 +279,7 @@ bool system_tray_apply(SystemTray* tray, const TrayPlan& plan, const TrayIconPal
     DestroyIcon(icon);
     if (!applied) {
         tray->added = false;
-        tray_model_reset(&tray->model);
+        reset_value(&tray->model);
         return false;
     }
     tray->added = true;
@@ -295,7 +291,7 @@ bool system_tray_shell_restarted(SystemTray* tray, UINT message) noexcept {
     if (!tray->created_message || message != tray->created_message)
         return false;
     tray->added = false;
-    tray_model_reset(&tray->model);
+    reset_value(&tray->model);
     return true;
 }
 

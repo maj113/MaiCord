@@ -118,7 +118,7 @@ void test_tray(Check check) noexcept {
     mentions.mentions = 0;
     plan = tray_plan(&model, mentions, true);
     check(plan.update && plan.badge == kTaskbarBadgeDot, "tray plan: unread without mentions is a dot");
-    tray_model_reset(&model); // TaskbarCreated
+    reset_value(&model); // TaskbarCreated
     plan = tray_plan(&model, mentions, true);
     check(plan.add, "tray plan: a shell restart adds the icon again");
     plan = tray_plan(&model, mentions, false);
