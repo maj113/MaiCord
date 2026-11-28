@@ -213,7 +213,10 @@ else()
     set(MAICORD_CLIENT_DELAY_LOADS dcomp.dll shell32.dll ws2_32.dll sspicli.dll ole32.dll
         combase.dll bcrypt.dll crypt32.dll)
     list(TRANSFORM MAICORD_CLIENT_DELAY_LOADS PREPEND /DELAYLOAD: OUTPUT_VARIABLE MAICORD_CLIENT_DELAY_LOAD_OPTIONS)
-    target_link_options(MaiCord PRIVATE ${MAICORD_CLIENT_DELAY_LOAD_OPTIONS})
+    # An 80-byte DOS stub and the resources merged into .rdata keep the headers of the four sections in one 512-byte
+    # file sector (lld's 120-byte stub and a fifth section need two).
+    target_link_options(MaiCord PRIVATE ${MAICORD_CLIENT_DELAY_LOAD_OPTIONS}
+        "/STUB:${CMAKE_CURRENT_SOURCE_DIR}/config/dos_stub.bin" /MERGE:.rsrc=.rdata)
     # LTO code generation stays in one partition (lld's default). Once the machine
     # outliner is on (cmake/build_contract.cmake), one partition links 28 KB smaller
     # than three, in 39 s instead of 26 s; other counts are larger still.
