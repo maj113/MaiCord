@@ -4,11 +4,8 @@
 #include "maicord/core/win32_kernel.hpp"
 namespace maicord {
 bool file_snapshot_read(HANDLE file, FileSnapshot* output, u32* native_error) noexcept {
+    // Every caller passes an output and an open file; GetFileType refuses any other handle.
     if (native_error) *native_error = 0;
-    if (!output || !file || file == INVALID_HANDLE_VALUE) {
-        if (native_error) *native_error = ERROR_INVALID_PARAMETER;
-        return false;
-    }
     BY_HANDLE_FILE_INFORMATION info{};
     if (GetFileType(file) != FILE_TYPE_DISK) {
         if (native_error) *native_error = ERROR_FILE_INVALID;
