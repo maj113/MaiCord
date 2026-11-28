@@ -2,14 +2,13 @@
 
 #include "access_unit.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/name_list.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/sys/d3d11.hpp"
 #include "maicord/sys/dxgi.hpp"
 #include "maicord/sys/initguid.hpp"
-#include "maicord/sys/media_foundation.hpp"
+#include "../media_foundation.hpp"
 
 // The Windows Go Live encoder: the capture's BGRA texture is scaled and converted to NV12 by two draws on the shared
 // immediate context (bgra_nv12.hlsl), in a context state of the encoder's own so the renderer's bindings are untouched,
@@ -55,53 +54,6 @@ constexpr u32 kParameterBytes = 1024;
 
 // The transform's set-up runs once per encoder (and per probe): compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
-// mfplat.dll, loaded with the encoder: the client never imports Media Foundation.
-struct TypeInfo {
-    GUID major, subtype;
-};
-struct Api {
-    HMODULE library;
-    HRESULT(WINAPI* startup)(ULONG, DWORD);
-    HRESULT(WINAPI* shutdown)();
-    HRESULT(WINAPI* enumerate)(GUID, UINT32, const TypeInfo*, const TypeInfo*, IMFAttributes*, IMFActivate***,
-                               UINT32*);
-    HRESULT(WINAPI* attributes)(IMFAttributes**, UINT32);
-    HRESULT(WINAPI* media_type)(IMFMediaType**);
-    HRESULT(WINAPI* sample)(IMFSample**);
-    HRESULT(WINAPI* memory_buffer)(DWORD, IMFMediaBuffer**);
-    HRESULT(WINAPI* surface_buffer)(const IID&, IUnknown*, UINT, BOOL, IMFMediaBuffer**);
-    HRESULT(WINAPI* device_manager)(UINT*, IMFDXGIDeviceManager**);
-};
-
-// Api's members' names, in order.
-constexpr char kFunctionNames[] = "MFStartup\0MFShutdown\0MFTEnum2\0MFCreateAttributes\0MFCreateMediaType\0"
-                                  "MFCreateSample\0MFCreateMemoryBuffer\0MFCreateDXGISurfaceBuffer\0"
-                                  "MFCreateDXGIDeviceManager\0";
-
-// MFStartup on success; api_close undoes it.
-bool api_open(Api* api) noexcept {
-    api->library = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!api->library)
-        return false;
-    // Api is one function pointer per name.
-    void** slot = reinterpret_cast<void**>(&api->startup);
-    bool found = true;
-    for (NameList names{kFunctionNames}; found && names; names.next(), ++slot)
-        found = (*slot = reinterpret_cast<void*>(GetProcAddress(api->library, names.at))) != nullptr;
-    if (found && SUCCEEDED(api->startup(MF_VERSION, MFSTARTUP_LITE)))
-        return true;
-    FreeLibrary(api->library);
-    api->library = nullptr;
-    return false;
-}
-
-void api_close(Api* api) noexcept {
-    if (!api->library)
-        return;
-    api->shutdown();
-    FreeLibrary(api->library);
-    api->library = nullptr;
-}
 
 // Threads that never initialized COM run in the implicit MTA while one exists; this one lives with the process.
 void ensure_mta() noexcept {
@@ -131,16 +83,16 @@ bool adapter_of(ID3D11Device* device, Adapter* adapter) noexcept {
 
 // The hardware encoders of `codec` on the adapter, best first (the system's merit order). The caller releases each
 // activate and frees the array with CoTaskMemFree.
-inline HRESULT enumerate(const Api& api, const LUID& luid, GpuStreamCodec codec, IMFActivate*** activates,
-                  UINT32* count) noexcept {
+inline HRESULT enumerate(const MediaFoundation& api, const LUID& luid, GpuStreamCodec codec,
+                         IMFActivate*** activates, UINT32* count) noexcept {
     *activates = nullptr;
     *count = 0;
     IMFAttributes* filter = nullptr;
     HRESULT h = api.attributes(&filter, 1);
     if (SUCCEEDED(h))
         h = filter->SetBlob(kAdapterLuid, reinterpret_cast<const UINT8*>(&luid), sizeof(luid));
-    const TypeInfo input{MFMediaType_Video, MFVideoFormat_NV12};
-    const TypeInfo output{MFMediaType_Video, *kCodecFormats[static_cast<u8>(codec)]};
+    const MfTypeInfo input{MFMediaType_Video, MFVideoFormat_NV12};
+    const MfTypeInfo output{MFMediaType_Video, *kCodecFormats[static_cast<u8>(codec)]};
     if (SUCCEEDED(h))
         h = api.enumerate(MFT_CATEGORY_VIDEO_ENCODER, kEnumHardware | kEnumSortAndFilter, &input, &output, filter,
                           activates, count);
@@ -165,7 +117,8 @@ HRESULT set_value(ICodecAPI* api, const GUID& key, u32 value, VARTYPE type = VT_
     return api->SetValue(&key, &variant);
 }
 
-HRESULT video_type(const Api& api, const GUID& subtype, u32 width, u32 height, u32 fps, IMFMediaType** type) noexcept {
+HRESULT video_type(const MediaFoundation& api, const GUID& subtype, u32 width, u32 height, u32 fps,
+                   IMFMediaType** type) noexcept {
     HRESULT h = api.media_type(type);
     IMFMediaType* t = *type;
     if (SUCCEEDED(h))
@@ -222,8 +175,8 @@ void transform_release(Transform* t) noexcept {
     reset_value(t);
 }
 
-inline HRESULT output_type(const Api& api, Transform* t, GpuStreamCodec codec, u32 width, u32 height, u32 fps,
-                    u32 bitrate) noexcept {
+inline HRESULT output_type(const MediaFoundation& api, Transform* t, GpuStreamCodec codec, u32 width, u32 height,
+                           u32 fps, u32 bitrate) noexcept {
     // AV1 takes the encoder's default profile (Main: 8-bit 4:2:0); the others try theirs in order.
     const u32* profiles = codec == GpuStreamCodec::h264 ? kH264Profiles : &kH265ProfileMain;
     const u32 attempts = codec == GpuStreamCodec::h264 ? 3 : 1;
@@ -242,8 +195,8 @@ inline HRESULT output_type(const Api& api, Transform* t, GpuStreamCodec codec, u
     return h;
 }
 
-HRESULT transform_open(const Api& api, IMFDXGIDeviceManager* manager, const Adapter& adapter, GpuStreamCodec codec,
-                       const GpuStreamEncoderSettings& settings, Transform* t) noexcept {
+HRESULT transform_open(const MediaFoundation& api, IMFDXGIDeviceManager* manager, const Adapter& adapter,
+                       GpuStreamCodec codec, const GpuStreamEncoderSettings& settings, Transform* t) noexcept {
     IMFActivate** activates = nullptr;
     UINT32 count = 0;
     HRESULT h = enumerate(api, adapter.luid, codec, &activates, &count);
@@ -299,7 +252,7 @@ HRESULT transform_open(const Api& api, IMFDXGIDeviceManager* manager, const Adap
         const DWORD bytes = info.cbSize > settings.width * settings.height ? info.cbSize : settings.width * settings.height;
         h = api.sample(&t->output_sample);
         if (SUCCEEDED(h))
-            h = api.memory_buffer(bytes, &t->output_buffer);
+            h = api.memory_buffer(bytes, 0, &t->output_buffer);
         if (SUCCEEDED(h))
             h = t->output_sample->AddBuffer(t->output_buffer);
     }
@@ -358,7 +311,7 @@ u32 taps_for(float scale) noexcept {
 struct GpuStreamEncoder {
     GpuStreamEncoderOptions options; // settings under lock
     SRWLOCK lock;
-    Api api;
+    const MediaFoundation* mf; // started
     Adapter adapter;
     ID3D11Device* device;
     ID3D11DeviceContext* immediate;
@@ -462,9 +415,9 @@ bool slot_create(GpuStreamEncoder* e, Slot* slot) noexcept {
     IMF2DBuffer* planar = nullptr;
     DWORD length = 0;
     if (SUCCEEDED(h))
-        h = e->api.sample(&slot->sample);
+        h = e->mf->sample(&slot->sample);
     if (SUCCEEDED(h))
-        h = e->api.surface_buffer(__uuidof(ID3D11Texture2D), slot->texture, 0, FALSE, &buffer);
+        h = e->mf->surface_buffer(__uuidof(ID3D11Texture2D), slot->texture, 0, FALSE, &buffer);
     // Some encoders take the buffer's length as the picture's size: give it the NV12 frame's.
     if (SUCCEEDED(h) && SUCCEEDED(buffer->QueryInterface(__uuidof(IMF2DBuffer), reinterpret_cast<void**>(&planar))) &&
         SUCCEEDED(planar->GetContiguousLength(&length)))
@@ -702,7 +655,7 @@ DWORD WINAPI encoder_main(void* parameter) noexcept {
             ReleaseSRWLockExclusive(&e->lock);
             transform_release(&old);
             Transform fresh{};
-            const HRESULT h = transform_open(e->api, e->manager, e->adapter, e->options.codec, settings, &fresh);
+            const HRESULT h = transform_open(*e->mf, e->manager, e->adapter, e->options.codec, settings, &fresh);
             AcquireSRWLockExclusive(&e->lock);
             if (SUCCEEDED(h)) {
                 e->mft = fresh;
@@ -820,7 +773,7 @@ inline bool create_pipeline(GpuStreamEncoder* e) noexcept {
         h = e->device->CreateBuffer(&buffer, nullptr, &e->constants);
     UINT token = 0;
     if (SUCCEEDED(h))
-        h = e->api.device_manager(&token, &e->manager);
+        h = e->mf->device_manager(&token, &e->manager);
     if (SUCCEEDED(h))
         h = e->manager->ResetDevice(e->device, token);
     return SUCCEEDED(h);
@@ -843,7 +796,8 @@ void release(GpuStreamEncoder* e) noexcept {
     com_release(e->state);
     com_release(e->immediate);
     com_release(e->device);
-    api_close(&e->api);
+    if (e->mf)
+        e->mf->shutdown();
     pages_release(e);
 }
 
@@ -872,21 +826,21 @@ u32 gpu_stream_encoder_codecs(GpuDevice* device) noexcept {
         }
     ensure_mta();
     u32 codecs = 0;
-    Api api{};
-    if (api_open(&api)) {
+    const MediaFoundation* api = nullptr;
+    if (SUCCEEDED(media_foundation_start(&api))) {
         IMFDXGIDeviceManager* manager = nullptr;
         UINT token = 0;
-        if (SUCCEEDED(api.device_manager(&token, &manager)) && SUCCEEDED(manager->ResetDevice(device, token)))
+        if (SUCCEEDED(api->device_manager(&token, &manager)) && SUCCEEDED(manager->ResetDevice(device, token)))
             for (u8 codec = 0; codec <= static_cast<u8>(GpuStreamCodec::av1); ++codec) {
                 // A transform that opens for 1080p60 at a stream's bitrate encodes this codec.
                 Transform t{};
-                if (SUCCEEDED(transform_open(api, manager, adapter, static_cast<GpuStreamCodec>(codec),
+                if (SUCCEEDED(transform_open(*api, manager, adapter, static_cast<GpuStreamCodec>(codec),
                                              {1920, 1080, 60, 6'000'000}, &t)))
                     codecs |= 1u << codec;
                 transform_release(&t);
             }
         com_release(manager);
-        api_close(&api);
+        api->shutdown();
     }
     g_probes[g_probe_count % 4] = {luid, codecs};
     ++g_probe_count;
@@ -908,7 +862,7 @@ GpuStreamEncoder* gpu_stream_encoder_create(const GpuStreamEncoderOptions& optio
     e->device = options.device;
     e->device->AddRef();
     e->device->GetImmediateContext(&e->immediate);
-    if (!adapter_of(e->device, &e->adapter) || !api_open(&e->api) || !create_pipeline(e)) {
+    if (!adapter_of(e->device, &e->adapter) || FAILED(media_foundation_start(&e->mf)) || !create_pipeline(e)) {
         release(e);
         return nullptr;
     }

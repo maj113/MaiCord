@@ -1,33 +1,24 @@
 #include "maicord/platform/decode/aac_decoder.hpp"
+#include "../media_foundation.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/scratch_pages.hpp"
-#include "maicord/core/win32_process.hpp"
 #include "maicord/media/audio/aac_configuration.hpp"
-#include "maicord/sys/media_foundation.hpp"
 // Media Foundation transform plumbing, once per audio packet: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 namespace maicord {
 namespace {
 using Error = AacDecodeError;
-struct Api {
-    HRESULT(WINAPI* startup)(ULONG, DWORD) {};
-    HRESULT(WINAPI* shutdown)() {};
-    HRESULT(WINAPI* type)(IMFMediaType**) {};
-    HRESULT(WINAPI* sample)(IMFSample**) {};
-    HRESULT(WINAPI* buffer)(DWORD, IMFMediaBuffer**) {};
-    HRESULT(WINAPI* aligned)(DWORD, DWORD, IMFMediaBuffer**) {};
-};
+// On committed (zero) pages.
 struct State {
-    HMODULE library{};
-    Api api{};
-    IMFTransform* transform{};
-    IMFSample* output{};
-    IMFMediaBuffer* output_buffer{};
-    DWORD input_id{}, output_id{};
-    u32 input_bytes{}, input_alignment{};
-    bool mf{}, ready{}, need_output{}, discontinuity{true};
+    const MediaFoundation* mf; // started
+    IMFTransform* transform;
+    IMFSample* output;
+    IMFMediaBuffer* output_buffer;
+    DWORD input_id, output_id;
+    u32 input_bytes, input_alignment;
+    bool ready, need_output, discontinuity;
 };
 static_assert(sizeof(State) <= 256);
 constexpr GUID kAacDecoder{0x32d186a7, 0x218f, 0x4c75, {0x88, 0x76, 0xdd, 0x77, 0x27, 0x3a, 0x89, 0x99}};
@@ -84,18 +75,17 @@ HRESULT output_type(AacDecoder& owner, State& s) noexcept {
     if (SUCCEEDED(h)) {
         com_release(s.output);
         com_release(s.output_buffer);
-        h = s.api.sample(&s.output);
+        h = s.mf->sample(&s.output);
         if (SUCCEEDED(h))
-            h = s.api.aligned(capacity, alignment_mask, &s.output_buffer);
+            h = s.mf->memory_buffer(capacity, alignment_mask, &s.output_buffer);
         if (SUCCEEDED(h))
             h = s.output->AddBuffer(s.output_buffer);
     }
     return h;
 }
 HRESULT open(AacDecoder& owner) noexcept {
-    AacConfiguration configuration{};
-    if (!aac_configuration_decode({owner.asc, owner.asc_bytes}, &configuration))
-        return MF_E_INVALIDMEDIATYPE;
+    AacConfiguration configuration{}; // aac_decoder_initialize accepted the ASC
+    aac_configuration_decode({owner.asc, owner.asc_bytes}, &configuration);
     APTTYPE apartment{};
     APTTYPEQUALIFIER qualifier{};
     HRESULT h = CoGetApartmentType(&apartment, &qualifier);
@@ -110,24 +100,9 @@ HRESULT open(AacDecoder& owner) noexcept {
     owner.runtime = s;
     owner.thread_id = current_thread_id();
     s->discontinuity = true;
-    s->library = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!s->library)
-        return HRESULT_FROM_WIN32(thread_last_error());
-    s->api.startup = reinterpret_cast<decltype(s->api.startup)>(GetProcAddress(s->library, "MFStartup"));
-    s->api.shutdown = reinterpret_cast<decltype(s->api.shutdown)>(GetProcAddress(s->library, "MFShutdown"));
-    s->api.type = reinterpret_cast<decltype(s->api.type)>(GetProcAddress(s->library, "MFCreateMediaType"));
-    s->api.sample = reinterpret_cast<decltype(s->api.sample)>(GetProcAddress(s->library, "MFCreateSample"));
-    s->api.buffer =
-        reinterpret_cast<decltype(s->api.buffer)>(GetProcAddress(s->library, "MFCreateMemoryBuffer"));
-    s->api.aligned = reinterpret_cast<decltype(s->api.aligned)>(
-        GetProcAddress(s->library, "MFCreateAlignedMemoryBuffer"));
-    if (!s->api.startup || !s->api.shutdown || !s->api.type || !s->api.sample || !s->api.buffer ||
-        !s->api.aligned)
-        return E_NOTIMPL;
-    h = s->api.startup(MF_VERSION, MFSTARTUP_LITE);
+    h = media_foundation_start(&s->mf);
     if (FAILED(h))
         return h;
-    s->mf = true;
     h = CoCreateInstance(kAacDecoder, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IMFTransform),
                          reinterpret_cast<void**>(&s->transform));
     DWORD inputs{}, outputs{};
@@ -144,7 +119,7 @@ HRESULT open(AacDecoder& owner) noexcept {
     }
     IMFMediaType* input = nullptr;
     if (SUCCEEDED(h))
-        h = s->api.type(&input);
+        h = s->mf->media_type(&input);
     if (SUCCEEDED(h))
         h = input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
     if (SUCCEEDED(h))
@@ -218,14 +193,12 @@ AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 
         return {Error::capacity};
     IMFSample* sample = nullptr;
     IMFMediaBuffer* buffer = nullptr;
-    HRESULT h = s.api.sample(&sample);
+    HRESULT h = s.mf->sample(&sample);
     // Each fresh input sample can be retained by ProcessInput. Honor its
     // advertised byte alignment/minimum capacity without reusing a sample;
     // current length stays the compressed packet size, never padded AAC data.
-    const u32 allocation = maximum(frame.count, s.input_bytes);
     if (SUCCEEDED(h))
-        h = s.input_alignment ? s.api.aligned(allocation, s.input_alignment, &buffer)
-                              : s.api.buffer(allocation, &buffer);
+        h = s.mf->memory_buffer(maximum(frame.count, s.input_bytes), s.input_alignment, &buffer);
     BYTE* address = nullptr;
     bool locked = false;
     if (SUCCEEDED(h)) {
@@ -393,15 +366,10 @@ AacDecodeResult aac_decoder_release(AacDecoder* owner) noexcept {
         com_release(s->output_buffer);
         com_release(s->transform);
         if (s->mf) {
-            const HRESULT h = s->api.shutdown();
+            const HRESULT h = s->mf->shutdown();
             if (FAILED(h))
                 return fail(*owner, Error::release, h);
-            s->mf = false;
-        }
-        if (s->library) {
-            if (!FreeLibrary(s->library))
-                return fail(*owner, Error::release, HRESULT_FROM_WIN32(thread_last_error()));
-            s->library = nullptr;
+            s->mf = nullptr;
         }
         if (!pages_release(s))
             return fail(*owner, Error::release, HRESULT_FROM_WIN32(thread_last_error()));
