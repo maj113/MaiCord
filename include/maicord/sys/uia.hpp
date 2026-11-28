@@ -94,8 +94,6 @@ struct __declspec(uuid("f7063da8-8359-439c-9297-bbc5299a7d87")) __declspec(novta
     virtual HRESULT __stdcall Navigate(enum NavigateDirection direction, IRawElementProviderFragment** pRetVal) = 0;
     virtual HRESULT __stdcall GetRuntimeId(SAFEARRAY** pRetVal) = 0;
     virtual HRESULT __stdcall get_BoundingRectangle(struct UiaRect* pRetVal) = 0;
-    MAICORD_COM_UNUSED(GetEmbeddedFragmentRoots);
-    virtual HRESULT __stdcall SetFocus() = 0;
 };
 struct __declspec(uuid("d847d3a5-cab0-4a98-8c32-ecb45c59ad24")) __declspec(novtable) IExpandCollapseProvider : IUnknown {
     virtual HRESULT __stdcall Expand() = 0;

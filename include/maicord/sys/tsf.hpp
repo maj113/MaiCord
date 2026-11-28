@@ -60,7 +60,6 @@ struct ITfCategoryMgr;
 struct ITfCompositionView;
 struct ITfContext;
 struct ITfContextOwnerCompositionSink;
-struct ITfContextView;
 struct ITfDisplayAttributeInfo;
 struct ITfDisplayAttributeMgr;
 struct ITfDocumentMgr;
@@ -179,7 +178,7 @@ struct __declspec(uuid("aa80e801-2021-11d2-93e0-0060b067b86e")) __declspec(novta
     virtual HRESULT __stdcall Deactivate() = 0;
     virtual HRESULT __stdcall CreateDocumentMgr(ITfDocumentMgr** ppdim) = 0;
     MAICORD_COM_UNUSED(EnumDocumentMgrs);
-    virtual HRESULT __stdcall GetFocus(ITfDocumentMgr** ppdimFocus) = 0;
+    MAICORD_COM_UNUSED(GetFocus);
     virtual HRESULT __stdcall SetFocus(ITfDocumentMgr* pdimFocus) = 0;
     virtual HRESULT __stdcall AssociateFocus(HWND hwnd, ITfDocumentMgr* pdimNew, ITfDocumentMgr** ppdimPrev) = 0;
 };
@@ -199,27 +198,24 @@ struct __declspec(uuid("5F20AA40-B57A-4F34-96AB-3576F377CC79")) __declspec(novta
     virtual HRESULT __stdcall OnUpdateComposition(ITfCompositionView* pComposition, ITfRange* pRangeNew) = 0;
     virtual HRESULT __stdcall OnEndComposition(ITfCompositionView* pComposition) = 0;
 };
-struct TF_SELECTION;
-typedef __declspec(uuid("bc7d979a-846a-444d-afef-0a9bfa82b961")) TS_STATUS TF_STATUS;
 struct __declspec(uuid("aa80e7fd-2021-11d2-93e0-0060b067b86e")) __declspec(novtable) ITfContext : IUnknown {
     virtual HRESULT __stdcall RequestEditSession(TfClientId tid, ITfEditSession* pes, DWORD dwFlags,
         HRESULT* phrSession) = 0;
     MAICORD_COM_UNUSED(InWriteSession);
-    virtual HRESULT __stdcall GetSelection(TfEditCookie ec, ULONG ulIndex, ULONG ulCount, TF_SELECTION* pSelection,
-        ULONG* pcFetched) = 0;
-    virtual HRESULT __stdcall SetSelection(TfEditCookie ec, ULONG ulCount, const TF_SELECTION* pSelection) = 0;
+    MAICORD_COM_UNUSED(GetSelection);
+    MAICORD_COM_UNUSED(SetSelection);
     virtual HRESULT __stdcall GetStart(TfEditCookie ec, ITfRange** ppStart) = 0;
     MAICORD_COM_UNUSED(GetEnd);
-    virtual HRESULT __stdcall GetActiveView(ITfContextView** ppView) = 0;
+    MAICORD_COM_UNUSED(GetActiveView);
     MAICORD_COM_UNUSED(EnumViews);
-    virtual HRESULT __stdcall GetStatus(TF_STATUS* pdcs) = 0;
+    MAICORD_COM_UNUSED(GetStatus);
     virtual HRESULT __stdcall GetProperty(const GUID& guidProp, ITfProperty** ppProp) = 0;
 };
 struct __declspec(uuid("17d49a3d-f8b8-4b2f-b254-52319dd64c53")) __declspec(novtable) ITfReadOnlyProperty : IUnknown {
     MAICORD_COM_UNUSED(GetType);
     virtual HRESULT __stdcall EnumRanges(TfEditCookie ec, IEnumTfRanges** ppEnum, ITfRange* pTargetRange) = 0;
     virtual HRESULT __stdcall GetValue(TfEditCookie ec, ITfRange* pRange, VARIANT* pvarValue) = 0;
-    virtual HRESULT __stdcall GetContext(ITfContext** ppContext) = 0;
+    MAICORD_COM_UNUSED(GetContext);
 };
 struct __declspec(uuid("42d4d099-7c1a-4a89-b836-6c6f22160df0")) __declspec(novtable) ITfEditRecord : IUnknown {
 };
@@ -270,9 +266,8 @@ struct __declspec(uuid("057a6296-029b-4154-b79a-0d461d4ea94c")) __declspec(novta
     virtual HRESULT __stdcall SetExtent(LONG acpAnchor, LONG cch) = 0;
 };
 struct __declspec(uuid("f99d3f40-8e32-11d2-bf46-00105a2799b5")) __declspec(novtable) IEnumTfRanges : IUnknown {
-    virtual HRESULT __stdcall Clone(IEnumTfRanges** ppEnum) = 0;
+    MAICORD_COM_UNUSED(Clone);
     virtual HRESULT __stdcall Next(ULONG ulCount, ITfRange** ppRange, ULONG* pcFetched) = 0;
-    virtual HRESULT __stdcall Reset() = 0;
 };
 struct __declspec(uuid("e2449660-9542-11d2-bf46-00105a2799b5")) __declspec(novtable) ITfProperty : ITfReadOnlyProperty {
     MAICORD_COM_UNUSED(FindRange);
@@ -326,11 +321,9 @@ struct TF_DISPLAYATTRIBUTE {
     TF_DA_ATTR_INFO bAttr;
 };
 struct __declspec(uuid("70528852-2f26-4aea-8c96-215150578932")) __declspec(novtable) ITfDisplayAttributeInfo : IUnknown {
-    virtual HRESULT __stdcall GetGUID(GUID* pguid) = 0;
+    MAICORD_COM_UNUSED(GetGUID);
     MAICORD_COM_UNUSED(GetDescription);
     virtual HRESULT __stdcall GetAttributeInfo(TF_DISPLAYATTRIBUTE* pda) = 0;
-    MAICORD_COM_UNUSED(SetAttributeInfo);
-    virtual HRESULT __stdcall Reset() = 0;
 };
 struct __declspec(uuid("8ded7393-5db1-475c-9e71-a39111b0ff67")) __declspec(novtable) ITfDisplayAttributeMgr : IUnknown {
     MAICORD_COM_UNUSED(OnUpdateInfo);
