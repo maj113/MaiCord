@@ -436,11 +436,9 @@ bool desktop_protocol_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> exe
     if (!enable) {
         if (desktop_protocol_query(s, executable) != DesktopRegistration::ours)
             return true;
+        // RegDeleteTreeW deletes the named key with its subkeys and values.
         const LSTATUS tree = RegDeleteTreeW(s.root, root_key);
-        if (tree != ERROR_SUCCESS && tree != ERROR_FILE_NOT_FOUND)
-            return false;
-        const LSTATUS key = RegDeleteKeyExW(s.root, root_key, 0, 0);
-        return key == ERROR_SUCCESS || key == ERROR_FILE_NOT_FOUND;
+        return tree == ERROR_SUCCESS || tree == ERROR_FILE_NOT_FOUND;
     }
     if (!executable_valid(executable))
         return false;
