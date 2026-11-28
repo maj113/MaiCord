@@ -32,22 +32,12 @@
 #define MF_E_TRANSFORM_NEED_MORE_INPUT _HRESULT_TYPEDEF_(0xC00D6D72L)
 
 MAICORD_SYS_TYPES_BEGIN
-struct IMFAttributes;
-struct IMFCollection;
-struct IMFMediaBuffer;
-struct IMFMediaType;
-struct IMFSample;
-struct IMFTransform;
-
 // <mfobjects.h>
-enum _MF_ATTRIBUTES_MATCH_TYPE {
-};
-typedef _MF_ATTRIBUTES_MATCH_TYPE MF_ATTRIBUTES_MATCH_TYPE;
 struct __declspec(uuid("2cd2d921-c447-44a7-a13c-4adabfc247e3")) __declspec(novtable) IMFAttributes : IUnknown {
-    virtual HRESULT __stdcall GetItem(const GUID& guidKey, PROPVARIANT* pValue) = 0;
+    MAICORD_COM_UNUSED(GetItem);
     MAICORD_COM_UNUSED(GetItemType);
     MAICORD_COM_UNUSED(CompareItem);
-    virtual HRESULT __stdcall Compare(IMFAttributes* pTheirs, MF_ATTRIBUTES_MATCH_TYPE MatchType, BOOL* pbResult) = 0;
+    MAICORD_COM_UNUSED(Compare);
     virtual HRESULT __stdcall GetUINT32(const GUID& guidKey, UINT32* punValue) = 0;
     MAICORD_COM_UNUSED(GetUINT64);
     MAICORD_COM_UNUSED(GetDouble);
@@ -71,7 +61,7 @@ struct __declspec(uuid("2cd2d921-c447-44a7-a13c-4adabfc247e3")) __declspec(novta
     MAICORD_COM_UNUSED(SetUnknown);
     MAICORD_COM_UNUSED(LockStore);
     MAICORD_COM_UNUSED(UnlockStore);
-    virtual HRESULT __stdcall GetCount(UINT32* pcItems) = 0;
+    MAICORD_COM_UNUSED(GetCount);
     MAICORD_COM_UNUSED(GetItemByIndex);
     MAICORD_COM_UNUSED(CopyAllItems);
 };
@@ -130,7 +120,7 @@ struct __declspec(uuid("97ec2ea4-0e42-4937-97ac-9d6d328824e1")) __declspec(novta
 };
 // <strmif.h>
 struct __declspec(uuid("901db4c7-31ce-41a2-85dc-8fa0bf41b8da")) __declspec(novtable) ICodecAPI : IUnknown {
-    virtual HRESULT __stdcall IsSupported(const GUID* Api) = 0;
+    MAICORD_COM_UNUSED(IsSupported);
     MAICORD_COM_UNUSED(IsModifiable);
     MAICORD_COM_UNUSED(GetParameterRange);
     MAICORD_COM_UNUSED(GetParameterValues);
