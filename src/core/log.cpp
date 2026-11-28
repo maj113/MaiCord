@@ -159,9 +159,7 @@ bool log_open() noexcept {
         const bool rotated =
             wide_append(previous, kPathCapacity, &previous_length, L"\\maicord.previous.log") &&
             MoveFileExW(path, previous, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-        if (rotated) {
-            size.QuadPart = 0;
-        } else {
+        if (!rotated) {
             // Another process may still hold the log open without delete
             // sharing. Keep diagnostics live in a bounded spill file
             // instead of reopening the saturated log.
@@ -174,8 +172,11 @@ bool log_open() noexcept {
         g_log.file =
             CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        size.QuadPart = 0;
+        if (g_log.file != INVALID_HANDLE_VALUE)
+            GetFileSizeEx(g_log.file, &size);
     }
-    if (g_log.file != INVALID_HANDLE_VALUE && GetFileSizeEx(g_log.file, &size) && size.QuadPart > 0)
+    if (size.QuadPart > 0)
         g_log.file_bytes = static_cast<u64>(size.QuadPart);
     return g_log.file != INVALID_HANDLE_VALUE;
 }

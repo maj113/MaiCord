@@ -204,9 +204,7 @@ bool log_open() noexcept {
         const bool rotated = wide_append(previous, kPathCapacity, &previous_length, L"/maicord.previous.log") &&
                              path_to_utf8(path, from, sizeof(from)) != 0 &&
                              path_to_utf8(previous, to, sizeof(to)) != 0 && !syscall_failed(sys_rename(from, to));
-        if (rotated) {
-            size = 0;
-        } else {
+        if (!rotated) {
             // The file could not be moved aside. Keep diagnostics live in a bounded spill file
             // instead of reopening the saturated log.
             path_length = directory_length;
@@ -216,8 +214,9 @@ bool log_open() noexcept {
             }
         }
         set_log_file(open_log(path));
+        size = log_file() >= 0 ? file_size(log_file()) : 0;
     }
-    if (log_file() >= 0 && (size = file_size(log_file())) > 0)
+    if (size > 0)
         g_log.file_bytes = static_cast<u64>(size);
     return log_file() >= 0;
 }
