@@ -46,19 +46,16 @@ bool text_node(UiaProviderHost* host, u64 key, RangeText* out) noexcept {
 bool range_resolve(TextRange* range, RangeText* out) noexcept {
     if (!text_node(range->host, range->key, out))
         return false;
-    const u32 length = out->text.bytes;
-    range->start = ui_access_text_align(out->text, range->start < length ? range->start : length);
-    range->end = ui_access_text_align(out->text, range->end < length ? range->end : length);
+    range->start = ui_access_text_align(out->text, range->start);
+    range->end = ui_access_text_align(out->text, range->end);
     if (range->end < range->start)
         range->end = range->start;
     return true;
 }
 
 inline void ordered_selection(const RangeText& text, u32* start, u32* end) noexcept {
-    const u32 length = text.text.bytes;
-    u32 anchor = text.node->placement.selection_anchor, caret = text.node->placement.selection_caret;
-    anchor = ui_access_text_align(text.text, anchor < length ? anchor : length);
-    caret = ui_access_text_align(text.text, caret < length ? caret : length);
+    const u32 anchor = ui_access_text_align(text.text, text.node->placement.selection_anchor);
+    const u32 caret = ui_access_text_align(text.text, text.node->placement.selection_caret);
     *start = anchor < caret ? anchor : caret;
     *end = anchor < caret ? caret : anchor;
 }
@@ -110,11 +107,8 @@ HRESULT text_range(void* self, void** out, bool caret) noexcept {
     if (!text_node(element->host, element->key, &text))
         return kElementNotAvailable;
     u32 start = 0, end = text.text.bytes;
-    if (caret) {
-        const u32 length = text.text.bytes;
-        const u32 at = text.node->placement.selection_caret;
-        start = end = ui_access_text_align(text.text, at < length ? at : length);
-    }
+    if (caret)
+        start = end = ui_access_text_align(text.text, text.node->placement.selection_caret);
     *out = range_create(element->host, text.node->key, start, end);
     return *out ? S_OK : E_OUTOFMEMORY;
 }
