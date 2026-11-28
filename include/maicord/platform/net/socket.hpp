@@ -21,10 +21,9 @@ inline bool socket_valid(const Socket& socket) noexcept {
     return socket.token != 0;
 }
 
-// Winsock needs WSAStartup before the first socket and WSACleanup after the last; Linux needs nothing. Startup
-// returns 0, or the error code.
+// Winsock needs WSAStartup before the first socket: the first successful call takes one reference that the process
+// keeps (a network loop's start calls it too); Linux needs nothing. Returns 0, or the error code.
 i32 socket_startup() noexcept;
-void socket_cleanup() noexcept;
 
 enum class SocketListenError : u8 {
     none,

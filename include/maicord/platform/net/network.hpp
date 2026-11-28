@@ -153,7 +153,6 @@ inline constexpr u32 kNetworkLoopBatch = 8;
 
 struct NetworkLoop {
     HANDLE completion_port;
-    bool winsock_started;
     // Removed from the port by the last wait, not yet returned by a poll: batch[batch_next, batch_count).
     u32 batch_next;
     u32 batch_count;
@@ -427,9 +426,7 @@ struct NetworkPollResult {
     NetworkPollState state;
 };
 
-// Windows: the first successful initialization also pins one Winsock reference for the
-// process lifetime: a cancelled lookup outlives its completion, so releasing
-// the last loop must not unload Winsock.
+// Windows: the first successful initialization takes the process's Winsock reference (socket_startup).
 NetworkResult network_loop_initialize(NetworkLoop* loop) noexcept;
 void network_loop_release(NetworkLoop* loop) noexcept;
 

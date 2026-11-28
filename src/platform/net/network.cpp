@@ -1,5 +1,6 @@
 #include "maicord/core/win32_process.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/platform/net/socket.hpp"
 #include "native.hpp"
 
 #include "maicord/sys/winsock.hpp"
@@ -10,8 +11,6 @@
 
 namespace maicord {
 namespace {
-
-volatile LONG g_winsock_pinned = 0;
 
 NetworkResult success() noexcept {
     return NetworkResult{0, NetworkError::none};
@@ -106,24 +105,14 @@ NetworkResult network_socket_start(SOCKET socket, NetworkLoop* loop, NetworkOper
 NetworkResult network_loop_initialize(NetworkLoop* loop) noexcept {
     reset_value<NetworkLoop>(loop);
 
-    WSADATA data{};
-    const i32 startup_error = WSAStartup(MAKEWORD(2, 2), &data);
+    const i32 startup_error = socket_startup();
     if (startup_error != 0) {
         return failure(NetworkError::winsock_startup, startup_error);
-    }
-    loop->winsock_started = true;
-    // A cancelled GetAddrInfoExW lookup keeps running on a Winsock pool thread
-    // after its WSA_E_CANCELLED completion, and the last WSACleanup frees the
-    // namespace catalog under it. Pin one reference for the process lifetime.
-    if (InterlockedCompareExchange(&g_winsock_pinned, 1, 0) == 0 && WSAStartup(MAKEWORD(2, 2), &data) != 0) {
-        InterlockedExchange(&g_winsock_pinned, 0);
     }
 
     loop->completion_port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 1);
     if (!loop->completion_port) {
-        const i32 native_error = static_cast<i32>(thread_last_error());
-        network_loop_release(loop);
-        return failure(NetworkError::completion_port_create, native_error);
+        return failure(NetworkError::completion_port_create, static_cast<i32>(thread_last_error()));
     }
     return success();
 }
@@ -131,9 +120,6 @@ NetworkResult network_loop_initialize(NetworkLoop* loop) noexcept {
 void network_loop_release(NetworkLoop* loop) noexcept {
     if (loop->completion_port) {
         CloseHandle(loop->completion_port);
-    }
-    if (loop->winsock_started) {
-        WSACleanup();
     }
     reset_value<NetworkLoop>(loop);
 }
@@ -323,7 +309,8 @@ bool network_resolver_release(NetworkResolver* resolver) noexcept {
 }
 
 NetworkResult network_signal_post(NetworkLoop* loop, NetworkSignal* signal, u32 value) noexcept {
-    if (!loop->completion_port || InterlockedCompareExchange(&signal->pending, 1, 0) != 0) {
+    // A loop with no port fails the post below: the system refuses a null handle.
+    if (InterlockedCompareExchange(&signal->pending, 1, 0) != 0) {
         return failure(NetworkError::invalid_argument, ERROR_INVALID_PARAMETER);
     }
     network_operation_initialize(&signal->operation, signal, NetworkOperationKind::signal, 0);
@@ -338,12 +325,9 @@ NetworkResult network_signal_post(NetworkLoop* loop, NetworkSignal* signal, u32 
 }
 
 NetworkPollResult network_loop_poll(NetworkLoop* loop, u32 timeout_milliseconds) noexcept {
+    // A loop with no port fails the wait below as an error: the system refuses a null handle.
     NetworkPollResult result{};
     result.state = NetworkPollState::error;
-    if (!loop->completion_port) {
-        result.completion.native_error = ERROR_INVALID_PARAMETER;
-        return result;
-    }
 
     // The order of a poll's sources: the batch that the last wait removed from the port, then the ready list, then
     // one wait, which removes every completion already queued, up to a batch. Only the wait is a system call.

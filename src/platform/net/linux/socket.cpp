@@ -36,7 +36,6 @@ SocketListenResult listen_failure(int fd, i32 native_error,
     if (fd >= 0) {
         sys_close(fd);
     }
-    set_error(native_error);
     return SocketListenResult{error, native_error, 0};
 }
 
@@ -53,9 +52,6 @@ void rearm(const Socket& socket) noexcept {
 
 i32 socket_startup() noexcept {
     return 0;
-}
-
-void socket_cleanup() noexcept {
 }
 
 SocketListenResult socket_listen_loopback(Socket* listener, u16 first_port, u16 port_count, i32 backlog) noexcept {

@@ -19,9 +19,7 @@ NetworkResult network_datagram_open(NetworkLoop* loop, NetworkDatagram* datagram
                                      WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
     if (socket == INVALID_SOCKET)
         return fail(NetworkError::socket_create, WSAGetLastError());
-    u_long nonblocking = 1;
-    if (ioctlsocket(socket, FIONBIO, &nonblocking) != 0 ||
-        connect(socket, reinterpret_cast<const sockaddr*>(&target), peer_bytes) != 0) {
+    if (connect(socket, reinterpret_cast<const sockaddr*>(&target), peer_bytes) != 0) {
         const auto error = WSAGetLastError();
         closesocket(socket);
         return fail(NetworkError::connect_start, error);

@@ -860,6 +860,5 @@ MAICORD_TEST_ENTRY(maicord_network_loop_entry) {
     network_loop_release(&loop);
     check(!network_loop_ready(loop), "release the loop");
     test_worker();
-    socket_cleanup();
     test_exit(g_failures, "network_loop");
 }

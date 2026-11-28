@@ -114,7 +114,7 @@ u32 worker(void* opaque) noexcept {
     socket_close(&server->listener);
     socket_watch_close(&server->listener_watch);
     socket_watch_close(&server->client_watch);
-    socket_cleanup(); return 0;
+    return 0;
 }
 } // namespace
 

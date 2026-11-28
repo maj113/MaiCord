@@ -279,6 +279,5 @@ MAICORD_TEST_ENTRY(maicord_test_server_entry) {
     test_host_override(&loop);
     network_loop_release(&loop);
     test_trust();
-    socket_cleanup();
     test_exit(g_failures, "test_server");
 }
