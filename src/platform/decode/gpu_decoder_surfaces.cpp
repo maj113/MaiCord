@@ -127,14 +127,17 @@ void gpu_decoder_surfaces_release(GpuDecoderSurfaces* surfaces) noexcept {
     surfaces->count = 0;
 }
 
-HRESULT gpu_movie_decoder_open(GpuMovieDecoder* movie, ID3D11Device* device, ID3D11DeviceContext* context,
+HRESULT gpu_movie_decoder_open(GpuMovieDecoder* movie, ID3D11Device* device,
                                const D3D11_VIDEO_DECODER_DESC& description, u8 bitstream_raw, u32 surface_width,
                                u32 surface_height, u32 surfaces) noexcept {
+    ID3D11DeviceContext* context = nullptr;
+    device->GetImmediateContext(&context);
     HRESULT status = device->QueryInterface(__uuidof(ID3D11VideoDevice), reinterpret_cast<void**>(&movie->device));
     if (SUCCEEDED(status))
         status = context->QueryInterface(__uuidof(ID3D11VideoContext), reinterpret_cast<void**>(&movie->context));
     if (SUCCEEDED(status))
         status = context->QueryInterface(__uuidof(ID3D11Multithread), reinterpret_cast<void**>(&movie->guard));
+    context->Release();
     if (SUCCEEDED(status)) {
         BOOL supported = FALSE;
         status = movie->device->CheckVideoDecoderFormat(&description.Guid, DXGI_FORMAT_NV12, &supported);

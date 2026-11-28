@@ -393,13 +393,13 @@ bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice
 
 } // namespace
 
-bool h264_gpu_decoder_initialize(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice* device, GpuContext*,
+bool h264_gpu_decoder_initialize(H264GpuDecoder* probe, ConstSlice<u8> encoded, GpuDevice* device,
                                  Mp4SourceAvailability availability) noexcept {
     return initialize_decoder(probe, encoded, device, availability, nullptr);
 }
 
-bool h264_gpu_decoder_initialize_fragmented(H264GpuDecoder* decoder, Mp4FragmentSource* source, GpuDevice* device,
-                                            GpuContext*) noexcept {
+bool h264_gpu_decoder_initialize_fragmented(H264GpuDecoder* decoder, Mp4FragmentSource* source,
+                                            GpuDevice* device) noexcept {
     Mp4SourceAvailability availability{};
     if (!h264_fragment_availability(source, &decoder->demux_error, &availability))
         return false;

@@ -173,7 +173,7 @@ bool reset(H264GpuDecoder& handle) noexcept {
 } // namespace
 
 bool hevc_gpu_decoder_initialize(H264GpuDecoder* handle, ConstSlice<u8> encoded, GpuDevice* device,
-                                 [[maybe_unused]] GpuContext* context, Mp4SourceAvailability availability) noexcept {
+                                 Mp4SourceAvailability availability) noexcept {
     // A progressive source is borrowed in place; its owner outlives release.
     const bool borrowed = availability.available != nullptr;
     constexpr u32 offset = (sizeof(State) + 15u) & ~15u;
@@ -227,7 +227,7 @@ bool hevc_gpu_decoder_initialize(H264GpuDecoder* handle, ConstSlice<u8> encoded,
 #if defined(_WIN32)
     if (SUCCEEDED(result))
         result = gpu_movie_decoder_open(
-            s, device, context, {D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, a.coded_width, a.coded_height, DXGI_FORMAT_NV12}, 1,
+            s, device, {D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, a.coded_width, a.coded_height, DXGI_FORMAT_NV12}, 1,
             surface_extent.width, surface_extent.height, count);
 #else
     if (SUCCEEDED(result)) {

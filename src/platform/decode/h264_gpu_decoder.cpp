@@ -102,8 +102,7 @@ inline void reset_decoding(State* s) noexcept {
 #include "h264_movie_shared.inc"
 
 static bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, ID3D11Device* device,
-                                 ID3D11DeviceContext* context,
-                                 Mp4SourceAvailability availability, Mp4FragmentSource* fragmented) noexcept {
+                               Mp4SourceAvailability availability, Mp4FragmentSource* fragmented) noexcept {
     usize allocation = 0;
     State* s = open_movie(probe, encoded, availability, fragmented, &allocation);
     if (!s)
@@ -116,7 +115,7 @@ static bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, ID
     // surfaces, ~19 MB) instead of the 16-frame maximum (18, ~56 MB).
     if (SUCCEEDED(status))
         status = gpu_movie_decoder_open(
-            s, device, context, {D3D11_DECODER_PROFILE_H264_VLD_NOFGT, a.coded_width, a.coded_height, DXGI_FORMAT_NV12},
+            s, device, {D3D11_DECODER_PROFILE_H264_VLD_NOFGT, a.coded_width, a.coded_height, DXGI_FORMAT_NV12},
             2, a.coded_width, a.coded_height, maximum<u32>(a.max_references, h264_sps_dpb_frames(a)) + 2u);
     probe->status = status;
     if (FAILED(status)) {
@@ -133,14 +132,14 @@ static bool initialize_decoder(H264GpuDecoder* probe, ConstSlice<u8> encoded, ID
     return true;
 }
 bool h264_gpu_decoder_initialize(H264GpuDecoder* probe, ConstSlice<u8> encoded, ID3D11Device* device,
-                                 ID3D11DeviceContext* context, Mp4SourceAvailability availability) noexcept {
-    return initialize_decoder(probe, encoded, device, context, availability, nullptr);
+                                 Mp4SourceAvailability availability) noexcept {
+    return initialize_decoder(probe, encoded, device, availability, nullptr);
 }
 bool h264_gpu_decoder_initialize_fragmented(H264GpuDecoder* decoder, Mp4FragmentSource* source,
-                                            ID3D11Device* device, ID3D11DeviceContext* context) noexcept {
+                                            ID3D11Device* device) noexcept {
     Mp4SourceAvailability availability{};
     if (!h264_fragment_availability(source, &decoder->demux_error, &availability)) return false;
-    return initialize_decoder(decoder, mp4_fragment_source_bytes(*source), device, context, availability, source);
+    return initialize_decoder(decoder, mp4_fragment_source_bytes(*source), device, availability, source);
 }
 
 namespace {

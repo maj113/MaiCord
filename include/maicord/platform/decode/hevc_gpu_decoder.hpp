@@ -2,8 +2,7 @@
 #include "maicord/platform/decode/h264_gpu_decoder.hpp"
 namespace maicord {
 // Shared small opaque handle/error fields; state belongs exclusively to HEVC.
-bool hevc_gpu_decoder_initialize(H264GpuDecoder*, ConstSlice<u8>, GpuDevice*, GpuContext*,
-                                 Mp4SourceAvailability availability = {}) noexcept;
+bool hevc_gpu_decoder_initialize(H264GpuDecoder*, ConstSlice<u8>, GpuDevice*, Mp4SourceAvailability = {}) noexcept;
 Mp4DecodedFrame hevc_gpu_decoder_read(H264GpuDecoder*, u32 max_submissions = 0) noexcept;
 void hevc_gpu_decoder_release(H264GpuDecoder*) noexcept;
 bool hevc_gpu_decoder_acknowledge_frame(H264GpuDecoder*) noexcept;

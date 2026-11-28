@@ -48,10 +48,11 @@ struct GpuMovieDecoder {
 // Hardware decode requires shader-readable NV12 decoder output. Without it the
 // decoders fail with DXGI_ERROR_UNSUPPORTED, as on a GPU without the codec.
 bool gpu_decoder_surfaces_supported(ID3D11Device* device) noexcept;
-// Opens the decoder of description (bitstream_raw as gpu_decoder_select_config) with surfaces of surface_width x
-// surface_height: `surfaces` of them, or the driver's minimum when that is more. kVideoDecoderMissing when the GPU has
-// no such decoder or no shader-readable NV12 output. The caller releases the movie decoder after a failure too.
-HRESULT gpu_movie_decoder_open(GpuMovieDecoder* movie, ID3D11Device* device, ID3D11DeviceContext* context,
+// Opens the decoder of description (bitstream_raw as gpu_decoder_select_config) on the device's immediate context with
+// surfaces of surface_width x surface_height: `surfaces` of them, or the driver's minimum when that is more.
+// kVideoDecoderMissing when the GPU has no such decoder or no shader-readable NV12 output. The caller releases the
+// movie decoder after a failure too.
+HRESULT gpu_movie_decoder_open(GpuMovieDecoder* movie, ID3D11Device* device,
                                const D3D11_VIDEO_DECODER_DESC& description, u8 bitstream_raw, u32 surface_width,
                                u32 surface_height, u32 surfaces) noexcept;
 void gpu_movie_decoder_release(GpuMovieDecoder* movie) noexcept;
