@@ -17,17 +17,15 @@ namespace {
 using SE = UpdateServiceError;
 
 #if defined(_WIN32)
-constexpr wchar_t kSeparator = L'\\';
 constexpr u32 kRootCharacters = 3; // "X:\"
 #else
-constexpr wchar_t kSeparator = L'/';
 constexpr u32 kRootCharacters = 1; // "/"
 #endif
 
 bool join(wchar_t* out, const wchar_t* base, u32 base_count, const wchar_t* leaf, u32* count = nullptr) noexcept {
     const u32 leaf_count = wide_length(leaf, kUpdatePathCapacity);
     if (base_count + 1 + leaf_count >= kUpdatePathCapacity) return false;
-    copy_bytes(out, base, base_count * sizeof(wchar_t)); out[base_count] = kSeparator;
+    copy_bytes(out, base, base_count * sizeof(wchar_t)); out[base_count] = kPathSeparator;
     copy_bytes(out + base_count + 1, leaf, (leaf_count + 1) * sizeof(wchar_t));
     if (count) *count = base_count + 1 + leaf_count;
     return true;
@@ -80,7 +78,7 @@ void close(HANDLE* h) noexcept { if (*h) { file_close(*h); *h = nullptr; } }
 bool ensure_storage(const UpdatePaths& paths) noexcept {
     wchar_t partial[kUpdatePathCapacity]{};
     copy_bytes(partial, paths.work, (paths.work_count + 1) * sizeof(wchar_t));
-    for (u32 i = kRootCharacters; i <= paths.work_count; ++i) if (i == paths.work_count || partial[i] == kSeparator) {
+    for (u32 i = kRootCharacters; i <= paths.work_count; ++i) if (i == paths.work_count || partial[i] == kPathSeparator) {
         const wchar_t saved = partial[i]; partial[i] = 0;
         if (!dir_create(partial) && thread_last_error() != ERROR_ALREADY_EXISTS) return false;
         partial[i] = saved;

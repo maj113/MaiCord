@@ -4,6 +4,7 @@
 #include "maicord/core/byte_range.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
+#include "maicord/core/data_path.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/os/path.hpp"
 
@@ -78,18 +79,16 @@ AcceptanceRecordResult acceptance_record_ancestors(wchar_t* path, u32 count) noe
 #if defined(_WIN32)
     wchar_t root[4]{path[0], L':', L'\\', 0};
     if (GetDriveTypeW(root) != DRIVE_FIXED) return fail(AcceptanceRecordError::path, ERROR_NOT_SUPPORTED);
-    constexpr wchar_t kSeparator = L'\\';
     constexpr u32 kFirst = 3;
 #else
-    constexpr wchar_t kSeparator = L'/';
     constexpr u32 kFirst = 1;
 #endif
-    for (u32 i = kFirst; i < count; ++i) if (path[i] == kSeparator) {
+    for (u32 i = kFirst; i < count; ++i) if (path[i] == kPathSeparator) {
         path[i] = 0;
         FileStat stat{};
         const bool found = file_path_stat(path, &stat);
         const u32 native = found ? 0 : thread_last_error();
-        path[i] = kSeparator;
+        path[i] = kPathSeparator;
         if (!found) return fail(AcceptanceRecordError::path, native);
         if (stat.kind != FileKind::directory) return fail(AcceptanceRecordError::path, ERROR_BAD_PATHNAME);
     }
