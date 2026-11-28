@@ -38,7 +38,7 @@ extern "C" __declspec(noreturn) MAICORD_ANY_PROCESSOR void WINAPI maicord_entry(
     // A second launch hands its discord:// link to the running client.
     if (maicord::app_detail::application_desktop_forward_existing(command))
         ExitProcess(0);
-    maicord::app_detail::application_desktop_prepare(command);
+    maicord::app_detail::application_desktop_prepare();
 #endif
     const int result = maicord::application_run();
     ExitProcess(static_cast<UINT>(result));

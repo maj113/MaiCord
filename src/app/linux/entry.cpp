@@ -86,7 +86,7 @@ extern "C" [[noreturn, gnu::used]] MAICORD_ANY_PROCESSOR void maicord_entry() no
     if (!app_detail::application_desktop_forward_existing(command)) {
         // Before any thread exists: the signals' default action (end the process, save nothing) must not stay anywhere.
         app_detail::application_shutdown_signals_install();
-        app_detail::application_desktop_prepare(command);
+        app_detail::application_desktop_prepare();
         sys_exit_group(application_run());
     }
     sys_exit_group(0);

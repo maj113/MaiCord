@@ -48,6 +48,8 @@ struct Desktop {
 #if defined(_WIN32)
     SystemTray tray;
     HANDLE mutex, published;
+    // The name the window is published under for later launches (desktop_instance_name); empty when unknown.
+    wchar_t window_name[kNameCapacity];
     // The icon reported a double click's second press: the release after it (NIN_SELECT) ends the same gesture.
     bool owns_mutex, tray_initialized, tray_double_press;
 #else
@@ -61,22 +63,6 @@ struct Desktop {
     bool quit_requested, link_pending, window_icons_set;
 };
 Desktop g_desktop{};
-
-#if defined(_WIN32)
-bool instance_names(wchar_t* mutex_name, wchar_t* window_name) noexcept {
-    wchar_t profile[1024];
-    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", profile, 1024);
-    return n && n < 1024 && desktop_instance_name(L"Instance", {profile, n}, mutex_name, kNameCapacity) &&
-           desktop_instance_name(L"Window", {profile, n}, window_name, kNameCapacity);
-}
-void take_mutex(const wchar_t* name) noexcept {
-    if (g_desktop.mutex)
-        return;
-    bool existed = false;
-    g_desktop.mutex = desktop_instance_mutex(name, &existed);
-    g_desktop.owns_mutex = g_desktop.mutex && !existed;
-}
-#endif
 
 bool same_palette(const TrayIconPalette& a, const TrayIconPalette& b) noexcept {
     return bytes_equal(&a, &b, sizeof(a));
@@ -381,16 +367,20 @@ bool application_desktop_forward_existing(ConstSlice<wchar_t> command_line) noex
     DesktopLaunch& launch = g_desktop.launch;
     if (!desktop_launch_parse(command_line, &launch))
         clear_bytes(&launch, sizeof(launch));
-    wchar_t mutex_name[kNameCapacity], window_name[kNameCapacity];
-    if (!instance_names(mutex_name, window_name))
+    wchar_t profile[1024], mutex_name[kNameCapacity];
+    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", profile, 1024);
+    if (!n || n >= 1024 || !desktop_instance_name(L"Instance", {profile, n}, mutex_name, kNameCapacity) ||
+        !desktop_instance_name(L"Window", {profile, n}, g_desktop.window_name, kNameCapacity))
         return false;
-    take_mutex(mutex_name);
+    bool existed = false;
+    g_desktop.mutex = desktop_instance_mutex(mutex_name, &existed);
+    g_desktop.owns_mutex = g_desktop.mutex && !existed;
     if (!g_desktop.mutex || g_desktop.owns_mutex)
         return false;
     // Another instance owns the profile: hand over, or wait while it starts
     // (no window yet) or exits (the mutex is released or abandoned).
     for (u32 attempt = 0; attempt < 40; ++attempt) {
-        const auto forwarded = desktop_instance_forward(window_name, launch, kForwardTimeoutMs);
+        const auto forwarded = desktop_instance_forward(g_desktop.window_name, launch, kForwardTimeoutMs);
         if (forwarded == DesktopForwardResult::forwarded)
             return true;
         if (forwarded == DesktopForwardResult::refused)
@@ -404,10 +394,9 @@ bool application_desktop_forward_existing(ConstSlice<wchar_t> command_line) noex
     return false;
 }
 #else
-namespace {
 // Takes the profile's single-instance claim, or hands the launch to the running client (platform/dbus/instance.hpp).
 // The profile is the default one unless XDG_DATA_HOME moved the data, as a test profile does.
-dbus::InstanceResult acquire_instance(ConstSlice<wchar_t> command_line) noexcept {
+bool application_desktop_forward_existing(ConstSlice<wchar_t> command_line) noexcept {
     DesktopLaunch& launch = g_desktop.launch;
     if (!desktop_launch_parse(command_line, &launch))
         clear_bytes(&launch, sizeof(launch));
@@ -433,41 +422,18 @@ dbus::InstanceResult acquire_instance(ConstSlice<wchar_t> command_line) noexcept
         profile_key = profile;
     }
     g_desktop.instance_checked = true;
-    return dbus::instance_acquire({"io.github.maj113.MaiCord", profile_key}, request, kForwardTimeoutMs);
-}
-} // namespace
-
-bool application_desktop_forward_existing(ConstSlice<wchar_t> command_line) noexcept {
-    const auto result = acquire_instance(command_line);
+    const auto result =
+        dbus::instance_acquire({"io.github.maj113.MaiCord", profile_key}, request, kForwardTimeoutMs);
     // A refusal is a busy or signed-out owner: never start a second client.
     return result == dbus::InstanceResult::forwarded || result == dbus::InstanceResult::refused;
 }
 #endif
 
-#if defined(_WIN32)
-void application_desktop_prepare(ConstSlice<wchar_t> command_line) noexcept {
-    DesktopLaunch& launch = g_desktop.launch;
-    // application_desktop_forward_existing parsed the launch and took the mutex before.
-    // Only a failed attempt runs again.
-    if (!g_desktop.mutex) {
-        if (!desktop_launch_parse(command_line, &launch))
-            clear_bytes(&launch, sizeof(launch));
-        wchar_t mutex_name[kNameCapacity], window_name[kNameCapacity];
-        if (instance_names(mutex_name, window_name))
-            take_mutex(mutex_name);
-    }
-    if (launch.url_present)
-        application_desktop_open_link({launch.url, launch.url_units});
-}
-#else
-void application_desktop_prepare(ConstSlice<wchar_t> command_line) noexcept {
-    if (!g_desktop.instance_checked)
-        acquire_instance(command_line);
+void application_desktop_prepare() noexcept {
     const DesktopLaunch& launch = g_desktop.launch;
     if (launch.url_present)
         application_desktop_open_link({launch.url, launch.url_units});
 }
-#endif
 
 int application_desktop_initial_show() noexcept {
     return desktop_initial_show(g_desktop.launch.startup, g_app.preferences.start_minimized,
@@ -476,9 +442,8 @@ int application_desktop_initial_show() noexcept {
 
 void application_desktop_window_created() noexcept {
 #if defined(_WIN32)
-    wchar_t mutex_name[kNameCapacity], window_name[kNameCapacity];
-    if (g_app.window && !g_desktop.published && instance_names(mutex_name, window_name))
-        g_desktop.published = desktop_instance_publish(window_name, win32_hwnd(g_app.window));
+    if (g_desktop.window_name[0])
+        g_desktop.published = desktop_instance_publish(g_desktop.window_name, win32_hwnd(g_app.window));
 #else
     // Requests that arrived before the window existed are delivered now.
     dbus::instance_set_handler(on_launch, nullptr);

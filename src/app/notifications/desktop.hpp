@@ -32,11 +32,11 @@ inline TrayIconPalette application_tray_palette() noexcept {
 
 // An ordinary launch while this profile's client runs hands its link (or a
 // "show" request) to that window. True means the request was delivered and
-// this process should exit.
+// this process should exit; false keeps the launch (startup flag, link) and the
+// profile's single-instance claim.
 bool application_desktop_forward_existing(ConstSlice<wchar_t> command_line) noexcept;
-// Before the client starts: its launch (startup flag, link) and the profile's
-// single-instance claim.
-void application_desktop_prepare(ConstSlice<wchar_t> command_line) noexcept;
+// Before the client starts: queues the link of the launch.
+void application_desktop_prepare() noexcept;
 // SW_* for the first ShowWindow (Start minimized).
 int application_desktop_initial_show() noexcept;
 // Publishes the window for later launches and creates the tray icon.
