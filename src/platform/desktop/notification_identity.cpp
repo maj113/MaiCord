@@ -66,16 +66,16 @@ LSTATUS set_string(HKEY key,const wchar_t* name,const wchar_t* text) noexcept {
     return RegSetValueExW(key,name,0,REG_SZ,reinterpret_cast<const BYTE*>(text),(units(text)+1)*sizeof(wchar_t));
 }
 LSTATUS clear_value(HKEY key,const wchar_t* name) noexcept {
-    const LSTATUS r=RegDeleteValueW(key,name);return r==ERROR_FILE_NOT_FOUND?ERROR_SUCCESS:r;
+    const LSTATUS r=RegDeleteKeyValueW(key,nullptr,name);return r==ERROR_FILE_NOT_FOUND?ERROR_SUCCESS:r;
 }
 bool string_equals(HKEY key,const wchar_t* name,const wchar_t* expected) noexcept {
-    // Read only when the query wrote exactly `want` bytes.
-    wchar_t value[kPathUnits+32];DWORD bytes=sizeof(value)-sizeof(wchar_t),type=0;
-    const LSTATUS r=RegQueryValueExW(key,name,nullptr,&type,reinterpret_cast<BYTE*>(value),&bytes);
+    // Read only when the query wrote exactly `want` bytes of a REG_SZ.
+    wchar_t value[kPathUnits+32];DWORD bytes=sizeof(value)-sizeof(wchar_t);
+    const LSTATUS r=RegGetValueW(key,nullptr,name,RRF_RT_REG_SZ|RRF_NOEXPAND,nullptr,value,&bytes);
     const DWORD want=(units(expected)+1)*sizeof(wchar_t);
-    return r==ERROR_SUCCESS&&type==REG_SZ&&bytes==want&&bytes_equal(value,expected,want);
+    return r==ERROR_SUCCESS&&bytes==want&&bytes_equal(value,expected,want);
 }
-bool value_absent(HKEY key,const wchar_t* name) noexcept {return RegQueryValueExW(key,name,nullptr,nullptr,nullptr,nullptr)==ERROR_FILE_NOT_FOUND;}
+bool value_absent(HKEY key,const wchar_t* name) noexcept {return RegGetValueW(key,nullptr,name,RRF_RT_ANY,nullptr,nullptr,nullptr)==ERROR_FILE_NOT_FOUND;}
 enum class KeyState : u8 { absent, owned, foreign, error };
 KeyState open_key(const wchar_t* path,const wchar_t* nonce,HKEY* out,LSTATUS* status) noexcept {
     *out=nullptr;const LSTATUS r=RegOpenKeyExW(HKEY_CURRENT_USER,path,0,KEY_QUERY_VALUE,out);*status=r;

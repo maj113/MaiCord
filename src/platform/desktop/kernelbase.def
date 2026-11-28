@@ -10,8 +10,6 @@ EXPORTS
     RegDeleteKeyExW
     RegDeleteKeyValueW
     RegDeleteTreeW
-    RegDeleteValueW
     RegGetValueW
     RegOpenKeyExW
-    RegQueryValueExW
     RegSetValueExW
