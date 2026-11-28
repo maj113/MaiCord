@@ -16,9 +16,4 @@ bool byte_ranges_overlap_or_wrap(const void* first, usize first_bytes, const voi
            (first_bytes && second_bytes && a < b + second_bytes && b < a + first_bytes);
 }
 
-bool byte_ranges_conflict(const void* first, usize first_bytes, const void* second, usize second_bytes) noexcept {
-    return first_bytes && second_bytes &&
-           (!first || !second || byte_ranges_overlap_or_wrap(first, first_bytes, second, second_bytes));
-}
-
 } // namespace maicord

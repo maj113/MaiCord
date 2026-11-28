@@ -1,6 +1,5 @@
 #include "maicord/platform/net/tls_stream.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/byte_range.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/core/win32_error.hpp"
@@ -15,10 +14,8 @@ enum class SendPurpose : u8 {
     application,
 };
 
+// Every caller gives a host array or constant of its own.
 bool valid_server_name(const wchar_t* value) noexcept {
-    if (!value) {
-        return false;
-    }
     u32 length = 0;
     bool ipv6 = false;
     while (length <= 253 && value[length]) {
@@ -30,14 +27,13 @@ bool valid_server_name(const wchar_t* value) noexcept {
     if (ipv6) {
         return network_address_is_ipv6_literal(value);
     }
-    u32 bytes = 0;
     u32 label_bytes = 0;
-    while (value[bytes] != 0) {
-        const wchar_t current = value[bytes];
+    for (u32 at = 0; at < length; ++at) {
+        const wchar_t current = value[at];
         const bool alpha = (current >= L'a' && current <= L'z') || (current >= L'A' && current <= L'Z');
         const bool digit = current >= L'0' && current <= L'9';
         if (current == L'.') {
-            if (label_bytes == 0 || value[bytes - 1] == L'-') {
+            if (label_bytes == 0 || value[at - 1] == L'-') {
                 return false;
             }
             label_bytes = 0;
@@ -48,19 +44,8 @@ bool valid_server_name(const wchar_t* value) noexcept {
         } else {
             return false;
         }
-        if (++bytes > 253) {
-            return false;
-        }
     }
-    return bytes != 0 && label_bytes != 0 && value[bytes - 1] != L'-';
-}
-
-inline bool valid_slice(Slice<u8> value) noexcept {
-    return value.data && value.count != 0;
-}
-
-inline bool ranges_overlap(Slice<u8> left, Slice<u8> right) noexcept {
-    return byte_ranges_conflict(left.data, left.count, right.data, right.count);
+    return label_bytes != 0 && value[length - 1] != L'-';
 }
 
 void wipe(Slice<u8> bytes) noexcept {
@@ -121,7 +106,7 @@ bool release_resolver(TlsStream* stream) noexcept {
     if (!stream->resolver_started) {
         return true;
     }
-    if (stream->resolver.pending || !network_resolver_release(&stream->resolver)) {
+    if (!network_resolver_release(&stream->resolver)) {
         return false;
     }
     stream->resolver_started = false;
@@ -146,9 +131,9 @@ bool start_receive(TlsStream* stream) noexcept {
     return true;
 }
 
+// Callers give the nonempty bytes they produced, after the last send's completion cleared send_data.
 bool start_send(TlsStream* stream, ConstSlice<u8> bytes, SendPurpose purpose) noexcept {
-    if (!bytes.data || bytes.count == 0 || stream->send_data ||
-        !network_connection_send(&stream->connection, bytes).ok()) {
+    if (!network_connection_send(&stream->connection, bytes).ok()) {
         return false;
     }
     stream->send_data = bytes.data;
@@ -410,12 +395,7 @@ bool tls_stream_initialize_endpoint(TlsStream* stream, const wchar_t* server_nam
                                     TlsStreamBuffers buffers) noexcept {
     if ((stream->state != TlsStreamState::empty && stream->state != TlsStreamState::closed) ||
         stream->outstanding_operations || stream->resolver.pending || stream->tls_initialized ||
-        stream->resolver_started || !port || !valid_server_name(server_name) ||
-        !valid_slice(buffers.encrypted_input) || !valid_slice(buffers.handshake_output) ||
-        !valid_slice(buffers.record_output) ||
-        ranges_overlap(buffers.encrypted_input, buffers.handshake_output) ||
-        ranges_overlap(buffers.encrypted_input, buffers.record_output) ||
-        ranges_overlap(buffers.handshake_output, buffers.record_output)) {
+        stream->resolver_started || !port || !valid_server_name(server_name)) {
         return false;
     }
     if (!tls_stream_restore_buffers(stream)) {

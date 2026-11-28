@@ -147,9 +147,6 @@ bool parse_ipv6(const char* text, u32 length, u8 (&bytes)[16]) noexcept {
 
 bool network_address_parse(const char* text, u16 port, NetworkAddress* address) noexcept {
     clear_bytes(address, sizeof(*address));
-    if (!text) {
-        return false;
-    }
     u32 length = 0;
     while (length < kLiteralCapacity && text[length]) {
         ++length;
@@ -173,9 +170,6 @@ bool network_address_parse(const char* text, u16 port, NetworkAddress* address) 
 }
 
 bool network_address_is_ipv6_literal(const wchar_t* text) noexcept {
-    if (!text) {
-        return false;
-    }
     char narrow[kLiteralCapacity];
     u32 length = 0;
     for (; text[length]; ++length) {

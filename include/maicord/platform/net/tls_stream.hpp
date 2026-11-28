@@ -118,7 +118,7 @@ struct TlsStream {
 // Zero-initialize before first use. All API calls belong to one worker; socket
 // I/O can overlap but mutations and callbacks are serialized on that worker.
 // server_name and every buffer remain caller-owned and stable until the
-// stream reaches closed. Buffers may not overlap. endpoint takes a hostname or
+// stream reaches closed. Buffers are nonempty and may not overlap. endpoint takes a hostname or
 // unbracketed IP literal, not a URL or host:port authority.
 bool tls_stream_initialize_endpoint(TlsStream* stream, const wchar_t* server_name, u16 port,
                                     TlsStreamBuffers buffers) noexcept;

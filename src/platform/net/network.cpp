@@ -504,19 +504,14 @@ i32 network_last_error() noexcept {
     return WSAGetLastError();
 }
 
+// The callers (the voice setup and the IP discovery) give nul-terminated arrays of their own. A failed parse leaves
+// family 0, the address "none".
 bool network_address_parse(const char* text, u16 port, NetworkAddress* address) noexcept {
     clear_bytes(address, sizeof(*address));
-    IN_ADDR v4{};
-    IN6_ADDR v6{};
-    if (!text) {
-        return false;
-    }
-    if (InetPtonA(AF_INET, text, &v4) == 1) {
+    if (InetPtonA(AF_INET, text, address->ip) == 1) {
         address->family = 4;
-        copy_bytes(address->ip, &v4, 4);
-    } else if (InetPtonA(AF_INET6, text, &v6) == 1) {
+    } else if (InetPtonA(AF_INET6, text, address->ip) == 1) {
         address->family = 6;
-        copy_bytes(address->ip, &v6, 16);
     } else {
         return false;
     }
@@ -524,9 +519,10 @@ bool network_address_parse(const char* text, u16 port, NetworkAddress* address) 
     return true;
 }
 
+// The one caller (the TLS stream's host name check) gives a nul-terminated host name.
 bool network_address_is_ipv6_literal(const wchar_t* text) noexcept {
     IN6_ADDR address{};
-    return text && InetPtonW(AF_INET6, text, &address) == 1;
+    return InetPtonW(AF_INET6, text, &address) == 1;
 }
 
 } // namespace maicord

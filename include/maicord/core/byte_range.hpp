@@ -28,7 +28,4 @@ inline bool byte_ranges_all_disjoint(const ConstSlice<ConstSlice<u8>>& ranges) n
 // empty range never does.
 bool byte_ranges_overlap_or_wrap(const void* first, usize first_bytes, const void* second,
                                  usize second_bytes) noexcept;
-// Two nonempty ranges that cannot be used together: either is null or runs
-// past the end of the address space, or they overlap. False when either is empty.
-bool byte_ranges_conflict(const void* first, usize first_bytes, const void* second, usize second_bytes) noexcept;
 } // namespace maicord

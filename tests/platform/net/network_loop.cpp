@@ -77,10 +77,9 @@ void test_addresses() noexcept {
         all_refused = all_refused && !network_address_parse(text, 1, &address) && address.family == 0;
     }
     check(all_refused, "malformed literals are refused");
-    check(network_address_parse(nullptr, 1, &address) == false, "no text");
     check(network_address_is_ipv6_literal(L"2001:db8::1") && network_address_is_ipv6_literal(L"::1") &&
               !network_address_is_ipv6_literal(L"1.2.3.4") && !network_address_is_ipv6_literal(L"example.com") &&
-              !network_address_is_ipv6_literal(L"") && !network_address_is_ipv6_literal(nullptr),
+              !network_address_is_ipv6_literal(L""),
           "IPv6 literal detection");
 }
 
