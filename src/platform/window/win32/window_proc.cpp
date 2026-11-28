@@ -9,6 +9,13 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_user.hpp"
 
+// user32.dll's GetDpiForMonitorInternal, which no SDK header declares (import library: window/win32/user32.def).
+// shcore's GetDpiForMonitor only calls it with its own four arguments and returns S_OK when it returns nonzero, else
+// HRESULT_FROM_WIN32(GetLastError()); it calls win32u's NtUserGetDpiForMonitor for types 0-2. Disassembled in the
+// x64 user32 and shcore of 10.0.17763.1 and .9376 (1809), 10.0.19041.264 and .7802/.7811 (2004-22H2),
+// 10.0.26100.1 and .10068 (24H2) and 10.0.29648.
+extern "C" __declspec(dllimport) BOOL WINAPI GetDpiForMonitorInternal(HMONITOR monitor, int type, UINT* x, UINT* y);
+
 namespace maicord {
 namespace {
 
@@ -56,16 +63,10 @@ void enable_dark_frame(HWND window) noexcept {
         set_attribute(window, kImmersiveDarkModeBefore20H1, &enabled, sizeof(enabled));
 }
 
-// The effective DPI of a monitor, zero when the system cannot tell. user32 has no such call: GetDpiForMonitor is
-// shcore's, which stays loaded after the window is made.
+// The effective DPI of a monitor (MDT_EFFECTIVE_DPI, 0), zero when the system cannot tell.
 u32 monitor_dpi(HMONITOR monitor) noexcept {
-    using GetDpiForMonitor = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
-    constexpr int kEffectiveDpi = 0; // MDT_EFFECTIVE_DPI
-    const HMODULE shcore = LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    const auto get_dpi =
-        shcore ? reinterpret_cast<GetDpiForMonitor>(GetProcAddress(shcore, "GetDpiForMonitor")) : nullptr;
     UINT x = 0, y = 0;
-    return get_dpi && SUCCEEDED(get_dpi(monitor, kEffectiveDpi, &x, &y)) ? x : 0;
+    return GetDpiForMonitorInternal(monitor, 0, &x, &y) ? x : 0;
 }
 
 // The outer rectangle a saved placement restores to on the monitors that exist now. The monitor is the one the saved

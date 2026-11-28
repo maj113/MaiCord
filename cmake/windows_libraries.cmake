@@ -58,6 +58,7 @@ maicord_library(maicord_cdn_media src/app/media/cdn_media_pipeline.cpp
 # than runtimeobject.lib's api-ms-win-core-winrt API sets. sspicli: the TLS
 # stream's Schannel calls, which secur32.dll only forwards to SspiCli.dll.
 # kernelbase: the registry calls, which advapi32.dll only forwards to it.
+# user32: GetDpiForMonitorInternal, which shcore.dll's GetDpiForMonitor only calls.
 function(maicord_import_library target def)
     set(library "${MAICORD_GENERATED_DIRECTORY}/${target}.lib")
     add_custom_command(OUTPUT "${library}"
@@ -74,6 +75,7 @@ endfunction()
 maicord_import_library(maicord_combase desktop/combase.def)
 maicord_import_library(maicord_sspicli net/sspicli.def)
 maicord_import_library(maicord_kernelbase desktop/kernelbase.def)
+maicord_import_library(maicord_user32 window/win32/user32.def)
 
 # window_post (include/maicord/platform/window/window.hpp) for Windows: the audio workers wake the UI thread through it.
 maicord_library(maicord_window_post src/platform/window/win32/post.cpp
@@ -86,7 +88,7 @@ maicord_library(maicord_window_win32 src/platform/window/win32/keys.cpp src/plat
     src/platform/window/win32/icon.cpp src/platform/window/win32/create_icon.cpp src/platform/window/win32/settings.cpp
     src/platform/window/win32/drop.cpp src/platform/window/win32/main_window.cpp src/platform/window/win32/pump.cpp
     src/platform/window/win32/caption_frame.cpp
-    LIBS maicord_core maicord_window_post user32 maicord_kernelbase shell32)
+    LIBS maicord_core maicord_window_post user32 maicord_user32 maicord_kernelbase shell32)
 
 # What the test hooks (include/maicord/core/test_hook.hpp) of a client built with tools/build.ps1 -TestHooks add; a
 # shipping build compiles none of it.
