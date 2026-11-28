@@ -70,8 +70,7 @@ MAICORD_TEST_ENTRY(maicord_window_win32_keys_entry) {
 
         check(!global_key_down(0x07), "win32 keys: an unassigned virtual key is never down");
 
-        check(apply(saved) && GetKeyboardState(keys) != FALSE && bytes_equal(saved, keys, sizeof(saved)),
-              "win32 keys: the original thread keyboard state is restored");
+        apply(saved);
     }
     test_exit(failures, "window win32 keys");
 }

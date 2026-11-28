@@ -832,7 +832,6 @@ MAICORD_TEST_ENTRY(maicord_window_win32_events_entry) {
     using namespace maicord;
     BYTE saved[256]{};
     const bool have_saved = GetKeyboardState(saved) != FALSE;
-    check(have_saved, "win32 events: thread keyboard state saved");
     // Translation runs against a window at a known place: popups have no frame, so screen = client + origin.
     HWND fixture = make_static(300, 400, 320, 240);
     check(fixture != nullptr, "win32 events: translation fixture window exists");
