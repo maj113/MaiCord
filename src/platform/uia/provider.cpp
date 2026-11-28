@@ -7,7 +7,6 @@ namespace maicord {
 namespace provider_detail {
 
 UiaRuntime g_runtime;
-bool g_runtime_loaded;
 bool g_runtime_failed;
 
 template <typename T> bool resolve(HMODULE module, const char* name, T* target) noexcept {
@@ -16,7 +15,7 @@ template <typename T> bool resolve(HMODULE module, const char* name, T* target) 
 }
 
 const UiaRuntime* load_runtime() noexcept {
-    if (g_runtime_loaded)
+    if (g_runtime.automation)
         return &g_runtime;
     if (g_runtime_failed)
         return nullptr;
@@ -49,7 +48,6 @@ const UiaRuntime* load_runtime() noexcept {
         return nullptr;
     }
     g_runtime = runtime;
-    g_runtime_loaded = true;
     return &g_runtime;
 }
 
@@ -741,15 +739,9 @@ bool uia_host_initialize(UiaProviderHost* host, HWND window, const UiaHostCallba
 }
 
 bool uia_host_load(UiaProviderHost* host) noexcept {
-    if (!host->connected)
-        return false;
-    if (host->runtime)
-        return true;
-    if (host->load_failed)
-        return false;
-    host->runtime = load_runtime();
-    host->load_failed = host->runtime == nullptr;
-    return host->runtime != nullptr;
+    if (host->connected && !host->runtime)
+        host->runtime = load_runtime();
+    return host->connected && host->runtime;
 }
 
 bool uia_host_window_message(UiaProviderHost* host, UINT message, WPARAM wparam, LPARAM lparam,

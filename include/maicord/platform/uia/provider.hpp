@@ -69,7 +69,6 @@ struct UiaProviderHost {
     // Client pixels above the snapshot's DIP origin (a custom window caption).
     i32 content_offset_y;
     bool connected;
-    bool load_failed;
 };
 
 bool uia_host_initialize(UiaProviderHost* host, HWND window, const UiaHostCallbacks& callbacks) noexcept;
