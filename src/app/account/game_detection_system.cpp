@@ -15,6 +15,7 @@
 #include "maicord/os/thread.hpp"
 #if defined(_WIN32)
 #include "maicord/core/win32_user.hpp"
+#include "maicord/os/text.hpp"
 #include "maicord/sys/process_info.hpp"
 #else
 #include "maicord/sys/linux/calls.hpp"
@@ -122,9 +123,7 @@ u32 image_path(HANDLE process, char* output, u32 capacity) noexcept {
     DWORD length = 1024;
     if (!process || !QueryFullProcessImageNameW(process, 0, image, &length) || !length)
         return 0;
-    const int converted = WideCharToMultiByte(CP_UTF8, 0, image, static_cast<int>(length), output,
-                                              static_cast<int>(capacity), nullptr, nullptr);
-    return converted > 0 ? static_cast<u32>(converted) : 0;
+    return utf16_to_utf8(image, length, output, capacity, false);
 }
 Utf8View command_line(HANDLE process) noexcept {
     if (!process)
@@ -148,10 +147,9 @@ Utf8View command_line(HANDLE process) noexcept {
 // The file name of a list entry, normalized, or 0. Tool Help cut a name at MAX_PATH - 1 characters: so does this.
 u32 file_name(const wchar_t* name, u32 units, char* output) noexcept {
     char utf8[kRegisteredGameExecutableBytes * 3];
-    const int converted = WideCharToMultiByte(CP_UTF8, 0, name, static_cast<int>(minimum(units, 259u)), utf8,
-                                              sizeof(utf8), nullptr, nullptr);
+    const u32 converted = utf16_to_utf8(name, minimum(units, 259u), utf8, sizeof(utf8), false);
     u8 bytes = 0;
-    return converted > 0 && game_detection_normalize({utf8, static_cast<u32>(converted)}, output, &bytes) ? bytes : 0;
+    return converted && game_detection_normalize({utf8, converted}, output, &bytes) ? bytes : 0;
 }
 } // namespace
 
