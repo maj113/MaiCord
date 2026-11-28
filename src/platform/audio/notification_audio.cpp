@@ -161,12 +161,9 @@ inline NotificationAudioResult launch(NotificationAudio& owner) noexcept {
     if(!r)return fail(NotificationAudioError::memory,thread_last_error());
     // VirtualAlloc memory is zeroed; every queue and voice slot is written in full on insertion.
     r->config=owner.config;r->status.desired_epoch=owner.epoch;r->status.enabled=owner.enabled;
-    r->command=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    if(!r->command){const u32 error=thread_last_error();free_runtime(r);return fail(NotificationAudioError::event,error);}
-    r->stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-    if(!r->stop){const u32 error=thread_last_error();free_runtime(r);return fail(NotificationAudioError::event,error);}
+    r->command=CreateEventW(nullptr,FALSE,FALSE,nullptr);r->stop=CreateEventW(nullptr,TRUE,FALSE,nullptr);
     r->render=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    if(!r->render){const u32 error=thread_last_error();free_runtime(r);return fail(NotificationAudioError::event,error);}
+    if(!r->command||!r->stop||!r->render){const u32 error=thread_last_error();free_runtime(r);return fail(NotificationAudioError::event,error);}
     r->thread=CreateThread(nullptr,128*1024,worker_main,r,STACK_SIZE_PARAM_IS_A_RESERVATION,nullptr);
     if(!r->thread){const u32 error=thread_last_error();free_runtime(r);return fail(NotificationAudioError::thread,error);}
     owner.runtime=r;return {};
