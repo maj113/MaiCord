@@ -45,7 +45,7 @@ struct __declspec(uuid("2cd2d921-c447-44a7-a13c-4adabfc247e3")) __declspec(novta
     MAICORD_COM_UNUSED(GetStringLength);
     MAICORD_COM_UNUSED(GetString);
     MAICORD_COM_UNUSED(GetAllocatedString);
-    virtual HRESULT __stdcall GetBlobSize(const GUID& guidKey, UINT32* pcbBlobSize) = 0;
+    MAICORD_COM_UNUSED(GetBlobSize);
     virtual HRESULT __stdcall GetBlob(const GUID& guidKey, UINT8* pBuf, UINT32 cbBufSize, UINT32* pcbBlobSize) = 0;
     MAICORD_COM_UNUSED(GetAllocatedBlob);
     MAICORD_COM_UNUSED(GetUnknown);

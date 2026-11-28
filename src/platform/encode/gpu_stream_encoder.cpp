@@ -545,12 +545,12 @@ inline void end(GpuStreamEncoder* e, HRESULT status) noexcept {
                           lost ? GpuStreamEncoderEnd::device_lost : GpuStreamEncoderEnd::failed);
 }
 
-// Under the lock: the codec configuration keyframes may need, from the transform's current output type.
+// Under the lock: the codec configuration keyframes may need, from the transform's current output type. GetBlob fails
+// for a header over kParameterBytes; parameter_bytes then stays 0.
 void fetch_parameters(GpuStreamEncoder* e) noexcept {
     IMFMediaType* type = nullptr;
     UINT32 bytes = 0;
     if (SUCCEEDED(e->mft.transform->GetOutputCurrentType(e->mft.output_id, &type)) &&
-        SUCCEEDED(type->GetBlobSize(MF_MT_MPEG_SEQUENCE_HEADER, &bytes)) && bytes <= kParameterBytes &&
         SUCCEEDED(type->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, e->parameters, kParameterBytes, &bytes)))
         e->parameter_bytes = bytes;
     com_release(type);
