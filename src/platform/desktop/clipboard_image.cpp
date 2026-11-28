@@ -309,7 +309,6 @@ DWORD clipboard_paste_png(ClipboardPasteKind kind, ConstSlice<u8> payload, u64 l
         *output = {copy, bytes};
         return ERROR_SUCCESS;
     }
-    if (kind != ClipboardPasteKind::dib && kind != ClipboardPasteKind::dibv5) return ERROR_INVALID_PARAMETER;
     Dib dib{};
     if (!dib_layout(payload, &dib)) return ERROR_INVALID_DATA;
     return encode_dib_png(dib, limit, output);
