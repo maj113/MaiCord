@@ -36,6 +36,14 @@ HRESULT edit_result_hresult(TextInputResult result) noexcept {
     }
 }
 
+HRESULT no_string(BSTR* value) noexcept {
+    if (!value) {
+        return E_INVALIDARG;
+    }
+    *value = nullptr;
+    return S_OK;
+}
+
 inline InputScope native_scope(SecureTextInputScope scope) noexcept {
     switch (scope) {
     case SecureTextInputScope::login_name:
@@ -694,29 +702,10 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         return S_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE GetRegularExpression(BSTR* expression) override {
-        if (!expression) {
-            return E_INVALIDARG;
-        }
-        *expression = nullptr;
-        return S_OK;
-    }
-
-    HRESULT STDMETHODCALLTYPE GetSRGS(BSTR* srgs) override {
-        if (!srgs) {
-            return E_INVALIDARG;
-        }
-        *srgs = nullptr;
-        return S_OK;
-    }
-
-    HRESULT STDMETHODCALLTYPE GetXML(BSTR* xml) override {
-        if (!xml) {
-            return E_INVALIDARG;
-        }
-        *xml = nullptr;
-        return S_OK;
-    }
+    // No regular expression, SRGS grammar or XML describes the field.
+    HRESULT STDMETHODCALLTYPE GetRegularExpression(BSTR* expression) override { return no_string(expression); }
+    HRESULT STDMETHODCALLTYPE GetSRGS(BSTR* srgs) override { return no_string(srgs); }
+    HRESULT STDMETHODCALLTYPE GetXML(BSTR* xml) override { return no_string(xml); }
 
     HRESULT STDMETHODCALLTYPE OnStartComposition(ITfCompositionView* view, BOOL* accepted) override {
         CallbackScope callback(this);
@@ -790,30 +779,27 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         // Unadvise/Pop can invoke callbacks while the old context still exists.
         if (!context || edited_context != context || text_edit_sink_cookie == TF_INVALID_COOKIE ||
             deferred_operations || cleanup_active || !edit || !composition.active || !composition_view) return S_OK;
+        // The callback scope defers every context teardown, so the context, its sink cookie and the display attribute
+        // managers outlive the reads below; the composition view and the bound target do not.
         CallbackScope callback(this);
-        auto* read_context = context;
         auto* read_view = composition_view;
         const auto target = edit;
-        const DWORD advised_cookie = text_edit_sink_cookie;
         const u32 revision = composition.revision;
-        read_context->AddRef();
         read_view->AddRef();
         ITfRange* range = nullptr;
         SecureTextComposition next{};
         const bool collected = SUCCEEDED(read_view->GetRange(&range)) && range &&
-            build_composition(range, read_context, target, read_cookie, &next);
+            build_composition(range, target, read_cookie, &next);
         // Every external COM read may reenter field teardown/rebinding. Publish
-        // only into the exact still-active document/composition we captured.
-        if (collected && context == read_context && composition_view == read_view && edit == target &&
-            !deferred_operations && text_edit_sink_cookie == advised_cookie && composition.revision == revision &&
-            composition.active && !same_composition(next)) {
+        // only into the exact still-active composition we captured.
+        if (collected && composition_view == read_view && edit == target && !deferred_operations &&
+            composition.revision == revision && composition.active && !same_composition(next)) {
             next.revision = next_revision(revision);
             copy_value(&composition, next);
             notify_composition_change();
         }
         com_release(range);
         read_view->Release();
-        read_context->Release();
         return S_OK;
     }
 
@@ -1065,29 +1051,22 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
 
     bool apply_display_attribute(ITfReadOnlyProperty* property, ITfRange* range,
                                  TextCompositionSpan* span, TfEditCookie read_cookie,
-                                 ITfContext* read_context, const TextInputTarget& target) noexcept {
+                                 const TextInputTarget& target) noexcept {
         VARIANT value{};
         if (property->GetValue(read_cookie, range, &value) != S_OK || value.vt != VT_I4) {
             return value.vt == VT_EMPTY;
         }
-        if (context != read_context || edit != target || deferred_operations || text_edit_sink_cookie == TF_INVALID_COOKIE ||
-            !ensure_display_attribute_managers()) return false;
-        auto* category = category_manager;
-        auto* display = display_attribute_manager;
-        category->AddRef();
-        display->AddRef();
+        if (edit != target || deferred_operations || !ensure_display_attribute_managers()) return false;
         GUID identifier{};
         ITfDisplayAttributeInfo* information = nullptr;
         TF_DISPLAYATTRIBUTE native{};
-        const HRESULT resolved = category->GetGUID(static_cast<TfGuidAtom>(value.lVal), &identifier);
+        const HRESULT resolved = category_manager->GetGUID(static_cast<TfGuidAtom>(value.lVal), &identifier);
         const HRESULT fetched = SUCCEEDED(resolved)
-                                    ? display->GetDisplayAttributeInfo(identifier, &information, nullptr)
+                                    ? display_attribute_manager->GetDisplayAttributeInfo(identifier, &information, nullptr)
                                     : E_FAIL;
         const HRESULT described =
             SUCCEEDED(fetched) && information ? information->GetAttributeInfo(&native) : E_FAIL;
         com_release(information);
-        display->Release();
-        category->Release();
         if (FAILED(described)) {
             return false;
         }
@@ -1106,15 +1085,14 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         return true;
     }
 
-    bool collect_display_spans(ITfRange* composition_range,
-                               SecureTextComposition* next, TfEditCookie read_cookie,
-                               ITfContext* read_context, const TextInputTarget& target) noexcept {
-        if (!read_context) {
+    bool collect_display_spans(ITfRange* composition_range, SecureTextComposition* next, TfEditCookie read_cookie,
+                               const TextInputTarget& target) noexcept {
+        if (!context) {
             return false;
         }
         ITfProperty* property = nullptr;
         IEnumTfRanges* ranges = nullptr;
-        if (FAILED(read_context->GetProperty(kDisplayAttributeProperty, &property)) || !property ||
+        if (FAILED(context->GetProperty(kDisplayAttributeProperty, &property)) || !property ||
             FAILED(property->EnumRanges(read_cookie, &ranges, composition_range)) || !ranges) {
             com_release(ranges);
             com_release(property);
@@ -1142,7 +1120,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
                         complete = false;
                     } else {
                         TextCompositionSpan span = default_composition_span(start, end);
-                        if (!apply_display_attribute(property, range, &span, read_cookie, read_context, target)) {
+                        if (!apply_display_attribute(property, range, &span, read_cookie, target)) {
                             complete = false;
                         }
                         next->spans[next->span_count++] = span;
@@ -1167,15 +1145,15 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
                bytes_equal(composition.spans, next.spans, next.span_count * sizeof(TextCompositionSpan));
     }
 
-    bool build_composition(ITfRange* range, ITfContext* read_context, const TextInputTarget& target,
-                           TfEditCookie read_cookie, SecureTextComposition* next) noexcept {
+    bool build_composition(ITfRange* range, const TextInputTarget& target, TfEditCookie read_cookie,
+                           SecureTextComposition* next) noexcept {
         u32 start = 0;
         u32 end = 0;
         if (!range_extent(range, &start, &end, target)) return false;
         next->start = start;
         next->end = end;
         next->active = true;
-        next->complete = collect_display_spans(range, next, read_cookie, read_context, target);
+        next->complete = collect_display_spans(range, next, read_cookie, target);
         if (next->span_count == 0 && end > start) {
             next->spans[next->span_count++] = default_composition_span(start, end);
         }
@@ -1186,17 +1164,14 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         *changed = false;
         const auto target = edit;
         const u32 revision = composition.revision;
-        auto* read_context = context;
-        if (read_context) read_context->AddRef();
         SecureTextComposition next{};
-        const bool collected = build_composition(range, read_context, target, read_cookie, &next);
-        const bool current = context == read_context && edit == target && !deferred_operations && composition.revision == revision;
+        const bool collected = build_composition(range, target, read_cookie, &next);
+        const bool current = edit == target && !deferred_operations && composition.revision == revision;
         if (collected && current && !same_composition(next)) {
             next.revision = next_revision(revision);
             copy_value(&composition, next);
             *changed = true;
         }
-        com_release(read_context);
         return collected && current;
     }
 
