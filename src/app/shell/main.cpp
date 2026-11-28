@@ -66,11 +66,8 @@
 #include "../media/video.hpp"
 #include "tooltip.hpp"
 #include "notice.hpp"
-#include "../chat/unread_banner.hpp"
 #include "toast.hpp"
 #include "../account/dm_profile.hpp"
-#include "../guild/folders.hpp"
-#include "../guild/invite.hpp"
 #include "../notifications/taskbar_attention.hpp"
 #include "../chat/composer/spellcheck.hpp"
 #include "../notifications/desktop.hpp"
@@ -216,7 +213,7 @@ failed:
     return false;
 }
 
-// Once per process, before the notification and tooltip owners exist. Returns the exit code of a refused start,
+// Once per process, before the notification owner's lifetime starts. Returns the exit code of a refused start,
 // else 0. Like the two functions after it, compiled for size with the setup it inlines: the loop between them is
 // the only part of the run that repeats.
 __attribute__((minsize)) int start_process() noexcept {
@@ -258,7 +255,8 @@ __attribute__((minsize)) int start_process() noexcept {
 }
 
 // Once per process: the account prestart, the window, the renderer and the UI, up to the loop. Returns the exit code
-// of a failed start, having released what it created, else 0.
+// of a failed start, having stopped the workers it started and closed the log, else 0: the process ends then, and its
+// memory and window go with it.
 __attribute__((minsize)) int start_interface() noexcept {
     log_write(LogLevel::info, "startup", "process_entry");
     // Connect first: the saved account's DNS/TCP/TLS/Gateway handshake runs on
@@ -282,7 +280,6 @@ __attribute__((minsize)) int start_interface() noexcept {
         window_fatal_message(utf8_literal("MaiCord"), utf8_literal("MaiCord could not create its main window."));
         application_account_prestart_cancel();
         log_close();
-        message_view_runtime_release(&g_app.message_view);
         return 2;
     }
 #if !defined(MAICORD_ISOLATED_MAIN) && !defined(MAICORD_STARTUP_PROBE)
@@ -315,9 +312,7 @@ __attribute__((minsize)) int start_interface() noexcept {
                                              "MaiCord requires OpenGL ES 3.1 on EGL 1.5 with image copy and dual-source "
                                              "blending. Updating Mesa or the graphics driver may fix this."));
         application_release_login_ui();
-        window_destroy(g_app.window);
         application_account_prestart_cancel();
-        message_view_runtime_release(&g_app.message_view);
         log_close();
         return 3;
     }
@@ -330,14 +325,9 @@ __attribute__((minsize)) int start_interface() noexcept {
     MAICORD_PERF_MARK("renderer_ready");
     if (!initialize_ui_runtime()) {
         application_release_login_ui();
-        application_release_widget_storage(g_app);
         message_composer_release(&g_app.message_composer);
-        animation_visual_runtime_release(&g_app.animations);
-        g_app.renderer_ready = false;
         renderer_shutdown(&g_app.renderer);
-        window_destroy(g_app.window);
         application_account_prestart_cancel();
-        message_view_runtime_release(&g_app.message_view);
         log_close();
         return 4;
     }
@@ -391,7 +381,8 @@ __declspec(noinline) __attribute__((minsize)) void start_remote_auth() noexcept 
 }
 #endif
 
-// Once, after the loop: stops the account and releases every owner in dependency order.
+// Once, after the loop: stops the account, the workers and the shell integration, and saves what the session keeps.
+// The memory of the owners goes with the process.
 __attribute__((minsize)) void stop_application(int exit_code) noexcept {
     g_app.frame_loop_active = false;
     drain_deferred_text_services();
@@ -401,16 +392,10 @@ __attribute__((minsize)) void stop_application(int exit_code) noexcept {
     application_updates_release(exit_code == 0);
     application_catalog_release();
     application_notifications_prepare_shutdown(&g_app);
-    application_tooltip_release();
-    application_unread_banner_release();
-    application_toast_release();
-    application_guild_invite_release();
     application_taskbar_attention_release();
     application_composer_spellcheck_release();
     application_desktop_release();
-    // The account's final startup shell records the folder layout.
     application_stop_account();
-    application_guild_folders_release();
     application_account_logout_release();
     application_notifications_release(&g_app);
     application_voice_message_release();
@@ -428,9 +413,6 @@ __attribute__((minsize)) void stop_application(int exit_code) noexcept {
         log_write(LogLevel::warning, "theme", "theme_worker_shutdown_pending");
     message_composer_release(&g_app.message_composer);
     renderer_shutdown(&g_app.renderer);
-    application_theme_release();
-    animation_visual_runtime_release(&g_app.animations);
-    message_view_runtime_release(&g_app.message_view);
     clipboard_attachment_shutdown();
     // After Restart to update: start the (now updated) executable once this
     // instance has released its window and profile.
@@ -453,11 +435,6 @@ int application_run() noexcept {
             application_notifications_release(&g_app);
         }
     } notification_lifetime;
-    struct TooltipLifetime {
-        ~TooltipLifetime() {
-            application_tooltip_release();
-        }
-    } tooltip_lifetime;
     if (const int failed = start_interface())
         return failed;
     int exit_code = 0;
