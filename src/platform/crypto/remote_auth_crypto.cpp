@@ -65,17 +65,11 @@ void remote_auth_crypto_release(RemoteAuthCrypto* crypto) noexcept {
 // The callers give a local array (or, in a test, an empty size query).
 RemoteAuthCryptoResult remote_auth_crypto_export_spki(const RemoteAuthCrypto& crypto,
                                                       Slice<u8> output) noexcept {
-    ULONG blob_bytes = 0;
-    NTSTATUS status = BCryptExportKey(static_cast<BCRYPT_KEY_HANDLE>(crypto.rsa_key), nullptr,
-                                      BCRYPT_RSAPUBLIC_BLOB, nullptr, 0, &blob_bytes, 0);
+    // An RSA-2048 public blob is the header, an exponent of at most 8 bytes and the 256-byte modulus.
     u8 blob[sizeof(BCRYPT_RSAKEY_BLOB) + 8 + 256]{};
-    if (status < 0 || blob_bytes > sizeof(blob)) {
-        return result(status < 0 ? RemoteAuthCryptoError::platform_failure
-                                 : RemoteAuthCryptoError::invalid_key_blob,
-                      0, status);
-    }
-    status = BCryptExportKey(static_cast<BCRYPT_KEY_HANDLE>(crypto.rsa_key), nullptr, BCRYPT_RSAPUBLIC_BLOB,
-                             blob, blob_bytes, &blob_bytes, 0);
+    ULONG blob_bytes = 0;
+    const NTSTATUS status = BCryptExportKey(static_cast<BCRYPT_KEY_HANDLE>(crypto.rsa_key), nullptr,
+                                            BCRYPT_RSAPUBLIC_BLOB, blob, sizeof(blob), &blob_bytes, 0);
     if (status < 0) {
         SecureZeroMemory(blob, sizeof(blob));
         return result(RemoteAuthCryptoError::platform_failure, 0, status);
@@ -156,27 +150,20 @@ RemoteAuthCryptoResult remote_auth_crypto_fingerprint(const RemoteAuthCrypto& cr
     return hashed;
 }
 
-// The handshake gives its own arrays. The ciphertext size comes from a Remote Auth packet.
+// The handshake gives its own arrays of at least 190 bytes, the largest OAEP SHA-256 plaintext of RSA-2048, so one
+// call decrypts: a size query would do the private-key operation too. The ciphertext size comes from a Remote Auth
+// packet.
 RemoteAuthCryptoResult remote_auth_crypto_decrypt(const RemoteAuthCrypto& crypto, ConstSlice<u8> ciphertext,
                                                   Slice<u8> plaintext) noexcept {
     if (ciphertext.count != 256) {
         return result(RemoteAuthCryptoError::invalid_input);
     }
     BCRYPT_OAEP_PADDING_INFO padding{BCRYPT_SHA256_ALGORITHM, nullptr, 0};
-    ULONG required = 0;
-    NTSTATUS status =
-        BCryptDecrypt(static_cast<BCRYPT_KEY_HANDLE>(crypto.rsa_key), const_cast<PUCHAR>(ciphertext.data),
-                      ciphertext.count, &padding, nullptr, 0, nullptr, 0, &required, BCRYPT_PAD_OAEP);
-    if (status < 0) {
-        return result(RemoteAuthCryptoError::platform_failure, 0, status);
-    }
-    if (required > plaintext.count) {
-        return result(RemoteAuthCryptoError::output_too_small, required);
-    }
     ULONG written = 0;
-    status = BCryptDecrypt(static_cast<BCRYPT_KEY_HANDLE>(crypto.rsa_key),
-                           const_cast<PUCHAR>(ciphertext.data), ciphertext.count, &padding, nullptr, 0,
-                           plaintext.data, plaintext.count, &written, BCRYPT_PAD_OAEP);
+    const NTSTATUS status =
+        BCryptDecrypt(static_cast<BCRYPT_KEY_HANDLE>(crypto.rsa_key), const_cast<PUCHAR>(ciphertext.data),
+                      ciphertext.count, &padding, nullptr, 0, plaintext.data, plaintext.count, &written,
+                      BCRYPT_PAD_OAEP);
     if (status < 0) {
         SecureZeroMemory(plaintext.data, plaintext.count);
         return result(RemoteAuthCryptoError::platform_failure, 0, status);
