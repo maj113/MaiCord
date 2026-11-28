@@ -1,7 +1,11 @@
 ; user32.dll exports that MaiCord.exe imports by name and no SDK import library
 ; lists: GetDpiForMonitorInternal, which shcore's GetDpiForMonitor only calls
-; (src/platform/window/win32/window_proc.cpp). cmake/windows_libraries.cmake
+; (src/platform/window/win32/window_proc.cpp), and the window composition
+; attributes that dwmapi's window attribute calls pass on
+; (include/maicord/platform/window/win32.hpp). cmake/windows_libraries.cmake
 ; builds the import library from this file.
 LIBRARY user32.dll
 EXPORTS
     GetDpiForMonitorInternal
+    GetWindowCompositionAttribute
+    SetWindowCompositionAttribute

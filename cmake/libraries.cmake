@@ -87,7 +87,7 @@ maicord_library(maicord_capture
     linux:src/platform/capture/linux/pipewire.cpp linux:src/platform/capture/linux/screen_capture.cpp
     linux:src/platform/capture/linux/stream_audio.cpp
     LIBS maicord_core windows:d3d11 windows:dxgi windows:user32 windows:gdi32 windows:ole32 windows:maicord_combase
-    linux:maicord_dbus)
+    windows:maicord_user32 linux:maicord_dbus)
 
 # The Opus encoder (voice, Go Live audio, voice messages); linked only through the account module.
 maicord_library(maicord_voice_encoder

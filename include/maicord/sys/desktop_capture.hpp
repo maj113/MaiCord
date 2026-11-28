@@ -1,14 +1,13 @@
 #pragma once
 
-// The user32 and dwmapi calls screen and window capture makes (the sources, the cursor, window pictures), declared as
-// the SDK declares them; see maicord/sys/sdk.hpp.
+// The user32 calls screen and window capture makes (the sources, the cursor, window pictures), declared as the SDK
+// declares them; see maicord/sys/sdk.hpp.
 
 #include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_types.hpp"
 
 #if defined(MAICORD_SDK_INCLUDES)
 #include <Windows.h>
-#include <dwmapi.h>
 #endif
 
 // <winuser.h>
@@ -38,10 +37,6 @@ struct _ICONINFO {
 };
 typedef _ICONINFO ICONINFO;
 typedef _ICONINFO* PICONINFO;
-// <dwmapi.h>
-enum DWMWINDOWATTRIBUTE {
-    DWMWA_CLOAKED = 14,
-};
 MAICORD_SYS_TYPES_END
 
 // <winuser.h>
@@ -54,6 +49,3 @@ extern "C" __declspec(dllimport) BOOL WINAPI GetIconInfo(HICON hIcon, PICONINFO 
 extern "C" __declspec(dllimport) BOOL WINAPI DrawIconEx(HDC hdc, int xLeft, int yTop, HICON hIcon, int cxWidth,
     int cyWidth, UINT istepIfAniCur, HBRUSH hbrFlickerFreeDraw, UINT diFlags);
 extern "C" __declspec(dllimport) BOOL WINAPI PrintWindow(HWND hwnd, HDC hdcBlt, UINT nFlags);
-// <dwmapi.h>: dwmapi.dll is resolved at run time (GetProcAddress), so the image never imports it.
-extern "C" __declspec(dllimport) HRESULT WINAPI DwmGetWindowAttribute(HWND hwnd, DWORD dwAttribute, PVOID pvAttribute,
-    DWORD cbAttribute);

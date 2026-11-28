@@ -25,6 +25,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_user.hpp"
 #include "maicord/os/thread.hpp"
+#include "maicord/platform/window/win32.hpp"
 #include "maicord/sys/d3d11.hpp"
 #include "maicord/sys/desktop_capture.hpp"
 #include "maicord/sys/dxgi.hpp"
@@ -114,15 +115,10 @@ void close_object(Object*& object) noexcept {
     }
     release(object);
 }
-template <class F> F system_function(const wchar_t* library, const char* name) noexcept {
-    HMODULE module = LoadLibraryExW(library, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    return module ? reinterpret_cast<F>(GetProcAddress(module, name)) : nullptr;
-}
-
-// The renderer's device as the Windows Runtime's IDirect3DDevice.
+// The renderer's device as the Windows Runtime's IDirect3DDevice. d3d11.dll is a static import, so it is mapped.
 inline Object* runtime_device(GpuDevice* device) noexcept {
-    static const auto create = system_function<CreateDirect3DDeviceFunction>(L"d3d11.dll",
-                                                                             "CreateDirect3D11DeviceFromDXGIDevice");
+    static const auto create = reinterpret_cast<CreateDirect3DDeviceFunction>(GetProcAddress(
+        LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32), "CreateDirect3D11DeviceFromDXGIDevice"));
     IDXGIDevice* dxgi = nullptr;
     Object* wrapped = nullptr;
     if (create && SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi))))
@@ -597,14 +593,11 @@ void free_runtime(Runtime* r) noexcept {
 
 // ---- Sources --------------------------------------------------------------------------------------------------------
 
-using DwmAttribute = decltype(&DwmGetWindowAttribute);
-
 struct SourceList {
     Slice<CaptureSource> output;
     u32 count;
     DWORD own_process;
     HWND shell;
-    DwmAttribute dwm;
 };
 
 inline void name_from_wide(CaptureSource* source, const wchar_t* text) noexcept {
@@ -652,8 +645,8 @@ BOOL CALLBACK visit_window(HWND window, LPARAM parameter) {
     facts.shell = window == list.shell;
     facts.minimized = IsIconic(window) != 0;
     DWORD cloaked = 0;
-    if (list.dwm)
-        list.dwm(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+    WINCOMPATTRDATA attribute{18, &cloaked, sizeof(cloaked)}; // DWMWA_CLOAKED (maicord/platform/window/win32.hpp)
+    GetWindowCompositionAttribute(window, &attribute);
     facts.cloaked = cloaked != 0;
     facts.title_chars = static_cast<u32>(maximum(GetWindowTextLengthW(window), 0));
     RECT client{};
@@ -684,8 +677,7 @@ CaptureSupport capture_support() noexcept {
 }
 
 u32 capture_sources(Slice<CaptureSource> output) noexcept {
-    SourceList list{output, 0, process_id(), GetShellWindow(),
-                    system_function<DwmAttribute>(L"dwmapi.dll", "DwmGetWindowAttribute")};
+    SourceList list{output, 0, process_id(), GetShellWindow()};
     EnumDisplayMonitors(nullptr, nullptr, visit_monitor, reinterpret_cast<LPARAM>(&list));
     // The primary screen first, then "Screen 1", "Screen 2", ... in that order.
     const u32 screens = list.count;

@@ -46,21 +46,11 @@ void arm_pointer_leave(HWND window) noexcept {
         g.leave_armed = win32_detail::request_pointer_leave(window, TME_LEAVE);
 }
 
-// The system frame follows the dark scheme (DWMWA_USE_IMMERSIVE_DARK_MODE, with its pre-20H1 number as the fallback).
+// The system frame follows the dark scheme: attribute 26, what DWMWA_USE_IMMERSIVE_DARK_MODE sets (win32.hpp).
 void enable_dark_frame(HWND window) noexcept {
-    using SetWindowAttribute = HRESULT(WINAPI*)(HWND, DWORD, const void*, DWORD);
-    const HMODULE dwm = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!dwm)
-        return;
-    const auto set_attribute = reinterpret_cast<SetWindowAttribute>(GetProcAddress(dwm, "DwmSetWindowAttribute"));
-    if (!set_attribute)
-        return;
-    constexpr DWORD kImmersiveDarkModeCurrent = 20;
-    constexpr DWORD kImmersiveDarkModeBefore20H1 = 19;
-    const BOOL enabled = TRUE;
-    // The module stays mapped: window_frame_inset measures the frame through it too.
-    if (FAILED(set_attribute(window, kImmersiveDarkModeCurrent, &enabled, sizeof(enabled))))
-        set_attribute(window, kImmersiveDarkModeBefore20H1, &enabled, sizeof(enabled));
+    BOOL enabled = TRUE;
+    WINCOMPATTRDATA data{26, &enabled, sizeof(enabled)};
+    SetWindowCompositionAttribute(window, &data);
 }
 
 // The effective DPI of a monitor (MDT_EFFECTIVE_DPI, 0), zero when the system cannot tell.

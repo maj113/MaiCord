@@ -334,20 +334,12 @@ u32 window_resize_border(Window, u32 dpi) noexcept {
 // The DWM border of a restored window lies outside the client at the sides but over the client's top row; none while
 // maximized.
 bool window_frame_inset(Window window, u32* pixels) noexcept {
-    using GetWindowAttribute = HRESULT(WINAPI*)(HWND, DWORD, void*, DWORD);
-    static GetWindowAttribute get_attribute;
-    static bool resolved;
-    if (!resolved) {
-        resolved = true;
-        if (const HMODULE dwm = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
-            get_attribute = reinterpret_cast<GetWindowAttribute>(GetProcAddress(dwm, "DwmGetWindowAttribute"));
-    }
-    constexpr DWORD kExtendedFrameBounds = 9;
     const HWND hwnd = win32_hwnd(window);
     RECT visible{}, client{};
     POINT origin{};
-    if (!get_attribute || !IsWindowVisible(hwnd) || IsIconic(hwnd) || !GetClientRect(hwnd, &client) ||
-        !ClientToScreen(hwnd, &origin) || FAILED(get_attribute(hwnd, kExtendedFrameBounds, &visible, sizeof(visible))))
+    WINCOMPATTRDATA bounds{8, &visible, sizeof(visible)}; // DWMWA_EXTENDED_FRAME_BOUNDS (win32.hpp)
+    if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || !GetClientRect(hwnd, &client) || !ClientToScreen(hwnd, &origin) ||
+        !GetWindowCompositionAttribute(hwnd, &bounds))
         return false;
     const LONG side = minimum(origin.x - visible.left, visible.right - origin.x - client.right);
     const LONG frame = side - (origin.y - visible.top);

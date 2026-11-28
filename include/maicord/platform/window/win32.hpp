@@ -6,6 +6,19 @@
 #include "maicord/platform/window/frame.hpp"
 #include "maicord/platform/window/window.hpp"
 
+// user32's window composition attributes, which no SDK header declares (import library:
+// src/platform/window/win32/user32.def). dwmapi's DwmSetWindowAttribute and DwmGetWindowAttribute pass their buffer
+// and size to them unchanged (x64 dwmapi 10.0.17763.1, .9121, 10.0.19041.1, .7811, 10.0.26100.1, .10068, 10.0.29648):
+// DWMWA_EXTENDED_FRAME_BOUNDS (9) is attribute 8, DWMWA_CLOAKED (14) is 18, and DWMWA_USE_IMMERSIVE_DARK_MODE (20, and
+// 19 before 20H1) is 26, except in 17763.1, where dwmapi sets a window property for 19 instead.
+struct WINCOMPATTRDATA {
+    DWORD Attrib;
+    PVOID pvData;
+    SIZE_T cbData;
+};
+extern "C" __declspec(dllimport) BOOL WINAPI SetWindowCompositionAttribute(HWND window, WINCOMPATTRDATA* data);
+extern "C" __declspec(dllimport) BOOL WINAPI GetWindowCompositionAttribute(HWND window, WINCOMPATTRDATA* data);
+
 namespace maicord {
 
 inline Window win32_window(HWND window) noexcept {
