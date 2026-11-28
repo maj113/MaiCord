@@ -8,6 +8,7 @@
 
 #include "maicord/platform/crypto/random.hpp"
 #if defined(_WIN32)
+#include "maicord/os/text.hpp"
 #include "maicord/sys/registry.hpp"
 #else
 #include "maicord/app/account/client_identity_linux.hpp"
@@ -138,9 +139,9 @@ u32 client_discord_locale(Utf8View host_locale, Slice<char> output) noexcept {
 namespace {
 
 // Appends one preferred language to the Accept-Language list at output[*used], weighted *weight (0.9 down to 0.1):
-// skipped when it is no tag or is the host locale, false when it does not fit.
+// skipped when it is no tag (or longer than a locale) or is the host locale, false when it does not fit.
 inline bool accept_language_add(Utf8View name, Utf8View host_locale, Slice<char> output, u32* used, u32* weight) noexcept {
-    bool tag = name.bytes != 0;
+    bool tag = name.bytes != 0 && name.bytes < kGatewayUserMaximumLocaleBytes;
     for (u32 index = 0; index < name.bytes; ++index)
         tag = tag && (ascii_is_alnum(name.data[index]) || name.data[index] == '-');
     if (!tag || utf8_equal(name, host_locale))
@@ -160,33 +161,13 @@ inline bool accept_language_add(Utf8View name, Utf8View host_locale, Slice<char>
 
 } // namespace
 
-#if defined(_WIN32)
-u32 client_accept_language(Utf8View host_locale, const wchar_t* preferred, Slice<char> output) noexcept {
-    u32 used = emit(host_locale, output);
-    if (!used)
-        return 0;
-    u32 weight = 9;
-    const wchar_t* next = nullptr;
-    for (const wchar_t* entry = preferred; entry && *entry; entry = next + 1) {
-        for (next = entry; *next;)
-            ++next;
-        char language[kGatewayUserMaximumLocaleBytes];
-        const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry, -1, language,
-                                              sizeof(language), nullptr, nullptr);
-        if (bytes <= 1)
-            continue;
-        if (!accept_language_add({language, static_cast<u32>(bytes - 1)}, host_locale, output, &used, &weight))
-            break;
-    }
-    return used;
-}
-#else
 u32 client_accept_language(Utf8View host_locale, Utf8View preferred, Slice<char> output) noexcept {
     u32 used = emit(host_locale, output);
     if (!used)
         return 0;
     u32 weight = 9;
-    for (u32 at = 0; at < preferred.bytes;) {
+    // The list ends with its bytes or with an empty entry (the final NUL of a REG_MULTI_SZ).
+    for (u32 at = 0; at < preferred.bytes && preferred.data[at];) {
         u32 end = at;
         while (end < preferred.bytes && preferred.data[end])
             ++end;
@@ -196,7 +177,6 @@ u32 client_accept_language(Utf8View host_locale, Utf8View preferred, Slice<char>
     }
     return used;
 }
-#endif
 
 bool user_client_random_uuid(char* output) noexcept {
     u8 uuid[16];
@@ -245,12 +225,11 @@ UserClientConfigurationResult user_client_configuration_initialize(
     if (locale_characters <= 1)
         return fail(storage, UserClientConfigurationError::locale, thread_last_error());
     char system_locale[kGatewayUserMaximumLocaleBytes];
-    const int system_bytes =
-        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, locale_wide, locale_characters - 1,
-                            system_locale, sizeof(system_locale), nullptr, nullptr);
-    if (system_bytes <= 0)
+    const u32 system_bytes =
+        utf16_to_utf8(locale_wide, static_cast<u32>(locale_characters - 1), system_locale, sizeof(system_locale), true);
+    if (!system_bytes)
         return fail(storage, UserClientConfigurationError::locale, thread_last_error());
-    const u32 locale_bytes = client_host_locale({system_locale, static_cast<u32>(system_bytes)},
+    const u32 locale_bytes = client_host_locale({system_locale, system_bytes},
                                                 {storage->locale, kGatewayUserMaximumLocaleBytes});
     const Utf8View host_locale{storage->locale, locale_bytes};
     storage->discord_locale_bytes =
@@ -258,11 +237,14 @@ UserClientConfigurationResult user_client_configuration_initialize(
     // navigator.languages: the host locale, then the Windows language list.
     wchar_t preferred[512]{};
     DWORD preferred_bytes = sizeof(preferred) - 2 * sizeof(wchar_t);
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\International\\User Profile", L"Languages",
-                     RRF_RT_REG_MULTI_SZ, nullptr, preferred, &preferred_bytes) != ERROR_SUCCESS)
-        preferred[0] = 0;
+    char languages[sizeof(preferred) / sizeof(wchar_t) * 3];
+    const u32 language_bytes =
+        RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\International\\User Profile", L"Languages",
+                     RRF_RT_REG_MULTI_SZ, nullptr, preferred, &preferred_bytes) == ERROR_SUCCESS
+            ? utf16_to_utf8(preferred, preferred_bytes / sizeof(wchar_t), languages, sizeof(languages), false)
+            : 0;
     storage->accept_language_bytes = client_accept_language(
-        host_locale, preferred, {storage->accept_language, kRestUserAcceptLanguageMaximumBytes});
+        host_locale, {languages, language_bytes}, {storage->accept_language, kRestUserAcceptLanguageMaximumBytes});
     storage->timezone_bytes = host_iana_timezone({storage->timezone, sizeof(storage->timezone)});
 
     // os_version is major.minor.build, and the SDK version is its build.

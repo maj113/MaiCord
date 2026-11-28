@@ -64,13 +64,10 @@ u32 client_host_locale(Utf8View locale, Slice<char> output) noexcept;
 // arrives: the same, its language or a locale of that language, else en-US.
 u32 client_discord_locale(Utf8View host_locale, Slice<char> output) noexcept;
 // Accept-Language from navigator.languages: the host locale, then the
-// preferred languages (a REG_MULTI_SZ list) other than it, the first plain
-// and the rest weighted 0.9 down to 0.1. Entries that do not fit are left out.
-#if defined(_WIN32)
-u32 client_accept_language(Utf8View host_locale, const wchar_t* preferred, Slice<char> output) noexcept;
-#else
-// The same for preferred languages given as UTF-8 tags, each ended by a NUL (linux_client_preferred_languages).
+// preferred languages other than it, the first plain and the rest weighted
+// 0.9 down to 0.1. Entries that do not fit are left out. `preferred` holds
+// UTF-8 tags, each ended by a NUL (Windows' REG_MULTI_SZ language list,
+// linux_client_preferred_languages); an empty entry ends it.
 u32 client_accept_language(Utf8View host_locale, Utf8View preferred, Slice<char> output) noexcept;
-#endif
 
 } // namespace maicord

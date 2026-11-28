@@ -3,17 +3,6 @@
 #include "maicord/protocol/http/rest.hpp"
 #include "maicord/protocol/http/client_user_agent.hpp"
 
-// The preferred-language input of client_accept_language: Windows' REG_MULTI_SZ, Linux's NUL-ended UTF-8 tags.
-#if defined(_WIN32)
-#define TEST_LANGUAGES(text) L##text
-#define TEST_NO_LANGUAGES nullptr
-using TestLanguages = const wchar_t*;
-#else
-#define TEST_LANGUAGES(text) utf8_literal(text)
-#define TEST_NO_LANGUAGES Utf8View{}
-using TestLanguages = maicord::Utf8View;
-#endif
-
 namespace maicord {
 namespace {
 // Request-time super properties: the header the shared metadata copies out
@@ -147,21 +136,24 @@ void test_client_languages(void (*check)(bool, const char*) noexcept) noexcept {
               discord("sv", "sv-SE") && discord("pt-PT", "pt-BR") && discord("nb", "en-US") &&
               discord("sl", "en-US") && discord("zh-Hant-TW", "zh-TW"),
           "Discord's initial interface locale follows its own resolution of the host locale");
-    const auto accept = [&](TestLanguages preferred, const char* expected) noexcept {
+    const auto accept = [&](Utf8View preferred, const char* expected) noexcept {
         const u32 bytes = client_accept_language(utf8_literal("en-US"), preferred, {text, sizeof(text)});
         return utf8_equal({text, bytes}, {expected, c_string_length(expected)});
     };
     check(
-        accept(TEST_NO_LANGUAGES, "en-US") && accept(TEST_LANGUAGES("en-US\0"), "en-US") &&
-            accept(TEST_LANGUAGES("en-US\0sl\0"), "en-US,sl;q=0.9") &&
-            accept(TEST_LANGUAGES("sl\0en-US\0de-DE\0"), "en-US,sl;q=0.9,de-DE;q=0.8") &&
-            accept(TEST_LANGUAGES("a\0b\0c\0d\0e\0f\0g\0h\0i\0j\0k\0"),
+        accept({}, "en-US") && accept(utf8_literal("en-US\0"), "en-US") &&
+            accept(utf8_literal("en-US\0sl\0"), "en-US,sl;q=0.9") &&
+            accept(utf8_literal("sl\0en-US\0de-DE\0"), "en-US,sl;q=0.9,de-DE;q=0.8") &&
+            accept(utf8_literal("a\0b\0c\0d\0e\0f\0g\0h\0i\0j\0k\0"),
                    "en-US,a;q=0.9,b;q=0.8,c;q=0.7,d;q=0.6,e;q=0.5,f;q=0.4,g;q=0.3,h;q=0.2,i;q=0.1,j;q=0.1,"
                    "k;q=0.1") &&
-            accept(TEST_LANGUAGES("bad tag\0sl\0"), "en-US,sl;q=0.9"),
-        "Accept-Language lists the host locale first, then the other languages weighted down to 0.1");
+            accept(utf8_literal("bad tag\0sl\0"), "en-US,sl;q=0.9") &&
+            accept(utf8_literal("sl\0\0de\0"), "en-US,sl;q=0.9") &&
+            accept(utf8_literal("abcdefghijklmnopqrstuvwxyz-abcdef\0sl\0"), "en-US,sl;q=0.9"),
+        "Accept-Language lists the host locale first, then the other languages weighted down to 0.1, up to an empty "
+        "entry; a tag longer than a locale is left out");
     char tiny[12];
-    check(client_accept_language(utf8_literal("en-US"), TEST_LANGUAGES("sl\0"), {tiny, sizeof(tiny)}) == 5,
+    check(client_accept_language(utf8_literal("en-US"), utf8_literal("sl\0"), {tiny, sizeof(tiny)}) == 5,
           "a language that does not fit is left out whole");
 }
 } // namespace
