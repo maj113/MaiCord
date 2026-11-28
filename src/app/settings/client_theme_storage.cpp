@@ -569,6 +569,7 @@ struct ClientThemeIo {
     HANDLE completion_event, thread; // thread: the current or last worker
     ClientThemeIoRequest pending;
     ClientThemeIoCompletion completion;
+    ClientThemeCatalog* catalog; // the output of the scans (client_theme_io_submit_catalog)
     wchar_t storage_path[kClientThemeIoMaximumPathUnits];
     u64 next_generation, active_generation;
     bool pending_ready, completion_ready, active_cancelled, stopping, explicit_path, running;
@@ -595,6 +596,7 @@ u32 io_work(void* opaque) noexcept {
             return 0;
         }
         const ClientThemeIoRequest request = io->pending;
+        ClientThemeCatalog* const catalog = io->catalog;
         io->pending_ready = false;
         io->active_generation = request.generation;
         io->active_cancelled = false;
@@ -621,7 +623,7 @@ u32 io_work(void* opaque) noexcept {
                 completed.result = import_file(request.path, request.expected, request.snapshot,
                                                request.install ? directory : nullptr, &completed.snapshot);
             else if (request.operation == ClientThemeIoOperation::catalog)
-                completed.result = client_theme_catalog_scan(directory, &completed.catalog);
+                completed.result = client_theme_catalog_scan(directory, catalog);
             else if (request.operation == ClientThemeIoOperation::save) {
                 completed.snapshot = request.snapshot;
                 completed.result = client_theme_storage_save_file(path, request.snapshot);
@@ -721,7 +723,10 @@ bool client_theme_io_submit_save(ClientThemeIo* io, const ClientThemeStorageSnap
                                  u64* generation) noexcept {
     return submit(io, ClientThemeIoOperation::save, &snapshot, export_document, generation);
 }
-bool client_theme_io_submit_catalog(ClientThemeIo* io, u64* generation) noexcept {
+bool client_theme_io_submit_catalog(ClientThemeIo* io, ClientThemeCatalog* output, u64* generation) noexcept {
+    AcquireSRWLockExclusive(&io->lock);
+    io->catalog = output;
+    ReleaseSRWLockExclusive(&io->lock);
     return submit(io, ClientThemeIoOperation::catalog, nullptr, false, generation);
 }
 HANDLE client_theme_io_completion_event(const ClientThemeIo* io) noexcept {

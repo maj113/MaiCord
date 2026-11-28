@@ -16,7 +16,7 @@ bool custom_fixture_io_load(ClientThemeIo*, u64*) noexcept;
 bool custom_fixture_io_import(ClientThemeIo*, ConstSlice<wchar_t>, const FileSnapshot&,
                               const ClientThemeStorageSnapshot&, bool, u64*) noexcept;
 bool custom_fixture_io_save(ClientThemeIo*, const ClientThemeStorageSnapshot&, bool, u64*) noexcept;
-bool custom_fixture_io_catalog(ClientThemeIo*, u64*) noexcept;
+bool custom_fixture_io_catalog(ClientThemeIo*, ClientThemeCatalog*, u64*) noexcept;
 ClientThemeStorageResult custom_fixture_catalog_directory(Slice<wchar_t>) noexcept;
 ClientThemeStorageResult custom_fixture_catalog_remove(const ClientThemeCatalogEntry&) noexcept;
 HANDLE custom_fixture_io_event(const ClientThemeIo*) noexcept;
@@ -93,6 +93,7 @@ namespace custom_theme_test {
 using namespace app_detail;
 struct Transport {
     ClientThemeIoCompletion completion{};
+    ClientThemeCatalog* catalog_output{}; // where the scan the owner submitted writes
     ClientThemeStorageSnapshot requested{};
     FileSnapshot imported_identity{};
     u64 serial{}, generation{}, cancelled{}, catalog_generation{};
@@ -126,7 +127,7 @@ void catalog_receipt(const ClientThemeCatalog& catalog) noexcept {
     transport.completion = {};
     transport.completion.generation = transport.catalog_generation;
     transport.completion.operation = ClientThemeIoOperation::catalog;
-    transport.completion.catalog = catalog;
+    *transport.catalog_output = catalog;
     transport.ready = true;
     application_custom_theme_poll();
 }
@@ -156,11 +157,12 @@ bool custom_fixture_io_import(ClientThemeIo*, ConstSlice<wchar_t> selected, cons
     return true;
 }
 // Scans answer only while a test asks for them, through catalog_receipt and their own generation.
-bool custom_fixture_io_catalog(ClientThemeIo*, u64* generation) noexcept {
+bool custom_fixture_io_catalog(ClientThemeIo*, ClientThemeCatalog* output, u64* generation) noexcept {
     auto& t = custom_theme_test::transport;
     if (!t.scans)
         return false;
     ++t.catalogs;
+    t.catalog_output = output;
     *generation = t.catalog_generation = ++t.serial;
     return true;
 }

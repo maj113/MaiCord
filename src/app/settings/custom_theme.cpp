@@ -31,8 +31,10 @@ struct CustomThemeOwner {
     // into the installed themes. fork_dirty: the active theme was edited into "<Name> (edited)" and its next save
     // exports it there.
     bool import_apply, import_preview, import_install, fork_dirty;
-    // Installed themes; entries stay until the next scan completes.
+    // Installed themes; entries stay until the next scan completes. The worker scans into `scan`: pages committed at the
+    // first scan, kept until the worker stops.
     ClientThemeCatalog catalog;
+    ClientThemeCatalog* scan;
     u64 catalog_generation, catalog_lifetime;
     bool catalog_scanning, catalog_wanted;
 };
@@ -80,7 +82,10 @@ void submit_catalog(CustomThemeOwner& o) noexcept {
         return;
     }
     o.catalog_wanted = false;
-    o.catalog_scanning = io_ready(o) && client_theme_io_submit_catalog(o.io, &o.catalog_generation);
+    if (!o.scan)
+        o.scan = commit_pages<ClientThemeCatalog>();
+    o.catalog_scanning =
+        o.scan && io_ready(o) && client_theme_io_submit_catalog(o.io, o.scan, &o.catalog_generation);
 }
 // A load, import or save replaces a scan still queued: it scans again once that one is done.
 void displace_catalog(CustomThemeOwner& o) noexcept {
@@ -593,7 +598,7 @@ __declspec(noinline) void complete_io(CustomThemeOwner* o) noexcept {
                completion.generation == o->catalog_generation && o->catalog_scanning) {
         o->catalog_scanning = false;
         if (completion.result.ok())
-            o->catalog = completion.catalog;
+            o->catalog = *o->scan;
         changed(*o);
     } else if (completion.operation == ClientThemeIoOperation::save &&
                completion.generation == o->save_generation && o->saving) {
@@ -680,6 +685,8 @@ bool application_custom_theme_release(u32 timeout_ms) noexcept {
     if (!client_theme_io_stop(&o->io, timeout_ms))
         return false;
     owner = nullptr;
+    if (o->scan)
+        pages_release(o->scan);
     pages_release(o);
     return true;
 }

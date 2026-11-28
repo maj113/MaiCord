@@ -108,9 +108,10 @@ enum class ClientThemeIoOperation : u8 {
     save,
     catalog
 };
+// The catalog of a scan goes to the caller's output (client_theme_io_submit_catalog), not here: a completion stays
+// small enough for the stack of its poll.
 struct ClientThemeIoCompletion {
     ClientThemeStorageSnapshot snapshot;
-    ClientThemeCatalog catalog;
     ClientThemeStorageResult result;
     u64 generation{};
     ClientThemeIoOperation operation{};
@@ -131,8 +132,9 @@ bool client_theme_io_submit_import(ClientThemeIo*, ConstSlice<wchar_t> path, con
 // "<name>.json" (characters a file name can't hold become '-').
 bool client_theme_io_submit_save(ClientThemeIo*, const ClientThemeStorageSnapshot&, bool export_document,
                                  u64* generation) noexcept;
-// Scans the installed theme directory (beside the storage file's directory).
-bool client_theme_io_submit_catalog(ClientThemeIo*, u64* generation) noexcept;
+// Scans the installed theme directory (beside the storage file's directory) into *output, which the worker writes
+// until this generation completes (only on success); the caller reads it only after that completion.
+bool client_theme_io_submit_catalog(ClientThemeIo*, ClientThemeCatalog* output, u64* generation) noexcept;
 HANDLE client_theme_io_completion_event(const ClientThemeIo*) noexcept;
 // One active job plus replaceable latest request/completion; no growing queue.
 // True when a completion was ready: it is copied to the output, which is untouched otherwise.
