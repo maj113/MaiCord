@@ -298,6 +298,9 @@ __attribute__((minsize)) int start_interface() noexcept {
     // initialize_ui_runtime.
     application_initialize_login_ui();
     MAICORD_PERF_MARK("login_text_services");
+    // The saved theme loads on its worker during the same wait; the loop applies it.
+    if (!application_custom_theme_initialize())
+        log_write(LogLevel::warning, "theme", "saved_theme_load_unavailable");
 
     // Rendered content hides default-ignorable code points, as a browser does.
     text_set_browser_invisibles(true);
@@ -339,8 +342,6 @@ __attribute__((minsize)) int start_interface() noexcept {
         return 4;
     }
     MAICORD_PERF_MARK("ui_runtime");
-    if (!application_custom_theme_initialize())
-        log_write(LogLevel::warning, "theme", "saved_theme_load_unavailable");
     application_trace_load_stage("ui_ready");
     MAICORD_PERF_MARK("ui_ready");
     // Publish the early-started session (or resolve it now) before the first
