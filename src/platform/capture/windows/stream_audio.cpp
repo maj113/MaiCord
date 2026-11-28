@@ -21,10 +21,6 @@ constexpr u32 kBuildProcessLoopback = 19041;
 constexpr REFERENCE_TIME kBufferDuration = 400'000; // 40 ms in 100 ns units
 constexpr u32 kSilenceFrames = 480;
 
-u32 os_build() noexcept {
-    return *reinterpret_cast<const volatile u32*>(0x7FFE0260ull) & 0xFFFFu;
-}
-
 struct Runtime {
     StreamAudioOptions options;
     StreamAudioSink sink;

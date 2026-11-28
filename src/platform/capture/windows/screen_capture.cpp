@@ -91,9 +91,6 @@ constexpr u32 kBuildCursorControl = 19041; // Windows 10 2004
 constexpr u32 kBuildBorderless = 20348;    // Windows Server 2022, Windows 11
 constexpr u32 kFrameBuffers = 2;
 
-u32 os_build() noexcept {
-    return *reinterpret_cast<const volatile u32*>(0x7FFE0260ull) & 0xFFFFu;
-}
 u64 qpc_us(i64 ticks) noexcept {
     return clock_microseconds(clock_initialize(), 0, ticks);
 }

@@ -80,6 +80,11 @@ struct SizeInt32 {
     i32 width, height;
 };
 
+// The system's build: KUSER_SHARED_DATA.NtBuildNumber (0x7FFE0260; ntddk.h), whose high bits flag a checked build.
+inline u32 os_build() noexcept {
+    return *reinterpret_cast<const volatile u32*>(0x7FFE0260ull) & 0xFFFFu;
+}
+
 // d3d11.dll: CreateDirect3D11DeviceFromDXGIDevice(IDXGIDevice*, IInspectable**), resolved at run time.
 using CreateDirect3DDeviceFunction = HRESULT(__stdcall*)(IUnknown* dxgi_device, Object** device) noexcept;
 
