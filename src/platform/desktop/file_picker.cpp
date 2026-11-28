@@ -14,8 +14,6 @@
 namespace maicord {
 namespace {
 constexpr wchar_t kClassName[] = L"MaiCord.FilePicker.Cancel";
-SRWLOCK g_class_lock{};
-u32 g_class_users;
 struct Runtime {
     Arena paths;
     ConstSlice<wchar_t> selected[kNativeFilePickerMaximumFiles];
@@ -55,24 +53,13 @@ LRESULT CALLBACK cancel_window(HWND window, UINT message, WPARAM wparam, LPARAM 
     }
     return DefWindowProcW(window, message, wparam, lparam);
 }
+// Registers the cancel window class at the first dialog of the process; it stays registered until the process exits.
 HINSTANCE class_acquire() noexcept {
     const HINSTANCE module = module_instance();
-    AcquireSRWLockExclusive(&g_class_lock);
-    bool ok = true;
-    if (!g_class_users) {
-        WNDCLASSEXW type{};
-        type.cbSize = sizeof(type); type.hInstance = module;
-        type.lpfnWndProc = cancel_window; type.lpszClassName = kClassName;
-        ok = RegisterClassExW(&type) != 0;
-    }
-    if (ok) ++g_class_users;
-    ReleaseSRWLockExclusive(&g_class_lock);
-    return ok ? module : nullptr;
-}
-void class_release(HINSTANCE module) noexcept {
-    AcquireSRWLockExclusive(&g_class_lock);
-    if (g_class_users && --g_class_users == 0) UnregisterClassW(kClassName, module);
-    ReleaseSRWLockExclusive(&g_class_lock);
+    WNDCLASSEXW type{};
+    type.cbSize = sizeof(type); type.hInstance = module;
+    type.lpfnWndProc = cancel_window; type.lpszClassName = kClassName;
+    return (RegisterClassExW(&type) || thread_last_error() == ERROR_CLASS_ALREADY_EXISTS) ? module : nullptr;
 }
 bool snapshot_path(ConstSlice<wchar_t> path, FileSnapshot* snapshot, NativeFilePickerResult* outcome) noexcept {
     if (!native_file_picker_valid_path(path)) { outcome->error = NativeFilePickerError::path; return false; }
@@ -311,7 +298,6 @@ DWORD WINAPI worker(void* context) noexcept {
             AcquireSRWLockExclusive(&runtime->cancel_lock); runtime->cancel_window = nullptr; ReleaseSRWLockExclusive(&runtime->cancel_lock);
             KillTimer(cancel, 1); DestroyWindow(cancel);
         }
-        if (module) class_release(module);
         if (cancelled(runtime) || result == HRESULT_FROM_WIN32(ERROR_CANCELLED)) outcome.error = NativeFilePickerError::cancelled;
         else if (FAILED(result)) { outcome.error = NativeFilePickerError::dialog; outcome.native_error = static_cast<u32>(result); }
         else outcome = runtime->save ? collect_save(runtime) : collect(runtime);
