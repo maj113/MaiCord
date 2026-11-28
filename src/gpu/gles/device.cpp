@@ -450,8 +450,6 @@ GpuStatus gpu_device_create(GpuDevice** out_device, GpuContext** out_context) {
 
 void gpu_device_prestart(GpuDevicePrestartContinuation continuation) {
     using namespace gles;
-    if (g_prestart.ready)
-        return;
     g_prestart.ready = event_create(true, false);
     if (!g_prestart.ready)
         return;

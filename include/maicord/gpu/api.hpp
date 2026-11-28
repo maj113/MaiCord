@@ -148,7 +148,7 @@ void gpu_device_set_native_display(void* native_display);
 // Startup overlap: a worker thread makes the device so driver initialisation runs beside the rest of startup, then
 // runs `continuation` on that thread with the device and its context. The worker owns the context until
 // gpu_device_prestart_finish returns: no other thread may use it before then (creating objects on the device is
-// free-threaded). Main thread only; a second call is ignored.
+// free-threaded). Main thread only, and not again before gpu_device_prestart_finish.
 using GpuDevicePrestartContinuation = void (*)(GpuDevice* device, GpuContext* context) noexcept;
 void gpu_device_prestart(GpuDevicePrestartContinuation continuation);
 // Waits for the worker and its continuation without releasing anything: what the continuation made can still be

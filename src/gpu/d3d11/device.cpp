@@ -197,9 +197,6 @@ bool gpu_device_lost(GpuDevice* device) {
 void gpu_device_set_native_display(void*) {}
 
 void gpu_device_prestart(GpuDevicePrestartContinuation continuation) {
-    if (g_prestart.thread) {
-        return;
-    }
     g_prestart.ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!g_prestart.ready) {
         return;
