@@ -1114,6 +1114,11 @@ bool WINAPI module_voice_snapshot(void* instance, GatewayClientVoiceSnapshot* ou
     output->udp_phase = VoiceUdpPhase::ready;
     return true;
 }
+// A new count for each start and stop of the call: the client copies the voice snapshot only for a new count.
+u32 WINAPI module_voice_revision(void* instance) noexcept {
+    const auto* m = static_cast<const Module*>(instance);
+    return m ? m->call.started + m->call.active : 0u;
+}
 bool WINAPI module_voice_video_snapshot(void* instance, GatewayClientVoiceVideoSnapshot* output) noexcept {
     auto* m = static_cast<Module*>(instance);
     if (!m || !output || !m->call.active)
@@ -1194,6 +1199,7 @@ bool fill_api(AccountFake* api) noexcept {
     api->stop = module_stop;
     api->guild_members_request = module_guild_members_request;
     api->voice_snapshot = module_voice_snapshot;
+    api->voice_revision = module_voice_revision;
     api->voice_video_snapshot = module_voice_video_snapshot;
     api->voice_video_wanted = module_voice_video_wanted;
     api->voice_video_device = module_voice_video_device;

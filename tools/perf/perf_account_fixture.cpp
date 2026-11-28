@@ -205,7 +205,12 @@ void append_guild(Json& j, u32 guild) noexcept {
     }
     j.s("],\"members\":[{\"user\":{\"id\":").id(kPerfSelfUserId).s(",\"username\":\"perf_self\"},\"roles\":[")
         .id(perf_role_id(guild, 3)).s("],\"pending\":false,\"flags\":0,\"joined_at\":\"2025-01-01T00:00:00+00:00\"}]");
-    j.s(",\"voice_states\":[],\"guild_scheduled_events\":[]}");
+    // The synthetic call's camera users (perf_account.cpp) are in the first Perf Lab voice channel: the call's tiles.
+    j.s(",\"voice_states\":[");
+    for (u32 i = 0; guild == 0 && i < kPerfCallCameras; ++i)
+        j.c(i).s("{\"user_id\":").id(perf_user_id(1 + i)).s(",\"channel_id\":").id(perf_lab_voice_channel(0))
+            .s(",\"self_video\":true}");
+    j.s("],\"guild_scheduled_events\":[]}");
 }
 
 void append_private_channel(Json& j, u32 index) noexcept {
