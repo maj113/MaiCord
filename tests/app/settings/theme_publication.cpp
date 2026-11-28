@@ -361,7 +361,6 @@ void run() noexcept {
           "theme glide: a jump beyond the running clock's course glides over the effects' appearance glide");
     day_ms = 0;
     document = nullptr;
-    application_theme_release();
 }
 } // namespace theme_publication_test
 } // namespace maicord

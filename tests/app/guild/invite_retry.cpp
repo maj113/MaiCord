@@ -107,7 +107,7 @@ void test_invite_retry(void (*check)(bool, const char*) noexcept) noexcept {
                   "invite drained receipt cannot arm another request");
         }
     }
-    application_guild_invite_release();
+    g_invite = {};
     g_app.account.instance = old_instance;
     g_account_fake.guild_invite = old_submit;
 }

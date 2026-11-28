@@ -71,13 +71,6 @@ const Theme& application_theme() noexcept {
     return publication.theme();
 }
 
-// Call after renderer and scene owners retire their borrowed Theme/styles.
-void application_theme_release() noexcept {
-    if (theme_publication.styles)
-        pages_release(theme_publication.styles);
-    reset_value(&theme_publication);
-}
-
 bool application_request_frame() noexcept {
     g_app.frame_pending = true;
     // The normal loop observes this flag and waits for a DXGI display slot.

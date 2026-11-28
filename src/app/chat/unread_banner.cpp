@@ -332,11 +332,4 @@ bool application_unread_banner_escape() noexcept {
     return true;
 }
 
-void application_unread_banner_release() noexcept {
-    if (g_app.renderer.unread_banner_scene == &g_banner)
-        g_app.renderer.unread_banner_scene = nullptr;
-    ui_unread_banner_clear(&g_banner);
-    g_pressed_inside = g_connection_notice = g_plugin_notice = false;
-}
-
 } // namespace maicord::app_detail

@@ -54,6 +54,5 @@ inline void application_toast_tick(u64 now_ms) noexcept {
     if (deadline_due(now_ms, application_toast_next_wake()))
         application_request_frame();
 }
-void application_toast_release() noexcept;
 
 } // namespace maicord::app_detail

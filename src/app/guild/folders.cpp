@@ -341,16 +341,4 @@ bool application_guild_folders_restore(ConstSlice<u8> group, ConstSlice<u64> exp
     return true;
 }
 
-void application_guild_folders_release() noexcept {
-    if (!g_folders)
-        return;
-    if (g_app.account_ui && g_app.account_ui->navigation_view.expanded_folders == g_folders->expanded) {
-        g_app.account_ui->navigation_view.guild_folders = nullptr;
-        g_app.account_ui->navigation_view.expanded_folders = nullptr;
-        g_app.account_ui->navigation_view.expanded_folder_count = 0;
-    }
-    pages_release(g_folders);
-    g_folders = nullptr;
-}
-
 } // namespace maicord::app_detail

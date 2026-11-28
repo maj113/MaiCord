@@ -561,7 +561,6 @@ inline u32 application_zoomed_dpi(u32 window_dpi) noexcept {
 const Theme& application_theme() noexcept;
 bool application_refresh_theme_consumers(bool typography_changed, bool geometry_changed) noexcept;
 bool application_synchronize_theme_consumers() noexcept;
-void application_theme_release() noexcept;
 
 // UI-thread only. Worker completions reach this through the main event pump.
 bool application_request_frame() noexcept;

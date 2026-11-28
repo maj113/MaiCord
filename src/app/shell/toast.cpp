@@ -77,12 +77,4 @@ u64 application_toast_next_wake() noexcept {
     return ui_toast_next_wake(toasts, clock_monotonic_milliseconds(), animate());
 }
 
-void application_toast_release() noexcept {
-    if (g_app.renderer.toast_scene == &g_app.toasts)
-        g_app.renderer.toast_scene = nullptr;
-    ui_toast_clear(&g_app.toasts);
-    reset_value(&g_app.toasts.text_owner);
-    reset_value(&g_host);
-}
-
 } // namespace maicord::app_detail

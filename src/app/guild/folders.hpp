@@ -46,5 +46,4 @@ void application_guild_folders_saved(bool saved) noexcept;
 // replaces the layout (false for a malformed message).
 u32 application_guild_folders_capture(Slice<u8> group, Slice<u64> expanded, u32* expanded_count) noexcept;
 bool application_guild_folders_restore(ConstSlice<u8> group, ConstSlice<u64> expanded) noexcept;
-void application_guild_folders_release() noexcept;
 } // namespace maicord::app_detail

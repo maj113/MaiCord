@@ -15,5 +15,4 @@ bool application_guild_invite_submit(u64 request_id, u64 now_ms) noexcept;
 bool application_guild_invite_response(const RestClientResponse& response, Utf8View body) noexcept;
 // Frame time: switches to the joined guild once its GUILD_CREATE arrives.
 void application_guild_invite_synchronize() noexcept;
-void application_guild_invite_release() noexcept;
 } // namespace maicord::app_detail

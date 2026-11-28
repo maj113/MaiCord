@@ -342,8 +342,4 @@ void application_guild_invite_synchronize() noexcept {
     application_guild_community_joined(guild);
 }
 
-void application_guild_invite_release() noexcept {
-    reset_value(&g_invite);
-}
-
 } // namespace maicord::app_detail
