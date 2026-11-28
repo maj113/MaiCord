@@ -133,6 +133,16 @@ void test_acceptance(const Samples& samples, const wchar_t* data_file) noexcept 
     set(control, samples.absolute);
     control[length_of(control) - 3] = 7;
     check(!acceptance_record_path_valid(view(control)), "the acceptance record refuses a control character");
+#if defined(_WIN32)
+    // Windows reserves CON, PRN, AUX, NUL and COM or LPT with 0-9 or a superscript 1-3, with any extension.
+    check(!acceptance_record_path_valid(view(L"C:\\Users\\nul\\a.bin")) &&
+              !acceptance_record_path_valid(view(L"C:\\Users\\COM0.bin")) &&
+              !acceptance_record_path_valid(view(L"C:\\Users\\com\u00b9.bin")) &&
+              !acceptance_record_path_valid(view(L"C:\\Users\\Lpt\u00b3")) &&
+              acceptance_record_path_valid(view(L"C:\\Users\\com10.bin")) &&
+              acceptance_record_path_valid(view(L"C:\\Users\\lpt\u2074.bin")),
+          "the acceptance record refuses a reserved device name, superscript digits included");
+#endif
 }
 
 // The theme storage under the profile: a save and a load of the storage file, an export into the themes directory, a

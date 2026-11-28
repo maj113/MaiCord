@@ -311,22 +311,11 @@ bool button_ok(const mc_button_def& b, const Image& image) noexcept {
 
 #if defined(_WIN32)
 // The pinned directory and the file opened beside it.
-
-// CON, PRN, AUX, NUL, COM1-9 and LPT1-9 in any case: Windows device names, with or without an extension.
-bool reserved_device_name(const wchar_t* name, u32 stem) noexcept {
-    const auto is = [name](const char* word) noexcept {
-        return ascii_lower(name[0]) == word[0] && ascii_lower(name[1]) == word[1] && ascii_lower(name[2]) == word[2];
-    };
-    if (stem == 3) return is("con") || is("prn") || is("aux") || is("nul");
-    return stem == 4 && name[3] >= '1' && name[3] <= '9' && (is("com") || is("lpt"));
-}
 // One Windows path component naming an ordinary file or directory: nonempty, no leading or trailing dot,
 // no trailing space, no reserved device name and no control, delimiter, wildcard, '~' or surrogate unit.
 bool path_component_valid(ConstSlice<wchar_t> part) noexcept {
-    if (!part.count || part[0] == L'.' || part[part.count - 1] == L'.' || part[part.count - 1] == L' ') return false;
-    u32 stem = 0;
-    while (stem < part.count && part[stem] != L'.') ++stem;
-    if (reserved_device_name(part.data, stem)) return false;
+    if (!part.count || part[0] == L'.' || part[part.count - 1] == L'.' || part[part.count - 1] == L' ' ||
+        path_reserved_device_name(part)) return false;
     for (u32 i = 0; i < part.count; ++i) {
         const wchar_t c = part[i];
         if (c < 32 || c == L'/' || c == L'\\' || c == L':' || c == L'*' || c == L'?' || c == L'"' || c == L'<' ||

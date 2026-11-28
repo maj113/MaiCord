@@ -119,6 +119,21 @@ void run() noexcept {
               plugin_image_load(&image, pinned, ConstSlice<wchar_t>{L"missing.dll", 11}, 0, nullptr).error ==
                   PluginLoadError::open,
           "a leaf that is not an ordinary name or is missing is refused at the open");
+    // Windows reserves COM0, LPT0 and the superscript one, two and three forms too. Each file exists (made through
+    // the \\?\ form), so a loader that took the name would reach the PE check instead of refusing it at the open.
+    const wchar_t* const reserved[]{L"com0.dll", L"LPT0.dll", L"com\u00b9.dll", L"lpt\u00b3.dll"};
+    fault = Fault::none;
+    bool refused = true;
+    for (const wchar_t* name : reserved) {
+        wchar_t file[MAX_PATH + 4]{L'\\', L'\\', L'?', L'\\'};
+        u32 units = 0;
+        while (name[units]) ++units;
+        const bool made = filename(directory, name, file + 4) && create(file, utf8_literal("abc"));
+        refused = refused && made &&
+                  plugin_image_load(&image, pinned, ConstSlice<wchar_t>{name, units}, 0, abc).error == PluginLoadError::open;
+        if (made) DeleteFileW(file);
+    }
+    check(refused, "a reserved device name (COM0, LPT0, superscript COM and LPT) is refused even when the file exists");
 
     // A failed ancestor close keeps the remaining handles for a retry.
     fault = Fault::ancestor_close;

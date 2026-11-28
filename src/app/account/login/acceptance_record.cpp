@@ -1,6 +1,5 @@
 #include "maicord/app/account/login/acceptance_record.hpp"
 #include "maicord/app/net/file_persistence.hpp"
-#include "maicord/core/ascii.hpp"
 #include "maicord/core/byte_range.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
@@ -13,22 +12,6 @@ namespace {
 AcceptanceRecordResult fail(AcceptanceRecordError error, DWORD native = 0) noexcept { return {error, native}; }
 } // namespace
 
-#if defined(_WIN32)
-// A Windows reserved device name (CON, PRN, AUX, NUL, COM0-9, LPT0-9) before any extension.
-static bool acceptance_record_reserved_name(const wchar_t* name, u32 count) noexcept {
-    u32 stem = 0;
-    while (stem < count && name[stem] != L'.') ++stem;
-    const bool numbered = stem == 4 && name[3] >= L'0' && name[3] <= L'9';
-    if (stem != 3 && !numbered)
-        return false;
-    const wchar_t a = ascii_lower(name[0]), b = ascii_lower(name[1]), c = ascii_lower(name[2]);
-    if (numbered)
-        return (a == L'c' && b == L'o' && c == L'm') || (a == L'l' && b == L'p' && c == L't');
-    return (a == L'c' && b == L'o' && c == L'n') || (a == L'p' && b == L'r' && c == L'n') ||
-        (a == L'a' && b == L'u' && c == L'x') || (a == L'n' && b == L'u' && c == L'l');
-}
-#endif
-
 bool acceptance_record_path_valid(const ConstSlice<wchar_t>& path) noexcept {
 #if defined(_WIN32)
     if (!path.data || path.count < 4 || path.count > kAcceptanceRecordMaximumPathCharacters - 5 ||
@@ -38,7 +21,7 @@ bool acceptance_record_path_valid(const ConstSlice<wchar_t>& path) noexcept {
     for (u32 i = 3; i <= path.count; ++i) {
         if (i == path.count || path[i] == L'\\') {
             if (i == component || path[i - 1] == L'.' || path[i - 1] == L' ' ||
-                acceptance_record_reserved_name(path.data + component, i - component)) return false;
+                path_reserved_device_name({path.data + component, i - component})) return false;
             component = i + 1;
         } else if (path[i] < 32 || path[i] == L'/' || path[i] == L':' || path[i] == L'*' ||
                    path[i] == L'?' || path[i] == L'"' || path[i] == L'<' || path[i] == L'>' || path[i] == L'|') return false;
