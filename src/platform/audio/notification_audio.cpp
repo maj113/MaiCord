@@ -26,9 +26,9 @@ struct Runtime {
     // Set under the lock with each failed request and at the worker's end; the status read clears it in its hold.
     volatile LONG attention{};
 };
-static_assert(sizeof(Runtime)+2*sizeof(PinnedEndpointNotify)<=16*1024,"notification audio metadata remains bounded");
+static_assert(sizeof(Runtime)+2*sizeof(AudioEndpointNotify)<=16*1024,"notification audio metadata remains bounded");
 struct Engine {
-    IMMDeviceEnumerator* enumerator{};PinnedEndpointNotify* callback{};
+    IMMDeviceEnumerator* enumerator{};AudioEndpointNotify* callback{};
     IAudioClient* client{};IAudioRenderClient* render{};u32 frames{};bool started{};
 };
 } // namespace

@@ -123,7 +123,7 @@ HRESULT open_stream(Runtime& r, Engine& e) noexcept {
     return h;
 }
 HRESULT watch(Runtime& r, Engine& e) noexcept {
-    return audio_endpoint_watch(eCapture, eCommunications, !r.device[0], r.notify, &e.enumerator, &e.notify);
+    return audio_endpoint_watch(eCapture, eCommunications, r.device[0] != 0, r.notify, &e.enumerator, &e.notify);
 }
 void arm(Runtime& r, u64 wake_us) noexcept {
     if (!wake_us || !r.timer)

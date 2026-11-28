@@ -144,7 +144,7 @@ struct Fixture {
 // The fixture the link-time fakes below act on (setup installs it); without one they fail as an absent COM runtime.
 Fixture* hooked{};
 HANDLE callback_event(IMMNotificationClient* callback) noexcept {
-    return callback?static_cast<PinnedEndpointNotify*>(callback)->event:nullptr;
+    return callback?static_cast<AudioEndpointNotify*>(callback)->event:nullptr;
 }
 HRESULT initialize(void* p) noexcept {auto& f=*static_cast<Fixture*>(p);f.s.worker_thread=GetCurrentThreadId();InterlockedIncrement(&f.s.initializes);return S_OK;}
 void uninitialize(void* p) noexcept {InterlockedIncrement(&static_cast<Fixture*>(p)->s.uninitializes);}

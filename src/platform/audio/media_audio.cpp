@@ -16,9 +16,9 @@ struct Runtime {
     HANDLE thread{},command{},stop{},render{};u64 observed{},command_serial{};i64 origin{};float volume{};
     bool desired_play{},stopping{},failed{},wake_pending{},refill_pending{};
 };
-static_assert(sizeof(Runtime)+sizeof(PinnedEndpointNotify)<=4096);
+static_assert(sizeof(Runtime)+sizeof(AudioEndpointNotify)<=4096);
 struct Engine {
-    IMMDeviceEnumerator* enumerator{};PinnedEndpointNotify* callback{};IAudioClient* client{};IAudioRenderClient* render{};
+    IMMDeviceEnumerator* enumerator{};AudioEndpointNotify* callback{};IAudioClient* client{};IAudioRenderClient* render{};
     IAudioClock* clock{};ISimpleAudioVolume* volume{};GUID session{};
     u64 frequency{},anchor_position{},anchor_frames{};u32 frames{};float applied_volume{-1};bool started{},session_ready{},anchor_valid{};
 };

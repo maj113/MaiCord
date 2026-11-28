@@ -88,7 +88,7 @@ HRESULT open_stream(Runtime& r, Engine& e) noexcept {
     return h;
 }
 HRESULT watch(Runtime& r, Engine& e) noexcept {
-    return audio_endpoint_watch(eRender, eConsole, true, r.notify, &e.enumerator, &e.notify);
+    return audio_endpoint_watch(eRender, eConsole, false, r.notify, &e.enumerator, &e.notify);
 }
 // Waits on stop and endpoint notifications; true when stopping.
 bool pause(Runtime& r, u32 milliseconds) noexcept {
