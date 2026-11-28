@@ -11,12 +11,9 @@ inline constexpr UINT kBeginWebAuthnMessage = kWindowMessageApp + 0x31;
 inline constexpr UINT kPhoneVerifyMessage = kWindowMessageApp + 0x32;
 inline constexpr UINT kNotificationMessage = kWindowMessageApp + 0x33;
 
-// The cursor position (client pixels) the window procedure resolved for the WM_SETCURSOR being dispatched, so
-// every layer that asks where the pointer is reads it (window_pointer_position) instead of querying the system
-// again.
-void dispatch_cursor_begin(HWND window, float x, float y) noexcept;
-void dispatch_cursor_end() noexcept;
-// The cursor of the WM_SETCURSOR being dispatched to `window`, when there is one.
+// The cursor position (client pixels) the window procedure resolved for the WM_SETCURSOR being dispatched to `window`,
+// when there is one: every layer that asks where the pointer is reads it (window_pointer_position) instead of querying
+// the system again.
 bool dispatch_cursor(HWND window, float* x, float* y) noexcept;
 // The window procedure.
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept;

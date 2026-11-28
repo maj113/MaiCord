@@ -17,8 +17,7 @@ struct Backend {
     void* context;
     // A TME_LEAVE request is outstanding; WM_MOUSELEAVE spends it.
     bool leave_armed;
-    // The cursor of the WM_SETCURSOR being dispatched.
-    bool cursor_valid;
+    // The window and point of the cursor query being dispatched (dispatch_cursor); null between queries.
     HWND cursor_window;
     float cursor_x, cursor_y;
 } g{};
@@ -91,19 +90,8 @@ bool restored_bounds(const WindowPlacement& placement, RECT* bounds) noexcept {
 
 namespace win32_detail {
 
-void dispatch_cursor_begin(HWND window, float x, float y) noexcept {
-    g.cursor_valid = true;
-    g.cursor_window = window;
-    g.cursor_x = x;
-    g.cursor_y = y;
-}
-
-void dispatch_cursor_end() noexcept {
-    g.cursor_valid = false;
-}
-
 bool dispatch_cursor(HWND window, float* x, float* y) noexcept {
-    if (!g.cursor_valid || g.cursor_window != window)
+    if (!g.cursor_window || g.cursor_window != window)
         return false;
     *x = g.cursor_x;
     *y = g.cursor_y;
@@ -138,15 +126,6 @@ void deliver_provisional_resize(HWND window, const RECT& client) noexcept {
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
     WindowEvent event;
     const bool modeled = win32_translate(window, message, wparam, lparam, &event);
-    struct CursorScope {
-        bool active;
-        ~CursorScope() {
-            if (active)
-                dispatch_cursor_end();
-        }
-    } cursor_scope{event.type == EventType::cursor_query};
-    if (cursor_scope.active)
-        dispatch_cursor_begin(window, event.pointer.x, event.pointer.y);
     if (message == WM_MOUSEMOVE)
         arm_pointer_leave(window);
     else if (message == WM_MOUSELEAVE)
@@ -188,7 +167,16 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return DefWindowProcW(window, message, wparam, lparam);
     }
     WindowEventResult answer{};
+    // Every layer that asks where the pointer is while a cursor query runs reads its point (window_pointer_position).
+    const bool cursor_query = event.type == EventType::cursor_query;
+    if (cursor_query) {
+        g.cursor_window = window;
+        g.cursor_x = event.pointer.x;
+        g.cursor_y = event.pointer.y;
+    }
     g.sink(g.context, event, &answer);
+    if (cursor_query)
+        g.cursor_window = nullptr;
     switch (event.type) {
     case EventType::size_limits:
         if (answer.handled) {
