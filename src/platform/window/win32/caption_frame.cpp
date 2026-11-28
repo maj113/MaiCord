@@ -130,7 +130,7 @@ RECT screen_rect(const POINT& origin, const i32 (&rectangle)[4]) noexcept {
 bool caption_frame_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) noexcept {
     switch (message) {
     case WM_NCCALCSIZE: {
-        if (win32_caption_hidden() || !(GetWindowLongPtrW(window, GWL_STYLE) & WS_CAPTION))
+        if (win32_caption_hidden())
             return false;
         // Both forms begin with the proposed window rectangle; the creation-time FALSE form applies the frame without
         // a later SWP_FRAMECHANGED.
