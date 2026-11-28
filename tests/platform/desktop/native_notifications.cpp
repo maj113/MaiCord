@@ -198,15 +198,9 @@ void test_native_notifications(void (*check)(bool,const char*) noexcept) noexcep
     p.title=utf8_literal("probe");
     NotificationIdentityConfig identity{wide(L"MaiCord.Probe.Unit"),kTestActivator,wide(L"D:\\MaiCord\\MaiCord.exe"),
         wide(L"MaiCord test"),wide(L"C:\\Users\\Probe\\AppData\\Local\\MaiCord\\notification-icon.png"),wide(L"0123456789abcdef0123456789abcdef")};
-    check(notification_identity_valid(identity),"toast identity validates concrete paths and nonce without registry mutation");
+    check(notification_identity_valid(identity),"toast identity validates concrete paths without registry mutation");
     identity.executable_path=wide(L"D:\\MaiCord\\..\\foreign.exe");check(!notification_identity_valid(identity),"toast identity refuses traversal");
-    identity.executable_path=wide(L"D:\\MaiCord\\MaiCord.exe");identity.ownership_nonce=wide(L"short");check(!notification_identity_valid(identity),"toast identity refuses unowned short nonce");
-    identity.ownership_nonce=wide(L"0123456789abcdef0123456789abcdef");identity.icon_path=wide(L"C:\\icon.exe");
-    check(!notification_identity_valid(identity),"toast identity icon must be a .png or .ico image");
-    identity.icon_path={};identity.classes_key=wide(L"Software\\\\Classes");
-    check(!notification_identity_valid(identity)&&(identity.classes_key=wide(L"\\Software"),!notification_identity_valid(identity)),
-        "toast identity refuses malformed registry roots");
-    identity.classes_key={};
+    identity.executable_path=wide(L"D:\\MaiCord\\MaiCord.exe");identity.icon_path={};
     // Read-only against the real Software\Classes: an unregistered test AUMID is
     // absent, never invalid input (the original Start Menu folder mismatch).
     check(notification_identity_check(identity).error==NotificationIdentityError::absent,

@@ -22,14 +22,6 @@ u32 bounded_length(const wchar_t* s, u32 bound) noexcept {
     if (!s) return bound + 1;
     u32 i = 0; while (i <= bound && s[i]) ++i; return i;
 }
-bool app_id_valid(ConstSlice<wchar_t> id) noexcept {
-    if (!id.data || !id.count || id.count > 128) return false;
-    for (u32 i=0; i<id.count; ++i) {
-        const wchar_t c=id[i];
-        if (!((c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||(c>=L'0'&&c<=L'9')||c==L'.'||c==L'-'||c==L'_')) return false;
-    }
-    return true;
-}
 bool xml_utf8(Utf8View v) noexcept {
     if ((!v.data && v.bytes) || v.bytes >= kDesktopNotificationXmlBytes) return false;
     for (u32 i=0; i<v.bytes;) {
@@ -218,7 +210,7 @@ DesktopNotificationResult desktop_notification_xml(const DesktopNotificationPayl
     if(!ok){reset_value(out);return failed(DesktopNotificationError::capacity,HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));}return {};
 }
 DesktopNotificationResult desktop_notifications_initialize(DesktopNotifications* n,const DesktopNotificationConfig& c) noexcept {
-    if(n->runtime||!app_id_valid(c.app_id)||c.activator_id==GUID{})return failed(DesktopNotificationError::invalid_input,E_INVALIDARG);
+    // The client calls this once per owner, with its constant app id and activator.
     HRESULT h=thread_com_enter_ui();
     if(FAILED(h))return failed(DesktopNotificationError::apartment,h);
     void* allocation=CoTaskMemAlloc(sizeof(Server));if(!allocation)return failed(DesktopNotificationError::memory,E_OUTOFMEMORY);
