@@ -951,26 +951,6 @@ bool ApplicationMediaPump::request_controller_asset(void* context, MediaAssetKey
            pump->request_visible_static_media(key, stop_scan, force_request);
 }
 
-namespace {
-
-// A path being built in place; every piece stops at the end of the buffer.
-struct PathBuilder {
-    wchar_t* path;
-    u32 used;
-    __declspec(noinline) void append(const wchar_t* text) noexcept {
-        while (*text && used + 1 < MAX_PATH)
-            path[used++] = *text++;
-        path[used] = 0;
-    }
-    __declspec(noinline) void append_hex(u64 value, u32 digits) noexcept {
-        for (u32 i = digits; i-- && used + 1 < MAX_PATH;)
-            path[used++] = L"0123456789abcdef"[(value >> (i * 4)) & 15];
-        path[used] = 0;
-    }
-};
-
-} // namespace
-
 Utf8View application_notification_avatar_uri(u64 user_id, Utf8View avatar_hash, Slice<char> storage) noexcept {
     const u32 variant = user_avatar_variant(avatar_hash);
     if (!variant || !g_app.renderer.media_atlas)
@@ -981,43 +961,15 @@ Utf8View application_notification_avatar_uri(u64 user_id, Utf8View avatar_hash, 
     constexpr u32 kMaximumExtent = 256;
     if (!resident.ok() || resident.width > kMaximumExtent || resident.height > kMaximumExtent)
         return {};
-#if defined(_WIN32)
     wchar_t path[MAX_PATH]{};
-    const u32 base = local_data_root(path, MAX_PATH);
-    if (!base || base >= MAX_PATH - 96)
+    const u32 path_length = application_notification_avatar_path(user_id, variant, path, false);
+    if (!path_length)
         return {};
-    PathBuilder builder{path, base};
-    if (path[builder.used - 1] != L'\\')
-        builder.append(L"\\");
-    builder.append(L"MaiCord");
-    const u32 application_end = builder.used;
-    builder.append(L"\\notification-avatars");
-    const u32 directory_end = builder.used;
-#else
-    // The files can be made again: they live in the cache directory ($XDG_CACHE_HOME/maicord/notification-avatars).
-    wchar_t path[MAX_PATH]{};
-    const DataPathResult directory = cache_path(path, MAX_PATH - 32, L"notification-avatars", true);
-    if (!directory.ok())
-        return {};
-    PathBuilder builder{path, directory.length};
-#endif
-    builder.append(L"\\");
-    builder.append_hex(user_id, 16);
-    builder.append(L"-");
-    builder.append_hex(variant, 8);
-    builder.append(L".png");
     // One file per user and avatar hash: an existing file already holds these pixels.
     FileStat cached{};
     if (!file_path_stat(path, &cached)) {
-#if defined(_WIN32)
-        // Only a new file needs its two directories. An avatar file that is there costs no create call.
-        path[application_end] = 0;
-        dir_create(path);
-        path[application_end] = L'\\';
-        path[directory_end] = 0;
-        dir_create(path);
-        path[directory_end] = L'\\';
-#endif
+        if (!application_notification_avatar_path(user_id, variant, path, true))
+            return {};
         const u32 pixels_bytes = resident.width * resident.height * 4u;
         const u64 png_bytes = clipboard_image_png_bytes(resident.width, resident.height);
         if (!png_bytes || png_bytes > 1u << 20)
@@ -1049,7 +1001,7 @@ Utf8View application_notification_avatar_uri(u64 user_id, Utf8View avatar_hash, 
     // file:///C:/... with forward slashes; toasts reject '?', '#' and backslashes.
     static constexpr char prefix[] = "file:///";
     copy_bytes(storage.data, prefix, sizeof(prefix) - 1);
-    const int converted = utf16_to_utf8(path, static_cast<int>(builder.used), storage.data + sizeof(prefix) - 1, static_cast<int>(storage.count - (sizeof(prefix) - 1)), false);
+    const int converted = utf16_to_utf8(path, path_length, storage.data + sizeof(prefix) - 1, static_cast<int>(storage.count - (sizeof(prefix) - 1)), false);
     if (converted <= 0)
         return {};
     const u32 bytes = static_cast<u32>(converted) + sizeof(prefix) - 1;

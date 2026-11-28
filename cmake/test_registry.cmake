@@ -1181,7 +1181,7 @@ maicord_test(MaiCordMediaVisibilityTests ONLY WINDOWS ENTRY maicord_media_visibi
     SOURCES tests/app/media/media_visibility.cpp tests/app/media/media_visibility_search.cpp
         tests/app/guild/stream_preview_media_stub.cpp src/app/media/media.cpp
         src/app/media/animation.cpp src/app/media/requests.cpp src/app/media/requests_message.cpp src/app/shell/state.cpp
-        src/core/log.cpp
+        src/app/media/notification_avatar.cpp src/core/log.cpp
     LIBS maicord_core maicord_platform maicord_protocol maicord_app_core maicord_text maicord_ui maicord_ui_input
         maicord_model maicord_message_runtime maicord_message_media maicord_render_core maicord_media_core
         maicord_account_media maicord_atlas_gpu maicord_renderer kernel32 user32 ${maicord_tls_libs} d3d11 dxgi dcomp
@@ -2613,9 +2613,9 @@ maicord_test(MaiCordOsFileTests ENTRY maicord_os_file_entry
     WINDOWS LIBS maicord_platform
     TIMEOUT 10 TEST maicord_os_file)
 # The files seam's path policy (include/maicord/os/path.hpp) and the shared code that asks it (acceptance record,
-# attachment name, theme storage and import); one source for both systems.
+# attachment name, theme storage and import, notification avatar file); one source for both systems.
 maicord_test(MaiCordPathPolicyTests ENTRY maicord_path_policy_entry
-    SOURCES tests/os/path_policy.cpp
+    SOURCES tests/os/path_policy.cpp src/app/media/notification_avatar.cpp
     WINDOWS LIBS maicord_message_runtime maicord_client_preferences maicord_app_core maicord_ui maicord_platform
             maicord_core maicord_text maicord_render_core maicord_model kernel32 user32 bcrypt crypt32 ws2_32
             maicord_sspicli ole32 ntdll
@@ -3161,6 +3161,7 @@ maicord_test(MaiCordUiProbe ONLY WINDOWS WIN32 ENTRY maicord_ui_probe_entry
         tests/integration/search_ui_probe.cpp tests/integration/application_media_animation_ui_probe.cpp
         tests/integration/profile_media_sequence_ui_probe.cpp
         src/app/media/media.cpp src/app/media/animation.cpp src/app/media/requests.cpp src/app/media/requests_message.cpp
+        src/app/media/notification_avatar.cpp
         tests/integration/menu_row_ui_probe.cpp tests/integration/animation_preview_probe.cpp
         tests/integration/png_preview_probe.cpp tests/integration/gif_scroll_probe.cpp
         tests/integration/media_memory_probe.cpp tests/integration/vp8_reconstruct_probe.cpp

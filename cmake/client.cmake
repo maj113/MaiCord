@@ -147,7 +147,8 @@ else()
         src/app/chat/polls/create.cpp
         src/app/account/self_status.cpp src/app/account/login/browser_auth.cpp
         src/app/account/login/captcha_auth.cpp src/app/media/animation.cpp
-        src/app/media/requests.cpp src/app/media/requests_message.cpp src/app/chat/messages/delete.cpp
+        src/app/media/requests.cpp src/app/media/requests_message.cpp src/app/media/notification_avatar.cpp
+        src/app/chat/messages/delete.cpp
         src/app/chat/application_private_conversation.cpp src/app/chat/private_channel.cpp
         src/app/chat/private_header.cpp
         src/app/chat/messages/edit.cpp src/app/chat/messages/mutation_notice.cpp

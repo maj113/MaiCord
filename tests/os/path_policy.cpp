@@ -7,6 +7,7 @@
 #include "maicord/os/path.hpp"
 #include "maicord/os/wait.hpp"
 #include "maicord/app/net/file_persistence.hpp"
+#include "../../src/app/media/media.hpp"
 #include "../support/test_output.hpp"
 
 // The files seam's path policy (maicord/os/path.hpp) and the shared code that asks it: what is an absolute path on this
@@ -275,6 +276,31 @@ void test_theme_storage(const wchar_t* directory) noexcept {
     dir_remove(themes);
 }
 
+// A desktop notification's avatar file: in the cache directory's notification-avatars, named after the user and the
+// variant of the avatar hash; once `create` made its directory, a new file can be written there.
+void test_notification_avatar() noexcept {
+    wchar_t path[1024]{};
+    const u32 length = app_detail::application_notification_avatar_path(0x0123456789abcdefull, 0x2a, path, true);
+    const u32 leaf = path_leaf_start({path, length});
+    constexpr wchar_t kName[] = L"0123456789abcdef-0000002a.png";
+    constexpr wchar_t kDirectory[] = L"notification-avatars";
+    constexpr u32 kNameUnits = sizeof(kName) / sizeof(wchar_t) - 1, kDirectoryUnits = sizeof(kDirectory) / sizeof(wchar_t) - 1;
+    check(length && length - leaf == kNameUnits && bytes_equal(path + leaf, kName, sizeof(kName) - sizeof(wchar_t)) &&
+              leaf > kDirectoryUnits &&
+              bytes_equal(path + leaf - 1 - kDirectoryUnits, kDirectory, sizeof(kDirectory) - sizeof(wchar_t)),
+          "a notification avatar is named after its user and avatar, in notification-avatars");
+    if (!length)
+        return;
+    file_remove(path);
+    const FileHandle file = file_open(path, {FileAccess::write, FileCreate::create_new, 0, 0});
+    check(file != INVALID_HANDLE_VALUE, "a new notification avatar can be written once its directory is made");
+    if (file != INVALID_HANDLE_VALUE)
+        file_close(file);
+    file_remove(path);
+    path[leaf - 1] = 0;
+    dir_remove(path);
+}
+
 } // namespace
 } // namespace maicord
 
@@ -294,6 +320,7 @@ MAICORD_TEST_ENTRY(maicord_path_policy_entry) {
     join(record, directory, L"floor.record");
     test_acceptance(samples, record);
     test_theme_storage(directory);
+    test_notification_avatar();
     dir_remove(directory);
     test_exit(g_failures, "path_policy");
 }
