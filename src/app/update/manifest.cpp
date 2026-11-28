@@ -1,5 +1,4 @@
 #include "maicord/app/update/manifest.hpp"
-#include "maicord/core/decimal.hpp"
 #include "../../protocol/encoding/json_field_lists.hpp"
 
 namespace maicord {
@@ -75,24 +74,11 @@ bool visit(void* opaque, JsonString name, JsonValue value) noexcept {
     if (!valid) parsed.error = UpdateManifestError::field;
     return valid;
 }
-#if defined(_WIN32)
-inline bool artifact_matches_version(const UpdateManifest& manifest) noexcept {
-    char name[kUpdateArtifactNameCapacity];
-    const Utf8View prefix = kUpdateArtifactPrefix;
-    copy_bytes(name, prefix.data, prefix.bytes);
-    u32 used = prefix.bytes + decimal_write(name + prefix.bytes, manifest.version);
-    constexpr Utf8View suffix = utf8_literal(".zip");
-    copy_bytes(name + used, suffix.data, suffix.bytes);
-    used += suffix.bytes;
-    return utf8_equal({name, used}, {manifest.artifact_name, manifest.artifact_name_bytes});
-}
-#else
 bool artifact_matches_version(const UpdateManifest& manifest) noexcept {
     char name[kUpdateArtifactNameCapacity]{};
     const u32 used = update_artifact_name(manifest.version, {name, sizeof(name)});
     return used && utf8_equal({name, used}, {manifest.artifact_name, manifest.artifact_name_bytes});
 }
-#endif
 UpdateManifestResult verify_manifest(const Utf8View& document, const ConstSlice<u8>& signature,
     const P256Key& trusted_key, KdfSha256Workspace& workspace,
     const UpdateManifestPolicy* admission, u64 maximum_artifact_bytes,

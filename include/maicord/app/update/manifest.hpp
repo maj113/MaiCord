@@ -69,13 +69,12 @@ struct UpdateManifest {
     UpdateChannel channel;
 };
 
-#if !defined(_WIN32)
-// The package of a version on Linux, as the file the build's packaging makes and the manifest's `artifact` field must name:
-// the release tarball (packaging/build_tarball.py), maicord-<X.Y.Z>-linux-x86_64.tar.gz, or the AppImage
-// (packaging/appimage/build_appimage.py), MaiCord-<X.Y.Z>-x86_64.AppImage; X.Y.Z-dev.N for a development build. Written
-// into output without a terminator; returns the length, or 0 for a version with no sequence number or when it does not fit.
+// The package of a version, as the file the build's packaging makes and the manifest's `artifact` field must name:
+// on Windows the release zip, MaiCord-x64-p2-<version>.zip; on Linux the release tarball (packaging/build_tarball.py),
+// maicord-<X.Y.Z>-linux-x86_64.tar.gz, or the AppImage (packaging/appimage/build_appimage.py),
+// MaiCord-<X.Y.Z>-x86_64.AppImage, X.Y.Z-dev.N for a development build. Written into output without a terminator;
+// returns the length, or 0 when it does not fit or (Linux) for a version with no sequence number.
 u32 update_artifact_name(u64 version, Slice<char> output) noexcept;
-#endif
 
 // Verification gate only: no network, unpacking, installation or restart.
 // The ECDSA key must come from a trusted application key inventory, never the
