@@ -2,7 +2,7 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/win32_kernel.hpp"
+#include "maicord/os/thread.hpp"
 #include "maicord/core/win32_process.hpp"
 #include "maicord/sys/winrt.hpp"
 #include "toast_abi.hpp"
@@ -69,7 +69,7 @@ struct Writer {
 struct Server final : IClassFactory, INotificationActivationCallback {
     volatile LONG references{1}, server_locks{};
     SRWLOCK lock{};
-    bool active{true}, enrolled{};
+    bool active{true};
     DWORD thread{}, cookie{};
     Waker wake{};
     wchar_t app_id[129]{}; u32 app_units{};
@@ -126,7 +126,6 @@ void drop_transport(Server* s) noexcept {release(s->notifier);release(s->factory
 // Disconnected broker errors: the cached transport is dropped and rebuilt.
 bool disconnected(HRESULT h) noexcept {return h==RPC_E_DISCONNECTED||h==RPC_S_SERVER_UNAVAILABLE||h==HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE)||h==CO_E_OBJNOTCONNECTED;}
 HRESULT transport(Server* s) noexcept {
-    if(!s->enrolled)return E_ACCESSDENIED;
     if(s->notifier&&s->factory&&s->history)return S_OK;
     drop_transport(s);
     StringReference manager_name(toast::kToastNotificationManagerClass),toast_name(toast::kToastNotificationClass),id(s->app_id,s->app_units);
@@ -220,14 +219,13 @@ DesktopNotificationResult desktop_notification_xml(const DesktopNotificationPayl
 }
 DesktopNotificationResult desktop_notifications_initialize(DesktopNotifications* n,const DesktopNotificationConfig& c) noexcept {
     if(n->runtime||!app_id_valid(c.app_id)||c.activator_id==GUID{})return failed(DesktopNotificationError::invalid_input,E_INVALIDARG);
-    // The flags RoInitialize(RO_INIT_SINGLETHREADED) passes for a desktop STA.
-    HRESULT h=S_OK;if(c.register_activator)h=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+    HRESULT h=thread_com_enter_ui();
     if(FAILED(h))return failed(DesktopNotificationError::apartment,h);
-    void* allocation=CoTaskMemAlloc(sizeof(Server));if(!allocation){if(c.register_activator)CoUninitialize();return failed(DesktopNotificationError::memory,E_OUTOFMEMORY);}
-    auto* s=new(allocation) Server; s->thread=current_thread_id();s->enrolled=c.register_activator;
+    void* allocation=CoTaskMemAlloc(sizeof(Server));if(!allocation)return failed(DesktopNotificationError::memory,E_OUTOFMEMORY);
+    auto* s=new(allocation) Server; s->thread=current_thread_id();
     s->wake=c.wake;s->app_units=c.app_id.count;copy_bytes(s->app_id,c.app_id.data,c.app_id.count*sizeof(wchar_t));
-    if(c.register_activator)h=CoRegisterClassObject(c.activator_id,static_cast<IClassFactory*>(s),CLSCTX_LOCAL_SERVER,REGCLS_MULTIPLEUSE,&s->cookie);
-    if(FAILED(h)){s->active=false;s->Release();CoUninitialize();return failed(DesktopNotificationError::identity,h);}n->runtime=s;return {};
+    h=CoRegisterClassObject(c.activator_id,static_cast<IClassFactory*>(s),CLSCTX_LOCAL_SERVER,REGCLS_MULTIPLEUSE,&s->cookie);
+    if(FAILED(h)){s->active=false;s->Release();return failed(DesktopNotificationError::identity,h);}n->runtime=s;return {};
 }
 DesktopNotificationShowState desktop_notification_show_state(DesktopNotificationResult result) noexcept {
     if(result.ok())return DesktopNotificationShowState::submitted;
@@ -286,6 +284,6 @@ void desktop_notifications_release(DesktopNotifications* n) noexcept {
     auto* s=owner(n);if(!s||s->thread!=current_thread_id())return;n->runtime=nullptr;
     AcquireSRWLockExclusive(&s->lock);s->active=false;s->wake={};clear_bytes(s->queue,sizeof(s->queue));s->head=s->count=0;ReleaseSRWLockExclusive(&s->lock);
     if(s->cookie)CoRevokeClassObject(s->cookie);
-    drop_transport(s);const bool apartment=s->enrolled;s->Release();if(apartment)CoUninitialize();
+    drop_transport(s);s->Release();
 }
 }

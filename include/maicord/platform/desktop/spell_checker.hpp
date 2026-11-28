@@ -24,7 +24,7 @@ struct SpellChecker {
     void* checker;
 #endif
     wchar_t language[kSpellCheckerLanguageChars];
-    bool attempted, com_initialized;
+    bool attempted;
 };
 
 // Chooses the checker language: the locale itself when supported, then its

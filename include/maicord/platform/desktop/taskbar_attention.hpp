@@ -50,7 +50,7 @@ bool taskbar_attention_render_badge(u8 badge, u32 extent, Slice<u32> pixels) noe
 struct TaskbarAttention {
     ITaskbarList3* list;
     u32 created_message;
-    bool button_ready, com_initialized, list_attempted;
+    bool button_ready, list_attempted;
     TaskbarAttentionState state;
 };
 // Returns true when message is the TaskbarButtonCreated notification.

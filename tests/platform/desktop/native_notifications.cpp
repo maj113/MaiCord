@@ -5,8 +5,9 @@
 #include "maicord/sys/winrt.hpp"
 #include "../../../src/platform/desktop/notifications.cpp"
 namespace maicord {
-// An AddRef'd IClassFactory of an owner that does not register its class (the registry stays untouched), for
-// the nonemitting callback tests here and in the native probe linked beside them.
+// An AddRef'd IClassFactory of an owner (its class is registered with COM in this process only; the registry stays
+// untouched), for the callback tests here. The fake transport of test_toast_groups stays in place until the owner's
+// release, so no toast reaches the OS.
 DesktopNotificationResult desktop_notifications_factory(DesktopNotifications* n,void** out) noexcept {
     auto* s=owner(n);if(!ui_owner(s)||!out)return failed(DesktopNotificationError::invalid_input,E_INVALIDARG);return FAILED(s->QueryInterface(__uuidof(IClassFactory),out))?failed(DesktopNotificationError::transport,E_NOINTERFACE):DesktopNotificationResult{};
 }
@@ -80,7 +81,7 @@ void test_toast_groups(DesktopNotifications* handle,DesktopNotificationPayload p
     history_table[7]=reinterpret_cast<void*>(&fake_remove_group);history_table[8]=reinterpret_cast<void*>(&fake_remove_tag);
     history_table[12]=reinterpret_cast<void*>(&fake_clear);
     static toast_abi::Object xml{xml_table},notifier{notifier_table},factory{factory_table},history{history_table};
-    auto* s=owner(handle);s->enrolled=true;s->xml_factory=&xml;s->notifier=&notifier;s->factory=&factory;s->history=&history;
+    auto* s=owner(handle);s->xml_factory=&xml;s->notifier=&notifier;s->factory=&factory;s->history=&history;
     const auto show=[&](u64 channel,u64 message) noexcept {
         p.target={1,channel,message};return desktop_notifications_show_once(handle,p).state==DesktopNotificationShowState::submitted;
     };
@@ -91,7 +92,6 @@ void test_toast_groups(DesktopNotifications* handle,DesktopNotificationPayload p
         "toast withdrawal of a channel removes its toasts and no other channel's");
     check(show(10,102)&&desktop_notifications_remove_profile(handle,1).ok()&&!g_center.count,
         "toast profile removal clears every toast of the app");
-    s->enrolled=false;drop_transport(s);
 }
 // Full create/check/repair/foreign/remove lifecycle against a scratch HKCU key
 // standing in for Software\Classes: nothing is registered with COM or Windows,
@@ -212,16 +212,12 @@ void test_native_notifications(void (*check)(bool,const char*) noexcept) noexcep
     check(notification_identity_check(identity).error==NotificationIdentityError::absent,
         "toast identity check of an unregistered valid identity reports absent, not invalid input");
     test_notification_identity_registry(check);
-    DesktopNotifications owner{};DesktopNotificationConfig config{wide(L"MaiCord.Probe.Unit"),kTestActivator,nullptr,0,false};
+    DesktopNotifications owner{};DesktopNotificationConfig config{wide(L"MaiCord.Probe.Unit"),kTestActivator,{}};
     const bool initialized=desktop_notifications_initialize(&owner,config).ok();check(initialized,"toast nonemitting raw COM owner initializes");if(!initialized)return;
     auto rejected=p;rejected.body={control,1};
     const auto invalid_show=desktop_notifications_show_once(&owner,rejected);
     check(invalid_show.state==ShowState::failed && invalid_show.result.error==DesktopNotificationError::invalid_input &&
         !invalid_show.native_show_attempted,"toast invalid XML returns before any transport or actual Show attempt");
-    const auto denied_show=desktop_notifications_show_once(&owner,p);
-    check(denied_show.state==ShowState::failed && denied_show.result.error==DesktopNotificationError::transport &&
-        denied_show.result.native_error==static_cast<u32>(E_ACCESSDENIED) && !denied_show.native_show_attempted,
-        "toast nonenrolled transport failure records zero actual Show attempts without emitting");
     test_toast_groups(&owner,p,check);
     IClassFactory* factory=nullptr;INotificationActivationCallback* callback=nullptr;
     const bool constructed=desktop_notifications_factory(&owner,reinterpret_cast<void**>(&factory)).ok()&&
@@ -236,7 +232,6 @@ void test_native_notifications(void (*check)(bool,const char*) noexcept) noexcep
         check(queued&&FAILED(callback->Activate(L"MaiCord.Probe.Unit",args,nullptr,0)),"toast callback accepts8 and explicitly refuses overflow");
         args[6]=L'0';bool copied=true;for(u32 i=0;i<8;++i){DesktopNotificationActivation a{};copied=copied&&desktop_notifications_take_activation(&owner,&a)&&a.profile_id==target.profile_id&&a.channel_id==target.channel_id&&a.message_id==target.message_id;}
         check(copied&&!desktop_notifications_take_activation(&owner,&parsed),"toast queue owns copied records and drains exactly8");
-        check(!desktop_notifications_show_once(&owner,p).result.ok(),"toast nonenrolled probe cannot emit an OS notification");
         copy_bytes(args,original,sizeof(args));callback->Activate(L"MaiCord.Probe.Unit",args,nullptr,0);desktop_notifications_discard_activations(&owner);
         check(!desktop_notifications_take_activation(&owner,&parsed),"toast profile switch discards pending copied activation");
     }

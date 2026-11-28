@@ -3,6 +3,7 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/time.hpp"
+#include "maicord/os/thread.hpp"
 #include "maicord/sys/wasapi.hpp"
 
 namespace maicord {
@@ -241,7 +242,7 @@ VoiceAudioCaptureStatus voice_audio_capture_status(const VoiceAudioCapture& capt
 }
 
 u32 voice_audio_devices(bool capture, Slice<VoiceAudioDevice> output) noexcept {
-    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    thread_com_enter_ui();
     IMMDeviceEnumerator* enumerator = nullptr;
     IMMDeviceCollection* devices = nullptr;
     IMMDevice* fallback = nullptr;
@@ -306,8 +307,6 @@ u32 voice_audio_devices(bool capture, Slice<VoiceAudioDevice> output) noexcept {
     com_release(fallback);
     com_release(devices);
     com_release(enumerator);
-    if (SUCCEEDED(apartment))
-        CoUninitialize();
     return count;
 }
 } // namespace maicord

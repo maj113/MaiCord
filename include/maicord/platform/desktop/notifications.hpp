@@ -28,9 +28,6 @@ struct DesktopNotificationConfig {
     GUID activator_id{};
     // Posted when an activation or history request is queued for the UI thread (wake_notifications).
     Waker wake{};
-    // True only after durable identity enrollment. False selects a fully
-    // in-memory factory/queue mode, which cannot deliver any desktop toast.
-    bool register_activator{};
 };
 struct DesktopNotifications { void* runtime{}; };
 enum class DesktopNotificationShowState : u8 { submitted, failed, retry_required };

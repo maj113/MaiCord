@@ -3,6 +3,7 @@
 #include "maicord/core/memory.hpp"
 
 #if defined(_WIN32)
+#include "maicord/os/thread.hpp"
 #include "maicord/sys/spellcheck.hpp"
 #endif
 
@@ -71,8 +72,7 @@ bool spell_checker_open(SpellChecker* spell) noexcept {
     if (spell->attempted)
         return false;
     spell->attempted = true;
-    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    spell->com_initialized = SUCCEEDED(apartment);
+    thread_com_enter_ui();
     void* factory = nullptr;
     if (FAILED(CoCreateInstance(kSpellCheckerFactoryClass, nullptr, CLSCTX_INPROC_SERVER,
                                 kSpellCheckerFactoryInterface, &factory)) ||
@@ -148,8 +148,6 @@ bool spell_checker_ignore(SpellChecker* spell, Utf8View word) noexcept {
 void spell_checker_release(SpellChecker* spell) noexcept {
     com_release(spell->checker);
     com_release(spell->factory);
-    if (spell->com_initialized)
-        CoUninitialize();
     reset_value(spell);
 }
 #endif

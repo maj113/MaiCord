@@ -2,7 +2,7 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
+#include "maicord/os/thread.hpp"
 #include "maicord/sys/speech.hpp"
 
 namespace maicord {
@@ -18,8 +18,7 @@ static bool speech_available(Speech* speech) noexcept {
     if (speech->attempted)
         return false;
     speech->attempted = true;
-    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    speech->initialized = SUCCEEDED(apartment);
+    thread_com_enter_ui();
     void* voice = nullptr;
     if (FAILED(CoCreateInstance(kSpVoiceClass, nullptr, CLSCTX_INPROC_SERVER, kSpVoiceInterface, &voice)) || !voice)
         return false;
@@ -67,8 +66,6 @@ void speech_release(Speech* speech) noexcept {
         voice->Speak(nullptr, SPF_PURGEBEFORESPEAK, nullptr);
         voice->Release();
     }
-    if (speech->initialized)
-        CoUninitialize();
     reset_value(speech);
 }
 } // namespace maicord

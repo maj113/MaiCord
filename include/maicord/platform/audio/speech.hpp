@@ -11,7 +11,7 @@ namespace maicord {
 // fast), relative to the rate the system's speech settings give: 0 keeps it.
 struct Speech {
     void* voice; // The backend's speech object, null while closed or unavailable.
-    bool attempted, initialized;
+    bool attempted;
     // The rate last applied, and (SAPI) the system's own rate read when the voice opened.
     i16 rate, base;
 };

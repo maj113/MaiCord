@@ -39,7 +39,6 @@ void test_lifecycle() noexcept {
 
     DesktopNotificationConfig config{};
     config.app_id = {kAppId, sizeof(kAppId) / sizeof(wchar_t) - 1};
-    config.register_activator = true;
     check(desktop_notifications_initialize(&notifications, config).ok() && notifications.runtime, "initialize");
 
     u32 setting = 99;
@@ -228,7 +227,6 @@ void test_mock() noexcept {
     DesktopNotifications notifications{};
     DesktopNotificationConfig config{};
     config.app_id = {kAppId, sizeof(kAppId) / sizeof(wchar_t) - 1};
-    config.register_activator = true;
     check(desktop_notifications_initialize(&notifications, config).ok(), "initialize");
     u32 setting = 99;
     check(desktop_notifications_setting(&notifications, &setting).ok() && setting == 0,

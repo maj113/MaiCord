@@ -486,7 +486,7 @@ bool application_notifications_initialize(Application* a) noexcept {
     pages_release(identity);
     if(!checked.ok()) return true;
     auto* n=ensure(a); if(!n) return false;
-    const auto result=desktop_notifications_initialize(&n->native,{{app_id,sizeof(app_id)/sizeof(wchar_t)-1},activator_id,wake_target(*a),true});
+    const auto result=desktop_notifications_initialize(&n->native,{{app_id,sizeof(app_id)/sizeof(wchar_t)-1},activator_id,wake_target(*a)});
     n->enrolled=result.ok(); transport_error(*n,result);
     return result.ok();
 }
@@ -567,7 +567,7 @@ bool application_notifications_setup(Application* a) noexcept {
         return false;
     }
     log_u64(LogLevel::info,"notifications","identity_ready",checked.registry_created);
-    const auto result=desktop_notifications_initialize(&n->native,{{app_id,sizeof(app_id)/sizeof(wchar_t)-1},activator_id,wake_target(*a),true});
+    const auto result=desktop_notifications_initialize(&n->native,{{app_id,sizeof(app_id)/sizeof(wchar_t)-1},activator_id,wake_target(*a)});
     n->enrolled=result.ok(); transport_error(*n,result);
     if(result.ok()) application_notifications_settings_refresh(a);
     return result.ok();

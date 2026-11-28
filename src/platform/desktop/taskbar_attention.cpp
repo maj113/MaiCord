@@ -2,6 +2,7 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/memory.hpp"
 #if defined(_WIN32)
+#include "maicord/os/thread.hpp"
 #include "maicord/platform/window/win32.hpp"
 
 #include "maicord/sys/shell.hpp"
@@ -143,7 +144,8 @@ bool taskbar_attention_render_badge(u8 badge, u32 extent, Slice<u32> pixels) noe
 bool taskbar_attention_initialize(TaskbarAttention* attention) noexcept {
     reset_value(attention);
     attention->created_message = RegisterWindowMessageW(L"TaskbarButtonCreated");
-    attention->com_initialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+    // The first loop pass: from here the UI thread is in its apartment for the shell calls (ShellExecute too).
+    thread_com_enter_ui();
     return attention->created_message != 0;
 }
 
@@ -202,8 +204,6 @@ void taskbar_attention_release(TaskbarAttention* attention, Window owner) noexce
     }
     if (window && attention->state.flashing)
         window_request_attention(owner, Attention::stop);
-    if (attention->com_initialized)
-        CoUninitialize();
     reset_value(attention);
 }
 #else

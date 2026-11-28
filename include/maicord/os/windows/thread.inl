@@ -43,6 +43,15 @@ __forceinline void thread_com_leave() noexcept {
     CoUninitialize();
 }
 
+// Windows only: joins the UI thread to its single-threaded apartment at the process's first call (S_OK after it), for
+// the shell, speech, spelling, device and toast objects there. The thread stays in it until the process exits.
+inline HRESULT thread_com_enter_ui() noexcept {
+    static bool joined;
+    const HRESULT h = joined ? S_OK : CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    joined = SUCCEEDED(h);
+    return h;
+}
+
 __forceinline void thread_boost_realtime() noexcept {
     SetThreadPriority(current_thread(), THREAD_PRIORITY_TIME_CRITICAL);
 }
