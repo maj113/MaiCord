@@ -22,11 +22,9 @@ enum class AacDecodeError : u8 {
     media_type,
     input,
     output,
-    capacity,
     need_input,
     need_output,
     end_of_stream,
-    thread,
     release
 };
 struct AacDecodeResult {
@@ -49,9 +47,8 @@ struct AacDecodedBlock {
 struct AacDecoder {
     void* runtime;
     u8 asc[16];
-    u32 asc_bytes, sample_rate, channels, thread_id;
+    u32 asc_bytes, sample_rate, channels;
     i32 native_status;
-    u64 accepted_frames, output_frames;
     bool initialized, draining, ended;
 };
 // Pure metadata init: copies only <=16 ASC bytes. AAC-LC or signaled
@@ -79,8 +76,8 @@ inline bool aac_decoder_output_capacity(u32 minimum, u32* capacity) noexcept {
     return true;
 }
 AacDecodeResult aac_decoder_initialize(AacDecoder*, ConstSlice<u8> asc, u32 rate, u32 channels) noexcept;
-// Decode-worker only and serial. Caller owns an initialized MTA on that thread
-// through release; this wrapper does not change the caller's COM apartment.
+// Decode-worker only and serial (the caller's thread rule, not checked here). Caller owns an initialized MTA on that
+// thread through release; this wrapper does not change the caller's COM apartment.
 // First submit lazily opens the system MFT and balances its own MFStartup/LITE
 // with MFShutdown. No SourceReader, device or worker is created. Packet/sample
 // bounds exclude native MFT/COM/process heap allocation.
@@ -89,8 +86,7 @@ AacDecodeResult aac_decoder_initialize(AacDecoder*, ConstSlice<u8> asc, u32 rate
 // INT64_MIN is reserved as the internal missing-timestamp sentinel.
 AacDecodeResult aac_decoder_submit(AacDecoder*, ConstSlice<u8> raw_frame, i64 presentation_time_100ns,
                                    u64 duration_100ns) noexcept;
-// Caller output must fit maximum output bytes; insufficient capacity does not
-// consume decoded output. Signed native timestamps are reported when present;
+// pcm holds kAacDecoderMaximumOutputBytes. Signed native timestamps are reported when present;
 // no guessed priming, padding, edit-list trim or missing timestamp is invented.
 AacDecodedBlock aac_decoder_read(AacDecoder*, Slice<u8> pcm) noexcept;
 AacDecodeResult aac_decoder_drain(AacDecoder*) noexcept;

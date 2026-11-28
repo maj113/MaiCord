@@ -349,9 +349,8 @@ void lifecycle() noexcept {
     AacDecoder decoder{};
     check(aac_decoder_initialize(&decoder, {stereo44, 2}, 44100, 2).ok() &&
               aac_decoder_submit(&decoder, {}, 0, 1024).error == AacDecodeError::invalid_input &&
-              aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}).error == AacDecodeError::need_input &&
-              aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), 100}).error == AacDecodeError::capacity,
-          "AAC lifecycle: an empty packet, a read with no input and a small buffer are refused");
+              aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}).error == AacDecodeError::need_input,
+          "AAC lifecycle: an empty packet and a read with no input are refused");
     check(aac_decoder_drain(&decoder).ok() && aac_decoder_flush(&decoder).ok() && aac_decoder_release(&decoder).ok(),
           "AAC lifecycle: drain, flush and release without a packet");
     check(aac_decoder_initialize(&decoder, {he44, 4}, 44100, 2).error == AacDecodeError::unsupported &&

@@ -26,9 +26,6 @@ AacDecodeResult fail(AacDecoder& owner, Error error, HRESULT native = S_OK) noex
     owner.native_status = native;
     return {error, native};
 }
-bool thread(const AacDecoder& owner) noexcept {
-    return !owner.runtime || owner.thread_id == current_thread_id();
-}
 HRESULT output_type(AacDecoder& owner, State& s) noexcept {
     // Use the advertised complete native type (including channel assignment
     // and implementation-specific attributes), not a synthesized approximation.
@@ -98,7 +95,6 @@ HRESULT open(AacDecoder& owner) noexcept {
     if (!s)
         return E_OUTOFMEMORY;
     owner.runtime = s;
-    owner.thread_id = current_thread_id();
     s->discontinuity = true;
     h = media_foundation_start(&s->mf);
     if (FAILED(h))
@@ -175,8 +171,6 @@ AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 
     if (!owner->initialized || !frame.count || frame.count > kAacDecoderMaximumPacketBytes ||
         pts == (-0x7fffffffffffffffll - 1) || !duration || duration > static_cast<u64>(0x7fffffffffffffffll))
         return {Error::invalid_input};
-    if (!thread(*owner))
-        return {Error::thread};
     if (owner->draining || owner->ended)
         return {Error::end_of_stream};
     if (!owner->runtime) {
@@ -189,8 +183,6 @@ AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 
         return fail(*owner, Error::runtime, E_UNEXPECTED);
     if (s.need_output)
         return {Error::need_output};
-    if (owner->accepted_frames == ~u64{0})
-        return {Error::capacity};
     IMFSample* sample = nullptr;
     IMFMediaBuffer* buffer = nullptr;
     HRESULT h = s.mf->sample(&sample);
@@ -236,18 +228,13 @@ AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 
         return fail(*owner, Error::input, h);
     s.need_output = true;
     s.discontinuity = false;
-    ++owner->accepted_frames;
     return {};
 }
 AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
     if (!owner->initialized)
         return {Error::invalid_input};
-    if (!thread(*owner))
-        return {Error::thread};
     if (owner->ended)
         return {Error::end_of_stream};
-    if (pcm.count < kAacDecoderMaximumOutputBytes)
-        return {Error::capacity};
     if (!owner->runtime)
         return {Error::need_input};
     auto& s = *static_cast<State*>(owner->runtime);
@@ -298,8 +285,7 @@ AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
         if (FAILED(h))
             return {Error::output, h};
         const u32 stride = owner->channels * sizeof(float);
-        const bool valid = data && bytes && bytes <= kAacDecoderMaximumOutputBytes && !(bytes % stride) &&
-                           owner->output_frames <= ~u64{0} - bytes / stride;
+        const bool valid = data && bytes && bytes <= kAacDecoderMaximumOutputBytes && !(bytes % stride);
         if (valid)
             copy_bytes(pcm.data, data, bytes);
         const HRESULT unlocked = s.output_buffer->Unlock();
@@ -309,7 +295,6 @@ AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
             return {Error::output, unlocked};
         LONGLONG timestamp{};
         const bool stamped = SUCCEEDED(s.output->GetSampleTime(&timestamp)) && timestamp != unstamped;
-        owner->output_frames += bytes / stride;
         return {Error::none, 0, bytes, bytes / stride, stamped ? timestamp : 0, stamped};
     }
     return {Error::media_type, MF_E_TRANSFORM_STREAM_CHANGE};
@@ -317,8 +302,6 @@ AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
 AacDecodeResult aac_decoder_drain(AacDecoder* owner) noexcept {
     if (!owner->initialized)
         return {Error::invalid_input};
-    if (!thread(*owner))
-        return {Error::thread};
     if (owner->draining)
         return {};
     if (!owner->runtime) {
@@ -339,8 +322,6 @@ AacDecodeResult aac_decoder_drain(AacDecoder* owner) noexcept {
 AacDecodeResult aac_decoder_flush(AacDecoder* owner) noexcept {
     if (!owner->initialized)
         return {Error::invalid_input};
-    if (!thread(*owner))
-        return {Error::thread};
     if (owner->runtime) {
         auto& s = *static_cast<State*>(owner->runtime);
         if (!s.ready)
@@ -354,13 +335,10 @@ AacDecodeResult aac_decoder_flush(AacDecoder* owner) noexcept {
         s.discontinuity = true;
     }
     owner->draining = owner->ended = false;
-    owner->accepted_frames = owner->output_frames = 0;
     owner->native_status = 0;
     return {};
 }
 AacDecodeResult aac_decoder_release(AacDecoder* owner) noexcept {
-    if (!thread(*owner))
-        return {Error::thread};
     if (auto* s = static_cast<State*>(owner->runtime)) {
         com_release(s->output);
         com_release(s->output_buffer);

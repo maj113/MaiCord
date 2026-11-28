@@ -81,8 +81,6 @@ AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 
     }
     if (state->pending)
         return {Error::need_output};
-    if (owner->accepted_frames == ~u64{0})
-        return {Error::capacity};
     const AacLcError error = aac_lc_decode(state->decoder, frame, state->pcm);
     if (error != AacLcError::none) {
         // The core left its state as it was: the next packet decodes as if this one were missing.
@@ -91,7 +89,6 @@ AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 
     }
     state->pending = true;
     state->pending_time = pts;
-    ++owner->accepted_frames;
     return {};
 }
 
@@ -100,8 +97,6 @@ AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
         return {Error::invalid_input};
     if (owner->ended)
         return {Error::end_of_stream};
-    if (pcm.count < kAacDecoderMaximumOutputBytes)
-        return {Error::capacity};
     State* state = state_of(*owner);
     if (!state || !state->pending) {
         if (owner->draining) {
@@ -113,7 +108,6 @@ AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
     const u32 bytes = kFrameSamples * owner->channels * static_cast<u32>(sizeof(float));
     copy_bytes(pcm.data, state->pcm, bytes);
     state->pending = false;
-    owner->output_frames += kFrameSamples;
     return {Error::none, 0, bytes, kFrameSamples, state->pending_time, true};
 }
 
@@ -136,7 +130,6 @@ AacDecodeResult aac_decoder_flush(AacDecoder* owner) noexcept {
         state->pending = false;
     }
     owner->draining = owner->ended = false;
-    owner->accepted_frames = owner->output_frames = 0;
     owner->native_status = 0;
     return {};
 }
