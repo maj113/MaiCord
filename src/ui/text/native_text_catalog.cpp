@@ -6,12 +6,11 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_process.hpp"
 #include "maicord/os/ordinal.hpp"
+#include "maicord/core/time.hpp"
+#include "maicord/os/file.hpp"
 #if defined(_WIN32)
 #include "maicord/sys/gdi.hpp"
-#include "maicord/core/win32_file_info.hpp"
 #else
-#include "maicord/os/file.hpp"
-#include "maicord/core/time.hpp"
 #include "maicord/platform/font/system_font_locator.hpp"
 #include "maicord/text/unicode/unicode.hpp"
 #endif
@@ -68,14 +67,8 @@ bool family_order(NativeTextCatalogs& owner,const NativeTextFontQuery& query,Are
     for(auto* family=owner.families;family;family=family->next)if(family->scope==query.scope&&family->properties==query.properties&&same_name(family->name,query.family)){*output=family;return true;}
     if(query.scope&&(owner.attempted&(1u<<query.scope))&&!owner.scopes[query.scope].catalog.count)return false;
     ++owner.builds;
-#if defined(_WIN32)
-    LARGE_INTEGER first{},last{};QueryPerformanceCounter(&first);
-    struct Elapsed {NativeTextCatalogs& owner;LARGE_INTEGER& first;LARGE_INTEGER& last;
-        ~Elapsed() noexcept {if(QueryPerformanceCounter(&last)&&last.QuadPart>=first.QuadPart)owner.build_ticks+=last.QuadPart-first.QuadPart;}} elapsed{owner,first,last};
-#else
     struct Elapsed {NativeTextCatalogs& owner;i64 first;
         ~Elapsed() noexcept {const i64 last=clock_now();if(last>=first)owner.build_ticks+=static_cast<u64>(last-first);}} elapsed{owner,clock_now()};
-#endif
     const NativeFontCatalog* catalog=nullptr;u32 base=0;bool fresh=false;
     if(query.scope){if(!build_private(owner,query,scratch,&fresh))return false;catalog=&owner.scopes[query.scope].catalog;}
     else if(!system_family_file(owner,query,scratch,&catalog,&base,&fresh))return false;
