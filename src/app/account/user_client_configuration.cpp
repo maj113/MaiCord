@@ -15,11 +15,6 @@
 
 #include "maicord/core/win32_kernel.hpp"
 
-#if defined(_WIN32)
-// <wdm.h>. MaiCord imports other ntdll functions, so the loader binds this one at no cost.
-extern "C" __declspec(dllimport) LONG WINAPI RtlGetVersion(OSVERSIONINFOW* lpVersionInformation);
-#endif
-
 namespace maicord {
 namespace {
 
@@ -54,24 +49,6 @@ void write_uuid(const u8* source, char* output) noexcept {
     }
     output[destination] = 0;
 }
-
-#if defined(_WIN32)
-inline u32 write_os_version(const OSVERSIONINFOW& version, char* output,
-                     u32 capacity) noexcept {
-    const u32 required = decimal_digits(version.dwMajorVersion) + decimal_digits(version.dwMinorVersion) +
-                         decimal_digits(version.dwBuildNumber) + 2;
-    if (required >= capacity) {
-        return 0;
-    }
-    u32 offset = decimal_write(output, version.dwMajorVersion);
-    output[offset++] = '.';
-    offset += decimal_write(output + offset, version.dwMinorVersion);
-    output[offset++] = '.';
-    offset += decimal_write(output + offset, version.dwBuildNumber);
-    output[offset] = 0;
-    return offset;
-}
-#endif
 
 // The locales the desktop host ships (its locales\*.pak).
 constexpr char kHostLocales[] =
@@ -288,20 +265,15 @@ UserClientConfigurationResult user_client_configuration_initialize(
         host_locale, preferred, {storage->accept_language, kRestUserAcceptLanguageMaximumBytes});
     storage->timezone_bytes = host_iana_timezone({storage->timezone, sizeof(storage->timezone)});
 
-    OSVERSIONINFOW version{};
-    version.dwOSVersionInfoSize = sizeof(version);
-    if (RtlGetVersion(&version) < 0)
-        return fail(storage, UserClientConfigurationError::version, thread_last_error());
-    const u32 os_version_bytes =
-        write_os_version(version, storage->os_version, static_cast<u32>(sizeof(storage->os_version)));
-    SecureZeroMemory(&version, sizeof(version));
-    if (os_version_bytes == 0)
-        return fail(storage, UserClientConfigurationError::version);
-
     // os_version is major.minor.build, and the SDK version is its build.
-    u32 sdk_offset = os_version_bytes;
-    while (storage->os_version[sdk_offset - 1] != '.')
-        --sdk_offset;
+    const WindowsVersion version = windows_version();
+    char* const os_version = storage->os_version;
+    u32 sdk_offset = decimal_write(os_version, version.major);
+    os_version[sdk_offset++] = '.';
+    sdk_offset += decimal_write(os_version + sdk_offset, version.minor);
+    os_version[sdk_offset++] = '.';
+    const u32 os_version_bytes = sdk_offset + decimal_write(os_version + sdk_offset, version.build);
+    os_version[os_version_bytes] = 0;
     configuration.properties = GatewayUserProperties{
         utf8_literal("Windows"),
         utf8_literal(kClientBrowser),

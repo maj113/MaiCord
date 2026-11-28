@@ -25,6 +25,18 @@ __forceinline HANDLE process_heap() noexcept {
     return *reinterpret_cast<HANDLE const*>(peb + 0x30);
 }
 
+// PEB.OSMajorVersion (+0x118), PEB.OSMinorVersion (+0x11C) and PEB.OSBuildNumber (+0x120, a USHORT): what
+// RtlGetVersion copies into an OSVERSIONINFOW, compatibility shims included (the public PDB's PEB type; ntdll reads
+// the same offsets from Windows 10 1809 to Windows 11). Checked against RtlGetVersion by tests/core/process_accessors.cpp.
+struct WindowsVersion {
+    u32 major, minor, build;
+};
+__forceinline WindowsVersion windows_version() noexcept {
+    const auto* peb = reinterpret_cast<const u8*>(__readgsqword(0x60));
+    return {*reinterpret_cast<const u32*>(peb + 0x118), *reinterpret_cast<const u32*>(peb + 0x11C),
+            *reinterpret_cast<const u16*>(peb + 0x120)};
+}
+
 // TEB.ClientId.UniqueProcess. The Win32 API returns its low DWORD.
 __forceinline u32 process_id() noexcept {
     return static_cast<u32>(__readgsqword(0x40));

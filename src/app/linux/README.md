@@ -52,7 +52,7 @@ about paths, never a drive letter, and joins with `kPathSeparator`.
 
 The identity is the official desktop client of the host platform, because the account is the same account.
 `client_user_agent.hpp` selects the profile (user agent, `client_version`, Electron and Chrome versions, `native_build_number`, `os`,
-`sec-ch-ua-platform`) at compile time; `user_client_configuration.cpp` fills the host-derived properties through `RtlGetVersion` and the
+`sec-ch-ua-platform`) at compile time; `user_client_configuration.cpp` fills the host-derived properties from the PEB's version and the
 registry on Windows, through this file on Linux: `os_version` is the kernel release (`uname`); `system_locale` and Accept-Language
 come from `$LANGUAGE`, `$LC_ALL`, `$LC_MESSAGES`, `$LANG` through the shipped-locale resolution; `window_manager`
 (`$XDG_CURRENT_DESKTOP`, `$GDMSESSION`), `distro` (lsb-release's description, else os-release's `PRETTY_NAME`), `runtime_environment`

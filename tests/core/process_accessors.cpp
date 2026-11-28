@@ -25,6 +25,15 @@ bool accessors_match() noexcept {
         pages_page_size() != system.dwPageSize || current_thread_id() != GetCurrentThreadId() || ticks < low ||
         ticks > high || current_process() != GetCurrentProcess() || current_thread() != GetCurrentThread())
         return false;
+    using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+    const auto get_version =
+        reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+    OSVERSIONINFOW version{};
+    version.dwOSVersionInfoSize = sizeof(version);
+    const WindowsVersion peb = windows_version();
+    if (!get_version || get_version(&version) != 0 || peb.major != version.dwMajorVersion ||
+        peb.minor != version.dwMinorVersion || peb.build != version.dwBuildNumber)
+        return false;
     SetLastError(0x12345678);
     if (!heap || process_heap() != heap || process_id() != pid || thread_last_error() != 0x12345678 ||
         GetLastError() != 0x12345678)
