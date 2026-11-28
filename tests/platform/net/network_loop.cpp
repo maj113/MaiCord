@@ -587,8 +587,13 @@ void test_files(NetworkLoop* loop) noexcept {
               next(loop, NetworkOperationKind::file_write, &done) && done.succeeded &&
               done.transferred == sizeof(content) - 40000,
           "the second write completes");
+    // Closing with a write or a read under way still completes it once, and the owner is not opened again before.
+    check(network_file_write(&writer, 0, {content, 10}).ok(), "start a write to cancel");
     network_file_close(&writer);
-    check(writer.handle == nullptr && idle(loop), "close the staging file");
+    check(writer.pending && !network_file_open(loop, &writer, path).ok() &&
+              next(loop, NetworkOperationKind::file_write, &done) && done.file == &writer && !writer.pending &&
+              writer.handle == nullptr && idle(loop),
+          "the closed file's write completes once; the owner does not open before it");
 
     NetworkFile reader{};
     wchar_t missing[512];
@@ -609,12 +614,12 @@ void test_files(NetworkLoop* loop) noexcept {
               done.transferred == sizeof(content) && bytes_equal(read_back, content, sizeof(content)),
           "read it all");
 
-    // Closing with a read pending still completes it once, and the descriptor is not reused under it.
     check(network_file_read(&reader, 0, {read_back, sizeof(read_back)}).ok(), "start a read to cancel");
     network_file_close(&reader);
-    check(next(loop, NetworkOperationKind::file_read, &done) && done.file == &reader && !reader.pending &&
+    check(reader.pending && !network_file_open(loop, &reader, path).ok() &&
+              next(loop, NetworkOperationKind::file_read, &done) && done.file == &reader && !reader.pending &&
               reader.handle == nullptr,
-          "the closed file's read completes once");
+          "the closed file's read completes once; the owner does not open before it");
     check(idle(loop), "and only once");
     file_remove(path);
 }
