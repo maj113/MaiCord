@@ -249,12 +249,6 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
         event.window_state.state = state | (changed & state_geometry);
         break;
     }
-    case WM_SIZE:
-        event.type = EventType::resize;
-        event.resize.width_px = LOWORD(lparam);
-        event.resize.height_px = HIWORD(lparam);
-        event.resize.scale_120 = scale_of_dpi(GetDpiForWindow(window));
-        break;
     case WM_ENTERSIZEMOVE:
         event.type = EventType::resize_begin;
         break;

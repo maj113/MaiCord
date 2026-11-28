@@ -175,9 +175,6 @@ void translations(HWND window) noexcept {
     position.flags = SWP_NOSIZE | SWP_FRAMECHANGED;
     e = translate(window, WM_WINDOWPOSCHANGED, 0, reinterpret_cast<LPARAM>(&position));
     check((e.window_state.state & state_geometry) != 0, "translate: a frame change carries it too");
-    e = translate(window, WM_SIZE, 0, MAKELPARAM(640, 480));
-    check(e.type == EventType::resize && e.resize.width_px == 640 && e.resize.height_px == 480 && e.resize.scale_120 != 0,
-          "translate: WM_SIZE is resize with the client size and a scale");
     e = translate(window, WM_ENTERSIZEMOVE);
     check(e.type == EventType::resize_begin, "translate: WM_ENTERSIZEMOVE");
     e = translate(window, WM_EXITSIZEMOVE);

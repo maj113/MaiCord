@@ -34,7 +34,7 @@ enum class EventType : u8 {
     focus_changed,       // keyboard focus (WM_SETFOCUS/KILLFOCUS, wl_keyboard enter/leave)
     activation_changed,  // foreground (WM_ACTIVATE, xdg_toplevel activated)
     state_changed,       // StateFlag bits
-    resize,
+    resize,              // Windows: only ev_provisional (WM_NCCALCSIZE); state_changed carries the geometry
     resize_begin,
     resize_end,
     scale_changed,
