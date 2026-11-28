@@ -42,6 +42,17 @@ __forceinline u32 process_id() noexcept {
     return static_cast<u32>(__readgsqword(0x40));
 }
 
+// PEB+0x20 is ProcessParameters (winternl.h's PEB); RTL_USER_PROCESS_PARAMETERS+0x70 is CommandLine (winternl.h), a
+// UNICODE_STRING: its length in bytes, then its terminated buffer at +8. GetCommandLineW returns kernelbase's copy of
+// this string (the same buffer). Its length in characters goes to *characters. MAICORD_ANY_PROCESSOR: the entry, which
+// runs before the processor check returns, reads it.
+MAICORD_ANY_PROCESSOR __forceinline const wchar_t* process_command_line(u32* characters) noexcept {
+    const auto* peb = reinterpret_cast<const u8*>(__readgsqword(0x60));
+    const auto* parameters = *reinterpret_cast<const u8* const*>(peb + 0x20);
+    *characters = *reinterpret_cast<const u16*>(parameters + 0x70) / 2u;
+    return *reinterpret_cast<const wchar_t* const*>(parameters + 0x78);
+}
+
 // Mutable TEB.LastErrorValue: read at the failure site, never cache it.
 __forceinline u32 thread_last_error() noexcept {
     return __readgsdword(0x68);

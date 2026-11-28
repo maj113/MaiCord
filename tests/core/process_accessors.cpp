@@ -1,6 +1,7 @@
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/core/virtual_memory.hpp"
+#include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_process.hpp"
 #include "../support/test_output.hpp"
 
@@ -35,8 +36,11 @@ bool accessors_match() noexcept {
         peb.minor != version.dwMinorVersion || peb.build != version.dwBuildNumber)
         return false;
     SetLastError(0x12345678);
+    u32 command_characters = 0;
+    const wchar_t* const command = process_command_line(&command_characters);
     if (!heap || process_heap() != heap || process_id() != pid || thread_last_error() != 0x12345678 ||
-        GetLastError() != 0x12345678)
+        GetLastError() != 0x12345678 || command != GetCommandLineW() || !command_characters ||
+        command[command_characters] != 0 || command[command_characters - 1] == 0)
         return false;
     constexpr u32 errors[] = {0u, 1u, 0x80000000u, 0xffffffffu};
     for (const u32 error : errors) {
