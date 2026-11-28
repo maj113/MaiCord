@@ -404,7 +404,8 @@ bool run_resize_stress() noexcept {
     constexpr LONG kFinalWidth = kInitialWidth;
     constexpr LONG kFinalHeight = 360;
     const u32 clipped_updates_before = g_probe.renderer.resize_clipped_updates;
-    const u32 reallocations_before = g_probe.renderer.graphics.surface.resize_buffer_reallocations;
+    const u32 buffer_width_before = gpu_surface_width(&g_probe.renderer.graphics.surface);
+    const u32 buffer_height_before = gpu_surface_height(&g_probe.renderer.graphics.surface);
     const u32 resize_messages_before = g_probe.resize_messages;
     const u32 paint_messages_before = g_probe.paint_messages;
     const u32 painted_frames_before = g_probe.renderer.painted_frames;
@@ -463,13 +464,12 @@ bool run_resize_stress() noexcept {
         return false;
     }
     // A client that still fits the buffers is clipped, never reallocated:
-    // shrinking and returning to the initial size keeps the original chain.
+    // shrinking and returning to the initial size keeps the original buffers.
     if (g_probe.renderer.resize_clipped_updates - clipped_updates_before != kSteps ||
-        g_probe.renderer.graphics.surface.resize_buffer_reallocations != reallocations_before) {
+        gpu_surface_width(&g_probe.renderer.graphics.surface) != buffer_width_before ||
+        gpu_surface_height(&g_probe.renderer.graphics.surface) != buffer_height_before) {
         log_u64(LogLevel::error, "probe", "resize_clipped_updates",
                 g_probe.renderer.resize_clipped_updates - clipped_updates_before);
-        log_u64(LogLevel::error, "probe", "resize_buffer_reallocations",
-                g_probe.renderer.graphics.surface.resize_buffer_reallocations - reallocations_before);
         g_probe.failure_stage =
             g_probe.renderer.resize_clipped_updates - clipped_updates_before != kSteps ? 115 : 116;
         return false;

@@ -69,7 +69,6 @@ struct GpuSurface {
     HANDLE frame_latency_waitable;
     u32 buffer_width;
     u32 buffer_height;
-    u32 resize_buffer_reallocations;
 };
 
 // Frame timing: a disjoint query with two timestamps. One frame is bracketed by gpu_timer_begin and gpu_timer_end.

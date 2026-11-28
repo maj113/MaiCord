@@ -33,9 +33,6 @@ HRESULT create_target(GpuDevice* device, GpuSurface* surface) noexcept {
 } // namespace
 
 GpuStatus gpu_surface_create(GpuDevice* device, const GpuSurfaceDesc& desc, GpuSurface* surface) {
-    if (!desc.window) {
-        return E_INVALIDARG;
-    }
     IDXGIDevice* dxgi_device;
     IDXGIAdapter* adapter = nullptr;
     IDXGIFactory2* factory = nullptr;
@@ -43,16 +40,8 @@ GpuStatus gpu_surface_create(GpuDevice* device, const GpuSurfaceDesc& desc, GpuS
     device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi_device));
     HRESULT result = dxgi_device->GetAdapter(&adapter);
     if (SUCCEEDED(result)) {
-        result = adapter->GetParent(__uuidof(IDXGIFactory2),
-                                    reinterpret_cast<void**>(&factory));
+        result = adapter->GetParent(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory));
     }
-    if (FAILED(result)) {
-        com_release(factory);
-        com_release(adapter);
-        dxgi_device->Release();
-        return failure(surface, "dxgi_factory_unavailable", result);
-    }
-
     DXGI_SWAP_CHAIN_DESC1 description{};
     description.Width = desc.width;
     description.Height = desc.height;
@@ -66,8 +55,10 @@ GpuStatus gpu_surface_create(GpuDevice* device, const GpuSurfaceDesc& desc, GpuS
     description.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
     description.Flags = kSwapChainFlags;
 
-    result = factory->CreateSwapChainForComposition(
-        device, &description, nullptr, &surface->swap_chain);
+    if (SUCCEEDED(result)) {
+        result = factory->CreateSwapChainForComposition(
+            device, &description, nullptr, &surface->swap_chain);
+    }
     if (SUCCEEDED(result)) {
         result = DCompositionCreateDevice(
             dxgi_device, __uuidof(IDCompositionDevice),
@@ -122,31 +113,23 @@ GpuStatus gpu_surface_resize(GpuSurface* surface, u32 width, u32 height) {
     context->OMSetRenderTargets(0, nullptr, nullptr);
     context->Release();
     com_release(surface->target);
-    HRESULT result = surface->swap_chain->ResizeBuffers(
+    const HRESULT result = surface->swap_chain->ResizeBuffers(
         0, width, height, DXGI_FORMAT_UNKNOWN, kSwapChainFlags);
-    if (FAILED(result)) {
-        // ResizeBuffers leaves the old buffers intact on failure. Recreate the
-        // released view so a transient resize error cannot leave the surface
-        // without a render target.
-        const HRESULT restored = create_target(device, surface);
-        device->Release();
-        if (FAILED(restored)) {
-            log_write(LogLevel::error, "render", "create_render_target_failed");
-            return restored;
-        }
+    if (SUCCEEDED(result)) {
+        surface->buffer_width = width;
+        surface->buffer_height = height;
+    } else {
         log_write(LogLevel::error, "render", "swap_chain_resize_failed");
-        return result;
     }
-    surface->buffer_width = width;
-    surface->buffer_height = height;
-    result = create_target(device, surface);
+    // ResizeBuffers leaves the old buffers intact on failure: the released view is made again either way, so a
+    // transient resize error cannot leave the surface without a render target.
+    const HRESULT target = create_target(device, surface);
     device->Release();
-    if (FAILED(result)) {
+    if (FAILED(target)) {
         log_write(LogLevel::error, "render", "create_render_target_failed");
-        return result;
+        return target;
     }
-    ++surface->resize_buffer_reallocations;
-    return S_OK;
+    return result;
 }
 
 bool gpu_frame_try_acquire(GpuSurface* surface) {
@@ -154,9 +137,6 @@ bool gpu_frame_try_acquire(GpuSurface* surface) {
 }
 
 bool gpu_frame_wait(GpuSurface* surface, u32 timeout_ms) {
-    if (!surface->frame_latency_waitable) {
-        return true;
-    }
     return WaitForSingleObject(surface->frame_latency_waitable, timeout_ms) == WAIT_OBJECT_0;
 }
 
@@ -164,16 +144,14 @@ GpuStatus gpu_surface_present(GpuSurface* surface, u32 sync_interval, const GpuR
     if (!dirty || !dirty_count) {
         return surface->swap_chain->Present(sync_interval, 0);
     }
-    DXGI_PRESENT_PARAMETERS parameters{};
-    parameters.DirtyRectsCount = dirty_count;
-    parameters.pDirtyRects = const_cast<RECT*>(reinterpret_cast<const RECT*>(dirty));
+    DXGI_PRESENT_PARAMETERS parameters{dirty_count, const_cast<RECT*>(reinterpret_cast<const RECT*>(dirty))};
     return surface->swap_chain->Present1(sync_interval, 0, &parameters);
 }
 
 GpuStatus gpu_surface_set_offset(GpuSurface* surface, float x, float y, bool* needs_present) {
-    if (needs_present)
-        *needs_present = false;
-    if (!surface || !surface->composition_visual || !surface->composition_device)
+    *needs_present = false;
+    // A released or failed surface has no visual.
+    if (!surface->composition_visual)
         return E_POINTER;
     HRESULT result = surface->composition_visual->SetOffsetX(x);
     if (SUCCEEDED(result))
@@ -204,7 +182,6 @@ void gpu_surface_release(GpuSurface* surface) {
     com_release(surface->swap_chain);
     surface->buffer_width = 0;
     surface->buffer_height = 0;
-    surface->resize_buffer_reallocations = 0;
 }
 
 } // namespace maicord

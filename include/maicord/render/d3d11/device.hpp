@@ -35,7 +35,7 @@ struct D3D11DeviceOwner {
 };
 
 #if defined(_WIN32)
-static_assert(sizeof(D3D11DeviceOwner) == 88);
+static_assert(sizeof(D3D11DeviceOwner) == 80);
 #endif
 
 // Makes the device (adopting the prestart worker's when there is one), then the surface for `surface`'s window.
