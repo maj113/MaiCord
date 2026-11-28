@@ -132,7 +132,7 @@ void arm(Runtime& r, u64 wake_us) noexcept {
     const u64 now = now_us();
     LARGE_INTEGER due{};
     due.QuadPart = wake_us > now ? -static_cast<i64>((wake_us - now) * 10) : -1;
-    SetWaitableTimer(r.timer, &due, 0, nullptr, nullptr, FALSE);
+    SetWaitableTimerEx(r.timer, &due, 0, nullptr, nullptr, nullptr, 0);
 }
 DWORD WINAPI capture_thread(void* parameter) noexcept {
     auto& r = *static_cast<Runtime*>(parameter);
