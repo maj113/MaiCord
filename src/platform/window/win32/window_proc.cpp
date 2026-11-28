@@ -103,12 +103,9 @@ bool request_pointer_leave(HWND window, DWORD flags) noexcept {
     return TrackMouseEvent(&tracking) != FALSE;
 }
 
-bool deliver(const WindowEvent& event, WindowEventResult* result) noexcept {
-    if (!g.sink)
-        return false;
+void deliver(const WindowEvent& event, WindowEventResult* result) noexcept {
     WindowEventResult local{};
     g.sink(g.context, event, result ? result : &local);
-    return true;
 }
 
 void deliver_provisional_resize(HWND window, const RECT& client) noexcept {

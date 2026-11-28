@@ -406,7 +406,8 @@ bool window_inject(Window window, const WindowEvent& event, WindowEventResult* r
     }
     WindowEvent synthetic = event;
     synthetic.flags |= ev_synthetic;
-    return win32_detail::deliver(synthetic, result);
+    win32_detail::deliver(synthetic, result);
+    return true;
 }
 
 } // namespace maicord
