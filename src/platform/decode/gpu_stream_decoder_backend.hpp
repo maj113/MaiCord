@@ -76,7 +76,7 @@ struct GpuStream {
     const StreamBackend* backend;
 #if defined(_WIN32)
     ID3D11DeviceContext* immediate;
-    ID3D11VideoDevice* video;
+    ID3D11VideoDevice1* video;
     ID3D11VideoContext* context;
     ID3D11Multithread* guard;
     ID3D11VideoDecoder* decoder;

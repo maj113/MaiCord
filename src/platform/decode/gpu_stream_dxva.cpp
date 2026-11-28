@@ -73,7 +73,7 @@ HRESULT gpu_stream_create_decoder(GpuStream* stream, const GpuStreamDecoderDesc&
     gpu_stream_release_decoder(stream);
     HRESULT status = S_OK;
     if (!stream->video)
-        status = stream->device->QueryInterface(__uuidof(ID3D11VideoDevice),
+        status = stream->device->QueryInterface(__uuidof(ID3D11VideoDevice1),
                                                 reinterpret_cast<void**>(&stream->video));
     if (SUCCEEDED(status) && !stream->context)
         status = stream->immediate->QueryInterface(__uuidof(ID3D11VideoContext),
@@ -83,22 +83,16 @@ HRESULT gpu_stream_create_decoder(GpuStream* stream, const GpuStreamDecoderDesc&
                                                    reinterpret_cast<void**>(&stream->guard));
     D3D11_VIDEO_DECODER_DESC description{*desc.profile, desc.width, desc.height, DXGI_FORMAT_NV12};
     if (SUCCEEDED(status)) {
+        // Resolution/level support (1440p, 4K) differs per GPU; ask the driver before allocating a large DPB.
         BOOL supported = FALSE;
-        status = stream->video->CheckVideoDecoderFormat(desc.profile, DXGI_FORMAT_NV12, &supported);
-        if (SUCCEEDED(status) && !supported)
-            status = DXGI_ERROR_UNSUPPORTED;
-    }
-    if (SUCCEEDED(status)) {
-        // Resolution/level support (1440p, 4K) differs per GPU; ask the driver
-        // before allocating a large DPB. Windows 10's runtime has the query.
-        ID3D11VideoDevice1* video1 = nullptr;
-        stream->video->QueryInterface(__uuidof(ID3D11VideoDevice1), reinterpret_cast<void**>(&video1));
         DXGI_RATIONAL rate = desc.rate;
         UINT caps = 0;
-        if (SUCCEEDED(video1->GetVideoDecoderCaps(desc.profile, desc.width, desc.height, &rate, 0, nullptr, &caps)) &&
-            (caps & D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED))
+        status = stream->video->CheckVideoDecoderFormat(desc.profile, DXGI_FORMAT_NV12, &supported);
+        if (SUCCEEDED(status) &&
+            (!supported || (SUCCEEDED(stream->video->GetVideoDecoderCaps(desc.profile, desc.width, desc.height, &rate,
+                                                                          0, nullptr, &caps)) &&
+                            (caps & D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED))))
             status = DXGI_ERROR_UNSUPPORTED;
-        video1->Release();
     }
     if (SUCCEEDED(status))
         status = gpu_decoder_create(stream->device, stream->video, description, desc.bitstream_raw, desc.surface_width,
