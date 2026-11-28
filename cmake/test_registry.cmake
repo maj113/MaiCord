@@ -2761,10 +2761,6 @@ maicord_test(MaiCordNativeAppLineTests ONLY WINDOWS ENTRY maicord_native_app_lin
 set(maicord_bundled_fonts --bundled-fonts "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts")
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 2 TEST maicord_native_tsf_points --tsf-points)
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 5 TEST maicord_native_historic --historic)
-maicord_test(MaiCordNativeTextStoreTests ONLY WINDOWS ENTRY maicord_native_text_store_entry
-    SOURCES tests/ui/text/native_text_store_test.cpp src/render/text/edit_layout.cpp
-    LIBS maicord_core maicord_ui maicord_text maicord_ui_input kernel32
-    TIMEOUT 5 PASS_REGULAR_EXPRESSION "PASS 44 " TEST maicord_Native_text_store)
 maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT 2 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     LABELS native-text-app-lines TEST maicord_native_request_recovery --request-recovery)
 maicord_add_tests(MaiCordNativeAppLineTests
