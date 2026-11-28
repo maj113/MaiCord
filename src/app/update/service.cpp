@@ -54,7 +54,6 @@ bool drive_path(ConstSlice<wchar_t> path) noexcept {
            path[path.count - 1] != L'/' && path_plain(path);
 #endif
 }
-bool exists(const wchar_t* path) noexcept { FileStat stat{}; return file_path_stat(path, &stat); }
 bool write_exact(HANDLE h, const void* data, u32 bytes) noexcept {
     u32 done = 0;
     while (done < bytes) {
@@ -358,7 +357,7 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
     //    deleting it takes the same local write access as replacing the
     //    executable. The installed version stays the floor either way.
     UpdateAcceptanceState accepted{};
-    if (exists(s->paths.acceptance)) {
+    if (file_path_kind(s->paths.acceptance, nullptr)) {
         const auto loaded = update_acceptance_load({s->paths.acceptance, s->paths.acceptance_count}, &accepted);
         if (!loaded.ok()) {
             UpdateLog("acceptance_load").field("error", static_cast<u8>(loaded.error)).field("native", loaded.native_error).write(LogLevel::warning);

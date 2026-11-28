@@ -835,9 +835,9 @@ void application_account_prestart() noexcept {
     // Pending logout recovery and every diagnostic path need the UI; attach
     // repeats these probes with logging when this early start declines.
     const AccountCredentialForgetResult forget = account_credential_forget_probe(early.paths);
-    FileStat profile{};
-    const bool profile_found = file_path_stat(early.paths.profile, &profile);
-    if (!forget.ok() || forget.pending || !profile_found || profile.kind == FileKind::directory)
+    FileKind profile{};
+    const bool profile_found = file_path_kind(early.paths.profile, &profile);
+    if (!forget.ok() || forget.pending || !profile_found || profile == FileKind::directory)
         return;
     early.failed = true;
     if (!application_account_module_load())
@@ -909,8 +909,8 @@ void application_account_attach_if_present() noexcept {
     }
     if (!application_account_logout_prepare_startup(&paths))
         return;
-    FileStat profile{};
-    if (!file_path_stat(paths.profile, &profile)) {
+    FileKind profile{};
+    if (!file_path_kind(paths.profile, &profile)) {
         const u32 error = thread_last_error();
         if (win32_error_is_missing_file(error)) {
             log_write(LogLevel::info, "account", "normal_user_profile_absent");
@@ -919,7 +919,7 @@ void application_account_attach_if_present() noexcept {
         log_u64(LogLevel::warning, "account", "profile_probe_native_error", error);
         return;
     }
-    if (profile.kind == FileKind::directory) {
+    if (profile == FileKind::directory) {
         log_write(LogLevel::error, "account", "profile_path_is_directory");
         return;
     }

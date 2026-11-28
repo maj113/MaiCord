@@ -966,8 +966,7 @@ Utf8View application_notification_avatar_uri(u64 user_id, Utf8View avatar_hash, 
     if (!path_length)
         return {};
     // One file per user and avatar hash: an existing file already holds these pixels.
-    FileStat cached{};
-    if (!file_path_stat(path, &cached)) {
+    if (!file_path_kind(path, nullptr)) {
         if (!application_notification_avatar_path(user_id, variant, path, true))
             return {};
         const u32 pixels_bytes = resident.width * resident.height * 4u;

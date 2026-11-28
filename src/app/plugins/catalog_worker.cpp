@@ -435,7 +435,6 @@ void copy(Worker& w, CatalogJobResult& r) noexcept {
     u8* bytes = read_file(w.copy_path, kPluginDllMaximumBytes, &count);
     Crypto crypto{};
     wchar_t path[600], leaf[69];
-    FileStat present{};
     if (!bytes || !crypto.digest({bytes, count}, r.sha256)) r.error = CatalogError::plugin_load;
     else {
         catalog_plugin_leaf(r.sha256, leaf);
@@ -443,7 +442,7 @@ void copy(Worker& w, CatalogJobResult& r) noexcept {
         // loaded right now (a dev folder build that did not change) can't be written over.
         if (!ensure(w, L"plugins", path) || !catalog_path(base(w), L"plugins\\", path) ||
             !append(path, wide_length(path, 600), leaf) ||
-            (!file_path_stat(path, &present) && !write_file(path, {bytes, count})))
+            (!file_path_kind(path, nullptr) && !write_file(path, {bytes, count})))
             r.error = CatalogError::storage;
     }
     release(bytes);

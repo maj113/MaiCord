@@ -68,12 +68,12 @@ AcceptanceRecordResult acceptance_record_ancestors(wchar_t* path, u32 count) noe
 #endif
     for (u32 i = kFirst; i < count; ++i) if (path[i] == kPathSeparator) {
         path[i] = 0;
-        FileStat stat{};
-        const bool found = file_path_stat(path, &stat);
+        FileKind kind{};
+        const bool found = file_path_kind(path, &kind);
         const u32 native = found ? 0 : thread_last_error();
         path[i] = kPathSeparator;
         if (!found) return fail(AcceptanceRecordError::path, native);
-        if (stat.kind != FileKind::directory) return fail(AcceptanceRecordError::path, ERROR_BAD_PATHNAME);
+        if (kind != FileKind::directory) return fail(AcceptanceRecordError::path, ERROR_BAD_PATHNAME);
     }
     return {};
 }

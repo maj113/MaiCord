@@ -159,8 +159,7 @@ bool write_text(wchar_t* path, const char* text, u32 count) noexcept {
 }
 
 bool remove_file(const wchar_t* path) noexcept {
-    FileStat stat;
-    return file_remove(path) || !file_path_stat(path, &stat);
+    return file_remove(path) || !file_path_kind(path, nullptr);
 }
 
 // The next line of `text` from *at, without its newline.

@@ -170,6 +170,17 @@ inline bool file_path_stat(const wchar_t* path, FileStat* stat) noexcept {
     return ok;
 }
 
+inline bool file_path_kind(const wchar_t* path, FileKind* kind) noexcept {
+    const DWORD attributes = GetFileAttributesW(path);
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+        return false;
+    if (kind)
+        *kind = attributes & FILE_ATTRIBUTE_REPARSE_POINT ? FileKind::link
+                : attributes & FILE_ATTRIBUTE_DIRECTORY   ? FileKind::directory
+                                                          : FileKind::regular;
+    return true;
+}
+
 __forceinline bool file_times(FileHandle file, u64* last_write, u64* change) noexcept {
     FILE_BASIC_INFO basic{};
     if (!GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof(basic)))

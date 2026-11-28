@@ -484,8 +484,7 @@ PackageError application_packages_commit() noexcept {
     if (!data_root(root) || !package_sha256({s.candidate->file, s.size}, hash) ||
         !package_file_path(root, s.card.kind, slug, hash, {path, 512}, &units))
         return PackageError::storage;
-    FileStat existing{};
-    const bool existed = file_path_stat(path, &existing);
+    const bool existed = file_path_kind(path, nullptr);
     if (!package_install(root, s.card.kind, slug, {s.candidate->file, s.size}, hash))
         return PackageError::storage;
     const char* version = effect ? s.candidate->workspace.package.version : "";

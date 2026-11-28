@@ -73,8 +73,8 @@ void save_inventory() noexcept {
 }
 
 bool profile_present(const AccountPaths& paths) noexcept {
-    FileStat profile{};
-    return file_path_stat(paths.profile, &profile) && profile.kind != FileKind::directory;
+    FileKind profile{};
+    return file_path_kind(paths.profile, &profile) && profile != FileKind::directory;
 }
 
 bool slot_profile_present(u32 slot) noexcept {
@@ -88,8 +88,7 @@ bool forget_slot(u32 slot, bool drafts) noexcept {
     AccountPaths paths;
     if (!account_paths_resolve_slot(slot, &paths).ok())
         return false;
-    FileStat directory{};
-    if (!file_path_stat(paths.account_directory, &directory))
+    if (!file_path_kind(paths.account_directory, nullptr))
         return win32_error_is_missing_file(thread_last_error());
     const auto forgotten = account_credential_forget_complete_after_join(paths);
     if (!forgotten.ok()) {

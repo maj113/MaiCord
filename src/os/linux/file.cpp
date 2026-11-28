@@ -394,6 +394,22 @@ bool file_path_stat(const wchar_t* path, FileStat* stat) noexcept {
     return true;
 }
 
+bool file_path_kind(const wchar_t* path, FileKind* kind) noexcept {
+    char text[kPathCapacity];
+    if (!utf8_path(path, text)) {
+        return false;
+    }
+    Statx statx;
+    const long result = sys_statx(kAtCurrentDirectory, text, kAtSymlinkNoFollow, kStatxType, &statx);
+    if (syscall_failed(result)) {
+        return fail(result);
+    }
+    if (kind) {
+        *kind = kind_of(statx.mode);
+    }
+    return true;
+}
+
 bool file_times(FileHandle file, u64* last_write, u64* change) noexcept {
     if (!valid(file)) {
         return invalid_handle();

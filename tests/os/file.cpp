@@ -225,6 +225,9 @@ void test_stat_and_identity() noexcept {
     check(file_path_stat(path, &by_path) && by_path.kind == FileKind::regular && by_path.bytes == 12 &&
               bytes_equal(&by_path.id, &stat.id, sizeof(stat.id)),
           "path stat agrees with handle stat");
+    FileKind kind{};
+    check(file_path_kind(path, &kind) && kind == FileKind::regular && file_path_kind(path, nullptr),
+          "path kind of a file");
     FileSnapshot snapshot{};
     FileSnapshot same_snapshot{};
     u32 error = 0;
@@ -243,6 +246,7 @@ void test_stat_and_identity() noexcept {
 
     FileStat directory{};
     check(file_path_stat(g_scratch.directory, &directory) && directory.kind == FileKind::directory, "a directory");
+    check(file_path_kind(g_scratch.directory, &kind) && kind == FileKind::directory, "path kind of a directory");
     const FileHandle pinned = file_open(g_scratch.directory, {FileAccess::attributes, FileCreate::existing,
                                                               kFileShareRead | kFileShareWrite | kFileShareDelete,
                                                               kFileDirectory});
@@ -253,6 +257,7 @@ void test_stat_and_identity() noexcept {
     wchar_t missing[512];
     file_path(L"nothing-here", missing);
     check(!file_path_stat(missing, &stat) && thread_last_error() == ERROR_FILE_NOT_FOUND, "a missing path");
+    check(!file_path_kind(missing, &kind) && thread_last_error() == ERROR_FILE_NOT_FOUND, "path kind of a missing path");
 }
 
 void test_replace() noexcept {

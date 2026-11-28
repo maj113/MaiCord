@@ -35,8 +35,7 @@ u32 length(const wchar_t* text) noexcept {
     return n;
 }
 bool exists(const wchar_t* path) noexcept {
-    FileStat stat{};
-    return file_path_stat(path, &stat);
+    return file_path_kind(path, nullptr);
 }
 
 bool remove_directory(Path* path, u32 depth) noexcept;
@@ -133,9 +132,9 @@ bool update_tree_remove(const wchar_t* path) noexcept {
     text.count = length(path);
     if (text.count >= kPathCharacters) return false;
     copy_bytes(text.text, path, (text.count + 1) * sizeof(wchar_t));
-    FileStat stat{};
-    if (!file_path_stat(text.text, &stat)) return win32_error_is_missing_file(thread_last_error());
-    return stat.kind == FileKind::directory ? remove_directory(&text, 0) : file_remove(text.text);
+    FileKind kind{};
+    if (!file_path_kind(text.text, &kind)) return win32_error_is_missing_file(thread_last_error());
+    return kind == FileKind::directory ? remove_directory(&text, 0) : file_remove(text.text);
 }
 
 void update_paths_cleanup(const UpdatePaths& paths) noexcept {

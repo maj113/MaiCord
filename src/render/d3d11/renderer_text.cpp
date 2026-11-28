@@ -377,11 +377,6 @@ __forceinline const wchar_t* text_font_family(u32 index) noexcept {
                                                     : font_name_at(kFontFamilies, index);
 #endif
 }
-// Whether a file or directory exists at `path`.
-bool file_path_exists(const wchar_t* path) noexcept {
-    FileStat stat;
-    return file_path_stat(path, &stat);
-}
 bool profile_font_path(u32 index, wchar_t* path) noexcept {
     if (index < kSystemFaces)
         return false;
@@ -425,7 +420,7 @@ bool prepare_typography_face(RendererTypographyOwner& owner, UiTextFace face, u3
     auto& system = owner.system;
     wchar_t path[1024];
     const bool private_font = index >= kSystemFaces;
-    if (private_font && (!profile_font_path(index, path) || !file_path_exists(path)))
+    if (private_font && (!profile_font_path(index, path) || !file_path_kind(path, nullptr)))
         return false;
     if (!system.native_text)
         return false;
@@ -440,7 +435,7 @@ __declspec(noinline) void create_cached_face_format(const TextSystem& system, u3
     u32 scope = 0, format = 0;
     // Missing optional assets retain system-family fallback; existing files
     // are registered directly.
-    const bool available = profile_font_path(font, path) && file_path_exists(path);
+    const bool available = profile_font_path(font, path) && file_path_kind(path, nullptr);
     if ((!available || native_text_register_font_path(system.native_text, path, &scope)) &&
         create_face_format(system, text_font_family(font), scope, &format))
         *cache = format;

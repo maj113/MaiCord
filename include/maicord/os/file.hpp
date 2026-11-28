@@ -187,6 +187,10 @@ bool file_flush(FileHandle file) noexcept;
 // Metadata of an open file, and of a path (not following a final link: a link reports FileKind::link).
 bool file_stat(FileHandle file, FileStat* stat) noexcept;
 bool file_path_stat(const wchar_t* path, FileStat* stat) noexcept;
+// Whether a file is at `path` and, with `kind`, its kind (not following a final link), in one system call
+// (GetFileAttributesW, statx). On Windows anything but a directory or a reparse point reports FileKind::regular. False
+// (and the error) when nothing is there.
+bool file_path_kind(const wchar_t* path, FileKind* kind) noexcept;
 // Just the write and change times, in one cheap query.
 bool file_times(FileHandle file, u64* last_write, u64* change) noexcept;
 

@@ -65,8 +65,8 @@ bool identity_paths(Identity& i) noexcept {
     const DataPathResult icon_path = data_path(i.icon,1024,L"notification-icon.png");
     i.icon_units = icon_path.length;
     if(!icon_path.ok()) i.icon[0] = 0;
-    FileStat icon{};
-    const bool icon_present = i.icon_units && file_path_stat(i.icon, &icon) && icon.kind != FileKind::directory;
+    FileKind icon{};
+    const bool icon_present = i.icon_units && file_path_kind(i.icon, &icon) && icon != FileKind::directory;
     i.config={{app_id,sizeof(app_id)/sizeof(wchar_t)-1},activator_id,{i.executable,n},{L"MaiCord",7},
         {i.icon,icon_present?i.icon_units:0},{identity_nonce,sizeof(identity_nonce)/sizeof(wchar_t)-1},{}};
     return true;
