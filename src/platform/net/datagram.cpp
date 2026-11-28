@@ -1,5 +1,3 @@
-#include "maicord/core/win32_process.hpp"
-#include "maicord/core/memory.hpp"
 #include "native.hpp"
 
 namespace maicord {
@@ -18,9 +16,9 @@ NetworkResult network_datagram_open(NetworkLoop* loop, NetworkDatagram* datagram
     const SOCKET socket = WSASocketW(target.ss_family, SOCK_DGRAM, IPPROTO_UDP, nullptr, 0,
                                      WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
     if (socket == INVALID_SOCKET)
-        return fail(NetworkError::socket_create, WSAGetLastError());
+        return fail(NetworkError::socket_create, thread_last_error());
     if (connect(socket, reinterpret_cast<const sockaddr*>(&target), peer_bytes) != 0) {
-        const auto error = WSAGetLastError();
+        const auto error = thread_last_error();
         closesocket(socket);
         return fail(NetworkError::connect_start, error);
     }

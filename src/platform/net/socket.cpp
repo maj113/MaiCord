@@ -43,12 +43,12 @@ SocketListenResult socket_listen_loopback(Socket* listener, u16 first_port, u16 
     *listener = {};
     const SOCKET value = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED);
     if (value == INVALID_SOCKET) {
-        return listen_failure(value, WSAGetLastError());
+        return listen_failure(value, thread_last_error());
     }
     const BOOL exclusive = TRUE;
     if (setsockopt(value, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive),
                    sizeof(exclusive)) == SOCKET_ERROR) {
-        return listen_failure(value, WSAGetLastError());
+        return listen_failure(value, thread_last_error());
     }
     sockaddr_in address{};
     address.sin_family = AF_INET;
@@ -61,7 +61,7 @@ SocketListenResult socket_listen_loopback(Socket* listener, u16 first_port, u16 
         if (bound) {
             break;
         }
-        const i32 error = WSAGetLastError();
+        const i32 error = thread_last_error();
         if (!port_count || (error != WSAEADDRINUSE && error != WSAEACCES)) {
             return listen_failure(value, error);
         }
@@ -73,7 +73,7 @@ SocketListenResult socket_listen_loopback(Socket* listener, u16 first_port, u16 
     if (getsockname(value, reinterpret_cast<sockaddr*>(&address), &address_bytes) == SOCKET_ERROR ||
         address_bytes != sizeof(address) || byte_swap(address.sin_port) < 1024 ||
         listen(value, backlog) == SOCKET_ERROR) {
-        return listen_failure(value, WSAGetLastError());
+        return listen_failure(value, thread_last_error());
     }
     *listener = wrap(value);
     return SocketListenResult{SocketListenError::none, 0, byte_swap(address.sin_port)};
@@ -84,7 +84,7 @@ bool socket_accept(Socket* listener, Socket* accepted, bool* from_loopback, i32*
     int peer_bytes = sizeof(peer);
     const SOCKET value = accept(raw(*listener), reinterpret_cast<sockaddr*>(&peer), &peer_bytes);
     if (value == INVALID_SOCKET) {
-        *native_error = WSAGetLastError();
+        *native_error = thread_last_error();
         return false;
     }
     *from_loopback = peer_bytes == sizeof(peer) && peer.sin_family == AF_INET &&

@@ -1,9 +1,5 @@
-#include "maicord/core/win32_process.hpp"
-#include "maicord/core/memory.hpp"
 #include "maicord/platform/net/socket.hpp"
 #include "native.hpp"
-
-#include "maicord/sys/winsock.hpp"
 
 #if defined(MAICORD_TEST_HOOKS)
 #include "maicord/platform/net/test_server.hpp"
@@ -73,7 +69,7 @@ NetworkResult network_socket_start(SOCKET socket, NetworkLoop* loop, NetworkOper
                           native(&operation->overlapped), nullptr)
                 : WSASend(socket, native(&operation->buffer), 1, &transferred, 0, native(&operation->overlapped), nullptr);
     if (started == SOCKET_ERROR) {
-        const i32 native_error = WSAGetLastError();
+        const i32 native_error = thread_last_error();
         if (native_error != WSA_IO_PENDING) {
             return failure(receive ? NetworkError::receive_start : NetworkError::send_start, native_error);
         }
@@ -138,13 +134,13 @@ NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* c
     connection->generation = 1;
     const SOCKET socket_value = WSASocketW(family, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED);
     if (socket_value == INVALID_SOCKET) {
-        return failure(NetworkError::socket_create, WSAGetLastError());
+        return failure(NetworkError::socket_create, thread_last_error());
     }
     connection->socket = socket_value;
     const BOOL no_delay = TRUE;
     if (setsockopt(socket_value, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&no_delay),
                    sizeof(no_delay)) == SOCKET_ERROR) {
-        const i32 native_error = WSAGetLastError();
+        const i32 native_error = thread_last_error();
         network_connection_close(connection);
         return failure(NetworkError::socket_create, native_error);
     }
@@ -170,7 +166,7 @@ NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* c
     if (WSAIoctl(socket_value, SIO_GET_EXTENSION_FUNCTION_POINTER, &identifier, sizeof(identifier),
                  &connect_ex, sizeof(connect_ex), &returned, nullptr, nullptr) == SOCKET_ERROR ||
         !connect_ex) {
-        const i32 native_error = WSAGetLastError();
+        const i32 native_error = thread_last_error();
         network_connection_close(connection);
         return failure(NetworkError::connect_extension, native_error);
     }
@@ -178,7 +174,7 @@ NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* c
     sockaddr_storage local{};
     local.ss_family = target.ss_family;
     if (bind(socket_value, reinterpret_cast<const sockaddr*>(&local), address_bytes) != 0) {
-        const i32 native_error = WSAGetLastError();
+        const i32 native_error = thread_last_error();
         network_connection_close(connection);
         return failure(NetworkError::bind_local, native_error);
     }
@@ -191,7 +187,7 @@ NetworkResult network_connection_connect(NetworkLoop* loop, NetworkConnection* c
                                     nullptr,
                                     native(&connection->connect_operation.overlapped));
     if (!started) {
-        const i32 native_error = WSAGetLastError();
+        const i32 native_error = thread_last_error();
         if (native_error != WSA_IO_PENDING) {
             connection->connect_pending = false;
             connection->state = NetworkConnectionState::failed;
@@ -462,7 +458,7 @@ NetworkPollResult network_loop_poll(NetworkLoop* loop, u32 timeout_milliseconds)
         } else {
             if (succeeded) {
                 result.completion.succeeded = false;
-                result.completion.native_error = WSAGetLastError();
+                result.completion.native_error = thread_last_error();
             }
             connection->state = NetworkConnectionState::failed;
         }
@@ -501,7 +497,7 @@ bool network_connection_has_socket(const NetworkConnection& connection) noexcept
 }
 
 i32 network_last_error() noexcept {
-    return WSAGetLastError();
+    return static_cast<i32>(thread_last_error());
 }
 
 // The callers (the voice setup and the IP discovery) give nul-terminated arrays of their own. A failed parse leaves

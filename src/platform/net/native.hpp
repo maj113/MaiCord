@@ -4,6 +4,9 @@
 
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/memory.hpp"
+// thread_last_error() is the Winsock error: WSAGetLastError is `jmp [GetLastError]` (TEB.LastErrorValue) in every
+// x64 ws2_32.dll from Windows 10 1809 (17763) to Windows 11 26H1 (28000).
+#include "maicord/core/win32_process.hpp"
 #include "maicord/sys/winsock.hpp"
 #include <stddef.h>
 
