@@ -697,7 +697,6 @@ bool application_account_return_to_login(bool rejected) noexcept {
 bool application_account_module_load() noexcept {
     // Before any worker sends a request or an IDENTIFY.
     installation_id_load();
-    application_account_switch_initialize();
     if (!application_account_logout_prepare_startup())
         return false;
     const i64 trace_start = clock_now();
@@ -873,7 +872,6 @@ bool application_account_prestart_pending() noexcept {
 }
 
 void application_account_attach_if_present() noexcept {
-    application_account_switch_initialize();
     AccountEarlyStart& early = g_early_start;
     if (early.failed) {
         reset_value(&early);
