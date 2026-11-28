@@ -313,7 +313,7 @@ bool application_custom_theme_initialize() noexcept {
     auto* o = ensure();
     if (!o || !io_ready(*o) || o->loading || o->load_generation)
         return o && !o->releasing;
-    if (!client_theme_io_submit_load(o->io, &o->load_generation))
+    if (!client_theme_io_load(o->io, &o->load_generation))
         return false;
     o->loading = true;
     return true;

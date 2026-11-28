@@ -295,7 +295,7 @@ __attribute__((minsize)) int start_interface() noexcept {
     // initialize_ui_runtime.
     application_initialize_login_ui();
     MAICORD_PERF_MARK("login_text_services");
-    // The saved theme loads on its worker during the same wait; the loop applies it.
+    // The saved theme loads on this thread during the same wait, with no worker; the loop applies it.
     if (!application_custom_theme_initialize())
         log_write(LogLevel::warning, "theme", "saved_theme_load_unavailable");
 

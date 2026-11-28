@@ -120,7 +120,9 @@ struct ClientThemeIo;
 // copies path and creates handles only; disk reads/writes/parser run on a
 // worker that a submission starts and that exits once nothing is pending.
 bool client_theme_io_create(ClientThemeIo**, const wchar_t* storage_path = nullptr) noexcept;
-bool client_theme_io_submit_load(ClientThemeIo*, u64* generation) noexcept;
+// The load of the saved theme. It runs on the caller's thread when no worker runs (the client loads once, at startup,
+// while it waits for the GPU device), else on the worker; the completion publishes as for a submission.
+bool client_theme_io_load(ClientThemeIo*, u64* generation) noexcept;
 // install: a valid document is also copied into the installed theme directory under its file name (".json"
 // appended when missing), unless it is already there.
 bool client_theme_io_submit_import(ClientThemeIo*, ConstSlice<wchar_t> path, const FileSnapshot&,

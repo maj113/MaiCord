@@ -217,9 +217,9 @@ void test_theme_storage(const wchar_t* directory) noexcept {
     if (!io)
         return;
     u64 generation = 0;
-    check(client_theme_io_submit_load(io, &generation) && await(io, generation) && g_theme.completion.result.ok() &&
+    check(client_theme_io_load(io, &generation) && await(io, generation) && g_theme.completion.result.ok() &&
               g_theme.completion.snapshot.custom_present,
-          "the theme worker loads the storage file");
+          "the theme IO owner loads the storage file");
 
     // A picked theme file elsewhere in the profile: written from the document, as the picker would hand it over.
     wchar_t picked[1024];

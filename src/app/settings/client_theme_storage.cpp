@@ -642,16 +642,19 @@ u32 io_work(void* opaque) noexcept {
     }
 }
 // Queues an operation in place of a queued one. Only an import reads the path and the expected file, and only an
-// import (its baseline) and a save read the snapshot; the others pass none.
+// import (its baseline) and a save read the snapshot; the others pass none. With run_here, no worker starts: when none
+// runs, *run_here tells the caller to run io_work itself.
 bool submit(ClientThemeIo* io, ClientThemeIoOperation operation, const ClientThemeStorageSnapshot* snapshot,
             bool install, u64* generation, ConstSlice<wchar_t> path = {},
-            const FileSnapshot* expected = nullptr) noexcept {
+            const FileSnapshot* expected = nullptr, bool* run_here = nullptr) noexcept {
     AcquireSRWLockExclusive(&io->lock);
     if (io->stopping) {
         ReleaseSRWLockExclusive(&io->lock);
         return reject(ERROR_OPERATION_ABORTED);
     }
-    if (!io->running) {
+    if (!io->running && run_here) {
+        *run_here = true;
+    } else if (!io->running) {
         // The previous worker (if any) has exited or is returning.
         const HANDLE thread = thread_start(io_work, io, 256u * 1024u, nullptr);
         if (!thread) {
@@ -662,8 +665,8 @@ bool submit(ClientThemeIo* io, ClientThemeIoOperation operation, const ClientThe
         if (io->thread)
             thread_close(static_cast<Thread*>(io->thread));
         io->thread = thread;
-        io->running = true;
     }
+    io->running = true;
     auto& pending = io->pending;
     if (snapshot)
         copy_value(&pending.snapshot, *snapshot);
@@ -698,8 +701,13 @@ bool client_theme_io_create(ClientThemeIo** output, const wchar_t* path) noexcep
     *output = io;
     return true;
 }
-bool client_theme_io_submit_load(ClientThemeIo* io, u64* generation) noexcept {
-    return submit(io, ClientThemeIoOperation::load, nullptr, false, generation);
+bool client_theme_io_load(ClientThemeIo* io, u64* generation) noexcept {
+    bool run_here = false;
+    if (!submit(io, ClientThemeIoOperation::load, nullptr, false, generation, {}, nullptr, &run_here))
+        return false;
+    if (run_here)
+        io_work(io);
+    return true;
 }
 bool client_theme_io_submit_import(ClientThemeIo* io, ConstSlice<wchar_t> path,
                                    const FileSnapshot& expected, const ClientThemeStorageSnapshot& baseline,

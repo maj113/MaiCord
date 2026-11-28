@@ -219,10 +219,10 @@ void test_client_theme_storage(void (*check)(bool, const char*) noexcept) noexce
               WaitForSingleObject(client_theme_io_completion_event(io), 0) == WAIT_TIMEOUT,
           "theme empty poll performs no file IO or snapshot publication");
     u64 generation = 0;
-    check(client_theme_io_submit_load(io, &generation) && await(io, generation, &completion) &&
+    check(client_theme_io_load(io, &generation) && await(io, generation, &completion) &&
               completion.result.ok() && equal(initial, completion.snapshot) &&
               completion.operation == ClientThemeIoOperation::load,
-          "theme lazy worker loads one owning authoritative snapshot");
+          "theme load on the caller's thread publishes one owning authoritative snapshot");
     u32 json_bytes = 0;
     const auto written = client_theme_document_write(
         initial.custom, {reinterpret_cast<char*>(fixture.record), kClientThemeImportMaximumBytes},

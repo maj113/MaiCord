@@ -71,7 +71,7 @@ bool custom_fixture_request_frame() noexcept;
 #define application_preferences_apply custom_fixture_preferences_apply
 #define application_request_frame custom_fixture_request_frame
 #define client_theme_io_create custom_fixture_io_create
-#define client_theme_io_submit_load custom_fixture_io_load
+#define client_theme_io_load custom_fixture_io_load
 #define client_theme_io_submit_import custom_fixture_io_import
 #define client_theme_io_submit_save custom_fixture_io_save
 #define client_theme_io_submit_catalog custom_fixture_io_catalog
