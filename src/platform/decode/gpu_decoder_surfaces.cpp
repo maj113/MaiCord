@@ -75,9 +75,16 @@ Mp4DecodedFrame gpu_decoder_output_frame(H264OutputQueue* output, GpuVideoFrame*
     return decoded;
 }
 
-HRESULT gpu_decoder_surfaces_create(GpuDecoderSurfaces* surfaces, ID3D11Device* device,
-                                    ID3D11VideoDevice* video, const GUID& profile, u32 width, u32 height,
-                                    u32 count) noexcept {
+HRESULT gpu_decoder_create(ID3D11Device* device, ID3D11VideoDevice* video, const D3D11_VIDEO_DECODER_DESC& description,
+                           u8 bitstream_raw, u32 width, u32 height, u32 surfaces_wanted, ID3D11VideoDecoder** decoder,
+                           GpuDecoderSurfaces* surfaces) noexcept {
+    D3D11_VIDEO_DECODER_CONFIG selected{};
+    HRESULT status = gpu_decoder_select_config(video, description, bitstream_raw, &selected);
+    if (SUCCEEDED(status))
+        status = video->CreateVideoDecoder(&description, &selected, decoder);
+    if (FAILED(status))
+        return status;
+    const u32 count = maximum<u32>(selected.ConfigMinRenderTargetBuffCount, surfaces_wanted);
     if (count > kGpuDecoderSurfaceCapacity)
         return DXGI_ERROR_UNSUPPORTED;
     D3D11_TEXTURE2D_DESC texture{};
@@ -88,9 +95,9 @@ HRESULT gpu_decoder_surfaces_create(GpuDecoderSurfaces* surfaces, ID3D11Device* 
     texture.Format = DXGI_FORMAT_NV12;
     texture.SampleDesc.Count = 1;
     texture.BindFlags = D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE;
-    HRESULT status = device->CreateTexture2D(&texture, nullptr, &surfaces->texture);
+    status = device->CreateTexture2D(&texture, nullptr, &surfaces->texture);
     D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC output{};
-    output.DecodeProfile = profile;
+    output.DecodeProfile = description.Guid;
     output.ViewDimension = D3D11_VDOV_DIMENSION_TEXTURE2D;
     for (u32 i = 0; i < count && SUCCEEDED(status); ++i) {
         output.Texture2D.ArraySlice = i;
@@ -144,15 +151,9 @@ HRESULT gpu_movie_decoder_open(GpuMovieDecoder* movie, ID3D11Device* device,
         if (SUCCEEDED(status) && (!supported || !gpu_decoder_surfaces_supported(device)))
             status = kVideoDecoderMissing;
     }
-    D3D11_VIDEO_DECODER_CONFIG selected{};
     if (SUCCEEDED(status))
-        status = gpu_decoder_select_config(movie->device, description, bitstream_raw, &selected);
-    if (SUCCEEDED(status))
-        status = movie->device->CreateVideoDecoder(&description, &selected, &movie->decoder);
-    if (SUCCEEDED(status))
-        status = gpu_decoder_surfaces_create(&movie->surfaces, device, movie->device, description.Guid, surface_width,
-                                             surface_height,
-                                             maximum<u32>(selected.ConfigMinRenderTargetBuffCount, surfaces));
+        status = gpu_decoder_create(device, movie->device, description, bitstream_raw, surface_width, surface_height,
+                                    surfaces, &movie->decoder, &movie->surfaces);
     return status;
 }
 

@@ -59,11 +59,13 @@ void gpu_movie_decoder_release(GpuMovieDecoder* movie) noexcept;
 // Signals the fence on the immediate context (entered through the guard) and waits up to timeout_ms (1 to 16) for the
 // submitted decode work. False without a decoder or for another timeout; a failure is handle->status.
 bool gpu_movie_decoder_wait(H264GpuDecoder* handle, GpuMovieDecoder* movie, u32 timeout_ms) noexcept;
-// Every slice gets a decoder output view and single-slice plane views, so the renderer converts a
-// decoded picture in place. A refused array is DXGI_ERROR_UNSUPPORTED.
-HRESULT gpu_decoder_surfaces_create(GpuDecoderSurfaces* surfaces, ID3D11Device* device,
-                                    ID3D11VideoDevice* video, const GUID& profile, u32 width, u32 height,
-                                    u32 count) noexcept;
+// The decoder of description with the first configuration gpu_decoder_select_config finds and its output array of
+// width x height: `surfaces_wanted` surfaces, or the driver's minimum when that is more. Every slice gets a decoder
+// output view and single-slice plane views, so the renderer converts a decoded picture in place. A refused array is
+// DXGI_ERROR_UNSUPPORTED. The caller releases the decoder and the surfaces after a failure too.
+HRESULT gpu_decoder_create(ID3D11Device* device, ID3D11VideoDevice* video, const D3D11_VIDEO_DECODER_DESC& description,
+                           u8 bitstream_raw, u32 width, u32 height, u32 surfaces_wanted, ID3D11VideoDecoder** decoder,
+                           GpuDecoderSurfaces* surfaces) noexcept;
 void gpu_decoder_surfaces_release(GpuDecoderSurfaces* surfaces) noexcept;
 // First decoder configuration for description that uses bitstream_raw (H.264 short slices 2, HEVC and AV1 1)
 // without encryption; DXGI_ERROR_UNSUPPORTED when the driver offers none.

@@ -100,17 +100,9 @@ HRESULT gpu_stream_create_decoder(GpuStream* stream, const GpuStreamDecoderDesc&
             status = DXGI_ERROR_UNSUPPORTED;
         video1->Release();
     }
-    D3D11_VIDEO_DECODER_CONFIG selected{};
     if (SUCCEEDED(status))
-        status = gpu_decoder_select_config(stream->video, description, desc.bitstream_raw, &selected);
-    if (SUCCEEDED(status))
-        status = stream->video->CreateVideoDecoder(&description, &selected, &stream->decoder);
-    if (SUCCEEDED(status)) {
-        const u32 count = maximum<u32>(selected.ConfigMinRenderTargetBuffCount, desc.surfaces);
-        status =
-            gpu_decoder_surfaces_create(&stream->surfaces, stream->device, stream->video, *desc.profile,
-                                        desc.surface_width, desc.surface_height, count);
-    }
+        status = gpu_decoder_create(stream->device, stream->video, description, desc.bitstream_raw, desc.surface_width,
+                                    desc.surface_height, desc.surfaces, &stream->decoder, &stream->surfaces);
     if (FAILED(status)) {
         gpu_stream_release_decoder(stream);
         return status;
