@@ -78,10 +78,7 @@ u32 lock_pages(void* address, u32 bytes) noexcept {
     error = thread_last_error();
     if (!lock_shortfall(error)) return error;
 
-    SYSTEM_INFO system{};
-    GetSystemInfo(&system);
-    const SIZE_T page = system.dwPageSize;
-    if (!page) return ERROR_INVALID_DATA;
+    const SIZE_T page = pages_page_size();
     const SIZE_T offset = reinterpret_cast<SIZE_T>(address) % page;
     const SIZE_T span = ((offset + bytes + page - 1) / page) * page;
     SIZE_T growth = span;

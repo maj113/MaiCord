@@ -22,13 +22,13 @@ struct Content {
     // not atomic, so stream-backed reads are serialized (zeroed = SRWLOCK_INIT).
     SRWLOCK stream_lock;
 };
+// The source's usage cookie keeps the multithreaded apartment alive, so this pool thread, which joins no apartment,
+// releases the medium in it (the implicit MTA).
 void CALLBACK cleanup(PTP_CALLBACK_INSTANCE, void* opaque, PTP_WORK work) noexcept {
     auto* source = static_cast<Content*>(opaque);
-    const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (source->owned) pages_release(source->owned);
     else if (source->memory) GlobalUnlock(source->medium.hGlobal);
     if (source->medium.tymed) ReleaseStgMedium(&source->medium);
-    if (SUCCEEDED(initialized)) CoUninitialize();
     CoDecrementMTAUsage(source->apartment);
     CloseThreadpoolWork(work);
     pages_release(source);
