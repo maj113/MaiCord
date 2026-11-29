@@ -218,9 +218,9 @@ void read_checked_channel(ConstSlice<u8> payload, u32* cursor, GatewayClientStat
 bool read_guild_channel_input(const void* opaque, u32 index, ChannelInput* output) noexcept {
     const auto& context = *static_cast<const GuildChannelInputContext*>(opaque);
     if (index != context.index || index >= context.event->state.record_count) return false;
-    GatewayClientStateMutation channel{};
-    Utf8View name{};
-    ConstSlice<u8> overwrites{};
+    GatewayClientStateMutation channel;
+    Utf8View name;
+    ConstSlice<u8> overwrites;
     read_checked_channel(context.payload, &context.cursor, &channel, &name, &overwrites);
     ++context.index;
     *output = channel_input(channel, name);
@@ -879,9 +879,9 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                     return apply_error(ChatStateApplyError::capacity);
                 cursor = channels_begin;
                 for (index = 0; index < event.state.record_count; ++index) {
-                    GatewayClientStateMutation channel{};
-                    Utf8View channel_name{};
-                    ConstSlice<u8> overwrites{};
+                    GatewayClientStateMutation channel;
+                    Utf8View channel_name;
+                    ConstSlice<u8> overwrites;
                     read_checked_channel(payload, &cursor, &channel, &channel_name, &overwrites);
                     const ChatStateStoreResult applied =
                         chat_state_store_upsert_channel(store, channel_input(channel, channel_name));
@@ -958,17 +958,15 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
             if (!applied.ok()) {
                 return store_error(applied);
             }
+            // guild_roles_valid wrote the incoming role ids into self_roles.
             for (u32 index = store->role_count; index != 0; --index) {
-                const RoleRecord role = store->roles[index - 1];
-                bool retained = false;
-                if (role.guild_id == event.state.id) for (u32 incoming = 0; incoming < offsets.count; ++incoming) {
-                    RoleInput input{};
-                    if (!read_guild_role_input(&role_input, incoming, &input)) return apply_error(ChatStateApplyError::invalid_payload);
-                    if (input.id == role.id) { retained = true; break; }
-                }
-                if (role.guild_id == event.state.id && !retained) {
+                const RoleRecord& role = store->roles[index - 1];
+                if (role.guild_id != event.state.id)
+                    continue;
+                u32 at = 0;
+                while (at < offsets.count && guild_scratch.self_roles[at] != role.id) ++at;
+                if (at == offsets.count)
                     chat_state_store_remove_role(store, event.state.id, role.id);
-                }
             }
             for (u32 index = 0; index < event.state.role_count; ++index) {
                 GatewayClientRoleMutation role;
