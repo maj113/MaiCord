@@ -41,8 +41,8 @@ inline bool upload(D3D11Renderer& renderer, const MessageRichStore& store,
     for (u32 i = 0; i < rich.attachment_count; ++i) {
         const auto& attachment = rich.attachments[i];
         const auto format = message_rich_attachment_format(store, attachment);
-        float width{}, height{};
-        if (!message_rich_attachment_preview_extent(store, attachment, row.measured_width, &width, &height)) continue;
+        const auto [width, height] = message_rich_attachment_preview_extent(store, attachment, row.measured_width);
+        if (!(width > 0.0f)) continue;
         const auto tier = renderer.preview_media_atlas
             ? media_resolution_tier_for_display(width, height, renderer.dpi, media_preview_extent_cap(format))
             : MediaResolutionTier::original;

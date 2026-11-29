@@ -85,10 +85,9 @@ void test_rich_display(Check check) noexcept {
     MessageRichDisplay display{};
     display.attachment_media = false;
     const bool attachment_geometry = message_rich_set_display(display);
-    float width = 0, height = 0;
     items = measure(*record);
     check(attachment_geometry && items.heights[kMessageRichAttachmentItemOffset] == 42 &&
-              !message_rich_attachment_preview_extent(store, record->attachments[0], 520, &width, &height) &&
+              message_rich_attachment_preview_extent(store, record->attachments[0], 520).width == 0.0f &&
               items.embed_media_heights[0] > 0,
           "chat_display_inline_attachment_media_off_shows_file_cards_without_decoding");
 

@@ -561,10 +561,11 @@ MediaAssetKey attachment_key(const VisibilityFixture&, const AccountUiRuntime& u
     const auto* rich = message_rich_store_find(ui.message_rich_store, 100 + index);
     const auto* node = message_scene_rich_item_layout_node(g_app.message_scene, g_app.message_scene.rows[index],
                                                            MessageSceneRichItemKind::attachment, 0);
-    float width = 0, height = 0;
-    if (!rich || !node ||
-        !message_rich_attachment_preview_extent(ui.message_rich_store, rich->attachments[0],
-                                                ui_rect_width(node->content_rectangle), &width, &height))
+    if (!rich || !node)
+        return {};
+    const auto [width, height] = message_rich_attachment_preview_extent(ui.message_rich_store, rich->attachments[0],
+                                                                        ui_rect_width(node->content_rectangle));
+    if (!(width > 0.0f))
         return {};
     const auto proxy = media_presentation_request(64, 64, width, height, 96,
                                                   media_preview_extent_cap(MediaAttachmentFormat::gif));

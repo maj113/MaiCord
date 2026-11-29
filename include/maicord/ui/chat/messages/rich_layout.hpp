@@ -214,8 +214,9 @@ bool message_rich_set_display(const MessageRichDisplay&) noexcept;
 
 bool message_rich_embed_resource_select(const MessageRichStore&, const MessageRichEmbed&,
                                         MediaEmbedResource, MessageRichEmbedMediaSelection*) noexcept;
-bool message_rich_embed_thumbnail_extent(const MessageRichStore&, const MessageRichEmbed&,
-                                         float available_width, float* width, float* height) noexcept;
+// The size of the corner thumbnail; zero when the embed shows none.
+UiSize message_rich_embed_thumbnail_extent(const MessageRichStore&, const MessageRichEmbed&,
+                                           float available_width) noexcept;
 
 // Card bounds inside the ThreadCard widget rectangle.
 constexpr UiRect message_thread_card_rectangle(UiRect widget) noexcept {
@@ -248,9 +249,9 @@ bool message_rich_attachment_gif_favorite(const MessageRichStore& store,
                                           const MessageRichAttachment& attachment) noexcept;
 bool message_rich_embed_gif_favorite(const MessageRichStore& store, const MessageRichEmbed& embed,
                                      const MessageRichEmbedMediaSelection& selected) noexcept;
-bool message_rich_attachment_preview_extent(const MessageRichStore& store,
-                                            const MessageRichAttachment& attachment, float available_width,
-                                            float* width, float* height) noexcept;
+// The preview size of an image or video attachment; zero when it shows no preview (a file or audio card).
+UiSize message_rich_attachment_preview_extent(const MessageRichStore& store, const MessageRichAttachment& attachment,
+                                              float available_width) noexcept;
 bool message_rich_embed_media_select(const MessageRichStore& store, const MessageRichEmbed& embed,
                                      MessageRichEmbedMediaSelection* selection) noexcept;
 Utf8View message_rich_embed_provider_label(const MessageRichStore&, const MessageRichEmbed&) noexcept;
@@ -305,15 +306,10 @@ MessageRichEmbedPlan message_rich_embed_plan(const MessageRichStore& store, cons
 // Proxied author/footer icon URLs (empty when the embed shows none).
 Utf8View message_rich_embed_author_icon(const MessageRichStore& store, const MessageRichEmbed& embed) noexcept;
 Utf8View message_rich_embed_footer_icon(const MessageRichStore& store, const MessageRichEmbed& embed) noexcept;
-// Icon rectangles of a laid-out embed item; false (and an empty rectangle)
-// when that icon is absent. `item` is the item node's rectangle and `content`
-// its content rectangle.
-bool message_rich_embed_author_icon_rect(const MessageRichStore& store, const MessageRichEmbed& embed,
-                                         const MessageRichItemLayout& layout, u32 index, const UiRect& content,
-                                         UiRect* output) noexcept;
-bool message_rich_embed_footer_icon_rect(const MessageRichStore& store, const MessageRichEmbed& embed,
-                                         const MessageRichItemLayout& layout, u32 index, const UiRect& content,
-                                         UiRect* output) noexcept;
+// The icon beside a laid-out embed item's author line (footer false) or footer line, inside the item's content
+// rectangle; empty when the line has no icon row. Callers check the icon URL.
+UiRect message_rich_embed_icon_rect(const MessageRichItemLayout& layout, u32 index, const UiRect& content,
+                                    bool footer) noexcept;
 // Decoder for an author/footer icon URL (proxy URLs without an extension
 // still serve PNG); part of the icon's URL-keyed media identity.
 MediaAttachmentFormat message_rich_embed_icon_format(const Utf8View& url) noexcept;
@@ -321,8 +317,9 @@ MediaAttachmentFormat message_rich_embed_icon_format(const Utf8View& url) noexce
 UiRect message_rich_embed_thumbnail_rect(UiRect card, float width, float height, bool components) noexcept;
 bool message_rich_embed_suppresses_content(const MessageRichStore& store, const MessageRichRecord& rich,
                                            Utf8View content) noexcept;
-bool message_rich_embed_media_extent(const MessageRichEmbedMediaSelection& selection, float available_width,
-                                     float* width, float* height) noexcept;
+// The size of the embed's own media block; zero when it has none.
+UiSize message_rich_embed_media_extent(const MessageRichEmbedMediaSelection& selection,
+                                       float available_width) noexcept;
 float message_rich_reaction_button_width(const MessageRichReaction& reaction) noexcept;
 float message_rich_reaction_layout_height(const MessageRichRecord& rich, float available_width,
                                           const ConstSlice<float>& intrinsic_widths = {}) noexcept;

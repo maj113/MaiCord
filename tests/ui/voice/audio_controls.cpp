@@ -195,9 +195,7 @@ void rich_layout(void (*check)(bool, const char*) noexcept) noexcept {
     check(message_rich_attachment_audio_supported(store, attachment) &&
               message_rich_attachment_format(store, attachment) == MediaAttachmentFormat::ogg_opus,
           "audio rich layout: actual shared Ogg eligibility selects audio rather than an image preview");
-    float width = 71, height = 72;
-    check(!message_rich_attachment_preview_extent(store, attachment, 320, &width, &height) && width == 71 &&
-              height == 72,
+    check(message_rich_attachment_preview_extent(store, attachment, 320).width == 0.0f,
           "audio rich layout: Ogg never reserves a fabricated image aspect ratio");
     const auto ordinary = message_rich_estimate_item_layout(&store, &rich, 320);
     rich.voice_message = true;
@@ -221,13 +219,10 @@ void rich_layout(void (*check)(bool, const char*) noexcept) noexcept {
         attachment.state = 8;
         attachment.duration_ms = 120000;
         const auto layout = message_rich_estimate_item_layout(&store, &rich, 160);
-        width = 71;
-        height = 72;
         check(message_rich_attachment_audio_supported(store, attachment) &&
                   message_rich_attachment_format(store, attachment) == formats[i] &&
                   layout.heights[0] == 112 &&
-                  !message_rich_attachment_preview_extent(store, attachment, 320, &width, &height) &&
-                  width == 71 && height == 72,
+                  message_rich_attachment_preview_extent(store, attachment, 320).width == 0.0f,
               "audio rich layout: admitted MP3/WAV uses the compact ordinary filename card without "
               "fabricated image geometry");
     }

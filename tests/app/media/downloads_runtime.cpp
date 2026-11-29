@@ -474,15 +474,15 @@ void save_target_tests() noexcept {
     const auto* node =
         row ? message_scene_rich_item_layout_node(scene, *row, MessageSceneRichItemKind::attachment, 0)
             : nullptr;
-    float width = 0, height = 0;
     const auto* rich = message_rich_store_find(g_app.account_ui->message_rich_store, 526);
-    const bool preview =
-        node && rich &&
-        message_rich_attachment_preview_extent(g_app.account_ui->message_rich_store, rich->attachments[0],
-                                               ui_rect_width(node->content_rectangle), &width, &height);
+    const UiSize extent = node && rich ? message_rich_attachment_preview_extent(g_app.account_ui->message_rich_store,
+                                                                                rich->attachments[0],
+                                                                                ui_rect_width(node->content_rectangle))
+                                       : UiSize{};
+    const bool preview = extent.width > 0.0f;
     const auto save =
         preview ? ui_attachment_save_rectangle({node->rectangle.left, node->rectangle.top,
-                                                node->rectangle.left + width, node->rectangle.top + height},
+                                                node->rectangle.left + extent.width, node->rectangle.top + extent.height},
                                                false)
                 : UiRect{};
     check(ui_rect_has_area(save) && ui_rect_contains(scene.viewport, save.left + 1, save.top + 1),

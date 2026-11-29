@@ -250,12 +250,12 @@ bool ui_search_scene_rich_preview_geometry(const UiSearchScene& s, const UiSearc
                 return false;
             *rectangle = geometry.bounds;
         } else {
-            float width = 0, height = 0;
-            if (!message_rich_attachment_preview_extent(
-                    store, attachment, ui_rect_width(node->content_rectangle), &width, &height))
+            const UiSize extent =
+                message_rich_attachment_preview_extent(store, attachment, ui_rect_width(node->content_rectangle));
+            if (!(extent.width > 0.0f))
                 return false;
-            *rectangle = {node->rectangle.left, node->rectangle.top, node->rectangle.left + width,
-                          node->rectangle.top + height};
+            *rectangle = {node->rectangle.left, node->rectangle.top, node->rectangle.left + extent.width,
+                          node->rectangle.top + extent.height};
         }
     } else if (target.rich_kind == MessageSceneRichItemKind::embed &&
                target.rich_index < rich->embed_count) {
@@ -265,14 +265,13 @@ bool ui_search_scene_rich_preview_geometry(const UiSearchScene& s, const UiSearc
             const float measured = row->rich_item_layout.embed_widths[i];
             const float right = minimum(node->rectangle.right,
                                         node->rectangle.left + (measured > 0 ? measured : kMessageEmbedMaximumWidth));
-            float width = 0, height = 0;
-            if (!message_rich_embed_thumbnail_extent(
-                    store, rich->embeds[i],
-                    maximum(1.f, right - node->rectangle.left - kMessageEmbedContentInset - kMessageEmbedEndInset),
-                    &width, &height))
+            const UiSize extent = message_rich_embed_thumbnail_extent(
+                store, rich->embeds[i],
+                maximum(1.f, right - node->rectangle.left - kMessageEmbedContentInset - kMessageEmbedEndInset));
+            if (!(extent.width > 0.0f))
                 return false;
             *rectangle = message_rich_embed_thumbnail_rect(
-                {node->rectangle.left, node->rectangle.top, right, node->rectangle.bottom}, width, height,
+                {node->rectangle.left, node->rectangle.top, right, node->rectangle.bottom}, extent.width, extent.height,
                 rich->embeds[i].type == GatewayMessageEmbedType::components);
             *clip = rich_item_clip(s, *rectangle, node->clip_rectangle);
             return ui_rect_has_area(*clip);

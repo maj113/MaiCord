@@ -50,12 +50,12 @@ MediaAttachmentFormat media_format_from_url(Utf8View source) noexcept {
     return MediaAttachmentFormat::unknown;
 }
 
-bool bounded_media_extent(u32 source_width, u32 source_height, float available_width, float maximum_width,
-                          float maximum_height, float* width, float* height) noexcept {
-    if (!width || !height || source_width == 0 || source_height == 0 || available_width <= 0.0f ||
-        maximum_width <= 0.0f || maximum_height <= 0.0f) {
-        return false;
-    }
+// The preview size of `source` inside the bounds, keeping its aspect ratio; zero when there is none.
+UiSize bounded_media_extent(u32 source_width, u32 source_height, float available_width, float maximum_width,
+                            float maximum_height) noexcept {
+    if (source_width == 0 || source_height == 0 || available_width <= 0.0f || maximum_width <= 0.0f ||
+        maximum_height <= 0.0f)
+        return {};
     float preview_width =
         minimum(minimum(available_width, maximum_width), static_cast<float>(source_width));
     float preview_height =
@@ -65,12 +65,9 @@ bool bounded_media_extent(u32 source_width, u32 source_height, float available_w
         preview_height = maximum_height;
     }
     if (!ui_extent_valid(preview_width) || !ui_extent_valid(preview_height) || preview_width <= 0.0f ||
-        preview_height <= 0.0f) {
-        return false;
-    }
-    *width = preview_width;
-    *height = preview_height;
-    return true;
+        preview_height <= 0.0f)
+        return {};
+    return {preview_width, preview_height};
 }
 
 u32 embed_field_row_count(const MessageRichRecord& rich, const MessageRichEmbed& embed) noexcept {
@@ -268,25 +265,21 @@ bool message_rich_embed_gif_favorite(const MessageRichStore& store, const Messag
                             embed.image.flags);
 }
 
-bool message_rich_attachment_preview_extent(const MessageRichStore& store,
-                                            const MessageRichAttachment& attachment, float available_width,
-                                            float* width, float* height) noexcept {
-    if (available_width <= 0.0f) {
-        return false;
-    }
+UiSize message_rich_attachment_preview_extent(const MessageRichStore& store, const MessageRichAttachment& attachment,
+                                              float available_width) noexcept {
+    if (available_width <= 0.0f)
+        return {};
     const auto format = message_rich_attachment_format(store, attachment);
     if (format == MediaAttachmentFormat::unknown || media_attachment_format_audio_supported(format) ||
-        !g_display.attachment_media) {
-        return false;
-    }
+        !g_display.attachment_media)
+        return {};
     // A pending server media probe may have no dimensions yet. Reserve a
     // preview so the decoder can run and publish the actual aspect ratio.
     if ((attachment.state & 3u) != 3u || !attachment.width || !attachment.height)
-        return bounded_media_extent(400, 225, available_width, 550.0f, 350.0f, width, height);
+        return bounded_media_extent(400, 225, available_width, 550.0f, 350.0f);
     // Ordinary images are bounded to 550x350 and keep their aspect ratio; the
     // available message width is the tighter horizontal limit on compact windows.
-    return bounded_media_extent(attachment.width, attachment.height, available_width, 550.0f, 350.0f, width,
-                                height);
+    return bounded_media_extent(attachment.width, attachment.height, available_width, 550.0f, 350.0f);
 }
 
 static MediaAttachmentFormat embed_media_format(const MessageRichStore& store,
@@ -574,32 +567,15 @@ Utf8View message_rich_embed_footer_icon(const MessageRichStore& store, const Mes
                : Utf8View{};
 }
 
-// The small icon beside an embed's author or footer line.
-static bool embed_icon_rect(bool present, const float* tops, u32 index, float extent, const UiRect& content,
-                            UiRect* output) noexcept {
-    if (!output)
-        return false;
-    reset_value(output);
-    if (index >= kGatewayMessageEmbedMaximum || !present || !(tops[index] > 0.0f))
-        return false;
+UiRect message_rich_embed_icon_rect(const MessageRichItemLayout& layout, u32 index, const UiRect& content,
+                                    bool footer) noexcept {
+    const float* tops = footer ? layout.embed_footer_tops : layout.embed_author_tops;
+    if (index >= kGatewayMessageEmbedMaximum || !(tops[index] > 0.0f))
+        return {};
+    const float extent = footer ? kMessageEmbedFooterIcon : kMessageEmbedAuthorIcon;
     const float left = content.left + kMessageEmbedContentInset;
     const float top = content.top + tops[index];
-    *output = {left, top, left + extent, top + extent};
-    return true;
-}
-
-bool message_rich_embed_author_icon_rect(const MessageRichStore& store, const MessageRichEmbed& embed,
-                                         const MessageRichItemLayout& layout, u32 index, const UiRect& content,
-                                         UiRect* output) noexcept {
-    return embed_icon_rect(message_rich_embed_author_icon(store, embed).bytes != 0,
-                           layout.embed_author_tops, index, kMessageEmbedAuthorIcon, content, output);
-}
-
-bool message_rich_embed_footer_icon_rect(const MessageRichStore& store, const MessageRichEmbed& embed,
-                                         const MessageRichItemLayout& layout, u32 index, const UiRect& content,
-                                         UiRect* output) noexcept {
-    return embed_icon_rect(message_rich_embed_footer_icon(store, embed).bytes != 0,
-                           layout.embed_footer_tops, index, kMessageEmbedFooterIcon, content, output);
+    return {left, top, left + extent, top + extent};
 }
 
 MediaAttachmentFormat message_rich_embed_icon_format(const Utf8View& url) noexcept {
@@ -640,14 +616,15 @@ bool message_rich_embed_resource_select(const MessageRichStore& store, const Mes
     }
 }
 
-bool message_rich_embed_thumbnail_extent(const MessageRichStore& store, const MessageRichEmbed& embed,
-                                         float available_width, float* width, float* height) noexcept {
+UiSize message_rich_embed_thumbnail_extent(const MessageRichStore& store, const MessageRichEmbed& embed,
+                                           float available_width) noexcept {
     MessageRichEmbedMediaSelection selection{};
-    return message_rich_embed_plan(store, embed).corner_thumbnail &&
-           message_rich_embed_resource_select(store, embed, MediaEmbedResource::thumbnail, &selection) &&
-           bounded_media_extent(selection.media->width ? selection.media->width : 80,
+    if (!message_rich_embed_plan(store, embed).corner_thumbnail ||
+        !message_rich_embed_resource_select(store, embed, MediaEmbedResource::thumbnail, &selection))
+        return {};
+    return bounded_media_extent(selection.media->width ? selection.media->width : 80,
                                 selection.media->height ? selection.media->height : 80, available_width,
-                                kMessageEmbedThumbnailExtent, kMessageEmbedThumbnailExtent, width, height);
+                                kMessageEmbedThumbnailExtent, kMessageEmbedThumbnailExtent);
 }
 
 bool message_rich_embed_media_only(const MessageRichEmbed& embed) noexcept {
@@ -728,11 +705,10 @@ float message_rich_embed_gallery_width(const MessageRichEmbed& host, float avail
     if (message_rich_embed_media_only(host)) {
         target = 400.0f;
     } else if (const MessageRichEmbedMedia* image = gallery_image(host)) {
-        float width = 0.0f, height = 0.0f;
-        if (bounded_media_extent(image->width ? image->width : 400, image->height ? image->height : 225, 400.0f,
-                                 400.0f, 300.0f, &width, &height) &&
-            width >= 300.0f)
-            target = width;
+        const UiSize extent = bounded_media_extent(image->width ? image->width : 400,
+                                                   image->height ? image->height : 225, 400.0f, 400.0f, 300.0f);
+        if (extent.width >= 300.0f)
+            target = extent.width;
     }
     return maximum(0.0f, minimum(target, available_width));
 }
@@ -789,21 +765,18 @@ bool message_rich_embed_suppresses_content(const MessageRichStore& store, const 
            utf8_equal(content, message_rich_store_string(store, embed.url));
 }
 
-bool message_rich_embed_media_extent(const MessageRichEmbedMediaSelection& selection, float available_width,
-                                     float* width, float* height) noexcept {
-    if (!selection.media || available_width <= 0.0f ||
-        selection.format == MediaAttachmentFormat::unknown) {
-        return false;
-    }
+UiSize message_rich_embed_media_extent(const MessageRichEmbedMediaSelection& selection,
+                                       float available_width) noexcept {
+    if (!selection.media || available_width <= 0.0f || selection.format == MediaAttachmentFormat::unknown)
+        return {};
     if (const auto* video = selection.playback_extent)
-        return bounded_media_extent(video->width, video->height, available_width,
-                                    kMessageEmbedMaximumWidth, 300.0f, width, height);
+        return bounded_media_extent(video->width, video->height, available_width, kMessageEmbedMaximumWidth, 300.0f);
     // Embed media defaults to 400x225. Attachment mosaics have a separate
     // policy; an inline URL image must not inherit their larger bounds or the
     // enclosing rich card's width.
     return bounded_media_extent(selection.media->width ? selection.media->width : 400,
-                                selection.media->height ? selection.media->height : 225, available_width,
-                                400.0f, 300.0f, width, height);
+                                selection.media->height ? selection.media->height : 225, available_width, 400.0f,
+                                300.0f);
 }
 
 static float message_rich_embed_visual_height(const MessageRichStore& store, const MessageRichRecord& rich,
@@ -828,10 +801,9 @@ static float message_rich_embed_visual_height(const MessageRichStore& store, con
         block(36.0f);
     if (embed.footer_text.bytes || embed.timestamp_ms)
         block(kMessageEmbedFooterIcon);
-    float thumbnail_width = 0.0f, thumbnail_height = 0.0f;
-    if (message_rich_embed_thumbnail_extent(store, embed, kMessageEmbedThumbnailExtent, &thumbnail_width,
-                                            &thumbnail_height))
-        height = maximum(height, top + kMessageEmbedBlockGap + thumbnail_height + kMessageEmbedBottomInset);
+    const UiSize thumbnail = message_rich_embed_thumbnail_extent(store, embed, kMessageEmbedThumbnailExtent);
+    if (thumbnail.height > 0.0f)
+        height = maximum(height, top + kMessageEmbedBlockGap + thumbnail.height + kMessageEmbedBottomInset);
     return height;
 }
 
@@ -885,16 +857,15 @@ void message_rich_fill_item_layout(const MessageRichStore* store, const MessageR
     }
     for (u32 index = 0; index < rich->attachment_count; ++index) {
         float height = 42.0f;
-        float preview_width = 0.0f;
-        float preview_height = 0.0f;
         if (message_rich_attachment_audio_supported(*store, rich->attachments[index])) {
             const UiAudioControlsStyle audio_style = ui_theme_audio_style(styles);
             const float audio_height = ui_audio_card_height(audio_style, available_width, rich->voice_message);
             if (audio_height > 0)
                 height = audio_height;
-        } else if (message_rich_attachment_preview_extent(*store, rich->attachments[index], available_width,
-                                                          &preview_width, &preview_height)) {
-            height = preview_height + 6.0f;
+        } else if (const UiSize preview =
+                       message_rich_attachment_preview_extent(*store, rich->attachments[index], available_width);
+                   preview.height > 0.0f) {
+            height = preview.height + 6.0f;
         }
         result.heights[kMessageRichAttachmentItemOffset + index] = height;
     }
@@ -907,27 +878,25 @@ void message_rich_fill_item_layout(const MessageRichStore* store, const MessageR
             media_only ? 0.0f : message_rich_embed_visual_height(*store, *rich, rich->embeds[index]);
         MessageRichEmbedMediaSelection media{};
         MessageRichEmbedGallery gallery{};
-        float media_width = 0.0f;
-        float media_height = 0.0f;
+        UiSize extent{};
         const float media_available =
             maximum(0.0f, minimum(available_width, kMessageEmbedMaximumWidth) -
                               (media_only ? 0.0f : kMessageEmbedContentInset + kMessageEmbedEndInset));
-        if (message_rich_embed_gallery(*store, *rich, index, &gallery)) {
-            media_width = message_rich_embed_gallery_width(rich->embeds[index], media_available);
-            media_height = kMessageEmbedGalleryHeight;
-        }
-        if ((media_width > 0.0f && media_height > 0.0f) ||
-            (!gallery.count && message_rich_embed_media_select(*store, rich->embeds[index], &media) &&
-             message_rich_embed_media_extent(media, media_available, &media_width, &media_height))) {
+        if (message_rich_embed_gallery(*store, *rich, index, &gallery))
+            extent = {message_rich_embed_gallery_width(rich->embeds[index], media_available),
+                      kMessageEmbedGalleryHeight};
+        else if (message_rich_embed_media_select(*store, rich->embeds[index], &media))
+            extent = message_rich_embed_media_extent(media, media_available);
+        if (extent.width > 0.0f && extent.height > 0.0f) {
             const bool footer = rich->embeds[index].footer_text.bytes || rich->embeds[index].timestamp_ms;
             const float footer_height = footer ? kMessageEmbedBlockGap + kMessageEmbedFooterIcon : 0.0f;
             result.embed_media_tops[index] =
                 media_only ? 0.0f
                            : maximum(kMessageEmbedMediaGap, height - kMessageEmbedBottomInset - footer_height +
                                                                 kMessageEmbedMediaGap);
-            result.embed_media_widths[index] = media_width;
-            result.embed_media_heights[index] = media_height;
-            height += media_height + (media_only ? 0.0f : kMessageEmbedMediaGap);
+            result.embed_media_widths[index] = extent.width;
+            result.embed_media_heights[index] = extent.height;
+            height += extent.height + (media_only ? 0.0f : kMessageEmbedMediaGap);
         }
         result.heights[kMessageRichEmbedItemOffset + index] = height + (media_only ? 0.0f : kMessageEmbedItemGap);
     }

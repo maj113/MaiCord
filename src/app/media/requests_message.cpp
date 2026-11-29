@@ -927,13 +927,13 @@ bool ApplicationMediaPump::request_controller_embed(void* context, const Message
         return false;
     if (*stop_scan)
         return true;
-    float width = 0, height = 0;
     const auto& store = pump->application.account_ui->message_rich_store;
     // A merged gallery image's own corner thumbnail is never drawn.
-    return message_rich_embed_merge_host(store, rich, embed_index) != embed_index ||
-           !message_rich_embed_thumbnail_extent(store, rich.embeds[embed_index], 80, &width, &height) ||
-           pump->request_visible_embed_media(message, rich, embed_index, width, height,
-                                                    stop_scan, true);
+    if (message_rich_embed_merge_host(store, rich, embed_index) != embed_index)
+        return true;
+    const UiSize thumbnail = message_rich_embed_thumbnail_extent(store, rich.embeds[embed_index], 80);
+    return !(thumbnail.width > 0.0f) || pump->request_visible_embed_media(message, rich, embed_index, thumbnail.width,
+                                                                         thumbnail.height, stop_scan, true);
 }
 
 bool ApplicationMediaPump::request_controller_avatar(void* context, const UserRecord& user,

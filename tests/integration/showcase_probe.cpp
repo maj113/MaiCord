@@ -753,8 +753,8 @@ bool upload_rows(Fixture& f, D3D11Renderer& r) noexcept {
         for (u32 a = 0; a < rich->attachment_count; ++a) {
             const auto& attachment = rich->attachments[a];
             const auto format = message_rich_attachment_format(f.rich, attachment);
-            float w{}, h{};
-            if (!message_rich_attachment_preview_extent(f.rich, attachment, row.measured_width, &w, &h))
+            const auto [w, h] = message_rich_attachment_preview_extent(f.rich, attachment, row.measured_width);
+            if (!(w > 0.0f))
                 continue;
             const auto tier =
                 media_resolution_tier_for_display(w, h, r.dpi, media_preview_extent_cap(format));
@@ -782,11 +782,13 @@ bool upload_rows(Fixture& f, D3D11Renderer& r) noexcept {
             // The large image, or else the corner thumbnail of a link card.
             MessageRichEmbedMediaSelection selected{};
             float w = row.rich_item_layout.embed_media_widths[e], h = row.rich_item_layout.embed_media_heights[e];
-            if (!message_rich_embed_media_select(f.rich, rich->embeds[e], &selected) &&
-                !(message_rich_embed_thumbnail_extent(f.rich, rich->embeds[e], row.measured_width, &w, &h) &&
-                  message_rich_embed_resource_select(f.rich, rich->embeds[e], MediaEmbedResource::thumbnail,
-                                                     &selected)))
-                continue;
+            if (!message_rich_embed_media_select(f.rich, rich->embeds[e], &selected)) {
+                const UiSize thumbnail = message_rich_embed_thumbnail_extent(f.rich, rich->embeds[e], row.measured_width);
+                w = thumbnail.width, h = thumbnail.height;
+                if (!(w > 0.0f) ||
+                    !message_rich_embed_resource_select(f.rich, rich->embeds[e], MediaEmbedResource::thumbnail, &selected))
+                    continue;
+            }
             const auto tier =
                 media_resolution_tier_for_display(w, h, r.dpi, media_preview_extent_cap(selected.format));
             const auto key = media_asset_embed(rich->message_id, rich->message_revision, static_cast<u8>(e),

@@ -75,19 +75,20 @@ bool find(UiWidgetHandle owner, float x, float y, GifStar* out) noexcept {
                 if (owner.generation && !ui_widget_handle_equal(widget, owner))
                     continue;
                 const auto* node = message_scene_layout_node(scene, widget);
-                float width = 0, height = 0;
                 if (!node || !message_rich_attachment_gif_favorite(store, attachment) ||
                     message_scene_media_obscure(
                         scene, message_media_owner(*message, outer_rich), rich->message_id,
                         message_media_reveal_key(rich->message_id, MessageMediaSource::attachment, i,
                                                  content_scope != 0),
                         message_rich_attachment_spoiler(store, attachment),
-                        message_rich_attachment_explicit(attachment)) != MessageMediaObscure::none ||
-                    !message_rich_attachment_preview_extent(
-                        store, attachment, ui_rect_width(node->content_rectangle), &width, &height))
+                        message_rich_attachment_explicit(attachment)) != MessageMediaObscure::none)
                     continue;
-                const UiRect preview{node->rectangle.left, node->rectangle.top, node->rectangle.left + width,
-                                     node->rectangle.top + height};
+                const UiSize extent =
+                    message_rich_attachment_preview_extent(store, attachment, ui_rect_width(node->content_rectangle));
+                if (!(extent.width > 0.0f))
+                    continue;
+                const UiRect preview{node->rectangle.left, node->rectangle.top, node->rectangle.left + extent.width,
+                                     node->rectangle.top + extent.height};
                 const UiRect star = ui_gif_favorite_rectangle(preview, application_theme());
                 const Utf8View url = message_rich_store_string(store, attachment.url);
                 if (!ui_rect_has_area(star) || !url.bytes || !hit(*node, star))

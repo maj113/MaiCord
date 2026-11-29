@@ -947,20 +947,17 @@ __declspec(noinline) bool ApplicationMediaPump::scan_visible_media(u64 us) noexc
                 if (!node)
                     continue;
                 const MessageRichEmbed& embed = rich->embeds[e];
-                UiRect icons[2]{};
                 const Utf8View urls[2]{message_rich_embed_author_icon(store, embed),
                                        message_rich_embed_footer_icon(store, embed)};
-                message_rich_embed_author_icon_rect(store, embed, row.rich_item_layout, e, node->content_rectangle,
-                                                    &icons[0]);
-                message_rich_embed_footer_icon_rect(store, embed, row.rich_item_layout, e, node->content_rectangle,
-                                                    &icons[1]);
                 for (u32 icon = 0; icon < 2; ++icon) {
-                    if (!urls[icon].bytes || !ui_rect_has_area(ui_rect_intersection(icons[icon], scene.viewport)))
+                    const UiRect rectangle =
+                        message_rich_embed_icon_rect(row.rich_item_layout, e, node->content_rectangle, icon != 0);
+                    if (!urls[icon].bytes || !ui_rect_has_area(ui_rect_intersection(rectangle, scene.viewport)))
                         continue;
                     const auto key =
                         message_component_media_key(hash64_words(kHash64Seed, urls[icon].data, urls[icon].bytes),
                                                     message_rich_embed_icon_format(urls[icon]));
-                    if (!proceed(request_url_picture(key, urls[icon], &stop, true, nullptr, &icons[icon])))
+                    if (!proceed(request_url_picture(key, urls[icon], &stop, true, nullptr, &rectangle)))
                         return outcome;
                 }
             }

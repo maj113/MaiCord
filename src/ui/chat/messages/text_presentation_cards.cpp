@@ -798,10 +798,8 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                                  &flow)) {
                 return false;
             }
-            float preview_width = 0.0f;
-            float preview_height = 0.0f;
-            const bool preview = message_rich_attachment_preview_extent(
-                *rich_store, rich->attachments[index], text_width, &preview_width, &preview_height);
+            const UiSize preview =
+                message_rich_attachment_preview_extent(*rich_store, rich->attachments[index], text_width);
             float required_extent = 42.0f;
             if (audio_height > 0) {
                 required_extent = audio_height + 6;
@@ -841,16 +839,16 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                     !ui_audio_controls_text_output(projection, attachment_clip, owner, &output) ||
                     !ui_text_flow_advance(&flow, required_extent))
                     return fail(presentation, MessageTextPresentationError::layout);
-            } else if (preview) {
-                required_extent = preview_height + 6.0f;
+            } else if (preview.width > 0.0f) {
+                required_extent = preview.height + 6.0f;
                 const u64 reveal_key = message_media_reveal_key(rich->message_id, MessageMediaSource::attachment,
                                                                 index, row.forwarded_snapshot);
                 const MessageMediaObscure obscure = message_scene_media_obscure(
                     scene, media_policy, rich->message_id, reveal_key,
                     message_rich_attachment_spoiler(*rich_store, attachment),
                     message_rich_attachment_explicit(attachment));
-                const UiRect media{item_left, item_layout->rectangle.top, item_left + preview_width,
-                                   item_layout->rectangle.top + preview_height};
+                const UiRect media{item_left, item_layout->rectangle.top, item_left + preview.width,
+                                   item_layout->rectangle.top + preview.height};
                 if (!append_obscure_label(presentation, obscure, media, owner, attachment_clip, theme, *record,
                                           measurement_index) ||
                     (obscure == MessageMediaObscure::none &&
@@ -920,11 +918,10 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             const MessageRichEmbed& embed = rich->embeds[index];
             const MessageRichEmbedPlan plan = message_rich_embed_plan(*rich_store, embed);
             const bool media_only = plan.media_only;
-            float thumb_width = 0, thumb_height = 0;
-            const bool thumbnail = message_rich_embed_thumbnail_extent(
-                *rich_store, embed, maximum(1.f, embed_width - kMessageEmbedContentInset - kMessageEmbedEndInset),
-                &thumb_width, &thumb_height);
-            const float thumbnail_inset = thumbnail ? thumb_width + kMessageEmbedThumbnailGap : 0;
+            const UiSize thumb = message_rich_embed_thumbnail_extent(
+                *rich_store, embed, maximum(1.f, embed_width - kMessageEmbedContentInset - kMessageEmbedEndInset));
+            const bool thumbnail = thumb.width > 0.0f;
+            const float thumbnail_inset = thumbnail ? thumb.width + kMessageEmbedThumbnailGap : 0;
             const float body_width = maximum(1.f, embed_width - thumbnail_inset);
             const UiRect embed_clip = ui_rect_intersection(
                 row_clip, UiRect{embed_left, row_clip.top, embed_left + embed_width, row_clip.bottom});
@@ -1022,7 +1019,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                 natural_width += thumbnail_inset;
                 if (thumbnail &&
                     !ui_text_flow_ensure_extent(
-                        &flow, message_rich_embed_top_inset(plan.components) + kMessageEmbedBlockGap + thumb_height))
+                        &flow, message_rich_embed_top_inset(plan.components) + kMessageEmbedBlockGap + thumb.height))
                     return false;
             }
             flow.content_rectangle.right = embed_left + embed_width;
@@ -1031,18 +1028,17 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             measured_items.embed_media_heights[index] = 0.0f;
             MessageRichEmbedMediaSelection media{};
             MessageRichEmbedGallery gallery{};
-            float media_width = 0.0f;
-            float media_height = 0.0f;
+            UiSize extent{};
             // A gallery sits in the text column, beside any corner thumbnail.
-            if (message_rich_embed_gallery(*rich_store, *rich, index, &gallery)) {
-                media_width = message_rich_embed_gallery_width(
-                    embed, maximum(0.0f, body_width - (media_only ? 0.0f : text_insets)));
-                media_height = kMessageEmbedGalleryHeight;
-            }
-            if ((media_width > 0.0f && media_height > 0.0f) ||
-                (!gallery.count && message_rich_embed_media_select(*rich_store, embed, &media) &&
-                 message_rich_embed_media_extent(media, maximum(0.0f, embed_width - (media_only ? 0.0f : text_insets)),
-                                                 &media_width, &media_height))) {
+            if (message_rich_embed_gallery(*rich_store, *rich, index, &gallery))
+                extent = {message_rich_embed_gallery_width(
+                              embed, maximum(0.0f, body_width - (media_only ? 0.0f : text_insets))),
+                          kMessageEmbedGalleryHeight};
+            else if (message_rich_embed_media_select(*rich_store, embed, &media))
+                extent = message_rich_embed_media_extent(
+                    media, maximum(0.0f, embed_width - (media_only ? 0.0f : text_insets)));
+            const float media_width = extent.width, media_height = extent.height;
+            if (media_width > 0.0f && media_height > 0.0f) {
                 if (!media_only && !ui_text_flow_advance(&flow, kMessageEmbedMediaGap))
                     return fail(presentation, MessageTextPresentationError::layout);
                 measured_items.embed_media_tops[index] = ui_text_flow_required_height(flow);

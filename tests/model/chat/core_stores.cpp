@@ -446,15 +446,16 @@ void test_message_rich_store() noexcept {
            "message_rich_store_full_insert");
 
     MessageRichEmbedMediaSelection selected_media{};
-    float selected_width = 0.0f;
-    float selected_height = 0.0f;
+    const auto size_is = [](UiSize size, float width, float height) noexcept {
+        return size.width == width && size.height == height;
+    };
+    const auto aspect = [](UiSize size) noexcept { return size.width / size.height; };
     expect(record && message_rich_embed_media_select(store, record->embeds[0], &selected_media) &&
                utf8_equal(selected_media.source,
                           utf8_literal("https://media.discordapp.net/external/store/image")) &&
                utf8_equal(selected_media.fallback_source,
                           utf8_literal("https://example.com/original.png")) &&
-               message_rich_embed_media_extent(selected_media, 900.0f, &selected_width, &selected_height) &&
-               selected_width == 400.0f && selected_height == 225.0f,
+               size_is(message_rich_embed_media_extent(selected_media, 900.0f), 400.0f, 225.0f),
            "message_rich_embed_prefers_proxy_retains_original_and_caps_width");
     MessageRichEmbedMedia square_media{};
     if (record) {
@@ -464,22 +465,20 @@ void test_message_rich_store() noexcept {
         thumbnail_embed.image = {};
         MessageRichEmbedMediaSelection thumbnail_selection{};
         expect(!message_rich_embed_media_select(store, thumbnail_embed, &thumbnail_selection) &&
-            message_rich_embed_thumbnail_extent(store, thumbnail_embed, 400, &selected_width, &selected_height) &&
-            selected_width == 80 && selected_height == 45 &&
+            size_is(message_rich_embed_thumbnail_extent(store, thumbnail_embed, 400), 80, 45) &&
             message_rich_embed_resource_select(store, thumbnail_embed, MediaEmbedResource::thumbnail, &thumbnail_selection),
             "rich_thumbnail_is_separate_from_main_image_and_bounded");
         thumbnail_embed.image = record->embeds[0].image;
         expect(message_rich_embed_media_select(store, thumbnail_embed, &selected_media) &&
             selected_media.resource == MediaEmbedResource::image &&
-            message_rich_embed_thumbnail_extent(store, thumbnail_embed, 400, &selected_width, &selected_height),
+            message_rich_embed_thumbnail_extent(store, thumbnail_embed, 400).width > 0.0f,
             "rich_embed_keeps_both_image_and_thumbnail");
     }
     square_media.width = 1'024;
     square_media.height = 1'024;
     const MessageRichEmbedMediaSelection square_selection{
         &square_media, Utf8View{}, Utf8View{}, MediaEmbedResource::image, MediaAttachmentFormat::png};
-    expect(message_rich_embed_media_extent(square_selection, 900.0f, &selected_width, &selected_height) &&
-               selected_width == 300.0f && selected_height == 300.0f,
+    expect(size_is(message_rich_embed_media_extent(square_selection, 900.0f), 300.0f, 300.0f),
            "message_rich_embed_square_is_aspect_preserving_and_height_bounded");
 
     GatewayMessageEmbed gifv_embeds[1]{};
@@ -547,9 +546,8 @@ void test_message_rich_store() noexcept {
                gifv_record->embeds[0].video.height == 560 &&
                gifv_record->embeds[0].thumbnail.width == gifv_embeds[0].thumbnail.width &&
                message_rich_embed_media_select(store, gifv_record->embeds[0], &gifv_media) &&
-               message_rich_embed_media_extent(gifv_media, 550.0f, &selected_width, &selected_height) &&
-               selected_width / selected_height > 0.892f &&
-               selected_width / selected_height < 0.894f &&
+               aspect(message_rich_embed_media_extent(gifv_media, 550.0f)) > 0.892f &&
+               aspect(message_rich_embed_media_extent(gifv_media, 550.0f)) < 0.894f &&
                message_media_apply_frame_dimensions(&store, video_frame, &video_dimensions_changed) &&
                !video_dimensions_changed,
            "message_video_natural_size_reflows_exact_embed_without_repeated_invalidation");
@@ -602,8 +600,7 @@ void test_message_rich_store() noexcept {
     expect(music_inserted.ok() && music_record &&
                message_rich_embed_media_select(store, music_record->embeds[0], &music_media) &&
                music_media.resource == MediaEmbedResource::thumbnail &&
-               message_rich_embed_media_extent(music_media, 900.0f, &selected_width, &selected_height) &&
-               selected_width == 400.0f && selected_height == 225.0f,
+               size_is(message_rich_embed_media_extent(music_media, 900.0f), 400.0f, 225.0f),
            "message_embed_declared_sixteen_nine_poster_frames_wide_before_decode");
     AccountMediaFrame still_frame{};
     still_frame.kind = AccountMediaFrameKind::straight_rgba8;
@@ -622,8 +619,7 @@ void test_message_rich_store() noexcept {
     expect(message_media_apply_frame_dimensions(&store, still_frame, &still_changed) && still_changed &&
                music_record->embeds[0].thumbnail.width == 1'280 && music_record->embeds[0].thumbnail.height == 1'280 &&
                message_rich_embed_media_select(store, music_record->embeds[0], &music_media) &&
-               message_rich_embed_media_extent(music_media, 900.0f, &selected_width, &selected_height) &&
-               selected_width == 300.0f && selected_height == 300.0f &&
+               size_is(message_rich_embed_media_extent(music_media, 900.0f), 300.0f, 300.0f) &&
                message_media_apply_frame_dimensions(&store, still_frame, &still_changed) && !still_changed,
            "message_embed_decoded_square_poster_refits_frame_to_its_own_aspect_once");
     still_frame.source_message_revision = 2;

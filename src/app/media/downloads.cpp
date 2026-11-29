@@ -956,16 +956,16 @@ bool attachment_at(float x, float y, bool save_only, DownloadSource* out, UiWidg
                     }
                     continue;
                 }
-                float width = 0, height = 0;
-                const bool file = !message_rich_attachment_preview_extent(
-                    store, attachment, ui_rect_width(node->content_rectangle), &width, &height);
+                const UiSize extent =
+                    message_rich_attachment_preview_extent(store, attachment, ui_rect_width(node->content_rectangle));
+                const bool file = !(extent.width > 0.0f);
                 UiRect rectangle = node->rectangle;
                 if (file) {
                     rectangle.right = minimum(rectangle.right, rectangle.left + 420.f);
                     rectangle.bottom = rectangle.top + 36.f;
                 } else {
-                    rectangle.right = rectangle.left + width;
-                    rectangle.bottom = rectangle.top + height;
+                    rectangle.right = rectangle.left + extent.width;
+                    rectangle.bottom = rectangle.top + extent.height;
                 }
                 if (save_only)
                     rectangle = ui_attachment_save_rectangle(rectangle, file);

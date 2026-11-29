@@ -446,9 +446,8 @@ bool build_items(UiSearchScene& s) noexcept {
             if (s.layout != UiSearchLayout::links)
                 for (u32 a = 0; a < rich->attachment_count; ++a) {
                     const auto& attachment = rich->attachments[a];
-                    float w = 0, h = 0;
                     const bool media =
-                        message_rich_attachment_preview_extent(store, attachment, 400, &w, &h) &&
+                        message_rich_attachment_preview_extent(store, attachment, 400).width > 0.0f &&
                         !message_rich_attachment_audio_supported(store, attachment);
                     if (!attachment.url.bytes || (s.layout == UiSearchLayout::grid && !media))
                         continue;
@@ -1024,11 +1023,11 @@ bool rebuild(UiSearchScene& s) noexcept {
                         for (u32 item = 0; item < record->attachment_count; ++item) {
                             const auto* node = message_scene_rich_item_layout_node(
                                 native, *rich_row, MessageSceneRichItemKind::attachment, item);
-                            float width = 0, height = 0;
                             if (!node || !record->attachments[item].url.bytes ||
-                                message_rich_attachment_preview_extent(
-                                    *native.timeline->rich_store, record->attachments[item],
-                                    ui_rect_width(node->content_rectangle), &width, &height))
+                                message_rich_attachment_preview_extent(*native.timeline->rich_store,
+                                                                       record->attachments[item],
+                                                                       ui_rect_width(node->content_rectangle))
+                                        .width > 0.0f)
                                 continue;
                             UiRect save_rectangle{};
                             if (message_rich_attachment_audio_supported(*native.timeline->rich_store,

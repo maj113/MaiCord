@@ -297,7 +297,6 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
             item);
         if (!node)
             return false;
-        float width = 0, height = 0;
         u32 source_width = 0, source_height = 0;
         MediaAssetKey key{};
         bool provider = false;
@@ -331,17 +330,19 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
                         true};
                 return true;
             }
-            if (message_rich_attachment_format(store, attachment) != MediaAttachmentFormat::mp4 ||
-                !message_rich_attachment_preview_extent(
-                    store, attachment, ui_rect_width(node->content_rectangle), &width, &height))
+            if (message_rich_attachment_format(store, attachment) != MediaAttachmentFormat::mp4)
+                return false;
+            const UiSize extent =
+                message_rich_attachment_preview_extent(store, attachment, ui_rect_width(node->content_rectangle));
+            if (!(extent.width > 0.0f))
                 return false;
             source_width = attachment.width;
             source_height = attachment.height;
-            rectangle = {node->rectangle.left, node->rectangle.top, node->rectangle.left + width,
-                         node->rectangle.top + height};
-            const auto proxy =
-                media_presentation_request(source_width, source_height, width, height, g_app.renderer.dpi,
-                                           media_preview_extent_cap(MediaAttachmentFormat::mp4));
+            rectangle = {node->rectangle.left, node->rectangle.top, node->rectangle.left + extent.width,
+                         node->rectangle.top + extent.height};
+            const auto proxy = media_presentation_request(source_width, source_height, extent.width, extent.height,
+                                                          g_app.renderer.dpi,
+                                                          media_preview_extent_cap(MediaAttachmentFormat::mp4));
             key = media_asset_attachment(attachment.id, MediaAttachmentFormat::mp4, proxy.resolution);
         } else {
             if (item >= rich->embed_count || rich->embeds[item].type == GatewayMessageEmbedType::gifv)
@@ -352,8 +353,8 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
                 return false;
             provider = media.provider;
             start_seconds = media.start_seconds;
-            width = row.rich_item_layout.embed_media_widths[item];
-            height = row.rich_item_layout.embed_media_heights[item];
+            const float width = row.rich_item_layout.embed_media_widths[item];
+            const float height = row.rich_item_layout.embed_media_heights[item];
             if (width <= 0 || height <= 0)
                 return false;
             source_width = media.media->width;

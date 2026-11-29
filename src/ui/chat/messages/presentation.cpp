@@ -469,8 +469,6 @@ bool append_row(const MessageScene& scene, const MessageSceneRowWidget& row, con
         const UiWidgetReference owner{&scene.widgets, item_widget};
         const float left = item_layout->rectangle.left;
         const float top = item_layout->rectangle.top;
-        float preview_width = 0.0f;
-        float preview_height = 0.0f;
         const MessageRichAttachment& attachment = rich->attachments[index];
         const MediaAttachmentFormat format = message_rich_attachment_format(*rich_store, attachment);
         const UiAudioControlsStyle audio_style = ui_theme_audio_style(scene.theme_styles);
@@ -487,10 +485,10 @@ bool append_row(const MessageScene& scene, const MessageSceneRowWidget& row, con
             if (!paint_audio_attachment(*rich_store, attachment, *rich, card, row_clip, theme, audio_style, owner,
                                         paint))
                 return false;
-        } else if (message_rich_attachment_preview_extent(*rich_store, attachment,
-                                                          ui_rect_width(item_layout->content_rectangle),
-                                                          &preview_width, &preview_height)) {
-            const UiRect preview{left, top, left + preview_width, top + preview_height};
+        } else if (const UiSize extent = message_rich_attachment_preview_extent(
+                       *rich_store, attachment, ui_rect_width(item_layout->content_rectangle));
+                   extent.width > 0.0f) {
+            const UiRect preview{left, top, left + extent.width, top + extent.height};
             const u64 reveal_key = message_media_reveal_key(rich->message_id, MessageMediaSource::attachment, index,
                                                             row.forwarded_snapshot);
             const MessageMediaObscure obscure = message_scene_media_obscure(
@@ -556,39 +554,33 @@ bool append_row(const MessageScene& scene, const MessageSceneRowWidget& row, con
         if (!media_only && !push_embed_card(paint, card, theme, accent_color))
             return false;
         MessageRichEmbedMediaSelection selected{};
-        float thumb_width = 0, thumb_height = 0;
-        if (message_rich_embed_thumbnail_extent(
-                *rich_store, embed,
-                maximum(1.f, ui_rect_width(card) - kMessageEmbedContentInset - kMessageEmbedEndInset),
-                &thumb_width, &thumb_height) &&
-            message_rich_embed_resource_select(*rich_store, embed, MediaEmbedResource::thumbnail,
-                                               &selected)) {
+        const UiSize thumb_extent = message_rich_embed_thumbnail_extent(
+            *rich_store, embed, maximum(1.f, ui_rect_width(card) - kMessageEmbedContentInset - kMessageEmbedEndInset));
+        if (thumb_extent.width > 0.0f &&
+            message_rich_embed_resource_select(*rich_store, embed, MediaEmbedResource::thumbnail, &selected)) {
             const UiRect thumb = message_rich_embed_thumbnail_rect(
-                card, thumb_width, thumb_height, embed.type == GatewayMessageEmbedType::components);
+                card, thumb_extent.width, thumb_extent.height, embed.type == GatewayMessageEmbedType::components);
             if (!append_embed_media(media, *record, index, selected, thumb, row_clip, owner))
                 return false;
         }
         // Author and footer icons: round, fetched by proxied URL like other
         // URL-keyed message images.
-        UiRect icons[2]{};
         const Utf8View icon_urls[2]{message_rich_embed_author_icon(*rich_store, embed),
                                     message_rich_embed_footer_icon(*rich_store, embed)};
-        message_rich_embed_author_icon_rect(*rich_store, embed, row.rich_item_layout, index,
-                                            item_layout->content_rectangle, &icons[0]);
-        message_rich_embed_footer_icon_rect(*rich_store, embed, row.rich_item_layout, index,
-                                            item_layout->content_rectangle, &icons[1]);
         for (u32 icon = 0; icon < 2; ++icon) {
-            if (!ui_rect_has_area(icons[icon]) || !icon_urls[icon].bytes)
+            const UiRect rectangle =
+                message_rich_embed_icon_rect(row.rich_item_layout, index, item_layout->content_rectangle, icon != 0);
+            if (!ui_rect_has_area(rectangle) || !icon_urls[icon].bytes)
                 continue;
             const MediaAttachmentFormat format = message_rich_embed_icon_format(icon_urls[icon]);
             const MediaAssetKey key = message_component_media_key(
                 hash64_words(kHash64Seed, icon_urls[icon].data, icon_urls[icon].bytes), format);
             MessageMediaCommand* const command = append_media(media, key.id, MessageMediaCommandKind::component,
-                                                              static_cast<u8>(format), false, icons[icon], row_clip,
+                                                              static_cast<u8>(format), false, rectangle, row_clip,
                                                               owner);
             if (!command)
                 return false;
-            command->tile_radius = static_cast<u8>(ui_rect_width(icons[icon]) * 0.5f);
+            command->tile_radius = static_cast<u8>(ui_rect_width(rectangle) * 0.5f);
         }
         const float media_width = row.rich_item_layout.embed_media_widths[index];
         const float media_height = row.rich_item_layout.embed_media_heights[index];

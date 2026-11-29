@@ -96,11 +96,9 @@ bool capture_native_video_preview(D3D11Renderer& renderer, UiVideoScene& scene,
                            : nullptr;
     if (!require(node != nullptr, 3))
         return false;
-    float width{}, height{};
-    valid = require(
-        message_rich_attachment_preview_extent(fixture.rich, fixture.rich_record[0].attachments[0],
-                                               ui_rect_width(node->content_rectangle), &width, &height),
-        4);
+    const auto [width, height] = message_rich_attachment_preview_extent(
+        fixture.rich, fixture.rich_record[0].attachments[0], ui_rect_width(node->content_rectangle));
+    valid = require(width > 0.0f, 4);
     const UiRect preview{node->rectangle.left, node->rectangle.top, node->rectangle.left + width,
                          node->rectangle.top + height};
     const auto* row = message_scene_layout_node(fixture.messages, fixture.messages.rows[0].widget);

@@ -582,18 +582,16 @@ MessageMediaControllerResult message_media_controller_visit_primary(
             }
             const UiLayoutNode* item_layout = message_scene_rich_item_layout_node(
                 scene, *row.scene, MessageSceneRichItemKind::attachment, attachment_index);
-            float preview_width = 0.0f;
-            float preview_height = 0.0f;
-            if (!media_in_load_region(item_layout, scene.viewport, prefetch_only) ||
-                !message_rich_attachment_preview_extent(rich_store, attachment,
-                                                        ui_rect_width(item_layout->content_rectangle),
-                                                        &preview_width, &preview_height)) {
+            if (!media_in_load_region(item_layout, scene.viewport, prefetch_only))
                 continue;
-            }
+            const UiSize preview = message_rich_attachment_preview_extent(
+                rich_store, attachment, ui_rect_width(item_layout->content_rectangle));
+            if (!(preview.width > 0.0f))
+                continue;
             ++candidates;
             bool stop_scan = false;
-            if (!callbacks.attachment(callbacks.context, *row.message, attachment, preview_width,
-                                      preview_height, &stop_scan)) {
+            if (!callbacks.attachment(callbacks.context, *row.message, attachment, preview.width, preview.height,
+                                      &stop_scan)) {
                 return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
             }
             if (stop_scan) {
@@ -619,9 +617,9 @@ MessageMediaControllerResult message_media_controller_visit_primary(
                 preview_width = ui_rect_width(cell);
                 preview_height = ui_rect_height(cell);
             }
-            float thumb_width = 0, thumb_height = 0;
-            const bool thumbnail = host == embed_index && message_rich_embed_thumbnail_extent(
-                rich_store, row.rich->embeds[embed_index], 80, &thumb_width, &thumb_height);
+            const bool thumbnail =
+                host == embed_index &&
+                message_rich_embed_thumbnail_extent(rich_store, row.rich->embeds[embed_index], 80).width > 0.0f;
             if (!media_in_load_region(item_layout, scene.viewport, prefetch_only) ||
                 (!thumbnail && (!(preview_width > 0.0f) || !(preview_height > 0.0f)))) {
                 continue;

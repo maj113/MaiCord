@@ -95,15 +95,15 @@ MediaAssetKey attachment_key(const ApplicationImageViewer* viewer, u64 id, Media
 void attachment_picture(const ApplicationImageViewer* viewer, const MessageRichStore& store,
                         const MessageRichAttachment& attachment, MediaAttachmentFormat format, UiSize* pixels,
                         MediaAssetKey* key, MediaAssetKey* fallback) noexcept {
-    float width = 0, height = 0;
-    if (!message_rich_attachment_preview_extent(store, attachment, 550, &width, &height))
-        width = 400, height = 225;
+    UiSize extent = message_rich_attachment_preview_extent(store, attachment, 550);
+    if (!(extent.width > 0.0f))
+        extent = {400, 225};
     *pixels = attachment.width && attachment.height
                   ? UiSize{static_cast<float>(attachment.width), static_cast<float>(attachment.height)}
-                  : UiSize{width, height};
+                  : extent;
     const u16 cap = media_preview_extent_cap(format);
     *fallback = attachment_key(viewer, attachment.id, format,
-                               media_resolution_tier_for_display(width, height, g_app.renderer.dpi, cap));
+                               media_resolution_tier_for_display(extent.width, extent.height, g_app.renderer.dpi, cap));
     *key = attachment_key(viewer, attachment.id, format,
                           cap > 512 ? MediaResolutionTier::px2048 : MediaResolutionTier::px512);
 }
@@ -927,13 +927,12 @@ bool application_image_viewer_open_at(float x, float y, bool probe) noexcept {
                 scene, row, MessageSceneRichItemKind::attachment, index);
             const auto& attachment = rich->attachments[index];
             const auto format = message_rich_attachment_format(store, attachment);
-            float width = 0, height = 0;
-            if (!node || format == MediaAttachmentFormat::mp4 ||
-                !message_rich_attachment_preview_extent(
-                    store, attachment, ui_rect_width(node->content_rectangle), &width, &height))
+            if (!node || format == MediaAttachmentFormat::mp4)
                 continue;
-            const UiRect preview{node->rectangle.left, node->rectangle.top, node->rectangle.left + width,
-                                 node->rectangle.top + height};
+            const UiSize extent =
+                message_rich_attachment_preview_extent(store, attachment, ui_rect_width(node->content_rectangle));
+            const UiRect preview{node->rectangle.left, node->rectangle.top, node->rectangle.left + extent.width,
+                                 node->rectangle.top + extent.height};
             if (!ui_rect_contains(preview, x, y))
                 continue;
             const auto owner = message_media_owner(*message, message_rich_store_find(store, message->id));
@@ -952,11 +951,11 @@ bool application_image_viewer_open_at(float x, float y, bool probe) noexcept {
             // Keep the clicked preview's exact painted tier as the fallback.
             request.fallback =
                 media_asset_attachment(attachment.id, format,
-                                       media_resolution_tier_for_display(width, height, g_app.renderer.dpi,
+                                       media_resolution_tier_for_display(extent.width, extent.height, g_app.renderer.dpi,
                                                                          media_preview_extent_cap(format)));
             request.pixels = attachment.width && attachment.height
                                  ? UiSize{static_cast<float>(attachment.width), static_cast<float>(attachment.height)}
-                                 : UiSize{width, height};
+                                 : extent;
             open_local(*message, row.message, content_scope != 0, request);
             return true;
         }

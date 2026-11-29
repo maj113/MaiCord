@@ -95,12 +95,10 @@ void test_fxtwitter_embed(Check check) noexcept {
     // footer last, no corner thumbnail; images keyed by proxied URL.
     const UiLayoutNode* item = message_scene_rich_item_layout_node(f.scene, *row, MessageSceneRichItemKind::embed, 0);
     const MessageRichItemLayout& layout = row->rich_item_layout;
-    UiRect author_icon{}, footer_icon{};
-    const bool icons = item &&
-                       message_rich_embed_author_icon_rect(f.rich, *embed, layout, 0, item->content_rectangle,
-                                                           &author_icon) &&
-                       message_rich_embed_footer_icon_rect(f.rich, *embed, layout, 0, item->content_rectangle,
-                                                           &footer_icon);
+    const UiRect author_icon = item ? message_rich_embed_icon_rect(layout, 0, item->content_rectangle, false) : UiRect{};
+    const UiRect footer_icon = item ? message_rich_embed_icon_rect(layout, 0, item->content_rectangle, true) : UiRect{};
+    const bool icons = item && message_rich_embed_author_icon(f.rich, *embed).bytes &&
+                       message_rich_embed_footer_icon(f.rich, *embed).bytes;
     check(icons && ui_rect_width(author_icon) == 24 && ui_rect_width(footer_icon) == 20 &&
               author_icon.left == item->content_rectangle.left + 16 && author && footer &&
               author->rectangle.left == author_icon.right + 8 && footer->rectangle.left == footer_icon.right + 8 &&
@@ -241,10 +239,10 @@ void test_thumbnail_rules(Check check) noexcept {
         embeds[0].image = poster == 1 ? saved_thumbnail : GatewayMessageEmbedMedia{};
         embeds[0].thumbnail = poster == 0 ? saved_thumbnail : GatewayMessageEmbedMedia{};
         rich = apply();
-        float width{}, height{};
+        UiSize extent{};
         check(rich && !message_rich_embed_plan(store, rich->embeds[0]).corner_thumbnail &&
               message_rich_embed_media_select(store, rich->embeds[0], &media) &&
-              message_rich_embed_media_extent(media, 300, &width, &height) && width > 0 && height > 0 &&
+              (extent = message_rich_embed_media_extent(media, 300), extent.width > 0 && extent.height > 0) &&
               (poster != 2 || !media.source.bytes),
               "Twitch profile cards expose a play surface with thumbnail, image or no artwork");
         check(rich && message_rich_embed_playback_select(store, rich->embeds[0], &media) && media.provider &&
@@ -254,10 +252,10 @@ void test_thumbnail_rules(Check check) noexcept {
         check(message_rich_store_set_embed_dimensions(&store, 5, 1, 0, MessageRichEmbedMediaSlot::video,
                                                       1920, 1080, &changed) && changed &&
               message_rich_embed_media_select(store, rich->embeds[0], &media) &&
-              message_rich_embed_media_extent(media, 480, &width, &height) && width == 480 && height == 270 &&
+              (extent = message_rich_embed_media_extent(media, 480), extent.width == 480 && extent.height == 270) &&
               (poster == 2 || utf8_equal(media.source, saved_thumbnail.url)),
               "decoded Twitch video fills the card width at its own aspect ratio and preserves poster identity");
-        check(message_rich_embed_media_extent(media, 240, &width, &height) && width == 240 && height == 135 &&
+        check((extent = message_rich_embed_media_extent(media, 240), extent.width == 240 && extent.height == 135) &&
               message_rich_store_set_embed_dimensions(&store, 5, 1, 0, MessageRichEmbedMediaSlot::video,
                                                       1920, 1080, &changed) && !changed,
               "Twitch video resizes without stretching or invalidating unchanged frame dimensions");
