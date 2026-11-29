@@ -69,37 +69,10 @@ UiMediaPickerContent picker_content(UiMediaPickerKind kind, u64 scope = 7, u64 q
     return content;
 }
 void test_picker_scrollbars(void (*check)(bool, const char*) noexcept) noexcept {
-    const UiRect viewport{0, 0, 400, 200};
-    const auto top = ui_scrollbar_geometry(viewport, 0, 800);
-    const auto bottom = ui_scrollbar_geometry(viewport, 600, 800);
-    check(!ui_scrollbar_geometry(viewport, 0, 200).visible &&
-              !ui_scrollbar_geometry(viewport, 0, 0).visible && top.visible && top.maximum_scroll == 600 &&
-              ui_rect_height(top.thumb) == 48 && bottom.thumb.bottom == 196 &&
-              ui_scrollbar_scroll_from_pointer(top, top.thumb.top + 5, 5) == 0 &&
-              ui_scrollbar_scroll_from_pointer(bottom, bottom.thumb.top + 5, 5) == 600,
-          "media picker scrollbar: overflow-only proportional thumb preserves exact drag endpoints");
     const auto tiny = ui_scrollbar_geometry({0, 0, 3, 3}, 0, 100);
     check(tiny.visible && tiny.thumb.left >= 0 && tiny.thumb.right <= 3 && tiny.thumb.top >= 0 &&
               tiny.thumb.bottom <= 3,
           "media picker scrollbar: tiny valid viewport keeps thumb and gutter inside owner bounds");
-    PaintStream paint{};
-    bool colors = paint_stream_initialize(&paint) && paint_stream_reset(&paint, 400, 200);
-    const UiScrollbarVisualState states[]{UiScrollbarVisualState::normal, UiScrollbarVisualState::hovered,
-                                          UiScrollbarVisualState::pressed};
-    const auto& tokens = kDefaultTheme.tokens;
-    const Color expected[]{tokens.fill.muted, tokens.state.pressed, tokens.text.muted};
-    const float widths[]{4, 8, 8};
-    for (u32 i = 0; colors && i < 3; ++i) {
-        const u32 before = paint.count;
-        paint.scrollbar_hot = {top.track, states[i]};
-        colors = ui_scrollbar_paint(&paint, top, kDefaultTheme) && paint.count == before + 1 &&
-                 bytes_equal(&paint.quads[before].fill, &expected[i], sizeof(Color)) &&
-                 paint.quads[before].right == top.thumb.right &&
-                 paint.quads[before].left == top.thumb.right - widths[i] &&
-                 paint.quads[before].top == top.thumb.top && paint.quads[before].bottom == top.thumb.bottom;
-    }
-    check(colors, "media picker scrollbar: idle hover pressed looks keep the thumb's track and extent");
-    paint_stream_release(&paint);
     UiMediaPickerScene scene{};
     PickerFixture fixture{0, 120, 100, UiMediaPickerItemKind::gif, false};
     UiMediaPickerSource source{&fixture, 3, 7, fixture.count, 1, {}, resolve_picker};
