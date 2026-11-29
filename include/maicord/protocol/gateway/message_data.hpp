@@ -350,10 +350,9 @@ struct GatewayMessagePollVoteEvent {
     u64 channel_id;
     u64 message_id;
     u64 user_id;
-    u64 guild_id;
+    u64 guild_id;  // zero when absent
     u32 answer_id;
     bool add;
-    bool has_guild;
     // One of several votes sharing a MESSAGE_POLL_VOTE_ADD_MANY sequence.
     bool batched;
 };

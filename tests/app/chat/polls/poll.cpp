@@ -415,7 +415,7 @@ void scene_cases() noexcept {
               owner->card.projection.state.answers[0].selected,
           "poll scene: the card shows each selected answer right after the click without a pump");
     // Lockup: the pump stopped the account whenever synchronizing returned false.
-    const GatewayMessagePollVoteEvent other{70, 900, 77, 7, 42, true, true};
+    const GatewayMessagePollVoteEvent other{70, 900, 77, 7, 42, true};
     own_vote(other);
     const auto* p = message_poll_store_find(g_app.account_ui->message_poll_store, 900);
     check(g_app.message_scene.rows[0].poll_result_revision != p->result_revision &&
@@ -586,7 +586,7 @@ void run() noexcept {
               value.can_remove_vote && value.answers[0].count == 1 && value.answers[0].me_voted &&
               value.results,
           "poll app: an accepted vote (204) applies like official vote reactions and refetches nothing");
-    GatewayMessagePollVoteEvent echo{70, 900, 5, 7, 7, true, true};
+    GatewayMessagePollVoteEvent echo{70, 900, 5, 7, 7, true};
     const auto echoed = message_poll_store_vote(&g_app.account_ui->message_poll_store, echo, 5,
                                                 ++g_app.account_ui->poll_gateway_serial);
     application_poll_observe(echo, echoed.ok());
@@ -594,7 +594,7 @@ void run() noexcept {
           "poll app: the gateway echo of the accepted vote never counts twice");
     const bool removing = action(UiPollActionKind::remove_vote) && application_poll_submit(102, now) &&
                           submitted.operation == PollOperation::remove_vote && !submitted.answer_count;
-    GatewayMessagePollVoteEvent removed{70, 900, 5, 7, 7, false, true};
+    GatewayMessagePollVoteEvent removed{70, 900, 5, 7, 7, false};
     const auto applied = message_poll_store_vote(&g_app.account_ui->message_poll_store, removed, 5,
                                                  ++g_app.account_ui->poll_gateway_serial);
     application_poll_observe(removed, applied.ok());
@@ -802,7 +802,7 @@ void run() noexcept {
               poll_view().voters[24].id == 124,
           "poll voters cache: reopening an answer with unchanged results shows its first page without a request");
     application_poll_voters_close();
-    const GatewayMessagePollVoteEvent counted{70, 900, 99, 7, 42, true, true};
+    const GatewayMessagePollVoteEvent counted{70, 900, 99, 7, 42, true};
     application_poll_observe(counted, message_poll_store_vote(&g_app.account_ui->message_poll_store, counted, 5,
                                                               ++g_app.account_ui->poll_gateway_serial)
                                           .ok());

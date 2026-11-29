@@ -314,13 +314,8 @@ bool vote_member(void* opaque, JsonString name, JsonValue value) noexcept {
                                : nullptr;
     if (!mark_seen(&context.fields, bit, &context.error))
         return false;
-    if (id) {
-        if (!canonical_snowflake(value, id))
-            return false;
-        if (bit == 8)
-            context.value.has_guild = true;
-        return true;
-    }
+    if (id)
+        return canonical_snowflake(value, id);
     return nonzero_u32(value, &context.value.answer_id);
 }
 

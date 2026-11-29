@@ -259,7 +259,7 @@ void test_message_poll_presentation(void (*check)(bool, const char*) noexcept) n
           "poll message: independent local message revision preserves shared poll authority and root");
     const float height = row.poll_height;
     const u32 calls = text_measure_calls(&fixture.cache);
-    const auto vote = GatewayMessagePollVoteEvent{55, 4400, 90, 0, 1, true, false};
+    const auto vote = GatewayMessagePollVoteEvent{55, 4400, 90, 0, 1, true};
     ready = message_poll_store_vote(&fixture.polls, vote, 91, 2).ok() &&
             message_scene_update(&fixture.scene, fixture.scene.viewport).ok();
     check(ready && row.poll.slot == live.slot && row.poll.generation == live.generation &&

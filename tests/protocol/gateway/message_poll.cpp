@@ -315,7 +315,7 @@ void poll_vote_batch_checks(void (*check)(bool, const char*) noexcept) noexcept 
     check(accepted.ok() && accepted.visited == 3 && capture.calls == 3 && capture.votes[0].user_id == 11 &&
               capture.votes[0].answer_id == 1 && capture.votes[1].user_id == 12 && capture.votes[1].answer_id == 1 &&
               capture.votes[2].user_id == 13 && capture.votes[2].answer_id == 2 && capture.votes[2].channel_id == 7 &&
-              capture.votes[2].message_id == 77 && capture.votes[2].has_guild && capture.votes[2].guild_id == 9 &&
+              capture.votes[2].message_id == 77 && capture.votes[2].guild_id == 9 &&
               capture.votes[2].add && capture.votes[2].batched,
           "poll vote batch visits one batched add per answer user in wire order");
     capture = {};
@@ -582,12 +582,12 @@ void test_gateway_message_poll(void (*check)(bool, const char*) noexcept) noexce
     GatewayMessagePollVoteEvent vote{};
     check(decode_vote(vote_body, true, &vote) &&
               vote.channel_id == 7 && vote.message_id == 900 && vote.user_id == 11 && vote.guild_id == 19 &&
-              vote.has_guild && vote.answer_id == 42 && vote.add,
+              vote.answer_id == 42 && vote.add,
           "poll vote add parser retains exact channel message actor guild and arbitrary answer identity");
     constexpr auto dm_vote =
         utf8_literal(R"({"channel_id":"7","message_id":"900","user_id":"11","answer_id":7})");
     check(decode_vote(dm_vote, false, &vote) &&
-              !vote.add && !vote.has_guild && !vote.guild_id,
+              !vote.add && !vote.guild_id,
           "poll vote removal permits absent guild for direct messages without inventing guild authority");
     const auto old_vote = vote;
     constexpr auto malformed_vote =
