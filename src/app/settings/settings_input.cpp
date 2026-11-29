@@ -345,21 +345,16 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
         }
         // Like the official client's modals, a click on the scrim (press and release
         // outside the dialog) closes Settings.
-        const auto backdrop = [&]() noexcept {
-            const auto& scene = settings->scene;
-            return scene.presentation == UiSettingsPresentation::modal && !scene.layout.compact &&
-                   ui_rect_contains(scene.viewport, x, y) && !ui_rect_contains(scene.layout.modal, x, y);
-        };
         if (settings->backdrop_pressed) {
             if (step == PointerStep::release) {
                 settings->backdrop_pressed = false;
                 application_release_capture();
-                if (backdrop())
+                if (settings_layer_backdrop_hit(settings->scene, x, y))
                     application_settings_close();
             }
             return true;
         }
-        if (step == PointerStep::press && backdrop()) {
+        if (step == PointerStep::press && settings_layer_backdrop_hit(settings->scene, x, y)) {
             ui_scroll_host_cancel(&g_app.scroll_host);
             settings->backdrop_pressed = true;
             application_capture_pointer();

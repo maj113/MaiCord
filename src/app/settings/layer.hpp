@@ -95,6 +95,11 @@ void settings_layer_tick(SettingsLayer*, u64 now_ms) noexcept;
 u64 settings_layer_next_wake(const SettingsLayer&) noexcept;
 bool settings_layer_input(SettingsLayer*, UiInputKind, u32 key, bool repeated) noexcept;
 bool settings_layer_window_event(SettingsLayer*, const WindowEvent&) noexcept;
+// A point on the scrim around a modal or a dialog (not a full-window layer) of an active scene.
+inline bool settings_layer_backdrop_hit(const UiSettingsScene& scene, float x, float y) noexcept {
+    return scene.active && scene.presentation != UiSettingsPresentation::layer && !scene.layout.compact &&
+           ui_rect_contains(scene.viewport, x, y) && !ui_rect_contains(scene.layout.modal, x, y);
+}
 // Releases capture and pointer state; keeps focus.
 void settings_layer_cancel_pointer(SettingsLayer*) noexcept;
 // Native text input glue for the focused editor.

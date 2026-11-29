@@ -374,11 +374,6 @@ u64 settings_layer_next_wake(const SettingsLayer& layer) noexcept {
     return layer.blink_at;
 }
 
-static bool settings_layer_backdrop_hit(const UiSettingsScene& scene, float x, float y) noexcept {
-    return scene.active && scene.presentation != UiSettingsPresentation::layer && !scene.layout.compact &&
-           ui_rect_contains(scene.viewport, x, y) && !ui_rect_contains(scene.layout.modal, x, y);
-}
-
 void settings_layer_cancel_pointer(SettingsLayer* layer) noexcept {
     end_pointer(layer, true);
 }
