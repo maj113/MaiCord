@@ -61,7 +61,7 @@ if(MAICORD_LINUX)
         "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-march=haswell;-mtune=generic;-mno-avx2;-mno-fma;-finline-hint-functions;-Wno-missing-braces>")
 else()
     target_compile_options(maicord_media_codec PRIVATE
-        "$<$<COMPILE_LANGUAGE:C>:/W4;/WX;/Zl;/GS-;/O2;/Ob1;/arch:AVX2;-mno-avx2;-mno-fma;/clang:-ffp-contract=off;/Gy;/Gw;/GF;/Brepro;-Wno-missing-braces>")
+        "$<$<COMPILE_LANGUAGE:C>:/W4;/WX;/Zl;/GS-;/O2;/Ob1;/arch:AVX2;-mno-avx2;-mno-fma;/clang:-ffp-contract=off;/Gw;/Brepro;-Wno-missing-braces>")
 endif()
 
 # The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, with SBR in aac_sbr.cpp and parametric stereo in

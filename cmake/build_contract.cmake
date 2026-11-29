@@ -316,15 +316,15 @@ else()
     # /volatile:ms pins the SDK ReadAcquire/WriteRelease semantics (already the x64 default). Strict IEEE semantics:
     # text metrics and hit tests are bit-exact and NaN and infinity guards hold. This is /fp:precise (clang-cl's
     # default) less its contraction of a * b + c, which LLVM folds fused for constant operands and computes unfused at
-    # run time: as on Linux, every a * b + c rounds twice. /d2FH4: compact C++ EH metadata (FH4). MAICORD_INLINE_ANY
-    # takes /Ob2 instead of /Ob1. No C library: LLVM must not turn string-length loops into strlen/wcslen calls.
+    # run time: as on Linux, every a * b + c rounds twice. /O2 implies /Gy and /GF. MAICORD_INLINE_ANY takes /Ob2
+    # instead of /Ob1. No C library: LLVM must not turn string-length loops into strlen/wcslen calls.
     target_compile_options(maicord_compile_contract INTERFACE
         "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/permissive-;/volatile:ms;/Zl;/GS-;/GR-;/EHs-c-;/clang:-ffp-contract=off>"
-        "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2;-maes;-mno-avx2;-mno-fma;/Zc:threadSafeInit-;/Gy;/Gw;/GF;/Brepro>"
+        "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2;-maes;-mno-avx2;-mno-fma;/Zc:threadSafeInit-;/Gw;/Brepro>"
         "$<$<COMPILE_LANGUAGE:ASM_MASM>:/Brepro>"
         "$<$<COMPILE_LANGUAGE:CXX>:/O2;/Ob$<IF:$<BOOL:$<TARGET_PROPERTY:MAICORD_INLINE_ANY>>,2,1>>"
         "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:-flto>"
-        "$<$<COMPILE_LANGUAGE:CXX>:/d2FH4;${maicord_warning_exceptions}>"
+        "$<$<COMPILE_LANGUAGE:CXX>:${maicord_warning_exceptions}>"
         "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-builtin-strlen;-fno-builtin-wcslen;/clang:-mno-outline>")
 endif()
 # No unwind tables (.pdata/.xdata on Windows): MaiCord code never throws, catches
