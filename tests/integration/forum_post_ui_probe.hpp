@@ -365,8 +365,7 @@ inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& mea
                             before_costs.form_serial == after_costs.form_serial &&
                             before_costs.scene_revision == after_costs.scene_revision &&
                             before_costs.layout_revision == after_costs.layout_revision &&
-                            before_costs.measure_calls == after_costs.measure_calls &&
-                            before_costs.scene_commit_count == after_costs.scene_commit_count;
+                            before_costs.measure_calls == after_costs.measure_calls;
         for (u32 field = 0; field < 2; ++field) {
             const auto a = before_costs.history[field], b = after_costs.history[field];
             stable_costs &=
@@ -414,7 +413,6 @@ inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& mea
         report("shell_layout_delta", external.ui_scene->layout_passes - shell);
         report("measure_delta", text_measure_calls(&measure) - shapes);
         report("form_measure_delta", after_costs.measure_calls - before_costs.measure_calls);
-        report("scene_commit_delta", after_costs.scene_commit_count - before_costs.scene_commit_count);
         report("transport_submit_delta", forum_post_ui_adapter_submissions() - submits);
         report("painted_frame_delta", external.painted_frames - painted);
         report("form_bytes", before_costs.form_bytes);

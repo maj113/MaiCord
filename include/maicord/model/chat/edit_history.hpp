@@ -13,7 +13,7 @@ struct TextEditHistoryState {
 };
 enum class TextEditHistoryResult : u8 { unchanged, changed, invalid_input };
 enum class TextEditHistoryInput : u8 { isolated, typing, backspace, delete_forward };
-struct TextEditHistoryCosts { u32 owner_bytes, payload_bytes, used_bytes, undo_steps, redo_steps, group_bytes; };
+struct TextEditHistoryCosts { u32 payload_bytes, undo_steps, redo_steps; };
 bool text_edit_enable_history(TextEditHistoryState* state, u32 byte_budget) noexcept;
 void text_edit_reset_history(TextEditHistoryState* state) noexcept;
 void text_edit_history_release(TextEditHistoryState* state) noexcept;

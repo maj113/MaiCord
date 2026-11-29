@@ -181,8 +181,8 @@ TextEditHistoryResult text_edit_undo(TextEditHistoryState* edit) noexcept { retu
 TextEditHistoryResult text_edit_redo(TextEditHistoryState* edit) noexcept { return restore(edit, true); }
 TextEditHistoryCosts text_edit_history_costs(const TextEditHistoryState& edit) noexcept {
     const auto* history = edit.history;
-    return history ? TextEditHistoryCosts{sizeof(*history), history->payload.capacity, history->used,
-        history->cursor, history->count - history->cursor, history->group.capacity} : TextEditHistoryCosts{};
+    return history ? TextEditHistoryCosts{history->payload.capacity, history->cursor, history->count - history->cursor}
+                   : TextEditHistoryCosts{};
 }
 }
 

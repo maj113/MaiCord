@@ -77,7 +77,6 @@ void* commit_and_place(Arena* arena, usize end, usize aligned_offset) noexcept {
     }
     account_commit(arena, static_cast<i64>(target - arena->committed));
     arena->committed = target;
-    ++arena->commit_count;
     return place(arena, aligned_offset, end);
 }
 
@@ -112,7 +111,7 @@ bool arena_initialize(Arena* arena, usize reserve_bytes, usize initial_commit_by
     }
 
     *arena = Arena{
-        base, reserved, initial_commit, 0, 0, commit_step, initial_commit == 0 ? 0u : 1u, tag,
+        base, reserved, initial_commit, 0, 0, commit_step, tag,
     };
     AccountCounters& account = account_of(arena);
     InterlockedIncrement64(&account.arenas);

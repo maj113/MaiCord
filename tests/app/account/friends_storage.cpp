@@ -51,9 +51,8 @@ void test_banks() noexcept {
     check(removed, "friends storage: remove clears only admitted rows");
     check(!store.count && storage.active.arena.committed == highwater && !storage.candidate.arena.committed,
         "friends storage: emptying a list retains bounded reusable highwater");
-    const u32 commits = storage.active.arena.commit_count;
     check(friends_relationship_storage_upsert(&storage, store, 7) && relationship_store_upsert(&store, record(7)).ok() &&
-        storage.active.arena.commit_count == commits, "friends storage: regrowth reuses committed pages");
+        storage.active.arena.committed == highwater, "friends storage: regrowth reuses committed pages");
     check(friends_relationship_storage_candidate(&storage, kFriendsRelationshipCapacity) &&
         friends_relationship_storage_active(&storage, kFriendsRelationshipCapacity) &&
         friends_relationship_storage_indices(&storage, kFriendsRelationshipCapacity), "friends storage: maximum bounded prefixes commit successfully");

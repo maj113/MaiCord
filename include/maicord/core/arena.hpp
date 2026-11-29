@@ -30,7 +30,6 @@ struct Arena {
     usize offset;
     usize peak;
     usize commit_step;
-    u32 commit_count;
     ArenaTag tag;
 };
 

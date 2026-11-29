@@ -17,7 +17,7 @@ struct ForumPostProbeCosts {
     u32 form_bytes, form_committed_bytes, scene_committed_bytes, edit_committed_bytes[2],
         history_owner_committed_bytes[2];
     SecureEditHistoryCosts history[2];
-    u32 form_revision, scene_revision, layout_revision, measure_calls, scene_commit_count;
+    u32 form_revision, scene_revision, layout_revision, measure_calls;
     u64 form_serial;
 };
 bool forum_post_ui_adapter_begin(HWND, D3D11Renderer&, UiTextMeasureCache&, bool (*)(void*) noexcept,

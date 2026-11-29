@@ -442,7 +442,6 @@ bool forum_post_ui_adapter_costs(ForumPostProbeCosts* costs) noexcept {
     costs->form_revision = form->scene.revision;
     costs->form_serial = form->ticket.serial;
     costs->scene_committed_bytes = static_cast<u32>(form->scene.storage.arena.committed);
-    costs->scene_commit_count = form->scene.storage.arena.commit_count;
     costs->scene_revision = form->scene.revision;
     costs->layout_revision = form->scene.widgets.layout.revision;
     costs->measure_calls = text_measure_calls(form->scene.measure);

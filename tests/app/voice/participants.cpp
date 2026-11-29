@@ -311,7 +311,7 @@ void large_session(Check check) noexcept {
                   participants.user_count == 1024 && participants.users[0].user_id == 1 &&
                   participants.users[1023].user_id == 1024,
               "1024-member announcement grows committed index in place and retains every member");
-        const auto commits = socket.json_storage.arena.commit_count;
+        const auto grown = socket.json_storage.arena.committed;
         const auto* users = participants.users;
         const auto capacity = participants.user_capacity;
         check(voice_session_push(&session, {wire, bytes + 4}), "repeat large participant frame accepted");
@@ -319,7 +319,7 @@ void large_session(Check check) noexcept {
         check(event.kind == VoiceSessionEventKind::json &&
                   voice_participants_event(&participants, 9, 11, event.envelope.data, session.scratch, 64)
                       .ok() &&
-                  socket.json_storage.arena.commit_count == commits && participants.users == users &&
+                  socket.json_storage.arena.committed == grown && participants.users == users &&
                   participants.user_capacity == capacity && participants.user_count == 1024,
               "repeat large announcement reuses index and member allocation without commits or growth");
         voice_participants_release(&participants);

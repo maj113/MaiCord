@@ -1,5 +1,6 @@
 #include "maicord/model/chat/bounded_edit.hpp"
 #include "maicord/core/memory.hpp"
+#include "../../../src/model/chat/edit_history_state.hpp"
 
 namespace maicord {
 namespace {
@@ -128,7 +129,7 @@ void test_bounded_edit(void (*check)(bool, const char*) noexcept) noexcept {
     const auto topic_target = bounded_edit_input_target(&topic_edit);
     check(text_input_begin_group(topic_target) && topic_model.history &&
         message_composer_history_costs(topic_model).payload_bytes == 16 * 1024 &&
-        message_composer_history_costs(topic_model).group_bytes == 4096 &&
+        topic_model.history->group.capacity == 4096 &&
         text_input_replace(topic_target, 0, 0, {topic, 3}, &change) == TextInputResult::changed,
         "bounded edit: large topic admits bounded 16-KiB payload and one 4-KiB group snapshot");
     text_input_end_group(topic_target);

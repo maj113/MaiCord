@@ -58,9 +58,9 @@ bool native_font_session_create(NativeFontSession** output) noexcept {
     // These arenas are slices of the owner's reservation. Only the owner frees
     // it; normal arena allocation commits each disjoint prefix on demand.
     auto* base=reinterpret_cast<u8*>(session)+files;
-    session->faces={base,faces,0,0,0,page,0};
-    session->instances={base+faces,instances,0,0,0,page,0};
-    session->runs={base+faces+instances,runs,0,0,0,page,0};
+    session->faces={base,faces,0,0,0,page};
+    session->instances={base+faces,instances,0,0,0,page};
+    session->runs={base+faces+instances,runs,0,0,0,page};
     *output=session;return true;
 }
 bool native_font_session_retain(NativeFontSession* session) noexcept {if(!session||!session->references||session->references==0xffffffffu)return false;++session->references;return true;}

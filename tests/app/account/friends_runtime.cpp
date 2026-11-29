@@ -1,5 +1,6 @@
 #include "account/user_actions.hpp"
 #include "../../../src/app/account/friends.cpp"
+#include "../../../src/model/chat/edit_history_state.hpp"
 #include "shell/state.hpp"
 #include "../../support/account_module_fake.hpp"
 #include "account/friends.hpp"
@@ -333,7 +334,7 @@ void search_runtime_fixture() noexcept {
         action(UiFriendsAction::clear_search)&&!all->bytes&&scene()->source_count==3,
         "friends search: hide retains bounded document/history and semantic Clear restores all rows");
     const auto costs=message_composer_history_costs(*all);
-    check(costs.payload_bytes==2048&&costs.used_bytes<=costs.payload_bytes&&costs.group_bytes<=kFriendsSearchBytes,
+    check(costs.payload_bytes==2048&&all->history->used<=costs.payload_bytes&&all->history->group.capacity<=kFriendsSearchBytes,
         "friends search: history payload stays bounded independently of borrowed text storage");
     constexpr UiFriendsTab query_tabs[]={UiFriendsTab::online,UiFriendsTab::pending};
     for(const auto value:query_tabs){
