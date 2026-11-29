@@ -37,6 +37,16 @@ bool commit_login_profile(AccountLoginRuntime* runtime) noexcept {
     return true;
 }
 
+// Moves the taken credential into the promotion (profile is released either way) and saves it.
+bool stage_profile(AccountLoginRuntime* runtime, AccountProfile* profile) noexcept {
+    const AccountProfilePromotionResult staged = account_profile_promotion_stage(&runtime->promotion, profile);
+    account_profile_release(profile);
+    if (!staged.ok())
+        return profile_failure(runtime, staged.native_error);
+    runtime->authenticated_pending = false;
+    return commit_login_profile(runtime);
+}
+
 bool stage_remote_profile(AccountLoginRuntime* runtime) noexcept {
     // The worker publishes the ID with the mobile preview; a login without that preview has none.
     if (runtime->user_id == 0)
@@ -59,13 +69,7 @@ bool stage_remote_profile(AccountLoginRuntime* runtime) noexcept {
         account_profile_release(&profile);
         return profile_failure(runtime, taken.native_error);
     }
-    const AccountProfilePromotionResult staged =
-        account_profile_promotion_stage(&runtime->promotion, &profile);
-    account_profile_release(&profile);
-    if (!staged.ok())
-        return profile_failure(runtime, staged.native_error);
-    runtime->authenticated_pending = false;
-    return commit_login_profile(runtime);
+    return stage_profile(runtime, &profile);
 }
 
 bool stage_coordinator_profile(AccountLoginRuntime* runtime) noexcept {
@@ -84,12 +88,7 @@ bool stage_coordinator_profile(AccountLoginRuntime* runtime) noexcept {
     const auto promoted = user_auth_coordinator_take_profile(&runtime->coordinator, runtime->user_id, &profile, 5'000);
     if (!promoted.ok())
         return profile_failure(runtime, promoted.native_error);
-    const auto staged = account_profile_promotion_stage(&runtime->promotion, &profile);
-    account_profile_release(&profile);
-    if (!staged.ok())
-        return profile_failure(runtime, staged.native_error);
-    runtime->authenticated_pending = false;
-    return commit_login_profile(runtime);
+    return stage_profile(runtime, &profile);
 }
 
 AccountLoginStatus pump_remote_auth(AccountLoginRuntime* runtime) noexcept {
