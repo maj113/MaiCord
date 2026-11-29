@@ -132,33 +132,29 @@ bool back_init(BackBits* r, const u8* data, u32 size) noexcept {
     r->bits = static_cast<i64>(size - 1) * 8 + highbit(data[size - 1]);
     return true;
 }
-// The bits from `start` (not negative) of a stream shorter than eight bytes.
-__declspec(noinline) u64 back_short(const BackBits& r, i64 start) noexcept {
+// A stream shorter than eight bytes, whole.
+__declspec(noinline) u64 back_short(const BackBits& r) noexcept {
     u64 value = 0;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (u32 byte = static_cast<u32>(start >> 3), i = 0; byte + i < r.size; ++i)
-        value |= static_cast<u64>(r.data[byte + i]) << (8 * i);
-    return value >> (start & 7);
+    for (u32 i = 0; i < r.size; ++i)
+        value |= static_cast<u64>(r.data[i]) << (8 * i);
+    return value;
 }
-// count <= 56.
+// count <= 56. start + count is at most the position back_init set, so the eight bytes that end with the byte of
+// bit start + count - 1 lie in the stream when they start at or after its first byte.
 __forceinline u64 back_peek(const BackBits& r, i64 start, u32 count) noexcept {
-    u32 shift = 0;
-    if (start < 0) {
-        if (start + count <= 0)
-            return 0;
-        shift = static_cast<u32>(-start);
-        count -= shift;
-        start = 0;
-    }
-    const u32 byte = static_cast<u32>(start >> 3);
+    const i64 top = start + count;
     u64 value;
-    if (byte + 8 <= r.size)
-        value = byte_load_le64(r.data + byte) >> (start & 7);
-    else if (r.size >= 8) // the last eight bytes hold the position, and the bits past the end read as zero
-        value = byte_load_le64(r.data + r.size - 8) >> (start - (static_cast<i64>(r.size) - 8) * 8);
-    else
-        value = back_short(r, start);
-    return (value & ((1ull << count) - 1)) << shift;
+    if (top >= 57) {
+        const i64 first = ((top - 1) >> 3) - 7;
+        value = byte_load_le64(r.data + first) >> (start - first * 8);
+    } else if (top <= 0) {
+        return 0;
+    } else {
+        value = r.size >= 8 ? byte_load_le64(r.data) : back_short(r);
+        value = start < 0 ? value << -start : value >> start;
+    }
+    return value & ((1ull << count) - 1);
 }
 __forceinline u64 back_read(BackBits* r, u32 count) noexcept {
     r->bits -= count;
