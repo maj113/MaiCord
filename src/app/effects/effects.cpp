@@ -1238,11 +1238,11 @@ EffectCost application_effects_cost(u64 identity) noexcept {
     if ((g.trial.active && g.trial.identity == identity && g.trial.state == EffectTrialState::refused) ||
         (g.preview.identity == identity && g.preview.state == EffectTrialState::refused) ||
         refusal_index(identity, g_app.renderer.adapter_key) >= 0)
-        return {true, true, kEffectRefuseMs, EffectCostClass::heavy};
+        return {kEffectRefuseMs, true, true, EffectCostClass::heavy};
     const auto& owner = g_app.renderer.effect;
     if (owner.selected && owner.identity == identity && owner.probed) {
         const float ms = effect_probe_estimate(owner.probe, effect_step_pixels(owner.window_width, owner.window_height, owner.step));
-        return {true, false, ms, level(ms)};
+        return {ms, true, false, level(ms)};
     }
     return {};
 }

@@ -99,9 +99,9 @@ float application_effects_drawn_knob(const char* slug, const char* id) noexcept;
 // The measured cost on this GPU, for the effect that is drawing now (known once it has been probed).
 enum class EffectCostClass : u8 { light, medium, heavy };
 struct EffectCost {
+    float milliseconds;
     bool known;
     bool refused; // too heavy even at the lowest resolution
-    float milliseconds;
     EffectCostClass level;
 };
 EffectCost application_effects_cost(u64 identity) noexcept;

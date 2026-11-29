@@ -12,10 +12,10 @@ UiSidePanelPlan ui_side_panel_plan(const UiSidePanelInput& in) noexcept {
         return {};
     if (one_to_one(in)) {
         const bool unavailable = in.window_width < kUiDmProfilePanelMinimumWindowWidth;
-        return {in.profile_visible && !unavailable ? UiSidePanel::profile : UiSidePanel::none, kUiDmProfilePanelWidth,
+        return {kUiDmProfilePanelWidth, in.profile_visible && !unavailable ? UiSidePanel::profile : UiSidePanel::none,
                 unavailable};
     }
-    return {in.members_visible ? UiSidePanel::members : UiSidePanel::none, in.member_width, false};
+    return {in.member_width, in.members_visible ? UiSidePanel::members : UiSidePanel::none, false};
 }
 Utf8View ui_side_panel_toggle_label(bool profile, bool unavailable, bool shown) noexcept {
     if (profile)

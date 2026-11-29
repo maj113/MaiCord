@@ -20,11 +20,11 @@ struct UiSidePanelInput {
     float member_width, window_width;
 };
 struct UiSidePanelPlan {
+    // Slot width; nonzero exactly when the header offers the toggle.
+    float width;
     // The slot's content (the shell still drops a slot that would leave the
     // chat narrower than kUiShellMinimumMessageWidthDips).
     UiSidePanel panel;
-    // Slot width; nonzero exactly when the header offers the toggle.
-    float width;
     // The profile cannot show at this window width: the toggle is disabled.
     bool unavailable;
 };
