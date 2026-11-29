@@ -450,6 +450,10 @@ bool chain(const WindowEvent& event, WindowEventResult* answer) noexcept {
             g_app.frame_pending = true;
             return true;
         }
+        // In Windows' sizing loop each resize step presents its own frame (application_resize_surface). A paint there
+        // presents only what changed since: application_request_frame invalidates the window for it.
+        if (g_app.renderer.live_resize && !g_app.frame_pending)
+            return true;
         g_app.frame_pending = false;
         const bool ok = application_present_frame();
         if (!ok) {
