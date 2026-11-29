@@ -944,7 +944,7 @@ void test_remote_auth_client_contract() noexcept {
     const RemoteAuthClientResult cancelled = remote_auth_client_cancel(&client);
     const SecureBufferResult taken = remote_auth_client_take_credential(&client, &credential);
     const SecureBufferResult captcha =
-        remote_auth_client_copy_captcha_secret(&client, CaptchaChallengeSecretKind::service, &credential);
+        remote_auth_client_copy_captcha_secret(&client, CaptchaChallengeSecretKind::sitekey, &credential);
     const RemoteAuthClientResult captcha_submitted =
         remote_auth_client_submit_captcha(&client, &credential);
     bool unchanged = true;
@@ -978,7 +978,7 @@ void test_remote_auth_ticket_exchange_contract() noexcept {
         solution.bytes = 1;
     }
     const SecureBufferResult copied = remote_auth_ticket_exchange_copy_captcha_secret(
-        &exchange, CaptchaChallengeSecretKind::service, &output);
+        &exchange, CaptchaChallengeSecretKind::sitekey, &output);
     const SecureBufferResult submitted =
         remote_auth_ticket_exchange_submit_captcha(&exchange, &solution, nullptr);
     const SecureBufferResult credential = remote_auth_ticket_exchange_take_credential(&exchange, &output);
@@ -2518,7 +2518,7 @@ void test_captcha_challenge_owner() noexcept {
         secure_buffer_initialize(&session, kCaptchaChallengeSessionBytes);
     const SecureBufferResult service_copied =
         service_initialized.ok()
-            ? captcha_challenge_copy_secret(&challenge, CaptchaChallengeSecretKind::service, &service)
+            ? captcha_challenge_copy_secret(&challenge, CaptchaChallengeSecretKind::sitekey, &service)
             : service_initialized;
     const SecureBufferResult replay_copied =
         token_initialized.ok() && session_initialized.ok()
@@ -2526,7 +2526,7 @@ void test_captcha_challenge_owner() noexcept {
             : SecureBufferResult{0, ERROR_NOT_ENOUGH_MEMORY, SecureBufferError::allocation_failed};
     expect(initialized.ok() && decoded.ok() && response.kind == UserAuthResponseKind::captcha_required &&
                snapshot.active && snapshot.provider == CaptchaProvider::hcaptcha && snapshot.invisible &&
-               service_copied.ok() && bytes_equal(secure_buffer_view(service), byte_literal("hcaptcha")) &&
+               service_copied.ok() && bytes_equal(secure_buffer_view(service), byte_literal("site-key")) &&
                replay_copied.ok() && bytes_equal(secure_buffer_view(rqtoken), byte_literal("rq-token")) &&
                bytes_equal(secure_buffer_view(session), byte_literal("session-id")),
            "captcha_challenge_locked_owner_and_replay_snapshot");
@@ -2635,7 +2635,7 @@ void test_captcha_challenge_owner() noexcept {
     captcha_challenge_clear(&challenge);
     const CaptchaChallengeSnapshot cleared = captcha_challenge_snapshot(&challenge);
     expect(!cleared.active && !cleared.invisible && cleared.provider == CaptchaProvider::unknown && !cleared.service_bytes &&
-               captcha_challenge_copy_secret(&challenge, CaptchaChallengeSecretKind::service, &service)
+               captcha_challenge_copy_secret(&challenge, CaptchaChallengeSecretKind::sitekey, &service)
                        .error == SecureBufferError::invalid_input,
            "captcha_challenge_clear_removes_secrets");
     secure_buffer_release(&session);

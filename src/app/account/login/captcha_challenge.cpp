@@ -59,11 +59,8 @@ void secret_range(CaptchaChallengeSecretKind kind, const CaptchaChallengeSnapsho
     static constexpr struct {
         u32 offset;
         u32 CaptchaChallengeSnapshot::*bytes;
-    } kRanges[] = {{kServiceOffset, &CaptchaChallengeSnapshot::service_bytes},
-                   {kSitekeyOffset, &CaptchaChallengeSnapshot::sitekey_bytes},
+    } kRanges[] = {{kSitekeyOffset, &CaptchaChallengeSnapshot::sitekey_bytes},
                    {kRqdataOffset, &CaptchaChallengeSnapshot::rqdata_bytes},
-                   {kRqtokenOffset, &CaptchaChallengeSnapshot::rqtoken_bytes},
-                   {kSessionOffset, &CaptchaChallengeSnapshot::session_id_bytes},
                    {kUserFlowOffset, &CaptchaChallengeSnapshot::user_flow_bytes}};
     static_assert(static_cast<u32>(CaptchaChallengeSecretKind::user_flow) + 1 == sizeof(kRanges) / sizeof(kRanges[0]));
     const u32 index = static_cast<u32>(kind);

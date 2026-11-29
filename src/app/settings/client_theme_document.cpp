@@ -391,7 +391,6 @@ bool unit_decimal(Utf8View text, float* output) noexcept {
 }
 enum class Reference : u8 {
     palette_only,
-    core,
     any
 };
 // Parses a colour value. Section rules: core colours reference the palette;

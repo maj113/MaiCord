@@ -29,11 +29,8 @@ enum class CaptchaProvider : u8 {
 CaptchaProvider captcha_provider_from_service(const ConstSlice<u8>& service) noexcept;
 
 enum class CaptchaChallengeSecretKind : u8 {
-    service,
     sitekey,
     rqdata,
-    rqtoken,
-    session_id,
     user_flow,
 };
 
