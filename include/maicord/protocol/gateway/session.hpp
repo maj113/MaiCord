@@ -85,8 +85,6 @@ struct GatewaySession {
     u64 maximum_message_bytes;
     u32 message_bytes;
     u32 compressed_bytes;
-    u32 maximum_header_bytes;
-    u32 maximum_header_fields;
     u8 client_key[kWebSocketClientKeyBytes];
     bool transport_compressed;
     bool opened;

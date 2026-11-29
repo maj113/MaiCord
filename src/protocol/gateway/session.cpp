@@ -264,11 +264,7 @@ bool gateway_session_initialize(GatewaySession* session, Slice<u8> input_storage
     session->maximum_frame_payload_bytes = maximum_frame_payload_bytes;
     session->maximum_message_bytes = maximum_message_bytes;
     session->maximum_decoded_message_bytes = message_storage.count;
-    session->maximum_header_bytes = input_storage.count < 32 * 1024 ? input_storage.count : 32 * 1024;
-    session->maximum_header_fields = 128;
-    for (u32 index = 0; index < kWebSocketClientKeyBytes; ++index) {
-        session->client_key[index] = client_key[index];
-    }
+    copy_bytes(session->client_key, client_key.data, kWebSocketClientKeyBytes);
     gateway_lifecycle_initialize(&session->lifecycle);
     session->lifecycle.has_sequence = has_sequence;
     session->lifecycle.last_sequence = last_sequence;
@@ -334,8 +330,8 @@ void gateway_session_next(GatewaySessionEvent* out, GatewaySession* session, u32
     if (!session->opened) {
         const WebSocketHandshakeValidation handshake = websocket_validate_opening_response(
             byte_queue_readable(session->input),
-            ConstSlice<u8>{session->client_key, kWebSocketClientKeyBytes}, session->maximum_header_bytes,
-            session->maximum_header_fields);
+            ConstSlice<u8>{session->client_key, kWebSocketClientKeyBytes},
+            minimum(session->input.capacity, 32u * 1024), 128);
         if (handshake.state == WebSocketHandshakeState::need_more) {
             return event(out, GatewaySessionEventKind::need_input);
         }
