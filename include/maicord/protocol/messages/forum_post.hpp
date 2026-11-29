@@ -122,12 +122,9 @@ ForumPostResult forum_parent_decode(Utf8View, const ForumPostRequest&, Slice<u32
                                     ForumParentSnapshot*) noexcept;
 ForumPostResult forum_post_decode(Utf8View, const ForumPostRequest&, u64 self_user_id,
                                   Slice<u32> structural_scratch, ForumPostSnapshot*) noexcept;
-// Scratch and output must be separate caller-provided banks, disjoint from input
-// and structural scratch. Output changes only after the whole response validates.
+// Output must be disjoint from input and structural scratch; its contents are undefined after a failure.
 ForumPostResult forum_post_media_decode(Utf8View, const ForumPostRequest&, u64 self_user_id,
-                                        Slice<u32> structural_scratch,
-                                        ForumPostMediaSnapshot* transaction_scratch,
-                                        ForumPostMediaSnapshot* output) noexcept;
+                                        Slice<u32> structural_scratch, ForumPostMediaSnapshot* output) noexcept;
 GatewayMessageAttachment forum_post_attachment_view(const ForumPostMediaSnapshot&, u32 index) noexcept;
 // Checks the selection against the tag inventory, REQUIRE_TAG and moderated tags. The host
 // passes a freshly resolved MANAGE_THREADS permission.

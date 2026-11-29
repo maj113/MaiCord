@@ -725,12 +725,12 @@ Utf8View attachment_text(const ForumPostMediaSnapshot& media, ForumPostTextRange
 }
 } // namespace
 ForumPostResult forum_post_media_decode(Utf8View input, const ForumPostRequest& request, u64 self,
-                                        Slice<u32> scratch, ForumPostMediaSnapshot* temporary,
-                                        ForumPostMediaSnapshot* output) noexcept {
-    // decode_post checks the request and the input first.
-    clear_bytes(temporary, sizeof(*temporary));
+                                        Slice<u32> scratch, ForumPostMediaSnapshot* output) noexcept {
+    // decode_post checks the request and the input first. The attachments append their text from the start of the
+    // bank; readers stop at the counts and offsets, so the rest of the bank is not cleared.
+    output->attachment_text_bytes = 0;
     JsonIndexedDocument document{};
-    const auto core = decode_post(input, request, self, scratch, &temporary->post, &document);
+    const auto core = decode_post(input, request, self, scratch, &output->post, &document);
     if (!core.ok())
         return core;
     MediaMessageParse parse{};
@@ -740,11 +740,8 @@ ForumPostResult forum_post_media_decode(Utf8View input, const ForumPostRequest& 
     MessageScope scope{request.guild_id, false, {}};
     if (!json_visit_indexed_object(document, parse.message, 32, message_scope_field, &scope).ok())
         return {0, scope.error == ForumPostError::none ? ForumPostError::field : scope.error};
-    const auto attachments = validate_attachments(document, scope, request.attachments.count, temporary);
-    if (!attachments.ok())
-        return attachments;
-    copy_bytes(output, temporary, sizeof(*output));
-    return {input.bytes};
+    const auto attachments = validate_attachments(document, scope, request.attachments.count, output);
+    return attachments.ok() ? ForumPostResult{input.bytes} : attachments;
 }
 GatewayMessageAttachment forum_post_attachment_view(const ForumPostMediaSnapshot& media,
                                                     u32 index) noexcept {

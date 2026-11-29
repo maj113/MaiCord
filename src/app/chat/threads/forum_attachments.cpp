@@ -75,7 +75,7 @@ bool reap(ApplicationForumAttachments& owner) noexcept {
     if (!picker || !upload) return false;
     const bool close = owner.close_window;
     message_attachment_drafts_release(&owner.drafts);
-    if (owner.receipt) { SecureZeroMemory(owner.receipt, owner.receipt_bytes); pages_release(owner.receipt); }
+    if (owner.receipt) { SecureZeroMemory(owner.receipt, sizeof(*owner.receipt)); pages_release(owner.receipt); }
     SecureZeroMemory(&owner, sizeof(owner)); pages_release(&owner); forum_attachments = nullptr;
     if (close && g_app.window) window_request_close(g_app.window);
     return true;
@@ -363,14 +363,10 @@ bool application_forum_attachments_decode_media(Utf8View body, const ForumPostRe
     u64 self, Slice<u32> scratch, ForumPostSnapshot* output) noexcept {
     if (!forum_attachments) return false;
     auto& owner = *forum_attachments;
-    if (!owner.receipt) {
-        owner.receipt_bytes = (2u * sizeof(ForumPostMediaSnapshot) + 4095u) & ~4095u;
-        owner.receipt = commit_pages<ForumPostMediaSnapshot>(owner.receipt_bytes);
-        if (!owner.receipt) { owner.receipt_bytes = 0; return false; }
-        // Two disjoint decoder banks share this single allocation and release.
-        owner.transaction = owner.receipt + 1;
-    }
-    if (!forum_post_media_decode(body, request, self, scratch, owner.transaction, owner.receipt).ok()) return false;
+    if (!owner.receipt && !(owner.receipt = commit_pages<ForumPostMediaSnapshot>())) return false;
+    // A failed decode leaves the bank undefined: the receipt is read only once the created thread is known
+    // (forum_publish_starter), which follows a decode that succeeded, and no create request follows that.
+    if (!forum_post_media_decode(body, request, self, scratch, owner.receipt).ok()) return false;
     for (u32 i = 0; i < owner.receipt->attachment_count; ++i) owner.receipt_views[i] = forum_post_attachment_view(*owner.receipt, i);
     *output = owner.receipt->post; return true;
 }

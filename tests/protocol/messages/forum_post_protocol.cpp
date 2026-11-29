@@ -102,7 +102,7 @@ void run_media() noexcept {
                             1440, 1,  ForumPostOperation::create, {}};
     create.attachments = {files, 2};
     auto* body = static_cast<u8*>(pages_allocate(65536));
-    auto* banks = static_cast<ForumPostMediaSnapshot*>(pages_allocate(sizeof(ForumPostMediaSnapshot) * 3));
+    auto* banks = static_cast<ForumPostMediaSnapshot*>(pages_allocate(sizeof(ForumPostMediaSnapshot)));
     check(body && banks, "forum media: demand-backed fixture banks available");
     if (!body || !banks) {
         if (body)
@@ -111,9 +111,7 @@ void run_media() noexcept {
             pages_release(banks);
         return;
     }
-    auto& temporary = banks[0];
-    auto& output = banks[1];
-    auto& saved = banks[2];
+    auto& output = *banks;
     const auto measured = forum_post_body_bytes(create);
     const auto written = forum_post_write_body(create, {body, 65536});
     check(
@@ -209,7 +207,7 @@ void run_media() noexcept {
               body[0] == 0xa5,
           "forum media: one byte below exact 64KiB body rejects atomically");
     auto decode = [&](Utf8View text) noexcept {
-        return forum_post_media_decode(text, create, 30, {scratch, 16384}, &temporary, &output);
+        return forum_post_media_decode(text, create, 30, {scratch, 16384}, &output);
     };
     check(decode(media_json).ok() && output.post.message_id == 21 && !output.post.content_bytes &&
               output.attachment_count == 2,
@@ -231,7 +229,6 @@ void run_media() noexcept {
     check(decode(replace(media_json, utf8_literal("\"image.png\""), {name_json, sizeof(name_json)})).ok() &&
               forum_post_attachment_view(output, 0).filename.bytes == 1024,
           "forum media: valid uploaded filename beyond generic 512-byte rich limit is retained fully");
-    copy_bytes(&saved, &output, sizeof(saved));
     struct Change {
         Utf8View needle, value;
     };
@@ -252,18 +249,16 @@ void run_media() noexcept {
     core.message_id = 777;
     for (const auto& change : bad) {
         const auto text = replace(media_json, change.needle, change.value);
-        check(!decode(text).ok() && bytes_equal(&output, &saved, sizeof(saved)) &&
+        check(!decode(text).ok() &&
                   !forum_post_decode(text, create, 30, {scratch, 16384}, &core).ok() &&
                   core.message_id == 777,
-              "forum media: malformed/duplicate/foreign attachment contract preserves core and rich "
-              "receipts");
+              "forum media: malformed/duplicate/foreign attachment contract preserves core receipt");
     }
-    check(!decode(post_json).ok() && bytes_equal(&output, &saved, sizeof(saved)),
+    check(!decode(post_json).ok(),
           "forum media: file request requires actual response attachment evidence");
     auto one = create;
     one.attachments.count = 1;
-    check(!forum_post_media_decode(media_json, one, 30, {scratch, 16384}, &temporary, &output).ok() &&
-              bytes_equal(&output, &saved, sizeof(saved)),
+    check(!forum_post_media_decode(media_json, one, 30, {scratch, 16384}, &output).ok(),
           "forum media: returned attachment count must equal captured request");
     create.attachments = {files, 10};
     check(decode(attachment_inventory(10)).ok() && output.attachment_count == 10,
@@ -285,30 +280,26 @@ void run_media() noexcept {
                   .ok() &&
               channel_receipt.id == 20,
           "forum media: finite wider envelope preserves legacy channel cap");
-    copy_bytes(&saved, &output, sizeof(saved));
-    check(!decode(attachment_inventory(11)).ok() && bytes_equal(&output, &saved, sizeof(saved)),
+    check(!decode(attachment_inventory(11)).ok(),
           "forum media: eleventh response attachment rejects whole receipt");
     create.attachments.count = 2;
     check(decode(attachment_inventory(2, true)).ok(),
           "forum media: maximum URL and supplementary description independently fit strict fields");
-    copy_bytes(&saved, &output, sizeof(saved));
     create.attachments.count = 10;
     const auto crowded = attachment_inventory(10, true);
     check(decode(crowded).error == ForumPostError::capacity &&
-              bytes_equal(&output, &saved, sizeof(saved)) &&
               forum_post_decode(crowded, create, 30, {scratch, 16384}, &core).error ==
                   ForumPostError::capacity &&
               core.message_id == 777,
-          "forum media: packed string capacity fails atomically in both decoder contracts");
+          "forum media: packed string capacity fails in both decoder contracts");
     create.attachments.count = 2;
     copy_bytes(generated, media_json.data, media_json.bytes);
     check(decode({generated, media_json.bytes}).ok(),
           "forum media: independent owning receipt fixture decoded");
     clear_bytes(generated, media_json.bytes);
-    clear_bytes(&temporary, sizeof(temporary));
     check(utf8_equal(forum_post_attachment_view(output, 0).filename, utf8_literal("image.png")) &&
               forum_post_attachment_view(output, 1).url.bytes,
-          "forum media: receipt survives erased response and candidate banks");
+          "forum media: receipt survives erased response");
     ForumParentSnapshot parent{};
     ForumPostRequest get{10, 40, {}, {}, {}, 0, 0, ForumPostOperation::parent_metadata, {}};
     const auto media_parent =
@@ -319,7 +310,7 @@ void run_media() noexcept {
           "forum media: type16 fresh metadata uses existing tag authority");
     secure_clear_bytes(body, 65536);
     pages_release(body);
-    secure_clear_bytes(banks, sizeof(ForumPostMediaSnapshot) * 3);
+    secure_clear_bytes(banks, sizeof(ForumPostMediaSnapshot));
     pages_release(banks);
 }
 void run() noexcept {

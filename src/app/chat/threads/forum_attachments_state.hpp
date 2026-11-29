@@ -21,8 +21,6 @@ struct ApplicationForumAttachments {
     char uploaded_filename[kAttachmentUploadMaximumUploadedFilenameBytes];
     ApplicationForumAttachmentRow rows[kAttachmentUploadMaximumCount];
     ForumPostMediaSnapshot* receipt;
-    ForumPostMediaSnapshot* transaction;
     GatewayMessageAttachment receipt_views[kAttachmentUploadMaximumCount];
-    u32 receipt_bytes;
 };
 } // namespace maicord::app_detail
