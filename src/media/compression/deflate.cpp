@@ -116,8 +116,7 @@ bool build_complete_table(const u16* counts, const u16* sorted, u32 maximum_leng
                     copy_bytes(table + filled, table, filled * static_cast<u32>(sizeof(u32)));
                 return true;
             }
-            unsigned long high = 0;
-            _BitScanReverse(&high, code ^ last);
+            const u32 high = 31u - static_cast<u32>(__builtin_clz(code ^ last)); // code != last
             code = (code & ((1u << high) - 1)) | (1u << high);
             if (--left)
                 continue;
@@ -155,8 +154,7 @@ bool build_complete_table(const u16* counts, const u16* sorted, u32 maximum_leng
         const u32 last = (1u << length) - 1;
         if (code == last)
             return true;
-        unsigned long high = 0;
-        _BitScanReverse(&high, code ^ last);
+        const u32 high = 31u - static_cast<u32>(__builtin_clz(code ^ last)); // code != last
         code = (code & ((1u << high) - 1)) | (1u << high);
         if (!--left)
             while (!(left = counts[++length])) {

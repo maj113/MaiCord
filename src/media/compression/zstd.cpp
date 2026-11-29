@@ -2,7 +2,6 @@
 
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/sys/intrin.hpp"
 #include "maicord/sys/simd.hpp"
 #include "maicord/sys/simd_haswell.hpp"
 
@@ -36,10 +35,8 @@ constexpr i16 kDefaultMatchLengths[53] = {1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1,
 constexpr i16 kDefaultOffsets[29] = {1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1,
                                      1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1};
 
-__forceinline u32 highbit(u32 value) noexcept {
-    unsigned long index = 0;
-    _BitScanReverse(&index, value);
-    return index;
+__forceinline u32 highbit(u32 value) noexcept { // value != 0: one lzcnt, where bsr waits on its old destination
+    return 31u - static_cast<u32>(__builtin_clz(value));
 }
 __forceinline u32 load24(const u8* p) noexcept {
     return p[0] | static_cast<u32>(p[1]) << 8 | static_cast<u32>(p[2]) << 16;

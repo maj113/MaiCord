@@ -31,9 +31,7 @@ __forceinline u32 bool_read(Vp8BoolReader* reader, u32 probability) noexcept {
         reader->value -= threshold;
     }
     if (range < 128) {
-        unsigned long top = 0;
-        _BitScanReverse(&top, range);
-        const u32 shift = 7u - top;
+        const u32 shift = _lzcnt_u32(range) - 24u; // 1 <= range < 128
         const u32 room = 8u - reader->bit_count;
         if (shift < room || reader->byte_offset >= reader->bytes.count) {
             reader->value <<= shift;
