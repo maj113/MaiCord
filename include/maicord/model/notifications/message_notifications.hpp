@@ -92,7 +92,6 @@ enum MessageNotificationGate : u32 {
 struct MessageNotificationPolicyInput {
     const MessageNotificationStore* settings;
     u64 self_id, author_id, guild_id, channel_id, parent_id, category_id, now_ms;
-    ConstSlice<u64> mention_roles, self_roles;
     MessageNotificationGlobal global;
     u32 message_flags, gates, known_gates, required_gates;
     u16 message_type;
@@ -100,6 +99,7 @@ struct MessageNotificationPolicyInput {
     MessageNotificationLevel guild_default;
     bool ready, live, duplicate, identities_known, roles_known, type_known;
     bool guild_default_known, direct_mention, everyone_mention;
+    bool role_mention, self_role_mention; // The message mentions a role; one of them is the user's.
     bool focused, selected, sidebar_selected, current_voice_channel;
     bool self_mentionable_system;
 };

@@ -21,8 +21,8 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     auto i=input(s);check(message_notification_admit(i)==R::unknown,"unknown READY policy does not invent ALL");
     check(message_notifications_apply_settings(&s,{}, {},false,4)==E::none,"empty full READY establishes implicit defaults");
     check(eligible(i),"ALL defaults admit unrelated live message");
-    u64 unresolved_role=9;i.mention_roles={&unresolved_role,1};i.roles_known=false;
-    check(eligible(i),"ALL admits role mention without unresolved role membership blocking unconditional eligibility");i.mention_roles={};
+    i.role_mention=true;i.roles_known=false;
+    check(eligible(i),"ALL admits role mention without unresolved role membership blocking unconditional eligibility");i.role_mention=false;
     i.focused=i.selected=true;check(message_notification_admit(i)==R::selected,"focused selected suppresses");
     i.focused=false;check(eligible(i),"unfocused selected can notify");i.selected=false;
     i.message_flags=4096;check(message_notification_admit(i)==R::silent,"suppress notifications flag");i.message_flags=0;
@@ -36,7 +36,7 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     check(message_notifications_apply_settings(&s,{&guild,1},{},true,5)==E::none,"partial READY entry");
     i.everyone_mention=true;check(message_notification_admit(i)==R::not_mentioned,"suppressed everyone");
     i.direct_mention=true;check(eligible(i),"direct mention survives suppress toggles");i.direct_mention=i.everyone_mention=false;
-    u64 role=90;i.mention_roles={&role,1};i.self_roles={&role,1};i.roles_known=true;
+    i.role_mention=i.self_role_mention=true;i.roles_known=true;
     check(message_notification_admit(i)==R::not_mentioned,"suppressed roles");guild.setting.suppress_roles=false;
     check(message_notifications_apply_settings(&s,{&guild,1},{},true,6)==E::none,"role suppression change");check(eligible(i),"self role mention");
     guild.setting.fields=notification_muted|notification_mute_end;guild.setting.muted=true;guild.setting.mute_end_ms=100;
@@ -146,14 +146,14 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     badge_guild.setting.suppress_everyone=badge_guild.setting.suppress_roles=true;
     check(message_notifications_apply_settings(&badge_settings,{&badge_guild,1},{},true,3)==E::none&&
         message_read_badge(badge,false)==B::none,"read badge: suppressed everyone does not count");
-    badge.everyone_mention=false;badge.mention_roles={&role,1};badge.self_roles={&role,1};badge.roles_known=true;
+    badge.everyone_mention=false;badge.role_mention=badge.self_role_mention=true;badge.roles_known=true;
     check(message_read_badge(badge,false)==B::none,"read badge: suppressed matching role does not count");
     badge.direct_mention=true;
     check(message_read_badge(badge,false)==B::mention,"read badge: guild direct mention survives mute and notification NONE");
     badge.direct_mention=false;badge_guild.setting.suppress_roles=false;
     check(message_notifications_apply_settings(&badge_settings,{&badge_guild,1},{},true,4)==E::none&&
         message_read_badge(badge,false)==B::mention,"read badge: unsuppressed matching role survives mute and NONE");
-    badge.mention_roles={};badge.self_roles={};badge_guild.setting.muted=false;badge_guild.setting.level=L::all;
+    badge.role_mention=badge.self_role_mention=false;badge_guild.setting.muted=false;badge_guild.setting.level=L::all;
     check(message_notifications_apply_settings(&badge_settings,{&badge_guild,1},{},true,5)==E::none&&
         message_read_badge(badge,false)==B::none&&message_read_badge(badge,true)==B::low_importance,
         "read badge: all-message count requires explicit account setting and is low importance");

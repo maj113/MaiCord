@@ -195,8 +195,7 @@ MessageNotificationReason message_notification_admit(const MessageNotificationPo
     const bool vocal=i.channel_type==2||i.channel_type==13;
     if(scope.level==L::all&&(!vocal||i.current_voice_channel))return R::eligible;
     bool mentioned=i.direct_mention||(i.everyone_mention&&!scope.suppress_everyone);
-    if(!mentioned&&!scope.suppress_roles&&i.mention_roles.count){if(!i.roles_known)return R::unknown;
-        for(u32 m=0;m<i.mention_roles.count;++m)for(u32 r=0;r<i.self_roles.count;++r)if(i.mention_roles[m]==i.self_roles[r])mentioned=true;}
+    if(!mentioned&&!scope.suppress_roles&&i.role_mention){if(!i.roles_known)return R::unknown;mentioned=i.self_role_mention;}
     if(mentioned)return R::eligible;
     return R::not_mentioned;
 }
@@ -221,10 +220,7 @@ MessageReadBadge message_read_badge(const MessageNotificationPolicyInput& i,
         const bool suppress_everyone=guild&&guild->setting.suppress_everyone;
         const bool suppress_roles=guild&&guild->setting.suppress_roles;
         mentioned|=i.everyone_mention&&!suppress_everyone;
-        if(!suppress_roles&&i.roles_known)
-            for(u32 m=0;m<i.mention_roles.count;++m)
-                for(u32 r=0;r<i.self_roles.count;++r)
-                    mentioned|=i.mention_roles[m]==i.self_roles[r];
+        if(!suppress_roles&&i.roles_known)mentioned|=i.self_role_mention;
     }
     const bool scope_muted=(guild&&message_notification_muted(guild->setting,i.now_ms))||
         (parent&&message_notification_muted(parent->setting,i.now_ms))||

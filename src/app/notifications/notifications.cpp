@@ -390,18 +390,13 @@ inline bool link_at(Utf8View text,u32 at) noexcept {
     return (at==0||text.data[at-1]==' '||text.data[at-1]=='\n')&&
            ((left>7&&bytes_equal(text.data+at,"http://",7))||(left>8&&bytes_equal(text.data+at,"https://",8)));
 }
-void speak(Application& a,const ApplicationNotifications& n,const GatewayClientEvent& event,ConstSlice<u8> payload,
-           const GatewayMessageEvent& message,const ChannelRecord& channel,Utf8View author,u32 relationship_gates) noexcept {
-    const auto& state=a.account_ui->chat_state;
-    const bool selected=channel.id==state.selected_channel_id;
-    const u8 everything=a.preferences.speak_messages;
-    const bool command=message.tts&&selected&&application_user_settings_tts_command();
-    const bool spoken=message.author_id!=state.self_user_id&&(everything==client_speak_messages_all||
-                                                               (everything==client_speak_messages_selected&&selected));
-    if((!command&&!spoken)||relationship_gates||!message.content.bytes||contains_nul(message.content)||
-       application_voice_view().self_deaf||
-       message_notifications_override_muted(n.settings,channel.guild_id,channel.id,clock_unix_milliseconds()))
-        return;
+// The spoken line, with its 8 KB of text scratch: kept out of the path of the messages that are not read aloud.
+__declspec(noinline) void speak_text(Application& a,const GatewayClientEvent& event,ConstSlice<u8> payload,
+                                     const GatewayMessageEvent& message,const ChannelRecord& channel) noexcept {
+    // Read aloud by the server nickname, else the name the message carries.
+    Utf8View author=message.member_nick;
+    if(!author.bytes&&!gateway_client_event_message_author_name(event,payload,&author)) reset_value(&author);
+    if(contains_nul(author)||author.bytes>256) reset_value(&author);
     // Markdown reduced to its plain text, entities named; the line is cut to 200 characters anyway, so the source is
     // bounded to its first 768 bytes.
     Utf8View source=message.content;
@@ -455,11 +450,25 @@ void speak(Application& a,const ApplicationNotifications& n,const GatewayClientE
     if(!application_user_actions_speak({line,bytes}))
         log_write(LogLevel::warning,"notifications","speech_unavailable");
 }
-// Mentioned role ids of a message and those of them the user holds; false when the payload lacks one.
-bool collect_mention_roles(const ChatStateStore& state,u64 guild_id,const GatewayClientEvent& event,const ConstSlice<u8>& payload,u64* mentioned,u64* held,u32* held_count) noexcept {
+void speak(Application& a,const ApplicationNotifications& n,const GatewayClientEvent& event,ConstSlice<u8> payload,
+           const GatewayMessageEvent& message,const ChannelRecord& channel,u32 relationship_gates) noexcept {
+    const auto& state=a.account_ui->chat_state;
+    const bool selected=channel.id==state.selected_channel_id;
+    const u8 everything=a.preferences.speak_messages;
+    const bool command=message.tts&&selected&&application_user_settings_tts_command();
+    const bool spoken=message.author_id!=state.self_user_id&&(everything==client_speak_messages_all||
+                                                               (everything==client_speak_messages_selected&&selected));
+    if((command||spoken)&&!relationship_gates&&message.content.bytes&&!contains_nul(message.content)&&
+       !application_voice_view().self_deaf&&
+       !message_notifications_override_muted(n.settings,channel.guild_id,channel.id,clock_unix_milliseconds()))
+        speak_text(a,event,payload,message,channel);
+}
+// Whether the user holds a role the message mentions; false when the payload lacks one.
+bool self_role_mentioned(const ChatStateStore& state,u64 guild_id,const GatewayClientEvent& event,const ConstSlice<u8>& payload,bool* held) noexcept {
     for(u32 i=0;i<event.message.mention_role_count;++i) {
-        if(!gateway_client_event_message_mention_role_at(event,payload,i,mentioned+i)) return false;
-        if(chat_state_store_self_has_role(state,guild_id,mentioned[i])) held[(*held_count)++]=mentioned[i];
+        u64 role{};
+        if(!gateway_client_event_message_mention_role_at(event,payload,i,&role)) return false;
+        *held=*held||chat_state_store_self_has_role(state,guild_id,role);
     }
     return true;
 }
@@ -1030,8 +1039,7 @@ void application_notifications_gateway(Application* a,const GatewayClientEvent& 
 MessageReadBadge application_notifications_read_badge(void* context,const GatewayClientEvent& event,
                                                       ConstSlice<u8> payload) noexcept {
     const auto* a=static_cast<Application*>(context);
-    if(!a->notifications||!a->account_ui||
-        event.message.mention_role_count>kGatewayMessageMentionRoleMaximumIds)return MessageReadBadge::none;
+    if(!a->notifications||!a->account_ui)return MessageReadBadge::none;
     const auto& n=*a->notifications;const auto& state=a->account_ui->chat_state;
     const auto* channel=chat_state_store_find_channel(state,event.message.channel_id);
     if(!channel)return MessageReadBadge::none;
@@ -1041,9 +1049,8 @@ MessageReadBadge application_notifications_read_badge(void* context,const Gatewa
             record&&private_channel_is_request(*record))return MessageReadBadge::none;
     const auto* parent=channel->parent_id?chat_state_store_find_channel(state,channel->parent_id):nullptr;
     const auto* guild=channel->guild_id?chat_state_store_find_guild(state,channel->guild_id):nullptr;
-    u64 mentioned_roles[kGatewayMessageMentionRoleMaximumIds],self_roles[kGatewayMessageMentionRoleMaximumIds];
-    u32 role_count=0;
-    if(!collect_mention_roles(state,channel->guild_id,event,payload,mentioned_roles,self_roles,&role_count))return MessageReadBadge::none;
+    bool self_role=false;
+    if(!self_role_mentioned(state,channel->guild_id,event,payload,&self_role))return MessageReadBadge::none;
     MessageNotificationPolicyInput input{};
     input.settings=&n.settings;input.self_id=state.self_user_id;input.author_id=event.message.author_id;
     input.guild_id=channel->guild_id;input.channel_id=channel->id;input.parent_id=channel->parent_id;
@@ -1051,7 +1058,7 @@ MessageReadBadge application_notifications_read_badge(void* context,const Gatewa
     input.channel_type=channel->type;input.message_type=event.message.type;input.now_ms=clock_unix_milliseconds();
     mention_flags(input,event);
     input.roles_known=guild&&guild->member_roles_known;
-    input.mention_roles={mentioned_roles,event.message.mention_role_count};input.self_roles={self_roles,role_count};
+    input.role_mention=event.message.mention_role_count!=0;input.self_role_mention=self_role;
     input.guild_default_known=!guild||(guild->settings.known&guild_settings_default_notifications);
     input.guild_default=guild&&guild->settings.default_message_notifications?MessageNotificationLevel::mentions:MessageNotificationLevel::all;
     if(application_friends_notification_gates(input.author_id,&input.gates))
@@ -1081,9 +1088,8 @@ void application_notifications_message(void* context,const GatewayClientEvent& e
     const auto* cs=find_scope(n.channel_scopes,n.channel_scope_count,policy_channel->id);
     GatewayMessageEvent message{};
     if(!gateway_client_event_as_message(event,payload,&message)) return;
-    u64 mention_roles[kGatewayMessageMentionRoleMaximumIds], self_roles[kGatewayMessageMentionRoleMaximumIds];
-    u32 roles{};
-    if(!collect_mention_roles(state,channel->guild_id,event,payload,mention_roles,self_roles,&roles)) return;
+    bool self_role=false;
+    if(!self_role_mentioned(state,channel->guild_id,event,payload,&self_role)) return;
     MessageNotificationPolicyInput input{};
     input.settings=&n.settings; input.global=n.global;
     // The account's own Do Not Disturb choice silences this client at once,
@@ -1097,7 +1103,7 @@ void application_notifications_message(void* context,const GatewayClientEvent& e
     input.channel_id=policy_channel->id; input.parent_id=policy_channel->parent_id;
     input.category_id=category_of(policy_parent);
     input.now_ms=clock_unix_milliseconds();
-    input.mention_roles={mention_roles,event.message.mention_role_count}; input.self_roles={self_roles,roles};
+    input.role_mention=event.message.mention_role_count!=0; input.self_role_mention=self_role;
     input.message_flags=message.flags; input.message_type=event.message.type; input.channel_type=policy_channel->type;
     input.ready=n.ready && !n.snapshot && !n.snapshot_failed;
     input.live=n.live; input.type_known=(event.message.fields&gateway_message_field_type)!=0;
@@ -1125,14 +1131,7 @@ void application_notifications_message(void* context,const GatewayClientEvent& e
     if(application_friends_notification_gates(message.author_id,&relationship_gates)) {
         input.known_gates|=notification_gate_blocked|notification_gate_ignored; input.gates|=relationship_gates;
     }
-    {
-        // Read aloud by the server nickname, else the name the message carries.
-        Utf8View speaker=message.member_nick;
-        if(!speaker.bytes&&!gateway_client_event_message_author_name(event,payload,&speaker)) reset_value(&speaker);
-        if(contains_nul(speaker)||speaker.bytes>256) reset_value(&speaker);
-        speak(*a,n,event,payload,message,*channel,speaker,
-              relationship_gates&(notification_gate_blocked|notification_gate_ignored));
-    }
+    speak(*a,n,event,payload,message,*channel,relationship_gates&(notification_gate_blocked|notification_gate_ignored));
     if(event.message.fields&gateway_message_field_author_policy) {
         input.known_gates|=notification_gate_spammer;
         if(event.message.author_public_flags&1048576) input.gates|=notification_gate_spammer;

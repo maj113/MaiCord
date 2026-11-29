@@ -15,7 +15,7 @@ enum Mention : u8 { no_mention, user_mention, everyone_mention, role_mention, me
 enum Status : u8 { online, dnd, quiet, invisible, status_count };
 enum Author : u8 { other, self, blocked, author_count };
 enum ThreadFlags : u8 { not_joined, joined_inherit, joined_all, joined_mentions, joined_none, thread_flag_count };
-constexpr u64 kSelf = 1, kOther = 2, kGuild = 10, kText = 20, kCategory = 22, kThread = 30, kDirect = 40, kRole = 90;
+constexpr u64 kSelf = 1, kOther = 2, kGuild = 10, kText = 20, kCategory = 22, kThread = 30, kDirect = 40;
 constexpr u64 kNow = 1000;
 
 struct Settings {
@@ -173,7 +173,6 @@ bool apply(const Settings& s) noexcept {
 }
 
 MessageNotificationOutputs decide(const Settings& s, const Case& c) noexcept {
-    static const u64 role = kRole;
     MessageNotificationPolicyInput in{};
     in.settings = &g_store.store;
     in.self_id = kSelf;
@@ -184,8 +183,7 @@ MessageNotificationOutputs decide(const Settings& s, const Case& c) noexcept {
     in.category_id = s.kind == thread ? kCategory : 0;
     in.channel_type = s.kind == direct ? 1 : s.kind == thread ? 11 : 0;
     in.now_ms = kNow;
-    in.mention_roles = {&role, c.mention == role_mention ? 1u : 0u};
-    in.self_roles = {&role, 1};
+    in.role_mention = in.self_role_mention = c.mention == role_mention;
     in.global.fields = notification_status | notification_quiet;
     in.global.status = c.status == dnd ? MessageNotificationStatus::dnd
                        : c.status == invisible ? MessageNotificationStatus::invisible

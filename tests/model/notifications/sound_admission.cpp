@@ -147,7 +147,7 @@ void test_notification_sound_admission(void(*check)(bool,const char*)noexcept) n
     check(notification_sound_ordinary_admit(f.policy)==R::not_mentioned,"disconnected vocal ALL falls back to mention admission");
     f.policy.current_voice_channel=true;
     check(notification_sound_ordinary_admit(f.policy)==R::eligible,"current voice channel enables ALL fast path");
-    f.policy.channel_type=0;u64 role=99;f.policy.mention_roles={&role,1};f.policy.roles_known=false;
+    f.policy.channel_type=0;f.policy.role_mention=true;f.policy.roles_known=false;
     check(notification_sound_ordinary_admit(f.policy)==R::eligible,"ordinary nonvocal ALL does not demand irrelevant role membership");
     f.policy.duplicate=true;
     check(notification_sound_ordinary_admit(f.policy)==R::duplicate&&notification_sound_selected_admit(f.sound)==R::duplicate,"host duplicate barrier covers both source predicates");
