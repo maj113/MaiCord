@@ -188,6 +188,10 @@ bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexc
     if (query.bytes)
         emoji_preferences_visit_frecency(application_emoji_preferences_sticker_frecency(), sticker_frecency_entry,
                                          &frecency);
+    // The only ASCII emoji are '#', '*' and the digits (Unicode emoji-data.txt): a query starting with another
+    // ASCII byte matches no correlated emoji, so their glyph lookups are skipped.
+    const u8 lead = query.bytes ? static_cast<u8>(query.data[0]) : 0;
+    const bool emoji_query = lead >= 0x80 || lead == '#' || lead == '*' || ascii_is_digit(lead);
     for (u32 i = 0; query.bytes && i < count; ++i) {
         const bool guild = p.guild && i < p.guild->count;
         const auto& item = guild ? p.guild->items[i] : p.packs->items[i - (p.guild ? p.guild->count : 0)];
@@ -211,9 +215,10 @@ bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexc
         consider(sticker_source(p, item), 8, true);
         if (guild && item.tags.bytes) {
             consider(item.tags, 1, false);
-            consider(emoji_shortcode_glyph(item.tags), 6, false);
             char toned[128];
-            if (item.tags.bytes + 6 <= sizeof(toned)) {
+            if (emoji_query)
+                consider(emoji_shortcode_glyph(item.tags), 6, false);
+            if (emoji_query && item.tags.bytes + 6 <= sizeof(toned)) {
                 copy_bytes(toned, item.tags.data, item.tags.bytes);
                 copy_bytes(toned + item.tags.bytes, "_tone", 5);
                 for (char tone = '1'; tone <= '5'; ++tone) {
