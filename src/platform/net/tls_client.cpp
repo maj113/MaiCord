@@ -11,6 +11,9 @@
 #endif
 
 namespace maicord {
+
+#include "tls_client_shared.inc"
+
 namespace {
 
 static_assert(sizeof(TlsSecurityHandle) == sizeof(SecHandle) && alignof(TlsSecurityHandle) == alignof(SecHandle));
@@ -24,22 +27,6 @@ CredHandle* credentials(TlsClient* client) noexcept {
 
 CtxtHandle* context(TlsClient* client) noexcept {
     return reinterpret_cast<CtxtHandle*>(&client->native.context);
-}
-
-TlsResult result(TlsError error, SECURITY_STATUS status) noexcept {
-    return TlsResult{status, error};
-}
-
-TlsHandshakeStep handshake_failure(TlsError error, SECURITY_STATUS status) noexcept {
-    return TlsHandshakeStep{0, 0, status, error, TlsHandshakeState::failed};
-}
-
-inline u32 copy_output_token(SecBuffer token, Slice<u8> outgoing) noexcept {
-    if (!token.pvBuffer || token.cbBuffer == 0) {
-        return 0;
-    }
-    copy_bytes(outgoing.data, token.pvBuffer, token.cbBuffer);
-    return token.cbBuffer;
 }
 
 u32 extra_input_bytes(const SecBuffer (&buffers)[2]) noexcept {
@@ -80,7 +67,9 @@ CredHandle g_credentials;
 u32 g_maximum_token_bytes;
 bool g_credentials_acquired;
 
-TlsResult share_credentials(TlsClient* client) noexcept {
+TlsResult start_client(TlsClient* client) noexcept {
+    SecInvalidateHandle(credentials(client));
+    SecInvalidateHandle(context(client));
     struct Lock {
         Lock() noexcept { AcquireSRWLockExclusive(&g_credentials_lock); }
         ~Lock() noexcept { ReleaseSRWLockExclusive(&g_credentials_lock); }
@@ -165,40 +154,7 @@ inline bool take_post_handshake_message(TlsClient* client, u8* message, u32 byte
     return status == SEC_E_OK && !answer && *remaining < bytes;
 }
 
-} // namespace
-
-TlsResult tls_client_initialize(TlsClient* client, const wchar_t* server_name) noexcept {
-    if (!server_name[0]) {
-        return result(TlsError::invalid_argument, SEC_E_INVALID_TOKEN);
-    }
-    reset_value<TlsClient>(client);
-    SecInvalidateHandle(credentials(client));
-    SecInvalidateHandle(context(client));
-    client->server_name = server_name;
-    return share_credentials(client);
-}
-
-// Deletes the connection's context; the credential is shared and stays.
-void tls_client_release(TlsClient* client) noexcept {
-    if (client->context_valid) {
-        DeleteSecurityContext(context(client));
-    }
-    reset_value<TlsClient>(client);
-}
-
-TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming,
-                                      Slice<u8> outgoing) noexcept {
-    // The TLS stream and the Gateway give their client member, their readable queue and their handshake buffer.
-    if (!client->credentials_valid || client->handshake_complete || outgoing.count < client->maximum_token_bytes) {
-        const TlsError error = outgoing.count < client->maximum_token_bytes ? TlsError::output_too_small
-                                                                            : TlsError::invalid_argument;
-        return handshake_failure(error, SEC_E_INVALID_TOKEN);
-    }
-    if (client->context_valid && incoming.count == 0) {
-        return TlsHandshakeStep{0, 0, SEC_E_INCOMPLETE_MESSAGE, TlsError::none,
-                                TlsHandshakeState::need_receive};
-    }
-
+TlsHandshakeStep handshake_step(TlsClient* client, ConstSlice<u8> incoming, Slice<u8> outgoing) noexcept {
     SecBuffer input_buffers[2]{};
     SecBufferDesc input_descriptor{SECBUFFER_VERSION, 2, input_buffers};
     Http11Protocols protocols = kHttp11Protocols;
@@ -213,10 +169,7 @@ TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming
 
     SecBuffer output_buffer{};
     output_buffer.BufferType = SECBUFFER_TOKEN;
-    SecBufferDesc output_descriptor{};
-    output_descriptor.ulVersion = SECBUFFER_VERSION;
-    output_descriptor.cBuffers = 1;
-    output_descriptor.pBuffers = &output_buffer;
+    SecBufferDesc output_descriptor{SECBUFFER_VERSION, 1, &output_buffer};
 
     const ULONG context_request = requested_attributes();
 #if defined(MAICORD_TEST_HOOKS)
@@ -233,15 +186,15 @@ TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming
         client->context_valid = true;
     }
 
-    if (output_buffer.cbBuffer > outgoing.count) {
-        if (output_buffer.pvBuffer) {
-            FreeContextBuffer(output_buffer.pvBuffer);
-        }
-        return handshake_failure(TlsError::output_too_small, SEC_E_BUFFER_TOO_SMALL);
-    }
-    const u32 produced = copy_output_token(output_buffer, outgoing);
+    // ISC_REQ_ALLOCATE_MEMORY: the token is Schannel's, null when the step made none.
+    const bool fits = output_buffer.cbBuffer <= outgoing.count;
+    const u32 produced = fits && output_buffer.pvBuffer ? output_buffer.cbBuffer : 0;
     if (output_buffer.pvBuffer) {
+        copy_bytes(outgoing.data, output_buffer.pvBuffer, produced);
         FreeContextBuffer(output_buffer.pvBuffer);
+    }
+    if (!fits) {
+        return handshake_failure(TlsError::output_too_small, kStatusBufferTooSmall);
     }
 
     if (status == SEC_E_INCOMPLETE_MESSAGE) {
@@ -289,29 +242,8 @@ TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming
                                           : TlsHandshakeState::complete};
 }
 
-TlsResult tls_client_encrypt_spans(
-    TlsClient* client, ConstSlice<ConstSlice<u8>> plaintext,
-    Slice<u8> output, u32* produced) noexcept {
-    // The TLS stream and the Gateway give their client member, a record buffer and at least one byte of plaintext
-    // in spans with data.
-    *produced = 0;
-    if (!client->handshake_complete) {
-        return result(TlsError::invalid_argument, SEC_E_INVALID_TOKEN);
-    }
-    // At most 2^32-1 spans of at most 2^32-1 bytes each: the u64 sum cannot wrap.
-    u64 plaintext_bytes = 0;
-    for (u32 span = 0; span < plaintext.count; ++span)
-        plaintext_bytes += plaintext[span].count;
-    if (plaintext_bytes > client->stream_sizes.cbMaximumMessage) {
-        return result(TlsError::invalid_argument, SEC_E_INVALID_TOKEN);
-    }
-    const u64 required =
-        static_cast<u64>(client->stream_sizes.cbHeader) + plaintext_bytes +
-        client->stream_sizes.cbTrailer;
-    if (required > output.count) {
-        return result(TlsError::output_too_small, SEC_E_BUFFER_TOO_SMALL);
-    }
-
+TlsResult encrypt_record(TlsClient* client, ConstSlice<ConstSlice<u8>> plaintext, u32 bytes, Slice<u8> output,
+                         u32* produced) noexcept {
     u8* message = output.data + client->stream_sizes.cbHeader;
     u32 message_offset = 0;
     for (u32 span = 0; span < plaintext.count; ++span) {
@@ -320,29 +252,21 @@ TlsResult tls_client_encrypt_spans(
     }
     SecBuffer buffers[4]{};
     buffers[0] = SecBuffer{client->stream_sizes.cbHeader, SECBUFFER_STREAM_HEADER, output.data};
-    buffers[1] = SecBuffer{static_cast<u32>(plaintext_bytes),
-                           SECBUFFER_DATA, message};
-    buffers[2] =
-        SecBuffer{client->stream_sizes.cbTrailer, SECBUFFER_STREAM_TRAILER,
-                  message + plaintext_bytes};
+    buffers[1] = SecBuffer{bytes, SECBUFFER_DATA, message};
+    buffers[2] = SecBuffer{client->stream_sizes.cbTrailer, SECBUFFER_STREAM_TRAILER, message + bytes};
     buffers[3].BufferType = SECBUFFER_EMPTY;
     SecBufferDesc descriptor{SECBUFFER_VERSION, 4, buffers};
     const SECURITY_STATUS status = EncryptMessage(context(client), 0, &descriptor, 0);
     if (status != SEC_E_OK) {
         // The plaintext copy (a request may carry the account token) must not stay in the caller's record buffer.
-        secure_clear_bytes(message, static_cast<usize>(plaintext_bytes));
+        secure_clear_bytes(message, bytes);
         return result(TlsError::encrypt, status);
     }
     *produced = buffers[0].cbBuffer + buffers[1].cbBuffer + buffers[2].cbBuffer;
     return result(TlsError::none, status);
 }
 
-TlsDecryptResult tls_client_decrypt(TlsClient* client, Slice<u8> encrypted) noexcept {
-    // Every reader gives its client member and the nonempty readable part of its encrypted queue.
-    if (!client->handshake_complete) {
-        return TlsDecryptResult{
-            {nullptr, 0}, 0, SEC_E_INVALID_TOKEN, TlsError::invalid_argument, TlsDecryptState::failed};
-    }
+TlsDecryptResult decrypt_record(TlsClient* client, Slice<u8> encrypted) noexcept {
     SecBuffer buffers[4]{};
     buffers[0] = SecBuffer{encrypted.count, SECBUFFER_DATA, encrypted.data};
     buffers[1].BufferType = SECBUFFER_EMPTY;
@@ -380,9 +304,19 @@ TlsDecryptResult tls_client_decrypt(TlsClient* client, Slice<u8> encrypted) noex
         return TlsDecryptResult{plaintext, consumed, status, TlsError::none, TlsDecryptState::renegotiate};
     }
     if (status != SEC_E_OK) {
-        return TlsDecryptResult{{nullptr, 0}, consumed, status, TlsError::decrypt, TlsDecryptState::failed};
+        return decrypt_failure(TlsError::decrypt, consumed, status);
     }
     return TlsDecryptResult{plaintext, consumed, status, TlsError::none, TlsDecryptState::plaintext};
+}
+
+} // namespace
+
+// Deletes the connection's context; the credential is shared and stays.
+void tls_client_release(TlsClient* client) noexcept {
+    if (client->context_valid) {
+        DeleteSecurityContext(context(client));
+    }
+    reset_value<TlsClient>(client);
 }
 
 } // namespace maicord

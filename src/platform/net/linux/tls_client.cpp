@@ -15,9 +15,10 @@
 //   - Records OpenSSL produces while decrypting (a key update answer, an alert) wait in `native.control` and go out
 //     in front of the next encrypt call's records; the 512 bytes of trailer beyond TLS's own 17 reserve room for them.
 //
-// Statuses (diagnostics only; https.cpp compares kTlsStatusIncomplete): 0x01000000 | SSL_get_error value, 0x02000000
-// | X509 verify result (62 host name mismatch, 18 self-signed, 20 unknown issuer, 10 expired), 0x03000000 | the
-// openssl.hpp kFailure* reason of a library that cannot be used, 0x80000000 | the OpenSSL error-queue code.
+// Statuses (diagnostics only; misuse and a short output use the Schannel values of tls_client_shared.inc):
+// 0x01000000 | SSL_get_error value, 0x02000000 | X509 verify result (62 host name mismatch, 18 self-signed, 20 unknown
+// issuer, 10 expired), 0x03000000 | the openssl.hpp kFailure* reason of a library that cannot be used, 0x80000000 |
+// the OpenSSL error-queue code.
 #include "maicord/platform/net/tls_client.hpp"
 #include "../../crypto/openssl/openssl.hpp"
 #include "maicord/core/heap.hpp"
@@ -27,6 +28,9 @@
 #include "maicord/sys/linux/process.hpp"
 
 namespace maicord {
+
+#include "../tls_client_shared.inc"
+
 namespace {
 
 constexpr u32 kHeaderBytes = 5;
@@ -37,27 +41,12 @@ constexpr u32 kRecordHeader = 13;
 constexpr u32 kRecordTrailer = 17 + kTlsControlCapacity;
 constexpr u32 kHostCapacity = 254;
 
-// The statuses of misuse and a short output buffer, spelled as the Schannel ones the logs already know.
-constexpr i32 kStatusInvalidArgument = static_cast<i32>(0x80090308u);
-constexpr i32 kStatusBufferTooSmall = static_cast<i32>(0x80090321u);
 constexpr i32 kStatusSsl = 0x01000000;
 constexpr i32 kStatusVerify = 0x02000000;
 constexpr i32 kStatusLibrary = 0x03000000;
 
 SRWLOCK g_context_lock = SRWLOCK_INIT;
 void* g_context;
-
-TlsResult result(TlsError error, i32 status) noexcept {
-    return TlsResult{status, error};
-}
-
-TlsHandshakeStep handshake_failure(TlsError error, i32 status) noexcept {
-    return TlsHandshakeStep{0, 0, status, error, TlsHandshakeState::failed};
-}
-
-TlsDecryptResult decrypt_failure(TlsError error, u32 consumed, i32 status) noexcept {
-    return TlsDecryptResult{{nullptr, 0}, consumed, status, error, TlsDecryptState::failed};
-}
 
 // The status of a failed SSL call; clears the thread's error queue.
 i32 ssl_status(const openssl::Ssl& library, void* ssl, int error) noexcept {
@@ -255,46 +244,44 @@ bool make_bio_method(const openssl::Crypto& library) noexcept {
     return true;
 }
 
-// The process-wide context, created on first use.
-const openssl::Ssl* shared_context(void** context, TlsResult* failure) noexcept {
+// The process-wide context (see the top of the file). The first client creates it here, so a missing library or
+// trust store is reported at initialize, where Schannel reports its credential failures; the SSL is created by the
+// first handshake step.
+TlsResult start_client(TlsClient* client) noexcept {
     u32 reason = 0;
     const openssl::Ssl* library = openssl::ssl(&reason);
     if (!library) {
-        *failure = result(reason == openssl::kFailureLibrary ? TlsError::package_query : TlsError::credential_acquire,
-                          kStatusLibrary | static_cast<i32>(reason));
-        return nullptr;
+        return result(reason == openssl::kFailureLibrary ? TlsError::package_query : TlsError::credential_acquire,
+                      kStatusLibrary | static_cast<i32>(reason));
     }
+    TlsResult outcome = result(TlsError::none, kTlsStatusOk);
     AcquireSRWLockExclusive(&g_context_lock);
     if (!g_context) {
         void* created = library->SSL_CTX_new(library->TLS_client_method());
-        bool good = created != nullptr;
-        if (good) {
+        if (!created) {
+            outcome = result(TlsError::credential_acquire, openssl::error_status(library->crypto));
+        } else {
             library->SSL_CTX_ctrl(created, openssl::kSslCtrlSetMinimumVersion, openssl::kTls12Version, nullptr);
             library->SSL_CTX_set_options(created,
                                          openssl::kSslOptionNoRenegotiation | openssl::kSslOptionNoEncryptThenMac);
             library->SSL_CTX_ctrl(created, openssl::kSslCtrlMode, openssl::kSslModeReleaseBuffers, nullptr);
             library->SSL_CTX_set_verify(created, openssl::kSslVerifyPeer, nullptr);
-            if (!configure_hello(*library, created) || !make_bio_method(library->crypto)) {
-                good = false;
-                *failure = result(TlsError::credential_acquire, openssl::error_status(library->crypto));
-            } else if (!load_trust(*library, created)) {
-                good = false;
-                *failure = result(TlsError::credential_acquire, kStatusLibrary | static_cast<i32>(openssl::kFailureTrust));
-            }
-            if (!good)
+            if (!configure_hello(*library, created) || !make_bio_method(library->crypto))
+                outcome = result(TlsError::credential_acquire, openssl::error_status(library->crypto));
+            else if (!load_trust(*library, created))
+                outcome = result(TlsError::credential_acquire, kStatusLibrary | static_cast<i32>(openssl::kFailureTrust));
+            if (outcome.ok())
+                g_context = created;
+            else
                 library->SSL_CTX_free(created);
-        } else {
-            *failure = result(TlsError::credential_acquire, openssl::error_status(library->crypto));
         }
-        if (good)
-            g_context = created;
     }
-    void* context_value = g_context;
     ReleaseSRWLockExclusive(&g_context_lock);
-    if (!context_value)
-        return nullptr;
-    *context = context_value;
-    return library;
+    if (outcome.ok()) {
+        client->maximum_token_bytes = kMaximumPlaintext;
+        client->credentials_valid = true;
+    }
+    return outcome;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -306,11 +293,6 @@ u32 record_length(const u8* header) noexcept {
 
 bool record_header_valid(const u8* header) noexcept {
     return header[0] >= 20 && header[0] <= 23 && header[1] == 3 && record_length(header) <= kMaximumRecordBody;
-}
-
-// Lends `transfer` to the BIO of the client for one call into OpenSSL.
-void lend(const openssl::Ssl& library, const TlsClient* client, Transfer* transfer) noexcept {
-    library.crypto.BIO_set_data(client->native.bio, transfer);
 }
 
 // The host name as ASCII (IDNs arrive punycoded from URL parsing). False for an empty, long or non-ASCII name.
@@ -383,57 +365,13 @@ TlsError create_connection(const openssl::Ssl& library, void* context, TlsClient
     return TlsError::none;
 }
 
-} // namespace
-
-TlsResult tls_client_initialize(TlsClient* client, const wchar_t* server_name) noexcept {
-    if (!server_name[0]) {
-        return result(TlsError::invalid_argument, kStatusInvalidArgument);
-    }
-    reset_value<TlsClient>(client);
-    client->server_name = server_name;
-    void* context = nullptr;
-    TlsResult failure{};
-    if (!shared_context(&context, &failure)) {
-        return failure;
-    }
-    // The context is created here so a missing library or trust store is reported at initialize, where Schannel
-    // reports its credential failures; the SSL is created by the first handshake step.
-    client->maximum_token_bytes = kMaximumPlaintext;
-    client->credentials_valid = true;
-    return result(TlsError::none, kTlsStatusOk);
-}
-
-// Frees the connection (and with it both BIOs); the context is shared and stays.
-void tls_client_release(TlsClient* client) noexcept {
-    if (client->native.ssl) {
-        const openssl::Ssl* library = openssl::ssl();
-        if (library) {
-            library->SSL_free(client->native.ssl);
-        }
-    }
-    reset_value<TlsClient>(client);
-}
-
-TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming, Slice<u8> outgoing) noexcept {
-    // The TLS stream and the Gateway give their client member, their readable queue and their handshake buffer.
-    if (!client->credentials_valid || client->handshake_complete || outgoing.count < client->maximum_token_bytes) {
-        const TlsError error = outgoing.count < client->maximum_token_bytes ? TlsError::output_too_small
-                                                                            : TlsError::invalid_argument;
-        return handshake_failure(error, kStatusInvalidArgument);
-    }
-    if (client->context_valid && incoming.count == 0) {
-        return TlsHandshakeStep{0, 0, kTlsStatusIncomplete, TlsError::none, TlsHandshakeState::need_receive};
-    }
-    void* context = nullptr;
-    TlsResult unavailable{};
-    const openssl::Ssl* library = shared_context(&context, &unavailable);
-    if (!library) {
-        return handshake_failure(unavailable.error, unavailable.native_status);
-    }
+// A client with credentials passed start_client: the library is loaded and g_context is set, both for good.
+TlsHandshakeStep handshake_step(TlsClient* client, ConstSlice<u8> incoming, Slice<u8> outgoing) noexcept {
+    const openssl::Ssl* library = openssl::ssl();
     const bool first = !client->context_valid;
     if (first) {
         i32 status = 0;
-        const TlsError created = create_connection(*library, context, client, &status);
+        const TlsError created = create_connection(*library, g_context, client, &status);
         if (created != TlsError::none) {
             return handshake_failure(created, status);
         }
@@ -448,7 +386,7 @@ TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming
     bool finished = false;
     int error = openssl::kSslErrorWantRead;
     Transfer transfer{nullptr, 0, outgoing.data, outgoing.count, 0, nullptr, nullptr, 0, false};
-    lend(*library, client, &transfer);
+    library->crypto.BIO_set_data(client->native.bio, &transfer);
     for (;;) {
         const u32 remaining = incoming.count - consumed;
         bool has_record = false;
@@ -504,31 +442,11 @@ TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming
                             produced != 0 ? TlsHandshakeState::complete_and_send : TlsHandshakeState::complete};
 }
 
-TlsResult tls_client_encrypt_spans(TlsClient* client, ConstSlice<ConstSlice<u8>> plaintext, Slice<u8> output,
-                                   u32* produced) noexcept {
-    // The TLS stream and the Gateway give their client member, a record buffer and at least one byte of plaintext
-    // in spans with data.
-    *produced = 0;
-    if (!client->handshake_complete) {
-        return result(TlsError::invalid_argument, kStatusInvalidArgument);
-    }
-    // At most 2^32-1 spans of at most 2^32-1 bytes each: the u64 sum cannot wrap.
-    u64 plaintext_bytes = 0;
-    for (u32 span = 0; span < plaintext.count; ++span)
-        plaintext_bytes += plaintext[span].count;
-    if (plaintext_bytes > client->stream_sizes.cbMaximumMessage) {
-        return result(TlsError::invalid_argument, kStatusInvalidArgument);
-    }
-    const u64 required = static_cast<u64>(client->stream_sizes.cbHeader) + plaintext_bytes + client->stream_sizes.cbTrailer;
-    if (required > output.count) {
-        return result(TlsError::output_too_small, kStatusBufferTooSmall);
-    }
+// A finished handshake loaded the library for good.
+TlsResult encrypt_record(TlsClient* client, ConstSlice<ConstSlice<u8>> plaintext, u32 total, Slice<u8> output,
+                         u32* produced) noexcept {
     const openssl::Ssl* library = openssl::ssl();
-    if (!library) {
-        return result(TlsError::encrypt, kStatusLibrary | static_cast<i32>(openssl::kFailureLibrary));
-    }
     // Queued control records first: OpenSSL produced them before this call's records.
-    const u32 total = static_cast<u32>(plaintext_bytes);
     const u32 control = client->native.control_bytes;
     copy_bytes(output.data, client->native.control, control);
     Transfer transfer{nullptr, 0, output.data + control, output.count - control, 0, nullptr, nullptr, 0, false};
@@ -545,7 +463,7 @@ TlsResult tls_client_encrypt_spans(TlsClient* client, ConstSlice<ConstSlice<u8>>
         source = tail;
         transfer.staged = tail;
     }
-    lend(*library, client, &transfer);
+    library->crypto.BIO_set_data(client->native.bio, &transfer);
     library->crypto.ERR_clear_error();
     const int written = library->SSL_write(client->native.ssl, source, static_cast<int>(total));
     if (transfer.spill) {
@@ -571,11 +489,7 @@ TlsResult tls_client_encrypt_spans(TlsClient* client, ConstSlice<ConstSlice<u8>>
     return result(TlsError::none, kTlsStatusOk);
 }
 
-TlsDecryptResult tls_client_decrypt(TlsClient* client, Slice<u8> encrypted) noexcept {
-    // Every reader gives its client member and the nonempty readable part of its encrypted queue.
-    if (!client->handshake_complete) {
-        return decrypt_failure(TlsError::invalid_argument, 0, kStatusInvalidArgument);
-    }
+TlsDecryptResult decrypt_record(TlsClient* client, Slice<u8> encrypted) noexcept {
     // Less than a whole record is not given to OpenSSL at all, so a partial record costs nothing and the state of
     // the connection is untouched.
     if (encrypted.count < kHeaderBytes) {
@@ -589,14 +503,11 @@ TlsDecryptResult tls_client_decrypt(TlsClient* client, Slice<u8> encrypted) noex
         return TlsDecryptResult{{nullptr, 0}, 0, kTlsStatusIncomplete, TlsError::none, TlsDecryptState::need_receive};
     }
     const openssl::Ssl* library = openssl::ssl();
-    if (!library) {
-        return decrypt_failure(TlsError::decrypt, 0, kStatusLibrary | static_cast<i32>(openssl::kFailureLibrary));
-    }
     void* ssl = client->native.ssl;
     // Whatever OpenSSL writes while it reads (a key update answer, a close_notify reply) waits for the next encrypt.
     Transfer transfer{encrypted.data, record_bytes, client->native.control + client->native.control_bytes,
                       kTlsControlCapacity - client->native.control_bytes, 0, nullptr, nullptr, 0, false};
-    lend(*library, client, &transfer);
+    library->crypto.BIO_set_data(client->native.bio, &transfer);
     library->crypto.ERR_clear_error();
     const int read = library->SSL_read(ssl, encrypted.data, static_cast<int>(record_bytes));
     const int error = read > 0 ? openssl::kSslErrorNone : library->SSL_get_error(ssl, read);
@@ -619,6 +530,17 @@ TlsDecryptResult tls_client_decrypt(TlsClient* client, Slice<u8> encrypted) noex
         return TlsDecryptResult{{encrypted.data, 0}, record_bytes, kTlsStatusOk, TlsError::none, TlsDecryptState::peer_closed};
     }
     return decrypt_failure(TlsError::decrypt, record_bytes, status);
+}
+
+} // namespace
+
+// Frees the connection (and with it both BIOs); the context is shared and stays. A connection exists only after the
+// first handshake step, which loaded the library for good.
+void tls_client_release(TlsClient* client) noexcept {
+    if (client->native.ssl) {
+        openssl::ssl()->SSL_free(client->native.ssl);
+    }
+    reset_value<TlsClient>(client);
 }
 
 } // namespace maicord
