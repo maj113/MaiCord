@@ -8,7 +8,6 @@ enum class VoiceConnectionError : u8;
 enum class VoiceUdpPhase : u8;
 enum class VoiceUdpError : u8;
 enum class VoiceSourceKind : u8;
-enum class VoiceVideoCodec : u8;
 inline constexpr u32 kGatewayVoiceSpeakingUsers = 16;
 // The step of the voice heartbeat round trip that the voice panel shows.
 enum class VoiceRoundTrip : u8 { unknown, good, fair, poor };
@@ -66,8 +65,7 @@ struct GatewayVoiceVideoUser {
 struct GatewayClientVoiceVideoSnapshot {
     u64 generation; // Voice setup generation the list belongs to.
     u32 count;      // Users sorted by ID.
-    VoiceVideoCodec codec;
-    u8 reserved[3];
+    u8 reserved[4];
     GatewayVoiceVideoUser users[kGatewayVoiceVideoUsers];
     // Integers without padding (asserted below): one byte compare instead of one per listed user.
     bool operator==(const GatewayClientVoiceVideoSnapshot& other) const noexcept {

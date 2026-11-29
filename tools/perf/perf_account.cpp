@@ -1126,7 +1126,6 @@ bool WINAPI module_voice_video_snapshot(void* instance, GatewayClientVoiceVideoS
     *output = {};
     output->generation = 1;
     output->count = kPerfCallCameras;
-    output->codec = VoiceVideoCodec::h264;
     for (u32 i = 0; i < kPerfCallCameras; ++i) {
         auto& user = output->users[i];
         user.user_id = perf_user_id(1 + i);

@@ -657,7 +657,6 @@ void publish_voice_snapshot(GatewayClient* client, GatewayClientRuntime* runtime
     }
     GatewayClientVoiceVideoSnapshot video{};
     video.generation = setup.generation;
-    video.codec = runtime->voice_connection.media.video_codec;
     VoiceVideoUser users[kGatewayVoiceVideoUsers];
     video.count = voice_video_users(runtime->voice_connection, &runtime->voice_receive.video, runtime->self_user_id,
                                     {users, kGatewayVoiceVideoUsers});
