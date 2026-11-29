@@ -117,7 +117,7 @@ u64 presentation_handle(UiWidgetHandle handle) noexcept {
 
 StampWriter& StampWriter::widgets(const UiWidgetManager& widgets) noexcept {
     return push(widgets.generation, widgets.layout.revision, presentation_handle(widgets.focused),
-                stamp_->structural ? 0 : presentation_handle(widgets.hovered), presentation_handle(widgets.captured));
+                presentation_handle(widgets.hovered), presentation_handle(widgets.captured));
 }
 
 // A profile card's banner fill changes after its layout when its avatar's colour arrives.
@@ -154,13 +154,12 @@ u64 renderer_theme_text_signature(const Theme& theme) noexcept {
 }
 
 RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Renderer& renderer,
-                                                              const Theme& theme, bool structural) noexcept {
+                                                              const Theme& theme) noexcept {
     RendererPresentationStamp stamp{};
     stamp.primary = 0xCBF29CE484222325ull;
     stamp.secondary = 0x84222325CBF29CE4ull;
     stamp.shell = 0x243F6A8885A308D3ull;
     stamp.valid = true;
-    stamp.structural = structural;
     StampWriter s(&stamp);
     s.push(renderer.typography_revision, renderer_theme_serial(theme));
     if (d3d11_renderer_login_form_text(renderer)) {
@@ -204,8 +203,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
         const auto& settings = *renderer.settings_scene;
         const auto* popup = d3d11_renderer_settings_popup(renderer);
         s.push(renderer.settings_scene, settings.revision, settings.motion_revision,
-               stamp.structural ? 0 : settings.spinner_phase,
-               stamp.structural || !renderer.settings_store ? 0 : renderer.settings_store->spinner_phase,
+               settings.spinner_phase, renderer.settings_store ? renderer.settings_store->spinner_phase : 0,
                renderer.width, renderer.height, renderer.dpi, renderer.login_visible,
                renderer.content_text, renderer.glyph_text.allocator.evicted_entries,
                renderer.glyph_text.allocator.full_resets, renderer.glyph_text.ready,
@@ -238,7 +236,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
     s.push(renderer.thread_browser_scene, browser_active);
     if (browser_active) {
         const auto& browser = *renderer.thread_browser_scene;
-        s.push(browser.revision, stamp.structural ? 0 : browser.spinner_phase, browser.view->parent_id,
+        s.push(browser.revision, browser.spinner_phase, browser.view->parent_id,
                browser.content_revision, browser.source_publication, browser.view->revision,
                browser.view->source_publication, renderer.interaction_text_thread_browser_revision,
                renderer.interaction_text_thread_browser_publication, browser.scroll_dips)
@@ -271,14 +269,14 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
     }
     if (shown & d3d11_surface_pinned_messages) {
         const auto& pins = *renderer.pinned_messages_scene;
-        s.push(renderer.pinned_messages_scene, pins.revision, stamp.structural ? 0 : pins.spinner_phase,
+        s.push(renderer.pinned_messages_scene, pins.revision, pins.spinner_phase,
                pins.source_revision, pins.content_revision, renderer.interaction_text_pinned_messages_revision)
             .widgets(pins.widgets)
             .bytes(&pins.panel, sizeof(pins.panel));
     }
     if (shown & d3d11_surface_inbox) {
         const auto& inbox = *renderer.inbox_scene;
-        s.push(renderer.inbox_scene, inbox.revision, stamp.structural ? 0 : inbox.spinner_phase,
+        s.push(renderer.inbox_scene, inbox.revision, inbox.spinner_phase,
                inbox.source_revision, inbox.content_revision, renderer.interaction_text_inbox_revision)
             .widgets(inbox.widgets)
             .bytes(&inbox.panel, sizeof(inbox.panel));
@@ -303,15 +301,14 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
     }
     if (shown & d3d11_surface_call)
         s.push(renderer.call_scene, renderer.call_scene->revision,
-               stamp.structural ? 0 : renderer.call_scene->spinner_phase, renderer.interaction_text_call_revision)
+               renderer.call_scene->spinner_phase, renderer.interaction_text_call_revision)
             .bytes(&renderer.call_scene->viewport, sizeof(renderer.call_scene->viewport));
     if (shown & d3d11_surface_media_page)
         s.push(renderer.media_page, renderer.media_page->revision,
-               stamp.structural ? 0 : renderer.media_page->spinner_phase, renderer.interaction_text_media_page_revision);
+               renderer.media_page->spinner_phase, renderer.interaction_text_media_page_revision);
     if (shown & d3d11_surface_stream_card)
         s.push(renderer.stream_card_scene, renderer.stream_card_scene->revision,
-               stamp.structural ? 0 : renderer.stream_card_scene->spinner_phase,
-               renderer.interaction_text_stream_card_revision)
+               renderer.stream_card_scene->spinner_phase, renderer.interaction_text_stream_card_revision)
             .bytes(&renderer.stream_card_scene->panel, sizeof(renderer.stream_card_scene->panel));
     if (shown & d3d11_surface_names_card)
         s.push(renderer.names_card_scene, renderer.names_card_scene->revision,
@@ -319,8 +316,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
             .bytes(&renderer.names_card_scene->panel, sizeof(renderer.names_card_scene->panel));
     if (shown & d3d11_surface_guild_card)
         s.push(renderer.guild_card_scene, renderer.guild_card_scene->revision,
-               stamp.structural ? 0 : renderer.guild_card_scene->spinner_phase,
-               renderer.interaction_text_guild_card_revision)
+               renderer.guild_card_scene->spinner_phase, renderer.interaction_text_guild_card_revision)
             .bytes(&renderer.guild_card_scene->panel, sizeof(renderer.guild_card_scene->panel));
     if (shown & d3d11_surface_expression_card)
         s.push(renderer.expression_card_scene, renderer.expression_card_scene->revision,
@@ -366,7 +362,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
     if (friends_active) {
         s.bytes(&renderer.friends_search_geometry, sizeof(renderer.friends_search_geometry));
         if (const auto* content = renderer.friends_scene->content)
-            s.push(content->revision, content->search.focused, !stamp.structural && content->search.caret_visible);
+            s.push(content->revision, content->search.focused, content->search.caret_visible);
     }
     if (const auto* friends = renderer.friends_scene) {
         s.push(friends->active, friends->revision, friends->source_revision, friends->source_count,
@@ -390,7 +386,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
         s.push(now_ms / 42);
     s.push(renderer.profile_scene);
     if (renderer.profile_scene)
-        s.push(renderer.profile_scene->revision, !stamp.structural && renderer.profile_scene->edit.caret_visible,
+        s.push(renderer.profile_scene->revision, renderer.profile_scene->edit.caret_visible,
                renderer.profile_scene->active, avatar_color_token(renderer.profile_scene))
             .widgets(renderer.profile_scene->widgets);
     s.span(renderer.scrollbar_viewport, renderer.scrollbar_hot.state);
@@ -406,7 +402,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
         const TimelineInputs timeline(&stamp);
         s.push(renderer.zoom_lens);
         if (renderer.zoom_lens)
-            s.push(renderer.zoom_lens->active, stamp.structural ? 0 : renderer.zoom_lens->revision);
+            s.push(renderer.zoom_lens->active, renderer.zoom_lens->revision);
     }
     const auto* video = (shown & (d3d11_surface_video | d3d11_surface_viewer_video | d3d11_surface_page_video))
                             ? renderer.video_scene
@@ -470,7 +466,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
         const TimelineInputs timeline(&stamp);
         const MessageScene& scene = *renderer.message_scene;
         s.push(scene.active, message_scene_pending(scene), scene.unread_revision, scene.unread_first_message_id,
-               scene.highlight_revision, stamp.structural ? 0 : scene.interaction_phase)
+               scene.highlight_revision, scene.interaction_phase)
             .span(scene.focused_message_id, scene.observed_deleted)
             .span(scene.observed_height_updates, scene.measurement_updates)
             .widgets(scene.widgets);
@@ -487,7 +483,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
         const MessageComposerScene& scene = *renderer.message_composer_scene;
         s.push(scene.active, scene.model, scene.observed_revision, scene.composition_revision, scene.reply_message_id,
                scene.reply_label_bytes, scene.typing_label_bytes, scene.typing_name_count, scene.typing_collapsible,
-               scene.layout_passes, scene.channel_allows_send, !stamp.structural && scene.caret_visible)
+               scene.layout_passes, scene.channel_allows_send, scene.caret_visible)
             .span(scene.command.avatar, scene.command.name_bytes)
             .span(scene.mention_reply_author, scene.typing_dots)
             .widgets(scene.widgets);
@@ -576,13 +572,16 @@ namespace {
 // Covers icon pixel snapping at upload and edge antialiasing.
 constexpr float kPaintDiffFringe = 2.f;
 
-u64 text_signature(const D3D11Renderer& renderer) noexcept {
+// The text, and what the draw reads besides the streams: the theme (fallback colours, canvas effects), typography.
+u64 text_signature(const D3D11Renderer& renderer, const Theme& theme) noexcept {
     if (!renderer.content_text)
         return 0;
     const RendererTextStorage& text = *renderer.content_text;
     const u64 identity = static_cast<u64>(reinterpret_cast<ULONG_PTR>(renderer.content_text));
-    const u32 values[] = {text.rebuilds, text.quad_count, text.batch_count, renderer.text_effect_count};
-    return hash64_words(hash64_mix(kHash64Seed, identity), values, sizeof(values));
+    const u32 values[] = {text.rebuilds, text.quad_count, text.batch_count, renderer.text_effect_count,
+                          renderer.typography_revision};
+    return hash64_words(hash64_mix(hash64_mix(kHash64Seed, identity), renderer_theme_serial(theme)), values,
+                        sizeof(values));
 }
 
 // Batch markers decide how paint, media and text ranges interleave; they are
@@ -770,8 +769,7 @@ bool renderer_frame_copy_record(RendererFrameCopy* copy, const D3D11Renderer& re
 bool renderer_paint_diff_damage(D3D11Renderer* renderer, const Theme& theme) noexcept {
     RendererPaintDiff& diff = renderer->paint_diff;
     const PaintStream& paint = renderer->paint_stream;
-    const RendererPresentationStamp structure = renderer_capture_presentation_stamp(*renderer, theme, true);
-    const u64 text = text_signature(*renderer);
+    const u64 text = text_signature(*renderer, theme);
     const u64 layout = layout_signature(*renderer);
     // The comparison adds damage only to the pending rectangle. A rejected comparison restores it
     // (the caller then invalidates the whole frame).
@@ -779,8 +777,7 @@ bool renderer_paint_diff_damage(D3D11Renderer* renderer, const Theme& theme) noe
     const bool pending_valid = renderer->presentation_damage.pending_valid;
     const bool partial =
         diff.valid && !renderer->login_visible && renderer->content_text && paint.rejected == 0 &&
-        renderer_presentation_stamp_equal(structure, diff.structure) && text == diff.text_signature &&
-        layout == diff.layout_signature && paint.clip_count == diff.frame.clip_count &&
+        text == diff.text_signature && layout == diff.layout_signature && paint.clip_count == diff.frame.clip_count &&
         paint.batch_count == diff.frame.batch_count &&
         bytes_equal(paint.clips, diff.frame.clips, static_cast<usize>(paint.clip_count) * sizeof(PaintClip)) &&
         add_paint_damage(renderer, diff.frame) && add_media_damage(renderer, diff.frame);
@@ -791,7 +788,6 @@ bool renderer_paint_diff_damage(D3D11Renderer* renderer, const Theme& theme) noe
     diff.valid = false;
     diff.pending = renderer_frame_copy_record(&diff.frame, *renderer);
     if (diff.pending) {
-        diff.structure = structure;
         diff.text_signature = text;
         diff.layout_signature = layout;
     }

@@ -130,9 +130,6 @@ struct RendererPresentationStamp {
     u32 count;
     u32 shell_count;
     bool valid; // Set by every capture. The renderer clears its retained stamp to force a rebuild.
-    // Captured without caret visibility and hovered widgets: those inputs
-    // may change paint quads but never draw structure.
-    bool structural;
     bool timeline; // Pushes go to primary/secondary only.
 };
 
@@ -250,7 +247,6 @@ struct RendererFrameCopy {
 // unchanged into damage covering only the quads that differ.
 struct RendererPaintDiff {
     RendererFrameCopy frame;
-    RendererPresentationStamp structure;
     u64 text_signature;
     u64 layout_signature;
     bool pending;
@@ -699,7 +695,7 @@ struct D3D11Renderer {
 };
 static_assert(offsetof(D3D11Renderer, dpi) < 128);
 #if defined(_WIN32)
-static_assert(sizeof(D3D11Renderer) == 127696);
+static_assert(sizeof(D3D11Renderer) == 127656);
 #endif
 
 // Starts hardware device and draw-pipeline creation on a worker at process

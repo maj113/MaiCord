@@ -753,7 +753,7 @@ struct ShellBackdropView {
 // owns the text bank, so the shell's text revision is not observable here.
 RendererPresentationStamp shell_backdrop_stamp(D3D11Renderer* renderer, const Theme& theme) noexcept {
     const ShellBackdropView view(renderer, true);
-    auto stamp = renderer_capture_presentation_stamp(*renderer, theme, false);
+    auto stamp = renderer_capture_presentation_stamp(*renderer, theme);
     const u64 projection = renderer->message_text ? renderer->message_text->projection_signature : 0;
     stamp.primary = (stamp.primary ^ projection) * 0x100000001B3ull;
     stamp.secondary ^= (projection << 31) | (projection >> 33);
