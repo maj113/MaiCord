@@ -680,7 +680,7 @@ foreach ($thread in $warm[0].threads | Sort-Object { -[double]$_.cpu_ms }) {
         $thread.stack_reserve_kb, $thread.stack_commit_kb)
 }
 if ($Sampling) {
-    foreach ($phase in @('startup', 'history', 'scroll', 'switch', 'member_list', 'churn', 'settings', 'idle_anim', 'idle_fx')) {
+    foreach ($phase in @('startup', 'history', 'scroll', 'switch', 'member_list', 'churn', 'settings', 'anim_scroll', 'idle_anim', 'idle_fx', 'theme')) {
         $hot = @($warm[0].hot | Where-Object { $_.phase -eq $phase })
         if (!$hot.Count) { continue }
         foreach ($kind in @('self', 'inclusive')) {
