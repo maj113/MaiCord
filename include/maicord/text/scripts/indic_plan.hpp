@@ -12,7 +12,6 @@ inline constexpr SfntIndicScript sfnt_indic_scripts[]{
 constexpr const SfntIndicScript* sfnt_indic_script(SfntIndicProfile profile) noexcept {
     const u32 index=static_cast<u8>(profile);return index<sizeof(sfnt_indic_scripts)/sizeof(sfnt_indic_scripts[0])?sfnt_indic_scripts+index:nullptr;
 }
-using SfntIndicForm=SfntDevanagariForm;
 // Modern script tags only, ENG then DefaultLangSys; fonts with only the older tags are not shaped as
 // Indic. GSUB features and stages are HarfBuzz's for the Indic shaper: locl, ccmp (and rvrn) first, the
 // basic features one stage each with their masks, an empty final-reordering stage, then init, pres,
@@ -31,6 +30,6 @@ SfntStatus sfnt_indic_lookup_plan(const SfntLayout&,const SfntFeatureSubstitutio
 // blwf, pstf or vatu alone, in font lookup order, as one unmasked stage, with the required feature when
 // its tag is that feature. An absent feature schedules nothing. The same storage, selection, variation
 // and all-or-nothing output rules apply.
-SfntStatus sfnt_indic_form_lookup_plan(const SfntLayout&,const SfntFeatureSubstitutions&,SfntIndicProfile,SfntIndicForm,
+SfntStatus sfnt_indic_form_lookup_plan(const SfntLayout&,const SfntFeatureSubstitutions&,SfntIndicProfile,SfntDevanagariForm,
     Slice<u16> scratch,Slice<SfntLookupStep> output,SfntLookupPlanResult*,u64 work_limit=1000000) noexcept;
 }

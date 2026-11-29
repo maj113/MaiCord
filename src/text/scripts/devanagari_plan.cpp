@@ -78,7 +78,7 @@ SfntStatus sfnt_indic_lookup_plan(const SfntLayout& layout,const SfntFeatureSubs
        (per_syllable.count&&!per_syllable.data))return SfntStatus::invalid_input;
     Builder builder{layout,variations,scratch,output,*result,work,per_syllable};const auto status=builder.run(script);result->operations=work-builder.work;return status;
 }
-SfntStatus sfnt_indic_form_lookup_plan(const SfntLayout& layout,const SfntFeatureSubstitutions& variations,SfntIndicProfile profile,SfntIndicForm form,
+SfntStatus sfnt_indic_form_lookup_plan(const SfntLayout& layout,const SfntFeatureSubstitutions& variations,SfntIndicProfile profile,SfntDevanagariForm form,
     Slice<u16> scratch,Slice<SfntLookupStep> output,SfntLookupPlanResult* result,u64 work) noexcept {
     reset_value(result);u8 stage=0;
     switch(form){case sfnt_deva_reph:stage=3;break;case sfnt_deva_pre:stage=5;break;case sfnt_deva_below:stage=6;break;

@@ -51,7 +51,7 @@ bool codepoints_fit(const SecureEdit& edit, u32 begin, u32 end, u32 inserted) no
 // Every caller checks ready(edit) first and passes inserted text for inserted bytes.
 SecureEditResult replace_selection(SecureEdit* edit, const char* inserted, u32 inserted_bytes,
                                     u32 inserted_codepoints = 0, u32 original_anchor = ~0u,
-                                    SecureEditHistoryInput input = SecureEditHistoryInput::isolated, u64 time_ms = 0) noexcept {
+                                    TextEditHistoryInput input = TextEditHistoryInput::isolated, u64 time_ms = 0) noexcept {
     const u32 begin = selection_begin(*edit);
     const u32 end = selection_end(*edit);
     const u32 removed = end - begin;
@@ -271,7 +271,7 @@ SecureEditResult secure_edit_insert_scalar(SecureEdit* edit, u32 codepoint, u64 
     char encoded[4]{};
     const u8 bytes = utf8_encode(codepoint, encoded);
     return bytes != 0 ? replace_selection(edit, encoded, bytes, 1, ~0u,
-        codepoint == '\r' || codepoint == '\n' ? SecureEditHistoryInput::isolated : SecureEditHistoryInput::typing,
+        codepoint == '\r' || codepoint == '\n' ? TextEditHistoryInput::isolated : TextEditHistoryInput::typing,
         time_ms) : SecureEditResult::invalid_input;
 }
 
@@ -319,7 +319,7 @@ SecureEditResult secure_edit_backspace(SecureEdit* edit, u64 time_ms) noexcept {
         return SecureEditResult::unchanged;
     }
     edit->anchor = previous_boundary(*edit, edit->caret);
-    return replace_selection(edit, nullptr, 0, 0, edit->caret, SecureEditHistoryInput::backspace, time_ms);
+    return replace_selection(edit, nullptr, 0, 0, edit->caret, TextEditHistoryInput::backspace, time_ms);
 }
 
 SecureEditResult secure_edit_delete_forward(SecureEdit* edit, u64 time_ms) noexcept {
@@ -333,7 +333,7 @@ SecureEditResult secure_edit_delete_forward(SecureEdit* edit, u64 time_ms) noexc
         return SecureEditResult::unchanged;
     }
     edit->anchor = next_boundary(*edit, edit->caret);
-    return replace_selection(edit, nullptr, 0, 0, edit->caret, SecureEditHistoryInput::delete_forward, time_ms);
+    return replace_selection(edit, nullptr, 0, 0, edit->caret, TextEditHistoryInput::delete_forward, time_ms);
 }
 
 SecureEditResult secure_edit_move(SecureEdit* edit, SecureEditMove movement,

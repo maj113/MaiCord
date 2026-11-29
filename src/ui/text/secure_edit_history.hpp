@@ -2,11 +2,10 @@
 #include "maicord/ui/text/secure_edit.hpp"
 
 namespace maicord {
-using SecureEditHistoryInput = TextEditHistoryInput;
 // Internal mutation hooks. Begin only after validation, before touching text;
 // finish immediately after the non-failing splice. No callbacks in between.
 inline void secure_edit_history_begin(SecureEdit* edit, u32 start, u32 removed, u32 inserted,
-    u32 anchor, u32 caret, SecureEditHistoryInput input = SecureEditHistoryInput::isolated, u64 time_ms = 0) noexcept {
+    u32 anchor, u32 caret, TextEditHistoryInput input = TextEditHistoryInput::isolated, u64 time_ms = 0) noexcept {
     if (!edit->history) return;
     TextEditHistoryState state{{edit->storage.data, edit->storage.capacity, edit->storage.bytes},
         edit->anchor, edit->caret, edit->revision, edit->history};
