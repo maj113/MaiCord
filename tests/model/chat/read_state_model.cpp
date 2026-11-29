@@ -1,19 +1,10 @@
 #include "maicord/model/chat/read_state.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "../../support/model_store_fixtures.hpp"
 
 namespace maicord {
+extern u32 g_stable_storage_reserve_limit; // tests/support/stable_storage_reserve_fake.cpp
 namespace read_model_probe {
-struct Backing {
-    u32 calls, backed;
-    bool fail;
-};
-bool reserve(void* context, u32 required) noexcept {
-    auto& backing = *static_cast<Backing*>(context);
-    ++backing.calls;
-    if (backing.fail) return false;
-    backing.backed = maximum(backing.backed, required);
-    return true;
-}
 struct Fixture {
     ChatStateStore state;
     GuildRecord guild;
@@ -21,20 +12,19 @@ struct Fixture {
     u16 guild_order[1], channel_order[8];
     u8 names[1024];
     ReadStateStore reads;
-    ReadStateEntry pending[8];
+    StableStorage bank;
     RoleRecord roles[1];
     PermissionOverwriteRecord overwrites[1];
-    Backing backing;
 };
 Fixture fixture{};
 bool initialize() noexcept {
     auto& f = fixture;
-    f.backing = {};
+    stable_storage_release(&f.bank);
     return chat_state_store_initialize(&f.state, {&f.guild, 1}, {f.guild_order, 1},
         {f.channels, 8}, {f.channel_order, 8}, {f.names, sizeof(f.names)}) &&
         chat_state_store_upsert_guild(&f.state, {7, utf8_literal("Guild"), GuildMutationKind::create, 1}).ok() &&
-        read_state_initialize(&f.reads, {f.pending, 8}) &&
-        read_state_set_reserve(&f.reads, reserve, &f.backing) &&
+        stable_storage_initialize(&f.bank, 8, 0, sizeof(ReadStateEntry), alignof(ReadStateEntry)) &&
+        read_state_initialize(&f.reads, {stable_storage_data<ReadStateEntry>(f.bank), 8}, &f.bank) &&
         read_state_bind(&f.state, &f.reads);
 }
 bool channel(u64 id, u64 last, u8 type = 0) noexcept {
@@ -70,16 +60,16 @@ void test_read_state_model(void (*check)(bool, const char*) noexcept) noexcept {
     using namespace read_model_probe;
     auto& f = fixture;
     const bool initialized = initialize();
-    check(initialized && !f.backing.calls && !f.reads.backed_count && !f.reads.count,
+    check(initialized && !f.bank.capacity && !f.reads.backed_count && !f.reads.count,
         "read model: initialization reserves no unmatched entry backing");
     if (!initialized) return;
     check(channel(80, 100) && find(80)->last_read_message_id == 80 && !find(80)->read_state_known &&
         f.guild.unread_channels == 1, "read model: no read snapshot uses channel baseline instead of assuming latest read");
-    check(read_state_upsert(&f.state, entry(80, 100, 0), 10) && !f.backing.calls &&
+    check(read_state_upsert(&f.state, entry(80, 100, 0), 10) && !f.bank.capacity &&
         !f.reads.count && !f.guild.unread_channels && find(80)->read_state_known &&
         find(80)->read_last_viewed == 70'000 && find(80)->read_flags == 0x80000005u,
         "read model: resident read metadata lives only in channel and preserves full u32 values");
-    check(read_state_upsert(&f.state, entry(81, 110, 2), 11) && f.reads.count == 1 && f.backing.calls == 1,
+    check(read_state_upsert(&f.state, entry(81, 110, 2), 11) && f.reads.count == 1 && f.bank.capacity == 1,
         "read model: read entry arriving before channel lazily backs one unmatched slot");
     check(channel(81, 120) && !f.reads.count && find(81)->read_state_known && find(81)->last_read_message_id == 110 &&
         find(81)->mention_count == 2 && f.guild.unread_channels == 1 && f.guild.mention_count == 2,
@@ -119,11 +109,11 @@ void test_read_state_model(void (*check)(bool, const char*) noexcept) noexcept {
         read_state_pending(f.reads, 82)->flags == 0x80000005u,
         "read model: unmatched ACK replaces cursor and counts while preserving omitted metadata");
     const u32 before_partial = f.reads.count;
-    f.backing.fail = true;
+    g_stable_storage_reserve_limit = f.bank.capacity; // any growth fails
     check(!read_state_prepare_ready(&f.state, true, 17) && f.reads.count == before_partial &&
         !f.reads.preparing_ready && find(81)->last_read_message_id == previous_cursor,
         "read model: failed partial READY carry reserve preserves all resident read entries");
-    f.backing.fail = false;
+    g_stable_storage_reserve_limit = ~0u;
     check(read_state_prepare_ready(&f.state, true, 18), "read model: partial READY carry preflights backing");
     chat_state_store_clear_guilds(&f.state);
     read_state_finish_ready(&f.state);

@@ -1,6 +1,7 @@
 #include "maicord/model/chat/read_state.hpp"
 #include "maicord/model/chat/chat_state.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/model/chat/sorted_search.hpp"
 
 namespace maicord {
@@ -45,14 +46,8 @@ bool stage(ReadStateStore* reads, const ReadStateEntry& entry) noexcept {
 }
 }
 
-bool read_state_initialize(ReadStateStore* reads, Slice<ReadStateEntry> pending) noexcept {
-    reset_value(reads); reads->pending = pending; reads->backed_count = pending.count; return true;
-}
-bool read_state_set_reserve(ReadStateStore* reads, ReadStateReserve reserve,
-    void* context) noexcept {
-    if (!reads->pending.data || reads->count || reads->preparing_ready) return false;
-    reads->reserve = reserve; reads->reserve_context = context;
-    reads->backed_count = reserve ? 0 : reads->pending.count;
+bool read_state_initialize(ReadStateStore* reads, Slice<ReadStateEntry> pending, StableStorage* bank) noexcept {
+    reset_value(reads); reads->pending = pending; reads->bank = bank; reads->backed_count = bank ? 0 : pending.count;
     return true;
 }
 bool read_state_bind(ChatStateStore* state, ReadStateStore* reads) noexcept {
@@ -64,8 +59,7 @@ bool read_state_bind(ChatStateStore* state, ReadStateStore* reads) noexcept {
 bool read_state_reserve_pending(ReadStateStore* reads, u32 required_count) noexcept {
     if (!reads || !reads->pending.data) return false;
     if (required_count > reads->pending.count ||
-        (required_count > reads->backed_count && (!reads->reserve ||
-            !reads->reserve(reads->reserve_context, required_count)))) {
+        (required_count > reads->backed_count && (!reads->bank || !stable_storage_reserve(reads->bank, required_count)))) {
         reads->incomplete = true; return false;
     }
     reads->backed_count = maximum(reads->backed_count, required_count);

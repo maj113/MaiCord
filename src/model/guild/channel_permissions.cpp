@@ -1,5 +1,6 @@
 #include "maicord/model/chat/chat_state.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/model/chat/sorted_search.hpp"
 #include "maicord/model/chat/read_state.hpp"
 #include "maicord/model/guild/permission_compute.hpp"
@@ -138,23 +139,23 @@ void recount_guild_activity(ChatStateStore* store, GuildRecord* guild) noexcept 
 } // namespace
 
 // The one caller (account_permission_storage_initialize) binds a fresh store once, to its two reserved banks of
-// 65,535 rows each with its reserve callback.
+// 65,535 rows each.
 void chat_state_store_bind_permissions_reserved(ChatStateStore* store, Slice<RoleRecord> roles,
-                                                Slice<PermissionOverwriteRecord> overwrites,
-                                                PermissionReserve reserve, void* context) noexcept {
+                                                Slice<PermissionOverwriteRecord> overwrites, StableStorage* role_bank,
+                                                StableStorage* overwrite_bank) noexcept {
     store->roles = roles.data;
     store->overwrites = overwrites.data;
     store->role_capacity = roles.count;
     store->overwrite_capacity = overwrites.count;
-    store->permission_reserve = reserve;
-    store->permission_reserve_context = context;
+    store->role_bank = role_bank;
+    store->overwrite_bank = overwrite_bank;
 }
 
 bool chat_state_store_prepare_permissions(ChatStateStore* store, u32 required_roles,
                                              u32 required_overwrites) noexcept {
     // Without installed permission backing, only an empty store is valid.
     if (!store->roles && !store->overwrites)
-        return !store->permission_reserve && !store->permission_reserve_context && !store->role_count &&
+        return !store->role_bank && !store->overwrite_bank && !store->role_count &&
                !store->overwrite_count && !store->role_backed_count && !store->overwrite_backed_count;
     if (!store->roles || !store->overwrites || !permission_prefix_valid(*store))
         return false;
@@ -164,8 +165,8 @@ bool chat_state_store_prepare_permissions(ChatStateStore* store, u32 required_ro
         return false;
     if (required_roles <= store->role_backed_count && required_overwrites <= store->overwrite_backed_count)
         return true;
-    if (!store->permission_reserve ||
-        !store->permission_reserve(store->permission_reserve_context, required_roles, required_overwrites))
+    if (!store->role_bank || (required_roles && !stable_storage_reserve(store->role_bank, required_roles)) ||
+        (required_overwrites && !stable_storage_reserve(store->overwrite_bank, required_overwrites)))
         return false;
     store->role_backed_count = maximum(store->role_backed_count, required_roles);
     store->overwrite_backed_count = maximum(store->overwrite_backed_count, required_overwrites);

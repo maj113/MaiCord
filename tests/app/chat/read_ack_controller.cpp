@@ -1,16 +1,12 @@
 #include "maicord/app/chat/read_ack_controller.hpp"
 #include "maicord/app/chat/read_ack_visibility.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 
 namespace maicord {
+extern u32 g_stable_storage_reserve_limit; // tests/support/stable_storage_reserve_fake.cpp
 namespace read_ack_probe {
 ReadAckIntent all_intents[kReadAckMaximumIntents];
-struct ReserveProbe { u32 calls, required, fail_above; };
-bool reserve(void* context, u32 required) noexcept {
-    auto& probe = *static_cast<ReserveProbe*>(context);
-    ++probe.calls; probe.required = required;
-    return !probe.fail_above || required <= probe.fail_above;
-}
 ReadAckIntent desired(u64 channel, u64 message, u32 viewed = 1, u32 flags = 1) noexcept {
     return {channel, message, viewed, flags, 0};
 }
@@ -176,28 +172,27 @@ void test_read_ack_controller(void (*check)(bool, const char*) noexcept) noexcep
         read_ack_controller_next_due(controller, &due) && due == cancelled_retry,
         "late 429 with no pending target still gates future immediate work by authoritative deadline");
 
-    ReadAckIntent reserved_slots[2]{};
-    ReadAckController lazy{}; ReserveProbe probe{0, 0, 1}; u32 local_mutations = 0;
-    check(read_ack_controller_initialize(&lazy, {reserved_slots, 2}) &&
-        read_ack_controller_set_reserve(&lazy, reserve, &probe) && !lazy.backed_count &&
-        queue_and_mutate(&lazy, desired(2, 20), &local_mutations) &&
-        lazy.count == 1 && lazy.backed_count == 1 && probe.calls == 1 && local_mutations == 1,
+    StableStorage bank{}; ReadAckController lazy{}; u32 local_mutations = 0;
+    g_stable_storage_reserve_limit = 1;
+    check(stable_storage_initialize(&bank, 2, 0, sizeof(ReadAckIntent), alignof(ReadAckIntent)) &&
+        read_ack_controller_initialize(&lazy, {stable_storage_data<ReadAckIntent>(bank), 2}, &bank) &&
+        !lazy.backed_count && queue_and_mutate(&lazy, desired(2, 20), &local_mutations) &&
+        lazy.count == 1 && lazy.backed_count == 1 && bank.capacity == 1 && local_mutations == 1,
         "lazy backing commits only the required stable prefix before optimistic local mutation");
     const auto before_failed_reserve = lazy;
     check(!queue_and_mutate(&lazy, desired(1, 10), &local_mutations) && local_mutations == 1 &&
-        bytes_equal(&lazy, &before_failed_reserve, sizeof(lazy)) && probe.calls == 2 && probe.required == 2 &&
-        reserved_slots[0].channel_id == 2 && reserved_slots[0].message_id == 20,
+        bytes_equal(&lazy, &before_failed_reserve, sizeof(lazy)) && bank.capacity == 1 &&
+        lazy.pending[0].channel_id == 2 && lazy.pending[0].message_id == 20,
         "reserve failure preserves queue and blocks the caller local-mutation hook");
-    probe.fail_above = 0;
+    g_stable_storage_reserve_limit = ~0u;
     check(queue_and_mutate(&lazy, desired(1, 10), &local_mutations) && lazy.count == 2 && lazy.backed_count == 2 &&
-        reserved_slots[0].channel_id == 1 && reserved_slots[1].channel_id == 2 &&
-        !queue_and_mutate(&lazy, desired(3, 30), &local_mutations) && local_mutations == 2 && lazy.count == 2 &&
-        !read_ack_controller_set_reserve(&lazy, reserve, &probe),
+        lazy.pending[0].channel_id == 1 && lazy.pending[1].channel_id == 2 &&
+        !queue_and_mutate(&lazy, desired(3, 30), &local_mutations) && local_mutations == 2 && lazy.count == 2,
         "successful growth keeps sorted IDs while fixed capacity fails before mutation");
-    const u32 reserve_calls = probe.calls;
     read_ack_controller_reset(&lazy);
-    check(queue_and_mutate(&lazy, desired(1, 10), &local_mutations) && probe.calls == reserve_calls && lazy.backed_count == 2,
+    check(queue_and_mutate(&lazy, desired(1, 10), &local_mutations) && bank.capacity == 2 && lazy.backed_count == 2,
         "reset reuses committed caller backing without another allocation or reserve call");
+    stable_storage_release(&bank);
     ReadAckController maximum_queue{};
     check(read_ack_controller_initialize(&maximum_queue, {all_intents, kReadAckMaximumIntents}),
         "maximum queue needs one caller-owned intent bank");

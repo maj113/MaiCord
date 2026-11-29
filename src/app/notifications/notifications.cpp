@@ -109,7 +109,7 @@ NotificationIdentityResult enroll(Identity& i) noexcept {
 struct ApplicationNotifications {
     MessageNotificationStore settings;
     MessageNotificationGlobal global;
-    StableStorage guilds, overrides, threads, staging, guild_scopes, channel_scopes;
+    StableStorage banks[3], staging, guild_scopes, channel_scopes; // banks: the settings' guilds, overrides, threads
     DesktopNotifications native;
     NotificationAudio audio;
     NotificationSoundAssetBank sound_assets;
@@ -233,32 +233,26 @@ void post_continuation(Application& a,ApplicationNotifications& n) noexcept {
     if(a.window) window_post(wake_target(a),0,0);
 }
 void release_storage(ApplicationNotifications& n) noexcept {
-    stable_storage_release(&n.guilds); stable_storage_release(&n.overrides);
-    stable_storage_release(&n.threads); stable_storage_release(&n.staging);
+    for(auto& bank:n.banks) stable_storage_release(&bank);
+    stable_storage_release(&n.staging);
     stable_storage_release(&n.guild_scopes); stable_storage_release(&n.channel_scopes);
 }
 ApplicationNotifications* ensure(Application* a) noexcept {
     if(a->notifications) return a->notifications;
     auto* n = commit_pages<ApplicationNotifications>();
     if(!n) return nullptr;
-    if(!stable_storage_initialize(&n->guilds,guild_capacity,0,sizeof(MessageNotificationGuildSetting),alignof(MessageNotificationGuildSetting)) ||
-       !stable_storage_initialize(&n->overrides,channel_capacity,0,sizeof(MessageNotificationOverride),alignof(MessageNotificationOverride)) ||
-       !stable_storage_initialize(&n->threads,channel_capacity,0,sizeof(MessageNotificationThreadSetting),alignof(MessageNotificationThreadSetting)) ||
+    if(!stable_storage_initialize(&n->banks[0],guild_capacity,0,sizeof(MessageNotificationGuildSetting),alignof(MessageNotificationGuildSetting)) ||
+       !stable_storage_initialize(&n->banks[1],channel_capacity,0,sizeof(MessageNotificationOverride),alignof(MessageNotificationOverride)) ||
+       !stable_storage_initialize(&n->banks[2],channel_capacity,0,sizeof(MessageNotificationThreadSetting),alignof(MessageNotificationThreadSetting)) ||
        !stable_storage_initialize(&n->staging,channel_capacity,0,sizeof(MessageNotificationOverride),alignof(MessageNotificationOverride)) ||
        !stable_storage_initialize(&n->guild_scopes,guild_capacity,0,sizeof(Scope),alignof(Scope)) ||
        !stable_storage_initialize(&n->channel_scopes,channel_capacity,0,sizeof(Scope),alignof(Scope))) {
         release_storage(*n); pages_release(n); return nullptr;
     }
     message_notifications_initialize(&n->settings,
-        {stable_storage_data<MessageNotificationGuildSetting>(n->guilds),guild_capacity},
-        {stable_storage_data<MessageNotificationOverride>(n->overrides),channel_capacity},
-        {stable_storage_data<MessageNotificationThreadSetting>(n->threads),channel_capacity},
-        [](void* context,u32 g,u32 o,u32 t) noexcept {
-            auto& owner=*static_cast<ApplicationNotifications*>(context);
-            return (!g || stable_storage_reserve(&owner.guilds,g)) &&
-                (!o || stable_storage_reserve(&owner.overrides,o)) &&
-                (!t || stable_storage_reserve(&owner.threads,t));
-        },n);
+        {stable_storage_data<MessageNotificationGuildSetting>(n->banks[0]),guild_capacity},
+        {stable_storage_data<MessageNotificationOverride>(n->banks[1]),channel_capacity},
+        {stable_storage_data<MessageNotificationThreadSetting>(n->banks[2]),channel_capacity},n->banks);
     n->audio_epoch=1; n->audio_preference=a->preferences.message_sounds_enabled;
     n->sound_assets.module=module_image();
     // VirtualAlloc zeroes storage; it does not run default member initializers.

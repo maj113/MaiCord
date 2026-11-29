@@ -1,10 +1,12 @@
 #include "maicord/app/gateway/chat_state_dispatch.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/model/guild/permission_bits.hpp"
 #include "maicord/model/chat/chat_state.hpp"
 
 namespace maicord {
+extern bool (*g_stable_storage_reserve_hook)(StableStorage*, u32) noexcept; // stable_storage_reserve_fake.cpp
 namespace {
 constexpr u32 kRows = 16;
 constexpr u64 kGuild = 77, kSelf = 42, kOwner = 999;
@@ -17,7 +19,8 @@ struct Fixture {
     PermissionOverwriteRecord overwrites[kRows];
     u16 guild_order[2], channel_order[kRows];
     u8 names[4096];
-    u32 reserve_calls;
+    u32 reserve_calls; // role reserves: every admission here needs roles
+    StableStorage banks[2]; // roles, overwrites: never initialized, reserve stands in for their reserve
 };
 struct Packet {
     GatewayClientEvent event;
@@ -27,10 +30,11 @@ struct Packet {
 Fixture actual{}, expected{};
 Packet packet{};
 
-bool reserve(void* opaque, u32 roles, u32 overwrites) noexcept {
-    auto& f = *static_cast<Fixture*>(opaque);
+bool reserve(StableStorage* bank, u32 required) noexcept {
+    auto& f = bank == &actual.banks[0] || bank == &actual.banks[1] ? actual : expected;
+    if (bank != &f.banks[0]) return required <= kRows;
     ++f.reserve_calls;
-    return roles <= 2 && overwrites <= kRows;
+    return required <= 2;
 }
 bool seed(Fixture* fixture, u64 existing_id = 500) noexcept {
     clear_bytes(fixture, sizeof(*fixture));
@@ -38,7 +42,8 @@ bool seed(Fixture* fixture, u64 existing_id = 500) noexcept {
     if (!chat_state_store_initialize(&state, {fixture->guilds, 2}, {fixture->guild_order, 2},
             {fixture->channels, kRows}, {fixture->channel_order, kRows}, {fixture->names, sizeof(fixture->names)}))
         return false;
-    chat_state_store_bind_permissions_reserved(&state, {fixture->roles, 2}, {fixture->overwrites, kRows}, reserve, fixture);
+    chat_state_store_bind_permissions_reserved(&state, {fixture->roles, 2}, {fixture->overwrites, kRows},
+                                               &fixture->banks[0], &fixture->banks[1]);
     state.self_user_id = kSelf;
     if (!chat_state_store_upsert_guild(&state, {9, utf8_literal("Other"), GuildMutationKind::create, kOwner}).ok() ||
         !chat_state_store_upsert_role(&state, {9, 9, kBase, utf8_literal("OtherRole")}) ||
@@ -117,7 +122,8 @@ bool same_expected() noexcept {
     descriptor.guilds = actual.state.guilds; descriptor.channels = actual.state.channels;
     descriptor.roles = actual.state.roles; descriptor.overwrites = actual.state.overwrites;
     descriptor.guild_order = actual.state.guild_order; descriptor.channel_order = actual.state.channel_order;
-    descriptor.names = actual.state.names; descriptor.permission_reserve_context = actual.state.permission_reserve_context;
+    descriptor.names = actual.state.names;
+    descriptor.role_bank = actual.state.role_bank; descriptor.overwrite_bank = actual.state.overwrite_bank;
     return bytes_equal(&actual.state, &descriptor, sizeof(descriptor)) &&
         bytes_equal(actual.guilds, expected.guilds, sizeof(actual.guilds)) &&
         bytes_equal(actual.channels, expected.channels, sizeof(actual.channels)) &&
@@ -129,6 +135,7 @@ bool same_expected() noexcept {
 }
 }
 void test_guild_channel_validation(void (*check)(bool, const char*) noexcept) noexcept {
+    g_stable_storage_reserve_hook = reserve;
     const char* const labels[] = {
         "guild channel validation: ascending rows retain every field, name, count and foreign selection",
         "guild channel validation: decreasing rows retain exact packet-order semantics",
@@ -147,5 +154,6 @@ void test_guild_channel_validation(void (*check)(bool, const char*) noexcept) no
     check(empty.ok() && empty.channels == 0 && !empty.selection_changed && actual.state.selected_channel_id == 500 &&
         actual.state.selected_guild_id == 9 && actual.state.channel_count == 1 && actual.reserve_calls == 1 && same_expected(),
         "guild channel validation: zero-channel create never reads a prior ID and preserves unrelated selected row");
+    g_stable_storage_reserve_hook = nullptr;
 }
 }

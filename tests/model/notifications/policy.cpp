@@ -1,9 +1,10 @@
 #include "../../support/test_output.hpp"
 #include "maicord/model/notifications/message_notifications.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/core/win32_kernel.hpp"
 namespace maicord {
+extern u32 g_stable_storage_reserve_limit; // tests/support/stable_storage_reserve_fake.cpp
 namespace {
-bool reject_reserve(void*,u32,u32,u32) noexcept{return false;}
 MessageNotificationPolicyInput input(const MessageNotificationStore&s) noexcept {
     MessageNotificationPolicyInput i{};i.settings=&s;i.self_id=1;i.author_id=2;i.guild_id=10;i.channel_id=20;
     i.ready=i.live=i.identities_known=i.type_known=i.guild_default_known=true;
@@ -58,7 +59,9 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     check(message_notifications_upsert_thread(&s,thread)==E::none,"all joined threads independent of selected participant cache");
     i.direct_mention=false;i.everyone_mention=true;check(eligible(i),"thread mention predicate ignores guild everyone suppression");
     thread.setting.fields=notification_flags;thread.setting.flags=8;check(message_notifications_upsert_thread(&s,thread)==E::none,"sparse thread update preserves muted field");check(message_notification_admit(i)==R::nothing,"thread explicit NONE");
-    const u32 revision=s.revision;s.reserve=reject_reserve;check(message_notifications_apply_settings(&s,{&guild,1},{},true,10)==E::capacity&&s.revision==revision,"reserve rejection publishes nothing");s.reserve=nullptr;
+    const u32 revision=s.revision;StableStorage refused[3]{};s.banks=refused;g_stable_storage_reserve_limit=0;
+    check(message_notifications_apply_settings(&s,{&guild,1},{},true,10)==E::capacity&&s.revision==revision,"reserve rejection publishes nothing");
+    s.banks=nullptr;g_stable_storage_reserve_limit=~0u;
     MessageNotificationGuildSetting duplicates[2]={guild,guild};check(message_notifications_apply_settings(&s,{duplicates,2},{},true,10)==E::duplicate&&s.revision==revision,"duplicate preflight leaves active projection intact");
     message_notifications_mark_incomplete(&s,10);check(message_notification_admit(i)==R::unknown,"scope incomplete suppression");
     message_notifications_remove_guild(&s,10);check(s.thread_count==0,"guild deletion clears self thread state");

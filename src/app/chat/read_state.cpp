@@ -63,7 +63,7 @@ struct ApplicationReadState {
         echo_count;
     bool token_known;
 };
-static_assert(sizeof(ApplicationReadState) == 712);
+static_assert(sizeof(ApplicationReadState) == 704);
 namespace {
 inline bool forum_form_covers_messages() noexcept {
     return g_app.renderer.forum_form && g_app.renderer.forum_form->scene &&
@@ -272,13 +272,8 @@ ApplicationReadState* ensure_owner() noexcept {
         !stable_storage_initialize(&owner->echoes, kReadAckMaximumIntents, 0, sizeof(ManualReadEcho),
                                    alignof(ManualReadEcho)) ||
         !read_ack_controller_initialize(
-            &owner->queue, {stable_storage_data<ReadAckIntent>(owner->intents), kReadAckMaximumIntents}) ||
-        !read_ack_controller_set_reserve(
-            &owner->queue,
-            [](void* context, u32 count) noexcept {
-                return stable_storage_reserve(&static_cast<ApplicationReadState*>(context)->intents, count);
-            },
-            owner)) {
+            &owner->queue, {stable_storage_data<ReadAckIntent>(owner->intents), kReadAckMaximumIntents},
+            &owner->intents)) {
         stable_storage_release(&owner->intents);
         stable_storage_release(&owner->token);
         stable_storage_release(&owner->actions);

@@ -2,6 +2,7 @@
 #include "maicord/core/slice.hpp"
 
 namespace maicord {
+struct StableStorage;
 enum class MessageNotificationLevel : u8 { all, mentions, none, inherit };
 enum MessageNotificationField : u16 {
     notification_level = 1, notification_muted = 2, notification_mute_end = 4,
@@ -24,13 +25,11 @@ struct MessageNotificationSetting {
 struct MessageNotificationGuildSetting { u64 guild_id; MessageNotificationSetting setting; bool incomplete; };
 struct MessageNotificationOverride { u64 guild_id, channel_id; MessageNotificationSetting setting; };
 struct MessageNotificationThreadSetting { u64 guild_id, thread_id; MessageNotificationSetting setting; };
-using MessageNotificationReserve = bool(*)(void*, u32, u32, u32) noexcept;
 struct MessageNotificationStore {
     Slice<MessageNotificationGuildSetting> guilds;
     Slice<MessageNotificationOverride> overrides;
     Slice<MessageNotificationThreadSetting> threads;
-    MessageNotificationReserve reserve;
-    void* reserve_context;
+    StableStorage* banks; // guilds, overrides, threads: backs the slices on demand; null: fully writable
     u64 version;
     u32 guild_count, override_count, thread_count, revision;
     bool complete;
@@ -38,7 +37,7 @@ struct MessageNotificationStore {
 enum class MessageNotificationApplyError : u8 { none, input, duplicate, capacity, stale };
 void message_notifications_initialize(MessageNotificationStore*,
     Slice<MessageNotificationGuildSetting>, Slice<MessageNotificationOverride>,
-    Slice<MessageNotificationThreadSetting>, MessageNotificationReserve = nullptr, void* = nullptr) noexcept;
+    Slice<MessageNotificationThreadSetting>, StableStorage* banks = nullptr) noexcept;
 // Source slices must be immutable and disjoint from active store memory. All
 // admission/reservation completes before publication. Full entries replace
 // their override set; partial READY preserves entries omitted from the packet.

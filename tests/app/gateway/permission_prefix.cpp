@@ -3,10 +3,12 @@
 #include "maicord/app/gateway/client_dispatch.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "chat_state_record_equal.hpp"
 #include "maicord/model/guild/permission_bits.hpp"
 
 namespace maicord {
+extern bool (*g_stable_storage_reserve_hook)(StableStorage*, u32) noexcept; // stable_storage_reserve_fake.cpp
 namespace {
 constexpr u32 kPrefixRoles = 8, kPrefixOverwrites = 8;
 constexpr u64 kPrefixBase = kPermissionViewChannel | kPermissionReadMessageHistory;
@@ -25,6 +27,7 @@ struct PrefixFixture {
     u16 guild_order[4], channel_order[5];
     u8 names[2048];
     PrefixReserve reserve;
+    StableStorage banks[2]; // roles, overwrites: never initialized, reserve_prefix stands in for their reserve
 };
 PrefixFixture prefix{}, prefix_before{};
 u32 prefix_structurals[1024];
@@ -51,7 +54,7 @@ bool semantic_unchanged(bool entire_banks = false) noexcept {
     SAME(guild_capacity); SAME(channel_capacity); SAME(role_capacity); SAME(overwrite_capacity);
     SAME(emoji_capacity); SAME(emoji_role_capacity); SAME(guild_count); SAME(channel_count);
     SAME(role_count); SAME(overwrite_count); SAME(emoji_count); SAME(emoji_role_count);
-    SAME(permission_reserve); SAME(permission_reserve_context); SAME(role_backed_count); SAME(overwrite_backed_count);
+    SAME(role_bank); SAME(overwrite_bank); SAME(role_backed_count); SAME(overwrite_backed_count);
     SAME(name_bank_bytes); SAME(name_used); SAME(name_wasted); SAME(guild_mutations); SAME(channel_mutations);
     SAME(permission_mutations); SAME(activity_mutations); SAME(emoji_mutations); SAME(compactions);
     SAME(selected_guild_id); SAME(selected_channel_id); SAME(self_user_id); SAME(self_premium_type);
@@ -79,20 +82,26 @@ bool suffix_untouched() noexcept {
         if (!overwrite_equal(prefix.overwrites[i], overwrite_sentinel(i))) return false;
     return true;
 }
-bool reserve_prefix(void* context, u32 roles, u32 overwrites) noexcept {
-    if (context != &prefix.reserve || roles > kPrefixRoles || overwrites > kPrefixOverwrites) return false;
-    auto& reservation = *static_cast<PrefixReserve*>(context);
-    ++reservation.calls; reservation.requested_roles = roles; reservation.requested_overwrites = overwrites;
-    if (reservation.watch) reservation.observed_before_mutation = semantic_unchanged();
-    if (reservation.fail_stage == 1) return false;
-    if (roles > reservation.physical_roles) {
-        for (u32 i = reservation.physical_roles; i < roles; ++i) prefix.roles[i] = {};
-        reservation.physical_roles = roles; ++reservation.role_growths;
+// The store reserves roles, then overwrites. Every admission here needs roles, so one role call is one admission.
+bool reserve_prefix(StableStorage* bank, u32 required) noexcept {
+    auto& reservation = prefix.reserve;
+    if (bank == &prefix.banks[0]) {
+        if (required > kPrefixRoles) return false;
+        ++reservation.calls; reservation.requested_roles = required;
+        if (reservation.watch) reservation.observed_before_mutation = semantic_unchanged();
+        if (reservation.fail_stage == 1) return false;
+        if (required > reservation.physical_roles) {
+            for (u32 i = reservation.physical_roles; i < required; ++i) prefix.roles[i] = {};
+            reservation.physical_roles = required; ++reservation.role_growths;
+        }
+        return true;
     }
+    if (bank != &prefix.banks[1] || required > kPrefixOverwrites) return false;
+    reservation.requested_overwrites = required;
     if (reservation.fail_stage == 2) return false;
-    if (overwrites > reservation.physical_overwrites) {
-        for (u32 i = reservation.physical_overwrites; i < overwrites; ++i) prefix.overwrites[i] = {};
-        reservation.physical_overwrites = overwrites; ++reservation.overwrite_growths;
+    if (required > reservation.physical_overwrites) {
+        for (u32 i = reservation.physical_overwrites; i < required; ++i) prefix.overwrites[i] = {};
+        reservation.physical_overwrites = required; ++reservation.overwrite_growths;
     }
     return true;
 }
@@ -104,7 +113,7 @@ bool initialize(bool bind = true) noexcept {
         {prefix.channels, 5}, {prefix.channel_order, 5}, {prefix.names, sizeof(prefix.names)})) return false;
     if (bind)
         chat_state_store_bind_permissions_reserved(&prefix.state, {prefix.roles, kPrefixRoles},
-                                                   {prefix.overwrites, kPrefixOverwrites}, reserve_prefix, &prefix.reserve);
+                                                   {prefix.overwrites, kPrefixOverwrites}, &prefix.banks[0], &prefix.banks[1]);
     return true;
 }
 bool seed() noexcept {
@@ -163,9 +172,11 @@ const Utf8View kChannelUpdate = utf8_literal(R"({"op":0,"t":"CHANNEL_UPDATE","d"
 } // namespace
 
 void test_permission_prefix(void (*check)(bool, const char*) noexcept) noexcept {
+    const struct Hook { Hook() noexcept { g_stable_storage_reserve_hook = reserve_prefix; }
+        ~Hook() noexcept { g_stable_storage_reserve_hook = nullptr; } } hook;
     auto& state = prefix.state;
     check(initialize(false), "permission prefix: unbound fixture initializes with suffix sentinels");
-    chat_state_store_bind_permissions_reserved(&state, {prefix.roles, 8}, {prefix.overwrites, 8}, reserve_prefix, &prefix.reserve);
+    chat_state_store_bind_permissions_reserved(&state, {prefix.roles, 8}, {prefix.overwrites, 8}, &prefix.banks[0], &prefix.banks[1]);
     check(state.role_backed_count == 0 && state.overwrite_backed_count == 0 && suffix_untouched(),
         "permission prefix: nonnull zero-backed banks bind without touching any reserved slot");
     prefix_before = prefix;

@@ -505,6 +505,7 @@ maicord_test(MaiCordNativeExtensionTests ONLY WINDOWS ENTRY maicord_native_exten
         tests/model/chat/channel_name_preflight.cpp tests/model/chat/chat_state_backing.cpp tests/model/chat/read_state_model.cpp
         tests/model/chat/read_state_wire.cpp tests/protocol/messages/ack.cpp tests/app/chat/read_ack_controller.cpp tests/protocol/messages/bulk_message_ack.cpp
         tests/app/chat/read_scope.cpp tests/app/chat/bulk_read_ack_controller.cpp tests/model/chat/read_state_pump.cpp
+        tests/support/stable_storage_reserve_fake.cpp
         tests/ui/guild/channel_context_policy.cpp tests/ui/guild/context_policy.cpp tests/ui/guild/folder_open.cpp tests/ui/guild/hidden_channel_menu.cpp tests/protocol/user/social_menus.cpp
         tests/ui/chat/unread_context.cpp tests/ui/chat/messages/mention_badge_text.cpp tests/app/gateway/ready_projection.cpp tests/ui/text/emitter.cpp
         src/render/text/edit_layout.cpp tests/ui/chat/messages/context_controller.cpp
@@ -1725,7 +1726,7 @@ maicord_test(MaiCordLoginCancelRuntimeTests ONLY WINDOWS ENTRY maicord_login_can
 maicord_test(MaiCordNotificationTests ONLY WINDOWS ENTRY maicord_notifications_tests_entry
     SOURCES tests/model/notifications/policy.cpp tests/protocol/user/notification_settings_wire.cpp tests/model/notifications/desktop_notification_queue.cpp
         tests/model/notifications/sound_policy.cpp tests/model/notifications/sound_admission.cpp tests/protocol/user/notification_controls.cpp
-        tests/model/notifications/rules.cpp
+        tests/model/notifications/rules.cpp tests/support/stable_storage_reserve_fake.cpp
     BUNDLE MaiCordAppUnitTests
     TEST maicord_notifications)
 # tests/platform/desktop/toast_abi.cpp checks the client's WinRT toast ABI against the SDK's

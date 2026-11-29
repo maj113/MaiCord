@@ -1,18 +1,10 @@
 #include "maicord/app/chat/bulk_read_ack_controller.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 namespace maicord {
+extern u32 g_stable_storage_reserve_limit; // tests/support/stable_storage_reserve_fake.cpp
 namespace {
 BulkReadAckIntent bulk_slots[4096], bulk_flight[100], bulk_batch[100], bulk_entries[201];
-struct BulkReserveProbe {
-    u32 fail_above;
-};
-bool bulk_pending_reserve(void* opaque, u32 count) noexcept {
-    const auto& p = *static_cast<BulkReserveProbe*>(opaque);
-    return !p.fail_above || count <= p.fail_above;
-}
-bool bulk_flight_reserve(void*, u32) noexcept {
-    return true;
-}
 BulkReadAckIntent bulk_entry(u64 id, u64 serial = 1, u64 cursor = 100) noexcept {
     return {id, cursor, serial, 7, 0, 0, false};
 }
@@ -21,7 +13,7 @@ void test_bulk_read_ack_controller(void (*check)(bool, const char*) noexcept) no
     BulkReadAckController c{};
     BulkReadAckTicket ticket{};
     u32 count{};
-    bulk_read_ack_initialize(&c, {bulk_slots, 4096}, {bulk_flight, 100}, nullptr, nullptr, nullptr);
+    bulk_read_ack_initialize(&c, {bulk_slots, 4096}, {bulk_flight, 100});
     check(!bulk_read_ack_next_wake(c), "bulk read: caller-owned empty controller has no wake");
     for (u32 i = 0; i < 201; ++i)
         bulk_entries[i] = bulk_entry(1000 + i);
@@ -60,20 +52,24 @@ void test_bulk_read_ack_controller(void (*check)(bool, const char*) noexcept) no
     check(failed == 100 && c.count == 102,
           "bulk read: third failure keeps only current failed targets for explicit retry");
     bulk_read_ack_reset(&c);
-    BulkReserveProbe reserve{100};
-    bulk_read_ack_initialize(&c, {bulk_slots, 4096}, {bulk_flight, 100}, bulk_pending_reserve,
-                             bulk_flight_reserve, &reserve);
+    StableStorage banks[2]{};
+    check(stable_storage_initialize(&banks[0], 4096, 0, sizeof(BulkReadAckIntent), alignof(BulkReadAckIntent)) &&
+              stable_storage_initialize(&banks[1], 100, 0, sizeof(BulkReadAckIntent), alignof(BulkReadAckIntent)),
+          "bulk read: reserved banks initialize");
+    bulk_read_ack_initialize(&c, {stable_storage_data<BulkReadAckIntent>(banks[0]), 4096},
+                             {stable_storage_data<BulkReadAckIntent>(banks[1]), 100}, &banks[0], &banks[1]);
+    g_stable_storage_reserve_limit = 100;
     const u32 old_revision = c.revision;
     check(!bulk_read_ack_queue(&c, {bulk_entries, 101}) && c.count == 0 && c.revision == old_revision &&
               !c.inflight && !bulk_read_ack_next_wake(c),
           "bulk read: failed 101-prefix reserve has no logical partial plan");
-    reserve.fail_above = 0;
+    g_stable_storage_reserve_limit = ~0u;
     check(bulk_read_ack_queue(&c, {bulk_entries, 101}) && c.count == 101 &&
               bulk_read_ack_peek(&c, 1, {bulk_batch, 100}, &count) &&
               bulk_read_ack_admit(&c, {bulk_batch, count}, 70, &ticket),
           "bulk read: 101 reserves whole queue and immutable 100 prefix before admission");
-    const auto saved = bulk_flight[0];
-    check(bulk_read_ack_cancel(&c, 1000, 1) && bytes_equal(&saved, &bulk_flight[0], sizeof(saved)) &&
+    const auto saved = c.flight[0];
+    check(bulk_read_ack_cancel(&c, 1000, 1) && bytes_equal(&saved, &c.flight[0], sizeof(saved)) &&
               c.count == 100 && bulk_read_ack_complete(&c, ticket, true, false, 1, 0) && c.count == 1 &&
               c.pending[0].channel_id == 1100,
           "bulk read: newer unread cancellation preserves admitted evidence and the final one target");
@@ -87,5 +83,6 @@ void test_bulk_read_ack_controller(void (*check)(bool, const char*) noexcept) no
     bulk_read_ack_reset(&c, true);
     check(!c.count && !c.inflight && !bulk_read_ack_next_wake(c) && c.not_before_ms == 1001,
           "bulk read: READY reset retires logical work while optionally retaining actor cooldown");
+    for (auto& bank : banks) stable_storage_release(&bank);
 }
 } // namespace maicord

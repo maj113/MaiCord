@@ -3,26 +3,23 @@
 
 namespace maicord {
 inline constexpr u32 kThreadMemberMaximumIds = 2048;
-using ThreadMemberReserve = bool(*)(void* context, u32 required_count) noexcept;
+struct StableStorage;
 // Identity retention is independent of the bounded guild profile cache. The
 // inactive bank stages a replacement so an interrupted snapshot stays invisible.
 struct ThreadMemberStore {
     Slice<u64> banks[2];
     u64 guild_id, thread_id;
     u32 count, revision, generation, staging_count;
-    ThreadMemberReserve reserve;
-    void* reserve_context;
+    StableStorage* backing; // two banks, or null
     u32 backed_count;
     u8 active_bank;
     bool known, incomplete, staging, staging_incomplete, staging_sorted;
 };
-bool thread_member_store_initialize(ThreadMemberStore* store,
-    Slice<u64> first, Slice<u64> second) noexcept;
-// Both Slice counts describe reserved capacity. A callback must back BOTH banks
-// before returning true; initialize and selection never touch their contents.
-// Null callback retains the fixed, fully writable caller-bank contract.
-bool thread_member_store_set_reserve(ThreadMemberStore* store,
-    ThreadMemberReserve callback, void* context) noexcept;
+// Both Slice counts describe reserved capacity; initialize and selection never touch their contents. With backing
+// (the two StableStorage banks whose data the slices are), stable_storage_reserve backs both before an ID is written;
+// without it, the caller banks are fixed and fully writable.
+bool thread_member_store_initialize(ThreadMemberStore* store, Slice<u64> first, Slice<u64> second,
+                                    StableStorage* backing = nullptr) noexcept;
 bool thread_member_store_select(ThreadMemberStore* store,
     u64 guild_id, u64 thread_id) noexcept;
 void thread_member_store_reset_snapshot(ThreadMemberStore* store) noexcept;

@@ -389,16 +389,9 @@ bool application_initialize_account_ui(Application& application) noexcept {
         !chat_state_store_bind_backing(&runtime->chat_state, commit_chat_state_backing, runtime) ||
         !stable_storage_initialize(&runtime->read_state_bank, kChatStateChannelCapacity, 0,
                                    sizeof(ReadStateEntry), alignof(ReadStateEntry)) ||
-        !read_state_initialize(
-            &runtime->read_state_store,
-            {stable_storage_data<ReadStateEntry>(runtime->read_state_bank),
-             kChatStateChannelCapacity}) ||
-        !read_state_set_reserve(
-            &runtime->read_state_store,
-            +[](void* context, u32 count) noexcept {
-                return stable_storage_reserve(static_cast<StableStorage*>(context), count);
-            },
-            &runtime->read_state_bank) ||
+        !read_state_initialize(&runtime->read_state_store,
+                               {stable_storage_data<ReadStateEntry>(runtime->read_state_bank), kChatStateChannelCapacity},
+                               &runtime->read_state_bank) ||
         !read_state_bind(&runtime->chat_state, &runtime->read_state_store) ||
         !account_permission_storage_initialize(*runtime) ||
         !chat_state_store_bind_emojis_sparse(
@@ -420,15 +413,8 @@ bool application_initialize_account_ui(Application& application) noexcept {
         !thread_member_store_initialize(
             &runtime->thread_member_store,
             {stable_storage_data<u64>(runtime->thread_member_banks[0]), kThreadMemberMaximumIds},
-            {stable_storage_data<u64>(runtime->thread_member_banks[1]), kThreadMemberMaximumIds}) ||
-        !thread_member_store_set_reserve(
-            &runtime->thread_member_store,
-            +[](void* context, u32 count) noexcept {
-                auto* ui = static_cast<AccountUiRuntime*>(context);
-                return stable_storage_reserve(&ui->thread_member_banks[0], count) &&
-                       stable_storage_reserve(&ui->thread_member_banks[1], count);
-            },
-            runtime) ||
+            {stable_storage_data<u64>(runtime->thread_member_banks[1]), kThreadMemberMaximumIds},
+            runtime->thread_member_banks) ||
         !typing_store_initialize(
             &runtime->typing_store,
             Slice<TypingRecord>{runtime->typing_record_storage, kTypingRecordCapacity}) ||

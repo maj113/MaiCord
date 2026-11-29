@@ -1,5 +1,6 @@
 #include "maicord/model/guild/thread_member_store.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/core/base.hpp"
 #include "maicord/core/heap_sort.hpp"
 #include "maicord/model/chat/sorted_search.hpp"
@@ -9,10 +10,14 @@ namespace {
 u32 lower_bound(Slice<u64> ids, u32 count, u64 id) noexcept {
     return sorted_lower_bound(count, [&](u32 at) noexcept { return ids[at] < id; });
 }
-bool reserve(ThreadMemberStore* store, u32 count) noexcept {
-    if (!store->reserve || count <= store->backed_count) return true;
-    if (!store->reserve(store->reserve_context, count)) return false;
+bool grow(ThreadMemberStore* store, u32 count) noexcept {
+    if (!stable_storage_reserve(&store->backing[0], count) || !stable_storage_reserve(&store->backing[1], count))
+        return false;
     store->backed_count = count; return true;
+}
+// Every appended ID passes here: the backed check stays inline, growth is the call.
+__forceinline bool reserve(ThreadMemberStore* store, u32 count) noexcept {
+    return !store->backing || count <= store->backed_count || grow(store, count);
 }
 void compact_stage(ThreadMemberStore* store) noexcept {
     if (store->staging_sorted) return;
@@ -25,14 +30,9 @@ void compact_stage(ThreadMemberStore* store) noexcept {
 }
 }
 // The one release caller gives two disjoint banks of kThreadMemberMaximumIds.
-bool thread_member_store_initialize(ThreadMemberStore* store, Slice<u64> first, Slice<u64> second) noexcept {
-    reset_value(store); store->banks[0] = first; store->banks[1] = second; return true;
-}
-bool thread_member_store_set_reserve(ThreadMemberStore* store,
-    ThreadMemberReserve callback, void* context) noexcept {
-    if (store->staging) return false;
-    store->reserve = callback; store->reserve_context = context; store->backed_count = 0;
-    return true;
+bool thread_member_store_initialize(ThreadMemberStore* store, Slice<u64> first, Slice<u64> second,
+                                    StableStorage* backing) noexcept {
+    reset_value(store); store->banks[0] = first; store->banks[1] = second; store->backing = backing; return true;
 }
 bool thread_member_store_select(ThreadMemberStore* store, u64 guild_id, u64 thread_id) noexcept {
     if (!guild_id != !thread_id) return false;

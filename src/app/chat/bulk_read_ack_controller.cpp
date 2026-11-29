@@ -1,5 +1,6 @@
 #include "maicord/app/chat/bulk_read_ack_controller.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/core/deadline.hpp"
 
 namespace maicord {
@@ -40,16 +41,15 @@ void erase(BulkReadAckController& c, u32 at) noexcept {
 }
 } // namespace
 void bulk_read_ack_initialize(BulkReadAckController* c, Slice<BulkReadAckIntent> pending,
-                              Slice<BulkReadAckIntent> flight, BulkReadAckReserve pending_reserve,
-                              BulkReadAckReserve flight_reserve, void* context) noexcept {
+                              Slice<BulkReadAckIntent> flight, StableStorage* pending_bank,
+                              StableStorage* flight_bank) noexcept {
     reset_value(c);
     c->pending = pending;
     c->flight = flight;
-    c->reserve_pending = pending_reserve;
-    c->reserve_flight = flight_reserve;
-    c->context = context;
-    c->pending_backed_count = pending_reserve ? 0 : pending.count;
-    c->flight_backed_count = flight_reserve ? 0 : kBulkReadAckMaximumBatch;
+    c->pending_bank = pending_bank;
+    c->flight_bank = flight_bank;
+    c->pending_backed_count = pending_bank ? 0 : pending.count;
+    c->flight_backed_count = flight_bank ? 0 : kBulkReadAckMaximumBatch;
     c->generation = 1;
 }
 bool bulk_read_ack_prepare(BulkReadAckController* c, ConstSlice<BulkReadAckIntent> entries) noexcept {
@@ -69,9 +69,9 @@ bool bulk_read_ack_prepare(BulkReadAckController* c, ConstSlice<BulkReadAckInten
     const u32 required_flight = minimum(required, kBulkReadAckMaximumBatch);
     if (required > c->pending.count ||
         (required > c->pending_backed_count &&
-         (!c->reserve_pending || !c->reserve_pending(c->context, required))) ||
+         (!c->pending_bank || !stable_storage_reserve(c->pending_bank, required))) ||
         (required_flight > c->flight_backed_count &&
-         (!c->reserve_flight || !c->reserve_flight(c->context, required_flight))))
+         (!c->flight_bank || !stable_storage_reserve(c->flight_bank, required_flight))))
         return false;
     c->pending_backed_count = maximum(c->pending_backed_count, required);
     c->flight_backed_count = maximum(c->flight_backed_count, required_flight);

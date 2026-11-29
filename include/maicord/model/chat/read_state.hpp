@@ -4,6 +4,7 @@
 namespace maicord {
 struct ChatStateStore;
 struct ChannelRecord;
+struct StableStorage;
 enum ReadStateField : u8 {
     read_state_cursor = 1u << 0,
     read_state_mentions = 1u << 1,
@@ -24,11 +25,9 @@ struct ReadStateEntry {
     u8 reserved[3];
 };
 static_assert(sizeof(ReadStateEntry) == 32);
-using ReadStateReserve = bool (*)(void* context, u32 required_count) noexcept;
 struct ReadStateStore {
     Slice<ReadStateEntry> pending;
-    ReadStateReserve reserve;
-    void* reserve_context;
+    StableStorage* bank;
     u64 version;
     u32 count;
     u32 backed_count;
@@ -38,12 +37,9 @@ struct ReadStateStore {
     bool preparing_ready;
     bool retaining_ready;
 };
-bool read_state_initialize(ReadStateStore* reads,
-    Slice<ReadStateEntry> pending) noexcept;
-// Slice count is reserved capacity. A callback must back the requested prefix
-// before returning true. Without one, callers provide fully writable storage.
-bool read_state_set_reserve(ReadStateStore* reads,
-    ReadStateReserve reserve, void* context) noexcept;
+// Slice count is reserved capacity. With a bank (whose data the slice is), stable_storage_reserve backs the requested
+// prefix on demand; without one, callers provide fully writable storage.
+bool read_state_initialize(ReadStateStore* reads, Slice<ReadStateEntry> pending, StableStorage* bank = nullptr) noexcept;
 bool read_state_bind(ChatStateStore* state, ReadStateStore* reads) noexcept;
 bool read_state_reserve_pending(ReadStateStore* reads, u32 required_count) noexcept;
 // Call after whole-packet validation and before READY clears channels. Partial

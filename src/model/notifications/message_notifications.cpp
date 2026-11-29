@@ -2,6 +2,7 @@
 #include "maicord/core/deadline.hpp"
 #include "maicord/core/heap_sort.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/model/chat/sorted_search.hpp"
 namespace maicord {
 namespace {
@@ -38,10 +39,16 @@ bool private_type(u8 type) noexcept {return type==1||type==3;}
 bool override_before(const MessageNotificationOverride& o,u64 guild,u64 channel) noexcept {
     return o.guild_id!=guild?o.guild_id<guild:o.channel_id<channel;
 }
+// The banks back the first g, o and t rows; a zero count asks for nothing.
+bool reserve(MessageNotificationStore* s,u32 g,u32 o,u32 t) noexcept {
+    const u32 counts[]{g,o,t};
+    for(u32 i=0;i<3&&s->banks;++i)if(counts[i]&&!stable_storage_reserve(&s->banks[i],counts[i]))return false;
+    return true;
+}
 }
 void message_notifications_initialize(MessageNotificationStore* s,Slice<MessageNotificationGuildSetting>g,
-    Slice<MessageNotificationOverride>o,Slice<MessageNotificationThreadSetting>t,MessageNotificationReserve r,void*c) noexcept {
-    reset_value(s);s->guilds=g;s->overrides=o;s->threads=t;s->reserve=r;s->reserve_context=c;
+    Slice<MessageNotificationOverride>o,Slice<MessageNotificationThreadSetting>t,StableStorage* banks) noexcept {
+    reset_value(s);s->guilds=g;s->overrides=o;s->threads=t;s->banks=banks;
 }
 const MessageNotificationGuildSetting* message_notifications_guild(const MessageNotificationStore&s,u64 id) noexcept {
     const u32 at=sorted_lower_bound(s.guild_count,[&](u32 i) noexcept {return s.guilds[i].guild_id<id;});
@@ -66,7 +73,7 @@ MessageNotificationApplyError message_notifications_apply_settings(MessageNotifi
     if(partial){for(u32 i=0;i<s->guild_count;++i)if(!has_guild(g,s->guilds[i].guild_id))++ng;
         for(u32 i=0;i<s->override_count;++i)if(!has_guild(g,s->overrides[i].guild_id))++no;}
     if(ng>s->guilds.count||no>s->overrides.count)return E::capacity;
-    if(s->reserve&&!s->reserve(s->reserve_context,ng,no,s->thread_count))return E::capacity;
+    if(!reserve(s,ng,no,s->thread_count))return E::capacity;
     // Guild values must merge before old rows are compacted; every incoming ID
     // appears exactly once and there are no remaining failure paths.
     if(!partial){s->guild_count=0;s->override_count=0;}
@@ -86,7 +93,7 @@ MessageNotificationApplyError message_notifications_upsert_thread(MessageNotific
     using E=MessageNotificationApplyError;if(!t.thread_id||!t.guild_id||!valid(t.setting))return E::input;
     u32 at=0;while(at<s->thread_count&&s->threads[at].thread_id!=t.thread_id)++at;
     if(at==s->thread_count){if(at>=s->threads.count||
-        (s->reserve&&!s->reserve(s->reserve_context,s->guild_count,s->override_count,at+1)))return E::capacity;
+        !reserve(s,s->guild_count,s->override_count,at+1))return E::capacity;
         s->threads[at]={t.guild_id,t.thread_id,{}};++s->thread_count;}
     s->threads[at].guild_id=t.guild_id;s->threads[at].setting=merge(s->threads[at].setting,t.setting);++s->revision;return E::none;
 }

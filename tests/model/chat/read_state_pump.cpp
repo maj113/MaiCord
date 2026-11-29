@@ -4,6 +4,7 @@
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/model/chat/read_state.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/app/chat/read_ack_controller.hpp"
 #include "maicord/model/guild/permission_bits.hpp"
 #include "maicord/model/user/store.hpp"
@@ -11,6 +12,7 @@
 #include "../../support/test_user_bank.hpp"
 
 namespace maicord {
+extern u32 g_stable_storage_reserve_limit; // tests/support/stable_storage_reserve_fake.cpp
 namespace read_pump_probe {
 struct Fixture {
     ChatStateStore state;
@@ -23,11 +25,10 @@ struct Fixture {
     ReadStateStore reads;
     UserStore users;
     TestUserBank<2, 128> user_bank;
-    ReadStateEntry pending[4];
-    u32 reserve_calls, cancel_calls, reset_calls;
+    StableStorage bank;
+    u32 cancel_calls, reset_calls;
     u64 cancelled_channel;
     ReadAckController* cancellation_queue;
-    bool reserve_fail;
     u32 observed_calls;
     u64 observed_channel, observed_cursor;
     bool observed_manual, observed_model_committed;
@@ -45,9 +46,6 @@ struct Fixture {
     u8 payload[96];
 };
 Fixture fixture{};
-bool reserve(void* context, u32) noexcept {
-    auto& f = *static_cast<Fixture*>(context); ++f.reserve_calls; return !f.reserve_fail;
-}
 void cancel(void* context, u64 channel_id) noexcept {
     auto& f = *static_cast<Fixture*>(context); ++f.cancel_calls; f.cancelled_channel = channel_id;
     if (f.cancellation_queue) read_ack_controller_cancel(f.cancellation_queue, channel_id);
@@ -69,7 +67,7 @@ bool channel(u64 id, u64 last) noexcept {
 }
 bool initialize() noexcept {
     auto& f = fixture;
-    f.reserve_calls = f.cancel_calls = f.reset_calls = 0; f.cancelled_channel = 0; f.reserve_fail = false;
+    f.cancel_calls = f.reset_calls = 0; f.cancelled_channel = 0; stable_storage_release(&f.bank);
     f.cancellation_queue = nullptr;
     f.observed_calls = 0; f.observed_channel = f.observed_cursor = 0;
     f.observed_manual = f.observed_model_committed = false;
@@ -77,8 +75,9 @@ bool initialize() noexcept {
     if (!chat_state_store_initialize(&f.state, {&f.guild, 1}, {f.guild_order, 1}, {f.channels, 4},
             {f.channel_order, 4}, {f.names, sizeof(f.names)}) ||
         !chat_state_store_upsert_guild(&f.state, {7, utf8_literal("Guild"), GuildMutationKind::create, 1}).ok() ||
-        !read_state_initialize(&f.reads, {f.pending, 4}) ||
-        !read_state_set_reserve(&f.reads, reserve, &f) || !read_state_bind(&f.state, &f.reads) ||
+        !stable_storage_initialize(&f.bank, 4, 0, sizeof(ReadStateEntry), alignof(ReadStateEntry)) ||
+        !read_state_initialize(&f.reads, {stable_storage_data<ReadStateEntry>(f.bank), 4}, &f.bank) ||
+        !read_state_bind(&f.state, &f.reads) ||
         !message_store_initialize(&f.messages, {f.message_records, 8}, {f.message_order, 8}, {f.text, sizeof(f.text)}) ||
         !ui_variable_list_initialize(&f.list, {f.heights, 8}, {f.fenwick, 8}, 0, 100) ||
         !message_timeline_initialize(&f.timeline, &f.messages, &f.list, 100, 200, true) ||
@@ -176,7 +175,7 @@ void cursor_cases(void (*check)(bool, const char*) noexcept) noexcept {
     check(selected.ok() && selected.repaint && find(80)->last_message_id == 300 &&
         bytes_equal(&selected_before, &selected_after, sizeof(selected_before)) &&
         f.pump.catchup_required && f.timeline.newer_refetch_required && !f.pump.resync_required &&
-        !f.messages.count && !f.cancel_calls && !f.observed_calls && !f.reserve_calls,
+        !f.messages.count && !f.cancel_calls && !f.observed_calls && !f.bank.capacity,
         "channel cursor pump: selected forward cursor requires tail catchup while preserving read, mention and manual metadata");
     f.pump.catchup_required = f.timeline.newer_refetch_required = false;
     const auto unchanged = *find(80);
@@ -220,28 +219,25 @@ void cursor_cases(void (*check)(bool, const char*) noexcept) noexcept {
         !f.timeline.newer_refetch_required && !f.cancel_calls && !f.observed_calls,
         "channel cursor pump: unknown guild and channel create no model, content or read-side work");
 }
-struct ManualBacking { u32 calls; bool fail; };
-bool manual_reserve(void* context, u32) noexcept {
-    auto& probe = *static_cast<ManualBacking*>(context); ++probe.calls; return !probe.fail;
-}
 void manual_controller(void (*check)(bool, const char*) noexcept) noexcept {
-    ReadAckIntent slots[2]{}; ReadAckController controller{}; ManualBacking backing{};
+    StableStorage bank{}; ReadAckController controller{};
     ReadAckIntent peek{}; ReadAckRequestTicket ticket{}; u64 due = 0;
     const ReadAckIntent ordinary{80, 100, 70'000, 0x80000005u, 0};
     auto manual = ordinary; manual.kind = ReadAckKind::manual;
     manual.mention_count_known = true; manual.mention_count = 3;
-    check(read_ack_controller_initialize(&controller, {slots, 2}) &&
-        read_ack_controller_set_reserve(&controller, manual_reserve, &backing) && !backing.calls &&
+    check(stable_storage_initialize(&bank, 2, 0, sizeof(ReadAckIntent), alignof(ReadAckIntent)) &&
+        read_ack_controller_initialize(&controller, {stable_storage_data<ReadAckIntent>(bank), 2}, &bank) &&
+        !bank.capacity &&
         read_ack_controller_queue(&controller, ordinary, 1000, true) &&
         read_ack_controller_peek_due(controller, 1000, &peek) &&
         read_ack_controller_admit(&controller, peek, 71, &ticket),
         "manual controller: explicit kind retains lazy backing and existing one-flight transport admission");
     const auto before_failure = controller;
-    auto other = manual; other.channel_id = 81; backing.fail = true;
+    auto other = manual; other.channel_id = 81; g_stable_storage_reserve_limit = bank.capacity;
     check(!read_ack_controller_queue(&controller, other, 1001, true) &&
         bytes_equal(&controller, &before_failure, sizeof(controller)) && !controller.inflight_superseded,
         "manual controller: backing failure cannot alter pending state or supersede an admitted request");
-    backing.fail = false;
+    g_stable_storage_reserve_limit = ~0u;
     check(read_ack_controller_queue(&controller, manual, 1002, false) && controller.inflight_superseded &&
         controller.pending[0].kind == ReadAckKind::manual && controller.pending[0].message_id == 100 &&
         controller.pending[0].flags == 0x80000005u && controller.pending[0].last_viewed == 70'000 &&
@@ -296,6 +292,7 @@ void manual_controller(void (*check)(bool, const char*) noexcept) noexcept {
         read_ack_controller_peek_due(controller, 2002, &peek) && read_ack_controller_admit(&controller, peek, stale.request_id, &ticket) &&
         read_ack_controller_complete(&controller, stale, ReadAckCompletion::success) == ReadAckCompletionResult::ignored && controller.count == 1,
         "manual controller: fresh READY generation rejects an old manual response with reused request and cursor IDs");
+    stable_storage_release(&bank);
 }
 }
 
@@ -306,10 +303,10 @@ void test_read_state_pump(void (*check)(bool, const char*) noexcept) noexcept {
     const bool initialized = initialize();
     check(initialized, "read pump: bounded isolated read and cached-message fixture initializes");
     if (!initialized) return;
-    f.records[0] = entry(80, 100, 2); f.records[1] = entry(82, 180, 1); f.reserve_fail = true;
+    f.records[0] = entry(80, 100, 2); f.records[1] = entry(82, 180, 1); g_stable_storage_reserve_limit = f.bank.capacity;
     check(!snapshot(2).ok() && find(80)->last_read_message_id == 80 && !f.reads.count && !f.cancel_calls,
         "read pump: unmatched backing failure preserves an otherwise valid earlier resident read");
-    f.reserve_fail = false;
+    g_stable_storage_reserve_limit = ~0u;
     check(snapshot(2).ok() && find(80)->last_read_message_id == 100 && find(80)->mention_count == 2 &&
         f.reads.count == 1 && f.reads.version == 10 && read_state_pending(f.reads, 82),
         "read pump: complete snapshot applies resident and unmatched entries after preflight");
@@ -418,20 +415,20 @@ void test_read_state_pump(void (*check)(bool, const char*) noexcept) noexcept {
         "content policy pump: RESUMED retains account metadata until a fresh READY");
 
     u8 guild_ids[8] = {7}; event = ready(true); event.state.id = 2;
-    const u32 calls_before_ready = f.reserve_calls, count_before_ready = f.reads.count;
+    const u32 capacity_before_ready = f.bank.capacity, count_before_ready = f.reads.count;
     check(!message_event_pump_consume(&f.pump, event, {guild_ids, 8}).ok() &&
-        f.reserve_calls == calls_before_ready && f.reads.count == count_before_ready && f.state.channel_count == 2,
+        f.bank.capacity == capacity_before_ready && f.reads.count == count_before_ready && f.state.channel_count == 2,
         "read pump: invalid READY identity fails before read carry or channel removals");
     event = ready(true); event.state.account_content_flags = 8;
     check(!message_event_pump_consume(&f.pump, event, {guild_ids, 8}).ok() &&
         f.state.content_policy.eligibility == AccountContentEligibility::restricted &&
         f.state.content_policy.flags == (account_content_age_confirmation | account_content_parent_managed),
         "content policy pump: unknown packed regional bits cannot reset prior account state");
-    event = ready(true); f.reserve_fail = true;
+    event = ready(true); g_stable_storage_reserve_limit = f.bank.capacity;
     check(!message_event_pump_consume(&f.pump, event, {guild_ids, 8}).ok() && f.state.channel_count == 2 &&
         f.reads.count == count_before_ready && !f.reads.preparing_ready,
         "read pump: failed partial READY reserve preserves resident channels and unmatched reads");
-    f.reserve_fail = false;
+    g_stable_storage_reserve_limit = ~0u;
     event.state.account_content_flags = account_content_teen_defaults;
     check(message_event_pump_consume(&f.pump, event, {guild_ids, 8}).ok() && !f.state.channel_count &&
         f.reads.count == 3 && !f.reads.preparing_ready && read_state_pending(f.reads, 80)->message_id == 90 &&

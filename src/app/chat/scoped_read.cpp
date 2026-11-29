@@ -47,12 +47,6 @@ bool actor_current(const ApplicationScopedReadTicket& t, bool read_epoch = true)
            t.self_user_id == g_app.account_ui->chat_state.self_user_id &&
            (!read_epoch || t.read_generation == g_app.account_ui->read_state_store.generation);
 }
-bool reserve_queued(void* context, u32 count) noexcept {
-    return stable_storage_reserve(&static_cast<ApplicationScopedRead*>(context)->queued, count);
-}
-bool reserve_admitted(void* context, u32 count) noexcept {
-    return stable_storage_reserve(&static_cast<ApplicationScopedRead*>(context)->admitted, count);
-}
 void destroy(ApplicationScopedRead* o) noexcept {
     stable_storage_release(&o->queued);
     stable_storage_release(&o->admitted);
@@ -84,8 +78,7 @@ ApplicationScopedRead* ensure_owner(const ApplicationScopedReadTicket& actor) no
         return nullptr;
     }
     bulk_read_ack_initialize(&o->queue, {stable_storage_data<BulkReadAckIntent>(o->queued), 4096},
-                             {stable_storage_data<BulkReadAckIntent>(o->admitted), 100}, reserve_queued,
-                             reserve_admitted, o);
+                             {stable_storage_data<BulkReadAckIntent>(o->admitted), 100}, &o->queued, &o->admitted);
     o->actor = actor;
     g_app.scoped_read = o;
     return o;

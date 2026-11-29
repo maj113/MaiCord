@@ -3,9 +3,11 @@
 #include "maicord/app/gateway/client_dispatch.hpp"
 #include "maicord/model/guild/member_list.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "../../support/test_user_bank.hpp"
 
 namespace maicord {
+extern u32 g_stable_storage_reserve_limit; // tests/support/stable_storage_reserve_fake.cpp
 namespace thread_probe {
 struct Fixture {
     ThreadMemberStore threads;
@@ -23,11 +25,6 @@ struct Fixture {
 Fixture fixture{};
 u32 structurals[4096]; char packet[16384];
 u64 full_banks[2][kThreadMemberMaximumIds];
-struct ReserveProbe { u32 calls, required, fail_above; };
-bool reserve_probe(void* context, u32 required) noexcept {
-    auto& p = *static_cast<ReserveProbe*>(context); ++p.calls; p.required = required;
-    return !p.fail_above || required <= p.fail_above;
-}
 bool initialize() noexcept {
     auto& f = fixture;
     return thread_member_store_initialize(&f.threads, {f.banks[0], 8}, {f.banks[1], 8}) &&
@@ -152,26 +149,33 @@ void test_thread_members(void (*check)(bool, const char*) noexcept) noexcept {
     thread_member_store_snapshot_append(&tiny, 4);
     check(thread_member_store_snapshot_commit(&tiny) && tiny.count == 3 && tiny.incomplete,
         "distinct identity beyond compacted capacity marks snapshot incomplete");
-    const u32 unchanged_count = tiny.count;
-    ReserveProbe backing{0, 0, 2};
-    check(thread_member_store_set_reserve(&tiny, reserve_probe, &backing) &&
-        thread_member_store_snapshot_begin(&tiny, 7, 70) &&
-        thread_member_store_snapshot_append(&tiny, 9) && thread_member_store_snapshot_append(&tiny, 8) &&
-        !thread_member_store_snapshot_append(&tiny, 7) && !thread_member_store_snapshot_commit(&tiny) &&
-        backing.required == 3 && tiny.count == unchanged_count && thread_member_store_contains(tiny, 1),
+    StableStorage lazy_banks[2]{}; ThreadMemberStore lazy{};
+    check(stable_storage_initialize(&lazy_banks[0], 3, 0, sizeof(u64), alignof(u64)) &&
+        stable_storage_initialize(&lazy_banks[1], 3, 0, sizeof(u64), alignof(u64)) &&
+        thread_member_store_initialize(&lazy, {stable_storage_data<u64>(lazy_banks[0]), 3},
+            {stable_storage_data<u64>(lazy_banks[1]), 3}, lazy_banks) && thread_member_store_select(&lazy, 7, 70) &&
+        thread_member_store_snapshot_begin(&lazy, 7, 70) && thread_member_store_snapshot_append(&lazy, 1) &&
+        thread_member_store_snapshot_commit(&lazy) && lazy_banks[0].capacity == 1 && lazy_banks[1].capacity == 1,
+        "lazy identity banks back only the active identity");
+    g_stable_storage_reserve_limit = 2;
+    check(thread_member_store_snapshot_begin(&lazy, 7, 70) &&
+        thread_member_store_snapshot_append(&lazy, 9) && thread_member_store_snapshot_append(&lazy, 8) &&
+        !thread_member_store_snapshot_append(&lazy, 7) && !thread_member_store_snapshot_commit(&lazy) &&
+        lazy_banks[0].capacity == 2 && lazy.count == 1 && thread_member_store_contains(lazy, 1),
         "staging reserve failure aborts atomically and retains previous active identities");
-    backing.fail_above = 0;
-    thread_member_store_snapshot_begin(&tiny, 7, 70);
-    thread_member_store_snapshot_append(&tiny, 9);
-    thread_member_store_snapshot_append(&tiny, 8);
-    check(thread_member_store_snapshot_commit(&tiny) && tiny.count == 2 && !tiny.incomplete,
+    g_stable_storage_reserve_limit = ~0u;
+    thread_member_store_snapshot_begin(&lazy, 7, 70);
+    thread_member_store_snapshot_append(&lazy, 9);
+    thread_member_store_snapshot_append(&lazy, 8);
+    check(thread_member_store_snapshot_commit(&lazy) && lazy.count == 2 && !lazy.incomplete,
         "a snapshot after a reserve failure commits once the reserve succeeds");
-    backing.fail_above = 2;
-    check(!thread_member_store_add(&tiny, 7) && tiny.count == 2 && tiny.incomplete && backing.required == 3,
+    g_stable_storage_reserve_limit = 2;
+    check(!thread_member_store_add(&lazy, 7) && lazy.count == 2 && lazy.incomplete && lazy_banks[1].capacity == 2,
         "delta reserve failure retains active identities and explicitly diagnoses incomplete membership");
-    backing.fail_above = 0;
-    check(thread_member_store_add(&tiny, 7) && tiny.count == 3 && backing.required == 3,
-        "successful delta growth reserves both-bank backing before inserting new highest index");
+    g_stable_storage_reserve_limit = ~0u;
+    check(thread_member_store_add(&lazy, 7) && lazy.count == 3 && lazy_banks[0].capacity == 3 &&
+        lazy_banks[1].capacity == 3, "successful delta growth reserves both-bank backing before inserting new highest index");
+    for (auto& bank : lazy_banks) stable_storage_release(&bank);
     check(thread_member_store_select(&f.threads,7,70)&&
         thread_member_store_snapshot_begin(&f.threads,7,70)&&
         thread_member_store_snapshot_append(&f.threads,2)&&thread_member_store_snapshot_commit(&f.threads),

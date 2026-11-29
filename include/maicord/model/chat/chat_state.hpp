@@ -7,6 +7,7 @@
 namespace maicord {
 struct PrivateChannelStore;
 struct ReadStateStore;
+struct StableStorage;
 struct RelationshipStore;
 struct ChatStateStore;
 
@@ -459,9 +460,6 @@ enum class SelfMfaState : u8 {
     enabled,
 };
 
-using PermissionReserve = bool (*)(void* context, u32 required_roles,
-                                          u32 required_overwrites) noexcept;
-
 enum class ChatStateBacking : u8 { channels, names, emojis, emoji_roles };
 // Commits storage before the store first touches it. channels: the first
 // `required` slots of both the channel records and the channel order. names:
@@ -488,8 +486,7 @@ struct ChatStateStore {
     u32 channel_capacity;
     u32 role_capacity;
     u32 overwrite_capacity;
-    PermissionReserve permission_reserve;
-    void* permission_reserve_context;
+    StableStorage *role_bank, *overwrite_bank;
     u32 role_backed_count;
     u32 overwrite_backed_count;
     // Without a backing reserve every channel slot and name byte is backed.
@@ -602,12 +599,11 @@ bool chat_state_store_initialize(ChatStateStore* store, Slice<GuildRecord> guild
                                  Slice<u16> guild_order, Slice<ChannelRecord> channels,
                                  Slice<u16> channel_order, Slice<u8> double_buffered_names,
                                  bool zeroed = false) noexcept;
-// Binds an empty store, once, to logical slices of at most 65,535 rows: stable reserved ranges, initially with zero
-// backed rows. Context is opaque and may be null when the callback supports it. Success of the callback
-// guarantees both requested prefixes writable/zeroed, without model mutation.
+// Binds an empty store, once, to logical slices of at most 65,535 rows: the data of two StableStorage banks with
+// zero backed rows. stable_storage_reserve backs both requested prefixes, writable and zeroed, without model mutation.
 void chat_state_store_bind_permissions_reserved(ChatStateStore* store, Slice<RoleRecord> roles,
-                                                Slice<PermissionOverwriteRecord> overwrites,
-                                                PermissionReserve reserve, void* context) noexcept;
+                                                Slice<PermissionOverwriteRecord> overwrites, StableStorage* role_bank,
+                                                StableStorage* overwrite_bank) noexcept;
 // Moves channel records, channel order and name banks (and emoji arrays bound
 // afterwards) to on-demand backing: nothing is backed until `reserve` commits
 // it, so the slices passed to initialization may be reserved address space.

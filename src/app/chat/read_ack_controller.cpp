@@ -1,5 +1,6 @@
 #include "maicord/app/chat/read_ack_controller.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/stable_storage.hpp"
 #include "maicord/core/deadline.hpp"
 
 namespace maicord {
@@ -44,17 +45,10 @@ bool find_due(const ReadAckController& controller, u32* index, u64* due) noexcep
 }
 } // namespace
 
-bool read_ack_controller_initialize(ReadAckController* controller,
-    Slice<ReadAckIntent> pending) noexcept {
-    reset_value(controller); controller->pending = pending; controller->backed_count = pending.count;
-    controller->generation = 1; return true;
-}
-bool read_ack_controller_set_reserve(ReadAckController* controller,
-    ReadAckReserve reserve, void* context) noexcept {
-    if (!valid(*controller) || controller->count || controller->inflight_active) return false;
-    controller->reserve = reserve; controller->reserve_context = context;
-    controller->backed_count = reserve ? 0 : controller->pending.count;
-    return true;
+bool read_ack_controller_initialize(ReadAckController* controller, Slice<ReadAckIntent> pending,
+                                    StableStorage* bank) noexcept {
+    reset_value(controller); controller->pending = pending; controller->bank = bank;
+    controller->backed_count = bank ? 0 : pending.count; controller->generation = 1; return true;
 }
 bool read_ack_controller_queue(ReadAckController* controller,
     const ReadAckIntent& desired, u64 now_ms, bool immediate) noexcept {
@@ -77,7 +71,7 @@ bool read_ack_controller_queue(ReadAckController* controller,
     } else {
         const u32 required = controller->count + 1;
         if (required > controller->pending.count || (required > controller->backed_count &&
-            (!controller->reserve || !controller->reserve(controller->reserve_context, required)))) return false;
+            (!controller->bank || !stable_storage_reserve(controller->bank, required)))) return false;
         controller->backed_count = maximum(controller->backed_count, required);
         for (u32 index = controller->count; index > position; --index)
             controller->pending[index] = controller->pending[index - 1];
