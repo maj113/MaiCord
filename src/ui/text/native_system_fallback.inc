@@ -2,7 +2,6 @@ namespace {
 #if defined(_WIN32)
 #include "generated/system_fallback_data.inc"
 constexpr u32 fallback_route_limit=system_fallback_max_families;
-const NativeFallbackCascade& fallback_policy(const NativeTextCatalogs&) noexcept {return system_fallback_policy;}
 #else
 #include "generated/linux_fallback_data.inc"
 #include "native_system_fallback_routes.inc"
@@ -81,7 +80,7 @@ SfntStatus SystemMapping::base(u32 cp,u32* output) noexcept {
     return system_family(*this,*family,cp,output);
 }
 SfntStatus SystemMapping::route(u32 cp,u32* output) noexcept {
-    *output=native_fallback_cascade_find(fallback_policy(*owner),cp);
+    *output=native_fallback_cascade_find(system_fallback_policy,cp);
     if(!bound){targets={};interval=*output;bound=true;}return SfntStatus::ok;
 }
 // The routed walker calls route before it asks for a font, so the mapping is bound. The route is never missing:

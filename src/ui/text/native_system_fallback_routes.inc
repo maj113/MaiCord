@@ -4,10 +4,9 @@
 // user's language, when libfontconfig is available, then the table's own families that fontconfig did not name. The
 // list is built at the first scalar of the route and kept in the catalog's storage.
 constexpr u32 fallback_sorted_limit=6;
-const NativeFallbackCascade& fallback_policy(const NativeTextCatalogs&) noexcept {return system_fallback_policy;}
 // The route comes from native_fallback_cascade_find over the same policy, so it is below the range count.
 const RouteFamilies* route_families(NativeTextCatalogs& owner,u32 route) noexcept {
-    const auto& policy=fallback_policy(owner);
+    const auto& policy=system_fallback_policy;
     if(!owner.routes){
         owner.routes=arena_allocate_zero<RouteFamilies*>(&owner.storage,system_fallback_range_count);
         if(!owner.routes){catalog_failed(owner,0,{NativeFontError::capacity,SfntStatus::output_too_small,0});return nullptr;}
