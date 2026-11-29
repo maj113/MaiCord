@@ -1,7 +1,6 @@
 #include "av1_gpu_stream.hpp"
 #include "gpu_stream_decoder_backend.hpp"
 
-#include "maicord/core/memory.hpp"
 // The AV1 backend of both systems over their submission (av1_gpu_stream_create, av1_gpu_stream_submit): once per
 // frame and no byte loop, compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)

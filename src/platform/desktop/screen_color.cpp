@@ -1,7 +1,6 @@
 #include "maicord/platform/desktop/screen_color.hpp"
 #if defined(_WIN32)
 #include "maicord/core/module.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_user.hpp"
 #include "maicord/sys/gdi.hpp"
 #else

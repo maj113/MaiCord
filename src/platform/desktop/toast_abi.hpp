@@ -6,7 +6,7 @@
 // strings go in as HSTRING references held in caller storage.
 // tests/platform/desktop/toast_abi.cpp checks every IID, slot and class name against the SDK
 // and the reference layout against combase.
-#include "maicord/core/slice.hpp"
+#include "maicord/core/base.hpp"
 #include "maicord/sys/winrt.hpp"
 
 // RoGetActivationFactory (maicord/sys/winrt.hpp) is a combase.dll export, imported by name through the import

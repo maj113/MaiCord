@@ -2,7 +2,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/win32_process.hpp"
-#include "maicord/os/wait.hpp"
 #include "maicord/sys/wasapi.hpp"
 #include "wasapi_endpoint_watch.hpp"
 

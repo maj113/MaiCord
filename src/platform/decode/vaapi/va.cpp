@@ -1,7 +1,6 @@
 #include "va.hpp"
 
 #include "maicord/core/log_event.hpp"
-#include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/shared_library.hpp"
 #include "maicord/core/test_hook.hpp"

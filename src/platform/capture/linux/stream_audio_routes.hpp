@@ -3,7 +3,6 @@
 // Which PipeWire playback streams stream audio records, and onto which of its two inputs: the rules of
 // src/platform/capture/linux/stream_audio.cpp, kept apart so tests/platform/capture/capture.cpp checks them directly.
 
-#include "maicord/core/slice.hpp"
 #include "maicord/platform/audio/stream_audio.hpp"
 
 namespace maicord {
