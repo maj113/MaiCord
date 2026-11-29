@@ -138,7 +138,7 @@ enum : u32 {
 constexpr u32 d3d11_surfaces_content_panel = d3d11_surface_thread_browser | d3d11_surface_content_page;
 
 // The inline audio control is bound, enabled and drawable on a surface that shows (`shown` holds the bits below it).
-__declspec(noinline) inline bool d3d11_renderer_audio_shown(const D3D11Renderer& renderer, u32 shown) noexcept {
+inline bool d3d11_renderer_audio_shown(const D3D11Renderer& renderer, u32 shown) noexcept {
     const auto* scene = renderer.audio_scene;
     // A media page's card is the page's own content, drawn in its layer under every popout.
     if (!scene || !scene->active || !scene->owner.manager || renderer.video_scene ||
@@ -170,13 +170,13 @@ __declspec(noinline) inline bool d3d11_renderer_audio_shown(const D3D11Renderer&
     }
     return false;
 }
-__declspec(noinline) inline bool d3d11_renderer_poll_voters_shown(const D3D11Renderer& renderer, u32 shown) noexcept {
+inline bool d3d11_renderer_poll_voters_shown(const D3D11Renderer& renderer, u32 shown) noexcept {
     const auto* scene = renderer.poll_voters_scene;
     return scene && scene->active && scene->owner.manager &&
            ui_widget_manager_resolve(*scene->owner.manager, scene->owner.handle) &&
            !(shown & (d3d11_surface_inline_covered | d3d11_surface_message_forward));
 }
-__declspec(noinline) inline bool d3d11_renderer_poll_shown(const D3D11Renderer& renderer, u32 shown) noexcept {
+inline bool d3d11_renderer_poll_shown(const D3D11Renderer& renderer, u32 shown) noexcept {
     const auto* scene = renderer.poll_scene;
     if (!scene || !scene->active || !scene->owner.manager ||
         d3d11_renderer_active(renderer.poll_voters_scene) || (shown & d3d11_surface_inline_covered))
