@@ -7,7 +7,6 @@
 #include "maicord/model/user/store.hpp"
 #include "maicord/ui/shell/navigation_view.hpp"
 #include "text_presentation_internal.hpp"
-#include "maicord/core/win32_types.hpp"
 #include "maicord/ui/text/measure_cache.hpp"
 
 // The text build lays out the visible rows when the message pane changes. The machine outliner of the size tier

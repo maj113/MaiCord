@@ -1,5 +1,4 @@
 #include "maicord/ui/theme/style_projection.hpp"
-#include "maicord/core/memory.hpp"
 #include "maicord/ui/chat/messages/presentation.hpp"
 #include "maicord/ui/chat/messages/reaction_presentation.hpp"
 #include "maicord/ui/layout/scrollbar.hpp"

@@ -1,5 +1,4 @@
 #include "maicord/ui/chat/search/filter_context.hpp"
-#include "maicord/core/memory.hpp"
 #include "maicord/core/name_list.hpp"
 #include "maicord/protocol/messages/search.hpp"
 

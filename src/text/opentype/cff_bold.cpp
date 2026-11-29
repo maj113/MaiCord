@@ -1,5 +1,4 @@
 #include "cff_internal.hpp"
-#include "maicord/core/memory.hpp"
 
 namespace maicord {
 

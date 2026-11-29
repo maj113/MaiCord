@@ -3,7 +3,6 @@
 #include "native_text_catalog_owner.hpp"
 #include "maicord/core/log_event.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/ordinal.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/file.hpp"

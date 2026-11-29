@@ -1,6 +1,6 @@
 #pragma once
 #include "maicord/ui/text/regional_flag.hpp"
-#include "maicord/ui/text/text.hpp"
+#include "maicord/ui/text/style.hpp"
 
 namespace maicord {
 inline constexpr u32 kUiInlineFlagCapacity = 127;

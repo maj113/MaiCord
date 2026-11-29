@@ -1,5 +1,4 @@
 #include "maicord/text/unicode/detail/bidi_internal.hpp"
-#include "maicord/core/memory.hpp"
 
 namespace maicord {
 namespace {
