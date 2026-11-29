@@ -125,8 +125,6 @@ bool append_text_batch(RendererTextStorage* storage, const UiRect* clip, u32 fir
                        bool force_new_batch, const UiRect* batch_clip) noexcept;
 bool flag_projection_wanted(const D3D11Renderer& renderer, const ContentTextRequest& request,
                             RendererInlineMediaLayer* layer) noexcept;
-bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& request, float* shaped_height,
-                         bool* atlas_invalidated) noexcept;
 // selection_first..selection_last (bytes of the text) shows selected.
 bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& command, const Theme& theme,
                                  bool* atlas_invalidated, bool force_new_batch = false,

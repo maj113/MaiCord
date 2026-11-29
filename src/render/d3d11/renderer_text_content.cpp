@@ -14,8 +14,12 @@
 namespace maicord {
 namespace renderer_text_detail {
 
-bool append_content_text_with(D3D11Renderer* renderer, const ContentTextRequest& request, float* shaped_height,
-                              bool* atlas_invalidated, UiInlineFlagProjection& flag_projection) noexcept {
+bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& request, float* shaped_height,
+                         bool* atlas_invalidated) noexcept {
+    // About 6 KiB, read only within this call: a static, not a guard-page walk. Without flags it is only ever
+    // read as empty.
+    static UiInlineFlagProjection flag_projection;
+    flag_projection.count = flag_projection.style_count = 0;
     const Utf8View& input = request.input;
     const float maximum_width = request.maximum_width, maximum_height = request.maximum_height;
     float origin_x = request.origin_x, origin_y = request.origin_y;
@@ -436,15 +440,6 @@ bool append_content_text_with(D3D11Renderer* renderer, const ContentTextRequest&
         shaped_text_cache_insert(shape_cache, cache_request, cache_hash, &storage->scratch);
     shaped_text_reset(&storage->scratch);
     return true;
-}
-
-bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& request, float* shaped_height,
-                         bool* atlas_invalidated) noexcept {
-    // About 6 KiB, read only within this call: a static, not a guard-page walk. Without flags it is only ever
-    // read as empty.
-    static UiInlineFlagProjection projection;
-    projection.count = projection.style_count = 0;
-    return append_content_text_with(renderer, request, shaped_height, atlas_invalidated, projection);
 }
 
 Color profile_tone(const Color& c, float light_scale, float floor = 0, float saturation_scale = 1,
