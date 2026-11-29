@@ -92,7 +92,6 @@ void compact(MessageDraftStore* store) noexcept {
     clear_bytes(store->text + write_offset, store->text_used - write_offset);
     store->text_used = write_offset;
     store->text_wasted = 0;
-    ++store->compactions;
 }
 
 u64 touch(MessageDraftStore* store) noexcept {

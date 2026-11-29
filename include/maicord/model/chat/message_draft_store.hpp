@@ -42,7 +42,6 @@ struct MessageDraftStore {
     u32 text_used;
     u32 text_wasted;
     u32 revision;
-    u32 compactions;
     u64 clock;
 };
 
