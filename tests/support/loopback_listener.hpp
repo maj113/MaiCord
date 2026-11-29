@@ -1,6 +1,6 @@
 #pragma once
 
-#include "maicord/core/utf.hpp"
+#include "maicord/core/slice.hpp"
 #include "maicord/sys/winsock.hpp"
 
 namespace maicord {

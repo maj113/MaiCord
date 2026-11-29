@@ -3,7 +3,6 @@
 #include "maicord/app/plugins/binding.hpp"
 #include "maicord/app/plugins/ui.hpp"
 #include "maicord/core/data_path.hpp"
-#include "maicord/core/memory.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
 #include "../app/plugins/plugin_fixture.hpp"

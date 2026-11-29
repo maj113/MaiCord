@@ -7,7 +7,7 @@
 // without a reference decoder. Streams are tiny except where a test asks for
 // large geometry on purpose.
 
-#include "maicord/core/memory.hpp"
+#include "maicord/core/base.hpp"
 
 namespace maicord::h264_fixture {
 

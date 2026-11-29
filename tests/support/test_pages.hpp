@@ -1,6 +1,5 @@
 #pragma once
 
-#include "maicord/core/memory.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "test_output.hpp"
 

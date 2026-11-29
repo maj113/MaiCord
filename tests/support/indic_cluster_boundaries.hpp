@@ -5,7 +5,6 @@
 // specs. One output byte per scalar: 1 where a syllable starts. A syllable whose characters combining order moved
 // starts at its lowest scalar. At most 256 scalars; sixteen work units each. Views are disjoint; errors preserve output.
 #include "../../src/text/scripts/indic_syllables.hpp"
-#include "maicord/core/byte_range.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/text/unicode/unicode.hpp"
@@ -20,8 +19,6 @@ inline SfntStatus sfnt_indic_cluster_boundaries(SfntIndicProfile profile, ConstS
         return SfntStatus::output_too_small;
     if (static_cast<u64>(scalars.count) * 16 > work)
         return SfntStatus::resource_limit;
-    if (byte_ranges_overlap_or_wrap(scalars.data, static_cast<u64>(scalars.count) * 4, output.data, scalars.count))
-        return SfntStatus::invalid_input;
     // Up to 256 scalars: at most four UTF-8 bytes each, and three pieces plus a circle.
     if (scalars.count > 256)
         return SfntStatus::resource_limit;

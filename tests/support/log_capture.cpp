@@ -1,5 +1,4 @@
 #include "log_capture.hpp"
-#include "maicord/core/decimal.hpp"
 #include "maicord/core/log.hpp"
 
 #include "../../src/core/log_shared.inc"

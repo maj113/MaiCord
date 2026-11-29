@@ -1,5 +1,6 @@
 // The parts of log.hpp that are the same on both systems, included by src/core/log.cpp (Windows) and
 // src/core/linux/log.cpp. Each of them defines write_line, which log_write and log_u64 call.
+#include "maicord/core/decimal.hpp"
 
 namespace maicord {
 namespace {

@@ -79,7 +79,6 @@ bool thread_member_store_snapshot_commit(ThreadMemberStore* store, bool incomple
     store->known = true; store->incomplete = incomplete || store->staging_incomplete;
     store->staging = false; saturating_increment(store->revision); return true;
 }
-void thread_member_store_snapshot_abort(ThreadMemberStore* store) noexcept { store->staging = false; }
 bool thread_member_store_add(ThreadMemberStore* store, u64 id) noexcept {
     if (!store->known || !id) return false;
     const auto bank = store->banks[store->active_bank];

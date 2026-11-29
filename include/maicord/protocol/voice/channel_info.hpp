@@ -7,7 +7,6 @@ namespace maicord {
 // current voice session. Opcode 43 asks for a guild's values; CHANNEL_INFO
 // answers it and VOICE_CHANNEL_START_TIME_UPDATE / VOICE_CHANNEL_STATUS_UPDATE
 // keep them current.
-inline constexpr u32 kGatewayRequestChannelInfoOpcode = 43;
 inline constexpr u32 kVoiceChannelStatusMaximumCodepoints = 500;
 inline constexpr u32 kVoiceChannelStatusMaximumBytes = kVoiceChannelStatusMaximumCodepoints * 4;
 

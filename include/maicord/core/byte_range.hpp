@@ -24,8 +24,4 @@ inline bool byte_ranges_all_disjoint(const ConstSlice<ConstSlice<u8>>& ranges) n
     }
     return true;
 }
-// Also true when either range runs past the end of the address space; an
-// empty range never does.
-bool byte_ranges_overlap_or_wrap(const void* first, usize first_bytes, const void* second,
-                                 usize second_bytes) noexcept;
 } // namespace maicord

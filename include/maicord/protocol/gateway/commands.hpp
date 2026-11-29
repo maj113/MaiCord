@@ -192,7 +192,6 @@ GatewayCommandWriteResult gateway_write_user_properties(const GatewayUserPropert
 // Both kinds end the properties with the installation_id once the client has
 // one (empty omits it): after is_fast_connect, or after gateway_connect_reasons.
 inline constexpr u32 kGatewayUserMaximumConnectReasonsBytes = 256;
-inline constexpr u32 kGatewayUserMaximumQosTokenBytes = 1024;
 inline constexpr u32 kGatewayUserMaximumInstallationIdBytes = 64;
 struct GatewayUserIdentify {
     Utf8View token;

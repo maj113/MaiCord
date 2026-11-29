@@ -1,5 +1,4 @@
 #include "maicord/protocol/gateway/message_events.hpp"
-#include "maicord/core/byte_range.hpp"
 #include "maicord/protocol/gateway/reaction_events.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "maicord/core/memory.hpp"

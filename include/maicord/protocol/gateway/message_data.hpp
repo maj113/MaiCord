@@ -218,9 +218,6 @@ enum GatewayMessageComponentFlag : u8 {
     gateway_message_component_divider = 1u << 2,
     gateway_message_component_default = 1u << 3,
 };
-inline constexpr u8 kGatewayMessageComponentKnownFlags =
-    gateway_message_component_emoji_animated | gateway_message_component_spoiler |
-    gateway_message_component_divider | gateway_message_component_default;
 // Wire component types plus two local child kinds.
 // Select options and media gallery items are carried as pseudo-components
 // parented to their select/gallery so the bounded tree transports them.

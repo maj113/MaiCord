@@ -60,7 +60,6 @@ void test_thread_members(void (*check)(bool, const char*) noexcept) noexcept {
     const u32 old_revision = f.threads.revision;
     check(thread_member_store_snapshot_begin(&f.threads, 7, 70) && thread_member_store_snapshot_append(&f.threads, 9) &&
         thread_member_store_contains(f.threads, 1) && f.threads.revision == old_revision, "staged snapshot is invisible until atomic commit");
-    thread_member_store_snapshot_abort(&f.threads);
     check(decode(utf8_literal("{\"op\":0,\"t\":\"THREAD_MEMBERS_UPDATE\",\"d\":{\"guild_id\":\"7\",\"id\":\"70\",\"member_count\":50,\"added_members\":[{\"user_id\":\"3\"},{\"user_id\":\"3\"}],\"removed_member_ids\":[\"1\",\"3\"]}}"), &event, &payload) && apply(event, payload) && f.threads.count == 1 && !thread_member_store_contains(f.threads, 3), "idempotent additions precede removals; approximate count creates no identities");
     check(!member_list_view_row(f.projection, 1), "thread identity revision invalidates retained rows immediately");
     const u32 users_revision = f.users.revision;

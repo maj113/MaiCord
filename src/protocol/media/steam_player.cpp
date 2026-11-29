@@ -2,7 +2,6 @@
 #include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/ascii.hpp"
-#include "maicord/core/memory.hpp"
 #include "../encoding/json_field_lists.hpp"
 
 namespace maicord {

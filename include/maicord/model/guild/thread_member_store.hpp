@@ -30,7 +30,6 @@ bool thread_member_store_snapshot_begin(ThreadMemberStore* store,
     u64 guild_id, u64 thread_id) noexcept;
 bool thread_member_store_snapshot_append(ThreadMemberStore* store, u64 user_id) noexcept;
 bool thread_member_store_snapshot_commit(ThreadMemberStore* store, bool incomplete = false) noexcept;
-void thread_member_store_snapshot_abort(ThreadMemberStore* store) noexcept;
 bool thread_member_store_add(ThreadMemberStore* store, u64 user_id) noexcept;
 bool thread_member_store_remove(ThreadMemberStore* store, u64 user_id) noexcept;
 } // namespace maicord
