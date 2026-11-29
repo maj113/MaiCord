@@ -207,8 +207,7 @@ void test_rich_search(void (*check)(bool, const char*) noexcept) noexcept {
         "rich search reuses an exact full-message arena for consecutive complete outer and child results");
     constexpr auto short_text = utf8_literal(R"({"total_results":1,"messages":[[{"id":"30","guild_id":"7","channel_id":"7","author":{"id":"3"},"content":"text","timestamp":"2026-01-01T00:00:00Z","hit":true}]]})");
     fixture.reset(false); result = rich_search_decode(short_text, scratch, 3);
-    check(result.error == MessageSearchDecodeError::message_decode &&
-        result.message_error == GatewayEventDecodeError::message_content_capacity && fixture.calls == 0,
+    check(result.error == MessageSearchDecodeError::message_decode && fixture.calls == 0,
         "rich search rejects one byte below the required content arena before calling the owning sink");
     constexpr auto malformed = utf8_literal(R"({"total_results":1,"messages":[[{"id":"30","guild_id":"7","channel_id":"7","author":{"id":"3"},"content":"","timestamp":"2026-01-01T00:00:00Z","hit":true,"attachments":[{"id":"4","filename":"bad.png"}]}]]})");
     fixture.reset(false); result = rich_search_decode(malformed, scratch);

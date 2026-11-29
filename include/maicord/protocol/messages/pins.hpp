@@ -84,12 +84,7 @@ enum class MessagePinsDecodeError : u8 {
 
 struct MessagePinsDecodeResult {
     MessagePinsPage page;
-    u32 error_offset;
     MessagePinsDecodeError error;
-    GatewayEventDecodeError message_error;
-    JsonScanError scan_error;
-    JsonReadError read_error;
-    char schema_field[32];
     constexpr bool ok() const noexcept { return error == MessagePinsDecodeError::none; }
 };
 

@@ -57,9 +57,8 @@ struct DecodeContext {
     MessageSearchRichSink sink;
 };
 
-bool reject(DecodeContext* context, MessageSearchDecodeError error, u32 offset) noexcept {
+bool reject(DecodeContext* context, MessageSearchDecodeError error) noexcept {
     context->result.error = error;
-    context->result.error_offset = offset;
     return false;
 }
 
@@ -131,23 +130,23 @@ bool visit_message(void* opaque, u32 index, JsonValue value) noexcept {
     auto& page = context->result.page;
     auto& group = context->groups[context->current_group];
     if (value.kind != JsonValueKind::object) {
-        return reject(context, MessageSearchDecodeError::invalid_group, value.source_offset);
+        return reject(context, MessageSearchDecodeError::invalid_group);
     }
     if (index >= kMessageSearchMaximumContext || page.message_count >= context->messages.count ||
         page.message_count >= kMessageSearchMaximumMessages) {
-        return reject(context, MessageSearchDecodeError::message_capacity, value.source_offset);
+        return reject(context, MessageSearchDecodeError::message_capacity);
     }
     HitContext hit{};
     hit.valid = true;
     const auto hit_read =
         json_visit_indexed_object(context->document, value, context->maximum_depth, visit_hit, &hit);
     if (!hit_read.ok() || !hit.valid) {
-        return reject(context, MessageSearchDecodeError::invalid_field, value.source_offset);
+        return reject(context, MessageSearchDecodeError::invalid_field);
     }
     if (hit.guild_seen && (context->query->scope == MessageSearchScope::guild
                                ? hit.guild_id != context->query->scope_id
                                : hit.guild_id != 0)) {
-        return reject(context, MessageSearchDecodeError::guild_mismatch, value.source_offset);
+        return reject(context, MessageSearchDecodeError::guild_mismatch);
     }
     // Decoded in the result slot; it only counts once the message is kept.
     MessageSearchMessage& item = context->messages[page.message_count];
@@ -157,16 +156,12 @@ bool visit_message(void* opaque, u32 index, JsonValue value) noexcept {
         gateway_decode_message_create(context->document, value, context->maximum_depth, context->text,
                                       scratch.mention_roles, scratch.member_roles, scratch.mention_users,
                                       scratch.rich, 0, &message);
-    if (!decoded.ok()) {
-        context->result.message_error = decoded.error;
-        context->result.scan_error = decoded.scan_error;
-        context->result.read_error = decoded.read_error;
-        return reject(context, MessageSearchDecodeError::message_decode, value.source_offset);
-    }
+    if (!decoded.ok())
+        return reject(context, MessageSearchDecodeError::message_decode);
     if ((context->query->scope == MessageSearchScope::channel &&
          message.channel_id != context->query->scope_id) ||
         (index && message.channel_id != context->messages[group.first_message].message.channel_id)) {
-        return reject(context, MessageSearchDecodeError::channel_mismatch, value.source_offset);
+        return reject(context, MessageSearchDecodeError::channel_mismatch);
     }
     if (context->query->channel_count) {
         bool allowed = false;
@@ -174,12 +169,12 @@ bool visit_message(void* opaque, u32 index, JsonValue value) noexcept {
             allowed |= message.channel_id == context->query->channel_ids[channel];
         }
         if (!allowed) {
-            return reject(context, MessageSearchDecodeError::channel_mismatch, value.source_offset);
+            return reject(context, MessageSearchDecodeError::channel_mismatch);
         }
     }
     for (u32 earlier = group.first_message; earlier < page.message_count; ++earlier) {
         if (context->messages[earlier].message.id == message.id) {
-            return reject(context, MessageSearchDecodeError::invalid_group, value.source_offset);
+            return reject(context, MessageSearchDecodeError::invalid_group);
         }
     }
     item.guild_id = hit.guild_id;
@@ -187,7 +182,7 @@ bool visit_message(void* opaque, u32 index, JsonValue value) noexcept {
     item.guild_known = hit.guild_seen;
     // The sink consumes the reusable named-mention and media pools before the next message is decoded.
     if (!context->sink.accept(context->sink.context, page.message_count, item))
-        return reject(context, MessageSearchDecodeError::sink_rejected, value.source_offset);
+        return reject(context, MessageSearchDecodeError::sink_rejected);
     clear_borrowed_views(item);
     ++page.message_count;
     page.text_bytes += item.message.transient_bytes;
@@ -199,23 +194,21 @@ bool visit_message(void* opaque, u32 index, JsonValue value) noexcept {
 bool visit_group(void* opaque, u32 index, JsonValue value) noexcept {
     auto* context = static_cast<DecodeContext*>(opaque);
     if (value.kind != JsonValueKind::array) {
-        return reject(context, MessageSearchDecodeError::invalid_group, value.source_offset);
+        return reject(context, MessageSearchDecodeError::invalid_group);
     }
     if (index >= context->query->limit || index >= context->groups.count ||
         index >= kMessageSearchMaximumGroups) {
-        return reject(context, MessageSearchDecodeError::group_capacity, value.source_offset);
+        return reject(context, MessageSearchDecodeError::group_capacity);
     }
     context->current_group = index;
     auto& group = context->groups[index];
     group = {context->result.page.message_count, 0, 0};
     const auto read =
         json_visit_indexed_array(context->document, value, context->maximum_depth, visit_message, context);
-    if (!read.ok()) {
-        context->result.read_error = read.error;
+    if (!read.ok())
         return false;
-    }
     if (!group.message_count || !group.hit_count) {
-        return reject(context, MessageSearchDecodeError::invalid_group, value.source_offset);
+        return reject(context, MessageSearchDecodeError::invalid_group);
     }
     ++context->result.page.group_count;
     return true;
@@ -229,7 +222,7 @@ bool visit_root(void* opaque, JsonString name, JsonValue value) noexcept {
         return true;
     }
     if (context->fields & field) {
-        return reject(context, MessageSearchDecodeError::duplicate_field, value.source_offset);
+        return reject(context, MessageSearchDecodeError::duplicate_field);
     }
     context->fields |= field;
     bool valid = false;
@@ -252,7 +245,7 @@ bool visit_root(void* opaque, JsonString name, JsonValue value) noexcept {
         context->tabs = value;
         break;
     }
-    return valid || reject(context, MessageSearchDecodeError::invalid_field, value.source_offset);
+    return valid || reject(context, MessageSearchDecodeError::invalid_field);
 }
 
 struct TabContext {
@@ -267,13 +260,12 @@ bool visit_tab_field(void* opaque, JsonString name, JsonValue value) noexcept {
     if (!field)
         return true;
     if (tab->fields & field)
-        return reject(tab->decode, MessageSearchDecodeError::duplicate_field, value.source_offset);
+        return reject(tab->decode, MessageSearchDecodeError::duplicate_field);
     tab->fields |= field;
     const bool valid =
         field == 1 ? value.kind == JsonValueKind::array : json_value_to_u64(value, &tab->total);
     tab->messages = field == 1 ? value : tab->messages;
-    return valid ||
-           reject(tab->decode, MessageSearchDecodeError::invalid_field, value.source_offset);
+    return valid || reject(tab->decode, MessageSearchDecodeError::invalid_field);
 }
 bool visit_tab(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<DecodeContext*>(opaque);
@@ -282,16 +274,16 @@ bool visit_tab(void* opaque, JsonString name, JsonValue value) noexcept {
     if (index < kMessageSearchTabCount) {
         auto& page = context->result.page;
         if (page.tab_known & (1u << index))
-            return reject(context, MessageSearchDecodeError::duplicate_field, value.source_offset);
+            return reject(context, MessageSearchDecodeError::duplicate_field);
         if (value.kind != JsonValueKind::object)
-            return reject(context, MessageSearchDecodeError::invalid_field, value.source_offset);
+            return reject(context, MessageSearchDecodeError::invalid_field);
         TabContext tab{context};
         const auto read = json_visit_indexed_object(context->document, value, context->maximum_depth,
                                                     visit_tab_field, &tab);
         if (!read.ok())
             return false;
         if (tab.fields != 3)
-            return reject(context, MessageSearchDecodeError::missing_field, value.source_offset);
+            return reject(context, MessageSearchDecodeError::missing_field);
         page.tab_known |= static_cast<u8>(1u << index);
         page.tab_totals[index] = tab.total;
         if (index == static_cast<u8>(context->query->tab)) {
@@ -542,13 +534,8 @@ MessageSearchDecodeResult decode_message_search_page(
     // checked and message_search_page and message_search_fallback keep valid, a body that is not empty, and its own
     // index, text and result banks.
     const auto scan = json_scan_structurals_avx1(body, page_structurals);
-    if (!scan.ok()) {
-        return {{},
-                scan.error_offset,
-                MessageSearchDecodeError::scan_failed,
-                GatewayEventDecodeError::none,
-                scan.error};
-    }
+    if (!scan.ok())
+        return {{}, MessageSearchDecodeError::scan_failed};
     DecodeContext context{};
     context.document = {body, {page_structurals.data, scan.count}};
     context.query = &query;
@@ -578,11 +565,8 @@ MessageSearchDecodeResult decode_message_search_page(
             context.result.error = MessageSearchDecodeError::invalid_field;
         }
     }
-    if (!read.ok() && context.result.error == MessageSearchDecodeError::none) {
+    if (!read.ok() && context.result.error == MessageSearchDecodeError::none)
         context.result.error = MessageSearchDecodeError::invalid_json;
-        context.result.error_offset = read.error_offset;
-        context.result.read_error = read.error;
-    }
     return context.result;
 }
 

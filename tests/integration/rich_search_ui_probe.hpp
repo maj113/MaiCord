@@ -113,8 +113,6 @@ inline bool initialize(Fixture& f) noexcept {
         {f.groups,kRows},{f.summaries,kRows},f.decode.view(),{&f,accept});
     if (!decoded.ok()) {
         log_u64(LogLevel::error,"probe","rich_search_decode_error",static_cast<u64>(decoded.error));
-        log_u64(LogLevel::error,"probe","rich_search_decode_message_error",static_cast<u64>(decoded.message_error));
-        log_u64(LogLevel::error,"probe","rich_search_decode_error_offset",decoded.error_offset);
         log_u64(LogLevel::error,"probe","rich_search_decode_accepted_rows",f.accepted);
         return false;
     }

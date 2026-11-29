@@ -60,7 +60,7 @@ MessagePinsDecodeResult generated_page(PinsFixture* fixture, const MessagePinsQu
     }
     written = written && protocol_writer_append_literal(&writer, "],\"has_more\":") &&
         protocol_writer_append_c_string(&writer, has_more ? "true}" : "false}");
-    if (!written) return {{}, 0, MessagePinsDecodeError::invalid_input};
+    if (!written) return {{}, MessagePinsDecodeError::invalid_input};
     return decode(fixture, {reinterpret_cast<const char*>(body), writer.used}, query);
 }
 

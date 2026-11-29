@@ -57,9 +57,8 @@ struct PageContext {
     u8 fields;
 };
 
-bool reject(PageContext* context, MessagePinsDecodeError error, u32 offset) noexcept {
+bool reject(PageContext* context, MessagePinsDecodeError error) noexcept {
     context->result.error = error;
-    context->result.error_offset = offset;
     return false;
 }
 
@@ -77,43 +76,37 @@ bool visit_item_field(void* opaque, JsonString name, JsonValue value) noexcept {
     if (json_string_equals_ascii(name, utf8_literal("pinned_at"))) field = 1;
     else if (json_string_equals_ascii(name, utf8_literal("message"))) field = 2;
     else return true;
-    if (item->fields & field) return reject(item->page, MessagePinsDecodeError::duplicate_field, value.source_offset);
+    if (item->fields & field) return reject(item->page, MessagePinsDecodeError::duplicate_field);
     item->fields |= field;
     if (field == 2) {
         if (value.kind != JsonValueKind::object)
-            return reject(item->page, MessagePinsDecodeError::invalid_field, value.source_offset);
+            return reject(item->page, MessagePinsDecodeError::invalid_field);
         item->message = value;
         return true;
     }
     JsonString timestamp{};
     if (!json_value_as_string(value, &timestamp))
-        return reject(item->page, MessagePinsDecodeError::invalid_cursor, value.source_offset);
+        return reject(item->page, MessagePinsDecodeError::invalid_cursor);
     const auto decoded = json_string_decode_utf8(timestamp, {item->pinned_at.timestamp, kMessagePinsCursorMaximumBytes});
-    if (!decoded.ok()) return reject(item->page, MessagePinsDecodeError::invalid_cursor, value.source_offset);
+    if (!decoded.ok()) return reject(item->page, MessagePinsDecodeError::invalid_cursor);
     item->pinned_at.bytes = static_cast<u8>(decoded.bytes);
-    return cursor_instant(item->pinned_at, &item->instant) ||
-           reject(item->page, MessagePinsDecodeError::invalid_cursor, value.source_offset);
+    return cursor_instant(item->pinned_at, &item->instant) || reject(item->page, MessagePinsDecodeError::invalid_cursor);
 }
 
 bool visit_item(void* opaque, u32 index, JsonValue value) noexcept {
     auto* context = static_cast<PageContext*>(opaque);
     if (index >= context->query.limit || index >= context->items.count)
-        return reject(context, MessagePinsDecodeError::item_capacity, value.source_offset);
+        return reject(context, MessagePinsDecodeError::item_capacity);
     if (value.kind != JsonValueKind::object)
-        return reject(context, MessagePinsDecodeError::invalid_field, value.source_offset);
+        return reject(context, MessagePinsDecodeError::invalid_field);
     ItemContext item{};
     item.page = context;
     const auto read = json_visit_indexed_object(context->document, value, context->maximum_depth, visit_item_field, &item);
-    if (!read.ok()) {
-        if (context->result.error == MessagePinsDecodeError::none)
-            reject(context, MessagePinsDecodeError::invalid_json, read.error_offset);
-        context->result.read_error = read.error;
-        return false;
-    }
-    if (item.fields != 3) return reject(context, MessagePinsDecodeError::missing_field, value.source_offset);
+    if (!read.ok()) return false; // The page reports invalid_json when no member named another error.
+    if (item.fields != 3) return reject(context, MessagePinsDecodeError::missing_field);
     if ((index && later(item.instant, context->previous)) ||
         (context->query.before.bytes && !later(context->before, item.instant)))
-        return reject(context, MessagePinsDecodeError::invalid_order, value.source_offset);
+        return reject(context, MessagePinsDecodeError::invalid_order);
 
     GatewayMessageEvent message;
     u64 mention_roles[kGatewayMessageMentionRoleMaximumIds];
@@ -122,20 +115,12 @@ bool visit_item(void* opaque, u32 index, JsonValue value) noexcept {
         context->document, item.message, context->maximum_depth, text,
         {mention_roles, kGatewayMessageMentionRoleMaximumIds}, context->rich.remaining_member_roles(),
         remaining(context->mentions, context->mention_count), context->rich.remaining(), 0, &message);
-    if (!decoded.ok()) {
-        context->result.message_error = decoded.error;
-        context->result.scan_error = decoded.scan_error;
-        context->result.read_error = decoded.read_error;
-        copy_bytes(context->result.schema_field, decoded.schema_field, sizeof(decoded.schema_field));
-        return reject(context, MessagePinsDecodeError::message_decode,
-                      decoded.error_offset < item.message.source.bytes ? item.message.source_offset + decoded.error_offset
-                                                                      : decoded.error_offset);
-    }
+    if (!decoded.ok()) return reject(context, MessagePinsDecodeError::message_decode);
     if (message.channel_id != context->query.channel_id)
-        return reject(context, MessagePinsDecodeError::channel_mismatch, item.message.source_offset);
+        return reject(context, MessagePinsDecodeError::channel_mismatch);
     for (u32 previous = 0; previous < index; ++previous) {
         if (context->items[previous].message.id == message.id)
-            return reject(context, MessagePinsDecodeError::duplicate_message, item.message.source_offset);
+            return reject(context, MessagePinsDecodeError::duplicate_message);
     }
     reset_value(&message.mention_roles);
     MessagePin& pin = context->items[index];
@@ -157,16 +142,16 @@ bool visit_root(void* opaque, JsonString name, JsonValue value) noexcept {
     if (json_string_equals_ascii(name, utf8_literal("items"))) field = 1;
     else if (json_string_equals_ascii(name, utf8_literal("has_more"))) field = 2;
     else return true;
-    if (context->fields & field) return reject(context, MessagePinsDecodeError::duplicate_field, value.source_offset);
+    if (context->fields & field) return reject(context, MessagePinsDecodeError::duplicate_field);
     context->fields |= field;
     if (field == 1) {
         if (value.kind != JsonValueKind::array)
-            return reject(context, MessagePinsDecodeError::invalid_field, value.source_offset);
+            return reject(context, MessagePinsDecodeError::invalid_field);
         context->item_array = value;
         return true;
     }
     return json_value_to_bool(value, &context->result.page.has_more) ||
-           reject(context, MessagePinsDecodeError::invalid_field, value.source_offset);
+           reject(context, MessagePinsDecodeError::invalid_field);
 }
 
 } // namespace
@@ -207,10 +192,9 @@ MessagePinsDecodeResult decode_message_pins_page(Utf8View body, const MessagePin
     rich.scratch.poll = {}; // Pinned polls are not decoded.
     // The one caller (pinned_messages.cpp) passes the query of a request that write_message_pins_target accepted,
     // the account's decode scratch (every rich pool and the mention pool have storage) and its own item bank.
-    if (!body.bytes) return {{}, 0, MessagePinsDecodeError::invalid_input};
+    if (!body.bytes) return {{}, MessagePinsDecodeError::invalid_input};
     const auto scan = json_scan_structurals_avx1(body, page_structurals);
-    if (!scan.ok()) return {{}, scan.error_offset, MessagePinsDecodeError::scan_failed,
-                            GatewayEventDecodeError::none, scan.error};
+    if (!scan.ok()) return {{}, MessagePinsDecodeError::scan_failed};
     PageContext context{};
     context.document = {body, {page_structurals.data, scan.count}};
     context.query = query;
@@ -228,13 +212,8 @@ MessagePinsDecodeResult decode_message_pins_page(Utf8View body, const MessagePin
         if (read.ok() && context.result.page.has_more && !context.result.page.count)
             context.result.error = MessagePinsDecodeError::invalid_cursor;
     }
-    if (!read.ok()) {
-        if (context.result.error == MessagePinsDecodeError::none) {
-            context.result.error = MessagePinsDecodeError::invalid_json;
-            context.result.error_offset = read.error_offset;
-        }
-        if (context.result.read_error == JsonReadError::none) context.result.read_error = read.error;
-    }
+    if (!read.ok() && context.result.error == MessagePinsDecodeError::none)
+        context.result.error = MessagePinsDecodeError::invalid_json;
     return context.result;
 }
 

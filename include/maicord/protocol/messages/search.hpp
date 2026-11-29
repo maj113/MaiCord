@@ -149,11 +149,7 @@ enum class MessageSearchDecodeError : u8 {
 };
 struct MessageSearchDecodeResult {
     MessageSearchPage page;
-    u32 error_offset;
     MessageSearchDecodeError error;
-    GatewayEventDecodeError message_error;
-    JsonScanError scan_error;
-    JsonReadError read_error;
     constexpr bool ok() const noexcept {
         return error == MessageSearchDecodeError::none;
     }
