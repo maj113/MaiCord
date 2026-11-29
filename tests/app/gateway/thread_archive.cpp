@@ -124,24 +124,19 @@ void test_thread_archive(void (*check)(bool, const char*) noexcept) noexcept {
     check(initialized, "thread archive: isolated bounded state initializes");
     if (!initialized) return;
     GatewayClientEvent event{}; ConstSlice<u8> payload{};
-    bool routed = archive_route(utf8_literal(R"({"op":0,"t":"THREAD_CREATE","s":1,"d":{"id":"81","guild_id":"7","parent_id":"80","type":11,"name":"Thread","thread_metadata":{"archived":false,"auto_archive_duration":1440}}})"), &event, &payload);
-    check(routed && event.state.thread_archived_known && !event.state.thread_archived && archive_apply(event, payload),
-        "thread archive: active metadata survives gateway routing and state apply");
-    if (!routed) return;
-    const auto* channel = chat_state_store_find_channel(f.state, 81);
-    check(channel && channel->thread_archived_known && !channel->thread_archived,
-        "thread archive: active state is explicitly known");
-    routed = archive_route(utf8_literal(R"({"op":0,"t":"THREAD_UPDATE","s":2,"d":{"id":"81","guild_id":"7","type":11,"thread_metadata":{"archived":true}}})"), &event, &payload);
-    check(routed && archive_apply(event, payload), "thread archive: archived update applies without renaming");
-    channel = chat_state_store_find_channel(f.state, 81);
-    check(channel && channel->thread_archived && channel->thread_archived_known &&
-        chat_state_store_channel_name(f.state, *channel).bytes == 6,
-        "thread archive: archive update preserves the channel name");
-    check(archive_route(utf8_literal(R"({"op":0,"t":"THREAD_UPDATE","s":3,"d":{"id":"81","guild_id":"7","type":11,"name":"Renamed"}})"), &event, &payload) && archive_apply(event, payload),
-        "thread archive: omitted metadata update applies");
-    channel = chat_state_store_find_channel(f.state, 81);
-    check(channel && channel->thread_archived && channel->thread_archived_known,
-        "thread archive: omitted metadata preserves known archive state");
+    const bool created = archive_route(utf8_literal(R"({"op":0,"t":"THREAD_CREATE","s":1,"d":{"id":"81","guild_id":"7","parent_id":"80","type":11,"name":"Thread","thread_metadata":{"archived":false,"auto_archive_duration":1440}}})"), &event, &payload) &&
+        event.state.thread_archived_known && !event.state.thread_archived && archive_apply(event, payload);
+    check(created && archive_channel(81) && archive_channel(81)->thread_archived_known &&
+        !archive_channel(81)->thread_archived,
+        "thread archive: active metadata survives gateway routing and state apply as a known state");
+    if (!created) return;
+    check(archive_dispatch(utf8_literal(R"({"op":0,"t":"THREAD_UPDATE","s":2,"d":{"id":"81","guild_id":"7","type":11,"thread_metadata":{"archived":true}}})")) &&
+        archive_channel(81)->thread_archived && archive_channel(81)->thread_archived_known &&
+        chat_state_store_channel_name(f.state, *archive_channel(81)).bytes == 6,
+        "thread archive: an archive update keeps the channel name");
+    check(archive_dispatch(utf8_literal(R"({"op":0,"t":"THREAD_UPDATE","s":3,"d":{"id":"81","guild_id":"7","type":11,"name":"Renamed"}})")) &&
+        archive_channel(81)->thread_archived && archive_channel(81)->thread_archived_known,
+        "thread archive: an update without metadata keeps the known archive state");
     const Utf8View malformed[] = {
         utf8_literal(R"({"op":0,"t":"THREAD_UPDATE","d":{"id":"81","guild_id":"7","type":11,"thread_metadata":{"archived":true,"archived":false}}})"),
         utf8_literal(R"({"op":0,"t":"THREAD_UPDATE","d":{"id":"81","guild_id":"7","type":11,"thread_metadata":{},"thread_metadata":{}}})"),
