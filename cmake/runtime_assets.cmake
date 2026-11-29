@@ -1,15 +1,7 @@
 # The runtime assets both clients carry beside the executable (included by cmake/client.cmake once MaiCord exists):
-# the license texts, and the bundled fonts the renderer reads from fonts/.
-set(maicord_license_files
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/Opus-BSD.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/Twemoji-graphics.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/Unicode-3.0.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/ICU-Thai-dictionary.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/PyThaiNLP-corpus.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/gemoji-MIT.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/emojibase-MIT.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/MaiCord-sounds.txt"
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/Lucide-ISC.txt")
+# the license texts of assets/licenses (packaging/build_tarball.py ships the same set), and the bundled fonts the
+# renderer reads from fonts/.
+file(GLOB maicord_license_files "${CMAKE_CURRENT_SOURCE_DIR}/assets/licenses/*.txt")
 file(GLOB maicord_runtime_font_files
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/*.ttf"
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/*.otf"
