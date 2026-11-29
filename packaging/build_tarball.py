@@ -10,7 +10,7 @@ switches, is refused); --libc musl first retargets the glibc image to musl's loa
 that. The archive holds one directory, maicord-<version>-linux-x86_64[-musl]/:
 
     MaiCord                    the program (PATH, or the stub)
-    fonts/  licenses/          the bundled fonts and license notices, as next to MaiCord.exe (cmake/client.cmake)
+    fonts/  licenses/          the bundled fonts and license notices, as beside the client (cmake/runtime_assets.cmake)
     share/applications/        io.github.maj113.MaiCord.desktop      (assets/desktop/applications)
     share/icons/hicolor/       the application icon PNGs             (assets/desktop/icons)
     share/metainfo/            io.github.maj113.MaiCord.metainfo.xml (packaging/metainfo, with this version's release)
@@ -43,18 +43,6 @@ APPLICATION_ID = 'io.github.maj113.MaiCord'
 MARKER = '.maicord-portable'
 MARKER_TEXT = 'maicord-portable 1\n'
 EXECUTABLES = ('MaiCord', 'install.sh', 'uninstall.sh')
-LICENSE_SOURCES = (
-    ('LICENSE', 'MaiCord-MPL-2.0.txt'),
-    ('assets/licenses/Opus-BSD.txt', None),
-    ('assets/licenses/Twemoji-graphics.txt', None),
-    ('assets/licenses/Unicode-3.0.txt', None),
-    ('assets/licenses/ICU-Thai-dictionary.txt', None),
-    ('assets/licenses/PyThaiNLP-corpus.txt', None),
-    ('assets/licenses/gemoji-MIT.txt', None),
-    ('assets/licenses/emojibase-MIT.txt', None),
-    ('assets/licenses/MaiCord-sounds.txt', None),
-    ('assets/licenses/Lucide-ISC.txt', None),
-)
 STUB = """#!/bin/sh
 # A stand-in for the MaiCord program (packaging/build_tarball.py --stub): the packaging is built and tested before the
 # Linux client links. It answers --version and does nothing else.
@@ -112,8 +100,9 @@ def stage(arguments, directory: Path, version: str, date: str) -> None:
             shutil.copyfile(source, fonts / source.name)
     licenses = directory / 'licenses'
     licenses.mkdir()
-    for source, name in LICENSE_SOURCES:
-        shutil.copyfile(ROOT / source, licenses / (name or Path(source).name))
+    shutil.copyfile(ROOT / 'LICENSE', licenses / 'MaiCord-MPL-2.0.txt')
+    for source in (ROOT / 'assets' / 'licenses').glob('*.txt'):
+        shutil.copyfile(source, licenses / source.name)
 
     shutil.copytree(ROOT / 'assets' / 'desktop', directory / 'share')
     write_metainfo(directory / 'share' / 'metainfo' / f'{APPLICATION_ID}.metainfo.xml', version, date)
