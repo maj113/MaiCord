@@ -21,7 +21,7 @@ void check(bool value, const char* label) noexcept {
 }
 
 constexpr u64 kNow = 1760400000;
-constexpr char kErrorNames[] = "none\0invalid_input\0size\0signature\0json\0depth\0unknown_field\0duplicate_field\0"
+constexpr char kErrorNames[] = "none\0invalid_input\0size\0signature\0json\0depth\0duplicate_field\0"
                                "missing_field\0type\0format\0sequence\0time\0expired\0limit\0text\0identifier\0duplicate\0"
                                "version\0order\0api_level\0permission\0choice\0digest\0file\0url\0host\0";
 

@@ -14,9 +14,6 @@ inline constexpr u32 account_host_observation_session_save_failures = 1u << 3;
 enum class AccountHostError : u8 {
     none,
     invalid_input,
-    module_path,
-    module_load,
-    module_symbol,
     login_stop,
     account_stop,
 };

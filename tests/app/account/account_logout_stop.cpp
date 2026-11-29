@@ -71,11 +71,11 @@ void test_account_logout_stop(void (*check)(bool, const char*) noexcept) noexcep
     if (!held->entered || !held->allowed || !retained_module) { cleanup(held, check); return; }
     AccountHostStopResult result{};
     result.native_error = 91;
-    // A value no stop returns: the calls below must leave it alone.
-    result.error = AccountHostError::module_symbol;
+    // A value the fake stop does not return: the calls below must leave it alone.
+    result.error = AccountHostError::login_stop;
     check(!account_logout_stop_take(&held->owner, &result) &&
         account_logout_stop_join_for_shutdown(&held->owner, 0, &result) && result.native_error == 91 &&
-        result.error == AccountHostError::module_symbol,
+        result.error == AccountHostError::login_stop,
         "logout stop: idle poll and bounded idempotent shutdown preserve unpublished outputs");
     const auto started = account_logout_stop_start(&held->owner, &held->host, 250, held_stop);
     check(started.ok(), "logout stop: start returns while the fake host stop is still gated");
@@ -94,7 +94,7 @@ void test_account_logout_stop(void (*check)(bool, const char*) noexcept) noexcep
         !account_logout_stop_join_for_shutdown(&held->owner, 1, &result) &&
         account_logout_stop_owned(held->owner) && account_logout_stop_notification(held->owner) == completion &&
         result.native_error == 91 &&
-        result.error == AccountHostError::module_symbol && read_acquire(&held->calls) == 1,
+        result.error == AccountHostError::login_stop && read_acquire(&held->calls) == 1,
         "logout stop: duplicate start, pending poll and cancelled bounded joins retain all context and unpublished result");
     SetEvent(held->allowed);
     const bool terminal = WaitForSingleObject(completion, 3'000) == WAIT_OBJECT_0;

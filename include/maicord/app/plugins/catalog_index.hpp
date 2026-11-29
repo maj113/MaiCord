@@ -63,7 +63,8 @@ enum class CatalogBlend : u8 { normal, screen, add };
 enum class CatalogKnobType : u8 { float_value, int_value, toggle, color, choice };
 enum class CatalogRevocationSeverity : u8 { none, malicious, broken, withdrawn };
 
-// The error names of tools/release/plugin_index.py (ERRORS), plus invalid_input for bad arguments.
+// The error names of tools/release/plugin_index.py (ERRORS), plus invalid_input for bad arguments, less its
+// unknown_field: the client skips the members it does not know.
 enum class CatalogIndexError : u8 {
     none,
     invalid_input,
@@ -71,7 +72,6 @@ enum class CatalogIndexError : u8 {
     signature,       // not exactly 64 bytes, or by no trusted key under this domain
     json,            // malformed JSON, a byte order mark or more structure than the scratch holds
     depth,           // nested deeper than kCatalogIndexMaximumDepth
-    unknown_field,   // a member the schema does not define for this object (or this kind)
     duplicate_field, // a member named twice in one object
     missing_field,
     type,            // wrong JSON type, or a number of the wrong shape

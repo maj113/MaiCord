@@ -18,16 +18,16 @@ AccountHostResult account_host_load(AccountHost* host) noexcept {
         constexpr u32 capacity = 512, name = sizeof(perf::kPerfAccountModuleFileName) / sizeof(wchar_t);
         wchar_t path[capacity]{};
         u32 length = GetModuleFileNameW(nullptr, path, capacity);
-        if (!length || length >= capacity) return {GetLastError(), AccountHostError::module_path};
+        if (!length || length >= capacity) return {GetLastError(), AccountHostError::invalid_input};
         while (length && path[length - 1] != L'\\') --length;
-        if (length + name > capacity) return {ERROR_INSUFFICIENT_BUFFER, AccountHostError::module_path};
+        if (length + name > capacity) return {ERROR_INSUFFICIENT_BUFFER, AccountHostError::invalid_input};
         copy_bytes(path + length, perf::kPerfAccountModuleFileName, name * sizeof(wchar_t));
         module = LoadLibraryExW(path, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!module) return {GetLastError(), AccountHostError::module_load};
+        if (!module) return {GetLastError(), AccountHostError::invalid_input};
     }
     using GetApi = bool(WINAPI*)(AccountFake*) noexcept;
     const auto get_api = reinterpret_cast<GetApi>(GetProcAddress(module, "maicord_account_get_api"));
-    if (!get_api || !get_api(&g_account_fake)) return {GetLastError(), AccountHostError::module_symbol};
+    if (!get_api || !get_api(&g_account_fake)) return {GetLastError(), AccountHostError::invalid_input};
     return account_host_attach(host, module);
 }
 
