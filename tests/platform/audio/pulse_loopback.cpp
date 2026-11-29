@@ -450,8 +450,6 @@ void show_run(const char* label, const MediaRun& run) noexcept {
     test_write_u64(s.native_error);
     test_write_text(", written ");
     test_write_u64(s.written_frames);
-    test_write_text(" submitted ");
-    test_write_u64(s.submitted_frames);
     test_write_text(" consumed ");
     test_write_u64(s.consumed_frames);
     test_write_text(", ended ");
@@ -559,8 +557,7 @@ void media() noexcept {
     const MediaRun loud = play_media(28800, 1.0f, false);
     show_run("unity", loud);
     check(loud.completed && loud.status.error == MediaAudioError::none && loud.status.clock_valid &&
-              loud.status.clock_frequency == 1'000'000 && loud.status.presentation_time_100ns == 6'000'000 &&
-              !loud.status.playing && loud.status.written_frames == 28800 && loud.status.submitted_frames == 28800,
+              loud.status.presentation_time_100ns == 6'000'000 && !loud.status.playing && loud.status.written_frames == 28800,
           "media audio: 28800 frames play to the end; the clock, the presentation time and the counters agree");
     settle(150);
     const Measure heard = measure_recording();

@@ -6,7 +6,7 @@
 namespace maicord {
 
 struct AccountVideoAudioProgress {
-    u64 epoch{}, written_frames{}, submitted_frames{}, consumed_frames{};
+    u64 epoch{}, written_frames{}, consumed_frames{};
 };
 
 // The transport's frame counts, only after it observed this session's playback epoch. Zero on another thread.
@@ -16,7 +16,7 @@ inline AccountVideoAudioProgress account_video_session_audio_progress(const Acco
     const auto a = media_audio_status(account_video_session_detail::audio_owner(*s));
     if (a.observed_epoch != s->playback_epoch)
         return {};
-    return {a.observed_epoch, a.written_frames, a.submitted_frames, a.consumed_frames};
+    return {a.observed_epoch, a.written_frames, a.consumed_frames};
 }
 
 // The bytes of the session's workspace pages, zero without one.

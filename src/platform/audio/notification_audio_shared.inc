@@ -9,11 +9,8 @@ namespace {
 void notify_locked(Runtime& r) noexcept {
     if (bytes_equal(&r.status, &r.last_notified, sizeof(r.status)))
         return;
-    if (!r.wake_pending && r.config.wake.window) {
+    if (!r.wake_pending && r.config.wake.window)
         r.wake_pending = window_post(r.config.wake, 0, 0);
-        if (!r.wake_pending)
-            r.status.wake_error = thread_last_error();
-    }
     r.last_notified = r.status;
 }
 void publish(Runtime& r) noexcept {

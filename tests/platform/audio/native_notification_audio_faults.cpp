@@ -376,8 +376,8 @@ void test_native_notification_audio_faults(void(*check)(bool,const char*) noexce
 
     f=fresh();if(!f)return;InterlockedExchange(&f->s.post_error,ERROR_NOT_ENOUGH_QUOTA);arm(*f,resolve_stage);
     check(submit(*f)&&entered(*f),"audio fault: failed status post does not reject accepted request or block resolver");
-    state=notification_audio_status(&f->owner);check(state.wake_error==ERROR_NOT_ENOUGH_QUOTA&&state.accepted==1&&state.outstanding==1&&read(f->s.posts)>0&&!read(f->s.post_successes),
-        "audio fault: failed wake records native queue error while ownership remains observable");
+    state=notification_audio_status(&f->owner);check(state.accepted==1&&state.outstanding==1&&read(f->s.posts)>0&&!read(f->s.post_successes),
+        "audio fault: a failed wake leaves ownership observable");
     check(notification_audio_release(&f->owner,0).error==Error::join_pending&&f->owner.runtime,
         "audio fault: stopping blocked resolver retains context/events until actual worker join");
     InterlockedExchange(&f->s.post_error,0);unblock(*f);if(!finish(*f,check))return;

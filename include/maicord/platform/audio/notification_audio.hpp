@@ -44,7 +44,7 @@ struct NotificationAudioConfig {
 };
 struct NotificationAudioStatus {
     u64 desired_epoch{},observed_epoch{},accepted{},completed{},canceled{},failed{},switches{},device_open_attempts{},stream_open_attempts{};
-    u32 queued{},outstanding{},active{},native_error{},wake_error{};
+    u32 queued{},outstanding{},active{},native_error{};
     // Last preparation/transport failure, kept until the next epoch.
     NotificationAudioError error{};
     bool enabled{},worker_started{},stream_open{},stopping{},worker_exited{};

@@ -527,8 +527,7 @@ void test_account_video_session(void (*check)(bool, const char*) noexcept) noexc
           "last position");
     AccountVideoSession empty{};
     const auto no_audio = account_video_session_audio_progress(&empty);
-    check(!no_audio.epoch && !no_audio.written_frames && !no_audio.submitted_frames &&
-              !no_audio.consumed_frames,
+    check(!no_audio.epoch && !no_audio.written_frames && !no_audio.consumed_frames,
           "selected video progress: inactive owner reports no invented native PCM consumption");
     // Offline controller scaffolding contains only caller-owned metadata, with
     // no decoder/source/native allocation. Exercise guards and configuration;

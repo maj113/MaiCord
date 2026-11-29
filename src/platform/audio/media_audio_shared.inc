@@ -9,7 +9,6 @@ MediaAudioResult launch(MediaAudio& owner) noexcept;
 
 void notify_locked(Runtime& r) noexcept {
     r.status.written_frames = r.ring.written;
-    r.status.submitted_frames = r.ring.submitted;
     r.status.consumed_frames = r.ring.consumed;
     r.status.free_frames = media_audio_ring_free(r.ring);
     r.status.observed_epoch = r.observed;
@@ -24,13 +23,10 @@ void notify_locked(Runtime& r) noexcept {
                          a.volume_valid != b.volume_valid;
     if (!changed)
         return;
-    if (r.config.status_event && !event_set(r.config.status_event))
-        r.status.wake_error = thread_last_error();
-    if (!r.wake_pending && r.config.wake.window) {
+    if (r.config.status_event)
+        event_set(r.config.status_event);
+    if (!r.wake_pending && r.config.wake.window)
         r.wake_pending = window_post(r.config.wake, 0, 0);
-        if (!r.wake_pending)
-            r.status.wake_error = thread_last_error();
-    }
     r.last_notified = r.status;
 }
 

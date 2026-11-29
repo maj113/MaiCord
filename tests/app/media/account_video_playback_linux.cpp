@@ -340,14 +340,12 @@ bool play_with_audio(GpuDevice* device, GpuContext* context, const Mp4Reference&
     const AccountVideoAudioProgress progress = account_video_session_audio_progress(&p.session);
     test_write_metric("audio pictures ", whole.pictures);
     test_write_metric("audio frames written ", progress.written_frames);
-    test_write_metric("audio frames submitted ", progress.submitted_frames);
     test_write_metric("audio frames consumed ", progress.consumed_frames);
     test_write_metric("audio error ", static_cast<u32>(status.error));
     check(status.error == AccountVideoError::none && whole.ended && whole.pictures + whole.late == r.frames &&
               !whole.early && !p.wrong_time && !p.wrong_picture && !p.out_of_order,
           "audio: every picture arrives in order while the track plays (or late), and the movie ends");
-    check(progress.written_frames > 0 && progress.submitted_frames > 0 && progress.consumed_frames > 0,
-          "audio: the transport wrote, submitted and consumed frames");
+    check(progress.written_frames > 0 && progress.consumed_frames > 0, "audio: the transport wrote and consumed frames");
     // The picture hidden while the track plays: the audio keeps its epoch and keeps playing; shown at its clock.
     check(command(&p, AccountVideoCommand::play), "audio picture: replay");
     serve(&p, 2000, 3, false);

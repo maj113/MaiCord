@@ -145,14 +145,10 @@ void clock_snapshot(Runtime& r, Engine& e, u64 epoch) noexcept {
     const u64 old = r.ring.consumed;
     r.ring.consumed = maximum(old, taken);
     r.status.clock_valid = true;
-    r.status.clock_frequency = 1'000'000;
     r.status.presentation_time_100ns = r.origin + static_cast<i64>(content_time);
     if (r.ring.consumed > old && media_audio_ring_free(r.ring) >= kMediaAudioMaximumWriteFrames &&
-        !r.refill_pending && r.config.refill_event) {
+        !r.refill_pending && r.config.refill_event)
         r.refill_pending = event_set(r.config.refill_event);
-        if (!r.refill_pending)
-            r.status.wake_error = thread_last_error();
-    }
     notify_locked(r);
     ReleaseSRWLockExclusive(&r.lock);
 }

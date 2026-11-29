@@ -327,8 +327,7 @@ bool run_audio(Probe& p, MediaAttachmentFormat format) noexcept {
         p.opus_end_written = ended.written_frames;
         p.opus_end_consumed = ended.consumed_frames;
     }
-    if (ended.written_frames != p.audio_total_frames - rate / 2 ||
-        ended.consumed_frames != ended.written_frames || ended.submitted_frames != ended.written_frames)
+    if (ended.written_frames != p.audio_total_frames - rate / 2 || ended.consumed_frames != ended.written_frames)
         return fail(p, ERROR_INVALID_DATA);
     p.stage = 37;
     if (!command(p, AccountVideoCommand::play) || !pump(p, Until::replay))
