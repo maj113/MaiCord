@@ -83,7 +83,7 @@ void secure_text_store_detach(SecureTextStore* store) noexcept;
 bool secure_text_store_attached(const SecureTextStore& store) noexcept;
 // Call with a key_down or key_up event before the application handles it (WindowPumpHooks::key_prefilter).
 // Consumed key events must not also reach application editing or generate a second character event. Only a
-// text service that sees keys first (WindowCaps::key_prefilter: TSF) consumes any; the Windows store reads the
+// text service that sees keys first (TSF) consumes any; the Windows store reads the
 // system message in event.native, the others return false.
 bool secure_text_store_filter_key(SecureTextStore* store, const WindowEvent& event) noexcept;
 // An input method's transaction (ime_preedit, ime_commit, ime_delete_surrounding): applied to the store that holds the
