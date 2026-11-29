@@ -369,8 +369,8 @@ bool forum_post_ui_adapter_synchronize() noexcept {
     if (forum_adapter && forum_adapter->media_enabled)
         return forum_media_ui_adapter_pump();
     return call(+[](void*) noexcept {
-        return application_forum_post_synchronize() && application_forum_form_synchronize() &&
-               application_thread_browser_synchronize();
+        application_forum_post_synchronize();
+        return application_forum_form_synchronize() && application_thread_browser_synchronize();
     });
 }
 bool forum_post_ui_adapter_submit(u64 id) noexcept {
@@ -463,8 +463,9 @@ bool forum_post_ui_adapter_manage_threads(bool manage) noexcept {
     return call(
         +[](void* opaque) noexcept {
             const bool value = *static_cast<bool*>(opaque);
-            return permissions(true, value) && application_forum_post_synchronize() &&
-                   application_forum_form_synchronize();
+            if (!permissions(true, value)) return false;
+            application_forum_post_synchronize();
+            return application_forum_form_synchronize();
         },
         &manage);
 }
@@ -490,7 +491,8 @@ bool forum_post_ui_adapter_retire(u8 reason) noexcept {
                 chat_state_store_recompute_guild_permissions(&g_app.account_ui->chat_state,
                                                                 kReplyDraftProbeGuild);
             }
-            return application_forum_post_synchronize() && application_forum_form_synchronize();
+            application_forum_post_synchronize();
+            return application_forum_form_synchronize();
         },
         &reason);
 }
@@ -918,8 +920,8 @@ bool forum_media_ui_adapter_pump() noexcept {
                 application_forum_preview_frame_uploaded(frame);
             }
         }
-        return application_forum_post_synchronize() && application_text_form_synchronize() &&
-               application_forum_form_synchronize();
+        application_forum_post_synchronize();
+        return application_text_form_synchronize() && application_forum_form_synchronize();
     });
 }
 // The clipboard this probe pastes from, in place of src/platform/desktop/clipboard_source.cpp: the fixture's borrowed

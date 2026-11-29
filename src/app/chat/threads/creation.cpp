@@ -366,17 +366,17 @@ bool application_thread_creation_retry(const ApplicationThreadCreationTicket& va
     if (!application_thread_creation_current(value) || !application_thread_creation_view().can_retry) return false;
     return admit(*creation_owner, true);
 }
-bool application_thread_creation_synchronize() noexcept {
+void application_thread_creation_synchronize() noexcept {
     auto* owner = creation_owner;
-    if (!owner) return true;
+    if (!owner) return;
     if (owner->release_pending) {
         cancel_flight(*owner);
         if (!owner->flight.active || !g_app.account.instance || (!g_app.account.status.running && !g_app.account.stop_failed)) free_owner();
-        return true;
+        return;
     }
-    if (owner->retired || owner->phase == Phase::settled) return true;
-    if (!source_current(*owner)) { retire(*owner); return true; }
-    if (owner->phase != Phase::editing && known_thread(owner->source)) { settle(*owner); return true; }
+    if (owner->retired || owner->phase == Phase::settled) return;
+    if (!source_current(*owner)) { retire(*owner); return; }
+    if (owner->phase != Phase::editing && known_thread(owner->source)) { settle(*owner); return; }
     if (owner->phase == Phase::queued) {
         const auto* message = message_store_resolve(*owner->source.store, owner->source.handle);
         if (message && (message->flags & has_thread)) {
@@ -390,7 +390,6 @@ bool application_thread_creation_synchronize() noexcept {
     else if (queued(*owner) && (!g_app.account.status.running || g_app.account.stop_failed ||
         !g_app.account.instance))
         fail(*owner, utf8_literal("Can't create threads while offline."), owner->uncertain);
-    return true;
 }
 bool application_thread_creation_pending(u64 now) noexcept {
     application_thread_creation_synchronize();

@@ -15,8 +15,7 @@ namespace maicord::app_detail {
 
 bool application_video_pump(bool* repaint) noexcept {
     // Call view pictures share the video wake and presentation turn.
-    if (!application_call_pump(repaint))
-        return false;
+    application_call_pump(repaint);
     auto* video = g_app.video;
     if (!video)
         return true;

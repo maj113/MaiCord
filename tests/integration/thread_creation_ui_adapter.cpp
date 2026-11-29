@@ -178,7 +178,7 @@ bool thread_creation_ui_adapter_pointer_up() noexcept {
     });
 }
 bool thread_creation_ui_adapter_synchronize() noexcept {
-    return call(+[](void*) noexcept { return application_thread_creation_synchronize() && application_text_form_synchronize(); });
+    return call(+[](void*) noexcept { application_thread_creation_synchronize(); return application_text_form_synchronize(); });
 }
 bool thread_creation_ui_adapter_submit(u64 id) noexcept {
     struct Submit { u64 id, now; } submit{id, clock_monotonic_milliseconds()};
@@ -209,7 +209,8 @@ bool thread_creation_ui_adapter_retire(u8 reason) noexcept {
         if (reason == 0) { if (!permission(false)) return false; }
         else if (reason == 1) { ++g_app.plugin_account_scope_serial; ++g_app.account.status.profile_id; }
         else if (!message_store_delete(&g_app.message_view.store, kReplyDraftProbeMessage)) return false;
-        return application_thread_creation_synchronize() && application_text_form_synchronize();
+        application_thread_creation_synchronize();
+        return application_text_form_synchronize();
     }, &reason);
 }
 namespace app_detail {

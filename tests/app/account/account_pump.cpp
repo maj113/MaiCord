@@ -1109,12 +1109,12 @@ u32 run_account_pump_tests() noexcept {
           "history_failure_keeps_presentation_and_account_alive");
     check(catalog_restores == 1, "unchanged_account_pump_never_restores_the_catalog_again");
     reset_counts();
-    forum_sync_ok = false;
+    browser_sync_ok = false;
     presentation_failures = 0;
     check(application_pump_account() && !stops && presentation_failures == 1 && history_calls == 1 &&
               refreshes == 1 && order_ok,
           "feature_surface_sync_failure_records_presentation_failure_and_keeps_account_alive");
-    forum_sync_ok = true;
+    browser_sync_ok = true;
     reset_counts();
     navigation_ok = false;
     check(!application_pump_account() && stops == 1 && !refreshes && !history_calls,

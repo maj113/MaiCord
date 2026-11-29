@@ -203,17 +203,16 @@ bool application_forum_attachments_source(const ApplicationForumPostTicket& tick
     const auto* row = message_attachment_drafts_get(&forum_attachments->drafts, id);
     *content = row->content; *snapshot = row->source; *path = message_attachment_drafts_path(&forum_attachments->drafts, id); return true;
 }
-bool application_forum_attachments_synchronize() noexcept {
-    if (!forum_attachments) return true;
+void application_forum_attachments_synchronize() noexcept {
+    if (!forum_attachments) return;
     auto& owner = *forum_attachments;
-    if (!source(owner)) { application_forum_preview_retire(owner.ticket); owner.closing = true; cancel(owner); reap(owner); return true; }
+    if (!source(owner)) { application_forum_preview_retire(owner.ticket); owner.closing = true; cancel(owner); reap(owner); return; }
     if (!authorized(owner.ticket)) {
         cancel(owner);
         if (owner.active_id) failed(owner, owner.active_id, MessageAttachmentDraftFailure::request);
         if (owner.url_id) failed(owner, owner.url_id, MessageAttachmentDraftFailure::request);
         if (!owner.error) status(owner, utf8_literal("You no longer have permission to attach files here."));
     }
-    return true;
 }
 bool application_forum_attachments_pump() noexcept {
     application_forum_attachments_synchronize();

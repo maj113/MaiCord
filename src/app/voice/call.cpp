@@ -601,13 +601,13 @@ bool application_call_visible() noexcept {
     return scene_visible();
 }
 
-bool application_call_synchronize() noexcept {
+void application_call_synchronize() noexcept {
     if (!view)
-        return true;
+        return;
     if (!view->open) {
         if (g_app.renderer.call_scene == &view->scene)
             g_app.renderer.call_scene = nullptr;
-        return true;
+        return;
     }
     if (g_app.account_ui && view->intent_pending) {
         view->intent_pending = false;
@@ -618,7 +618,7 @@ bool application_call_synchronize() noexcept {
         application_search_active() || application_pinned_messages_active() ||
         application_thread_browser_read_blocked()) {
         application_call_close();
-        return true;
+        return;
     }
     const u64 now = clock_monotonic_milliseconds();
     const auto* s = application_voice_call();
@@ -631,7 +631,7 @@ bool application_call_synchronize() noexcept {
                                      now - view->opened_ms)) {
     case CallViewStep::close:
         application_call_close();
-        return true;
+        return;
     case CallViewStep::follow:
         view->channel_id = s->channel_id; // Moved by the server: follow the call.
         break;
@@ -675,7 +675,7 @@ bool application_call_synchronize() noexcept {
             g_app.renderer.call_scene = nullptr;
             application_repaint();
         }
-        return true;
+        return;
     }
     // A focus on someone who left falls back to the grid.
     if (view->focus_user && !view->scene.focus_user)
@@ -688,7 +688,6 @@ bool application_call_synchronize() noexcept {
     for (u32 i = 0; !view->next_poll_ms && i < count; ++i)
         if (view->participants[i].video_ssrc)
             view->next_poll_ms = now + 1;
-    return true;
 }
 
 namespace {
@@ -707,9 +706,9 @@ void application_call_video_signaled() noexcept {
         view->next_poll_ms = call_video_poll_signaled(view->next_poll_ms, clock_monotonic_milliseconds());
 }
 
-bool application_call_pump(bool* repaint_requested) noexcept {
+void application_call_pump(bool* repaint_requested) noexcept {
     if (!g_app.account_ui)
-        return true;
+        return;
     application_stream_pump();
     application_private_header_pump();
     const u64 now = clock_monotonic_milliseconds();
@@ -718,7 +717,7 @@ bool application_call_pump(bool* repaint_requested) noexcept {
     const bool poll = call_video_poll_due(view ? view->next_poll_ms : 0, now);
     const auto result = synchronize_video(poll);
     if (!view)
-        return true;
+        return;
     const bool signaled = video_notification() != nullptr;
     view->next_poll_ms = call_video_poll_after(view->next_poll_ms, now, poll, result, signaled);
     const u64 morph = scene_visible() ? ui_call_scene_next_wake(view->scene, application_reduced_motion()) : 0;
@@ -727,7 +726,6 @@ bool application_call_pump(bool* repaint_requested) noexcept {
         if (result.changed)
             g_app.renderer.retained_presentation.valid = false;
     }
-    return true;
 }
 
 void application_call_voice_pump() noexcept {

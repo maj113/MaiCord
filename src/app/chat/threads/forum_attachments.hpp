@@ -33,7 +33,7 @@ bool application_forum_attachments_describe(const ApplicationForumPostTicket&, u
 bool application_forum_attachments_source(const ApplicationForumPostTicket&, u64,
     UploadSource*, FileSnapshot*, ConstSlice<wchar_t>*) noexcept;
 bool application_forum_attachments_pump() noexcept;
-bool application_forum_attachments_synchronize() noexcept;
+void application_forum_attachments_synchronize() noexcept;
 HANDLE application_forum_attachments_notification() noexcept;
 u64 application_forum_attachments_next_wake() noexcept;
 u32 application_forum_attachments_wait_timeout(u64 now_ms) noexcept;

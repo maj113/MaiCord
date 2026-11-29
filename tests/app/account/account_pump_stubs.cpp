@@ -105,7 +105,7 @@ namespace account_pump_detail {
 
 u32 refreshes, forced, history_calls, stops, login_returns, order;
 u32 presentation_failures;
-bool forum_sync_ok = true;
+bool browser_sync_ok = true;
 u32 normal_media_pumps, forum_preview_pumps, covered_media_pumps;
 bool fixture_forum_active, fixture_preview_ok = true;
 bool navigation_ok = true, history_ok = true, order_ok = true, rejected;
@@ -438,8 +438,7 @@ u64 overview_request_wake, overview_caret_wake;
 u64 pins_request_wake;
 u64 browser_request_wake;
 u64 creation_request_wake;
-bool application_thread_creation_synchronize() noexcept {
-    return true;
+void application_thread_creation_synchronize() noexcept {
 }
 void application_thread_creation_gateway(u64, u64) noexcept {
 }
@@ -447,8 +446,7 @@ u64 application_thread_creation_next_wake() noexcept {
     return creation_request_wake;
 }
 u64 forum_request_wake;
-bool application_forum_post_synchronize() noexcept {
-    return forum_sync_ok;
+void application_forum_post_synchronize() noexcept {
 }
 bool application_forum_post_observation_needed() noexcept {
     return forum_observation_needed;
@@ -483,7 +481,7 @@ u64 application_composer_preview_next_wake() noexcept {
 }
 bool browser_blocks_read;
 bool application_thread_browser_synchronize() noexcept {
-    return true;
+    return browser_sync_ok;
 }
 bool application_thread_browser_read_blocked() noexcept {
     return browser_blocks_read;

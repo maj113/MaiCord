@@ -1313,10 +1313,8 @@ bool pump_message_history() noexcept {
     application_thread_actions_synchronize();
     if (!application_thread_browser_synchronize())
         return false;
-    if (!application_thread_creation_synchronize())
-        return false;
-    if (!application_forum_post_synchronize())
-        return false;
+    application_thread_creation_synchronize();
+    application_forum_post_synchronize();
     if (!application_poll_synchronize())
         return false;
     application_search_navigation_synchronize();

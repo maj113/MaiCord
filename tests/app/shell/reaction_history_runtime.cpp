@@ -1278,8 +1278,7 @@ bool application_forum_post_pending(u64) noexcept {
 bool application_forum_post_submit(u64 id, u64) noexcept {
     return reaction_history_test::details_admit(8, id, MessageHistoryRequestOwner::forum_post);
 }
-bool application_forum_post_synchronize() noexcept {
-    return true;
+void application_forum_post_synchronize() noexcept {
 }
 bool application_forum_post_response(const RestClientResponse& response, Utf8View) noexcept {
     using namespace reaction_history_test;
@@ -1296,8 +1295,7 @@ bool application_forum_post_response(const RestClientResponse& response, Utf8Vie
 bool application_thread_creation_submit(u64 id, u64) noexcept {
     return reaction_history_test::details_admit(7, id, MessageHistoryRequestOwner::thread_creation);
 }
-bool application_thread_creation_synchronize() noexcept {
-    return true;
+void application_thread_creation_synchronize() noexcept {
 }
 bool application_thread_creation_response(const RestClientResponse& response, Utf8View) noexcept {
     using namespace reaction_history_test;

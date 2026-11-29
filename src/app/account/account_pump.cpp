@@ -659,10 +659,8 @@ bool drain_account_events() noexcept {
     // the session.
     if (!application_thread_browser_synchronize())
         application_record_presentation_failure("thread_browser_sync_failed");
-    if (!application_thread_creation_synchronize())
-        application_record_presentation_failure("thread_creation_sync_failed");
-    if (!application_forum_post_synchronize())
-        application_record_presentation_failure("forum_post_sync_failed");
+    application_thread_creation_synchronize();
+    application_forum_post_synchronize();
     if (!application_poll_synchronize())
         application_record_presentation_failure("poll_sync_failed");
     repaint =

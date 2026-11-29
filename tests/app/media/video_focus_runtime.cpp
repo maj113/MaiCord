@@ -2275,8 +2275,7 @@ bool application_friends_active() noexcept {
 }
 void application_composer_text_input_suspend() noexcept {
 }
-bool application_call_pump(bool*) noexcept {
-    return true;
+void application_call_pump(bool*) noexcept {
 }
 u64 application_call_next_wake() noexcept {
     return 0;

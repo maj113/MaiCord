@@ -17,10 +17,10 @@ bool application_call_open(u64 channel_id, u64 focus_user) noexcept;
 void application_call_close() noexcept;
 bool application_call_visible() noexcept;
 // Per presented frame, after the panels published: layout and renderer binding.
-bool application_call_synchronize() noexcept;
+void application_call_synchronize() noexcept;
 // Video receive: wants follow tile visibility; new pictures are presented.
 // Polls frames only when due (application_call_next_wake).
-bool application_call_pump(bool* repaint) noexcept;
+void application_call_pump(bool* repaint) noexcept;
 // Voice pump cadence: wants only (also while the window is hidden).
 void application_call_voice_pump() noexcept;
 // The module's new-picture event while visible tiles poll (null otherwise);

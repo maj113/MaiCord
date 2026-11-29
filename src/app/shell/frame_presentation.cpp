@@ -342,18 +342,18 @@ bool application_present_frame() noexcept {
         !application_quick_switcher_synchronize() || !application_search_synchronize() ||
         !application_pinned_messages_synchronize() || !application_inbox_synchronize() ||
         !application_media_picker_synchronize() ||
-        !application_thread_browser_synchronize() || !application_content_page_synchronize() ||
-        !application_thread_creation_synchronize() ||
-        !application_forum_post_synchronize() || !application_forum_attachments_synchronize())
+        !application_thread_browser_synchronize() || !application_content_page_synchronize())
         return present_rejected("panels");
+    application_thread_creation_synchronize();
+    application_forum_post_synchronize();
+    application_forum_attachments_synchronize();
     if (!application_image_viewer_synchronize())
         return present_rejected("image_viewer");
     if (!application_media_page_synchronize())
         return present_rejected("media_page");
     application_gif_favorite_star_synchronize();
     // After search, pins and the thread browser published: they close the call view.
-    if (!application_call_synchronize())
-        return present_rejected("call");
+    application_call_synchronize();
     if (g_app.renderer.live_resize && !application_video_synchronize())
         return present_rejected("video_geometry");
     application_guild_card_synchronize(now_ms);

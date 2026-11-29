@@ -640,23 +640,23 @@ bool application_forum_post_cancel(const ApplicationForumPostTicket& value) noex
     forum_retire(*forum_owner);
     return true;
 }
-bool application_forum_post_synchronize() noexcept {
+void application_forum_post_synchronize() noexcept {
     if (!forum_owner)
-        return true;
+        return;
     auto& owner = *forum_owner;
     ForumPin pin(owner);
     if (owner.release_pending) {
         forum_cancel_flight(owner);
-        return true;
+        return;
     }
     if (owner.retired || owner.phase == ForumPhase::settled)
-        return true;
+        return;
     if (!forum_owner_current(owner)) {
         forum_retire(owner);
-        return true;
+        return;
     }
     if (owner.navigating)
-        return true;
+        return;
     if (forum_queued(owner) && g_app.account.status.required_action != AccountRequirement::none)
         forum_fail(owner, utf8_literal("Verify your account to post."), false,
                    true);
@@ -665,7 +665,6 @@ bool application_forum_post_synchronize() noexcept {
     else if (!owner.known_created && owner.metadata_ready && !forum_metadata_fresh(owner) &&
              !owner.flight.active)
         forum_queue_metadata(owner);
-    return true;
 }
 bool application_forum_post_pending(u64 now) noexcept {
     application_forum_post_synchronize();

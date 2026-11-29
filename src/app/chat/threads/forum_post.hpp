@@ -60,7 +60,7 @@ bool application_forum_post_pending(u64 now_ms) noexcept;
 // The request lanes give a nonzero request id.
 bool application_forum_post_submit(u64 request_id, u64 now_ms) noexcept;
 bool application_forum_post_response(const RestClientResponse&, Utf8View) noexcept;
-bool application_forum_post_synchronize() noexcept;
+void application_forum_post_synchronize() noexcept;
 u64 application_forum_post_next_wake() noexcept;
 void application_forum_post_gateway(u64 guild_id = 0, u64 parent_id = 0, u64 thread_id = 0) noexcept;
 bool application_forum_post_observation_needed() noexcept;

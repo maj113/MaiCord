@@ -14,7 +14,7 @@ extern u32 refreshes, forced, history_calls, stops, login_returns, order;
 
 extern u32 presentation_failures;
 
-extern bool forum_sync_ok;
+extern bool browser_sync_ok;
 
 extern u32 normal_media_pumps, forum_preview_pumps, covered_media_pumps;
 
