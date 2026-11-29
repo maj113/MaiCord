@@ -198,58 +198,36 @@ void test_login_host_quarantine() noexcept {
     CloseHandle(login_host_quarantine.event);
     login_host_quarantine = {};
 }
-static void test_message_ack_transport() noexcept {
+// Submits one caller-built ACK body and checks the single request it publishes.
+static bool acked(const MessageAckRequest& request, u64 message_id, u64 request_id, Utf8View target,
+                  Utf8View body) noexcept {
     RestClient client{};
-    u8 body[128]{};
+    u8 bytes[128]{};
+    const auto written = write_message_ack_body(request, {bytes, sizeof(bytes)});
+    const u32 before = submitted.calls;
+    return written.ok() && account_message_ack_submit(&client, 7, message_id, {bytes, written.bytes}, request_id).ok() &&
+           submitted.calls == before + 1 && submitted.client == &client && submitted.copied &&
+           submitted.request_id == request_id && submitted.route.route_id == kMessageAckRouteId &&
+           submitted.route.major_key == 7 && submitted.route.major == RestMajorParameter::channel &&
+           submitted.route.method == RestMethod::post && submitted.timeout_ms == kRestClientDefaultTimeoutMs &&
+           submitted.json_body &&
+           utf8_equal({reinterpret_cast<const char*>(submitted.target), submitted.target_bytes}, target) &&
+           utf8_equal({reinterpret_cast<const char*>(submitted.body), submitted.body_bytes}, body);
+}
+static void test_message_ack_transport() noexcept {
     MessageAckRequest request{};
     request.last_viewed = 123;
     request.flags = 0;
     request.last_viewed_known = request.flags_known = true;
-    const auto written = write_message_ack_body(request, {body, sizeof(body)});
-    check(written.ok(), "message ACK: caller prepares validated JSON through protocol builder");
-    if (!written.ok())
-        return;
-    const u32 before_invalid = submitted.calls;
-    const ConstSlice<u8> prepared{body, written.bytes};
-
-    check(account_message_ack_submit(&client, 7, 99, prepared, 202).ok() &&
-              submitted.calls == before_invalid + 1,
-          "message ACK: prepared request is admitted once through existing account REST owner");
-    check(submitted.client == &client && submitted.copied &&
-              submitted.request_id == 202 && submitted.route.route_id == kMessageAckRouteId &&
-              submitted.route.major_key == 7 &&
-              submitted.route.major == RestMajorParameter::channel &&
-              submitted.route.method == RestMethod::post &&
-              submitted.timeout_ms == kRestClientDefaultTimeoutMs && submitted.json_body &&
-              utf8_equal({reinterpret_cast<const char*>(submitted.target), submitted.target_bytes},
-                         utf8_literal("/api/v9/channels/7/messages/99/ack")) &&
-              utf8_equal({reinterpret_cast<const char*>(submitted.body), submitted.body_bytes},
-                         utf8_literal("{\"token\":null,\"last_viewed\":123,\"flags\":0}")),
-          "message ACK: exact JSON POST, channel major route, request ID and body");
-
+    check(acked(request, 99, 202, utf8_literal("/api/v9/channels/7/messages/99/ack"),
+                utf8_literal("{\"token\":null,\"last_viewed\":123,\"flags\":0}")),
+          "message ACK: one exact JSON POST, channel major route, request ID and body");
     // The raw account adapter does not infer ordinary/manual semantics from
     // caller JSON. The host rejects ordinary zero cursors; manual beginning
     // boundaries are legal and share this target writer and transport owner.
-    u8 manual_body[64]{};
     MessageAckRequest manual{};
     manual.manual = true;
-    const auto manual_written = write_message_ack_body(manual, {manual_body, sizeof(manual_body)});
-    const u32 before_manual = submitted.calls;
-    check(manual_written.ok() &&
-              account_message_ack_submit(&client, 7, 0, {manual_body, manual_written.bytes}, 204).ok() &&
-              submitted.calls == before_manual + 1,
-          "message ACK: caller-built manual beginning boundary is admitted exactly once through native "
-          "account transport");
-    check(submitted.client == &client && submitted.copied &&
-              submitted.request_id == 204 && submitted.route.route_id == kMessageAckRouteId &&
-              submitted.route.major_key == 7 &&
-              submitted.route.major == RestMajorParameter::channel &&
-              submitted.route.method == RestMethod::post &&
-              submitted.timeout_ms == kRestClientDefaultTimeoutMs && submitted.json_body &&
-              utf8_equal({reinterpret_cast<const char*>(submitted.target), submitted.target_bytes},
-                         utf8_literal("/api/v9/channels/7/messages/0/ack")) &&
-              utf8_equal({reinterpret_cast<const char*>(submitted.body), submitted.body_bytes},
-                         utf8_literal("{\"manual\":true}")),
+    check(acked(manual, 0, 204, utf8_literal("/api/v9/channels/7/messages/0/ack"), utf8_literal("{\"manual\":true}")),
           "message ACK: manual zero route, exact body and account request identity");
 }
 } // namespace relationship_account_test
