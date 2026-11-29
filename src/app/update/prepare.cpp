@@ -2,41 +2,23 @@
 #include "maicord/core/memory.hpp"
 
 namespace maicord {
-namespace {
-UpdatePreparationResult failure(UpdatePreparationError error, UpdatePreparationPhase phase) noexcept {
-    UpdatePreparationResult result{};
-    result.error = error;
-    result.phase = phase;
-    return result;
-}
-} // namespace
 
-UpdatePreparationResult update_prepare_artifact(UpdatePreparationContext* context,
-    const UpdatePreparationRequest& request, const P256Key& key, KdfSha256Workspace& workspace,
-    UpdateManifestPolicy* policy, Slice<u32> scratch) noexcept {
-    if (!request.acceptance_path.count || request.acceptance_path.count > kUpdateAcceptanceMaximumPathCharacters - 5 ||
-        !request.artifact_path.count || request.artifact_path.count > kUpdateArtifactMaximumPathCharacters ||
-        !request.document.bytes || request.document.bytes > kUpdateManifestMaximumBytes ||
-        !key.handle || key.kind != P256Kind::ecdsa || !workspace.storage.data || !workspace.storage.capacity ||
-        !policy->now_unix_seconds || !policy->maximum_artifact_bytes || !policy->maximum_validity_seconds ||
-        policy->channel > UpdateChannel::preview)
-        return failure(UpdatePreparationError::invalid_input, UpdatePreparationPhase::input);
+UpdatePreparationResult update_prepare_artifact(UpdatePreparationContext* context, ConstSlice<wchar_t> acceptance_path,
+    ConstSlice<wchar_t> artifact_path, const UpdateManifest& manifest, UpdateManifestPolicy* policy) noexcept {
     UpdatePreparationResult result{};
-    result.acceptance = update_acceptance_begin(request.acceptance_path, &context->acceptance, request.allow_first_use);
+    result.acceptance = update_acceptance_begin(acceptance_path, &context->acceptance, true);
     if (!result.acceptance.ok()) {
         result.error = UpdatePreparationError::acceptance;
         result.phase = UpdatePreparationPhase::acceptance_begin;
         return result;
     }
-    UpdateManifest approved{};
-    result.acceptance = update_acceptance_verify_commit(&context->acceptance, request.document,
-        request.signature, key, workspace, policy, scratch, &approved);
+    result.acceptance = update_acceptance_commit(&context->acceptance, manifest, policy);
     if (!result.acceptance.ok()) {
         result.error = UpdatePreparationError::acceptance;
         result.phase = UpdatePreparationPhase::acceptance_commit;
         return result;
     }
-    result.artifact = update_artifact_verify(request.artifact_path, approved, &context->artifact);
+    result.artifact = update_artifact_verify(artifact_path, manifest, &context->artifact);
     if (!result.artifact.ok()) {
         result.error = UpdatePreparationError::artifact;
         result.phase = UpdatePreparationPhase::artifact_verify;

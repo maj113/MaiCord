@@ -112,9 +112,8 @@ void test_update_acceptance(void (*check)(bool, const char*) noexcept) noexcept 
     check(initialized, "acceptance: test-only detached signer and independent trusted public key initialize");
     if (!initialized) return;
     u32 scratch[256]{};
-    UpdateManifestPolicy policy{4, 0, 100, 65536, 1000, UpdateChannel::stable};
+    UpdateManifestPolicy policy{4, 0, 100, UpdateChannel::stable};
     UpdateManifest approved{};
-    approved.version = 99;
     const auto six = utf8_literal(MAICORD_TEST_MANIFEST("stable", 6, 4096, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
     const auto seven = utf8_literal(MAICORD_TEST_MANIFEST("stable", 7, 4096, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
     const auto five = utf8_literal(MAICORD_TEST_MANIFEST("stable", 5, 4096, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
@@ -126,20 +125,15 @@ void test_update_acceptance(void (*check)(bool, const char*) noexcept) noexcept 
         u8 digest[32]{};
         return sha256(workspace, {parts, 2}, {digest, 32}).ok() && p256_sign_digest(signer, {digest, 32}, {signature, 64}).ok();
     };
+    // The service authenticates an offer once and commits that manifest.
     auto admit = [&](Utf8View document) noexcept {
-        return update_acceptance_verify_commit(&owner, document, {signature, 64}, trusted, workspace,
-            &policy, {scratch, 256}, &approved);
+        UpdateManifest manifest{};
+        if (!update_manifest_authenticate(document, {signature, 64}, trusted, workspace, 65536, 1000, {scratch, 256}, &manifest).ok())
+            return UpdateAcceptanceResult{UpdateAcceptanceError::invalid_input};
+        const auto committed = update_acceptance_commit(&owner, manifest, &policy);
+        if (committed.ok()) approved = manifest;
+        return committed;
     };
-    check(sign(six), "acceptance: first offer is signed with exact update-domain bytes");
-    signature[7] ^= 1;
-    const auto untouched_policy = policy;
-    const auto untouched_approved = approved;
-    const auto untouched_owner = owner;
-    const auto bad_signature = admit(six);
-    check(bad_signature.error == UpdateAcceptanceError::manifest && bad_signature.manifest_error == UpdateManifestError::signature &&
-        bytes_equal(&policy, &untouched_policy, sizeof(policy)) && bytes_equal(&approved, &untouched_approved, sizeof(approved)) &&
-        state_equal(owner.state, untouched_owner.state) && owner.lock == untouched_owner.lock,
-        "acceptance: invalid publisher signature changes no state, global policy or approved manifest");
     check(sign(six) && admit(six).ok() && approved.version == 6 && policy.highest_accepted_version == 6 &&
         policy.has_accepted_manifest_digest && bytes_equal(policy.accepted_manifest_sha256, approved.manifest_sha256, 32) &&
         update_acceptance_load(storage, &decoded).ok() && decoded.channels[0].highest_version == 6 &&
@@ -202,7 +196,7 @@ void test_update_acceptance(void (*check)(bool, const char*) noexcept) noexcept 
     // Simulate process restart using a fresh owner and fresh policy configuration.
     check(update_acceptance_release(&owner).ok() && update_acceptance_begin(storage, &peer).ok(),
         "acceptance: explicit release permits a fresh process-owner snapshot to reload durable acceptance");
-    UpdateManifestPolicy fresh{4, 0, 100, 65536, 1000, UpdateChannel::stable}, captured{};
+    UpdateManifestPolicy fresh{4, 0, 100, UpdateChannel::stable}, captured{};
     check(update_acceptance_capture_policy(peer, fresh, &captured).ok() && captured.highest_accepted_version == 6 &&
         captured.has_accepted_manifest_digest && bytes_equal(captured.accepted_manifest_sha256, accepted_manifest.manifest_sha256, 32) &&
         fresh.highest_accepted_version == 0,

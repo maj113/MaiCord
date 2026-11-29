@@ -41,7 +41,6 @@ void test_update_artifact(void (*check)(bool, const char*) noexcept) noexcept {
     approved.version = 6;
     approved.artifact_bytes = sizeof(abc);
     copy_bytes(approved.artifact_sha256, kAbcSha256, sizeof(kAbcSha256));
-    for (auto& byte : approved.manifest_sha256) byte = 0x55;
     UpdateArtifact artifact{};
     struct ReleaseArtifact {
         UpdateArtifact* artifact;
@@ -50,8 +49,8 @@ void test_update_artifact(void (*check)(bool, const char*) noexcept) noexcept {
     check(write_fixture(path, abc, sizeof(abc)), "update artifact: known SHA-256 abc fixture is written");
     const auto verified = update_artifact_verify(file_path, approved, &artifact);
     check(verified.ok() && artifact.file && artifact.bytes == 3 && artifact.version == approved.version &&
-        bytes_equal(artifact.sha256, kAbcSha256, 32) && bytes_equal(artifact.manifest_sha256, approved.manifest_sha256, 32),
-        "update artifact: known hash admits owned file handle and exact approved manifest identity");
+        bytes_equal(artifact.sha256, kAbcSha256, 32),
+        "update artifact: known hash admits owned file handle and the approved version");
     if (!verified.ok()) return;
     u8 read_back[3]{};
     u32 read = 0;
@@ -80,7 +79,6 @@ void test_update_artifact(void (*check)(bool, const char*) noexcept) noexcept {
     sentinel.bytes = 0xFEDCBA9876543210ull;
     sentinel.version = 99;
     for (auto& value : sentinel.sha256) value = 0xA5;
-    for (auto& value : sentinel.manifest_sha256) value = 0x5A;
     artifact = sentinel;
     auto reject = [&](const UpdateManifest& offer, UpdateArtifactError expected) noexcept {
         const auto failed = update_artifact_verify(file_path, offer, &artifact);

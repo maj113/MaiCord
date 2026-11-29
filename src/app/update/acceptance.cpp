@@ -141,37 +141,31 @@ UpdateAcceptanceResult update_acceptance_capture_policy(const UpdateAcceptanceTr
     *captured = candidate;
     return {};
 }
-UpdateAcceptanceResult update_acceptance_verify_commit(
-    UpdateAcceptanceTransaction* transaction, const Utf8View& document, const ConstSlice<u8>& signature,
-    const P256Key& key, KdfSha256Workspace& workspace, UpdateManifestPolicy* policy,
-    const Slice<u32>& scratch, UpdateManifest* approved) noexcept {
+UpdateAcceptanceResult update_acceptance_commit(UpdateAcceptanceTransaction* transaction, const UpdateManifest& manifest,
+    UpdateManifestPolicy* policy) noexcept {
+    // The capture reads the disk snapshot under the lock; the stable lock
+    // prevents cooperating writers; a protected parent is still required.
     UpdateManifestPolicy captured{};
     auto result = update_acceptance_capture_policy(*transaction, *policy, &captured);
     if (!result.ok()) return result;
-    UpdateManifest candidate{};
-    const auto verified = update_manifest_verify(document, signature, key, workspace, captured, scratch, &candidate);
-    if (!verified.ok()) return fail(UpdateAcceptanceError::manifest, 0, verified.error);
-    // Check the disk snapshot again immediately before mutation. The stable lock
-    // prevents cooperating writers; a protected parent is still required.
-    result = current(*transaction);
-    if (!result.ok()) return result;
+    const auto admitted = update_manifest_admit(manifest, captured);
+    if (!admitted.ok()) return fail(UpdateAcceptanceError::manifest, 0, admitted.error);
     auto next = transaction->state;
-    auto& accepted = next.channels[static_cast<u32>(candidate.channel)];
-    const bool retry = accepted.present && accepted.highest_version == candidate.version &&
-        bytes_equal(accepted.manifest_sha256, candidate.manifest_sha256, 32);
-    accepted.highest_version = candidate.version;
+    auto& accepted = next.channels[static_cast<u32>(manifest.channel)];
+    const bool retry = accepted.present && accepted.highest_version == manifest.version &&
+        bytes_equal(accepted.manifest_sha256, manifest.manifest_sha256, 32);
+    accepted.highest_version = manifest.version;
     accepted.present = true;
-    copy_bytes(accepted.manifest_sha256, candidate.manifest_sha256, 32);
+    copy_bytes(accepted.manifest_sha256, manifest.manifest_sha256, 32);
     if (!retry) {
         result = store(transaction->path, transaction->path_characters, next);
         if (!result.ok()) return result;
     }
     transaction->state = next;
     transaction->record_present = true;
-    policy->highest_accepted_version = candidate.version;
+    policy->highest_accepted_version = manifest.version;
     policy->has_accepted_manifest_digest = true;
-    copy_bytes(policy->accepted_manifest_sha256, candidate.manifest_sha256, 32);
-    *approved = candidate;
+    copy_bytes(policy->accepted_manifest_sha256, manifest.manifest_sha256, 32);
     return {};
 }
 UpdateAcceptanceResult update_acceptance_release(UpdateAcceptanceTransaction* transaction) noexcept {

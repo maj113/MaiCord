@@ -31,12 +31,11 @@ struct UpdateArtifact {
     u64 bytes;
     u64 version;
     u8 sha256[32];
-    u8 manifest_sha256[32];
 };
 
-// The caller must first verify the signed manifest and durably accept its version
-// and document digest under update_manifest_verify's policy. This verifies bytes
-// against that approved plan; it does not establish trust in a supplied struct.
+// The caller must first authenticate the signed manifest and durably accept its
+// version and document digest (update_acceptance_commit). This verifies bytes
+// against that approved plan.
 // Count excludes NUL; accepts ordinary absolute drive/UNC paths, not devices or
 // final-file reparse points. Output must own no handle. Inputs/output must not alias.
 // Streams a fixed small buffer; no file-size allocation, download or installation.

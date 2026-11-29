@@ -96,7 +96,6 @@ struct UpdateService {
     UpdateChangelogDownload* changelog;
     UpdateCheckObserver observer;
     HANDLE download;
-    u32 document_bytes;
     char document[kUpdateManifestMaximumBytes];
     u8 signature[64];
     u32 scratch[256];

@@ -58,21 +58,18 @@ UpdateAcceptanceResult update_acceptance_begin(const ConstSlice<wchar_t>& truste
 UpdateAcceptanceResult update_acceptance_capture_policy(const UpdateAcceptanceTransaction& transaction,
     const UpdateManifestPolicy& trusted_policy, UpdateManifestPolicy* captured_policy) noexcept;
 
-// Signature verification and freshness/rollback check occur while holding the
-// lock against the current disk snapshot. Trust key/origin never come from the
-// offer. A caller's stronger rollback floor cannot be silently lowered.
+// The freshness and rollback check of an authenticated offer
+// (update_manifest_admit) against the current disk snapshot, under the lock.
+// A caller's stronger rollback floor cannot be silently lowered.
 // Writes a CREATE_NEW sibling, checks write/flush/close, then same-volume
-// replacement with MOVEFILE_WRITE_THROUGH. Updates the manifest and policy rollback
-// fields only after the commit succeeds. Retrying the same version with the same
+// replacement with MOVEFILE_WRITE_THROUGH. Updates the policy rollback fields
+// only after the commit succeeds. Retrying the same version with the same
 // digest succeeds; all lower or changed same-version offers fail. The persisted
-// identity is the signed-domain document digest used by update_manifest_verify.
+// identity is the signed-domain document digest, manifest_sha256.
 // Only a successful call authorizes subsequent artifact verification/acceptance.
-// All arguments and transaction must be disjoint; failures preserve manifest,
-// policy and transaction. Caller must keep the key/freshness inputs trusted.
-UpdateAcceptanceResult update_acceptance_verify_commit(UpdateAcceptanceTransaction* transaction,
-    const Utf8View& document, const ConstSlice<u8>& signature, const P256Key& trusted_key,
-    KdfSha256Workspace& workspace, UpdateManifestPolicy* policy,
-    const Slice<u32>& structural_scratch, UpdateManifest* approved_manifest) noexcept;
+// Failures preserve policy and transaction.
+UpdateAcceptanceResult update_acceptance_commit(UpdateAcceptanceTransaction* transaction,
+    const UpdateManifest& authenticated, UpdateManifestPolicy* policy) noexcept;
 UpdateAcceptanceResult update_acceptance_release(UpdateAcceptanceTransaction* transaction) noexcept;
 
 } // namespace maicord

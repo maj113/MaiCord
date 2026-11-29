@@ -4,7 +4,6 @@
 // directory, and the program is read back from disk and held through a read-only descriptor. The Windows package.cpp
 // does the same for a one-member zip: every check before any output, the sealed handle, a failure that leaves nothing.
 #include "maicord/app/update/package.hpp"
-#include "../package_admission.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/virtual_memory.hpp"
@@ -18,8 +17,12 @@
 namespace maicord {
 namespace {
 
-using package_detail::file_owner;
-using package_detail::refused;
+bool file_owner(HANDLE file) noexcept { return file && file != INVALID_HANDLE_VALUE; }
+UpdatePackageResult refused(UpdatePackageError error) noexcept {
+    UpdatePackageResult result{};
+    result.error = error;
+    return result;
+}
 
 constexpr u32 kTarBlock = 512;
 constexpr u32 kPathCharacters = kUpdateArtifactMaximumPathCharacters + 1 + 16 + kUpdatePackageMaximumNameBytes + 1;
@@ -355,16 +358,14 @@ struct Stage {
 
 } // namespace
 
-UpdatePackageResult update_package_extract(UpdateArtifact* source, const UpdatePackageOffer& offer, const P256Key& key,
-    KdfSha256Workspace& workspace, const UpdateManifestPolicy& policy, const UpdateAcceptanceTransaction& acceptance,
-    Slice<u32> scratch, ConstSlice<wchar_t> destination, UpdatePackage* output) noexcept {
-    UpdateManifest manifest{};
-    const auto admitted = package_detail::admit(source, offer, key, workspace, policy, acceptance, scratch, destination, &manifest);
-    if (!admitted.ok()) return admitted;
+UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSlice<wchar_t> destination, UpdatePackage* output) noexcept {
+    if (destination.count > kUpdateArtifactMaximumPathCharacters) return refused(UpdatePackageError::invalid_input);
     Failure failure{};
     // The tarball's directory is the artifact's name without its extension.
-    const Utf8View top{manifest.artifact_name, manifest.artifact_name_bytes - kExtensionBytes};
-    if (manifest.artifact_bytes < 18 || manifest.artifact_bytes > kUpdatePackageMaximumBytes) {
+    char name[kUpdateArtifactNameCapacity];
+    const u32 name_bytes = update_artifact_name(source.version, {name, sizeof(name)});
+    const Utf8View top{name, name_bytes - kExtensionBytes};
+    if (name_bytes <= kExtensionBytes || source.bytes < 18 || source.bytes > kUpdatePackageMaximumBytes) {
         failure.fail(UpdatePackageError::size);
         return failure.result;
     }
@@ -372,29 +373,29 @@ UpdatePackageResult update_package_extract(UpdateArtifact* source, const UpdateP
     // 1. The package, whole, with the digest of exactly those bytes; then the tar, whole.
     Pages packed, tar;
     u8 package_hash[32]{};
-    if (!regular_file(source->file, source->bytes, &failure)) return failure.result;
-    if (!packed.allocate(source->bytes)) { failure.fail(UpdatePackageError::read, ERROR_NOT_ENOUGH_MEMORY); return failure.result; }
-    if (!read_hashed(source->file, source->bytes, packed.data, package_hash, &failure)) return failure.result;
-    if (!bytes_equal(package_hash, manifest.artifact_sha256, 32)) { failure.fail(UpdatePackageError::digest); return failure.result; }
+    if (!regular_file(source.file, source.bytes, &failure)) return failure.result;
+    if (!packed.allocate(source.bytes)) { failure.fail(UpdatePackageError::read, ERROR_NOT_ENOUGH_MEMORY); return failure.result; }
+    if (!read_hashed(source.file, source.bytes, packed.data, package_hash, &failure)) return failure.result;
+    if (!bytes_equal(package_hash, source.sha256, 32)) { failure.fail(UpdatePackageError::digest); return failure.result; }
     const bool image = g_update_flavor == UpdateFlavor::appimage;
     Layout layout{};
     if (image) {
         // An AppImage is the program: the package's bytes are what is staged, as one file.
         layout.entries[0] = {program, reinterpret_cast<const u8*>(kUpdatePackageExecutable.data), kUpdatePackageExecutable.bytes, packed.data,
-                             static_cast<u32>(source->bytes)};
+                             static_cast<u32>(source.bytes)};
         layout.count = 1;
     } else {
         // A gzip stream ends with the CRC-32 and the length of what it holds; the package is one member, so the tar's
         // size is announced before anything is unpacked.
-        const u64 tar_bytes = byte_load_le32(packed.data + source->bytes - 4);
+        const u64 tar_bytes = byte_load_le32(packed.data + source.bytes - 4);
         Inflater inflater;
         if (tar_bytes < 2 * kTarBlock || tar_bytes > kUpdatePackageMaximumTarBytes || !inflater.workspace || !tar.allocate(tar_bytes)) {
             failure.fail(UpdatePackageError::archive);
             return failure.result;
         }
-        const auto inflated = gzip_inflate({packed.data, static_cast<u32>(source->bytes)}, {tar.data, static_cast<u32>(tar_bytes)},
+        const auto inflated = gzip_inflate({packed.data, static_cast<u32>(source.bytes)}, {tar.data, static_cast<u32>(tar_bytes)},
                                            inflater.workspace);
-        if (!inflated.ok() || inflated.output_bytes != tar_bytes || inflated.input_bytes != source->bytes) {
+        if (!inflated.ok() || inflated.output_bytes != tar_bytes || inflated.input_bytes != source.bytes) {
             failure.fail(UpdatePackageError::archive, static_cast<DWORD>(inflated.error));
             return failure.result;
         }
@@ -474,7 +475,7 @@ UpdatePackageResult update_package_extract(UpdateArtifact* source, const UpdateP
         if ((p == program || stage.places[p].count) && !set_mode(p == program ? stage.root.text : stage.places[p].text, kDirectoryMode))
             return stage.abandon(UpdatePackageError::create, thread_last_error());
     candidate.file = stage.sealed;
-    candidate.version = manifest.version;
+    candidate.version = source.version;
     candidate.bytes = program_entry->bytes;
     *output = candidate;
     return {};

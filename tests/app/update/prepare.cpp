@@ -77,41 +77,33 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
         p256_export_public(signer, {point, 65}).ok() && p256_import_public(&trusted, P256Kind::ecdsa, {point, 65}).ok();
     check(initialized, "prepare: test-only signer and independent trusted publisher key initialize");
     if (!initialized) return;
+    const auto three = utf8_literal(MAICORD_TEST_MANIFEST("stable", 3, 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     const auto six = utf8_literal(MAICORD_TEST_MANIFEST("stable", 6, 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     const auto seven = utf8_literal(MAICORD_TEST_MANIFEST("stable", 7, 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     const auto preview = utf8_literal(MAICORD_TEST_MANIFEST("preview", 9, 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
-    auto sign = [&](Utf8View document) noexcept {
+    const ConstSlice<wchar_t> storage{record_path, characters(record_path)};
+    UpdateManifestPolicy policy{4, 0, 100, UpdateChannel::stable};
+    u32 scratch[256]{};
+    // Signs the document and authenticates it, as the service does once per offer, then prepares that manifest.
+    auto run = [&](Utf8View document) noexcept {
         const ConstSlice<u8> parts[]{
             {reinterpret_cast<const u8*>(kUpdateManifestSignatureDomain.data), kUpdateManifestSignatureDomain.bytes},
             {reinterpret_cast<const u8*>(document.data), document.bytes}};
         u8 digest[32]{};
-        return sha256(workspace, {parts, 2}, {digest, 32}).ok() && p256_sign_digest(signer, {digest, 32}, {signature, 64}).ok();
-    };
-    const ConstSlice<wchar_t> storage{record_path, characters(record_path)};
-    UpdatePreparationRequest request{storage, {artifact_path, characters(artifact_path)}, six, {signature, 64}, true};
-    UpdateManifestPolicy policy{4, 0, 100, 65536, 1000, UpdateChannel::stable};
-    u32 scratch[256]{};
-    auto run = [&]() noexcept {
-        prepared = update_prepare_artifact(&context, request, trusted, workspace, &policy, {scratch, 256});
+        UpdateManifest manifest{};
+        if (!sha256(workspace, {parts, 2}, {digest, 32}).ok() || !p256_sign_digest(signer, {digest, 32}, {signature, 64}).ok() ||
+            !update_manifest_authenticate(document, {signature, 64}, trusted, workspace, 65536, 1000, {scratch, 256}, &manifest).ok())
+            return false;
+        prepared = update_prepare_artifact(&context, storage, {artifact_path, characters(artifact_path)}, manifest, &policy);
         return true;
     };
-    check(sign(six), "prepare: signed stable abc plan prepared");
     const auto before_policy = policy;
-    const auto empty_context = context;
-    auto oversized_path = request;
-    oversized_path.artifact_path.count = ~u32{0};
-    const auto overflow = update_prepare_artifact(&context, oversized_path, trusted, workspace, &policy, {scratch, 256});
-    check(overflow.error == UpdatePreparationError::invalid_input &&
-        bytes_equal(&context, &empty_context, sizeof(context)) && bytes_equal(&policy, &before_policy, sizeof(policy)) &&
-        !exists(lock_path),
-        "prepare: an overflowing path count fails before storage or authority mutation");
-    signature[3] ^= 1;
-    check(run() && prepared.error == UpdatePreparationError::acceptance &&
+    check(run(three) && prepared.error == UpdatePreparationError::acceptance &&
         prepared.phase == UpdatePreparationPhase::acceptance_commit &&
-        prepared.acceptance.manifest_error == UpdateManifestError::signature &&
+        prepared.acceptance.manifest_error == UpdateManifestError::rollback &&
         context.acceptance.lock && !context.artifact.file && bytes_equal(&policy, &before_policy, sizeof(policy)) &&
         !exists(record_path),
-        "prepare: bad publisher signature retains only caller-owned lock and admits no record or artifact");
+        "prepare: a refused offer retains only caller-owned lock and admits no record or artifact");
 #if defined(_WIN32)
     // A failed release must not discard a real later owner. A real protected
     // event exercises CloseHandle failure without process pseudo-handle values.
@@ -134,7 +126,7 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
     check(update_preparation_release(&context).ok() && !context.acceptance.lock,
         "prepare: explicit owner retry closes the still-owned lock and clears context");
 
-    check(sign(six) && run() && prepared.ok() &&
+    check(run(six) && prepared.ok() &&
         context.acceptance.lock && context.artifact.file && context.artifact.version == 6 && context.artifact.bytes == 3 &&
         bytes_equal(context.artifact.sha256, kPreparedAbcDigest, 32) && read_abc(context.artifact.file),
         "prepare: durable current disk admission leads to the retained abc artifact and its expected digest");
@@ -160,14 +152,12 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
         "prepare: the artifact denies writers and preparation retains admission serialization until explicit release");
     check(update_preparation_release(&context).ok(), "prepare: explicit release closes admission and artifact owners");
 
-    request.allow_first_use = false;
-    policy = {4, 0, 100, 65536, 1000, UpdateChannel::stable};
-    check(sign(six) && run() && prepared.ok() && policy.highest_accepted_version == 6 &&
+    policy = {4, 0, 100, UpdateChannel::stable};
+    check(run(six) && prepared.ok() && policy.highest_accepted_version == 6 &&
         read_abc(context.artifact.file) && update_preparation_release(&context).ok(),
         "prepare: a restarted same-offer retry reuses the durable admission of the exact accepted signed bytes");
 
-    request.document = seven;
-    check(write_fixture(artifact_path, wrong_bytes, 3) && sign(seven) && run() &&
+    check(write_fixture(artifact_path, wrong_bytes, 3) && run(seven) &&
         prepared.error == UpdatePreparationError::artifact && prepared.phase == UpdatePreparationPhase::artifact_verify &&
         prepared.artifact.error == UpdateArtifactError::digest &&
         policy.highest_accepted_version == 7 && policy.has_accepted_manifest_digest && !context.artifact.file &&
@@ -181,40 +171,27 @@ void test_update_prepare(void (*check)(bool, const char*) noexcept) noexcept {
     check(update_preparation_release(&context).ok(), "prepare: failed artifact owner lock is explicitly released");
     char changed[kUpdateManifestMaximumBytes]{};
     copy_bytes(changed, seven.data, seven.bytes); changed[seven.bytes] = ' ';
-    request.document = {changed, seven.bytes + 1};
-    check(sign(request.document) && run() && prepared.error == UpdatePreparationError::acceptance &&
+    check(run({changed, seven.bytes + 1}) && prepared.error == UpdatePreparationError::acceptance &&
         prepared.acceptance.manifest_error == UpdateManifestError::rollback &&
         bytes_equal(&policy, &admitted_policy, sizeof(policy)) && !context.artifact.file &&
         update_preparation_release(&context).ok(),
         "prepare: changed same-version offer remains rejected after an earlier artifact failure");
-    request.document = six;
-    check(sign(six) && run() && prepared.error == UpdatePreparationError::acceptance &&
+    check(run(six) && prepared.error == UpdatePreparationError::acceptance &&
         prepared.acceptance.manifest_error == UpdateManifestError::rollback &&
         bytes_equal(&policy, &admitted_policy, sizeof(policy)) && update_preparation_release(&context).ok(),
         "prepare: lower signed offer remains rejected after committed acceptance and failed artifact verification");
-    request.document = seven;
-    check(write_fixture(artifact_path, abc, 3) && sign(seven) && run() && prepared.ok() &&
+    check(write_fixture(artifact_path, abc, 3) && run(seven) && prepared.ok() &&
         context.artifact.version == 7 && read_abc(context.artifact.file) &&
         update_preparation_release(&context).ok(),
         "prepare: correcting downloaded bytes permits identical signed-offer retry without lowering acceptance");
 
-    check(DeleteFileW(record_path) && sign(seven) && run() && prepared.error == UpdatePreparationError::acceptance &&
-        prepared.phase == UpdatePreparationPhase::acceptance_begin && prepared.acceptance.error == UpdateAcceptanceError::missing &&
-        !context.acceptance.lock && !context.artifact.file &&
-        bytes_equal(&policy, &admitted_policy, sizeof(policy)),
-        "prepare: a missing record without first-use provisioning fails closed before artifact open, preserving prior authority");
-    u8 record[kUpdateAcceptanceRecordBytes]{};
-    check(update_acceptance_encode(stored, {record, sizeof(record)}).ok() && write_fixture(record_path, record, sizeof(record)),
-        "prepare: test restores only its previously captured owned acceptance fixture");
-    request.document = preview;
-    policy = {4, 0, 100, 65536, 1000, UpdateChannel::preview};
-    check(sign(preview) && run() && prepared.ok() && context.artifact.version == 9 &&
+    policy = {4, 0, 100, UpdateChannel::preview};
+    check(run(preview) && prepared.ok() && context.artifact.version == 9 &&
         update_acceptance_load(storage, &stored).ok() && stored.channels[0].highest_version == 7 && stored.channels[1].highest_version == 9 &&
         update_preparation_release(&context).ok(),
         "prepare: real signed preview preparation retains stable acceptance independently in one record");
-    request.document = seven;
-    policy = {4, 0, 100, 65536, 1000, UpdateChannel::stable};
-    check(sign(seven) && run() && prepared.ok() && context.artifact.version == 7 &&
+    policy = {4, 0, 100, UpdateChannel::stable};
+    check(run(seven) && prepared.ok() && context.artifact.version == 7 &&
         update_acceptance_load(storage, &stored).ok() && stored.channels[0].highest_version == 7 && stored.channels[1].highest_version == 9 &&
         update_preparation_release(&context).ok(),
         "prepare: stable retry after preview preserves both channel histories and releases all owners");

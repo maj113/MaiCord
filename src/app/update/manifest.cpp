@@ -79,13 +79,13 @@ bool artifact_matches_version(const UpdateManifest& manifest) noexcept {
     const u32 used = update_artifact_name(manifest.version, {name, sizeof(name)});
     return used && utf8_equal({name, used}, {manifest.artifact_name, manifest.artifact_name_bytes});
 }
-UpdateManifestResult verify_manifest(const Utf8View& document, const ConstSlice<u8>& signature,
+} // namespace
+
+UpdateManifestResult update_manifest_authenticate(Utf8View document, ConstSlice<u8> signature,
     const P256Key& trusted_key, KdfSha256Workspace& workspace,
-    const UpdateManifestPolicy* admission, u64 maximum_artifact_bytes,
-    u64 maximum_validity_seconds, const Slice<u32>& structural_scratch,
-    UpdateManifest* output) noexcept {
-    if (!document.bytes || document.bytes > kUpdateManifestMaximumBytes || (admission && !admission->now_unix_seconds))
-        return {UpdateManifestError::invalid_input};
+    u64 maximum_artifact_bytes, u64 maximum_validity_seconds,
+    Slice<u32> structural_scratch, UpdateManifest* output) noexcept {
+    if (!document.bytes || document.bytes > kUpdateManifestMaximumBytes) return {UpdateManifestError::invalid_input};
     const ConstSlice<u8> parts[]{
         {reinterpret_cast<const u8*>(kUpdateManifestSignatureDomain.data), kUpdateManifestSignatureDomain.bytes},
         {reinterpret_cast<const u8*>(document.data), document.bytes}};
@@ -100,21 +100,10 @@ UpdateManifestResult verify_manifest(const Utf8View& document, const ConstSlice<
     if (!read.ok()) return {parsed.error == UpdateManifestError::none ? UpdateManifestError::json : parsed.error};
     if (parsed.seen != (1u << field_count) - 1u) return {UpdateManifestError::missing_field};
     const auto& candidate = parsed.candidate;
-    if (admission && candidate.channel != admission->channel) return {UpdateManifestError::unsupported};
     if (!candidate.version) return {UpdateManifestError::rollback};
-    if (admission) {
-        if (candidate.version <= admission->installed_version ||
-            candidate.version < admission->highest_accepted_version) return {UpdateManifestError::rollback};
-        if (candidate.version == admission->highest_accepted_version &&
-            (!admission->has_accepted_manifest_digest ||
-                !bytes_equal(hashed, admission->accepted_manifest_sha256, 32)))
-            return {UpdateManifestError::rollback};
-    }
     if (!candidate.issued_unix_seconds ||
         candidate.expires_unix_seconds <= candidate.issued_unix_seconds ||
-        candidate.expires_unix_seconds - candidate.issued_unix_seconds > maximum_validity_seconds ||
-        (admission && (candidate.issued_unix_seconds > admission->now_unix_seconds ||
-            candidate.expires_unix_seconds <= admission->now_unix_seconds)))
+        candidate.expires_unix_seconds - candidate.issued_unix_seconds > maximum_validity_seconds)
         return {UpdateManifestError::time};
     if (!candidate.artifact_bytes || candidate.artifact_bytes > maximum_artifact_bytes)
         return {UpdateManifestError::artifact_size};
@@ -123,21 +112,15 @@ UpdateManifestResult verify_manifest(const Utf8View& document, const ConstSlice<
     *output = candidate;
     return {UpdateManifestError::none};
 }
-} // namespace
 
-UpdateManifestResult update_manifest_verify(const Utf8View& document, const ConstSlice<u8>& signature,
-    const P256Key& trusted_key, KdfSha256Workspace& workspace,
-    const UpdateManifestPolicy& policy, const Slice<u32>& structural_scratch,
-    UpdateManifest* output) noexcept {
-    return verify_manifest(document, signature, trusted_key, workspace, &policy,
-        policy.maximum_artifact_bytes, policy.maximum_validity_seconds, structural_scratch, output);
-}
-
-UpdateManifestResult update_manifest_authenticate(Utf8View document, ConstSlice<u8> signature,
-    const P256Key& trusted_key, KdfSha256Workspace& workspace,
-    u64 maximum_artifact_bytes, u64 maximum_validity_seconds,
-    Slice<u32> structural_scratch, UpdateManifest* output) noexcept {
-    return verify_manifest(document, signature, trusted_key, workspace, nullptr,
-        maximum_artifact_bytes, maximum_validity_seconds, structural_scratch, output);
+UpdateManifestResult update_manifest_admit(const UpdateManifest& manifest, const UpdateManifestPolicy& policy) noexcept {
+    if (manifest.channel != policy.channel) return {UpdateManifestError::unsupported};
+    if (manifest.version <= policy.installed_version || manifest.version < policy.highest_accepted_version ||
+        (manifest.version == policy.highest_accepted_version &&
+            (!policy.has_accepted_manifest_digest || !bytes_equal(manifest.manifest_sha256, policy.accepted_manifest_sha256, 32))))
+        return {UpdateManifestError::rollback};
+    if (manifest.issued_unix_seconds > policy.now_unix_seconds || manifest.expires_unix_seconds <= policy.now_unix_seconds)
+        return {UpdateManifestError::time};
+    return {UpdateManifestError::none};
 }
 } // namespace maicord

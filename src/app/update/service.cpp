@@ -332,11 +332,10 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
     if (!update_asset_location(repository, channel, UpdateAsset::signature, 0, &location)) return report(failed(SE::configuration), "location");
     fetched = update_fetch(transport, location, 64, 64, update_buffer_sink, &signature, now);
     if (!fetched.ok()) return report(fetch_failed(fetched), "signature");
-    s->document_bytes = document.used;
-    const Utf8View text{s->document, s->document_bytes};
-    // 2. Publisher signature and schema first: an older or equal signed
-    //    version is "up to date" and never reaches durable state.
-    auto verified = update_manifest_authenticate(text, {s->signature, 64}, s->key, s->workspace,
+    // 2. Publisher signature and schema first, once: every later step takes
+    //    this manifest. An older or equal signed version is "up to date" and
+    //    never reaches durable state.
+    const auto verified = update_manifest_authenticate({s->document, document.used}, {s->signature, 64}, s->key, s->workspace,
         s->config.maximum_artifact_bytes, kUpdateMaximumValiditySeconds, {s->scratch, 256}, &manifest);
     if (!verified.ok()) return report(manifest_failed(manifest_error(verified.error), verified.error), "verify");
     UpdateLog("offer").field("channel", static_cast<u8>(manifest.channel)).field("version", manifest.version)
@@ -365,19 +364,16 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
         }
     }
     const auto& lane = accepted.channels[static_cast<u32>(channel)];
-    policy = {floor, lane.present ? lane.highest_version : 0, now, s->config.maximum_artifact_bytes,
-        kUpdateMaximumValiditySeconds, channel, {}, lane.present};
+    policy = {floor, lane.present ? lane.highest_version : 0, now, channel, {}, lane.present};
     if (lane.present) copy_bytes(policy.accepted_manifest_sha256, lane.manifest_sha256, 32);
-    verified = update_manifest_verify(text, {s->signature, 64}, s->key, s->workspace, policy, {s->scratch, 256}, &manifest);
-    if (verified.error == UpdateManifestError::rollback) return up_to_date(s, floor, manifest.version);
-    if (!verified.ok()) return report(manifest_failed(manifest_error(verified.error), verified.error), "freshness");
+    const auto fresh = update_manifest_admit(manifest, policy);
+    if (fresh.error == UpdateManifestError::rollback) return up_to_date(s, floor, manifest.version);
+    if (!fresh.ok()) return report(manifest_failed(manifest_error(fresh.error), fresh.error), "freshness");
     // 4. Durable admission before any package byte is fetched.
     if (!ensure_storage(s->paths)) { auto r = failed(SE::storage); r.native_error = thread_last_error(); return report(r, "storage"); }
     UpdateAcceptanceTransaction acceptance{};
     auto admitted = update_acceptance_begin({s->paths.acceptance, s->paths.acceptance_count}, &acceptance, true);
-    UpdateManifest approved{};
-    if (admitted.ok()) admitted = update_acceptance_verify_commit(&acceptance, text, {s->signature, 64}, s->key, s->workspace,
-        &policy, {s->scratch, 256}, &approved);
+    if (admitted.ok()) admitted = update_acceptance_commit(&acceptance, manifest, &policy);
     update_acceptance_release(&acceptance);
     if (!admitted.ok()) {
         auto r = failed(admitted.error == UpdateAcceptanceError::manifest ? manifest_error(admitted.manifest_error) : SE::acceptance);
@@ -419,9 +415,8 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
     }
     // 6. Admission again under the live acceptance lock, then the download's
     //    signed size and digest.
-    const UpdatePreparationRequest request{{s->paths.acceptance, s->paths.acceptance_count},
-        {s->paths.download, s->paths.download_count}, {s->document, s->document_bytes}, {s->signature, 64}, true};
-    const auto prepared = update_prepare_artifact(&s->preparation, request, s->key, s->workspace, &policy, {s->scratch, 256});
+    const auto prepared = update_prepare_artifact(&s->preparation, {s->paths.acceptance, s->paths.acceptance_count},
+        {s->paths.download, s->paths.download_count}, manifest, &policy);
     {
         UpdateLog line("prepare");
         line.field("error", static_cast<u8>(prepared.error)).field("phase", static_cast<u8>(prepared.phase));
@@ -436,19 +431,17 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
     update_package_release(&s->staged, true);
     if (!s->staged.file) remove_stage(s->paths);
     UpdatePackage package{};
-    const UpdatePackageOffer offer{{s->document, s->document_bytes}, {s->signature, 64}};
-    const auto extracted = update_package_extract(&s->preparation.artifact, offer, s->key, s->workspace, policy,
-        s->preparation.acceptance, {s->scratch, 256}, {s->paths.staged, s->paths.staged_count}, &package);
+    const auto extracted = update_package_extract(s->preparation.artifact, {s->paths.staged, s->paths.staged_count}, &package);
     {
         UpdateLog line("stage");
         line.field("error", static_cast<u8>(extracted.error));
         if (!extracted.ok()) line.field("native", extracted.native_error).field("crypto", static_cast<u32>(extracted.crypto_status))
-            .field("manifest", static_cast<u8>(extracted.manifest_error)).field("cleanup", extracted.cleanup_error);
+            .field("cleanup", extracted.cleanup_error);
         line.write(extracted.ok() ? LogLevel::info : LogLevel::warning);
     }
     if (!extracted.ok()) {
         discard_work(s);
-        auto r = failed(SE::install); r.manifest_error = extracted.manifest_error; r.native_error = extracted.native_error;
+        auto r = failed(SE::install); r.native_error = extracted.native_error;
         return report(r, "stage");
     }
     // The package stays until the update is installed or superseded, so a

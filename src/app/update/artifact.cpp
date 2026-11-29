@@ -95,7 +95,6 @@ UpdateArtifactResult update_artifact_verify(ConstSlice<wchar_t> absolute_path,
     candidate.bytes = approved.artifact_bytes;
     candidate.version = approved.version;
     copy_bytes(candidate.sha256, temporary.digest, sizeof(candidate.sha256));
-    copy_bytes(candidate.manifest_sha256, approved.manifest_sha256, sizeof(candidate.manifest_sha256));
     *output = candidate;
     temporary.file = INVALID_HANDLE_VALUE;
     return result(UpdateArtifactError::none);

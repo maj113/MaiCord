@@ -20,7 +20,7 @@ void test_update_manifest(void (*check)(bool, const char*) noexcept) noexcept {
     if (!initialized) return;
     u32 scratch[256]{};
     u8 signature[64]{};
-    UpdateManifestPolicy policy{4, 5, 100, 64 * 1024 * 1024, 1000, UpdateChannel::stable};
+    UpdateManifestPolicy policy{4, 5, 100, UpdateChannel::stable};
     UpdateManifest result{};
     auto sign = [&](Utf8View document, bool domain = true) noexcept {
         const ConstSlice<u8> parts[]{
@@ -31,8 +31,12 @@ void test_update_manifest(void (*check)(bool, const char*) noexcept) noexcept {
             p256_sign_digest(signer, {digest, 32}, {signature, 64}).ok();
     };
     auto verify = [&](Utf8View document) noexcept {
-        return update_manifest_verify(document, {signature, 64}, trusted, workspace, policy,
-            {scratch, 256}, &result);
+        UpdateManifest candidate{};
+        auto verified = update_manifest_authenticate(document, {signature, 64}, trusted, workspace, 64 * 1024 * 1024, 1000,
+            {scratch, 256}, &candidate);
+        if (verified.ok()) verified = update_manifest_admit(candidate, policy);
+        if (verified.ok()) result = candidate;
+        return verified;
     };
     const auto good = utf8_literal(MAICORD_TEST_MANIFEST("stable", 6, 4096, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
     check(sign(good) && verify(good).ok() && result.version == 6 && result.artifact_bytes == 4096 &&
@@ -83,19 +87,13 @@ void test_update_manifest(void (*check)(bool, const char*) noexcept) noexcept {
     reject(good, UpdateManifestError::time);
     policy.now_unix_seconds = 89;
     reject(good, UpdateManifestError::time);
-    policy.now_unix_seconds = 100; policy.maximum_validity_seconds = 100;
-    reject(good, UpdateManifestError::time);
-    policy.maximum_validity_seconds = 1000; policy.maximum_artifact_bytes = 4095;
-    reject(good, UpdateManifestError::artifact_size);
-    policy.maximum_artifact_bytes = 64 * 1024 * 1024;
+    policy.now_unix_seconds = 100;
     const auto traversal = utf8_literal(R"({"format":2,"product":"MaiCord","arch":")" MAICORD_TEST_ARCH R"(","channel":"stable","version":6,"issued":90,"expires":200,"bytes":4096,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","artifact":"../)" MAICORD_TEST_ARTIFACT(6) R"("})");
-    policy.highest_accepted_version = 5;
     reject(traversal, UpdateManifestError::artifact_name);
     const auto previous_protocol = utf8_literal(R"({"format":2,"product":"MaiCord","arch":")" MAICORD_TEST_ARCH R"(","channel":"stable","version":6,"issued":90,"expires":200,"bytes":4096,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","artifact":"MaiCord-x64-6.zip"})");
     reject(previous_protocol, UpdateManifestError::artifact_name);
-    policy.highest_accepted_version = 6;
     check(sign(good), "update: valid signature restored for capacity checks");
-    check(update_manifest_verify(good, {signature, 64}, trusted, workspace, policy, {scratch, 1}, &result).error ==
+    check(update_manifest_authenticate(good, {signature, 64}, trusted, workspace, 64 * 1024 * 1024, 1000, {scratch, 1}, &result).error ==
         UpdateManifestError::json && bytes_equal(&accepted, &result, sizeof(result)),
         "update: bounded parser exhaustion preserves prior offer");
 

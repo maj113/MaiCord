@@ -51,8 +51,6 @@ struct UpdateManifestPolicy {
     u64 installed_version;
     u64 highest_accepted_version;
     u64 now_unix_seconds;
-    u64 maximum_artifact_bytes;
-    u64 maximum_validity_seconds;
     UpdateChannel channel;
     u8 accepted_manifest_sha256[32];
     bool has_accepted_manifest_digest;
@@ -76,28 +74,23 @@ struct UpdateManifest {
 // returns the length, or 0 when it does not fit or (Linux) for a version with no sequence number.
 u32 update_artifact_name(u64 version, Slice<char> output) noexcept;
 
-// Verification gate only: no network, unpacking, installation or restart.
-// The ECDSA key must come from a trusted application key inventory, never the
-// document or its download origin. Workers reuse their SHA-256 workspace.
-// Output is a copied snapshot, unchanged on any failure. Scratch, document,
-// signature, policy, key, workspace and output must not alias each other.
-// Persist highest_accepted_version and manifest_sha256 atomically before
-// accepting an artifact. Retrying that version requires the identical signed
-// document digest in policy; a changed same-version offer is refused.
-// the caller supplies trusted wall-clock/freshness policy and pinned origin.
-UpdateManifestResult update_manifest_verify(const Utf8View& document, const ConstSlice<u8>& signature,
-    const P256Key& trusted_key, KdfSha256Workspace& workspace,
-    const UpdateManifestPolicy& policy, const Slice<u32>& structural_scratch,
-    UpdateManifest* output) noexcept;
-
-// Authenticates a fetched offer before any durable state: the same signed
-// schema and validity interval, without the current clock or update version
-// floors. It does not accept a release or modify acceptance state; the
-// policy-checked update_manifest_verify still gates admission. Output is
-// unchanged on failure.
+// Authenticates a fetched offer: the publisher signature over the domain and
+// the document, the schema, the validity interval and the artifact's size and
+// name. The ECDSA key must come from the application's compiled key, never the
+// document or its download origin. This is the one signature check of an
+// offer: every later step takes the UpdateManifest it returns. Output is
+// unchanged on failure. Scratch, document, signature, key, workspace and
+// output must not alias each other.
 UpdateManifestResult update_manifest_authenticate(Utf8View document, ConstSlice<u8> signature,
     const P256Key& trusted_key, KdfSha256Workspace& workspace,
     u64 maximum_artifact_bytes, u64 maximum_validity_seconds,
     Slice<u32> structural_scratch, UpdateManifest* output) noexcept;
+
+// Admission of an authenticated offer under the caller's policy: the channel,
+// the installed and accepted version floors and the current clock. Persist
+// highest_accepted_version and manifest_sha256 atomically before accepting an
+// artifact. Retrying that version requires the identical signed document
+// digest in policy; a changed same-version offer is refused (rollback).
+UpdateManifestResult update_manifest_admit(const UpdateManifest& authenticated, const UpdateManifestPolicy& policy) noexcept;
 
 } // namespace maicord

@@ -1,5 +1,4 @@
 #include "maicord/app/update/package.hpp"
-#include "package_admission.hpp"
 #include "maicord/platform/crypto/hash_stream.hpp"
 #include "maicord/core/crc32.hpp"
 #include "maicord/core/win32_image.hpp"
@@ -179,14 +178,12 @@ bool image(Reader& reader, u64 base, u64 bytes) noexcept {
     if (pe.verify()) return true;
     return reader.status.error == UpdatePackageError::none ? reader.fail(UpdatePackageError::pe) : false;
 }
-// The signed package bytes, then its member's bytes, CRC and image.
-bool inspect(Reader& reader, const UpdateManifest& manifest, Member* member, u8* sha256) noexcept {
-    if (manifest.artifact_bytes > kUpdatePackageMaximumBytes || reader.bytes != manifest.artifact_bytes)
-        return reader.fail(UpdatePackageError::size);
-    if (!regular(reader.file, manifest.artifact_bytes, &reader.status)) return false;
+// The verified package bytes, then its member's bytes, CRC and image.
+bool inspect(Reader& reader, const UpdateArtifact& source, Member* member, u8* sha256) noexcept {
+    if (!regular(reader.file, reader.bytes, &reader.status)) return false;
     u8 package_hash[32]{};
     if (!reader.stream(0, reader.bytes, package_hash, nullptr)) return false;
-    if (!bytes_equal(package_hash, manifest.artifact_sha256, 32)) return reader.fail(UpdatePackageError::digest);
+    if (!bytes_equal(package_hash, source.sha256, 32)) return reader.fail(UpdatePackageError::digest);
     if (!zip(reader, member)) return false;
     u32 crc = 0;
     if (!reader.stream(member->data, member->bytes, sha256, &crc)) return false;
@@ -216,18 +213,14 @@ UpdatePackageResult finish(Reader& reader, HANDLE* files, u32 count) noexcept {
 UpdatePackageResult invalid() noexcept { UpdatePackageResult result{}; result.error = UpdatePackageError::invalid_input; return result; }
 } // namespace
 
-UpdatePackageResult update_package_extract(UpdateArtifact* source, const UpdatePackageOffer& offer,
-    const P256Key& key, KdfSha256Workspace& workspace, const UpdateManifestPolicy& policy,
-    const UpdateAcceptanceTransaction& acceptance, Slice<u32> scratch, ConstSlice<wchar_t> destination,
+UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSlice<wchar_t> destination,
     UpdatePackage* output) noexcept {
-    UpdateManifest manifest{};
-    const auto admitted = package_detail::admit(source, offer, key, workspace, policy, acceptance, scratch, destination, &manifest);
-    if (!admitted.ok()) return admitted;
-    Reader reader{source->file, source->bytes, {}};
+    if (destination.count > kUpdateArtifactMaximumPathCharacters) return invalid();
+    Reader reader{source.file, source.bytes, {}};
     Member member{}; UpdatePackage candidate{};
     // owned[0] is the output while writable, owned[1] once sealed.
     HANDLE owned[2]{};
-    if (!inspect(reader, manifest, &member, candidate.sha256)) return finish(reader, owned, 2);
+    if (!inspect(reader, source, &member, candidate.sha256)) return finish(reader, owned, 2);
     wchar_t path[kUpdateArtifactMaximumPathCharacters + 1];
     copy_bytes(path, destination.data, destination.count * sizeof(wchar_t)); path[destination.count] = 0;
     const HANDLE created = file_open(path, {FileAccess::read_write, FileCreate::create_new, kFileShareRead,
@@ -248,7 +241,7 @@ UpdatePackageResult update_package_extract(UpdateArtifact* source, const UpdateP
     owned[0] = nullptr;
     if (!readback(owned[1], member.bytes, candidate.sha256, reader)) return finish(reader, owned, 2);
     candidate.file = owned[1]; owned[1] = nullptr;
-    candidate.version = manifest.version; candidate.bytes = member.bytes;
+    candidate.version = source.version; candidate.bytes = member.bytes;
     *output = candidate;
     return finish(reader, owned, 2);
 }
