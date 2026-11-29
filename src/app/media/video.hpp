@@ -9,7 +9,6 @@ namespace maicord {
 struct UiSearchTarget;
 } // namespace maicord
 namespace maicord::app_detail {
-struct ApplicationVideo;
 struct ApplicationMediaPump;
 // What a pointer did over a player: it moved, the primary button went down or up, or the pointer left the window.
 enum class VideoPointer : u8 { move, down, up, leave };

@@ -5,7 +5,6 @@
 namespace maicord {
 
 struct ClientPreferences;
-enum class ClientTheme : u8;
 
 struct UiSettingsNavEntry;
 

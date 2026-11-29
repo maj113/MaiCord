@@ -5,7 +5,6 @@
 namespace maicord {
 struct GatewayClientEvent;
 struct GuildViewRow;
-struct RestClientResponse;
 } // namespace maicord
 
 namespace maicord::app_detail {

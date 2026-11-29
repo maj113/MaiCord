@@ -6,7 +6,6 @@
 #include "maicord/app/chat/composer/message_composer_controller.hpp"
 
 namespace maicord::app_detail {
-struct ApplicationMessageForward;
 bool application_message_forward_available(u64 message_id) noexcept;
 bool application_message_forward_active() noexcept;
 bool application_message_forward_open(u64 message_id) noexcept;

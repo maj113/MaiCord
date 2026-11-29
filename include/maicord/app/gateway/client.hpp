@@ -20,8 +20,6 @@ struct GoLiveCommand;
 struct GoLiveSnapshot;
 inline constexpr u32 kGatewayGoLiveCommands = 8;
 struct GatewayClient;
-struct RestClient;
-struct RestClientSubmitResult;
 struct GatewayClientSelfStatusSnapshot {
     u64 profile_id, self_user_id, revision;
     GatewayUserStatus status;

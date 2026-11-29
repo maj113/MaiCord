@@ -5,8 +5,6 @@
 
 namespace maicord::app_detail {
 
-struct ApplicationAccountLogout;
-
 bool application_account_logout_available() noexcept;
 bool application_account_logout_open() noexcept;
 // Pure owner projections. blocked() gates login promotion and all account UI

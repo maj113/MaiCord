@@ -8,7 +8,6 @@ struct UiScrollRange;
 struct RestClientResponse;
 } // namespace maicord
 namespace maicord::app_detail {
-struct ApplicationPinnedMessages;
 bool application_pinned_messages_active() noexcept;
 bool application_pinned_messages_available() noexcept;
 bool application_pinned_messages_read_blocked() noexcept;

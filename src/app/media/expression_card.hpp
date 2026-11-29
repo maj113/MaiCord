@@ -6,7 +6,6 @@
 
 namespace maicord {
 struct GuildRecord;
-struct UiExpressionCardScene;
 } // namespace maicord
 
 namespace maicord::app_detail {
