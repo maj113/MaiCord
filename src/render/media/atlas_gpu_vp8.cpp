@@ -140,9 +140,9 @@ MediaAtlasGpuResult media_atlas_gpu_filter_vp8_keyframe(
         sizeof(Vp8MacroblockMode),
         sizeof(Vp8MacroblockCoefficients),
     };
-    // vp8_filter.hlsl filters macroblock row y on thread row y (32 rows at most) and keeps a word per macroblock
-    // (1024 at most).
-    static_assert((kWebpDimensionMaximum + 15u) / 16u <= 32u, "VP8 filter covers 32 macroblock rows");
+    // vp8_filter.hlsl filters macroblock row i and then column i on thread row i (32 of each at most) and keeps a word
+    // per macroblock (1024 at most).
+    static_assert((kWebpDimensionMaximum + 15u) / 16u <= 32u, "VP8 filter covers 32 macroblock rows and columns");
     gpu_update_buffer(context, gpu->vp8_filter_constants, &constants, sizeof(constants));
     bind_compute_2srv(context, gpu->vp8_filter_shader, gpu->vp8_filter_constants,
                       gpu->vp8_mode_view, gpu->vp8_coefficient_view, gpu->vp8_yuv_uav);

@@ -1,5 +1,5 @@
-// twin: src/render/shaders/vp8_filter.hlsl c5a9ee884169d643
-// vp8_filter (STAGE_CS): the VP8 loop filter over the reconstructed planes, macroblocks on anti-diagonal steps.
+// twin: src/render/shaders/vp8_filter.hlsl 7819b6595ba024f6
+// vp8_filter (STAGE_CS): the VP8 loop filter over the reconstructed planes, the vertical edges and then the horizontal.
 layout(local_size_x = 16, local_size_y = 32) in;
 
 layout(std140, binding = 0) uniform Vp8FilterConstants {
@@ -29,31 +29,12 @@ layout(std430, binding = 0) readonly buffer Modes { uint vp8_modes[]; }; //! t0
 layout(std430, binding = 1) readonly buffer Coefficients { uint vp8_coefficients[]; }; //! t1
 layout(std430, binding = 2) buffer Yuv { uint vp8_yuv[]; }; //! u0
 
-// The VP8 loop filter (RFC 6386 section 15), bit for bit the serial raster order. Raster order filters a macroblock's
-// vertical edges, then its horizontal edges. A vertical pass touches its macroblock's rows alone (and the three columns
-// to the left), a horizontal pass its columns alone (and the three rows above), so the passes of the macroblocks on one
-// anti-diagonal x + y touch disjoint samples, and every sample still sees raster order: the horizontal pass of (x, y)
-// comes a step after the vertical pass of (x + 1, y - 1), which rewrote the right three columns of the macroblock
-// above. A lane filters one line of a pass, all its edges in order, in registers. Thread row y holds macroblock row y:
-// a step is the vertical pass of a diagonal's macroblocks or their horizontal pass, so each thread runs one pass a
-// step. The lines cross between a macroblock's passes, and to the row below, in group memory (30208 bytes in all), four
-// samples to a word:
-// tile:   the macroblock after its vertical pass, by rows (luma 16 x 4 words, U and V 8 x 2);
-// left:   its right four columns after its horizontal pass, by columns (luma 4 x 4, U and V 4 x 2);
-// top:    its bottom four rows after its horizontal pass, a word per column (luma 16, U and V 8), by diagonal parity
-//         (the row below reads a diagonal's while the row writes the next);
-// corner: the bottom four rows of the left neighbour's right four columns after this macroblock's vertical pass (luma
-//         4 words, U and V 4), read in the same diagonal's horizontal pass.
-// Each sample is written to vp8_yuv once, by the last pass that can change it, and a pass reads the planes only where
-// nothing has written yet, so group barriers suffice.
-// What a thread carries from one step to the next it carries unconditionally: WARP stalls for minutes on a value that
-// only some steps assign (a macroblock's limits kept from its vertical to its horizontal pass), so each pass reads them
-// again.
+// The VP8 loop filter (RFC 6386 section 15) in two passes: every macroblock's vertical edges, then every horizontal
+// edge. A lane filters a whole line in order, each macroblock's edge with the one before and then its inner edges, so
+// the lines of a pass are independent. Raster order interleaves the passes by macroblock, which differs only in the
+// three columns left of a filtered macroblock edge: there the vertical edge's filter comes before the horizontal edges'
+// filters, not after them (the output is visible only, AGENTS.md).
 shared uint macroblock_info[1024];
-shared uint tile[32 * 96];
-shared uint left_band[32 * 32];
-shared uint top_band[2 * 32 * 32];
-shared uint corner[32 * 12];
 
 int signed_clip1(int value) {
     return clamp(value, -128, 127);
@@ -63,33 +44,16 @@ int signed_clip2(int value) {
     return clamp(value, -16, 15);
 }
 
-uint pack4(ivec4 v) {
-    uvec4 shifted = uvec4(v) << uvec4(0u, 8u, 16u, 24u);
-    return (shifted.x | shifted.y) | (shifted.z | shifted.w);
+// Four samples `step` samples apart from sample `index`.
+ivec4 load_run(uint index, uint step) {
+    return ivec4(vp8_yuv[index], vp8_yuv[index + step], vp8_yuv[index + 2u * step], vp8_yuv[index + 3u * step]);
 }
 
-ivec4 unpack4(uint word) {
-    return ivec4((uvec4(word, word, word, word) >> uvec4(0u, 8u, 16u, 24u)) & 255u);
-}
-
-ivec4 bytes_at(uint w0, uint w1, uint w2, uint w3, uint index) {
-    return ivec4((uvec4(w0, w1, w2, w3) >> (index * 8u)) & 255u);
-}
-
-ivec4 load4(uint index) {
-    return ivec4(vp8_yuv[index], vp8_yuv[index + 1u], vp8_yuv[index + 2u], vp8_yuv[index + 3u]);
-}
-
-// Three or four samples `pitch` bytes apart from byte `address`.
-void store_three(uint address, uint pitch, ivec3 values) {
-    vp8_yuv[address >> 2u] = uint(values.x);
-    vp8_yuv[(address + pitch) >> 2u] = uint(values.y);
-    vp8_yuv[(address + 2u * pitch) >> 2u] = uint(values.z);
-}
-
-void store_four(uint address, uint pitch, ivec4 values) {
-    store_three(address, pitch, values.xyz);
-    vp8_yuv[(address + 3u * pitch) >> 2u] = uint(values.w);
+void store_run(uint index, uint step, ivec4 values) {
+    vp8_yuv[index] = uint(values.x);
+    vp8_yuv[index + step] = uint(values.y);
+    vp8_yuv[index + 2u * step] = uint(values.z);
+    vp8_yuv[index + 3u * step] = uint(values.w);
 }
 
 // Filters one line across the inner edge between p0 and q0 (RFC 6386 section 15) in place. An edge_limit of -1 leaves
@@ -187,207 +151,65 @@ int macroblock_level(uint macroblock, out uint luma_mode) {
     return clamp(level, 0, 63);
 }
 
-// What a pass needs of its macroblock, a word of macroblock_info: the macroblock edges' limit + 1 (bits 0-7; 0 when the
-// macroblock is not filtered), the inner edges' limit + 1 (bits 8-15; 0 without them), the interior limit (bits 16-21),
-// the high edge variance threshold (bits 22-23), and which neighbours filter, and so rewrite samples of this macroblock
-// or its left neighbour: bit 24 (x + 1, y) its right three columns, bit 25 (x, y + 1) its bottom three rows, bit 26
-// (x - 1, y + 1) the left neighbour's bottom three rows.
+// What the filter needs of a macroblock, a word of macroblock_info: the macroblock edge's limit + 1 (bits 0-7; 0 when
+// the macroblock is not filtered), the inner edges' limit + 1 (bits 8-15; 0 without them), the interior limit (bits
+// 16-21) and the high edge variance threshold (bits 22-23).
 uint macroblock_word(uint macroblock) {
-    uint x = macroblock % macroblock_columns, y = macroblock / macroblock_columns;
-    uint word = 0u;
-    for (uint which = 0u; which < 4u; ++which) {
-        // Itself, then the neighbours of bits 24, 25 and 26; x - 1 wraps past the picture.
-        uint other_x = x + (which == 1u ? 1u : which == 3u ? ~0u : 0u), other_y = y + (which >> 1);
-        uint luma_mode;
-        int level = macroblock_level(other_y * macroblock_columns + other_x, luma_mode);
-        if (other_x < macroblock_columns && other_y < macroblock_rows && level != 0) {
-            if (which == 0u) {
-                int interior_limit = level;
-                if (sharpness != 0u) {
-                    interior_limit >>= sharpness > 4u ? 2 : 1;
-                    interior_limit = min(interior_limit, 9 - int(sharpness));
-                }
-                interior_limit = max(interior_limit, 1);
-                bool inner = luma_mode == 10u ||
-                             (vp8_coefficients[(macroblock * coefficient_record_bytes + 768u) >> 2u] & 255u) != 0u;
-                uint limit = uint(2 * level + interior_limit) + 1u;
-                word = (limit + 4u) | (inner ? limit << 8 : 0u) | (uint(interior_limit) << 16) |
-                       (level >= 40 ? 2u << 22 : level >= 15 ? 1u << 22 : 0u);
-            } else {
-                word |= 1u << (23u + which);
-            }
-        }
+    uint luma_mode;
+    int level = macroblock_level(macroblock, luma_mode);
+    if (level == 0)
+        return 0u;
+    int interior_limit = level;
+    if (sharpness != 0u) {
+        interior_limit >>= sharpness > 4u ? 2 : 1;
+        interior_limit = min(interior_limit, 9 - int(sharpness));
     }
-    return word;
+    interior_limit = max(interior_limit, 1);
+    bool inner =
+        luma_mode == 10u || (vp8_coefficients[(macroblock * coefficient_record_bytes + 768u) >> 2u] & 255u) != 0u;
+    uint limit = uint(2 * level + interior_limit) + 1u;
+    return (limit + 4u) | (inner ? limit << 8 : 0u) | (uint(interior_limit) << 16) |
+           (level >= 40 ? 2u << 22 : level >= 15 ? 1u << 22 : 0u);
 }
 
-struct Slot {
-    uint x;
-    uint y;
-    int edge_limit;     // the macroblock edges' limit, -1 when the macroblock is not filtered
-    int subblock_limit; // the inner edges' limit, -1 without them
-    int interior_limit;
-    int hev_threshold;
-    uint neighbours; // bits 0-2: macroblock_info's bits 24-26
-};
-
-Slot macroblock_slot(uint x, uint y) {
-    uint word = macroblock_info[y * macroblock_columns + x];
-    Slot slot;
-    slot.x = x;
-    slot.y = y;
-    slot.edge_limit = int(word & 255u) - 1;
-    slot.subblock_limit = int((word >> 8) & 255u) - 1;
-    slot.interior_limit = int((word >> 16) & 63u);
-    slot.hev_threshold = int((word >> 22) & 3u);
-    slot.neighbours = word >> 24;
-    return slot;
+// One luma line and one chroma line through `count` macroblocks: each macroblock's edge with the one before, then its
+// inner edges. luma and chroma are the lines' first samples, and each step the distance to the next sample; the
+// macroblocks' words are at first, first + next, ... A sample goes to memory when no later edge of the line moves it.
+void filter_lines(uint luma, uint luma_step, uint chroma, uint chroma_step, uint first, uint next, uint count,
+                  bool simple) {
+    ivec4 lp = ivec4(0), cp = ivec4(0); // the previous macroblock's last four samples
+    for (uint k = 0u; k < count; ++k) {
+        uint word = macroblock_info[first + k * next];
+        int edge_limit = k != 0u ? int(word & 255u) - 1 : -1;
+        int subblock_limit = int((word >> 8) & 255u) - 1;
+        int interior_limit = int((word >> 16) & 63u), hev_threshold = int((word >> 22) & 3u);
+        uint l = luma + k * 16u * luma_step, c = chroma + k * 8u * chroma_step;
+        ivec4 b = load_run(l, luma_step), lc = load_run(l + 4u * luma_step, luma_step);
+        ivec4 d = load_run(l + 8u * luma_step, luma_step), e = load_run(l + 12u * luma_step, luma_step);
+        ivec4 cb = load_run(c, chroma_step), cc = load_run(c + 4u * chroma_step, chroma_step);
+        filter_pair(lp, b, cp, cb, ivec2(edge_limit, simple ? -1 : edge_limit), interior_limit, hev_threshold, true,
+                    simple);
+        filter_pair(b, lc, cb, cc, ivec2(subblock_limit, simple ? -1 : subblock_limit), interior_limit, hev_threshold,
+                    false, simple);
+        filter_line(lc.x, lc.y, lc.z, lc.w, d.x, d.y, d.z, d.w, subblock_limit, interior_limit, hev_threshold, simple);
+        filter_line(d.x, d.y, d.z, d.w, e.x, e.y, e.z, e.w, subblock_limit, interior_limit, hev_threshold, simple);
+        if (k != 0u) {
+            store_run(l - 4u * luma_step, luma_step, lp);
+            store_run(c - 4u * chroma_step, chroma_step, cp);
+        }
+        store_run(l, luma_step, b);
+        store_run(l + 4u * luma_step, luma_step, lc);
+        store_run(l + 8u * luma_step, luma_step, d);
+        store_run(c, chroma_step, cb);
+        lp = e;
+        cp = cc;
+    }
+    store_run(luma + (count * 16u - 4u) * luma_step, luma_step, lp);
+    store_run(chroma + (count * 8u - 4u) * chroma_step, chroma_step, cp);
 }
 
-// One pass over a macroblock. Lane i filters luma line i and (outside the simple filter, which leaves chroma
-// alone) line i & 7 of U (lanes 0-7) or V (lanes 8-15): rows for the vertical edges (across), columns for the
-// horizontal ones. A line is the neighbour's four samples (a, ca) and the macroblock's sixteen (b..e) or eight (cb, cc).
-void filter_pass(Slot slot, bool across, uint parity, uint lane, bool simple) {
-    uint plane = lane >> 3;
-    uint chroma_line = lane & 7u;
-    bool outer = across ? slot.x != 0u : slot.y != 0u;
-    int edge_limit = outer ? slot.edge_limit : -1;
-    uint luma = across ? (slot.y * 16u + lane) * luma_stride + slot.x * 16u
-                       : slot.y * 16u * luma_stride + slot.x * 16u + lane;
-    uint luma_step = across ? 1u : luma_stride;
-    uint chroma = (plane == 0u ? u_plane_offset : v_plane_offset) +
-                  (across ? (slot.y * 8u + chroma_line) * chroma_stride + slot.x * 8u
-                          : slot.y * 8u * chroma_stride + slot.x * 8u + chroma_line);
-    uint chroma_step = across ? 1u : chroma_stride;
-    uint luma_band = slot.y * 32u;
-    uint chroma_band = slot.y * 32u + 16u + plane * 8u;
-    uint luma_tile = slot.y * 96u;
-    uint chroma_tile = slot.y * 96u + 64u + plane * 16u;
-    ivec4 a, b, c, d, e, ca, cb, cc;
-    if (across) {
-        // The macroblock's rows are untouched until now; the left neighbour's columns come from its horizontal pass.
-        b = load4(luma);
-        c = load4(luma + 4u);
-        d = load4(luma + 8u);
-        e = load4(luma + 12u);
-        cb = load4(chroma);
-        cc = load4(chroma + 4u);
-        uint band = luma_band + (lane >> 2);
-        a = bytes_at(left_band[band], left_band[band + 4u], left_band[band + 8u], left_band[band + 12u], lane & 3u);
-        uint chroma_word = chroma_band + (chroma_line >> 2);
-        ca = bytes_at(left_band[chroma_word], left_band[chroma_word + 2u], left_band[chroma_word + 4u],
-                      left_band[chroma_word + 6u], chroma_line & 3u);
-    } else {
-        // The rows above come from the row above: its last horizontal pass, and in the right four columns its
-        // vertical pass just now, when it had a macroblock to the right.
-        a = ivec4(0);
-        ca = ivec4(0);
-        if (outer) {
-            bool fresh_corner = slot.x + 1u < macroblock_columns;
-            uint above = (slot.y - 1u) * 12u;
-            uint above_top = (parity ^ 1u) * 1024u + (slot.y - 1u) * 32u;
-            a = lane >= 12u && fresh_corner
-                    ? bytes_at(corner[above], corner[above + 1u], corner[above + 2u], corner[above + 3u], lane - 12u)
-                    : unpack4(top_band[above_top + lane]);
-            uint chroma_corner = above + 4u + plane * 4u;
-            ca = chroma_line >= 4u && fresh_corner
-                     ? bytes_at(corner[chroma_corner], corner[chroma_corner + 1u], corner[chroma_corner + 2u],
-                                corner[chroma_corner + 3u], chroma_line - 4u)
-                     : unpack4(top_band[above_top + 16u + plane * 8u + chroma_line]);
-        }
-        uint word = luma_tile + (lane >> 2);
-        uint shift = lane & 3u;
-        b = bytes_at(tile[word], tile[word + 4u], tile[word + 8u], tile[word + 12u], shift);
-        c = bytes_at(tile[word + 16u], tile[word + 20u], tile[word + 24u], tile[word + 28u], shift);
-        d = bytes_at(tile[word + 32u], tile[word + 36u], tile[word + 40u], tile[word + 44u], shift);
-        e = bytes_at(tile[word + 48u], tile[word + 52u], tile[word + 56u], tile[word + 60u], shift);
-        uint chroma_word = chroma_tile + (chroma_line >> 2);
-        uint chroma_shift = chroma_line & 3u;
-        cb = bytes_at(tile[chroma_word], tile[chroma_word + 2u], tile[chroma_word + 4u], tile[chroma_word + 6u],
-                      chroma_shift);
-        cc = bytes_at(tile[chroma_word + 8u], tile[chroma_word + 10u], tile[chroma_word + 12u], tile[chroma_word + 14u],
-                      chroma_shift);
-    }
-
-    // The edges in order along the line. The pair filtered slides a group of four samples an edge, the groups behind it
-    // turning through the registers ahead: the macroblock edge and the first inner edge, luma and chroma together,
-    // leave c a b in a b c and cc ca cb in ca cb cc; then luma's other two.
-    for (uint paired = 0u; paired < 2u; ++paired) {
-        int limit = paired == 0u ? edge_limit : slot.subblock_limit;
-        filter_pair(a, b, ca, cb, ivec2(limit, simple ? -1 : limit), slot.interior_limit, slot.hev_threshold,
-                    paired == 0u, simple);
-        ivec4 luma_done = a, chroma_done = ca;
-        a = b; b = c; c = luma_done;
-        ca = cb; cb = cc; cc = chroma_done;
-    }
-    ivec4 before = a, after = d, ahead = e;
-    for (uint single = 0u; single < 2u; ++single) {
-        filter_line(before.x, before.y, before.z, before.w, after.x, after.y, after.z, after.w, slot.subblock_limit,
-                    slot.interior_limit, slot.hev_threshold, simple);
-        ivec4 done = before;
-        before = after; after = ahead; ahead = done;
-    }
-    a = b; b = c; c = after; d = ahead; e = before;
-    ivec4 chroma_first = cb;
-    cb = cc; cc = ca; ca = chroma_first;
-
-    if (across) {
-        tile[luma_tile + lane * 4u] = pack4(b);
-        tile[luma_tile + lane * 4u + 1u] = pack4(c);
-        tile[luma_tile + lane * 4u + 2u] = pack4(d);
-        tile[luma_tile + lane * 4u + 3u] = pack4(e);
-        tile[chroma_tile + chroma_line * 2u] = pack4(cb);
-        tile[chroma_tile + chroma_line * 2u + 1u] = pack4(cc);
-        if (lane >= 12u)
-            corner[slot.y * 12u + lane - 12u] = pack4(a);
-        if (chroma_line >= 4u)
-            corner[slot.y * 12u + 4u + plane * 4u + chroma_line - 4u] = pack4(ca);
-    } else {
-        uint top = parity * 1024u + slot.y * 32u;
-        top_band[top + lane] = pack4(e);
-        top_band[top + 16u + plane * 8u + chroma_line] = pack4(cc);
-        if (lane >= 12u) {
-            uint band = luma_band + (lane - 12u) * 4u;
-            left_band[band] = pack4(b);
-            left_band[band + 1u] = pack4(c);
-            left_band[band + 2u] = pack4(d);
-            left_band[band + 3u] = pack4(e);
-        }
-        if (chroma_line >= 4u) {
-            uint band = chroma_band + (chroma_line - 4u) * 2u;
-            left_band[band] = pack4(cb);
-            left_band[band + 1u] = pack4(cc);
-        }
-    }
-
-    // Each sample goes to memory once, from the last pass that can change it. The neighbour's three samples are final
-    // after this pass, except that (x - 1, y + 1) rewrites the bottom three rows of the left neighbour. The
-    // macroblock's own samples wait for its horizontal pass, its right three columns for (x + 1, y) when that filters,
-    // its bottom three rows for (x, y + 1).
-    uint luma_address = luma * 4u, luma_pitch = luma_step * 4u;
-    uint chroma_address = chroma * 4u, chroma_pitch = chroma_step * 4u;
-    if (outer && slot.edge_limit >= 0) {
-        if (!across || lane < 13u || (slot.neighbours & 4u) == 0u)
-            store_three(luma_address - 3u * luma_pitch, luma_pitch, a.yzw);
-        if (!simple && (!across || chroma_line < 5u || (slot.neighbours & 4u) == 0u))
-            store_three(chroma_address - 3u * chroma_pitch, chroma_pitch, ca.yzw);
-    }
-    if (!across && (lane < 13u || (slot.neighbours & 1u) == 0u)) {
-        store_four(luma_address, luma_pitch, b);
-        store_four(luma_address + 4u * luma_pitch, luma_pitch, c);
-        store_four(luma_address + 8u * luma_pitch, luma_pitch, d);
-        vp8_yuv[(luma_address + 12u * luma_pitch) >> 2u] = uint(e.x);
-        if ((slot.neighbours & 2u) == 0u)
-            store_three(luma_address + 13u * luma_pitch, luma_pitch, e.yzw);
-    }
-    if (!simple && !across && (chroma_line < 5u || (slot.neighbours & 1u) == 0u)) {
-        store_four(chroma_address, chroma_pitch, cb);
-        vp8_yuv[(chroma_address + 4u * chroma_pitch) >> 2u] = uint(cc.x);
-        if ((slot.neighbours & 2u) == 0u)
-            store_three(chroma_address + 5u * chroma_pitch, chroma_pitch, cc.yzw);
-    }
-}
-
+// Thread (lane, i) filters luma row 16 i + lane and row 8 i + lane % 8 of U (lanes 0-7) or V (lanes 8-15) across the
+// picture, then the columns of the same numbers down it.
 void main() {
     for (uint k = 0u; k < 2u; ++k) {
         uint macroblock = gl_LocalInvocationIndex * 2u + k;
@@ -397,17 +219,20 @@ void main() {
     memoryBarrierShared();
     barrier();
 
-    uint lane = gl_LocalInvocationID.x, row = gl_LocalInvocationID.y;
+    uint lane = gl_LocalInvocationID.x, stripe = gl_LocalInvocationID.y;
     bool simple = simple_filter != 0u;
-    // Thread row y owns macroblock row y. Step 2d is the vertical pass of diagonal d and step 2d + 1 its horizontal
-    // pass, on the same macroblocks.
-    uint steps = 2u * (macroblock_columns + macroblock_rows - 1u);
-    for (uint step_index = 0u; step_index < steps; ++step_index) {
-        uint x = (step_index >> 1) - row;
-        // A thread row above its diagonal wraps to a column past the picture.
-        if (row < macroblock_rows && x < macroblock_columns)
-            filter_pass(macroblock_slot(x, row), (step_index & 1u) == 0u, (step_index >> 1) & 1u, lane, simple);
-        memoryBarrierShared();
+    uint plane = lane < 8u ? u_plane_offset : v_plane_offset, chroma_line = lane & 7u;
+    // Step 0 filters rows (the vertical edges), step 1 columns: a pitch from one line to the next, a step along one.
+    for (uint direction = 0u; direction < 2u; ++direction) {
+        bool rows = direction == 0u;
+        uint luma_pitch = rows ? luma_stride : 1u, chroma_pitch = rows ? chroma_stride : 1u;
+        if (stripe < (rows ? macroblock_rows : macroblock_columns)) {
+            filter_lines((stripe * 16u + lane) * luma_pitch, rows ? 1u : luma_stride,
+                         plane + (stripe * 8u + chroma_line) * chroma_pitch, rows ? 1u : chroma_stride,
+                         rows ? stripe * macroblock_columns : stripe, rows ? 1u : macroblock_columns,
+                         rows ? macroblock_columns : macroblock_rows, simple);
+        }
+        memoryBarrierBuffer();
         barrier();
     }
 }
