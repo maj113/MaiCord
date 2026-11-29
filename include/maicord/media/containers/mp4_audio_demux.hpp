@@ -21,9 +21,6 @@ struct Mp4AudioSampleWindow {
     u64 first_source_frame, end_source_frame, leading_silence_frames;
     i64 duration_100ns;
 };
-struct Mp4AudioFrameTimeBounds {
-    i64 floor_100ns, ceil_100ns;
-};
 // Container-independent AAC clock. Every timebase keeps its original integers (no
 // microsecond intermediate, no inferred priming or delay): exact rational timebase/edit
 // arithmetic, with only the final native timestamp rounded DOWN to 100ns. source_frames
@@ -37,13 +34,8 @@ struct Mp4AudioTimeline {
 bool mp4_audio_demux_timeline(const Mp4AudioDemuxer&, Mp4AudioTimeline*) noexcept;
 // source_frame may be the endpoint sentinel.
 bool mp4_audio_frame_time_100ns(const Mp4AudioTimeline&, u64 source_frame, i64*) noexcept;
-// Floor and ceiling of the same rational time; they coincide for integer-exact
-// timestamps (no blanket one-tick tolerance).
-bool mp4_audio_frame_time_bounds_100ns(const Mp4AudioTimeline&, u64 source_frame,
-                                      Mp4AudioFrameTimeBounds*) noexcept;
 // Keep source samples in [first,end). Boundaries use the rational edits, not rounded
-// us/100ns; the leading empty-edit gap rounds UP to the source sample grid. The caller
-// validates native PCM timestamp/frame identity.
+// us/100ns; the leading empty-edit gap rounds UP to the source sample grid.
 bool mp4_audio_sample_window(const Mp4AudioTimeline&, i64 target_100ns, Mp4AudioSampleWindow*) noexcept;
 bool mp4_audio_demux_sample_window(const Mp4AudioDemuxer&, i64 target_100ns,
                                    Mp4AudioSampleWindow*) noexcept;

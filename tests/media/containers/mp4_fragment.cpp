@@ -939,10 +939,9 @@ void audio_tests() noexcept {
         const i64 numerator = (i64{frame} * 15 * 1001 - 8 * 1001 + 720000) * 10000000;
         constexpr i64 denominator = 720000ll * 1001;
         const i64 expected = numerator >= 0 ? numerator / denominator : -((-numerator + denominator - 1) / denominator);
-        Mp4AudioFrameTimeBounds bounds{};
-        check(mp4_audio_frame_time_bounds_100ns(exact, frame, &bounds) && bounds.floor_100ns == expected &&
-              bounds.ceil_100ns == expected + i64{numerator % denominator != 0},
-              "AAC rational bounds do not drift across unlike track/movie/PCM clocks");
+        i64 time{};
+        check(mp4_audio_frame_time_100ns(exact, frame, &time) && time == expected,
+              "AAC rational times do not drift across unlike track/movie/PCM clocks");
     }
     i64 untouched = 99;
     auto invalid = exact; invalid.media_timescale = 0;
@@ -950,9 +949,9 @@ void audio_tests() noexcept {
           !mp4_audio_frame_time_100ns(exact, exact.source_frames + 1, &untouched) && untouched == 99,
           "invalid AAC clocks and out-of-range frames leave timestamp output unchanged");
     const Mp4AudioTimeline preroll{3072, 0, 1024, 0, 1524, 44100, 44100, 1000, 44100};
-    Mp4AudioFrameTimeBounds negative{};
-    check(mp4_audio_frame_time_bounds_100ns(preroll, 0, &negative) && negative.floor_100ns == -232200 &&
-          negative.ceil_100ns == -232199 && mp4_audio_sample_window(preroll, 0, &window) &&
+    i64 negative{};
+    check(mp4_audio_frame_time_100ns(preroll, 0, &negative) && negative == -232200 &&
+          mp4_audio_sample_window(preroll, 0, &window) &&
           window.first_source_frame == 1024 && window.end_source_frame == 2548 && !window.leading_silence_frames,
           "negative AAC preroll uses mathematical floor and trims only the declared priming and padding");
     invalid = exact; invalid.source_start_ticks = ~u64{0}; invalid.media_timescale = 1;

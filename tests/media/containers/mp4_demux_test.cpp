@@ -27,11 +27,6 @@ bool mp4_audio_demux_frame_time_100ns(const Mp4AudioDemuxer& d, u64 frame, i64* 
     Mp4AudioTimeline clock{};
     return mp4_audio_demux_timeline(d, &clock) && mp4_audio_frame_time_100ns(clock, frame, output);
 }
-bool mp4_audio_demux_frame_time_bounds_100ns(const Mp4AudioDemuxer& d, u64 frame,
-                                             Mp4AudioFrameTimeBounds* output) noexcept {
-    Mp4AudioTimeline clock{};
-    return mp4_audio_demux_timeline(d, &clock) && mp4_audio_frame_time_bounds_100ns(clock, frame, output);
-}
 
 void put_u8(Writer* writer, u8 value) noexcept {
     if (!writer->ok || writer->count >= sizeof(writer->bytes)) {
@@ -1075,10 +1070,6 @@ int exact_audio_time_tests() noexcept {
         window.end_source_frame != 6144 || window.duration_100ns != 1393197 ||
         window.leading_silence_frames)
         return 80;
-    Mp4AudioFrameTimeBounds he_bounds{};
-    if (!mp4_audio_demux_frame_time_bounds_100ns(d, 2048, &he_bounds) || he_bounds.floor_100ns != 464399 ||
-        he_bounds.ceil_100ns != 464400)
-        return 89;
     time = 77;
     const auto he_window = window;
     if (mp4_audio_demux_frame_time_100ns(d, 6145, &time) || time != 77 ||
@@ -1127,15 +1118,6 @@ int exact_audio_time_tests() noexcept {
         !mp4_audio_demux_sample_window(d, 0, &window) || window.first_source_frame ||
         window.end_source_frame != 3072 || window.leading_silence_frames || window.duration_100ns != 640000)
         return 34;
-    Mp4AudioFrameTimeBounds bounds{};
-    if (!mp4_audio_demux_frame_time_bounds_100ns(d, 1, &bounds) || bounds.floor_100ns != 208 ||
-        bounds.ceil_100ns != 209 || !mp4_audio_demux_frame_time_bounds_100ns(d, 3072, &bounds) ||
-        bounds.floor_100ns != 640000 || bounds.ceil_100ns != 640000)
-        return 85;
-    const auto saved_bounds = bounds;
-    if (mp4_audio_demux_frame_time_bounds_100ns(d, 3073, &bounds) ||
-        !bytes_equal(&bounds, &saved_bounds, sizeof(bounds)))
-        return 86;
     if (!mp4_audio_demux_sample_window(d, 1, &window) || window.first_source_frame != 1 ||
         window.end_source_frame != 3072 || window.leading_silence_frames != 1 ||
         !mp4_audio_demux_sample_window(d, 640000, &window) || window.first_source_frame != 3072 ||
@@ -1154,11 +1136,10 @@ int exact_audio_time_tests() noexcept {
         !mp4_audio_demux_sample_window(d, 0, &window) || window.duration_100ns != 696598)
         return 37;
     // Final LC drain block from the controlled actual source: 419*1024 PCM
-    // frames at 44100 Hz is 97291609 + 431/441 native ticks, not an integer.
+    // frames at 44100 Hz is 97291609 + 431/441 native ticks, not an integer: the floor.
     auto drain = d;
     drain.samples.sample_count = 420;
-    if (!mp4_audio_demux_frame_time_bounds_100ns(drain, 429056, &bounds) ||
-        bounds.floor_100ns != 97291609 || bounds.ceil_100ns != 97291610)
+    if (!mp4_audio_demux_frame_time_100ns(drain, 429056, &time) || time != 97291609)
         return 87;
     // Negative native timestamps use floor, not truncation toward zero. The
     // retained source crop is exact1024, independent from rounded legacy us.
@@ -1169,10 +1150,6 @@ int exact_audio_time_tests() noexcept {
         !mp4_audio_demux_sample_window(d, 0, &window) || window.first_source_frame != 1024 ||
         window.end_source_frame != 3072 || window.leading_silence_frames || window.duration_100ns != 426666)
         return 38;
-    if (!mp4_audio_demux_frame_time_bounds_100ns(d, 0, &bounds) || bounds.floor_100ns != -213334 ||
-        bounds.ceil_100ns != -213333 || !mp4_audio_demux_frame_time_bounds_100ns(d, 1024, &bounds) ||
-        bounds.floor_100ns || bounds.ceil_100ns)
-        return 88;
     // Different movie/media clocks: nonintegral empty gap and edited endpoint
     // must not be converted through rounded microseconds for sample cropping.
     if (!audio_fixture(w, 48000, 2, 0, true, 1001, 1, 41, 1) ||

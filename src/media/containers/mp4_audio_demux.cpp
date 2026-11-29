@@ -278,7 +278,7 @@ void fraction_scale(u64 numerator, u64 denominator, u32 scale, u64* quotient, u6
     *quotient = value;
     *remainder = rest;
 }
-bool native_time(const Time& time, i64* out, bool* fractional = nullptr) noexcept {
+bool native_time(const Time& time, i64* out) noexcept {
     u64 fraction{}, remainder{};
     fraction_scale(time.numerator, time.denominator, 10000000, &fraction, &remainder);
     const u64 magnitude =
@@ -296,8 +296,6 @@ bool native_time(const Time& time, i64* out, bool* fractional = nullptr) noexcep
             return false;
         *out = negative == (u64{1} << 63) ? -signed_limit - 1 : -static_cast<i64>(negative);
     }
-    if (fractional)
-        *fractional = remainder != 0;
     return true;
 }
 bool frame_ceil(const Time& time, u32 rate, u64* out) noexcept {
@@ -350,19 +348,6 @@ bool mp4_audio_frame_time_100ns(const Mp4AudioTimeline& d, u64 frame, i64* outpu
         !native_time(mapped, &value))
         return false;
     *output = value;
-    return true;
-}
-bool mp4_audio_frame_time_bounds_100ns(const Mp4AudioTimeline& d, u64 frame,
-                                             Mp4AudioFrameTimeBounds* output) noexcept {
-    Time start{}, empty{}, span{}, duration{}, mapped{};
-    Mp4AudioFrameTimeBounds bounds{};
-    bool fractional{};
-    if (!timing(d, &start, &empty, &span, &duration) || !frame_time(d, frame, start, empty, &mapped) ||
-        !native_time(mapped, &bounds.floor_100ns, &fractional) ||
-        (fractional && bounds.floor_100ns == signed_limit))
-        return false;
-    bounds.ceil_100ns = bounds.floor_100ns + i64{fractional};
-    *output = bounds;
     return true;
 }
 bool mp4_audio_sample_window(const Mp4AudioTimeline& d, i64 target,
