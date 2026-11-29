@@ -287,36 +287,6 @@ void routing(Check check) noexcept {
     voice_participants_release(&connection.participants);
 }
 
-// Every offered codec is bound: H265 first (payload type 101), H264 second (103).
-void codec_binding(Check check) noexcept {
-    auto& [connection, receive, decoder, dave] = fresh_rig();
-    check(announce(connection, 12, utf8_literal(R"({"user_id":"2","audio_ssrc":10,"video_ssrc":20,"streams":[
-              {"type":"video","rid":"100","ssrc":20,"rtx_ssrc":21,"active":true,"quality":100}]})")),
-          "Video codecs fixture: camera announced");
-    receive.video.frames = {&decoder, push, end};
-    describe(connection, VoiceVideoCodec::h265, VoiceVideoCodec::h264);
-    connection.media.ssrc = 7;
-    voice_video_sink_drive(&receive.video, &connection, false, 1000, 1'000'000);
-    // VPS, SPS, PPS and an IDR_N_LP first slice segment as single NAL packets.
-    const u8 vps[]{0x40, 0x01, 0x0c}, sps[]{0x42, 0x01, 0x01}, pps[]{0x44, 0x01, 0xc1}, idr[]{0x28, 0x01, 0xaf, 0x10};
-    const ConstSlice<u8> nals[]{{vps, 3}, {sps, 3}, {pps, 3}, {idr, 4}};
-    u8 plain[64];
-    for (u32 i = 0; i != 4; ++i) {
-        const u32 bytes = rtp(plain, 101, kVideo, static_cast<u16>(10 + i), 3000, i == 3, nals[i]);
-        voice_receive_packet(&receive, received(connection, {plain, bytes}), {plain, bytes}, 1'000'000);
-    }
-    voice_video_sink_drive(&receive.video, &connection, false, 1030, 1'030'000);
-    check(decoder.frames == 1 && decoder.codec == VoiceVideoCodec::h265 && decoder.keyframe && decoder.intact &&
-              decoder.bytes == 4 * 4 + 13,
-          "Video sink: payload type 101 of an H265-first offer reaches the decoder as H.265");
-    send_keyframe(receive, connection, 14, 6000, 1'040'000, kVideo, 103);
-    voice_video_sink_drive(&receive.video, &connection, false, 1070, 1'070'000);
-    check(decoder.frames == 2 && decoder.codec == VoiceVideoCodec::h264 && decoder.keyframe,
-          "Video sink: the second offer (H264, payload type 103) is bound too; a stream may switch codec");
-    voice_receive_stop(&receive);
-    voice_participants_release(&connection.participants);
-}
-
 // An AV1-capable device offers AV1 first: payload type 101 carries AV1 OBUs.
 void av1_binding(Check check) noexcept {
     auto& [connection, receive, decoder, dave] = fresh_rig();
@@ -365,7 +335,8 @@ void announced_order(Check check) noexcept {
         voice_receive_packet(&receive, received(connection, {plain, bytes}), {plain, bytes}, 1'000'000);
     }
     voice_video_sink_drive(&receive.video, &connection, false, 1030, 1'030'000);
-    check(decoder.frames == 1 && decoder.codec == VoiceVideoCodec::h265 && decoder.keyframe,
+    check(decoder.frames == 1 && decoder.codec == VoiceVideoCodec::h265 && decoder.keyframe && decoder.intact &&
+              decoder.bytes == 4 * 4 + 13,
           "Video sink: payload type 101 of an H265, H264, AV1 announcement reaches the decoder as H.265");
     send_keyframe(receive, connection, 14, 6000, 1'040'000, kVideo, 103);
     voice_video_sink_drive(&receive.video, &connection, false, 1070, 1'070'000);
@@ -557,7 +528,6 @@ void test_voice_video_sink(Check check) noexcept {
     routing(check);
     start_with_audio(check);
     start_with_two_units(check);
-    codec_binding(check);
     av1_binding(check);
     announced_order(check);
     stall(check);
