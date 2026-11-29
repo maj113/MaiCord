@@ -60,7 +60,6 @@ struct Owner : SettingsDialog {
     Utf8View status;
     char preview[kPreviewBytes];
     u32 preview_bytes;
-    u32 structurals[16384];
     u8 body[kUserSocialMaximumBodyBytes];
 };
 Owner* owner;
@@ -567,7 +566,7 @@ bool application_report_response(const RestClientResponse& response, Utf8View bo
     if (!p.scene.active || !scope_current())
         return true;
     if (p.op == Op::menu) {
-        if (ok && report_menu_decode(body, {p.structurals, 16384}, &p.menu)) {
+        if (ok && report_menu_decode(body, {g_app.account_ui->message_history_page_structurals, 16384}, &p.menu)) {
             p.phase = Phase::node;
             p.path_count = 0;
             p.answer_count = 0;

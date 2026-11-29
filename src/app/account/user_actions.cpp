@@ -84,7 +84,6 @@ struct State {
     UserNoteStore* notes;
     Speech speech;
     char speak[2048];
-    u32 structurals[8192];
 };
 State* g_state;
 
@@ -369,9 +368,10 @@ u64 read_channel_id(Utf8View body) noexcept {
     struct Find {
         u64 id;
     } find{};
-    const auto scan = json_scan_structurals_avx1(body, {g_state->structurals, 8192});
+    u32* const structurals = g_app.account_ui->message_history_page_structurals;
+    const auto scan = json_scan_structurals_avx1(body, {structurals, 8192});
     if (!scan.ok() || !json_visit_root_object(
-                          body, {g_state->structurals, scan.count}, 8,
+                          body, {structurals, scan.count}, 8,
                           [](void* p, JsonString name, JsonValue value) noexcept {
                               JsonString text{};
                               if (json_string_equals_ascii(name, utf8_literal("id")) &&
@@ -802,7 +802,7 @@ void application_user_actions_note_gateway(Utf8View data) noexcept {
     if (!store || !available())
         return;
     UserNoteRecord record{};
-    if (!user_note_decode(data, {g_state->structurals, 8192}, true, &record))
+    if (!user_note_decode(data, {g_app.account_ui->message_history_page_structurals, 8192}, true, &record))
         return;
     user_note_gateway(store, record.user_id, {record.text, record.bytes});
     if (g_app.profile && g_app.profile->scene.active && g_app.profile->data.user_id == record.user_id)
@@ -958,13 +958,14 @@ bool application_user_actions_response(const RestClientResponse& response, Utf8V
     s.request_id = 0;
     s.work = Work::none;
     const bool ok = response.succeeded();
+    const Slice<u32> structurals{g_app.account_ui->message_history_page_structurals, 8192};
     const u64 now = clock_monotonic_milliseconds();
     if (response.error == RestClientError::none && response.status_code == 429)
         s.retry_at = maximum(now + 1000, response.retry_at_ms);
     switch (work) {
     case Work::invite_create: {
         GuildAdminInvite invite{};
-        if (!ok || !guild_admin_decode_invite(body, {s.structurals, 8192}, &invite).ok() || !invite.code_bytes ||
+        if (!ok || !guild_admin_decode_invite(body, structurals, &invite).ok() || !invite.code_bytes ||
             invite.code_bytes > sizeof(s.invite.code)) {
             finish_invite(false);
             break;
@@ -999,7 +1000,7 @@ bool application_user_actions_response(const RestClientResponse& response, Utf8V
         break;
     case Work::note_load: {
         UserNoteRecord record{};
-        if (ok && user_note_decode(body, {s.structurals, 8192}, false, &record) && record.user_id == user)
+        if (ok && user_note_decode(body, structurals, false, &record) && record.user_id == user)
             user_note_loaded(s.notes, user, true, {record.text, record.bytes});
         else if (response.error == RestClientError::none && response.status_code == 404)
             user_note_loaded(s.notes, user, true, {});
