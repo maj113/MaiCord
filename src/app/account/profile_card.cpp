@@ -2,6 +2,7 @@
 // bio's spoilers and links.
 #include "profile.hpp"
 #include "account_presentation.hpp"
+#include "account_ui_runtime.hpp"
 #include "../shell/content_input.hpp"
 #include "../shell/overlay_input.hpp"
 #include "../shell/state.hpp"
