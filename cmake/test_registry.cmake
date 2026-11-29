@@ -3192,7 +3192,7 @@ set(maicord_scene_probe_libs maicord_core maicord_text maicord_ui maicord_ui_inp
     maicord_message_runtime maicord_render_core maicord_media_codec maicord_atlas_gpu maicord_renderer
     maicord_platform maicord_protocol maicord_app_core maicord_message_media maicord_account_media)
 set(maicord_scene_probe_system_libs kernel32 user32 ws2_32 maicord_sspicli bcrypt crypt32 d3d11 dxgi dcomp shell32)
-# The renderer scenes of tests/render/scenes.cpp, which the Linux build runs on an offscreen surface.
+# The renderer scenes of tests/render/scenes.cpp: an offscreen surface on Linux, a hidden window on Windows.
 maicord_test(MaiCordRenderScenesTests ENTRY maicord_render_scenes_entry
     SOURCES tests/render/scenes.cpp
     WINDOWS SOURCES src/core/log.cpp

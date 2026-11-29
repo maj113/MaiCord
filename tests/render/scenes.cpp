@@ -1,6 +1,6 @@
 // The renderer (src/render/d3d11, the D3D11Renderer logic over the gpu_* API) driven through scenes the way the UI probes
-// drive it: on Linux over the OpenGL ES backend against an offscreen GpuSurface, on Windows (scenes_windows.cpp, same
-// scenes) over a window. The frame is read back through gpu_readback from the surface's target texture.
+// drive it: on Linux over the OpenGL ES backend against an offscreen GpuSurface, on Windows over a hidden popup window
+// (host_surface). The frame is read back through gpu_readback from the surface's target texture.
 //
 // MAICORD_RENDER_DUMP=<prefix> writes every captured frame to <prefix>.<scene> as raw RGBA bytes.
 #include "maicord/core/log.hpp"
