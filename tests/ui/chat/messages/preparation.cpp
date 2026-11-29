@@ -54,42 +54,35 @@ void test_message_preparation(void (*check)(bool, const char*) noexcept) noexcep
     MessageScene cache_scene{};
     cache_scene.timeline = &cache_timeline;
     using message_scene_detail::measurement;
-    const bool cache_ready = message_scene_detail::initialize_measurements(&cache_scene);
-    check(cache_ready && cache_scene.owned_measurements.capacity == 256,
-          "message_preparation_cache_preserves_maximum_capacity");
-    if (cache_ready) {
-        auto* first = measurement(&cache_scene, 0);
-        if (first) first->signature = 99;
-        auto* partial = measurement(&cache_scene, 24);
-        check(first && partial && partial->signature == 0 && !partial->measured &&
-              !partial->rich_measured && partial->content_height == 0,
-              "message_preparation_fresh_cache_slots_have_zero_state");
-        auto* last = measurement(&cache_scene, 255);
-        check(last && last->signature == 0 && measurement(&cache_scene, 0) == first,
-              "message_preparation_cache_access_preserves_addresses_and_maximum");
-        stable_storage_release(&cache_scene.owned_measurements);
-        const bool fresh = message_scene_detail::initialize_measurements(&cache_scene);
-        auto* recycled = fresh ? measurement(&cache_scene, 0) : nullptr;
-        check(recycled && recycled->signature == 0 && !recycled->measured,
-              "message_preparation_new_cache_does_not_retain_released_state");
-        stable_storage_release(&cache_scene.owned_measurements);
-        // Deferred: nothing committed until a slot is measured, then only its prefix.
-        const bool deferred = message_scene_detail::initialize_measurements(&cache_scene, true);
-        check(deferred && cache_scene.owned_measurements.capacity == 0 &&
-                  cache_scene.owned_measurements.arena.committed == 0,
-              "message_preparation_deferred_cache_commits_nothing");
-        auto* lazy = deferred ? measurement(&cache_scene, 24) : nullptr;
-        if (lazy) lazy->signature = 7;
-        const u32 lazy_capacity = cache_scene.owned_measurements.capacity;
-        check(lazy && lazy_capacity >= 25 && lazy_capacity < 256 && !lazy->measured &&
-                  measurement(&cache_scene, 3) && measurement(&cache_scene, 3)->signature == 0,
-              "message_preparation_deferred_cache_commits_measured_prefix");
-        check(deferred && message_scene_reserve_measurements(&cache_scene) &&
-                  cache_scene.owned_measurements.capacity == 256 && measurement(&cache_scene, 24) == lazy &&
-                  lazy->signature == 7,
-              "message_preparation_deferred_cache_reserves_full_layout_in_place");
-        stable_storage_release(&cache_scene.owned_measurements);
-    }
+    // An unmeasured slot reads as zero, at an address that does not move, also after a release.
+    bool fresh = message_scene_detail::initialize_measurements(&cache_scene) &&
+                 cache_scene.owned_measurements.capacity == 256;
+    auto* first = fresh ? measurement(&cache_scene, 0) : nullptr;
+    if (first) first->signature = 99;
+    const auto* last = first ? measurement(&cache_scene, 255) : nullptr;
+    fresh = last && !last->signature && !last->measured && !last->rich_measured && last->content_height == 0 &&
+            measurement(&cache_scene, 0) == first;
+    stable_storage_release(&cache_scene.owned_measurements);
+    first = message_scene_detail::initialize_measurements(&cache_scene) ? measurement(&cache_scene, 0) : nullptr;
+    check(fresh && first && !first->signature && !first->measured,
+          "message_preparation_cache_slots_start_unmeasured_at_stable_addresses");
+    stable_storage_release(&cache_scene.owned_measurements);
+    // Deferred: nothing committed until a slot is measured, then only its prefix.
+    const bool deferred = message_scene_detail::initialize_measurements(&cache_scene, true);
+    check(deferred && cache_scene.owned_measurements.capacity == 0 &&
+              cache_scene.owned_measurements.arena.committed == 0,
+          "message_preparation_deferred_cache_commits_nothing");
+    auto* lazy = deferred ? measurement(&cache_scene, 24) : nullptr;
+    if (lazy) lazy->signature = 7;
+    const u32 lazy_capacity = cache_scene.owned_measurements.capacity;
+    check(lazy && lazy_capacity >= 25 && lazy_capacity < 256 && !lazy->measured &&
+              measurement(&cache_scene, 3) && measurement(&cache_scene, 3)->signature == 0,
+          "message_preparation_deferred_cache_commits_measured_prefix");
+    check(deferred && message_scene_reserve_measurements(&cache_scene) &&
+              cache_scene.owned_measurements.capacity == 256 && measurement(&cache_scene, 24) == lazy &&
+              lazy->signature == 7,
+          "message_preparation_deferred_cache_reserves_full_layout_in_place");
+    stable_storage_release(&cache_scene.owned_measurements);
     Fixture& f = fixture;
     bool ready = message_store_initialize(&f.store, {f.records, capacity}, {f.order, capacity}, {f.text, sizeof(f.text)}) &&
         message_rich_store_initialize(&f.rich, {f.rich_records, capacity}, {f.rich_order, capacity},
@@ -144,9 +137,8 @@ void test_message_preparation(void (*check)(bool, const char*) noexcept) noexcep
                                           .ok();
     const bool updated = edited && message_scene_update(&f.scene, viewport).ok();
     edited_row = message_scene_find_row(f.scene, 1);
-    check(settled && idle.ok() && !idle.changed, "message_preparation_unchanged_update_reports_no_change");
-    check(layouts_after_idle == layouts, "message_preparation_unchanged_update_runs_no_layout");
-    check(edited && updated && edited_row && edited_row->message_revision != revision_before,
+    check(settled && idle.ok() && !idle.changed && layouts_after_idle == layouts && edited && updated && edited_row &&
+              edited_row->message_revision != revision_before,
           "message_preparation_unchanged_update_still_sees_store_edits");
 
     bool scrolled = true;
