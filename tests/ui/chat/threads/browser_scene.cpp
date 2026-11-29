@@ -1,6 +1,5 @@
 #include "maicord/ui/chat/threads/browser_scene.hpp"
 #include "../../../support/layout_validation.hpp"
-#include "maicord/core/memory.hpp"
 
 namespace maicord {
 namespace {

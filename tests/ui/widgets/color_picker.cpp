@@ -1,7 +1,6 @@
 #include "maicord/ui/widgets/color_picker.hpp"
 #include "maicord/ui/text/form.hpp"
 #include "maicord/platform/window/key.hpp"
-#include "maicord/core/memory.hpp"
 #include "../../support/fake_text_measure.hpp"
 
 namespace maicord {
