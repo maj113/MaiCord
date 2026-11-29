@@ -377,13 +377,13 @@ function(maicord_plugin target)
     target_compile_definitions(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:MC_RUNTIME>)
     if(MAICORD_LINUX)
         # No libc: LLVM 24 turns a string-length loop into a strlen call (an import the loader refuses) unless told not
-        # to, as the compile contract does.
-        target_compile_options(${target} PRIVATE -nostdinc -fPIC -fvisibility=hidden -fno-stack-protector
+        # to, as the compile contract does. CMake adds -fPIC itself (a SHARED library), ld.lld -z noexecstack.
+        target_compile_options(${target} PRIVATE -nostdinc -fvisibility=hidden -fno-stack-protector
             -fcf-protection=none -fno-asynchronous-unwind-tables -fno-unwind-tables -O2 -Wall -Wextra -Werror
             -Wno-missing-field-initializers -ffunction-sections -fdata-sections -fno-builtin-strlen -fno-builtin-wcslen
             $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions> $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
             $<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>)
-        target_link_options(${target} PRIVATE -fuse-ld=lld -nostdlib LINKER:-Bsymbolic LINKER:-z,noexecstack
+        target_link_options(${target} PRIVATE -fuse-ld=lld -nostdlib LINKER:-Bsymbolic
             LINKER:-z,now LINKER:--hash-style=gnu LINKER:--build-id=none LINKER:--gc-sections LINKER:--strip-all)
         set_target_properties(${target} PROPERTIES PREFIX "" SUFFIX ".so" SKIP_BUILD_RPATH ON
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")

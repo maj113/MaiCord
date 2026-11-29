@@ -153,9 +153,10 @@ if(NOT MAICORD_LINUX)
     endforeach()
     # The link rules start lld-link directly. CMake's rules start `cmake -E vs_link_exe` (vs_link_dll) for each link,
     # which adds only /MANIFEST:EMBED,ID=1 (a DLL: ID=2) and a /MANIFESTINPUT: for each .manifest source. The rules
-    # below add the same options, so the images do not change.
-    set(maicord_link_rule "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> /implib:<TARGET_IMPLIB> /pdb:<TARGET_PDB>")
-    set(maicord_link_inputs "/version:<TARGET_VERSION_MAJOR>.<TARGET_VERSION_MINOR> <LINK_FLAGS> <LINK_LIBRARIES>")
+    # below add the same options, so the images do not change; they leave out what lld-link does by default or without
+    # /DEBUG: /version:0.0 and the program database.
+    set(maicord_link_rule "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> /implib:<TARGET_IMPLIB>")
+    set(maicord_link_inputs "<LINK_FLAGS> <LINK_LIBRARIES>")
     foreach(lang C CXX)
         set(CMAKE_${lang}_LINK_EXECUTABLE "${maicord_link_rule} ${maicord_link_inputs} /MANIFEST:EMBED,ID=1 <MANIFESTS>")
         set(CMAKE_${lang}_CREATE_SHARED_LIBRARY "${maicord_link_rule} /dll ${maicord_link_inputs} /MANIFEST:EMBED,ID=2 <MANIFESTS>")
@@ -207,11 +208,12 @@ if(MAICORD_LINUX)
         COMMENT "Linking the libc stub library"
         VERBATIM)
     add_custom_target(maicord_libc_stubs DEPENDS ${maicord_libc_stub_files})
+    # -z relro and -z noexecstack are ld.lld's defaults.
     target_link_options(maicord_link_contract INTERFACE
         -fuse-ld=lld -nostdlib -pie
         LINKER:-e,_start
         LINKER:--dynamic-linker=/lib64/ld-linux-x86-64.so.2
-        LINKER:-z,relro LINKER:-z,now LINKER:-z,noexecstack
+        LINKER:-z,now
         LINKER:--build-id=none
         LINKER:--gc-sections LINKER:--icf=all
         # ld.lld shares the tail of a string with a longer string only at -O2 (the client: 7.8 KB of .rodata).
@@ -223,10 +225,10 @@ if(MAICORD_LINUX)
         "-L${MAICORD_LIBC_STUB_DIRECTORY}"
         -l:libc.so.6)
 else()
+    # lld-link's defaults without /DEBUG are not repeated: /DYNAMICBASE, /HIGHENTROPYVA, /NXCOMPAT, /OPT:REF, /OPT:ICF,
+    # no incremental link and no debug information.
     target_link_options(maicord_link_contract INTERFACE
-        /NODEFAULTLIB
-        /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /CETCOMPAT
-        /OPT:REF /OPT:ICF=8 /INCREMENTAL:NO
+        /NODEFAULTLIB /CETCOMPAT
         # No bound imports (nothing binds them since Windows 8); lld-link then also
         # omits the import lookup tables and writes import DLL names without their
         # ".dll", which the loader appends.
@@ -240,8 +242,7 @@ else()
         # alignment is lost (22 KB of the client; no perf probe phase is
         # slower). An LLVM code generation option of the LTO link, so lld-link
         # takes it for the whole program.
-        /mllvm:-align-loops=1
-        /DEBUG:NONE)
+        /mllvm:-align-loops=1)
 endif()
 
 add_library(maicord_compile_contract INTERFACE)
