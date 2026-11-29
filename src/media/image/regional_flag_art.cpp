@@ -5,7 +5,6 @@
 namespace maicord { namespace {
 constexpr double pi = 3.14159265358979323846;
 double root(double value) noexcept {return _mm_cvtsd_f64(_mm_sqrt_sd(_mm_setzero_pd(), _mm_set_sd(value)));}
-double absolute(double value) noexcept {return value < 0 ? -value : value;}
 void sincos(double angle, double& sine, double& cosine) noexcept {
     angle -= static_cast<i64>(angle / (2 * pi)) * (2 * pi);
     if (angle > pi) angle -= 2 * pi;
@@ -102,7 +101,7 @@ bool arc_piece(Path& path, Point a, Point b, Point center, double rx, double ry,
 }
 bool arc(Path& path, double rx, double ry, double rotation, bool large, bool sweep, Point end) noexcept {
     if (path.current.x == end.x && path.current.y == end.y) return true;
-    rx = absolute(rx); ry = absolute(ry); if (!rx || !ry) return path.line(end);
+    rx = absolute_value(rx); ry = absolute_value(ry); if (!rx || !ry) return path.line(end);
     double sine=0,cosine=0; sincos(rotation*pi/180,sine,cosine);
     const double dx=(path.current.x-end.x)*.5,dy=(path.current.y-end.y)*.5;
     const double x=cosine*dx+sine*dy,y=-sine*dx+cosine*dy;

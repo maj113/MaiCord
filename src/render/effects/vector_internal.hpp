@@ -30,9 +30,6 @@ struct Factory {
 inline double root(double value) noexcept {
     return __builtin_elementwise_sqrt(value);
 }
-inline double absolute(double value) noexcept {
-    return value < 0 ? -value : value;
-}
 inline Point transform_point(const Matrix* m, Point p) noexcept {
     if (!m)
         return p;

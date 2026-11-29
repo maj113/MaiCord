@@ -1,5 +1,6 @@
 #include "maicord/media/video/rtp_h264.hpp"
 #include "maicord/media/video/rtp_h265.hpp"
+#include "maicord/core/byte_order.hpp"
 #include "rtp_video_assembly_detail.hpp"
 
 // The H.264 (RFC 6184, packetization mode 1) and H.265 (RFC 7798, no DONL) depacketizers. Both read the same three
@@ -51,9 +52,6 @@ void start_code(RtpVideoAssembly& assembly) noexcept {
     out[3] = 1;
     assembly.bytes += 4;
 }
-u32 load16(const u8* data) noexcept {
-    return u32{data[0]} << 8 | data[1];
-}
 
 // STAP-A and AP: payload[header_bytes, count) holds units of a 16-bit size and one plain NAL unit. The whole aggregate
 // is validated before any of it is written.
@@ -63,7 +61,7 @@ __declspec(noinline) RtpDepacketize append_aggregate(RtpVideoAssembly& assembly,
     while (offset != payload.count) {
         if (payload.count - offset < 2)
             return reject(assembly, RtpDepacketize::damaged);
-        const u32 size = load16(payload.data + offset);
+        const u32 size = byte_load_be16(payload.data + offset);
         offset += 2;
         if (size < c.header_bytes || size > payload.count - offset || !plain_nal(c, payload.data + offset))
             return reject(assembly, RtpDepacketize::damaged);
@@ -77,7 +75,7 @@ __declspec(noinline) RtpDepacketize append_aggregate(RtpVideoAssembly& assembly,
         return reject(assembly, RtpDepacketize::overflow);
     offset = c.header_bytes;
     while (offset != payload.count) {
-        const u32 size = load16(payload.data + offset);
+        const u32 size = byte_load_be16(payload.data + offset);
         offset += 2;
         start_code(assembly);
         put(assembly, payload.data + offset, size);
@@ -171,7 +169,7 @@ __declspec(noinline) bool starts_access_unit(const NalCodec& c, ConstSlice<u8> p
     if (type == c.aggregation) {
         if (payload.count < 2 * header + 2)
             return false;
-        const u32 size = load16(payload.data + header);
+        const u32 size = byte_load_be16(payload.data + header);
         const u8* unit = payload.data + header + 2;
         if (size < header || size > payload.count - header - 2 || !plain_nal(c, unit))
             return false;

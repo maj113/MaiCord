@@ -1,4 +1,5 @@
 #include "maicord/render/effects/lottie_program.hpp"
+#include "maicord/core/color_hex.hpp"
 #include "maicord/core/json_reader.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
@@ -979,24 +980,15 @@ struct Document {
         *outside = region_outside;
         return true;
     }
-    static bool hex_digit(char c, u32* value) noexcept {
-        *value = c >= '0' && c <= '9'   ? static_cast<u32>(c - '0')
-                 : c >= 'a' && c <= 'f' ? static_cast<u32>(c - 'a' + 10)
-                 : c >= 'A' && c <= 'F' ? static_cast<u32>(c - 'A' + 10)
-                                        : 16u;
-        return *value < 16;
-    }
     bool solid_color(const JsonValue& value, ColrColor* c) noexcept {
         JsonString text{};
-        if (!json_value_as_string(value, &text) || text.encoded.bytes != 7 || text.encoded.data[0] != '#')
+        u32 rgb = 0;
+        if (!json_value_as_string(value, &text) || text.encoded.bytes != 7 || text.encoded.data[0] != '#' ||
+            !color_hex_parse_rgb24(text.encoded, &rgb))
             return false;
-        float* channels[]{&c->r, &c->g, &c->b};
-        for (u32 i = 0; i < 3; ++i) {
-            u32 high = 0, low = 0;
-            if (!hex_digit(text.encoded.data[1 + i * 2], &high) || !hex_digit(text.encoded.data[2 + i * 2], &low))
-                return false;
-            *channels[i] = static_cast<float>(high * 16 + low) / 255.f;
-        }
+        c->r = static_cast<float>(rgb >> 16) / 255.f;
+        c->g = static_cast<float>(rgb >> 8 & 255) / 255.f;
+        c->b = static_cast<float>(rgb & 255) / 255.f;
         return true;
     }
     bool layers(const JsonValue& array_value, const Matrix& world, float opacity, u32 depth) noexcept {

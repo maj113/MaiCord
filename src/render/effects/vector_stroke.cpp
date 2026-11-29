@@ -68,10 +68,12 @@ struct Stroker {
         Vertex* v = vertices.data;
         double extent = 0;
         for (u32 i = 0; i < vertices.count; ++i)
-            extent = maximum(extent, maximum(absolute(v[i].p.x), absolute(v[i].p.y)));
+            extent = maximum(extent, maximum(absolute_value(v[i].p.x), absolute_value(v[i].p.y)));
         // Only repeated points are one point: a hook smaller than the tolerance still turns the offset through an arc.
         const double eps = (1 + extent) * 1e-9;
-        const auto equal = [eps](V a, V b) noexcept { return absolute(a.x - b.x) <= eps && absolute(a.y - b.y) <= eps; };
+        const auto equal = [eps](V a, V b) noexcept {
+            return absolute_value(a.x - b.x) <= eps && absolute_value(a.y - b.y) <= eps;
+        };
         u32 n = 0;
         for (u32 i = 0; i < vertices.count; ++i) {
             if (n && equal(v[n - 1].p, v[i].p)) {
@@ -318,7 +320,7 @@ Geometry* geometry_stroke(const Geometry* geometry, const StrokeStyle& style, fl
     const auto direction = [](V from, V a, V b, V c) noexcept {
         const V candidates[]{a, b, c};
         for (const V& v : candidates)
-            if (absolute(v.x - from.x) + absolute(v.y - from.y) > 1e-12)
+            if (absolute_value(v.x - from.x) + absolute_value(v.y - from.y) > 1e-12)
                 return v - from;
         return V{};
     };

@@ -209,10 +209,6 @@ inline float icc_fixed(u32 bits) noexcept {
     return static_cast<float>(signed_value) / 65'536.0f;
 }
 
-float absolute(float value) noexcept {
-    return value < 0.0f ? -value : value;
-}
-
 bool icc_read_fixed(const IccScatter& scatter, u32 offset, float* value) noexcept {
     u32 bits = 0;
     if (!icc_read_u32(scatter, offset, &bits)) {
@@ -243,7 +239,7 @@ IccParseOutcome parse_icc_xyz(const IccScatter& scatter, const IccTag& tag, floa
         return IccParseOutcome::malformed;
     }
     for (u32 index = 0; index < 3; ++index) {
-        if (absolute(values[index]) > 16.0f) {
+        if (absolute_value(values[index]) > 16.0f) {
             return IccParseOutcome::unsupported;
         }
     }
@@ -259,7 +255,7 @@ inline bool icc_parametric_sane(u16 function, const float* parameters) noexcept 
         return false;
     }
     for (u32 index = 0; index < kIccParametricParameterCounts[function]; ++index) {
-        if (absolute(parameters[index]) > 16.0f) {
+        if (absolute_value(parameters[index]) > 16.0f) {
             return false;
         }
     }
@@ -663,7 +659,7 @@ IccParseOutcome parse_icc_profile(const IccScatter& scatter, const JpegImage& im
         source_to_xyz[0] * (source_to_xyz[4] * source_to_xyz[8] - source_to_xyz[5] * source_to_xyz[7]) -
         source_to_xyz[1] * (source_to_xyz[3] * source_to_xyz[8] - source_to_xyz[5] * source_to_xyz[6]) +
         source_to_xyz[2] * (source_to_xyz[3] * source_to_xyz[7] - source_to_xyz[4] * source_to_xyz[6]);
-    if (absolute(determinant) < 0.000001f) {
+    if (absolute_value(determinant) < 0.000001f) {
         return IccParseOutcome::unsupported;
     }
     for (u32 channel = 0; channel < 3; ++channel) {

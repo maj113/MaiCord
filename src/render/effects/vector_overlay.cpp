@@ -439,7 +439,7 @@ struct Overlay {
                 float t_next = e.t1;
                 if (k < points.count) {
                     next = points.data[k];
-                    const double fraction = absolute(dx) >= absolute(dy) ? (static_cast<double>(next.x) - e.x0) / dx
+                    const double fraction = absolute_value(dx) >= absolute_value(dy) ? (static_cast<double>(next.x) - e.x0) / dx
                                                                          : (static_cast<double>(next.y) - e.y0) / dy;
                     t_next = static_cast<float>(static_cast<double>(e.t0) +
                                                 (static_cast<double>(e.t1) - e.t0) * clamp_value(fraction, 0., 1.));
@@ -596,9 +596,9 @@ bool prepare(Overlay& o, const Geometry* a, const Matrix* m, const double (&box_
              const double (&box_b)[4], float tolerance, CombineMode mode, Factory* factory) noexcept {
     double largest = 0;
     for (const double v : box_a)
-        largest = a && a->point_count ? maximum(largest, absolute(v)) : largest;
+        largest = a && a->point_count ? maximum(largest, absolute_value(v)) : largest;
     for (const double v : box_b)
-        largest = b && b->point_count ? maximum(largest, absolute(v)) : largest;
+        largest = b && b->point_count ? maximum(largest, absolute_value(v)) : largest;
     double scale = grid_limit;
     if (largest > 1e-30) {
         scale = 1;

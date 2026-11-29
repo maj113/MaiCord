@@ -39,13 +39,13 @@ bool cubic_turn_ok(const double (&c)[8], double min_cosine) noexcept {
     // The start tangent is the first handle that is not on its end point, the end tangent likewise from the other side.
     double sx = 0, sy = 0, ex = 0, ey = 0;
     for (u32 k = 1; k <= 3; ++k)
-        if (absolute(c[k * 2] - c[0]) + absolute(c[k * 2 + 1] - c[1]) > 1e-12) {
+        if (absolute_value(c[k * 2] - c[0]) + absolute_value(c[k * 2 + 1] - c[1]) > 1e-12) {
             sx = c[k * 2] - c[0];
             sy = c[k * 2 + 1] - c[1];
             break;
         }
     for (u32 k = 3; k-- > 0;)
-        if (absolute(c[6] - c[k * 2]) + absolute(c[7] - c[k * 2 + 1]) > 1e-12) {
+        if (absolute_value(c[6] - c[k * 2]) + absolute_value(c[7] - c[k * 2 + 1]) > 1e-12) {
             ex = c[6] - c[k * 2];
             ey = c[7] - c[k * 2 + 1];
             break;
