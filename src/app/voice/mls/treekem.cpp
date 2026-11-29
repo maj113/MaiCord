@@ -240,7 +240,6 @@ MlsStatus mls_treekem_joiner_init(KdfSha256Workspace& kdf, MlsTreeKemPrivate* st
             status != MlsStatus::ok)
             return status;
     }
-    candidate.initialized = true;
     *state = candidate;
     return MlsStatus::ok;
 }
@@ -311,7 +310,6 @@ MlsStatus mls_treekem_update_prepare(KdfSha256Workspace& kdf, MlsTreeKemPrivate*
     if (status == MlsStatus::ok) {
         candidate.leaf_index = current.leaf_index;
         candidate.path_count = filtered_count;
-        candidate.initialized = true;
         status = mls_tree_parent_hash_chain(kdf, proposal_tree, current.leaf_index, keys, filtered_count,
                                             hashes);
     }

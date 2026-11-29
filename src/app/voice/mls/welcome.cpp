@@ -30,54 +30,15 @@ MlsStatus mls_welcome_write(KdfSha256Workspace& kdf, const MlsLocalCommit& local
                             const P256Key& signing, Slice<u8> group_info_scratch, Slice<u8> output,
                             u32* written) noexcept {
     *written = 0;
+    // The proposals are the cache views the Commit was made from; the cache
+    // does not change while the Commit is pending, so its Adds are the joiners.
     const auto& successor = local.successor;
     const bool has_path = local.has_path;
-    if (!proposals.count)
-        return MlsStatus::invalid_argument;
-    u32 offset = 0, add = 0;
-    const u8* first_reference = nullptr;
-    for (u32 i = 0; i != proposals.count; ++i) {
-        const u8* reference = nullptr;
-        bool has = false;
-        if (const auto status =
-                mls_commit_reference_next(local.references, &offset, &reference, &has);
-            status != MlsStatus::ok)
-            return status;
-        const auto& proposal = proposals[i];
-        if (!has || !mls_equal(reference, proposal.reference, kMlsHashBytes) ||
-            proposal.group_id != successor.context.group_id ||
-            proposal.epoch + 1 != successor.context.epoch)
-            return MlsStatus::malformed;
-        if (proposal.type != kMlsProposalAdd)
-            continue;
-        if (add >= joiners.count)
-            return MlsStatus::malformed;
-        MlsTreeNode leaf{};
-        if (const auto status = mls_tree_leaf_at(successor.tree, joiners[add], &leaf);
-            status != MlsStatus::ok)
-            return status;
-        if (leaf.leaf.user_id != proposal.added.user_id ||
-            !mls_equal(leaf.leaf.encryption_key, proposal.added.leaf_encryption_key, kMlsPointBytes) ||
-            !mls_equal(leaf.leaf.signature_key, proposal.added.signature_key, kMlsPointBytes))
-            return MlsStatus::malformed;
-        if (!first_reference)
-            first_reference = proposal.added.reference;
-        ++add;
-    }
-    {
-        const u8* reference = nullptr;
-        bool has = false;
-        if (const auto status =
-                mls_commit_reference_next(local.references, &offset, &reference, &has);
-            status != MlsStatus::ok)
-            return status;
-        if (has || add != joiners.count || !first_reference)
-            return MlsStatus::malformed;
-    }
-    u32 info_bytes = 0;
-    if (const auto status =
-            mls_group_info_write(kdf, successor.context, successor.tree, successor.epoch.confirmation_tag,
-                                 local.sender_leaf, signing, group_info_scratch, &info_bytes);
+    u32 add = 0, info_bytes = 0;
+    if (const auto status = mls_group_info_write(kdf, successor.context, successor.tree,
+                                                 successor.epoch.confirmation_tag,
+                                                 successor.tree_private.leaf_index, signing,
+                                                 group_info_scratch, &info_bytes);
         status != MlsStatus::ok)
         return status;
     MlsWipe info_wipe{group_info_scratch.data, info_bytes};

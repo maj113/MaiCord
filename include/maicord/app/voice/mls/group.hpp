@@ -126,7 +126,6 @@ struct MlsTreeKemPrivate {
     u8 leaf_private[kMlsScalarBytes], leaf_public[kMlsPointBytes];
     u8 path_secrets[kMlsTreeMaxDepth + 1][kMlsHashBytes];
     u8 update_secret[kMlsHashBytes];
-    bool initialized;
 };
 u32 mls_treekem_scratch_bytes(const MlsRatchetTree& tree) noexcept;
 MlsStatus mls_treekem_joiner_init(KdfSha256Workspace& kdf, MlsTreeKemPrivate* state,
@@ -159,7 +158,7 @@ MlsStatus mls_treekem_decap(KdfSha256Workspace& kdf, MlsTreeKemPrivate* next,
 // Member Commit in a PublicMessage (DAVE never uses PrivateMessage).
 struct MlsCommit {
     u64 group_id, epoch;
-    u32 sender_leaf, reference_count;
+    u32 sender_leaf;
     ConstSlice<u8> references; // ProposalOrRef vector body (references only).
     MlsUpdatePath path;
     const u8* confirmation_tag;
@@ -183,14 +182,12 @@ struct MlsSuccessor {
     MlsEpochSecrets epoch;
     MlsTranscript transcript;
     u32 joiner_count;
-    bool initialized;
 };
 // An own Commit just authored: its successor epoch plus what the Welcome needs.
 struct MlsLocalCommit {
     MlsSuccessor successor;
-    ConstSlice<u8> references; // ProposalOrRef vector body inside the message buffer.
-    u32 sender_leaf, message_bytes;
-    bool has_path, initialized;
+    u32 message_bytes;
+    bool has_path;
 };
 // Caller-owned arenas for one successor; the tree outputs and scratch must be
 // distinct from each other and from every input.
@@ -199,9 +196,11 @@ struct MlsCommitBuffers {
     Slice<u32> joiners;
     Slice<u8> proposal_tree, merged_tree, next_context;
 };
+// The proposals are the cache's views: mls_proposal_cache_resolve_all for an own
+// Commit, mls_proposal_cache_resolve of commit.references for a received one.
 MlsStatus mls_commit_create_local(KdfSha256Workspace& kdf, MlsLocalCommit* local,
                                   const MlsSuccessor& current, ConstSlice<MlsProposal> proposals,
-                                  const u8* leaf_secret, const P256Key& signing, bool force_path,
+                                  const u8* leaf_secret, const P256Key& signing,
                                   ConstSlice<u8> external_sender, const MlsCommitBuffers& buffers,
                                   Slice<u8> message) noexcept;
 MlsStatus mls_commit_apply_remote(KdfSha256Workspace& kdf, MlsSuccessor* successor,

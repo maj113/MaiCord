@@ -25,7 +25,6 @@ MlsStatus group_install(MlsGroup* group, const MlsRatchetTree& tree, const MlsGr
     copy_value(&group->active.tree_private, tree_private);
     copy_value(&group->active.epoch, epoch);
     group->active.transcript = transcript;
-    group->active.initialized = true;
     group->external_sender = sender;
     group->external_sender_serialized = external_sender;
     group->initialized = true;
@@ -82,7 +81,6 @@ MlsStatus mls_group_create_initial(KdfSha256Workspace& kdf, MlsGroup* group, u64
         return MlsStatus::crypto_failure;
     if (!mls_equal(tree_private.leaf_public, self.leaf_encryption_key, kMlsPointBytes))
         return MlsStatus::crypto_failure;
-    tree_private.initialized = true;
     // A one-leaf tree: the epoch-zero state of RFC 9420 11.
     MlsWriter writer{tree_output};
     writer.varint(self.leaf_node.count + 2);
@@ -239,7 +237,7 @@ MlsStatus mls_group_create_local(KdfSha256Workspace& kdf, MlsGroup* group, const
     if (status == MlsStatus::ok)
         status =
             mls_commit_create_local(kdf, &group->staged, group->active, {views.data, count}, leaf_secret,
-                                    signing, false, group->external_sender_serialized, buffers, message);
+                                    signing, group->external_sender_serialized, buffers, message);
     if (status != MlsStatus::ok) {
         mls_group_cancel_pending(group);
         return status;
@@ -253,16 +251,15 @@ MlsStatus mls_group_write_welcome(KdfSha256Workspace& kdf, const MlsGroup& group
                                   Slice<MlsProposal> views, Slice<u8> group_info_scratch, Slice<u8> output,
                                   u32* written) noexcept {
     *written = 0;
-    const u32 joiners = group.staged.successor.joiner_count;
-    if (!group.initialized || group.pending != MlsPending::local || !group.staged.initialized ||
-        !joiners || !group.pending_joiners)
+    if (group.pending != MlsPending::local)
         return MlsStatus::state_conflict;
     u32 count = 0;
     if (const auto status = mls_proposal_cache_resolve_all(kdf, group.proposals, views, &count);
         status != MlsStatus::ok)
         return status;
-    return mls_welcome_write(kdf, group.staged, {views.data, count}, {group.pending_joiners, joiners},
-                             signing, group_info_scratch, output, written);
+    return mls_welcome_write(kdf, group.staged, {views.data, count},
+                             {group.pending_joiners, group.staged.successor.joiner_count}, signing,
+                             group_info_scratch, output, written);
 }
 MlsStatus mls_group_stage_commit(KdfSha256Workspace& kdf, MlsGroup* group, u16 transition_id,
                                  ConstSlice<u8> message, Slice<MlsProposal> views,
@@ -316,8 +313,7 @@ MlsStatus mls_group_execute(MlsGroup* group, u16 transition_id) noexcept {
     if (!group->initialized)
         return MlsStatus::invalid_argument;
     const auto* successor = mls_group_pending_successor(*group);
-    if (!successor || !group->has_pending_transition || group->pending_transition != transition_id ||
-        !successor->initialized)
+    if (!successor || !group->has_pending_transition || group->pending_transition != transition_id)
         return MlsStatus::state_conflict;
     // The copy overwrites every byte of the previous epoch's state.
     copy_value(&group->active, *successor);
