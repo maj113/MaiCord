@@ -77,12 +77,11 @@ __declspec(noinline) DaveSealError rotate_key(DaveFrameSealer& sealer, KdfSha256
     secure_clear_bytes(secret, sizeof(secret));
     return imported.ok() ? DaveSealError::none : DaveSealError::crypto_failure;
 }
-// Without ranges the whole frame is encrypted into output; with ranges the
-// clear bytes are the AAD and scratch stages the gather.
-DaveSealResult seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, ConstSlice<u8> frame,
-                    ConstSlice<DaveClearRange> ranges, u8* scratch, Slice<u8> output) noexcept {
+} // namespace
+DaveSealResult dave_frame_seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, ConstSlice<u8> frame,
+                               ConstSlice<DaveClearRange> ranges, u8* scratch, Slice<u8> output) noexcept {
     if (sealer.truncated_nonce == ~u32{0})
-        return {0, 0, 0, DaveSealError::exhausted};
+        return {0, DaveSealError::exhausted};
     const u32 nonce = sealer.truncated_nonce + 1, generation = nonce >> 24;
     u32 supplemental = kDaveFrameTagBytes + leb128_bytes(nonce) + 3, clear = 0;
     for (u32 i = 0; i != ranges.count; ++i) {
@@ -90,12 +89,12 @@ DaveSealResult seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, Cons
         clear += ranges[i].bytes;
     }
     if (supplemental > 255)
-        return {0, 0, 0, DaveSealError::invalid_input};
+        return {0, DaveSealError::invalid_input};
     if (output.count < supplemental || output.count - supplemental < frame.count)
-        return {0, 0, 0, DaveSealError::output_capacity};
+        return {0, DaveSealError::output_capacity};
     if (!sealer.key_ready || sealer.next_generation != generation + 1)
         if (const auto error = rotate_key(sealer, workspace, generation); error != DaveSealError::none)
-            return {0, 0, 0, error};
+            return {0, error};
     u8 iv[12]{};
     for (u32 i = 0; i != 4; ++i)
         iv[8 + i] = static_cast<u8>(nonce >> (8 * i));
@@ -118,7 +117,7 @@ DaveSealResult seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, Cons
             secure_clear_bytes(scratch, frame.count);
     }
     if (!sealed)
-        return {0, 0, 0, DaveSealError::crypto_failure};
+        return {0, DaveSealError::crypto_failure};
     u8* suffix = output.data + frame.count + kDaveFrameTagBytes;
     suffix += leb128_write(suffix, nonce);
     for (u32 i = 0; i != ranges.count; ++i) {
@@ -129,16 +128,6 @@ DaveSealResult seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, Cons
     *suffix++ = 0xfa;
     *suffix = 0xfa;
     sealer.truncated_nonce = nonce;
-    return {frame.count + supplemental, generation, nonce, DaveSealError::none};
-}
-} // namespace
-DaveSealResult dave_frame_seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace,
-                               ConstSlice<u8> plaintext, Slice<u8> output) noexcept {
-    return seal(sealer, workspace, plaintext, {}, nullptr, output);
-}
-DaveSealResult dave_frame_seal_ranges(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, ConstSlice<u8> frame,
-                                      ConstSlice<DaveClearRange> ranges, Slice<u8> scratch,
-                                      Slice<u8> output) noexcept {
-    return seal(sealer, workspace, frame, ranges, scratch.data, output);
+    return {frame.count + supplemental, DaveSealError::none};
 }
 } // namespace maicord

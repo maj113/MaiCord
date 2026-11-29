@@ -58,25 +58,22 @@ enum class DaveSealError : u8 {
     crypto_failure
 };
 struct DaveSealResult {
-    u32 bytes, generation, nonce;
+    u32 bytes;
     DaveSealError error;
     constexpr bool ok() const noexcept {
         return error == DaveSealError::none;
     }
 };
-// Encrypts a whole Opus packet (no clear ranges): ciphertext, 8-byte tag,
-// ULEB128 nonce, supplemental size byte, 0xFAFA. Output does not overlap the
-// input; the caller passes valid spans and a sealer initialized by
-// dave_frame_sealer_initialize. Failure leaves the counter unchanged.
-DaveSealResult dave_frame_seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace,
-                               ConstSlice<u8> plaintext, Slice<u8> output) noexcept;
-// A non-empty video frame and its ranges from dave_frame_prepare: the clear ranges stay in place and
-// are the AAD, every other byte is encrypted where it stood, and the trailer
-// lists the ranges after the nonce (at most 255 supplemental bytes, else
-// invalid_input). scratch holds frame.count bytes: after a seal only the clear
-// bytes and the ciphertext, and a failed seal wipes it. output
-// (frame.count + 255 is always enough) overlaps neither.
-DaveSealResult dave_frame_seal_ranges(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, ConstSlice<u8> frame,
-                                      ConstSlice<DaveClearRange> ranges, Slice<u8> scratch,
-                                      Slice<u8> output) noexcept;
+// Seals one frame as ciphertext, 8-byte tag, ULEB128 nonce, the clear ranges,
+// supplemental size byte and 0xFAFA, with a sealer from
+// dave_frame_sealer_initialize. An Opus packet has no ranges: all of it is
+// encrypted and scratch may be null. A non-empty video frame has its ranges
+// from dave_frame_prepare: the clear ranges stay in place and are the AAD,
+// every other byte is encrypted where it stood, and the trailer lists the
+// ranges after the nonce (at most 255 supplemental bytes, else invalid_input).
+// scratch then holds frame.count bytes: after a seal only the clear bytes and
+// the ciphertext, and a failed seal wipes it. output (frame.count + 255 is
+// always enough) overlaps neither. Failure leaves the counter unchanged.
+DaveSealResult dave_frame_seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, ConstSlice<u8> frame,
+                               ConstSlice<DaveClearRange> ranges, u8* scratch, Slice<u8> output) noexcept;
 } // namespace maicord

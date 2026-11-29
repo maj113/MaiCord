@@ -197,8 +197,8 @@ bool dave_trip(Check check, DaveVideoCodec codec, ConstSlice<u8> frame, bool key
     const auto plan = dave_frame_prepare(codec, frame, {g_prepared, sizeof(g_prepared)}, {ranges, kDaveMaximumClearRanges});
     DaveSealResult sealed{};
     for (u32 attempt = 0; attempt != 10; ++attempt) {
-        sealed = dave_frame_seal_ranges(sealer, kdf, {g_prepared, plan.bytes}, {ranges, plan.range_count},
-                                        {g_scratch, sizeof(g_scratch)}, {g_sealed, sizeof(g_sealed)});
+        sealed = dave_frame_seal(sealer, kdf, {g_prepared, plan.bytes}, {ranges, plan.range_count},
+                                 g_scratch, {g_sealed, sizeof(g_sealed)});
         if (!sealed.ok() || codec == DaveVideoCodec::av1 ||
             dave_frame_start_code_free({g_sealed, sealed.bytes}, {ranges, plan.range_count}))
             break;

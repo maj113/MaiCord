@@ -154,7 +154,7 @@ bool recorder_ready(void* c) noexcept {
 }
 DaveSealResult recorder_seal(void*, ConstSlice<u8> opus, Slice<u8> output) noexcept {
     copy_bytes(output.data, opus.data, opus.count);
-    return {opus.count, 0, 0, DaveSealError::none};
+    return {opus.count, DaveSealError::none};
 }
 VoiceUdpMediaSend recorder_send(void* c, ConstSlice<u8> packet) noexcept {
     auto& r = *static_cast<Recorder*>(c);
@@ -287,7 +287,7 @@ bool loop_ready(void*) noexcept {
 }
 DaveSealResult loop_seal(void* c, ConstSlice<u8> opus, Slice<u8> output) noexcept {
     auto& v = *static_cast<Loopback*>(c);
-    return v.synthetic_group ? dave_frame_seal(v.sealer, v.kdf, opus, output)
+    return v.synthetic_group ? dave_frame_seal(v.sealer, v.kdf, opus, {}, nullptr, output)
                              : dave_session_encrypt(&v.passthrough, opus, output);
 }
 VoiceUdpMediaSend loop_send(void* c, ConstSlice<u8> packet) noexcept {

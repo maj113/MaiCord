@@ -93,24 +93,24 @@ void sealer(Check check, KdfSha256Workspace& kdf) noexcept {
         dave_frame_sealer_initialize(&frames, seed);
         frames.truncated_nonce = (vector.generation << 24) + vector.counter - 1;
         const u32 size = test_unhex(vector.wire, expected);
-        const auto sealed = dave_frame_seal(frames, kdf, {body, 32}, {output, sizeof(output)});
-        matched = matched && sealed.ok() && sealed.bytes == size && bytes_equal(output, expected, size) &&
-                  sealed.generation == vector.generation;
+        const auto sealed = dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, sizeof(output)});
+        matched = matched && sealed.ok() && sealed.bytes == size && bytes_equal(output, expected, size);
         dave_frame_sealer_release(&frames);
         ++checked;
     }
     check(matched && checked >= 10, "DAVE sealer reproduces oracle frames across ratchet generations");
     DaveFrameSealer frames{};
     dave_frame_sealer_initialize(&frames, seed);
-    const auto first = dave_frame_seal(frames, kdf, {body, 32}, {output, sizeof(output)});
-    const auto small = dave_frame_seal(frames, kdf, {body, 32}, {output, 32 + kDaveFrameTagBytes + 2});
-    const auto second = dave_frame_seal(frames, kdf, {body, 32}, {output, sizeof(output)});
+    const auto first = dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, sizeof(output)});
+    const auto small =
+        dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, 32 + kDaveFrameTagBytes + 2});
+    const auto second = dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, sizeof(output)});
     test_unhex(epoch_vectors[1].wire, expected);
-    check(first.ok() && first.nonce == 1 && small.error == DaveSealError::output_capacity && second.ok() &&
-              second.nonce == 2 && bytes_equal(output, expected, second.bytes),
+    check(first.ok() && small.error == DaveSealError::output_capacity && second.ok() &&
+              bytes_equal(output, expected, second.bytes),
           "DAVE sealer capacity failure does not consume a nonce");
     frames.truncated_nonce = ~u32{0};
-    check(dave_frame_seal(frames, kdf, {body, 32}, {output, sizeof(output)}).error ==
+    check(dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, sizeof(output)}).error ==
               DaveSealError::exhausted,
           "DAVE sealer refuses to wrap its 32-bit nonce");
     dave_frame_sealer_release(&frames);

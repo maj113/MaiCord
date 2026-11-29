@@ -630,38 +630,38 @@ bool dave_session_can_encrypt(const DaveSession& session) noexcept {
 DaveSealResult dave_session_encrypt(DaveSession* session, ConstSlice<u8> opus, Slice<u8> output) noexcept {
     // Encoder packets fit the callers' outputs (at most 1275 bytes, RFC 6716); a failed encode is empty.
     if (!opus.count)
-        return {0, 0, 0, DaveSealError::invalid_input};
+        return {0, DaveSealError::invalid_input};
     if (session->passthrough_until_ms == kDavePassthroughForever) {
         copy_bytes(output.data, opus.data, opus.count);
-        return {opus.count, 0, 0, DaveSealError::none};
+        return {opus.count, DaveSealError::none};
     }
     if (!session->sealer_ready)
-        return {0, 0, 0, DaveSealError::not_initialized};
-    return dave_frame_seal(session->sealer, session->kdf, opus, output);
+        return {0, DaveSealError::not_initialized};
+    return dave_frame_seal(session->sealer, session->kdf, opus, {}, nullptr, output);
 }
 DaveSealResult dave_session_encrypt_video(DaveSession* session, DaveVideoCodec codec, ConstSlice<u8> frame,
                                           Slice<u8> prepared, Slice<u8> scratch, Slice<u8> output) noexcept {
     // The caller (go_live_stream.cpp) queues only nonempty units of at most kGoLiveFrameBytes, its output's size.
     if (session->passthrough_until_ms == kDavePassthroughForever) {
         copy_bytes(output.data, frame.data, frame.count);
-        return {frame.count, 0, 0, DaveSealError::none};
+        return {frame.count, DaveSealError::none};
     }
     if (!session->sealer_ready)
-        return {0, 0, 0, DaveSealError::not_initialized};
+        return {0, DaveSealError::not_initialized};
     DaveClearRange ranges[kDaveMaximumClearRanges];
     const auto plan = dave_frame_prepare(codec, frame, prepared, {ranges, kDaveMaximumClearRanges});
     if (!plan.bytes)
-        return {0, 0, 0, DaveSealError::invalid_input};
+        return {0, DaveSealError::invalid_input};
     const ConstSlice<u8> body{prepared.data, plan.bytes};
     const ConstSlice<DaveClearRange> clear{ranges, plan.range_count};
     DaveSealResult sealed{};
     for (u32 attempt = 0; attempt != 10; ++attempt) {
-        sealed = dave_frame_seal_ranges(session->sealer, session->kdf, body, clear, scratch, output);
+        sealed = dave_frame_seal(session->sealer, session->kdf, body, clear, scratch.data, output);
         if (!sealed.ok() || codec == DaveVideoCodec::av1 ||
             dave_frame_start_code_free({output.data, sealed.bytes}, clear))
             return sealed;
     }
-    return {0, 0, 0, DaveSealError::crypto_failure};
+    return {0, DaveSealError::crypto_failure};
 }
 DaveMediaResult dave_session_decrypt(DaveSession* session, u64 user_id, const ConstSlice<u8>& frame,
                                      u64 now_ms, const Slice<u8>& scratch,
