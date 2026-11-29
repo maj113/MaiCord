@@ -553,9 +553,8 @@ void browse(UiStoreBuilder& b) noexcept {
         }
         const auto* parent = chat_state_store_find_channel(s, c->parent_id);
         const bool locked = parent && parent->opted_in;
-        const bool last = i + 1 == p.row_count ||
-                          (chat_state_store_find_channel(s, p.rows[i + 1]) &&
-                           chat_state_store_find_channel(s, p.rows[i + 1])->type == 4);
+        const auto* next = i + 1 < p.row_count ? chat_state_store_find_channel(s, p.rows[i + 1]) : nullptr;
+        const bool last = i + 1 == p.row_count || (next && next->type == 4);
         auto& line = b.open(UiStoreKind::card);
         line.variant = static_cast<u8>(UiStoreCard::row);
         line.pad_x = 12;
