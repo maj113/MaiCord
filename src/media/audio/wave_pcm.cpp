@@ -104,32 +104,24 @@ WavePcmDecodeResult wave_pcm_decode(const WavePcmSource& source, u64 first_frame
     const u32 frames = static_cast<u32>(minimum<u64>(requested, source.total_frames - first_frame));
     const u32 samples = frames * source.channels, bytes = source.container_bits / 8;
     const u8* p = source.data.data + first_frame * source.block_align;
-    const u32 shift = source.container_bits - source.valid_bits;
+    const u32 shift = source.container_bits - source.valid_bits, up = 32 - source.container_bits;
     const u32 padding = (u32{1} << shift) - 1;
+    const bool real = source.encoding == WavePcmEncoding::ieee_float;
     for (u32 i = 0; i < samples; ++i) {
         const u32 bits = sample_bits(p + i * bytes, bytes);
-        if (source.encoding == WavePcmEncoding::ieee_float ? ((bits & 0x7f800000u) == 0x7f800000u)
-                                                           : ((bits & padding) != 0))
+        if (real ? ((bits & 0x7f800000u) == 0x7f800000u) : ((bits & padding) != 0))
             return {0, WavePcmError::malformed};
     }
+    // Moving a sample to the top of 32 bits and back extends its sign (8-bit samples are offset binary: flip it).
+    // The scale is 2^(1 - valid bits): it and the product are exact, as the division by its inverse was.
+    const u32 flip = source.container_bits == 8 ? 0x80u : 0u;
+    const float scale = 1.0f / static_cast<float>(u32{1} << (source.valid_bits - 1));
     for (u32 i = 0; i < samples; ++i) {
         const u32 bits = sample_bits(p + i * bytes, bytes);
-        float value = 0;
-        if (source.encoding == WavePcmEncoding::ieee_float) {
+        float value = static_cast<float>(static_cast<i32>((bits ^ flip) << up) >> (up + shift)) * scale;
+        if (real) {
             copy_bytes(&value, &bits, sizeof(value));
-            if (value > 1)
-                value = 1;
-            if (value < -1)
-                value = -1;
-        } else {
-            const u32 magnitude = bits >> shift;
-            const u64 sign = u64{1} << (source.valid_bits - 1);
-            const i64 sample =
-                source.container_bits == 8
-                    ? static_cast<i64>(magnitude) - static_cast<i64>(sign)
-                    : ((magnitude & sign) ? static_cast<i64>(magnitude) - static_cast<i64>(sign * 2)
-                                          : static_cast<i64>(magnitude));
-            value = static_cast<float>(sample) / static_cast<float>(sign);
+            value = clamp_value(value, -1.0f, 1.0f);
         }
         output[i] = value;
     }
