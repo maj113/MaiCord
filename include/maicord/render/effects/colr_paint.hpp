@@ -48,8 +48,8 @@ struct ColrPaintBatch {
     GpuUav* output=nullptr; // the queued jobs' page
     u32 pending=0;
     bool bound=false;
-    ColrPaintJob jobs[kColrPaintBatchJobs];
-    explicit ColrPaintBatch(GpuContext* value) noexcept : context(value) {}
+    ColrPaintJob jobs[kColrPaintBatchJobs]{};
+    constexpr explicit ColrPaintBatch(GpuContext* value) noexcept : context(value) {}
     ColrPaintBatch(const ColrPaintBatch&)=delete;
     ColrPaintBatch& operator=(const ColrPaintBatch&)=delete;
     ~ColrPaintBatch() noexcept {reset();}

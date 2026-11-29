@@ -30,18 +30,20 @@ struct RendererTypographyOwner {
 };
 namespace renderer_text_detail {
 
+// A text build's colour jobs (3 KiB), off the stack (no stack probe); every scope resets them, so no exit destructor.
+[[clang::no_destroy]] static constinit ColrPaintBatch g_color_batch{nullptr};
 struct TextRasterScope {
     D3D11GlyphTextOwner& owner;
     ColrPaintBatch* previous;
-    ColrPaintBatch batch;
     explicit TextRasterScope(D3D11Renderer& renderer) noexcept
-        : owner(renderer.glyph_text), previous(owner.color_batch), batch(renderer.graphics.context) {
+        : owner(renderer.glyph_text), previous(owner.color_batch) {
         if (previous)
             previous->reset();
-        owner.color_batch = &batch;
+        g_color_batch.context = renderer.graphics.context;
+        owner.color_batch = &g_color_batch;
     }
     ~TextRasterScope() noexcept {
-        batch.reset();
+        g_color_batch.reset();
         owner.color_batch = previous;
     }
 };
