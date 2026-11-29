@@ -18,7 +18,7 @@ cbuffer UiFrame : register(b0) {
 };
 
 // D3D11BackgroundConstants: stop colours (colors[1].w flags a light theme),
-// then direction XY and stop count (at most five).
+// then direction XY, stop count (at most five) and segment count (stops - 1).
 cbuffer UiBackground : register(b1) {
     float4 background_colors[5];
     float4 background_controls;
@@ -95,8 +95,8 @@ float background_hash(float2 pixel) {
 float3 backdrop_gradient(float position) {
     if (background_controls.z <= 1.0f)
         return background_colors[0].rgb;
-    const float selected = saturate(position) * (background_controls.z - 1.0f);
-    const uint first = min((uint)selected, (uint)background_controls.z - 2u);
+    const float selected = saturate(position) * background_controls.w;
+    const uint first = (uint)min(selected, background_controls.w - 1.0f);
     return lerp(background_colors[first].rgb, background_colors[first + 1u].rgb, selected - first);
 }
 

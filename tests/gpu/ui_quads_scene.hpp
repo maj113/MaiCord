@@ -45,7 +45,7 @@ static_assert(sizeof(BackgroundConstants) == 96);
 
 inline constexpr BackgroundConstants kBackground = {
     {{0.10f, 0.12f, 0.30f, 1.0f}, {0.55f, 0.15f, 0.45f, 0.0f}, {0.95f, 0.60f, 0.25f, 1.0f}, {}, {}},
-    {0.6f, 0.8f, 3.0f, 0.0f}};
+    {0.6f, 0.8f, 3.0f, 2.0f}};
 
 inline constexpr Quad kQuads[] = {
     // Rounded rectangle with a border (parameters.y >= 0 is the border width).

@@ -9,7 +9,7 @@ namespace maicord {
 inline constexpr u32 kD3D11UiFrameConstantBytes = 48;
 inline constexpr u32 kD3D11InitialUiInstanceCapacity = 512;
 // UiBackground (ui.hlsl b1): the stop colours (colors[1].w flags a light
-// theme) and the gradient direction XY and stop count (at most five).
+// theme), the gradient direction XY, the stop count (at most five) and the segment count (stops - 1).
 struct D3D11BackgroundConstants {
     float colors[5][4];
     float controls[4];

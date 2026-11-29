@@ -370,6 +370,7 @@ bool d3d11_draw_pipeline_update_background(D3D11DrawPipelineOwner* owner, GpuDev
     next.colors[1][3] = light ? 1.f : 0.f;
     ui_background_direction(background.angle_degrees, &next.controls[0], &next.controls[1]);
     next.controls[2] = stops;
+    next.controls[3] = stops - 1.0f;
     if (!owner->background_buffer) {
         if (FAILED(gpu_buffer_create(device, {sizeof(next), GpuUsage::default_, gpu_bind_constant, false}, nullptr,
                                      &owner->background_buffer)))

@@ -1,4 +1,4 @@
-// twin: src/render/shaders/ui.hlsl 0e9a37c1036a1d63
+// twin: src/render/shaders/ui.hlsl 307a1e2f4fd5f23b
 // Rectangles, borders, gradients, lines and icons of the UI pass: ui_vertex (STAGE_VS) and ui_pixel (STAGE_PS).
 
 // xy: offset from the rectangle centre, z: the backdrop gradient's position (unclamped); parameters: x radius, y kind,
@@ -66,7 +66,7 @@ layout(std140, binding = 8) uniform UiFramePs {
     float pixels_per_dip;
 } frame;
 
-// Stop colours (background_colors[1].w flags a light theme), then direction XY and stop count (at most five).
+// Stop colours (background_colors[1].w flags a light theme), direction XY, stop count (at most five), segments.
 layout(std140, binding = 9) uniform UiBackground {
     vec4 background_colors[5];
     vec4 background_controls;
@@ -84,8 +84,8 @@ float background_hash(vec2 pixel) {
 vec3 backdrop_gradient(float position) {
     if (background_controls.z <= 1.0)
         return background_colors[0].rgb;
-    float selected = clamp(position, 0.0, 1.0) * (background_controls.z - 1.0);
-    uint first = min(uint(selected), uint(background_controls.z) - 2u);
+    float selected = clamp(position, 0.0, 1.0) * background_controls.w;
+    uint first = uint(min(selected, background_controls.w - 1.0));
     return mix(background_colors[first].rgb, background_colors[first + 1u].rgb, selected - float(first));
 }
 
