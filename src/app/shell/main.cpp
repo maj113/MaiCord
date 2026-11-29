@@ -795,7 +795,7 @@ int application_run() noexcept {
             if (!application_tooltip_synchronize(restart_now_ms))
                 log_write(LogLevel::warning, "ui", "tooltip_synchronize_failed");
             application_notification_controls_tick(restart_now_ms);
-            application_custom_status_tick(restart_now_ms);
+            application_custom_status_tick();
             application_activity_tick(restart_now_ms);
             application_streamer_mode_synchronize();
             application_notice_synchronize(restart_now_ms);

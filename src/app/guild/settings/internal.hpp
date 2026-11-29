@@ -755,7 +755,7 @@ void profile_saved(bool ok, const Utf8View& body) noexcept;
 void profile_edited(Editor editor, Utf8View text) noexcept;
 bool top_games_request(GuildAdminRequest* request) noexcept;
 void top_games_loaded(bool ok, const Utf8View& body) noexcept;
-void profile_tick(u64 now) noexcept;
+void profile_tick() noexcept;
 void profile_page_content(UiSettingsPageContent* content) noexcept;
 bool profile_place_preview() noexcept;
 void profile_close_preview() noexcept;
@@ -814,7 +814,7 @@ void automod_release() noexcept;
 // Their Gateway events (AutoMod rules; webhooks, integrations and command
 // permissions): the open page reads its lists again.
 void apps_gateway(const GatewayClientEvent& event, const Utf8View& body) noexcept;
-void automod_gateway(const GatewayClientEvent& event, const Utf8View& body) noexcept;
+void automod_gateway(const Utf8View& body) noexcept;
 // Safety Setup in community servers holds AutoMod (as the official client
 // routes it): its entry row, and that row's activation (true when handled).
 void automod_safety_entry() noexcept;

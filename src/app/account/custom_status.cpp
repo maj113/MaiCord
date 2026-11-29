@@ -263,7 +263,7 @@ bool application_custom_status_request(const SelfCustomStatus* status) noexcept 
     return true;
 }
 
-void application_custom_status_tick(u64) noexcept {
+void application_custom_status_tick() noexcept {
     scope();
     const u64 unix_now = clock_unix_milliseconds();
     // One read of the saved settings serves the expiry check and the projection.

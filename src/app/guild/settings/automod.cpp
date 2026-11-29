@@ -947,7 +947,7 @@ void automod_release() noexcept {
     owner->automod = nullptr;
 }
 
-void automod_gateway(const GatewayClientEvent&, const Utf8View& body) noexcept {
+void automod_gateway(const Utf8View& body) noexcept {
     // The rules are read again (a new, changed or removed rule); an edit in progress keeps its draft.
     GuildAutomationEvent event{};
     if (!am() || !guild_automation_event_decode(body, {owner->scratch, kScratchUnits}, &event) ||

@@ -467,7 +467,7 @@ void application_desktop_tick(u64 now_ms) noexcept {
 }
 
 #if defined(_WIN32)
-bool application_desktop_window_message(UINT message, WPARAM, LPARAM lparam, LRESULT* result) noexcept {
+bool application_desktop_window_message(UINT message, LPARAM lparam, LRESULT* result) noexcept {
     if (g_desktop.tray_initialized && system_tray_shell_restarted(&g_desktop.tray, message)) {
         g_desktop.tray_retry_ms = 0;
         application_request_frame();

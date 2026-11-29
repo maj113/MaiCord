@@ -156,7 +156,7 @@ void server_access_queue(AccessStep step) noexcept;
 bool access_build(AccessStep step, GuildSettingsPatch* patch, GuildCommunityRequest* community) noexcept;
 void access_response(AccessStep step, const RestClientResponse& response, const Utf8View& body) noexcept;
 bool community_build(AccessStep step, GuildSettingsPatch* patch, RolePatch* role) noexcept;
-void community_response(AccessStep step, const RestClientResponse& response, const Utf8View& body) noexcept;
+void community_response(AccessStep step, const RestClientResponse& response) noexcept;
 bool template_build(AccessStep step, GuildCommunityRequest* community) noexcept;
 void template_response(AccessStep step, const RestClientResponse& response, const Utf8View& body) noexcept;
 

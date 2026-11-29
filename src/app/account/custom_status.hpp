@@ -10,7 +10,7 @@ bool application_custom_status_available() noexcept;
 // it.
 bool application_custom_status_request(const SelfCustomStatus*) noexcept;
 // Expiry clears the saved status and projects the account's own appearance.
-void application_custom_status_tick(u64 now_ms) noexcept;
+void application_custom_status_tick() noexcept;
 // The expiry of the shown status.
 u64 application_custom_status_next_wake() noexcept;
 void application_custom_status_clear() noexcept;

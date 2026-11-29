@@ -60,8 +60,8 @@ void test_custom_status_save(void (*check)(bool, const char*) noexcept) noexcept
               self_status_settings_project({status_group, status_group_bytes}, &kept) &&
               kept.status == GatewayUserStatus::idle,
           "custom status: a change rewrites the custom status and keeps the saved status");
-    application_custom_status_tick(0);
-    application_custom_status_tick(0);
+    application_custom_status_tick();
+    application_custom_status_tick();
     check(publishes == 2 && application_custom_status_snapshot(&shown) && !shown.present,
           "custom status: an expired status is cleared once");
     const auto old_instance = g_app.account.instance;

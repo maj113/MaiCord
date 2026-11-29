@@ -45,7 +45,7 @@ void application_desktop_window_created() noexcept;
 void application_desktop_tick(u64 now_ms) noexcept;
 #if defined(_WIN32)
 // Tray callbacks, TaskbarCreated and forwarded launches.
-bool application_desktop_window_message(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) noexcept;
+bool application_desktop_window_message(UINT message, LPARAM lparam, LRESULT* result) noexcept;
 #endif
 // WM_CLOSE: true when the window was hidden to the tray instead of closing.
 bool application_desktop_close_to_tray() noexcept;

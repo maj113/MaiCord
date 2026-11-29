@@ -626,7 +626,7 @@ void top_games_loaded(bool ok, const Utf8View& body) noexcept {
     p.top_games_failed = !decoded.ok();
 }
 
-void profile_tick(u64) noexcept {
+void profile_tick() noexcept {
     auto& p = *owner;
     if (p.page != Page::profile)
         return;

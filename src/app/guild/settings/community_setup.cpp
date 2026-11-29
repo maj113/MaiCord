@@ -409,7 +409,7 @@ bool community_build(AccessStep step, GuildSettingsPatch* patch, RolePatch* role
     }
 }
 
-void community_response(AccessStep step, const RestClientResponse& response, const Utf8View&) noexcept {
+void community_response(AccessStep step, const RestClientResponse& response) noexcept {
     auto* s = owner->server_access;
     if (!response.succeeded())
         return;

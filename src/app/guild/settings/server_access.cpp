@@ -94,7 +94,7 @@ void server_access_response(const RestClientResponse& response, const Utf8View& 
     if (step >= AccessStep::templates_get)
         template_response(step, response, body);
     else if (step >= AccessStep::everyone_role)
-        community_response(step, response, body);
+        community_response(step, response);
     else if (step != AccessStep::none)
         access_response(step, response, body);
 }

@@ -73,7 +73,7 @@ bool win32_shell_message(HWND, UINT message, WPARAM wparam, LPARAM lparam, LRESU
         application_window_save_placement();
     if (application_accessibility_window_message(message, wparam, lparam, result))
         return true;
-    if (application_desktop_window_message(message, wparam, lparam, result))
+    if (application_desktop_window_message(message, lparam, result))
         return true;
     if (application_activity_window_message(message, wparam, lparam)) {
         *result = TRUE;

@@ -602,7 +602,7 @@ void application_guild_settings_gateway(const GatewayClientEvent& event, const U
     if (event.dispatch_kind >= GatewayClientDispatchKind::automod_rule_create &&
         event.dispatch_kind <= GatewayClientDispatchKind::command_permissions_update) {
         if (event.dispatch_kind <= GatewayClientDispatchKind::automod_rule_delete)
-            automod_gateway(event, body);
+            automod_gateway(body);
         else
             apps_gateway(event, body);
         return;
@@ -647,7 +647,7 @@ void application_guild_settings_tick(u64 now) noexcept {
     }
     if (application_guild_settings_active()) {
         members_tick(now);
-        profile_tick(now);
+        profile_tick();
         if (audit_load_visible())
             repaint();
         settings_layer_tick(&owner->layer, now);
