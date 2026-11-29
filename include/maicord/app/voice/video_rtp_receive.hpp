@@ -23,6 +23,7 @@ inline constexpr u32 kVideoRtpFrameBytes = 2u << 20; // Access-unit cap (Annex B
 inline constexpr u32 kVideoRtpMaxNackGap = 256;
 inline constexpr u32 kVideoRtpMaxNackItems = 64; // FCI entries per stream per RTCP packet.
 
+// DAVE passes F8 FF FE (Opus silence) unopened: no assembled frame of these codecs may be those bytes.
 enum class VideoRtpCodec : u8 {
     none,
     h264,
