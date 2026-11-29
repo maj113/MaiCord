@@ -223,7 +223,7 @@ bool ApplicationMediaPump::request_picker_emoji() noexcept {
     const u32 count =
         picker.kind == UiMediaPickerKind::emoji ? minimum(picker.cell_count, kUiMediaPickerVisibleCells) : 0;
     for (u32 i = 0; i < count; ++i) {
-        UiMediaPickerMediaSlot slot{};
+        UiMediaPickerMediaSlot slot;
         if (!ui_media_picker_scene_media(picker, i, &slot) || slot.kind != UiMediaPickerItemKind::emoji ||
             !ui_rect_has_area(slot.clip))
             continue;
@@ -252,7 +252,7 @@ bool ApplicationMediaPump::request_picker_emoji() noexcept {
             return true;
     }
     for (u32 i = 0; i < picker.rail_count && uploads < kMessageMediaUploadBudget; ++i) {
-        UiMediaPickerRailMediaSlot slot{};
+        UiMediaPickerRailMediaSlot slot;
         if (!ui_media_picker_scene_rail_media(picker, i, &slot) || !ui_rect_has_area(slot.clip) ||
             !application.account_ui)
             continue;

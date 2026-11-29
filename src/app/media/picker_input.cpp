@@ -94,7 +94,7 @@ const MediaCatalogItem* preview_item(const ApplicationMediaPicker& p, u32 cell, 
     const MediaCatalogItem* item = nullptr;
     if (cell >= p.scene.cell_count) {
         // A sticker pack's rail icon: its cover sticker's preview.
-        UiMediaPickerRailMediaSlot rail{};
+        UiMediaPickerRailMediaSlot rail;
         if (p.kind != UiMediaPickerKind::sticker || !p.packs ||
             !ui_media_picker_scene_rail_media(p.scene, cell - p.scene.cell_count, &rail) || !rail.asset_id)
             return nullptr;
@@ -105,7 +105,7 @@ const MediaCatalogItem* preview_item(const ApplicationMediaPicker& p, u32 cell, 
                 item = &p.packs->items[*local];
             }
     } else {
-        UiMediaPickerMediaSlot slot{};
+        UiMediaPickerMediaSlot slot;
         if (!ui_media_picker_scene_media(p.scene, cell, &slot) || slot.target.source_index >= p.source.count)
             return nullptr;
         item = item_at(p, slot.target.source_index, bank, local, temporary);
@@ -249,7 +249,7 @@ bool rail_scroll_read(void* opaque, u64 scope, UiScrollRange* out) noexcept {
     return scroll_read(opaque, scope, out, true);
 }
 bool scroll_write(void* opaque, u64 scope, double offset, bool* changed, bool rail) noexcept {
-    UiScrollRange range{};
+    UiScrollRange range;
     if (!scroll_read(opaque, scope, &range, rail))
         return false;
     auto& p = *g_app.media_picker;

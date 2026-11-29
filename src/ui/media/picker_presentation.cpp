@@ -302,7 +302,7 @@ bool ui_media_picker_scene_paint_foreground(const UiMediaPickerScene& scene, con
             continue;
         p.rounded_border(cell.rectangle, Color{}, theme.tokens.emphasis.outline, scene.style.control_radius,
                          scene.style.selection_width);
-        UiRect button_clip{}, button{};
+        UiRect button_clip, button;
         if (p && ui_media_picker_scene_favorite(scene, i, &button_clip, &button)) {
             const auto& m = scene.style.metrics;
             const float extent = minimum(m.icon_extent, minimum(ui_rect_width(button), ui_rect_height(button)) - 4);
@@ -358,7 +358,7 @@ bool ui_media_picker_scene_text_output(const UiMediaPickerScene& scene, const Th
     for (u32 i = 0; i < scene.rail_count; ++i) {
         const auto& slot = scene.projection->rail[i];
         const auto& section = scene.source->sections[slot.section_index];
-        UiMediaPickerRailMediaSlot media{};
+        UiMediaPickerRailMediaSlot media;
         if (ui_media_picker_scene_rail_media(scene, i, &media))
             continue;
         char storage[16];

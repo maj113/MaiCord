@@ -155,7 +155,7 @@ UiMediaPickerTarget ui_media_picker_scene_hit_test(const UiMediaPickerScene& sce
     if (hit.action == UiMediaPickerAction::item) {
         for (u32 i = 0; i < scene.cell_count; ++i) {
             const auto& cell = scene.projection->cells[i];
-            UiRect button{};
+            UiRect button;
             if (cell.source_index == hit.source_index &&
                 ui_media_picker_scene_favorite(scene, i, &button) && ui_rect_contains(button, x, y)) {
                 if (cell.item.favorite_pending)
@@ -177,7 +177,7 @@ bool ui_media_picker_scene_hover(UiMediaPickerScene* scene, float x, float y, u6
     bool favorite_hovered = false;
     for (u32 i = 0; i < scene->cell_count; ++i) {
         const auto& cell = scene->projection->cells[i];
-        UiRect button{};
+        UiRect button;
         if (ui_widget_handle_equal(cell.widget, widget) &&
             ui_media_picker_scene_favorite(*scene, i, &button)) {
             favorite_hovered = ui_rect_contains(button, x, y);
@@ -433,7 +433,7 @@ UiMediaPickerTarget ui_media_picker_scene_selected_favorite_target(
         return {};
     for (u32 i = 0; i < scene.cell_count; ++i) {
         const auto& cell = scene.projection->cells[i];
-        UiRect button{};
+        UiRect button;
         if (cell.source_index == scene.selected_index && ui_widget_handle_equal(scene.widgets.focused, cell.widget) &&
             !cell.item.favorite_pending &&
             ui_media_picker_scene_favorite(scene, i, &button)) {
