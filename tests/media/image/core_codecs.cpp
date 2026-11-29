@@ -1681,7 +1681,7 @@ void test_gif_decode() noexcept {
                                     Slice<u8>{g_png_scanlines, sizeof(g_png_scanlines)});
         all_frames_exact = decoded.ok() && decoded.frame.width == widths[frame] &&
                            decoded.frame.height == heights[frame] &&
-                           decoded.duration_us == durations[frame] && decoded.palette.count == 4 &&
+                           decoded.duration_us == durations[frame] && decoded.palette.count == 256 &&
                            decoded.palette.background_rgba == gif_fixture_palette_rgba(0, 0);
         if (frame == 1) {
             all_frames_exact = all_frames_exact && decoded.palette.has_transparency &&
@@ -1715,27 +1715,25 @@ void test_gif_decode() noexcept {
                GifError::signature,
            "gif_signature_reject");
 
-    // Encoders (Pillow among them) write a transparent index past the frame's palette when no colour is
-    // transparent; the GIF plays, as it does in browsers, with the frame opaque.
-    copy_bytes(malformed, g_png_encoded, fixture.encoded_bytes);
-    u32 control = ~0u;
-    for (u32 at = 0; at + 8 <= fixture.encoded_bytes && control == ~0u; ++at)
-        if (malformed[at] == 0x21 && malformed[at + 1] == 0xF9 && malformed[at + 2] == 4 && (malformed[at + 3] & 1))
-            control = at;
-    bool tolerated = control != ~0u;
-    if (tolerated) {
-        malformed[control + 6] = 4; // the transparent frame's palette holds four colours
-        GifImage lenient{};
-        const GifParseResult reparsed = gif_parse(ConstSlice<u8>{malformed, fixture.encoded_bytes}, &lenient, &workspace);
-        const GifDecodeResult frame = gif_decode_parsed_frame(ConstSlice<u8>{malformed, fixture.encoded_bytes}, lenient, 1,
-                                                              Slice<u8>{g_png_scanlines, sizeof(g_png_scanlines)});
-        tolerated = reparsed.ok() && lenient.frame_count == 4 && (lenient.frames[1].flags & gif_frame_transparent) == 0 &&
-                    frame.ok() && !frame.palette.has_transparency;
-        for (u32 y = 0; y < 2 && tolerated; ++y)
-            for (u32 x = 0; x < 2 && tolerated; ++x)
-                tolerated = g_png_scanlines[y * 2 + x] == gif_fixture_source_index(1, x, y);
-    }
-    expect(tolerated, "gif_transparent_index_past_palette_plays_opaque");
+    // A later frame with a four-colour local palette and transparent index 4 codes the pixels 4, 0, 5 and 1, as
+    // Pillow 12 writes optimized frames. Chromium's decoder pads a palette to 256 entries with opaque black and makes
+    // the transparent index transparent black, also past the palette.
+    static constexpr u8 kPastPalette[]{
+        0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00, 0x02, 0x00, 0x81, 0x00, 0x00, 0x0a, 0x14, 0x1e, 0x28, 0x32, 0x3c,
+        0x46, 0x50, 0x5a, 0x64, 0x6e, 0x78, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00, 0x02, 0x03, 0x44,
+        0x34, 0x05, 0x00, 0x21, 0xf9, 0x04, 0x01, 0x0a, 0x00, 0x04, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02,
+        0x00, 0x81, 0xc8, 0x00, 0x00, 0x00, 0xc8, 0x00, 0x00, 0x00, 0xc8, 0xc8, 0xc8, 0x00, 0x03, 0x03, 0x48, 0x50, 0x91,
+        0x00, 0x3b};
+    GifImage past{};
+    const bool past_parsed = gif_parse({kPastPalette, sizeof(kPastPalette)}, &past, &workspace).ok();
+    const GifDecodeResult past_frame =
+        gif_decode_parsed_frame({kPastPalette, sizeof(kPastPalette)}, past, 1, {g_png_scanlines, sizeof(g_png_scanlines)});
+    expect(past_parsed && past_frame.ok() && g_png_scanlines[0] == 4 && g_png_scanlines[1] == 0 &&
+               g_png_scanlines[2] == 5 && g_png_scanlines[3] == 1 && past_frame.palette.has_transparency &&
+               past_frame.palette.transparent_index == 4 && past_frame.palette.rgba[4] == 0 &&
+               past_frame.palette.rgba[5] == 0xFF000000u && past_frame.palette.rgba[0] == 0xFF0000C8u &&
+               past_frame.palette.rgba[1] == 0xFF00C800u,
+           "gif_indices_past_the_palette_decode_as_chromium");
     gif_parse(ConstSlice<u8>{g_png_encoded, fixture.encoded_bytes}, &image, &workspace);
 
     copy_bytes(malformed, g_png_encoded, fixture.encoded_bytes);

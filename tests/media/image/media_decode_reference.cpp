@@ -144,7 +144,7 @@ bool reference_gif_code(ReferenceGifReader* reader, u32 code_size, u32* code) no
 }
 
 // The stack decoder (non-interlaced) with its exact error order.
-GifError reference_gif_decode(const u8* data, u32 data_end, u32 minimum_code_size, u32 palette_count, u32 pixels,
+GifError reference_gif_decode(const u8* data, u32 data_end, u32 minimum_code_size, u32 pixels,
                               u8* output) noexcept {
     static u16 prefix[kGifLzwDictionaryCapacity];
     static u8 suffix[kGifLzwDictionaryCapacity];
@@ -174,7 +174,7 @@ GifError reference_gif_decode(const u8* data, u32 data_end, u32 minimum_code_siz
             break;
         }
         if (!have_old) {
-            if (code >= clear_code || output_count >= pixels || code >= palette_count) {
+            if (code >= clear_code || output_count >= pixels) {
                 return GifError::lzw_invalid_code;
             }
             output[output_count++] = static_cast<u8>(code);
@@ -208,7 +208,7 @@ GifError reference_gif_decode(const u8* data, u32 data_end, u32 minimum_code_siz
         stack[stack_count++] = static_cast<u8>(first);
         while (stack_count != 0) {
             const u8 value = stack[--stack_count];
-            if (output_count >= pixels || value >= palette_count) {
+            if (output_count >= pixels) {
                 return GifError::lzw_pixel_count;
             }
             output[output_count++] = value;
@@ -382,8 +382,7 @@ void test_gif_lzw(Check check) noexcept {
         }
         const GifFrame& frame = image.frames[0];
         const GifError reference = reference_gif_decode(gif + frame.data_offset, frame.data_end - frame.data_offset,
-                                                        frame.minimum_code_size, frame.palette_count, kPixels,
-                                                        expected);
+                                                        frame.minimum_code_size, kPixels, expected);
         clear_bytes(decoded, kPixels);
         const GifDecodeResult result = gif_decode_parsed_frame({gif, gif_bytes}, image, 0,
                                                                {decoded, kPixels * 2u + 64u});

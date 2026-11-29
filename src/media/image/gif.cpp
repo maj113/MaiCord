@@ -59,9 +59,8 @@ bool skip_subblocks(ConstSlice<u8> encoded, u32* cursor, u32* payload_bytes) noe
 // Non-interlaced LZW. Every dictionary string is old's string plus the first
 // byte of the string after it, and those two were written back to back, so an
 // entry is just (position, length) of bytes already in the output: a code
-// becomes one forward copy, as in LZ77. Every byte of an entry was
-// range-checked against the palette when it was first written, so only root
-// codes need the check.
+// becomes one forward copy, as in LZ77. Every index has a colour: the palette
+// holds 256 entries (read_palette).
 struct GifFastReader {
     const u8* bytes;
     u32 cursor;
@@ -135,8 +134,7 @@ __forceinline void copy_string(u8* output, u32 position, u32 source, u32 length,
     }
 }
 
-GifError decode_lzw_linear(const u8* encoded, const GifFrame& frame, u32 palette_count, Slice<u8> indices,
-                           u32 pixels) noexcept {
+GifError decode_lzw_linear(const u8* encoded, const GifFrame& frame, Slice<u8> indices, u32 pixels) noexcept {
     GifFastReader reader{encoded, frame.data_offset, frame.data_end, 0, 0, 0, false};
     u32 positions[kGifLzwDictionaryCapacity];
     u16 lengths[kGifLzwDictionaryCapacity];
@@ -175,7 +173,7 @@ GifError decode_lzw_linear(const u8* encoded, const GifFrame& frame, u32 palette
             return output_count == pixels ? GifError::none : GifError::lzw_pixel_count;
         }
         if (!have_old) {
-            if (code >= clear_code || output_count >= pixels || code >= palette_count) {
+            if (code >= clear_code || output_count >= pixels) {
                 return GifError::lzw_invalid_code;
             }
             output[output_count] = static_cast<u8>(code);
@@ -186,7 +184,7 @@ GifError decode_lzw_linear(const u8* encoded, const GifFrame& frame, u32 palette
         }
         u32 length = 1;
         if (code < clear_code) {
-            if (output_count >= pixels || code >= palette_count) {
+            if (output_count >= pixels) {
                 return GifError::lzw_pixel_count;
             }
             output[output_count] = static_cast<u8>(code);
@@ -256,15 +254,18 @@ void deinterlace_rows(u8* indices, u32 width, u32 height) noexcept {
 }
 
 // Fills a palette that is still zero: the only caller reads it into the result it has just reset. gif_parse
-// checked that the palette lies in `encoded`.
+// checked that the palette lies in `encoded`. As Chromium's decoder does, the entries past the frame's palette are
+// opaque black, so every index of a frame has a colour.
 void read_palette(ConstSlice<u8> encoded, u32 offset, u32 count, GifPalette* palette) noexcept {
-    palette->count = static_cast<u16>(count);
+    palette->count = 256;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
     for (u32 index = 0; index < count; ++index) {
         const u8* color = encoded.data + offset + index * 3u;
         palette->rgba[index] = static_cast<u32>(color[0]) | static_cast<u32>(color[1]) << 8 |
                                static_cast<u32>(color[2]) << 16 | 0xFF000000u;
     }
+    for (u32 index = count; index < 256; ++index)
+        palette->rgba[index] = 0xFF000000u;
 }
 
 } // namespace
@@ -455,9 +456,9 @@ GifParseResult gif_parse(ConstSlice<u8> encoded, GifImage* image, GifWorkspace* 
             frame.palette_offset = image->global_palette_offset;
             frame.palette_count = image->global_palette_count;
         }
-        // An index past the frame's palette names no colour: the frame is opaque (encoders write one when nothing is
-        // transparent, and browsers play the file).
-        if (pending.transparent && pending.transparent_index < frame.palette_count) {
+        // The transparent index is transparent black also past the frame's palette, as in Chromium's decoder
+        // (encoders write one there when nothing is transparent, or for the unchanged pixels of a frame).
+        if (pending.transparent) {
             frame.flags |= gif_frame_transparent;
             frame.transparent_index = pending.transparent_index;
         }
@@ -524,7 +525,7 @@ void gif_decode_parsed_frame(GifDecodeResult* out, ConstSlice<u8> encoded, const
         result.palette.rgba[frame.transparent_index] &= 0x00FFFFFFu;
     }
 
-    const GifError error = decode_lzw_linear(encoded.data, frame, result.palette.count, indices, pixels);
+    const GifError error = decode_lzw_linear(encoded.data, frame, indices, pixels);
     if (error != GifError::none) {
         return decode_fail(result, error);
     }

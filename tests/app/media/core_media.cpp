@@ -2254,7 +2254,7 @@ void test_account_media_cached_frame() noexcept {
                gif_frame_one.duration_us == 100'000 &&
                gif_frame_one.gif_frame.dispose == GifDispose::previous && gif_frame_one.bytes.count == 4 &&
                gif_looped.ok() && gif_loop_taken && gif_loop_frame.frame_index == 0 &&
-               gif_loop_frame.gif_palette && gif_loop_frame.gif_palette->count == 4,
+               gif_loop_frame.gif_palette && gif_loop_frame.gif_palette->count == 256,
            "account_media_gif_cache_generation_advance");
 
     const u64 before_thumbnail_identity = media.pipeline.gif_content_identity;

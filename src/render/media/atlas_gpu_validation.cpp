@@ -155,7 +155,7 @@ bool gif_frame_valid(const GifFrame& frame, u16 canvas_width, u16 canvas_height,
         palette.count > 256 || pixels > indices.count || !indices.data) {
         return false;
     }
-    // The decoder rejects indices past the palette; the shader clamps any
+    // The decoder gives a GIF frame a 256-entry palette, so every index has a colour; the shader clamps any
     // other source.
     return !palette.has_transparency || palette.transparent_index < palette.count;
 }
