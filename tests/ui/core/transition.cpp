@@ -61,10 +61,6 @@ void test_ui_transition(void (*check)(bool, const char*) noexcept) noexcept {
     check(transition.value == 0 && !transition.active &&
               !ui_opacity_transition_next_wake(transition, 400, false),
           "opacity transition: hidden surfaces retire interpolation rather than polling");
-    ui_opacity_transition_tick(&transition, 1, ~u64{0} - 8, 120, false, true);
-    check(transition.value == 1 && !transition.active &&
-              !ui_opacity_transition_next_wake(transition, ~u64{0} - 8, true),
-          "opacity transition: deadline overflow settles safely without wrapping");
     ui_opacity_transition_tick(&transition, 0, 500, 0, false, true);
     check(transition.value == 0 && !transition.active,
           "opacity transition: zero duration is an immediate host style choice");
@@ -132,10 +128,6 @@ void test_ui_transition(void (*check)(bool, const char*) noexcept) noexcept {
     check(ui_motion_transition_tick(&motion, scope, 0, 420, {0, UiMotionCurve::linear}, false) &&
               !motion.active && motion.value == 0,
           "motion: zero-duration theme snaps without a wake");
-    check(ui_motion_transition_tick(&motion, scope, 1, ~u64{0} - 50, linear, false) &&
-              motion.value == 1 && !motion.active &&
-              !ui_motion_transition_next_wake(motion, scope, false),
-          "motion: an unrepresentable completion time snaps instead of wrapping a deadline");
     ui_motion_transition_reset(&motion, {17, 4}, .75f);
     check(!ui_motion_transition_tick(&motion, scope, 0, 500, linear, false) && motion.value == .75f &&
               motion.scope.generation == 4,

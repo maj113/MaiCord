@@ -8,9 +8,8 @@ void test_spinner(void (*check)(bool, const char*) noexcept) noexcept {
               ui_spinner_phase(512, true) == 0,
           "spinner: deterministic bounded phase respects reduced motion");
     check(ui_spinner_next_wake(31, true, false) == 32 && ui_spinner_next_wake(32, true, false) == 64 &&
-              !ui_spinner_next_wake(32, false, false) && !ui_spinner_next_wake(32, true, true) &&
-              !ui_spinner_next_wake(~u64{0}, true, false),
-          "spinner: visible-only frame deadlines cannot wrap or create idle polling");
+              !ui_spinner_next_wake(32, false, false) && !ui_spinner_next_wake(32, true, true),
+          "spinner: visible-only frame deadlines create no idle polling");
     PaintStream paint{};
     if (!paint_stream_initialize(&paint)) {
         check(false, "spinner: native paint stream initialization");

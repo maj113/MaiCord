@@ -30,8 +30,7 @@ u8 ui_spinner_phase(u64 now_ms, bool reduced_motion) noexcept {
 u64 ui_spinner_next_wake(u64 now_ms, bool visible, bool reduced_motion) noexcept {
     if (!visible || reduced_motion)
         return 0;
-    const u64 delay = kUiSpinnerStepMs - now_ms % kUiSpinnerStepMs;
-    return now_ms > ~u64{0} - delay ? 0 : now_ms + delay;
+    return now_ms + kUiSpinnerStepMs - now_ms % kUiSpinnerStepMs;
 }
 bool ui_spinner_clock_tick(UiSpinnerClock* clock, u64 now_ms, bool visible, bool reduced_motion) noexcept {
     const u8 phase = visible ? ui_spinner_phase(now_ms, reduced_motion) : 0;

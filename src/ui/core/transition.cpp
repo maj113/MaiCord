@@ -33,7 +33,7 @@ bool ui_opacity_transition_tick(UiOpacityTransition* transition, float requested
     const float previous = transition->value;
     const float target = normalized(requested);
     sample(*transition, now_ms);
-    if (!visible || reduced_motion || !duration_ms || now_ms > ~u64{0} - kUiTransitionFrameMs) {
+    if (!visible || reduced_motion || !duration_ms) {
         ui_opacity_transition_reset(transition, target);
     } else if (target != transition->target || duration_ms != transition->duration_ms) {
         transition->from = transition->value;
@@ -46,7 +46,7 @@ bool ui_opacity_transition_tick(UiOpacityTransition* transition, float requested
 }
 
 u64 ui_opacity_transition_next_wake(const UiOpacityTransition& transition, u64 now_ms, bool visible) noexcept {
-    if (!transition.active || !visible || now_ms > ~u64{0} - kUiTransitionFrameMs)
+    if (!transition.active || !visible)
         return 0;
     const u64 elapsed = now_ms >= transition.started_ms ? now_ms - transition.started_ms : 0;
     if (elapsed >= transition.duration_ms)
@@ -179,7 +179,7 @@ bool ui_motion_transition_tick(UiMotionTransition* transition, const UiMotionSco
     now_ms = maximum(now_ms, transition->sampled_ms);
     motion_sample(*transition, now_ms);
     transition->sampled_ms = now_ms;
-    if (reduced_motion || !style.duration_ms || now_ms > ~u64{0} - style.duration_ms) {
+    if (reduced_motion || !style.duration_ms) {
         transition->value = transition->from = transition->target = target;
         transition->started_ms = now_ms;
         transition->style = style;
@@ -198,14 +198,10 @@ u64 ui_motion_transition_next_wake(const UiMotionTransition& transition, UiMotio
                                    bool reduced_motion) noexcept {
     if (!motion_scope_matches(transition, scope) || !transition.active || reduced_motion)
         return 0;
-    if (transition.started_ms > ~u64{0} - transition.style.duration_ms)
-        return 0;
     const u64 completion = transition.started_ms + transition.style.duration_ms;
     // Scheduler observation cannot postpone an already scheduled frame. Even
     // overdue queries retain this deadline until a host tick samples the value.
     const u64 sampled = maximum(transition.sampled_ms, transition.started_ms);
-    if (sampled > ~u64{0} - kUiTransitionFrameMs)
-        return completion;
     return minimum(completion, sampled + kUiTransitionFrameMs);
 }
 

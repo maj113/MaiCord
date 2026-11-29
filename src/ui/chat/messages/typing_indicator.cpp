@@ -11,8 +11,7 @@ float ramp(float wave, float low) noexcept {
 u64 next_wake(u64 now_ms, bool animate) noexcept {
     if (!animate)
         return 0;
-    const u64 delay = kUiTypingDotsStepMs - now_ms % kUiTypingDotsStepMs;
-    return now_ms > ~u64{0} - delay ? 0 : now_ms + delay;
+    return now_ms + kUiTypingDotsStepMs - now_ms % kUiTypingDotsStepMs;
 }
 } // namespace
 u16 ui_typing_dots_phase(u64 now_ms, bool animate) noexcept {
