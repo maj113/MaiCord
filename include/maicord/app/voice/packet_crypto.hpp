@@ -14,7 +14,7 @@ enum class VoicePacketError : u8 {
     crypto
 };
 struct VoicePacketResult {
-    u32 bytes, nonce;
+    u32 bytes;
     MediaPacketLayout layout;
     AeadResult crypto;
     VoicePacketError error;
@@ -41,7 +41,7 @@ void voice_packet_release(VoicePacketCrypto* crypto) noexcept;
 // Invalid/short/stale packets do not consume a nonce. Once encryption starts a
 // nonce is consumed even if crypto or the subsequent UDP send fails. Never wrap.
 // Rejected authentication/malformed decrypted framing clears the attempted
-// plaintext packet. Returned layout/nonce are published only on success.
+// plaintext packet. The returned layout is published only on success.
 VoicePacketResult voice_packet_seal(VoicePacketCrypto& crypto, u64 generation, ConstSlice<u8> plaintext,
                                     Slice<u8> packet) noexcept;
 VoicePacketResult voice_packet_open(VoicePacketCrypto& crypto, u64 generation, ConstSlice<u8> packet,

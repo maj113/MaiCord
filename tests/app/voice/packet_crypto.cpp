@@ -100,7 +100,7 @@ void vectors(Check check, u32 mode) noexcept {
         crypto.next_nonce = vector.counter; // Public test counter ranges include final legal values.
         memset(output, 0xa5, sizeof(output));
         const auto sealed = voice_packet_seal(crypto, 7, {plain, plain_bytes}, {output, sizeof(output)});
-        check(sealed.ok() && sealed.bytes == wire_bytes && sealed.nonce == vector.counter &&
+        check(sealed.ok() && sealed.bytes == wire_bytes &&
                   sealed.layout.clear_bytes == vector.clear_bytes &&
                   bytes_equal(output, expected, wire_bytes) &&
                   test_filled(output + wire_bytes, sizeof(output) - wire_bytes, 0xa5) &&
@@ -108,7 +108,7 @@ void vectors(Check check, u32 mode) noexcept {
               "voice RTP/RTCP packet matches independent OpenSSL/libsodium wire fixture");
         memset(opened, 0xa5, sizeof(opened));
         const auto decoded = voice_packet_open(crypto, 7, {expected, wire_bytes}, {opened, sizeof(opened)});
-        check(decoded.ok() && decoded.bytes == plain_bytes && decoded.nonce == vector.counter &&
+        check(decoded.ok() && decoded.bytes == plain_bytes &&
                   decoded.layout.clear_bytes == vector.clear_bytes &&
                   bytes_equal(opened, plain, plain_bytes) &&
                   test_filled(opened + plain_bytes, sizeof(opened) - plain_bytes, 0xa5) &&
@@ -127,7 +127,7 @@ void vectors(Check check, u32 mode) noexcept {
             expected[i] ^= 1;
             memset(opened, 0xa5, sizeof(opened));
             const auto bad = voice_packet_open(crypto, 7, {expected, wire_bytes}, {opened, sizeof(opened)});
-            check(!bad.ok() && !bad.bytes && !bad.nonce && !bad.layout.ssrc &&
+            check(!bad.ok() && !bad.bytes && !bad.layout.ssrc &&
                       test_filled(opened + plain_bytes, sizeof(opened) - plain_bytes, 0xa5),
                   "voice packet rejects alteration anywhere without publishing authenticated metadata");
             if (bad.error == VoicePacketError::crypto)
@@ -172,7 +172,7 @@ void lifecycle(Check check, u32 mode) noexcept {
     plain[0] ^= 0x40;
     copy_bytes(packet, plain, bytes);
     const auto sealed = voice_packet_seal(crypto, 11, {packet, bytes}, {packet, sizeof(packet)});
-    check(sealed.ok() && sealed.nonce == 0 && crypto.next_nonce == 1,
+    check(sealed.ok() && crypto.next_nonce == 1,
           "voice seal supports exact in-place output");
     memset(opened, 0xa5, sizeof(opened));
     check(voice_packet_open(crypto, 10, {packet, sealed.bytes}, {opened, sizeof(opened)}).error ==
@@ -185,7 +185,7 @@ void lifecycle(Check check, u32 mode) noexcept {
           "voice open short output remains untouched");
     const u32 rtcp_bytes = test_unhex(packet_vectors[4].plain, plain);
     const auto rtcp = voice_packet_seal(crypto, 11, {plain, rtcp_bytes}, {opened, sizeof(opened)});
-    check(rtcp.ok() && rtcp.nonce == 1 && crypto.next_nonce == 2,
+    check(rtcp.ok() && crypto.next_nonce == 2,
           "RTP and RTCP consume one shared per-key transport nonce sequence");
     // Force the underlying key unavailable after packet setup. Reservation must
     // still be consumed; it cannot be recycled after a failed crypto operation.

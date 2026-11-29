@@ -141,7 +141,7 @@ void test_voice_media_events(void (*check)(bool, const char*) noexcept) noexcept
     const auto sealed = voice_packet_seal(media.packets, 7, {rtp, sizeof(rtp)}, {wire, sizeof(wire)});
     const auto opened =
         voice_packet_open(media.packets, 7, {wire, sealed.bytes}, {restored, sizeof(restored)});
-    check(sealed.ok() && sealed.nonce == 0 && opened.ok() && opened.bytes == sizeof(rtp) &&
+    check(sealed.ok() && opened.ok() && opened.bytes == sizeof(rtp) &&
               bytes_equal(restored, rtp, sizeof(rtp)) && media.packets.next_nonce == 1,
           "accepted voice Session Description installs an operational packet cipher");
     check(voice_media_description(&media, object(description_json), {scratch, 512}, 16, 1, 7) ==

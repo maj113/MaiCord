@@ -83,7 +83,7 @@ VoicePacketResult voice_packet_seal(VoicePacketCrypto& crypto, u64 generation, C
     if (packet.data != plaintext.data)
         copy_bytes(packet.data, plaintext.data, layout.clear_bytes);
     byte_store_be32(packet.data + plaintext.count + 16, counter);
-    return {required, counter, layout, {}, VoicePacketError::none};
+    return {required, layout, {}, VoicePacketError::none};
 }
 
 VoicePacketResult voice_packet_open(VoicePacketCrypto& crypto, u64 generation, ConstSlice<u8> packet,
@@ -99,7 +99,6 @@ VoicePacketResult voice_packet_open(VoicePacketCrypto& crypto, u64 generation, C
         return failure(VoicePacketError::malformed_packet);
     u8 nonce[24]{};
     copy_bytes(nonce, packet.data + packet.count - 4, 4);
-    const u32 counter = byte_load_be32(nonce);
     const u32 body = bytes - layout.clear_bytes;
     const auto decrypted = crypt(
         crypto, {nonce, 24}, {packet.data, layout.clear_bytes}, {packet.data + layout.clear_bytes, body},
@@ -115,6 +114,6 @@ VoicePacketResult voice_packet_open(VoicePacketCrypto& crypto, u64 generation, C
         secure_clear_bytes(plaintext.data, bytes);
         return failure(VoicePacketError::malformed_packet);
     }
-    return {bytes, counter, layout, {}, VoicePacketError::none};
+    return {bytes, layout, {}, VoicePacketError::none};
 }
 } // namespace maicord

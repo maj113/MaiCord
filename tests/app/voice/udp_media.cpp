@@ -19,14 +19,13 @@ struct Consumer {
     Check check;
     VoiceUdpMedia* media;
     ConstSlice<u8> expected;
-    u32 counter, calls;
+    u32 calls;
     bool stop, reject;
 };
 bool receive(void* context, ConstSlice<u8> packet, const VoicePacketResult& result) noexcept {
     auto& consumer = *static_cast<Consumer*>(context);
     ++consumer.calls;
-    consumer.check(result.ok() && result.nonce == consumer.counter &&
-                       packet.count == consumer.expected.count &&
+    consumer.check(result.ok() && packet.count == consumer.expected.count &&
                        bytes_equal(packet.data, consumer.expected.data, packet.count),
                    "UDP media dispatch contains exactly the authenticated independent fixture");
     if (consumer.stop) {
@@ -173,7 +172,6 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
                 const u32 wire_bytes = test_unhex(
                     mode == voice_transport_aes256_gcm_rtpsize ? vector.aes : vector.xchacha, expected);
                 consumer.expected = {plain, plain_bytes};
-                consumer.counter = vector.counter;
                 // Synthetic counters are set to the independent oracle values.
                 key.next_nonce = vector.counter;
                 check(voice_udp_media_send(&media, 8, {plain, plain_bytes}) == VoiceUdpMediaSend::invalid &&
@@ -211,7 +209,6 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
             const u32 wire_bytes =
                 test_unhex(mode == voice_transport_aes256_gcm_rtpsize ? vector.aes : vector.xchacha, expected);
             consumer.expected = {plain, test_unhex(vector.plain, plain)};
-            consumer.counter = vector.counter;
             const u32 previous = consumer.calls;
             for (u32 i = 0; i != 8; ++i)
                 sendto(peer, reinterpret_cast<const char*>(expected), wire_bytes, 0,
@@ -226,7 +223,6 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
             const auto wire_bytes =
                 test_unhex(mode == voice_transport_aes256_gcm_rtpsize ? vector.aes : vector.xchacha, expected);
             consumer.expected = {plain, test_unhex(vector.plain, plain)};
-            consumer.counter = vector.counter;
             const u32 previous = consumer.calls;
             expected[wire_bytes - 5] ^= 1;
             sendto(peer, reinterpret_cast<const char*>(expected), wire_bytes, 0,
