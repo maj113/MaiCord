@@ -48,8 +48,8 @@ bool build_scene(Scene* scene) noexcept {
     if (!ui_widget_manager_initialize(&scene->manager, {scene->widgets, 32}, {scene->layout, 32}))
         return false;
     UiWidgetBuilder build(scene->manager);
-    scene->root = build.container(ui_widget_invalid_handle(), {1, utf8_literal("Root")},
-                                  fixed(400, 600, UiLayoutFlow::vertical)).handle;
+    scene->root = build.widget(ui_widget_invalid_handle(), {1, utf8_literal("Root")}, UiWidgetKind::container,
+                               ui_widget_enabled, fixed(400, 600, UiLayoutFlow::vertical)).handle;
     scene->list = build.widget(scene->root, {2, utf8_literal("ChannelNavigation")}, UiWidgetKind::scroll_view,
                                ui_widget_none, fixed(200, 50, UiLayoutFlow::vertical)).handle;
     for (u32 index = 0; index < 3; ++index) {
@@ -68,7 +68,8 @@ bool build_scene(Scene* scene) noexcept {
     UiLayoutStyle hidden = fixed(50, 20);
     hidden.flags = ui_layout_node_none;
     scene->hidden = build.button(scene->root, {43, utf8_literal("Hidden")}, hidden).handle;
-    scene->footer = build.container(scene->root, {44, utf8_literal("Footer")}, fixed(200, 20)).handle;
+    scene->footer = build.widget(scene->root, {44, utf8_literal("Footer")}, UiWidgetKind::container,
+                                 ui_widget_enabled, fixed(200, 20)).handle;
     scene->disabled = build.widget(scene->root, {45, utf8_literal("Submit")}, UiWidgetKind::button,
                                    ui_widget_hit_test, fixed(80, 20)).handle;
     return build.ok() && ui_widget_manager_layout_rectangle(&scene->manager, {0, 0, 400, 600}).ok() &&
@@ -711,8 +712,8 @@ void test_synthetic_groups(UiAccessTree* tree) noexcept {
     static GroupScene scene{};
     check(ui_widget_manager_initialize(&scene.manager, {scene.widgets, 16}, {scene.layout, 16}), "group scene");
     UiWidgetBuilder build(scene.manager);
-    scene.root = build.container(ui_widget_invalid_handle(), {1, utf8_literal("Root")},
-                                 fixed(300, 400, UiLayoutFlow::vertical)).handle;
+    scene.root = build.widget(ui_widget_invalid_handle(), {1, utf8_literal("Root")}, UiWidgetKind::container,
+                              ui_widget_enabled, fixed(300, 400, UiLayoutFlow::vertical)).handle;
     scene.field = build.button(scene.root, {2, utf8_literal("Search")}, fixed(300, 30)).handle;
     for (u32 index = 0; index < 3; ++index)
         scene.rows[index] = build.button(scene.root, {10 + index, utf8_literal("Row")}, fixed(300, 40)).handle;

@@ -30,7 +30,8 @@ void test_widget_builder(void (*check)(bool, const char*) noexcept) noexcept {
     control_style.width = ui_layout_fixed(40);
     control_style.height = ui_layout_fixed(20);
     UiWidgetBuilder widgets(manager);
-    const auto root = widgets.container(ui_widget_invalid_handle(), {1, utf8_literal("Root")}, root_style);
+    const auto root = widgets.widget(ui_widget_invalid_handle(), {1, utf8_literal("Root")}, UiWidgetKind::container,
+                                     ui_widget_enabled, root_style);
     const auto button = widgets.button(root.handle, {2, utf8_literal("Accept")}, control_style);
     const auto field = widgets.text_field(root.handle, {3, utf8_literal("Input")}, control_style, false);
     check(widgets.ok() && root.ok() && button.ok() && field.ok() &&
@@ -48,15 +49,15 @@ void test_widget_builder(void (*check)(bool, const char*) noexcept) noexcept {
 
     UiWidgetBuilder before_reset(manager);
     ui_widget_manager_reset(&manager);
-    const auto stale =
-        before_reset.container(ui_widget_invalid_handle(), {1, utf8_literal("Stale")}, root_style);
+    const auto stale = before_reset.widget(ui_widget_invalid_handle(), {1, utf8_literal("Stale")},
+                                           UiWidgetKind::container, ui_widget_enabled, root_style);
     check(stale.error == UiWidgetError::invalid_parent && !manager.count &&
               !ui_widget_manager_resolve(manager, button.handle),
           "widget builder rejects an owner reset and cannot revive prior handles");
 
     UiWidgetBuilder replacement(manager);
-    const auto replacement_root =
-        replacement.container(ui_widget_invalid_handle(), {1, utf8_literal("Replacement")}, root_style);
+    const auto replacement_root = replacement.widget(ui_widget_invalid_handle(), {1, utf8_literal("Replacement")},
+                                                     UiWidgetKind::container, ui_widget_enabled, root_style);
     for (u32 id = 2; id <= 6; ++id) {
         check(replacement.button(replacement_root.handle, {id, utf8_literal("Button")}, control_style).ok(),
               "widget builder admits controls within the caller storage bound");
@@ -80,8 +81,8 @@ void test_widget_builder(void (*check)(bool, const char*) noexcept) noexcept {
           "widget builder text binds the actual retained layout measurement callback");
     UiWidgetBuilder measured_builder(measured_manager);
     root_style.flow = UiLayoutFlow::vertical;
-    const auto measured_root = measured_builder.container(ui_widget_invalid_handle(),
-                                                          {1, utf8_literal("Measured root")}, root_style);
+    const auto measured_root = measured_builder.widget(ui_widget_invalid_handle(), {1, utf8_literal("Measured root")},
+                                                       UiWidgetKind::container, ui_widget_enabled, root_style);
     const UiLayoutStyle ordinary_text_style = ui_layout_style();
     const auto measured_text = measured_builder.text(
         measured_root.handle, {2, utf8_literal("Measured text")}, ordinary_text_style, {1, 1});

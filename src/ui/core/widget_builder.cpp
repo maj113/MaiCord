@@ -31,11 +31,6 @@ UiWidgetResult UiWidgetBuilder::widget(UiWidgetHandle parent, const UiWidgetKey&
     return result;
 }
 
-UiWidgetResult UiWidgetBuilder::container(UiWidgetHandle parent, const UiWidgetKey& key,
-                                          const UiLayoutStyle& style) noexcept {
-    return widget(parent, key, UiWidgetKind::container, ui_widget_enabled, style);
-}
-
 UiWidgetResult UiWidgetBuilder::text(UiWidgetHandle parent, const UiWidgetKey& key,
                                      const UiLayoutStyle& style, UiSize intrinsic) noexcept {
     UiLayoutStyle measured_style = style;
