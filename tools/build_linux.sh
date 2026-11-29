@@ -227,7 +227,6 @@ on() { if [ "$1" = 1 ]; then echo ON; else echo OFF; fi; }
 cmake -S "$source_directory" -B "$build_directory" -G Ninja \
     -DCMAKE_C_COMPILER="$llvm_bin/clang" -DCMAKE_CXX_COMPILER="$llvm_bin/clang++" \
     -DCMAKE_AR="$llvm_bin/llvm-ar" -DCMAKE_RANLIB="$llvm_bin/llvm-ranlib" \
-    -DCMAKE_BUILD_TYPE=Release \
     -DMAICORD_BUILD_TESTS="$(on "$run_tests")" \
     -DMAICORD_TEST_PREBUILT_CLIENT="$(on "$skip_client")" \
     -DMAICORD_TESTS_AFTER_CLIENT="$([ "${#test_names[@]}" = 0 ] && [ -z "$test_shard" ] && echo ON || echo OFF)" \

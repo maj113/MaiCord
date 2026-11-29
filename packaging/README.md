@@ -229,8 +229,8 @@ or when the recipes that take a release tarball name different releases.
 does:
 
 ```
-cmake -S SRC -B BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_AR=llvm-ar -DCMAKE_RANLIB=llvm-ranlib
+cmake -S SRC -B BUILD -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_AR=llvm-ar \
+    -DCMAKE_RANLIB=llvm-ranlib
 cmake --build BUILD
 ```
 
