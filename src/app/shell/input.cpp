@@ -537,7 +537,7 @@ bool handle_message_hover(const WindowEvent& event) noexcept {
     const MessageActionBarPointerResult tracked = message_action_bar_track_pointer(
         &g_app.message_action_bar, &g_app.message_scene, x, y,
         g_app.account_ui ? &g_app.account_ui->reaction_preferences : nullptr,
-        +[](void*, u64 id) noexcept { return application_message_action_bar_capabilities(id); });
+        application_message_action_bar_capabilities);
     if (!tracked.ok()) {
         return false;
     }

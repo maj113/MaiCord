@@ -605,10 +605,9 @@ bool member_plain_avatar(const MemberListScene& s, const MemberListRowWidget& ro
     return true;
 }
 } // namespace
-bool member_media_resolve(const MemberListScene& s, u32 index, MemberMedia layer, ProfileMedia* out,
-                          bool visible_only) noexcept {
+bool member_media_resolve(const MemberListScene& s, u32 index, MemberMedia layer, ProfileMedia* out) noexcept {
     MemberRowMedia m;
-    return member_row_media(s, index, visible_only, &m) && member_layer_media(s, index, m, layer, nullptr, out);
+    return member_row_media(s, index, true, &m) && member_layer_media(s, index, m, layer, nullptr, out);
 }
 void member_media_cache_fill(const MemberListScene& s, u32 index, const UiBadgeWidget& badge, float dx, float dy,
                              MemberMediaCacheEntry* entry) noexcept {

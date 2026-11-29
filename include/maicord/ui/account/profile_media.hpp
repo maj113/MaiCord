@@ -52,9 +52,8 @@ enum class MemberMedia : u8 {
     decoration_still
 };
 // MemberMedia::avatar resolves only a per-guild avatar (its own URL identity).
-// visible_only false also resolves rows outside the viewport.
-bool member_media_resolve(const MemberListScene& scene, u32 index, MemberMedia layer,
-                          ProfileMedia* output, bool visible_only = true) noexcept;
+// Rows outside the viewport resolve nothing.
+bool member_media_resolve(const MemberListScene& scene, u32 index, MemberMedia layer, ProfileMedia* output) noexcept;
 // A visible member row without a guild avatar draws the shared user-avatar
 // identity, requested and cached like message authors.
 bool member_plain_avatar_resolve(const MemberListScene& scene, u32 index, AvatarMedia* output) noexcept;

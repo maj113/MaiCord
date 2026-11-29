@@ -212,9 +212,9 @@ u32 test_member_viewport_ranges_and_sparse_scene() noexcept {
     UiLayoutNode nodes[65]{};
     MemberListScene scene{};
     check(member_list_scene_initialize(&scene, {rows, 16}, {widgets, 65}, {nodes, 65}));
-    u32 callbacks = 0;
-    scene.viewport_context = &callbacks;
-    scene.viewport_changed = [](void* context) noexcept { ++*static_cast<u32*>(context); };
+    static u32 callbacks;
+    callbacks = 0;
+    scene.viewport_changed = []() noexcept { ++callbacks; };
     check(member_list_scene_update(&scene, &projection, &members, &users, &state,
         {0, 0, 240, 220}, 5'000 * member_list_row_height()).ok());
     check(scene.source_count == 100'000 && scene.first == 4'998 && scene.count == 11 &&
@@ -437,9 +437,11 @@ u32 test_member_media_cache_scroll() noexcept {
     check(!member_plain_avatar_place(scene, 4, &own) && (member_media_place(scene, 4, own_layers) & 2u) &&
           own_layers[static_cast<u32>(MemberMedia::avatar)].circular); // bit 1: MemberMedia::avatar
     // An arriving activity adds a status line: the cached badge moves onto the name line.
+    // The first visible row with a badge: overscan rows above the viewport resolve no media.
     u32 tagged = scene.count;
     for (u32 i = 0; i < scene.count && tagged == scene.count; ++i)
-        if (member_list_badge(scene, i).label.bytes)
+        if (member_list_badge(scene, i).label.bytes &&
+            ui_rect_intersects(member_list_scene_layout_node(scene, scene.rows[i].widget)->rectangle, scene.viewport))
             tagged = i;
     const UiBadgeWidget centred = tagged < scene.count ? member_list_badge(scene, tagged) : UiBadgeWidget{};
     UserActivitySet playing{};
@@ -462,7 +464,7 @@ u32 test_member_media_cache_scroll() noexcept {
     frame();
     ProfileMedia emoji{};
     const auto* status_label = member_list_scene_layout_node(scene, scene.rows[tagged].label);
-    check(status_label && member_media_resolve(scene, tagged, MemberMedia::status_emoji, &emoji, false) &&
+    check(status_label && member_media_resolve(scene, tagged, MemberMedia::status_emoji, &emoji) &&
           emoji.rectangle.left ==
               ui_activity_glyph_text(member_list_row_status_line(status_label->content_rectangle),
                                      UiActivityGlyph::game)

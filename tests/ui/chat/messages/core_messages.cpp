@@ -2755,11 +2755,9 @@ void test_message_action_bar() noexcept {
         message_action_bar_hit_test(bar, arrow_x, arrow_y).action == MessageActionBarAction::forward &&
         message_action_bar_presentation_build(bar, kDefaultTheme, &paint),
         "message_action_bar_forward_launcher_uses_bounded_native_arrow_before_more");
-    bool forward_allowed = false;
+    // Forward authority is revoked: the policy grants nothing.
     const auto revoked = message_action_bar_track_pointer(&bar, &scene, arrow_x, arrow_y, &preferences,
-        +[](void* context, u64) noexcept -> u16 {
-            return *static_cast<bool*>(context) ? u16{message_action_bar_forward} : u16{0};
-        }, &forward_allowed);
+        +[](u64) noexcept -> u16 { return 0; });
     expect(revoked.ok() && revoked.changed && bar.item_count == 6 &&
         revoked.action_bar.action != MessageActionBarAction::forward,
         "message_action_bar_revalidates_retained_hover_forward_authority_before_dispatch");

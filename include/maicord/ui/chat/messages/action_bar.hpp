@@ -145,7 +145,7 @@ struct MessageActionBar {
 
 static_assert(sizeof(MessageActionBarItem) == 40);
 static_assert(sizeof(MessageActionBar) == 568);
-using MessageActionBarPolicy = u16 (*)(void*, u64 message_id) noexcept;
+using MessageActionBarPolicy = u16 (*)(u64 message_id) noexcept;
 
 // Pending sends never get a bar; failed sends show only Retry and Delete.
 MessageActionBarResult message_action_bar_open(
@@ -153,7 +153,7 @@ MessageActionBarResult message_action_bar_open(
     const ReactionPreferenceStore* preferences = nullptr, MessageActionBarOptions options = {}) noexcept;
 MessageActionBarPointerResult message_action_bar_track_pointer(
     MessageActionBar* bar, MessageScene* scene, float x, float y, const ReactionPreferenceStore* preferences = nullptr,
-    MessageActionBarPolicy policy = nullptr, void* policy_context = nullptr) noexcept;
+    MessageActionBarPolicy policy = nullptr) noexcept;
 // Reopens the current bar with new capabilities (for example a Shift change). Synchronize places the bar on the
 // scene's current row (or closes it). Each of these returns true when the bar changed (its revision moved).
 bool message_action_bar_reconfigure(MessageActionBar* bar, const MessageScene& scene,

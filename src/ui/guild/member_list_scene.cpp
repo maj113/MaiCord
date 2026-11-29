@@ -155,7 +155,7 @@ MemberListSceneResult member_list_scene_update(MemberListScene* scene,
         scene->source_count = source ? member_list_view_count(*source) : 0;
         scene->scroll_dips = 0;
         scene->viewport = viewport;
-        if (scene->viewport_changed) scene->viewport_changed(scene->viewport_context);
+        if (scene->viewport_changed) scene->viewport_changed();
         return MemberListSceneResult{MemberListSceneError::none, 0, 0, 0.0f, changed};
     }
     const float row_height = member_list_row_height();
@@ -198,7 +198,7 @@ MemberListSceneResult member_list_scene_update(MemberListScene* scene,
         scene->viewport = viewport;
         scene->scroll_dips = scroll;
         ++scene->layout_passes;
-        if (scene->viewport_changed) scene->viewport_changed(scene->viewport_context);
+        if (scene->viewport_changed) scene->viewport_changed();
         return MemberListSceneResult{MemberListSceneError::none, range.first, range.count, scroll, true};
     }
 
@@ -286,7 +286,7 @@ MemberListSceneResult member_list_scene_update(MemberListScene* scene,
     if (restore_focus != 0) {
         member_list_scene_focus_user(scene, restore_focus);
     }
-    if (scene->viewport_changed) scene->viewport_changed(scene->viewport_context);
+    if (scene->viewport_changed) scene->viewport_changed();
     return MemberListSceneResult{MemberListSceneError::none, range.first, range.count, scroll, true};
 }
 

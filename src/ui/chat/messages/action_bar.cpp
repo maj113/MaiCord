@@ -389,7 +389,7 @@ static bool set_hover(MessageActionBar* bar, float x, float y) noexcept {
 
 MessageActionBarPointerResult message_action_bar_track_pointer(
     MessageActionBar* bar, MessageScene* scene, float x, float y, const ReactionPreferenceStore* preferences,
-    MessageActionBarPolicy policy, void* policy_context) noexcept {
+    MessageActionBarPolicy policy) noexcept {
     if (!scene->active) {
         return MessageActionBarPointerResult{{}, 0, MessageActionBarError::invalid_input, false};
     }
@@ -398,7 +398,7 @@ MessageActionBarPointerResult message_action_bar_track_pointer(
     MessageActionBarHit retained = message_action_bar_hit_test(*bar, x, y);
     if (retained.inside && policy) {
         // Authority (and Shift expansion) may change while the pointer stays inside.
-        const u16 capabilities = policy(policy_context, bar->message_id);
+        const u16 capabilities = policy(bar->message_id);
         const auto* record = message_store_find_record(*scene->timeline->store, bar->message_id);
         if (!record || effective_capabilities(*record, capabilities) != bar->capabilities) {
             message_action_bar_reconfigure(bar, *scene, preferences, MessageActionBarOptions{capabilities});
@@ -419,7 +419,7 @@ MessageActionBarPointerResult message_action_bar_track_pointer(
         if (record && supported_delivery(*record)) {
             const MessageActionBarResult opened = message_action_bar_open(
                 bar, *scene, message, *record, preferences,
-                MessageActionBarOptions{policy ? policy(policy_context, record->id) : u16{0}});
+                MessageActionBarOptions{policy ? policy(record->id) : u16{0}});
             if (!opened.ok()) {
                 message_action_bar_close(bar);
             } else {

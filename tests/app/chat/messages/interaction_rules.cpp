@@ -312,18 +312,19 @@ void test_action_bar(Check check) noexcept {
               MessageActionBarError::unsupported_message,
           "action_bar_pending_send_has_no_bar");
     // Shift released while the pointer rests on the bar collapses it in place.
-    u16 capabilities = message_action_bar_expanded;
-    const auto policy = +[](void* context, u64) noexcept { return *static_cast<u16*>(context); };
+    static u16 capabilities;
+    capabilities = message_action_bar_expanded;
+    const auto policy = +[](u64) noexcept { return capabilities; };
     message_action_bar_close(&bar);
     const auto* row = message_scene_find_row(f.scene, 1);
     const auto rectangle = row ? message_scene_message_rectangle(f.scene, *row) : UiRect{};
     auto tracked = message_action_bar_track_pointer(&bar, &f.scene, rectangle.left + 40, rectangle.top + 10, nullptr,
-                                                    policy, &capabilities);
+                                                    policy);
     const bool opened_expanded = tracked.ok() && bar.active && bar.items[0].kind == K::copy_link;
     capabilities = 0;
     const auto cell = bar.items[0].rectangle;
     tracked = message_action_bar_track_pointer(&bar, &f.scene, (cell.left + cell.right) * .5f,
-                                               (cell.top + cell.bottom) * .5f, nullptr, policy, &capabilities);
+                                               (cell.top + cell.bottom) * .5f, nullptr, policy);
     check(opened_expanded && tracked.ok() && tracked.changed && bar.items[0].kind == K::quick_reaction,
           "action_bar_policy_change_reconfigures_retained_bar");
     capabilities = message_action_bar_expanded;

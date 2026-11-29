@@ -343,7 +343,7 @@ bool synchronize_shell_widget_scenes() noexcept {
             !g_app.message_composer_scene.widgets.captured.generation) {
             end_message_composer_pointer_selection();
         }
-        g_app.member_list_scene.viewport_changed = [](void*) noexcept {
+        g_app.member_list_scene.viewport_changed = []() noexcept {
             synchronize_member_subscription(clock_monotonic_milliseconds());
         };
         g_app.member_list_scene.measure =

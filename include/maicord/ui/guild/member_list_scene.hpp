@@ -105,8 +105,7 @@ struct MemberListScene {
     // server's status stays). As in the official client, the account's own row shows it in place of the status that
     // the server reports. Its presence and member numberings match.
     const UiPresence* self_presence;
-    void (*viewport_changed)(void*) noexcept;
-    void* viewport_context;
+    void (*viewport_changed)() noexcept;
 };
 
 bool member_list_scene_initialize(MemberListScene* scene, Slice<MemberListRowWidget> rows,
