@@ -10,23 +10,6 @@
 // Build inputs from CMake (MAICORD_UPDATE_REPOSITORY, MAICORD_UPDATE_PUBLIC_KEY,
 // MAICORD_UPDATE_DEV, MAICORD_UPDATE_COMMIT and the version). Only this
 // translation unit sees them, so changing them rebuilds one file.
-#if !defined(MAICORD_UPDATE_REPOSITORY)
-#define MAICORD_UPDATE_REPOSITORY ""
-#endif
-#if !defined(MAICORD_UPDATE_PUBLIC_KEY)
-#define MAICORD_UPDATE_PUBLIC_KEY ""
-#endif
-#if !defined(MAICORD_UPDATE_DEV)
-#define MAICORD_UPDATE_DEV 0
-#endif
-#if !defined(MAICORD_UPDATE_COMMIT)
-#define MAICORD_UPDATE_COMMIT ""
-#endif
-#if !defined(MAICORD_VERSION_MAJOR)
-#define MAICORD_VERSION_MAJOR 0
-#define MAICORD_VERSION_MINOR 0
-#define MAICORD_VERSION_PATCH 0
-#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -45,9 +28,6 @@ constexpr u64 installed_version =
 // option MAICORD_LINUX_UPDATES_PUBLISHED, which the release workflow sets from its MAICORD_LINUX_RELEASES variable. A
 // build that is not told so never stages anything, so no Linux install replaces itself with a package nobody signed
 // for it; update_portable_gate then enables the tarball install (its marker) and the AppImage ($APPIMAGE), no other.
-#if !defined(MAICORD_LINUX_UPDATES_PUBLISHED)
-#define MAICORD_LINUX_UPDATES_PUBLISHED 0
-#endif
 constexpr bool kLinuxUpdatesPublished = MAICORD_LINUX_UPDATES_PUBLISHED != 0;
 #endif
 } // namespace

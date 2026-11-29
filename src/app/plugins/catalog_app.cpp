@@ -8,15 +8,6 @@
 // The client's catalog configuration and the hosts the service calls. Build inputs from CMake:
 // MAICORD_PLUGIN_CATALOG_REPOSITORY and the catalog keys (current, and the next one held offline for
 // rotation). Only this translation unit sees them. No key: the catalog is not configured for this build.
-#if !defined(MAICORD_PLUGIN_CATALOG_REPOSITORY)
-#define MAICORD_PLUGIN_CATALOG_REPOSITORY ""
-#endif
-#if !defined(MAICORD_PLUGIN_CATALOG_PUBLIC_KEY)
-#define MAICORD_PLUGIN_CATALOG_PUBLIC_KEY ""
-#endif
-#if !defined(MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY)
-#define MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY ""
-#endif
 
 namespace maicord::app_detail {
 namespace {
