@@ -63,12 +63,11 @@ Put put_text(GatewayPayloadWriter* writer, JsonValue value, u32 maximum, u32* by
         return Put::invalid;
     // One pass: the decoder validates the whole string and sizes it before it writes, and writes nothing that
     // does not fit. The output ends at `maximum` bytes, so a longer string writes nothing either.
-    const u32 room = writer->used <= writer->output.count ? writer->output.count - writer->used : 0;
-    const auto decoded =
-        json_string_decode_utf8(text, Slice<char>{writer->output.data + writer->used, minimum(room, maximum)});
+    const auto decoded = json_string_decode_utf8(
+        text, Slice<char>{writer->output.data + writer->used, minimum(writer->output.count - writer->used, maximum)});
     if ((decoded.error != JsonStringDecodeError::output_too_small && !decoded.ok()) || decoded.bytes > maximum)
         return Put::invalid;
-    if (!decoded.ok() || writer->used > writer->output.count) {
+    if (!decoded.ok()) {
         writer->overflow = true;
         return Put::full;
     }
@@ -423,12 +422,11 @@ bool gateway_guild_details_append(const GatewayGuildDetailValues& v, JsonValue f
 bool gateway_client_event_guild_details(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                         GatewayGuildDetails* details, Utf8View* description,
                                         Utf8View* vanity_url_code, ConstSlice<u8>* feature_names) noexcept {
-    if (!details || !description || !vanity_url_code || !feature_names ||
-        event.kind != GatewayClientEventKind::dispatch ||
+    if (event.kind != GatewayClientEventKind::dispatch ||
         (event.dispatch_kind != GatewayClientDispatchKind::guild_create &&
          event.dispatch_kind != GatewayClientDispatchKind::guild_update) ||
         event.dispatch_payload_bytes != payload.count || event.state.guild_details_bytes < sizeof(GatewayGuildDetails) ||
-        gateway_client_guild_strings_bytes(event.state) > payload.count || !payload.data)
+        gateway_client_guild_strings_bytes(event.state) > payload.count)
         return false;
     const u32 offset = static_cast<u32>(event.state.name_bytes) + event.state.icon_bytes +
                        gateway_client_guild_banner_bytes(event.state);

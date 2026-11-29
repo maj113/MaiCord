@@ -1,5 +1,6 @@
 #include "maicord/app/gateway/chat_state_dispatch.hpp"
 #include "../../support/model_store_fixtures.hpp"
+#include "../../support/guild_role_read.hpp"
 #include "maicord/app/gateway/client_dispatch.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/core/memory.hpp"
@@ -346,10 +347,10 @@ void test_guild_settings() noexcept {
           "gateway admin: GUILD_UPDATE carries every overview setting including explicit nulls");
     GatewayClientRoleMutation role{};
     Utf8View name{};
-    check(gateway_client_event_guild_role(event, payload, 1, &role, &name) && role.id == 30 &&
+    check(guild_role_read(event, payload, 1, &role, &name) && role.id == 30 &&
               role.flags == (gateway_client_role_mentionable | gateway_client_role_has_icon |
                              gateway_client_role_in_prompt) &&
-              gateway_client_event_guild_role(event, payload, 2, &role, &name) && role.id == 31 && !role.flags,
+              guild_role_read(event, payload, 2, &role, &name) && role.id == 31 && !role.flags,
           "gateway admin: role arrays carry mentionable, icon presence and prompt flags");
 
     auto& s = detail_state;
@@ -570,7 +571,7 @@ void test_guild_details() noexcept {
           "guild details: GUILD_UPDATE carries tier, boosts, flags, community channels, text, incidents, language, "
           "content levels and every feature name in server order");
     GatewayClientRoleMutation role{};
-    check(gateway_client_event_guild_role(event, payload, 1, &role, &name) && role.id == 30 &&
+    check(guild_role_read(event, payload, 1, &role, &name) && role.id == 30 &&
               utf8_equal(name, utf8_literal("Mods")) &&
               event.state.guild_details_bytes == sizeof(GatewayGuildDetails) + description.bytes + vanity.bytes +
                                                      names.count,

@@ -60,12 +60,14 @@ void test_private_channel_state(void (*check)(bool, const char*) noexcept) noexc
     const auto apply = [&](Utf8View json) noexcept {
         GatewayEnvelope envelope{};
         GatewayClientEvent event{};
-        ConstSlice<u8> payload{};
+        ConstSlice<u8> payload{}, body{};
+        GatewayClientEvent trimmed{};
         return gateway_decode_envelope(json, {scratch, 1024}, 32, &envelope).ok() &&
             gateway_client_route_dispatch(envelope, {scratch, 1024}, 32, {packet, 4096}, {ids, 16},
                 store.self_user_id, &event, &payload).ok() &&
             (event.dispatch_kind == GatewayClientDispatchKind::user_snapshot ?
-                user_store_apply_gateway_snapshots(&users, event, payload) :
+                gateway_client_notification_trim(event, payload, &trimmed, &body) &&
+                    user_store_apply_gateway_snapshots(&users, body, trimmed.state.record_count) :
                 chat_state_apply_gateway_event(&store, event, payload, {ids, 4}, &users).ok());
     };
     check(apply(utf8_literal(R"({"op":0,"s":1,"t":"USER_UPDATE","d":{"id":"7","username":"quillfern","global_name":"𝕼𝖚𝖎𝖑𝖑𝕱𝖊𝖗𝖓"}})")) &&
@@ -374,7 +376,7 @@ void test_private_channel_state(void (*check)(bool, const char*) noexcept) noexc
     const bool self_routed=gateway_client_route_dispatch(self_update,{scratch,1024},32,{packet,4096},{ids,16},1,&user_event,&user_payload).ok()&&
         user_event.notification_payload_bytes==sizeof(GatewayClientNotificationSidecar)&&
         gateway_client_notification_trim(user_event,user_payload,&ordinary_user,&user_body);
-    check(self_routed&&user_store_apply_gateway_snapshots(&users,user_event,user_payload)&&
+    check(self_routed&&user_store_apply_gateway_snapshots(&users,user_body,ordinary_user.state.record_count)&&
         user_store_find(users,1)&&utf8_equal(user_store_name(users,*user_store_find(users,1)),utf8_literal("Self")),
         "event-aware user admission preserves self identity beside global restriction metadata");
 }

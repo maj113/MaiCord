@@ -7,9 +7,7 @@ namespace maicord {
 
 bool gateway_payload_append(GatewayPayloadWriter* writer, const void* source,
                             u32 bytes) noexcept {
-    if (!writer || (!source && bytes != 0))
-        return false;
-    if (writer->used > writer->output.count || bytes > writer->output.count - writer->used) {
+    if (bytes > writer->output.count - writer->used) {
         writer->overflow = true;
         return false;
     }

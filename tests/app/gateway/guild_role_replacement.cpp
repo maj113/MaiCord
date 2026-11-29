@@ -191,11 +191,6 @@ u32 live_names() noexcept {
     for (u32 i = 0; i < fixture.state.role_count; ++i) live += fixture.roles[i].name_bytes;
     return live;
 }
-bool packet_role_equal(const GatewayClientRoleMutation& a, const GatewayClientRoleMutation& b) noexcept {
-    return a.id == b.id && a.permissions == b.permissions && a.position == b.position &&
-        a.color == b.color && a.name_bytes == b.name_bytes && a.flags == b.flags &&
-        bytes_equal(a.reserved, b.reserved, sizeof(a.reserved));
-}
 void test_role_offsets(void (*check)(bool, const char*) noexcept) noexcept {
     begin_packet(utf8_literal("Guild"));
     packet.event.state.icon_bytes = 32;
@@ -211,26 +206,18 @@ void test_role_offsets(void (*check)(bool, const char*) noexcept) noexcept {
     bool agrees = gateway_client_event_guild_role_offsets(packet.event, payload, {offsets, 4});
     u32 expected = 37;
     for (u32 i = 0; agrees && i < 4; ++i) {
-        GatewayClientRoleMutation ordinal{}, at{}; Utf8View ordinal_name{}, at_name{};
+        GatewayClientRoleMutation at{}; Utf8View at_name{};
         gateway_client_event_guild_role_at(payload, offsets[i], &at, &at_name);
-        agrees = offsets[i] == expected &&
-            gateway_client_event_guild_role(packet.event, payload, i, &ordinal, &ordinal_name) &&
-            packet_role_equal(ordinal, at) && ordinal_name.bytes == at_name.bytes &&
-            bytes_equal(ordinal_name.data, at_name.data, ordinal_name.bytes);
-        expected += sizeof(GatewayClientRoleMutation) + ordinal.name_bytes;
+        agrees = offsets[i] == expected;
+        expected += sizeof(GatewayClientRoleMutation) + at.name_bytes;
     }
     check(agrees && expected == packet.used,
         "guild role offsets: update table follows guild/icon prefix and empty ASCII UTF-8 variable names exactly");
     packet.event.dispatch_kind = GatewayClientDispatchKind::guild_create;
-    bool create_agrees = gateway_client_event_guild_role_offsets(packet.event, payload, {offsets, 4});
-    for (u32 i = 0; create_agrees && i < 4; ++i) {
-        GatewayClientRoleMutation ordinal{}, at{}; Utf8View ordinal_name{}, at_name{};
-        gateway_client_event_guild_role_at(payload, offsets[i], &at, &at_name);
-        create_agrees = gateway_client_event_guild_role(packet.event, payload, i, &ordinal, &ordinal_name) &&
-            packet_role_equal(ordinal, at) && ordinal_name.bytes == at_name.bytes &&
-            bytes_equal(ordinal_name.data, at_name.data, ordinal_name.bytes);
-    }
-    check(create_agrees, "guild role offsets: create packet uses the same immutable role-prefix reader");
+    u32 create_offsets[4]{};
+    check(gateway_client_event_guild_role_offsets(packet.event, payload, {create_offsets, 4}) &&
+              bytes_equal(create_offsets, offsets, sizeof(offsets)),
+          "guild role offsets: create packet uses the same immutable role-prefix reader");
 }
 } // namespace
 

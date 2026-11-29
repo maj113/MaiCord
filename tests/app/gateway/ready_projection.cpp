@@ -1,4 +1,5 @@
 #include "../../../src/app/gateway/ready_projection.hpp"
+#include "../../support/guild_role_read.hpp"
 #include "../../support/model_store_fixtures.hpp"
 #include "maicord/app/gateway/chat_state_dispatch.hpp"
 #include "maicord/core/memory.hpp"
@@ -412,9 +413,8 @@ void huge_community_guild(void (*check)(bool, const char*) noexcept) noexcept {
         "huge community guild fits one typed record at server limits, committing only 256 KiB of 1 MiB");
     GatewayClientRoleMutation flat{}, gradient{}, holographic{};
     const ConstSlice<u8> huge_view{copied.data, copied.count};
-    check(full.ok() && gateway_client_event_guild_role(event, huge_view, 0, &flat) &&
-              gateway_client_event_guild_role(event, huge_view, 1, &gradient) &&
-              gateway_client_event_guild_role(event, huge_view, 2, &holographic) && !flat.secondary_color &&
+    check(full.ok() && guild_role_read(event, huge_view, 0, &flat) && guild_role_read(event, huge_view, 1, &gradient) &&
+              guild_role_read(event, huge_view, 2, &holographic) && !flat.secondary_color &&
               !flat.tertiary_color && gradient.color == 977 &&
               gradient.secondary_color == (0xFF0000u | kRoleColorPresent) && !gradient.tertiary_color &&
               holographic.secondary_color == kRoleColorPresent &&

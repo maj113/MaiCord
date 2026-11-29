@@ -3,6 +3,7 @@
 #include "../../support/model_store_fixtures.hpp"
 #include "maicord/model/guild/member_store.hpp"
 #include "../../support/gateway_message_scratch.hpp"
+#include "../../support/guild_role_read.hpp"
 #include "../../support/gateway_message_decode.hpp"
 #include "maicord/app/gateway/client_dispatch.hpp"
 #include "maicord/app/guild/member_list_channel_binding.hpp"
@@ -793,8 +794,9 @@ void test_chat_state() noexcept {
     u32 channel_index = 0;
     GatewayClientStateMutation first_channel{};
     Utf8View first_channel_name{};
+    ConstSlice<u8> first_overwrites{};
     const bool first_unpacked = gateway_client_event_next_guild_channel(
-        event, payload, &cursor, &channel_index, &first_channel, &first_channel_name);
+        event, payload, &cursor, &channel_index, &first_channel, &first_channel_name, &first_overwrites);
     Utf8View routed_guild_icon{};
     const bool guild_icon_unpacked = gateway_client_event_guild_icon(event, payload, &routed_guild_icon);
     const ChatStateApplyResult guild_applied =
@@ -1382,7 +1384,7 @@ void test_channel_permissions() noexcept {
         packet_overwrites += packet_channel.overwrite_count;
     }
     const bool packet_role_read =
-        gateway_client_event_guild_role(permission_body_event, permission_body, 0, &packet_role, &packet_role_name);
+        guild_role_read(permission_body_event, permission_body, 0, &packet_role, &packet_role_name);
     const bool permission_packet_valid =
         permission_body_valid && event.state.role_count == 3 && event.state.member_role_count == 2 &&
         event.state.record_count == 6 && event.state.overwrite_count == 7 && packet_role_read &&

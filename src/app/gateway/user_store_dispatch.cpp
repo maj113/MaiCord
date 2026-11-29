@@ -3,20 +3,8 @@
 #include "maicord/app/gateway/client_dispatch.hpp"
 
 namespace maicord {
-bool user_store_apply_gateway_snapshots(UserStore* store,
-    const GatewayClientEvent& input_event,ConstSlice<u8> input_payload) noexcept {
-    if(input_event.kind!=GatewayClientEventKind::dispatch||
-        input_event.dispatch_kind!=GatewayClientDispatchKind::user_snapshot)return false;
-    if(input_event.dispatch_payload_bytes!=input_payload.count||(!input_payload.data&&input_payload.count))return false;
-    GatewayClientEvent normalized_event;
-    ConstSlice<u8> payload=input_payload;
-    if(input_event.notification_payload_bytes&&
-        !gateway_client_notification_trim(input_event,input_payload,&normalized_event,&payload))return false;
-    const GatewayClientEvent& event=input_event.notification_payload_bytes?normalized_event:input_event;
-    return user_store_apply_gateway_snapshots(store,payload,event.state.record_count);
-}
 bool user_store_apply_gateway_snapshots(UserStore* store, ConstSlice<u8> payload, u32 count) noexcept {
-    if ((!payload.data && payload.count) || count > payload.count / sizeof(GatewayClientUserMutation)) return false;
+    if (count > payload.count / sizeof(GatewayClientUserMutation)) return false;
     u32 cursor = 0;
     for (u32 i = 0; i < count; ++i) {
         GatewayClientUserMutation user{};

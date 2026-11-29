@@ -219,10 +219,10 @@ bool gateway_client_event_as_message(const GatewayClientEvent& event, const Cons
     const ConstSlice<u8> payload = payload_view; // *message is written throughout
     // The message decoder (message_events.cpp) keeps every count and text within its maximum and gives content,
     // mention roles and the member's roles and nick only with their message fields.
-    if (!message || event.kind != GatewayClientEventKind::dispatch ||
+    if (event.kind != GatewayClientEventKind::dispatch ||
         (event.dispatch_kind != GatewayClientDispatchKind::message_create &&
          event.dispatch_kind != GatewayClientDispatchKind::message_update) ||
-        event.dispatch_payload_bytes != payload.count || (!payload.data && payload.count != 0)) {
+        event.dispatch_payload_bytes != payload.count) {
         return false;
     }
     u32 role_offset = 0;
@@ -559,7 +559,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload,
                                      const GatewayMessageRichScratch& scratch,
                                      GatewayMessageEvent* message) noexcept {
-    if (!message || !gateway_client_event_as_message(event, payload, message))
+    if (!gateway_client_event_as_message(event, payload, message))
         return false;
     // A message without rich fields or truncations has no rich block (append_message_rich_metadata, dispatch.cpp).
     // A block with truncation marks only (a dropped thread name) holds a header and no arrays.
@@ -701,7 +701,7 @@ bool gateway_client_event_message_mention_user_at(const GatewayClientEvent& even
 
 bool gateway_client_event_as_message_delete(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                             GatewayMessageDeleteEvent* message) noexcept {
-    if (!message || event.kind != GatewayClientEventKind::dispatch ||
+    if (event.kind != GatewayClientEventKind::dispatch ||
         event.dispatch_kind != GatewayClientDispatchKind::message_delete ||
         event.dispatch_payload_bytes != 0 || payload.count != 0) {
         return false;
@@ -715,12 +715,12 @@ bool gateway_client_event_as_message_bulk_delete(const GatewayClientEvent& event
                                                  GatewayMessageBulkDeleteEvent* message) noexcept {
     const ConstSlice<u8> payload = payload_view; // *message is written throughout
     const Slice<u64> ids = ids_view;
-    if (!message || event.kind != GatewayClientEventKind::dispatch ||
+    if (event.kind != GatewayClientEventKind::dispatch ||
         event.dispatch_kind != GatewayClientDispatchKind::message_bulk_delete ||
         event.message.id_count == 0 || event.message.id_count > kGatewayBulkDeleteMaximumIds ||
         event.dispatch_payload_bytes != payload.count ||
         payload.count != event.message.id_count * static_cast<u32>(sizeof(u64)) ||
-        (!payload.data && payload.count != 0) || !ids.data || ids.count < event.message.id_count) {
+        ids.count < event.message.id_count) {
         return false;
     }
     for (u32 index = 0; index < event.message.id_count; ++index) {
@@ -736,7 +736,7 @@ bool gateway_client_event_as_message_bulk_delete(const GatewayClientEvent& event
 
 bool gateway_client_event_as_message_reaction(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                               GatewayMessageReactionEvent* reaction) noexcept {
-    if (!reaction || event.kind != GatewayClientEventKind::dispatch || event.dispatch_payload_bytes != payload.count)
+    if (event.kind != GatewayClientEventKind::dispatch || event.dispatch_payload_bytes != payload.count)
         return false;
     GatewayMessageReactionEventKind kind{};
     if (event.dispatch_kind == GatewayClientDispatchKind::message_reaction_add) {
@@ -771,7 +771,7 @@ bool gateway_client_event_as_message_reaction(const GatewayClientEvent& event, C
 
 bool gateway_client_event_as_typing_start(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                           GatewayTypingStartEvent* typing) noexcept {
-    if (!typing || event.kind != GatewayClientEventKind::dispatch ||
+    if (event.kind != GatewayClientEventKind::dispatch ||
         event.dispatch_kind != GatewayClientDispatchKind::typing_start ||
         event.dispatch_payload_bytes != 0 || payload.count != 0 || event.typing.channel_id == 0 ||
         event.typing.user_id == 0 || event.typing.timestamp_seconds == 0) {

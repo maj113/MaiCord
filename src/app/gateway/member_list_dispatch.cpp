@@ -850,7 +850,7 @@ bool gateway_visit_object(JsonValue value, const JsonIndexedDocument& document, 
 }
 
 bool gateway_append_json_string(GatewayPayloadWriter* writer, JsonString string, u16 expected) noexcept {
-    if (!writer || writer->used > writer->output.count || expected > writer->output.count - writer->used) {
+    if (expected > writer->output.count - writer->used) {
         return false;
     }
     if (expected == 0) {
