@@ -62,15 +62,13 @@ maicord_library(maicord_cdn_media src/app/media/cdn_media_pipeline.cpp
 function(maicord_import_library target def)
     set(library "${MAICORD_GENERATED_DIRECTORY}/${target}.lib")
     add_custom_command(OUTPUT "${library}"
-        COMMAND "${CMAKE_AR}" /NOLOGO /MACHINE:X64 "/DEF:${CMAKE_CURRENT_SOURCE_DIR}/src/platform/${def}"
-            "/OUT:${library}"
+        COMMAND "${CMAKE_AR}" /MACHINE:X64 "/DEF:${CMAKE_CURRENT_SOURCE_DIR}/src/platform/${def}" "/OUT:${library}"
         DEPENDS "src/platform/${def}"
         VERBATIM)
     add_custom_target(${target}_import_library DEPENDS "${library}")
     add_library(${target} INTERFACE)
     target_link_libraries(${target} INTERFACE "${library}")
     add_dependencies(${target} ${target}_import_library)
-    set(${target}_import_library "${library}" PARENT_SCOPE)
 endfunction()
 maicord_import_library(maicord_combase desktop/combase.def)
 maicord_import_library(maicord_sspicli net/sspicli.def)
