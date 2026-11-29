@@ -513,17 +513,16 @@ GatewayStateRecoveryResult gateway_client_request_fresh_state(GatewayClient* cli
     return result;
 }
 
-bool gateway_client_set_video_frames(GatewayClient* client, const GatewayVideoFrames& frames) noexcept {
+void gateway_client_set_video_frames(GatewayClient* client, const GatewayVideoFrames& frames) noexcept {
     auto* runtime = user_runtime(client);
     if (!runtime || !client->worker.thread)
-        return false;
+        return;
     AcquireSRWLockExclusive(&runtime->voice_lock);
     runtime->video_frames = frames;
     runtime->video_frames_dirty = true;
     write_release(&runtime->video_wants_pending, 1);
     ReleaseSRWLockExclusive(&runtime->voice_lock);
     wake_worker(client, &runtime->voice_send_signal);
-    return true;
 }
 
 // Only the owner thread writes the sink and the backend (the two setters), so its own reads need no lock.

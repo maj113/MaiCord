@@ -827,14 +827,12 @@ bool application_plugins_typing_suppressed(u64 channel_id) noexcept {
     return suppressed;
 }
 
-bool application_plugins_send_confirm(Utf8View question) noexcept {
+void application_plugins_send_confirm(Utf8View question) noexcept {
     const MessageComposer& composer = g_app.message_composer;
     g_confirm = {g_app.plugin_account_scope_serial, composer.channel_id, composer.text_revision};
     ApplicationTextFormRequest request{question, {}, {}, utf8_literal("Send"), {}, g_confirm, confirm_valid, confirm_save, 0, true};
     request.accept_focused = true;
-    if (application_text_form_open(request)) return true;
-    reset_value(&g_confirm);
-    return false;
+    if (!application_text_form_open(request)) reset_value(&g_confirm);
 }
 
 namespace {

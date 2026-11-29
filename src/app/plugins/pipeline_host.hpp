@@ -34,7 +34,7 @@ bool application_plugins_message_click(const WindowEvent& event, bool middle, u3
 // True when a plugin suppresses the typing notice for the channel.
 bool application_plugins_typing_suppressed(u64 channel_id) noexcept;
 // A plugin asked the user to confirm the send of the composer's text; the send continues when accepted.
-bool application_plugins_send_confirm(Utf8View question) noexcept;
+void application_plugins_send_confirm(Utf8View question) noexcept;
 // A pre_send hook asked for the next send to suppress link embeds; the send takes it (once).
 void application_plugins_suppress_embeds_next(bool suppress) noexcept;
 bool application_plugins_take_suppress_embeds() noexcept;

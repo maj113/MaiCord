@@ -73,13 +73,12 @@ VoiceMediaSetupError voice_media_description(VoiceMediaSetup* setup, JsonValue d
     secure_buffer_release(&key);
     return error;
 }
-bool voice_media_session_update(VoiceMediaSetup* setup, const VoiceSessionUpdate& update) noexcept {
+void voice_media_session_update(VoiceMediaSetup* setup, const VoiceSessionUpdate& update) noexcept {
     if (!setup->has_description)
-        return false;
+        return;
     if (update.has_video_codec)
         setup->video_codec = update.video;
     if (update.has_keyframe_interval)
         setup->keyframe_interval_ms = update.keyframe_interval_ms;
-    return true;
 }
 } // namespace maicord

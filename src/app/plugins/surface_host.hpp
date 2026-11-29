@@ -17,8 +17,8 @@ void application_plugin_surfaces_prepare() noexcept;
 // What plugins changed (a push, an invalidation, a button state) since the UI last built from it.
 bool application_plugin_surfaces_stale() noexcept;
 void application_plugin_surfaces_rendered() noexcept;
-// Polls the plugin side for changes that need a rebuild; true when it asked for one.
-bool application_plugin_surfaces_poll() noexcept;
+// Polls the plugin side for changes that need a rebuild and asks for one.
+void application_plugin_surfaces_poll() noexcept;
 // The message under the pointer: runs the hover bar's `visible` predicates for it before the bar builds.
 void application_plugin_surfaces_hover(u64 message_id) noexcept;
 // A click on a plugin control: a button (action_id from its slot node) or a decoration button, with the slot

@@ -1242,20 +1242,14 @@ bool application_message_content_cursor(float x, float y, UiCursor* cursor) noex
     return true;
 }
 
-bool handle_content_hover(const WindowEvent& event) noexcept {
+void handle_content_hover(const WindowEvent& event) noexcept {
     if (application_thread_browser_read_blocked())
-        return false;
+        return;
     const POINT point{static_cast<short>(event.pointer.x), static_cast<short>(event.pointer.y)};
     const MessageTextHit hit = renderer_content_hit_test(g_app.renderer, point.x, point.y);
-    if (!g_app.account_ui) {
-        return true;
-    }
-    if (message_text_presentation_set_hover(&g_app.account_ui->message_text, hit)) {
-        if (!refresh_account_scroll())
-            return false;
+    if (g_app.account_ui && message_text_presentation_set_hover(&g_app.account_ui->message_text, hit) &&
+        refresh_account_scroll())
         application_request_frame();
-    }
-    return true;
 }
 
 void application_navigation_chevron_synchronize(u64 now_ms) noexcept {

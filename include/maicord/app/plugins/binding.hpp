@@ -184,7 +184,7 @@ PluginCallResult plugin_binding_call(PluginBinding*, PluginCallKind, PluginCallC
 const mc_hook* plugin_binding_hook(const PluginBinding&, u32 kind) noexcept;
 
 // Publishes or removes the binding's menus and commands (ui_registry.cpp).
-bool plugin_ui_add(PluginBinding*) noexcept;
+void plugin_ui_add(PluginBinding*) noexcept;
 void plugin_ui_remove(PluginBinding*) noexcept;
 
 // Publishes or removes the binding's decoration hooks and buttons (decorations.cpp, buttons.cpp). False when

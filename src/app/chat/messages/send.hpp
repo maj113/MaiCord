@@ -13,8 +13,8 @@ bool queue_message_send() noexcept;
 bool application_message_send_confirmed() noexcept;
 bool accept_message_send_response(const RestClientResponse& response, Utf8View body) noexcept;
 bool consume_message_send_completions() noexcept;
-// Requeues the failed message whose CAPTCHA was just solved; true if requeued.
-bool application_message_send_captcha_resume() noexcept;
+// Requeues the failed message whose CAPTCHA was just solved.
+void application_message_send_captcha_resume() noexcept;
 
 } // namespace app_detail
 } // namespace maicord

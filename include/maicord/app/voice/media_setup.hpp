@@ -46,6 +46,6 @@ VoiceMediaSetupError voice_media_description(VoiceMediaSetup* setup, JsonValue d
                                              u64 ready_generation) noexcept;
 // Session Update (op 14) after Description: codec renegotiation for the call.
 // Fields absent from the update keep their values.
-bool voice_media_session_update(VoiceMediaSetup* setup, const VoiceSessionUpdate& update) noexcept;
+void voice_media_session_update(VoiceMediaSetup* setup, const VoiceSessionUpdate& update) noexcept;
 void voice_media_clear(VoiceMediaSetup* setup) noexcept;
 } // namespace maicord

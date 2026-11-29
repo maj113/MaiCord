@@ -15,7 +15,7 @@ namespace maicord::app_detail {
 // server's usual invite channel).
 bool application_guild_lifecycle_open_invite(u64 guild_id, u64 channel_id = 0) noexcept;
 bool application_guild_lifecycle_open_create() noexcept;
-bool application_guild_lifecycle_open_join() noexcept;
+void application_guild_lifecycle_open_join() noexcept;
 bool application_guild_lifecycle_leave(u64 guild_id) noexcept;
 bool application_guild_lifecycle_open_folder(u64 folder_id) noexcept;
 // Privacy settings for one server (the official client's per-server privacy modal): DMs,

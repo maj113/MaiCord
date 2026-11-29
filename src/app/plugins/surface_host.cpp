@@ -490,8 +490,8 @@ void application_plugin_surfaces_rendered() noexcept {
     g_host.rendered_revision = g_plugin_surface_revision;
 }
 
-bool application_plugin_surfaces_poll() noexcept {
-    if (!g_app.account_ui) return false;
+void application_plugin_surfaces_poll() noexcept {
+    if (!g_app.account_ui) return;
     // The open channel decides the buttons that depend on it: they are asked again when it changes.
     if (g_plugin_surfaces_active && g_host.context_channel != g_app.account_ui->active_channel_id) {
         const AccountUiRuntime& ui = *g_app.account_ui;
@@ -502,11 +502,10 @@ bool application_plugin_surfaces_poll() noexcept {
                              ? g_host.pending || g_host.rendered_revision != g_plugin_surface_revision ||
                                    g_host.prepared_signature != signature(*g_app.account_ui, g_app.message_view.store)
                              : g_host.rendered_revision != g_plugin_surface_revision;
-    if (!changed) return false;
+    if (!changed) return;
     // Buttons and badges paint from the slot query: the retained frame and the hover bar rebuild too.
     if (g_host.rendered_revision != g_plugin_surface_revision) application_plugins_surfaces_changed();
     if (refresh_account_text(false)) application_request_frame();
-    return true;
 }
 
 void application_plugin_surfaces_hover(u64 message_id) noexcept {

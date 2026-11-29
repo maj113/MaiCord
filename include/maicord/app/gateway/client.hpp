@@ -150,7 +150,7 @@ struct GatewayVideoFrames {
     void* context;
     void (*bind_keyframes)(void* context, VideoKeyframeRequester requester) noexcept;
 };
-bool gateway_client_set_video_frames(GatewayClient* client, const GatewayVideoFrames& frames) noexcept;
+void gateway_client_set_video_frames(GatewayClient* client, const GatewayVideoFrames& frames) noexcept;
 // True when the current runtime already holds frames whose context is `context`.
 bool gateway_client_has_video_frames(const GatewayClient* client, const void* context) noexcept;
 // Installs the soundboard mixer into this runtime's call playback (a new

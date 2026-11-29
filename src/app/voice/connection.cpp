@@ -529,26 +529,23 @@ u8 voice_connection_video_payload_type(const VoiceConnection& connection, VoiceV
             return static_cast<u8>(kVoiceVideoPayloadTypeBase + 2 * i);
     return 0;
 }
-bool voice_connection_set_sink_wants(VoiceConnection* connection, u8 any_quality,
+void voice_connection_set_sink_wants(VoiceConnection* connection, u8 any_quality,
                                      ConstSlice<VoiceSinkWant> wants) noexcept {
     if (wants.count > kVoiceSinkWantsMaximum)
-        return false;
+        return;
     // The video sink builds the same wants, in the same order, on each drive. Stored wants passed the checks.
     bool same = connection->sink_wants_configured && connection->sink_any_quality == any_quality &&
                 connection->sink_want_count == wants.count;
     for (u32 i = 0; same && i != wants.count; ++i)
         same = connection->sink_wants[i].ssrc == wants[i].ssrc &&
                connection->sink_wants[i].quality == wants[i].quality;
-    if (same)
-        return true;
-    if (!voice_gateway_write_media_sink_wants(any_quality, wants, {}).bytes)
-        return false;
+    if (same || !voice_gateway_write_media_sink_wants(any_quality, wants, {}).bytes)
+        return;
     copy_bytes(connection->sink_wants, wants.data, wants.count * static_cast<u32>(sizeof(VoiceSinkWant)));
     connection->sink_want_count = wants.count;
     connection->sink_any_quality = any_quality;
     connection->sink_wants_configured = true;
     connection->sink_wants_sent = false;
-    return true;
 }
 namespace {
 // Op 15 after Session Description, when the socket has no output in flight.

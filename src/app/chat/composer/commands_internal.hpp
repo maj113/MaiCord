@@ -265,7 +265,7 @@ bool find_entry(u64 application_id, u64 command_id, Utf8View name, Entry* output
 bool has_attachment_option(const CommandIndex& index, const ApplicationCommand& command) noexcept;
 bool commands_permitted(const Commands& c) noexcept;
 void resolve_wanted(const Utf8View& input) noexcept;
-bool select_typed(Utf8View input) noexcept;
+void select_typed(Utf8View input) noexcept;
 MessageComposerResult normalize_markers(Utf8View input, bool command) noexcept;
 MessageComposerResult chip_single_option(const Utf8View& input, u32 typed) noexcept;
 MessageComposerResult set_up_command() noexcept;

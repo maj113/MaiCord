@@ -326,20 +326,19 @@ bool switch_collection_track(ApplicationVideo& video, u16 track, UiVideoControl 
     g_app.video->restore_muted = muted;
     return true;
 }
-bool restart_live_session(ApplicationVideo& video) noexcept {
+void restart_live_session(ApplicationVideo& video) noexcept {
     // Copy before close: the new selection waits for joined disposal of the
     // previous session, while keeping viewer geometry and the user's sound settings.
     const auto source = video.source;
     const bool muted = video.status.playback.muted;
     const float volume = video.status.playback.desired_volume;
     const u8 retries = video.live_restarts;
-    if (!start_video_session(source)) return false;
+    if (!start_video_session(source)) return;
     g_app.video->status.playback.live = true;
     g_app.video->restore_gain = true;
     g_app.video->restore_muted = muted;
     g_app.video->restore_volume = volume;
     g_app.video->live_restarts = retries;
-    return true;
 }
 bool inline_media_activation_consumed(const InlineMediaSource& source, InlineMediaPolicyUse use) noexcept {
     // Missing sources keep the pump's existing pause/retirement path. Retention

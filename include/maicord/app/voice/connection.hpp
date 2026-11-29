@@ -174,9 +174,9 @@ VoiceSocketSend voice_connection_video(VoiceConnection* connection, const VoiceV
 // The payload type Select Protocol gave codec (0 when it was not offered).
 u8 voice_connection_video_payload_type(const VoiceConnection& connection, VoiceVideoCodec codec) noexcept;
 // Replace the desired media sink wants; drive sends op 15 once the session is
-// described and the socket is idle. Unchanged wants are not resent. False for
-// invalid input (quality above 100, zero/duplicate SSRC, too many entries).
-bool voice_connection_set_sink_wants(VoiceConnection* connection, u8 any_quality,
+// described and the socket is idle. Unchanged wants are not resent. Invalid
+// input (quality above 100, zero/duplicate SSRC, too many entries) changes nothing.
+void voice_connection_set_sink_wants(VoiceConnection* connection, u8 any_quality,
                                      ConstSlice<VoiceSinkWant> wants) noexcept;
 // DAVE media hooks for the audio pipelines. Decrypt takes the transport-opened
 // payload of a currently mapped RTP packet (its source user selects the

@@ -918,9 +918,9 @@ bool application_guild_lifecycle_open_privacy(u64 guild_id) noexcept {
     return repaint();
 }
 
-bool application_guild_lifecycle_open_join() noexcept {
+void application_guild_lifecycle_open_join() noexcept {
     if (!application_account_available() || !background_scope() || g_app.text_form || application_channel_overview_active())
-        return false;
+        return;
     auto& b = g_background;
     reset_value(&b.join_status);
     ++b.join_revision;
@@ -938,11 +938,8 @@ bool application_guild_lifecycle_open_join() noexcept {
     request.progress = join_progress;
     request.closed = join_closed;
     b.join_dialog = true;
-    if (!application_text_form_open(request)) {
+    if (!application_text_form_open(request))
         b.join_dialog = false;
-        return false;
-    }
-    return true;
 }
 
 bool application_guild_lifecycle_leave(u64 guild_id) noexcept {

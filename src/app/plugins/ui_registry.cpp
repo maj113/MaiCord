@@ -19,11 +19,10 @@ Slot* find_slot(u64 owner_id) noexcept {
 
 using namespace plugin_ui_detail;
 
-bool plugin_ui_add(PluginBinding* binding) noexcept {
-    if (g_slot_count == kPluginMaximumBindings) return false;
+void plugin_ui_add(PluginBinding* binding) noexcept {
+    if (g_slot_count == kPluginMaximumBindings) return;
     g_slots[g_slot_count++] = {binding, {}};
     ++g_revision;
-    return true;
 }
 
 void plugin_ui_remove(PluginBinding* binding) noexcept {

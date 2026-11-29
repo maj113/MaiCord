@@ -195,21 +195,18 @@ bool accept_message_send_response(const RestClientResponse& response, Utf8View b
     return refresh_account_frame();
 }
 
-bool application_message_send_captcha_resume() noexcept {
+void application_message_send_captcha_resume() noexcept {
     const u64 nonce = application_action_captcha_subject(ApplicationActionCaptchaKind::message_send);
     if (!nonce || !g_app.account_ui ||
         application_action_captcha_phase(ApplicationActionCaptchaKind::message_send, nonce) !=
             ApplicationActionCaptchaPhase::solved)
-        return false;
+        return;
     const auto* record = application_message_record(nonce);
     if (!record || record->delivery != MessageDeliveryState::failed ||
         !message_composer_controller_retry(&g_app.account_ui->message_composer_controller, nonce,
                                            clock_monotonic_milliseconds())
-             .ok()) {
+             .ok())
         application_action_captcha_cancel();
-        return false;
-    }
-    return true;
 }
 
 bool consume_message_send_completions() noexcept {

@@ -55,7 +55,7 @@ MessageProfileHit application_message_profile_hit_test(float x, float y) noexcep
 // A point that opens a popout on a click: an author, a reply's author, a server tag chip or the slash command chip
 // of a "<user> used <command>" header.
 bool application_message_popout_target(float x, float y) noexcept;
-bool handle_content_hover(const WindowEvent& event) noexcept;
+void handle_content_hover(const WindowEvent& event) noexcept;
 // Message pane targets a click would activate: inline players, polls, image
 // previews, replies, file cards and declared rich buttons. False defers to
 // links, author names and selectable text.

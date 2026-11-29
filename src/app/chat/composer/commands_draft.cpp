@@ -205,10 +205,10 @@ namespace commands_detail {
 // A typed command: with none selected, a draft of
 // "/<name> " selects the one available command of exactly that name, unless a
 // longer command (a subcommand) continues it.
-bool select_typed(Utf8View input) noexcept {
+void select_typed(Utf8View input) noexcept {
     auto& c = *commands;
     if (input.bytes < 3 || input.data[0] != '/' || input.data[input.bytes - 1] != ' ')
-        return false;
+        return;
     const Utf8View name = trimmed_text(input, 1, input.bytes);
     const bool permitted = commands_permitted(c);
     Entry found{};
@@ -240,10 +240,9 @@ bool select_typed(Utf8View input) noexcept {
         if (c.guild || plugins->commands[n].dm_permission)
             consider(plugins->commands[n], *plugins);
     if (matches != 1)
-        return false;
+        return;
     c.selected = found;
     c.offset = 0;
-    return true;
 }
 
 } // namespace commands_detail

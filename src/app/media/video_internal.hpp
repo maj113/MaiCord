@@ -170,7 +170,7 @@ enum class InlineMediaPolicyUse : u8 {
 void dispatch_video_event(ApplicationVideo& video, const UiVideoSceneResult& event) noexcept;
 bool start_video_session(const InlineMediaSource& source) noexcept;
 bool switch_collection_track(ApplicationVideo&, u16 track, UiVideoControl focus) noexcept;
-bool restart_live_session(ApplicationVideo& video) noexcept;
+void restart_live_session(ApplicationVideo& video) noexcept;
 bool inline_media_activation_consumed(const InlineMediaSource& source,
                                       InlineMediaPolicyUse use = InlineMediaPolicyUse::activate) noexcept;
 bool activate_inline_source(const InlineMediaSource& source) noexcept;

@@ -885,7 +885,7 @@ inline const GuildSpaceLeader* leader_at(u32 index) noexcept {
     return nullptr;
 }
 
-bool sharing_open(u64 guild_id, Need need_now, bool games) noexcept;
+void sharing_open(u64 guild_id, Need need_now, bool games) noexcept;
 
 void activate(u32 action, const UiRect& anchor) noexcept {
     auto& p = *owner;
@@ -1078,11 +1078,11 @@ constexpr SettingsLayerHooks kSharingHooks{settings_hook_editor_none,
                                            nullptr,
                                            settings_hook_not_editable};
 
-bool sharing_open(u64 guild_id, Need need_now, bool games) noexcept {
+void sharing_open(u64 guild_id, Need need_now, bool games) noexcept {
     if (need_now == Need::none || !application_account_available() || !g_app.renderer_ready || g_app.text_form ||
         application_guild_hub_sharing_active() ||
         (!dialog && !(dialog = settings_modal_allocate<Sharing>(kSharingHooks))))
-        return false;
+        return;
     settings_modal_yield();
     auto& d = *dialog;
     d.guild_id = guild_id;
@@ -1096,11 +1096,9 @@ bool sharing_open(u64 guild_id, Need need_now, bool games) noexcept {
     const Utf8View name = guild ? chat_state_store_guild_name(ui.chat_state, *guild) : Utf8View{};
     d.guild_name_bytes = utf8_copy_truncated(d.guild_name, sizeof(d.guild_name), name);
     if (!settings_dialog_begin(d, kSharingPage, utf8_literal("Activity Sharing")))
-        return false;
-    if (settings_dialog_show(d, kSharingPage, 0, false, sharing_project) && sharing_repaint())
-        return true;
-    application_guild_hub_sharing_close(false);
-    return false;
+        return;
+    if (!settings_dialog_show(d, kSharingPage, 0, false, sharing_project) || !sharing_repaint())
+        application_guild_hub_sharing_close(false);
 }
 } // namespace
 
