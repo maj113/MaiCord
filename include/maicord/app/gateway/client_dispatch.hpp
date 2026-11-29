@@ -304,6 +304,8 @@ bool gateway_client_event_as_message(const GatewayClientEvent& event, const Cons
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload,
                                      const GatewayMessageRichScratch& rich_scratch,
                                      GatewayMessageEvent* message) noexcept;
+// The checks of gateway_client_event_as_message alone: a message create/update whose payload matches it.
+bool gateway_client_event_message_valid(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept;
 // Reads only the copied scalar rich header; no rich descriptor arrays or JSON
 // storage are materialized. A valid message without an interaction returns 0.
 bool gateway_client_event_message_interaction_user(const GatewayClientEvent& event, ConstSlice<u8> payload,

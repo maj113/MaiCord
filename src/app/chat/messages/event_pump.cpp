@@ -575,12 +575,12 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
             gateway_client_event_message_system_target(event, payload, &full_message, &system_target))
             full = &full_message;
         if (event.dispatch_kind == GatewayClientDispatchKind::message_create && pump->state) {
-            // The fallback decode reuses the buffer: the timeline then decodes on its own.
-            if (!full && !gateway_client_event_as_message(event, payload, &full_message)) {
+            // The IDs come from the event itself: an unpacked message would copy the same values.
+            if (!full && !gateway_client_event_message_valid(event, payload)) {
                 reject_resync(pump, &result, MessageEventPumpRejectReason::message_decode);
                 return result;
             }
-            const GatewayMessageEvent& message = full ? *full : full_message;
+            const auto& message = event.message;
             const u32 channel_mutations = pump->state->channel_mutations;
             if (pump->read_badge) {
                 read_badge = pump->read_badge(pump->read_badge_context, event, payload);

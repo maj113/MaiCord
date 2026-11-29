@@ -95,10 +95,10 @@ bool message_payload_offsets(const GatewayClientEvent& event, const ConstSlice<u
     return true;
 }
 
-// A message create/update event whose descriptor matches its payload; reports the roles and users
+// A message create/update event whose descriptor matches its payload; reports the roles, users and rich
 // offsets.
 bool message_event_offsets(const GatewayClientEvent& event, const ConstSlice<u8>& payload, u32* role_offset = nullptr,
-                           u32* user_offset = nullptr) noexcept {
+                           u32* user_offset = nullptr, u32* rich_offset = nullptr) noexcept {
     u32 roles = 0, users = 0, rich = 0;
     if (event.kind != GatewayClientEventKind::dispatch ||
         (event.dispatch_kind != GatewayClientDispatchKind::message_create &&
@@ -110,6 +110,8 @@ bool message_event_offsets(const GatewayClientEvent& event, const ConstSlice<u8>
         *role_offset = roles;
     if (user_offset)
         *user_offset = users;
+    if (rich_offset)
+        *rich_offset = rich;
     return true;
 }
 
@@ -214,23 +216,18 @@ bool read_poll_metadata(Reader& reader, const GatewayMessagePollScratch* scratch
 
 } // namespace
 
+bool gateway_client_event_message_valid(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
+    return message_event_offsets(event, payload);
+}
+
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload_view,
                                      GatewayMessageEvent* message) noexcept {
     const ConstSlice<u8> payload = payload_view; // *message is written throughout
     // The message decoder (message_events.cpp) keeps every count and text within its maximum and gives content,
     // mention roles and the member's roles and nick only with their message fields.
-    if (event.kind != GatewayClientEventKind::dispatch ||
-        (event.dispatch_kind != GatewayClientDispatchKind::message_create &&
-         event.dispatch_kind != GatewayClientDispatchKind::message_update) ||
-        event.dispatch_payload_bytes != payload.count) {
-        return false;
-    }
     u32 role_offset = 0;
-    u32 user_offset = 0;
-    u32 rich_offset = 0;
-    if (!message_payload_offsets(event, payload, &role_offset, &user_offset, &rich_offset)) {
+    if (!message_event_offsets(event, payload, &role_offset))
         return false;
-    }
     reset_value<GatewayMessageEvent>(message);
     message->id = event.message.id;
     message->nonce = event.message.nonce;
@@ -298,8 +295,8 @@ bool skip_rich_descriptors(Reader& reader, const GatewayClientMessageRichHeader&
 // thread name): its header holds no reference or interaction.
 static bool message_rich_header(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                 GatewayClientMessageRichHeader* header, Utf8View (&reference)[3]) noexcept {
-    GatewayMessageEvent message;
-    if (!gateway_client_event_as_message(event, payload, &message))
+    u32 cursor = 0;
+    if (!message_event_offsets(event, payload, nullptr, nullptr, &cursor))
         return false;
     const u32 rich_fields = event.message.fields & kGatewayMessageRichFieldMask;
     if (!event.message.rich_payload_bytes) {
@@ -307,9 +304,6 @@ static bool message_rich_header(const GatewayClientEvent& event, ConstSlice<u8> 
         reference[0] = reference[1] = reference[2] = Utf8View{};
         return true;
     }
-    u32 role_offset{}, user_offset{}, cursor{};
-    if (!message_payload_offsets(event, payload, &role_offset, &user_offset, &cursor))
-        return false;
     Reader reader{payload.data, payload.count, payload.count, cursor};
     // Descriptor lengths are checked without decoding unrelated arrays.
     if (!read_packed(reader, header) || !skip_rich_descriptors(reader, *header, rich_fields) ||
@@ -576,16 +570,13 @@ bool gateway_client_event_as_message(const GatewayClientEvent& event, const Cons
 
 static bool snapshot_user_offsets(const GatewayClientEvent& event, ConstSlice<u8> payload, u32* users,
                                   u32* count) noexcept {
-    GatewayMessageEvent message;
-    if (!gateway_client_event_as_message(event, payload, &message))
+    u32 cursor = 0;
+    if (!message_event_offsets(event, payload, nullptr, nullptr, &cursor))
         return false;
     *count = 0;
     *users = 0;
     if (!(event.message.fields & gateway_message_field_message_snapshots))
         return true;
-    u32 role_offset = 0, user_offset = 0, cursor = 0;
-    if (!message_payload_offsets(event, payload, &role_offset, &user_offset, &cursor))
-        return false;
     Reader reader{payload.data, payload.count, payload.count, cursor};
     GatewayClientMessageRichHeader outer;
     GatewayClientMessageSnapshotHeader snapshot;
