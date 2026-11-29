@@ -189,7 +189,7 @@ if(MAICORD_LINUX)
         set_tests_properties(${maicord_pulse_stall_tests} PROPERTIES DISABLED TRUE)
     endif()
     # The AAC-LC decoder (src/media/audio/aac_lc.cpp) behind the decoder interface of the Linux build, against fixtures
-    # from libavcodec's encoder and decoder (tools/generate_aac_fixtures.py): conformance to the reference decoder within
+    # from libavcodec's encoder and decoder: conformance to the reference decoder within
     # half a PCM16 step, the MP4 and ADTS paths, pulse data against the standard's IMDCT, the interface's lifecycle rules,
     # and corrupted frames.
     maicord_test(MaiCordAacLcTests ENTRY maicord_aac_lc_entry
@@ -198,7 +198,7 @@ if(MAICORD_LINUX)
         TIMEOUT 30 TEST maicord_aac_lc)
 endif()
 # The WebM Opus reader (src/media/containers/webm_opus.cpp), the audio adapter over it and the float output of the Opus
-# decoder, on the fixture of tools/generate_webm_fixtures.py: every packet against ffprobe's list, seeks, a file without
+# decoder, on the fixture in tests/fixtures/webm: every packet against ffprobe's list, seeks, a file without
 # Cues, a sparse file, cut and damaged files behind a page with no access.
 maicord_test(MaiCordWebmOpusTests ENTRY maicord_webm_opus_entry
     SOURCES tests/media/containers/webm_opus.cpp
@@ -2066,8 +2066,8 @@ endif()
 if(MAICORD_LINUX)
     # The tests of the Linux live video decoders (src/platform/decode).
     #
-    #   maicord_video_software             libopenh264 and libdav1d against libavcodec's pictures from the same streams
-    #                                      (fixtures: tools/generate_video_fixtures.py); skipped (77) without a library
+    #   maicord_video_software             libopenh264 and libdav1d against libavcodec's pictures from the same streams;
+    #                                      skipped (77) without a library
     #   maicord_video_software_no_library  both libraries absent: no tier, no decoder
     maicord_test(MaiCordVideoSoftwareTests ENTRY maicord_video_software_entry
         SOURCES tests/platform/decode/video_software.cpp
@@ -2128,8 +2128,8 @@ if(MAICORD_LINUX)
         INCLUDES src
         TIMEOUT 20 ENVIRONMENT MAICORD_VAAPI=off TEST maicord_video_dmabuf)
     set_tests_properties(maicord_video_dmabuf PROPERTIES SKIP_RETURN_CODE 77)
-    # The movie decoder of attachments (mp4_decoder.hpp) with the software tier forced: movies from
-    # tools/generate_mp4_fixtures.py against libavformat's and libavcodec's pictures and PCM. The AAC decoder is the
+    # The movie decoder of attachments (mp4_decoder.hpp) with the software tier forced: movies in tests/fixtures/mp4
+    # against libavformat's and libavcodec's pictures and PCM. The AAC decoder is the
     # Linux one (maicord_aac_decoder).
     maicord_test(MaiCordMp4DecoderLinuxTests ENTRY maicord_mp4_decoder_linux_entry
         SOURCES tests/platform/decode/mp4_decoder_linux.cpp

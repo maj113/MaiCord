@@ -1,4 +1,4 @@
-# Temporary deterministic tests of both systems, registered in cmake/test_registry.cmake. tools/build.ps1 -Test
+# The deterministic tests of both systems, registered in cmake/test_registry.cmake. tools/build.ps1 -Test
 # (Windows) and tools/build_linux.sh --test (Linux) configure them, build and run the suite and remove every test output.
 set(MAICORD_TEST_TIMEOUT_SCALE 1 CACHE STRING "Multiplier applied to every per-test timeout (hosted CI runners)")
 option(MAICORD_TEST_AUDIO_PLAYBACK "Include the native WASAPI Opus playback contract" OFF)
@@ -114,7 +114,7 @@ set_property(TARGET ${maicord_test_targets} PROPERTY EXCLUDE_FROM_ALL TRUE)
 # profile directories. Windows: for the selected tests (all by default), the
 # TEMP, TMP and LOCALAPPDATA of a profile tools/build.ps1 owns. Linux: the data,
 # state and cache directories (XDG_DATA_HOME, XDG_STATE_HOME, XDG_CACHE_HOME;
-# the log lives under the state directory, D19), and no Secret Service, so that
+# the log lives under the state directory), and no Secret Service, so that
 # nothing a test writes reaches the user's own files or keyring (a test that asks
 # for the Secret Service, MAICORD_SECRET_SERVICE=auto, talks to the mock service
 # of tools/test_dbus.sh).

@@ -3,7 +3,7 @@
 # starts the cases that need a Mesa EGL and GLES (llvmpipe) in the container, and "[wayland]" the ones that load the
 # Wayland client libraries. A case that exits 77 is a skip.
 #
-# What they prove together is the one-binary claim (D1): the same executables run on every distribution, finding their
+# What they prove together is the one-binary claim: the same executables run on every distribution, finding their
 # dlopen()ed libraries by soname (and fixing nothing for the ones that are missing).
 #
 # core and the operating system layer

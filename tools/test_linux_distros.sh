@@ -2,7 +2,7 @@
 # Runs the portable subset of the Linux tests (tools/linux_portable_tests.txt) inside distribution containers: the same
 # executables, built once on Ubuntu, on Ubuntu 22.04, Debian 12, AlmaLinux 9 (Red Hat 9's glibc 2.34, the oldest the
 # image admits), Fedora, Arch Linux and NixOS (glibc) and on Alpine, Void and Chimera (musl). That is the proof of the
-# one binary claim (D1): a freestanding image that needs only libc.so.6 and opens everything else by soname finds its
+# one binary claim: a freestanding image that needs only libc.so.6 and opens everything else by soname finds its
 # libraries wherever the distribution keeps them, and copes where one is missing. The musl containers run the same
 # bytes but for the program interpreter (the bundle's copy is retargeted with tools/retarget_libc.py: musl's loader
 # answers the needed libc.so.6 by itself), and Alpine also compiles tools/check_libc_abi.py against musl's headers.
