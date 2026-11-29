@@ -98,7 +98,7 @@ if(MAICORD_CLIENT_TEST_HOOKS)
 endif()
 
 maicord_library(maicord_platform
-    src/platform/desktop/staged_file.cpp src/platform/desktop/browser_sign_in_launcher.cpp src/platform/decode/aac_decoder.cpp
+    src/platform/desktop/staged_file.cpp src/platform/desktop/browser_sign_in_launcher.cpp
     src/platform/audio/media_audio.cpp src/platform/audio/media_audio_ring.cpp
     src/platform/crypto/aes_gcm.cpp
     src/platform/crypto/hkdf_sha256.cpp src/platform/crypto/p256.cpp src/platform/crypto/xchacha20_poly1305.cpp
@@ -116,7 +116,8 @@ maicord_library(maicord_platform
     # library: one compile for every image.
     src/app/net/file_persistence.cpp
     ${maicord_test_hook_net_sources}
-    LIBS maicord_core maicord_media_codec maicord_window_win32 ${maicord_tls_libs} ole32 user32 gdi32 shell32 mfuuid ntdll
+    LIBS maicord_core maicord_media_codec maicord_aac_decoder maicord_window_win32 ${maicord_tls_libs} ole32 user32 gdi32 shell32
+        mfuuid ntdll
         maicord_combase maicord_kernelbase)
 
 maicord_library(maicord_notification_audio src/platform/audio/notification_audio.cpp

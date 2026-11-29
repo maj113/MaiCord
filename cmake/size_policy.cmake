@@ -299,7 +299,7 @@ if(MAICORD_LINUX)
             src/platform/crypto/openssl/hash_stream.cpp src/platform/crypto/openssl/p256.cpp
             src/platform/crypto/openssl/remote_auth_crypto.cpp
             src/platform/net/linux/tls_client.cpp
-            src/platform/decode/linux/aac_decoder.cpp
+            src/platform/decode/aac_decoder.cpp
             src/text/fonts/linux/handle_stat.cpp
             # The Windows build holds these in maicord_ui (and so compacts them); Linux's maicord_theme and
             # maicord_text_system hold them next to sources that stay -O2.

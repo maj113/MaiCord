@@ -192,7 +192,7 @@ endif()
 # The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, SBR, PS) against fixtures from libavcodec's and the FDK
 # encoders and libavcodec's decoder (tools/generate_aac_fixtures.py): AAC-LC within half a PCM16 step, HE-AAC v1 and v2
 # (explicit and implicit signalling) within a PSNR floor of 95 dB, pulse data against the standard's IMDCT, and corrupted
-# frames; on Linux also the decoder interface over it (the MP4 and ADTS paths and the lifecycle rules).
+# frames; and the decoder interface over it (the MP4 and ADTS paths and the lifecycle rules).
 maicord_test(MaiCordAacTests ENTRY maicord_aac_entry
     SOURCES tests/platform/decode/aac.cpp
     LIBS maicord_aac_decoder maicord_media_codec maicord_core kernel32
@@ -2130,7 +2130,7 @@ if(MAICORD_LINUX)
     set_tests_properties(maicord_video_dmabuf PROPERTIES SKIP_RETURN_CODE 77)
     # The movie decoder of attachments (mp4_decoder.hpp) with the software tier forced: movies in tests/fixtures/mp4
     # against libavformat's and libavcodec's pictures and PCM. The AAC decoder is the
-    # Linux one (maicord_aac_decoder).
+    # in-house one (maicord_aac_decoder).
     maicord_test(MaiCordMp4DecoderLinuxTests ENTRY maicord_mp4_decoder_linux_entry
         SOURCES tests/platform/decode/mp4_decoder_linux.cpp
         LIBS maicord_video_decode maicord_aac_decoder maicord_gpu_gles_video maicord_gpu_gles_shaders maicord_gpu_gles

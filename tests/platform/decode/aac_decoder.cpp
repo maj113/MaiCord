@@ -4,19 +4,6 @@
 
 namespace maicord {
 void test_aac_decoder(void (*check)(bool, const char*) noexcept) noexcept {
-    u32 capacity = 0;
-    check(aac_decoder_output_capacity(0, &capacity) && capacity == 16384 &&
-              aac_decoder_output_capacity(16384, &capacity) && capacity == 16384 &&
-              aac_decoder_output_capacity(49152, &capacity) && capacity == 49152 &&
-              aac_decoder_output_capacity(65536, &capacity) && capacity == 65536 &&
-              !aac_decoder_output_capacity(65537, &capacity) && !aac_decoder_output_capacity(~u32{0}, &capacity),
-          "AAC buffers: the native output capacity is at least 16 KiB and at most 64 KiB");
-    u32 mask = 0;
-    check(aac_decoder_alignment_mask(0, &mask) && mask == 0 && aac_decoder_alignment_mask(1, &mask) &&
-              mask == 0 && aac_decoder_alignment_mask(16, &mask) && mask == 15 &&
-              aac_decoder_alignment_mask(4096, &mask) && mask == 4095 && !aac_decoder_alignment_mask(3, &mask) &&
-              !aac_decoder_alignment_mask(4097, &mask) && !aac_decoder_alignment_mask(~u32{0}, &mask),
-          "AAC buffers: power-of-two alignments up to 4096 become MF masks; others are refused");
     const u8 stereo44[]{0x12, 0x10}, mono48[]{0x11, 0x88}, absent_sbr[]{0x12, 0x10, 0x56, 0xe5, 0};
     check(aac_decoder_configuration_valid({stereo44, 2}, 44100, 2) &&
               aac_decoder_configuration_valid({mono48, 2}, 48000, 1) &&

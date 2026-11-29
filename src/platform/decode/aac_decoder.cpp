@@ -1,160 +1,47 @@
+// The AAC decoder interface (include/maicord/platform/decode/aac_decoder.hpp) over the in-house decoder
+// (src/media/audio/aac.cpp: AAC-LC, SBR and PS), on both systems. One frame goes in per submit and its frames_per_packet
+// interleaved float samples come out of the next read, stamped with the packet's timestamp; the decoder has no delay of
+// its own beyond its filter banks', which the container's edit list accounts for.
 #include "maicord/platform/decode/aac_decoder.hpp"
-#include "../media_foundation.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/intrinsics.hpp"
-#include "maicord/core/scratch_pages.hpp"
-#include "maicord/media/audio/aac_configuration.hpp"
-// Media Foundation transform plumbing, once per audio packet: compiled for size.
-#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
+#include "maicord/core/virtual_memory.hpp"
+#include "maicord/media/audio/aac.hpp"
 
 namespace maicord {
 namespace {
 using Error = AacDecodeError;
-// On committed (zero) pages.
+
 struct State {
-    const MediaFoundation* mf; // started
-    IMFTransform* transform;
-    IMFSample* output;
-    IMFMediaBuffer* output_buffer;
-    DWORD input_id, output_id;
-    u32 input_bytes, input_alignment;
-    bool ready, need_output, discontinuity;
+    usize bytes;
+    i64 pending_time;
+    u16 frames;
+    bool pending;
 };
-static_assert(sizeof(State) <= 256);
-constexpr GUID kAacDecoder{0x32d186a7, 0x218f, 0x4c75, {0x88, 0x76, 0xdd, 0x77, 0x27, 0x3a, 0x89, 0x99}};
-AacDecodeResult fail(AacDecoder& owner, Error error, HRESULT native = S_OK) noexcept {
-    owner.native_status = native;
-    return {error, native};
-}
-HRESULT output_type(AacDecoder& owner, State& s) noexcept {
-    // Use the advertised complete native type (including channel assignment
-    // and implementation-specific attributes), not a synthesized approximation.
-    // Enumeration stays bounded and never substitutes another sample format,
-    // rate or channel count for the caller's validated PCM configuration.
-    HRESULT h = MF_E_INVALIDMEDIATYPE;
-    for (u32 index = 0; index < 32; ++index) {
-        IMFMediaType* type = nullptr;
-        const HRESULT found = s.transform->GetOutputAvailableType(s.output_id, index, &type);
-        if (FAILED(found)) {
-            com_release(type);
-            if (found != MF_E_NO_MORE_TYPES)
-                return found;
-            break;
-        }
-        GUID major{}, subtype{};
-        UINT32 rate{}, channels{}, bits{};
-        const bool audio = SUCCEEDED(type->GetGUID(MF_MT_MAJOR_TYPE, &major)) && major == MFMediaType_Audio;
-        const bool typed = audio && SUCCEEDED(type->GetGUID(MF_MT_SUBTYPE, &subtype)) &&
-                           SUCCEEDED(type->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &bits)) &&
-                           subtype == MFAudioFormat_Float && bits == 32;
-        const bool exact = typed && SUCCEEDED(type->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate)) &&
-                           rate == owner.sample_rate &&
-                           SUCCEEDED(type->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels)) &&
-                           channels == owner.channels;
-        if (exact) {
-            h = s.transform->SetOutputType(s.output_id, type, 0);
-            com_release(type);
-            break;
-        }
-        com_release(type);
-    }
-    MFT_OUTPUT_STREAM_INFO info{};
-    if (SUCCEEDED(h))
-        h = s.transform->GetOutputStreamInfo(s.output_id, &info);
-    u32 alignment_mask{}, capacity{};
-    if (SUCCEEDED(h) && (!aac_decoder_output_capacity(info.cbSize, &capacity) ||
-                         !aac_decoder_alignment_mask(info.cbAlignment, &alignment_mask)))
-        h = MF_E_BUFFERTOOSMALL;
-    // The system AAC MFT's caller-supplied mode avoids native output lifetime
-    // ambiguity. Unsupported provided-only allocation mode fails.
-    if (SUCCEEDED(h) && (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES))
-        h = MF_E_INVALIDMEDIATYPE;
-    if (SUCCEEDED(h)) {
-        com_release(s.output);
-        com_release(s.output_buffer);
-        h = s.mf->sample(&s.output);
-        if (SUCCEEDED(h))
-            h = s.mf->memory_buffer(capacity, alignment_mask, &s.output_buffer);
-        if (SUCCEEDED(h))
-            h = s.output->AddBuffer(s.output_buffer);
-    }
-    return h;
-}
-HRESULT open(AacDecoder& owner) noexcept {
-    AacConfiguration configuration{}; // aac_decoder_initialize accepted the ASC
+
+// The State block and the decoder in one allocation: the block in the first 64 bytes (the decoder's alignment, which a
+// page gives), then the decoder.
+constexpr usize kDecoderOffset = kAacStateAlignment;
+static_assert(sizeof(State) <= kDecoderOffset);
+
+State* open(AacDecoder& owner) noexcept {
+    AacConfiguration configuration{};
     aac_configuration_decode({owner.asc, owner.asc_bytes}, &configuration);
-    APTTYPE apartment{};
-    APTTYPEQUALIFIER qualifier{};
-    HRESULT h = CoGetApartmentType(&apartment, &qualifier);
-    if (FAILED(h))
-        return h;
-    if (apartment != APTTYPE_MTA)
-        return RPC_E_CHANGED_MODE;
-    auto* s =
-        static_cast<State*>(commit_pages(sizeof(State)));
-    if (!s)
-        return E_OUTOFMEMORY;
-    owner.runtime = s;
-    s->discontinuity = true;
-    h = media_foundation_start(&s->mf);
-    if (FAILED(h))
-        return h;
-    h = CoCreateInstance(kAacDecoder, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IMFTransform),
-                         reinterpret_cast<void**>(&s->transform));
-    DWORD inputs{}, outputs{};
-    if (SUCCEEDED(h))
-        h = s->transform->GetStreamCount(&inputs, &outputs);
-    if (SUCCEEDED(h) && (inputs != 1 || outputs != 1))
-        h = MF_E_INVALIDSTREAMNUMBER;
-    if (SUCCEEDED(h)) {
-        h = s->transform->GetStreamIDs(1, &s->input_id, 1, &s->output_id);
-        if (h == E_NOTIMPL) {
-            s->input_id = s->output_id = 0;
-            h = S_OK;
-        }
-    }
-    IMFMediaType* input = nullptr;
-    if (SUCCEEDED(h))
-        h = s->mf->media_type(&input);
-    if (SUCCEEDED(h))
-        h = input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
-    if (SUCCEEDED(h))
-        h = input->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
-    // MFAudioFormat_AAC attributes describe the core, before SBR/PS. Exact
-    // output enumeration above still requires the declared final PCM domain.
-    // https://learn.microsoft.com/en-us/windows/win32/medfound/aac-decoder
-    if (SUCCEEDED(h))
-        h = input->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, configuration.core_sample_rate);
-    if (SUCCEEDED(h))
-        h = input->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, configuration.core_channels);
-    if (SUCCEEDED(h))
-        h = input->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE, 0);
-    u8 userdata[28]{};
-    for (u32 i = 0; i < owner.asc_bytes; ++i)
-        userdata[12 + i] = owner.asc[i];
-    if (SUCCEEDED(h))
-        h = input->SetBlob(MF_MT_USER_DATA, userdata, 12 + owner.asc_bytes);
-    if (SUCCEEDED(h))
-        h = s->transform->SetInputType(s->input_id, input, 0);
-    com_release(input);
-    if (SUCCEEDED(h))
-        h = output_type(owner, *s);
-    MFT_INPUT_STREAM_INFO input_info{};
-    if (SUCCEEDED(h))
-        h = s->transform->GetInputStreamInfo(s->input_id, &input_info);
-    if (SUCCEEDED(h) && (input_info.cbSize > kAacDecoderMaximumPacketBytes ||
-                         !aac_decoder_alignment_mask(input_info.cbAlignment, &s->input_alignment)))
-        h = MF_E_BUFFERTOOSMALL;
-    if (SUCCEEDED(h))
-        s->input_bytes = input_info.cbSize;
-    if (SUCCEEDED(h))
-        h = s->transform->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
-    if (SUCCEEDED(h))
-        h = s->transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
-    s->ready = SUCCEEDED(h);
-    return h;
+    const usize total = kDecoderOffset + aac_state_bytes(configuration);
+    auto* state = static_cast<State*>(pages_allocate(total));
+    if (!state)
+        return nullptr;
+    aac_initialize(reinterpret_cast<u8*>(state) + kDecoderOffset, configuration);
+    state->bytes = total;
+    state->frames = configuration.frames_per_packet;
+    owner.runtime = state;
+    return state;
+}
+
+Aac* decoder_of(State* state) noexcept {
+    return reinterpret_cast<Aac*>(reinterpret_cast<u8*>(state) + kDecoderOffset);
 }
 } // namespace
+
 AacDecodeResult aac_decoder_initialize(AacDecoder* owner, ConstSlice<u8> asc, u32 rate, u32 channels) noexcept {
     if (!aac_decoder_configuration_valid(asc, rate, channels))
         return {Error::invalid_input};
@@ -166,194 +53,82 @@ AacDecodeResult aac_decoder_initialize(AacDecoder* owner, ConstSlice<u8> asc, u3
     owner->initialized = true;
     return {};
 }
-AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 pts,
-                                   u64 duration) noexcept {
+
+AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 pts, u64 duration) noexcept {
     if (!owner->initialized || !frame.count || frame.count > kAacDecoderMaximumPacketBytes ||
         pts == (-0x7fffffffffffffffll - 1) || !duration || duration > static_cast<u64>(0x7fffffffffffffffll))
         return {Error::invalid_input};
     if (owner->draining || owner->ended)
         return {Error::end_of_stream};
-    if (!owner->runtime) {
-        const HRESULT h = open(*owner);
-        if (FAILED(h))
-            return fail(*owner, Error::runtime, h);
+    auto* state = static_cast<State*>(owner->runtime);
+    if (!state) {
+        state = open(*owner);
+        if (!state) {
+            owner->native_status = -1;
+            return {Error::runtime, owner->native_status};
+        }
     }
-    auto& s = *static_cast<State*>(owner->runtime);
-    if (!s.ready)
-        return fail(*owner, Error::runtime, E_UNEXPECTED);
-    if (s.need_output)
+    if (state->pending)
         return {Error::need_output};
-    IMFSample* sample = nullptr;
-    IMFMediaBuffer* buffer = nullptr;
-    HRESULT h = s.mf->sample(&sample);
-    // Each fresh input sample can be retained by ProcessInput. Honor its
-    // advertised byte alignment/minimum capacity without reusing a sample;
-    // current length stays the compressed packet size, never padded AAC data.
-    if (SUCCEEDED(h))
-        h = s.mf->memory_buffer(maximum(frame.count, s.input_bytes), s.input_alignment, &buffer);
-    BYTE* address = nullptr;
-    bool locked = false;
-    if (SUCCEEDED(h)) {
-        h = buffer->Lock(&address, nullptr, nullptr);
-        locked = SUCCEEDED(h);
+    const AacError error = aac_decode(decoder_of(state), frame);
+    if (error != AacError::none) {
+        // The decoder left its state as it was: the next packet decodes as if this one were missing.
+        owner->native_status = static_cast<i32>(error);
+        return {Error::input, owner->native_status};
     }
-    if (SUCCEEDED(h) && !address)
-        h = E_UNEXPECTED;
-    if (SUCCEEDED(h))
-        copy_bytes(address, frame.data, frame.count);
-    if (locked) {
-        const HRESULT unlocked = buffer->Unlock();
-        if (SUCCEEDED(h))
-            h = unlocked;
-    }
-    if (SUCCEEDED(h))
-        h = buffer->SetCurrentLength(frame.count);
-    if (SUCCEEDED(h))
-        h = sample->AddBuffer(buffer);
-    com_release(buffer);
-    if (SUCCEEDED(h))
-        h = sample->SetSampleTime(pts);
-    if (SUCCEEDED(h))
-        h = sample->SetSampleDuration(static_cast<LONGLONG>(duration));
-    if (SUCCEEDED(h) && s.discontinuity)
-        h = sample->SetUINT32(MFSampleExtension_Discontinuity, TRUE);
-    if (SUCCEEDED(h))
-        h = s.transform->ProcessInput(s.input_id, sample, 0);
-    com_release(sample);
-    if (h == MF_E_NOTACCEPTING) {
-        s.need_output = true;
-        return {Error::need_output, h};
-    }
-    if (FAILED(h))
-        return fail(*owner, Error::input, h);
-    s.need_output = true;
-    s.discontinuity = false;
+    state->pending = true;
+    state->pending_time = pts;
     return {};
 }
+
 AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
     if (!owner->initialized)
         return {Error::invalid_input};
     if (owner->ended)
         return {Error::end_of_stream};
-    if (!owner->runtime)
+    auto* state = static_cast<State*>(owner->runtime);
+    if (!state || !state->pending) {
+        if (owner->draining) {
+            owner->ended = true;
+            return {Error::end_of_stream};
+        }
         return {Error::need_input};
-    auto& s = *static_cast<State*>(owner->runtime);
-    if (!s.ready)
-        return {Error::runtime, owner->native_status};
-    for (u32 attempt = 0; attempt < 2; ++attempt) {
-        HRESULT h = s.output_buffer->SetCurrentLength(0);
-        if (FAILED(h))
-            return {Error::output, h};
-        constexpr LONGLONG unstamped = -0x7fffffffffffffffll - 1;
-        h = s.output->SetSampleTime(unstamped);
-        if (FAILED(h))
-            return {Error::output, h};
-        MFT_OUTPUT_DATA_BUFFER output{s.output_id, s.output, 0, nullptr};
-        DWORD status{};
-        h = s.transform->ProcessOutput(0, 1, &output, &status);
-        com_release(output.pEvents);
-        if (output.pSample && output.pSample != s.output) {
-            com_release(output.pSample);
-            return {Error::unsupported, E_UNEXPECTED};
-        }
-        if (h == MF_E_TRANSFORM_STREAM_CHANGE) {
-            h = output_type(*owner, s);
-            if (FAILED(h)) {
-                s.ready = false;
-                owner->native_status = h;
-                return {Error::media_type, h};
-            }
-            continue;
-        }
-        if (h == MF_E_TRANSFORM_NEED_MORE_INPUT) {
-            s.need_output = false;
-            if (owner->draining) {
-                owner->ended = true;
-                return {Error::end_of_stream};
-            }
-            return {Error::need_input};
-        }
-        if (FAILED(h))
-            return {Error::output, h};
-        if (!output.pSample || (output.dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE)) {
-            s.need_output = false;
-            return {Error::need_input};
-        }
-        BYTE* data = nullptr;
-        DWORD bytes{};
-        h = s.output_buffer->Lock(&data, nullptr, &bytes);
-        if (FAILED(h))
-            return {Error::output, h};
-        const u32 stride = owner->channels * sizeof(float);
-        const bool valid = data && bytes && bytes <= kAacDecoderMaximumOutputBytes && !(bytes % stride);
-        if (valid)
-            copy_bytes(pcm.data, data, bytes);
-        const HRESULT unlocked = s.output_buffer->Unlock();
-        if (!valid)
-            return {Error::output, E_UNEXPECTED};
-        if (FAILED(unlocked))
-            return {Error::output, unlocked};
-        LONGLONG timestamp{};
-        const bool stamped = SUCCEEDED(s.output->GetSampleTime(&timestamp)) && timestamp != unstamped;
-        return {Error::none, 0, bytes, bytes / stride, stamped ? timestamp : 0, stamped};
     }
-    return {Error::media_type, MF_E_TRANSFORM_STREAM_CHANGE};
+    aac_output(decoder_of(state), reinterpret_cast<float*>(pcm.data));
+    state->pending = false;
+    return {Error::none, 0, state->frames * owner->channels * static_cast<u32>(sizeof(float)), state->frames,
+            state->pending_time, true};
 }
+
 AacDecodeResult aac_decoder_drain(AacDecoder* owner) noexcept {
     if (!owner->initialized)
         return {Error::invalid_input};
     if (owner->draining)
         return {};
-    if (!owner->runtime) {
-        owner->draining = owner->ended = true;
-        return {};
-    }
-    auto& s = *static_cast<State*>(owner->runtime);
-    if (!s.ready)
-        return {Error::runtime};
-    HRESULT h = s.transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, s.input_id);
-    if (SUCCEEDED(h))
-        h = s.transform->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
-    if (FAILED(h))
-        return fail(*owner, Error::output, h);
     owner->draining = true;
+    if (!owner->runtime)
+        owner->ended = true;
     return {};
 }
+
 AacDecodeResult aac_decoder_flush(AacDecoder* owner) noexcept {
     if (!owner->initialized)
         return {Error::invalid_input};
-    if (owner->runtime) {
-        auto& s = *static_cast<State*>(owner->runtime);
-        if (!s.ready)
-            return {Error::runtime};
-        HRESULT h = s.transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
-        if (SUCCEEDED(h))
-            h = s.transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
-        if (FAILED(h))
-            return fail(*owner, Error::input, h);
-        s.need_output = false;
-        s.discontinuity = true;
+    if (auto* state = static_cast<State*>(owner->runtime)) {
+        aac_reset(decoder_of(state));
+        state->pending = false;
     }
     owner->draining = owner->ended = false;
     owner->native_status = 0;
     return {};
 }
+
 AacDecodeResult aac_decoder_release(AacDecoder* owner) noexcept {
-    if (auto* s = static_cast<State*>(owner->runtime)) {
-        com_release(s->output);
-        com_release(s->output_buffer);
-        com_release(s->transform);
-        if (s->mf) {
-            const HRESULT h = s->mf->shutdown();
-            if (FAILED(h))
-                return fail(*owner, Error::release, h);
-            s->mf = nullptr;
-        }
-        if (!pages_release(s))
-            return fail(*owner, Error::release, HRESULT_FROM_WIN32(thread_last_error()));
-    }
+    if (auto* state = static_cast<State*>(owner->runtime))
+        if (!pages_release(state, state->bytes))
+            return {Error::release, -1};
     reset_value(owner);
     return {};
 }
+
 } // namespace maicord
-#pragma clang attribute pop

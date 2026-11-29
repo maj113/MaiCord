@@ -1,5 +1,5 @@
-// The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, SBR, PS) and, on Linux, the decoder interface over it
-// (src/platform/decode/linux/aac_decoder.cpp).
+// The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, SBR, PS) and the decoder interface over it
+// (src/platform/decode/aac_decoder.cpp).
 //
 //   conformance   each fixture of tools/generate_aac_fixtures.py compared with libavcodec's decoder, rounded to 16 bits
 //                 (rounding alone gives a mean square error of 1/12 step squared). AAC-LC (libavcodec's `aac`
@@ -9,7 +9,7 @@
 //                 with a plain configuration is implicit HE-AAC: its core upsampled through the QMF banks, held to the
 //                 same bound. HE-AAC v1 and v2 (the FDK encoder, explicit and implicit signalling): largest error at
 //                 most 4 steps and mean square error at most 0.3 steps squared, a PSNR floor of 95 dB
-//   interface     on Linux, the fixtures through the decoder interface with their timestamps, through the MP4 demuxer
+//   interface     the fixtures through the decoder interface with their timestamps, through the MP4 demuxer
 //                 and through ADTS framing, and the interface's metadata, drain, flush and error rules
 //   pulse data    a frame built here, with a pulse, against the IMDCT written out as the standard's formula
 //   robustness    corrupted and truncated frames: no crash, an error value or finite output, and a decoder that
@@ -19,11 +19,9 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/media/audio/aac.hpp"
-#if !defined(_WIN32)
 #include "maicord/media/containers/mp4_audio_demux.hpp"
 #include "maicord/media/containers/mpeg_ts_codec.hpp"
 #include "maicord/platform/decode/aac_decoder.hpp"
-#endif
 
 namespace maicord {
 
@@ -187,9 +185,8 @@ void conformance() noexcept {
     }
 }
 
-// ---- The decoder interface (Linux) -------------------------------------------------------------------------------
+// ---- The decoder interface ---------------------------------------------------------------------------------------
 
-#if !defined(_WIN32)
 // A fixture decoded through the decoder interface, with its timestamps.
 bool decode_through_interface(const Fixture& f, Difference* diff) noexcept {
     AacDecoder decoder{};
@@ -324,7 +321,6 @@ void lifecycle() noexcept {
               aac_decoder_submit(&decoder, {f.frame[0], f.size[0]}, 0, 1000).ok() && aac_decoder_release(&decoder).ok(),
           "AAC lifecycle: a packet the decoder rejects is an input error and the next packet still decodes");
 }
-#endif
 
 // ---- Pulse data against the IMDCT of the standard ------------------------------------------------------------------
 
@@ -556,10 +552,8 @@ void robustness() noexcept {
 MAICORD_TEST_ENTRY(maicord_aac_entry) {
     maicord::load_fixtures();
     maicord::conformance();
-#if !defined(_WIN32)
     maicord::interface_paths();
     maicord::lifecycle();
-#endif
     maicord::pulse_data();
     maicord::robustness();
     maicord::test_exit(maicord::g_failures, "maicord_aac");

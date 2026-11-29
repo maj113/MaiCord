@@ -210,8 +210,8 @@ with the area's design and test notes.
 | Client shaders | | HLSL, `src/render/shaders` | GLSL ES 3.10 twins packed with Python, [`src/render/shaders/gles`](src/render/shaders/gles/README.md); only plugin effects use DXC and SPIRV-Cross |
 | Renderer, effects, Lottie geometry | [`src/render`](src/render/README.md), shared | | |
 | Text input | `ui/text/secure_text_store.hpp` | TSF | text-input-v3, `src/ui/text/linux` |
-| Audio, speech | `platform/audio` | WASAPI, SAPI | [`src/platform/audio`](src/platform/audio/README.md): `pulse`, `speechd`, in-house AAC |
-| Video decode | `platform/decode/gpu_stream_decoder.hpp` | DXVA, Media Foundation | [`src/platform/decode`](src/platform/decode/README.md): `vaapi`, `software`, `linux` |
+| Audio, speech | `platform/audio` | WASAPI, SAPI; in-house AAC | [`src/platform/audio`](src/platform/audio/README.md): `pulse`, `speechd`; in-house AAC |
+| Video decode | `platform/decode/gpu_stream_decoder.hpp` | DXVA | [`src/platform/decode`](src/platform/decode/README.md): `vaapi`, `software`, `linux` |
 | Go Live encode | `platform/encode/gpu_stream_encoder.hpp` | Media Foundation hardware transforms | VA-API, [`src/platform/encode`](src/platform/encode/README.md) |
 | Go Live capture | `platform/capture/screen_capture.hpp`, `platform/audio/stream_audio.hpp` | Windows.Graphics.Capture, DXGI Desktop Duplication, WASAPI process loopback | ScreenCast portal and PipeWire, [`src/platform/capture`](src/platform/capture/README.md) |
 | Crypto, TLS | `platform/crypto`, `platform/net` | CNG, SChannel; AES-GCM and ChaCha20-Poly1305 in-house | system OpenSSL 3 or 4, `src/platform/crypto/openssl`; AES-GCM in-house |

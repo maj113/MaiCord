@@ -5,7 +5,7 @@
 #include "maicord/core/win32_process.hpp"
 #include "maicord/sys/media_foundation.hpp"
 
-// mfplat.dll for the AAC decoder (decode/aac_decoder.cpp) and the Go Live encoder (encode/gpu_stream_encoder.cpp):
+// mfplat.dll for the Go Live encoder (encode/gpu_stream_encoder.cpp):
 // the client never imports Media Foundation. The first start loads it and fills the table, and the process keeps
 // both: Windows keeps mfplat.dll loaded after its first MFStartup, so a FreeLibrary would not unload it.
 
