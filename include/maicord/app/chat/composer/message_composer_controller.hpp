@@ -110,9 +110,8 @@ struct MessageComposerRequest {
 };
 
 struct MessageComposerSubmit {
-    // prepare_submit initializes scalar fields on every outcome; attachment
-    // elements are initialized only below attachment_count. Views borrow the
-    // request bank until its next queue/discard/completion mutation.
+    // Set by a successful prepare_submit; attachment elements below attachment_count. Views borrow the request bank
+    // until its next queue/discard/completion mutation.
     Utf8View content;
     u64 nonce;
     u64 channel_id;
@@ -187,22 +186,23 @@ MessageComposerControllerResult message_composer_controller_select_channel(
 MessageComposerControllerResult message_composer_controller_set_reply(
     MessageComposerController* controller, u64 reply_message_id,
     bool mention_reply_author = true) noexcept;
-bool message_composer_controller_reply_snapshot(
-    const MessageComposerController& controller, MessageComposerReplySnapshot* snapshot) noexcept;
+// Zero without an active channel.
+MessageComposerReplySnapshot message_composer_controller_reply_snapshot(
+    const MessageComposerController& controller) noexcept;
 // Call with server-confirmed deletion; cache absence is insufficient.
 MessageComposerControllerResult message_composer_controller_clear_reply(
     MessageComposerController* controller, u64 channel_id,
     u64 reply_message_id) noexcept;
+// reply: the target captured by message_composer_controller_reply_snapshot (null: no reply). It must still be the
+// active draft's choice, and a send of the active draft without one requires a draft without a reply.
 MessageComposerControllerResult message_composer_controller_queue_send(
     MessageComposerController* controller, bool channel_allows_send,
     u64 author_id, u64 now_unix_ms, u64 now_monotonic_ms,
-    u64 reply_message_id = 0,
+    const MessageComposerReplySnapshot* reply = nullptr,
     const ConstSlice<UploadedAttachment>& attachments = {},
     const ConstSlice<u64>& attachment_sizes = {},
     MessageComposer* source = nullptr, const ConstSlice<u64>& sticker_ids = {},
-    bool mention_reply_author = true,
-    const MessageComposerReplySnapshot* reply_snapshot = nullptr, bool suppress_embeds = false,
-    bool tts = false) noexcept;
+    bool suppress_embeds = false, bool tts = false) noexcept;
 // A complete message from outside the composer (plugin actions). The reply
 // target is explicit and independent of the active draft, which is left
 // untouched; silent sends SUPPRESS_NOTIFICATIONS. The caller checked that the

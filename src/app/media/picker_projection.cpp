@@ -1062,9 +1062,8 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
     const auto queued = message_composer_controller_queue_send(
         &g_app.account_ui->message_composer_controller, g_app.message_composer_scene.channel_allows_send,
         g_app.account_ui->chat_state.self_user_id, clock_unix_milliseconds(),
-        clock_monotonic_milliseconds(), reply.message_id, {}, {}, &temporary,
-        p.kind == UiMediaPickerKind::sticker ? ConstSlice<u64>{&sticker, 1} : ConstSlice<u64>{},
-        reply.mention_reply_author, &reply);
+        clock_monotonic_milliseconds(), &reply, {}, {}, &temporary,
+        p.kind == UiMediaPickerKind::sticker ? ConstSlice<u64>{&sticker, 1} : ConstSlice<u64>{});
     message_composer_release(&temporary);
     if (!queued.ok()) {
         p.status = utf8_literal("Couldn't send. Try again.");

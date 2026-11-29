@@ -13,10 +13,8 @@ namespace maicord::app_detail {
 bool application_reply_draft_activate(MessageComposerControl control) noexcept;
 
 inline MessageComposerReplySnapshot application_reply_draft() noexcept {
-    MessageComposerReplySnapshot reply{};
-    if (g_app.account_ui)
-        message_composer_controller_reply_snapshot(g_app.account_ui->message_composer_controller, &reply);
-    return reply;
+    return g_app.account_ui ? message_composer_controller_reply_snapshot(g_app.account_ui->message_composer_controller)
+                            : MessageComposerReplySnapshot{};
 }
 
 inline bool application_reply_draft_set(u64 message_id, bool mention_author = true) noexcept {

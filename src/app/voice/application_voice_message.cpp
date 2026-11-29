@@ -158,8 +158,7 @@ bool queue_send() noexcept {
         return false;
     const auto queued = message_composer_controller_queue_send(
         &ui.message_composer_controller, g_app.message_composer_scene.channel_allows_send, ui.chat_state.self_user_id,
-        clock_unix_milliseconds(), clock_monotonic_milliseconds(), reply.message_id, {&reference, 1}, {&size, 1},
-        nullptr, {}, reply.mention_reply_author, &reply);
+        clock_unix_milliseconds(), clock_monotonic_milliseconds(), &reply, {&reference, 1}, {&size, 1});
     if (!queued.ok()) {
         log_u64(LogLevel::error, "voice_message", "queue_error", static_cast<u64>(queued.error));
         return false;

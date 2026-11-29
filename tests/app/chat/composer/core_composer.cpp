@@ -764,7 +764,7 @@ void test_message_composer_controller() noexcept {
     message_composer_insert_utf8(&composer,utf8_literal("Keep my DM draft"));
     message_composer_controller_commit_draft(&controller);
     message_composer_insert_utf8(&profile_composer,utf8_literal("test test test"));
-    const auto profile_send = message_composer_controller_queue_send(&controller,true,11,1'725'012'300'000ull,40000,0,{}, {},&profile_composer);
+    const auto profile_send = message_composer_controller_queue_send(&controller,true,11,1'725'012'300'000ull,40000,nullptr,{}, {},&profile_composer);
     expect(profile_send.ok() && !profile_composer.bytes && drafts.count == 1 &&
         utf8_equal(message_composer_text(composer),utf8_literal("Keep my DM draft")),
         "profile_send_uses_shared_outbox_without_overwriting_dm_draft");

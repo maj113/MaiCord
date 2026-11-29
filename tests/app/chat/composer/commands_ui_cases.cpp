@@ -385,7 +385,7 @@ void composer_slowmode_cases() noexcept {
             "slowmode a discarded upload retires the send cooldown only; thread creation keeps its own");
 
         auto& controller = ui.message_composer_controller;
-        const auto queued = message_composer_controller_queue_send(&controller, true, self_id, 1000, 100, 0);
+        const auto queued = message_composer_controller_queue_send(&controller, true, self_id, 1000, 100);
         check(queued.ok() && message_composer_controller_mark_submitted(&controller, queued.nonce).ok(),
             "slowmode authoritative retry fixture queues and submits a real request");
         RestClientResponse response{};

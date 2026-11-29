@@ -39,8 +39,9 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
     const u64 file_size = 9876543210ull;
     check(message_composer_controller_set_reply(&controller, 77).ok(),
         "attachment-only reply starts from the actual per-channel draft owner");
-    const auto first = message_composer_controller_queue_send(&controller, true, 11, 1725012296789ull, 100, 77, {&attachment, 1}, {&file_size, 1});
-    const auto second = message_composer_controller_queue_send(&controller, true, 11, 1725012296790ull, 101, 0, {&attachment, 1});
+    const auto reply = message_composer_controller_reply_snapshot(controller);
+    const auto first = message_composer_controller_queue_send(&controller, true, 11, 1725012296789ull, 100, &reply, {&attachment, 1}, {&file_size, 1});
+    const auto second = message_composer_controller_queue_send(&controller, true, 11, 1725012296790ull, 101, nullptr, {&attachment, 1});
     check(first.ok() && second.ok() && first.nonce != second.nonce && controller.request_text_used == 2 * bytes + 8 && !composer.bytes,
         "multiple attachment-only requests have distinct nonces and owned storage");
     filename[0] = 'x'; uploaded[0] = 'y'; description[0] = 'z';
@@ -95,11 +96,11 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         submit.attachments[0].filename.data[0] == 'a' && submit.attachments[0].uploaded_filename.data[0] == 'b' &&
         submit.attachments[0].description.data[0] == 'c' && submit.attachments[0].spoiler,
         "queued attachment metadata survives caller mutation and retains reply ownership");
-    const auto alias = message_composer_controller_queue_send(&controller, true, 11, 1725012296791ull, 103, 0,
+    const auto alias = message_composer_controller_queue_send(&controller, true, 11, 1725012296791ull, 103, nullptr,
         {submit.attachments, submit.attachment_count});
     check(alias.error == MessageComposerControllerError::invalid_input && controller.request_count == 2,
         "request bank aliases are rejected before compaction invalidates views");
-    const auto full = message_composer_controller_queue_send(&controller, true, 11, 1725012296791ull, 103, 0, {&attachment, 1});
+    const auto full = message_composer_controller_queue_send(&controller, true, 11, 1725012296791ull, 103, nullptr, {&attachment, 1});
     check(full.error == MessageComposerControllerError::text_capacity && controller.request_count == 2,
         "attachment bank exhaustion cannot create an unowned local send");
     check(message_composer_controller_mark_submitted(&controller, first.nonce).ok() &&
@@ -118,7 +119,7 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
     check(
         message_composer_controller_discard_failed(&controller, first.nonce).ok() && controller.request_text_wasted == bytes + 8,
         "discard releases text and attachment bytes together");
-    const auto third = message_composer_controller_queue_send(&controller, true, 11, 1725012296792ull, 105, 0, {&attachment, 1});
+    const auto third = message_composer_controller_queue_send(&controller, true, 11, 1725012296792ull, 105, nullptr, {&attachment, 1});
     check(third.ok() && controller.compactions == 1 && controller.request_text_used == 2 * bytes &&
         !controller.request_text_wasted && message_composer_controller_prepare_submit(&controller, 106, &submit).ok() &&
         submit.nonce == second.nonce && submit.attachment_count == 1 && submit.attachments[0].filename.data[0] == 'a',
@@ -171,11 +172,6 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
     bool erased = true;
     for (const auto byte : request_text) erased = erased && byte == 0;
     check(erased, "discard and compaction erase retained attachment strings");
-    submit.attachment_count = 10;
-    submit.nonce = 123;
-    check(message_composer_controller_prepare_submit(&controller, 540, &submit).error == MessageComposerControllerError::not_found &&
-        !submit.attachment_count && !submit.nonce && !submit.content.bytes && !submit.channel_id && !submit.reply_message_id,
-        "empty submit result clears ownership fields without exposing inactive attachment slots");
     u8 packed[128]{};
     const UploadedAttachment small{utf8_literal("a.txt"), utf8_literal("uploads/a"), {}, 0, false};
     const u32 small_bytes = message_attachment_storage_bytes({&small, 1});
@@ -225,7 +221,7 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         "history confirmation fixture resets bounded outbox");
     message_composer_reset(&composer, 8, false);
     const auto recovered = message_composer_controller_queue_send(&controller, true, 11,
-        1725012298000ull, 1000, 0, {&small, 1}, {&file_size, 1});
+        1725012298000ull, 1000, nullptr, {&small, 1}, {&file_size, 1});
     check(recovered.ok() && message_composer_controller_mark_submitted(&controller, recovered.nonce).ok() &&
         message_composer_controller_observe_http(&controller, 200, MessageSendHttpDisposition::success, 1010).ok(),
         "history recovery starts with HTTP success and a missed Gateway event");

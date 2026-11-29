@@ -522,7 +522,7 @@ bool builtin_commands_tick() noexcept {
     s.message.channel_id = channel;
     const auto queued = message_composer_controller_queue_send(
         &ui.message_composer_controller, true, ui.chat_state.self_user_id, clock_unix_milliseconds(),
-        clock_monotonic_milliseconds(), 0, {}, {}, &s.message);
+        clock_monotonic_milliseconds(), nullptr, {}, {}, &s.message);
     if (!queued.ok())
         log_u64(LogLevel::warning, "commands", "builtin_message_queue_error", static_cast<u64>(queued.error));
     clear_message();

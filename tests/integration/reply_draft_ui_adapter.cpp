@@ -321,7 +321,7 @@ bool reply_draft_ui_adapter_failed_menu(UiRect anchor, UiRect viewport) noexcept
         return false;
     auto& controller = adapter->ui->message_composer_controller;
     const auto queued = message_composer_controller_queue_send(&controller, true, kReplyDraftProbeSelf,
-        1'759'667'490'000ull, 1100, reply.message_id, {}, {}, &external, {}, reply.mention_reply_author, &reply);
+        1'759'667'490'000ull, 1100, &reply, {}, {}, &external);
     if (!queued.ok() || !message_composer_controller_submit_failed(&controller, queued.nonce, 1101).ok()) return false;
     const auto found = message_store_find(g_app.message_view.store, queued.nonce);
     const auto* record = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;

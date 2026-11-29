@@ -348,7 +348,8 @@ bool send_invite_link(u64 channel_id) noexcept {
     auto& ui = *g_app.account_ui;
     const auto queued = message_composer_controller_queue_send(&ui.message_composer_controller, true, self_id(),
                                                                clock_unix_milliseconds(),
-                                                               clock_monotonic_milliseconds(), 0, {}, {}, &composer);
+                                                               clock_monotonic_milliseconds(), nullptr, {}, {},
+                                                               &composer);
     pump_message_history();
     return queued.ok();
 }

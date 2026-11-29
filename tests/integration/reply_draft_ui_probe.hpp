@@ -130,7 +130,7 @@ inline bool reply_draft_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& me
                 log_write(LogLevel::error, "probe", "reply_draft_composer_height_did_not_converge"); return false;
             }
             model->focused = false;
-            message_composer_scene_set_caret_visible(composer, false);
+            composer->caret_visible = false;
             if (!message_scene_update(&native.scene, state->selected_channel_id == kReplyDraftProbeChannelA
                     ? ui_scene_content_rectangle(*shell, UiSemantic::message_view) : UiRect{}).ok() ||
                 !renderer_bind_message_scene(&renderer, &native.scene)) return false;
@@ -311,7 +311,7 @@ inline bool reply_draft_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& me
         !reply_draft_ui_adapter_reply().message_id && reply_draft_ui_adapter_begin_reply(kReplyDraftProbeOwnMessage) &&
         message_composer_insert_utf8(&external, utf8_literal("Independent producer caption")) == MessageComposerResult::changed &&
         !message_composer_controller_queue_send(controller, true, kReplyDraftProbeSelf, 1'759'667'480'000ull,
-            1000, stale_reply.message_id, {}, {}, &external, {}, stale_reply.mention_reply_author, &stale_reply).ok() &&
+            1000, &stale_reply, {}, {}, &external).ok() &&
         controller->request_count == requests && external.bytes != 0 &&
         reply_draft_ui_adapter_failed_menu({350, 120, 351, 121},
             {0, 0, renderer.width * 96.f / renderer.dpi, renderer.height * 96.f / renderer.dpi}) &&

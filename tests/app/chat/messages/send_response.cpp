@@ -125,7 +125,7 @@ void test_message_send_response(void (*check)(bool, const char*) noexcept) noexc
     check(reset(), "attachment-only response fixture resets");
     const UploadedAttachment upload{utf8_literal("image.png"), utf8_literal("upload/image.png"), {}, 0, false};
     const u64 size = 64;
-    const auto file_send = message_composer_controller_queue_send(&controller, true, 11, 1725012296789ull, 100, 0, {&upload, 1}, {&size, 1});
+    const auto file_send = message_composer_controller_queue_send(&controller, true, 11, 1725012296789ull, 100, nullptr, {&upload, 1}, {&size, 1});
     constexpr auto file_body = utf8_literal(R"({"id":"900","channel_id":"7","author":{"id":"11"},"content":"","timestamp":"2024-08-30T12:00:00Z","attachments":[{"id":"901","filename":"image.png","size":64,"url":"https://cdn.discordapp.com/attachments/7/901/image.png"}]})");
     response.body_bytes = file_body.bytes;
     check(file_send.ok() && message_composer_controller_mark_submitted(&controller, file_send.nonce).ok(), "attachment-only POST is submitted");

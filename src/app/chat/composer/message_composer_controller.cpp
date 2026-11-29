@@ -264,20 +264,6 @@ bool reply_snapshot_matches(const MessageComposerController& controller,
         snapshot.mention_reply_author == controller.mention_reply_author;
 }
 
-MessageComposerControllerResult save_active_draft(MessageComposerController* controller) noexcept {
-    MessageComposer& composer = *controller->composer;
-    if (composer.channel_id == 0) {
-        return MessageComposerControllerResult{};
-    }
-    const MessageDraftStoreResult saved = message_draft_store_save(
-        controller->drafts, MessageDraftInput{composer.channel_id, message_composer_text(composer),
-            composer.anchor, composer.caret, controller->reply_message_id, controller->mention_reply_author});
-    if (!saved.ok()) {
-        return controller_error(MessageComposerControllerError::draft);
-    }
-    return MessageComposerControllerResult{{}, 0, MessageComposerControllerError::none, saved.changed};
-}
-
 } // namespace
 
 bool message_composer_controller_initialize(MessageComposerController* controller,
@@ -296,7 +282,17 @@ bool message_composer_controller_initialize(MessageComposerController* controlle
 
 MessageComposerControllerResult message_composer_controller_commit_draft(
     MessageComposerController* controller) noexcept {
-    return save_active_draft(controller);
+    MessageComposer& composer = *controller->composer;
+    if (composer.channel_id == 0) {
+        return MessageComposerControllerResult{};
+    }
+    const MessageDraftStoreResult saved = message_draft_store_save(
+        controller->drafts, MessageDraftInput{composer.channel_id, message_composer_text(composer),
+            composer.anchor, composer.caret, controller->reply_message_id, controller->mention_reply_author});
+    if (!saved.ok()) {
+        return controller_error(MessageComposerControllerError::draft);
+    }
+    return MessageComposerControllerResult{{}, 0, MessageComposerControllerError::none, saved.changed};
 }
 
 MessageComposerControllerResult message_composer_controller_select_channel(
@@ -304,7 +300,7 @@ MessageComposerControllerResult message_composer_controller_select_channel(
     if (controller->composer->channel_id == channel_id) {
         return MessageComposerControllerResult{};
     }
-    const MessageComposerControllerResult saved = save_active_draft(controller);
+    const MessageComposerControllerResult saved = message_composer_controller_commit_draft(controller);
     if (!saved.ok()) {
         return saved;
     }
@@ -352,13 +348,11 @@ MessageComposerControllerResult message_composer_controller_set_reply(
     return {{}, 0, MessageComposerControllerError::none, changed || saved.changed};
 }
 
-bool message_composer_controller_reply_snapshot(const MessageComposerController& controller,
-    MessageComposerReplySnapshot* snapshot) noexcept {
-    reset_value(snapshot);
-    if (!controller.composer->channel_id) return false;
-    *snapshot = {controller.composer->channel_id, controller.reply_message_id,
-        controller.reply_revision, controller.mention_reply_author};
-    return true;
+MessageComposerReplySnapshot message_composer_controller_reply_snapshot(
+    const MessageComposerController& controller) noexcept {
+    if (!controller.composer->channel_id) return {};
+    return {controller.composer->channel_id, controller.reply_message_id, controller.reply_revision,
+        controller.mention_reply_author};
 }
 
 MessageComposerControllerResult message_composer_controller_clear_reply(
@@ -382,15 +376,13 @@ MessageComposerControllerResult message_composer_controller_clear_reply(
 }
 
 namespace {
-// detached: a separate source with its own explicit reply target; the active
-// draft's reply is neither required nor consumed. silent forces
-// SUPPRESS_NOTIFICATIONS.
+// reply: the reply target (null for none). detached: a separate source with its own explicit reply target; the
+// active draft's reply is neither required nor consumed. silent forces SUPPRESS_NOTIFICATIONS.
 MessageComposerControllerResult queue_send(
     MessageComposerController* controller, bool channel_allows_send, u64 author_id, u64 now_unix_ms,
-    u64 now_monotonic_ms, u64 reply_message_id, ConstSlice<UploadedAttachment> attachments,
-    const ConstSlice<u64>& attachment_sizes, MessageComposer* source, ConstSlice<u64> sticker_ids,
-    bool mention_reply_author, const MessageComposerReplySnapshot* reply_snapshot, bool detached,
-    bool silent, bool suppress_embeds, bool tts = false) noexcept {
+    u64 now_monotonic_ms, const MessageComposerReplySnapshot* reply, ConstSlice<UploadedAttachment> attachments,
+    const ConstSlice<u64>& attachment_sizes, MessageComposer* source, ConstSlice<u64> sticker_ids, bool detached,
+    bool silent, bool suppress_embeds, bool tts) noexcept {
     auto* composer = source ? source : controller->composer;
     if ((source && attachments.count) || author_id == 0 || now_unix_ms == 0 || now_monotonic_ms == 0 ||
         (attachment_sizes.count && (!attachment_sizes.data || attachment_sizes.count != attachments.count)) ||
@@ -401,19 +393,15 @@ MessageComposerControllerResult queue_send(
         return controller_error(MessageComposerControllerError::invalid_input);
     }
     const bool active_source = composer == controller->composer;
-    if (detached && (active_source || reply_snapshot))
-        return controller_error(MessageComposerControllerError::invalid_input);
+    const u64 reply_message_id = reply ? reply->message_id : 0;
     // The active draft is the source of truth. A separate producer must capture it
     // first before it can consume a reply choice.
-    if (!detached && ((active_source && (reply_message_id != controller->reply_message_id ||
-            (reply_message_id && mention_reply_author != controller->mention_reply_author))) ||
-        (reply_snapshot && (!reply_snapshot_matches(*controller, *reply_snapshot) ||
-            reply_message_id != reply_snapshot->message_id ||
-            (reply_message_id && mention_reply_author != reply_snapshot->mention_reply_author))) ||
-        (!active_source && reply_message_id && (!reply_snapshot || composer->channel_id != reply_snapshot->channel_id ||
-            reply_message_id != reply_snapshot->message_id || mention_reply_author != reply_snapshot->mention_reply_author))))
+    if (detached ? active_source
+        : reply ? !reply_snapshot_matches(*controller, *reply) ||
+                (!active_source && reply_message_id && composer->channel_id != reply->channel_id)
+                : active_source && controller->reply_message_id)
         return controller_error(MessageComposerControllerError::invalid_input);
-    u64 retained_stickers[kMessageCreateMaximumStickerCount]{};
+    u64 retained_stickers[kMessageCreateMaximumStickerCount];
     for (u32 i = 0; i < sticker_ids.count; ++i) {
         if (!sticker_ids[i]) return controller_error(MessageComposerControllerError::invalid_input);
         for (u32 j = 0; j < i; ++j)
@@ -452,7 +440,7 @@ MessageComposerControllerResult queue_send(
         return controller_error(MessageComposerControllerError::text_capacity);
     const Utf8View display_content = !content.bytes && sticker_ids.count ? kStickerPlaceholder : content;
     if (!active_source && !detached && reply_message_id) {
-        const auto saved = save_active_draft(controller);
+        const auto saved = message_composer_controller_commit_draft(controller);
         if (!saved.ok()) return saved;
     }
     MessageTimelineInvalidation invalidation{};
@@ -482,7 +470,7 @@ MessageComposerControllerResult queue_send(
         now_unix_ms,
     };
     request->sticker_count = static_cast<u8>(sticker_ids.count);
-    request->mention_reply_author = reply_message_id != 0 && mention_reply_author;
+    request->mention_reply_author = reply_message_id != 0 && reply->mention_reply_author;
     request->suppress_notifications = suppress_notifications;
     request->suppress_embeds = suppress_embeds;
     request->tts = tts;
@@ -521,22 +509,19 @@ MessageComposerControllerResult queue_send(
 
 MessageComposerControllerResult message_composer_controller_queue_send(
     MessageComposerController* controller, bool channel_allows_send, u64 author_id, u64 now_unix_ms,
-    u64 now_monotonic_ms, u64 reply_message_id, const ConstSlice<UploadedAttachment>& attachments,
+    u64 now_monotonic_ms, const MessageComposerReplySnapshot* reply, const ConstSlice<UploadedAttachment>& attachments,
     const ConstSlice<u64>& attachment_sizes, MessageComposer* source, const ConstSlice<u64>& sticker_ids,
-    bool mention_reply_author, const MessageComposerReplySnapshot* reply_snapshot, bool suppress_embeds,
-    bool tts) noexcept {
-    return queue_send(controller, channel_allows_send, author_id, now_unix_ms, now_monotonic_ms, reply_message_id,
-                      attachments, attachment_sizes, source, sticker_ids, mention_reply_author, reply_snapshot, false,
-                      false, suppress_embeds, tts);
+    bool suppress_embeds, bool tts) noexcept {
+    return queue_send(controller, channel_allows_send, author_id, now_unix_ms, now_monotonic_ms, reply, attachments,
+                      attachment_sizes, source, sticker_ids, false, false, suppress_embeds, tts);
 }
 
 MessageComposerControllerResult message_composer_controller_queue_text(
     MessageComposerController* controller, MessageComposer* source, u64 author_id, u64 now_unix_ms,
     u64 now_monotonic_ms, u64 reply_message_id, bool mention_reply_author, bool silent, bool suppress_embeds) noexcept {
-    if (controller && source == controller->composer)
-        return controller_error(MessageComposerControllerError::invalid_input);
-    return queue_send(controller, true, author_id, now_unix_ms, now_monotonic_ms, reply_message_id, {}, {}, source,
-                      {}, reply_message_id != 0 && mention_reply_author, nullptr, true, silent, suppress_embeds);
+    const MessageComposerReplySnapshot reply{0, reply_message_id, 0, mention_reply_author};
+    return queue_send(controller, true, author_id, now_unix_ms, now_monotonic_ms, &reply, {}, {}, source, {}, true,
+                      silent, suppress_embeds, false);
 }
 
 namespace {
@@ -688,18 +673,6 @@ MessageComposerControllerResult message_composer_controller_cancel_unsent(
 
 MessageComposerControllerResult message_composer_controller_prepare_submit(
     MessageComposerController* controller, u64 now_monotonic_ms, MessageComposerSubmit* submit) noexcept {
-    const auto clear_submit = [submit]() noexcept {
-        reset_value(&submit->content);
-        submit->nonce = submit->channel_id = submit->reply_message_id = 0;
-        submit->attachment_count = 0;
-        submit->sticker_count = 0;
-        submit->mention_reply_author = false;
-        submit->suppress_notifications = false;
-        submit->suppress_embeds = false;
-        submit->tts = false;
-        reset_value(&submit->forward_reference);
-    };
-    clear_submit();
     if (now_monotonic_ms == 0) {
         return controller_error(MessageComposerControllerError::invalid_input);
     }
@@ -742,12 +715,11 @@ MessageComposerControllerResult message_composer_controller_prepare_submit(
     submit->tts = selected->tts;
     submit->sticker_count = selected->sticker_count;
     for (u32 i = 0; i < selected->sticker_count; ++i) submit->sticker_ids[i] = selected->sticker_ids[i];
+    submit->attachment_count = 0;
     if (selected->attachment_bytes && !message_attachment_storage_read(
         {controller->request_text + selected->text_offset + selected->text_bytes, selected->attachment_bytes},
-        {submit->attachments, kAttachmentUploadMaximumCount}, &submit->attachment_count)) {
-        clear_submit();
+        {submit->attachments, kAttachmentUploadMaximumCount}, &submit->attachment_count))
         return controller_error(MessageComposerControllerError::invalid_input);
-    }
     return MessageComposerControllerResult{
         {}, selected->nonce, MessageComposerControllerError::none, false};
 }

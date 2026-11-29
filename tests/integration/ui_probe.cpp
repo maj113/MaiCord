@@ -2797,7 +2797,7 @@ int run_probe() noexcept {
                                                     {local_request_text, sizeof(local_request_text)}))
             return 13;
         const auto pending_file = message_composer_controller_queue_send(
-            &local_send, true, 123, 1725012296789ull, 100, 0, {&local_file, 1}, {&local_size, 1});
+            &local_send, true, 123, 1725012296789ull, 100, nullptr, {&local_file, 1}, {&local_size, 1});
         bool restored_outbox = false;
         if (!message_timeline_reset(&g_probe.message_view.timeline) ||
             !message_timeline_set_scroll(&g_probe.message_view.timeline, 0, true) ||

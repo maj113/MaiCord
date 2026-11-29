@@ -871,7 +871,7 @@ bool application_profile_conversation_ready() noexcept {
             p->pending_message.channel_id = channel;
             const auto queued = message_composer_controller_queue_send(
                 &ui.message_composer_controller, true, ui.chat_state.self_user_id,
-                clock_unix_milliseconds(), clock_monotonic_milliseconds(), 0, {}, {}, &p->pending_message);
+                clock_unix_milliseconds(), clock_monotonic_milliseconds(), nullptr, {}, {}, &p->pending_message);
             if (queued.ok()) {
                 if (p->message_user == p->pending_recipient &&
                     p->message.text_revision == p->pending_message_revision) {
