@@ -1505,25 +1505,45 @@ void test_text_measure_cache() noexcept {
     commands[0].text = utf8_literal("reply");
     --commands[0].message_revision;
 
-    // Supplied identities and zero-identity content hashing both invalidate
-    // changed text without requiring a new message revision.
-    for (u32 supplied = 0; supplied < 2; ++supplied) {
-        commands[1].text = valid_content;
-        commands[1].measurement_identity = supplied ? 0x1234u : 0u;
-        const u32 calls_before = fixture.calls;
-        expect(message_text_presentation_measure(&presentation, &message_cache, 1, &measurement_changed) &&
-                   commands[1].measured_height == 90.0f && fixture.calls == calls_before + 1,
-               "message_text_measure_identity_initial_extent");
-        expect(message_text_presentation_measure(&presentation, &message_cache, 1, &measurement_changed) &&
-                   !measurement_changed && fixture.calls == calls_before + 1,
-               "message_text_measure_identity_reuses_extent");
-        commands[1].text = utf8_literal("tiny");
-        commands[1].measurement_identity = supplied ? 0x5678u : 0u;
-        expect(message_text_presentation_measure(&presentation, &message_cache, 1, &measurement_changed) &&
-                   measurement_changed && commands[1].measured_height == 18.0f &&
-                   fixture.calls == calls_before + 2,
-               "message_text_measure_identity_refreshes_changed_text");
+    // The measure key is the content: changed text measures again without a new message revision, and a new identity
+    // alone (another width or owner) keeps the measurement.
+    commands[1].text = valid_content;
+    const u32 calls_before = fixture.calls;
+    expect(message_text_presentation_measure(&presentation, &message_cache, 1, &measurement_changed) &&
+               commands[1].measured_height == 90.0f && fixture.calls == calls_before + 1,
+           "message_text_measure_identity_initial_extent");
+    commands[1].measurement_identity = 0x1234u;
+    expect(message_text_presentation_measure(&presentation, &message_cache, 1, &measurement_changed) &&
+               !measurement_changed && fixture.calls == calls_before + 1,
+           "message_text_measure_identity_reuses_extent");
+    commands[1].text = utf8_literal("tiny");
+    expect(message_text_presentation_measure(&presentation, &message_cache, 1, &measurement_changed) &&
+               measurement_changed && commands[1].measured_height == 18.0f && fixture.calls == calls_before + 2,
+           "message_text_measure_identity_refreshes_changed_text");
+    // Every other measured input measures again, once: span flags, span size, span range, wrapping, face, width,
+    // message revision, and the backend revision (fonts, typography: both commands).
+    u16 revision = 1;
+    bool remeasures = true;
+    commands[1].styles = ConstSlice<TextStyleSpan>{styles, 1};
+    for (u32 change = 0; change < 8; ++change) {
+        switch (change) {
+        case 0: styles[0] = {0, 2, text_style_bold, 0, {}}; break;
+        case 1: styles[0].size = 1; break;
+        case 2: styles[0].byte_count = 3; break;
+        case 3: commands[1].wrapping = TextWrapping::no_wrap; break;
+        case 4: commands[1].interface_text = true; break;
+        case 5: commands[1].rectangle.right += 16.0f; break;
+        case 6: ++commands[1].message_revision; break;
+        default: revision = 2; break;
+        }
+        const u32 calls = fixture.calls + (change == 7 ? 2u : 1u);
+        remeasures = remeasures &&
+                     message_text_presentation_measure(&presentation, &message_cache, revision, &measurement_changed) &&
+                     fixture.calls == calls &&
+                     message_text_presentation_measure(&presentation, &message_cache, revision, &measurement_changed) &&
+                     fixture.calls == calls;
     }
+    expect(remeasures, "message_text_measure_identity_remeasures_every_measured_input");
 }
 
 void test_layout_engine_and_widget_manager() noexcept {
@@ -3681,6 +3701,83 @@ void test_text_shaping() noexcept {
     }
     expect(result.ok() && result.utf16_units == 5 && shaped.glyph_count != 0 && right_to_left,
            "text_shape_arabic_bidi");
+
+    // A measurement holds for every width in its range (TextMeasureResult::reuse_limit, which the measure cache
+    // reuses): the measurement, lines, runs and glyphs come out the same there. A wrapped text's range ends.
+    {
+        struct Layout {
+            u32 lines, runs, glyphs;
+            float width, height;
+            TextRun run[32];
+            TextGlyph glyph[512];
+        };
+        static Layout measured_at, other;
+        const auto lay_out = [&](Utf8View text, ConstSlice<TextStyleSpan> styles, float width, Layout* out) noexcept {
+            if (!text_shape_utf8(&system, {text, styles, width, 10'000.0f}, &shaped).ok())
+                return false;
+            *out = {shaped.line_count, shaped.run_count, shaped.glyph_count, shaped.width, shaped.height, {}, {}};
+            for (u32 i = 0; i < shaped.run_count; ++i) {
+                out->run[i] = shaped.runs[i];
+                out->run[i].native_face = {};
+            }
+            copy_bytes(out->glyph, shaped.glyphs, shaped.glyph_count * sizeof(TextGlyph));
+            return true;
+        };
+        const auto same = [](const Layout& a, const Layout& b) noexcept {
+            return a.lines == b.lines && a.runs == b.runs && a.glyphs == b.glyphs && a.width == b.width &&
+                   a.height == b.height && bytes_equal(a.run, b.run, a.runs * sizeof(TextRun)) &&
+                   bytes_equal(a.glyph, b.glyph, a.glyphs * sizeof(TextGlyph));
+        };
+        static constexpr Utf8View kTexts[]{
+            utf8_literal("The quick brown fox jumps over the lazy dog while the window narrows and widens again."),
+            utf8_literal("Hello \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D and more words "
+                         "\xD7\x9E\xD7\x99\xD7\x9C\xD7\x99\xD7\x9D here to wrap"),
+            utf8_literal("Party \xF0\x9F\x8E\x89 with friends \xF0\x9F\x98\x80 and words that wrap "
+                         "\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD at the end"),
+            utf8_literal("\xE8\xBF\x99\xE6\x98\xAF\xE4\xB8\x80\xE4\xB8\xAA\xE7\x94\xA8\xE4\xBA\x8E\xE6\xB5\x8B"
+                         "\xE8\xAF\x95\xE6\x8D\xA2\xE8\xA1\x8C\xE7\x9A\x84\xE4\xB8\xAD\xE6\x96\x87\xE5\x8F\xA5"
+                         "\xE5\xAD\x90\xEF\xBC\x8C\xE5\xAE\x83\xE5\xBA\x94\xE8\xAF\xA5\xE6\x8D\xA2\xE8\xA1\x8C"),
+            utf8_literal("Line one has words\n\tTabbed line with several words\nlast"),
+            utf8_literal("Supercalifragilisticexpialidocious_without_break_opportunities ok"),
+            utf8_literal("\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 \xD8\xA8\xD9\x83\xD9\x85 \xD9\x81\xD9\x8A "
+                         "\xD9\x87\xD8\xB0\xD8\xA7 \xD8\xA7\xD9\x84\xD8\xA7\xD8\xAE\xD8\xAA\xD8\xA8\xD8\xA7\xD8\xB1 "
+                         "\xD9\x84\xD9\x84\xD9\x86\xD8\xB5 \xD8\xA7\xD9\x84\xD8\xB9\xD8\xB1\xD8\xA8\xD9\x8A "
+                         "\xD8\xA7\xD9\x84\xD8\xB7\xD9\x88\xD9\x8A\xD9\x84 \xD8\xAC\xD8\xAF\xD8\xA7"),
+        };
+        constexpr u32 kPlain = sizeof(kTexts) / sizeof(kTexts[0]);
+        // The first text again with a bold word and a link: the styled path.
+        const TextStyleSpan styled[]{{4, 5, text_style_bold, 0, {}}, {20, 5, text_style_link, 0, {}}};
+        static constexpr float kWidths[]{90.0f, 123.5f, 170.0f, 260.0f};
+        u32 ranges = 0, ends = 0;
+        bool holds = true;
+        for (u32 t = 0; t <= kPlain; ++t) {
+            const Utf8View text = kTexts[t < kPlain ? t : 0];
+            const ConstSlice<TextStyleSpan> styles =
+                t < kPlain ? ConstSlice<TextStyleSpan>{} : ConstSlice<TextStyleSpan>{styled, 2};
+            for (const float width : kWidths) {
+                const TextMeasureResult at = text_measure_utf8(&system, {text, styles, width, 10'000.0f});
+                if (!at.ok() || !(at.reuse_limit > 0) || !lay_out(text, styles, width, &measured_at))
+                    continue;
+                ++ranges;
+                const float low = at.width_including_trailing_whitespace, high = at.reuse_limit;
+                const float top = high < 100'000.0f ? high : low + 400.0f;
+                const float probes[]{low, (low + top) * 0.5f, top - 0.01f > low ? top - 0.01f : low};
+                for (const float probe : probes) {
+                    // Any maximum height that holds the text measures the same (the measure cache's height rule).
+                    const float heights[]{10'000.0f, at.height};
+                    for (const float height : heights) {
+                        const TextMeasureResult again = text_measure_utf8(&system, {text, styles, probe, height});
+                        holds = holds && again.ok() && again.width == at.width &&
+                                again.width_including_trailing_whitespace == low && again.height == at.height &&
+                                again.line_count == at.line_count;
+                    }
+                    holds = holds && lay_out(text, styles, probe, &other) && same(measured_at, other);
+                }
+                ends += high < 100'000.0f;
+            }
+        }
+        expect(ranges == 32 && ends >= 8 && holds, "text_measure_reuse_range_keeps_lines_runs_and_glyphs");
+    }
     shaped_text_reset(&shaped);
     text_system_release(&system);
     expect(!system.native_text && !system.native_fonts, "text_system_release");

@@ -702,7 +702,7 @@ bool renderer_text_measure_backend(void* context, const UiTextMeasureRequest& re
         return false;
     }
     *value = UiTextMeasureValue{UiSize{measured.width_including_trailing_whitespace, measured.height},
-                                measured.line_count};
+                                measured.line_count, measured.reuse_limit};
     return true;
 }
 

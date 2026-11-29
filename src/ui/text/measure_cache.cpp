@@ -1,4 +1,5 @@
 #include "maicord/ui/text/measure_cache.hpp"
+#include "maicord/core/hash.hpp"
 #include "maicord/core/memory.hpp"
 
 namespace maicord {
@@ -10,17 +11,10 @@ inline bool key_equal(const UiTextMeasureKey& left, const UiTextMeasureKey& righ
            left.backend_revision == right.backend_revision;
 }
 
-inline u64 mix(u64 hash, u64 value) noexcept {
-    hash ^= value + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
-    return hash;
-}
-
 inline u64 key_hash(const UiTextMeasureKey& key) noexcept {
-    u64 hash = mix(0x243f6a8885a308d3ull, key.source_id);
-    hash = mix(hash, key.content_signature);
-    hash = mix(hash, key.source_revision);
-    hash = mix(hash, key.item);
-    return mix(hash, key.backend_revision);
+    const u64 small = key.source_revision | static_cast<u64>(key.item) << 32u |
+                      static_cast<u64>(key.backend_revision) << 48u;
+    return hash64_fold(hash64_pair(key.source_id, key.content_signature), small ^ kHash64Secret[2]);
 }
 
 // The stamp never wraps: one tick per measurement, 2^64 of them take 584 years at one a nanosecond.
@@ -86,9 +80,12 @@ UiTextMeasureResult ui_text_measure_cache_measure(UiTextMeasureCache* cache,
             }
             continue;
         }
+        // A width in the record's range keeps its lines; the height is the same, or both heights hold the text.
+        const UiSize asked = request.constraint, kept = record.constraint;
         if (record.face == request.face && key_equal(record.key, request.key) &&
-            record.constraint.width == request.constraint.width &&
-            record.constraint.height == request.constraint.height) {
+            ((kept.width == asked.width && kept.height == asked.height) ||
+             (record.value.size.width <= asked.width && asked.width < record.value.reuse_limit &&
+              (kept.height == asked.height || minimum(kept.height, asked.height) >= record.value.size.height)))) {
             record.access_stamp = next_stamp(cache);
             *value = record.value;
             return UiTextMeasureResult{UiTextMeasureError::none, true};

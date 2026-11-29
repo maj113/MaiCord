@@ -382,15 +382,10 @@ bool message_text_presentation_measure(MessageTextPresentation* presentation, Ui
     presentation->measure_failures = 0;
     for (u32 index = 0; index < presentation->command_count; ++index) {
         const MessageTextCommand& command = presentation->commands[index];
+        // The key holds the content without the width: the cache keeps a measurement across the widths that wrap it.
         const UiTextMeasureRequest request{
-            UiTextMeasureKey{
-                command.message_id,
-                command.measurement_identity ? command.measurement_identity : command_content_signature(command),
-                command.message_revision,
-                static_cast<u16>(command.measurement_identity ^ (command.measurement_identity >> 16u) ^
-                                 (command.measurement_identity >> 32u) ^
-                                 (command.measurement_identity >> 48u)),
-                backend_revision},
+            UiTextMeasureKey{command.message_id, command_content_signature(command), command.message_revision, 0,
+                             backend_revision},
             command.text, command.styles,
             UiSize{ui_rect_width(command.rectangle), ui_rect_height(command.rectangle)},
             command.wrapping == TextWrapping::no_wrap, message_text_command_face(command)};

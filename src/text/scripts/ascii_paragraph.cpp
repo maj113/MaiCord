@@ -143,7 +143,9 @@ SfntStatus paragraph_layout(const NativeParagraphShape& shape,ConstSlice<NativeP
     if(styles.count){if(!styles.data)return SfntStatus::invalid_input;
         if(hits&&(styles.count>65535||styles.count>hits->styles.count||!hits->styles.data))return SfntStatus::output_too_small;
         for(u32 i=0;i<styles.count;++i){const auto& s=styles[i];if(!is_finite(s.baseline)||!is_finite(s.descent)||s.baseline<0||s.descent<0||!(layout_add(s.baseline,s.descent)>0))return SfntStatus::invalid_input;}}
-    NativeParagraphLayout layout{};u32 start=0,hit_count=0,advance_count=0;float top=0;bool hidden=false;
+    // The same breaks come out from extent (pens that only grow: the widest line holds every inked pen) up to the
+    // smallest pen of a cluster that wrapped (limit). A pen that went back or a trimmed layout keeps no range.
+    NativeParagraphLayout layout{};u32 start=0,hit_count=0,advance_count=0;float top=0,limit=__builtin_inff();bool hidden=false,growing=true;
     do{
         const u32 hit_first=hit_count,run_first=layout.run_count;
         u32 end=start,last_break=start;float pen=0;
@@ -151,8 +153,8 @@ SfntStatus paragraph_layout(const NativeParagraphShape& shape,ConstSlice<NativeP
             if(c.flags&native_paragraph_crlf_prefix){if(end+1>=clusters.count||!(clusters[end+1].flags&native_paragraph_newline))return SfntStatus::invalid_input;end+=2;break;}
             if(end>start&&(c.flags&native_paragraph_break_before))last_break=end;
             const float next=(c.flags&native_paragraph_tab)?tab(pen,stop):layout_add(pen,c.width);
-            if(next<0||!is_finite(next))return SfntStatus::resource_limit;
-            if(wrap&&next>width&&!(c.flags&(native_paragraph_space|native_paragraph_tab))&&end>start){
+            if(next<pen||!is_finite(next)){if(next<0||!is_finite(next))return SfntStatus::resource_limit;growing=false;}
+            if(wrap&&next>width&&!(c.flags&(native_paragraph_space|native_paragraph_tab))&&end>start){limit=minimum(limit,next);
                 if(last_break>start){end=last_break;break;}if(!trimming_height){layout.flags|=native_paragraph_emergency_break;break;}}
             pen=next;++end;
         }
@@ -239,7 +241,7 @@ SfntStatus paragraph_layout(const NativeParagraphShape& shape,ConstSlice<NativeP
     if(hits){if(styles.count)copy_bytes(hits->styles.data,styles.data,styles.count*sizeof(SfntFontLineParts));
         NativeParagraphHits result{{hits->clusters.data,hit_count},{hits->lines.data,layout.line_count},{hits->advances.data,advance_count},shape.source_units,styles.count,{}};
         if(styles.count)result.styles=hits->styles.data;else result.uniform=shape.vertical;*hits->output=result;}
-    layout.height=top;*output=layout;return SfntStatus::ok;
+    layout.height=top;layout.reuse_limit=growing&&!trimming_height?limit:0;*output=layout;return SfntStatus::ok;
 }
 }
 SfntStatus native_prepared_paragraph_layout(const NativeParagraphShape& shape,ConstSlice<NativeParagraphCluster> clusters,

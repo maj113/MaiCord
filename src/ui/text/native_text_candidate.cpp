@@ -808,7 +808,7 @@ bool paragraph(const TextSystem& system,const Binding& binding,const NativeForma
         if(!retain_fonts(owner.fonts,output,layout.run_count))return false;
         output->glyph_count=visible_glyphs;output->run_count=layout.run_count;output->cluster_count=shape.source_units;output->width=layout.width;output->width_including_trailing_whitespace=layout.extent;output->height=layout.height;output->line_count=layout.line_count;
         ++owner.shaped;++owner.paragraphs_shaped;
-    }else if(measure){*measure={layout.width,layout.extent,layout.height,shape.source_units,layout.line_count,TextShapeError::none};++owner.measured;++owner.paragraphs_measured;}
+    }else if(measure){*measure={layout.width,layout.extent,layout.height,shape.source_units,layout.line_count,TextShapeError::none,layout.reuse_limit};++owner.measured;++owner.paragraphs_measured;}
     else return false;return true;
 }
 }
@@ -1123,7 +1123,7 @@ bool native_text_candidate_line_once(const TextSystem& system,const NativeTextRe
         output->glyph_count=line.run.glyph_count;output->run_count=run_count;output->cluster_count=line.run.source_units;output->width=line.width;output->width_including_trailing_whitespace=line.width_including_trailing;output->height=line.vertical.height;output->line_count=1;++owner.shaped;
         if(arabic)++owner.arabic_shaped;
         if(latin)++owner.latin_shaped;
-    }else if(measure){*measure={line.width,line.width_including_trailing,line.vertical.height,line.run.source_units,1,TextShapeError::none};++owner.measured;if(arabic)++owner.arabic_measured;if(latin)++owner.latin_measured;}
+    }else if(measure){*measure={line.width,line.width_including_trailing,line.vertical.height,line.run.source_units,1,TextShapeError::none,__builtin_inff()};++owner.measured;if(arabic)++owner.arabic_measured;if(latin)++owner.latin_measured;}
     else return false;
     return routed();
 }

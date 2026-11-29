@@ -28,7 +28,7 @@ static_assert(sizeof(NativeParagraphLine)==16);
 struct NativeParagraphShape {u32 source_units,glyph_count,cluster_count;SfntSingleFontLine vertical;};
 inline constexpr u32 native_paragraph_emergency_break=1;
 inline constexpr u32 native_paragraph_height_trimmed=2;
-struct NativeParagraphLayout {u32 run_count,line_count;float width,extent,height;u32 flags;};
+struct NativeParagraphLayout {u32 run_count,line_count;float width,extent,height;u32 flags;float reuse_limit;};
 static_assert(sizeof(NativeParagraphCluster)==24&&sizeof(NativeParagraphRun)==24);
 // Borrowed geometry from a successful prepared styled fit. Range queries reuse
 // complete run widths; only partial edge runs visit glyph advances. No second

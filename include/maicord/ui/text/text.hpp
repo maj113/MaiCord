@@ -35,6 +35,9 @@ struct TextMeasureResult {
     u32 utf16_units;
     u32 line_count;
     TextShapeError error;
+    // The lines and this measurement stay the same for widths from width_including_trailing_whitespace below this, at
+    // every maximum height at least height. Zero: only at the measured constraint.
+    float reuse_limit;
 
     constexpr bool ok() const noexcept {
         return error == TextShapeError::none;

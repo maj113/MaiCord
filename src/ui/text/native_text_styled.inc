@@ -820,7 +820,7 @@ bool native_text_styled_plan_or_output(const TextSystem& system,const NativeText
             output->runs[i]={style.binding()->font,x,run.baseline,style.em,first_glyph,glyphs,run.source_first,run.source_count,style.flags,level,false,true};}
         if(!retain_fonts(owner.fonts,output,layout.run_count))return false;
         output->glyph_count=published_glyphs;output->run_count=layout.run_count;output->cluster_count=shape.source_units;output->decoration_count=decoration_count;output->hit_region_count=hit_count;output->width=layout.width;output->width_including_trailing_whitespace=layout.extent;output->height=layout.height;output->line_count=layout.line_count;++owner.shaped;++owner.paragraphs_shaped;
-    }else{*measure={layout.width,layout.extent,layout.height,shape.source_units,layout.line_count,TextShapeError::none};++owner.measured;++owner.paragraphs_measured;}
+    }else{*measure={layout.width,layout.extent,layout.height,shape.source_units,layout.line_count,TextShapeError::none,layout.reuse_limit};++owner.measured;++owner.paragraphs_measured;}
     return true;
 }
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
