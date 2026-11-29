@@ -40,17 +40,45 @@ LayerBatchRange span(LayerBatchRange pose, u32 first, u32 end) noexcept {
     return pose;
 }
 
-// Binds one layer transform unless it is already bound.
-bool bind_layer(D3D11Renderer* renderer, float& current_opacity, const LayerBatchRange& layer) noexcept {
-    if (layer.opacity == current_opacity && layer.scale == renderer->draw_layer_scale &&
+// Where a pass's instances live: glyph instances [0, prefix) start at
+// prefix_base in the ring and the rest at suffix_base; paint and media keep
+// their whole stream at the buffer start (prefix ~0u), except paint
+// [moved_first, moved_end) (stepped typing dots) at moved_base.
+struct DrawStream;
+struct RunTarget {
+    D3D11Renderer* renderer;
+    DrawStream* submission;
+    DrawPipeline pipeline;
+    u32 prefix, prefix_base, suffix_base;
+    u32 moved_first = 0, moved_end = 0, moved_base = 0;
+};
+
+// A stream's binding state, the opacity of the bound layer, and its finished
+// runs not drawn yet (append_run) with the pixels each can touch.
+struct DrawStream : DrawSubmissionState {
+    struct {
+        RunTarget target;
+        DrawRun run;
+        RECT bounds;
+    } runs[32];
+    u32 queued;
+    float opacity = 1;
+};
+
+void flush_runs(DrawStream* stream) noexcept;
+
+// Binds one layer transform unless it is already bound; the stream's runs draw under the layer they were built in.
+bool bind_layer(D3D11Renderer* renderer, DrawStream* stream, const LayerBatchRange& layer) noexcept {
+    if (layer.opacity == stream->opacity && layer.scale == renderer->draw_layer_scale &&
         layer.origin_x == renderer->draw_layer_origin_x && layer.origin_y == renderer->draw_layer_origin_y &&
         layer.shift_x == renderer->draw_layer_shift_x && layer.shift_y == renderer->draw_layer_shift_y)
         return true;
+    flush_runs(stream);
     if (!d3d11_draw_pipeline_update_layer(renderer->pipeline, renderer->graphics.context, renderer->width,
                                           renderer->height, renderer->dpi, layer.opacity, layer.scale,
                                           layer.origin_x, layer.origin_y, layer.shift_x, layer.shift_y))
         return false;
-    current_opacity = layer.opacity;
+    stream->opacity = layer.opacity;
     renderer->background_fx.layer_opacity = layer.opacity;
     renderer->effect.layer_opacity = layer.opacity;
     renderer->draw_layer_scale = layer.scale;
@@ -92,7 +120,7 @@ u32 moving_layers(LayerBatchRange* layers, u32 count) noexcept {
 // instance buffers remain retained; one existing frame constant serves paint,
 // glyphs and media. `layers` holds only moving layers (moving_layers).
 bool draw_opacity_batches(D3D11Renderer* renderer, u32 first, u32 end, const LayerBatchRange* layers,
-                          u32 layer_count, float& current_opacity, BatchDraw draw) noexcept {
+                          u32 layer_count, DrawStream* stream, BatchDraw draw) noexcept {
     if (first == end)
         return draw.call(draw.context, first, end);
     while (first < end) {
@@ -112,7 +140,7 @@ bool draw_opacity_batches(D3D11Renderer* renderer, u32 first, u32 end, const Lay
                 next = minimum(next, layer.first);
             }
         }
-        if (!bind_layer(renderer, current_opacity, bound) || !draw.call(draw.context, first, next))
+        if (!bind_layer(renderer, stream, bound) || !draw.call(draw.context, first, next))
             return false;
         first = next;
     }
@@ -242,30 +270,25 @@ bool batch_scissor(const D3D11Renderer& renderer, const UiRect& clip, float pixe
 // target (limited to the damage) lets neighbouring batches draw as one call.
 // The paint and media vertex shaders draw exactly each quad's rectangle; a
 // glyph text effect may move its quad, so the glyph caller rejects those.
-void widen_scissor(const D3D11Renderer& renderer, const RECT* damage, const void* quads, u32 stride, u32 count,
+// Returns the pixels the batch can touch: its scissor, or its quads in the damage.
+RECT widen_scissor(const D3D11Renderer& renderer, const RECT* damage, const void* quads, u32 stride, u32 count,
                    const RasterClipRect& pixels, float pixel_scale, u32 sign_offset,
                    RasterClipRect* scissor) noexcept {
+    RECT ink{scissor->left, scissor->top, scissor->right, scissor->bottom};
+    RasterClipRect within{};
     if (renderer.draw_layer_scale != 1 || renderer.draw_layer_shift_x != 0 || renderer.draw_layer_shift_y != 0 ||
-        !draw_quads_within(quads, stride, count, pixels, pixel_scale, renderer.width, renderer.height, sign_offset))
-        return;
+        !draw_quads_within(quads, stride, count, pixels, pixel_scale, renderer.width, renderer.height, sign_offset,
+                           &within))
+        return ink;
+    ink = {within.left, within.top, within.right, within.bottom};
+    intersect_scissor(&ink, damage);
     RECT whole{0, 0, static_cast<LONG>(renderer.width), static_cast<LONG>(renderer.height)};
     if (intersect_scissor(&whole, damage))
         *scissor = {whole.left, whole.top, whole.right, whole.bottom};
+    return ink;
 }
 static_assert(__builtin_offsetof(PaintQuad, bottom) == 12 && __builtin_offsetof(GlyphQuad, bottom) == 12 &&
               __builtin_offsetof(MediaQuad, bottom) == 12);
-
-// Where a pass's instances live: glyph instances [0, prefix) start at
-// prefix_base in the ring and the rest at suffix_base; paint and media keep
-// their whole stream at the buffer start (prefix ~0u), except paint
-// [moved_first, moved_end) (stepped typing dots) at moved_base.
-struct RunTarget {
-    D3D11Renderer* renderer;
-    DrawSubmissionState* submission;
-    DrawPipeline pipeline;
-    u32 prefix, prefix_base, suffix_base;
-    u32 moved_first = 0, moved_end = 0, moved_base = 0;
-};
 
 void draw_instances(const RunTarget& target, u32 first, u32 end) noexcept {
     D3D11Renderer* renderer = target.renderer;
@@ -285,8 +308,6 @@ void draw_instances(const RunTarget& target, u32 first, u32 end) noexcept {
 // it (a run straddling the glyph ring's retained prefix or moved paint takes
 // more calls).
 void draw_run(const RunTarget& target, const DrawRun& run) noexcept {
-    if (run.end <= run.first)
-        return;
     D3D11Renderer* renderer = target.renderer;
     select_pipeline(renderer, target.submission, target.pipeline);
     set_scissor(renderer, target.submission, run.scissor);
@@ -302,17 +323,43 @@ void draw_run(const RunTarget& target, const DrawRun& run) noexcept {
     draw_instances(target, end, run.end);
 }
 
-// Continues `run` with [first, end) under `scissor`, or draws `run` first and
-// starts a new one.
-void append_run(const RunTarget& target, DrawRun* run, const RasterClipRect& scissor, u32 first,
-                u32 end) noexcept {
-    if (first >= end || draw_run_extend(run, scissor, first, end - first))
-        return;
-    draw_run(target, *run);
-    *run = {scissor, first, end};
+// Draws the stream's runs in order: before anything else draws, before a layer
+// binds and before a glyph upload discards what a run reads.
+void flush_runs(DrawStream* stream) noexcept {
+    for (u32 index = 0; index < stream->queued; ++index)
+        draw_run(stream->runs[index].target, stream->runs[index].run);
+    stream->queued = 0;
 }
 
-bool draw_gpu_media(D3D11Renderer* renderer, DrawSubmissionState* submission, u32 first_batch, u32 end_batch,
+// Adds [first, end) under `scissor`, touching `bounds` (no pixel: its quads lie outside the damage), to the stream's
+// runs. Draws on different pixels give the same picture in either order, so the range joins the last run of its
+// pipeline past runs of other pipelines it does not touch (WebRender's batch look-back): fewer pipeline switches.
+// OpenGL ES binds atlas pages for the runs it builds (kGpuPagedBindings) and draws them before it binds others.
+void append_run(const RunTarget& target, const RasterClipRect& scissor, RECT bounds, u32 first, u32 end) noexcept {
+    DrawStream& s = *target.submission;
+    RECT shared = bounds;
+    if (first >= end || !intersect_scissor(&shared, nullptr))
+        return;
+    if (s.queued == 32)
+        flush_runs(&s);
+    u32 at = s.queued;
+    while (at && s.runs[at - 1].target.pipeline != target.pipeline &&
+           !intersect_scissor(&(shared = bounds), &s.runs[at - 1].bounds))
+        --at;
+    if (!at || s.runs[at - 1].target.pipeline != target.pipeline) {
+        at = s.queued;
+    } else if (draw_run_extend(&s.runs[at - 1].run, scissor, first, end - first)) {
+        RECT& joined = s.runs[at - 1].bounds;
+        joined = {minimum(joined.left, bounds.left), minimum(joined.top, bounds.top),
+                  maximum(joined.right, bounds.right), maximum(joined.bottom, bounds.bottom)};
+        return;
+    }
+    for (u32 index = s.queued++; index > at; --index)
+        s.runs[index] = s.runs[index - 1];
+    s.runs[at] = {target, {scissor, first, end}, bounds};
+}
+
+bool draw_gpu_media(D3D11Renderer* renderer, DrawStream* submission, u32 first_batch, u32 end_batch,
                     bool upload, const RECT* damage) noexcept {
     if (renderer->media_quad_count == 0) {
         return true;
@@ -349,7 +396,6 @@ bool draw_gpu_media(D3D11Renderer* renderer, DrawSubmissionState* submission, u3
 
     const float pixel_scale = static_cast<float>(renderer->dpi) / 96.0f;
     const RunTarget target{renderer, submission, DrawPipeline::media, ~0u, 0, 0};
-    DrawRun run{};
     if constexpr (kGpuPagedBindings) {
         // Each page is its own texture: a run binds one page of each atlas (identity, frame cache, preview),
         // and ends where a quad samples another page of an atlas the run already binds.
@@ -371,8 +417,9 @@ bool draw_gpu_media(D3D11Renderer* renderer, DrawSubmissionState* submission, u3
             RasterClipRect scissor{}, pixels{};
             if (!batch_scissor(*renderer, batch.clip, pixel_scale, damage, &scissor, &pixels))
                 continue;
-            widen_scissor(*renderer, damage, renderer->media_draw.quad_data + batch.first_quad, sizeof(MediaQuad),
-                          batch.quad_count, pixels, pixel_scale, kDrawQuadNoSign, &scissor);
+            const RECT bounds = widen_scissor(*renderer, damage, renderer->media_draw.quad_data + batch.first_quad,
+                                              sizeof(MediaQuad), batch.quad_count, pixels, pixel_scale,
+                                              kDrawQuadNoSign, &scissor);
             const u32 end = batch.first_quad + batch.quad_count;
             u32 first = batch.first_quad;
             for (u32 quad = first; quad < end; ++quad) {
@@ -381,20 +428,19 @@ bool draw_gpu_media(D3D11Renderer* renderer, DrawSubmissionState* submission, u3
                 const u8 page = renderer->media_draw.binding_data[quad];
                 if (pages[slot] != kUnbound && pages[slot] != page) {
                     bind();
-                    append_run(target, &run, scissor, first, quad);
-                    draw_run(target, run);
-                    run = {};
+                    append_run(target, scissor, bounds, first, quad);
+                    flush_runs(submission);
                     pages[0] = pages[1] = pages[2] = kUnbound;
                     first = quad;
                 }
                 pages[slot] = page;
             }
             bind();
-            append_run(target, &run, scissor, first, end);
+            append_run(target, scissor, bounds, first, end);
             renderer->media_draws_last_frame += batch.quad_count;
         }
         bind();
-        draw_run(target, run);
+        flush_runs(submission);
         return true;
     }
     for (u32 index = first_batch; index < end_batch; ++index) {
@@ -402,17 +448,17 @@ bool draw_gpu_media(D3D11Renderer* renderer, DrawSubmissionState* submission, u3
         RasterClipRect scissor{}, pixels{};
         if (batch_scissor(*renderer, batch.clip, pixel_scale, damage, &scissor, &pixels)) {
             // Quads wholly inside their row clip need no row scissor.
-            widen_scissor(*renderer, damage, renderer->media_draw.quad_data + batch.first_quad, sizeof(MediaQuad),
-                          batch.quad_count, pixels, pixel_scale, kDrawQuadNoSign, &scissor);
-            append_run(target, &run, scissor, batch.first_quad, batch.first_quad + batch.quad_count);
+            const RECT bounds = widen_scissor(*renderer, damage, renderer->media_draw.quad_data + batch.first_quad,
+                                              sizeof(MediaQuad), batch.quad_count, pixels, pixel_scale,
+                                              kDrawQuadNoSign, &scissor);
+            append_run(target, scissor, bounds, batch.first_quad, batch.first_quad + batch.quad_count);
             renderer->media_draws_last_frame += batch.quad_count;
         }
     }
-    draw_run(target, run);
     return true;
 }
 
-bool draw_gpu_text(D3D11Renderer* renderer, DrawSubmissionState* submission, const Theme& theme, u32 first_batch,
+bool draw_gpu_text(D3D11Renderer* renderer, DrawStream* submission, const Theme& theme, u32 first_batch,
                    u32 end_batch, bool upload, const RECT* damage) noexcept {
     const bool content = renderer->content_text != nullptr;
     const u32 quad_count =
@@ -457,11 +503,13 @@ bool draw_gpu_text(D3D11Renderer* renderer, DrawSubmissionState* submission, con
         const u32 remaining =
             renderer->pipeline.glyph_instance_capacity - renderer->pipeline.glyph_instance_end;
         const bool fits = written <= remaining && renderer->pipeline.glyph_instance_end != 0;
-        // A discard gives the ring new storage: nothing written before survives.
+        // A discard gives the ring new storage: nothing written before survives, so queued runs draw first.
         const u32 first = fits ? renderer->pipeline.glyph_instance_end : 0;
         const u32 reused = fits ? kept : 0u;
         const u32 count = quad_count - reused;
         const GpuMap mode = first ? GpuMap::no_overwrite : GpuMap::discard;
+        if (mode == GpuMap::discard)
+            flush_runs(submission);
         void* mapped = gpu_map(renderer->graphics.context, renderer->pipeline.glyph_instance_buffer, mode, nullptr);
         if (!mapped) {
             log_write(LogLevel::error, "render", "glyph_instance_buffer_map_failed");
@@ -534,10 +582,8 @@ bool draw_gpu_text(D3D11Renderer* renderer, DrawSubmissionState* submission, con
     }
     const float pixel_scale = static_cast<float>(renderer->dpi) / 96.0f;
     const RunTarget target{renderer, submission, DrawPipeline::glyph, prefix, prefix_base, suffix_base};
-    DrawRun run{};
     // OpenGL ES: a run binds one page of the coverage and colour surfaces and ends where a glyph lies in another.
-    [[maybe_unused]] const GlyphQuad* const quads =
-        content ? renderer->content_text->quads : renderer->glyph_text.title_quads;
+    const GlyphQuad* const quads = content ? renderer->content_text->quads : renderer->glyph_text.title_quads;
     [[maybe_unused]] u32 page = kGlyphQuadNoPage;
     [[maybe_unused]] const auto bind = [&]() noexcept {
         select_pipeline(renderer, submission, DrawPipeline::glyph);
@@ -562,10 +608,9 @@ bool draw_gpu_text(D3D11Renderer* renderer, DrawSubmissionState* submission, con
         if (batch_scissor(*renderer, batch.clip, pixel_scale, damage, &scissor, &pixels)) {
             // Plain glyphs wholly inside their clip need no scissor; a negative
             // red selects a text effect whose vertex shader moves the glyph.
-            if (content)
-                widen_scissor(*renderer, damage, renderer->content_text->quads + batch.first_quad, sizeof(GlyphQuad),
-                              batch.quad_count, pixels, pixel_scale, __builtin_offsetof(GlyphQuad, color.red),
-                              &scissor);
+            const RECT bounds = widen_scissor(*renderer, damage, quads + batch.first_quad, sizeof(GlyphQuad),
+                                              content ? batch.quad_count : 0, pixels, pixel_scale,
+                                              __builtin_offsetof(GlyphQuad, color.red), &scissor);
             const u32 end = batch.first_quad + batch.quad_count;
             if constexpr (kGpuPagedBindings) {
                 u32 first = batch.first_quad;
@@ -575,27 +620,25 @@ bool draw_gpu_text(D3D11Renderer* renderer, DrawSubmissionState* submission, con
                         continue;
                     if (page != kGlyphQuadNoPage && page != quad_page) {
                         bind();
-                        append_run(target, &run, scissor, first, quad);
-                        draw_run(target, run);
-                        run = {};
+                        append_run(target, scissor, bounds, first, quad);
+                        flush_runs(submission);
                         first = quad;
                     }
                     page = quad_page;
                 }
                 bind();
-                append_run(target, &run, scissor, first, end);
+                append_run(target, scissor, bounds, first, end);
             } else {
-                append_run(target, &run, scissor, batch.first_quad, end);
+                append_run(target, scissor, bounds, batch.first_quad, end);
             }
         }
     }
     if constexpr (kGpuPagedBindings)
-        bind();
-    draw_run(target, run);
+        bind(), flush_runs(submission);
     return true;
 }
 
-bool draw_paint_batches(D3D11Renderer* renderer, DrawSubmissionState* submission, u32 first_batch,
+bool draw_paint_batches(D3D11Renderer* renderer, DrawStream* submission, u32 first_batch,
                         u32 end_batch, float pixel_scale, const RECT* damage) noexcept {
     if (first_batch > end_batch || end_batch > renderer->paint_stream.batch_count) {
         return false;
@@ -624,7 +667,6 @@ bool draw_paint_batches(D3D11Renderer* renderer, DrawSubmissionState* submission
         const PaintQuad& canvas = renderer->paint_stream.quads[quad];
         return ui_background_canvas_quad(canvas) && (!(canvas.radius > 0) || package);
     };
-    DrawRun run{};
     for (u32 index = first_batch; index < end_batch; ++index) {
         const PaintBatch& batch = renderer->paint_stream.batches[index];
         if (batch.quad_count == 0)
@@ -648,16 +690,16 @@ bool draw_paint_batches(D3D11Renderer* renderer, DrawSubmissionState* submission
         while (quad < end && !effect_canvas(quad))
             ++quad;
         // Quads wholly inside their clip need no scissor; the background effect draws under its batch's own.
-        if (quad == end)
-            widen_scissor(*renderer, damage, renderer->paint_stream.quads + batch.first_quad, sizeof(PaintQuad),
-                          batch.quad_count, pixels, pixel_scale, kDrawQuadNoSign, &scissor);
+        const RECT bounds = widen_scissor(*renderer, damage, renderer->paint_stream.quads + batch.first_quad,
+                                          sizeof(PaintQuad), quad == end ? batch.quad_count : 0, pixels,
+                                          pixel_scale, kDrawQuadNoSign, &scissor);
         for (; quad < end; ++quad) {
             if (!effect_canvas(quad))
                 continue;
             const PaintQuad& canvas = renderer->paint_stream.quads[quad];
-            append_run(target, &run, scissor, first, quad + 1);
-            draw_run(target, run);
-            reset_value(&run);
+            append_run(target, scissor, bounds, first, quad + 1);
+            flush_runs(submission);
+            set_scissor(renderer, submission, scissor);
             first = quad + 1;
             const UiRect rectangle{canvas.left, canvas.top, canvas.right, canvas.bottom};
             if (package ? d3d11_effect_draw(&renderer->effect, context, rectangle, quad, canvas.radius)
@@ -668,9 +710,10 @@ bool draw_paint_batches(D3D11Renderer* renderer, DrawSubmissionState* submission
                 draw_submission_reset_pipeline(submission, package);
             }
         }
-        append_run(target, &run, scissor, first, end);
+        append_run(target, scissor, bounds, first, end);
     }
-    draw_run(target, run);
+    if constexpr (kGpuPagedBindings)
+        flush_runs(submission);
     return true;
 }
 
@@ -1089,8 +1132,7 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
         return false;
 
     // Uploads and compute work before this point bound over the context.
-    DrawSubmissionState submission{};
-    draw_submission_begin(&submission);
+    DrawStream submission{};
     const u64 frame_ms = clock_monotonic_milliseconds();
     // Effects are decoration: without their resources the frame draws plain.
     static_cast<void>(d3d11_effect_begin_frame(&renderer->effect, renderer->graphics.device,
@@ -1411,15 +1453,15 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
         tooltip(inline_span(tooltip_layer, RendererInlineMediaLayer::form))};
     const u32 paint_moving = moving_layers(paint_layers, 10), text_moving = moving_layers(text_layers, 8),
               media_moving = moving_layers(media_layers, 14);
-    float current_opacity = 1;
     // Restores the identity layer and releases the stream's bindings; a failed
     // surface draw must not leave its factor bound for the next frame. The
     // caption pass draws the background effect after the stream: a fading
     // layer's factor left on the effects would leave its band translucent.
     const auto finish = [&, renderer](bool drawn) noexcept {
+        flush_runs(&submission);
         const bool transformed = renderer->draw_layer_scale != 1 || renderer->draw_layer_shift_x != 0 ||
                                  renderer->draw_layer_shift_y != 0;
-        if ((current_opacity != 1 || transformed) &&
+        if ((submission.opacity != 1 || transformed) &&
             !d3d11_draw_pipeline_update_layer(renderer->pipeline, renderer->graphics.context, renderer->width,
                                               renderer->height, renderer->dpi, 1, 1, 0, 0))
             drawn = false;
@@ -1436,14 +1478,14 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
         auto draw = [&, renderer](u32 begin, u32 limit) noexcept {
             return draw_paint_batches(renderer, &submission, begin, limit, pixel_scale, damage);
         };
-        return draw_opacity_batches(renderer, first, end, paint_layers, paint_moving, current_opacity,
+        return draw_opacity_batches(renderer, first, end, paint_layers, paint_moving, &submission,
                                     batch_draw(&draw));
     };
     const auto text = [&, renderer](u32 first, u32 end, bool upload) noexcept {
         auto draw = [&, renderer](u32 begin, u32 limit) noexcept {
             return draw_gpu_text(renderer, &submission, theme, begin, limit, upload, damage);
         };
-        return draw_opacity_batches(renderer, first, end, text_layers, text_moving, current_opacity,
+        return draw_opacity_batches(renderer, first, end, text_layers, text_moving, &submission,
                                     batch_draw(&draw));
     };
     const auto media = [&, renderer](u32 first, u32 end, bool upload) noexcept {
@@ -1452,7 +1494,7 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
             upload = false;
             return ok;
         };
-        return draw_opacity_batches(renderer, first, end, media_layers, media_moving, current_opacity,
+        return draw_opacity_batches(renderer, first, end, media_layers, media_moving, &submission,
                                     batch_draw(&draw));
     };
     const auto inline_media = [&, renderer](RendererInlineMediaLayer layer) noexcept {
@@ -1582,7 +1624,7 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
     if (toast) {
         // renderer_set_toast_opacity keeps it within [0, 1].
         const LayerBatchRange toast_layer{0, 0, renderer->toast_opacity};
-        if (!bind_layer(renderer, current_opacity, toast_layer) ||
+        if (!bind_layer(renderer, &submission, toast_layer) ||
             !draw_paint_batches(renderer, &submission, paint_batch_count, stream_paint_batches, pixel_scale,
                                 damage) ||
             !draw_gpu_text(renderer, &submission, theme, visible_text_end, stream_text_end, false, damage))

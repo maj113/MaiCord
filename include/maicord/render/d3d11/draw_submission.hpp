@@ -1,7 +1,6 @@
 #pragma once
 
 #include "maicord/render/d3d11/raster_clip.hpp"
-#include "maicord/core/memory.hpp"
 
 namespace maicord {
 
@@ -38,11 +37,6 @@ struct DrawSubmissionState {
 };
 
 static_assert(sizeof(DrawSubmissionState) == 40);
-
-// A new stream: nothing is assumed bound.
-inline void draw_submission_begin(DrawSubmissionState* state) noexcept {
-    reset_value<DrawSubmissionState>(state);
-}
 
 // The settings backdrop bound its own input layout, vertex stream, shaders and
 // views over the shared state: the next pass binds its pipeline, input and
@@ -158,9 +152,10 @@ inline constexpr u32 kDrawQuadNoSign = ~0u;
 // (and merge with its neighbours) without changing a pixel. A clip edge on
 // the target's own edge bounds nothing: the target clips there. The float at
 // byte `sign_offset` of a quad (a glyph's red channel) must not be negative:
-// a negative one selects a shader that draws beyond the rectangle.
+// a negative one selects a shader that draws beyond the rectangle. When true,
+// `*ink` holds the pixels the quads cover, rounded outward.
 inline bool draw_quads_within(const void* quads, u32 stride, u32 count, const RasterClipRect& clip, float scale,
-                              u32 width, u32 height, u32 sign_offset) noexcept {
+                              u32 width, u32 height, u32 sign_offset, RasterClipRect* ink) noexcept {
     if (!count)
         return false;
     constexpr float kUnbounded = 1.0e30f;
@@ -168,6 +163,7 @@ inline bool draw_quads_within(const void* quads, u32 stride, u32 count, const Ra
     const float top = clip.top <= 0 ? -kUnbounded : static_cast<float>(clip.top);
     const float right = clip.right >= static_cast<i32>(width) ? kUnbounded : static_cast<float>(clip.right);
     const float bottom = clip.bottom >= static_cast<i32>(height) ? kUnbounded : static_cast<float>(clip.bottom);
+    UiRect united{kUnbounded, kUnbounded, -kUnbounded, -kUnbounded};
     const u8* quad = static_cast<const u8*>(quads);
     for (u32 i = 0; i < count; ++i, quad += stride) {
         const float* rectangle = reinterpret_cast<const float*>(quad);
@@ -178,7 +174,10 @@ inline bool draw_quads_within(const void* quads, u32 stride, u32 count, const Ra
             return false;
         if (sign_offset != kDrawQuadNoSign && !(*reinterpret_cast<const float*>(quad + sign_offset) >= 0))
             return false;
+        united = {minimum(united.left, rectangle[0]), minimum(united.top, rectangle[1]),
+                  maximum(united.right, rectangle[2]), maximum(united.bottom, rectangle[3])};
     }
+    *ink = raster_clip_rectangle(united, scale, width, height);
     return true;
 }
 

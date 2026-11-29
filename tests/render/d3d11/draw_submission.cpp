@@ -24,7 +24,6 @@ void test_runs() noexcept {
 
 void test_state() noexcept {
     DrawSubmissionState state{};
-    draw_submission_begin(&state);
     check(draw_submission_bind_shared(&state) && !draw_submission_bind_shared(&state),
           "state: shared state binds once per stream");
     check(draw_submission_select(&state, DrawPipeline::paint) && !draw_submission_select(&state, DrawPipeline::paint) &&
@@ -45,13 +44,13 @@ void test_state() noexcept {
               !draw_submission_rebind_blend(&state) && draw_submission_select(&state, DrawPipeline::paint) &&
               !draw_submission_scissor(&state, clip),
           "state: after the effect, the pipeline and blend bind again, not the shared state or scissor");
-    draw_submission_begin(&state);
+    state = {};
     draw_submission_reset_pipeline(&state, true);
     check(!draw_submission_rebind_blend(&state), "state: nothing bound, nothing to restore");
     check(draw_submission_bind_shared(&state), "state: a new stream assumes nothing bound");
     // Pixel constants: paint needs slot 0 (frame) and slot 1, glyphs only slot 1.
     int palette = 0, effects = 0;
-    draw_submission_begin(&state);
+    state = {};
     check(draw_submission_pixel_constants(&state, true, nullptr) && !draw_submission_pixel_constants(&state, true, nullptr) &&
               !draw_submission_pixel_constants(&state, false, nullptr),
           "constants: an unchanged binding is not repeated, whichever pipeline asks");
@@ -60,7 +59,7 @@ void test_state() noexcept {
               !draw_submission_pixel_constants(&state, true, &palette) &&
               draw_submission_pixel_constants(&state, false, &effects),
           "constants: slot 1 rebinds when the other user took it");
-    draw_submission_begin(&state);
+    state = {};
     check(draw_submission_pixel_constants(&state, false, nullptr) && draw_submission_pixel_constants(&state, true, nullptr),
           "constants: glyphs binding slot 1 do not provide the frame constants");
     draw_submission_reset_pipeline(&state, false);
@@ -95,16 +94,18 @@ void test_quads_within() noexcept {
         {320, 64, 360, 96},  {400, 64, 440, 96},  {320, 104, 360, 136}, {400, 104, 440, 136},
         {320, 144, 360, 176}, {400, 144, 440, 176}, {320, 170, 360, 230},
     };
+    RasterClipRect ink{};
     const auto inside = [&](const MediaQuad* q, u32 count, const RasterClipRect& clip, float scale = 1) noexcept {
-        return draw_quads_within(q, sizeof(MediaQuad), count, clip, scale, 1280, 800, kDrawQuadNoSign);
+        return draw_quads_within(q, sizeof(MediaQuad), count, clip, scale, 1280, 800, kDrawQuadNoSign, &ink);
     };
     check(inside(quads, 2, row_clip[0]) && inside(quads + 4, 2, row_clip[2]) && !inside(quads + 6, 1, row_clip[3]) &&
               !inside(quads, 2, row_clip[1]) && !inside(quads, 0, row_clip[0]),
           "rows: a batch is inside its clip only when every quad is");
-    // Pixels rounded outward from a fractional clip admit a quad the DIP clip
-    // misses by less than the rounding; a clip on the target's edge bounds nothing there.
+    // Pixels rounded outward from a fractional clip admit a quad the DIP clip misses by less than the rounding,
+    // and give the pixels the quads cover; a clip on the target's edge bounds nothing there.
     const MediaQuad edge[]{{-20, 0, 300, 30}};
     check(inside(quads, 2, {320, 64, 360, 96}, 1.25f) == false && inside(quads, 2, {399, 79, 551, 121}, 1.25f) &&
+              raster_clip_equal(ink, {400, 80, 550, 120}) &&
               inside(edge, 1, {0, 0, 400, 100}) && !inside(edge, 1, {0, 10, 400, 100}) &&
               !inside(edge, 1, {5, 0, 400, 100}),
           "rows: scissors reach the target edge, and rounded clips admit what they already draw");
@@ -113,8 +114,8 @@ void test_quads_within() noexcept {
     MediaQuad moving[]{{320, 64, 360, 96}, {400, 64, 440, 96}};
     moving[1].u0 = -1;
     const u32 u0 = __builtin_offsetof(MediaQuad, u0);
-    check(draw_quads_within(moving, sizeof(MediaQuad), 1, row_clip[0], 1.f, 1280, 800, u0) &&
-              !draw_quads_within(moving, sizeof(MediaQuad), 2, row_clip[0], 1.f, 1280, 800, u0),
+    check(draw_quads_within(moving, sizeof(MediaQuad), 1, row_clip[0], 1.f, 1280, 800, u0, &ink) &&
+              !draw_quads_within(moving, sizeof(MediaQuad), 2, row_clip[0], 1.f, 1280, 800, u0, &ink),
           "rows: a quad with a negative gate field keeps its clip scissor");
 }
 } // namespace
