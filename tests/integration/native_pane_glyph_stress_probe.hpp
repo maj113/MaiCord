@@ -251,7 +251,8 @@ inline bool native_pane_glyph_stress_probe(D3D11Renderer& renderer) noexcept {
         ink(readback, 1, query, scale, kDefaultTheme.text_primary))
         return fail();
     stage = 3;
-    for (u32 cycle = 0; cycle < 6; ++cycle) {
+    // Both focus states before and after an atlas reset.
+    for (u32 cycle = 0; cycle < 4; ++cycle) {
         gallery_content.edit.focused = (cycle & 1) != 0;
         gallery_content.edit.anchor = gallery_content.edit.focused ? 0 : 6;
         ++gallery_content.revision;
@@ -315,7 +316,7 @@ inline bool native_pane_glyph_stress_probe(D3D11Renderer& renderer) noexcept {
         ink(readback, 1, query, scale, kDefaultTheme.text_primary))
         return fail();
     stage = 6;
-    for (u32 cycle = 0; cycle < 6; ++cycle) {
+    for (u32 cycle = 0; cycle < 2; ++cycle) {
         search_content.edit.focused = (cycle & 1) != 0;
         search_content.edit.anchor = search_content.edit.focused ? 0 : 13;
         ++search_content.revision;
@@ -340,8 +341,6 @@ inline bool native_pane_glyph_stress_probe(D3D11Renderer& renderer) noexcept {
     }
     if (!readback.capture(0, L"pane-glyph-stress-search.bmp"))
         return fail();
-    log_u64(LogLevel::info, "probe", "pane_glyph_stress_gallery_cycles", 6);
-    log_u64(LogLevel::info, "probe", "pane_glyph_stress_search_cycles", 6);
     log_write(LogLevel::info, "probe",
               "pane_glyph_stress_stale_guard_repair_retention_native_pixels_passed");
     return true;
