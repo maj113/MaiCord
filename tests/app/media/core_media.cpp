@@ -3146,9 +3146,8 @@ void test_message_media_controller() noexcept {
     const u32 animated_variant = user_avatar_variant(animated_hash);
     expect(messages_ready && first_message.ok() && second_message.ok() && rich_ready && rich_applied.ok() &&
                users_seeded && atlas_ready && controller_ready && collected.ok() &&
-               collected.visited == 2 && collected.candidates == 2 && controller.row_count == 2 &&
-               primary.ok() && primary.candidates == 0 &&
-               decorated.ok() && decorated.candidates == 6 && capture.count == 6 &&
+               controller.row_count == 2 && primary.ok() &&
+               decorated.ok() && capture.count == 6 &&
                message_media_test_captured(capture, media_asset_custom_emoji(555, false), false) &&
                message_media_test_captured(capture, media_asset_user_avatar(10, static_variant, false),
                                            false) &&
@@ -3182,34 +3181,26 @@ void test_message_media_controller() noexcept {
         message_media_test_capture_avatar, message_media_test_capture_asset};
     const MessageMediaControllerResult outside_primary =
         message_media_controller_visit_primary(&controller, rich_store, scene, primary_callbacks);
+    const u32 outside_requests = primary_capture.count;
     primary_layout[0].rectangle = UiRect{0.0f, 80.0f, 64.0f, 144.0f};
     primary_layout[0].content_rectangle = primary_layout[0].rectangle;
     const MessageMediaControllerResult intersecting_primary =
         message_media_controller_visit_primary(&controller, rich_store, scene, primary_callbacks);
-    expect(outside_primary.ok() && outside_primary.candidates == 0 &&
-               intersecting_primary.ok() && intersecting_primary.candidates == 1 &&
+    expect(outside_primary.ok() && outside_requests == 0 && intersecting_primary.ok() &&
                primary_capture.count == 1,
            "message_media_controller_rich_children_require_viewport_intersection");
 
-    const auto visible_not_prefetched = message_media_controller_visit_primary(
-        &controller, rich_store, scene, primary_callbacks, true);
-    primary_layout[0].rectangle = UiRect{0.0f, 120.0f, 64.0f, 184.0f};
-    const auto nearby_primary = message_media_controller_visit_primary(
-        &controller, rich_store, scene, primary_callbacks, true);
-    primary_layout[0].rectangle = UiRect{0.0f, 400.0f, 64.0f, 464.0f};
-    const auto distant_primary = message_media_controller_visit_primary(
-        &controller, rich_store, scene, primary_callbacks, true);
-    primary_layout[0].rectangle = UiRect{0.0f, -364.0f, 64.0f, -300.0f};
-    const auto above_primary = message_media_controller_visit_primary(
-        &controller, rich_store, scene, primary_callbacks, true);
-    primary_layout[0].rectangle.bottom = -299.0f;
-    const auto nearby_above = message_media_controller_visit_primary(
-        &controller, rich_store, scene, primary_callbacks, true);
-    expect(visible_not_prefetched.ok() && visible_not_prefetched.candidates == 0 &&
-               nearby_primary.ok() && nearby_primary.candidates == 1 &&
-               distant_primary.ok() && distant_primary.candidates == 0 &&
-               above_primary.ok() && above_primary.candidates == 0 &&
-               nearby_above.ok() && nearby_above.candidates == 1,
+    // The requests one prefetch visit makes with the attachment's row at top..bottom.
+    const auto prefetched = [&](float top, float bottom) noexcept {
+        primary_layout[0].rectangle = UiRect{0.0f, top, 64.0f, bottom};
+        const u32 before = primary_capture.count;
+        return message_media_controller_visit_primary(&controller, rich_store, scene, primary_callbacks, true).ok()
+                   ? primary_capture.count - before
+                   : ~0u;
+    };
+    expect(prefetched(80.0f, 144.0f) == 0 && prefetched(120.0f, 184.0f) == 1 &&
+               prefetched(400.0f, 464.0f) == 0 && prefetched(-364.0f, -300.0f) == 0 &&
+               prefetched(-364.0f, -299.0f) == 1,
            "message_media_preload_300px_both_directions_excludes_visible_and_far_media");
 
     const MediaAtlasResult resident =
@@ -3222,10 +3213,9 @@ void test_message_media_controller() noexcept {
     const MessageMediaControllerResult second_decorated = message_media_controller_visit_decorations(
         &controller, messages, users, &animations, &atlas, 60'000, callbacks);
     animation_timeline_end_visibility(&animations, 60'000);
-    expect(resident.ok() && second_collect.ok() && second_decorated.ok() &&
-               second_decorated.candidates == 5 && capture.count == 5 &&
+    expect(resident.ok() && second_collect.ok() && second_decorated.ok() && capture.count == 5 &&
                !message_media_test_captured(capture, media_asset_custom_emoji(111, false), false) &&
-               second_collect.visited == 2 && second_collect.candidates == 2,
+               controller.row_count == 2,
            "message_media_controller_resident_filter_and_epoch_reuse");
 
     // The official client animates an author avatar only while its message group (or the
@@ -3377,7 +3367,7 @@ void test_message_media_default_avatar_candidates() noexcept {
         &controller, messages, users, &animations, &atlas, 50'000, callbacks);
     animation_timeline_end_visibility(&animations, 50'000);
     expect(messages_ready && message.ok() && rich_ready && rich_applied.ok() && users_seeded && ready &&
-               collected.ok() && decorated.ok() && decorated.candidates == 2 && capture.count == 2 &&
+               collected.ok() && decorated.ok() && capture.count == 2 &&
                message_media_test_captured(capture, default_avatar_key(default_avatar_index(author)), false) &&
                message_media_test_captured(capture, default_avatar_key(default_avatar_index(quoted)), false) &&
                !media_asset_key_equal(default_avatar_key(default_avatar_index(author)),

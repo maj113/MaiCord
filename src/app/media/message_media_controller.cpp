@@ -123,9 +123,8 @@ bool message_media_apply_frame_dimensions(MessageRichStore* store, const Account
 
 namespace {
 
-MessageMediaControllerResult failure(MessageMediaControllerError error, u32 visited = 0,
-                                     u32 candidates = 0) noexcept {
-    return MessageMediaControllerResult{visited, candidates, error, false};
+MessageMediaControllerResult failure(MessageMediaControllerError error) noexcept {
+    return MessageMediaControllerResult{error, false};
 }
 
 bool controller_valid(const MessageMediaController* controller) noexcept {
@@ -200,11 +199,10 @@ bool needs_request(MessageMediaController* controller, const MediaAssetKey& key,
 
 bool request_asset(const MessageMediaControllerCallbacks& callbacks, MediaAssetKey key, bool animated,
                    MessageMediaController* controller, AnimationTimeline* animations, MediaAtlas* atlas,
-                   u64 now_us, u32* candidates, bool* stopped, bool play = true) noexcept {
+                   u64 now_us, bool* stopped, bool play = true) noexcept {
     bool force_request = false;
     if (!needs_request(controller, key, animated, animations, atlas, now_us, play, &force_request))
         return true;
-    ++*candidates;
     bool stop_scan = false;
     if (!callbacks.asset(callbacks.context, key, force_request, &stop_scan)) {
         return false;
@@ -216,7 +214,7 @@ bool request_asset(const MessageMediaControllerCallbacks& callbacks, MediaAssetK
 // A held avatar (play false) keeps its current frame like a paused animation.
 bool request_avatar(const MessageMediaControllerCallbacks& callbacks, const UserRecord& user,
                     MessageMediaController* controller, AnimationTimeline* animations, MediaAtlas* atlas,
-                    u64 now_us, u32* candidates, bool* stopped, bool play) noexcept {
+                    u64 now_us, bool* stopped, bool play) noexcept {
     const Utf8View avatar_hash = user_store_avatar_hash(user);
     const MediaAssetKey key = user_avatar_key(user.id, avatar_hash);
     if (key.kind == MediaAssetKind::none) {
@@ -226,7 +224,6 @@ bool request_avatar(const MessageMediaControllerCallbacks& callbacks, const User
     bool force_request = false;
     if (!needs_request(controller, key, animated, animations, atlas, now_us, play, &force_request))
         return true;
-    ++*candidates;
     bool stop_scan = false;
     if (!callbacks.avatar(callbacks.context, user, force_request, &stop_scan)) {
         return false;
@@ -253,9 +250,8 @@ inline MessageMediaEmojiMemo* emoji_memo_slot(MessageMediaController* controller
 
 bool visit_inline_emojis(const MessageMediaControllerCallbacks& callbacks, Utf8View content,
                          AnimationTimeline* animations, MediaAtlas* atlas,
-                         MessageMediaController* controller, u64 now_us, u32* candidates,
-                         bool* stopped, bool play = true, u64 message_id = 0, u32 revision = 0,
-                         u8 scope = 0) noexcept {
+                         MessageMediaController* controller, u64 now_us, bool* stopped, bool play = true,
+                         u64 message_id = 0, u32 revision = 0, u8 scope = 0) noexcept {
     // A revisited message replays its parsed items in the same order.
     bool hit = false;
     MessageMediaEmojiMemo* memo = emoji_memo_slot(controller, message_id, revision, content, scope, &hit);
@@ -266,8 +262,8 @@ bool visit_inline_emojis(const MessageMediaControllerCallbacks& callbacks, Utf8V
             const MediaAssetKey key =
                 flag ? media_asset_regional_flag(static_cast<u16>(item))
                      : media_asset_custom_emoji(item & ~(kEmojiMemoAnimated | kEmojiMemoFlag), animated);
-            if (!request_asset(callbacks, key, animated, controller, animations, atlas, now_us, candidates,
-                               stopped, flag || play))
+            if (!request_asset(callbacks, key, animated, controller, animations, atlas, now_us, stopped,
+                               flag || play))
                 return false;
             if (*stopped)
                 return true;
@@ -289,7 +285,7 @@ bool visit_inline_emojis(const MessageMediaControllerCallbacks& callbacks, Utf8V
     while (regional_flag_next(content, &flag_cursor, &flag)) {
         record(kEmojiMemoFlag | flag.sequence);
         if (!request_asset(callbacks, media_asset_regional_flag(flag.sequence), false, controller,
-                           animations, atlas, now_us, candidates, stopped))
+                           animations, atlas, now_us, stopped))
             return false;
         if (*stopped)
             return true;
@@ -333,7 +329,7 @@ bool visit_inline_emojis(const MessageMediaControllerCallbacks& callbacks, Utf8V
         }
         record(id | (animated ? kEmojiMemoAnimated : 0));
         if (!request_asset(callbacks, media_asset_custom_emoji(id, animated), animated, controller,
-                           animations, atlas, now_us, candidates, stopped, play)) {
+                           animations, atlas, now_us, stopped, play)) {
             return false;
         }
         if (*stopped) {
@@ -526,7 +522,7 @@ MessageMediaControllerResult message_media_controller_collect(MessageMediaContro
     }
     controller->row_count = 0;
     if (range.count > controller->row_capacity) {
-        return failure(MessageMediaControllerError::capacity, range.count);
+        return failure(MessageMediaControllerError::capacity);
     }
     for (u32 visible = 0; visible < range.count; ++visible) {
         const u32 source_index = range.first + visible;
@@ -546,8 +542,7 @@ MessageMediaControllerResult message_media_controller_collect(MessageMediaContro
         controller->rows[controller->row_count++] =
             MessageMediaVisibleRow{message, rich, scene_row, handle, source_index};
     }
-    return MessageMediaControllerResult{range.count, controller->row_count,
-                                        MessageMediaControllerError::none, false};
+    return MessageMediaControllerResult{MessageMediaControllerError::none, false};
 }
 
 MessageMediaControllerResult message_media_controller_visit_primary(
@@ -556,7 +551,6 @@ MessageMediaControllerResult message_media_controller_visit_primary(
     if (!controller_valid(controller) || !rich_store.records || !callbacks.attachment || !callbacks.embed) {
         return failure(MessageMediaControllerError::invalid_input);
     }
-    u32 candidates = 0;
     for (u32 visible = 0; visible < controller->row_count; ++visible) {
         for (u32 content_scope = 0; content_scope < 2; ++content_scope) {
         MessageMediaVisibleRow row = controller->rows[visible];
@@ -585,15 +579,13 @@ MessageMediaControllerResult message_media_controller_visit_primary(
                 rich_store, attachment, ui_rect_width(item_layout->content_rectangle));
             if (!(preview.width > 0.0f))
                 continue;
-            ++candidates;
             bool stop_scan = false;
             if (!callbacks.attachment(callbacks.context, *row.message, attachment, preview.width, preview.height,
                                       &stop_scan)) {
-                return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
+                return failure(MessageMediaControllerError::callback);
             }
             if (stop_scan) {
-                return MessageMediaControllerResult{visible + 1u, candidates,
-                                                    MessageMediaControllerError::none, true};
+                return MessageMediaControllerResult{MessageMediaControllerError::none, true};
             }
         }
         for (u32 embed_index = 0; message_rich_display().embeds && embed_index < row.rich->embed_count;
@@ -621,21 +613,18 @@ MessageMediaControllerResult message_media_controller_visit_primary(
                 (!thumbnail && (!(preview_width > 0.0f) || !(preview_height > 0.0f)))) {
                 continue;
             }
-            ++candidates;
             bool stop_scan = false;
             if (!callbacks.embed(callbacks.context, *row.message, *row.rich, embed_index, preview_width,
                                  preview_height, &stop_scan)) {
-                return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
+                return failure(MessageMediaControllerError::callback);
             }
             if (stop_scan) {
-                return MessageMediaControllerResult{visible + 1u, candidates,
-                                                    MessageMediaControllerError::none, true};
+                return MessageMediaControllerResult{MessageMediaControllerError::none, true};
             }
         }
     }
         }
-    return MessageMediaControllerResult{controller->row_count, candidates,
-                                        MessageMediaControllerError::none, false};
+    return MessageMediaControllerResult{MessageMediaControllerError::none, false};
 }
 
 MessageMediaControllerResult message_media_controller_visit_decorations(
@@ -646,10 +635,7 @@ MessageMediaControllerResult message_media_controller_visit_decorations(
         !media_atlas || !callbacks.avatar || !callbacks.asset) {
         return failure(MessageMediaControllerError::invalid_input);
     }
-    u32 candidates = 0;
-    const auto stopped_at = [&](u32 visible) noexcept {
-        return MessageMediaControllerResult{visible + 1u, candidates, MessageMediaControllerError::none, true};
-    };
+    constexpr MessageMediaControllerResult stopped_scan{MessageMediaControllerError::none, true};
     for (u32 visible = 0; visible < controller->row_count; ++visible) {
         const MessageMediaVisibleRow& row = controller->rows[visible];
         if (!row.message) {
@@ -657,33 +643,32 @@ MessageMediaControllerResult message_media_controller_visit_decorations(
         }
         const UserRecord* author = user_store_find(users, row.message->author_id);
         bool stopped = false;
-        if (author && !request_avatar(callbacks, *author, controller, animations, media_atlas, now_us,
-                                      &candidates, &stopped,
+        if (author && !request_avatar(callbacks, *author, controller, animations, media_atlas, now_us, &stopped,
                                       row.message->id == controller->avatar_message_id)) {
-            return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
+            return failure(MessageMediaControllerError::callback);
         }
         if (stopped)
-            return stopped_at(visible);
+            return stopped_scan;
         const bool emoji_plays =
             message_media_controller_animation_plays(*controller, MediaAssetKind::custom_emoji, row.message->id);
         const bool stickers_play =
             message_media_controller_animation_plays(*controller, MediaAssetKind::sticker, row.message->id);
         if (!visit_inline_emojis(callbacks, message_store_content(messages, row.handle), animations,
-                                 media_atlas, controller, now_us, &candidates, &stopped, emoji_plays,
+                                 media_atlas, controller, now_us, &stopped, emoji_plays,
                                  row.message->id, row.message->revision, 0)) {
-            return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
+            return failure(MessageMediaControllerError::callback);
         }
         if (stopped)
-            return stopped_at(visible);
+            return stopped_scan;
         for (u32 content_scope = 0; content_scope < 2; ++content_scope) {
         if (content_scope && !rich_store) continue;
         const auto* content_rich = content_scope ? message_rich_store_snapshot(*rich_store, row.message->id) : row.rich;
         if (content_scope && content_rich &&
             !visit_inline_emojis(callbacks, message_rich_store_string(*rich_store, content_rich->snapshot.content),
-                                 animations, media_atlas, controller, now_us, &candidates, &stopped, emoji_plays,
+                                 animations, media_atlas, controller, now_us, &stopped, emoji_plays,
                                  row.message->id, content_rich->message_revision, 1))
-            return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
-        if (stopped) return {visible + 1u, candidates, MessageMediaControllerError::none, true};
+            return failure(MessageMediaControllerError::callback);
+        if (stopped) return stopped_scan;
         if (!content_rich) {
             continue;
         }
@@ -692,11 +677,11 @@ MessageMediaControllerResult message_media_controller_visit_decorations(
                 user_store_find(users, message_rich_header_user(*content_rich));
             // Reply previews show the referenced author's avatar still.
             if (reference_author && !request_avatar(callbacks, *reference_author, controller, animations,
-                                                    media_atlas, now_us, &candidates, &stopped, false)) {
-                return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
+                                                    media_atlas, now_us, &stopped, false)) {
+                return failure(MessageMediaControllerError::callback);
             }
             if (stopped)
-                return stopped_at(visible);
+                return stopped_scan;
         }
         for (u32 sticker = 0; sticker < content_rich->sticker_count; ++sticker) {
             const MessageRichSticker& value = content_rich->stickers[sticker];
@@ -706,11 +691,11 @@ MessageMediaControllerResult message_media_controller_visit_decorations(
                 continue;
             }
             if (!request_asset(callbacks, key, animated, controller, animations, media_atlas, now_us,
-                               &candidates, &stopped, stickers_play)) {
-                return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
+                               &stopped, stickers_play)) {
+                return failure(MessageMediaControllerError::callback);
             }
             if (stopped)
-                return stopped_at(visible);
+                return stopped_scan;
         }
         // Button emoji: the custom emoji drawn ahead of a component's label.
         for (u32 index = 0; index < content_rich->component_count; ++index) {
@@ -719,10 +704,10 @@ MessageMediaControllerResult message_media_controller_visit_decorations(
                 continue;
             const bool animated = (value.flags & gateway_message_component_emoji_animated) != 0;
             if (!request_asset(callbacks, media_asset_custom_emoji(value.emoji_id, animated), animated, controller,
-                               animations, media_atlas, now_us, &candidates, &stopped, emoji_plays))
-                return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
+                               animations, media_atlas, now_us, &stopped, emoji_plays))
+                return failure(MessageMediaControllerError::callback);
             if (stopped)
-                return stopped_at(visible);
+                return stopped_scan;
         }
         for (u32 reaction = 0; !content_scope && message_rich_display().reactions &&
                                 reaction < content_rich->reaction_count;
@@ -739,17 +724,15 @@ MessageMediaControllerResult message_media_controller_visit_decorations(
             if (!request_asset(callbacks,
                                flag ? media_asset_regional_flag(flag)
                                     : media_asset_custom_emoji(value.emoji_id, animated),
-                               animated, controller, animations, media_atlas, now_us, &candidates,
-                               &stopped, emoji_plays)) {
-                return failure(MessageMediaControllerError::callback, visible + 1u, candidates);
+                               animated, controller, animations, media_atlas, now_us, &stopped, emoji_plays)) {
+                return failure(MessageMediaControllerError::callback);
             }
             if (stopped)
-                return stopped_at(visible);
+                return stopped_scan;
         }
     }
         }
-    return MessageMediaControllerResult{controller->row_count, candidates,
-                                        MessageMediaControllerError::none, false};
+    return MessageMediaControllerResult{MessageMediaControllerError::none, false};
 }
 
 MessageMediaControllerResult message_media_controller_visit_asset(
@@ -759,12 +742,10 @@ MessageMediaControllerResult message_media_controller_visit_asset(
     if (!controller_valid(controller) || !media_asset_key_valid(key) || !media_atlas ||
         !callbacks.asset)
         return failure(MessageMediaControllerError::invalid_input);
-    u32 candidates = 0;
     bool stopped = false;
-    if (!request_asset(callbacks, key, animated, controller, animations, media_atlas, now_us,
-                       &candidates, &stopped))
-        return failure(MessageMediaControllerError::callback, 0, candidates);
-    return {0, candidates, MessageMediaControllerError::none, stopped};
+    if (!request_asset(callbacks, key, animated, controller, animations, media_atlas, now_us, &stopped))
+        return failure(MessageMediaControllerError::callback);
+    return {MessageMediaControllerError::none, stopped};
 }
 
 } // namespace maicord

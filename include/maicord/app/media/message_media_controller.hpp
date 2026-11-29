@@ -47,8 +47,6 @@ struct MessageMediaAssetMark {
 static_assert(sizeof(MessageMediaAssetMark) == 24);
 
 struct MessageMediaControllerResult {
-    u32 visited;
-    u32 candidates;
     MessageMediaControllerError error;
     bool stopped;
 
