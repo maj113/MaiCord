@@ -911,6 +911,7 @@ void test_controller() noexcept {
           "settings gradient: customizing a preset keeps its actual colors instead of dormant defaults");
     g_app.preferences.theme = ClientTheme::dark;
     g_app.preferences.gradient = original_gradient;
+    application_theme_follow_preferences();
     check(ui_settings_scene_select(scene(), kAccessibilityPage) && application_settings_synchronize(),
           "settings gradient: controlled baseline change retires prior shared Appearance projection");
     check(activate_control(kAppearancePage, cid("appearance.theme"), key::right), "settings gradient: base Appearance projection restores");
@@ -1274,6 +1275,7 @@ void test_controller() noexcept {
     g_app.renderer.dpi = previous_dpi;
     g_app.preferences.gradient = original_gradient;
     g_app.preferences.theme = ClientTheme::dark;
+    application_theme_follow_preferences();
     check(ui_settings_scene_select(scene(), kAccessibilityPage) && application_settings_synchronize(),
           "theme editor host: controlled restored baseline republishes shared native bank");
     check(activate_control(kAppearancePage, cid("appearance.theme"), key::right) && g_app.preferences.theme == ClientTheme::amoled &&

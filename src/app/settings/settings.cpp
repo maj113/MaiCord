@@ -175,6 +175,7 @@ void application_animation_window_active(bool active) noexcept {
     g_app.renderer.window_inactive = !active;
 }
 void application_preferences_apply() noexcept {
+    application_theme_follow_preferences();
     g_app.member_pane_visible = g_app.preferences.member_pane_visible;
     g_ui_display_name_styles_off = !g_app.preferences.display_name_styles;
     application_user_settings_apply_display();

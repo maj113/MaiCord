@@ -506,6 +506,7 @@ bool ambient_inputs_follow_the_system() noexcept {
     g_app.surface_motion.system_preference_cached = g_app.surface_motion.client_area_animation = true;
     g_app.preferences.reduced_motion = g_app.renderer.reduced_motion = false;
     g_app.preferences.theme = ClientTheme::light;
+    application_theme_follow_preferences();
     application_settings_close(false);
     application_effects_reload();
     const u32 before = application_effects_count();
@@ -574,6 +575,7 @@ bool ambient_inputs_follow_the_system() noexcept {
         DeleteFileW(path);
     application_effects_synchronize();
     g_app.preferences.theme = theme;
+    application_theme_follow_preferences();
     g_app.preferences.reduced_motion = reduced;
     g_app.renderer.reduced_motion = renderer_reduced;
     g_app.surface_motion.system_preference_cached = cached;

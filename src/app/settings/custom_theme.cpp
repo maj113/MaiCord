@@ -502,6 +502,7 @@ bool application_custom_theme_preferences_changed(bool choose_builtin, bool pers
     if (choose_builtin)
         o->previewing = o->candidate_ready = false;
     adopt_effective(*o);
+    application_theme_follow_preferences();
     return !persist || (!o->storage_dirty && !o->save_failed) || save(*o);
 }
 bool application_custom_theme_edit_background(const BackgroundTheme& background) noexcept {

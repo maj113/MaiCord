@@ -81,13 +81,11 @@ __forceinline void glide_frame(ThemePublication& p, const ClientThemeDocument* d
     theme_desaturate(&palette, 100u - g_app.preferences.desaturation);
     p.ease_ms = glide(&palette, glide_from(p), p.ease_start_ms, p.ease_ms, now);
     ui_theme_resolve_emphasis(&palette);
-    palette.styles = p.styles;
-    palette.style_revision = p.styles ? p.styles->revision : 0;
     const Theme& shown = p.theme();
     const bool changed = !ui_theme_palette_equal(shown, palette) || shown.appearance != palette.appearance ||
                          shown.brand_marks != palette.brand_marks ||
                          !background_theme_equal(shown.background, palette.background);
-    p.set_theme(palette);
+    p.set_theme(palette, g_app.preferences);
     if (changed)
         (void)application_refresh_theme_consumers(false, false);
 }
@@ -237,14 +235,10 @@ bool publish(const ClientThemeDocument* document, u32 glide_ms) noexcept {
 
     if (destination)
         copy_bytes(destination, &candidate, sizeof(candidate));
-    palette.styles = destination;
-    palette.style_revision = destination ? destination->revision : 0;
     publication.styles = destination;
-    publication.set_theme(palette);
-    publication.ready = true;
+    publication.set_theme(palette, g_app.preferences);
     publication.custom = document != nullptr;
     publication.scheduled = document && client_theme_document_scheduled(*document);
-    remember_preferences(publication, g_app.preferences);
     if (from != &glide_from(publication))
         copy_bytes(publication.ease_from_bytes, started_from, sizeof(Theme));
     publication.ease_start_ms = ease_start_ms;

@@ -595,6 +595,7 @@ void test_application_custom_theme(void (*check)(bool, const char*) noexcept) no
     check(application_custom_theme_release() && application_custom_theme_view().revision == 0,
           "custom theme owner: joined shutdown releases all retained snapshots");
     g_app.preferences = prior_preferences;
+    application_theme_follow_preferences();
     g_app.plugin_account_scope_serial = prior_scope;
     g_app.account.status.profile_id = prior_profile;
     g_app.account_ui = prior_ui;

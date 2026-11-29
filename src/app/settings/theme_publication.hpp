@@ -5,19 +5,24 @@
 
 namespace maicord::app_detail {
 // Counts the writes of the published theme. A reader that kept the count knows when application_theme() changed
-// and does not hash the theme. application_theme() itself writes after a preference change: call it first.
+// and does not hash the theme.
 inline u32 g_theme_revision;
-// The hot accessor retains only a small zero-initialized palette and pointer.
-// Resolved numeric styles acquire one page on the first custom publication;
-// they do not initialize or expand the large Application .data aggregate.
+// Zero-initialized, outside the large Application .data aggregate; resolved numeric styles take one page at the
+// first custom publication.
 struct ThemePublication {
     // Raw bytes, not a Theme member: Theme's nonzero member defaults would put this object in .data.
     // Always written whole (set_theme) before `ready`, and never read before it.
     alignas(Theme) u8 theme_bytes[sizeof(Theme)];
     const Theme& theme() const noexcept { return *__builtin_launder(reinterpret_cast<const Theme*>(theme_bytes)); }
-    Theme& set_theme(const Theme& value) noexcept {
+    Theme& set_theme(const Theme& value, const ClientPreferences& preferences) noexcept {
         ++g_theme_revision;
-        return *::new (static_cast<void*>(theme_bytes)) Theme(value);
+        auto& theme = *::new (static_cast<void*>(theme_bytes)) Theme(value);
+        theme.styles = styles;
+        theme.style_revision = styles ? styles->revision : 0;
+        previous_gradient = preferences.gradient;
+        previous_kind = preferences.theme;
+        ready = true;
+        return theme;
     }
     BackgroundTheme previous_gradient{};
     UiResolvedThemeStyles* styles{};
@@ -39,11 +44,6 @@ struct ThemePublication {
 };
 extern ThemePublication theme_publication;
 
-inline void remember_preferences(ThemePublication& publication,
-                                 const ClientPreferences& preferences) noexcept {
-    publication.previous_gradient = preferences.gradient;
-    publication.previous_kind = preferences.theme;
-}
 // Accessibility's Saturation (percent): the interface colours (palette, tokens and the background gradient) moved
 // toward their own luma; images, video and user colours keep theirs.
 inline void theme_desaturate(Theme* theme, u32 percent) noexcept {

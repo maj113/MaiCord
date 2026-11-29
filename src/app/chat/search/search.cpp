@@ -492,7 +492,6 @@ namespace {
 u64 search_text_signature(const ApplicationSearch& s, const MessageScene& scene) noexcept {
     const auto& state = g_app.account_ui->chat_state;
     const auto& p = s.text_owner->presentation;
-    (void)application_theme();
     u64 hash = g_theme_revision;
     const u64 values[]{s.bank->publication,
                        s.source.revision,

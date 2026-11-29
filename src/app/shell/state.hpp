@@ -558,6 +558,8 @@ inline u32 application_zoomed_dpi(u32 window_dpi) noexcept {
 }
 
 const Theme& application_theme() noexcept;
+// Publishes the built-in theme again if the preferences' theme or gradient changed; each writer of them calls it.
+void application_theme_follow_preferences() noexcept;
 bool application_refresh_theme_consumers(bool typography_changed, bool geometry_changed) noexcept;
 bool application_synchronize_theme_consumers() noexcept;
 

@@ -122,6 +122,7 @@ void background_host(HWND window) noexcept {
     g_app.preferences = client_preferences_defaults();
     g_app.preferences.theme = ClientTheme::custom_gradient;
     g_app.preferences.gradient.effect = BackgroundEffect::stars_and_comets;
+    application_theme_follow_preferences();
     g_app.surface_motion.system_preference_cached = true;
     g_app.surface_motion.client_area_animation = true;
     auto& r = g_app.renderer;
@@ -179,6 +180,7 @@ void background_host(HWND window) noexcept {
         g_app.preferences.gradient.strength = 25;
         g_app.preferences.gradient.density = 35;
         g_app.preferences.gradient.intensity = 40;
+        application_theme_follow_preferences();
         gates = gates && application_background_synchronize(600000 + reason * 100);
         const float phase = r.background_phase_seconds;
         switch (reason) {
@@ -205,6 +207,7 @@ void background_host(HWND window) noexcept {
             break;
         default:
             g_app.preferences.gradient.density = 0;
+            application_theme_follow_preferences();
             break;
         }
         gates = gates && !application_background_next_wake(600001 + reason * 100) &&
@@ -227,6 +230,7 @@ void background_host(HWND window) noexcept {
     effect_motion_allowed = true;
     g_app.preferences.gradient.density = 35;
     g_app.preferences.gradient.intensity = 0;
+    application_theme_follow_preferences();
     const float zero_intensity_phase = r.background_phase_seconds;
     check(application_background_next_wake(700000) == 700000 &&
               application_background_synchronize(700000) &&

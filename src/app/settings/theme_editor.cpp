@@ -92,6 +92,7 @@ void cancel_capture(ApplicationThemeEditor& e, bool rollback = true) noexcept {
         g_app.preferences = e.gesture_preferences;
         if (e.gesture_theme_captured)
             application_custom_theme_restore(e.gesture_theme);
+        application_preferences_apply();
         const auto style = ui_theme_editor_style(application_theme());
         ui_theme_editor_update(&e.scene, e.gesture_draft, e.gesture_selected_stop,
                                application_viewport_dips(), &style, e.gesture_profiles);
@@ -102,7 +103,6 @@ void cancel_capture(ApplicationThemeEditor& e, bool rollback = true) noexcept {
         e.dirty = !client_preferences_equal(g_app.preferences, e.baseline);
         ++e.edit_revision;
         ++e.scene.revision;
-        application_preferences_apply();
         application_request_frame();
     }
     ui_button_pointer(&e.scene.widgets, UiButtonPointerEvent::cancel, {});
@@ -183,7 +183,7 @@ void preview(ApplicationThemeEditor& e, const BackgroundTheme& draft, bool color
             g_app.preferences.theme =
                 e.scene.light_mode ? ClientTheme::custom_light_gradient : ClientTheme::custom_gradient;
         if (!application_custom_theme_preferences_changed(false, false))
-            return;
+            return application_theme_follow_preferences();
         e.dirty = !client_preferences_equal(g_app.preferences, e.baseline);
     }
     ++e.edit_revision;
