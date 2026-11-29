@@ -1,7 +1,8 @@
 // First-party compiler support for Linux images: the memory functions the compiler emits calls to (the Linux
 // counterpart of runtime_x64.asm). Built with -fno-builtin so the bodies are not turned back into calls of
 // themselves. Loads precede stores on the small paths, so memcpy and memmove share the overlap-safe code without
-// reading beyond the caller's range; AVX1 only, matching the Sandy Bridge contract. Above 128 bytes a forward copy and a
+// reading beyond the caller's range. Everything is VEX-encoded (-march=haswell), and the compiler ends each 256-bit
+// path with vzeroupper, so callers keep a clean upper state. Above 128 bytes a forward copy and a
 // fill run 4x32-byte AVX loops into a 32-byte aligned destination, and from kStreamingBytes on they stream (non-
 // temporal stores): `rep movsb` and `rep stosb` take the fast-string path only for write-back memory and crawl
 // (a byte at a time) into the write-combined mappings of GPU buffers (glMapBufferRange), where these loops and the

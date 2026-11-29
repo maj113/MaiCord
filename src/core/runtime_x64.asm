@@ -1,7 +1,8 @@
-; First-party x64 compiler support. Memory operations use AVX1 only, matching
-; MaiCord's /arch:AVX contract. All small-path loads precede stores, so memcpy
-; and memmove can share the overlap-safe implementation without reading beyond
-; the caller's range.
+; First-party x64 compiler support for the Windows images. It runs only after the processor check (Haswell: AVX2,
+; BMI1; tools/check_processor_entry.py proves that nothing calls it before). Every vector instruction is VEX-encoded
+; and every 256-bit path ends with vzeroupper, so each entry returns with the upper halves of the YMM registers as
+; it found them and a caller needs no vzeroupper before the call. The size dispatch falls through to the sizes the
+; client uses most (tools/perf probe: most copies are 0 to 32 bytes, most fills 8 to 16).
 
 OPTION CASEMAP:NONE
 
@@ -10,26 +11,120 @@ _fltused EQU 0
 
 _TEXT SEGMENT
 
+; Up to 192 bytes memmove loads everything before it stores, so memcpy and memmove share one overlap-safe body
+; that reads only the caller's range.
 PUBLIC memcpy
 PUBLIC memmove
 memcpy LABEL NEAR
 memmove PROC
     mov rax, rcx
-    cmp r8, 128
-    jbe move_small
-
-    cmp rcx, rdx
-    jbe move_forward
-    lea r9, [rdx+r8]
-    cmp rcx, r9
-    jb move_backward
-
-move_forward:
     cmp r8, 192
-    jb move_forward_remainder
-    cmp r8, 1024
-    jae move_forward_large
-move_forward_loop:
+    ja move_above_192
+    cmp r8, 64
+    ja move_65_to_192
+    cmp r8, 16
+    ja move_17_to_64
+move_up_to_16:
+    cmp r8d, 8
+    jae move_8_to_16
+    cmp r8d, 4
+    jae move_4_to_7
+    cmp r8d, 1
+    ja move_2_to_3
+    jb move_done
+    movzx r9d, BYTE PTR [rdx]
+    mov BYTE PTR [rcx], r9b
+move_done:
+    ret
+move_2_to_3:
+    movzx r9d, WORD PTR [rdx]
+    movzx r10d, BYTE PTR [rdx+r8-1]
+    mov WORD PTR [rcx], r9w
+    mov BYTE PTR [rcx+r8-1], r10b
+    ret
+move_4_to_7:
+    mov r9d, DWORD PTR [rdx]
+    mov r10d, DWORD PTR [rdx+r8-4]
+    mov DWORD PTR [rcx], r9d
+    mov DWORD PTR [rcx+r8-4], r10d
+    ret
+move_8_to_16:
+    mov r9, QWORD PTR [rdx]
+    mov r10, QWORD PTR [rdx+r8-8]
+    mov QWORD PTR [rcx], r9
+    mov QWORD PTR [rcx+r8-8], r10
+    ret
+move_17_to_64:
+    cmp r8, 32
+    ja move_33_to_64
+move_17_to_32:
+    vmovdqu xmm0, XMMWORD PTR [rdx]
+    vmovdqu xmm1, XMMWORD PTR [rdx+r8-16]
+    vmovdqu XMMWORD PTR [rcx], xmm0
+    vmovdqu XMMWORD PTR [rcx+r8-16], xmm1
+    ret
+move_33_to_64:
+    vmovdqu ymm0, YMMWORD PTR [rdx]
+    vmovdqu ymm1, YMMWORD PTR [rdx+r8-32]
+    vmovdqu YMMWORD PTR [rcx], ymm0
+    vmovdqu YMMWORD PTR [rcx+r8-32], ymm1
+    vzeroupper
+    ret
+move_65_to_192:
+    cmp r8, 128
+    ja move_129_to_192
+move_65_to_128:
+    vmovdqu ymm0, YMMWORD PTR [rdx]
+    vmovdqu ymm1, YMMWORD PTR [rdx+32]
+    vmovdqu ymm2, YMMWORD PTR [rdx+r8-64]
+    vmovdqu ymm3, YMMWORD PTR [rdx+r8-32]
+    vmovdqu YMMWORD PTR [rcx], ymm0
+    vmovdqu YMMWORD PTR [rcx+32], ymm1
+    vmovdqu YMMWORD PTR [rcx+r8-64], ymm2
+    vmovdqu YMMWORD PTR [rcx+r8-32], ymm3
+    vzeroupper
+    ret
+move_129_to_192:
+    vmovdqu ymm0, YMMWORD PTR [rdx]
+    vmovdqu ymm1, YMMWORD PTR [rdx+32]
+    vmovdqu ymm2, YMMWORD PTR [rdx+64]
+    vmovdqu ymm3, YMMWORD PTR [rdx+96]
+    vmovdqu ymm4, YMMWORD PTR [rdx+r8-64]
+    vmovdqu ymm5, YMMWORD PTR [rdx+r8-32]
+    vmovdqu YMMWORD PTR [rcx], ymm0
+    vmovdqu YMMWORD PTR [rcx+32], ymm1
+    vmovdqu YMMWORD PTR [rcx+64], ymm2
+    vmovdqu YMMWORD PTR [rcx+96], ymm3
+    vmovdqu YMMWORD PTR [rcx+r8-64], ymm4
+    vmovdqu YMMWORD PTR [rcx+r8-32], ymm5
+    vzeroupper
+    ret
+
+    ; More than 192 bytes: blocks of 192 away from the source's unread bytes, then the rest (1 to 192 bytes) as
+    ; above. A destination below the source, or past its end, is copied upward.
+move_above_192:
+    mov r9, rcx
+    sub r9, rdx
+    cmp r9, r8
+    jb move_backward
+    ; The blocks are stored 32-byte aligned. The unaligned head goes first unless the source starts fewer than 32
+    ; bytes above the destination, where that store would overwrite source bytes not yet read.
+    mov r9, rcx
+    neg r9
+    and r9d, 31
+    jz move_forward
+    mov r10, rdx
+    sub r10, rcx
+    cmp r10, 32
+    jb move_forward
+    vmovdqu ymm0, YMMWORD PTR [rdx]
+    vmovdqu YMMWORD PTR [rcx], ymm0
+    add rcx, r9
+    add rdx, r9
+    sub r8, r9
+    cmp r8, 192
+    jbe move_rest
+move_forward:
     vmovdqu ymm0, YMMWORD PTR [rdx]
     vmovdqu ymm1, YMMWORD PTR [rdx+32]
     vmovdqu ymm2, YMMWORD PTR [rdx+64]
@@ -46,31 +141,13 @@ move_forward_loop:
     add rdx, 192
     sub r8, 192
     cmp r8, 192
-    jae move_forward_loop
-move_forward_remainder:
-    cmp r8, 128
-    jbe move_forward_tail
-    vmovdqu ymm0, YMMWORD PTR [rdx]
-    vmovdqu ymm1, YMMWORD PTR [rdx+32]
-    vmovdqu YMMWORD PTR [rcx], ymm0
-    vmovdqu YMMWORD PTR [rcx+32], ymm1
-    add rcx, 64
-    add rdx, 64
-    sub r8, 64
-move_forward_tail:
-    test r8, r8
-    jz move_avx_done
-    cmp r8, 32
-    ja move_small
-    vzeroupper
-    jmp move_small
-
+    ja move_forward
+    jmp move_rest
+    ; The destination overlaps the source from above: the same downward from the end.
 move_backward:
     add rcx, r8
     add rdx, r8
-    cmp r8, 192
-    jb move_backward_remainder
-move_backward_loop:
+move_backward_block:
     sub rcx, 192
     sub rdx, 192
     vmovdqu ymm0, YMMWORD PTR [rdx]
@@ -87,225 +164,112 @@ move_backward_loop:
     vmovdqu YMMWORD PTR [rcx+160], ymm5
     sub r8, 192
     cmp r8, 192
-    jae move_backward_loop
-move_backward_remainder:
-    cmp r8, 128
-    jbe move_backward_tail
-    sub rcx, 64
-    sub rdx, 64
-    vmovdqu ymm0, YMMWORD PTR [rdx]
-    vmovdqu ymm1, YMMWORD PTR [rdx+32]
-    vmovdqu YMMWORD PTR [rcx], ymm0
-    vmovdqu YMMWORD PTR [rcx+32], ymm1
-    sub r8, 64
-move_backward_tail:
+    ja move_backward_block
     sub rcx, r8
     sub rdx, r8
-    test r8, r8
-    jz move_avx_done
-    cmp r8, 32
-    ja move_small
-    vzeroupper
-    jmp move_small
-
-move_avx_done:
-    vzeroupper
-    ret
-
-move_forward_large:
-    ; Large copies store 32-byte aligned, which avoids cache-line-split stores.
-    ; The unaligned head is stored first, which is safe unless the source
-    ; starts within 32 bytes after the destination.
-    mov r9, rcx
-    neg r9
-    and r9d, 31
-    jz move_forward_loop
-    mov r10, rdx
-    sub r10, rcx
-    cmp r10, 32
-    jb move_forward_loop
-    vmovdqu ymm0, YMMWORD PTR [rdx]
-    vmovdqu YMMWORD PTR [rcx], ymm0
-    add rcx, r9
-    add rdx, r9
-    sub r8, r9
-    jmp move_forward_loop
-
-move_small:
-    cmp r8, 16
-    jbe move_up_to_16
-    cmp r8, 32
-    jbe move_up_to_32
+    ; The rest jumps straight to its size's copy, past the branches of the entry.
+move_rest:
+    cmp r8, 128
+    ja move_129_to_192
     cmp r8, 64
-    jbe move_up_to_64
-    vmovdqu ymm0, YMMWORD PTR [rdx]
-    vmovdqu ymm1, YMMWORD PTR [rdx+32]
-    vmovdqu ymm2, YMMWORD PTR [rdx+r8-64]
-    vmovdqu ymm3, YMMWORD PTR [rdx+r8-32]
-    vmovdqu YMMWORD PTR [rcx], ymm0
-    vmovdqu YMMWORD PTR [rcx+32], ymm1
-    vmovdqu YMMWORD PTR [rcx+r8-64], ymm2
-    vmovdqu YMMWORD PTR [rcx+r8-32], ymm3
+    ja move_65_to_128
+    cmp r8, 32
+    ja move_33_to_64
     vzeroupper
-    ret
-
-move_up_to_64:
-    vmovdqu ymm0, YMMWORD PTR [rdx]
-    vmovdqu ymm1, YMMWORD PTR [rdx+r8-32]
-    vmovdqu YMMWORD PTR [rcx], ymm0
-    vmovdqu YMMWORD PTR [rcx+r8-32], ymm1
-    vzeroupper
-    ret
-
-move_up_to_32:
-    movdqu xmm0, XMMWORD PTR [rdx]
-    movdqu xmm1, XMMWORD PTR [rdx+r8-16]
-    movdqu XMMWORD PTR [rcx], xmm0
-    movdqu XMMWORD PTR [rcx+r8-16], xmm1
-    ret
-
-move_up_to_16:
-    cmp r8, 8
-    ja move_9_to_16
-    cmp r8, 4
-    ja move_5_to_8
-    cmp r8, 1
-    ja move_2_to_4
-    jb move_done
-    mov r9b, BYTE PTR [rdx]
-    mov BYTE PTR [rcx], r9b
-move_done:
-    ret
-
-move_2_to_4:
-    mov r9w, WORD PTR [rdx]
-    mov r10w, WORD PTR [rdx+r8-2]
-    mov WORD PTR [rcx], r9w
-    mov WORD PTR [rcx+r8-2], r10w
-    ret
-
-move_5_to_8:
-    mov r9d, DWORD PTR [rdx]
-    mov r10d, DWORD PTR [rdx+r8-4]
-    mov DWORD PTR [rcx], r9d
-    mov DWORD PTR [rcx+r8-4], r10d
-    ret
-
-move_9_to_16:
-    mov r9, QWORD PTR [rdx]
-    mov r10, QWORD PTR [rdx+r8-8]
-    mov QWORD PTR [rcx], r9
-    mov QWORD PTR [rcx+r8-8], r10
-    ret
+    cmp r8, 16
+    ja move_17_to_32
+    jmp move_up_to_16
 memmove ENDP
 
 PUBLIC memset
 memset PROC
     mov rax, rcx
-set_small_entry:
-    test r8, r8
+    cmp r8, 8
+    jae set_above_7
+    cmp r8d, 4
+    ja set_5_to_7
+    test r8d, r8d
     jz set_done
+    ; 1 to 4 bytes: the bytes at 0, (count - 1) / 2, count / 2 and count - 1.
+    lea r9d, [r8-1]
     mov BYTE PTR [rcx], dl
-    cmp r8, 1
-    je set_done
+    mov BYTE PTR [rcx+r8-1], dl
+    shr r9d, 1
+    shr r8d, 1
+    mov BYTE PTR [rcx+r9], dl
+    mov BYTE PTR [rcx+r8], dl
+set_done:
+    ret
+set_5_to_7:
     movzx edx, dl
     imul edx, edx, 01010101h
-    cmp r8, 4
-    ja set_above_4
-    mov WORD PTR [rcx], dx
-    mov WORD PTR [rcx+r8-2], dx
-    ret
-
-set_above_4:
-    mov r9d, edx
-    shl r9, 32
-    or r9, rdx
-    cmp r8, 8
-    ja set_above_8
     mov DWORD PTR [rcx], edx
     mov DWORD PTR [rcx+r8-4], edx
     ret
-
-set_above_8:
+set_above_7:
+    movzx edx, dl
+    mov r9, 0101010101010101h
+    imul rdx, r9
     cmp r8, 16
     ja set_above_16
-    mov QWORD PTR [rcx], r9
-    mov QWORD PTR [rcx+r8-8], r9
+    mov QWORD PTR [rcx], rdx
+    mov QWORD PTR [rcx+r8-8], rdx
     ret
-
 set_above_16:
-    vmovd xmm0, edx
-    vpshufd xmm0, xmm0, 0
+    vmovq xmm0, rdx
     cmp r8, 32
     ja set_above_32
+    vpbroadcastq xmm0, xmm0
     vmovdqu XMMWORD PTR [rcx], xmm0
     vmovdqu XMMWORD PTR [rcx+r8-16], xmm0
     ret
-
 set_above_32:
-    vinsertf128 ymm0, ymm0, xmm0, 1
+    vpbroadcastq ymm0, xmm0
+    vmovdqu YMMWORD PTR [rcx], ymm0
     cmp r8, 64
     ja set_above_64
-    vmovdqu YMMWORD PTR [rcx], ymm0
     vmovdqu YMMWORD PTR [rcx+r8-32], ymm0
     vzeroupper
     ret
-
 set_above_64:
-    cmp r8, 128
-    ja set_loop
-    vmovdqu YMMWORD PTR [rcx], ymm0
     vmovdqu YMMWORD PTR [rcx+32], ymm0
+    cmp r8, 128
+    ja set_above_128
     vmovdqu YMMWORD PTR [rcx+r8-64], ymm0
     vmovdqu YMMWORD PTR [rcx+r8-32], ymm0
     vzeroupper
     ret
-
-set_loop:
-    cmp r8, 1024
-    jae set_large
-set_loop_body:
-    cmp r8, 192
-    jb set_loop_remainder
-    vmovdqu YMMWORD PTR [rcx], ymm0
-    vmovdqu YMMWORD PTR [rcx+32], ymm0
-    vmovdqu YMMWORD PTR [rcx+64], ymm0
-    vmovdqu YMMWORD PTR [rcx+96], ymm0
-    vmovdqu YMMWORD PTR [rcx+128], ymm0
-    vmovdqu YMMWORD PTR [rcx+160], ymm0
-    add rcx, 192
-    sub r8, 192
-    cmp r8, 192
-    jae set_loop_body
-set_loop_remainder:
-    cmp r8, 128
-    jbe set_loop_tail
-    vmovdqu YMMWORD PTR [rcx], ymm0
-    vmovdqu YMMWORD PTR [rcx+32], ymm0
-    add rcx, 64
-    sub r8, 64
-set_loop_tail:
-    test r8, r8
-    jz set_avx_done
-    cmp r8, 32
-    ja set_small_entry
+    ; More than 128 bytes (the first 64 are stored): 32-byte aligned blocks of 192 from the last 32-byte boundary
+    ; within the first 64 bytes, then 32-byte stores up to the last 32 bytes (from R11), then those.
+set_above_128:
+    lea r10, [rcx+64]
+    and r10, -32
+    lea r11, [rcx+r8-32]
+    lea r9, [rcx+r8-192]
+    cmp r10, r9
+    ja set_tail
+set_block:
+    vmovdqu YMMWORD PTR [r10], ymm0
+    vmovdqu YMMWORD PTR [r10+32], ymm0
+    vmovdqu YMMWORD PTR [r10+64], ymm0
+    vmovdqu YMMWORD PTR [r10+96], ymm0
+    vmovdqu YMMWORD PTR [r10+128], ymm0
+    vmovdqu YMMWORD PTR [r10+160], ymm0
+    add r10, 192
+    cmp r10, r9
+    jbe set_block
+set_tail:
+    cmp r10, r11
+    jae set_last
+set_step:
+    vmovdqu YMMWORD PTR [r10], ymm0
+    add r10, 32
+    cmp r10, r11
+    jb set_step
+set_last:
+    vmovdqu YMMWORD PTR [r11], ymm0
     vzeroupper
-    jmp set_small_entry
-set_avx_done:
-    vzeroupper
-set_done:
     ret
-
-set_large:
-    ; Large fills store 32-byte aligned after one unaligned head store.
-    mov r9, rcx
-    neg r9
-    and r9d, 31
-    jz set_loop_body
-    vmovdqu YMMWORD PTR [rcx], ymm0
-    add rcx, r9
-    sub r8, r9
-    jmp set_loop_body
 memset ENDP
 
 ; LLVM merges chains of equality comparisons into memcmp calls and keeps some
