@@ -238,22 +238,18 @@ bool emoji_projection(ApplicationMediaPicker& p) noexcept {
     g_app.media_picker_item_serial += p.emoji.result_count + p.emoji.section_count;
     p.source.count = p.emoji.result_count;
     p.section_count = p.emoji.section_count;
-    for (u32 i = 0; i < p.section_count; ++i) {
+    // The model pushes one section per guild, in its guild order.
+    for (u32 i = 0, guild = 0; i < p.section_count; ++i) {
         const auto& section = p.emoji.sections[i];
         p.sections[i] = {p.emoji_first_id + p.emoji.result_count + i, section.first, section.count,
                          reaction_picker_section_label(p.emoji, i), !section.collapsed};
         auto& projected = p.sections[i];
         if (section.guild_id) {
+            const auto& source = p.emoji.guilds[guild++];
             projected.visual = UiMediaPickerSectionVisual::guild;
             projected.guild_id = section.guild_id;
-            for (u32 guild = 0; guild < p.emoji.guild_count; ++guild) {
-                const auto& source = p.emoji.guilds[guild];
-                if (source.id != section.guild_id)
-                    continue;
-                projected.icon_variant = source.icon_variant;
-                projected.icon_animated = source.animated;
-                break;
-            }
+            projected.icon_variant = source.icon_variant;
+            projected.icon_animated = source.animated;
         } else if (section.local < kReactionPickerSectionSearch) {
             projected.visual = static_cast<UiMediaPickerSectionVisual>(section.local + 1);
         }
