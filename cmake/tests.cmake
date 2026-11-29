@@ -53,9 +53,9 @@ if(MAICORD_LINUX)
     # The tests link the twin of the application library: it uses its own PCHs.
     maicord_precompile_test_application_sources(maicord_test_targets maicord_app_client_test)
 else()
-    # The tests/ sources only drive the code under test (src/, still /O2), so they compile at -O1. Against /Od their
-    # cases took 25-40% less CPU and their stack frames 26% less, for 56% more compile time; against /O2 their compile
-    # takes 12% less. Their output is the same at both levels, apart from timing values. The sources below stay /O2:
+    # The tests/ sources only drive the code under test (src/, still -O3), so they compile at -O1. Against -O0 their
+    # cases took 25-40% less CPU and their stack frames 26% less, for 56% more compile time; against -O3 their compile
+    # takes 12% less. Their output is the same at both levels, apart from timing values. The sources below stay -O3:
     # their own loops are most of their tests' time. The reference driver of MaiCordNativeAppLineTests, the largest
     # share of the suite's CPU time, took 42% longer at -O1 (147 cases, 10.1 -> 14.4 CPU-s), the background theme
     # probe 56% and the frame damage probe 40%. The test code of the profile media fit test, the Arabic plan test, the
@@ -89,7 +89,7 @@ else()
             cmake_path(ABSOLUTE_PATH path BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
             if(path MATCHES "^${CMAKE_CURRENT_SOURCE_DIR}/tests/"
                     AND NOT path IN_LIST maicord_optimized_test_sources AND NOT path IN_LIST maicord_o1_test_sources)
-                set_property(SOURCE "${path}" APPEND PROPERTY COMPILE_OPTIONS /clang:-O1)
+                set_property(SOURCE "${path}" APPEND PROPERTY COMPILE_OPTIONS -O1)
                 list(APPEND maicord_o1_test_sources "${path}")
             endif()
         endforeach()

@@ -35,7 +35,9 @@ Local builds and CI (`.github/actions/setup-toolchain`) fetch the [maj113/llvm-p
 release pinned in `llvm_toolchain.json` through `resolve_llvm_toolchain.ps1` / `.sh`. The scripts check the pinned SHA-256
 and keep the toolchain in `%LOCALAPPDATA%\MaiCord-toolchain\<tag>` / `~/.cache/maicord-toolchain/<tag>`
 (`MAICORD_TOOLCHAIN_CACHE`, else `$XDG_CACHE_HOME/maicord-toolchain`). CI caches the extracted toolchain per system, keyed by
-the hash of `llvm_toolchain.json`. Where the Build Tools are missing, the action installs the components in `.vsconfig`.
+the hash of `llvm_toolchain.json`. Where the Build Tools are missing, the action installs the components in `.vsconfig`. The
+build compiles with clang's GNU-style driver on both systems; on Windows `resolve_llvm_toolchain.ps1` makes it a hard link
+`bin\clang.exe` to the release's `clang-cl.exe` (one binary, which takes its driver mode from its name).
 
 Each toolchain release of `maj113/llvm-pe` must provide:
 

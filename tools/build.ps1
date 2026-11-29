@@ -72,7 +72,7 @@ $client = Join-Path $release 'MaiCord.exe'
 $mutex = [Threading.Mutex]::new($false, (& "$PSScriptRoot\build_lock_name.ps1" $release))
 $locked = $false
 . (Join-Path $PSScriptRoot 'enter_build_environment.ps1') -LlvmBin $LlvmBin
-$toolchainOptions = @("-DCMAKE_C_COMPILER=$llvm\clang-cl.exe", "-DCMAKE_CXX_COMPILER=$llvm\clang-cl.exe",
+$toolchainOptions = @("-DCMAKE_C_COMPILER=$llvm\clang.exe", "-DCMAKE_CXX_COMPILER=$llvm\clang.exe",
     "-DCMAKE_LINKER=$llvm\lld-link.exe", "-DCMAKE_AR=$llvm\llvm-lib.exe", "-DCMAKE_ASM_MASM_COMPILER=$msvc\bin\Hostx64\x64\ml64.exe")
 
 function Invoke-Native([string]$Command, [string[]]$Arguments) {
@@ -147,7 +147,7 @@ try {
     $jobs = [string][Math]::Max(1, [Math]::Min([Math]::Min(32, [Environment]::ProcessorCount + 2), [Math]::Floor($freeCommit / 1GB) - 1))
 
     # CMake fixes the compiler in its cache: another toolchain starts from a fresh cache.
-    $compiler = "$llvm\clang-cl.exe"
+    $compiler = "$llvm\clang.exe"
     $cache = Join-Path $build 'CMakeCache.txt'
     if (Test-Path -LiteralPath $cache) {
         $cached = [regex]::Match([IO.File]::ReadAllText($cache), '(?m)^CMAKE_CXX_COMPILER:[A-Z]+=(.+?)\r?$')

@@ -363,8 +363,8 @@ endfunction()
 
 # maicord_plugin(<target> <source>...)
 # An ABI-6 plugin built as include/maicord/sdk/README.md documents. Windows: a DLL from only the SDK headers
-# (<stdint.h> and <stddef.h> from sys/libc), /W4 /WX without the client's warning exceptions, no CRT and no entry
-# point. Linux: plugins/<target's output name>.so from the same headers, -Wall -Wextra -Werror, no libc, hidden
+# (<stdint.h> and <stddef.h> from sys/libc), -Wall -Wextra -Werror without the client's warning exceptions, no CRT and
+# no entry point. Linux: plugins/<target's output name>.so from the same headers, -Wall -Wextra -Werror, no libc, hidden
 # symbols, a non-executable stack and only relative relocations (-fPIC with -Bsymbolic), whose one export is the
 # descriptor; a section per function and object for --gc-sections, and no symbol table (--strip-all), as the DLL.
 # C++ sources take memcpy and the other compiler helpers from plugin.hpp (MC_RUNTIME); C sources list
@@ -390,14 +390,14 @@ function(maicord_plugin target)
         return()
     endif()
     # No C library in a plugin: LLVM must not turn string-length loops into strlen/wcslen imports.
-    target_compile_options(${target} PRIVATE /clang:-nostdinc /W4 /WX /utf-8 /Zl /GS- /O2
-        /clang:-fno-builtin-strlen /clang:-fno-builtin-wcslen $<$<COMPILE_LANGUAGE:CXX>:/GR->)
+    target_compile_options(${target} PRIVATE -nostdinc -Wall -Wextra -Werror -O3 -ffunction-sections
+        -fno-builtin-strlen -fno-builtin-wcslen $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions> $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
     target_link_libraries(${target} PRIVATE maicord_link_contract)
     target_link_options(${target} PRIVATE /NOENTRY /SUBSYSTEM:WINDOWS,6.02)
 endfunction()
 
 # Temporary tests do not ship, so they skip whole-program optimization. A -flto
-# (/GL) object defers all code generation to the final link, so each of the ~200
+# object defers all code generation to the final link, so each of the ~200
 # test executables re-generated code for every library function it pulled in:
 # those links were about two thirds of the CPU time of a Windows -Test build, and
 # on Linux the two that pull in the application took 20-30 s each and ended the
@@ -491,7 +491,7 @@ function(maicord_add_test_codegen_twins target_list_variable)
     endforeach()
     set(${target_list_variable} ${${target_list_variable}} ${twins} PARENT_SCOPE)
 endfunction()
-# Test executables and their non-/GL archives often compile the same source with the same settings (src/core/log.cpp
+# Test executables and their non-LTO archives often compile the same source with the same settings (src/core/log.cpp
 # in nine of them). Each such source is compiled once into an OBJECT library shared by the executables whose settings
 # match: same definitions, options, features and language settings, and dependencies whose only usage requirements
 # come from the compile contract. The shared object is the one each consumer would have built itself. Shared/module
@@ -499,7 +499,7 @@ endfunction()
 # include directories do not split it: it compiles with those of the production target that builds it (its library,
 # or the client for the client's own sources), not with those a test adds for its own sources (src/app, tests, the
 # generated directory), where no src/ source finds another header than in its own build.
-# A test's definitions and options still apply to its src/ sources (MAICORD_TEST_HOOKS, the /FI clock of the scoped
+# A test's definitions and options still apply to its src/ sources (MAICORD_TEST_HOOKS, the -include clock of the scoped
 # read probe). Called after the codegen twins.
 function(maicord_share_test_objects target_list_variable)
     set(properties INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS COMPILE_FLAGS COMPILE_FEATURES

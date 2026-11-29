@@ -16,10 +16,10 @@ maicord_program(MaiCordPerfAccount SHARED ENTRY maicord_perf_account_entry
     LINK_OPTIONS /EXPORT:maicord_account_get_api /EXPORT:maicord_perf_account_control
         /EXPORT:maicord_perf_account_counters)
 get_target_property(maicord_perf_probe_sources MaiCord SOURCES)
-# MaiCord's precompiled-header stubs generate MaiCord's own .pch (a second
-# target listing them is a duplicate Ninja rule). The probe leaves
-# MAICORD_APPLICATION_PCH unset, so its copies of the sources compile without it.
-list(FILTER maicord_perf_probe_sources EXCLUDE REGEX "/application_pch_[A-Za-z0-9]+\\.cpp$")
+# MaiCord's objects wait for its precompiled headers through a stamp (a second
+# target listing it is a duplicate Ninja rule). The probe leaves
+# MAICORD_APPLICATION_PCH unset, so its copies of the sources compile without them.
+list(FILTER maicord_perf_probe_sources EXCLUDE REGEX "/MaiCord_application_pch\\.stamp$")
 get_target_property(maicord_perf_probe_links MaiCord LINK_LIBRARIES)
 add_executable(MaiCordPerfProbe WIN32 ${maicord_perf_probe_sources} $<TARGET_OBJECTS:maicord_client_resources>
     tools/perf/perf_probe.cpp tools/perf/perf_probe_hooks.cpp tools/perf/perf_probe_report.cpp

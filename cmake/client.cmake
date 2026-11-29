@@ -387,10 +387,10 @@ function(maicord_application_pch_mode variable path)
     get_source_file_property(options "${path}" COMPILE_OPTIONS)
     get_source_file_property(tagged "${path}" MAICORD_APPLICATION_PCH_MODE)
     set(mode O2)
-    if(MSVC)
+    if(NOT MAICORD_LINUX)
         if(options MATCHES "${MAICORD_SIZE_OPTION}")
             set(mode Os)
-        elseif(options MATCHES "(^|;)/clang:-O1(;|$)")
+        elseif(options MATCHES "(^|;)-O1(;|$)")
             set(mode O1)
         endif()
     elseif(tagged)
@@ -407,43 +407,31 @@ endfunction()
 
 # Application sources share a precompiled header (src/app/shell/pch.hpp:
 # shell/state.hpp), about half of each source's front-end time. Each user still
-# emits the inline code it uses: the /Yc object holds no code (no
-# -fpch-codegen). One PCH per optimization mode, since cold sources carry -Oz and
-# clang rejects a PCH built with other options. A source qualifies when it
-# reaches shell/state.hpp (directly, through another src/app header, or for a
-# test through a src/app source or tests/ header it includes) before
-# any #define, #undef or #pragma of its own and has no definitions of its own,
-# so the PCH holds only declarations it already includes. The options apply
-# only to targets with MAICORD_APPLICATION_PCH, the path prefix of their own
-# PCHs, so every target compiling a source uses a PCH built with its settings,
-# or none.
-# maicord_precompile_application_sources(<target> [STUBS <object library>]):
-# without STUBS the PCHs are built in <target> and each qualifying source names
-# them in OBJECT_DEPENDS, which has no per-target form, so a configuration that
-# does not build the client (MAICORD_TEST_PREBUILT_CLIENT) does not set the
-# client's PCH up at all, rather than have test objects wait on a PCH that
-# nothing there uses. STUBS builds them in that object library instead (with
-# <target>'s settings) and orders only <target>'s objects after them.
-# Linux always passes STUBS: there the stub's object file is the PCH itself
-# (-x c++-header), which no image links, and a source uses it with
-# -include-pch. clang also rejects a PCH built with other inlining options, so
-# Linux has one PCH for each option set of the sources. Two targets with the
-# same settings can name one STUBS library and share its PCHs. MODES limits
-# the PCHs to those modes; the other sources of <target> compile without one.
+# emits the inline code it uses (no -fpch-codegen). One PCH per optimization
+# mode, since cold sources carry -Oz and clang rejects a PCH built with other
+# options. A source qualifies when it reaches shell/state.hpp (directly,
+# through another src/app header, or for a test through a src/app source or
+# tests/ header it includes) before any #define, #undef or #pragma of its own
+# and has no definitions of its own, so the PCH holds only declarations it
+# already includes. The options apply only to targets with
+# MAICORD_APPLICATION_PCH, the path prefix of their own PCHs, so every target
+# compiling a source uses a PCH built with its settings, or none.
+# maicord_precompile_application_sources(<target> STUBS <object library>):
+# the PCHs are built in that object library (with <target>'s settings), and
+# only <target>'s objects are ordered after them. A stub's object file is the
+# PCH itself (-x c++-header), which no image links, and a source uses it with
+# -include-pch. On Linux clang also rejects a PCH built with other inlining
+# options, so Linux has one PCH for each option set of the sources. Two targets
+# with the same settings can name one STUBS library and share its PCHs. MODES
+# limits the PCHs to those modes; the other sources of <target> compile without
+# one.
 function(maicord_precompile_application_sources target)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "STUBS" "MODES")
-    if(NOT ARG_STUBS)
-        set(ARG_STUBS ${target})
-    endif()
     set(header "${CMAKE_CURRENT_SOURCE_DIR}/src/app/shell/pch.hpp")
     set(directory "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${ARG_STUBS}.dir")
-    # Where the PCH of a mode is: beside its stub, or (Linux) the stub's object file.
-    set(pch_prefix "${directory}/application_pch_")
-    set(pch_suffix ".pch")
-    if(NOT MSVC)
-        set(pch_prefix "${directory}/CMakeFiles/${ARG_STUBS}.dir/application_pch_")
-        set(pch_suffix ".cpp.o")
-    endif()
+    # The PCH of a mode: the stub's object file.
+    set(pch_prefix "${directory}/CMakeFiles/${ARG_STUBS}.dir/application_pch_")
+    set(pch_suffix ".cpp${CMAKE_CXX_OUTPUT_EXTENSION}")
     set(modes)
     get_target_property(sources ${target} SOURCES)
     foreach(source IN LISTS sources)
@@ -464,19 +452,8 @@ function(maicord_precompile_application_sources target)
             set(enabled "$<IN_LIST:${mode},$<TARGET_PROPERTY:MAICORD_APPLICATION_PCH_MODES>>")
             set(pch "$<TARGET_PROPERTY:MAICORD_APPLICATION_PCH>${mode}${pch_suffix}")
             set_property(SOURCE "${path}" PROPERTY MAICORD_APPLICATION_PCH_MODE ${mode})
-            if(MSVC)
-                set_property(SOURCE "${path}" APPEND PROPERTY COMPILE_OPTIONS
-                    "$<${enabled}:/FI${header}>" "$<${enabled}:/Yu${header}>" "$<${enabled}:/Fp${pch}>")
-            else()
-                set_property(SOURCE "${path}" APPEND PROPERTY COMPILE_OPTIONS
-                    "$<${enabled}:-include-pch>" "$<${enabled}:${pch}>")
-            endif()
-        endif()
-        if(ARG_STUBS STREQUAL target)
-            # /showIncludes omits headers read from a PCH, so name the PCH itself
-            # (OBJECT_DEPENDS takes no generator expressions; for other targets
-            # compiling the source it is only an extra, already built, input).
-            set_property(SOURCE "${path}" APPEND PROPERTY OBJECT_DEPENDS "${pch_prefix}${mode}${pch_suffix}")
+            set_property(SOURCE "${path}" APPEND PROPERTY COMPILE_OPTIONS
+                "$<${enabled}:-include-pch>" "$<${enabled}:${pch}>")
         endif()
     endforeach()
     list(REMOVE_DUPLICATES modes)
@@ -493,36 +470,27 @@ function(maicord_precompile_application_sources target)
             continue()
         endif()
         file(CONFIGURE OUTPUT "${stub}" CONTENT "#include \"${header}\"\n")
-        if(MSVC)
-            # The Os stub carries the size option first, the position of the cold sources' own option; the O1 stub
-            # carries -O1, which tests/ sources add after the target's options.
-            set(options "/Yc${header}" "/Fp${pch}")
-            if(mode STREQUAL "Os")
-                list(PREPEND options ${MAICORD_SIZE_OPTION})
-            elseif(mode STREQUAL "O1")
-                list(PREPEND options /clang:-O1)
-            endif()
-            set_source_files_properties("${stub}" PROPERTIES COMPILE_OPTIONS "${options}" OBJECT_OUTPUTS "${pch}")
-        else()
+        # The Os stub carries the size option, the O1 stub -O1, which tests/ sources add after the target's options.
+        if(MAICORD_LINUX)
             get_property(options GLOBAL PROPERTY MAICORD_APPLICATION_PCH_OPTIONS_${mode})
-            set_source_files_properties("${stub}" PROPERTIES COMPILE_OPTIONS "${options};-x;c++-header")
+        elseif(mode STREQUAL "Os")
+            set(options ${MAICORD_SIZE_OPTION})
+        elseif(mode STREQUAL "O1")
+            set(options -O1)
+        else()
+            set(options)
         endif()
-        # Every image using the PCH links the stub's object (empty: see above).
+        set_source_files_properties("${stub}" PROPERTIES COMPILE_OPTIONS "${options};-x;c++-header")
         target_sources(${ARG_STUBS} PRIVATE "${stub}")
     endforeach()
     set_property(TARGET ${ARG_STUBS} APPEND PROPERTY MAICORD_APPLICATION_PCH_MODES ${modes})
-    if(NOT ARG_STUBS STREQUAL target)
-        set_property(TARGET ${target} APPEND PROPERTY MAICORD_APPLICATION_PCH_MODES ${modes})
-        # A custom command output of the target orders all of its objects after
-        # the PCHs, and only its own; it waits for nothing else the target needs.
-        # It has no command: Ninja's edge for it starts no process.
-        set(stamp "${directory}/${target}_application_pch.stamp")
-        add_custom_command(OUTPUT "${stamp}" DEPENDS ${pchs} DEPENDS_EXPLICIT_ONLY VERBATIM)
-        target_sources(${target} PRIVATE "${stamp}")
-        if(MSVC)
-            target_sources(${target} PRIVATE "$<TARGET_OBJECTS:${ARG_STUBS}>")
-        endif()
-    endif()
+    set_property(TARGET ${target} APPEND PROPERTY MAICORD_APPLICATION_PCH_MODES ${modes})
+    # A custom command output of the target orders all of its objects after
+    # the PCHs, and only its own; it waits for nothing else the target needs.
+    # It has no command: Ninja's edge for it starts no process.
+    set(stamp "${directory}/${target}_application_pch.stamp")
+    add_custom_command(OUTPUT "${stamp}" DEPENDS ${pchs} DEPENDS_EXPLICIT_ONLY VERBATIM)
+    target_sources(${target} PRIVATE "${stamp}")
     set_target_properties(${target} PROPERTIES MAICORD_APPLICATION_PCH "${pch_prefix}")
 endfunction()
 
@@ -545,11 +513,12 @@ function(maicord_application_pch_library library target)
     endif()
 endfunction()
 
+# The application library (Linux) and the shell compile with the same settings and share one set of PCHs.
 if(MAICORD_LINUX)
-    # The application library and the shell compile with the same settings and share one set of PCHs.
     maicord_application_pch_library(maicord_application_pch maicord_app_client)
     maicord_precompile_application_sources(maicord_app_client STUBS maicord_application_pch)
     maicord_precompile_application_sources(MaiCord STUBS maicord_application_pch)
 elseif(NOT MAICORD_TEST_PREBUILT_CLIENT)
-    maicord_precompile_application_sources(MaiCord)
+    maicord_application_pch_library(maicord_application_pch MaiCord)
+    maicord_precompile_application_sources(MaiCord STUBS maicord_application_pch)
 endif()

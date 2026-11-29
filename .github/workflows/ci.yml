@@ -42,7 +42,7 @@ concurrency:
 # shard's executables and runs exactly those tests. Pull requests run the same full suite: the jobs already run side by
 # side, so a pull-request subset would skip coverage without shortening the run.
 # The build tree is deliberately not cached: checkout gives every source a fresh timestamp (so Ninja would rebuild
-# anyway) and Release uses LTO. sccache was measured and rejected: it treats every CMake clang-cl compile here as
+# anyway) and Release uses LTO. sccache was measured with clang-cl and rejected: it treated every CMake compile here as
 # "multiple input files" (nothing cacheable) and cannot cache PCH compiles.
 
 jobs:

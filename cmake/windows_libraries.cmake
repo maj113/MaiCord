@@ -40,7 +40,7 @@ target_include_directories(maicord_sys_conformance PRIVATE src/sys)
 # bytecode constant interpreter evaluates their thousands of static_asserts in
 # a tenth of the time.
 target_compile_options(maicord_sys_conformance PRIVATE
-    -Wno-deprecated-declarations /clang:-fexperimental-new-constant-interpreter)
+    -Wno-deprecated-declarations -fexperimental-new-constant-interpreter)
 set_target_properties(maicord_sys_conformance PROPERTIES MAICORD_SDK_INCLUDES ON)
 # Ninja starts ready edges by the length of the chain behind them. A
 # prerequisite of the library everything else links, the 5 s conformance unit

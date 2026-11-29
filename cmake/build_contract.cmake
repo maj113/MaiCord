@@ -1,9 +1,9 @@
 # Compiler and linker contract shared by every MaiCord image on both systems: freestanding C++23 (no C library,
-# exceptions or RTTI), Release-only code generation and one output directory, the build directory itself. Windows builds
-# with clang-cl, lld-link and llvm-lib, Linux with clang, ld.lld and llvm-ar: the pinned maj113/llvm-pe release, or a
-# stock LLVM, which only lacks the options maicord_llvm_options checks for. The policy is one; only the drivers' spelling
-# (clang-cl takes clang's own options as /clang:, maicord_clang), the image formats, the C library and the runtime
-# differ.
+# exceptions or RTTI), Release-only code generation and one output directory, the build directory itself. Both systems
+# compile with clang's GNU-style driver (on Windows clang.exe, which tools/resolve_llvm_toolchain.ps1 links to the
+# release's clang-cl.exe) and one set of compile options. Windows links with lld-link and llvm-lib, Linux with ld.lld
+# and llvm-ar: the pinned maj113/llvm-pe release, or a stock LLVM, which only lacks the options maicord_llvm_options
+# checks for. Only the linkers, the image formats, the C library and the runtime differ.
 #
 # A Linux image is a dynamic position-independent executable with its own _start (src/core/linux/start.cpp). It links
 # libc.so.6 as a stub library that pins the oldest symbol versions glibc 2.34's libc.so.6 exports
@@ -14,14 +14,17 @@
 
 # maicord_library entries prefixed windows: or linux: (sources, LIBS, INCLUDES, DEPENDS) apply on that system only, in
 # place, so one list keeps each system's archive member order (cmake/libraries.cmake).
+# maicord_mllvm: the linker's spelling of an LLVM option (a LINKER: option, which the try-compiles give the driver).
 if(MAICORD_LINUX)
     set(maicord_system linux)
     set(maicord_other_system windows)
-    set(maicord_clang "")
+    set(maicord_linker lld)
+    set(maicord_mllvm LINKER:--mllvm=)
 else()
     set(maicord_system windows)
     set(maicord_other_system linux)
-    set(maicord_clang /clang:)
+    set(maicord_linker lld-link)
+    set(maicord_mllvm LINKER:/mllvm:)
 endif()
 
 # maicord_library(<name> <source>... [LIBS <library>...] [INCLUDES <dir>...] [DEPENDS <target>...])
@@ -52,18 +55,12 @@ endfunction()
 # rejects them, builds without them.
 include(CheckCXXSourceCompiles)
 function(maicord_llvm_options variable)
-    if(MSVC)
-        list(TRANSFORM ARGN PREPEND /clang:-mllvm= OUTPUT_VARIABLE compile)
-        list(TRANSFORM ARGN PREPEND /mllvm: OUTPUT_VARIABLE link)
-        set(CMAKE_REQUIRED_LINK_OPTIONS ${link})
-    else()
-        list(TRANSFORM ARGN PREPEND -mllvm= OUTPUT_VARIABLE compile)
-        list(TRANSFORM ARGN PREPEND LINKER:--mllvm= OUTPUT_VARIABLE link)
-        # A try-compile that only archives (CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY, for a clang that cannot link
-        # a hosted program: packaging/README.md) checks the compiler alone; ld.lld is the same LLVM.
-        if(NOT CMAKE_TRY_COMPILE_TARGET_TYPE STREQUAL "STATIC_LIBRARY")
-            set(CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=lld ${link})
-        endif()
+    list(TRANSFORM ARGN PREPEND -mllvm= OUTPUT_VARIABLE compile)
+    list(TRANSFORM ARGN PREPEND ${maicord_mllvm} OUTPUT_VARIABLE link)
+    # A try-compile that only archives (CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY, for a clang that cannot link
+    # a hosted program: packaging/README.md) checks the compiler alone; the linker is the same LLVM.
+    if(NOT CMAKE_TRY_COMPILE_TARGET_TYPE STREQUAL "STATIC_LIBRARY")
+        set(CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=${maicord_linker} ${link})
     endif()
     list(JOIN compile " " CMAKE_REQUIRED_FLAGS)
     check_cxx_source_compiles("int main() { return 0; }" ${variable})
@@ -79,23 +76,23 @@ endfunction()
 # itself as before. An option that is not in this list also runs its own check.
 if(NOT MAICORD_UNWIND_TABLES AND NOT DEFINED MAICORD_LLVM_FORK_OPTIONS)
     block()
-        set(options -x86-internal-cc -enable-ipra -x86-ipra-nocsr=false -x86-function-alignment=1)
-        if(MSVC)
-            set(answers MAICORD_LLVM_INTERNAL_CC MAICORD_LLVM_IPRA_MASKS MAICORD_LLVM_FUNCTION_ALIGNMENT MAICORD_LLD_BRANCH_RELAX)
-            list(TRANSFORM options PREPEND /clang:-mllvm= OUTPUT_VARIABLE compile)
-            list(TRANSFORM options PREPEND /mllvm: OUTPUT_VARIABLE link)
-            set(CMAKE_REQUIRED_LINK_OPTIONS ${link} /OPT:LLDBRANCHRELAX)
+        set(options -enable-ipra -x86-ipra-nocsr=false -x86-function-alignment=1)
+        set(answers MAICORD_LLVM_IPRA_MASKS MAICORD_LLVM_FUNCTION_ALIGNMENT)
+        if(NOT MAICORD_LINUX)
+            list(PREPEND options -x86-internal-cc)
+            list(APPEND answers MAICORD_LLVM_INTERNAL_CC MAICORD_LLD_BRANCH_RELAX)
+            set(CMAKE_REQUIRED_LINK_OPTIONS LINKER:/OPT:LLDBRANCHRELAX)
             # lld-link refuses /OPT:LLDBRANCHRELAX with the /debug of a Debug try-compile.
             set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
-        else()
-            set(answers MAICORD_CXX_NO_CXX26_EXTENSIONS_WARNING MAICORD_LLVM_IPRA_MASKS MAICORD_LLVM_FUNCTION_ALIGNMENT)
-            list(REMOVE_ITEM options -x86-internal-cc)
-            list(TRANSFORM options PREPEND -mllvm= OUTPUT_VARIABLE compile)
-            list(TRANSFORM options PREPEND LINKER:--mllvm= OUTPUT_VARIABLE link)
+        endif()
+        list(TRANSFORM options PREPEND -mllvm= OUTPUT_VARIABLE compile)
+        list(TRANSFORM options PREPEND ${maicord_mllvm} OUTPUT_VARIABLE link)
+        if(MAICORD_LINUX)
+            list(APPEND answers MAICORD_CXX_NO_CXX26_EXTENSIONS_WARNING)
             list(PREPEND compile -Wno-c++26-extensions)
-            if(NOT CMAKE_TRY_COMPILE_TARGET_TYPE STREQUAL "STATIC_LIBRARY")
-                set(CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=lld ${link})
-            endif()
+        endif()
+        if(NOT CMAKE_TRY_COMPILE_TARGET_TYPE STREQUAL "STATIC_LIBRARY")
+            list(PREPEND CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=${maicord_linker} ${link})
         endif()
         list(JOIN compile " " CMAKE_REQUIRED_FLAGS)
         check_cxx_source_compiles("int main() { return 0; }" MAICORD_LLVM_FORK_OPTIONS
@@ -123,46 +120,45 @@ if(MAICORD_LINUX)
     if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
         message(FATAL_ERROR "MaiCord on Linux targets x86-64.")
     endif()
-    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-        message(FATAL_ERROR "MaiCord builds with clang and ld.lld (tools/build_linux.sh).")
-    endif()
     # -flto objects are LLVM bitcode, which only llvm-ar can index.
     if(NOT CMAKE_AR MATCHES "llvm-ar")
         message(FATAL_ERROR "MaiCord archives with llvm-ar (CMAKE_AR=${CMAKE_AR}); tools/build_linux.sh sets it.")
     endif()
 elseif(NOT WIN32)
     message(FATAL_ERROR "MaiCord targets Windows 10 version 1809 or newer and Linux.")
-elseif(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    message(FATAL_ERROR "MaiCord builds with clang-cl, lld-link and llvm-lib (tools/build.ps1 -LlvmBin).")
+endif()
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+    message(FATAL_ERROR "MaiCord compiles with clang, not clang-cl (tools/build.ps1, tools/build_linux.sh).")
 endif()
 
-# The contract owns every code generation option: no CMake defaults (/DWIN32 /D_WINDOWS /EHsc, /O2 /Ob2, /DNDEBUG,
-# /machine:x64 and /INCREMENTAL:NO on Windows, -O3 and -DNDEBUG on Linux) ahead of the per-target ones. No MaiCord
-# source reads NDEBUG, WIN32 or _WINDOWS, and lld-link and llvm-lib take the machine from the objects.
-foreach(flags C CXX EXE_LINKER SHARED_LINKER MODULE_LINKER)
-    set(CMAKE_${flags}_FLAGS_RELEASE "")
-endforeach()
+# The contract owns every code generation option: no CMake defaults (-O3 -DNDEBUG) ahead of the per-target ones. No
+# MaiCord source reads NDEBUG.
+set(CMAKE_C_FLAGS_RELEASE "")
+set(CMAKE_CXX_FLAGS_RELEASE "")
 if(NOT MAICORD_LINUX)
-    foreach(flags C CXX RC EXE_LINKER SHARED_LINKER MODULE_LINKER STATIC_LINKER)
-        set(CMAKE_${flags}_FLAGS "")
-    endforeach()
-    # Every image states its /SUBSYSTEM (with the minimum version) itself.
-    foreach(lang C CXX)
-        set(CMAKE_${lang}_CREATE_WIN32_EXE "")
-        set(CMAKE_${lang}_CREATE_CONSOLE_EXE "")
-    endforeach()
-    # The link rules start lld-link directly. CMake's rules start `cmake -E vs_link_exe` (vs_link_dll) for each link,
-    # which adds only /MANIFEST:EMBED,ID=1 (a DLL: ID=2) and a /MANIFESTINPUT: for each .manifest source. The rules
-    # below add the same options, so the images do not change; they leave out what lld-link does by default or without
-    # /DEBUG: /version:0.0 and the program database.
+    # The link rules start lld-link and llvm-lib directly, not through the driver (CMake's rules for clang on Windows),
+    # with the same options as CMake's rules for clang-cl: /MANIFEST:EMBED,ID=1 (a DLL: ID=2) and a /MANIFESTINPUT: for
+    # each .manifest source. They leave out what lld-link does by default or without /DEBUG: /version:0.0 and the
+    # program database. A LINKER: option goes to the linker as it is, and neither -fuse-ld nor -shared. Every image
+    # states its /SUBSYSTEM (with the minimum version) itself.
     set(maicord_link_rule "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> /implib:<TARGET_IMPLIB>")
     set(maicord_link_inputs "<LINK_FLAGS> <LINK_LIBRARIES>")
     foreach(lang C CXX)
         set(CMAKE_${lang}_LINK_EXECUTABLE "${maicord_link_rule} ${maicord_link_inputs} /MANIFEST:EMBED,ID=1 <MANIFESTS>")
         set(CMAKE_${lang}_CREATE_SHARED_LIBRARY "${maicord_link_rule} /dll ${maicord_link_inputs} /MANIFEST:EMBED,ID=2 <MANIFESTS>")
         set(CMAKE_${lang}_CREATE_SHARED_MODULE "${CMAKE_${lang}_CREATE_SHARED_LIBRARY}")
+        set(CMAKE_${lang}_CREATE_STATIC_LIBRARY "<CMAKE_AR> /nologo /out:<TARGET> <LINK_FLAGS> <OBJECTS>")
         set(CMAKE_${lang}_LINKER_MANIFEST_FLAG "/MANIFESTINPUT:")
+        set(CMAKE_${lang}_LINKER_WRAPPER_FLAG "")
+        set(CMAKE_${lang}_USING_LINKER_DEFAULT "")
+        set(CMAKE_SHARED_LIBRARY_CREATE_${lang}_FLAGS "")
+        set(CMAKE_SHARED_MODULE_CREATE_${lang}_FLAGS "")
+        set(CMAKE_${lang}_CREATE_WIN32_EXE "")
+        set(CMAKE_${lang}_CREATE_CONSOLE_EXE "")
     endforeach()
+    # A library named without a path links as <name>.lib, not as the driver's -l<name>.
+    set(CMAKE_LINK_LIBRARY_FLAG "")
+    set(CMAKE_LINK_LIBRARY_SUFFIX ".lib")
 endif()
 
 # Whole-program optimization: full LTO (-flto) in every shipping object, linked by lld.
@@ -171,21 +167,16 @@ endif()
 # and slowed speed-compiled code by 5-60% (zstd, WebP, XChaCha, Opus), so only
 # sources compiled for size are outlined: the contract's -mno-outline marks
 # every function nooutline and the size option's -moutline lifts it again.
-set(MAICORD_SIZE_OPTION ${maicord_clang}-Oz ${maicord_clang}-moutline)
-# Between the size option and the contract's -O2: -Os for the sources that no measurement shows hot
-# (cmake/size_policy.cmake): inlining and unrolling are limited and nothing is vectorized, but nothing is outlined
-# either (-moutline stays with the size option: outlining the -Os group slowed the stores and text entry). Linux takes
-# it for the sources the Windows build leaves at -O2, Windows for a measured part of them.
-set(MAICORD_BALANCED_OPTION ${maicord_clang}-Os)
+set(MAICORD_SIZE_OPTION -Oz -moutline)
+# Between the size option and the contract's -O3 (Windows) or -O2 (Linux): -Os for the sources that no measurement
+# shows hot (cmake/size_policy.cmake): inlining and unrolling are limited and nothing is vectorized, but nothing is
+# outlined either (-moutline stays with the size option: outlining the -Os group slowed the stores and text entry).
+# Linux takes it for the sources the Windows build leaves at -O3, Windows for a measured part of them.
+set(MAICORD_BALANCED_OPTION -Os)
 # The size-compiled sources that fold well take MAICORD_FOLD_OPTION over the contract's inlining (cmake/size_policy.cmake):
-# /Ob2 over /Ob1 on Windows; on Linux -finline-functions over -finline-hint-functions, whose hint-only inlining marks
-# every function not declared inline noinline, so the helpers of a -Oz source stay calls even where inlining them is
-# smaller.
-if(MAICORD_LINUX)
-    set(MAICORD_FOLD_OPTION -finline-functions)
-else()
-    set(MAICORD_FOLD_OPTION /Ob2)
-endif()
+# -finline-functions over -finline-hint-functions, whose hint-only inlining marks every function not declared inline
+# noinline, so the helpers of a -Oz source stay calls even where inlining them is smaller.
+set(MAICORD_FOLD_OPTION -finline-functions)
 
 # The generators and checks of the build are Python scripts. This is the one search: each search starts Python 8 times.
 find_package(Python3 3.10 COMPONENTS Interpreter REQUIRED)
@@ -261,9 +252,9 @@ target_include_directories(maicord_compile_contract INTERFACE
 target_compile_definitions(maicord_compile_contract INTERFACE
     "$<${maicord_sdk_includes}:MAICORD_SDK_INCLUDES;WIN32;_WINDOWS;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;NOMINMAX;_WIN32_WINNT=0x0A00;WINVER=0x0A00>")
 target_compile_options(maicord_compile_contract INTERFACE
-    "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:${maicord_sdk_includes}>>:${maicord_clang}-nostdinc>")
+    "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:${maicord_sdk_includes}>>:-nostdinc>")
 target_compile_features(maicord_compile_contract INTERFACE cxx_std_23)
-# Diagnostics beyond the house set (/W4 /WX, -Wall -Wextra -Werror): on
+# Diagnostics beyond the house set (-Wall -Wextra -Werror): on
 # declarations that mirror an interface (uuid typedefs, hidden COM overloads,
 # extern "C" extern), on intended aggregate value-initialization and layout
 # asserts, and layout heuristics for the dense one-line style (indentation, &&
@@ -271,31 +262,39 @@ target_compile_features(maicord_compile_contract INTERFACE cxx_std_23)
 set(maicord_warning_exceptions -Wno-missing-field-initializers -Wno-invalid-offsetof -Wno-ignored-attributes
     -Wno-overloaded-virtual -Wno-duplicate-decl-specifier -Wno-misleading-indentation -Wno-logical-op-parentheses
     -Wno-missing-braces -Wno-bitwise-instead-of-logical)
+# What the Windows target implies and Linux states: MaiCord's shared code is written for MSVC dialect (__declspec,
+# __forceinline, __unaligned, __int64 and volatile with acquire/release semantics), wchar_t holds UTF-16 code units,
+# no errno from math functions and no CET instrumentation; and the ELF image's hidden visibility and PIE. The speed
+# level: -O3 on Windows (clang-cl's /O2, which the measurements of cmake/size_policy.cmake were taken with), -O2 on
+# Linux. Windows objects carry no time stamp (-mno-incremental-linker-compatible, ml64's /Brepro).
 if(MAICORD_LINUX)
-    target_compile_options(maicord_compile_contract INTERFACE
-        # Freestanding by construction (the headers are MaiCord's own, nothing is hosted), but not -ffreestanding: it
-        # implies -fno-builtin, which would turn every memcpy of a constant size into a call. Only the string-length
-        # builtins are off, as on Windows: LLVM must not turn string-length loops into strlen/wcslen calls.
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-builtin-strlen;-fno-builtin-wcslen;-fno-math-errno;-mno-outline>"
-        "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-threadsafe-statics>"
-        # MaiCord's shared code is written for MSVC dialect: __declspec, __forceinline, __unaligned, __int64 and
-        # volatile with acquire/release semantics, and wchar_t holds UTF-16 code units as on Windows.
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fms-extensions;-fms-volatile;-fshort-wchar>"
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fvisibility=hidden;-ffunction-sections;-fdata-sections;-fPIE>"
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-stack-protector;-fcf-protection=none>"
-        # Strict IEEE semantics, as on Windows: no contraction of a * b + c, at run time or in constant folding.
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-ffp-contract=off>"
-        # The x86-64 baseline of the Windows build: clang-cl's /arch:AVX2 is Haswell (AVX2, FMA, BMI1, BMI2, LZCNT,
-        # MOVBE, F16C, POPCNT, PCLMULQDQ) with generic tuning, plus -maes, less AVX2 and FMA. AVX2 stays in the
-        # MAICORD_HASWELL loops: as the baseline it vectorized more loops and grew the client by 4 KB. FMA stays in
-        # the MAICORD_HASWELL_FMA loops: a fused multiply-add rounds once where the code rounds twice. The features
-        # come from the processor name and not from -m switches, so MAICORD_ANY_PROCESSOR removes all of them.
-        # Sandy Bridge's own tuning grew the client by 38 KB.
-        "$<$<COMPILE_LANGUAGE:CXX>:-march=haswell;-mtune=generic;-maes;-mno-avx2;-mno-fma>"
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-O2>" "$<$<COMPILE_LANGUAGE:CXX>:-finline-hint-functions>"
-        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:-flto>"
-        "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>"
-        "$<$<COMPILE_LANGUAGE:CXX>:${maicord_warning_exceptions}>")
+    set(maicord_system_options -fno-math-errno -fms-extensions -fshort-wchar -fvisibility=hidden -fPIE
+        -fcf-protection=none -O2)
+else()
+    set(maicord_system_options -O3 -mno-incremental-linker-compatible)
+    target_compile_options(maicord_compile_contract INTERFACE "$<$<COMPILE_LANGUAGE:ASM_MASM>:/Brepro>")
+endif()
+target_compile_options(maicord_compile_contract INTERFACE
+    # Freestanding by construction (the headers are MaiCord's own, nothing is hosted), but not -ffreestanding: it
+    # implies -fno-builtin, which would turn every memcpy of a constant size into a call. Only the string-length
+    # builtins are off: LLVM must not turn string-length loops into strlen/wcslen calls.
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-builtin-strlen;-fno-builtin-wcslen;-mno-outline>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-threadsafe-statics>"
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-fms-volatile;-ffunction-sections;-fdata-sections;-fno-stack-protector>"
+    # Strict IEEE semantics: text metrics and hit tests are bit-exact and NaN and infinity guards hold. No contraction
+    # of a * b + c, at run time or in constant folding: every a * b + c rounds twice.
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-ffp-contract=off;${maicord_system_options}>"
+    # The x86-64 baseline: Haswell (AVX2, FMA, BMI1, BMI2, LZCNT, MOVBE, F16C, POPCNT, PCLMULQDQ) with generic tuning,
+    # plus -maes, less AVX2 and FMA. AVX2 stays in the MAICORD_HASWELL loops: as the baseline it vectorized more loops
+    # and grew the client by 4 KB. FMA stays in the MAICORD_HASWELL_FMA loops: a fused multiply-add rounds once where
+    # the code rounds twice. The features come from the processor name and not from -m switches, so
+    # MAICORD_ANY_PROCESSOR removes all of them. Sandy Bridge's own tuning grew the client by 38 KB.
+    "$<$<COMPILE_LANGUAGE:CXX>:-march=haswell;-mtune=generic;-maes;-mno-avx2;-mno-fma>"
+    # MAICORD_INLINE_ANY: any function, not only those declared inline.
+    "$<$<COMPILE_LANGUAGE:CXX>:-finline-$<IF:$<BOOL:$<TARGET_PROPERTY:MAICORD_INLINE_ANY>>,functions,hint-functions>>"
+    "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:-flto>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror;${maicord_warning_exceptions}>")
+if(MAICORD_LINUX)
     # #embed (the Linux resources, tables and fixtures) is a C23 extension to clang 23's C++ and a C++26 one to clang
     # 24's; clang 23 does not know the second group, so it is checked (the Windows sources that #embed silence it
     # around the directive).
@@ -305,21 +304,6 @@ if(MAICORD_LINUX)
     if(MAICORD_CXX_NO_CXX26_EXTENSIONS_WARNING)
         target_compile_options(maicord_compile_contract INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c++26-extensions>")
     endif()
-else()
-    # Strict IEEE semantics: text metrics and hit tests are bit-exact and NaN and infinity guards hold. This is
-    # /fp:precise (clang-cl's default) less its contraction of a * b + c, which LLVM folds fused for constant operands
-    # and computes unfused at run time: as on Linux, every a * b + c rounds twice. MAICORD_INLINE_ANY takes /Ob2 instead
-    # of /Ob1. No C library: LLVM must not turn string-length loops into strlen/wcslen calls. Implied, so not given:
-    # /Gy and /GF (by /O2), the conformance of /permissive- (by C++23), no C++ exceptions (/EHs-c-) and /volatile:ms (the
-    # SDK's ReadAcquire/WriteRelease semantics, on x64).
-    target_compile_options(maicord_compile_contract INTERFACE
-        "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/Zl;/GS-;/GR-;/clang:-ffp-contract=off>"
-        "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2;-maes;-mno-avx2;-mno-fma;/Zc:threadSafeInit-;/Gw;/Brepro>"
-        "$<$<COMPILE_LANGUAGE:ASM_MASM>:/Brepro>"
-        "$<$<COMPILE_LANGUAGE:CXX>:/O2;/Ob$<IF:$<BOOL:$<TARGET_PROPERTY:MAICORD_INLINE_ANY>>,2,1>>"
-        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:-flto>"
-        "$<$<COMPILE_LANGUAGE:CXX>:${maicord_warning_exceptions}>"
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-builtin-strlen;-fno-builtin-wcslen;/clang:-mno-outline>")
 endif()
 # No unwind tables (.pdata/.xdata on Windows): MaiCord code never throws, catches
 # or walks a stack. A crash still ends the process (Windows Error Reporting,
@@ -332,7 +316,7 @@ endif()
 option(MAICORD_UNWIND_TABLES "Emit unwind tables for in-process stack walkers" OFF)
 set(MAICORD_UNWIND_OPTIONS)
 if(NOT MAICORD_UNWIND_TABLES)
-    set(MAICORD_UNWIND_OPTIONS ${maicord_clang}-fno-asynchronous-unwind-tables)
+    set(MAICORD_UNWIND_OPTIONS -fno-asynchronous-unwind-tables)
     # The machine outliner (see MAICORD_SIZE_OPTION) emits no unwind data for
     # the functions it creates, so stack walkers get none.
     if(MAICORD_LINUX)
@@ -355,7 +339,7 @@ if(NOT MAICORD_UNWIND_TABLES)
         # option for the LTO code generation, the compile one for the objects
         # outside it.
         target_link_options(maicord_link_contract INTERFACE /mllvm:-enable-machine-outliner /mllvm:-enable-shrink-wrap=true)
-        list(APPEND MAICORD_UNWIND_OPTIONS /clang:-mllvm=-enable-shrink-wrap=true)
+        list(APPEND MAICORD_UNWIND_OPTIONS -mllvm=-enable-shrink-wrap=true)
         # The code generation of the maj113/llvm-pe fork, each part only when the
         # toolchain takes it (maicord_llvm_options; a stock LLVM builds without
         # them). Together they take about 240 KB (3.7%) of .text off the client,
@@ -377,10 +361,10 @@ if(NOT MAICORD_UNWIND_TABLES)
         # and a near one becomes a short jump. lld-link refuses it with /debug,
         # which CMake's own try-compile links use, so it is a link contract option
         # only and its check links as Release.
-        include(CheckLinkerFlag)
         block()
             set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
-            check_linker_flag(CXX /OPT:LLDBRANCHRELAX MAICORD_LLD_BRANCH_RELAX)
+            set(CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=lld-link LINKER:/OPT:LLDBRANCHRELAX)
+            check_cxx_source_compiles("int main() { return 0; }" MAICORD_LLD_BRANCH_RELAX)
         endblock()
         if(MAICORD_LLD_BRANCH_RELAX)
             target_link_options(maicord_link_contract INTERFACE /OPT:LLDBRANCHRELAX)
@@ -388,6 +372,9 @@ if(NOT MAICORD_UNWIND_TABLES)
         target_compile_options(maicord_compile_contract INTERFACE "$<$<COMPILE_LANGUAGE:C,CXX>:${MAICORD_UNWIND_OPTIONS}>")
     endif()
 endif()
+# No target names a C runtime (no _MT, _DLL or --dependent-lib of CMake's default, msvcrt); the checks above link a
+# hosted program with it.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "")
 
 # The compiler support every image links: the memory functions, and on Linux the process entry.
 if(MAICORD_LINUX)

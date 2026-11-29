@@ -1,6 +1,6 @@
 # The size policy of both systems' shipping client: which sources are compiled for size (MAICORD_SIZE_OPTION) and which
-# of those also fold their helpers (MAICORD_FOLD_OPTION: /Ob2 on Windows, -finline-functions on Linux, against the
-# contract's /Ob1 and -finline-hint-functions). cmake/client.cmake includes it once the client and its libraries exist,
+# of those also fold their helpers (MAICORD_FOLD_OPTION: -finline-functions, against the contract's
+# -finline-hint-functions). cmake/client.cmake includes it once the client and its libraries exist,
 # so the lists below name Windows files and Linux files side by side: a path no target of the build holds is ignored,
 # and a target that does not exist (the Windows libraries on Linux, the Linux ones on Windows) is skipped. The Windows
 # build's code generation is the one it had before the lists moved here. A third tier at the end of this file compiles
@@ -8,8 +8,8 @@
 # the part of them that measured as fast.
 
 # Cold code is compiled for size: source-level -Oz lands after the contract's
-# /O2 /Ob1 -flto. Parsing, crypto, codecs, compression and text shaping stay
-# /O2; each exclusion below is a hot byte or frame loop.
+# -O3 (Windows) or -O2 (Linux), -finline-hint-functions and -flto. Parsing, crypto, codecs, compression and text
+# shaping stay at speed; each exclusion below is a hot byte or frame loop.
 function(maicord_compact_sources)
     cmake_parse_arguments(ARG "" "" "TARGETS;SOURCES;EXCLUDE" ${ARGN})
     set(files ${ARG_SOURCES})
@@ -50,31 +50,31 @@ maicord_compact_sources(
         maicord_plugin_runtime maicord_packages
         maicord_account_host maicord_client_preferences maicord_account_paths maicord_webauthn
     # The user store resolves every member name and presence update: member-list
-    # model time is 6% lower with it at /O2, for 2 KiB. The guild member store
+    # model time is 6% lower with it at -O3, for 2 KiB. The guild member store
     # and member list compile for size through minsize attribute regions in
-    # their sources, which leave their member-list update and rebuild paths /O2.
+    # their sources, which leave their member-list update and rebuild paths -O3.
     EXCLUDE
         "/app/shell/(main|app_icon)\\.cpp$"
         "/app/(shell/frame_presentation|shell/input_layers|shell/scheduler|media/video(_sources|_input)?)\\.cpp$"
         "/model/(chat/message_(rich_)?store(_pack)?|user/store|guild/member_store|guild/member_list)\\.cpp$"
         "/protocol/(encoding/json_ids|gateway/etf|gateway/message_events|gateway/message_rich(_reference|_attachments|_embeds)?|gateway/payload|gateway/reaction_events|gateway/typing_events|http/http1|http/http_response_stream|http/websocket_frame|http/websocket_message|messages/history|voice/dave_frame|voice/dave_replay|voice/media_packet)\\.cpp$")
 # UI scenes, presentation, renderer and the message runtime: the offline perf
-# probe measured equal or lower main-thread CPU in every phase at /Os (smaller
+# probe measured equal or lower main-thread CPU in every phase at -Os (smaller
 # code and no chained unwind records). The parsers and tokenizers they run per
-# message and glyph outlines stay /O2, as do the atlas allocator's lookups. The
+# message and glyph outlines stay -O3, as do the atlas allocator's lookups. The
 # atlas GPU upload and animation files record device commands once per image and
 # compile for size through minsize attribute regions in their sources. The
 # layout pass and the widget manager run for each scroll step and pointer move:
-# a layout pass is 21% faster and a hit test 43% faster at /O2. The paint
-# stream takes every quad of every frame: at /O2 a frame of 600 to 3,000 clips
+# a layout pass is 21% faster and a hit test 43% faster at -O3. The paint
+# stream takes every quad of every frame: at -O3 a frame of 600 to 3,000 clips
 # and quads (the client linked whole around a bench entry, 3 code offsets) took
 # 35-41% fewer cycles than at -Oz, where each quad made 7 outlined calls. The
-# glyph append (every glyph of a text rebuild) is 5-6% faster at /O2 (old and
+# glyph append (every glyph of a text rebuild) is 5-6% faster at -O3 (old and
 # new unit in one LTO program, both orders); glyph_text.cpp keeps its set-up,
 # trim, decorations and effects at minsize, so the client is no larger.
 # Elsewhere: cold controllers, sign-in/captcha/remote auth, DAVE/MLS group
 # setup (not frame crypto), voice setup, notifications and one-shot account
-# requests. Gateway dispatch, media decode and text shaping stay /O2.
+# requests. Gateway dispatch, media decode and text shaping stay -O3.
 maicord_compact_sources(
     TARGETS maicord_ui maicord_renderer maicord_message_runtime maicord_message_media
     EXCLUDE "/ui/(chat/messages/markdown(_links)?|text/ansi_text|text/code_highlight|text/measure_cache|text/spell_tokenize|layout/layout_engine|core/widget_manager|core/paint)\\.cpp$"
@@ -128,7 +128,7 @@ maicord_compact_sources(
         # request queue, the TLS handshake, soundboard and voice-message
         # requests and network-bound file transfers; H.264/H.265 parameter
         # sets and avcC, parsed once per stream or keyframe (slices and pixel
-        # paths stay /O2).
+        # paths stay -O3).
         src/app/chat/messages/reaction_controller.cpp
         src/platform/desktop/integration.cpp src/platform/desktop/system_tray.cpp src/platform/net/tls_client.cpp
         src/app/account/account_module.cpp src/app/account/account_module_login.cpp src/app/account/account_module_requests.cpp
@@ -139,11 +139,11 @@ maicord_compact_sources(
         src/media/video/h264_parameters.cpp src/media/video/hevc_parameters.cpp src/media/video/h264_configuration.cpp
         # Once per embed, stream segment, CDN request, voice connection or READY:
         # embed stream resolution, segment and CDN request control, voice
-        # connection setup and READY projection (their byte paths stay /O2).
+        # connection setup and READY projection (their byte paths stay -O3).
         src/app/media/embed_resolver.cpp src/app/media/segmented_video_fetch.cpp src/app/net/cdn_client.cpp
         src/app/voice/connection.cpp src/app/gateway/ready_projection.cpp
         # The account module's attachment playback sessions and CDN admission, once per packet, command or
-        # response around the decoders and demuxers, which stay /O2 (the Linux client compiles the same files
+        # response around the decoders and demuxers, which stay -O3 (the Linux client compiles the same files
         # -Oz). The offline perf probe replaces the account module, so no probe phase runs them.
         src/app/media/account_media_video.cpp src/app/media/account_video_session.cpp
         src/app/media/account_video_session_audio.cpp src/app/media/cdn_media_pipeline.cpp
@@ -162,13 +162,13 @@ maicord_compact_sources(
         src/text/opentype/layout_variations.cpp src/text/opentype/nominal_participation.cpp src/text/opentype/nominal_sources.cpp
         src/text/opentype/layout_directory.cpp
         # Signaling, setup and per-surface control around byte paths that stay
-        # /O2: member-list channel binding, guild details, voice socket
+        # -O3: member-list channel binding, guild details, voice socket
         # and participants, progressive video requests, spell checking, P-256
         # and HKDF, socket setup, profile and guild image preparation, posters,
         # Lottie and COLR program building, the encoded-media cache and
         # upload-only PNG encoding (perf probe phases equal or lower). Gateway
         # dispatch (3-9% slower) and the video presenter, session and decoder
-        # control (call phases ~3% slower) measured worse at /Os and stay /O2.
+        # control (call phases ~3% slower) measured worse at -Os and stay -O3.
         src/app/guild/member_list_channel_binding.cpp src/app/gateway/guild_details.cpp
         src/app/voice/socket.cpp src/app/voice/participants.cpp src/app/media/progressive_video_fetch.cpp
         src/media/image/png_encode.cpp
@@ -196,7 +196,7 @@ maicord_compact_sources(
 # benchmark stays within 1.6% of 2.5-16 us. The READY decoders (state_dispatch*, user/state
 # payload, read state, relationships, thread members), the message and member-list paths and
 # the voice audio path (mixer, transmit, playback, jitter buffer, receive, UDP media: +5% to
-# +75% at -Oz, with per-sample loops) stay /O2. So do the voice, guild-admin and notification
+# +75% at -Oz, with per-sample loops) stay -O3. So do the voice, guild-admin and notification
 # dispatchers, voice recording and send, call video, CDN admission and the entry loop: with them at
 # -Oz the pipeline benchmark's READY and supplemental decode ran 2-3% longer under three code
 # placements (interleaved A/B, 16-20 rounds; A/A under 1%).
@@ -211,7 +211,7 @@ maicord_compact_sources(
 # icons: the per-message work is a few compares and stores, and -Oz also drops the jump tables of the message
 # switches); Gateway connection events, voice session descriptions, request
 # bodies (JSON strings, the writer) and the P-256 signature framing, all once per session or
-# per user action (the decoders that run per event stay /O2).
+# per user action (the decoders that run per event stay -O3).
 maicord_compact_sources(
     SOURCES
         src/core/data_path.cpp src/platform/crypto/random.cpp src/platform/window/win32/caption_frame.cpp
@@ -229,7 +229,7 @@ maicord_compact_sources(
 # Ogg/Opus page parsing, the window icon decode, local-file thumbnails and COLR paint program building (a
 # regional flag's program too, once per flag, with the SVG path outlining it inlines), and the Lottie geometry
 # engine (vector_*.cpp: at -Oz it still compiles stickers faster than Direct2D did).
-# The rare-script shapers (Sinhala, Tamil, Myanmar, Khmer, Tibetan, Hebrew) stay /O2: -Oz cost them up to 6%
+# The rare-script shapers (Sinhala, Tamil, Myanmar, Khmer, Tibetan, Hebrew) stay -O3: -Oz cost them up to 6%
 # more cycles per shaped run in the text benchmark.
 maicord_compact_sources(
     SOURCES
@@ -239,16 +239,16 @@ maicord_compact_sources(
         src/render/effects/regional_flag_program.cpp src/render/effects/vector_geometry.cpp
         src/render/effects/vector_overlay.cpp src/render/effects/vector_stroke.cpp)
 # Once per sound, file, packet or GPU device: the MP3 stream framing and seek index, the notification sound unpacking
-# and the D3D11 shader pack inflate. The MP3 decoder (mp3_decoder.c) stays at the contract's /O2: its per-frame and
+# and the D3D11 shader pack inflate. The MP3 decoder (mp3_decoder.c) stays at the contract's -O3: its per-frame and
 # per-granule code compiles for size through minsize attributes in the source, its per-line and per-sample kernels for
-# speed. Wholly at -Oz it decoded a 5 s 128 kbit/s stereo clip 33% slower than the old /O2 code and a 30 s 64 kbit/s
-# mono one 44% slower; split, it is 9-15% faster than that /O2 code, in 14.1 KB of code and 8.0 KB of tables
-# (-Oz: 11.7 and 7.8 KB; /O2: 22.9 and 9.8 KB). The Opus codec (src/media/audio/opus, opus_decoder.cpp and
+# speed. Wholly at -Oz it decoded a 5 s 128 kbit/s stereo clip 33% slower than the old -O3 code and a 30 s 64 kbit/s
+# mono one 44% slower; split, it is 9-15% faster than that -O3 code, in 14.1 KB of code and 8.0 KB of tables
+# (-Oz: 11.7 and 7.8 KB; -O3: 22.9 and 9.8 KB). The Opus codec (src/media/audio/opus, opus_decoder.cpp and
 # opus_encoder.cpp) is split the same way: the functions that run once per packet or frame and only parse, decide or
 # code side information (their loops are over a packet's frames, channels, subframes, filter coefficients, codebook
 # candidates or the 21 bands) are minsize in the source; every loop over samples, spectral bins or pulses, and the
 # concealment of lost frames, is not. Measured with both
-# codecs in one program, against the codec wholly at /O2: 45 KB less linked code on Windows and 33 KB on Linux, the 15
+# codecs in one program, against the codec wholly at -O3: 45 KB less linked code on Windows and 33 KB on Linux, the 15
 # encode and decode workloads between 0.9% faster and 1.7% slower on Windows and 0.0-1.2% slower on Linux (the same
 # build run twice differs by up to 1.1%).
 maicord_compact_sources(
@@ -263,7 +263,7 @@ if(NOT MAICORD_LINUX)
     set_property(SOURCE src/media/audio/opus/celt_bands.cpp src/media/audio/opus/celt_decoder.cpp
         src/media/audio/opus/celt_encoder.cpp src/media/audio/opus/silk_encoder.cpp src/media/audio/opus_decoder.cpp
         src/media/audio/opus_encoder.cpp
-        APPEND PROPERTY COMPILE_OPTIONS ${maicord_clang}-fno-unroll-loops)
+        APPEND PROPERTY COMPILE_OPTIONS -fno-unroll-loops)
 endif()
 # The Linux client. Its application sources are one library (maicord_app_client; the Windows build spreads them over
 # MaiCord, the account module and maicord_app_core, and compacts the first two and the listed units of the third), so
@@ -305,11 +305,12 @@ if(MAICORD_LINUX)
             src/ui/media/emoji_presentation.cpp src/ui/theme/styles.cpp src/ui/theme/theme.cpp)
 endif()
 
-# The contract's /Ob1 emits every function not declared inline as noinline, so
-# the helpers of a -Oz source stay calls even where inlining them is smaller.
-# /Ob2 lets the size-driven inliner (-Oz keeps its minimum threshold) fold
-# them: 17 KiB less code in the client, and no slower in the offline perf
-# probe. Sources that grew in measured size with /Ob2 keep /Ob1, as do
+# The contract's -finline-hint-functions marks every function not declared
+# inline noinline, so the helpers of a -Oz source stay calls even where
+# inlining them is smaller. -finline-functions lets the size-driven inliner
+# (-Oz keeps its minimum threshold) fold them: 17 KiB less code in the client,
+# and no slower in the offline perf probe. Sources that grew in measured size
+# with it keep hint-only inlining, as do
 # theme_styles (the text shaping path inlined ui_theme_text_size into slower
 # code: text benchmark cycles_latin +1.6%, cycles_arabic +3%) and
 # virtual_list (retention benchmark -8%, text measure cache hit -9%).
@@ -324,16 +325,16 @@ foreach(source IN LISTS maicord_ui_sources)
         set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${MAICORD_FOLD_OPTION})
     endif()
 endforeach()
-# The same /Ob2 for the other size-compiled sources that fold well (include): the protocol, model, render and text
+# The same folding for the other size-compiled sources that fold well (include): the protocol, model, render and text
 # libraries, the Windows window, GPU and socket backends, the desktop services, the crypto setup and the image encoders.
-# Sources that grew with /Ob2 keep /Ob1 (exclude): the message stores (model/chat), the Gateway and HTTP encoders
-# (protocol/encoding, protocol/http), the glyph and media renderers (render/text, render/media) and the OpenType tables;
-# model/voice gained nothing. The D3D11 shader pack keeps /Ob1 so its shader creation stays out of the per-frame video
-# present. Also the application's cold units that fold to less code, linked: sign-in, the account module's session and
-# request wrappers, the Gateway client's connection, outputs and storage, plugins, packages, the stores, updates and the
-# UI Automation provider, all once per user action, request or session. The rest of src/app keeps /Ob1: folded as a
-# whole it grew the client by 40 KiB, its helpers inlined into /O2 callers. So do the units beside the byte paths: REST
-# and CDN transfer, TLS records and the Gateway transport.
+# Sources that grew with it keep hint-only inlining (exclude): the message stores (model/chat), the Gateway and HTTP
+# encoders (protocol/encoding, protocol/http), the glyph and media renderers (render/text, render/media) and the
+# OpenType tables; model/voice gained nothing. The D3D11 shader pack keeps hint-only inlining so its shader creation
+# stays out of the per-frame video present. Also the application's cold units that fold to less code, linked: sign-in,
+# the account module's session and request wrappers, the Gateway client's connection, outputs and storage, plugins,
+# packages, the stores, updates and the UI Automation provider, all once per user action, request or session. The rest
+# of src/app keeps hint-only inlining: folded as a whole it grew the client by 40 KiB, its helpers inlined into -O3
+# callers. So do the units beside the byte paths: REST and CDN transfer, TLS records and the Gateway transport.
 block()
     set(include "(^|/)src/(protocol|model|render|text)/" "(^|/)src/platform/(window/(win32|wayland)|desktop|crypto|dbus)/"
         "(^|/)src/gpu/(d3d11|gles)/" "(^|/)src/platform/net/(linux/)?socket\\.cpp$" "(^|/)src/media/image/"
@@ -393,13 +394,13 @@ endblock()
 if(NOT MAICORD_LINUX)
     foreach(source IN ITEMS src/text/scripts/syllabic_shape.cpp src/text/scripts/latin_run.cpp src/text/scripts/ascii_run.cpp
             src/text/shaping/shape_run.cpp src/text/scripts/arabic_marks.cpp src/text/scripts/arabic_run.cpp)
-        set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${maicord_clang}-fno-unroll-loops
-            ${maicord_clang}-fno-vectorize ${maicord_clang}-fno-slp-vectorize)
+        set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS -fno-unroll-loops -fno-vectorize
+            -fno-slp-vectorize)
     endforeach()
 endif()
 # Reaction events (MESSAGE_REACTION_*, decoded once per gateway event, excluded from the first list with the other
-# event decoders) compile for size on Windows too, at /Ob1: decoding seven reaction events and a debounced batch took
-# 1.3% longer, inside the 2% placement band (the Linux client already compiles the file -Oz).
+# event decoders) compile for size on Windows too, with hint-only inlining: decoding seven reaction events and a
+# debounced batch took 1.3% longer, inside the 2% placement band (the Linux client already compiles the file -Oz).
 if(NOT MAICORD_LINUX)
     maicord_compact_sources(SOURCES src/protocol/gateway/reaction_events.cpp)
 endif()
@@ -484,10 +485,10 @@ if(MAICORD_LINUX)
         INCLUDE "^src/text/(shaping|scripts|layout)/")
 endif()
 # Windows takes -Os for the sources of this tier that measured as fast: the HEVC stream state, GIF, the dominant colour
-# and the layout engine. Each candidate (the 60 sources both clients build outside src/app that Windows compiles /O2) was
-# timed against /O2 in one program with an A/A copy (the whole client linked as a DLL, best of 30 passes, one core).
+# and the layout engine. Each candidate (the 60 sources both clients build outside src/app that Windows compiles -O3) was
+# timed against -O3 in one program with an A/A copy (the whole client linked as a DLL, best of 30 passes, one core).
 # These stayed within 0.6% or got faster: HEVC stream, GIF, palette, navigation, chrome, message scene, member list.
-# The others stay /O2 because their own path got slower: zstd (Gateway stream 11%), inflate (gzip bodies 0.8-1.7%), the
+# The others stay -O3 because their own path got slower: zstd (Gateway stream 11%), inflate (gzip bodies 0.8-1.7%), the
 # WAVE decoder (20%), the H.264 stream state (H.264 21%, HEVC 33%), the AV1 headers (3.8%), the RTP packetizers and
 # encoder units (RTP H.264 2.7-4.5%), the AV1 depacketizer (2.5-3.6%), DAVE frames (1.5%), the Gateway payload and
 # typing decoders (typing 7-8%), src/core (message route 6%), the media timeline (4-5%), the media atlas, frame cache
@@ -499,10 +500,11 @@ if(NOT MAICORD_LINUX)
         src/ui/layout/layout_engine.cpp
         APPEND PROPERTY COMPILE_OPTIONS ${MAICORD_BALANCED_OPTION})
 endif()
-# Type-based alias analysis. clang-cl compiles without it (its default is -fno-strict-aliasing), and the Linux client
-# compiles every source with it. A Windows source opts in here only when its own path got faster and the client did
-# not grow, both measured. The source must also have no pointer type punning. Read its #if defined(_WIN32) parts too,
-# because Linux never compiled them. A bench runs the old and the new unit in one program, A/B/A at 12 code offsets.
+# Type-based alias analysis. Windows compiles without it (the MSVC target's default is -fno-strict-aliasing), and the
+# Linux client compiles every source with it. A Windows source opts in here only when its own path got faster and the
+# client did not grow, both measured. The source must also have no pointer type punning. Read its #if defined(_WIN32)
+# parts too, because Linux never compiled them. A bench runs the old and the new unit in one program, A/B/A at 12 code
+# offsets.
 # An A/A copy of that program shows the bias of the position.
 # - silk_decoder.cpp: SILK decoding 1.2-2.0% faster in two series (A/A +0.4-0.8%, with alias analysis -0.8 to
 #   -1.6%), encoding the same. synthesize_lpc loses 11 of its 41 conditional jumps. Client -512 bytes.
@@ -518,5 +520,5 @@ endif()
 if(NOT MAICORD_LINUX)
     set_property(SOURCE src/media/audio/opus/silk_decoder.cpp src/protocol/messages/history.cpp
         src/text/opentype/gpos_program.cpp src/text/opentype/gpos_execute.cpp src/text/opentype/gpos_cursive_execute.cpp
-        APPEND PROPERTY COMPILE_OPTIONS ${maicord_clang}-fstrict-aliasing)
+        APPEND PROPERTY COMPILE_OPTIONS -fstrict-aliasing)
 endif()

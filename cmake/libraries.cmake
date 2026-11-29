@@ -54,15 +54,10 @@ maicord_library(maicord_media_codec
     src/media/audio/mp3_decoder.c
     LIBS maicord_core maicord_compression windows:ntdll)
 # The MPEG audio decoder is C: the contract's C++ code generation and warnings,
-# for C (LTO comes from the contract), and its hint-only inlining (/Ob1): on Linux
+# for C (LTO comes from the contract), and its hint-only inlining: on Linux
 # 0.9 KB smaller and its decode 0.9-1.8% slower, which the size cap takes.
-if(MAICORD_LINUX)
-    target_compile_options(maicord_media_codec PRIVATE
-        "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-march=haswell;-mtune=generic;-mno-avx2;-mno-fma;-finline-hint-functions;-Wno-missing-braces>")
-else()
-    target_compile_options(maicord_media_codec PRIVATE
-        "$<$<COMPILE_LANGUAGE:C>:/W4;/WX;/Zl;/GS-;/O2;/Ob1;/arch:AVX2;-mno-avx2;-mno-fma;/clang:-ffp-contract=off;/Gw;/Brepro;-Wno-missing-braces>")
-endif()
+target_compile_options(maicord_media_codec PRIVATE
+    "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-march=haswell;-mtune=generic;-mno-avx2;-mno-fma;-finline-hint-functions;-Wno-missing-braces>")
 
 # The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, with SBR in aac_sbr.cpp and parametric stereo in
 # aac_ps.cpp; the standard's tables in aac_tables.inc and aac_sbr_tables.inc, checked in). Playback calls it directly.
@@ -72,7 +67,7 @@ maicord_library(maicord_aac_decoder
 # SBR and parametric stereo keep their loops rolled: unrolled they took 35 KB more code and were slower (dev DLL, best
 # of 21 runs: HE-AAC 2% and HE-AAC v2 8% faster rolled, with the one unroll that aac_ps.cpp asks for).
 set_property(SOURCE src/media/audio/aac_sbr.cpp src/media/audio/aac_ps.cpp
-    APPEND PROPERTY COMPILE_OPTIONS ${maicord_clang}-fno-unroll-loops)
+    APPEND PROPERTY COMPILE_OPTIONS -fno-unroll-loops)
 
 # The Go Live encoder (include/maicord/platform/encode/gpu_stream_encoder.hpp): hardware Media Foundation transforms
 # on Windows, VA-API on the decoders' display on Linux; the rewriting of the encoders' units into the form the stream
@@ -222,7 +217,7 @@ maicord_library(maicord_font
 get_target_property(maicord_rolled_sources maicord_font SOURCES)
 list(FILTER maicord_rolled_sources INCLUDE REGEX
     "/(opentype/(sfnt|cff_|tt_|truetype_outline|colr_|cpal|gvar|variation_store|metric_variations|layout_directory|layout_tables|gdef|layout_variations|lookup_selection|nominal_)|scripts/hebrew|layout/unicode_line_geometry)")
-set_property(SOURCE ${maicord_rolled_sources} APPEND PROPERTY COMPILE_OPTIONS ${maicord_clang}-fno-unroll-loops)
+set_property(SOURCE ${maicord_rolled_sources} APPEND PROPERTY COMPILE_OPTIONS -fno-unroll-loops)
 
 maicord_library(maicord_render_core
     src/render/media/animation_frame_cache.cpp src/render/text/glyph_atlas.cpp src/render/text/glyph_quad_bounds.cpp

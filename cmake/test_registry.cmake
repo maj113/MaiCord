@@ -1755,7 +1755,7 @@ maicord_test(MaiCordApplicationNotificationTests ONLY WINDOWS ENTRY maicord_appl
     LIBS maicord_core maicord_platform maicord_protocol maicord_app_core maicord_model maicord_client_preferences
         maicord_notification_sound_assets maicord_ui maicord_text maicord_message_runtime kernel32 user32 shell32
     INCLUDES src/app
-    OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/tests/app/notifications/notifications_fixture.hpp"
+    OPTIONS "-include${CMAKE_CURRENT_SOURCE_DIR}/tests/app/notifications/notifications_fixture.hpp"
     TEST maicord_application_notifications)
 # Go Live capture (src/platform/capture), never capturing the user's screen or sound:
 #
@@ -2748,8 +2748,8 @@ maicord_test(MaiCordNativeFormatTests ONLY WINDOWS ENTRY maicord_native_format_e
     TEST maicord_native_format_ownership "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Compagnon.otf")
 maicord_add_tests(MaiCordNativeFormatTests TIMEOUT 2
     TEST maicord_native_recovery_pressure --recovery-pressure "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Compagnon.otf")
-# Inline the shared test driver's hot comparisons and query helpers (/Ob2). Its layouts are checked against
-# the final committed references of tests/ui/text/app_line_reference.hpp; status 77 means this machine's fonts
+# Inline the shared test driver's hot comparisons and query helpers (-finline-functions). Its layouts are checked
+# against the final committed references of tests/ui/text/app_line_reference.hpp; status 77 means this machine's fonts
 # were never recorded.
 if(NOT MAICORD_LINUX)
     add_library(maicord_native_app_line_driver OBJECT tests/ui/text/native_app_line_test.cpp
@@ -3185,7 +3185,7 @@ if(NOT MAICORD_LINUX)
     # The constinit probe state (renderer plus every scene owner) exceeds the
     # default constant-evaluation step budget.
     set_source_files_properties(tests/integration/ui_probe.cpp tests/integration/showcase_probe.cpp
-        PROPERTIES COMPILE_OPTIONS /clang:-fconstexpr-steps=8388608)
+        PROPERTIES COMPILE_OPTIONS -fconstexpr-steps=8388608)
 endif()
 # The single-scene WIN32 probes link the renderer stack.
 set(maicord_scene_probe_libs maicord_core maicord_text maicord_ui maicord_ui_input maicord_model
@@ -3238,7 +3238,7 @@ maicord_test(MaiCordScopedReadUiProbe ONLY WINDOWS WIN32 ENTRY maicord_scoped_re
         tests/integration/scoped_read_menu_scroll.cpp src/app/shell/scroll_host.cpp src/core/log.cpp
     LIBS ${maicord_scene_probe_libs} maicord_account_host maicord_account_paths ${maicord_scene_probe_system_libs}
     INCLUDES src/app
-    OPTIONS "/FI${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/scoped_read_clock_fixture.hpp"
+    OPTIONS "-include${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/scoped_read_clock_fixture.hpp"
     RESOURCE_LOCK native_gpu ENVIRONMENT MAICORD_UI_SCOPED_READ_PROBE=1
     TEST maicord_scoped_read_ui_probe)
 maicord_ui_probe_test(maicord_ui_probe UI_PROBE_ONCE LABELS gpu RESOURCE_LOCK native_gpu_c)

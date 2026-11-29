@@ -2,7 +2,7 @@
 
 Needs a build directory produced by `tools/build.ps1 -KeepIntermediates` (add -Test to cover test
 sources): compile_commands.json for the commands and the ninja deps log to map a header to every
-translation unit that includes it. Each unit is compiled with clang-cl /Zs (parse and analyse, no
+translation unit that includes it. Each unit is compiled with clang -fsyntax-only (parse and analyse, no
 output), so nothing in the build directory changes and several checkers can run at once.
 
   python tools/check_sources.py                  changed files from `git status` (default)
@@ -83,9 +83,9 @@ def main():
         sys.exit(f'{database} is missing: run tools/build.ps1 -KeepIntermediates (with -Test for test sources) first.')
     commands, objects = {}, {}
     for entry in json.load(open(database, encoding='utf-8')):
-        if entry['file'].endswith(SOURCE) and 'clang-cl' in entry['command']:
+        if entry['file'].endswith(SOURCE):
             commands.setdefault(key(entry['file']), entry)  # one configuration per source is enough to parse it
-            output = re.search(r'/Fo(\S+)', entry['command'])
+            output = re.search(r'\s-o\s+(\S+)', entry['command'])
             if output:
                 objects.setdefault(os.path.normcase(output.group(1).replace('\\', '/')), key(entry['file']))
 
@@ -107,8 +107,8 @@ def main():
     def check(unit):
         entry = commands[unit]
         # A precompiled header is stale once a header it holds changes: parse that header instead.
-        command = re.sub(r'\s/(F[odp]|Y[cu])\S+', '', entry['command'])
-        command = re.sub(r'\s-c(?=\s)', ' /Zs', command).replace(' -flto', '')
+        command = re.sub(r'\s-(o|include-pch)\s+\S+', '', entry['command'])
+        command = re.sub(r'\s-c(?=\s)', ' -fsyntax-only', command).replace(' -flto', '')
         result = subprocess.run(command, cwd=entry['directory'], capture_output=True, text=True,
                                 creationflags=BELOW_NORMAL)
         return unit, result.returncode, (result.stdout + result.stderr).strip()

@@ -40,8 +40,7 @@
 #   Build     ~/mc-build (MAICORD_LINUX_BUILD), one Release configuration: clang and ld.lld, full LTO, IPRA,
 #             -fno-exceptions -fno-rtti, no unwind tables, -nostdinc with MaiCord's own headers
 #             (include/maicord/sys/linux for the kernel and glibc interface), -march=haswell -mtune=generic
-#             -mno-avx2 -mno-fma where Windows uses /arch:AVX2 -mno-avx2 -mno-fma (clang-cl's Haswell with generic
-#             tuning, without AVX2 and FMA).
+#             -mno-avx2 -mno-fma as on Windows (Haswell with generic tuning, without AVX2 and FMA).
 #             cmake/build_contract.cmake is the contract; the client and the tests the run selects from the
 #             test manifest (maicord-tests.txt, written by CMake as on Windows) are built. Size is the Windows client's:
 #             cmake/size_policy.cmake (-Oz, -Os for what no measurement shows hot, and helper folding per source), the
