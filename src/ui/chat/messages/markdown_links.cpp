@@ -1780,12 +1780,11 @@ bool message_markdown_message_link(Utf8View value, MessageLink* link) noexcept {
     return true;
 }
 
-bool message_markdown_attachment_link(Utf8View value, Utf8View* name) noexcept {
+Utf8View message_markdown_attachment_link(Utf8View value) noexcept {
     u32 name_begin = 0, name_end = 0;
     if (!value.data || attachment_link_at(value, 0, &name_begin, &name_end) != value.bytes)
-        return false;
-    *name = {value.data + name_begin, name_end - name_begin};
-    return true;
+        return {};
+    return {value.data + name_begin, name_end - name_begin};
 }
 
 u32 message_markdown_mention_text(Utf8View source, MessageMarkdownResolveEntity resolve, void* context,

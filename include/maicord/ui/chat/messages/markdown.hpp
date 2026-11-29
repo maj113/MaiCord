@@ -255,8 +255,8 @@ bool message_markdown_url_valid(Utf8View value) noexcept;
 // (channel_id is then the thread); the whole value must be the URL.
 bool message_markdown_message_link(Utf8View value, MessageLink* link) noexcept;
 // A CDN attachment URL the chat shows as an attachment chip; the whole value
-// must match. name receives the chip's file name (a view into value).
-bool message_markdown_attachment_link(Utf8View value, Utf8View* name) noexcept;
+// must match. Returns the chip's file name (a view into value), empty when value is not one.
+Utf8View message_markdown_attachment_link(Utf8View value) noexcept;
 
 inline constexpr u32 kInviteCodeMaximumBytes = 32;
 inline constexpr u32 kInviteLinksPerMessage = 10;

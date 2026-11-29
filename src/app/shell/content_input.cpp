@@ -333,8 +333,7 @@ bool resolve_content_attachment(const Utf8View& source) noexcept {
 
 bool activate_content_attachment(const MessageTextHit& hit, bool copy) noexcept {
     const Utf8View source = content_attachment_source(hit);
-    Utf8View name{};
-    if (!message_markdown_attachment_link(source, &name))
+    if (!message_markdown_attachment_link(source).bytes)
         return true;
     content_attachment = {hit, application_account_scope(), hash64_bytes(kHash64Seed, source.data, source.bytes),
                           false, copy};

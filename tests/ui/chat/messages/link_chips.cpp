@@ -453,7 +453,8 @@ void test_attachment_links(Check check) noexcept {
         u32 bytes = 0;
         while (url[bytes])
             ++bytes;
-        return message_markdown_attachment_link({url, bytes}, &name);
+        name = message_markdown_attachment_link({url, bytes});
+        return name.bytes != 0;
     };
     check(chip("https://media.discordapp.net/attachments/1/2/a.webp?width=10&height=20") &&
               utf8_equal(name, utf8_literal("a.webp")) && chip("https://images-1.discordapp.net/attachments/1/2/b") &&

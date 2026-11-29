@@ -466,8 +466,8 @@ inline static bool open_message_link_context_popup(const MessageTextHit& hit, Ui
     if (!message_markdown_url_valid(url))
         return false;
     // An attachment chip offers Copy Media Link / Copy Text (its file name).
-    Utf8View name{};
-    const bool chip = (hit.reserved & kMessageMarkdownAttachmentChip) && message_markdown_attachment_link(url, &name);
+    const Utf8View name = message_markdown_attachment_link(url);
+    const bool chip = (hit.reserved & kMessageMarkdownAttachmentChip) && name.bytes;
     const u32 count = chip ? attachment_link_menu({link_menu.items, kMessageLinkMenuItems})
                            : message_link_menu(url, {link_menu.items, kMessageLinkMenuItems});
     // Plugins get the URL and the link's visible text (an autolink's is the URL).
@@ -507,9 +507,8 @@ bool activate_message_link_action(u32 action) noexcept {
         return true;
     }
     if (action == kMessageLinkActionCopyText) {
-        Utf8View name{};
-        if (message_markdown_attachment_link(url, &name) &&
-            !application_copy_text(name, kToastTextCopied, kToastCopyFailed))
+        if (const Utf8View name = message_markdown_attachment_link(url);
+            name.bytes && !application_copy_text(name, kToastTextCopied, kToastCopyFailed))
             log_write(LogLevel::warning, "message", "copy_text_failed");
         return true;
     }
