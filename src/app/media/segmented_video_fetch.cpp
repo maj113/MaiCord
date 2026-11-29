@@ -191,12 +191,12 @@ ProgressiveVideoNext segmented_video_next(ProgressiveVideoFetch* f, bool ahead, 
 ProgressiveVideoAccept segmented_video_accept(ProgressiveVideoFetch* f, const CdnResponseResult& policy, ConstSlice<u8> body,u64 initial_clock) noexcept {
     auto& s = *f->segmented;
     if (s.refreshing) {
-        HlsMediaPlaylist next{}; HlsPlaylistAdvance update{}; u32 first{}, count{};
+        HlsMediaPlaylist next{}; bool moved{}; u32 first{}, count{};
         if (policy.disposition != CdnResponseDisposition::accept_body || policy.status_code != 200 || policy.body_bytes != body.count ||
             hls_media_playlist({reinterpret_cast<const char*>(body.data), body.count}, &next, HlsPlaylistMode::sliding) != HlsPlaylistError::none ||
             !live_locations(next,s.youtube)) return reject(*f);
-        const auto changed = hls_media_update(s.playlist, next, &update);
-        const u32 interval = update.changed ? next.target_seconds : maximum(1u, next.target_seconds / 2);
+        const auto changed = hls_media_update(s.playlist, next, &moved);
+        const u32 interval = moved ? next.target_seconds : maximum(1u, next.target_seconds / 2);
         s.refresh_at = deadline_after(s.requested_at, interval); s.refreshing = false;
         if (changed == HlsPlaylistError::stale && ++f->transport_failures < kProgressiveVideoMaximumTransportFailures)
             return ProgressiveVideoAccept::ignored;

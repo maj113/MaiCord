@@ -45,12 +45,11 @@ static_assert(sizeof(HlsMediaPlaylist) <= 80 && sizeof(HlsMediaSegment) <= 48);
 // A sliding playlist without MAP selects MPEG-TS or timestamped packed AAC;
 // each file must supply validated configuration. Format changes require resync.
 HlsPlaylistError hls_media_playlist(Utf8View, HlsMediaPlaylist*, HlsPlaylistMode = HlsPlaylistMode::complete) noexcept;
-struct HlsPlaylistAdvance { u64 discarded_us; u32 new_segments; bool changed; };
 // Validate two parser-produced sliding snapshots before replacing borrowed text. Overlapping media
-// must retain identity and duration; no hidden sequence gaps or clock resets.
-// discarded_us advances the caller's window origin, never a decoder timestamp.
+// must retain identity and duration; no hidden sequence gaps or clock resets. *changed tells whether
+// the window moved, grew or ended; it is written only on success.
 HlsPlaylistError hls_media_update(const HlsMediaPlaylist& previous, const HlsMediaPlaylist& next,
-    HlsPlaylistAdvance*) noexcept;
+    bool* changed) noexcept;
 bool hls_media_segment(const HlsMediaPlaylist&, u32 index, HlsMediaSegment*) noexcept;
 // Sequential fetches resume from the previous line instead of rescanning.
 bool hls_media_follow(const HlsMediaPlaylist&, const HlsMediaSegment&, HlsMediaSegment*) noexcept;

@@ -133,7 +133,7 @@ void master() noexcept {
 void sliding() noexcept {
     constexpr auto ts=utf8_literal("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:100\n#EXTINF:2,\nhttps://x.hls.ttvnw.net/v1/segment/a.ts\n");
     constexpr auto mapped=utf8_literal("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:100\n#EXT-X-MAP:URI=\"https://x.hls.ttvnw.net/v1/segment/init.mp4\"\n#EXTINF:2,\nhttps://x.hls.ttvnw.net/v1/segment/a.mp4\n");
-    HlsMediaPlaylist transport{},fragmented{}; HlsPlaylistAdvance format{};
+    HlsMediaPlaylist transport{},fragmented{}; bool format{};
     check(hls_media_playlist(ts,&transport,HlsPlaylistMode::sliding)==HlsPlaylistError::none && transport.transport &&
         !transport.initialization.bytes && hls_media_playlist(mapped,&fragmented,HlsPlaylistMode::sliding)==HlsPlaylistError::none &&
         !fragmented.transport && hls_media_update(transport,fragmented,&format)==HlsPlaylistError::unsupported &&
@@ -160,29 +160,29 @@ void sliding() noexcept {
         old.duration_us == 5500000 && old.mode == mode && old.discontinuity_sequence == 7 &&
         hls_media_playlist(next_text.view(), &next, mode) == E::none,
         "sliding HLS retains bounded unended snapshots with provider-admitted HTTPS media URLs");
-    HlsPlaylistAdvance advance{};
-    check(hls_media_update(old, next, &advance) == E::none && advance.changed && advance.discarded_us == 2000000 &&
-        advance.new_segments == 1, "sliding refresh preserves overlapping identities and advances the window by exact discarded durations");
-    check(hls_media_update(next, next, &advance) == E::none && !advance.changed && !advance.discarded_us && !advance.new_segments,
+    bool advance{};
+    check(hls_media_update(old, next, &advance) == E::none && advance,
+        "sliding refresh preserves overlapping identities and moves the window");
+    check(hls_media_update(next, next, &advance) == E::none && !advance,
         "unchanged live snapshots do not reset the playback origin or invent new files");
     Text abcd = abc; abcd.add(d);
     auto appended_text = snapshot(utf8_literal("100"), abcd.view()); HlsMediaPlaylist appended{};
     check(hls_media_playlist(appended_text.view(), &appended, mode) == E::none &&
-        hls_media_update(old, appended, &advance) == E::none && advance.changed && !advance.discarded_us && advance.new_segments == 1,
+        hls_media_update(old, appended, &advance) == E::none && advance,
         "an accumulating event can append media without shifting its start");
     auto adjacent_text = snapshot(utf8_literal("103"), d); HlsMediaPlaylist adjacent{};
     check(hls_media_playlist(adjacent_text.view(), &adjacent, mode) == E::none &&
-        hls_media_update(old, adjacent, &advance) == E::none && advance.discarded_us == old.duration_us && advance.new_segments == 1,
+        hls_media_update(old, adjacent, &advance) == E::none && advance,
         "adjacent snapshots retain a known continuous clock even without a shared file");
     auto ended_text = snapshot(utf8_literal("101"), bcd.view(), true); HlsMediaPlaylist ended{};
     check(hls_media_playlist(ended_text.view(), &ended, mode) == E::none && ended.ended &&
-        hls_media_update(next, ended, &advance) == E::none && advance.changed && !advance.new_segments && !advance.discarded_us,
+        hls_media_update(next, ended, &advance) == E::none && advance,
         "ENDLIST closes the same live window without altering its media timing");
     const auto saved = advance;
     check(hls_media_update(ended, next, &advance) == E::stale && bytes_equal(&advance, &saved, sizeof(saved)) &&
         hls_media_update(next, old, &advance) == E::stale, "stale responses cannot reopen an ended stream or roll its sequence backwards");
     const auto reject = [&](const Text& text, E expected) noexcept {
-        HlsMediaPlaylist candidate{}; HlsPlaylistAdvance result{123, 456, true}; const auto before = result;
+        HlsMediaPlaylist candidate{}; bool result = true; const auto before = result;
         check(hls_media_playlist(text.view(), &candidate, mode) == E::none && hls_media_update(old, candidate, &result) == expected &&
             bytes_equal(&result, &before, sizeof(before)), "rejected sliding refreshes preserve caller state transactionally");
     };
@@ -199,7 +199,7 @@ void sliding() noexcept {
     auto last_text = snapshot(utf8_literal("18446744073709551615"), b, true);
     HlsMediaPlaylist edge{}, last{};
     check(hls_media_playlist(edge_text.view(), &edge, mode) == E::none && hls_media_playlist(last_text.view(), &last, mode) == E::none &&
-        hls_media_update(edge, last, &advance) == E::none && advance.discarded_us == 2000000 && !advance.new_segments,
+        hls_media_update(edge, last, &advance) == E::none && advance,
         "sliding sequence comparisons do not overflow at the final uint64 identity");
     Text too_many; for (u32 i = 0; i < 129; ++i) too_many.add(utf8_literal("#EXTINF:1,\na.mp4\n"));
     const auto large = snapshot(utf8_literal("0"), too_many.view());

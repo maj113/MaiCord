@@ -402,7 +402,7 @@ bool hls_media_find(const HlsMediaPlaylist& p, u64 time, HlsMediaSegment* output
     }
     return false;
 }
-HlsPlaylistError hls_media_update(const HlsMediaPlaylist& previous, const HlsMediaPlaylist& next, HlsPlaylistAdvance* output) noexcept {
+HlsPlaylistError hls_media_update(const HlsMediaPlaylist& previous, const HlsMediaPlaylist& next, bool* changed) noexcept {
     if (!playlist_valid(previous) || !playlist_valid(next) ||
         previous.mode != HlsPlaylistMode::sliding || next.mode != HlsPlaylistMode::sliding ||
         previous.sequence > ~u64{0} - (previous.segments - 1) || next.sequence > ~u64{0} - (next.segments - 1)) return E::invalid_input;
@@ -412,19 +412,17 @@ HlsPlaylistError hls_media_update(const HlsMediaPlaylist& previous, const HlsMed
         !equal(next.initialization, previous.initialization)) return E::unsupported;
     const u64 dropped = next.sequence - previous.sequence;
     if (dropped > previous.segments) return E::gap;
-    HlsPlaylistAdvance value{}; HlsMediaSegment old{}, current{};
+    HlsMediaSegment old{}, current{};
     if (!hls_media_segment(previous, 0, &old) || !hls_media_segment(next, 0, &current)) return E::malformed;
     const u32 common = previous.segments - static_cast<u32>(dropped);
     for (u32 i = 0; i < previous.segments; ++i) {
-        if (i < dropped) value.discarded_us += old.duration_us;
-        else {
+        if (i >= dropped) {
             if (old.duration_us != current.duration_us || !equal(old.uri, current.uri)) return E::malformed;
             if (i + 1 < previous.segments && !hls_media_follow(next, current, &current)) return E::malformed;
         }
         if (i + 1 < previous.segments && !hls_media_follow(previous, old, &old)) return E::malformed;
     }
-    value.new_segments = next.segments - common;
-    value.changed = dropped || value.new_segments || previous.ended != next.ended;
-    *output = value; return E::none;
+    *changed = dropped || next.segments != common || previous.ended != next.ended;
+    return E::none;
 }
 } // namespace maicord
