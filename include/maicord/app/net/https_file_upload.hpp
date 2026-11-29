@@ -12,9 +12,6 @@ enum class HttpsFileUploadError : u8 {
 };
 struct HttpsFileUploadResult {
     u64 committed_bytes;
-    u64 file_bytes;
-    u64 elapsed_us;
-    u32 native_error;
     u16 status_code;
     HttpsFileUploadError error;
     HttpsFileUploadPhase phase;

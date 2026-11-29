@@ -773,7 +773,7 @@ AccountUploadResult WINAPI media_upload(void*, AccountUploadOperation operation,
         if (!request || !request->source.bytes)
             return {{}, id, HttpsFileUploadError::invalid_input, false, false};
         result = {
-            {0, request->source.bytes, 0, 0, 0, HttpsFileUploadError::none, HttpsFileUploadPhase::sending},
+            {0, 0, HttpsFileUploadError::none, HttpsFileUploadPhase::sending},
             id,
             HttpsFileUploadError::none,
             false,
@@ -1058,7 +1058,7 @@ bool forum_media_ui_adapter_upload(u64 committed, bool complete, bool failed) no
     if (!forum_adapter || !forum_adapter->upload.id)
         return false;
     auto& result = forum_adapter->upload;
-    result.transfer.committed_bytes = minimum(committed, result.transfer.file_bytes);
+    result.transfer.committed_bytes = committed;
     result.transfer.phase = complete ? HttpsFileUploadPhase::complete : HttpsFileUploadPhase::sending;
     result.transfer.status_code = complete ? (failed ? 500 : 200) : 0;
     result.transfer.error = failed ? HttpsFileUploadError::http : HttpsFileUploadError::none;

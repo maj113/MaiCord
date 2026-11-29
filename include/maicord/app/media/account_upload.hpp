@@ -18,5 +18,5 @@ struct AccountUploadResult {
     bool owns_transfer;
 };
 static_assert(sizeof(AccountUploadRequest) == 96);
-static_assert(sizeof(AccountUploadResult) == 48);
+static_assert(sizeof(AccountUploadResult) == 32);
 }

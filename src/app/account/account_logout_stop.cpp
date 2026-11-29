@@ -24,17 +24,16 @@ bool joined_result(AccountLogoutStopOwner* owner, AccountHostStopResult* result)
 AccountLogoutStopStartResult account_logout_stop_start(AccountLogoutStopOwner* owner, AccountHost* host,
                                                        u32 timeout_ms, AccountLogoutStopFunction stop) noexcept {
     if (owner->thread || owner->host)
-        return {ERROR_BUSY, AccountLogoutStopStartError::active};
+        return {AccountLogoutStopStartError::active};
     *owner = {nullptr, host, stop, timeout_ms, {}};
     // An ephemeral kernel thread needs no network worker, sockets or event bank.
-    u32 error = 0;
-    Thread* const thread = thread_start(stop_account, owner, 256u * 1024u, &error);
+    Thread* const thread = thread_start(stop_account, owner, 256u * 1024u, nullptr);
     if (!thread) {
         reset_value(owner);
-        return {error, AccountLogoutStopStartError::thread_create};
+        return {AccountLogoutStopStartError::thread_create};
     }
     owner->thread = thread;
-    return {0, AccountLogoutStopStartError::none};
+    return {AccountLogoutStopStartError::none};
 }
 
 bool account_logout_stop_owned(const AccountLogoutStopOwner& owner) noexcept {

@@ -19,8 +19,6 @@ struct Runtime {
     NetworkSignal cancel_signal;
     HttpResponseDecoder response;
     HttpsFileUploadResult result;
-    Clock clock;
-    i64 started;
     u64 deadline;
     u64 expected_bytes;
     u64 read_offset;
@@ -53,11 +51,10 @@ void phase(HttpsFileUpload* upload, HttpsFileUploadPhase value) noexcept {
 bool cancelled(HttpsFileUpload* upload) noexcept {
     return read_acquire(&upload->cancelled) != 0;
 }
-void drain(HttpsFileUpload* upload, Runtime* r, HttpsFileUploadError error, u32 native = 0) noexcept {
+void drain(HttpsFileUpload* upload, Runtime* r, HttpsFileUploadError error) noexcept {
     if (r->draining) return;
     r->draining = true;
     r->result.error = error;
-    r->result.native_error = native;
     phase(upload, HttpsFileUploadPhase::draining);
     network_file_close(&r->file);
     if (r->tls_initialized) tls_stream_close(&r->tls);
@@ -72,8 +69,6 @@ NetworkWorkerStep finish(HttpsFileUpload* upload, Runtime* r) noexcept {
     // Each pending file or TLS operation ends with one completion, and the worker comes back here for it.
     if (r->file.pending || (r->tls_initialized && !tls_stream_drained(&r->tls))) return {INFINITE, false};
     if (r->draining) {
-        r->result.elapsed_us = clock_microseconds(r->clock, r->started, clock_now());
-        r->result.file_bytes = r->expected_bytes;
         r->result.committed_bytes = static_cast<u64>(read_acquire(&upload->committed_bytes));
         r->result.phase = HttpsFileUploadPhase::complete;
         wipe_written(r, offsetof(Runtime, head));
@@ -97,10 +92,10 @@ TlsStreamReadAction response(void* context, ConstSlice<u8> bytes, bool peer_clos
 }
 void drive(HttpsFileUpload* upload, Runtime* r, TlsStreamEvent event) noexcept {
     for (;;) {
-        if (cancelled(upload)) { drain(upload, r, HttpsFileUploadError::cancelled, ERROR_OPERATION_ABORTED); return; }
-        if (clock_monotonic_milliseconds() >= r->deadline) { drain(upload, r, HttpsFileUploadError::timeout, WAIT_TIMEOUT); return; }
+        if (cancelled(upload)) { drain(upload, r, HttpsFileUploadError::cancelled); return; }
+        if (clock_monotonic_milliseconds() >= r->deadline) { drain(upload, r, HttpsFileUploadError::timeout); return; }
         if (!event.ok()) {
-            drain(upload, r, r->response_failed ? HttpsFileUploadError::http : HttpsFileUploadError::tls, event.native_error);
+            drain(upload, r, r->response_failed ? HttpsFileUploadError::http : HttpsFileUploadError::tls);
             return;
         }
         if (event.kind == TlsStreamEventKind::waiting) return;
@@ -115,7 +110,7 @@ void drive(HttpsFileUpload* upload, Runtime* r, TlsStreamEvent event) noexcept {
                 r->read_bytes = static_cast<u32>(minimum<u64>(r->expected_bytes - r->read_offset, sizeof(r->chunk)));
                 if (!r->content.context) {
                     const auto read = network_file_read(&r->file, r->read_offset, {r->chunk, r->read_bytes});
-                    if (!read.ok()) drain(upload, r, HttpsFileUploadError::file_read, static_cast<u32>(read.native_error));
+                    if (!read.ok()) drain(upload, r, HttpsFileUploadError::file_read);
                     return;
                 }
                 const auto span = r->content.ops->read(r->content.context, r->read_offset, {r->chunk, r->read_bytes});
@@ -146,22 +141,20 @@ NetworkWorkerStep worker(void* context, NetworkLoop* loop, const NetworkWorkerEv
     auto* upload = static_cast<HttpsFileUpload*>(context);
     auto* r = static_cast<Runtime*>(upload->runtime);
     if (event.kind == NetworkWorkerEventKind::startup_failed) {
-        r->clock = clock_initialize(); r->started = clock_now();
-        drain(upload, r, HttpsFileUploadError::worker, static_cast<u32>(event.poll.completion.native_error));
+        drain(upload, r, HttpsFileUploadError::worker);
         finish(upload, r);
         return {INFINITE, true};
     }
     if (event.kind == NetworkWorkerEventKind::started) {
-        r->clock = clock_initialize(); r->started = clock_now();
         if (cancelled(upload)) {
-            drain(upload, r, HttpsFileUploadError::cancelled, ERROR_OPERATION_ABORTED);
+            drain(upload, r, HttpsFileUploadError::cancelled);
             return finish(upload, r);
         }
         if (r->content.context) r->com_initialized = thread_com_enter();
         http_response_decoder_initialize(&r->response, {r->response_input, sizeof(r->response_input)}, {},
                                          {r->response_body, sizeof(r->response_body)}, 16 * 1024, 64);
         const auto opened = r->content.context ? NetworkResult{} : network_file_open(loop, &r->file, r->path);
-        if (!opened.ok()) drain(upload, r, HttpsFileUploadError::file_open, static_cast<u32>(opened.native_error));
+        if (!opened.ok()) drain(upload, r, HttpsFileUploadError::file_open);
         else if (r->content.context && !r->com_initialized) drain(upload, r, HttpsFileUploadError::worker);
         else if (!r->content.context && r->file.bytes != r->expected_bytes) drain(upload, r, HttpsFileUploadError::file_size);
         else if (!r->content.context && r->has_expected_identity && !file_identity_equal(r->expected_identity, r->file.identity))
@@ -171,8 +164,8 @@ NetworkWorkerStep worker(void* context, NetworkLoop* loop, const NetworkWorkerEv
             drain(upload, r, HttpsFileUploadError::tls);
         else {
             r->tls_initialized = true;
-            if (cancelled(upload)) drain(upload, r, HttpsFileUploadError::cancelled, ERROR_OPERATION_ABORTED);
-            else if (clock_monotonic_milliseconds() >= r->deadline) drain(upload, r, HttpsFileUploadError::timeout, WAIT_TIMEOUT);
+            if (cancelled(upload)) drain(upload, r, HttpsFileUploadError::cancelled);
+            else if (clock_monotonic_milliseconds() >= r->deadline) drain(upload, r, HttpsFileUploadError::timeout);
             else {
                 phase(upload, HttpsFileUploadPhase::connecting);
                 drive(upload, r, tls_stream_begin_connect(&r->tls, loop));
@@ -181,23 +174,23 @@ NetworkWorkerStep worker(void* context, NetworkLoop* loop, const NetworkWorkerEv
     } else if (event.kind == NetworkWorkerEventKind::stop_requested) {
         r->stopping = true;
         if (static_cast<HttpsFileUploadPhase>(read_acquire(&upload->phase)) != HttpsFileUploadPhase::complete)
-            drain(upload, r, HttpsFileUploadError::cancelled, ERROR_OPERATION_ABORTED);
+            drain(upload, r, HttpsFileUploadError::cancelled);
     } else if (event.kind == NetworkWorkerEventKind::poll_error) {
-        drain(upload, r, HttpsFileUploadError::worker, static_cast<u32>(event.poll.completion.native_error));
+        drain(upload, r, HttpsFileUploadError::worker);
     } else if (event.kind == NetworkWorkerEventKind::completion && event.poll.completion.kind != NetworkOperationKind::signal) {
         const auto& completion = event.poll.completion;
         if (completion.kind == NetworkOperationKind::file_read) {
             if (!r->draining && !r->stopping) {
                 if (completion.file != &r->file || completion.stale || !completion.succeeded || completion.transferred != r->read_bytes)
-                    drain(upload, r, HttpsFileUploadError::file_read, static_cast<u32>(completion.native_error));
+                    drain(upload, r, HttpsFileUploadError::file_read);
                 else {
                     r->read_offset += completion.transferred;
                     r->sending_body = true;
                     const ConstSlice<u8> span{r->chunk, completion.transferred};
                     // Cancellation/deadline is checked before initiating the next
                     // body write, not merely when its completion comes back.
-                    if (cancelled(upload)) drain(upload, r, HttpsFileUploadError::cancelled, ERROR_OPERATION_ABORTED);
-                    else if (event.now_ms >= r->deadline) drain(upload, r, HttpsFileUploadError::timeout, WAIT_TIMEOUT);
+                    if (cancelled(upload)) drain(upload, r, HttpsFileUploadError::cancelled);
+                    else if (event.now_ms >= r->deadline) drain(upload, r, HttpsFileUploadError::timeout);
                     else drive(upload, r, tls_stream_start_write(&r->tls, {&span, 1}, committed, upload));
                 }
             }
@@ -208,8 +201,8 @@ NetworkWorkerStep worker(void* context, NetworkLoop* loop, const NetworkWorkerEv
     }
     const auto current = static_cast<HttpsFileUploadPhase>(read_acquire(&upload->phase));
     if (current != HttpsFileUploadPhase::complete && !r->draining) {
-        if (cancelled(upload)) drain(upload, r, HttpsFileUploadError::cancelled, ERROR_OPERATION_ABORTED);
-        else if (event.now_ms >= r->deadline) drain(upload, r, HttpsFileUploadError::timeout, WAIT_TIMEOUT);
+        if (cancelled(upload)) drain(upload, r, HttpsFileUploadError::cancelled);
+        else if (event.now_ms >= r->deadline) drain(upload, r, HttpsFileUploadError::timeout);
     }
     if (r->draining || r->stopping || current == HttpsFileUploadPhase::complete) return finish(upload, r);
     const u64 now = clock_monotonic_milliseconds();
@@ -263,7 +256,6 @@ HttpsFileUploadResult https_file_upload_status(const HttpsFileUpload* upload) no
     if (current == HttpsFileUploadPhase::complete) return r->result;
     HttpsFileUploadResult result{};
     result.phase = current;
-    result.file_bytes = r->expected_bytes;
     result.committed_bytes = static_cast<u64>(read_acquire(&upload->committed_bytes));
     return result;
 }

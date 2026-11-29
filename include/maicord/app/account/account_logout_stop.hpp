@@ -21,7 +21,6 @@ static_assert(sizeof(AccountLogoutStopOwner) <= 512);
 
 enum class AccountLogoutStopStartError : u8 { none, active, thread_create };
 struct AccountLogoutStopStartResult {
-    u32 native_error;
     AccountLogoutStopStartError error;
     constexpr bool ok() const noexcept { return error == AccountLogoutStopStartError::none; }
 };
