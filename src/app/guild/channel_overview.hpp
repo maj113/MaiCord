@@ -1,10 +1,10 @@
 #pragma once
 #include "maicord/model/chat/message_composer.hpp"
-#include "maicord/app/net/rest_client.hpp"
 #include "maicord/ui/core/geometry.hpp"
-namespace maicord { struct GatewayClientEvent; }
 #include "maicord/ui/core/input_router.hpp"
 #include "maicord/platform/window/event.hpp"
+
+namespace maicord { struct GatewayClientEvent; struct RestClientResponse; }
 
 namespace maicord::app_detail {
 bool application_channel_overview_open(u64 channel_id) noexcept;

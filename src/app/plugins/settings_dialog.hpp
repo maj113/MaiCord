@@ -1,5 +1,7 @@
 #pragma once
-#include "maicord/app/plugins/binding.hpp"
+#include "maicord/core/base.hpp"
+
+namespace maicord { struct PluginBinding; }
 
 namespace maicord::app_detail {
 

@@ -1,8 +1,9 @@
 #pragma once
 #include "maicord/app/net/rest_client.hpp"
 #include "maicord/ui/account/dm_profile_panel.hpp"
-#include "maicord/ui/account/profile_scene.hpp"
 #include "maicord/ui/widgets/button.hpp"
+
+namespace maicord { struct ProfileScene; }
 
 namespace maicord::app_detail {
 // The DM profile panel: the recipient's profile (ProfilePresentation::panel)
