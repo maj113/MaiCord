@@ -9,6 +9,7 @@
 #include "../../../src/app/voice/send_shared.hpp"
 
 #include "maicord/sys/winsock.hpp"
+#include "../../support/dave_decrypt_fake.hpp"
 #include "../../support/net_address.hpp"
 
 namespace maicord {
@@ -298,9 +299,10 @@ VoiceUdpMediaSend loop_send(void* c, ConstSlice<u8> packet) noexcept {
 VoiceSocketSend loop_speaking(void*, u32) noexcept {
     return VoiceSocketSend::accepted;
 }
-DaveMediaResult loop_open(void* c, const VoiceReceivedPacket&, ConstSlice<u8> frame, Slice<u8> scratch,
-                          Slice<u8> output) noexcept {
-    auto& v = *static_cast<Loopback*>(c);
+Loopback* looped;
+DaveMediaResult loop_open(VoiceConnection*, const VoiceReceivedPacket&, ConstSlice<u8> frame, Slice<u8> scratch,
+                          Slice<u8> output, u64) noexcept {
+    auto& v = *looped;
     DaveMediaResult result{};
     if (!v.synthetic_group)
         return dave_session_decrypt(&v.passthrough, kUser, frame, 1, scratch, output);
@@ -338,6 +340,8 @@ void loopback_case(Check check, bool synthetic_group) noexcept {
         return;
     }
     v->synthetic_group = synthetic_group;
+    looped = v;
+    g_dave_decrypt_fake.decrypt = loop_open;
     static u8 rx[2048], tx[2048], wire[2048], plain[2048];
     u8 secret[32], seed[16];
     for (u32 i = 0; i < 32; ++i)
@@ -413,8 +417,8 @@ void loopback_case(Check check, bool synthetic_group) noexcept {
             packet.transport = opened;
             packet.source = {kUser, 1, kSsrc, kSsrc, VoiceSourceKind::audio, true};
             packet.member = {kUser, 1, true};
-            ok = voice_receive_packet(&v->receive, packet, {plain, opened.bytes}, loop_open, v,
-                                      kStart + u64{received} * 20'000) == VoiceReceiveResult::queued;
+            ok = voice_receive_packet(&v->receive, packet, {plain, opened.bytes}, kStart + u64{received} * 20'000) ==
+                 VoiceReceiveResult::queued;
             ++received;
         }
     }
@@ -437,6 +441,7 @@ void loopback_case(Check check, bool synthetic_group) noexcept {
     const bool drained = voice_udp_drained(v->discovery) && voice_udp_media_drained(v->media);
     voice_send_close(&v->send);
     voice_receive_stop(&v->receive);
+    g_dave_decrypt_fake = {};
     dave_receive_sender_release(&v->opener);
     dave_frame_sealer_release(&v->sealer);
     dave_session_release(&v->passthrough);

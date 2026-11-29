@@ -5,6 +5,7 @@
 #include "maicord/core/interlocked.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/virtual_memory.hpp"
+#include "maicord/core/time.hpp"
 #include "maicord/core/win32_kernel.hpp"
 // Per-frame hand-off and call bookkeeping, not a byte loop: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
@@ -79,9 +80,11 @@ void hold(VoiceVideoSink& sink, const VideoRtpFrame& frame) noexcept {
         sink.held_committed = pages;
     }
     const u32 offset = sink.held_bytes;
-    const auto opened = sink.decrypt(sink.decrypt_context, frame.user_id, frame.ssrc, frame.annex_b,
-                                     {sink.buffer + kVideoRtpFrameBytes, kVideoRtpFrameBytes},
-                                     {sink.held + offset, pages - offset});
+    // DAVE epochs are timed on the worker's GetTickCount64 clock.
+    const auto opened = voice_connection_dave_decrypt_frame(
+        sink.connection, frame.user_id, frame.ssrc, frame.annex_b,
+        {sink.buffer + kVideoRtpFrameBytes, kVideoRtpFrameBytes}, {sink.held + offset, pages - offset},
+        clock_monotonic_milliseconds());
     if (opened.ok() && opened.bytes && opened.bytes <= pages - offset) {
         sink.settled[sink.held_count++] = {frame.ssrc, frame.rtp_timestamp, frame.annex_b.count, offset, opened.bytes};
         sink.held_bytes = offset + opened.bytes;
@@ -92,8 +95,6 @@ void hold(VoiceVideoSink& sink, const VideoRtpFrame& frame) noexcept {
 // The RTP core hands over only intact units it assembled into its kVideoRtpFrameBytes frame: never empty or larger.
 void deliver(void* context, const VideoRtpFrame& frame) noexcept {
     auto& sink = *static_cast<VoiceVideoSink*>(context);
-    if (!sink.decrypt)
-        return;
     if (!sink.buffer) {
         sink.buffer = static_cast<u8*>(commit_pages(kBufferBytes));
         if (!sink.buffer)
@@ -124,9 +125,10 @@ void deliver(void* context, const VideoRtpFrame& frame) noexcept {
     const u8* plain = claimed ? sink.held + sink.settled[index].offset : nullptr;
     u32 bytes = claimed ? sink.settled[index].bytes : 0;
     if (!claimed) {
-        const auto opened = sink.decrypt(sink.decrypt_context, frame.user_id, frame.ssrc, frame.annex_b,
-                                         {sink.buffer + kVideoRtpFrameBytes, kVideoRtpFrameBytes},
-                                         {sink.buffer, kVideoRtpFrameBytes});
+        const auto opened = voice_connection_dave_decrypt_frame(
+            sink.connection, frame.user_id, frame.ssrc, frame.annex_b,
+            {sink.buffer + kVideoRtpFrameBytes, kVideoRtpFrameBytes}, {sink.buffer, kVideoRtpFrameBytes},
+            clock_monotonic_milliseconds());
         if (!opened.ok() || !opened.bytes) {
             // Without this frame the decoder lacks a reference: ask for a fresh
             // keyframe (throttled by the RTP core), e.g. once DAVE keys arrive.
@@ -271,6 +273,8 @@ void voice_video_sink_rtcp(VoiceVideoSink* sink, ConstSlice<u8> plaintext, u64 n
 
 void voice_video_sink_drive(VoiceVideoSink* sink, VoiceConnection* connection, bool media_current, u64 now_ms,
                             u64 now_us) noexcept {
+    // The RTP core runs only after a drive bound the codecs, so every assembled frame finds the connection set.
+    sink->connection = connection;
     sink->deadline_ms = 0;
     const auto& media = connection->media;
     static_assert(sizeof(media.video_codecs) == sizeof(sink->codecs));

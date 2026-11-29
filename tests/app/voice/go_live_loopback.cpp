@@ -304,11 +304,27 @@ void note_counter(ConstSlice<u8> frame) noexcept {
     r.newest_nonce = r.nonce_frames && view.nonce < r.newest_nonce ? r.newest_nonce : view.nonce;
     ++r.nonce_frames;
 }
-DaveMediaResult decrypt_frame(void* context, u64 user_id, u32 ssrc, ConstSlice<u8> frame, Slice<u8> scratch,
-                              Slice<u8> output) noexcept {
+// This test takes the place of src/app/voice/dave/connection_decrypt.cpp to read the DAVE counter of each frame that
+// reaches the viewer's session.
+DaveMediaResult open(VoiceConnection* connection, u64 user_id, ConstSlice<u8> frame, Slice<u8> scratch,
+                     Slice<u8> output, u64 now_ms) noexcept {
     note_counter(frame);
-    const auto opened = voice_connection_dave_decrypt_frame(static_cast<VoiceConnection*>(context), user_id, ssrc, frame,
-                                                            scratch, output, clock_monotonic_milliseconds());
+    DaveMediaResult result{};
+    result.error = DaveMediaError::not_ready;
+    return connection->dave_session.initialized
+               ? dave_session_decrypt(&connection->dave_session, user_id, frame, now_ms, scratch, output)
+               : result;
+}
+} // namespace
+DaveMediaResult voice_connection_dave_decrypt(VoiceConnection* connection, const VoiceReceivedPacket& packet,
+                                              ConstSlice<u8> frame, Slice<u8> scratch, Slice<u8> output,
+                                              u64 now_ms) noexcept {
+    return open(connection, packet.source.user_id, frame, scratch, output, now_ms);
+}
+DaveMediaResult voice_connection_dave_decrypt_frame(VoiceConnection* connection, u64 user_id, u32,
+                                                    ConstSlice<u8> frame, Slice<u8> scratch, Slice<u8> output,
+                                                    u64 now_ms) noexcept {
+    const auto opened = open(connection, user_id, frame, scratch, output, now_ms);
     if (!opened.ok() && !g->received.video_failures++) {
         test_write_text("first video decrypt failure: error ");
         test_write_u64(static_cast<u64>(opened.error));
@@ -320,6 +336,7 @@ DaveMediaResult decrypt_frame(void* context, u64 user_id, u32 ssrc, ConstSlice<u
     }
     return opened;
 }
+namespace {
 u64 microseconds() noexcept {
     return clock_microseconds(clock_initialize(), 0, clock_now());
 }
@@ -334,7 +351,6 @@ bool viewer_receive(void*, ConstSlice<u8> packet, const VoiceReceivedPacket& rec
         return true;
     }
     if (layout.type == 120 && layout.payload_bytes && layout.payload_offset + layout.payload_bytes <= packet.count) {
-        note_counter({packet.data + layout.payload_offset, layout.payload_bytes});
         const auto opened = voice_connection_dave_decrypt(
             &g->viewer, received, {packet.data + layout.payload_offset, layout.payload_bytes},
             {g->audio_scratch, sizeof(g->audio_scratch)}, {g->audio_plain, sizeof(g->audio_plain)},
@@ -428,8 +444,6 @@ int run() noexcept {
     g->voice.setup.channel_id = kChannel;
     g->voice.setup.phase = VoiceSetupPhase::credentials_ready;
     g->sink.frames = {nullptr, push_frame, end_stream, decodable};
-    g->sink.decrypt = decrypt_frame;
-    g->sink.decrypt_context = &g->viewer;
     const char sender_session[] = "qa-sender-session", viewer_session[] = "qa-viewer-session";
     // The sender: Go Live from the UI's command; the viewer: watching it.
     GoLiveCommand start{};

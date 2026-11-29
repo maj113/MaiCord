@@ -16,11 +16,6 @@ enum class VoiceReceiveResult : u8 {
     invalid,
     video // Handed to the video sink (RTP core; DAVE runs per assembled frame).
 };
-// DAVE stage for one transport-opened RTP payload. Production binds
-// voice_connection_dave_decrypt; tests substitute a passthrough session.
-using VoiceReceiveDecrypt = DaveMediaResult (*)(void* context, const VoiceReceivedPacket& packet,
-                                                ConstSlice<u8> frame, Slice<u8> scratch,
-                                                Slice<u8> output) noexcept;
 // Worker-owned receive path: transport plaintext -> RTP payload -> DAVE ->
 // per-SSRC jitter buffer; an audio thread renders the mix to WASAPI. The UDP
 // buffers are lent to the connection's media transport until it drains, so
@@ -38,9 +33,9 @@ struct VoiceReceive {
     u8 dave_scratch[kVoiceReceiveDatagramBytes];
     u8 dave_output[kVoiceReceiveDatagramBytes];
 };
+// DAVE opens an audio payload through voice_connection_dave_decrypt (connection's session).
 VoiceReceiveResult voice_receive_packet(VoiceReceive* receive, const VoiceReceivedPacket& packet,
-                                        ConstSlice<u8> plaintext, VoiceReceiveDecrypt decrypt, void* context,
-                                        u64 now_us) noexcept;
+                                        ConstSlice<u8> plaintext, u64 now_us) noexcept;
 // After voice_connection_drive: attaches the media transport once Session
 // Description keys are current, runs audio output while the call lives and
 // applies self/server deafen.

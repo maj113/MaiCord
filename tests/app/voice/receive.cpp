@@ -4,6 +4,7 @@
 #include "maicord/core/memory.hpp"
 
 #include "maicord/sys/winsock.hpp"
+#include "../../support/dave_decrypt_fake.hpp"
 #include "../../support/net_address.hpp"
 
 namespace maicord {
@@ -20,24 +21,19 @@ struct Capture {
     u32 bytes, calls;
     bool fail;
 };
-DaveMediaResult capture(void* context, const VoiceReceivedPacket&, ConstSlice<u8> frame, Slice<u8>,
-                        Slice<u8> output) noexcept {
-    auto& value = *static_cast<Capture*>(context);
-    ++value.calls;
+Capture captured;
+DaveMediaResult capture(VoiceConnection*, const VoiceReceivedPacket&, ConstSlice<u8> frame, Slice<u8>,
+                        Slice<u8> output, u64) noexcept {
+    ++captured.calls;
     DaveMediaResult result{};
-    if (value.fail || frame.count > sizeof(value.frame)) {
+    if (captured.fail || frame.count > sizeof(captured.frame)) {
         result.error = DaveMediaError::not_ready;
         return result;
     }
-    copy_bytes(value.frame, frame.data, frame.count);
+    copy_bytes(captured.frame, frame.data, frame.count);
     copy_bytes(output.data, frame.data, frame.count);
-    value.bytes = result.bytes = frame.count;
+    captured.bytes = result.bytes = frame.count;
     return result;
-}
-DaveMediaResult passthrough(void* context, const VoiceReceivedPacket& packet, ConstSlice<u8> frame,
-                            Slice<u8> scratch, Slice<u8> output) noexcept {
-    return dave_session_decrypt(static_cast<DaveSession*>(context), packet.source.user_id, frame, GetTickCount64(),
-                                scratch, output);
 }
 // Writes an RTP packet: optional CSRCs, a one-byte-header extension of
 // `extension_words` 32-bit words, the payload and optional padding.
@@ -84,7 +80,7 @@ u32 opus_noise(u32 seed, u8* out) noexcept {
 }
 void test_rtp_vectors(Check check) noexcept {
     static VoiceReceive receive;
-    static Capture captured;
+    g_dave_decrypt_fake.decrypt = capture;
     check(voice_playback_initialize(&receive.playback), "Voice receive: playback initializes for RTP vectors");
     const u8 payload[]{0xfc, 1, 2, 3, 4, 5, 6, 7, 8, 9};
     struct Vector {
@@ -106,7 +102,7 @@ void test_rtp_vectors(Check check) noexcept {
                 vector.padding);
         captured = {};
         const auto packet = received({plain, bytes});
-        const auto result = voice_receive_packet(&receive, packet, {plain, bytes}, capture, &captured, 1000);
+        const auto result = voice_receive_packet(&receive, packet, {plain, bytes}, 1000);
         check(packet.transport.layout.payload_offset == 12 + vector.csrcs * 4 + (vector.extension_words ? 4 : 0) +
                                                            vector.extension_words * 4 &&
                   result == VoiceReceiveResult::queued && captured.bytes == 10 &&
@@ -116,24 +112,24 @@ void test_rtp_vectors(Check check) noexcept {
     u32 bytes = rtp(plain, 111, sequence++, 0, 0, {payload, 10});
     captured = {};
     const bool other_type =
-        voice_receive_packet(&receive, received({plain, bytes}), {plain, bytes}, capture, &captured, 0) ==
-        VoiceReceiveResult::ignored;
+        voice_receive_packet(&receive, received({plain, bytes}), {plain, bytes}, 0) == VoiceReceiveResult::ignored;
     bytes = rtp(plain, kVoiceOpusPayloadType, sequence++, 0, 0, {payload, 10});
     const bool video = voice_receive_packet(&receive, received({plain, bytes}, VoiceSourceKind::video),
-                                            {plain, bytes}, capture, &captured, 0) == VoiceReceiveResult::ignored;
+                                            {plain, bytes}, 0) == VoiceReceiveResult::ignored;
     const u8 rtcp[]{0x80, 200, 0, 1, 0, 0, 0, 1};
-    const bool control = voice_receive_packet(&receive, received({rtcp, 8}), {rtcp, 8}, capture, &captured, 0) ==
+    const bool control = voice_receive_packet(&receive, received({rtcp, 8}), {rtcp, 8}, 0) ==
                          VoiceReceiveResult::ignored;
     check(other_type && video && control && !captured.calls,
           "Voice receive RTP: non-Opus payload types, video sources and RTCP never reach DAVE");
     captured.fail = true;
-    check(voice_receive_packet(&receive, received({plain, bytes}), {plain, bytes}, capture, &captured, 0) ==
+    check(voice_receive_packet(&receive, received({plain, bytes}), {plain, bytes}, 0) ==
               VoiceReceiveResult::lost,
           "Voice receive RTP: DAVE not-ready/rejected frames are treated as loss");
     voice_receive_stop(&receive);
-    check(voice_receive_packet(&receive, received({plain, bytes}), {plain, bytes}, capture, &captured, 0) ==
+    check(voice_receive_packet(&receive, received({plain, bytes}), {plain, bytes}, 0) ==
               VoiceReceiveResult::ignored,
           "Voice receive RTP: stopped playback ignores media");
+    g_dave_decrypt_fake = {};
 }
 // Loopback UDP -> transport decrypt -> RTP strip -> DAVE passthrough ->
 // jitter -> Opus -> mixer, compared with direct playback of the same packets.
@@ -150,7 +146,7 @@ struct Loopback {
 };
 bool dispatch(void* context, ConstSlice<u8> bytes, const VoicePacketResult& result) noexcept {
     auto& value = *static_cast<Loopback*>(context);
-    voice_receive_packet(&value.receive, received({bytes.data, result.bytes}), bytes, passthrough, &value.dave,
+    voice_receive_packet(&value.receive, received({bytes.data, result.bytes}), bytes,
                          1'000'000 + u64{result.layout.sequence} * 20'000);
     ++value.dispatched;
     return true;
@@ -178,6 +174,10 @@ void test_loopback(Check check) noexcept {
         check(false, "Voice receive loopback: network loop starts");
         return;
     }
+    g_dave_decrypt_fake.decrypt = [](VoiceConnection*, const VoiceReceivedPacket& packet, ConstSlice<u8> frame,
+                                     Slice<u8> scratch, Slice<u8> output, u64 now_ms) noexcept {
+        return dave_session_decrypt(&value.dave, packet.source.user_id, frame, now_ms, scratch, output);
+    };
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -246,6 +246,7 @@ void test_loopback(Check check) noexcept {
     voice_receive_stop(&value.receive);
     voice_playback_release(&value.reference);
     dave_session_release(&value.dave);
+    g_dave_decrypt_fake = {};
     voice_packet_release(&value.receiver);
     voice_packet_release(&value.sender);
     if (peer != INVALID_SOCKET)

@@ -5,22 +5,9 @@
 
 namespace maicord {
 namespace {
-DaveMediaResult connection_decrypt(void* context, const VoiceReceivedPacket& packet, ConstSlice<u8> frame,
-                                   Slice<u8> scratch, Slice<u8> output) noexcept {
-    // DAVE epochs are timed on the worker's GetTickCount64 clock.
-    return voice_connection_dave_decrypt(static_cast<VoiceConnection*>(context), packet, frame, scratch, output,
-                                         clock_monotonic_milliseconds());
-}
-DaveMediaResult connection_decrypt_frame(void* context, u64 user_id, u32 ssrc, ConstSlice<u8> frame,
-                                         Slice<u8> scratch, Slice<u8> output) noexcept {
-    return voice_connection_dave_decrypt_frame(static_cast<VoiceConnection*>(context), user_id, ssrc, frame, scratch,
-                                               output, clock_monotonic_milliseconds());
-}
 bool transport_receive(void* context, ConstSlice<u8> bytes, const VoiceReceivedPacket& packet) noexcept {
-    auto& receive = *static_cast<VoiceReceive*>(context);
     // Undecodable or unauthorized media is a loss, never a transport failure.
-    voice_receive_packet(&receive, packet, bytes, connection_decrypt, receive.connection,
-                         voice_playback_now_us());
+    voice_receive_packet(static_cast<VoiceReceive*>(context), packet, bytes, voice_playback_now_us());
     return true;
 }
 void render(void* context, Slice<i16> pcm, u64 now_us) noexcept {
@@ -35,8 +22,7 @@ bool media_attachable(const VoiceConnection& connection) noexcept {
 } // namespace
 
 VoiceReceiveResult voice_receive_packet(VoiceReceive* receive, const VoiceReceivedPacket& packet,
-                                        ConstSlice<u8> plaintext, VoiceReceiveDecrypt decrypt, void* context,
-                                        u64 now_us) noexcept {
+                                        ConstSlice<u8> plaintext, u64 now_us) noexcept {
     // receive_media passes only opened packets, and an RTP one with its current source and member.
     const auto& layout = packet.transport.layout;
     if (layout.kind == MediaPacketKind::rtcp) {
@@ -56,8 +42,11 @@ VoiceReceiveResult voice_receive_packet(VoiceReceive* receive, const VoiceReceiv
     if (!layout.payload_bytes)
         return VoiceReceiveResult::invalid;
     const ConstSlice<u8> frame{plaintext.data + layout.payload_offset, layout.payload_bytes};
-    const auto opened = decrypt(context, packet, frame, {receive->dave_scratch, sizeof(receive->dave_scratch)},
-                                {receive->dave_output, sizeof(receive->dave_output)});
+    // DAVE epochs are timed on the worker's GetTickCount64 clock.
+    const auto opened = voice_connection_dave_decrypt(receive->connection, packet, frame,
+                                                      {receive->dave_scratch, sizeof(receive->dave_scratch)},
+                                                      {receive->dave_output, sizeof(receive->dave_output)},
+                                                      clock_monotonic_milliseconds());
     // DAVE writes at most the output it was given; playback refuses an empty frame.
     if (!opened.ok() ||
         !voice_playback_push(&receive->playback, layout.ssrc, packet.member.user_id, packet.member.speaking,
@@ -69,8 +58,6 @@ VoiceReceiveResult voice_receive_packet(VoiceReceive* receive, const VoiceReceiv
 void voice_receive_drive(VoiceReceive* receive, VoiceConnection* connection, const GatewayVoiceControl& voice,
                          u64 now_ms) noexcept {
     receive->connection = connection;
-    receive->video.decrypt = connection_decrypt_frame;
-    receive->video.decrypt_context = connection;
     if (media_attachable(*connection) &&
         (receive->playback.block || voice_playback_initialize(&receive->playback))) {
         // A new Ready/Description may renumber SSRCs; drop old streams.

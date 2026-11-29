@@ -19,10 +19,6 @@ inline constexpr u32 kVoiceVideoHeldUnits = 4;
 // (video_stalled) and reports it to the decoder side (VideoFrameSink::stalled). A pause in its packets of more than
 // kVoiceVideoReceivingUs starts the wait again.
 inline constexpr u64 kVoiceVideoStallUs = 5'000'000, kVoiceVideoReceivingUs = 1'000'000;
-// DAVE stage for one assembled frame from a currently mapped video SSRC.
-// Production binds voice_connection_dave_decrypt_frame; tests substitute.
-using VoiceVideoDecrypt = DaveMediaResult (*)(void* context, u64 user_id, u32 ssrc, ConstSlice<u8> frame,
-                                              Slice<u8> scratch, Slice<u8> output) noexcept;
 // Per media attachment, logged and cleared by stop (video_receive_summary).
 struct VoiceVideoSummary {
     u64 packets, bytes, frames, first_us, last_us, transport_feedback;
@@ -38,8 +34,7 @@ struct VoiceVideoUser {
 struct VoiceVideoSink {
     VideoRtpReceiver rtp;
     VideoFrameSink frames;
-    VoiceVideoDecrypt decrypt;
-    void* decrypt_context;
+    VoiceConnection* connection; // Its DAVE session opens each assembled frame (voice_connection_dave_decrypt_frame).
     // Optional worker wake-up after a cross-thread keyframe request.
     void (*wake)(void* context) noexcept;
     void* wake_context;

@@ -1063,11 +1063,13 @@ maicord_test(MaiCordVoiceTests ONLY WINDOWS ENTRY maicord_voice_tests_entry
         tests/app/voice/video_sink.cpp tests/protocol/gateway/stream.cpp tests/app/voice/send.cpp tests/app/voice/preferences.cpp
         tests/app/voice/connection_sound.cpp
         tests/ui/voice/go_live_scene.cpp tests/app/voice/go_live_send.cpp tests/app/voice/go_live_thumbnails.cpp
-        src/app/voice/settings_binding.cpp src/core/log.cpp tests/support/voice_log_sink.cpp
+        src/app/voice/settings_binding.cpp src/core/log.cpp tests/support/voice_log_sink.cpp tests/support/dave_decrypt_fake.cpp
     LIBS maicord_core maicord_protocol maicord_window_null maicord_platform maicord_app_core maicord_model kernel32
         crypt32 ws2_32 maicord_sspicli bcrypt maicord_ui maicord_media_codec ole32 maicord_client_preferences user32
     INCLUDES src/app
     TEST maicord_voice_setup)
+maicord_test(MaiCordVoiceDecryptTests ONLY WINDOWS ENTRY maicord_voice_decrypt_entry
+    SOURCES tests/app/voice/dave/connection_decrypt.cpp BUNDLE MaiCordAppUnitTests TIMEOUT 10 TEST maicord_voice_decrypt)
 # The linked account module's start and login owners. The tests that fake the module link the account fake instead.
 # The module comes before maicord_app_core so that its Go Live producers, not the library's inactive ones, are the ones
 # the Gateway client links.
