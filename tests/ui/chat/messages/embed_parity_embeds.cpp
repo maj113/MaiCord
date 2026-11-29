@@ -39,7 +39,7 @@ void test_fxtwitter_embed(Check check) noexcept {
     NavigationView navigation{};
     constexpr u64 now = 1'788'552'480 + 86'400; // the next day: "Yesterday at"
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr, &navigation,
-                                                &kDefaultTheme, finish, nullptr, now, 1};
+                                                &kDefaultTheme, now, 1};
     ok = ok && embed && message_scene_update(&f.scene, {0, 0, 900, 1000}).ok() &&
          message_text_coordinator_converge(request).ok();
     const MessageSceneRowWidget* row = ok ? message_scene_find_row(f.scene, 0) : nullptr;
@@ -110,9 +110,8 @@ void test_fxtwitter_embed(Check check) noexcept {
           "embed_author_media_footer_geometry");
     paint_stream_reset(&f.paint, 900, 1000);
     MessageMediaCommandStream media{};
-    MessagePresentationResult painted{};
     bool paint_ok = message_media_command_stream_initialize(&media, {f.media, 32}) &&
-                    message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &painted);
+                    message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
     u32 videos = 0, thumbnails = 0, round_icons = 0;
     const Utf8View author_url = message_rich_embed_author_icon(f.rich, *embed);
     const Utf8View footer_url = message_rich_embed_footer_icon(f.rich, *embed);
@@ -606,7 +605,7 @@ void test_quote_blocks(Check check) noexcept {
     ChatStateStore state{};
     NavigationView navigation{};
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr, &navigation,
-                                                &kDefaultTheme, finish, nullptr, 1'788'552'480, 1};
+                                                &kDefaultTheme, 1'788'552'480, 1};
     ok = ok && message_scene_update(&f.scene, {0, 0, 520, 1000}).ok() && message_text_coordinator_converge(request).ok();
     const auto& p = f.presentation;
     const MessageTextCommand* body[4]{};
@@ -834,7 +833,6 @@ void test_native_text_never_fails(Check check) noexcept {
 // Converges one MESSAGE_CREATE through the text pass with the native engine
 // and paints it; returns the row or null.
 const MessageSceneRowWidget* converge_native(Utf8View payload, GatewayMessageEvent* message,
-                                            MessagePresentationResult* painted,
                                             MessageMediaCommandStream* media) noexcept {
     auto& f = fixture;
     bool ok = decode_message(payload, message);
@@ -842,7 +840,7 @@ const MessageSceneRowWidget* converge_native(Utf8View payload, GatewayMessageEve
     ChatStateStore state{};
     NavigationView navigation{};
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr, &navigation,
-                                                &kDefaultTheme, finish, nullptr, 1'791'600'000, 1};
+                                                &kDefaultTheme, 1'791'600'000, 1};
     ok = ok && message_scene_update(&f.scene, {0, 0, 900, 4000}).ok() &&
          message_text_coordinator_converge(request).ok();
     const MessageSceneRowWidget* row = ok ? message_scene_find_row(f.scene, 0) : nullptr;
@@ -851,7 +849,7 @@ const MessageSceneRowWidget* converge_native(Utf8View payload, GatewayMessageEve
     for (auto& command : f.media)
         command.tile_radius = command.obscure = command.cover = command.gif = 255;
     if (!row || !message_media_command_stream_initialize(media, {f.media, 32}) ||
-        !message_presentation_build(f.scene, kDefaultTheme, &f.paint, media, painted))
+        !message_presentation_build(f.scene, kDefaultTheme, &f.paint, media).ok)
         row = nullptr;
     for (u32 i = 0; row && i < media->count; ++i)
         if (f.media[i].tile_radius == 255 || f.media[i].obscure == 255 ||
@@ -870,9 +868,8 @@ void test_vxtwitter_embeds(Check check) noexcept {
     auto& f = fixture;
     const auto video = utf8_literal(R"json({"op":0,"s":1,"t":"MESSAGE_CREATE","d":{"id":"1","channel_id":"7","author":{"id":"9","username":"Poster"},"content":"https://embed.example.com/i/status/1234567890123456789","timestamp":"2026-10-09T17:00:00Z","embeds":[{"type":"rich","url":"https://x.com/rowan_example/status/1234567890123456789","color":7193840,"description":"⁣Gardener tours the new seed library 🥺💔\n\n> \"Why does it smell like rain\\? It’s every spring\\.\\.\"\n\n⁣​ㅤ⠀ *not* a \\*joke\\* ❤️\n\n**[💬](https://x.com/intent/tweet?in_reply_to=1234567890123456789) 412 [🔁](https://x.com/intent/retweet?tweet_id=1234567890123456789) 377 [❤️](https://x.com/intent/like?tweet_id=1234567890123456789) 21.4K 👁️ 1.08M**","author":{"name":"rowan 𖧧 (@rowan_example)","url":"https://x.com/rowan_example","icon_url":"https://pbs.twimg.com/profile_images/1000000000000000001/avatar_200x200.jpg","proxy_icon_url":"https://images-ext-1.discordapp.net/external/a/https/pbs.twimg.com/profile_images/1000000000000000001/avatar_200x200.jpg"},"footer":{"text":"FxTwitter","icon_url":"https://assets.fxembed.com/logos/fxtwitter64.png","proxy_icon_url":"https://images-ext-1.discordapp.net/external/b/https/assets.fxembed.com/logos/fxtwitter64.png"},"timestamp":"2026-10-09T16:23:14+00:00","thumbnail":{"url":"https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg","proxy_url":"https://images-ext-1.discordapp.net/external/c/https/pbs.twimg.com/amplify_video_thumb/1/img/a.jpg","width":1920,"height":1080,"flags":0},"video":{"url":"https://video.twimg.com/amplify_video/1/vid/avc1/1920x1080/a.mp4","proxy_url":"https://images-ext-1.discordapp.net/external/d/https/video.twimg.com/amplify_video/1/vid/avc1/1920x1080/a.mp4","width":1920,"height":1080,"flags":0}}]}})json");
     GatewayMessageEvent message{};
-    MessagePresentationResult painted{};
     MessageMediaCommandStream media{};
-    const MessageSceneRowWidget* row = converge_native(video, &message, &painted, &media);
+    const MessageSceneRowWidget* row = converge_native(video, &message, &media);
     check(row != nullptr, "vxtwitter_video_embed_converges_and_paints_natively");
     if (row) {
         const auto& p = f.presentation;
@@ -899,7 +896,7 @@ void test_vxtwitter_embeds(Check check) noexcept {
     message_scene_release(&f.scene);
 
     const auto photos = utf8_literal(R"json({"op":0,"s":1,"t":"MESSAGE_CREATE","d":{"id":"1","channel_id":"7","author":{"id":"9","username":"Poster"},"content":"https://fixvx.com/a/status/2","timestamp":"2026-10-09T17:00:00Z","embeds":[{"type":"rich","url":"https://x.com/a/status/2","description":"four ⁣photos⁣","author":{"name":"ꕤ a ⵣ (@a)","url":"https://x.com/a"},"image":{"url":"https://pbs.twimg.com/media/1.jpg","proxy_url":"https://images-ext-1.discordapp.net/external/1/https/pbs.twimg.com/media/1.jpg","width":1200,"height":900,"flags":0}},{"type":"rich","url":"https://x.com/a/status/2","image":{"url":"https://pbs.twimg.com/media/2.jpg","proxy_url":"https://images-ext-1.discordapp.net/external/2/https/pbs.twimg.com/media/2.jpg","width":1200,"height":900,"flags":0}},{"type":"rich","url":"https://x.com/a/status/2","image":{"url":"https://pbs.twimg.com/media/3.jpg","proxy_url":"https://images-ext-1.discordapp.net/external/3/https/pbs.twimg.com/media/3.jpg","width":900,"height":1200,"flags":0}},{"type":"rich","url":"https://x.com/a/status/2","image":{"url":"https://pbs.twimg.com/media/4.jpg","proxy_url":"https://images-ext-1.discordapp.net/external/4/https/pbs.twimg.com/media/4.jpg","width":1200,"height":1200,"flags":0}}]}})json");
-    row = converge_native(photos, &message, &painted, &media);
+    row = converge_native(photos, &message, &media);
     // One card: the merged embeds take no height and their images paint as
     // the four covering tiles of the card's 400x300 gallery.
     u32 images = 0;
@@ -940,14 +937,14 @@ void test_vxtwitter_embeds(Check check) noexcept {
         NavigationView navigation{};
         const MessageTextCoordinatorRequest request{
             &f.scene,       &f.presentation, &f.cache, &state,        nullptr, &navigation,
-            &kDefaultTheme, finish,          nullptr,  1'791'600'000, 1};
+            &kDefaultTheme, 1'791'600'000, 1};
         const auto repaint_gallery = [&]() noexcept {
             message_scene_invalidate_geometry(&f.scene);
             return message_scene_update(&f.scene, {0, 0, 900, 4000}).ok() &&
                    message_text_coordinator_converge(request).ok() &&
                    paint_stream_reset(&f.paint, 900, 4000) &&
                    message_media_command_stream_initialize(&media, {f.media, 32}) &&
-                   message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &painted);
+                   message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
         };
         const auto media_members = [&](u32 clear, u32 blurred) noexcept {
             u32 seen = 0;

@@ -56,9 +56,10 @@ struct MessageMediaCommandStream {
 UiRect message_media_picture_rectangle(const MessageMediaCommand&, u32 width, u32 height,
                                       bool playing_embed) noexcept;
 
+// geometry_quads: the paint commands of the rows. A failed build (ok false) adds no paint commands.
 struct MessagePresentationResult {
     u32 geometry_quads;
-    u32 media_commands;
+    bool ok;
 };
 
 bool message_media_command_stream_initialize(
@@ -66,9 +67,8 @@ bool message_media_command_stream_initialize(
     Slice<MessageMediaCommand> storage) noexcept;
 // `text` (the scene's text presentation, optional) adds the boxes of framed
 // code blocks.
-bool message_presentation_build(
-    const MessageScene& scene, const Theme& theme, PaintStream* paint,
-    MessageMediaCommandStream* media,
-    MessagePresentationResult* result, const MessageTextPresentation* text = nullptr) noexcept;
+MessagePresentationResult message_presentation_build(const MessageScene& scene, const Theme& theme, PaintStream* paint,
+                                                     MessageMediaCommandStream* media,
+                                                     const MessageTextPresentation* text = nullptr) noexcept;
 
 } // namespace maicord

@@ -599,32 +599,32 @@ bool message_scene_set_intro(MessageScene* scene, const MessageSceneIntro* intro
     return true;
 }
 
-bool message_scene_intro_geometry(const MessageScene& scene, MessageSceneIntroGeometry* geometry) noexcept {
-    reset_value(geometry);
+MessageSceneIntroGeometry message_scene_intro_geometry(const MessageScene& scene) noexcept {
+    MessageSceneIntroGeometry geometry{};
     const UiRect area = intro_area(scene);
     if (!ui_rect_has_area(area))
-        return false;
+        return geometry;
     const MessageSceneIntro& intro = scene.intro;
-    geometry->area = area;
+    geometry.area = area;
     const float left = area.left + kMessageSceneIntroMargin;
     const float right = maximum(left + 1.0f, area.right - kMessageSceneIntroMargin);
     float top = area.top + kMessageSceneIntroMargin + intro_icon_margin(intro.kind);
     const float icon = intro_icon_extent(intro.kind);
     if (icon > 0.0f)
-        geometry->icon = {left, top, left + icon, top + icon};
+        geometry.icon = {left, top, left + icon, top + icon};
     top += icon;
     if (intro.header_bytes) {
         top += kMessageSceneIntroHeaderMargin;
-        geometry->header = {left, top, right, top + scene.intro_header_height};
+        geometry.header = {left, top, right, top + scene.intro_header_height};
         top += scene.intro_header_height + kMessageSceneIntroHeaderMargin;
     }
     if (intro.subtitle_bytes) {
-        geometry->subtitle = {left, top, right, top + scene.intro_subtitle_height};
+        geometry.subtitle = {left, top, right, top + scene.intro_subtitle_height};
         top += scene.intro_subtitle_height;
     }
     if (intro.description_bytes)
-        geometry->description = {left, top, right, top + scene.intro_description_height};
-    return true;
+        geometry.description = {left, top, right, top + scene.intro_description_height};
+    return geometry;
 }
 
 UiRect message_scene_unread_divider_rectangle(const MessageScene& scene,
@@ -1129,31 +1129,23 @@ MessageReplyHit message_scene_reply_hit_test(const MessageScene& scene, float x,
             rich->reference.message_id};
 }
 
-bool message_scene_reaction_index(const MessageScene& scene, MessageSceneHit hit, u32* index) noexcept {
-    if (hit.message_id == 0 || !message_rich_display().reactions) {
-        return false;
-    }
+u32 message_scene_reaction_index(const MessageScene& scene, MessageSceneHit hit) noexcept {
+    if (hit.message_id == 0 || !message_rich_display().reactions)
+        return kMessageSceneNoReaction;
     const MessageSceneRowWidget* row = message_scene_find_row(scene, hit.source_index);
-    if (!row || row->message_id != hit.message_id ||
-        !ui_widget_manager_resolve(scene.widgets, hit.widget)) {
-        return false;
-    }
-    for (u32 reaction = 0; reaction < row->reaction_button_count; ++reaction) {
-        if (row->reaction_buttons[reaction].slot == hit.widget.slot &&
-            row->reaction_buttons[reaction].generation == hit.widget.generation) {
-            *index = reaction;
-            return true;
-        }
-    }
-    return false;
+    if (!row || row->message_id != hit.message_id || !ui_widget_manager_resolve(scene.widgets, hit.widget))
+        return kMessageSceneNoReaction;
+    for (u32 reaction = 0; reaction < row->reaction_button_count; ++reaction)
+        if (ui_widget_handle_equal(row->reaction_buttons[reaction], hit.widget))
+            return reaction;
+    return kMessageSceneNoReaction;
 }
 
-bool message_scene_sticker_hit(const MessageScene& scene, float x, float y, MessageStickerHit* hit) noexcept {
-    *hit = {};
+MessageStickerHit message_scene_sticker_hit(const MessageScene& scene, float x, float y) noexcept {
     const auto at = message_scene_hit_test(scene, x, y);
     const MessageSceneRowWidget* row = at.message_id ? message_scene_find_row(scene, at.source_index) : nullptr;
     if (!row || row->message_id != at.message_id)
-        return false;
+        return {};
     for (u32 snapshot = 0; snapshot < 2; ++snapshot) {
         const MessageSceneRowWidget* items = snapshot ? message_scene_snapshot_row(scene, *row) : row;
         for (u32 index = 0; items && index < items->sticker_item_count; ++index) {
@@ -1163,19 +1155,18 @@ bool message_scene_sticker_hit(const MessageScene& scene, float x, float y, Mess
                 continue;
             const UiLayoutNode* node = message_scene_layout_node(scene, widget);
             if (!node)
-                return false;
+                return {};
             // Drawn at the item's origin (presentation.cpp).
             const float extent = kDefaultMessageStickerLayoutMetrics.extent;
             const UiRect preview = ui_rect_intersection(
                 {node->rectangle.left, node->rectangle.top, node->rectangle.left + extent, node->rectangle.top + extent},
                 node->clip_rectangle);
             if (!ui_rect_has_area(preview) || !ui_rect_contains(preview, x, y))
-                return false;
-            *hit = {row->message_id, preview, widget, index, snapshot != 0};
-            return true;
+                return {};
+            return {row->message_id, preview, widget, index, snapshot != 0};
         }
     }
-    return false;
+    return {};
 }
 
 bool message_scene_focus_message(MessageScene* scene, u64 message_id) noexcept {

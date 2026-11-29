@@ -394,25 +394,14 @@ bool message_timeline_is_at_bottom(const MessageTimeline& timeline, u64 toleranc
     return timeline.scroll_units >= bottom || bottom - timeline.scroll_units <= tolerance_units;
 }
 
-bool message_timeline_set_item_height(MessageTimeline* timeline, u32 index, u32 item_units,
-                                      MessageTimelineInvalidation* invalidation) noexcept {
-    reset_value<MessageTimelineInvalidation>(invalidation);
-    if (validate_timeline(timeline) != MessageTimelineError::none ||
-        index >= timeline->list->count) {
+bool message_timeline_set_item_height(MessageTimeline* timeline, u32 index, u32 item_units) noexcept {
+    if (validate_timeline(timeline) != MessageTimelineError::none || index >= timeline->list->count)
         return false;
-    }
     const u64 previous_scroll = timeline->scroll_units;
     UiScrollAnchor anchor = message_timeline_capture_anchor(*timeline);
-    if (!ui_variable_list_set_height(timeline->list, index, item_units)) {
+    if (!ui_variable_list_set_height(timeline->list, index, item_units))
         return false;
-    }
     message_timeline_settle_scroll(timeline, &anchor, previous_scroll);
-    *invalidation = MessageTimelineInvalidation{
-        index,
-        timeline->list->count - index,
-        false,
-        timeline->scroll_units != previous_scroll,
-    };
     return true;
 }
 

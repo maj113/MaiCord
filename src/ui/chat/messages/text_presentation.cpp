@@ -282,11 +282,6 @@ bool message_text_presentation_bind_guild_members(MessageTextPresentation* prese
     return true;
 }
 
-bool message_text_presentation_bind_games(MessageTextPresentation* presentation, const GameStore* games) noexcept {
-    presentation->games = games;
-    return true;
-}
-
 MessageTextPresentationResult message_text_presentation_build(
     MessageTextPresentation* presentation, const MessageScene& scene, const ChatStateStore& state,
     const UserStore* users, const NavigationView& navigation, const Theme& theme,
@@ -503,24 +498,23 @@ bool message_text_presentation_apply_measurements(MessageScene* scene,
     return true;
 }
 
-bool message_text_presentation_set_hover(MessageTextPresentation* presentation, const MessageTextHit& hit,
-                                         bool* changed) noexcept {
+bool message_text_presentation_set_hover(MessageTextPresentation* presentation, const MessageTextHit& hit) noexcept {
     // Emoji and flags restyle nothing on hover, so they count as no hover and
     // moving over them rebuilds no text.
     const bool has_hover = hit.valid && hit.kind != MessageMarkdownSemanticKind::none &&
                            hit.kind != MessageMarkdownSemanticKind::custom_emoji &&
                            hit.kind != MessageMarkdownSemanticKind::regional_flag;
-    *changed = presentation->has_hover != has_hover ||
-               (has_hover && (presentation->hovered_message_id != hit.message_id ||
-                              presentation->hovered_source_offset != hit.source_offset ||
-                              presentation->hovered_kind != hit.kind));
-    if (*changed)
+    const bool changed = presentation->has_hover != has_hover ||
+                         (has_hover && (presentation->hovered_message_id != hit.message_id ||
+                                        presentation->hovered_source_offset != hit.source_offset ||
+                                        presentation->hovered_kind != hit.kind));
+    if (changed)
         presentation->shift_layout_passes = 0;
     presentation->has_hover = has_hover;
     presentation->hovered_message_id = has_hover ? hit.message_id : 0;
     presentation->hovered_source_offset = has_hover ? hit.source_offset : 0;
     presentation->hovered_kind = has_hover ? hit.kind : MessageMarkdownSemanticKind::none;
-    return true;
+    return changed;
 }
 
 Utf8View message_text_presentation_command_source(const MessageStore& store,
@@ -641,8 +635,7 @@ u32 message_text_command_copy_end(const MessageTextCommand& command) noexcept {
 
 bool message_text_presentation_toggle_spoiler(MessageTextPresentation* presentation,
                                               const MessageStore& store, const MessageRichStore* rich_store,
-                                              const MessageTextHit& hit, bool* changed) noexcept {
-    *changed = false;
+                                              const MessageTextHit& hit) noexcept {
     if (!hit.valid || hit.kind != MessageMarkdownSemanticKind::spoiler ||
         message_text_presentation_hit_source(store, rich_store, hit).bytes == 0 ||
         presentation->spoiler_reveals.count == 0) {
@@ -656,7 +649,6 @@ bool message_text_presentation_toggle_spoiler(MessageTextPresentation* presentat
                 presentation->spoiler_reveals[presentation->spoiler_reveal_count - 1];
             --presentation->spoiler_reveal_count;
             presentation->shift_layout_passes = 0;
-            *changed = true;
             return true;
         }
     }
@@ -669,7 +661,6 @@ bool message_text_presentation_toggle_spoiler(MessageTextPresentation* presentat
         presentation->spoiler_reveal_cursor = (slot + 1) % presentation->spoiler_reveals.count;
     }
     presentation->shift_layout_passes = 0;
-    *changed = true;
     return true;
 }
 

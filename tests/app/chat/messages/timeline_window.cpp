@@ -67,9 +67,9 @@ void test_anchor_geometry(void (*check)(bool, const char*) noexcept) noexcept {
     if (!fixture)
         return;
     scene.bottom_anchored = true;
-    MessageSceneIntroGeometry none{};
+    MessageSceneIntroGeometry geometry{};
     check(message_scene_update(&scene, tall).ok() && scene.lead_dips == 0.0f && scene.count == 0 &&
-              !message_scene_intro_geometry(scene, &none),
+              !ui_rect_has_area(message_scene_intro_geometry(scene).area),
           "an empty channel without a known beginning lays out nothing");
 
     MessageSceneIntro intro{};
@@ -79,10 +79,9 @@ void test_anchor_geometry(void (*check)(bool, const char*) noexcept) noexcept {
               utf8_equal(message_scene_intro_description(intro),
                          utf8_literal("This is the start of the #general channel.")),
           "text channel beginning uses the official welcome strings");
-    MessageSceneIntroGeometry geometry{};
     check(message_scene_set_intro(&scene, &intro, nullptr) && !message_scene_set_intro(&scene, &intro, nullptr) &&
               message_scene_update(&scene, tall).ok() && scene.intro_height > 0.0f &&
-              message_scene_intro_geometry(scene, &geometry) && close_to(geometry.area.bottom, tall.bottom) &&
+              (geometry = message_scene_intro_geometry(scene), close_to(geometry.area.bottom, tall.bottom)) &&
               close_to(geometry.area.top, tall.bottom - scene.intro_height) && close_to(ui_rect_width(geometry.icon), 68.0f),
           "an empty channel's beginning sits against the composer");
 
@@ -91,7 +90,7 @@ void test_anchor_geometry(void (*check)(bool, const char*) noexcept) noexcept {
           "one message is bottom-anchored");
     const auto* first = row_node(scene, 0);
     const auto* first_row = message_scene_find_row(scene, 0);
-    check(first && first_row && message_scene_intro_geometry(scene, &geometry) &&
+    check(first && first_row && (geometry = message_scene_intro_geometry(scene), ui_rect_has_area(geometry.area)) &&
               close_to(geometry.area.top, first->rectangle.top) &&
               close_to(message_scene_message_rectangle(scene, *first_row).top, first->rectangle.top + scene.intro_height) &&
               close_to(first->rectangle.top, tall.bottom - ui_extent_dips(list.total_units)),

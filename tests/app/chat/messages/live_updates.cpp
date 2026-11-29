@@ -122,8 +122,7 @@ void test_message_live_updates(void (*check)(bool, const char*) noexcept) noexce
           "live_reply_omitted_snapshot_resolves_resident_target_immediately");
     check(f.timeline.follow_bottom && message_timeline_is_at_bottom(f.timeline, 0),
           "live_reply_insert_follows_new_bottom");
-    MessageTimelineInvalidation measured{};
-    check(message_timeline_set_item_height(&f.timeline, 6, ui_extent_units(150), &measured) &&
+    check(message_timeline_set_item_height(&f.timeline, 6, ui_extent_units(150)) &&
               message_timeline_is_at_bottom(f.timeline, 0),
           "live_reply_measured_height_stays_at_bottom");
 

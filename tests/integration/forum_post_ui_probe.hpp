@@ -100,14 +100,11 @@ inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& mea
                 return false;
             if (!native.scene.active)
                 return renderer_rebuild_content_text(&r, theme);
-            return message_text_coordinator_converge(
-                       {&native.scene, &native.text, &measure, state, users, &navigation, &theme,
-                        +[](void* owner, const Theme& current) noexcept {
-                            return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner),
-                                                                 current);
-                        },
-                        &r, 1'759'667'400ull, static_cast<u16>(r.dpi), nullptr})
-                .ok();
+            return message_text_coordinator_converge({&native.scene, &native.text, &measure, state, users,
+                                                      &navigation, &theme, 1'759'667'400ull,
+                                                      static_cast<u16>(r.dpi), nullptr})
+                       .ok() &&
+                   renderer_rebuild_content_text(&r, theme);
         }
     };
     TestPages<Context> context_pages{external, measure};

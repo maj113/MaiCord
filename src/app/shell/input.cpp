@@ -233,9 +233,8 @@ bool select_client_cursor(i32 pixel_x, i32 pixel_y, UiCursor* out) noexcept {
     const auto message = message_scene_hit_test(g_app.message_scene, x, y);
     if (application_message_popout_target(x, y))
         return true;
-    u32 reaction_index = 0;
     // Every emoji in body text is clickable (its popout), Unicode included.
-    if (message_scene_reaction_index(g_app.message_scene, message, &reaction_index) ||
+    if (message_scene_reaction_index(g_app.message_scene, message) != kMessageSceneNoReaction ||
         renderer_content_hit_test(g_app.renderer, pixel_x, pixel_y).valid ||
         renderer_message_emoji_hit_test(g_app.renderer, x, y).kind != MessageEmojiHitKind::none)
         return true;

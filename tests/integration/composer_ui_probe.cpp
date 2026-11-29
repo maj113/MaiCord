@@ -203,14 +203,11 @@ bool project() noexcept {
     renderer_bind_navigation_view(&r, &ui.chat_state, &ui.user_store, &ui.navigation_view);
     r.message_measure_cache = &ui.text_measure_cache;
     renderer_bind_focus_owner(&r, g_app.context_focus);
-    return message_text_coordinator_converge(
-               {&g_app.message_scene, &ui.message_text, &ui.text_measure_cache, &ui.chat_state,
-                &ui.user_store, &ui.navigation_view, &fixture->theme,
-                +[](void* owner, const Theme& theme) noexcept {
-                    return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner), theme);
-                },
-                &r, 1'759'667'400ull, static_cast<u16>(r.dpi), nullptr})
-        .ok();
+    return message_text_coordinator_converge({&g_app.message_scene, &ui.message_text, &ui.text_measure_cache,
+                                              &ui.chat_state, &ui.user_store, &ui.navigation_view, &fixture->theme,
+                                              1'759'667'400ull, static_cast<u16>(r.dpi), nullptr})
+               .ok() &&
+           renderer_rebuild_content_text(&r, fixture->theme);
 }
 
 bool initialize(HWND window) noexcept {

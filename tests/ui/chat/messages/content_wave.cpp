@@ -753,9 +753,6 @@ bool measure(void*, const UiTextMeasureRequest& request, UiTextMeasureValue* out
     *output = {{width, static_cast<float>(lines) * 18}, lines};
     return true;
 }
-bool finish(void*, const Theme&) noexcept {
-    return true;
-}
 bool command_text(const SceneFixture& f, u64 message_id, Utf8View part,
                   MessageTextMeasurementKind kind = MessageTextMeasurementKind::none, bool any_kind = true) noexcept {
     for (u32 i = 0; i < f.presentation.command_count; ++i)
@@ -791,20 +788,18 @@ MessageInput text_message(u64 id, u64 author, Utf8View content, u64 offset_ms = 
     return input;
 }
 NavigationView g_navigation;
-bool converge(SceneFixture& f, const ChatStateStore& state, const UserStore* users = nullptr, u64 now = 1,
-              MessageTextFinalize finalize = finish, void* finalize_context = nullptr) noexcept {
+bool converge(SceneFixture& f, const ChatStateStore& state, const UserStore* users = nullptr, u64 now = 1) noexcept {
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, users, &g_navigation,
-                                                &kDefaultTheme, finalize, finalize_context, now, 1};
+                                                &kDefaultTheme, now, 1};
     return message_scene_update(&f.scene, {0, 0, 700, 2000}).ok() && message_text_coordinator_converge(request).ok();
 }
 bool paints(const MessageScene& scene) noexcept {
     PaintStream paint{};
     MessageMediaCommand media_storage[64];
     MessageMediaCommandStream media{};
-    MessagePresentationResult painted{};
     const bool ok = paint_stream_initialize(&paint) && paint_stream_reset(&paint, 800, 2000) &&
                     message_media_command_stream_initialize(&media, {media_storage, 64}) &&
-                    message_presentation_build(scene, kDefaultTheme, &paint, &media, &painted);
+                    message_presentation_build(scene, kDefaultTheme, &paint, &media).ok;
     paint_stream_release(&paint);
     return ok;
 }
@@ -1215,10 +1210,9 @@ void test_plugin_card_embed_geometry(Check check) noexcept {
     PaintStream paint{};
     MessageMediaCommand media_storage[64];
     MessageMediaCommandStream media{};
-    MessagePresentationResult painted{};
     ok = ok && paint_stream_initialize(&paint) && paint_stream_reset(&paint, 800, 2000) &&
          message_media_command_stream_initialize(&media, {media_storage, 64}) &&
-         message_presentation_build(f.scene, kDefaultTheme, &paint, &media, &painted);
+         message_presentation_build(f.scene, kDefaultTheme, &paint, &media).ok;
     const UiLayoutNode* notice = card_row ? message_scene_layout_node(f.scene, card_row->notice) : nullptr;
     const float card_top = notice ? notice->content_rectangle.top + card_row->rich_item_layout.plugin_card_top : 0.0f;
     const PaintQuad* strips[2]{};
@@ -1336,10 +1330,6 @@ bool measure_unless(void* opaque, const UiTextMeasureRequest& request, UiTextMea
         return false;
     return measure(nullptr, request, output);
 }
-bool count_finish(void* opaque, const Theme&) noexcept {
-    ++*static_cast<u32*>(opaque);
-    return true;
-}
 void test_measure_isolation(Check check) noexcept {
     auto& f = scene_fixture;
     f = {};
@@ -1352,18 +1342,17 @@ void test_measure_isolation(Check check) noexcept {
               initialize_scene(f, 3) &&
               ui_text_measure_cache_initialize(&f.cache, {f.cache_records, 256}, measure_unless, &failing);
     ChatStateStore state{};
-    u32 finalizations = 0;
     const auto content_height = [&](u32 source_index) noexcept {
         const auto* row = message_scene_find_row(f.scene, source_index);
         return row ? row->measured_content_height : 0.0f;
     };
     constexpr u64 kNow = 1'500'000'100ull;
-    ok = ok && converge(f, state, nullptr, kNow, count_finish, &finalizations);
+    ok = ok && converge(f, state, nullptr, kNow);
     bool second_blank = true;
     for (u32 i = 0; i < f.presentation.command_count; ++i)
         if (f.commands[i].message_id == second.id)
             second_blank = second_blank && f.commands[i].text.bytes == 0 && f.commands[i].semantics.count == 0;
-    check(ok && finalizations == 1 && f.presentation.measure_failures != 0 && second_blank &&
+    check(ok && f.presentation.measure_failures != 0 && second_blank &&
               command_text(f, first.id, utf8_literal("first line")) &&
               command_text(f, third.id, utf8_literal("third line")) && content_height(0) > 0 &&
               content_height(2) > 0,
@@ -1372,8 +1361,8 @@ void test_measure_isolation(Check check) noexcept {
     check(retry_at == kNow + 1, "measure_failure_retries_on_the_text_clock_after_one_second");
     const u32 other_calls = failing.other_calls;
     failing.failing = false;
-    ok = ok && converge(f, state, nullptr, retry_at, count_finish, &finalizations);
-    check(ok && finalizations == 2 && f.presentation.measure_failures == 0 &&
+    ok = ok && converge(f, state, nullptr, retry_at);
+    check(ok && f.presentation.measure_failures == 0 &&
               command_text(f, second.id, utf8_literal("second line")) && content_height(1) > 0 &&
               failing.other_calls == other_calls,
           "measure_failure_recovers_alone_when_the_text_measures");

@@ -864,10 +864,9 @@ bool handle_message_click(const WindowEvent& event) noexcept {
             }
         }
     }
-    u32 reaction_index = 0;
-    if (!message_scene_reaction_index(g_app.message_scene, hit, &reaction_index)) {
+    const u32 reaction_index = message_scene_reaction_index(g_app.message_scene, hit);
+    if (reaction_index == kMessageSceneNoReaction)
         return false;
-    }
     window_focus(g_app.window);
     if (!queue_message_reaction(hit.message_id, reaction_index)) {
         return false;
@@ -1152,18 +1151,11 @@ bool handle_content_click(const WindowEvent& event) noexcept {
         if (!g_app.account_ui) {
             return true;
         }
-        bool changed = false;
-        if (!message_text_presentation_toggle_spoiler(
-                &g_app.account_ui->message_text, g_app.message_view.store,
-                &g_app.account_ui->message_rich_store, hit, &changed)) {
+        if (!message_text_presentation_toggle_spoiler(&g_app.account_ui->message_text, g_app.message_view.store,
+                                                      &g_app.account_ui->message_rich_store, hit) ||
+            !refresh_account_text(true))
             return false;
-        }
-        if (changed) {
-            if (!refresh_account_text(true)) {
-                return false;
-            }
-            application_request_frame();
-        }
+        application_request_frame();
         return true;
     }
     case MessageMarkdownSemanticKind::user_mention:
@@ -1260,14 +1252,9 @@ bool handle_content_hover(const WindowEvent& event) noexcept {
     if (!g_app.account_ui) {
         return true;
     }
-    bool changed = false;
-    if (!message_text_presentation_set_hover(&g_app.account_ui->message_text, hit, &changed)) {
-        return false;
-    }
-    if (changed) {
-        if (!refresh_account_text(true)) {
+    if (message_text_presentation_set_hover(&g_app.account_ui->message_text, hit)) {
+        if (!refresh_account_text(true))
             return false;
-        }
         application_request_frame();
     }
     return true;

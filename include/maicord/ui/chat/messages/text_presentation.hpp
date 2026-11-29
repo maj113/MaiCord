@@ -345,8 +345,6 @@ bool message_text_presentation_initialize(MessageTextPresentation* presentation,
 bool message_text_presentation_bind_guild_members(
     MessageTextPresentation* presentation,
     const GuildMemberStore* members) noexcept;
-// Optional; game mentions resolve their names here.
-bool message_text_presentation_bind_games(MessageTextPresentation* presentation, const GameStore* games) noexcept;
 // Optional; without a cache every build parses every source.
 bool message_text_presentation_bind_markdown_cache(MessageTextPresentation* presentation,
                                                    MessageMarkdownCache* cache) noexcept;
@@ -367,19 +365,17 @@ bool message_text_presentation_apply_measurements(MessageScene* scene,
                                                   bool* changed) noexcept;
 bool message_text_presentation_measure(MessageTextPresentation* presentation, UiTextMeasureCache* cache,
                                        u16 backend_revision, bool* changed) noexcept;
-bool message_text_presentation_set_hover(MessageTextPresentation* presentation, const MessageTextHit& hit,
-                                         bool* changed) noexcept;
+// Returns true when the hovered semantic changed (the caller rebuilds the text).
+bool message_text_presentation_set_hover(MessageTextPresentation* presentation, const MessageTextHit& hit) noexcept;
 Utf8View message_text_presentation_hit_source(const MessageStore& store,
                                               const MessageRichStore* rich_store,
                                               const MessageTextHit& hit) noexcept;
 Utf8View message_text_presentation_command_source(const MessageStore& store,
                                                   const MessageRichStore* rich_store,
                                                   const MessageTextCommand& command) noexcept;
-bool message_text_presentation_toggle_spoiler(MessageTextPresentation* presentation,
-                                              const MessageStore& store,
-                                              const MessageRichStore* rich_store,
-                                              const MessageTextHit& hit,
-                                              bool* changed) noexcept;
+// Reveals or hides the spoiler under `hit`. False: the hit is not a current spoiler and nothing changed.
+bool message_text_presentation_toggle_spoiler(MessageTextPresentation* presentation, const MessageStore& store,
+                                              const MessageRichStore* rich_store, const MessageTextHit& hit) noexcept;
 MessageTextCopyProjectionResult message_text_project_selection_for_copy(
     const MessageTextCommand& command, Utf8View source, u32 first, u32 last,
     Slice<char> output) noexcept;

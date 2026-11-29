@@ -103,9 +103,9 @@ void run() noexcept {
         check(copy.ok && test_contains({copied, copy.bytes}, utf8_literal("<:inner:23>")) &&
               !test_contains({copied, copy.bytes}, utf8_literal("<:outer:22>")), utf8_literal("forwarded_text_copy_emoji_source"));
     }
-    bool changed = false; const auto spoiler = hit(body, MessageMarkdownSemanticKind::spoiler);
-    check(hidden(body) && hidden(inner_embed) && message_text_presentation_toggle_spoiler(&p, store, &rich, spoiler, &changed) &&
-          changed && message_text_presentation_build(&p, scene, state, nullptr, navigation, kDefaultTheme, 1700000000).ok() &&
+    const auto spoiler = hit(body, MessageMarkdownSemanticKind::spoiler);
+    check(hidden(body) && hidden(inner_embed) && message_text_presentation_toggle_spoiler(&p, store, &rich, spoiler) &&
+          message_text_presentation_build(&p, scene, state, nullptr, navigation, kDefaultTheme, 1700000000).ok() &&
           !hidden(command(p, 0xC001)) && hidden(command(p, 0xC004)) && hidden(command(p, 0x8004)),
           utf8_literal("forwarded_text_spoiler_source_isolation"));
     check(message_store_upsert(&store, {91, 7, 9, 1700000000000ull, 0, utf8_literal("changed outer"), 0}).ok(),

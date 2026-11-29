@@ -35,7 +35,6 @@ bool measure(void*, const UiTextMeasureRequest& request, UiTextMeasureValue* out
     *output = {{width, static_cast<float>(lines) * 18}, lines};
     return true;
 }
-bool finish(void*, const Theme&) noexcept { return true; }
 bool contains(UiRect a, UiRect b) noexcept {
     return a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom;
 }
@@ -84,7 +83,7 @@ void test_message_components(void (*check)(bool, const char*) noexcept) noexcept
     for (float width : widths) {
         ok = ok && message_scene_update(&f.scene, {0, 0, width, 1000}).ok();
         const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr,
-            &navigation, &kDefaultTheme, finish, nullptr, 1, 1};
+            &navigation, &kDefaultTheme, 1, 1};
         const auto result = ok ? message_text_coordinator_converge(request) : MessageTextCoordinatorResult{};
         ok = ok && result.ok();
         const auto* row = message_scene_find_row(f.scene, 0);
@@ -120,7 +119,7 @@ void test_message_components(void (*check)(bool, const char*) noexcept) noexcept
     {
         ok = ok && message_scene_update(&f.scene, {0, 0, 300, 1000}).ok();
         const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr,
-            &navigation, &kDefaultTheme, finish, nullptr, 1, 1};
+            &navigation, &kDefaultTheme, 1, 1};
         ok = ok && message_text_coordinator_converge(request).ok();
         const auto* row = message_scene_find_row(f.scene, 0);
         const auto* region = row ? message_scene_layout_node(f.scene, row->components) : nullptr;
@@ -184,7 +183,7 @@ void test_message_component_buttons(void (*check)(bool, const char*) noexcept) n
         message_scene_update(&f.scene, {0, 0, 740, 1000}).ok();
     ChatStateStore state{}; NavigationView navigation{};
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr,
-        &navigation, &kDefaultTheme, finish, nullptr, 1, 1};
+        &navigation, &kDefaultTheme, 1, 1};
     ok = ok && message_text_coordinator_converge(request).ok();
     const auto* row = ok ? message_scene_find_row(f.scene, 0) : nullptr;
     const auto* zoom = row ? message_scene_rich_item_layout_node(f.scene, *row, MessageSceneRichItemKind::component, 1) : nullptr;
@@ -207,10 +206,9 @@ void test_message_component_buttons(void (*check)(bool, const char*) noexcept) n
           "component_button_label_is_reduced_after_a_body_size_unicode_emoji");
     MessageMediaCommand media_commands[8]{};
     MessageMediaCommandStream media{};
-    MessagePresentationResult result{};
     ok = ok && paint_stream_initialize(&f.paint) && paint_stream_reset(&f.paint) &&
          message_media_command_stream_initialize(&media, {media_commands, 8}) &&
-         message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &result);
+         message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
     u32 chrome = 0;
     for (u32 i = 0; ok && zoom && download && i < f.paint.count; ++i) {
         const auto& q = f.paint.quads[i];
@@ -252,7 +250,7 @@ void test_message_component_buttons(void (*check)(bool, const char*) noexcept) n
     ok = ok && message_scene_set_interaction(&f.scene, {1, 2, true, false}) &&
          message_scene_update(&f.scene, {0, 0, 740, 1000}).ok() && message_text_coordinator_converge(request).ok() &&
          paint_stream_reset(&f.paint) && message_media_command_stream_initialize(&media, {media_commands, 8}) &&
-         message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &result);
+         message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
     const auto* loading = ok ? message_scene_rich_item_layout_node(f.scene, *message_scene_find_row(f.scene, 0),
                                                                    MessageSceneRichItemKind::component, 2)
                              : nullptr;
@@ -363,7 +361,7 @@ void test_legacy_bot_components(void (*check)(bool, const char*) noexcept) noexc
         legacy_scene(f) && message_scene_update(&f.scene, {0, 0, 740, 1000}).ok();
     ChatStateStore state{}; NavigationView navigation{};
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr,
-        &navigation, &kDefaultTheme, finish, nullptr, 1, 1};
+        &navigation, &kDefaultTheme, 1, 1};
     const MessageTextCoordinatorResult result = ok ? message_text_coordinator_converge(request)
                                                    : MessageTextCoordinatorResult{};
     check(ok && result.ok(), "legacy_bot_components_converge");
@@ -421,7 +419,7 @@ void test_message_text_row_degrades(void (*check)(bool, const char*) noexcept) n
         legacy_scene(f) && message_scene_update(&f.scene, {0, 0, 200, 1000}).ok();
     ChatStateStore state{}; NavigationView navigation{};
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr,
-        &navigation, &kDefaultTheme, finish, nullptr, 1, 1};
+        &navigation, &kDefaultTheme, 1, 1};
     const MessageTextCoordinatorResult result = ok ? message_text_coordinator_converge(request)
                                                    : MessageTextCoordinatorResult{};
     check(ok && result.ok() && legacy_command(f, before, utf8_literal("Before")) &&

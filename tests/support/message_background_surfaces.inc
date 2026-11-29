@@ -52,7 +52,6 @@ inline void test_message_background_surfaces(const MessageScene& original, u64 r
     PaintStream flat{}, gradient{};
     MessageMediaCommand flat_commands[64]{}, gradient_commands[64]{};
     MessageMediaCommandStream flat_media{}, gradient_media{};
-    MessagePresentationResult flat_result{}, gradient_result{};
     struct Release {
         PaintStream &a, &b;
         ~Release() noexcept {
@@ -67,8 +66,8 @@ inline void test_message_background_surfaces(const MessageScene& original, u64 r
         paint_stream_reset(&gradient) &&
         message_media_command_stream_initialize(&flat_media, {flat_commands, 64}) &&
         message_media_command_stream_initialize(&gradient_media, {gradient_commands, 64}) && visible &&
-        message_presentation_build(scene, kDefaultTheme, &flat, &flat_media, &flat_result) &&
-        message_presentation_build(scene, theme, &gradient, &gradient_media, &gradient_result);
+        message_presentation_build(scene, kDefaultTheme, &flat, &flat_media).ok &&
+        message_presentation_build(scene, theme, &gradient, &gradient_media).ok;
     bool geometry = ready && flat.count == gradient.count && flat.clip_count == gradient.clip_count &&
                     flat.batch_count == gradient.batch_count &&
                     flat_media.count == gradient_media.count;

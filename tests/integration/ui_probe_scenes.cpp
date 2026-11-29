@@ -798,10 +798,9 @@ bool probe_media_underlay_and_quick_reactions() noexcept {
     } release_paint{paint};
     MessageMediaCommand commands[8]{};
     MessageMediaCommandStream stream{};
-    MessagePresentationResult presentation{};
     if (!paint_stream_initialize(&paint) || !paint_stream_reset(&paint) ||
         !message_media_command_stream_initialize(&stream, {commands, 8}) ||
-        !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream, &presentation) ||
+        !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream).ok ||
         stream.count != 3)
         return false;
     const auto& row = g_probe.message_scene.rows[0];
@@ -6025,10 +6024,9 @@ bool probe_gif_favorite_star() noexcept {
     } release_paint{paint};
     MessageMediaCommand commands[8]{};
     MessageMediaCommandStream stream{};
-    MessagePresentationResult presentation{};
     if (!paint_stream_initialize(&paint) || !paint_stream_reset(&paint) ||
         !message_media_command_stream_initialize(&stream, {commands, 8}) ||
-        !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream, &presentation))
+        !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream).ok)
         return false;
     bool embed_star = false, webp_star = false, png_star = true;
     UiRect embed_media{}, webp_media{};

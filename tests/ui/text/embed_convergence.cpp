@@ -46,10 +46,6 @@ bool measure(void*, const UiTextMeasureRequest& request, UiTextMeasureValue* out
     *output = {{result.width_including_trailing_whitespace, result.height}, result.line_count};
     return result.ok();
 }
-bool finish(void*, const Theme&) noexcept {
-    return true;
-}
-
 } // namespace
 
 void test_embed_convergence(void (*check)(bool, const char*) noexcept) noexcept {
@@ -121,10 +117,10 @@ void test_embed_convergence(void (*check)(bool, const char*) noexcept) noexcept 
         converged = message_scene_update(&f.scene, {0, 0, float(width), 1000}).ok();
         const MessageTextCoordinatorRequest request{
             &f.scene,       &f.presentation, &f.cache, &state, nullptr, &navigation,
-            &kDefaultTheme, finish,          nullptr,  1,      1};
+            &kDefaultTheme, 1, 1};
         const auto result = message_text_coordinator_converge(request);
         const auto* row = message_scene_find_row(f.scene, 0);
-        converged = converged && result.ok() && result.finalized && row &&
+        converged = converged && result.ok() && row &&
                     row->rich_item_layout.embed_widths[0] > 0 && result.passes <= 5;
         if (converged) {
             const float chosen = row->rich_item_layout.embed_widths[0];
@@ -139,7 +135,7 @@ void test_embed_convergence(void (*check)(bool, const char*) noexcept) noexcept 
     check(steady, "embed_width_and_height_are_stable_after_wrapping");
     const MessageTextCoordinatorRequest request{
         &f.scene,       &f.presentation, &f.cache, &state, nullptr, &navigation,
-        &kDefaultTheme, finish,          nullptr,  1,      1};
+        &kDefaultTheme, 1, 1};
     bool restored =
         message_scene_update(&f.scene, {}).ok() && message_scene_update(&f.scene, {0, 0, 899, 240}).ok();
     restored = restored && message_text_coordinator_converge(request).ok();
@@ -265,7 +261,7 @@ void test_embed_convergence(void (*check)(bool, const char*) noexcept) noexcept 
     const u32 builds = f.presentation.builds, rows = f.scene.rebuilds;
     shifted = shifted && message_scene_scroll_by(&f.scene, 1'237, 0, &moved) && moved;
     const auto stepped = message_text_coordinator_converge(step);
-    shifted = shifted && stepped.ok() && stepped.finalized && stepped.passes == 1 &&
+    shifted = shifted && stepped.ok() && stepped.passes == 1 &&
               f.presentation.builds == builds && f.scene.rebuilds == rows && f.presentation.scroll_moving &&
               close_to(f.presentation.scroll_shift_dips, -ui_signed_extent_dips(1'237));
     static MessageTextCommand moved_commands[256];

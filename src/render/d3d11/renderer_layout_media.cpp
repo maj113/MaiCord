@@ -489,10 +489,10 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
         (!message_media_command_stream_initialize(
              &message_media_stream,
              Slice<MessageMediaCommand>{scratch->media_commands, kRendererMessageMediaCommandCapacity}) ||
-         !message_presentation_build(*renderer->message_scene, theme, &renderer->paint_stream,
-                                     &message_media_stream, &message_presentation,
-                                     renderer->message_text && renderer->message_text->active ? renderer->message_text
-                                                                                              : nullptr))) {
+         !(message_presentation = message_presentation_build(
+               *renderer->message_scene, theme, &renderer->paint_stream, &message_media_stream,
+               renderer->message_text && renderer->message_text->active ? renderer->message_text : nullptr))
+              .ok)) {
         return layout_step_failed(__LINE__);
     }
     if (messages_visible && renderer->user_store && renderer->media_atlas &&
@@ -558,12 +558,11 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
                 return layout_step_failed(__LINE__);
         }
         // A DM's channel-beginning header shows the recipient's avatar.
-        if (MessageSceneIntroGeometry intro{};
-            message_scene->intro.kind == MessageSceneIntroKind::direct_message && message_scene->intro.user_id &&
-            renderer->media_quad_count < kRendererMediaQuadCapacity &&
-            message_scene_intro_geometry(*message_scene, &intro) && ui_rect_has_area(intro.icon)) {
+        if (message_scene->intro.kind == MessageSceneIntroKind::direct_message && message_scene->intro.user_id &&
+            renderer->media_quad_count < kRendererMediaQuadCapacity) {
+            const MessageSceneIntroGeometry intro = message_scene_intro_geometry(*message_scene);
             const UiRect clip = ui_rect_intersection(message_scene->viewport, intro.area);
-            if (ui_rect_has_area(clip) &&
+            if (ui_rect_has_area(intro.icon) && ui_rect_has_area(clip) &&
                 !queue_user_avatar(renderer, message_scene->intro.user_id, intro.icon, clip,
                                    theme.avatar_placeholder))
                 return layout_step_failed(__LINE__);

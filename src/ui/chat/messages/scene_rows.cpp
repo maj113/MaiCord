@@ -477,10 +477,8 @@ float result_card_trailing(const MessageScene& scene) noexcept {
 } // namespace
 bool set_resident_height(MessageScene* scene, u32 index, u32 units) noexcept {
     auto& timeline = *scene->timeline;
-    if (!scene->source_order.count) {
-        MessageTimelineInvalidation invalidation{};
-        return message_timeline_set_item_height(&timeline, index, units, &invalidation);
-    }
+    if (!scene->source_order.count)
+        return message_timeline_set_item_height(&timeline, index, units);
     // An immutable result projection may repeat model handles. Its variable
     // list has display indices, while the model retains canonical ID lookup.
     // A list with items has a nonzero total, so the anchor is valid then.
@@ -1041,7 +1039,7 @@ bool build_row(MessageScene* scene, u32 local, u32 source_index) noexcept {
         if (cached && cached->signature == key)
             message_scene_detail::restore_measurement(*scene, &child, *cached);
         else if (cached) {
-            reset_value(cached);
+            // retain_measurement writes every other field of the slot.
             cached->signature = key;
             message_scene_detail::retain_measurement(scene, child);
         }

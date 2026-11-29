@@ -1021,12 +1021,11 @@ void test_ui_scene() noexcept {
     paint_stream_reset(&message_presentation_paint, message_viewport.right, message_viewport.bottom);
     MessageMediaCommand message_media_commands[8]{};
     MessageMediaCommandStream message_media_stream{};
-    MessagePresentationResult message_presentation_result{};
     const bool message_presentation_ready =
         message_media_command_stream_initialize(&message_media_stream,
                                                 Slice<MessageMediaCommand>{message_media_commands, 8}) &&
         message_presentation_build(virtual_message_scene, kDefaultTheme, &message_presentation_paint,
-                                   &message_media_stream, &message_presentation_result);
+                                   &message_media_stream).ok;
     u32 attachment_commands = 0;
     u32 embed_commands = 0;
     u32 sticker_commands = 0;
@@ -1067,13 +1066,12 @@ void test_ui_scene() noexcept {
     MessageMediaCommand tiny_message_media_commands[2]{};
     MessageMediaCommandStream tiny_message_media_stream{};
     const u32 paint_count_before_tiny = message_presentation_paint.count;
-    MessagePresentationResult tiny_message_presentation{};
     const bool tiny_message_media_initialized = message_media_command_stream_initialize(
         &tiny_message_media_stream, Slice<MessageMediaCommand>{tiny_message_media_commands, 2});
     const bool tiny_message_presentation_failed =
         tiny_message_media_initialized &&
         !message_presentation_build(virtual_message_scene, kDefaultTheme, &message_presentation_paint,
-                                    &tiny_message_media_stream, &tiny_message_presentation);
+                                    &tiny_message_media_stream).ok;
 
     const UiLayoutValidationResult message_structure = ui_layout_engine_validate(
         virtual_message_scene.widgets.layout, Slice<UiLayoutDiagnostic>{message_scene_diagnostics, 32});
@@ -1117,12 +1115,11 @@ void test_ui_scene() noexcept {
            "message_presentation_rich_scene_reflow");
     expect(message_presentation_ready,
            "message_presentation_builds_owned_streams");
-    expect(message_presentation_result.media_commands == 4 && attachment_commands == 1 &&
+    expect(message_media_stream.count == 4 && attachment_commands == 1 &&
                embed_commands == 1 && sticker_commands == 1 && emoji_commands == 1 &&
                attachment_format_projected && embed_identity_projected && message_media_item_owned,
            "message_presentation_media_projection_uses_exact_retained_items");
     expect(tiny_message_presentation_failed && tiny_message_media_stream.count == 0 &&
-               tiny_message_presentation.geometry_quads == 0 &&
                message_presentation_paint.count == paint_count_before_tiny,
            "message_presentation_capacity_failure_is_atomic");
     const u64 restored_scroll = message_scene_timeline.scroll_units;

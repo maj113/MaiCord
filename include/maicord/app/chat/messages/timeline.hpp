@@ -98,8 +98,7 @@ bool message_timeline_scroll_by(MessageTimeline* timeline, i64 delta_units, u64 
 bool message_timeline_scroll_to_start(MessageTimeline* timeline, bool* changed) noexcept;
 bool message_timeline_scroll_to_bottom(MessageTimeline* timeline, bool* changed) noexcept;
 bool message_timeline_is_at_bottom(const MessageTimeline& timeline, u64 tolerance_units) noexcept;
-bool message_timeline_set_item_height(MessageTimeline* timeline, u32 index, u32 item_units,
-                                      MessageTimelineInvalidation* invalidation) noexcept;
+bool message_timeline_set_item_height(MessageTimeline* timeline, u32 index, u32 item_units) noexcept;
 MessageTimelineApplyResult message_timeline_insert_local(
     MessageTimeline* timeline, const MessageInput& input,
     const ConstSlice<GatewayMessageAttachment>& attachments = {}) noexcept;

@@ -462,10 +462,6 @@ bool measure(void*, const UiTextMeasureRequest& request, UiTextMeasureValue* out
 
 namespace embed_parity_detail {
 
-bool finish(void*, const Theme&) noexcept {
-    return true;
-}
-
 // Decoded views remain valid until the next payload; cases consume them before
 // replacing the single shared scene. Share the largest existing scratch limits.
 bool decode_message(Utf8View payload, GatewayMessageEvent* message) noexcept {
@@ -610,7 +606,7 @@ const MessageSceneRowWidget* converge_message(Utf8View payload,
     static ChatStateStore state{};
     static NavigationView navigation{};
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr, &navigation,
-                                                &kDefaultTheme, finish, nullptr, 1'788'552'480, 1};
+                                                &kDefaultTheme, 1'788'552'480, 1};
     ok = message_scene_update(&f.scene, {0, 0, 900, 1000}).ok() && message_text_coordinator_converge(request).ok();
     const auto* row = ok ? message_scene_find_row(f.scene, 0) : nullptr;
     g_message_live = true;
@@ -1177,9 +1173,8 @@ void test_code_block_embeds(Check check) noexcept {
     // (the box replaces the text layer's code background instance).
     paint_stream_reset(&f.paint, 900, 1000);
     MessageMediaCommandStream media{};
-    MessagePresentationResult painted{};
     bool paint_ok = c.row && message_media_command_stream_initialize(&media, {f.media, 32}) &&
-                    message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &painted, &f.presentation);
+                    message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &f.presentation).ok;
     u32 cards = 0, accents = 0, boxes = 0;
     const Color code_fill = kDefaultTheme.tokens.background.secondary;
     for (u32 i = 0; paint_ok && i < f.paint.count; ++i) {

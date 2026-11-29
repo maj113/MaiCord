@@ -152,7 +152,7 @@ struct MessageReplyHit {
     u64 message_id;
 };
 
-// A sticker preview under a point: its message, rich item widget, the
+// A sticker preview under a point: its message (zero: no sticker there), rich item widget, the
 // sticker's index in its record (a forwarded message's snapshot record when
 // snapshot) and the preview square, clipped. The caption below misses.
 struct MessageStickerHit {
@@ -359,8 +359,8 @@ bool message_scene_set_intro(MessageScene* scene, const MessageSceneIntro* intro
 // does not fit is truncated at a UTF-8 boundary. False on bad input.
 bool message_scene_intro_compose(MessageSceneIntro* intro, MessageSceneIntroKind kind, u64 channel_id,
                                  const Utf8View& name, const Utf8View& username, u64 user_id, bool locked) noexcept;
-// Text layout of the intro block, valid after message_scene_update.
-bool message_scene_intro_geometry(const MessageScene& scene, MessageSceneIntroGeometry* geometry) noexcept;
+// Text layout of the intro block, valid after message_scene_update; an empty area when no intro shows.
+MessageSceneIntroGeometry message_scene_intro_geometry(const MessageScene& scene) noexcept;
 inline Utf8View message_scene_intro_header(const MessageSceneIntro& intro) noexcept {
     return {intro.text, intro.header_bytes};
 }
@@ -494,8 +494,10 @@ const MessageSceneRowWidget* message_scene_find_row(const MessageScene& scene, u
 const UiLayoutNode* message_scene_layout_node(const MessageScene& scene, UiWidgetHandle widget) noexcept;
 MessageSceneHit message_scene_hit_test(const MessageScene& scene, float x, float y) noexcept;
 MessageReplyHit message_scene_reply_hit_test(const MessageScene& scene, float x, float y) noexcept;
-bool message_scene_reaction_index(const MessageScene& scene, MessageSceneHit hit, u32* index) noexcept;
-bool message_scene_sticker_hit(const MessageScene& scene, float x, float y, MessageStickerHit* hit) noexcept;
+// The index of the reaction button that `hit` names; kMessageSceneNoReaction when it names none.
+inline constexpr u32 kMessageSceneNoReaction = ~0u;
+u32 message_scene_reaction_index(const MessageScene& scene, MessageSceneHit hit) noexcept;
+MessageStickerHit message_scene_sticker_hit(const MessageScene& scene, float x, float y) noexcept;
 bool message_scene_focus_message(MessageScene* scene, u64 message_id) noexcept;
 bool message_scene_reveal_message(MessageScene* scene, u64 message_id) noexcept;
 MessageSceneHit message_scene_navigate(MessageScene* scene, UiListMove move) noexcept;

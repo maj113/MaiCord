@@ -18,14 +18,14 @@ void test_unplayable_video(Check check) noexcept {
     ChatStateStore state{};
     NavigationView navigation{};
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr, &navigation,
-                                                &kDefaultTheme, finish, nullptr, 1'791'600'000, 1};
+                                                &kDefaultTheme, 1'791'600'000, 1};
     MessageMediaCommandStream media{};
     MessagePresentationResult painted{};
     const auto repaint = [&]() noexcept {
         return message_scene_update(&f.scene, {0, 0, 900, 4000}).ok() &&
                message_text_coordinator_converge(request).ok() && paint_stream_reset(&f.paint, 900, 4000) &&
                message_media_command_stream_initialize(&media, {f.media, 32}) &&
-               message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &painted);
+               (painted = message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media)).ok;
     };
     struct Shot {
         UiRect attachment, embed, row;

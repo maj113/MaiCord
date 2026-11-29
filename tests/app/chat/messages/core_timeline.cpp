@@ -275,16 +275,13 @@ void test_message_timeline() noexcept {
                timeline.scroll_units == 200 && timeline.follow_bottom,
            "message_timeline_user_scroll_policy");
 
-    MessageTimelineInvalidation height_invalidation{};
     expect(message_timeline_set_viewport(&timeline, 50), "message_timeline_reflow_viewport_fixture");
     const double before_manual_scroll_origin = timeline.scroll_origin_units;
     expect(message_timeline_set_scroll(&timeline, 205, false) &&
         timeline.scroll_origin_units == before_manual_scroll_origin,
         "message_timeline_user_move_does_not_translate_coordinate_origin");
-    expect(message_timeline_set_item_height(&timeline, 0, 150, &height_invalidation) &&
-               timeline.scroll_units == 255 && list.total_units == 350 && height_invalidation.first == 0 &&
-               height_invalidation.count == 3 && !height_invalidation.structural &&
-               height_invalidation.scroll_changed &&
+    expect(message_timeline_set_item_height(&timeline, 0, 150) && timeline.scroll_units == 255 &&
+               list.total_units == 350 &&
                timeline.scroll_origin_units == before_manual_scroll_origin + 50,
            "message_timeline_height_preserves_anchor");
 

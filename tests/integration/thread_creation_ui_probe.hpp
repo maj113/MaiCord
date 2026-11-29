@@ -55,9 +55,8 @@ inline bool thread_creation_ui_probe(D3D11Renderer& external, UiTextMeasureCache
                 !renderer_bind_popup_scene(&r, reply_draft_ui_adapter_popup())) return false;
             if (!native.scene.active) return renderer_rebuild_content_text(&r, theme);
             return message_text_coordinator_converge({&native.scene, &native.text, &measure, state, users,
-                &navigation, &theme, +[](void* owner, const Theme& current) noexcept {
-                    return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner), current);
-                }, &r, 1'759'667'400ull, static_cast<u16>(r.dpi), nullptr}).ok();
+                &navigation, &theme, 1'759'667'400ull, static_cast<u16>(r.dpi), nullptr}).ok() &&
+                renderer_rebuild_content_text(&r, theme);
         }
     };
     TestPages<Context> context_pages{external, measure};

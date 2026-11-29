@@ -569,23 +569,20 @@ bool rebuild_account_text_cache(bool scroll_refresh, bool scroll_moving) noexcep
         return message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene) &&
                renderer_rebuild_content_text(&g_app.renderer, application_theme());
     }
-    const MessageTextCoordinatorResult coordinated =
-        message_text_coordinator_converge(MessageTextCoordinatorRequest{
-            &g_app.message_scene, &ui.message_text, &ui.text_measure_cache, &ui.chat_state,
-            &ui.user_store, &ui.navigation_view, &application_theme(),
-            +[](void* opaque, const Theme& theme) noexcept {
-                // Convergence may recycle message-row widget handles after
-                // the shell scenes were synchronized.  Rebind (or close) the
-                // hover action bar against that final scene before its emoji
-                // commands enter the retained text stream. The selected poll
-                // card follows its converged row.
-                application_poll_synchronize();
-                application_message_text_selection_presented();
-                return message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene) &&
-                       renderer_rebuild_content_text(static_cast<D3D11Renderer*>(opaque), theme);
-            },
-            &g_app.renderer, clock_unix_milliseconds() / 1'000,
-            renderer_text_measure_revision(g_app.renderer), &trace, scroll_refresh, scroll_moving});
+    MessageTextCoordinatorResult coordinated = message_text_coordinator_converge(MessageTextCoordinatorRequest{
+        &g_app.message_scene, &ui.message_text, &ui.text_measure_cache, &ui.chat_state, &ui.user_store,
+        &ui.navigation_view, &application_theme(), clock_unix_milliseconds() / 1'000,
+        renderer_text_measure_revision(g_app.renderer), &trace, scroll_refresh, scroll_moving});
+    // Convergence may recycle message-row widget handles after the shell scenes were synchronized. Rebind (or close)
+    // the hover action bar against that final scene before its emoji commands enter the retained text stream. The
+    // selected poll card follows its converged row.
+    if (coordinated.ok()) {
+        application_poll_synchronize();
+        application_message_text_selection_presented();
+        if (!message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene) ||
+            !renderer_rebuild_content_text(&g_app.renderer, application_theme()))
+            coordinated.error = MessageTextCoordinatorError::finalization;
+    }
     MessageTextPresentation& text = ui.message_text;
     // A text that failed to measure logs once while it keeps failing. A build that measured every text ends that run.
     if (coordinated.ok() && text.measure_failures == 0)

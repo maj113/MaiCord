@@ -698,8 +698,8 @@ bool open_profile_context_popup(const UiRect& anchor) noexcept {
 // A reaction chip opens the message menu with the reaction's emoji rows for
 // plugins (the official client has no separate reaction menu). False: not on a reaction.
 inline bool open_reaction_context_popup(const MessageSceneHit& hit, UiRect anchor) noexcept {
-    u32 index = 0;
-    if (!g_app.account_ui || !message_scene_reaction_index(g_app.message_scene, hit, &index))
+    const u32 index = message_scene_reaction_index(g_app.message_scene, hit);
+    if (!g_app.account_ui || index == kMessageSceneNoReaction)
         return false;
     const auto* record = application_message_record(hit.message_id);
     const auto* rich = record ? message_rich_store_find(g_app.account_ui->message_rich_store, hit.message_id) : nullptr;

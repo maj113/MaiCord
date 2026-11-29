@@ -148,14 +148,12 @@ inline bool forwarded_messages_ui_probe(D3D11Renderer& renderer, UiTextMeasureCa
         renderer.message_scene = &fixture.scene; renderer.message_text = &fixture.presentation;
         const auto result = message_text_coordinator_converge({&fixture.scene, &fixture.presentation, &measure,
             renderer.chat_state, renderer.user_store, renderer.navigation_view, &theme,
-            +[](void* owner, const Theme& current) noexcept {
-                return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner), current);
-            }, &renderer, 1'725'021'300ull, static_cast<u16>(renderer.dpi), nullptr});
+            1'725'021'300ull, static_cast<u16>(renderer.dpi), nullptr});
         if (!result.ok()) {
             log_u64(LogLevel::error, "probe", "forwarded_coordinator_error", static_cast<u32>(result.error));
             log_u64(LogLevel::error, "probe", "forwarded_coordinator_passes", result.passes);
         }
-        return result.ok();
+        return result.ok() && renderer_rebuild_content_text(&renderer, theme);
     };
     const auto show = [&](const wchar_t* name) noexcept {
         if (!project() || !fixture.scene.count) return false;

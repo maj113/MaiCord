@@ -895,8 +895,8 @@ bool append_row(const MessageScene& scene, const MessageSceneRowWidget& row, con
 // The channel-beginning circle and glyph; its text is a text-presentation
 // command and a DM avatar image is drawn over the circle by the renderer.
 bool append_intro(const MessageScene& scene, const Theme& theme, PaintStream* paint) noexcept {
-    MessageSceneIntroGeometry geometry{};
-    if (!message_scene_intro_geometry(scene, &geometry) || !ui_rect_has_area(geometry.icon) || scene.content_gated)
+    const MessageSceneIntroGeometry geometry = message_scene_intro_geometry(scene);
+    if (!ui_rect_has_area(geometry.icon) || scene.content_gated)
         return true;
     const UiRect clip = ui_rect_intersection(scene.viewport, geometry.area);
     if (!ui_rect_has_area(clip) || !ui_rect_intersects(clip, geometry.icon))
@@ -951,12 +951,11 @@ bool append_code_blocks(const MessageScene& scene, const MessageTextPresentation
 }
 } // namespace
 
-bool message_presentation_build(const MessageScene& scene, const Theme& theme, PaintStream* paint,
-                                MessageMediaCommandStream* media, MessagePresentationResult* result,
-                                const MessageTextPresentation* text) noexcept {
-    reset_value<MessagePresentationResult>(result);
+MessagePresentationResult message_presentation_build(const MessageScene& scene, const Theme& theme,
+                                                     PaintStream* paint, MessageMediaCommandStream* media,
+                                                     const MessageTextPresentation* text) noexcept {
     if (!scene.active || !scene.timeline || !ui_rect_has_area(scene.viewport))
-        return false;
+        return {};
     const u32 paint_count = paint->count;
     const u32 paint_clip_count = paint->clip_count;
     const u32 paint_batch_count = paint->batch_count;
@@ -969,30 +968,21 @@ bool message_presentation_build(const MessageScene& scene, const Theme& theme, P
         paint->clip_depth = paint_clip_depth;
         saturating_increment_if(paint->rejected == paint_rejected, paint->rejected);
         media->count = 0;
-        reset_value<MessagePresentationResult>(result);
+        return MessagePresentationResult{};
     };
     media->count = 0;
-    if (!paint_stream_push_clip(paint, scene.viewport)) {
-        rollback();
-        return false;
-    }
-    if (!append_intro(scene, theme, paint)) {
-        rollback();
-        return false;
-    }
+    if (!paint_stream_push_clip(paint, scene.viewport) || !append_intro(scene, theme, paint))
+        return rollback();
+    u32 geometry_quads = 0;
     const MessageSceneRowWidget* hovered = message_scene_resolve(scene, scene.widgets.hovered);
     for (u32 index = 0; index < scene.count; ++index) {
         const u32 outer_media_begin = media->count;
-        if (!append_row(scene, scene.rows[index], theme, paint, media, &result->geometry_quads, hovered)) {
-            rollback();
-            return false;
-        }
+        if (!append_row(scene, scene.rows[index], theme, paint, media, &geometry_quads, hovered))
+            return rollback();
         const auto* child = message_scene_snapshot_row(scene, scene.rows[index]);
         const u32 child_media_begin = media->count;
-        if (child && !append_row(scene, *child, theme, paint, media, &result->geometry_quads, hovered)) {
-            rollback();
-            return false;
-        }
+        if (child && !append_row(scene, *child, theme, paint, media, &geometry_quads, hovered))
+            return rollback();
         for (u32 i = outer_media_begin; i < media->count; ++i) {
             media->storage[i].search_result = scene.result_cards;
             if (scene.result_cards)
@@ -1001,23 +991,13 @@ bool message_presentation_build(const MessageScene& scene, const Theme& theme, P
                 media->storage[i].snapshot = true;
         }
     }
-    if (text && !append_code_blocks(scene, *text, theme, paint)) {
-        rollback();
-        return false;
-    }
     const UiScrollbarGeometry scrollbar =
         ui_scrollbar_geometry(scene.viewport, ui_extent_dips(scene.timeline->scroll_units),
                               ui_extent_dips(scene.timeline->list->total_units));
-    if (!scene.result_cards && !ui_scrollbar_paint(paint, scrollbar, theme)) {
-        rollback();
-        return false;
-    }
-    if (!paint_stream_pop_clip(paint)) {
-        rollback();
-        return false;
-    }
-    result->media_commands = media->count;
-    return true;
+    if ((text && !append_code_blocks(scene, *text, theme, paint)) ||
+        (!scene.result_cards && !ui_scrollbar_paint(paint, scrollbar, theme)) || !paint_stream_pop_clip(paint))
+        return rollback();
+    return {geometry_quads, true};
 }
 
 } // namespace maicord

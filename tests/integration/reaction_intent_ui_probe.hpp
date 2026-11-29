@@ -274,10 +274,7 @@ inline bool reaction_intent_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache
             renderer.popup_scene = nullptr;
             const auto converged = message_text_coordinator_converge(
                 {&native.scene, &native.text, &measure, state, renderer.user_store, &navigation, &theme,
-                 +[](void* owner, const Theme& current) noexcept {
-                     return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner), current);
-                 },
-                 &renderer, 1'759'667'400ull, static_cast<u16>(renderer.dpi), nullptr});
+                 1'759'667'400ull, static_cast<u16>(renderer.dpi), nullptr});
             if (!converged.ok()) {
                 log_u64(LogLevel::error, "probe", "reaction_intent_project_coordinator_error",
                         static_cast<u64>(converged.error));
@@ -291,7 +288,7 @@ inline bool reaction_intent_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache
                 log_u64(LogLevel::error, "probe", "reaction_intent_project_text_failure_operation",
                         static_cast<u64>(native.text.failure_operation));
             }
-            return converged.ok();
+            return converged.ok() && renderer_rebuild_content_text(&renderer, theme);
         }
     };
     TestPages<Context> context_pages{renderer, measure};
@@ -405,23 +402,20 @@ inline bool reaction_intent_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache
         for (u32 i = 0; i < rich->reaction_count; ++i)
             if (rich->reactions[i].emoji_id == emoji) {
                 MessageReactionVisualItem visual{};
-                u32 hit_index{};
                 if (!message_reaction_presentation_resolve(context.native.scene, *row, *rich, i, &visual)) {
                     log_write(LogLevel::error, "probe", "reaction_intent_pill_geometry_failed");
                     return Admission::invalid;
                 }
-                if (!message_scene_reaction_index(
+                if (message_scene_reaction_index(
                         context.native.scene,
                         message_scene_hit_test(
                             context.native.scene,
                             (visual.control_rectangle.left + visual.control_rectangle.right) * .5f,
-                            (visual.control_rectangle.top + visual.control_rectangle.bottom) * .5f),
-                        &hit_index) ||
-                    hit_index != i) {
+                            (visual.control_rectangle.top + visual.control_rectangle.bottom) * .5f)) != i) {
                     log_write(LogLevel::error, "probe", "reaction_intent_pill_native_hit_failed");
                     return Admission::invalid;
                 }
-                return reaction_intent_ui_adapter_toggle(message, hit_index);
+                return reaction_intent_ui_adapter_toggle(message, i);
             }
         return Admission::invalid;
     };

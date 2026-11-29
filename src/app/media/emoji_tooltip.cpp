@@ -89,8 +89,8 @@ bool emoji_at(UiPoint point, MessageExpression* out) noexcept {
     return true;
 }
 bool sticker_at(UiPoint point, MessageExpression* out) noexcept {
-    MessageStickerHit hit{};
-    if (!message_scene_sticker_hit(g_app.message_scene, point.x, point.y, &hit))
+    const MessageStickerHit hit = message_scene_sticker_hit(g_app.message_scene, point.x, point.y);
+    if (!hit.message_id)
         return false;
     const auto* record = application_message_record(hit.message_id);
     if (!record || record->channel_id != g_app.account_ui->active_channel_id)

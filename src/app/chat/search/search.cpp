@@ -774,10 +774,8 @@ bool application_search_synchronize() noexcept {
                               now_seconds >= presentation->next_timestamp_update_unix_seconds);
         if (changed && g_app.account_ui->text_measure_cache.backend) {
             const auto result = message_text_coordinator_converge(
-                {scene, presentation, &g_app.account_ui->text_measure_cache,
-                 &g_app.account_ui->chat_state, &s->bank->users, &g_app.account_ui->navigation_view,
-                 &application_theme(), +[](void*, const Theme&) noexcept { return true; }, nullptr,
-                 now_seconds, 1, nullptr});
+                {scene, presentation, &g_app.account_ui->text_measure_cache, &g_app.account_ui->chat_state,
+                 &s->bank->users, &g_app.account_ui->navigation_view, &application_theme(), now_seconds, 1, nullptr});
             if (!result.ok() || !ui_search_scene_refresh_rich(&s->scene))
                 return false;
         } else if (changed && !message_text_presentation_build(

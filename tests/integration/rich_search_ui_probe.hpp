@@ -340,35 +340,31 @@ inline bool rich_search_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache& mea
         auto* scene = ui_search_scene_message_scene(&f.scene);
         if (!require(scene != nullptr,703)) return false;
         const auto result = message_text_coordinator_converge({scene,&f.presentation,&measure,renderer.chat_state,&f.users,
-            renderer.navigation_view,&theme,+[](void* owner,const Theme& current_theme) noexcept {
-                auto& r = *static_cast<D3D11Renderer*>(owner);
-                if (!ui_search_scene_refresh_rich(const_cast<UiSearchScene*>(r.search_scene))) {
-                    log_write(LogLevel::error,"probe","rich_search_finalize_refresh_failed");
-                    return false;
-                }
-                if (!renderer_rebuild_content_text(&r,current_theme)) {
-                    log_write(LogLevel::error,"probe","rich_search_finalize_text_failed");
-                    log_u64(LogLevel::error,"probe","rich_search_text_error",static_cast<u32>(r.content_text->last_error));
-                    log_u64(LogLevel::error,"probe","rich_search_shape_error",static_cast<u32>(r.content_text->last_shape_error));
-                    return false;
-                }
-                return true;
-            },&renderer,1'759'667'400ull,static_cast<u16>(renderer.dpi),nullptr});
+            renderer.navigation_view,&theme,1'759'667'400ull,static_cast<u16>(renderer.dpi),nullptr});
         if (!result.ok()) {
             log_u64(LogLevel::error,"probe","rich_search_coordinator_error",static_cast<u32>(result.error));
             log_u64(LogLevel::error,"probe","rich_search_scene_error",static_cast<u32>(result.scene_error));
             log_u64(LogLevel::error,"probe","rich_search_presentation_error",static_cast<u32>(result.presentation_error));
+            return false;
         }
-        return result.ok();
+        if (!ui_search_scene_refresh_rich(&f.scene)) {
+            log_write(LogLevel::error,"probe","rich_search_finalize_refresh_failed");
+            return false;
+        }
+        if (!renderer_rebuild_content_text(&renderer,theme)) {
+            log_write(LogLevel::error,"probe","rich_search_finalize_text_failed");
+            log_u64(LogLevel::error,"probe","rich_search_text_error",static_cast<u32>(renderer.content_text->last_error));
+            log_u64(LogLevel::error,"probe","rich_search_shape_error",static_cast<u32>(renderer.content_text->last_shape_error));
+            return false;
+        }
+        return true;
     };
     const auto reproject_main = [&]() noexcept {
         return message_text_coordinator_converge({const_cast<MessageScene*>(renderer.message_scene),
             const_cast<MessageTextPresentation*>(renderer.message_text),
             renderer.message_measure_cache ? renderer.message_measure_cache : &measure,
             renderer.chat_state,renderer.user_store,renderer.navigation_view,&theme,
-            +[](void* owner,const Theme& current_theme) noexcept {
-                return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner),current_theme);
-            },&renderer,1'759'667'400ull,static_cast<u16>(renderer.dpi),nullptr}).ok();
+            1'759'667'400ull,static_cast<u16>(renderer.dpi),nullptr}).ok() && renderer_rebuild_content_text(&renderer,theme);
     };
     const auto show = [&](const wchar_t* name) noexcept {
         return require(project(),601) && require(upload_media(renderer,f),602) &&
@@ -436,8 +432,7 @@ inline bool rich_search_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache& mea
     {
         surface_motion_probe_detail::Readback rb{};
         if (!require(read(renderer,theme,rb,0),80) || !require(pixels(f,renderer,theme,rb,0,1),8)) return false;
-        bool changed{};
-        if (!require(message_text_presentation_toggle_spoiler(&f.presentation,f.published,nullptr,spoiler.hit,&changed) && changed &&
+        if (!require(message_text_presentation_toggle_spoiler(&f.presentation,f.published,nullptr,spoiler.hit) &&
             show(L"rich-search-mixed-revealed.bmp") && read(renderer,theme,rb,1) &&
             semantic(renderer,f,MessageMarkdownSemanticKind::link,utf8_literal("https://original.example/private")).hit.valid,9)) return false;
         const UiRect area{spoiler.point.x - 8,spoiler.point.y - 6,spoiler.point.x + 8,spoiler.point.y + 6};

@@ -318,9 +318,8 @@ void message_list() noexcept {
          message_scene_update(&f.scene, {0, 0, 740, 1800}).ok();
     static MessageMediaCommand commands[16]{};
     MessageMediaCommandStream media{};
-    MessagePresentationResult result{};
     ok = ok && begin(740, 1800) && message_media_command_stream_initialize(&media, {commands, 16}) &&
-         message_presentation_build(f.scene, kDefaultTheme, &g.paint, &media, &result);
+         message_presentation_build(f.scene, kDefaultTheme, &g.paint, &media).ok;
     check(ok, "message list fixture");
     finish("message list", &f.scene.widgets.layout);
 }

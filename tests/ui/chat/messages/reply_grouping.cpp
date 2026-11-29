@@ -390,12 +390,11 @@ void test_reply_grouping(void (*check)(bool, const char*) noexcept) noexcept {
     check(text_ready && divider_commands == 1 && decoration_only && presentation.measurement_count == count,
         "unread_divider_label_is_a_single_nonselectable_decoration_not_a_body_measurement");
     PaintStream paint{}; MessageMediaCommand media_storage[1]{}; MessageMediaCommandStream media{};
-    MessagePresentationResult result{};
     bool painted = paint_stream_initialize(&paint) && message_media_command_stream_initialize(&media, {media_storage, 1});
     const Theme themes[]{kDefaultTheme, kLightTheme, ui_theme_amoled()};
     for (const auto& theme : themes) {
         painted &= paint_stream_reset(&paint, viewport.right, viewport.bottom) &&
-            message_presentation_build(f.scene, theme, &paint, &media, &result);
+            message_presentation_build(f.scene, theme, &paint, &media).ok;
         const auto line = ui_unread_divider_geometry(divider).line;
         bool found_line = false;
         for (u32 q = 0; q < paint.count; ++q) {

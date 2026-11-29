@@ -6,9 +6,8 @@ namespace {
 MessageTextCoordinatorResult result(
     MessageTextCoordinatorError error, u8 passes = 0,
     MessageSceneError scene_error = MessageSceneError::none,
-    MessageTextPresentationError presentation_error = MessageTextPresentationError::none,
-    bool finalized = false) noexcept {
-    return MessageTextCoordinatorResult{error, scene_error, presentation_error, passes, finalized};
+    MessageTextPresentationError presentation_error = MessageTextPresentationError::none) noexcept {
+    return MessageTextCoordinatorResult{error, scene_error, presentation_error, passes};
 }
 
 } // namespace
@@ -24,7 +23,7 @@ MessageTextCoordinatorResult message_text_coordinator_converge(
     u32 previous_first = 0;
     u32 previous_count = 0;
     bool have_previous_projection = false;
-    // The projection reached its fixed point: refuse overflow, then finalize.
+    // The projection reached its fixed point: refuse overflow.
     const auto finish = [&](u8 passes) noexcept {
         if (request.presentation->rich.flow_overflow_regions != 0)
             return result(MessageTextCoordinatorError::overflow, passes);
@@ -35,10 +34,7 @@ MessageTextCoordinatorResult message_text_coordinator_converge(
         if (presentation.measure_failures != 0 && (presentation.next_timestamp_update_unix_seconds == 0 ||
                                                    retry < presentation.next_timestamp_update_unix_seconds))
             presentation.next_timestamp_update_unix_seconds = retry;
-        if (!request.finalize(request.finalize_context, *request.theme))
-            return result(MessageTextCoordinatorError::finalization, passes);
-        return result(MessageTextCoordinatorError::none, passes, MessageSceneError::none,
-                      MessageTextPresentationError::none, true);
+        return result(MessageTextCoordinatorError::none, passes);
     };
     for (u32 pass = 0; pass < kMaximumMessageTextConvergencePasses; ++pass) {
         const u8 passes = static_cast<u8>(pass + 1u);
@@ -54,10 +50,7 @@ MessageTextCoordinatorResult message_text_coordinator_converge(
             message_text_presentation_shift(&presentation, scene.scroll_shift);
             presentation.shift_layout_passes = request.scene->layout_passes;
             presentation.scroll_moving = request.scroll_moving;
-            if (!request.finalize(request.finalize_context, *request.theme))
-                return result(MessageTextCoordinatorError::finalization, passes);
-            return result(MessageTextCoordinatorError::none, passes, MessageSceneError::none,
-                          MessageTextPresentationError::none, true);
+            return result(MessageTextCoordinatorError::none, passes);
         }
         const MessageTextPresentationResult projected = message_text_presentation_build(
             request.presentation, *request.scene, *request.state, request.users, *request.navigation,

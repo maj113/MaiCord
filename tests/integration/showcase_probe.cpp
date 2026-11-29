@@ -959,12 +959,11 @@ bool project(Fixture& f, D3D11Renderer& r) noexcept {
     renderer_bind_navigation_view(&r, &f.state, &f.users, &f.view);
     r.retained_presentation.valid = false;
     content_text_retention_invalidate(&r.content_text_retention);
-    const auto result = message_text_coordinator_converge(
-        {&f.messages, &f.presentation, r.message_measure_cache, &f.state, &f.users, &f.view, &f.theme,
-         +[](void* owner, const Theme& theme) noexcept {
-             return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner), theme);
-         },
-         &r, kNowSeconds, static_cast<u16>(r.dpi), nullptr});
+    MessageTextCoordinatorResult result = message_text_coordinator_converge(
+        {&f.messages, &f.presentation, r.message_measure_cache, &f.state, &f.users, &f.view, &f.theme, kNowSeconds,
+         static_cast<u16>(r.dpi), nullptr});
+    if (result.ok() && !renderer_rebuild_content_text(&r, f.theme))
+        result.error = MessageTextCoordinatorError::finalization;
     if (!result.ok()) {
         log_u64(LogLevel::error, "showcase", "converge_error", static_cast<u32>(result.error));
         log_u64(LogLevel::error, "showcase", "converge_scene_error", static_cast<u32>(result.scene_error));

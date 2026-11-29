@@ -499,14 +499,11 @@ namespace ui_probe_detail {
 
 bool rebuild_probe_content_text() noexcept {
     MessageTextCoordinatorTrace trace{};
-    const MessageTextCoordinatorResult coordinated =
-        message_text_coordinator_converge(MessageTextCoordinatorRequest{
-            &g_probe.message_scene, &g_probe.message_text, &g_probe.text_measure_cache, &g_probe.chat_state,
-            &g_probe.users, &g_probe.navigation, &kDefaultTheme,
-            +[](void* opaque, const Theme& theme) noexcept {
-                return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(opaque), theme);
-            },
-            &g_probe.renderer, 1'725'021'300ull, 1, &trace});
+    MessageTextCoordinatorResult coordinated = message_text_coordinator_converge(MessageTextCoordinatorRequest{
+        &g_probe.message_scene, &g_probe.message_text, &g_probe.text_measure_cache, &g_probe.chat_state,
+        &g_probe.users, &g_probe.navigation, &kDefaultTheme, 1'725'021'300ull, 1, &trace});
+    if (coordinated.ok() && !renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme))
+        coordinated.error = MessageTextCoordinatorError::finalization;
     if (!coordinated.ok()) {
         g_probe.failure_stage = coordinated.error == MessageTextCoordinatorError::finalization
                                     ? g_probe.text.last_error == RendererTextBuildError::atlas

@@ -121,14 +121,11 @@ bool project() noexcept {
     g_app.message_composer_scene.caret_visible = false;
     renderer_bind_navigation_view(&r, &ui.chat_state, &ui.user_store, &ui.navigation_view);
     r.message_measure_cache = &ui.text_measure_cache;
-    return message_text_coordinator_converge(
-               {&g_app.message_scene, &ui.message_text, &ui.text_measure_cache, &ui.chat_state,
-                &ui.user_store, &ui.navigation_view, &fixture->theme,
-                +[](void* owner, const Theme& theme) noexcept {
-                    return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner), theme);
-                },
-                &r, 1'759'667'400ull, static_cast<u16>(r.dpi), nullptr})
-        .ok();
+    return message_text_coordinator_converge({&g_app.message_scene, &ui.message_text, &ui.text_measure_cache,
+                                              &ui.chat_state, &ui.user_store, &ui.navigation_view, &fixture->theme,
+                                              1'759'667'400ull, static_cast<u16>(r.dpi), nullptr})
+               .ok() &&
+           renderer_rebuild_content_text(&r, fixture->theme);
 }
 
 RestClientSubmitResult WINAPI metadata(void*, ChannelOverviewOperation operation, u64 channel,

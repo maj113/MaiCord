@@ -114,8 +114,8 @@ bool application_reaction_tooltip_target(UiPoint point, u64 scope, UiTooltipTarg
         return false;
     auto& ui = *g_app.account_ui;
     const auto hit = message_scene_hit_test(g_app.message_scene, point.x, point.y);
-    u32 index = 0;
-    if (!message_scene_reaction_index(g_app.message_scene, hit, &index))
+    const u32 index = message_scene_reaction_index(g_app.message_scene, hit);
+    if (index == kMessageSceneNoReaction)
         return false;
     const auto* record = message_store_find_record(g_app.message_view.store, hit.message_id);
     const auto* rich = message_rich_store_find(ui.message_rich_store, hit.message_id);

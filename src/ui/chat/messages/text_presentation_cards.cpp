@@ -733,11 +733,9 @@ bool append_plugin_collapsed(MessageTextPresentation* presentation, const UiPlug
 // Channel-beginning header text: bold 2rem title, optional DM username, and
 // the description with its bold name runs (scene-owned text and spans).
 bool append_intro(MessageTextPresentation* presentation, const MessageScene& scene, const Theme& theme) noexcept {
-    MessageSceneIntroGeometry geometry{};
-    if (scene.content_gated || !message_scene_intro_geometry(scene, &geometry))
-        return true;
+    const MessageSceneIntroGeometry geometry = message_scene_intro_geometry(scene);
     const UiRect clip = geometry.area;
-    if (!ui_rect_has_area(clip))
+    if (scene.content_gated || !ui_rect_has_area(clip))
         return true;
     const UiWidgetReference owner{&scene.widgets, scene.root};
     const MessageSceneIntro& intro = scene.intro;

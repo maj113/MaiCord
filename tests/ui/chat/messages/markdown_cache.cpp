@@ -215,10 +215,9 @@ void test_message_markdown_cache(void (*check)(bool, const char*) noexcept) noex
             }
     }
     const u64 concealed_text = text_signature(presentation);
-    bool toggled = false;
     const bool revealed = spoiler.valid &&
-                          message_text_presentation_toggle_spoiler(&presentation, f.store, nullptr, spoiler, &toggled) &&
-                          toggled && build(&presentation, kNow);
+                          message_text_presentation_toggle_spoiler(&presentation, f.store, nullptr, spoiler) &&
+                          build(&presentation, kNow);
     check(revealed && text_signature(presentation) != concealed_text, "markdown_cache_spoiler_reveal_projects_new_text");
     const u64 expiry = presentation.next_timestamp_update_unix_seconds;
     const u64 current_text = text_signature(presentation);

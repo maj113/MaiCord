@@ -9,8 +9,6 @@ namespace maicord {
 // Exceeding it reports non_convergent.
 inline constexpr u32 kMaximumMessageTextConvergencePasses = 8;
 
-using MessageTextFinalize = bool (*)(void* context, const Theme& theme) noexcept;
-
 enum MessageTextCoordinatorPassFlag : u8 {
     message_text_coordinator_scene_changed = 1u << 0,
     message_text_coordinator_command_changed = 1u << 1,
@@ -42,7 +40,7 @@ enum class MessageTextCoordinatorError : u8 {
     application,
     overflow,
     non_convergent,
-    finalization,
+    finalization, // the caller's own step after a converged build (the app's text rebuild) failed
 };
 
 struct MessageTextCoordinatorRequest {
@@ -53,8 +51,6 @@ struct MessageTextCoordinatorRequest {
     const UserStore* users;
     const NavigationView* navigation;
     const Theme* theme;
-    MessageTextFinalize finalize;
-    void* finalize_context;
     u64 now_unix_seconds;
     u16 backend_revision;
     MessageTextCoordinatorTrace* trace;
@@ -71,17 +67,17 @@ struct MessageTextCoordinatorResult {
     MessageSceneError scene_error;
     MessageTextPresentationError presentation_error;
     u8 passes;
-    bool finalized;
 
     constexpr bool ok() const noexcept {
         return error == MessageTextCoordinatorError::none;
     }
 };
 
+// Converges the scene and its text projection; on success the caller publishes the converged text.
 MessageTextCoordinatorResult message_text_coordinator_converge(
     const MessageTextCoordinatorRequest& request) noexcept;
 
-static_assert(sizeof(MessageTextCoordinatorResult) == 5);
+static_assert(sizeof(MessageTextCoordinatorResult) == 4);
 static_assert(sizeof(MessageTextCoordinatorPass) == 40);
 static_assert(sizeof(MessageTextCoordinatorTrace) == 328);
 

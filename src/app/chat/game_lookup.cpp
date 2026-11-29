@@ -48,7 +48,7 @@ Lookup* lookup() noexcept {
         return nullptr;
     game_store_initialize(&g_lookup->store, {g_lookup->records, kGameStoreCapacity},
                           {g_lookup->searches, kGameSearchCacheCapacity});
-    message_text_presentation_bind_games(&g_app.account_ui->message_text, &g_lookup->store);
+    g_app.account_ui->message_text.games = &g_lookup->store;
     g_app.renderer.game_store = &g_lookup->store;
     return g_lookup;
 }
@@ -278,7 +278,7 @@ void application_game_lookup_release() noexcept {
     if (!g_lookup)
         return;
     if (g_app.account_ui)
-        message_text_presentation_bind_games(&g_app.account_ui->message_text, nullptr);
+        g_app.account_ui->message_text.games = nullptr;
     g_app.renderer.game_store = nullptr;
     pages_release(g_lookup);
     g_lookup = nullptr;

@@ -146,11 +146,9 @@ inline bool reply_draft_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& me
             if (!renderer_bind_popup_scene(&renderer, reply_draft_ui_adapter_popup())) return false;
             if (!native.scene.active) return renderer_rebuild_content_text(&renderer, theme);
             const auto result = message_text_coordinator_converge({&native.scene, &native.text, &measure, state, users,
-                &navigation, &theme, +[](void* owner, const Theme& current) noexcept {
-                    return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner), current);
-                }, &renderer, 1'759'667'400ull, static_cast<u16>(renderer.dpi), nullptr});
+                &navigation, &theme, 1'759'667'400ull, static_cast<u16>(renderer.dpi), nullptr});
             if (!result.ok()) log_u64(LogLevel::error, "probe", "reply_draft_native_coordinator_error", static_cast<u64>(result.error));
-            return result.ok();
+            return result.ok() && renderer_rebuild_content_text(&renderer, theme);
         }
     };
     TestPages<Context> context_pages{renderer, measure};

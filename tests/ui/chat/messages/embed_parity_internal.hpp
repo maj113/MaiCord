@@ -79,8 +79,6 @@ struct Fixture {
 
 extern Fixture fixture;
 
-bool finish(void*, const Theme&) noexcept;
-
 bool decode_message(Utf8View payload, GatewayMessageEvent* message) noexcept;
 
 bool initialize_fixture(const GatewayMessageEvent& message, float height = 1000) noexcept;

@@ -344,10 +344,8 @@ void test_message_snapshot_cache(void (*check)(bool, const char*) noexcept) noex
 
     // Capture/restore equivalence against a fresh load of the same page.
     bool ready = load(g_live, kNewest, kCount) && load(g_fresh, kNewest, kCount);
-    MessageTimelineInvalidation invalidation{};
     for (u32 i = 0; ready && i < kCount; i += 3)
-        ready = message_timeline_set_item_height(&g_live.timeline, i, kUnit + ui_extent_units(7.0f * (i % 5)),
-                                                 &invalidation);
+        ready = message_timeline_set_item_height(&g_live.timeline, i, kUnit + ui_extent_units(7.0f * (i % 5)));
     ready = ready && message_timeline_set_scroll(&g_live.timeline, ui_variable_list_prefix_units(g_live.list, 30) +
                                                                        ui_extent_units(13.0f),
                                                  false);

@@ -211,9 +211,8 @@ inline bool unread_boundary_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache&
         renderer.message_text = &f.presentation;
         if (renderer.message_scene != &f.scene || renderer.message_text != &f.presentation) return false;
         return message_text_coordinator_converge({&f.scene,&f.presentation,&measure,renderer.chat_state,
-            renderer.user_store,renderer.navigation_view,&theme,
-            +[](void* owner,const Theme& current) noexcept { return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner),current); },
-            &renderer,1'725'021'300ull,static_cast<u16>(renderer.dpi),nullptr}).ok();
+            renderer.user_store,renderer.navigation_view,&theme,1'725'021'300ull,static_cast<u16>(renderer.dpi),
+            nullptr}).ok() && renderer_rebuild_content_text(&renderer,theme);
     };
     const auto show = [&](const wchar_t* name) noexcept {
         return project() && probe_present(&renderer,theme) && (!capture || capture(name,theme));
@@ -330,13 +329,12 @@ inline bool unread_boundary_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache&
     // pixels: no row is projected or rastered again.
     const auto scroll_step = [&](float dips, bool moving) noexcept {
         MessageTextCoordinatorRequest request{&f.scene,&f.presentation,&measure,renderer.chat_state,
-            renderer.user_store,renderer.navigation_view,&theme,
-            +[](void* owner,const Theme& current) noexcept { return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner),current); },
-            &renderer,1'725'021'300ull,static_cast<u16>(renderer.dpi),nullptr};
+            renderer.user_store,renderer.navigation_view,&theme,1'725'021'300ull,static_cast<u16>(renderer.dpi),nullptr};
         request.scroll_refresh = true;
         request.scroll_moving = moving;
         return message_scene_scroll_by(&f.scene,-static_cast<i64>(ui_extent_units(dips)),0,&changed) && changed &&
-               message_text_coordinator_converge(request).ok() && probe_present(&renderer,theme);
+               message_text_coordinator_converge(request).ok() && renderer_rebuild_content_text(&renderer,theme) &&
+               probe_present(&renderer,theme);
     };
     // The first step rasters the rows near the viewport; later steps move them.
     if (!require(scroll_step(3.f,true),28))

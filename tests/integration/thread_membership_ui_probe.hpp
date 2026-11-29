@@ -148,13 +148,10 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
             renderer.message_measure_cache = &measure;
             if (!renderer_bind_popup_scene(&renderer, thread_membership_ui_adapter_popup())) return false;
             const auto result = message_text_coordinator_converge({&native.scene, &native.text, &measure,
-                state, users, &navigation, &theme,
-                +[](void* owner, const Theme& current) noexcept {
-                    return renderer_rebuild_content_text(static_cast<D3D11Renderer*>(owner), current);
-                }, &renderer, 1'759'667'400ull, static_cast<u16>(renderer.dpi), nullptr});
+                state, users, &navigation, &theme, 1'759'667'400ull, static_cast<u16>(renderer.dpi), nullptr});
             if (!result.ok()) log_u64(LogLevel::error, "probe", "thread_membership_coordinator_error",
                 static_cast<u64>(result.error));
-            return result.ok();
+            return result.ok() && renderer_rebuild_content_text(&renderer, theme);
         }
     };
     TestPages<Context> context_pages{renderer, measure};

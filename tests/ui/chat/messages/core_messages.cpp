@@ -1023,23 +1023,23 @@ void test_message_text_presentation() noexcept {
     bool sticker_previews_hit = row && message_scene_update(&scene, {0.0f, 0.0f, 720.0f, 4000.0f}).ok();
     for (u32 index = 0; index < 2 && sticker_previews_hit; ++index) {
         const UiLayoutNode* node = message_scene_layout_node(scene, retained_rich_items[4 + index]);
-        MessageStickerHit sticker{}, below{}, beside{};
+        const MessageStickerHit sticker =
+            node ? message_scene_sticker_hit(scene, node->rectangle.left + sticker_extent * .5f,
+                                             node->rectangle.top + sticker_extent * .5f)
+                 : MessageStickerHit{};
         sticker_previews_hit =
             node && ui_rect_height(node->rectangle) == sticker_extent &&
             ui_rect_width(node->rectangle) > sticker_extent + 4 &&
-            message_scene_sticker_hit(scene, node->rectangle.left + sticker_extent * .5f,
-                                      node->rectangle.top + sticker_extent * .5f, &sticker) &&
             sticker.index == index && !sticker.snapshot && sticker.message_id == row->message_id &&
             ui_widget_handle_equal(sticker.widget, retained_rich_items[4 + index]) &&
             ui_rect_equal(sticker.preview, ui_rect_intersection({node->rectangle.left, node->rectangle.top,
                                                                  node->rectangle.left + sticker_extent,
                                                                  node->rectangle.top + sticker_extent},
                                                                 node->clip_rectangle)) &&
-            !message_scene_sticker_hit(scene, node->rectangle.left + 2, node->rectangle.bottom + 1, &below) &&
-            !below.message_id &&
+            !message_scene_sticker_hit(scene, node->rectangle.left + 2, node->rectangle.bottom + 1).message_id &&
             !message_scene_sticker_hit(scene, node->rectangle.left + sticker_extent + 2,
-                                       node->rectangle.top + sticker_extent * .5f, &beside) &&
-            !beside.message_id;
+                                       node->rectangle.top + sticker_extent * .5f)
+                 .message_id;
     }
     // Discord's accessories: the squares stack 4 DIPs apart at the content's
     // start and the group ends in a 2 DIP padding.
@@ -1057,12 +1057,11 @@ void test_message_text_presentation() noexcept {
                            first_sticker->rectangle.top == sticker_group->rectangle.top;
     const UiLayoutNode* attachment_node =
         row ? message_scene_rich_item_layout_node(scene, *row, MessageSceneRichItemKind::attachment, 0) : nullptr;
-    MessageStickerHit attachment_sticker{};
     sticker_previews_hit = sticker_previews_hit && attachment_node &&
                            !message_scene_sticker_hit(
-                               scene, (attachment_node->rectangle.left + attachment_node->rectangle.right) * .5f,
-                               (attachment_node->rectangle.top + attachment_node->rectangle.bottom) * .5f,
-                               &attachment_sticker);
+                                scene, (attachment_node->rectangle.left + attachment_node->rectangle.right) * .5f,
+                                (attachment_node->rectangle.top + attachment_node->rectangle.bottom) * .5f)
+                                .message_id;
     expect(sticker_previews_hit && message_scene_update(&scene, viewport).ok(),
            "message_sticker_hit_is_its_160_dip_square_stacked_4_dips_apart_not_the_gaps_or_other_items");
     const auto* downloadable = ui_widget_manager_resolve(scene.widgets, retained_rich_items[0]);
@@ -1073,9 +1072,7 @@ void test_message_text_presentation() noexcept {
 
     struct CoordinatorFixture {
         u32 measure_attempts;
-        u32 finalizations;
         bool fail_measure;
-        bool fail_finalize;
     } coordinator_fixture{};
     const auto coordinator_measure =
         +[](void* opaque, const UiTextMeasureRequest& request, UiTextMeasureValue* value) noexcept -> bool {
@@ -1096,14 +1093,6 @@ void test_message_text_presentation() noexcept {
             lines};
         return true;
     };
-    const auto coordinator_finalize = +[](void* opaque, const Theme&) noexcept -> bool {
-        auto* fixture = static_cast<CoordinatorFixture*>(opaque);
-        if (!fixture) {
-            return false;
-        }
-        ++fixture->finalizations;
-        return !fixture->fail_finalize;
-    };
     UiTextMeasureCache coordinator_cache{};
     const bool coordinator_cache_ready =
         ui_text_measure_cache_initialize(&coordinator_cache,
@@ -1111,8 +1100,7 @@ void test_message_text_presentation() noexcept {
                                                                     kMaximumMessageTextMeasureCacheRecords},
                                          coordinator_measure, &coordinator_fixture);
     const MessageTextCoordinatorRequest coordinator_request{
-        &scene,         &presentation,        &coordinator_cache,   &state,           &users, &navigation,
-        &kDefaultTheme, coordinator_finalize, &coordinator_fixture, 1'700'000'100ull, 1};
+        &scene, &presentation, &coordinator_cache, &state, &users, &navigation, &kDefaultTheme, 1'700'000'100ull, 1};
     const MessageTextCoordinatorResult coordinated =
         coordinator_cache_ready ? message_text_coordinator_converge(coordinator_request)
                                 : MessageTextCoordinatorResult{};
@@ -1120,43 +1108,27 @@ void test_message_text_presentation() noexcept {
     const MessageTextCoordinatorResult cached_coordinated =
         coordinated.ok() ? message_text_coordinator_converge(coordinator_request)
                          : MessageTextCoordinatorResult{};
-    expect(coordinator_cache_ready && coordinated.ok() && coordinated.finalized &&
-               coordinated.passes >= 1 && coordinated.passes <= kMaximumMessageTextConvergencePasses &&
-               coordinator_fixture.finalizations == 2 && first_measure_attempts != 0,
-           "message_text_coordinator_finalizes_only_stable_projection");
+    expect(coordinator_cache_ready && coordinated.ok() && coordinated.passes >= 1 &&
+               coordinated.passes <= kMaximumMessageTextConvergencePasses && first_measure_attempts != 0,
+           "message_text_coordinator_converges_within_its_pass_bound");
     const auto* compact_embed_row = message_scene_find_row(scene, 0);
     expect(coordinated.ok() && compact_embed_row && compact_embed_row->rich_item_layout.embed_widths[1] > 100 &&
         compact_embed_row->rich_item_layout.embed_widths[1] < 300,
         "compact_embed_width_is_measured_from_content");
-    expect(cached_coordinated.ok() && cached_coordinated.finalized && cached_coordinated.passes == 1 &&
+    expect(cached_coordinated.ok() && cached_coordinated.passes == 1 &&
                coordinator_fixture.measure_attempts == first_measure_attempts,
            "message_text_coordinator_cached_steady_state_is_one_pass");
 
     ui_text_measure_cache_invalidate(&coordinator_cache);
     coordinator_fixture.fail_measure = true;
-    const u32 finalizations_before_measure_failure = coordinator_fixture.finalizations;
     const MessageTextCoordinatorResult measure_failed =
         message_text_coordinator_converge(coordinator_request);
-    expect(measure_failed.error == MessageTextCoordinatorError::measurement && !measure_failed.finalized &&
-               coordinator_fixture.finalizations == finalizations_before_measure_failure,
-           "message_text_coordinator_measure_failure_prevents_finalization");
+    expect(measure_failed.error == MessageTextCoordinatorError::measurement,
+           "message_text_coordinator_classifies_measure_failure");
 
     coordinator_fixture.fail_measure = false;
     ui_text_measure_cache_invalidate(&coordinator_cache);
-    const MessageTextCoordinatorResult recovered = message_text_coordinator_converge(coordinator_request);
-    coordinator_fixture.fail_finalize = true;
-    const u32 finalizations_before_finalize_failure = coordinator_fixture.finalizations;
-    const MessageTextCoordinatorResult finalize_failed =
-        recovered.ok() ? message_text_coordinator_converge(coordinator_request)
-                       : MessageTextCoordinatorResult{};
-    expect(recovered.ok() && finalize_failed.error == MessageTextCoordinatorError::finalization &&
-               !finalize_failed.finalized &&
-               coordinator_fixture.finalizations == finalizations_before_finalize_failure + 1,
-           "message_text_coordinator_classifies_finalization_failure");
-    coordinator_fixture.fail_finalize = false;
-    const MessageTextCoordinatorResult coordinator_restored =
-        message_text_coordinator_converge(coordinator_request);
-    expect(coordinator_restored.ok() && coordinator_restored.finalized,
+    expect(message_text_coordinator_converge(coordinator_request).ok(),
            "message_text_coordinator_recovers_after_backend_failures");
 
     u32 reply_count = 0;
@@ -1443,12 +1415,10 @@ void test_message_text_presentation() noexcept {
     PaintStream sticker_preview_paint{};
     MessageMediaCommand sticker_preview_commands[16]{};
     MessageMediaCommandStream sticker_preview_stream{};
-    MessagePresentationResult sticker_preview_result{};
     const bool sticker_preview_built = rich_settled.ok() &&
         paint_stream_reset(&sticker_preview_paint, viewport.right, viewport.bottom) &&
         message_media_command_stream_initialize(&sticker_preview_stream, {sticker_preview_commands, 16}) &&
-        message_presentation_build(scene, kDefaultTheme, &sticker_preview_paint, &sticker_preview_stream,
-                                  &sticker_preview_result);
+        message_presentation_build(scene, kDefaultTheme, &sticker_preview_paint, &sticker_preview_stream).ok;
     // Each sticker draws its 160 DIP square at its item's origin; no caption
     // text, and the measured item is the square.
     u32 sticker_squares = 0;
@@ -1613,9 +1583,7 @@ void test_message_text_presentation() noexcept {
                   scene, (reaction_nodes[0]->rectangle.left + reaction_nodes[0]->rectangle.right) * 0.5f,
                   (reaction_nodes[0]->rectangle.top + reaction_nodes[0]->rectangle.bottom) * 0.5f)
             : MessageSceneHit{};
-    u32 reaction_hit_index = ~0u;
-    const bool reaction_hit_resolved =
-        message_scene_reaction_index(scene, reaction_hit, &reaction_hit_index);
+    const u32 reaction_hit_index = message_scene_reaction_index(scene, reaction_hit);
     char atomic_reaction_utf8[1]{'Q'};
     MessageReactionTextItem atomic_reaction_items[5]{};
     const MessageReactionPresentationResult atomic_reaction_failure =
@@ -1638,8 +1606,7 @@ void test_message_text_presentation() noexcept {
                reaction_visuals[0].emoji_rectangle.right + kDefaultMessageReactionLayoutMetrics.emoji_gap ==
                    reaction_visuals[0].text_rectangle.left &&
                reaction_structure_validation.clean() && reaction_content_validation.clean() &&
-               reaction_hit.widget.slot == narrow_row->reaction_buttons[0].slot && reaction_hit_resolved &&
-               reaction_hit_index == 0,
+               reaction_hit.widget.slot == narrow_row->reaction_buttons[0].slot && reaction_hit_index == 0,
            "message_retained_items_keep_identity_across_reaction_and_width_reflow");
     expect(atomic_reaction_failure.error == MessageReactionPresentationError::capacity &&
                atomic_reaction_failure.item_count == 0 && atomic_reaction_utf8[0] == 'Q' &&
@@ -1723,19 +1690,15 @@ void test_message_text_presentation() noexcept {
                                                                        spoiler->kind,
                                                                        true}
                                                       : MessageTextHit{};
-    bool hover_changed = false;
-    bool reveal_changed = false;
     const Utf8View link_source = message_text_presentation_hit_source(store, nullptr, link_hit);
     const bool interactions_ready =
         utf8_equal(link_source, utf8_literal("https://discord.com")) &&
-        message_text_presentation_set_hover(&presentation, link_hit, &hover_changed) &&
-        message_text_presentation_toggle_spoiler(&presentation, store, nullptr, spoiler_hit, &reveal_changed);
+        message_text_presentation_set_hover(&presentation, link_hit) &&
+        message_text_presentation_toggle_spoiler(&presentation, store, nullptr, spoiler_hit);
     expect(reaction_restored.ok() && reaction_restored_projection.ok() && link && spoiler,
            "message_text_projection_emits_semantics");
     expect(interactions_ready, "message_text_interactions_are_source_mapped");
-    expect(hover_changed && reveal_changed && presentation.has_hover &&
-               presentation.spoiler_reveal_count == 1,
-           "message_text_interactions_are_ui_owned");
+    expect(presentation.has_hover && presentation.spoiler_reveal_count == 1, "message_text_interactions_are_ui_owned");
 
     if (presentation.measurement_count == 1) {
         presentation.measurements[0].content_height = 120.0f;
@@ -1845,12 +1808,9 @@ void test_message_text_presentation() noexcept {
         message_store_upsert(
             &store, MessageInput{91'000, 7, 9, 1'700'000'000'000ull, 0, utf8_literal("revised"), 0})
             .ok();
-    bool stale_changed = true;
-    expect(
-        record_updated && message_text_presentation_hit_source(store, nullptr, link_hit).bytes == 0 &&
-            !message_text_presentation_toggle_spoiler(&presentation, store, nullptr, spoiler_hit, &stale_changed) &&
-            !stale_changed,
-        "message_text_stale_interaction_revision_is_rejected");
+    expect(record_updated && message_text_presentation_hit_source(store, nullptr, link_hit).bytes == 0 &&
+               !message_text_presentation_toggle_spoiler(&presentation, store, nullptr, spoiler_hit),
+           "message_text_stale_interaction_revision_is_rejected");
 }
 
 namespace {
@@ -1883,9 +1843,6 @@ bool chat_text_size_measure(void* opaque, const UiTextMeasureRequest& request, U
     const float natural = static_cast<float>(request.text.bytes) * glyph;
     *value = UiTextMeasureValue{UiSize{minimum(request.constraint.width, natural), static_cast<float>(lines) * line},
                                 lines};
-    return true;
-}
-bool chat_text_size_finalize(void*, const Theme&) noexcept {
     return true;
 }
 } // namespace
@@ -1985,9 +1942,8 @@ void test_chat_text_size() noexcept {
                                          Slice<UiTextMeasureRecord>{g_message_text_coordinator_records,
                                                                     kMaximumMessageTextMeasureCacheRecords},
                                          chat_text_size_measure, &fixture);
-    const MessageTextCoordinatorRequest request{&scene,         &presentation,        &cache, &state,
-                                                &users,         &navigation,          &kDefaultTheme,
-                                                chat_text_size_finalize, nullptr, 1'700'000'100ull, 1};
+    const MessageTextCoordinatorRequest request{&scene,      &presentation,  &cache,           &state, &users,
+                                                &navigation, &kDefaultTheme, 1'700'000'100ull, 1};
     const bool arranged = message_scene_update(&scene, UiRect{0.0f, 0.0f, 720.0f, 320.0f}).ok();
     expect(rich_ready && presentation_ready && state_ready && cache_ready && arranged,
            "chat_text_size_fixture_is_ready");
@@ -2014,7 +1970,7 @@ void test_chat_text_size() noexcept {
             ui_text_measure_cache_invalidate(&cache);
             const MessageTextCoordinatorResult converged = applied ? message_text_coordinator_converge(request)
                                                                    : MessageTextCoordinatorResult{};
-            bool fits = converged.ok() && converged.finalized && presentation.command_count != 0 && scene.count == 1;
+            bool fits = converged.ok() && presentation.command_count != 0 && scene.count == 1;
             for (u32 i = 0; fits && i < presentation.command_count; ++i) {
                 const MessageTextCommand& command = presentation.commands[i];
                 // No glyph box taller than the line that holds it. (A reaction's label sits in its fixed 24-DIP pill
