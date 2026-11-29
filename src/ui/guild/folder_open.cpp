@@ -8,10 +8,6 @@ u32 find(const UiFolderOpenSet& set, u64 id) noexcept {
         ++at;
     return at;
 }
-void tell(UiFolderOpenObserver observer, void* context, u64 id, bool open) noexcept {
-    if (observer)
-        observer(context, id, open);
-}
 } // namespace
 
 bool ui_folder_open_set(UiFolderOpenSet* set, u64 folder_row_id, bool open, bool close_others,
@@ -22,22 +18,21 @@ bool ui_folder_open_set(UiFolderOpenSet* set, u64 folder_row_id, bool open, bool
         return true;
     if (!open) {
         set->ids[at] = set->ids[--set->count];
-        tell(observer, context, folder_row_id, false);
+        observer(context, folder_row_id, false);
         return true;
     }
     if (close_others)
-        while (set->count)
-            tell(observer, context, set->ids[--set->count], false);
+        ui_folder_open_close_all(set, observer, context);
     if (set->count >= set->capacity)
         return false;
     set->ids[set->count++] = folder_row_id;
-    tell(observer, context, folder_row_id, true);
+    observer(context, folder_row_id, true);
     return true;
 }
 
 void ui_folder_open_close_all(UiFolderOpenSet* set, UiFolderOpenObserver observer, void* context) noexcept {
     while (set->count)
-        tell(observer, context, set->ids[--set->count], false);
+        observer(context, set->ids[--set->count], false);
 }
 
 bool ui_folder_open_for_selection(UiFolderOpenSet* set, const GuildViewRow* selected, bool close_others,

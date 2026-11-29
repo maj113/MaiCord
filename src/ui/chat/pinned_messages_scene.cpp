@@ -184,12 +184,12 @@ bool ui_pinned_messages_scene_set_hover(UiPinnedMessagesScene* s, float x, float
     return current(*s) && ui_scene_hover(&s->widgets, &s->revision, x, y, changed);
 }
 bool ui_pinned_messages_scene_scroll(UiPinnedMessagesScene* s, float offset) noexcept {
-    if (!s || !current(*s) || !ui_coordinate_valid(offset)) return false;
+    if (!current(*s) || !ui_coordinate_valid(offset)) return false;
     return !ui_scroll_offset_store(&s->scroll_dips, offset, ui_pinned_messages_scene_scroll_maximum(*s)) ||
            rebuild(*s);
 }
 bool ui_pinned_messages_scene_focus(UiPinnedMessagesScene* s, UiPinnedMessagesTarget target) noexcept {
-    if (!s || !current(*s) || target.channel_id != s->content->channel_id || target.action == UiPinnedMessagesAction::none)
+    if (!current(*s) || target.channel_id != s->content->channel_id || target.action == UiPinnedMessagesAction::none)
         return false;
     if (target.action == UiPinnedMessagesAction::jump || target.action == UiPinnedMessagesAction::unpin) {
         u32 i = 0;

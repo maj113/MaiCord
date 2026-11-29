@@ -57,7 +57,7 @@ const MessageScene* ui_search_scene_message_scene(const UiSearchScene& s) noexce
     return &s.rich_projection->scene;
 }
 bool ui_search_scene_refresh_rich(UiSearchScene* s) noexcept {
-    if (!s || !current(*s))
+    if (!current(*s))
         return false;
     auto* scene = ui_search_scene_message_scene(s);
     if (!scene)
@@ -459,7 +459,7 @@ void ui_search_scene_release(UiSearchScene* s) noexcept {
     s->choice_selected = kUiSearchFilterNoSelection;
 }
 bool ui_search_scene_scroll(UiSearchScene* s, float offset) noexcept {
-    if (!s || !current(*s) || !ui_coordinate_valid(offset))
+    if (!current(*s) || !ui_coordinate_valid(offset))
         return false;
     const float next = maximum(0.f, minimum(offset, ui_search_scene_scroll_maximum(*s)));
     if (next == s->scroll_dips)
