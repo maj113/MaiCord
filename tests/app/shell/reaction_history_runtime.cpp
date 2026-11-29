@@ -523,6 +523,7 @@ void startup_history(AccountUiRuntime& ui) noexcept {
               chat_state_store_upsert_channel(&ui.chat_state, {8, 0, 0, utf8_literal("other"), 0, 0, 1}).ok(),
           "startup history: whole-page window and a second conversation");
     auto* channel = const_cast<ChannelRecord*>(chat_state_store_find_channel(ui.chat_state, 7));
+    check(channel != nullptr, "startup history: the remembered conversation is listed");
     if (!channel)
         return;
     channel->last_message_id = 1002;
