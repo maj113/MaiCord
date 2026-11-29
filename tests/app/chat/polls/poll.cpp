@@ -452,13 +452,13 @@ void scene_cases() noexcept {
     reset();
     message_store_upsert(&g_app.message_view.store, {900, 70, 3, 100, 0, utf8_literal("")});
     const u32 cancels = cancellations;
-    check(open_scene() && click({UiPollControl::answer, 42}) && click({UiPollControl::vote}) &&
-              application_poll_submit(310, now),
-          "poll switch: vote admitted");
+    const bool admitted = open_scene() && click({UiPollControl::answer, 42}) && click({UiPollControl::vote}) &&
+                          application_poll_submit(310, now);
     g_app.load_trace.channel_epoch = 2;
     application_poll_synchronize();
     p = message_poll_store_find(g_app.account_ui->message_poll_store, 900);
-    check(cancellations == cancels && receipt(310, 204) && p->answers[1].me_voted && p->answers[1].count == 1,
+    check(admitted && cancellations == cancels && receipt(310, 204) && p->answers[1].me_voted &&
+              p->answers[1].count == 1,
           "poll switch: leaving the channel keeps the PUT and its 204 applies the own vote");
 
     PollShape shape{};
@@ -474,10 +474,10 @@ void scene_cases() noexcept {
     shape = {};
     shape.layout = false;
     shape.expiry = 2;
-    check(votes(shape, 0), "poll shapes: omitted layout_type and null expiry stay votable");
-    shape = {};
-    shape.expiry = 0;
-    check(votes(shape, 1), "poll shapes: omitted expiry stays votable");
+    PollShape omitted_expiry{};
+    omitted_expiry.expiry = 0;
+    check(votes(shape, 0) && votes(omitted_expiry, 1),
+          "poll shapes: omitted layout_type, null expiry and omitted expiry stay votable");
     shape = {};
     shape.channel = 73;
     check(votes(shape, 1), "poll shapes: a poll in a forum post thread is votable");
@@ -592,14 +592,13 @@ void run() noexcept {
     application_poll_observe(echo, echoed.ok());
     check(echoed.ok() && !echoed.changed && state(&value) && value.answers[0].count == 1,
           "poll app: the gateway echo of the accepted vote never counts twice");
-    check(action(UiPollActionKind::remove_vote) && application_poll_submit(102, now) &&
-              submitted.operation == PollOperation::remove_vote && !submitted.answer_count,
-          "poll app: removing own vote maps to typed PUT-empty selection");
+    const bool removing = action(UiPollActionKind::remove_vote) && application_poll_submit(102, now) &&
+                          submitted.operation == PollOperation::remove_vote && !submitted.answer_count;
     GatewayMessagePollVoteEvent removed{70, 900, 5, 7, 7, false, true};
     const auto applied = message_poll_store_vote(&g_app.account_ui->message_poll_store, removed, 5,
                                                  ++g_app.account_ui->poll_gateway_serial);
     application_poll_observe(removed, applied.ok());
-    check(receipt(102, 0, {}, RestClientError::receive) && !application_poll_pending(now),
+    check(removing && receipt(102, 0, {}, RestClientError::receive) && !application_poll_pending(now),
           "poll app: matching authoritative Gateway removal beats ambiguous late HTTP and does not replay");
 
     reset();

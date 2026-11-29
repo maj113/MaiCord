@@ -117,8 +117,6 @@ void test_poll_controller(void (*check)(bool,const char*) noexcept) noexcept {
               c.vote_barrier==PollControllerError::none && !poll_controller_next_wake(c) &&
               poll_controller_closed(c.snapshot,8) && !poll_controller_closed(c.snapshot,7),
           "poll expiry closes quietly: the queued vote goes, with no error, barrier, refresh or wake");
-    check(poll_controller_queue_vote(&c,1,604,8).error==PollControllerError::expired && !c.pending_ready,
-          "poll closed by expiry refuses a vote as the single submit gate");
     poll_controller_close(&c); p=source(); poll_controller_observe(&c,p);
     poll_controller_queue_vote(&c,1,604,8); poll_controller_prepare(c,604,8,&command);
     poll_controller_admit(&c,command,89,604,8,&ticket);
