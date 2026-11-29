@@ -69,7 +69,7 @@ bool message_interaction_layout(const MessageScene& scene, const MessageTextComm
         const bool ok =
             cache && ui_text_measure_cache_measure(
                          cache,
-                         {{user_id, hash64_bytes(kHash64Seed, text.data, text.bytes), 0, salt, 0},
+                         {{user_id, hash64_words(kHash64Seed, text.data, text.bytes), 0, salt, 0},
                           text,
                           flags ? ConstSlice<TextStyleSpan>{&span, 1} : ConstSlice<TextStyleSpan>{},
                           {maximum(1.f, ui_rect_width(command.rectangle)), 64},
@@ -242,7 +242,7 @@ MessageInteractionHit message_reply_author_hit_test(const MessageScene& scene,
         const bool measured =
             cache && ui_text_measure_cache_measure(
                          cache,
-                         {{rich->reference.author_id, hash64_bytes(kHash64Seed, name.data, name.bytes), 0, 0x4952, 0},
+                         {{rich->reference.author_id, hash64_words(kHash64Seed, name.data, name.bytes), 0, 0x4952, 0},
                           name,
                           {&span, 1},
                           {maximum(1.f, ui_rect_width(command.rectangle)), 64},

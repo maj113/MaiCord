@@ -162,7 +162,7 @@ bool measure_text(UiTextMeasureCache* measure, Utf8View text, u32 flags, float w
                   u64 source, UiSize* size) noexcept {
     const TextStyleSpan span{0, text.bytes, flags};
     UiTextMeasureValue value{};
-    const UiTextMeasureRequest request{{source, hash64_bytes(kHash64Seed, text.data, text.bytes), 0, 0, 0},
+    const UiTextMeasureRequest request{{source, hash64_words(kHash64Seed, text.data, text.bytes), 0, 0, 0},
                                        text,
                                        {&span, 1},
                                        {width, height},
@@ -451,7 +451,7 @@ bool ui_tooltip_tick(UiTooltipScene* scene, u64 now_ms, UiTextMeasureCache* meas
     UiTextMeasureValue value{};
     const UiTextMeasureRequest request{
         {0x544f4f4c544950ull,
-         hash64_bytes(hash64_bytes(kHash64Seed, label.data, label.bytes), scene->styles,
+         hash64_words(hash64_words(kHash64Seed, label.data, label.bytes), scene->styles,
                       scene->style_count * static_cast<u32>(sizeof(TextStyleSpan))),
          0, static_cast<u16>(detail ? 1 : 0), 0},
         label,
@@ -470,7 +470,7 @@ bool ui_tooltip_tick(UiTooltipScene* scene, u64 now_ms, UiTextMeasureCache* meas
     if (detail) {
         const TextStyleSpan muted{0, scene->detail_bytes, text_style_subtext};
         const UiTextMeasureRequest second{
-            {0x544f4f4c444554ull, hash64_bytes(kHash64Seed, scene->detail, scene->detail_bytes), 0, 0, 0},
+            {0x544f4f4c444554ull, hash64_words(kHash64Seed, scene->detail, scene->detail_bytes), 0, 0, 0},
             {scene->detail, scene->detail_bytes},
             {&muted, 1},
             {width, height},
