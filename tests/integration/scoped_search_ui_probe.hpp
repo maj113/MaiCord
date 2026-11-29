@@ -188,7 +188,7 @@ inline bool scoped_search_ui_probe(D3D11Renderer& renderer) noexcept {
     content.heading = utf8_literal("Search Native Garden");
     content.placeholder = utf8_literal("Search Native Garden");
     content.filter_summary = utf8_literal("Filtered search");
-    content.panel = content.previous = content.next = content.total_estimated = true;
+    content.panel = content.previous = content.next = true;
     content.total = 67;
     content.offset = 25;
     content.page_size = 25;
@@ -266,7 +266,7 @@ inline bool scoped_search_ui_probe(D3D11Renderer& renderer) noexcept {
         return text_ink(scene, renderer, readback, image, value, wrap, theme);
     };
     if (!assert_ink(0, 210, content.heading) || !assert_ink(0, 211, content.edit.text) ||
-        !assert_ink(0, 212, utf8_literal("About 67 results")) ||
+        !assert_ink(0, 212, utf8_literal("67 results")) ||
         !assert_ink(0, 213, utf8_literal("#release-planning")) ||
         !assert_ink(0, 214, utf8_literal("#native-ui")) || !assert_ink(0, 217, utf8_literal("2")))
         return fail();

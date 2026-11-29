@@ -945,11 +945,10 @@ void test_search_scene(void (*check)(bool, const char*) noexcept) noexcept {
     }
     check(result_text && scoped_heading, "search_scene_scoped_heading_is_emitted");
     content.offset = 50;
-    content.total_estimated = true;
     ++content.revision;
     check(ui_search_scene_update(&scene, &source, &content, viewport, title) && scene.page_count == 5 &&
-              bytes_equal(scene.count_text, "About ", 6) && scene.storage.arena.base == base,
-          "search_scene_estimated_total_and_numbered_pagination_use_retained_storage");
+              scene.storage.arena.base == base,
+          "search_scene_numbered_pagination_uses_retained_storage");
     const auto* page = ui_widget_manager_layout_node(scene.widgets, scene.pages[3]);
     const auto page_hit =
         page ? ui_search_scene_hit_test(scene, (page->rectangle.left + page->rectangle.right) * .5f,

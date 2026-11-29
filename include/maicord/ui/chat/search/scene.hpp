@@ -139,7 +139,6 @@ struct UiSearchContent {
     // "Threads" while the thread browser is open. Borrowed like heading.
     Utf8View scope_chip{};
     u32 page_size = 25;
-    bool total_estimated = false;
     bool suggestions = false, sort_menu = false;
     const UiSearchFilterChoiceSource* filter_choices = nullptr;
     // Tab strip: tab is selected, result_tab describes the published results.

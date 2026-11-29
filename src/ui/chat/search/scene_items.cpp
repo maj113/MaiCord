@@ -670,8 +670,6 @@ void count_label(UiSearchScene& s) noexcept {
         writer << heading;
         return;
     }
-    if (s.content->total_estimated)
-        writer << utf8_literal("About ");
     writer << static_cast<u64>(s.content->total) << utf8_literal(" results");
 }
 UiRect overlay_region(const UiSearchScene& s, const UiRect& rectangle) noexcept {

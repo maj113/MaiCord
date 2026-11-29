@@ -691,7 +691,7 @@ bool application_search_synchronize() noexcept {
         content.filters == prior.filters && view_equal(content.heading, prior.heading) &&
         view_equal(content.placeholder, prior.placeholder) && view_equal(content.scope_chip, prior.scope_chip) &&
         view_equal(content.filter_summary, prior.filter_summary) && content.page_size == prior.page_size &&
-        content.total_estimated == prior.total_estimated && content.suggestions == prior.suggestions &&
+        content.suggestions == prior.suggestions &&
         content.sort_menu == prior.sort_menu && content.filter_choices == prior.filter_choices &&
         content.tabs == prior.tabs && content.tab == prior.tab && content.result_tab == prior.result_tab &&
         content.tab_known == prior.tab_known &&
