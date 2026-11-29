@@ -1145,18 +1145,19 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         !ui_rect_equal(renderer->paint_stream.scrollbar_viewport,
                        renderer->profile_scene->secondary_viewport))
         reset_value(&renderer->paint_stream.scrollbar_viewport);
+    renderer->media_quad_count = 0;
+    renderer->zoom_lens_source.ready = false;
+    renderer->media_batch_count = 0;
+    renderer->popup_media_first_batch = 0;
+    // Only the fully written prefixes are passed to presentation and hashing.
+    LayoutScratch* const scratch = layout_scratch(renderer);
+    if (!scratch)
+        return layout_step_failed(__LINE__);
     if (renderer->login_visible) {
         if (!renderer->login_scene || renderer->login_scene->widgets.count == 0) {
             return layout_step_failed(__LINE__);
         }
-        renderer->media_quad_count = 0;
-        renderer->zoom_lens_source.ready = false;
-        renderer->media_batch_count = 0;
-        renderer->popup_media_first_batch = 0;
         const LoginScene& login = *renderer->login_scene;
-        LayoutScratch* const scratch = layout_scratch(renderer);
-        if (!scratch)
-            return layout_step_failed(__LINE__);
         UiRect* const selections = scratch->login_selections;
         for (u32 index = 0; index < renderer->login_edit.selection_count; ++index) {
             const TextEditMetric& metric = renderer->login_edit.selections[index];
@@ -1208,10 +1209,6 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     if (!renderer->guild_rail_scene || !renderer->shell_navigation_scene) {
         return layout_step_failed(__LINE__);
     }
-    renderer->media_quad_count = 0;
-    renderer->zoom_lens_source.ready = false;
-    renderer->media_batch_count = 0;
-    renderer->popup_media_first_batch = 0;
     if (renderer->content_text) {
         renderer->content_text->message_geometry_quads = 0;
     }
@@ -1221,10 +1218,6 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     const bool browser_active = (shown & d3d11_surface_thread_browser) != 0;
     const bool page_active = (shown & d3d11_surface_content_page) != 0;
     const bool content_hidden = friends_active || browser_active || page_active;
-    // Only the fully written prefixes are passed to presentation and hashing.
-    LayoutScratch* const scratch = layout_scratch(renderer);
-    if (!scratch)
-        return layout_step_failed(__LINE__);
     UiRect* const composer_selections = scratch->composer_selections;
     for (u32 index = 0; !content_hidden && index < renderer->composer_layout.selection_count; ++index) {
         const TextEditMetric& metric = renderer->composer_layout.selections[index];
