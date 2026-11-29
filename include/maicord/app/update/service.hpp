@@ -61,7 +61,6 @@ struct UpdateCheckResult {
     u64 retry_at_unix;
     u32 native_error;
 };
-struct UpdateProgress { volatile LONG64 received, total; };
 // Worker-thread buffers for the channel changelog: the cache file (the 64-byte
 // signature, then the document) and the verified, decoded changelog it holds.
 struct UpdateChangelogDownload {
@@ -75,10 +74,12 @@ struct UpdateChangelogDownload {
 // installed one. changelog is the verified changelog the service holds for the
 // channel, or null: the cached file or a fresh fetch, for the manifest's
 // version when one was published, otherwise an older cached document. It and
-// the manifest are borrowed for the call.
+// the manifest are borrowed for the call. downloaded (optional) follows each
+// chunk of the package download: the bytes received so far of the signed size.
 struct UpdateCheckObserver {
     void* context;
     void (*verified)(void* context, const UpdateManifest&, const UpdateChangelog* changelog, bool newer) noexcept;
+    void (*downloaded)(void* context, u64 received, u64 total) noexcept;
 };
 
 // Zero-initialize; noncopyable; large, so allocate it. One worker thread.
@@ -91,7 +92,7 @@ struct UpdateService {
     // The executable this service verified and staged at paths.staged; held
     // until the swap so nothing can write or delete it meanwhile.
     UpdatePackage staged;
-    UpdateProgress progress;
+    u64 received, total; // the package download in progress
     // Optional: a changelog buffer (null skips the changelog) and an observer.
     UpdateChangelogDownload* changelog;
     UpdateCheckObserver observer;

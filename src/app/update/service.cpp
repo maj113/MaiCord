@@ -87,7 +87,8 @@ bool ensure_storage(const UpdatePaths& paths) noexcept {
 bool file_sink(void* context, ConstSlice<u8> bytes) noexcept {
     auto* s = static_cast<UpdateService*>(context);
     if (!write_exact(s->download, bytes.data, bytes.count)) return false;
-    InterlockedExchangeAdd64(&s->progress.received, bytes.count);
+    s->received += bytes.count;
+    if (s->observer.downloaded) s->observer.downloaded(s->observer.context, s->received, s->total);
     return true;
 }
 SE fetch_error(UpdateFetchError e) noexcept {
@@ -398,8 +399,8 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
         if (s->download == INVALID_HANDLE_VALUE) {
             s->download = nullptr; auto r = failed(SE::storage); r.native_error = thread_last_error(); return report(r, "download_file");
         }
-        InterlockedExchange64(&s->progress.received, 0);
-        InterlockedExchange64(&s->progress.total, static_cast<LONG64>(manifest.artifact_bytes));
+        s->received = 0;
+        s->total = manifest.artifact_bytes;
         fetched = update_fetch(transport, location, manifest.artifact_bytes, manifest.artifact_bytes, file_sink, s, now);
         const bool flushed = file_flush(s->download);
         const u32 flush_error = flushed ? 0 : thread_last_error();

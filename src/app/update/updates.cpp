@@ -143,40 +143,25 @@ void verified(void* context, const UpdateManifest& manifest, const UpdateChangel
         }
     }, &c);
 }
-// Wraps the HTTPS transport to report download progress at a bounded rate.
-struct Relay { Worker* worker; UpdateBodySink sink; void* context; };
-bool relay_sink(void* context, ConstSlice<u8> bytes) noexcept {
-    auto* relay = static_cast<Relay*>(context);
-    if (!relay->sink(relay->context, bytes)) return false;
-    Worker* w = relay->worker;
+// Worker: package download progress, published at a bounded rate.
+void downloaded(void* context, u64 received, u64 total) noexcept {
+    auto* w = static_cast<Worker*>(context);
     const u64 now = clock_monotonic_milliseconds();
-    const LONG64 total = read_acquire(&w->service.progress.total);
-    const LONG64 received = read_acquire(&w->service.progress.received);
     // The last bytes switch to "installing" at once: verification and staging
     // follow, and a stale percentage would read as a stall.
-    const bool done = total && received >= total;
-    if (total && (done || now - w->progress_at_ms >= kProgressIntervalMs)) {
-        w->progress_at_ms = now;
-        struct C { u64 r, t; bool done; } c{static_cast<u64>(received), static_cast<u64>(total), done};
-        publish(w, [](Worker* worker, void* p) noexcept {
-            const auto& c = *static_cast<C*>(p);
-            worker->view.state = c.done ? State::installing : State::downloading; worker->view.received = c.r; worker->view.total = c.t;
-        }, &c);
-    }
-    return true;
-}
-UpdateTransportError relay_get(void* context, const UpdateHttpRequest& request, UpdateHttpResponse* response) noexcept {
-    auto* w = static_cast<Worker*>(context);
-    Relay relay{w, request.sink, request.sink_context};
-    UpdateHttpRequest wrapped = request; wrapped.sink = relay_sink; wrapped.sink_context = &relay;
-    const auto inner = update_https_transport(&w->https);
-    return inner.get(inner.context, wrapped, response);
+    const bool done = received >= total;
+    if (!done && now - w->progress_at_ms < kProgressIntervalMs) return;
+    w->progress_at_ms = now;
+    struct C { u64 r, t; bool done; } c{received, total, done};
+    publish(w, [](Worker* worker, void* p) noexcept {
+        const auto& c = *static_cast<C*>(p);
+        worker->view.state = c.done ? State::installing : State::downloading; worker->view.received = c.r; worker->view.total = c.t;
+    }, &c);
 }
 // Returns the server-requested earliest retry, if any.
 u64 run_check(Worker* w, UpdateChannel channel) noexcept {
     set_state(w, State::checking);
-    InterlockedExchange64(&w->service.progress.total, 0);
-    const auto result = update_service_check(&w->service, {w, relay_get}, channel, now_unix());
+    const auto result = update_service_check(&w->service, update_https_transport(&w->https), channel, now_unix());
     // A stage verified by an earlier check stays ready, whatever this check
     // found, until the user installs it with Restart to update.
     const u64 staged = w->service.staged.file ? w->service.staged.version : 0;
@@ -685,7 +670,7 @@ bool application_updates_initialize(const UpdateServiceConfig& config, Utf8View 
                     update_https_initialize(&w->https);
     if (!w->configured) { w->view.state = State::error; w->view.error = UpdateServiceError::storage; g_view = w->view; return false; }
     w->service.changelog = &w->download;
-    w->service.observer = {w, verified};
+    w->service.observer = {w, verified, downloaded};
     // No thread runs yet: the first one starts for the first frame's request (application_updates_ready) or at this
     // fallback time.
     w->schedule.next_unix = now_unix() + kFallbackCheckDelaySeconds + random32() % kFallbackCheckJitterSeconds;
