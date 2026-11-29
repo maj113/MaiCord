@@ -297,10 +297,31 @@ bool measure(D3D11Renderer& r, RendererLayerSurface surface, UiRect bounds, bool
     stage = 2;
     if (!rb.initialize(r))
         return fail();
+    // An opacity change damages every pixel the surface paints (its drop shadow too), within the viewport.
+    UiRect painted{0, 0, static_cast<float>(r.width) * 96.f / r.dpi, static_cast<float>(r.height) * 96.f / r.dpi};
+    UiRect extent{painted.right, painted.bottom, 0, 0};
+    for (u32 b = batches.paint_first; b < batches.paint_end; ++b) {
+        const auto& batch = r.paint_stream.batches[b];
+        const auto& c = r.paint_stream.clips[batch.clip_index];
+        for (u32 q = batch.first_quad; q < batch.first_quad + batch.quad_count; ++q) {
+            const auto& quad = r.paint_stream.quads[q];
+            const UiRect s = ui_rect_intersection({quad.left, quad.top, quad.right, quad.bottom},
+                                                  {c.left, c.top, c.right, c.bottom});
+            if (ui_rect_has_area(s))
+                extent = {minimum(extent.left, s.left), minimum(extent.top, s.top), maximum(extent.right, s.right),
+                          maximum(extent.bottom, s.bottom)};
+        }
+    }
+    painted = ui_rect_intersection(painted, extent);
     const float values[]{1.f, 0.f, .5f, 1.f};
     for (u32 i = 0; i < 4; ++i) {
+        stage = 30 + i;
+        const auto& damage = r.presentation_damage;
+        if (renderer_set_layer_opacity(&r, surface, values[i]) && !damage.pending_full &&
+            !(damage.pending_valid && damage.pending.left <= painted.left && damage.pending.top <= painted.top &&
+              damage.pending.right >= painted.right && damage.pending.bottom >= painted.bottom))
+            return fail();
         stage = 10 + i;
-        renderer_set_layer_opacity(&r, surface, values[i]);
         if (!guard() || !probe_present(&r, kDefaultTheme) || !draw_fixed(r) ||
             !same(baseline, snapshot(r)) || !guard() ||
             !renderer_presentation_stamp_equal(stamp,

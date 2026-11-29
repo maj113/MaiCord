@@ -83,8 +83,8 @@ bool renderer_set_layer_opacity(D3D11Renderer* renderer, RendererLayerSurface su
     if (*value == opacity)
         return false;
     *value = opacity;
-    // Cover rounded antialiasing and the popup's existing exterior shadow.
-    damage_with_fringe(renderer, surface_rectangle(*renderer, surface), 12);
+    // Cover rounded antialiasing and the exterior shadow: 12 DIP out and, on a dark theme, 18 below.
+    damage_with_fringe(renderer, surface_rectangle(*renderer, surface), 18);
     return true;
 }
 
@@ -105,7 +105,7 @@ bool renderer_set_layer_transform(D3D11Renderer* renderer, RendererLayerSurface 
                                         transform.shift_y < 0 ? -transform.shift_y : transform.shift_y),
                                 maximum(shift_x < 0 ? -shift_x : shift_x, shift_y < 0 ? -shift_y : shift_y));
     transform = {scale, origin_x, origin_y, shift_x, shift_y};
-    damage_with_fringe(renderer, surface_rectangle(*renderer, surface), 12 + moved);
+    damage_with_fringe(renderer, surface_rectangle(*renderer, surface), 18 + moved);
     return true;
 }
 
