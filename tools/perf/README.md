@@ -33,9 +33,9 @@ The build time is separate from the timeout for each launch.
 | `-Debugger` | Run each launch under `cdb` and print the faulting stack. Diagnosis only. |
 
 - **MaiCordPerfProbe** is the shipping client source set built with
-  `MAICORD_PERF_PROBE` and shipping code generation (`/GL`, LTCG). The define swaps
-  the account module file name and skips desktop integration, notifications,
-  updates and instance forwarding (`MAICORD_ISOLATED_MAIN`). Unlike the client,
+  `MAICORD_PERF_PROBE` and shipping code generation (full LTO). The define skips
+  desktop integration, notifications, updates and instance forwarding
+  (`MAICORD_ISOLATED_MAIN`). Unlike the client,
   the probe configuration keeps unwind tables (`MAICORD_UNWIND_TABLES`): the
   sampler and the allocation call stacks walk them.
 - **MaiCordPerfAccount.dll** implements the account module's entry points offline (the probe links the account fake of
@@ -72,8 +72,8 @@ The client measures at the first successful `Present`. It starts the QR sign-in 
 then writes its record and requests normal window closure.
 
 The runner prints each `MAICORD_STARTUP` record and cold/warm medians, then the medians of the
-named startup points (`MAICORD_PERF_MARK` in `main.cpp`, `app/shell/window.cpp`,
-`app/shell/frame_presentation.cpp` and `app/shell/shutdown_metrics.cpp`), in ms since process creation.
+named startup points (`MAICORD_PERF_MARK` in `main.cpp`, `app/shell/frame_presentation.cpp` and
+`app/account/application_account_module.cpp`), in ms since process creation.
 It accepts a record only from its child process, after exit code zero and valid cycle, CPU-time and memory queries.
 It also requires `backend_loaded=1` and `login_active=1` for every accepted launch.
 These flags confirm that the real backend and login instance exist (both are read after the QR sign-in's

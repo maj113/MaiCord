@@ -126,11 +126,11 @@ these are the flags `maicord-plugin build` uses):
 
 ```powershell
 clang-cl /nologo /c /std:c++latest /clang:-nostdinc /O2 /W4 /WX /utf-8 /Zl /GS- /GR- /permissive- `
-  /clang:-fno-asynchronous-unwind-tables /clang:-fno-unwind-tables /DMC_RUNTIME `
-  /I<include> /I<include>\maicord\sys\libc plugin.cpp
+  /clang:-fno-asynchronous-unwind-tables /clang:-fno-unwind-tables /clang:-fno-builtin-strlen `
+  /clang:-fno-builtin-wcslen /DMC_RUNTIME /I<include> /I<include>\maicord\sys\libc plugin.cpp
 lld-link /nologo /DLL /NOENTRY /NODEFAULTLIB /SUBSYSTEM:WINDOWS,6.02 /DYNAMICBASE /HIGHENTROPYVA `
   /NXCOMPAT /CETCOMPAT /OPT:REF /OPT:ICF=8 /INCREMENTAL:NO /ALLOWBIND:NO /MERGE:.pdata=.rdata `
-  /DEBUG:NONE /Brepro plugin.obj /OUT:my-plugin.dll
+  /DEBUG:NONE /Brepro /mllvm:-enable-machine-outliner plugin.obj /OUT:my-plugin.dll
 ```
 
 With CMake, `cmake/test_support.cmake` has `maicord_plugin(<target> <source>)`,
@@ -150,7 +150,8 @@ and checks the result, on Windows too when clang and ld.lld are on `PATH`):
 clang++ --target=x86_64-unknown-linux-gnu -std=c++23 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers \
   -nostdinc -I<include> -I<include>/maicord/sys/libc -fPIC -fvisibility=hidden -fno-stack-protector \
   -fcf-protection=none -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-exceptions -fno-rtti \
-  -fno-threadsafe-statics -ffunction-sections -fdata-sections -DMC_RUNTIME -c plugin.cpp -o plugin.o
+  -fno-threadsafe-statics -ffunction-sections -fdata-sections -fno-builtin-strlen -fno-builtin-wcslen \
+  -DMC_RUNTIME -c plugin.cpp -o plugin.o
 clang++ --target=x86_64-unknown-linux-gnu -fuse-ld=lld -nostdlib -shared -Wl,-Bsymbolic -Wl,-z,noexecstack \
   -Wl,-z,now -Wl,--hash-style=gnu -Wl,--build-id=none -Wl,--gc-sections -Wl,--strip-all plugin.o -o my-plugin.so
 ```

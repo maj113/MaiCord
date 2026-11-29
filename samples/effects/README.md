@@ -8,10 +8,10 @@ consent a plugin needs.
 | Sample | Blend | Default | Inputs |
 |---|---|---|---|
 | `ascii-rain` | screen | 75 %, 30 fps | glyph grid |
-| `aurora` | normal | 50 %, 24 fps | blue noise |
+| `aurora` | normal | 50 %, 15 fps | blue noise |
 | `starfield` | add | 50 %, 24 fps | none |
 | `plasma` | normal | 50 %, 24 fps | blue noise |
-| `bokeh` | screen | 35 %, 24 fps | none |
+| `bokeh` | screen | 35 %, 15 fps | none |
 | `wave-lines` | screen | 50 %, 24 fps | none |
 | `film-grain` | normal | 100 %, 15 fps | noise |
 | `day-night` | normal | 50 %, 15 fps | blue noise, clock, appearance |
@@ -62,7 +62,7 @@ An effect is one function; `background.hlsli` supplies `main`, which premultipli
 float4 background(float2 pixel);   // pixel: effect-target pixels, top-left origin, centres at .5
 ```
 
-What the header gives you (read it: it is the whole interface, about 125 lines):
+What the header gives you (read it: it is the whole interface, about 160 lines):
 
 | Name | What |
 |---|---|

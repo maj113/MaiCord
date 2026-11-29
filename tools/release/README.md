@@ -252,7 +252,7 @@ Preview builds are not attested; their signed manifest is their provenance.
 5. **Build the client with the same point.** `release.yml` passes the
    repository variable to the build as the CMake cache variable
    `MAICORD_UPDATE_PUBLIC_KEY`, together with `MAICORD_UPDATE_REPOSITORY`
-   (`github.repository`). CI builds use the defaults in `cmake/client.cmake`,
+   (`github.repository`). CI builds use the defaults in `cmake/update_config.cmake`,
    which must name the same point.
 
 Never commit a private key. `*.jwk` is git-ignored.
@@ -264,7 +264,7 @@ release is signed with it.
 
 The updater is always compiled in. It is enabled only when both the repository
 and the key are set; otherwise Settings > Updates says updates aren't configured
-for this build. `cmake/client.cmake` defaults them to the official publisher.
+for this build. `cmake/update_config.cmake` defaults them to the official publisher.
 
 | Variable | Value |
 | --- | --- |
@@ -274,7 +274,8 @@ for this build. `cmake/client.cmake` defaults them to the official publisher.
 | `MAICORD_UPDATE_COMMIT` | the 40-digit source commit, shown with dev builds; empty for `HEAD` with a git build identity |
 
 Each defaults to the environment variable of the same name when the cache is
-first created. Set the repository and key empty to build the updater disabled.
+created; `tools/build.ps1` clears them at every configure, so each Windows run reads
+the environment again. Set the repository and key empty to build the updater disabled.
 The installed version selects the default channel.
 
 CI and `release.yml` pass the version and commit. A local build leaves them
@@ -285,10 +286,11 @@ same version, and one with commits after it is newer, so the updater never
 offers a local build an older one. Without a git build identity (no stable
 tag reachable, a shallow clone, more than 998 commits since the tag) the
 configure warns and builds the project version with the updater disabled. For
-a local build of another publisher, configure once:
+a local build of another publisher, set the variables in the environment of the build:
 
 ```powershell
-cmake --preset x64-release -DMAICORD_UPDATE_REPOSITORY=owner/repo -DMAICORD_UPDATE_PUBLIC_KEY=04...
+$env:MAICORD_UPDATE_REPOSITORY = 'owner/repo'; $env:MAICORD_UPDATE_PUBLIC_KEY = '04...'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
 Client behaviour:
@@ -414,15 +416,15 @@ Keys:
   repository's variable `MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY`.
 
 Create a key pair with `generate_update_key.py` (ignore the updater names it
-prints) and back both files up offline. `cmake/client.cmake` compiles both
+prints) and back both files up offline. `cmake/update_config.cmake` compiles both
 points in as the defaults, as it does the updater key, so every build, local
-ones included,
-trusts the official catalog. `ci.yml` and `release.yml` also pass both
+ones included, trusts the official catalog. `ci.yml` and `release.yml` also pass both
 variables to the client build as the environment variables of the same names,
 which override those defaults; setting both empty compiles the official catalog
-as not configured. They seed only a new cache: a `CMakeCache.txt` kept by
-`-KeepIntermediates` keeps the values it was created with. A rotation updates
-the defaults in `cmake/client.cmake` along with the variables.
+as not configured. `tools/build.ps1` clears them from a kept cache at every
+configure; on Linux they seed only a new cache, so a `CMakeCache.txt` kept by
+`--keep-intermediates` keeps the values it was created with. A rotation updates
+the defaults in `cmake/update_config.cmake` along with the variables.
 
 Rotating to the next key needs no client release, because clients already
 trust it:
