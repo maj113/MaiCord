@@ -155,10 +155,15 @@ MessageDraftStoreResult message_draft_store_save(MessageDraftStore* store,
     if (found != store->capacity) {
         MessageDraftRecord& record = store->records[found];
         const bool mention_reply_author = input.reply_message_id == 0 || input.mention_reply_author;
-        const bool same_text = text_equal(*store, record, input.text);
+        // The same nonzero source holds the same text: a selection move compares no bytes.
+        const bool same_text = (input.text_document && record.text_document == input.text_document &&
+                                record.text_revision == input.text_revision) ||
+                               text_equal(*store, record, input.text);
         if (same_text && record.anchor == input.anchor && record.caret == input.caret &&
             record.reply_message_id == input.reply_message_id &&
             record.mention_reply_author == mention_reply_author) {
+            record.text_document = input.text_document;
+            record.text_revision = input.text_revision;
             record.touched = touch(store);
             return MessageDraftStoreResult{found, MessageDraftStoreError::none, false};
         }
@@ -205,6 +210,8 @@ MessageDraftStoreResult message_draft_store_save(MessageDraftStore* store,
         record.caret = input.caret;
         record.reply_message_id = input.reply_message_id;
         record.mention_reply_author = mention_reply_author;
+        record.text_document = input.text_document;
+        record.text_revision = input.text_revision;
         if (record.text_bytes == 0) {
             record.text_offset = 0;
         }
@@ -232,6 +239,8 @@ MessageDraftStoreResult message_draft_store_save(MessageDraftStore* store,
     record.text_bytes = input.text.bytes;
     record.anchor = input.anchor;
     record.caret = input.caret;
+    record.text_document = input.text_document;
+    record.text_revision = input.text_revision;
     record.revision = 1;
     record.occupied = true;
     copy_bytes(store->text + store->text_used, reinterpret_cast<const u8*>(input.text.data),

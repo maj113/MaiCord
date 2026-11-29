@@ -282,7 +282,8 @@ MessageComposerControllerResult message_composer_controller_commit_draft(
     }
     const MessageDraftStoreResult saved = message_draft_store_save(
         controller->drafts, MessageDraftInput{composer.channel_id, message_composer_text(composer),
-            composer.anchor, composer.caret, controller->reply_message_id, controller->mention_reply_author});
+            composer.anchor, composer.caret, controller->reply_message_id, controller->mention_reply_author,
+            composer.document_identity, composer.text_revision});
     if (!saved.ok()) {
         return controller_error(MessageComposerControllerError::draft);
     }
@@ -332,7 +333,7 @@ MessageComposerControllerResult message_composer_controller_set_reply(
     const auto& composer = *controller->composer;
     const auto saved = message_draft_store_save(controller->drafts,
         {composer.channel_id, message_composer_text(composer), composer.anchor, composer.caret,
-            reply_message_id, mention_reply_author});
+            reply_message_id, mention_reply_author, composer.document_identity, composer.text_revision});
     if (!saved.ok()) return controller_error(MessageComposerControllerError::draft);
     const bool changed = controller->reply_message_id != reply_message_id ||
         controller->mention_reply_author != mention_reply_author;
