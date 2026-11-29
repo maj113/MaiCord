@@ -1,6 +1,5 @@
 #include "maicord/protocol/voice/dave_replay.hpp"
 
-
 namespace maicord {
 namespace {
 u32 slot(const DaveReplay& replay, u32 index) noexcept {

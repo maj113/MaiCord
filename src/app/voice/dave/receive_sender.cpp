@@ -47,9 +47,7 @@ void refresh(DaveReceiveSender& sender, u64 expires) noexcept {
     sender.next_expiry_ms = sender.newest ? expires : never;
 }
 DaveSenderOpenResult fail(DaveSenderError error) noexcept {
-    DaveSenderOpenResult result{};
-    result.error = error;
-    return result;
+    return {DaveEpochError::none, 0, 0, 0, 0, error};
 }
 } // namespace
 DaveSenderError dave_receive_sender_initialize(DaveReceiveSender* sender, u64 user_id, u64 now) noexcept {

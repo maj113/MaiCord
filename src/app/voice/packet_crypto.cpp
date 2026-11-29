@@ -3,7 +3,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/protocol/voice/media_events.hpp"
 
-
 namespace maicord {
 namespace {
 VoicePacketResult failure(VoicePacketError error) noexcept {

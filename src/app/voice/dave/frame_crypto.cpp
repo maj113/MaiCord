@@ -54,13 +54,13 @@ __declspec(noinline) DaveSealError rotate_key(DaveFrameSealer& sealer, KdfSha256
     u8 secret[32], key[16];
     copy_bytes(secret, sealer.next_secret, 32);
     u32 next = sealer.next_generation;
-    KdfResult derived{0, 0, KdfError::invalid_input}; // Stays an error unless a step ran.
+    KdfResult derived{0, 0, KdfError::invalid_input}; // Ok only once the step for generation ran.
     for (; next <= generation; ++next) {
         derived = dave_ratchet_step(workspace, {secret, next ? 32u : 16u}, next, key, secret);
         if (!derived.ok())
             break;
     }
-    if (!derived.ok() || next != generation + 1) {
+    if (!derived.ok()) {
         secure_clear_bytes(secret, sizeof(secret));
         secure_clear_bytes(key, sizeof(key));
         return DaveSealError::derivation;
