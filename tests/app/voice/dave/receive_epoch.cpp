@@ -19,7 +19,7 @@ bool initialize(Check check, DaveReceiveEpoch& epoch) noexcept {
 }
 struct Frame {
     u8 wire[64], output[48], scratch[32];
-    DaveClearRange ranges[1];
+    DaveClearRange ranges[kDaveMaximumClearRanges];
     DaveFrameView view;
 };
 bool prepare(Check check, Frame& frame, u32 generation, u32 counter) noexcept {
@@ -29,9 +29,9 @@ bool prepare(Check check, Frame& frame, u32 generation, u32 counter) noexcept {
         const u32 size = test_unhex(vector.wire, frame.wire);
         memset(frame.output, 0xa5, sizeof(frame.output));
         memset(frame.scratch, 0xa5, sizeof(frame.scratch));
-        const auto parsed = dave_frame_parse({frame.wire, size}, {frame.ranges, 1}, &frame.view);
-        check(parsed.ok(), "DAVE epoch fixture parses");
-        return parsed.ok();
+        const bool parsed = dave_frame_parse({frame.wire, size}, frame.ranges, &frame.view);
+        check(parsed, "DAVE epoch fixture parses");
+        return parsed;
     }
     check(false, "DAVE epoch fixture exists");
     return false;

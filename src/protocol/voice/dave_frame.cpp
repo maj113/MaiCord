@@ -18,45 +18,42 @@ bool leb(ConstSlice<u8> bytes, u32& cursor, u64& value) noexcept {
     return false;
 }
 } // namespace
-DaveFrameParseResult dave_frame_parse(ConstSlice<u8> frame, Slice<DaveClearRange> ranges,
-                                      DaveFrameView* output) noexcept {
-    if (frame.count < 2 || frame.data[frame.count - 2] != 0xFA || frame.data[frame.count - 1] != 0xFA)
-        return {DaveFrameError::not_encrypted};
-    if (frame.count < 12)
-        return {DaveFrameError::malformed};
+bool dave_frame_parse(ConstSlice<u8> frame, DaveClearRange* ranges, DaveFrameView* output) noexcept {
+    if (frame.count < 12 || frame.data[frame.count - 2] != 0xFA || frame.data[frame.count - 1] != 0xFA)
+        return false;
     const u32 extra = frame.data[frame.count - 3];
     if (extra < 12 || extra > frame.count)
-        return {DaveFrameError::malformed};
+        return false;
     const u32 body = frame.count - extra;
     const ConstSlice<u8> encoded{frame.data + body + kDaveFrameTagBytes, extra - kDaveFrameTagBytes - 3};
     u32 cursor = 0;
     u64 nonce = 0;
     if (!leb(encoded, cursor, nonce) || nonce > ~u32{0})
-        return {DaveFrameError::malformed};
+        return false;
     const u32 ranges_begin = cursor;
     u32 count = 0, previous_end = 0, clear = 0;
     while (cursor != encoded.count) {
         u64 offset = 0, bytes = 0;
         if (!leb(encoded, cursor, offset) || !leb(encoded, cursor, bytes) || offset < previous_end ||
             offset > body || bytes > body - offset)
-            return {DaveFrameError::malformed};
+            return false;
         previous_end = static_cast<u32>(offset + bytes);
         clear += static_cast<u32>(bytes);
         ++count;
     }
-    if (count > ranges.count)
-        return {DaveFrameError::range_capacity};
-    // Metadata is at most 244 bytes. Revisit it to publish ranges atomically,
-    // without a private maximum-sized range array or touching frame contents.
+    // At most 244 metadata bytes: a nonce byte and two bytes for each range bound count.
+    static_assert((255 - kDaveFrameTagBytes - 3 - 1) / 2 == kDaveMaximumClearRanges);
+    // Revisit the metadata to publish ranges atomically, without a private
+    // range array or touching frame contents.
     cursor = ranges_begin;
     for (u32 i = 0; i != count; ++i) {
         u64 offset = 0, bytes = 0;
         leb(encoded, cursor, offset);
         leb(encoded, cursor, bytes);
-        ranges.data[i] = {static_cast<u32>(offset), static_cast<u32>(bytes)};
+        ranges[i] = {static_cast<u32>(offset), static_cast<u32>(bytes)};
     }
-    *output = {frame, {ranges.data, count}, body, clear, static_cast<u32>(nonce)};
-    return {DaveFrameError::none};
+    *output = {frame, {ranges, count}, body, clear, static_cast<u32>(nonce)};
+    return true;
 }
 void dave_frame_gather(const DaveFrameView& view, u8* aad, u8* cipher) noexcept {
     u32 read = 0;

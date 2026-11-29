@@ -122,7 +122,7 @@ DaveSenderOpenResult dave_receive_sender_open(DaveReceiveSender& sender, KdfSha2
         return fail(DaveSenderError::invalid_time);
     DaveClearRange ranges[kDaveMaximumClearRanges];
     DaveFrameView view{};
-    if (!dave_frame_parse(frame, {ranges, kDaveMaximumClearRanges}, &view).ok())
+    if (!dave_frame_parse(frame, ranges, &view))
         return fail(DaveSenderError::invalid_frame);
     collect(sender, now);
     auto result = fail(sender.newest ? DaveSenderError::rejected : DaveSenderError::no_epoch);

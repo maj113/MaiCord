@@ -20,28 +20,21 @@ u32 fixture(u8* frame, u32 body, ConstSlice<u8> metadata) noexcept {
 }
 void vectors(Check check) noexcept {
     u8 frame[768], aad[768], cipher[768], expected_aad[768], expected_cipher[768], output[768], expected[768];
-    DaveClearRange ranges[8];
+    DaveClearRange ranges[kDaveMaximumClearRanges];
     for (const auto& vector : dave_frames) {
         const u32 bytes = test_unhex(vector.wire, frame);
         const auto clear_bytes = test_unhex(vector.aad, expected_aad);
         const auto encrypted = test_unhex(vector.cipher, expected_cipher);
         const auto body = test_unhex(vector.reconstructed, expected);
         DaveFrameView view{};
-        view.nonce = 123;
-        for (u32 capacity = 0; capacity < vector.ranges; ++capacity) {
-            memset(ranges, 0xCC, sizeof(ranges));
-            const auto parsed = dave_frame_parse({frame, bytes}, {ranges, capacity}, &view);
-            check(parsed.error == DaveFrameError::range_capacity && view.nonce == 123 &&
-                      filled(ranges, sizeof(ranges), 0xCC),
-                  "DAVE frame range capacity reports failure without partial output");
-        }
         memset(ranges, 0xCC, sizeof(ranges));
-        const auto parsed = dave_frame_parse({frame, bytes}, {ranges, 8}, &view);
-        check(parsed.ok() && view.nonce == vector.nonce && view.clear_ranges.count == vector.ranges &&
+        const bool parsed = dave_frame_parse({frame, bytes}, ranges, &view);
+        check(parsed && view.nonce == vector.nonce && view.clear_ranges.count == vector.ranges &&
                   view.body_bytes == body && view.clear_bytes == clear_bytes && view.frame.data == frame &&
-                  filled(ranges + vector.ranges, (8 - vector.ranges) * sizeof(DaveClearRange), 0xCC),
+                  filled(ranges + vector.ranges,
+                         (kDaveMaximumClearRanges - vector.ranges) * sizeof(DaveClearRange), 0xCC),
               "DAVE parser matches independently encoded metadata and borrows original frame");
-        if (!parsed.ok())
+        if (!parsed)
             continue;
         memset(aad, 0xCC, sizeof(aad));
         memset(cipher, 0xCC, sizeof(cipher));
@@ -82,22 +75,22 @@ void invalid(Check check) noexcept {
                        {"00ffffffffffffffffff0100", false},
                        {"0000ffffffffffffffffff01", false}};
     u8 frame[512], metadata[256];
-    DaveClearRange ranges[4];
+    DaveClearRange ranges[kDaveMaximumClearRanges];
     for (const auto& c : cases) {
         const auto n = test_unhex(c.metadata, metadata);
         const auto bytes = fixture(frame, 5, {metadata, n});
         DaveFrameView view{};
         view.nonce = 123;
         memset(ranges, 0xCC, sizeof(ranges));
-        const auto parsed = dave_frame_parse({frame, bytes}, {ranges, 4}, &view);
-        check(parsed.ok() == c.valid &&
+        const bool parsed = dave_frame_parse({frame, bytes}, ranges, &view);
+        check(parsed == c.valid &&
                   (c.valid || (view.nonce == 123 && filled(ranges, sizeof(ranges), 0xCC))),
               "DAVE malformed ULEB/range/footer boundaries preserve outputs");
         if (c.valid) {
             for (u32 prefix = 0; prefix < bytes; ++prefix) {
                 DaveFrameView preserved{};
                 preserved.nonce = 234;
-                check(!dave_frame_parse({frame, prefix}, {ranges, 4}, &preserved).ok() &&
+                check(!dave_frame_parse({frame, prefix}, ranges, &preserved) &&
                           preserved.nonce == 234,
                       "DAVE incomplete frame prefixes never publish a view");
             }
@@ -106,21 +99,18 @@ void invalid(Check check) noexcept {
     const u8 ranged[]{0, 0, 1, 4, 1};
     const auto bytes = fixture(frame, 5, {ranged, sizeof(ranged)});
     DaveFrameView view{};
-    check(dave_frame_parse({frame, bytes}, {ranges, 4}, &view).ok(), "DAVE footer fixture parses");
+    check(dave_frame_parse({frame, bytes}, ranges, &view), "DAVE footer fixture parses");
     const u8 silence[]{0xF8, 0xFF, 0xFE};
-    check(dave_frame_parse({silence, 3}, {}, &view).error == DaveFrameError::not_encrypted &&
-              dave_frame_parse({}, {}, &view).error == DaveFrameError::not_encrypted,
-          "DAVE parser classifies unmarked input without authorizing passthrough");
+    check(!dave_frame_parse({silence, 3}, ranges, &view) && !dave_frame_parse({}, ranges, &view),
+          "DAVE parser refuses unmarked input");
     frame[bytes - 3] = 255;
-    check(dave_frame_parse({frame, bytes}, {ranges, 4}, &view).error == DaveFrameError::malformed,
+    check(!dave_frame_parse({frame, bytes}, ranges, &view),
           "DAVE supplemental size cannot precede the supplied frame");
     // Maximal count of zero-sized ranges reaches the actual one-byte suffix limit.
     clear_bytes(metadata, 243);
     const auto maximum_bytes = fixture(frame, 0, {metadata, 243});
-    DaveClearRange maximum[kDaveMaximumClearRanges];
-    const bool maximal =
-        dave_frame_parse({frame, maximum_bytes}, {maximum, kDaveMaximumClearRanges}, &view).ok() &&
-        view.clear_ranges.count == kDaveMaximumClearRanges && !view.body_bytes;
+    const bool maximal = dave_frame_parse({frame, maximum_bytes}, ranges, &view) &&
+                         view.clear_ranges.count == kDaveMaximumClearRanges && !view.body_bytes;
     dave_frame_gather(view, nullptr, nullptr);
     check(maximal,
           "DAVE supports the complete wire-format clear-range count without a smaller implementation limit");
@@ -135,7 +125,7 @@ void guarded(Check check) noexcept {
     const bool allocated = memory && VirtualProtect(memory + page, page, PAGE_READWRITE, &previous);
     check(allocated, "DAVE guard-page fixture allocation");
     if (allocated) {
-        DaveClearRange ranges[8];
+        DaveClearRange ranges[kDaveMaximumClearRanges];
         DaveFrameView view{};
         for (u32 bytes = 0; bytes < 12; ++bytes) {
             auto* frame = memory + page;
@@ -144,7 +134,7 @@ void guarded(Check check) noexcept {
                 frame[bytes - 1] = frame[bytes - 2] = 0xFA;
             if (bytes >= 3)
                 frame[bytes - 3] = 12;
-            check(!dave_frame_parse({frame, bytes}, {ranges, 8}, &view).ok(),
+            check(!dave_frame_parse({frame, bytes}, ranges, &view),
                   "DAVE short marked frame cannot read before its guarded start");
         }
         u8 source[768], aad[768], cipher[768];
@@ -152,7 +142,7 @@ void guarded(Check check) noexcept {
             const auto bytes = test_unhex(vector.wire, source);
             auto* frame = memory + page * 2 - bytes;
             copy_bytes(frame, source, bytes);
-            check(dave_frame_parse({frame, bytes}, {ranges, 8}, &view).ok(),
+            check(dave_frame_parse({frame, bytes}, ranges, &view),
                   "DAVE frame ending at a guard page parses without overread");
             dave_frame_gather(view, aad, cipher);
         }

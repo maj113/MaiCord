@@ -298,7 +298,7 @@ void note_counter(ConstSlice<u8> frame) noexcept {
     DaveClearRange ranges[kDaveMaximumClearRanges];
     DaveFrameView view{};
     auto& r = g->received;
-    if (!dave_frame_parse(frame, {ranges, kDaveMaximumClearRanges}, &view).ok())
+    if (!dave_frame_parse(frame, ranges, &view))
         return; // Transport-only (before the group's first epoch).
     r.nonce_regressions += r.nonce_frames && view.nonce < r.newest_nonce ? 1 : 0;
     r.newest_nonce = r.nonce_frames && view.nonce < r.newest_nonce ? r.newest_nonce : view.nonce;

@@ -49,7 +49,7 @@ void fixtures(Check check) noexcept {
             continue;
         }
         DaveFrameView view{};
-        check(dave_frame_parse({frame, size}, {ranges, kDaveMaximumClearRanges}, &view).ok() &&
+        check(dave_frame_parse({frame, size}, ranges, &view) &&
                   view.nonce == vector.nonce && view.body_bytes == vector.body_bytes,
               "DAVE parses independently encrypted frame metadata");
         const u64 counter = (u64{vector.generation} << 24) | (vector.nonce & 0xffffff);
@@ -111,13 +111,13 @@ void ordering(Check check) noexcept {
     if (!key.storage.data)
         return;
     DaveReplay replay{};
-    DaveClearRange ranges[1];
+    DaveClearRange ranges[kDaveMaximumClearRanges];
     DaveFrameView view{};
     const u32 order[]{12, 13, 13, 14, 14};
     for (u32 i = 0; i != 5; ++i) {
         const auto& vector = dave_crypto_vectors[order[i]];
         const u32 size = test_unhex(vector.wire, frame);
-        check(dave_frame_parse({frame, size}, {ranges, 1}, &view).ok(), "DAVE ordering frame parse");
+        check(dave_frame_parse({frame, size}, ranges, &view), "DAVE ordering frame parse");
         if (i == 1)
             frame[0] ^= 1;
         const auto opened = open(view, key, 0, replay, nullptr, output);
@@ -148,7 +148,7 @@ void guards(Check check) noexcept {
     check(guarded, "DAVE receive guard protection");
     if (guarded) {
         u8 original[2304], output[2304], scratch[2304], secret[16];
-        DaveClearRange ranges[8];
+        DaveClearRange ranges[kDaveMaximumClearRanges];
         for (u32 index = 10; index != 12; ++index) {
             const auto& vector = dave_crypto_vectors[index];
             const u32 size = test_unhex(vector.wire, original);
@@ -166,7 +166,7 @@ void guards(Check check) noexcept {
                 if (readonly) {
                     DaveFrameView view{};
                     DaveReplay replay{};
-                    check(dave_frame_parse({frame, size}, {ranges, 8}, &view).ok(),
+                    check(dave_frame_parse({frame, size}, ranges, &view),
                           "DAVE parses a readonly frame ending at an inaccessible page");
                     const auto rejected = open(view, wrong, vector.generation, replay, scratch, output);
                     check(rejected.error == AeadError::authentication_failed && !replay.initialized &&
@@ -186,7 +186,7 @@ void guards(Check check) noexcept {
                     auto* temporary = pages + info.dwPageSize - vector.body_bytes;
                     DaveFrameView view{};
                     DaveReplay replay{};
-                    check(dave_frame_parse({original, size}, {ranges, 8}, &view).ok(),
+                    check(dave_frame_parse({original, size}, ranges, &view),
                           "DAVE exact scratch fixture parse");
                     check(!view.clear_bytes ||
                               (open(view, key, vector.generation, replay, temporary, output).error ==

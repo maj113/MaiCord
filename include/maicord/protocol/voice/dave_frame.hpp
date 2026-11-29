@@ -14,26 +14,13 @@ struct DaveFrameView {
     ConstSlice<DaveClearRange> clear_ranges;
     u32 body_bytes, clear_bytes, nonce;
 };
-enum class DaveFrameError : u8 {
-    none,
-    not_encrypted,
-    malformed,
-    range_capacity
-};
-struct DaveFrameParseResult {
-    DaveFrameError error;
-    constexpr bool ok() const noexcept {
-        return error == DaveFrameError::none;
-    }
-};
-// Borrow input and caller range storage; frame, ranges and output are distinct
-// valid caller objects. Full validation precedes writes to either output;
-// range_capacity reports too little range storage after validation. Keep
+// Borrow input and caller range storage of kDaveMaximumClearRanges entries (the
+// wire bound, so every valid frame fits); frame, ranges and output are distinct
+// valid caller objects. Full validation precedes writes to either output. Keep
 // metadata/ranges alive and unchanged through the cryptographic operation.
-// not_encrypted is classification only, NOT permission for plaintext playback.
+// False for an unmarked frame too: that is NOT permission for plaintext playback.
 // Noncanonical ULEB encodings are accepted as in libdave; overflow is rejected.
-DaveFrameParseResult dave_frame_parse(ConstSlice<u8> frame, Slice<DaveClearRange> ranges,
-                                      DaveFrameView* output) noexcept;
+bool dave_frame_parse(ConstSlice<u8> frame, DaveClearRange* ranges, DaveFrameView* output) noexcept;
 // The next two take only a view that dave_frame_parse published for a live
 // frame (so its ranges are ordered and inside the body) and spans sized from
 // it: aad holds clear_bytes, cipher body_bytes - clear_bytes. aad/cipher stay

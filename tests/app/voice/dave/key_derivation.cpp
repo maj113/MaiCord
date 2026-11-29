@@ -154,11 +154,11 @@ void ratchet(Check check, KdfSha256Workspace& workspace) noexcept {
     if (frame_key.storage.data) {
         u8 wire[128], output[64], scratch[64];
         const u32 wire_bytes = test_unhex(dave_derived_wire, wire);
-        DaveClearRange ranges[4];
+        DaveClearRange ranges[kDaveMaximumClearRanges];
         DaveFrameView view{};
         DaveReplay replay{};
         DaveFrameCounter counter{};
-        check(dave_frame_parse({wire, wire_bytes}, {ranges, 4}, &view).ok() &&
+        check(dave_frame_parse({wire, wire_bytes}, ranges, &view) &&
                   dave_frame_counter(256, view.nonce, &counter) && counter.generation == 256 &&
                   counter.value == (u64{256} << 24) + 42 && dave_replay_can_accept(replay, counter.value),
               "DAVE derived-key frame parses");
