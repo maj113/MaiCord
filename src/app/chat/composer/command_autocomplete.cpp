@@ -3,6 +3,9 @@
 #include "maicord/core/deadline.hpp"
 namespace maicord {
 void command_autocomplete_cancel(CommandAutocomplete* state) noexcept {
+    // An idle state is all zero: only observe leaves idle, with the query and its debounce.
+    if (state->phase == CommandAutocompletePhase::idle)
+        return;
     command_suggestions_release(&state->suggestions);
     reset_value(state);
 }
