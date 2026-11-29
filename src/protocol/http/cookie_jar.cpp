@@ -431,7 +431,7 @@ struct StoreContext {
     u32 stored;
 };
 
-bool visit_set_cookie(void* opaque, HttpField field) noexcept {
+bool visit_set_cookie(void* opaque, const HttpField& field) noexcept {
     auto* context = static_cast<StoreContext*>(opaque);
     if (http_ascii_equal_case_insensitive(field.name, "set-cookie") &&
         set_locked(context->jar, *context->request,

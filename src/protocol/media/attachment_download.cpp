@@ -13,7 +13,7 @@ HttpHeadResult rejected(AttachmentDownloadResponsePolicy* p,
     return {head, 0, HttpError::visitor_rejected, HttpParseState::error};
 }
 struct EncodingCheck { bool seen; bool valid; };
-bool visit_encoding(void* context, HttpField field) noexcept {
+bool visit_encoding(void* context, const HttpField& field) noexcept {
     auto* check = static_cast<EncodingCheck*>(context);
     if (!http_ascii_equal_case_insensitive(field.name, "content-encoding")) return true;
     if (check->seen || !http_ascii_equal_case_insensitive(field.value, "identity")) {

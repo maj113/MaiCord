@@ -131,7 +131,7 @@ bool rate_value(RateHeadContext* context, u32 field, u32 offset, bool parsed) no
     return false;
 }
 
-bool visit_rate_header(void* opaque, HttpField field) noexcept {
+bool visit_rate_header(void* opaque, const HttpField& field) noexcept {
     auto* context = static_cast<RateHeadContext*>(opaque);
     auto& rate = context->rate;
     const u32 at = field.source_offset;

@@ -301,7 +301,7 @@ struct HttpVisitorState {
     bool reject;
 };
 
-bool visit_http_field(void* opaque, HttpField field) noexcept {
+bool visit_http_field(void* opaque, const HttpField& field) noexcept {
     auto* state = static_cast<HttpVisitorState*>(opaque);
     ++state->fields;
     if (http_ascii_equal_case_insensitive(field.name, "sec-websocket-accept")) {

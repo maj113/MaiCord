@@ -123,7 +123,7 @@ struct AcceptVisitor {
     WebSocketHandshakeError error;
 };
 
-bool accept_visitor(void* opaque, HttpField field) noexcept {
+bool accept_visitor(void* opaque, const HttpField& field) noexcept {
     auto* context = static_cast<AcceptVisitor*>(opaque);
     const u32 index = http_ascii_name_index(
         field.name, "sec-websocket-accept\0sec-websocket-extensions\0sec-websocket-protocol\0");

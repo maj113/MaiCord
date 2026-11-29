@@ -127,7 +127,7 @@ bool parse_cache_control(ResponseFields* fields, ConstSlice<u8> value) noexcept 
     return true;
 }
 
-bool response_field_visitor(void* context, HttpField field) noexcept {
+bool response_field_visitor(void* context, const HttpField& field) noexcept {
     ResponseFields* fields = static_cast<ResponseFields*>(context);
     const u32 index = http_ascii_name_index(
         field.name, "content-type\0content-encoding\0location\0content-range\0etag\0age\0cache-control\0");

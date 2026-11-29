@@ -41,7 +41,7 @@ struct HttpField {
     u32 source_offset;
 };
 
-using HttpFieldVisitor = bool (*)(void* context, HttpField field) noexcept;
+using HttpFieldVisitor = bool (*)(void* context, const HttpField& field) noexcept;
 
 struct HttpResponseHead {
     u64 content_length;

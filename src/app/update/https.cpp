@@ -75,7 +75,7 @@ E drive(UpdateHttpsTransport* t, TlsStreamEvent event, TlsStreamEventKind until,
             event = tls_stream_handle_completion(&t->stream, &t->loop, polled.completion);
     }
 }
-bool observe(void* context, HttpField field) noexcept {
+bool observe(void* context, const HttpField& field) noexcept {
     update_http_observe_field(static_cast<UpdateHttpResponse*>(context), field.name, field.value);
     return true;
 }
