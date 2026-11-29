@@ -3,7 +3,6 @@
 
 namespace maicord {
 constexpr u32 kDaveMissingNonces = 1000;
-constexpr u32 kDaveReplaySlots = kDaveMissingNonces;
 constexpr u64 kDaveMaximumFrameCounter = (u64{1} << 56) - 1;
 struct DaveFrameCounter {
     u64 value;
@@ -22,7 +21,7 @@ bool dave_frame_counter(u32 oldest_generation, u32 truncated_nonce, DaveFrameCou
 // Keep this with the active DAVE decryptor, not with every idle member/SSRC.
 struct DaveReplay {
     u64 largest;
-    u64 missing[kDaveReplaySlots];
+    u64 missing[kDaveMissingNonces];
     u32 head, count;
     bool initialized;
 };

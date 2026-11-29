@@ -314,12 +314,11 @@ MlsStatus prepare_leaf(DaveSession& session) noexcept {
 }
 } // namespace
 
+// The caller passes a released (zero) session and a version that voice_media_description accepted.
 MlsStatus dave_session_initialize(DaveSession* session, u64 group_id, u64 self_user_id,
                                   u16 protocol_version) noexcept {
-    if (session->initialized || session->arena || !group_id || !self_user_id ||
-        protocol_version > kDaveProtocolVersion)
+    if (!group_id || !self_user_id)
         return MlsStatus::invalid_argument;
-    reset_value(session);
     session->arena = static_cast<u8*>(pages_reserve_no_access(kLayout.total));
     if (!session->arena)
         return MlsStatus::buffer_too_small;

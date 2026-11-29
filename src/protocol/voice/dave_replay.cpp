@@ -5,7 +5,7 @@ namespace {
 u32 slot(const DaveReplay& replay, u32 index) noexcept {
     // Both terms are at most the ring size; one subtraction wraps the sum.
     const u32 at = replay.head + index;
-    return at >= kDaveReplaySlots ? at - kDaveReplaySlots : at;
+    return at >= kDaveMissingNonces ? at - kDaveMissingNonces : at;
 }
 u32 position(const DaveReplay& replay, u64 counter) noexcept {
     u32 first = 0, end = replay.count;
