@@ -3,6 +3,7 @@
 
 #include "../../account/account_presentation.hpp"
 #include "mutation_source.hpp"
+#include "history.hpp"
 #include "../../shell/state.hpp"
 #include "../threads/actions.hpp"
 #include "../composer/reply_draft.hpp"
@@ -133,6 +134,8 @@ bool queue_message_delete(u64 message_id) noexcept {
     delete_source = message_mutation_source_capture(found.handle, *record);
     application_message_mutation_notice_begin(ApplicationMessageMutationKind::erase, record->channel_id,
                                               record->id);
+    // The account pump sends the request in this turn: nothing else wakes it for a queued delete.
+    pump_message_history();
     return true;
 }
 bool application_message_delete_pending_available() noexcept {

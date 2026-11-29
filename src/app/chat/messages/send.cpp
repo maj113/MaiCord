@@ -11,6 +11,7 @@
 #include "edit.hpp"
 #include "../../shell/state.hpp"
 #include "history_decode.hpp"
+#include "history.hpp"
 #include "../threads/actions.hpp"
 #include "../composer/reply_draft.hpp"
 #include "../../settings/emoji_preferences.hpp"
@@ -83,7 +84,7 @@ bool queue_composer_message(bool mention_confirmed) noexcept {
 } // namespace
 
 bool application_message_send_confirmed() noexcept {
-    return queue_composer_message(true);
+    return queue_composer_message(true) && pump_message_history();
 }
 
 bool queue_message_send() noexcept {

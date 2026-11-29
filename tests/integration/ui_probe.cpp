@@ -3227,5 +3227,7 @@ UiRect application_message_forward_edit_bounds() noexcept { return {}; }
 bool application_message_forward_edit_changed(bool) noexcept { return true; }
 bool application_message_forward_filter(const WindowEvent&) noexcept { return false; }
 void application_message_forward_edit_cancel_native_group(const TextInputTarget&) noexcept {}
+// The probe's delete adapter queues a delete; no account sends it.
+bool pump_message_history() noexcept { return true; }
 
 } // namespace maicord::app_detail

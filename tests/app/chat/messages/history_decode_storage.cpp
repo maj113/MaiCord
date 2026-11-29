@@ -20,7 +20,7 @@
 
 namespace maicord::history_decode_storage_test {
 using namespace app_detail;
-u32 failures, refreshes;
+u32 failures, refreshes, history_pumps;
 u32 slowmode_starts;
 u64 slowmode_channel;
 // The last server slowmode cooldown the send path started.
@@ -570,6 +570,9 @@ void send_lifecycle(AccountUiRuntime& ui) noexcept {
         message_composer_controller_submit_failed(&controller, queued_nonce, clock_monotonic_milliseconds()).ok() &&
         !slowmode_starts && utf8_equal(message_composer_text(composer), utf8_literal("next draft")),
         "send local admission failure leaves the next draft without a predicted cooldown");
+    const u32 pumps = history_pumps;
+    check(application_message_send_confirmed() && controller.request_count == 2 && history_pumps == pumps + 1,
+        "send: a confirmed send goes to the history lane at once, not at the next account event");
     g_app.message_composer_scene = saved_scene;
 
     struct RejectionCase { u16 status; RestClientError error; u32 code; const char* label; };
@@ -923,6 +926,7 @@ void application_message_mutation_notice_succeeded(ApplicationMessageMutationKin
 bool refresh_account_text(bool) noexcept { ++history_decode_storage_test::refreshes; return true; }
 bool refresh_account_frame() noexcept { ++history_decode_storage_test::refreshes; return true; }
 bool refresh_message_composer_ui() noexcept { ++history_decode_storage_test::refreshes; return true; }
+bool pump_message_history() noexcept { ++history_decode_storage_test::history_pumps; return true; }
 void reset_message_composer_caret_timing(bool) noexcept {}
 void application_composer_text_input_suspend() noexcept {}
 bool application_composer_text_input_composing() noexcept { return false; }

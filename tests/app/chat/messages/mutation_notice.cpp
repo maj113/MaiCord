@@ -14,7 +14,7 @@
 
 namespace maicord::mutation_notice_test {
 using namespace app_detail;
-u32 failures{}, text_refreshes{}, frame_refreshes{};
+u32 failures{}, text_refreshes{}, frame_refreshes{}, history_pumps{};
 u8 account_marker{};
 u64 reaction_request_serial = 100, accepted_reaction_request{};
 u32 reaction_submissions{};
@@ -375,6 +375,10 @@ void delete_policy_tests() noexcept {
           "delete policy: automod retry rechecks manage messages after permission loss");
     reset_message_delete();
     record->type = 0;
+    const u32 pumps = history_pumps;
+    check(application_message_delete_request(900, true) && history_pumps == pumps + 1,
+          "delete: the queued delete goes to the history lane at once, not at the next account event");
+    reset_message_delete();
     check(application_message_delete_request(900, false), "delete policy: confirmation captures allowed message");
     record->type = 3;
     check(!form.valid(form.owner) && form.save(form.owner, {}) && !g_app.message_delete.message_id,
@@ -596,6 +600,10 @@ bool refresh_account_text(bool) noexcept {
 }
 bool refresh_account_frame() noexcept {
     ++mutation_notice_test::frame_refreshes;
+    return true;
+}
+bool pump_message_history() noexcept {
+    ++mutation_notice_test::history_pumps;
     return true;
 }
 void application_media_picker_reaction_changed() noexcept {}

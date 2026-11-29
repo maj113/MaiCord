@@ -20,7 +20,7 @@
 
 namespace maicord::forward_runtime_test {
 using namespace app_detail;
-u32 failures, underlying_input, suspends, synchronizations, scoped_shortcuts;
+u32 failures, underlying_input, suspends, synchronizations, scoped_shortcuts, history_pumps;
 bool settings, theme_editor;
 bool scoped_shortcut_allowed = true;
 GuildRecord guilds[2];
@@ -184,10 +184,12 @@ void run() noexcept {
     check(!underlying_input &&
               utf8_equal(message_composer_text(g_app.message_composer), utf8_literal("Retained draft")),
           "Forward runtime modal never mutates the underlying draft");
+    const u32 pumps = history_pumps;
     key(key::enter, true);
     check(q->controller.committed && ui.message_composer_controller.request_count == 1 &&
-              !text_input_ready(caption_target) && !application_message_forward_edit_model(),
-          "Forward runtime explicit send freezes and queues the isolated request");
+              !text_input_ready(caption_target) && !application_message_forward_edit_model() &&
+              history_pumps == pumps + 1,
+          "Forward runtime explicit send freezes the request and gives it to the history lane at once");
     MessageComposerSubmit submit{};
     check(message_composer_controller_prepare_submit(&ui.message_composer_controller,
                                                      clock_monotonic_milliseconds(), &submit)
@@ -357,6 +359,10 @@ bool application_quick_switcher_input(UiInputKind, u32, bool) noexcept {
 }
 bool application_message_navigation_cancel() noexcept {
     return false;
+}
+bool pump_message_history() noexcept {
+    ++forward_runtime_test::history_pumps;
+    return true;
 }
 } // namespace app_detail
 } // namespace maicord

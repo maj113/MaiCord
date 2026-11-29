@@ -18,6 +18,7 @@
 #include "pinned_messages.hpp"
 #include "../../account/profile.hpp"
 #include "interaction.hpp"
+#include "history.hpp"
 #include "../../account/account_menu.hpp"
 #include "../../shell/surface_motion.hpp"
 #include "../../settings/theme_editor.hpp"
@@ -149,6 +150,7 @@ bool activate(ApplicationMessageForward& q, UiMessageForwardTarget target) noexc
         else message_forward_confirm(&q.controller, scope(), sources(), &g_app.account_ui->message_composer_controller,
                 clock_unix_milliseconds(), clock_monotonic_milliseconds());
         if (q.controller.committed) q.focused = q.edit.focused = q.caption.focused = false;
+        pump_message_history();
         break;
     default: break;
     }
