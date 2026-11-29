@@ -3,7 +3,6 @@
 
 #include "maicord/core/win32_error.hpp"
 #include "maicord/core/win32_kernel.hpp"
-#include "maicord/core/win32_process.hpp"
 
 namespace maicord::font_path_stat {
 // FILE_STAT_INFORMATION.

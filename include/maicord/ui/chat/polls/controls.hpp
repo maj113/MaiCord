@@ -2,7 +2,6 @@
 
 #include "maicord/ui/text/presentation.hpp"
 #include "maicord/ui/text/measure_cache.hpp"
-#include "maicord/ui/layout/surface_geometry.hpp"
 #include "maicord/ui/theme/styles.hpp"
 #include "maicord/ui/core/cursor.hpp"
 

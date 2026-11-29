@@ -1,6 +1,7 @@
 #include "maicord/ui/account/friends_scene.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/ui/theme/background_presentation.hpp"
+#include "maicord/ui/theme/styles.hpp"
 #include "maicord/ui/kit/scene_kit.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/utf.hpp"

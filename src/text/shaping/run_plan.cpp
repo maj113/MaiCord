@@ -9,7 +9,6 @@
 #include "maicord/text/base.hpp"
 
 #include "maicord/core/virtual_memory.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_process.hpp"
 
 namespace maicord {namespace {

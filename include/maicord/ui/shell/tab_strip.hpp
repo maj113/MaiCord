@@ -2,7 +2,6 @@
 
 #include "maicord/core/slice.hpp"
 #include "maicord/ui/core/geometry.hpp"
-#include "maicord/ui/core/paint.hpp"
 #include "maicord/ui/theme/theme.hpp"
 #include "maicord/ui/widgets/icon.hpp"
 

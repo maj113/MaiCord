@@ -1,6 +1,5 @@
 #pragma once
 #include "maicord/text/opentype/gpos.hpp"
-#include "maicord/text/shaping/clusters.hpp"
 #include "maicord/text/opentype/lookup_bounds.hpp"
 namespace maicord {
 // Font-unit state keeps scaling out of lookup execution. Fractional values allow

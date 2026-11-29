@@ -1,7 +1,5 @@
 #pragma once
-#include "maicord/core/hash.hpp"
 #include "maicord/ui/widgets/badge.hpp"
-#include "maicord/ui/theme/background_presentation.hpp"
 #include "maicord/ui/chat/messages/text_presentation.hpp"
 #include "maicord/ui/plugins/slots.hpp"
 #include "maicord/model/user/store.hpp"

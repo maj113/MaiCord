@@ -1,7 +1,6 @@
 #pragma once
 #include "maicord/media/core/asset_key.hpp"
 #include "maicord/ui/widgets/hover_card.hpp"
-#include "maicord/ui/core/paint.hpp"
 #include "maicord/ui/text/presentation.hpp"
 
 namespace maicord {

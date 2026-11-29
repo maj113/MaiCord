@@ -1,5 +1,4 @@
 #include "maicord/text/opentype/glyph_buffer.hpp"
-#include "maicord/core/byte_range.hpp"
 #include "maicord/core/memory.hpp"
 
 namespace maicord {namespace {

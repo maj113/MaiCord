@@ -1,7 +1,6 @@
 #pragma once
 
 #include "maicord/ui/widgets/icon.hpp"
-#include "maicord/ui/core/paint.hpp"
 #include "maicord/ui/text/presentation.hpp"
 #include "maicord/ui/core/transition.hpp"
 

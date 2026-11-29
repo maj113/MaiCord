@@ -4,7 +4,6 @@
 #include "maicord/text/shaping/simple_script.hpp"
 #include "layout_language.hpp"
 #include "maicord/text/base.hpp"
-#include "maicord/sys/intrin.hpp"
 namespace maicord {namespace {
 // HarfBuzz's horizontal default-shaper features, applied from either table (hb_ot_shape_collect_features): rvrn,
 // rand, trak, abvm, blwm, ccmp, locl, mark, mkmk, rlig, calt, clig, curs, dist, kern, liga and rclt. Independent

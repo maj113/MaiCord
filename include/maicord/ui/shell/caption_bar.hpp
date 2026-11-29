@@ -4,7 +4,6 @@
 #include "maicord/ui/shell/connection_status.hpp"
 #include "maicord/ui/widgets/icon.hpp"
 #include "maicord/ui/shell/tab_strip.hpp"
-#include "maicord/ui/core/paint.hpp"
 
 namespace maicord {
 

@@ -1,5 +1,4 @@
 #pragma once
-#include "maicord/text/opentype/gdef.hpp"
 #include "maicord/text/opentype/layout_directory.hpp"
 #include "maicord/text/opentype/glyph_buffer.hpp"
 

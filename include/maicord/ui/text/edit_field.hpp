@@ -1,6 +1,5 @@
 #pragma once
 #include "maicord/ui/core/paint.hpp"
-#include "maicord/ui/layout/surface_geometry.hpp"
 namespace maicord {
 struct UiTextOutput;
 struct UiEditView {
