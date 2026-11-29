@@ -454,7 +454,7 @@ void run() noexcept {
         R"({"total_results":8410672,"messages":[[{"id":"301","channel_id":"90","author":{"id":"3","username":"Foreign"},"content":"foreign fixture","timestamp":"2026-01-01T00:00:00Z","hit":true}]]})");
     check(query(utf8_literal("mixed")) && application_search_submit(213, 1) &&
               response(213, 200, foreign_body) && g_app.search->bank == scoped_bank &&
-              g_app.search->controller.failure == MessageSearchFailure::decode &&
+              g_app.search->controller.state == MessageSearchState::failed &&
               g_app.search->content.total == 41 && g_app.search->validation.bytes,
           "search runtime: omitted guild metadata cannot admit a foreign cached channel or its enormous "
           "total");
@@ -462,13 +462,13 @@ void run() noexcept {
         R"({"total_results":8410672,"messages":[[{"id":"301","channel_id":"90","guild_id":"7","author":{"id":"3","username":"Foreign"},"content":"foreign fixture","timestamp":"2026-01-01T00:00:00Z","hit":true}]]})");
     check(query(utf8_literal("conflicting")) && application_search_submit(218, 1) &&
               response(218, 200, conflicting_metadata) && g_app.search->bank == scoped_bank &&
-              g_app.search->controller.failure == MessageSearchFailure::decode,
+              g_app.search->controller.state == MessageSearchState::failed,
           "search runtime: explicit guild metadata cannot contradict cached channel membership");
     constexpr auto unproven_channel = utf8_literal(
         R"({"total_results":8410672,"messages":[[{"id":"301","channel_id":"99","author":{"id":"3","username":"Unproven"},"content":"unproven fixture","timestamp":"2026-01-01T00:00:00Z","hit":true}]]})");
     check(query(utf8_literal("unproven")) && application_search_submit(219, 1) &&
               response(219, 200, unproven_channel) && g_app.search->bank == scoped_bank &&
-              g_app.search->controller.failure == MessageSearchFailure::decode,
+              g_app.search->controller.state == MessageSearchState::failed,
           "search runtime: unknown channel without response guild authority fails closed without "
           "truncating cloud results");
     check(query(utf8_literal("scope fence")) && application_search_submit(214, 1),

@@ -646,10 +646,11 @@ void test_message_search(void (*check)(bool, const char*) noexcept) noexcept {
               message_search_complete(&controller, token, 403, true, false, nullptr, 5300, 0) &&
               controller.state == MessageSearchState::failed && controller.total_results == 41,
           "search controller: pagination fences prior page and errors retain labelled prior results");
-    check(message_search_begin(&controller, 124, query) &&
-              message_search_submit(&controller, 4, 5400, &token) &&
-              message_search_cancel(&controller) == 4 && !message_search_accepts(&controller, token) &&
-              !message_search_next_wake(&controller),
+    const bool submitted = message_search_begin(&controller, 124, query) &&
+                           message_search_submit(&controller, 4, 5400, &token);
+    message_search_cancel(&controller);
+    check(submitted && controller.state == MessageSearchState::cancelled &&
+              !message_search_accepts(&controller, token) && !message_search_next_wake(&controller),
           "search controller: account change and cancellation invalidate active replies and deadlines");
     message_search_begin(&controller, 124, query);
     bool retry_bounded = true;
@@ -659,9 +660,7 @@ void test_message_search(void (*check)(bool, const char*) noexcept) noexcept {
         retry_bounded &= message_search_complete(&controller, token, 202, true, false, nullptr, now, 1);
         ++now;
     }
-    check(retry_bounded && controller.state == MessageSearchState::failed &&
-              controller.failure == MessageSearchFailure::retry_limit &&
-              !message_search_next_wake(&controller),
+    check(retry_bounded && controller.state == MessageSearchState::failed && !message_search_next_wake(&controller),
           "search controller: sixth indexing reply ends automatic retry without a permanent timer");
     message_search_begin(&controller, 124, query);
     message_search_submit(&controller, 30, 1, &token);
@@ -672,12 +671,12 @@ void test_message_search(void (*check)(bool, const char*) noexcept) noexcept {
     message_search_begin(&controller, 124, query);
     message_search_submit(&controller, 31, 1, &token);
     message_search_complete(&controller, token, 202, true, false, nullptr, 1, 0);
-    check(controller.failure == MessageSearchFailure::deadline && !message_search_next_wake(&controller),
+    check(controller.state == MessageSearchState::failed && !message_search_next_wake(&controller),
           "search controller: indexing without a valid retry source cannot fabricate an early wake");
     message_search_begin(&controller, 124, query);
     message_search_submit(&controller, 31, ~u64{0} - 1, &token);
     message_search_complete(&controller, token, 202, true, false, nullptr, ~u64{0} - 1, 5000);
-    check(controller.failure == MessageSearchFailure::deadline && !message_search_next_wake(&controller),
+    check(controller.state == MessageSearchState::failed && !message_search_next_wake(&controller),
           "search controller: retry deadline overflow fails without wraparound wake");
     test_search_tabs(check);
 }

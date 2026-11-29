@@ -428,7 +428,7 @@ void rich_publication() noexcept {
     check(query(utf8_literal("conflict")) && !application_search_source_resolve(ticket, false, &outer) &&
               application_search_submit(952, 1) && response(952, 200, conflict) &&
               g_app.search->bank == accepted &&
-              g_app.search->controller.failure == MessageSearchFailure::decode,
+              g_app.search->controller.state == MessageSearchState::failed,
           "search rich publication: new query retires prior actions and conflicting repeated content "
           "discards candidate only");
 }
@@ -484,7 +484,7 @@ void poll_publication() noexcept {
         R"({"total_results":2,"messages":[[{"id":"701","channel_id":"70","guild_id":"7","author":{"id":"3","username":"Candidate"},"content":"","timestamp":"2026-01-01T00:00:00Z","hit":true,"poll":{"question":{"text":"Provisional question"},"answers":[{"answer_id":1,"poll_media":{"text":"Candidate answer"}}],"expiry":null,"allow_multiselect":false,"layout_type":1}}],[{"id":"702","channel_id":"90","guild_id":"8","author":{"id":"3","username":"Foreign"},"content":"Late invalid scope","timestamp":"2026-01-01T00:00:00Z","hit":true}]]})");
     check(query(utf8_literal("poll invalid tail")) && application_search_submit(971, 1) &&
               response(971, 200, late_invalid) &&
-              g_app.search->controller.failure == MessageSearchFailure::decode &&
+              g_app.search->controller.state == MessageSearchState::failed &&
               g_app.search->bank == bank && store.records == accepted_records &&
               store.revision == accepted_revision && store.content_revision == accepted_content &&
               store.count == 1 && !message_poll_store_find(store, 701) && g_app.search->candidate &&
@@ -1155,7 +1155,7 @@ void indexing_retry_runtime() noexcept {
     for (const auto body : invalid) {
         no_guess &= query(utf8_literal("invalid index retry")) && application_search_submit(++request, 1) &&
                     response(request, 202, body) &&
-                    g_app.search->controller.failure == MessageSearchFailure::deadline &&
+                    g_app.search->controller.state == MessageSearchState::failed &&
                     !application_search_next_wake() && !application_search_pending(~u64{0});
     }
     check(no_guess, "search indexing: absent or invalid retry sources cannot create automatic polling");

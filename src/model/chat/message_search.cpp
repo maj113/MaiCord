@@ -9,9 +9,8 @@ bool token_equal(const MessageSearchToken& left, const MessageSearchToken& right
            left.generation == right.generation && left.request_id == right.request_id;
 }
 
-void fail(MessageSearchController* controller, MessageSearchFailure failure) noexcept {
+void fail(MessageSearchController* controller) noexcept {
     controller->state = MessageSearchState::failed;
-    controller->failure = failure;
     controller->retry_at_ms = 0;
 }
 
@@ -43,7 +42,6 @@ bool message_search_submit(MessageSearchController* controller, u64 request_id, 
     controller->token.request_id = request_id;
     controller->state = MessageSearchState::fetching;
     controller->retry_at_ms = 0;
-    controller->failure = MessageSearchFailure::none;
     *token = controller->token;
     return true;
 }
@@ -63,7 +61,7 @@ bool message_search_submission_failed(MessageSearchController* controller, const
         controller->state = MessageSearchState::ready_to_submit;
         controller->retry_at_ms = 0;
     } else {
-        fail(controller, MessageSearchFailure::admission);
+        fail(controller);
     }
     return true;
 }
@@ -74,32 +72,25 @@ bool message_search_complete(MessageSearchController* controller, const MessageS
     if (!message_search_accepts(controller, token)) {
         return false;
     }
-    controller->http_status = http_status;
     // A missing or rejected tabs route retries once through the legacy GET.
     if (transport_ok && (http_status == 400 || http_status == 404 || http_status == 405) &&
         message_search_fallback(controller, token))
         return true;
     if (!transport_ok) {
-        fail(controller, MessageSearchFailure::transport);
+        fail(controller);
     } else if (http_status == 202 || http_status == 429) {
-        if (controller->indexing_retries >= 5) {
-            fail(controller, MessageSearchFailure::retry_limit);
-            return true;
-        }
-        // Neither index readiness nor rate limits may invent a server deadline.
-        if (!retry_after_ms || retry_after_ms > ~u64{0} - now_ms) {
-            fail(controller, MessageSearchFailure::deadline);
+        // Five retries at most; neither index readiness nor rate limits may invent a server deadline.
+        if (controller->indexing_retries >= 5 || !retry_after_ms || retry_after_ms > ~u64{0} - now_ms) {
+            fail(controller);
             return true;
         }
         ++controller->indexing_retries;
         controller->retry_at_ms = now_ms + retry_after_ms;
         controller->state =
             http_status == 202 ? MessageSearchState::indexing : MessageSearchState::rate_limited;
-    } else if (http_status != 200) {
-        fail(controller, MessageSearchFailure::http);
-    } else if (!decoded || !page || page->group_count > controller->query.limit ||
+    } else if (http_status != 200 || !decoded || !page || page->group_count > controller->query.limit ||
                page->message_count > kMessageSearchMaximumMessages) {
-        fail(controller, MessageSearchFailure::decode);
+        fail(controller);
     } else {
         controller->total_results = page->total_results;
         controller->loaded_groups = page->group_count;
@@ -119,8 +110,6 @@ bool message_search_page(MessageSearchController* controller, u32 offset) noexce
     controller->token.request_id = 0;
     controller->query.offset = offset;
     controller->state = MessageSearchState::ready_to_submit;
-    controller->failure = MessageSearchFailure::none;
-    controller->http_status = 0;
     controller->indexing_retries = 0;
     return true;
 }
@@ -140,13 +129,10 @@ bool message_search_fallback(MessageSearchController* controller,
     return true;
 }
 
-u64 message_search_cancel(MessageSearchController* controller) noexcept {
-    const u64 request_id =
-        controller->state == MessageSearchState::fetching ? controller->token.request_id : 0;
+void message_search_cancel(MessageSearchController* controller) noexcept {
     controller->token.request_id = 0;
     controller->state = MessageSearchState::cancelled;
     controller->retry_at_ms = 0;
-    return request_id;
 }
 
 u64 message_search_next_wake(const MessageSearchController* controller) noexcept {
