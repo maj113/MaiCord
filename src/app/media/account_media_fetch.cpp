@@ -129,21 +129,17 @@ namespace account_media_detail {
 // Lottie stickers and regional flags publish one worker-compiled paint
 // program from a single lazily reserved workspace; the encoded bytes stay
 // with the caller (response body or cache lease).
-bool publish_vector(AccountMedia* media, const MediaAssetKey& key_view, const ConstSlice<u8>& encoded_view, u64 request_id,
-                    u32 frame_index, u64 content_identity) noexcept {
-    const MediaAssetKey key = key_view; // the media state is rewritten below
-    const ConstSlice<u8> encoded = encoded_view;
+bool publish_vector(AccountMedia* media, MediaAssetKey key, ConstSlice<u8> encoded, u64 request_id, u32 frame_index,
+                    u64 content_identity) noexcept {
     const bool lottie = lottie_asset(key);
     if (!supported_key(key) || (!lottie && key.kind != MediaAssetKind::regional_flag) || !encoded.data ||
         encoded.count > (lottie ? kLottieMaximumBytes : kRegionalFlagMaximumRecordBytes))
         return false;
     // Both vector kinds compile here into the shared paint workspace; the
     // client only rasterizes the borrowed program.
-    const auto workspace = +[](void* context) noexcept -> ColrPaintProgram* {
-        auto* media = static_cast<AccountMedia*>(context);
+    const auto workspace = [media]() noexcept {
         if (!media->lottie_workspace)
-            media->lottie_workspace =
-                commit_pages(sizeof(ColrPaintProgram));
+            media->lottie_workspace = commit_pages(sizeof(ColrPaintProgram));
         return static_cast<ColrPaintProgram*>(media->lottie_workspace);
     };
     LottieTiming timing{};
@@ -158,7 +154,7 @@ bool publish_vector(AccountMedia* media, const MediaAssetKey& key_view, const Co
         }
         timing = document.timing;
         ColrPaintProgram* program = nullptr;
-        const bool compiled = frame_index < timing.frames && (program = workspace(media)) &&
+        const bool compiled = frame_index < timing.frames && (program = workspace()) &&
                               lottie_program_compile_frame(document, encoded, frame_index, static_cast<float>(pixels),
                                                            program);
         media->lottie_identity = compiled ? content_identity : 0;
@@ -169,7 +165,7 @@ bool publish_vector(AccountMedia* media, const MediaAssetKey& key_view, const Co
     } else {
         RegionalFlagArt art;
         ColrPaintProgram* program = nullptr;
-        if (!regional_flag_record_parse(encoded, &art) || !(program = workspace(media)) ||
+        if (!regional_flag_record_parse(encoded, &art) || !(program = workspace()) ||
             !regional_flag_compile(art, program))
             return false;
     }

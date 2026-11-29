@@ -365,13 +365,10 @@ MediaAtlasGpuResult renderer_upload_regional_flag(D3D11Renderer* renderer, Media
     return bake_program(renderer, surface.atlas, key, 64, false, program, kRegionalFlagPixelsPerUnit);
 }
 
+// The program and key of a published Lottie frame: a compiled program, a Lottie key (lottie_asset).
 MediaAtlasGpuResult renderer_upload_lottie_program(D3D11Renderer* renderer, MediaAssetKey key,
                                           const ColrPaintProgram& program) noexcept {
-    if (!renderer->media_atlas || !media_asset_key_valid(key) ||
-        !((key.kind == MediaAssetKind::catalog_preview &&
-           media_asset_catalog_format(key) == MediaAttachmentFormat::lottie) ||
-          (key.kind == MediaAssetKind::sticker && key.variant == 3)) ||
-        !program.storage.base || !program.storage.offset) return kRejectedMediaRequest;
+    if (!renderer->media_atlas) return kRejectedMediaRequest;
     const u16 extent = static_cast<u16>(lottie_raster_pixels(key));
     AnimationAtlasTarget surface(renderer, key);
     if (!surface.initialized.ok()) return surface.initialized;

@@ -159,8 +159,7 @@ __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMed
             frame.key.kind == MediaAssetKind::regional_flag && frame.bytes.count == sizeof(ColrPaintProgram)) {
             uploaded = renderer_upload_regional_flag(
                 &application.renderer, frame.key, *reinterpret_cast<const ColrPaintProgram*>(frame.bytes.data));
-        } else if (frame.kind == AccountMediaFrameKind::lottie_paint &&
-                   frame.bytes.count == sizeof(ColrPaintProgram)) {
+        } else if (frame.kind == AccountMediaFrameKind::lottie_paint) {
             uploaded = renderer_upload_lottie_program(
                 &application.renderer, frame.key, *reinterpret_cast<const ColrPaintProgram*>(frame.bytes.data));
         } else if (frame.kind == AccountMediaFrameKind::png_scanlines && frame.image) {
@@ -428,8 +427,7 @@ __declspec(noinline) bool ApplicationMediaPump::apply_animation_frame(const Anim
     }
 
     bool composed = false;
-    if (frame.kind == AccountMediaFrameKind::lottie_paint &&
-        frame.bytes.count == sizeof(ColrPaintProgram)) {
+    if (frame.kind == AccountMediaFrameKind::lottie_paint) {
         composed =
             renderer_upload_lottie_program(&application.renderer, frame.key,
                                            *reinterpret_cast<const ColrPaintProgram*>(frame.bytes.data))
