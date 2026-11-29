@@ -329,7 +329,7 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
     if (page && !page->context)
         return false;
     // The selected page's content (borrowed), or the placeholder of a registry with none selected.
-    const UiSettingsPageContent none{utf8_literal("Settings"), {}, {}, 0};
+    static constexpr UiSettingsPageContent none{utf8_literal("Settings"), {}, {}, 0};
     const auto& content = page ? *static_cast<const UiSettingsPageContent*>(page->context) : none;
     const UiPageKey selected = page ? page->key : UiPageKey{};
     const bool unchanged =
