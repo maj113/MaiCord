@@ -24,14 +24,7 @@ constexpr u64 kAssetCacheBytes = 16ull * 1024 * 1024;
 constexpr char kLog[] = "catalog";
 
 struct Worker {
-    wchar_t base[480];
-    u32 base_characters;
-    char repository[kUpdateRepositoryMaximumBytes];
-    u32 repository_bytes;
-    u8 keys[2][65];
-    u32 key_count;
-    UpdateTransport transport;
-    u64 (*clock_unix)() noexcept;
+    CatalogWorkerOptions options;
     HANDLE thread, notify;
     SrwLock lock;
     // Guarded by lock. The thread runs only while it has jobs: it clears running as it ends, and submit sets it
@@ -50,8 +43,8 @@ Worker* g_worker;
 void release(void* memory) noexcept {
     if (memory) pages_release(memory);
 }
-u64 now_unix(const Worker& w) noexcept { return w.clock_unix ? w.clock_unix() : clock_unix_milliseconds() / 1000; }
-ConstSlice<wchar_t> base(const Worker& w) noexcept { return {w.base, w.base_characters}; }
+u64 now_unix(const Worker& w) noexcept { return w.options.clock_unix ? w.options.clock_unix() : clock_unix_milliseconds() / 1000; }
+ConstSlice<wchar_t> base(const Worker& w) noexcept { return w.options.base; }
 
 void hex(const u8* bytes, u32 count, char* out) noexcept {
     for (u32 i = 0; i < count; ++i) {
@@ -106,7 +99,7 @@ bool write_file(const wchar_t* path, const ConstSlice<u8>& bytes) noexcept {
 }
 // <base>\<directory> exists.
 bool ensure(const Worker& w, const wchar_t* directory, wchar_t (&path)[600]) noexcept {
-    return directory_ensure(w.base) && catalog_path(base(w), directory, path) && directory_ensure(path);
+    return directory_ensure(w.options.base.data) && catalog_path(base(w), directory, path) && directory_ensure(path);
 }
 
 struct Crypto {
@@ -136,8 +129,8 @@ struct Network {
     }
     bool open() noexcept {
         if (transport.get) return true;
-        if (w->transport.get) {
-            transport = w->transport;
+        if (w->options.transport.get) {
+            transport = w->options.transport;
             return true;
         }
         https = commit_pages<UpdateHttpsTransport>();
@@ -150,7 +143,7 @@ struct Network {
 };
 // https://<owner>.github.io/<repo>/<relative>
 bool location(const Worker& w, Utf8View relative, UpdateLocation* out) noexcept {
-    const Utf8View repository{w.repository, w.repository_bytes};
+    const Utf8View repository = w.options.repository;
     u32 slash = 0;
     while (slash < repository.bytes && repository.data[slash] != '/') ++slash;
     constexpr Utf8View pages = utf8_literal(".github.io");
@@ -212,8 +205,8 @@ struct Keys {
     u32 count;
     ~Keys() { for (P256Key& key : keys) p256_release(&key); }
     bool open(const Worker& w) noexcept {
-        for (u32 i = 0; i < w.key_count; ++i)
-            if (p256_import_public(&keys[count], P256Kind::ecdsa, {w.keys[i], 65}).ok()) list[count] = &keys[count], ++count;
+        for (u32 at = 0; at < w.options.keys.count; at += 65)
+            if (p256_import_public(&keys[count], P256Kind::ecdsa, {w.options.keys.data + at, 65}).ok()) list[count] = &keys[count], ++count;
         return count != 0;
     }
 };
@@ -288,7 +281,7 @@ void check(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
                          {reinterpret_cast<const char*>(record + kSignatureBytes), document_bytes}, false, &r.index);
     if (r.error == CatalogError::none) {
         wchar_t path[600];
-        if (catalog_path(base(w), L"catalog.bin", path) && directory_ensure(w.base) &&
+        if (catalog_path(base(w), L"catalog.bin", path) && directory_ensure(w.options.base.data) &&
             !write_file(path, {record, kSignatureBytes + document_bytes}))
             UpdateLog(kLog, "cache_write_failed").field("error", thread_last_error()).write(LogLevel::warning);
         UpdateLog(kLog, "index_accepted").field("sequence", r.index->sequence).field("items", r.index->item_count).write();
@@ -307,7 +300,7 @@ u32 file_path(const Worker& w, CatalogKind kind, Utf8View slug, const u8 (&sha25
     // The same files the package library installs and prunes: themes\<slug>.maicord-theme.json and
     // effects\<slug>-<sha16>.mcfx (PackageLinkKind has the catalog's order).
     u32 units = 0;
-    return package_file_path(w.base, static_cast<PackageLinkKind>(kind), slug, sha256, {path, 600}, &units) ? units : 0;
+    return package_file_path(w.options.base.data, static_cast<PackageLinkKind>(kind), slug, sha256, {path, 600}, &units) ? units : 0;
 }
 void download(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
     char relative[96];
@@ -341,7 +334,7 @@ void download(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
     UpdateLog(kLog, "download").field("kind", static_cast<u8>(job.item_kind)).field("bytes", count)
         .field("error", static_cast<u8>(r.error)).write(r.error == CatalogError::none ? LogLevel::info : LogLevel::warning);
     if (r.error != CatalogError::none || job.item_kind == CatalogKind::plugin) return;
-    if (job.item_kind == CatalogKind::effect) package_prune(w.base, slug, job.blob.sha256);
+    if (job.item_kind == CatalogKind::effect) package_prune(w.options.base.data, slug, job.blob.sha256);
     catalog_host_library_changed();
 }
 
@@ -515,13 +508,7 @@ bool catalog_worker_start(const CatalogWorkerOptions& options) noexcept {
     if (g_worker) return true;
     auto* w = commit_pages<Worker>();
     if (!w) return false;
-    copy_bytes(w->base, options.base.data, options.base.count * 2);
-    w->base_characters = options.base.count;
-    copy_bytes(w->repository, options.repository.data, options.repository.bytes);
-    w->repository_bytes = options.repository.bytes;
-    for (u32 i = 0; i < options.keys.count; ++i) copy_bytes(w->keys[w->key_count++], options.keys[i], 65);
-    w->transport = options.transport;
-    w->clock_unix = options.clock_unix;
+    w->options = options;
     // No thread runs until the first job (catalog_worker_submit).
     w->notify = event_create(false, false);
     if (!w->notify) {
@@ -532,9 +519,9 @@ bool catalog_worker_start(const CatalogWorkerOptions& options) noexcept {
     return true;
 }
 
-void catalog_worker_stop() noexcept {
+bool catalog_worker_stop() noexcept {
     Worker* w = g_worker;
-    if (!w) return;
+    if (!w) return true;
     g_worker = nullptr;
     AcquireSRWLockExclusive(w->lock.native());
     w->stopping = true;
@@ -542,12 +529,13 @@ void catalog_worker_stop() noexcept {
     if (UpdateHttpsTransport* https = w->https) update_https_cancel(https);
     // A worker that does not stop keeps its memory: it may still be writing to it.
     if (w->thread) {
-        if (!thread_wait(static_cast<Thread*>(w->thread), 5000)) return;
+        if (!thread_wait(static_cast<Thread*>(w->thread), 5000)) return false;
         thread_close(static_cast<Thread*>(w->thread));
     }
     for (u32 i = 0; i < w->result_count; ++i) free_result(w->results[(w->result_first + i) % kQueue]);
     waitable_close(w->notify);
     release(w);
+    return true;
 }
 
 HANDLE catalog_worker_notification() noexcept { return g_worker ? g_worker->notify : nullptr; }

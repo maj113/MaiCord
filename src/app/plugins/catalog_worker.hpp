@@ -42,17 +42,19 @@ struct CatalogJobResult {
     u64 retry_at_unix;   // check: a rate limit's retry time
 };
 
-// The service's own options (application_catalog_initialize checked them).
+// The service's own options (application_catalog_initialize checked them). The worker keeps the views: what they
+// point to stays in the service, unchanged, until catalog_worker_stop.
 struct CatalogWorkerOptions {
-    ConstSlice<wchar_t> base;
+    ConstSlice<wchar_t> base; // NUL-terminated
     Utf8View repository;
-    ConstSlice<const u8*> keys;
+    ConstSlice<u8> keys;      // the 65-byte public keys, one after another
     UpdateTransport transport;
     u64 (*clock_unix)() noexcept;
 };
 bool catalog_worker_start(const CatalogWorkerOptions&) noexcept;
-// Cancels the request in flight and joins the thread; results not taken are freed.
-void catalog_worker_stop() noexcept;
+// Cancels the request in flight and joins the thread; results not taken are freed. False when the thread did not stop
+// within 5 s: it keeps the worker's memory and still reads the options' views.
+bool catalog_worker_stop() noexcept;
 HANDLE catalog_worker_notification() noexcept;
 // False when the queue is full or the worker is not running. A copy job's source path is held by the worker until the
 // job's result is taken: the service starts one copy at a time (nothing starts while an operation is in progress).

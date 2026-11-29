@@ -139,9 +139,8 @@ u64 entry_code(const CatalogStateEntry& e) noexcept {
 
 bool ensure_worker() noexcept {
     if (g->worker) return true;
-    const u8* keys[2]{g->keys[0], g->keys[1]};
-    CatalogWorkerOptions options{base(), {g->repository, g->repository_bytes}, {keys, g->key_count}, g->transport, g->clock_unix};
-    g->worker = catalog_worker_start(options);
+    g->worker = catalog_worker_start({base(), {g->repository, g->repository_bytes}, {g->keys[0], g->key_count * 65u}, g->transport,
+                                      g->clock_unix});
     return g->worker;
 }
 // Stamps the job with its serial and the replay floor and queues it; the serial, or 0 when it could not be queued.
@@ -1307,13 +1306,14 @@ void application_catalog_release() noexcept {
         plugin_call_ledger_close(&g->runtime->ledger);
         g->runtime->open = false;
     }
-    catalog_worker_stop();
+    // A worker that did not stop still reads the base, repository and keys here: the service keeps its memory then.
+    const bool stopped = catalog_worker_stop();
     for (AssetSlot& slot : g->assets) catalog_worker_free(slot.bytes);
     if (g->held != g->index) catalog_worker_free(g->held);
     catalog_worker_free(g->index);
     // A runtime whose DLL could not be freed keeps its memory.
     if (!g->runtime || !g->runtime->runtime.binding_count) catalog_worker_free(g->runtime);
-    catalog_worker_free(g);
+    if (stopped) catalog_worker_free(g);
     g = nullptr;
 }
 
