@@ -616,7 +616,6 @@ bool evaluate(PluginDecoratePass* pass, u32 kind, u64 key, u64 scope, u32 revisi
                 continue;
         }
         if (pass->spent_us >= pass->budget_us) {
-            pass->exhausted = true;
             complete = false;
             continue;
         }

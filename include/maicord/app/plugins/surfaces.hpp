@@ -76,8 +76,6 @@ inline constexpr u64 kPluginDecoratePassBudgetUs = 4'000;
 struct PluginDecoratePass {
     u64 budget_us, spent_us;
     u32 calls;
-    // A call was skipped for budget, so a later pass has more to do.
-    bool exhausted;
 };
 
 // The UI surface a click came from (the kUiPluginSlot* numbers of ui/plugins/slots.hpp) and what it targets.

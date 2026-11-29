@@ -204,7 +204,6 @@ bool plugin_decorate_popover(PluginDecoratePass* pass, const PluginMessageInput&
             if (candidate.message_id == message.message_id) memory = &candidate;
         if (memory && memory->revision == message.revision) continue;
         if (pass->spent_us >= pass->budget_us) {
-            pass->exhausted = true;
             complete = false;
             continue;
         }

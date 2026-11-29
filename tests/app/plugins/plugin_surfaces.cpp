@@ -210,7 +210,7 @@ void test_budget(PluginBinding* binding) noexcept {
     pass.budget_us = 1;
     pass.spent_us = 1;
     const bool complete = prepare(message(20, "hide"), &pass);
-    check(!complete && pass.exhausted && state->message_calls == calls && !decoration(20),
+    check(!complete && state->message_calls == calls && !decoration(20),
           "an exhausted pass defers the call");
     PluginDecoratePass fresh{};
     check(prepare(message(20, "hide"), &fresh) && fresh.calls == 1 && decoration(20) && state->message_calls == calls + 1,
@@ -498,7 +498,7 @@ void test_buttons(PluginBinding* binding) noexcept {
     tight.budget_us = 1;
     tight.spent_us = 1;
     PluginMessageInput fresh = message(202, "apple");
-    check(!plugin_decorate_popover(&tight, fresh) && tight.exhausted &&
+    check(!plugin_decorate_popover(&tight, fresh) &&
               shown(kUiPluginSlotMessageHover, 202, nodes, 8) == 1,
           "a pass out of budget leaves the predicates for later");
 
