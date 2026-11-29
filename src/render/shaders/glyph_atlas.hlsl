@@ -12,9 +12,7 @@ RWTexture2D<unorm float> coverage_atlas : register(u0);
 // GLYPH_JOBS records of the raster data (glyph_raster_batch_limit in C++). A
 // dispatch is latency-bound, not throughput-bound, so more jobs per dispatch
 // cost almost nothing.
-#ifndef GLYPH_JOBS
 #define GLYPH_JOBS 16
-#endif
 
 // Every raster is culled by tile: a thread group skips each command that cannot
 // reach any sample of its 8 x 8 tile, and takes only the winding of one that lies

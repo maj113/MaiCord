@@ -25,7 +25,6 @@ cbuffer TextEffects : register(b1) {
     TextEffectMaterial effects[128];
 #endif
 };
-#define TEXT_EFFECT(index) effects[index]
 
 struct GlyphVertexInput {
     float4 rectangle : RECT;
@@ -98,7 +97,7 @@ GlyphVertexOutput glyph_vertex(GlyphVertexInput input, uint vertex_id : SV_Verte
     output.texture_bounds=input.texture_rectangle;
     output.glyph_parameters=0;
     if(input.color.r<0 && input.texture_rectangle.x>=0 && !color_glyph) {
-        const TextEffectMaterial effect=TEXT_EFFECT(min(127u,(uint)(-input.color.r-1)));
+        const TextEffectMaterial effect=effects[min(127u,(uint)(-input.color.r-1))];
         // Neon and a moving role gradient draw a halo past the glyph: the quad grows by its radius.
         if(effect.kind==3 || (effect.kind==9 && effect.animate>0)) {
             output.glyph_parameters.xy=(uv.zw-uv.xy)/max(rectangle.zw-rectangle.xy,float2(.001,.001));
@@ -109,7 +108,7 @@ GlyphVertexOutput glyph_vertex(GlyphVertexInput input, uint vertex_id : SV_Verte
     }
     float2 position=lerp(rectangle.xy,rectangle.zw,corner);
     if(input.color.r<0 && !color_glyph) {
-        const TextEffectMaterial effect=TEXT_EFFECT(min(127u,(uint)(-input.color.r-1)));
+        const TextEffectMaterial effect=effects[min(127u,(uint)(-input.color.r-1))];
         const bool neon=effect.kind==3 && input.texture_rectangle.x>=0;
         if(neon || input.color.b<0 || effect.kind==4) {
             float3 move=0;
@@ -179,7 +178,7 @@ float4 glyph_pixel(GlyphVertexOutput input) : SV_Target0 {
     if(input.color.r<0) {
         float3 color;
         // Published materials have palette counts in [1,8] and widths >= 1.
-        const TextEffectMaterial effect=TEXT_EFFECT(min(127u,(uint)(-input.color.r-1)));
+        const TextEffectMaterial effect=effects[min(127u,(uint)(-input.color.r-1))];
         if(effect.kind==3 && input.texture_bounds.x>=0) {
             const float2 directions[8]={float2(1,0),float2(-1,0),float2(0,1),float2(0,-1),
                 float2(.707,.707),float2(-.707,.707),float2(.707,-.707),float2(-.707,-.707)};

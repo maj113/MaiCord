@@ -1,7 +1,6 @@
 // One-slice array views: decoder arrays are read in place.
 Texture2DArray<float> Luma : register(t0);
 Texture2DArray<float2> Chroma : register(t1);
-#define PLANE_TEXEL(position) int4(position, 0, 0)
 RWTexture2D<unorm float4> Target : register(u0);
 
 cbuffer VideoConstants : register(b0) {
@@ -32,12 +31,12 @@ cbuffer VideoConstants : register(b0) {
 // The integer conversion clamp(((Y - YOffset) * YScale + terms + 128) >> 8, 0, 255) in float32: every term is an
 // integer below 2^18 over 256, so each step is exact. A chroma texel's share is shared by its luma samples.
 float3 chroma_terms(uint2 texel) {
-    const float2 uv = round(Chroma.Load(PLANE_TEXEL(texel)) * 255.0) - 128.0;
+    const float2 uv = round(Chroma.Load(int4(texel, 0, 0)) * 255.0) - 128.0;
     return float3(RedCr * uv.y, GreenCb * uv.x + GreenCr * uv.y, BlueCb * uv.x) + Bias;
 }
 
 float3 convert(uint2 position, float3 terms) {
-    const float luma = Luma.Load(PLANE_TEXEL(position));
+    const float luma = Luma.Load(int4(position, 0, 0));
     return clamp(floor(round(luma * 255.0) * YScale + terms), 0.0, 255.0);
 }
 

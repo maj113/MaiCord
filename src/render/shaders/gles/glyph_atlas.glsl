@@ -1,4 +1,4 @@
-// twin: src/render/shaders/glyph_atlas.hlsl dd5a3141fe6e50e6
+// twin: src/render/shaders/glyph_atlas.hlsl e4d61db2b7a133d3
 // glyph_coverage (STAGE_CS): rasterizes glyph and icon outlines into the coverage atlas. Every raster is culled by
 // tile: a work group skips each command that cannot reach any sample of its 8 x 8 tile, and takes only the winding of
 // one that lies right of it. Measured on the UI's own rasters, that pays at every size.
@@ -17,9 +17,7 @@ layout(rgba8, binding = 0) uniform writeonly highp image2D coverage_atlas; //! u
 
 // GLYPH_JOBS is the job count a dispatch carries: the job headers fill the first GLYPH_JOBS records of the raster
 // data (glyph_raster_batch_limit in C++).
-#ifndef GLYPH_JOBS
 #define GLYPH_JOBS 16
-#endif
 
 // A crossing right of the sample without a division: the side test's sign against the edge direction replaces the
 // crossing abscissa (as colr_paint does). Across the sample row the end and start comparisons differ, and their

@@ -1,4 +1,4 @@
-// twin: src/render/shaders/video_frame.hlsl 7b1831a764121b86
+// twin: src/render/shaders/video_frame.hlsl ba6a5daaa5422e6a
 // cs_main (STAGE_CS): converts a decoder's luma and chroma planes into RGB at the target (rotation, poster box reduction).
 layout(local_size_x = 8, local_size_y = 8) in;
 
