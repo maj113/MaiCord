@@ -473,10 +473,12 @@ void builtin_cases() noexcept {
                   !listed(utf8_literal("/timeout"), utf8_literal("/timeout")) &&
                   !listed(utf8_literal("/leave"), utf8_literal("/leave")),
               "the picker lists the client's built-in commands this channel allows, in their own section");
+        const u32 pumps = history_pumps;
         check(pick(utf8_literal("/shrug"), utf8_literal("/shrug message:hello")) &&
                   application_commands_key(key::enter) &&
-                  utf8_equal(message_composer_text(composer), utf8_literal("hello \xC2\xAF\\_(\xE3\x83\x84)_/\xC2\xAF")),
-              "/shrug appends the shrug and leaves the message for the ordinary send");
+                  utf8_equal(message_composer_text(composer), utf8_literal("hello \xC2\xAF\\_(\xE3\x83\x84)_/\xC2\xAF")) &&
+                  history_pumps == pumps + 1,
+              "/shrug appends the shrug and gives the message to the ordinary send and the history lane at once");
         bool handled = true;
         check(application_commands_send(&handled) && !handled,
               "the rewritten message sends as typed rather than as a command");

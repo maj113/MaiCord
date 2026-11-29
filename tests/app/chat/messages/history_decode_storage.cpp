@@ -839,6 +839,11 @@ void caption_edit(AccountUiRuntime& ui) noexcept {
         edit.phase == MessageEditRequestPhase::idle && content(902, utf8_literal("plain")),
         "empty plain edit remains unsent and does not implicitly delete the message");
     check(cancel_message_edit_editor(), "plain empty editor cancellation restores draft");
+    const u32 pumps = history_pumps;
+    check(queue_message_edit_content(902, utf8_literal("from a plugin")) &&
+        edit.phase == MessageEditRequestPhase::queued && history_pumps == pumps + 1,
+        "edit: a queued content edit (plugin, s///) goes to the history lane at once, not at the next account event");
+    reset_message_edit();
     check(begin_message_edit(900), "attachment editor reopens for admission race guards");
     // Change the resident revision without replacing its rich entry. The old
     // attachment cannot authorize an empty edit of this newer message.

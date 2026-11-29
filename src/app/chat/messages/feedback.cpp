@@ -198,7 +198,7 @@ bool application_composer_prepare_send(bool* handled) noexcept {
             !queue_message_edit_content(target, {output, bytes}))
             return true;
         *handled = true;
-        return clear_composer_text() && pump_message_history();
+        return clear_composer_text();
     }
     case ComposerTextCommandKind::none:
         break;

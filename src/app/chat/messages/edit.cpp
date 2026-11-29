@@ -5,6 +5,7 @@
 #include "mutation_source.hpp"
 #include "../../shell/state.hpp"
 #include "history_decode.hpp"
+#include "history.hpp"
 #include "../threads/actions.hpp"
 #include "../composer/reply_draft.hpp"
 
@@ -286,6 +287,7 @@ bool queue_message_edit_content(u64 message_id, const Utf8View& content) noexcep
     if (!record || !message_edit_runtime_reserve(&edit, content.bytes, 0))
         return false;
     submit_edit(*record, content);
+    pump_message_history();
     return true;
 }
 

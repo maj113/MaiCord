@@ -68,6 +68,8 @@ void set_popup_owner(PopupOwnerKind owner) noexcept {
 bool reveal_command_row(float, float, bool) noexcept { return true; }
 void application_plugins_menu_dismissed() noexcept {}
 bool queue_message_send() noexcept { return true; }
+u32 history_pumps;
+bool pump_message_history() noexcept { ++history_pumps; return true; }
 // Slowmode tests leave reaction, edit, history and connection UI effects idle.
 bool queue_message_reaction_emoji(u64, u64, const Utf8View&, bool) noexcept { return false; }
 u64 application_message_edit_latest_own() noexcept { return 0; }

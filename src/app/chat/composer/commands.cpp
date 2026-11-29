@@ -5,6 +5,7 @@
 #include "../../shell/scrolling.hpp"
 #include "../../account/account_presentation.hpp"
 #include "../messages/send.hpp"
+#include "../messages/history.hpp"
 #include "text_form.hpp"
 #include "attachments.hpp"
 #include "../../media/picker.hpp"
@@ -748,7 +749,7 @@ bool application_commands_key(u32 key) noexcept {
             return application_commands_option_tab(false);
         bool sent;
         // A built-in text command leaves its message for the ordinary send.
-        return application_commands_send(&sent) && (sent || queue_message_send());
+        return application_commands_send(&sent) && (sent || (queue_message_send() && pump_message_history()));
     }
     if (key == key::up || key == key::down) {
         if (!count)

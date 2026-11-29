@@ -38,9 +38,6 @@ bool dismiss_popup() noexcept {
 bool refresh_popup_text() noexcept {
     return true;
 }
-bool pump_message_history() noexcept {
-    return true;
-}
 bool synchronize_navigation_view() noexcept {
     return true;
 }

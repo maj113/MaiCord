@@ -39,6 +39,9 @@ extern u64 opened_dm_user;
 
 extern bool thread_sendable;
 
+// Calls of the history pump (the ordinary send's lane), stubbed in commands_ui.cpp.
+extern u32 history_pumps;
+
 } // namespace maicord::app_detail
 
 namespace maicord {
