@@ -130,7 +130,7 @@ bool append_row_isolated(MessageTextPresentation* presentation, const MessageSce
     // The build writes the row's item layout in place. The copy taken here undoes a failed attempt, and it tells the
     // row's measurement and the scene whether the build changed the layout (the scene lays a changed row out again,
     // also when no measurement reaches it).
-    MessageSceneRichItemLayout& items = const_cast<MessageSceneRowWidget&>(row).rich_item_layout;
+    MessageRichItemLayout& items = const_cast<MessageSceneRowWidget&>(row).rich_item_layout;
     copy_value(&presentation->row_items_before, items);
     const auto built = [&]() noexcept {
         const bool changed = !message_rich_item_layout_equal(items, presentation->row_items_before);

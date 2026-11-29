@@ -70,9 +70,7 @@ struct MessageSceneResult {
     }
 };
 
-using MessageSceneRichLayout = MessageRichLayout;
 using MessageSceneRichItemKind = MessageRichItemKind;
-using MessageSceneRichItemLayout = MessageRichItemLayout;
 
 struct MessageSceneRowWidget {
     MessageHandle message;
@@ -124,11 +122,11 @@ struct MessageSceneRowWidget {
     UiWidgetHandle thread; // thread starter card; zero height without a thread
     UiWidgetHandle invites; // invite cards for invite links in the content
     UiWidgetHandle edited;  // the "(edited)" line of a message without text; absent otherwise
-    MessageSceneRichLayout rich_layout;
+    MessageRichLayout rich_layout;
     UiWidgetHandle reaction_buttons[kGatewayMessageReactionMaximum];
     float reaction_widths[kGatewayMessageReactionMaximum];
     UiWidgetHandle rich_items[kMessageRichItemMaximum];
-    MessageSceneRichItemLayout rich_item_layout;
+    MessageRichItemLayout rich_item_layout;
 };
 
 // Component interaction feedback, owned by the host: the control awaiting a
@@ -471,16 +469,16 @@ bool message_scene_scroll_to_bottom(MessageScene* scene, bool* changed) noexcept
 // that build changed it.
 bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float reply_height,
                                     float content_height, bool content_present,
-                                    const MessageSceneRichLayout* rich_layout,
-                                    const MessageSceneRichItemLayout* rich_item_layout,
+                                    const MessageRichLayout* rich_layout,
+                                    const MessageRichItemLayout* rich_item_layout,
                                     const ConstSlice<float>& reaction_widths, bool* changed,
                                     bool items_changed = false) noexcept;
 const MessageSceneRowWidget* message_scene_snapshot_row(const MessageScene& scene,
                                                         const MessageSceneRowWidget& outer) noexcept;
 bool message_scene_set_snapshot_text_metrics(MessageScene* scene, u32 source_index, float content_height,
                                              bool content_present,
-                                             const MessageSceneRichLayout* rich_layout,
-                                             const MessageSceneRichItemLayout* rich_item_layout,
+                                             const MessageRichLayout* rich_layout,
+                                             const MessageRichItemLayout* rich_item_layout,
                                              bool* changed, bool items_changed = false) noexcept;
 UiWidgetHandle message_scene_rich_item_widget(const MessageSceneRowWidget& row,
                                               MessageSceneRichItemKind kind, u32 index) noexcept;

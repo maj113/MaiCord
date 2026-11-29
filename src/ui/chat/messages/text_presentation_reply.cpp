@@ -946,7 +946,7 @@ bool finish_flow(MessageTextPresentation* presentation, const UiTextFlowLayout& 
     return true;
 }
 
-float rich_item_total(const MessageSceneRichItemLayout& layout, u32 begin, u32 count) noexcept {
+float rich_item_total(const MessageRichItemLayout& layout, u32 begin, u32 count) noexcept {
     float total = 0.0f;
     for (u32 index = 0; index < count; ++index) {
         total += layout.heights[begin + index];

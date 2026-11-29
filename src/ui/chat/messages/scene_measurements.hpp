@@ -8,7 +8,7 @@ namespace maicord::message_scene_detail {
 // rich metadata, wrapping width and grouping; recycled store slots cannot alias.
 struct Measurement {
     u64 signature;
-    MessageSceneRichLayout rich;
+    MessageRichLayout rich;
     float reactions[kGatewayMessageReactionMaximum];
     float reply_height;
     float content_height;
@@ -29,6 +29,6 @@ void restore_measurement(const MessageScene& scene, MessageSceneRowWidget* row, 
 void retain_measurement(MessageScene* scene, const MessageSceneRowWidget& row) noexcept;
 // Retains a freshly measured item layout for the slot (see Measurement::has_items).
 void store_items(MessageScene* scene, u32 slot, bool snapshot, Measurement* value,
-                 const MessageSceneRichItemLayout& items) noexcept;
+                 const MessageRichItemLayout& items) noexcept;
 
 } // namespace maicord::message_scene_detail

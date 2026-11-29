@@ -856,8 +856,8 @@ bool message_scene_scroll_to_bottom(MessageScene* scene, bool* changed) noexcept
 
 bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float reply_height,
                                     float content_height, bool content_present,
-                                    const MessageSceneRichLayout* rich_layout,
-                                    const MessageSceneRichItemLayout* rich_item_layout,
+                                    const MessageRichLayout* rich_layout,
+                                    const MessageRichItemLayout* rich_item_layout,
                                     const ConstSlice<float>& reaction_widths, bool* changed,
                                     bool items_changed) noexcept {
     *changed = false;
@@ -879,8 +879,8 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
     const MessageRichRecord* rich = row_rich(*scene, *record);
     const float measured_reply = rich && message_rich_has_header(*rich) ? reply_height : 0.0f;
     const float text_width = available_text_width(*scene, scene->viewport);
-    MessageSceneRichLayout measured_rich = rich_layout ? *rich_layout : row->rich_layout;
-    const MessageSceneRichItemLayout& measured_items =
+    MessageRichLayout measured_rich = rich_layout ? *rich_layout : row->rich_layout;
+    const MessageRichItemLayout& measured_items =
         rich_item_layout ? *rich_item_layout : row->rich_item_layout;
     float intrinsic_reaction_widths[kGatewayMessageReactionMaximum]{};
     if (rich && reaction_widths.count >= rich->reaction_count) {
@@ -981,8 +981,8 @@ const MessageSceneRowWidget* message_scene_snapshot_row(const MessageScene& scen
 
 bool message_scene_set_snapshot_text_metrics(MessageScene* scene, u32 source_index, float content_height,
                                              bool content_present,
-                                             const MessageSceneRichLayout* rich_layout,
-                                             const MessageSceneRichItemLayout* rich_item_layout,
+                                             const MessageRichLayout* rich_layout,
+                                             const MessageRichItemLayout* rich_item_layout,
                                              bool* changed, bool items_changed) noexcept {
     *changed = false;
     if (!ui_extent_valid(content_height) ||
@@ -997,7 +997,7 @@ bool message_scene_set_snapshot_text_metrics(MessageScene* scene, u32 source_ind
         return false;
     const float content = maximum(content_height, content_present ? 16.f : 0.f) +
                           content_trailing((rich_layout ? rich_layout->total() : child->rich_layout.total()) > 0.f);
-    const MessageSceneRichItemLayout& items = rich_item_layout ? *rich_item_layout : child->rich_item_layout;
+    const MessageRichItemLayout& items = rich_item_layout ? *rich_item_layout : child->rich_item_layout;
     const auto layout = rich_layout ? *rich_layout : child->rich_layout;
     if (rich_layout && rich_item_layout &&
         !message_rich_layout_equal(layout,

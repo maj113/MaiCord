@@ -112,10 +112,10 @@ struct MessageTextMeasurement {
     u32 source_index;
     float reply_height;
     float content_height;
-    MessageSceneRichLayout rich_layout;
+    MessageRichLayout rich_layout;
     // The scene row's (or snapshot row's) item layout: the build writes it in place. items_changed tells whether the
     // build changed it, against the copy taken when the row's build began.
-    MessageSceneRichItemLayout* items;
+    MessageRichItemLayout* items;
     float reaction_widths[kGatewayMessageReactionMaximum];
     bool content_present;
     bool forwarded;
@@ -332,7 +332,7 @@ struct MessageTextPresentation {
     MessageTextPresentationOperation failure_operation;
     UiTextFlowError failure_flow_error;
     // The item layout of the row being built, as it was before the build wrote it (see MessageTextMeasurement::items).
-    MessageSceneRichItemLayout row_items_before;
+    MessageRichItemLayout row_items_before;
 };
 
 bool message_text_presentation_initialize(MessageTextPresentation* presentation,

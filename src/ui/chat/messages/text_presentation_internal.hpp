@@ -193,7 +193,7 @@ bool initialize_flow(MessageTextPresentation* presentation, const UiLayoutNode& 
                      float text_width, const UiRect& clip, UiTextFlowLayout* flow) noexcept;
 bool finish_flow(MessageTextPresentation* presentation, const UiTextFlowLayout& flow,
                  float* height) noexcept;
-float rich_item_total(const MessageSceneRichItemLayout& layout, u32 begin, u32 count) noexcept;
+float rich_item_total(const MessageRichItemLayout& layout, u32 begin, u32 count) noexcept;
 bool compact_content(MessageTextPresentation* presentation, BuildContext* context, Utf8View name,
                      Utf8View source, Utf8View* text, ConstSlice<TextStyleSpan>* styles,
                      ConstSlice<MessageMarkdownSemantic>* semantics,

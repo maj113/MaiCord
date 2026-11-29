@@ -659,7 +659,7 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
             cached->signature = key;
             cached->content_height = default_content;
             if (rich) {
-                MessageSceneRichItemLayout items;
+                MessageRichItemLayout items;
                 message_rich_fill_item_layout(rich_store, rich, width, scene->theme_styles, items);
                 cached->rich = message_rich_aggregate_layout(*rich, items, width);
                 message_scene_detail::store_items(scene, handle.slot, false, cached, items);
@@ -879,7 +879,7 @@ static bool refresh_row(MessageScene* scene, MessageSceneRowWidget* row, u32 sou
             message_rich_fill_item_layout(scene->timeline->rich_store, rich, width, scene->theme_styles,
                                           row->rich_item_layout);
             row->rich_layout = rich ? message_rich_aggregate_layout(*rich, row->rich_item_layout, width)
-                                    : MessageSceneRichLayout{};
+                                    : MessageRichLayout{};
         }
         if (text_identity_changed) {
             row->measured_width = width;

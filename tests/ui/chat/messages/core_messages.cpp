@@ -2079,7 +2079,7 @@ void test_message_rich_widget_materializer() noexcept {
     rich.components[1].type = 10;
 
     MessageSceneRowWidget row{};
-    row.rich_layout = MessageSceneRichLayout{42.0f, 130.0f, kDefaultMessageStickerLayoutMetrics.group_height(1), 92.0f, 24.0f, 22.0f};
+    row.rich_layout = MessageRichLayout{42.0f, 130.0f, kDefaultMessageStickerLayoutMetrics.group_height(1), 92.0f, 24.0f, 22.0f};
     row.reaction_widths[0] = 44.0f;
     row.reaction_widths[1] = 76.0f;
     row.rich_item_layout.heights[kMessageRichAttachmentItemOffset] = 42.0f;
