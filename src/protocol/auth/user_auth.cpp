@@ -908,11 +908,11 @@ void user_auth_state_initialize(UserAuthState* state) noexcept {
     *state = UserAuthState{1, UserAuthPhase::idle, UserAuthPhase::idle, UserAuthMfaType::totp};
 }
 
-UserAuthTransitionResult user_auth_state_begin_password(UserAuthState* state) noexcept {
+UserAuthTransitionResult user_auth_state_begin(UserAuthState* state, UserAuthPhase pending) noexcept {
     if (state->phase != UserAuthPhase::idle && state->phase != UserAuthPhase::rejected)
         return transition_failure(state, UserAuthTransitionError::invalid_phase);
     state->generation = next_generation(state->generation);
-    state->phase = UserAuthPhase::password_pending;
+    state->phase = pending;
     state->captcha_return_phase = UserAuthPhase::idle;
     return transition_failure(state, UserAuthTransitionError::none);
 }
@@ -926,32 +926,6 @@ UserAuthTransitionResult user_auth_state_begin_mfa(UserAuthState* state, UserAut
     state->phase = UserAuthPhase::mfa_pending;
     state->mfa_type = type;
     return transition_failure(state, UserAuthTransitionError::none);
-}
-
-UserAuthTransitionResult user_auth_state_begin_verification(UserAuthState* state) noexcept {
-    const UserAuthTransitionResult result = user_auth_state_begin_password(state);
-    if (result.ok())
-        state->phase = UserAuthPhase::verification_pending;
-    return result;
-}
-
-UserAuthTransitionResult user_auth_state_begin_recovery(UserAuthState* state) noexcept {
-    const auto result = user_auth_state_begin_password(state);
-    if (result.ok())
-        state->phase = UserAuthPhase::recovery_pending;
-    return result;
-}
-UserAuthTransitionResult user_auth_state_begin_reset(UserAuthState* state) noexcept {
-    const auto result = user_auth_state_begin_password(state);
-    if (result.ok())
-        state->phase = UserAuthPhase::reset_pending;
-    return result;
-}
-UserAuthTransitionResult user_auth_state_begin_browser_exchange(UserAuthState* state) noexcept {
-    const auto result = user_auth_state_begin_password(state);
-    if (result.ok())
-        state->phase = UserAuthPhase::browser_exchange_pending;
-    return result;
 }
 
 UserAuthTransitionResult user_auth_state_resume_captcha(UserAuthState* state) noexcept {

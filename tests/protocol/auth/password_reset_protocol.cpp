@@ -143,7 +143,7 @@ void test_password_reset_protocol(void (*check)(bool, const char*) noexcept) noe
     check(!user_auth_decode_recovery_response(200, final_token, {scratch, 256}, 8, storage, &decoded).ok(),
         "reset token success does not weaken ordinary recovery anti-promotion");
     UserAuthState state{}; user_auth_state_initialize(&state);
-    const auto begun = user_auth_state_begin_reset(&state);
+    const auto begun = user_auth_state_begin(&state, UserAuthPhase::reset_pending);
     UserAuthResponse response{}; response.kind = UserAuthResponseKind::captcha_required;
     check(begun.ok() && state.phase == UserAuthPhase::reset_pending &&
         user_auth_state_apply(&state, begun.generation, response).ok() &&

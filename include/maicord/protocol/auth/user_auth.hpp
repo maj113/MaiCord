@@ -305,11 +305,9 @@ struct UserAuthTransitionResult {
 };
 
 void user_auth_state_initialize(UserAuthState* state) noexcept;
-UserAuthTransitionResult user_auth_state_begin_password(UserAuthState* state) noexcept;
-UserAuthTransitionResult user_auth_state_begin_verification(UserAuthState* state) noexcept;
-UserAuthTransitionResult user_auth_state_begin_recovery(UserAuthState* state) noexcept;
-UserAuthTransitionResult user_auth_state_begin_reset(UserAuthState* state) noexcept;
-UserAuthTransitionResult user_auth_state_begin_browser_exchange(UserAuthState* state) noexcept;
+// Starts a request from idle or rejected in its pending phase: password, verification, recovery, reset or browser
+// exchange (each caller names one of these).
+UserAuthTransitionResult user_auth_state_begin(UserAuthState* state, UserAuthPhase pending) noexcept;
 UserAuthTransitionResult user_auth_state_begin_mfa(UserAuthState* state, UserAuthMfaType type) noexcept;
 UserAuthTransitionResult user_auth_state_resume_captcha(UserAuthState* state) noexcept;
 UserAuthTransitionResult user_auth_state_apply(UserAuthState* state, u64 generation,

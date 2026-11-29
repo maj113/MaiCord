@@ -253,7 +253,7 @@ RestClientSubmitResult submit_prepared(UserAuthCoordinator* coordinator,
 
 // A request that is one secret string (the login to recover, a verification link's token), from an idle owner.
 UserAuthCoordinatorResult submit_text(UserAuthCoordinator* coordinator, const SecureBuffer* text, u32 maximum,
-                                      UserAuthTransitionResult (*begin)(UserAuthState*) noexcept,
+                                      UserAuthPhase pending,
                                       UserAuthWriteResult (*write)(Utf8View, Slice<u8>) noexcept,
                                       UserAuthOperation operation) noexcept {
     auto* runtime = runtime_of(coordinator);
@@ -261,7 +261,7 @@ UserAuthCoordinatorResult submit_text(UserAuthCoordinator* coordinator, const Se
         !locked_input(text, maximum))
         return fail(coordinator, UserAuthCoordinatorError::invalid_input);
     UserAuthState next = runtime->flow;
-    if (!begin(&next).ok()) return fail(coordinator, UserAuthCoordinatorError::state);
+    if (!user_auth_state_begin(&next, pending).ok()) return fail(coordinator, UserAuthCoordinatorError::state);
     const auto written = write(secure_utf8(*text), {secret(runtime, kScratchOffset), runtime->request_capacity});
     if (!written.ok()) { clear_request(runtime); return fail(coordinator, UserAuthCoordinatorError::request_write); }
     const auto submitted = submit_prepared(coordinator, runtime, next, operation, written.bytes, nullptr,
@@ -332,7 +332,7 @@ UserAuthCoordinatorResult user_auth_coordinator_submit_reset(UserAuthCoordinator
         !locked_input(token, kLoginResetMaximumTokenBytes))
         return fail(coordinator, UserAuthCoordinatorError::invalid_input);
     UserAuthState next = runtime->flow;
-    if (!user_auth_state_begin_reset(&next).ok()) return fail(coordinator, UserAuthCoordinatorError::state);
+    if (!user_auth_state_begin(&next, UserAuthPhase::reset_pending).ok()) return fail(coordinator, UserAuthCoordinatorError::state);
     u32 bytes = 0, prefix = runtime->continuation_token_bytes;
     if (retry) {
         const auto written = user_auth_write_reset_password_tail(secure_utf8(*password),
@@ -413,7 +413,7 @@ UserAuthCoordinatorResult user_auth_coordinator_submit_password(
     }
     UserAuthState next = runtime->flow;
     const UserAuthTransitionResult transition =
-        retry ? user_auth_state_resume_captcha(&next) : user_auth_state_begin_password(&next);
+        retry ? user_auth_state_resume_captcha(&next) : user_auth_state_begin(&next, UserAuthPhase::password_pending);
     if (!transition.ok()) {
         return fail(coordinator, UserAuthCoordinatorError::state);
     }
@@ -443,7 +443,7 @@ UserAuthCoordinatorResult user_auth_coordinator_submit_password(
 
 UserAuthCoordinatorResult user_auth_coordinator_submit_recovery(
     UserAuthCoordinator* coordinator, const SecureBuffer* login) noexcept {
-    return submit_text(coordinator, login, kUserAuthMaximumLoginBytes, user_auth_state_begin_recovery,
+    return submit_text(coordinator, login, kUserAuthMaximumLoginBytes, UserAuthPhase::recovery_pending,
                        user_auth_write_recovery_request, UserAuthOperation::recovery);
 }
 
@@ -504,7 +504,7 @@ SecureBufferResult user_auth_coordinator_take_phone_reset_token(UserAuthCoordina
 
 UserAuthCoordinatorResult user_auth_coordinator_submit_verification(
     UserAuthCoordinator* coordinator, const SecureBuffer* link_token) noexcept {
-    return submit_text(coordinator, link_token, kLoginVerificationMaximumTokenBytes, user_auth_state_begin_verification,
+    return submit_text(coordinator, link_token, kLoginVerificationMaximumTokenBytes, UserAuthPhase::verification_pending,
                        login_verification_write_request, UserAuthOperation::verification);
 }
 
@@ -524,7 +524,7 @@ UserAuthCoordinatorResult user_auth_coordinator_submit_browser_handoff_exchange(
         {runtime->structurals, kStructuralCount}, 16))
         return fail(coordinator, UserAuthCoordinatorError::invalid_input);
     UserAuthState next = runtime->flow;
-    if (!user_auth_state_begin_browser_exchange(&next).ok())
+    if (!user_auth_state_begin(&next, UserAuthPhase::browser_exchange_pending).ok())
         return fail(coordinator, UserAuthCoordinatorError::state);
     copy_bytes(secret(runtime, kScratchOffset), exchange_request->data, exchange_request->bytes);
     const auto submitted = submit_prepared(coordinator, runtime, next,

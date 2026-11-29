@@ -2353,7 +2353,7 @@ void test_user_auth_protocol() noexcept {
 
     UserAuthState state{};
     user_auth_state_initialize(&state);
-    UserAuthTransitionResult transition = user_auth_state_begin_password(&state);
+    UserAuthTransitionResult transition = user_auth_state_begin(&state, UserAuthPhase::password_pending);
     const u64 password_generation = transition.generation;
     UserAuthResponse captcha_result{};
     captcha_result.kind = UserAuthResponseKind::captcha_required;
@@ -2386,7 +2386,7 @@ void test_user_auth_protocol() noexcept {
     const u64 authenticated_generation = state.generation;
     user_auth_state_cancel(&state);
     expect(state.phase == UserAuthPhase::idle && state.generation != authenticated_generation &&
-               user_auth_state_begin_password(&state).ok(),
+               user_auth_state_begin(&state, UserAuthPhase::password_pending).ok(),
            "user_auth_state_cancel_invalidates_work");
 }
 

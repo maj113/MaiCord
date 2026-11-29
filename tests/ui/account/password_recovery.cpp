@@ -53,7 +53,7 @@ void test_password_recovery(void (*check)(bool, const char*) noexcept) noexcept 
         !decode(200, utf8_literal("{\"method\":"), &response).ok(),
         "recovery rejects auth-shaped duplicate or malformed success without output adoption");
     UserAuthState state{}; user_auth_state_initialize(&state);
-    check(user_auth_state_begin_recovery(&state).ok(), "recovery generation begins in its own phase");
+    check(user_auth_state_begin(&state, UserAuthPhase::recovery_pending).ok(), "recovery generation begins in its own phase");
     response = {}; response.kind = UserAuthResponseKind::authenticated; response.token_bytes = 5;
     check(!user_auth_state_apply(&state, state.generation, response).ok() && state.phase == UserAuthPhase::recovery_pending,
         "recovery transition cannot promote an authenticated response");

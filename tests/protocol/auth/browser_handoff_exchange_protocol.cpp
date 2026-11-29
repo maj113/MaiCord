@@ -137,11 +137,11 @@ void test_browser_handoff_exchange_protocol(void (*check)(bool, const char*) noe
         "browser exchange: error-token, redirect and CAPTCHA responses cannot authenticate or replay");
 
     UserAuthState state{}; user_auth_state_initialize(&state);
-    const auto begun = user_auth_state_begin_browser_exchange(&state);
+    const auto begun = user_auth_state_begin(&state, UserAuthPhase::browser_exchange_pending);
     UserAuthResponse challenge{}; challenge.kind = UserAuthResponseKind::captcha_required;
     check(begun.ok() && state.phase == UserAuthPhase::browser_exchange_pending &&
         !user_auth_state_apply(&state, begun.generation, challenge).ok() &&
-        !user_auth_state_begin_password(&state).ok(), "browser exchange: pending owner cannot enter CAPTCHA or password flow");
+        !user_auth_state_begin(&state, UserAuthPhase::password_pending).ok(), "browser exchange: pending owner cannot enter CAPTCHA or password flow");
     UserAuthResponse authenticated{}; authenticated.kind = UserAuthResponseKind::authenticated;
     check(!user_auth_state_apply(&state, begun.generation, authenticated).ok(),
         "browser exchange: state rejects missing identity/session receipt");

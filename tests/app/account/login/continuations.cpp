@@ -89,7 +89,7 @@ void test_login_continuations(void (*check)(bool, const char*) noexcept) noexcep
           "verification transport emits the observed POST route");
     UserAuthState state{};
     user_auth_state_initialize(&state);
-    const auto begun = user_auth_state_begin_verification(&state);
+    const auto begun = user_auth_state_begin(&state, UserAuthPhase::verification_pending);
     check(begun.ok() && state.phase == UserAuthPhase::verification_pending,
           "verification has its own pending state");
     UserAuthResponse mfa{};
@@ -100,7 +100,7 @@ void test_login_continuations(void (*check)(bool, const char*) noexcept) noexcep
     UserAuthResponse captcha{};
     captcha.kind = UserAuthResponseKind::captcha_required;
     check(user_auth_state_apply(&state, begun.generation, captcha).ok() &&
-              !user_auth_state_begin_password(&state).ok(),
+              !user_auth_state_begin(&state, UserAuthPhase::password_pending).ok(),
           "verification CAPTCHA preserves its operation and blocks replacing pending credentials");
     check(user_auth_state_resume_captcha(&state).ok() && state.phase == UserAuthPhase::verification_pending,
           "verification CAPTCHA resumes the original flow");
@@ -113,7 +113,7 @@ void test_login_continuations(void (*check)(bool, const char*) noexcept) noexcep
     authenticated.user_id = 123;
     check(user_auth_state_apply(&state, prior_generation, authenticated).error == UserAuthTransitionError::stale_generation,
           "cancelled verification cannot install a late token");
-    check(user_auth_state_begin_verification(&state).ok(), "verification restarts after cancellation");
+    check(user_auth_state_begin(&state, UserAuthPhase::verification_pending).ok(), "verification restarts after cancellation");
     UserAuthResponse incomplete = authenticated;
     incomplete.has_user_id = false;
     check(user_auth_state_apply(&state, state.generation, incomplete).error ==
