@@ -59,7 +59,6 @@
 
 #include "maicord/core/trace_record.hpp"
 #include "maicord/core/log.hpp"
-#include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/protocol/messages/typing.hpp"
 #include "maicord/core/deadline.hpp"
 #include "maicord/core/time.hpp"
@@ -854,27 +853,17 @@ static bool pump_message_history_main(bool admit) noexcept {
                 return false;
             }
             if (response.diagnostics.completions != 0) {
-                char line[384];
-                ProtocolWriter writer{{reinterpret_cast<u8*>(line), sizeof(line) - 1}, 0};
-                const auto field = [&](const char* label, u64 value) noexcept {
-                    protocol_writer_append_c_string(&writer, label);
-                    protocol_writer_append_u64(&writer, value);
-                };
-                field("completion request=", response.request_id);
-                field(" route=", response.diagnostics.route_id);
-                field(" method=", static_cast<u64>(response.diagnostics.method));
-                field(" status=", response.status_code);
-                field(" transport=", static_cast<u64>(response.error));
-                field(" has_code=", response.rejection.has_code);
-                field(" code=", response.rejection.code);
-                field(" challenge=", response.rejection.captcha);
-                field(" attempts=", response.diagnostics.attempts);
-                field(" completions=", response.diagnostics.completions);
-                line[writer.used] = '\0';
-                log_write(response.error != RestClientError::none || response.status_code >= 400
-                              ? LogLevel::warning
-                              : LogLevel::info,
-                          "rest", line);
+                const u64 values[] = {response.request_id, response.diagnostics.route_id,
+                                      static_cast<u64>(response.diagnostics.method), response.status_code,
+                                      static_cast<u64>(response.error), response.rejection.has_code,
+                                      response.rejection.code, response.rejection.captcha,
+                                      response.diagnostics.attempts, response.diagnostics.completions};
+                LogEvent("completion")
+                    .fields("request\0route\0method\0status\0transport\0has_code\0code\0challenge\0attempts\0completions",
+                            values)
+                    .write(response.error != RestClientError::none || response.status_code >= 400 ? LogLevel::warning
+                                                                                                  : LogLevel::info,
+                           "rest");
             }
 
             const Utf8View taken_body{reinterpret_cast<const char*>(body_output.data), taken.body_bytes};

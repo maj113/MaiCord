@@ -51,7 +51,7 @@ void log_schedule() noexcept {
     trace.field("reason", static_cast<u64>(g_reconnect.reason));
     const u64 now = clock_monotonic_milliseconds();
     trace.field("delay_ms", g_reconnect.retry_at_ms > now ? g_reconnect.retry_at_ms - now : 0);
-    log_write(LogLevel::warning, "account", trace.text);
+    trace.write(LogLevel::warning, "account");
 }
 
 // Another account instance (a start, a restart, a stop) starts its session down.
