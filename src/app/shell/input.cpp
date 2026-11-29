@@ -459,7 +459,7 @@ u64 message_avatar_at(float x, float y) noexcept {
 }
 
 // The interaction header's name, tag chip or command chip, or a quoted line,
-// under the pointer light up; zero ids clear them. True on success.
+// under the pointer light up; zero ids clear them. True when the target changed.
 bool set_header_hover(float x, float y) noexcept {
     auto& scene = g_app.message_scene;
     const auto& renderer = g_app.renderer;
@@ -479,10 +479,10 @@ bool set_header_hover(float x, float y) noexcept {
         }
     }
     if (scene.header_hover_message_id == id && scene.header_hover_target == target)
-        return true;
+        return false;
     scene.header_hover_message_id = id;
     scene.header_hover_target = target;
-    return refresh_retained_projection();
+    return true;
 }
 
 bool clear_message_hover() noexcept {
@@ -532,25 +532,17 @@ bool handle_message_hover(const WindowEvent& event) noexcept {
     if (!message_hover_scroll_gate_pointer(&g_message_hover_gate, x, y))
         return false;
     set_message_avatar_hover(message_avatar_at(x, y));
-    if (!set_header_hover(x, y))
-        return false;
+    const bool header_changed = set_header_hover(x, y);
     const MessageActionBarPointerResult tracked = message_action_bar_track_pointer(
         &g_app.message_action_bar, &g_app.message_scene, x, y,
         g_app.account_ui ? &g_app.account_ui->reaction_preferences : nullptr,
         application_message_action_bar_capabilities);
-    if (!tracked.ok()) {
+    // The header lights up in the retained text. The action-bar panel is paint geometry, but its quick reactions
+    // are glyph instances in the retained content-text stream: one rebuild after both changes shows them together,
+    // so a new panel can never be paired with glyphs retained at the previous row.
+    if ((header_changed || tracked.changed) && !refresh_retained_projection())
         return false;
-    }
-    if (tracked.changed) {
-        // The action-bar panel is paint geometry, but its quick reactions are
-        // glyph instances in the retained content-text stream.  Rebuild both
-        // sides of the overlay on every open/move/close transition so a new
-        // panel can never be paired with glyphs retained at the previous row.
-        if (!refresh_retained_projection()) {
-            return false;
-        }
-    }
-    return tracked.action_bar.inside || tracked.hovered_message_id != 0;
+    return tracked.ok() && (tracked.action_bar.inside || tracked.hovered_message_id != 0);
 }
 
 bool handle_member_click(const WindowEvent& event) noexcept {
