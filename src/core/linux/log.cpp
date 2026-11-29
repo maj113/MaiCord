@@ -115,7 +115,7 @@ bool start_flush_thread_locked() noexcept {
     return g_log.flush_thread_started;
 }
 
-LineWriter begin_line(LogLevel level, const char* component) noexcept {
+void write_line(LogLevel level, const char* component, const char* first, const char* second) noexcept {
     TimeSpec now;
     clock_gettime(kClockRealtime, &now);
     AcquireSRWLockExclusive(&g_log.lock);
@@ -129,14 +129,11 @@ LineWriter begin_line(LogLevel level, const char* component) noexcept {
     copy_bytes(line + kStampCharacters + 4, " [?] [", 6);
     line[kStampCharacters + 6] = level_letter(level);
     LineWriter writer{line + kPrefixCharacters, line + kLineBytes};
-    writer.put(component ? component : "unknown");
+    writer.put(component);
     writer.put("] ");
-    return writer;
-}
-
-void commit_line(LineWriter writer, LogLevel level) noexcept {
+    writer.put(first);
+    writer.put(second);
     writer.put("\n");
-    const char* line = g_log.buffer + g_log.buffered;
     const u32 length = static_cast<u32>(writer.at - line);
     if (log_file() >= 0) {
         const u64 pending = g_log.file_bytes + g_log.buffered;

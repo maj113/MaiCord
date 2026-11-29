@@ -81,7 +81,7 @@ void CALLBACK flush_timer_callback(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noex
     ReleaseSRWLockExclusive(&g_log.lock);
 }
 
-LineWriter begin_line(LogLevel level, const char* component) noexcept {
+void write_line(LogLevel level, const char* component, const char* first, const char* second) noexcept {
     const u64 ticks = clock_system_ticks();
     AcquireSRWLockExclusive(&g_log.lock);
     if (kBufferBytes - g_log.buffered < kLineBytes) {
@@ -94,14 +94,11 @@ LineWriter begin_line(LogLevel level, const char* component) noexcept {
     copy_bytes(line + kStampCharacters + 4, " [?] [", 6);
     line[kStampCharacters + 6] = level_letter(level);
     LineWriter writer{line + kPrefixCharacters, line + kLineBytes};
-    writer.put(component ? component : "unknown");
+    writer.put(component);
     writer.put("] ");
-    return writer;
-}
-
-void commit_line(LineWriter writer, LogLevel level) noexcept {
+    writer.put(first);
+    writer.put(second);
     writer.put("\r\n");
-    const char* line = g_log.buffer + g_log.buffered;
     const u32 length = static_cast<u32>(writer.at - line);
     if (g_log.file && g_log.file != INVALID_HANDLE_VALUE) {
         const u64 pending = g_log.file_bytes + g_log.buffered;

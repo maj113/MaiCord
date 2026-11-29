@@ -1,5 +1,5 @@
 // The parts of log.hpp that are the same on both systems, included by src/core/log.cpp (Windows) and
-// src/core/linux/log.cpp. Each of them defines begin_line and commit_line, between which a line is written.
+// src/core/linux/log.cpp. Each of them defines write_line, which log_write and log_u64 call.
 
 namespace maicord {
 namespace {
@@ -52,30 +52,21 @@ inline void put_stamp(char* stamp, u32 year, u32 month, u32 day, u32 hour, u32 m
     put_fixed_decimal(stamp + 17, second, 2);
 }
 
-// Takes the lock and starts a line after the buffered bytes, room for a whole line made first:
-// "YYYY-MM-DD HH:MM:SS.mmm [L] [component] ".
-LineWriter begin_line(LogLevel level, const char* component) noexcept;
-// Ends the line begun by begin_line and releases the lock.
-void commit_line(LineWriter writer, LogLevel level) noexcept;
+// Takes the lock and appends one line after the buffered bytes, room for a whole line made first:
+// "YYYY-MM-DD HH:MM:SS.mmm [L] [component] <first><second>" and the line end.
+void write_line(LogLevel level, const char* component, const char* first, const char* second) noexcept;
 
 } // namespace
 
 void log_write(LogLevel level, const char* component, const char* message) noexcept {
-    LineWriter line = begin_line(level, component);
-    if (message) {
-        line.put(message);
-    }
-    commit_line(line, level);
+    write_line(level, component, message ? message : "", "");
 }
 
 void log_u64(LogLevel level, const char* component, const char* key, u64 value) noexcept {
     char text[22];
     text[0] = '=';
     text[1 + decimal_write(text + 1, value)] = 0;
-    LineWriter line = begin_line(level, component);
-    line.put(key ? key : "value");
-    line.put(text);
-    commit_line(line, level);
+    write_line(level, component, key, text);
 }
 
 } // namespace maicord
