@@ -672,21 +672,17 @@ bool message_rich_embed_gallery(const MessageRichStore& store, const MessageRich
         message_rich_embed_merge_host(store, rich, host) != host)
         return false;
     const MessageRichEmbed& first = rich.embeds[host];
+    // A gifv or any video plays instead of the images.
+    if (first.type == GatewayMessageEmbedType::gifv || embed_media_valid(first.video))
+        return false;
     // Later embeds with the same url add their images to one gallery.
-    bool merged = false;
     for (u32 i = host + 1; i < rich.embed_count; ++i)
         if (gallery_image(rich.embeds[i]) && message_rich_embed_merge_host(store, rich, i) == host) {
-            if (!merged && gallery_image(first))
+            if (!out->count && gallery_image(first))
                 out->members[out->count++] = static_cast<u8>(host);
-            merged = true;
             out->members[out->count++] = static_cast<u8>(i);
         }
-    // A gifv or any video plays instead of the images.
-    if (!merged || first.type == GatewayMessageEmbedType::gifv || embed_media_valid(first.video)) {
-        reset_value(out);
-        return false;
-    }
-    return true;
+    return out->count != 0;
 }
 
 bool message_rich_embed_gallery_select(const MessageRichStore& store, const MessageRichEmbed& embed,
