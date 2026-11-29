@@ -178,8 +178,9 @@ bool sticker_frecency_entry(void* context, Utf8View key, const FrecencyItem& ite
 namespace picker_detail {
 
 bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexcept {
-    u32 scores[kUiInlineResultsStickerLimit]{};
-    Utf8View matches[kUiInlineResultsStickerLimit]{};
+    // Only the first `shown` entries are read.
+    u32 scores[kUiInlineResultsStickerLimit];
+    Utf8View matches[kUiInlineResultsStickerLimit];
     u32 shown = 0;
     StickerFrecency frecency;
     frecency.count = 0;

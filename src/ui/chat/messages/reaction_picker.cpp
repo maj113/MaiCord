@@ -37,8 +37,8 @@ inline bool storage_valid(const ReactionPickerModel* picker) noexcept {
     return picker->storage.base && picker->results && picker->custom_order && picker->guilds && picker->sections;
 }
 
+// The caller released the model first and releases it again on failure.
 bool initialize_storage(ReactionPickerModel* picker, const ChatStateStore* state, MessageComposer* search) noexcept {
-    reset_value<ReactionPickerModel>(picker);
     if (!arena_initialize(&picker->storage, kReactionPickerStorageBytes, 0, 4 * 1024, ArenaTag::ui)) {
         return false;
     }
@@ -50,14 +50,9 @@ bool initialize_storage(ReactionPickerModel* picker, const ChatStateStore* state
     picker->query_bytes = search->bytes;
     picker->search_revision = search->text_revision;
     picker->custom_order = arena_allocate<u32>(&picker->storage, emoji_capacity);
-    picker->guilds = arena_allocate_zero<ReactionPickerGuild>(&picker->storage, guild_capacity);
-    picker->guild_count = 0;
-    if (!picker->custom_order || !picker->guilds) {
-        arena_release(&picker->storage);
-        reset_value<ReactionPickerModel>(picker);
-        return false;
-    }
-    return true;
+    // snapshot_custom_emojis writes each guild it counts whole.
+    picker->guilds = arena_allocate<ReactionPickerGuild>(&picker->storage, guild_capacity);
+    return picker->custom_order && picker->guilds;
 }
 
 // Only rebuild_results pushes, after checking storage_valid.
@@ -156,7 +151,6 @@ bool snapshot_custom_emojis(ReactionPickerModel* picker, const ChatStateStore* s
         if (!valid || !count)
             continue;
         auto& target = picker->guilds[picker->guild_count++];
-        reset_value(&target);
         target.id = guild->id;
         target.icon_variant = guild->icon_variant;
         target.custom_first = first;

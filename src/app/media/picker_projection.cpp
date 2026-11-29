@@ -602,8 +602,8 @@ bool resolve(void* context, u32 index, UiMediaPickerItem* out) noexcept {
     if (index >= p.source.count)
         return false;
     if (p.kind == UiMediaPickerKind::emoji) {
-        ReactionPickerSelection selection{};
-        Utf8View label{};
+        ReactionPickerSelection selection;
+        Utf8View label;
         if (!reaction_picker_result_at(p.emoji, index, &selection, &label))
             return false;
         reset_value(out);
@@ -960,7 +960,7 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
         if (target.action != UiMediaPickerAction::item ||
             target.item_id != p.emoji_first_id + target.source_index)
             return true;
-        ReactionPickerSelection selection{};
+        ReactionPickerSelection selection;
         if (!reaction_picker_result_at(p.emoji, target.source_index, &selection))
             return true;
         if (application_alt_down()) {
