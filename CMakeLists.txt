@@ -1,4 +1,6 @@
-cmake_minimum_required(VERSION 3.28)
+# The policies up to 3.29 where CMake knows them: CMP0156 links each static library once where the linker resolves
+# symbols across archives (lld-link), instead of repeating it after its dependents.
+cmake_minimum_required(VERSION 3.28...3.29)
 
 # The Windows build: one Release configuration. The CMake tree (the cache, CMakeFiles, build.ninja) is
 # MaiCord-build/Release/cmake, and the images and runtime assets go to MaiCord-build/Release (MAICORD_OUTPUT_DIRECTORY).
