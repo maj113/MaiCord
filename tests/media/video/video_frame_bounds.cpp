@@ -2,41 +2,36 @@
 
 namespace maicord {
 void test_video_frame_bounds(void (*check)(bool, const char*) noexcept) noexcept {
+    struct Case {
+        u32 width, height, crop_x, crop_y, source_width, source_height;
+        bool valid;
+        const char* name;
+    };
+    constexpr Case cases[]{
+        {2048, 2048, 0, 0, 2080, 2080, true, "video_frame_legacy_coded_budget"},
+        {2560, 1350, 0, 0, 2560, 1360, true, "video_frame_wide_recording_crop"},
+        {2560, 1350, 0, 0, 2560, 1408, true, "video_frame_wide_driver_padded_surface"},
+        {2560, 1350, 0, 10, 2560, 1360, true, "video_frame_wide_exact_crop_edge"},
+        {2560, 1350, 0, 12, 2560, 1360, false, "video_frame_crop_outside_source"},
+        {2560, 1350, 0, 1, 2560, 1360, false, "video_frame_odd_chroma_crop"},
+        {4096, 1024, 0, 0, 4096, 1024, true, "video_frame_wide_same_visible_budget"},
+        {3840, 2160, 0, 0, 3840, 2176, true, "video_frame_uhd_stream"},
+        {4096, 2160, 0, 0, 4096, 2176, true, "video_frame_dci_4k_stream"},
+        {4096, 2305, 0, 0, 4096, 2320, false, "video_frame_visible_budget_preserved"},
+        {2048, 2048, 0, 0, 4096, 2400, false, "video_frame_coded_budget_preserved"},
+        {4096, 4096, 0, 0, 4096, 4096, false, "video_frame_square_4096_rejected"},
+        {2048, 2048, ~u32{0}, 0, 2080, 2080, false, "video_frame_crop_overflow_rejected"},
+        {0, 0, 0, 0, 2560, 1352, false, "video_frame_zero_extent_rejected"},
+    };
     GpuVideoFrame frame{};
-    frame.width = frame.height = 2048;
-    check(gpu_video_frame_geometry_valid(frame, 2080, 2080), "video_frame_legacy_coded_budget");
-    frame.width = 2560;
-    frame.height = 1350;
-    check(gpu_video_frame_geometry_valid(frame, 2560, 1360), "video_frame_wide_recording_crop");
-    check(gpu_video_frame_geometry_valid(frame, 2560, 1408), "video_frame_wide_driver_padded_surface");
-    frame.crop_y = 10;
-    check(gpu_video_frame_geometry_valid(frame, 2560, 1360), "video_frame_wide_exact_crop_edge");
-    frame.crop_y = 12;
-    check(!gpu_video_frame_geometry_valid(frame, 2560, 1360), "video_frame_crop_outside_source");
-    frame.crop_y = 1;
-    check(!gpu_video_frame_geometry_valid(frame, 2560, 1360), "video_frame_odd_chroma_crop");
-    frame.crop_y = 0;
-    frame.width = 4096;
-    frame.height = 1024;
-    check(gpu_video_frame_geometry_valid(frame, 4096, 1024), "video_frame_wide_same_visible_budget");
-    frame.width = 3840;
-    frame.height = 2160;
-    check(gpu_video_frame_geometry_valid(frame, 3840, 2176), "video_frame_uhd_stream");
-    frame.width = 4096;
-    check(gpu_video_frame_geometry_valid(frame, 4096, 2176), "video_frame_dci_4k_stream");
-    frame.height = 2305;
-    check(!gpu_video_frame_geometry_valid(frame, 4096, 2320), "video_frame_visible_budget_preserved");
-    frame.width = 2048;
-    frame.height = 2048;
-    check(!gpu_video_frame_geometry_valid(frame, 4096, 2400), "video_frame_coded_budget_preserved");
-    frame.width = frame.height = 4096;
-    check(!gpu_video_frame_geometry_valid(frame, 4096, 4096), "video_frame_square_4096_rejected");
-    frame.width = 2048;
-    frame.height = 2048;
-    frame.crop_x = ~u32{0};
-    check(!gpu_video_frame_geometry_valid(frame, 2080, 2080), "video_frame_crop_overflow_rejected");
+    for (const Case& c : cases) {
+        frame.width = c.width;
+        frame.height = c.height;
+        frame.crop_x = c.crop_x;
+        frame.crop_y = c.crop_y;
+        check(gpu_video_frame_geometry_valid(frame, c.source_width, c.source_height) == c.valid, c.name);
+    }
     frame = {};
-    check(!gpu_video_frame_geometry_valid(frame, 2560, 1352), "video_frame_zero_extent_rejected");
     // A portrait camera recording: landscape-coded 1920x1080 turned a quarter.
     frame.width = 1920;
     frame.height = 1080;
