@@ -254,12 +254,11 @@ TlsStreamEvent start_next_record(TlsStream* stream) noexcept {
     return event(TlsStreamEventKind::waiting);
 }
 
-bool commit_current_record(TlsStream* stream) noexcept {
+// The record's plaintext came from the spans at the write position (select_write_bytes), and no write can start while
+// its send is pending, so the spans hold every byte of it.
+void commit_current_record(TlsStream* stream) noexcept {
     u32 remaining = stream->current_plaintext_bytes;
     while (remaining != 0) {
-        if (stream->write_span_index >= stream->write_span_count) {
-            return false;
-        }
         const ConstSlice<u8> span = stream->write_spans[stream->write_span_index];
         if (stream->write_span_offset >= span.count) {
             ++stream->write_span_index;
@@ -278,8 +277,6 @@ bool commit_current_record(TlsStream* stream) noexcept {
             stream->write_span_offset = 0;
         }
     }
-    stream->current_plaintext_bytes = 0;
-    return true;
 }
 
 TlsStreamEvent complete_read(TlsStream* stream, bool peer_closed) noexcept {
@@ -434,18 +431,13 @@ TlsStreamEvent tls_stream_begin_connect(TlsStream* stream, NetworkLoop* loop) no
     return event(TlsStreamEventKind::waiting);
 }
 
+// Every caller writes a nonempty head, frame or file chunk.
 TlsStreamEvent tls_stream_start_write(TlsStream* stream, ConstSlice<ConstSlice<u8>> spans,
                                       TlsStreamCommitHandler commit_handler,
                                       void* callback_context) noexcept {
     if ((stream->state != TlsStreamState::ready && stream->state != TlsStreamState::duplex) ||
         stream->connection.send_pending || (!stream->duplex && stream->connection.receive_pending) ||
         stream->send_data) {
-        return invalid_event();
-    }
-    u32 nonempty = 0;
-    for (u32 index = 0; index < spans.count; ++index)
-        nonempty += spans[index].count != 0 ? 1u : 0u;
-    if (nonempty == 0) {
         return invalid_event();
     }
     for (u32 index = 0; index < spans.count; ++index) {
@@ -566,10 +558,10 @@ TlsStreamEvent tls_stream_handle_completion(TlsStream* stream, NetworkLoop* loop
             return stream->after_tls_send == TlsHandshakeState::complete_and_send ? ready(stream)
                                                                                   : drive_handshake(stream);
         }
-        if ((stream->state != TlsStreamState::writing && stream->state != TlsStreamState::duplex) ||
-            !commit_current_record(stream)) {
+        if (stream->state != TlsStreamState::writing && stream->state != TlsStreamState::duplex) {
             return failure(stream, TlsStreamError::send);
         }
+        commit_current_record(stream);
         return start_next_record(stream);
     }
     if (completion.stale || !completion.succeeded) {

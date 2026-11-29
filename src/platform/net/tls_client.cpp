@@ -119,12 +119,10 @@ ULONG requested_attributes() noexcept {
 // of the buffer. True when it was taken and needs no answer, with *remaining the bytes behind it (still encrypted
 // records); a message that needs one (a KeyUpdate that asks for ours) is false, there being nowhere to send it.
 inline bool take_post_handshake_message(TlsClient* client, u8* message, u32 bytes, u32* remaining) noexcept {
-    SecBuffer input_buffers[2]{};
-    input_buffers[0] = SecBuffer{bytes, SECBUFFER_TOKEN, message};
-    input_buffers[1].BufferType = SECBUFFER_EMPTY;
+    // The second input buffer stays SECBUFFER_EMPTY (0) for Schannel's SECBUFFER_EXTRA.
+    SecBuffer input_buffers[2]{{bytes, SECBUFFER_TOKEN, message}};
     SecBufferDesc input_descriptor{SECBUFFER_VERSION, 2, input_buffers};
-    SecBuffer output_buffer{};
-    output_buffer.BufferType = SECBUFFER_TOKEN;
+    SecBuffer output_buffer{0, SECBUFFER_TOKEN, nullptr};
     SecBufferDesc output_descriptor{SECBUFFER_VERSION, 1, &output_buffer};
     ULONG attributes = 0;
     TimeStamp expiry{};
@@ -145,15 +143,13 @@ TlsHandshakeStep handshake_step(TlsClient* client, ConstSlice<u8> incoming, Slic
     Http11Protocols protocols = kHttp11Protocols;
     if (client->context_valid) {
         input_buffers[0] = SecBuffer{incoming.count, SECBUFFER_TOKEN, const_cast<u8*>(incoming.data)};
-        input_buffers[1].BufferType = SECBUFFER_EMPTY;
     } else {
         // The first step makes the ClientHello: it carries the ALPN list.
         input_buffers[0] = SecBuffer{kHttp11ProtocolsBytes, SECBUFFER_APPLICATION_PROTOCOLS, &protocols};
         input_descriptor.cBuffers = 1;
     }
 
-    SecBuffer output_buffer{};
-    output_buffer.BufferType = SECBUFFER_TOKEN;
+    SecBuffer output_buffer{0, SECBUFFER_TOKEN, nullptr};
     SecBufferDesc output_descriptor{SECBUFFER_VERSION, 1, &output_buffer};
 
     const ULONG context_request = requested_attributes();
@@ -235,11 +231,10 @@ TlsResult encrypt_record(TlsClient* client, ConstSlice<ConstSlice<u8>> plaintext
         copy_bytes(message + message_offset, plaintext[span].data, plaintext[span].count);
         message_offset += plaintext[span].count;
     }
-    SecBuffer buffers[4]{};
-    buffers[0] = SecBuffer{client->stream_sizes.cbHeader, SECBUFFER_STREAM_HEADER, output.data};
-    buffers[1] = SecBuffer{bytes, SECBUFFER_DATA, message};
-    buffers[2] = SecBuffer{client->stream_sizes.cbTrailer, SECBUFFER_STREAM_TRAILER, message + bytes};
-    buffers[3].BufferType = SECBUFFER_EMPTY;
+    // The fourth buffer stays SECBUFFER_EMPTY (0).
+    SecBuffer buffers[4]{{client->stream_sizes.cbHeader, SECBUFFER_STREAM_HEADER, output.data},
+                         {bytes, SECBUFFER_DATA, message},
+                         {client->stream_sizes.cbTrailer, SECBUFFER_STREAM_TRAILER, message + bytes}};
     SecBufferDesc descriptor{SECBUFFER_VERSION, 4, buffers};
     const SECURITY_STATUS status = EncryptMessage(context(client), 0, &descriptor, 0);
     if (status != SEC_E_OK) {
@@ -252,11 +247,8 @@ TlsResult encrypt_record(TlsClient* client, ConstSlice<ConstSlice<u8>> plaintext
 }
 
 TlsDecryptResult decrypt_record(TlsClient* client, Slice<u8> encrypted) noexcept {
-    SecBuffer buffers[4]{};
-    buffers[0] = SecBuffer{encrypted.count, SECBUFFER_DATA, encrypted.data};
-    buffers[1].BufferType = SECBUFFER_EMPTY;
-    buffers[2].BufferType = SECBUFFER_EMPTY;
-    buffers[3].BufferType = SECBUFFER_EMPTY;
+    // Schannel fills the other three (SECBUFFER_EMPTY, 0) with the record's parts and any SECBUFFER_EXTRA.
+    SecBuffer buffers[4]{{encrypted.count, SECBUFFER_DATA, encrypted.data}};
     SecBufferDesc descriptor{SECBUFFER_VERSION, 4, buffers};
     const SECURITY_STATUS status = DecryptMessage(context(client), &descriptor, 0, nullptr);
     if (status == SEC_E_INCOMPLETE_MESSAGE) {
