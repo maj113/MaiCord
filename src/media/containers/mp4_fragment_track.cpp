@@ -95,8 +95,8 @@ Mp4DemuxError mp4_fragment_track_initialize(ConstSlice<u8> bytes, bool audio, Mp
     if (!unique(bytes, moov, fourcc('m','v','h','d'), &mvhd) ||
         !unique(bytes, moov, fourcc('m','v','e','x'), &mvex)) return E::malformed;
     Mp4FragmentTrack value{}; value.audio = audio;
-    u64 movie_duration{};
-    if (!clock(bytes, mvhd, &value.movie_timescale, &movie_duration, true)) return E::malformed;
+    u64 duration{}; // checked against the limit, otherwise unused
+    if (!clock(bytes, mvhd, &value.movie_timescale, &duration, true)) return E::malformed;
     const auto selected = select_track(bytes, moov, audio ? fourcc('s','o','u','n') : fourcc('v','i','d','e'), &track);
     if (selected != E::none) return selected;
     Box tkhd{}, mdia{}, mdhd{}, hdlr{}, minf{}, stbl{}, stsd{}, dinf{}, dref{}, entry{}, stco{}, co64{};
@@ -114,7 +114,7 @@ Mp4DemuxError mp4_fragment_track_initialize(ConstSlice<u8> bytes, bool audio, Mp
     const u32 track_id = read_u32(header + (version ? 20 : 12));
     if (!track_id || read_u32(bytes.data + hdlr.payload) ||
         read_u32(bytes.data + hdlr.payload + 8) != (audio ? fourcc('s','o','u','n') : fourcc('v','i','d','e')) ||
-        !clock(bytes, mdhd, &value.timescale, &value.media_duration, false)) return E::malformed;
+        !clock(bytes, mdhd, &value.timescale, &duration, false)) return E::malformed;
     u32 track_ids[32]{}, tracks = 0;
     at = moov.payload;
     while (at < moov.end) {

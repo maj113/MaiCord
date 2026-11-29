@@ -102,7 +102,7 @@ void track_tests() noexcept {
         const auto f = initialization(audio);
         Mp4FragmentTrack track{};
         check(mp4_fragment_track_initialize(f.w.view(), audio, &track) == E::none &&
-              track.audio == audio && track.defaults.track_id == 7 && !track.media_duration &&
+              track.audio == audio && track.defaults.track_id == 7 &&
               track.timescale == (audio ? 44100u : 15360u) && track.movie_timescale == 1000 &&
               track.empty_edit == 1000 && !track.edit_duration && track.media_start == 1024 && track.edited &&
               track.rotation == 1 && track.configuration.data >= f.w.data &&
@@ -118,9 +118,9 @@ void track_tests() noexcept {
         Mp4FragmentTrack wide_track{};
         check(mp4_fragment_track_initialize(wide.w.view(), audio, &wide_track) == E::none &&
               wide_track.defaults.track_id == 7 && wide_track.timescale == track.timescale &&
-              wide_track.movie_timescale == 1000 && wide_track.rotation == 1 && !wide_track.media_duration &&
+              wide_track.movie_timescale == 1000 && wide_track.rotation == 1 &&
               wide_track.media_start == 1024 && wide_track.empty_edit == 1000 && !wide_track.edit_duration,
-              "64-bit track/movie headers and edit lists preserve the same timeline and unknown duration");
+              "64-bit track/movie headers and edit lists preserve the same timeline");
         for (u32 n = 0; n < f.w.size; ++n)
             check(mp4_fragment_track_initialize({f.w.data, n}, audio, &track) != E::none &&
                   bytes_equal(&track, &saved, sizeof(track)), "truncated initialization cannot replace the retained track");

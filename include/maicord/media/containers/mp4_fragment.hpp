@@ -32,7 +32,7 @@ Mp4DemuxError mp4_fragment_defaults(ConstSlice<u8> trex, Mp4FragmentDefaults*) n
 struct Mp4FragmentTrack {
     ConstSlice<u8> configuration; // Borrowed avcC or decoded, validated AAC ASC.
     Mp4FragmentDefaults defaults;
-    u64 media_duration, empty_edit, edit_duration;
+    u64 empty_edit, edit_duration;
     i64 media_start;
     u32 timescale, movie_timescale, width, height, sar_width, sar_height, sample_rate;
     u16 frames_per_packet;
@@ -45,7 +45,7 @@ static_assert(sizeof(Mp4FragmentTrack) <= 112);
 // references, and reuses the ordinary MP4 codec-description checks. Timing stays
 // in its original track/movie ticks; zero edit_duration means an open-ended edit.
 // No allocation; source must remain immutable/alive through its configuration
-// borrow. Failure leaves output untouched. A media duration of zero is unknown.
+// borrow. Failure leaves output untouched.
 Mp4DemuxError mp4_fragment_track_initialize(ConstSlice<u8> initialization, bool audio,
                                            Mp4FragmentTrack*) noexcept;
 struct Mp4FragmentSample {

@@ -691,7 +691,6 @@ void finalize_icc_profile(ConstSlice<u8> encoded, const JpegIccChunk* chunks, u3
     if (!marker_seen) {
         return;
     }
-    profile.chunk_count = static_cast<u16>(declared_chunk_count);
     if (transport_malformed) {
         profile.disposition = JpegIccDisposition::malformed_ignored;
         return;
@@ -710,7 +709,6 @@ void finalize_icc_profile(ConstSlice<u8> encoded, const JpegIccChunk* chunks, u3
             total == 0 ? JpegIccDisposition::malformed_ignored : JpegIccDisposition::unsupported_ignored;
         return;
     }
-    profile.profile_bytes = static_cast<u32>(total);
     const IccScatter scatter{encoded, chunks, declared_chunk_count, static_cast<u32>(total)};
     const IccParseOutcome outcome = parse_icc_profile(scatter, image, workspace);
     profile.disposition = outcome == IccParseOutcome::applied     ? JpegIccDisposition::applied
