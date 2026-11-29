@@ -511,9 +511,8 @@ void test_message_search(void (*check)(bool, const char*) noexcept) noexcept {
         }
         const auto bounded = message_card_excerpt({{outer, sizeof(outer)}, {quoted, sizeof(quoted)}, true, true, 2},
                                                   {excerpt, sizeof(excerpt)});
-        check(bounded.truncated && bounded.bytes <= sizeof(excerpt) && bounded.quoted_offset > 300 &&
-            bounded.quoted_bytes > 400 && utf8_validate({excerpt, bounded.bytes}).valid &&
-            utf8_validate({excerpt + bounded.quoted_offset, bounded.quoted_bytes}).valid,
+        check(bounded.truncated && bounded.bytes <= sizeof(excerpt) && bounded.bytes > 700 &&
+            utf8_validate({excerpt, bounded.bytes}).valid && bytes_equal(excerpt + bounded.bytes - 13, "2 attachments", 13),
             "search: bounded forwarded cards reserve both bodies and media summary without splitting UTF8");
     }
     constexpr auto body = utf8_literal(

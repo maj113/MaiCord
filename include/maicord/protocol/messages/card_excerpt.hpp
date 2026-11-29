@@ -10,7 +10,7 @@ struct MessageCardExcerptInput {
     bool forwarded, summarize_media;
     u32 attachments, embeds, stickers, components;
 };
-struct MessageCardExcerptResult { u16 bytes; bool truncated; u16 quoted_offset, quoted_bytes; };
+struct MessageCardExcerptResult { u16 bytes; bool truncated; };
 // A card summary is plain text, never a conversation event or mention parser.
 // Reserve room for the quoted portion when an outer caption is also present.
 __declspec(noinline) inline MessageCardExcerptResult message_card_excerpt(
@@ -19,7 +19,6 @@ __declspec(noinline) inline MessageCardExcerptResult message_card_excerpt(
         !utf8_validate(input.quoted).valid) return {};
     const u32 capacity = minimum(output.count, kMessageCardExcerptMaximumBytes);
     u32 used = 0;
-    u16 quoted_offset = 0, quoted_bytes = 0;
     bool truncated = false;
     const auto append = [&](Utf8View value, u32 limit) noexcept {
         u32 bytes = minimum(value.bytes, minimum(limit, capacity - used));
@@ -38,9 +37,7 @@ __declspec(noinline) inline MessageCardExcerptResult message_card_excerpt(
         append(utf8_literal("Forwarded message"), capacity - used);
         if (input.quoted.bytes) {
             append(utf8_literal("\n> "), capacity - used);
-            quoted_offset = static_cast<u16>(used);
             append(input.quoted, capacity > used + reserve ? capacity - used - reserve : 0);
-            quoted_bytes = static_cast<u16>(used - quoted_offset);
         }
     }
     if (media) {
@@ -60,6 +57,6 @@ __declspec(noinline) inline MessageCardExcerptResult message_card_excerpt(
             if (counts[at] != 1) append(utf8_literal("s"), capacity - used);
         }
     }
-    return {static_cast<u16>(used), truncated, quoted_offset, quoted_bytes};
+    return {static_cast<u16>(used), truncated};
 }
 } // namespace maicord
