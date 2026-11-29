@@ -3,7 +3,6 @@
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/core/win32_error.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include <stddef.h>
 
 namespace maicord {
@@ -48,10 +47,6 @@ bool valid_server_name(const wchar_t* value) noexcept {
     return label_bytes != 0 && value[length - 1] != L'-';
 }
 
-void wipe(Slice<u8> bytes) noexcept {
-    SecureZeroMemory(bytes.data, bytes.count);
-}
-
 struct PageRange {
     u8* first;
     usize bytes;
@@ -72,12 +67,12 @@ void retire_buffer(TlsStream* stream, Slice<u8> bytes) noexcept {
         return;
     const PageRange pages = stream->buffers.release_pages ? interior_pages(bytes) : PageRange{nullptr, 0};
     if (pages.bytes == 0 || !pages_decommit(pages.first, pages.bytes)) {
-        wipe(bytes);
+        secure_clear_bytes(bytes.data, bytes.count);
         return;
     }
-    wipe({bytes.data, static_cast<u32>(pages.first - bytes.data)});
+    secure_clear_bytes(bytes.data, static_cast<usize>(pages.first - bytes.data));
     u8* const tail = pages.first + pages.bytes;
-    wipe({tail, static_cast<u32>(bytes.data + bytes.count - tail)});
+    secure_clear_bytes(tail, static_cast<usize>(bytes.data + bytes.count - tail));
     stream->buffers_released = true;
 }
 
