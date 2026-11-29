@@ -728,7 +728,7 @@ bool light_pass_pixels(D3D11Renderer& r, const Theme& theme) noexcept {
 // Every sample on the Light theme and on a light custom theme, as the host draws it with the light row Off (before)
 // and Auto (after); captured as effect-<name>-light-before/after.bmp and effect-<name>-custom-before/after.bmp.
 // Starfield's stars vanish on Light before and are dark specks after; day-night declares appearance and is drawn
-// the same either way.
+// the same either way. Without a capture directory only these checked samples draw.
 bool light_samples_pixels(D3D11Renderer& r, const Theme& light, const Theme& custom) noexcept {
     const u32 width = r.width, height = r.height;
     struct Restore {
@@ -745,6 +745,8 @@ bool light_samples_pixels(D3D11Renderer& r, const Theme& light, const Theme& cus
         const Package& package = kSamples[sample];
         const BackgroundEffectSpec spec = spec_of(package);
         for (u32 which = 0; which < 2; ++which) {
+            if (!capture && sample != kDayNight && (sample != kStarfield || which))
+                continue;
             const Theme& theme = which ? custom : light;
             Scene scene(r, theme, &canvas, 1, nullptr);
             if (!scene.built)
