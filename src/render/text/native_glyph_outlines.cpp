@@ -7,7 +7,6 @@
 #include "maicord/text/fonts/run.hpp"
 #include "maicord/render/effects/colr_source.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_process.hpp"
 namespace maicord {
 namespace {constexpr u32 capacity=glyph_font_maximum_capacity;}

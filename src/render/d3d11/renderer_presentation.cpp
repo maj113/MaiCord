@@ -10,7 +10,6 @@
 #include "renderer_interaction_state.hpp"
 #include "renderer_edit.hpp"
 #include "renderer_login_form.hpp"
-#include "maicord/ui/core/transition.hpp"
 #include "maicord/render/text/content_text_retention.hpp"
 #include <stddef.h>
 

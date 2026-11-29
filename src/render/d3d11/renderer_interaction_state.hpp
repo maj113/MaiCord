@@ -3,7 +3,6 @@
 
 #include "maicord/render/d3d11/renderer.hpp"
 #include "maicord/render/d3d11/renderer_settings_visibility.hpp"
-#include "maicord/core/hash.hpp"
 #include "maicord/ui/voice/audio_presentation.hpp"
 #include "maicord/ui/chat/polls/presentation.hpp"
 #include "maicord/model/chat/message_poll_store.hpp"

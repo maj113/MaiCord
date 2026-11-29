@@ -7,7 +7,7 @@
 #include "maicord/media/image/gif.hpp"
 
 #include "maicord/gpu/api.hpp"
-#include "maicord/media/core/asset.hpp"
+#include "maicord/media/core/asset_key.hpp"
 
 namespace maicord::media_atlas_gpu_detail {
 

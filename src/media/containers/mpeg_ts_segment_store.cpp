@@ -4,7 +4,6 @@
 #include "maicord/media/video/h264_parameters.hpp"
 #include "maicord/media/video/h264_stream.hpp"
 #include "maicord/core/byte_order.hpp"
-#include "maicord/core/byte_range.hpp"
 // Segment indexing, once per segment and no byte loop of consequence: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
