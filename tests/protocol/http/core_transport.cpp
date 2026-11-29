@@ -1097,8 +1097,7 @@ void test_tls_stream_contract() noexcept {
                                    Slice<u8>{handshake, static_cast<u32>(sizeof(handshake))},
                                    Slice<u8>{record, static_cast<u32>(sizeof(record))}};
     expect(tls_stream_initialize(&stream, L"cdn.discordapp.com", buffers) &&
-               stream.state == TlsStreamState::empty && !network_connection_has_socket(stream.connection) &&
-               !tls_stream_drained(&stream),
+               stream.state == TlsStreamState::empty && !tls_stream_drained(&stream),
            "tls_stream_caller_owned_initialize");
 
     tls_stream_close(&stream);

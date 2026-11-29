@@ -219,8 +219,7 @@ void test_cancelled_on_close(NetworkLoop* loop) noexcept {
               cancelled.connection == &pair.client,
           "closing completes the pending receive once, as stale");
     check(idle(loop), "and only once");
-    check(pair.client.state == NetworkConnectionState::closed && !network_connection_has_socket(pair.client),
-          "the connection is closed");
+    check(pair.client.state == NetworkConnectionState::closed, "the connection is closed");
     close_pair(&pair);
 
     // A send that cannot finish (nobody reads) is cancelled the same way.

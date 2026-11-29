@@ -492,10 +492,6 @@ void network_connection_reset(NetworkConnection* connection) noexcept {
     connection->socket = INVALID_SOCKET;
 }
 
-bool network_connection_has_socket(const NetworkConnection& connection) noexcept {
-    return connection.socket != INVALID_SOCKET && connection.socket != 0;
-}
-
 i32 network_last_error() noexcept {
     return static_cast<i32>(thread_last_error());
 }

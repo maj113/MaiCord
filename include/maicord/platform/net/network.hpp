@@ -288,8 +288,6 @@ struct NetworkConnection {
 // Forgets the socket of a connection that was never opened or whose socket is gone (zero-initialized storage
 // counts as none); it does not close anything.
 void network_connection_reset(NetworkConnection* connection) noexcept;
-// Whether the connection holds an open socket.
-bool network_connection_has_socket(const NetworkConnection& connection) noexcept;
 
 // Connected UDP: the kernel filters inbound packets to this peer. One send and
 // receive may overlap; packet boundaries and zero-length packets are preserved.

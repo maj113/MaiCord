@@ -554,10 +554,6 @@ void network_connection_reset(NetworkConnection* connection) noexcept {
     connection->socket = 0;
 }
 
-bool network_connection_has_socket(const NetworkConnection& connection) noexcept {
-    return connection.socket != 0;
-}
-
 NetworkResult network_signal_post(NetworkLoop* loop, NetworkSignal* signal, u32 value) noexcept {
     if (!loop->ready || InterlockedCompareExchange(&signal->pending, 1, 0) != 0) {
         return failure(NetworkError::invalid_argument, ERROR_INVALID_PARAMETER);
