@@ -1218,6 +1218,15 @@ maicord_test(MaiCordHubPageTests ONLY WINDOWS ENTRY maicord_hub_page_entry
     LIBS ${maicord_headless_ui_test_libs} kernel32 user32 shell32
     INCLUDES src/app
     TIMEOUT 10 TEST maicord_hub_page)
+# The composer's game search through game_search.cpp: a typed "@game " becomes the game token and the rewritten draft
+# reaches the draft store (src/app/chat/composer/game_search.cpp). The test includes the client source, so it runs on
+# Windows only.
+maicord_test(MaiCordGameSearchTests ONLY WINDOWS ENTRY maicord_game_search_entry
+    SOURCES ${maicord_account_fake}
+    SOURCES tests/app/chat/composer/game_search.cpp src/app/shell/state.cpp src/core/log.cpp
+    LIBS ${maicord_headless_ui_test_libs} kernel32 user32 shell32
+    INCLUDES src/app
+    TIMEOUT 10 TEST maicord_game_search)
 # Go Live's snapshot polling over the account fake: a timer only while a stream starts or runs; no wake for an account
 # whose snapshot cannot be read or that is not streaming (src/app/voice/go_live.cpp).
 maicord_test(MaiCordGoLiveRuntimeTests ONLY WINDOWS ENTRY maicord_go_live_runtime_entry

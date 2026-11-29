@@ -148,9 +148,15 @@ bool show(const GameSearchResults& results, Utf8View query) noexcept {
 bool application_game_search_sync(bool* handled) noexcept {
     *handled = false;
     MessageComposer& composer = g_app.message_composer;
+    const u32 revision = composer.text_revision;
     // "@game " becomes the token only while games show in autocomplete results (the setting's autoInsertOnSpace).
     if (!repair(composer) || (application_user_settings_game_mentions_autocomplete() && !typed_game_space(composer)))
         return false;
+    // A rewritten draft is an edit: it is saved and the composer syncs again.
+    if (composer.text_revision != revision) {
+        *handled = true;
+        return composer_apply_result(MessageComposerResult::changed, false);
+    }
     g_search.document = composer.document_identity;
     g_search.bytes = composer.bytes;
     g_search.caret = composer.caret;
