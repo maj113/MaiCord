@@ -36,8 +36,7 @@ __declspec(noinline) inline MediaAssetFailure* media_asset_failure_find(const Me
 
 // Records a refusal of `key` at now_ms. True when the key had none recorded
 // (the caller logs it); a full table replaces the entry due soonest.
-__declspec(noinline) inline bool media_asset_failure_record(MediaAssetFailures* failures, const MediaAssetKey& key,
-                                                            u64 now_ms) noexcept {
+inline bool media_asset_failure_record(MediaAssetFailures* failures, const MediaAssetKey& key, u64 now_ms) noexcept {
     ++failures->recorded;
     MediaAssetFailure* entry = media_asset_failure_find(failures, key);
     const bool first = !entry;

@@ -143,7 +143,7 @@ struct GuardedWriter {
         ok = ok && (present ? protocol_writer_append_snowflake(&writer, id)
                             : protocol_writer_append_c_string(&writer, "null"));
     }
-    __declspec(noinline) void put_percent(const Utf8View& text) noexcept {
+    void put_percent(const Utf8View& text) noexcept {
         ok = ok && protocol_writer_append_percent_encoded(&writer, text);
     }
     __forceinline void put_one(const char* text) noexcept { put_text(text); }

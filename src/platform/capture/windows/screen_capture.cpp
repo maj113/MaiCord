@@ -96,7 +96,7 @@ u64 qpc_us(i64 ticks) noexcept {
     return clock_microseconds(clock_initialize(), 0, ticks);
 }
 
-__declspec(noinline) Object* activation_factory(const wchar_t* name, u32 length, const GUID& iid) noexcept {
+Object* activation_factory(const wchar_t* name, u32 length, const GUID& iid) noexcept {
     StringReference reference(name, length);
     Object* factory = nullptr;
     if (FAILED(RoGetActivationFactory(reference.get(), iid, reinterpret_cast<void**>(&factory))))

@@ -58,7 +58,7 @@ void application_media_posters_presented(Application& application, bool succeede
         reset_value(&pending);
 }
 
-__declspec(noinline) bool ApplicationMediaPump::animation_frame_cache_descriptor(
+inline bool ApplicationMediaPump::animation_frame_cache_descriptor(
     const AccountMediaFrame& frame, AnimationFrameCacheDescriptor* descriptor) noexcept {
     if (frame.cache_generation == 0 || frame.duration_us == 0 || frame.canvas_width == 0 ||
         frame.canvas_height == 0 || frame.frame_index >= frame.frame_count) {
@@ -88,8 +88,7 @@ __declspec(noinline) bool ApplicationMediaPump::animation_frame_cache_descriptor
     return true;
 }
 
-__declspec(noinline) void ApplicationMediaPump::capture_animation_frame(
-    const AccountMediaFrame& frame) noexcept {
+inline void ApplicationMediaPump::capture_animation_frame(const AccountMediaFrame& frame) noexcept {
     AnimationFrameCacheDescriptor descriptor{};
     if (animation_frame_cache_descriptor(frame, &descriptor)) {
         // Failure is an explicit bounded-cache fallback: playback continues
@@ -507,7 +506,7 @@ __declspec(noinline) bool ApplicationMediaPump::apply_animation_frame(const Anim
     return true;
 }
 
-__declspec(noinline) bool ApplicationMediaPump::restore_cached_animation_frame(
+bool ApplicationMediaPump::restore_cached_animation_frame(
     const AnimationFrameAdvance& advance, AnimationVisualState* visual, bool* repaint) noexcept {
     // The caller found the visual. A current advance has a nonzero cache generation.
     if (!animation_advance_is_current(advance, *visual)) {
@@ -543,8 +542,7 @@ __declspec(noinline) bool ApplicationMediaPump::restore_cached_animation_frame(
     return true;
 }
 
-__declspec(noinline) u32
-ApplicationMediaPump::find_pending_animation(const AnimationFrameAdvance& advance) noexcept {
+u32 ApplicationMediaPump::find_pending_animation(const AnimationFrameAdvance& advance) noexcept {
     for (u32 index = 0; index < application.animations.pending_advance_count; ++index) {
         const AnimationFrameAdvance& pending = application.animations.pending_advances[index];
         if (media_asset_key_equal(pending.key, advance.key) && pending.generation == advance.generation &&
@@ -567,7 +565,7 @@ ApplicationMediaPump::remove_pending_animation(u32 index) noexcept {
     return removed;
 }
 
-__declspec(noinline) bool ApplicationMediaPump::consume_pending_animation_frame(
+bool ApplicationMediaPump::consume_pending_animation_frame(
     const AccountMediaFrame& frame, bool* repaint, bool* consumed) noexcept {
     *consumed = false;
     for (u32 index = 0; index < application.animations.pending_advance_count; ++index) {
@@ -584,7 +582,7 @@ __declspec(noinline) bool ApplicationMediaPump::consume_pending_animation_frame(
     return true;
 }
 
-__declspec(noinline) bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
+bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
     const u64 now_us = clock_microseconds(application.clock, application.process_start, clock_now());
     const u64 now_seconds = clock_unix_milliseconds() / 1'000;
 

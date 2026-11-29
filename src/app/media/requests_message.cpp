@@ -169,8 +169,7 @@ __declspec(noinline) bool ApplicationMediaPump::request_visible_user_avatar_valu
         media_asset_user_avatar(user_id, variant, asset_hash_animated(avatar_hash)), avatar_hash, stop_scan, force_request);
 }
 
-__declspec(noinline) bool ApplicationMediaPump::request_visible_default_avatar(const MediaAssetKey& key,
-                                                                                bool* stop_scan) noexcept {
+bool ApplicationMediaPump::request_visible_default_avatar(const MediaAssetKey& key, bool* stop_scan) noexcept {
     *stop_scan = false;
     if (!application.account_ui)
         return false;
@@ -270,8 +269,7 @@ __declspec(noinline) void ApplicationMediaPump::log_message_media_failure(
     line.write(LogLevel::warning, "media");
 }
 
-__declspec(noinline) void ApplicationMediaPump::mark_unplayable(const AccountMediaRequestResult& requested,
-                                                                u64 reveal_key) noexcept {
+void ApplicationMediaPump::mark_unplayable(const AccountMediaRequestResult& requested, u64 reveal_key) noexcept {
     // A request that waits out the failure reports it again, so a mark that left the ring comes back.
     const AccountMediaVideoFailure failure = requested.video_failure;
     if ((failure == AccountMediaVideoFailure::missing_h264_decoder ||
@@ -414,7 +412,7 @@ bool ApplicationMediaPump::message_image_source_is_current(const MediaAssetKey& 
     return false;
 }
 
-__declspec(noinline) bool ApplicationMediaPump::embed_media_dimensions_supported(
+inline bool ApplicationMediaPump::embed_media_dimensions_supported(
     const MessageRichEmbedMediaSelection& selected) noexcept {
     if (!selected.media) {
         return false;
@@ -423,7 +421,7 @@ __declspec(noinline) bool ApplicationMediaPump::embed_media_dimensions_supported
            selected.media->height != 0;
 }
 
-__declspec(noinline) bool ApplicationMediaPump::update_media_display_dimensions(
+bool ApplicationMediaPump::update_media_display_dimensions(
     const AccountMediaFrame& frame, bool* changed) noexcept {
     if (media_asset_search(frame.key)) {
         *changed = false;
@@ -538,7 +536,7 @@ __declspec(noinline) bool ApplicationMediaPump::request_visible_attachment(
     return settle_message_media(requested, key, message.id, stop_scan);
 }
 
-__declspec(noinline) bool ApplicationMediaPump::settle_message_media(
+bool ApplicationMediaPump::settle_message_media(
     const AccountMediaRequestResult& requested, const MediaAssetKey& key, u64 message_id, bool* stop_scan) noexcept {
     if (application.image_viewer.scene.active &&
         (requested.state == AccountMediaRequestState::unsupported ||

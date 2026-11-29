@@ -11,8 +11,7 @@
 namespace maicord {
 namespace {
 
-__declspec(noinline) bool transfer_complete(HANDLE file, u8* bytes, u32 count, bool write,
-                                             u32* native_error) noexcept {
+bool transfer_complete(HANDLE file, u8* bytes, u32 count, bool write, u32* native_error) noexcept {
     u32 offset = 0;
     while (offset < count) {
         u32 transferred = 0;

@@ -25,9 +25,8 @@ __declspec(noinline) FrameTake take_ready_frame(ApplicationMediaPump& pump, cons
                                                 bool message_owned, bool stale_fails,
                                                 AccountMediaFrame* frame = nullptr) noexcept;
 __declspec(noinline) void note_frame_uploaded(ApplicationMediaPump& pump) noexcept;
-__declspec(noinline) bool message_media_resident(ApplicationMediaPump& pump, const MessageRecord& message,
-                                                 const MediaAssetKey& key, bool animated_hint,
-                                                 bool static_resident) noexcept;
+bool message_media_resident(ApplicationMediaPump& pump, const MessageRecord& message, const MediaAssetKey& key,
+                            bool animated_hint, bool static_resident) noexcept;
 
 enum class ScanStep : u8 { next, stopped, failed };
 __declspec(noinline) ScanStep request_scene_avatar(ApplicationMediaPump& pump, const MediaAssetKey& key,

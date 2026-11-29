@@ -163,8 +163,8 @@ __declspec(noinline) bool insert_local_attachments(
 }
 
 // Fills an unknown same-channel reply quote from its resident target.
-__declspec(noinline) bool resolve_resident_reference(const MessageTimeline& timeline, u64 channel_id,
-                                                     GatewayMessageReference* reference) noexcept {
+bool resolve_resident_reference(const MessageTimeline& timeline, u64 channel_id,
+                                GatewayMessageReference* reference) noexcept {
     const auto target = message_store_find(*timeline.store, reference->message_id);
     const auto* referenced = target.ok() ? message_store_resolve(*timeline.store, target.handle) : nullptr;
     if (!referenced || referenced->channel_id != channel_id ||

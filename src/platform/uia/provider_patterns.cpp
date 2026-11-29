@@ -99,7 +99,7 @@ HRESULT STDMETHODCALLTYPE selection_item_container(void* self, void** out) noexc
 }
 
 // UTF-8 bytes of a NUL-terminated UTF-16 argument (capped at the value limit); 0 when empty, <= 0 on failure.
-__declspec(noinline) int wide_argument_utf8(const wchar_t* text, char* output, int capacity) noexcept {
+int wide_argument_utf8(const wchar_t* text, char* output, int capacity) noexcept {
     int units = 0;
     while (units < static_cast<int>(kUiAccessValueMaximumBytes) && text[units])
         ++units;

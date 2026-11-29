@@ -509,10 +509,9 @@ RestClientSubmitResult account_module_attachment_upload(void* instance, u64 chan
 
 // Submits the JSON body the caller wrote into g_request_body to `target` on a channel route, then wipes
 // the body. A failed write (`written` false) wipes `capacity` bytes instead and submits nothing.
-__declspec(noinline) RestClientSubmitResult submit_channel_body(RestClient* rest, bool written, const u8* target,
-                                                                u32 target_bytes, u32 body_bytes, u32 capacity,
-                                                                u64 route_id, u64 channel_id, RestMethod method,
-                                                                u64 request_id) noexcept {
+RestClientSubmitResult submit_channel_body(RestClient* rest, bool written, const u8* target, u32 target_bytes,
+                                           u32 body_bytes, u32 capacity, u64 route_id, u64 channel_id,
+                                           RestMethod method, u64 request_id) noexcept {
     if (!written) {
         SecureZeroMemory(g_request_body, capacity);
         return kInvalidSubmit;
@@ -612,9 +611,8 @@ RestClientSubmitResult account_module_message_reaction(void* instance, u64 chann
 // carries the account's Gateway session id; none without a resumable session. The body has the REST limit of
 // 64 KiB; the written bytes are wiped after the submit copied them.
 using InteractionBodyWriter = bool (*)(const void* context, Utf8View session_id, ProtocolWriter* body) noexcept;
-__declspec(noinline) RestClientSubmitResult submit_interaction(AccountModuleRuntime* runtime, RestClient* rest,
-                                                               InteractionBodyWriter write, const void* context,
-                                                               u64 request_id, bool autocomplete) noexcept {
+RestClientSubmitResult submit_interaction(AccountModuleRuntime* runtime, RestClient* rest, InteractionBodyWriter write,
+                                          const void* context, u64 request_id, bool autocomplete) noexcept {
     GatewayUserSessionSnapshot snapshot;
     if (!user_account_coordinator_snapshot_session(&runtime->coordinator, &snapshot) || !snapshot.has_resume)
         return kInvalidSubmit;

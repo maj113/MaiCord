@@ -855,25 +855,23 @@ void decode_gif_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 fr
 }
 
 // The cached entry carries the ETag a 304 answers.
-__declspec(noinline) bool etag_correlated(const EncodedMediaCacheLookup& cached,
-                                          ConstSlice<u8> conditional_etag) noexcept {
+inline bool etag_correlated(const EncodedMediaCacheLookup& cached, ConstSlice<u8> conditional_etag) noexcept {
     return cached.found() && cached.etag.count != 0 && cached.etag.count == conditional_etag.count &&
            bytes_equal(cached.etag.data, conditional_etag.data, cached.etag.count);
 }
 
-__declspec(noinline) bool accepted_body_valid(const CdnResponseResult& response,
-                                              ConstSlice<u8> body) noexcept {
+inline bool accepted_body_valid(const CdnResponseResult& response, ConstSlice<u8> body) noexcept {
     return response.status_code == 200 && body.data && body.count != 0 &&
            body.count <= kCdnMaximumEncodedBodyBytes && body.count == response.body_bytes;
 }
 
-__declspec(noinline) bool not_modified_valid(const CdnResponseResult& response, ConstSlice<u8> body,
-                                             ConstSlice<u8> conditional_etag) noexcept {
+inline bool not_modified_valid(const CdnResponseResult& response, ConstSlice<u8> body,
+                               ConstSlice<u8> conditional_etag) noexcept {
     return response.status_code == 304 && body.count == 0 && conditional_etag.data &&
            conditional_etag.count != 0;
 }
 
-__declspec(noinline) EncodedMediaCacheStoreResult
+inline EncodedMediaCacheStoreResult
 store_decoded_response(CdnMediaPipeline* pipeline, const MediaAssetKey& key, ConstSlice<u8> body,
                        const CdnResponseResult& response) noexcept {
     return encoded_media_cache_store(
@@ -882,9 +880,8 @@ store_decoded_response(CdnMediaPipeline* pipeline, const MediaAssetKey& key, Con
                                 response.must_revalidate});
 }
 
-__declspec(noinline) void finish_not_modified(CdnMediaPipeline* pipeline, const MediaAssetKey& key,
-                                              CacheLeaseScope* cache_lease,
-                                              const CdnResponseResult& response) noexcept {
+inline void finish_not_modified(CdnMediaPipeline* pipeline, const MediaAssetKey& key, CacheLeaseScope* cache_lease,
+                                const CdnResponseResult& response) noexcept {
     cache_lease->release();
     if (response.store_allowed) {
         encoded_media_cache_refresh(pipeline->cache, key, response.expires_at_seconds,

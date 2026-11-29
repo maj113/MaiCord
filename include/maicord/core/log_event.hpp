@@ -33,7 +33,7 @@ inline constexpr char kLogErrorNames[] =
 static_assert(sizeof(kLogErrorCodes) / sizeof(kLogErrorCodes[0]) == name_list_count(kLogErrorNames));
 
 // The symbolic name of `code` (see kLogErrorCodes), or null.
-__declspec(noinline) inline const char* log_error_name(u32 code) noexcept {
+inline const char* log_error_name(u32 code) noexcept {
     if ((code & 0xFFFF0000u) == 0x80070000u)
         code &= 0xFFFFu;
     NameList names{kLogErrorNames};

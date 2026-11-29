@@ -146,9 +146,8 @@ __declspec(noinline) void note_frame_uploaded(ApplicationMediaPump& pump) noexce
 
 // True when a resident preview needs no request. A resident static image (or any resident image while
 // prefetching) settles at once; a hinted or decoder-proven animation must also be observed visible.
-__declspec(noinline) bool message_media_resident(ApplicationMediaPump& pump, const MessageRecord& message,
-                                                 const MediaAssetKey& key, bool animated_hint,
-                                                 bool static_resident) noexcept {
+bool message_media_resident(ApplicationMediaPump& pump, const MessageRecord& message, const MediaAssetKey& key,
+                            bool animated_hint, bool static_resident) noexcept {
     auto& application = pump.application;
     const auto resident_media = pump.prefetch_only
                                     ? media_atlas_peek(application.renderer.preview_media_atlas, key)

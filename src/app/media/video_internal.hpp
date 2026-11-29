@@ -183,7 +183,7 @@ void close_video_session(AccountVideoIdentity* retired_identity) noexcept;
 bool position_video_scene(ApplicationVideo* video, InlineMediaSource& positioned) noexcept;
 bool update_video_extent(ApplicationVideo& video, const GpuVideoFrame& frame) noexcept;
 bool project_video_scene(ApplicationVideo* video, const InlineMediaSource& positioned, bool visible, bool* repaint) noexcept;
-__declspec(noinline) void refresh_video_status(ApplicationVideo& video) noexcept;
+void refresh_video_status(ApplicationVideo& video) noexcept;
 
 } // namespace video_detail
 } // namespace maicord::app_detail

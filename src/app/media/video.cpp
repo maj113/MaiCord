@@ -1250,7 +1250,7 @@ bool application_video_synchronize() noexcept {
 namespace video_detail {
 
 // One copy of the host's status for every refresh.
-__declspec(noinline) void refresh_video_status(ApplicationVideo& video) noexcept {
+void refresh_video_status(ApplicationVideo& video) noexcept {
     video.status = account_module_video_status(g_app.account.instance);
 }
 

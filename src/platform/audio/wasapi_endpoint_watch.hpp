@@ -119,9 +119,8 @@ inline HRESULT endpoint_notify_create(HANDLE wake, AudioEndpointNotify** callbac
 
 // Pins the observer to the endpoint `*id` (taking over the ID's memory), unless it already is; its wake event is a
 // duplicate of `wake`.
-__declspec(noinline) inline HRESULT pinned_endpoint_refresh(IMMDeviceEnumerator* enumerator,
-                                                            AudioEndpointNotify** callback, HANDLE wake,
-                                                            LPWSTR* id) noexcept {
+inline HRESULT pinned_endpoint_refresh(IMMDeviceEnumerator* enumerator, AudioEndpointNotify** callback, HANDLE wake,
+                                       LPWSTR* id) noexcept {
     if (!*id || !**id)
         return E_UNEXPECTED;
     if (*callback && (*callback)->matches(*id))
@@ -145,8 +144,8 @@ __declspec(noinline) inline HRESULT pinned_endpoint_refresh(IMMDeviceEnumerator*
 
 // Whether the console render default is no longer the endpoint the observer is pinned to (the notification of the
 // change is advisory: revalidated on the worker before an unchanged stream is disturbed).
-__declspec(noinline) inline bool pinned_endpoint_default_changed(IMMDeviceEnumerator* enumerator,
-                                                                 const AudioEndpointNotify* callback) noexcept {
+inline bool pinned_endpoint_default_changed(IMMDeviceEnumerator* enumerator,
+                                            const AudioEndpointNotify* callback) noexcept {
     IMMDevice* device = nullptr;
     LPWSTR id = nullptr;
     HRESULT h = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);

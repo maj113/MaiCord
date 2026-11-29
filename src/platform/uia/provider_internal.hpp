@@ -412,7 +412,7 @@ template <usize Offset> HRESULT STDMETHODCALLTYPE read_only_get(void* self, BOOL
 }
 
 // Pattern entry points (provider_patterns.cpp).
-__declspec(noinline) int wide_argument_utf8(const wchar_t* text, char* output, int capacity) noexcept;
+int wide_argument_utf8(const wchar_t* text, char* output, int capacity) noexcept;
 HRESULT STDMETHODCALLTYPE invoke_invoke(void* self) noexcept;
 HRESULT STDMETHODCALLTYPE toggle_toggle(void* self) noexcept;
 HRESULT STDMETHODCALLTYPE toggle_state_get(void* self, int* out) noexcept;

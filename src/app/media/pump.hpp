@@ -97,9 +97,9 @@ struct ApplicationMediaPump {
     bool request_settings_media(const UiSettingsAvatarMedia& media, bool* stop) noexcept;
     bool request_content_page_media(bool* stop) noexcept;
 
-    __declspec(noinline) bool animation_frame_cache_descriptor(
+    bool animation_frame_cache_descriptor(
         const AccountMediaFrame& frame, AnimationFrameCacheDescriptor* descriptor) noexcept;
-    __declspec(noinline) void capture_animation_frame(const AccountMediaFrame& frame) noexcept;
+    void capture_animation_frame(const AccountMediaFrame& frame) noexcept;
     __declspec(noinline) MediaFrameUploadResult
     upload_account_media_frame(const AccountMediaFrame& frame) noexcept;
     __declspec(noinline) AnimationVisualState* find_animation_visual(const MediaAssetKey& key,
@@ -115,14 +115,12 @@ struct ApplicationMediaPump {
     // source_current: the caller knows that the source is current (a shown picker cell), so no check runs.
     void retire_stale_message_animation(const MediaAssetKey& key, u64 source_message_id,
                                         u32 source_message_revision, bool source_current = false) noexcept;
-    __declspec(noinline) bool restore_cached_animation_frame(const AnimationFrameAdvance& advance,
-                                                             AnimationVisualState* visual,
-                                                             bool* repaint) noexcept;
-    __declspec(noinline) u32 find_pending_animation(const AnimationFrameAdvance& advance) noexcept;
+    bool restore_cached_animation_frame(const AnimationFrameAdvance& advance, AnimationVisualState* visual,
+                                        bool* repaint) noexcept;
+    u32 find_pending_animation(const AnimationFrameAdvance& advance) noexcept;
     __declspec(noinline) AnimationFrameAdvance remove_pending_animation(u32 index) noexcept;
-    __declspec(noinline) bool consume_pending_animation_frame(const AccountMediaFrame& frame, bool* repaint,
-                                                              bool* consumed) noexcept;
-    __declspec(noinline) bool pump_due_animations(bool* repaint) noexcept;
+    bool consume_pending_animation_frame(const AccountMediaFrame& frame, bool* repaint, bool* consumed) noexcept;
+    bool pump_due_animations(bool* repaint) noexcept;
 
     __declspec(noinline) bool request_visible_static_media(const MediaAssetKey& key, bool* stop_scan,
                                                            bool force_request = false,
@@ -136,7 +134,7 @@ struct ApplicationMediaPump {
     __declspec(noinline) bool request_visible_user_avatar_value(u64 user_id, const Utf8View& avatar_hash, bool* stop_scan,
                                                                 bool force_request = false) noexcept;
     // A default avatar fetched by its CDN URL, under the key every avatar list shares.
-    __declspec(noinline) bool request_visible_default_avatar(const MediaAssetKey& key, bool* stop_scan) noexcept;
+    bool request_visible_default_avatar(const MediaAssetKey& key, bool* stop_scan) noexcept;
     // A visible avatar by its key: a default avatar by URL, a custom one by its hash.
     __declspec(noinline) bool request_visible_avatar_media(const MediaAssetKey& key, const Utf8View& hash,
                                                            bool* stop_scan, bool force_request = false) noexcept;
@@ -155,22 +153,20 @@ struct ApplicationMediaPump {
                                                    const MediaAssetKey& key,
                                                    bool* stop_scan, bool stop_on_busy) noexcept;
     // The same for message attachments and embeds, whose frames must belong to the shown message.
-    __declspec(noinline) bool settle_message_media(const AccountMediaRequestResult& requested,
-                                                   const MediaAssetKey& key, u64 message_id, bool* stop_scan) noexcept;
+    bool settle_message_media(const AccountMediaRequestResult& requested, const MediaAssetKey& key, u64 message_id,
+                              bool* stop_scan) noexcept;
     __declspec(noinline) void log_message_media_failure(const char* item,
                                                         const AccountMediaRequestResult& failure,
                                                         const MediaAssetKey& key) noexcept;
     // A timeline video that this computer has no decoder for: its box shows why (message_scene_mark_unplayable).
-    __declspec(noinline) void mark_unplayable(const AccountMediaRequestResult& requested, u64 reveal_key) noexcept;
+    void mark_unplayable(const AccountMediaRequestResult& requested, u64 reveal_key) noexcept;
     __declspec(noinline) void trace_first_media_upload() noexcept;
     __declspec(noinline) CdnImageType cdn_image_type(MediaAttachmentFormat format) noexcept;
     __declspec(noinline) bool message_image_frame_is_current(const AccountMediaFrame& frame) noexcept;
     bool message_image_source_is_current(const MediaAssetKey& key, u64 source_message_id,
                                          u32 source_message_revision) noexcept;
-    __declspec(noinline) bool embed_media_dimensions_supported(
-        const MessageRichEmbedMediaSelection& selected) noexcept;
-    __declspec(noinline) bool update_media_display_dimensions(const AccountMediaFrame& frame,
-                                                              bool* changed) noexcept;
+    bool embed_media_dimensions_supported(const MessageRichEmbedMediaSelection& selected) noexcept;
+    bool update_media_display_dimensions(const AccountMediaFrame& frame, bool* changed) noexcept;
     __declspec(noinline) bool request_visible_attachment(const MessageRecord& message,
                                                          const MessageRichAttachment& attachment,
                                                          float preview_width, float preview_height, bool* stop_scan,
@@ -202,7 +198,7 @@ struct ApplicationMediaPump {
     // Visibility traverses every existing scene without fetch/upload admission.
     // The normal request pass may then stop at a budget without pausing peers.
     __declspec(noinline) bool scan_visible_media(u64 now_us) noexcept;
-    __declspec(noinline) bool pump_visible_static_media(bool* repaint) noexcept;
+    bool pump_visible_static_media(bool* repaint) noexcept;
 };
 
 } // namespace maicord::app_detail

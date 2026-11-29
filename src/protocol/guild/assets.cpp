@@ -148,7 +148,7 @@ void image_value(Sink& s, GuildPreparedImage image) noexcept {
         s.literal("null");
 }
 
-__declspec(noinline) void image_object(Sink& s, const char* key, GuildPreparedImage image) noexcept {
+void image_object(Sink& s, const char* key, GuildPreparedImage image) noexcept {
     s.literal("{\"");
     s.bytes(key, c_string_length(key));
     s.literal("\":");

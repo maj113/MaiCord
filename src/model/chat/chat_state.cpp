@@ -75,7 +75,7 @@ u32 empty_channel_slot(const ChatStateStore& store) noexcept {
 }
 
 // Opens `order_index` in a sorted order table for a new record in `slot`.
-__declspec(noinline) void open_order(u16* order, u32& count, u16& free_hint, u32 order_index, u32 slot) noexcept {
+void open_order(u16* order, u32& count, u16& free_hint, u32 order_index, u32 slot) noexcept {
     sorted_insert_gap(order, count, order_index);
     order[order_index] = static_cast<u16>(slot);
     ++count;
@@ -84,7 +84,7 @@ __declspec(noinline) void open_order(u16* order, u32& count, u16& free_hint, u32
 }
 
 // Closes the gap at `order_index` of a sorted order table once its record is freed.
-__declspec(noinline) void close_order(u16* order, u32& count, u16& free_hint, u32 order_index) noexcept {
+void close_order(u16* order, u32& count, u16& free_hint, u32 order_index) noexcept {
     free_hint = minimum<u16>(free_hint, order[order_index]);
     sorted_erase_gap(order, count, order_index);
     --count;

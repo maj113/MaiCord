@@ -134,7 +134,7 @@ bool ApplicationMediaPump::read_avatar_colors(ProfileScene& scene, bool* stop) n
     return true;
 }
 
-__declspec(noinline) bool ApplicationMediaPump::pump_visible_static_media(bool* repaint) noexcept {
+bool ApplicationMediaPump::pump_visible_static_media(bool* repaint) noexcept {
     if (repaint) {
         *repaint = false;
     }
@@ -1141,7 +1141,7 @@ ApplicationMediaPumpResult application_pump_visible_media(Application* applicati
     return pump.result;
 }
 
-__declspec(noinline) bool ApplicationMediaPump::pump_covered_animations(bool* repaint) noexcept {
+bool ApplicationMediaPump::pump_covered_animations(bool* repaint) noexcept {
     if (application.login.visible || renderer_settings_hides_shell(application.renderer) ||
         !application.account_ui || !application.account.instance)
         return true;

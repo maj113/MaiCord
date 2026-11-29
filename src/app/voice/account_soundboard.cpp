@@ -28,10 +28,8 @@ SoundboardFileInfo check_file(const SoundboardRequest& request) noexcept {
     return info;
 }
 
-__declspec(noinline) RestClientSubmitResult submit_create(RestClient* rest,
-                                                          const SoundboardRequest& request,
-                                                          ConstSlice<u8> target, ConstSlice<u8> reason,
-                                                          u64 request_id) noexcept {
+inline RestClientSubmitResult submit_create(RestClient* rest, const SoundboardRequest& request,
+                                            ConstSlice<u8> target, ConstSlice<u8> reason, u64 request_id) noexcept {
     const auto info = check_file(request);
     if (!info.ok() || info.format != request.format)
         return {RestClientSubmitError::invalid_input};
