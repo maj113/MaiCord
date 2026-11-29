@@ -1,11 +1,8 @@
 #include "maicord/media/image/regional_flag_art.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "../../support/test_output.hpp"
 
 namespace maicord { namespace {
-void print(const char* value) noexcept {u32 n=0;while(value[n])++n;DWORD written=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),value,n,&written,nullptr);}
-void number(u64 value) noexcept {char text[32];u32 n=0;do{text[n++]=static_cast<char>('0'+value%10);value/=10;}while(value);for(u32 i=0;i<n/2;++i){const char t=text[i];text[i]=text[n-i-1];text[n-i-1]=t;}DWORD written=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text,n,&written,nullptr);}
-#define CHECK(x) do {if(!(x)){print("FAIL line=");number(__LINE__);print("\n");return false;}}while(0)
+#define CHECK(x) do {if(!(x)){test_write_metric("FAIL line=",__LINE__);return false;}}while(0)
 bool run() noexcept {
     RegionalFlagArt art{}; GlyphPathCommand commands[kRegionalFlagMaximumCommands]{};
     const auto parse=[&](ConstSlice<u8> record) noexcept {return regional_flag_record_parse(record,&art);};
@@ -57,9 +54,9 @@ bool run() noexcept {
     for(u32 i=0;i<6;++i)CHECK(!regional_flag_layer_outline(path_layer(malformed[i],malformed_bytes[i]),&outline));
     constexpr u8 move[]{'M',2,0,0,0};constexpr u32 move_bytes[]{2,1,1};
     CHECK(regional_flag_layer_outline(path_layer(move,move_bytes),&outline)&&outline.count==2);
-    arena_release(&program.storage);print("regional_flag_art_test_passed\n");return true;
+    arena_release(&program.storage);return true;
 }
 }}
-extern "C" __declspec(noreturn) void WINAPI maicord_regional_flag_art_test_entry() noexcept {
+MAICORD_TEST_ENTRY(maicord_regional_flag_art_test_entry) {
     maicord::test_process_exit(maicord::run()?0:1);
 }
