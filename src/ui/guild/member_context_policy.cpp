@@ -58,34 +58,16 @@ u32 member_context_moderation_build(const ModerationCapabilities& capabilities,
     return used;
 }
 
-namespace {
-// One enabled row for each of the `count` names (each followed by "\0"), actions from first_action; `separator` gets
-// the rule above it.
-u32 choices(const char* names, u32 count, u32 first_action, u32 separator, const Slice<PopupItem>& output) noexcept {
-    if (!output.data || output.count < count)
-        return 0;
-    u32 i = 0;
-    for (NameList name{names}; name; name.next(), ++i)
-        popup_item_set(&output[i], name.name(), first_action + i,
-                       static_cast<u16>(popup_item_enabled | (i == separator ? popup_item_separator_before : 0u)));
-    return count;
-}
-} // namespace
-
 u32 member_context_timeout_choices(const MemberModerationMenuActions& actions, const Slice<PopupItem>& output) noexcept {
     static constexpr char kLabels[] = "60 seconds\0" "5 minutes\0" "10 minutes\0" "1 hour\0" "1 day\0" "1 week\0";
     constexpr u32 kCount = sizeof(kModerationTimeoutChoices) / sizeof(u32);
     static_assert(name_list_count(kLabels) == kCount);
-    return choices(kLabels, kCount, actions.choice_first, ~0u, output);
-}
-
-u32 member_context_ban_choices(const MemberModerationMenuActions& actions, Slice<PopupItem> output) noexcept {
-    static constexpr char kLabels[] = "Keep their messages\0Delete the last hour\0Delete the last 6 hours\0"
-                                      "Delete the last 12 hours\0Delete the last day\0Delete the last 3 days\0"
-                                      "Delete the last week\0";
-    constexpr u32 kCount = sizeof(kModerationBanDeleteChoices) / sizeof(u32);
-    static_assert(name_list_count(kLabels) == kCount);
-    return choices(kLabels, kCount, actions.choice_first, 1, output);
+    if (!output.data || output.count < kCount)
+        return 0;
+    u32 i = 0;
+    for (NameList name{kLabels}; name; name.next(), ++i)
+        popup_item_set(&output[i], name.name(), actions.choice_first + i, popup_item_enabled);
+    return kCount;
 }
 
 } // namespace maicord

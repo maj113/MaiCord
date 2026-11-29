@@ -423,10 +423,9 @@ bool begin(Kind kind, u64 guild_id, u64 user_id, u64 channel_id = 0) noexcept {
     return true;
 }
 
-bool open_choices(Kind kind) noexcept {
+bool open_timeout_choices() noexcept {
     PopupItem items[kChoiceCount];
-    const u32 count = kind == Kind::timeout ? member_context_timeout_choices(kActions, {items, kChoiceCount})
-                                            : member_context_ban_choices(kActions, {items, kChoiceCount});
+    const u32 count = member_context_timeout_choices(kActions, {items, kChoiceCount});
     const UiRect anchor = g_app.popup_scene.anchor;
     if (!count || !dismiss_popup())
         return false;
@@ -515,14 +514,13 @@ bool application_member_moderation_activate(u32 action) noexcept {
     const u64 user = g_app.popup_scene.owner_id;
     if (action >= kActions.choice_first) {
         const u32 index = action - kActions.choice_first;
-        const bool timeout = moderation.kind == Kind::timeout;
-        const u32 limit = timeout ? sizeof(kModerationTimeoutChoices) / sizeof(u32) : kChoiceCount;
-        if (moderation.step != Step::choosing || user != moderation.user_id || index >= limit ||
-            (moderation.kind != Kind::timeout && moderation.kind != Kind::ban)) {
+        // Only open_timeout_choices sets Step::choosing, and every change of kind resets the step.
+        if (moderation.step != Step::choosing || user != moderation.user_id ||
+            index >= sizeof(kModerationTimeoutChoices) / sizeof(u32)) {
             reset();
             return dismiss_popup();
         }
-        moderation.choice = timeout ? kModerationTimeoutChoices[index] : kModerationBanDeleteChoices[index];
+        moderation.choice = kModerationTimeoutChoices[index];
         if (!dismiss_popup())
             return false;
         if (still_allowed())
@@ -553,7 +551,7 @@ bool application_member_moderation_activate(u32 action) noexcept {
     if (kind == Kind::none || !begin(kind, guild, user))
         return dismiss_popup();
     if (kind == Kind::timeout)
-        return open_choices(kind);
+        return open_timeout_choices();
     if (!dismiss_popup())
         return false;
     open_form();

@@ -15,7 +15,5 @@ u32 member_context_moderation_build(const ModerationCapabilities&, const MemberM
                                     const Slice<PopupItem>&) noexcept;
 // Timeout length choices, in kModerationTimeoutChoices order.
 u32 member_context_timeout_choices(const MemberModerationMenuActions&, const Slice<PopupItem>&) noexcept;
-// Message history deletion windows, in kModerationBanDeleteChoices order.
-u32 member_context_ban_choices(const MemberModerationMenuActions&, Slice<PopupItem>) noexcept;
 
 } // namespace maicord
