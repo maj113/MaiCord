@@ -58,9 +58,9 @@ struct SfntGsubExecutionScratch {
 struct SfntGsubExecutionLimits {u64 operations;u32 match_work;};
 // operations is shared across scheduling, matches, copies and rebasing; match_work
 // also caps an individual match. These are work units, not CPU timings.
-struct SfntGsubExecutionResult {u64 operations,edits,moved_records;u32 input_end,max_depth;};
+struct SfntGsubExecutionResult {u64 operations,edits;u32 input_end;};
 static_assert(sizeof(SfntGsubExecutableSubtable)==64 && sizeof(SfntGsubExecutableLookup)==64 && sizeof(SfntGsubProgram)==96);
-static_assert(sizeof(SfntGsubExecutionFrame)==32 && sizeof(SfntGsubExecutionResult)==32);
+static_assert(sizeof(SfntGsubExecutionFrame)==32 && sizeof(SfntGsubExecutionResult)==24);
 // Execute one caller-selected lookup over [start,input_end), in logical order
 // (type 8 visits positions in reverse). alternate is zero-based. No heap or C++
 // recursion. Scratch arrays must be disjoint from each other, buffer storage and

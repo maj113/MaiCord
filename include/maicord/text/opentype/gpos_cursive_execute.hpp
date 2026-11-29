@@ -2,7 +2,7 @@
 #include "maicord/text/opentype/gpos_execute.hpp"
 #include "maicord/text/opentype/gpos_attachment.hpp"
 namespace maicord {
-struct SfntCursiveExecution {u64 operations,matches,scan_steps;u32 chain_words;};
+struct SfntCursiveExecution {u64 operations;};
 // Reverse contextual links form disjoint ordered chains (child < parent).
 // A new child replaces the parent's old connection, keeping the old child's
 // current position. Only cursive reattachment propagates through prior links.
@@ -15,7 +15,6 @@ struct SfntCursiveDeferred {double translation=0,magnitude=0;u32 head=0xffffffff
 static_assert(sizeof(SfntCursiveDeferred)==24);
 SfntStatus sfnt_position_cursive_flush(Slice<SfntPosition> positions,Slice<SfntCursiveChainNode> chains,
     SfntCursiveDeferred* deferred,SfntCursiveExecution* result,u64 work_limit=1000000) noexcept;
-static_assert(sizeof(SfntCursiveExecution)==32);
 // Natural horizontal root cursive lookup. Both ends of each connection must lie
 // in [start,input_end); glyphs are unchanged prepared inputs. The main direction
 // follows HarfBuzz: the earlier glyph's advance (and, right to left, its offset)

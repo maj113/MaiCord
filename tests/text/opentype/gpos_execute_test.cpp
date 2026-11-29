@@ -12,7 +12,6 @@
 // The expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py gpos), the
 // ligature corpus's seeded components formed by a fixture ligature lookup.
 namespace maicord {namespace {
-u64 ligature_matches=0,ligature_scan_steps=0,ligature_prefix_queries=0,ligature_ordered_steps=0,ligature_missing_components=0;
 bool ligature_lookup[8];
 namespace basic_corpus {
 #include "../../generated/gpos_execute_fixture.inc"
@@ -26,8 +25,7 @@ namespace cursive_corpus {
 namespace ligature_corpus {
 #include "../../generated/gpos_ligature_execute_fixture.inc"
 }
-u64 cursive_matches=0,cursive_steps=0,cursive_words=0;bool cursive_lookup[8];
-u64 mark_matches=0,target_steps=0;
+bool cursive_lookup[8];
 SfntGposAttachment mark_storage[8][32];SfntGposAttachmentLookup mark_lookups[8];bool mark_lookup[8];
 u64 configurations=0,executions=0,float_checks=0,budget_checks=0;u32 failures=0;
 // Known divergent fonts per class (harfbuzz_fixture.py GPOS_DIVERGENCES).
@@ -73,11 +71,12 @@ bool corpus(ConstSlice<u8> bytes) noexcept {
             if(mark_lookup[i]){if(gpos_prepare_one(layout,index,gdef,metrics.glyph_count,{},{mark_storage[i],32},&prepared)!=SfntStatus::ok)return false;mark_lookups[i]={prepared.tables.attachment,prepared.filter};continue;}
             if(gpos_prepare_one(layout,index,gdef,metrics.glyph_count,{sub_storage[i],32},{},&prepared)!=SfntStatus::ok || prepared.type>2)return false;lookups[i]={prepared.tables.basic,prepared.filter};}
         if(!tested_pair && lc && lookups[0].subtables.count && lookups[0].subtables.data[0].type==2 && n>=2){
-            SfntPosition complete[16];SfntPositionExecution completed{};if(sfnt_position_initialize({advances,n},{flags,n},{complete,n})!=SfntStatus::ok || sfnt_position_execute_lookup(lookups[0],gdef,sfnt_glyph_view({glyphs,n}),{complete,n},0,2,false,{},&completed)!=SfntStatus::ok || completed.matches!=1)return false;
+            SfntPosition complete[16];SfntPositionExecution completed{};if(sfnt_position_initialize({advances,n},{flags,n},{complete,n})!=SfntStatus::ok || sfnt_position_execute_lookup(lookups[0],gdef,sfnt_glyph_view({glyphs,n}),{complete,n},0,2,false,{},&completed)!=SfntStatus::ok)return false;
             for(u32 budget=0;budget<1000;++budget){SfntPosition state[16],before[16];if(sfnt_position_initialize({advances,n},{flags,n},{state,n})!=SfntStatus::ok)return false;copy_bytes(before,state,n*sizeof(SfntPosition));SfntPositionExecution result{};
                 const auto s=sfnt_position_execute_lookup(lookups[0],gdef,sfnt_glyph_view({glyphs,n}),{state,n},0,2,false,{},&result,budget);++budget_checks;
-                if(s==SfntStatus::ok){if(result.matches!=1)return false;tested_pair=true;break;}
-                if(s!=SfntStatus::resource_limit || result.matches>1 || result.operations>budget || !bytes_equal(state,result.matches?complete:before,n*sizeof(SfntPosition)))return false;}
+                if(s==SfntStatus::ok){if(!bytes_equal(state,complete,n*sizeof(SfntPosition)))return false;tested_pair=true;break;}
+                // A pair commits whole: the positions are untouched or complete.
+                if(s!=SfntStatus::resource_limit || result.operations>budget || (!bytes_equal(state,before,n*sizeof(SfntPosition)) && !bytes_equal(state,complete,n*sizeof(SfntPosition))))return false;}
             if(!tested_pair)return false;}
         for(u32 c=0;c<cc;++c){u32 em_bits=0,rtl=0;ConstSlice<u8> expected[2];if(!r.word(&em_bits)||!r.word(&rtl)||rtl>1||!r.take(n*12,&expected[0])||!r.take(n*12,&expected[1]))return false;float em=0;copy_bytes(&em,&em_bits,4);++configurations;
             for(u32 split=0;split<=n;++split){Cell cells[20];for(u32 k=0;k<20;++k)cells[k]={{65535,static_cast<SfntGlyphClass>(255),255},{0xdeadbeef,0xdddddddd,0xeeeeeeee}};
@@ -88,12 +87,12 @@ bool corpus(ConstSlice<u8> bytes) noexcept {
                     if(ligature_lookup[i]){if(!has_associations)return false;double prefix[17];SfntLigatureExecution result{};
                         const auto status=sfnt_position_execute_ligature_lookup(mark_lookups[i],gdef,view,{associations,n},{target_glyphs,has_associations},{state,n},0,n,rtl!=0,{},SfntComponentAnchorPolicy::skip_missing,{prefix,has_associations},&result);
                         if(status!=SfntStatus::ok){print(utf8_literal("ligature_execution_status="));number(static_cast<u32>(status));print(utf8_literal(" font="));number(f);print(utf8_literal("\n"));return false;}
-                        ligature_matches+=result.matches;ligature_scan_steps+=result.scan_steps;ligature_prefix_queries+=result.prefix_queries;ligature_ordered_steps+=result.ordered_steps;ligature_missing_components+=result.missing_components;continue;}
+                        continue;}
                     if(cursive_lookup[i]){u64 chain_bits=0xaaaaaaaaaaaaaaaaull;SfntCursiveExecution result{};const auto s=sfnt_position_execute_cursive_lookup(mark_lookups[i],gdef,view,{state,n},0,n,rtl!=0,{}, {&chain_bits,1},&result);
-                        if(s!=SfntStatus::ok){print(utf8_literal("cursive_execution_status="));number(static_cast<u32>(s));print(utf8_literal(" font="));number(f);print(utf8_literal("\n"));return false;}cursive_matches+=result.matches;cursive_steps+=result.scan_steps;cursive_words+=result.chain_words;continue;}
+                        if(s!=SfntStatus::ok){print(utf8_literal("cursive_execution_status="));number(static_cast<u32>(s));print(utf8_literal(" font="));number(f);print(utf8_literal("\n"));return false;}continue;}
                     if(mark_lookup[i]){SfntMarkExecution result{};const auto s=sfnt_position_execute_mark_lookup(mark_lookups[i],gdef,view,{flags,n},{state,n},0,n,rtl!=0,{},&result,
                             1000000,has_associations?ConstSlice<SfntMarkAssociation>{associations,n}:ConstSlice<SfntMarkAssociation>{});
-                        if(s!=SfntStatus::ok){print(utf8_literal("mark_execution_status="));number(static_cast<u32>(s));print(utf8_literal(" font="));number(f);print(utf8_literal("\n"));return false;}mark_matches+=result.matches;target_steps+=result.search_steps;continue;}
+                        if(s!=SfntStatus::ok){print(utf8_literal("mark_execution_status="));number(static_cast<u32>(s));print(utf8_literal(" font="));number(f);print(utf8_literal("\n"));return false;}continue;}
                     SfntPositionExecution result{};const auto s=sfnt_position_execute_lookup(lookups[i],gdef,view,{state,n},0,n,rtl!=0,{},&result);
                     if(s!=SfntStatus::ok){print(utf8_literal("execution_status="));number(static_cast<u32>(s));print(utf8_literal("\n"));return false;}}
                 if(sfnt_position_finalize({state,n},{flags,n},em,metrics.units_per_em,{placements,n})!=SfntStatus::ok)return false;check(expected[1],{placements,n},f,c,1,split);++executions;
@@ -115,7 +114,7 @@ bool units() noexcept {
     SfntGposSubtable sub{};if(sfnt_gpos_subtable_open({raw,32},2,3,&sub)!=SfntStatus::ok)return false;SfntGposLookup lookup{{&sub,1},{}};SfntGsubGlyph glyphs[]{{1,SfntGlyphClass::base,0},{2,SfntGlyphClass::base,0}};SfntPositionExecution result{};
     if(sfnt_position_initialize({advance,2},{flags,2},{positions,2})!=SfntStatus::ok)return false;copy_bytes(before,positions,sizeof(before));
     const SfntPositionInstance variable{nullptr,0,0,true,VariationArithmetic::wide};
-    if(sfnt_position_execute_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{positions,2},0,2,false,variable,&result)!=SfntStatus::missing_table || result.matches || !bytes_equal(before,positions,sizeof(before)))return false;
+    if(sfnt_position_execute_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{positions,2},0,2,false,variable,&result)!=SfntStatus::missing_table || !bytes_equal(before,positions,sizeof(before)))return false;
     // The no-variation sentinel does not require an instance.
     put(raw,26,65535);put(raw,28,65535);if(sfnt_gpos_subtable_open({raw,32},2,3,&sub)!=SfntStatus::ok || sfnt_position_execute_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{positions,2},0,2,false,variable,&result)!=SfntStatus::ok || positions[0].advance_offset!=30 || positions[1].advance_offset!=0)return false;
     u8 store_bytes[32]{};put(store_bytes,0,1);byte_store_be32(store_bytes+2,12);put(store_bytes,6,1);byte_store_be32(store_bytes+8,22);put(store_bytes,12,1);put(store_bytes,14,1);put(store_bytes,18,16384);put(store_bytes,20,16384);put(store_bytes,22,1);put(store_bytes,24,1);put(store_bytes,26,1);put(store_bytes,30,41);
@@ -124,8 +123,8 @@ bool units() noexcept {
     for(u32 mode=0;mode<2;++mode){const SfntPositionInstance varied{&instance,0,0,true,static_cast<VariationArithmetic>(mode)};bool succeeded=false;
         for(u32 budget=0;budget<100;++budget){if(sfnt_position_initialize({advance,2},{flags,2},{positions,2})!=SfntStatus::ok)return false;copy_bytes(before,positions,sizeof(before));
             const auto s=sfnt_position_execute_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{positions,2},0,2,false,varied,&result,budget);++budget_checks;
-            if(s==SfntStatus::ok){if(result.matches!=1 || positions[0].advance_offset!=30 || positions[1].advance_offset!=20.5)return false;succeeded=true;break;}
-            if(s!=SfntStatus::resource_limit || result.matches || !bytes_equal(before,positions,sizeof(before)))return false;}
+            if(s==SfntStatus::ok){if(positions[0].advance_offset!=30 || positions[1].advance_offset!=20.5)return false;succeeded=true;break;}
+            if(s!=SfntStatus::resource_limit || !bytes_equal(before,positions,sizeof(before)))return false;}
         if(!succeeded)return false;}
     SfntPlacement output[2];if(sfnt_position_finalize({positions,2},{flags,2},0,1000,{output,2})!=SfntStatus::invalid_input || sfnt_position_finalize({positions,2},{flags,2},16,0,{output,2})!=SfntStatus::invalid_input)return false;
     positions[0]={1e300,0,0};if(sfnt_position_finalize({positions,2},{flags,2},16,1000,{output,2})!=SfntStatus::resource_limit)return false;
@@ -166,12 +165,6 @@ int run() noexcept {
     bool ok=true;for(const auto& c:corpora)ok=corpus(c)&&ok;
     print(utf8_literal("configurations="));number(configurations);print(utf8_literal("\nexecutions="));number(executions);print(utf8_literal("\nfloat_checks="));number(float_checks);print(utf8_literal("\nbudget_checks="));number(budget_checks);print(utf8_literal("\nfailures="));number(failures);print(utf8_literal("\n"));
     print(utf8_literal("fonts_harfbuzz="));number(known_divergent[0]);print(utf8_literal("\nknown_divergent_mark_coverage="));number(known_divergent[1]);print(utf8_literal("\nknown_divergent_deferred_attachment="));number(known_divergent[2]);print(utf8_literal("\nknown_divergent_seeded_ligature="));number(known_divergent[3]);print(utf8_literal("\n"));
-    print(utf8_literal("linear_search_steps="));number(linear_search_steps);print(utf8_literal("\nlinear_mark_matches="));number(linear_mark_matches);print(utf8_literal("\n"));
-    print(utf8_literal("mark_matches="));number(mark_matches);print(utf8_literal("\ntarget_steps="));number(target_steps);print(utf8_literal("\n"));
-    print(utf8_literal("cursive_matches="));number(cursive_matches);print(utf8_literal("\ncursive_steps="));number(cursive_steps);print(utf8_literal("\ncursive_words="));number(cursive_words);print(utf8_literal("\n"));
-    print(utf8_literal("long_cursive_scan="));number(long_cursive_scan);print(utf8_literal("\nlong_cursive_edges="));number(long_cursive_edges);print(utf8_literal("\nlong_chain_words="));number(long_chain_words);print(utf8_literal("\ncursive_unresolved_failures="));number(cursive_unresolved_failures);print(utf8_literal("\n"));
-    print(utf8_literal("long_ligature_scan="));number(long_ligature_scan);print(utf8_literal("\nlong_ligature_queries="));number(long_ligature_queries);print(utf8_literal("\nligature_budget_checks="));number(ligature_budget_checks);print(utf8_literal("\n"));
-    print(utf8_literal("ligature_matches="));number(ligature_matches);print(utf8_literal("\nligature_scan_steps="));number(ligature_scan_steps);print(utf8_literal("\nligature_prefix_queries="));number(ligature_prefix_queries);print(utf8_literal("\nligature_ordered_steps="));number(ligature_ordered_steps);print(utf8_literal("\nligature_missing_components="));number(ligature_missing_components);print(utf8_literal("\n"));
     print(ok&&!failures?utf8_literal("PASS native basic, mark, cursive and ligature positioning\n"):utf8_literal("FAIL native positioning\n"));
     return ok&&!failures?0:1;
 }

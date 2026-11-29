@@ -45,7 +45,7 @@ bool units() noexcept {
     // A matching empty single adjustment stops the lookup before a later adjustment.
     u8 zero[]{0,1,0,6,0,0,0,1,0,1,0,1},nonzero[]{0,1,0,8,0,4,0xff,0xe2,0,1,0,1,0,1};SfntGposSubtable sequence[2];SfntPosition positions[3]{};SfntPositionExecution executed{};
     if(sfnt_gpos_subtable_open({zero,sizeof(zero)},1,5,&sequence[0])!=SfntStatus::ok || sfnt_gpos_subtable_open({nonzero,sizeof(nonzero)},1,5,&sequence[1])!=SfntStatus::ok ||
-       sfnt_position_execute_lookup({{sequence,2},{}},{},sfnt_glyph_view({glyphs,3}),{positions,3},0,1,false,{},&executed)!=SfntStatus::ok || executed.matches!=1 || positions[0].advance!=0)return false;
+       sfnt_position_execute_lookup({{sequence,2},{}},{},sfnt_glyph_view({glyphs,3}),{positions,3},0,1,false,{},&executed)!=SfntStatus::ok || positions[0].advance!=0)return false;
     for(u16 format=1;format<=3;++format){u8 a[24]{};put(a,0,format);put(a,2,65506);put(a,4,100);put(a,6,format==2?65535:10);if(format==3){put(a,10,16);put(a,12,16);put(a,14,1);put(a,16,0x4000);}
         SfntAnchor anchor{};SfntAnchorValue value{};if(sfnt_anchor_open({a,format==1?6u:format==2?8u:18u},&anchor)!=SfntStatus::ok || sfnt_anchor_read(anchor,&value)!=SfntStatus::ok || value.format!=format || value.x!=-30 || value.y!=100 || value.point!=(format==2?65535:0) || value.devices[0].format!=(format==3?1:0))return false;}
     return true;

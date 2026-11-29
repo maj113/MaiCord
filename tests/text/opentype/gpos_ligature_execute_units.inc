@@ -1,4 +1,4 @@
-u64 long_ligature_scan=0,long_ligature_queries=0,ligature_budget_checks=0;
+u64 ligature_budget_checks=0;
 SfntGsubGlyph ligature_glyphs[4098];double ligature_nominal[4098],ligature_prefix[2];
 SfntPosition ligature_state[4098];SfntMarkAssociation ligature_associations[4098];
 u32 ligature_fixture(u8* b) noexcept {
@@ -17,63 +17,65 @@ SfntStatus ligature_run(const SfntGposAttachmentLookup& lookup,u32 n,u32 start,b
 bool ligature_units() noexcept {
     u8 raw[64];const u32 size=ligature_fixture(raw);SfntGposAttachment sub{};if(sfnt_gpos_attachment_open({raw,size},5,4,&sub)!=SfntStatus::ok)return false;
     SfntGposAttachmentLookup lookup{{&sub,1},{}};SfntLigatureExecution result{};
-    for(u32 rtl=0;rtl<2;++rtl){ligature_input(4098);if(ligature_run(lookup,4098,0,rtl!=0,{ligature_prefix,2},&result)!=SfntStatus::ok || result.matches!=4096 || result.scan_steps!=8196 || result.prefix_queries!=4096 || result.ordered_steps || result.missing_components)return false;
+    for(u32 rtl=0;rtl<2;++rtl){ligature_input(4098);if(ligature_run(lookup,4098,0,rtl!=0,{ligature_prefix,2},&result)!=SfntStatus::ok)return false;
         for(u32 i=2;i<4098;++i){const double distance=i&1?600:1200,delta=i&1?380:80;
             if(ligature_state[i].advance || ligature_state[i].advance_offset!=-distance+(rtl?600-delta:delta) || ligature_state[i].ascender_offset!=(i&1?570:670))return false;}
-        long_ligature_scan=result.scan_steps;long_ligature_queries=result.prefix_queries;
     }
     // Fractional advances use ordered intervals; compare exact scalar values.
     for(u32 start=0;start<4;++start){ligature_input(4);ligature_state[0].advance=503.5;ligature_state[1].advance=711.25;ligature_state[2].advance=.125;
-        if(ligature_run(lookup,4,start,false,{ligature_prefix,2},&result)!=SfntStatus::ok || result.prefix_queries)return false;
+        if(ligature_run(lookup,4,start,false,{ligature_prefix,2},&result)!=SfntStatus::ok)return false;
         if(start<=2 && (ligature_state[2].advance_offset!=80-1214.75 || ligature_state[2].ascender_offset!=670))return false;
         if(ligature_state[3].advance_offset!=380-711.375 || ligature_state[3].ascender_offset!=570)return false;
     }
     // An integral but large leading advance makes prefix subtraction unsafe.
     ligature_input(4);ligature_state[0].advance=1e16;ligature_state[1].advance=1;ligature_associations[2]={1,0};ligature_associations[3]={1,0};
-    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || result.prefix_queries || result.ordered_steps!=2 || ligature_state[2].advance_offset!=79 || ligature_state[3].advance_offset!=79)return false;
+    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || ligature_state[2].advance_offset!=79 || ligature_state[3].advance_offset!=79)return false;
     // Exactness certificate accepts negative integral advances and signed zero.
     ligature_input(4);ligature_state[0].advance=-900;ligature_state[1].advance=300;ligature_state[2].advance=-0.0;
-    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || result.prefix_queries!=2 || ligature_state[2].advance_offset!=680 || ligature_state[3].advance_offset!=80)return false;
+    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || ligature_state[2].advance_offset!=680 || ligature_state[3].advance_offset!=80)return false;
     // No-prefix mode must preserve the same placements, without hidden storage.
-    ligature_input(4);if(ligature_run(lookup,4,0,false,{},&result)!=SfntStatus::ok || result.prefix_queries || result.ordered_steps!=4 || ligature_state[2].advance_offset!=-1120 || ligature_state[3].advance_offset!=-220)return false;
+    ligature_input(4);if(ligature_run(lookup,4,0,false,{},&result)!=SfntStatus::ok || ligature_state[2].advance_offset!=-1120 || ligature_state[3].advance_offset!=-220)return false;
     SfntPosition before[4],complete[4];ligature_input(4);copy_bytes(before,ligature_state,sizeof(before));
     if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok)return false;copy_bytes(complete,ligature_state,sizeof(complete));const u64 total=result.operations;
     for(u64 budget=0;budget<=total;++budget){ligature_input(4);const auto status=ligature_run(lookup,4,0,false,{ligature_prefix,2},&result,budget);++ligature_budget_checks;
-        if(status!=(budget<total?SfntStatus::resource_limit:SfntStatus::ok) || result.operations>budget || result.matches>2)return false;
-        for(u32 i=0;i<4;++i){const auto& expected=i>=2 && i-2<result.matches?complete[i]:before[i];if(!bytes_equal(&ligature_state[i],&expected,sizeof(expected)))return false;}}
+        if(status!=(budget<total?SfntStatus::resource_limit:SfntStatus::ok) || result.operations>budget)return false;
+        // Marks commit one at a time, in order: a completed prefix, then untouched glyphs.
+        bool open=true;for(u32 i=0;i<4;++i){const bool done=i>=2 && open && bytes_equal(&ligature_state[i],&complete[i],sizeof(complete[i]));if(i>=2 && !done)open=false;
+            if(!done && !bytes_equal(&ligature_state[i],&before[i],sizeof(before[i])))return false;}}
     ligature_input(4);copy_bytes(before,ligature_state,sizeof(before));
     if(ligature_run(lookup,4,0,false,{ligature_prefix,1},&result)!=SfntStatus::output_too_small || !bytes_equal(before,ligature_state,sizeof(before)))return false;
     ligature_associations[3].target=3;if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::invalid_input || !bytes_equal(before,ligature_state,sizeof(before)))return false;
     ligature_input(4);ligature_associations[2].component=0xfffffffeu;
-    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result,1000,SfntComponentAnchorPolicy::strict)!=SfntStatus::invalid_input || result.matches)return false;
-    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || result.matches!=1 || result.missing_components!=1 || ligature_state[2].advance_offset)return false;
+    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result,1000,SfntComponentAnchorPolicy::strict)!=SfntStatus::invalid_input)return false;
+    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || ligature_state[2].advance_offset || ligature_state[3].ascender_offset!=570)return false;
     // A missing first subtable component must permit a later subtable to match.
     SfntGposAttachment pair[2]{sub,sub};u8 short_raw[64];copy_bytes(short_raw,raw,64);put(short_raw,44,1);
     if(sfnt_gpos_attachment_open({short_raw,size},5,4,&pair[0])!=SfntStatus::ok)return false;
-    ligature_input(4);if(ligature_run({{pair,2},{}},4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || result.matches!=2 || result.missing_components!=1)return false;
+    ligature_input(4);if(ligature_run({{pair,2},{}},4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || ligature_state[2].ascender_offset!=670 || ligature_state[3].ascender_offset!=570)return false;
     // A NULL ligature anchor does not attach the mark (OpenType GPOS
     // LigatureAttach; HarfBuzz). Without component history the mark uses the
     // last component (HarfBuzz MarkLigPos), whose anchor is present here.
     put(raw,46,0);if(sfnt_gpos_attachment_open({raw,size},5,4,&sub)!=SfntStatus::ok)return false;
-    ligature_input(4);if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || result.matches!=1 || ligature_state[2].advance_offset)return false;
+    ligature_input(4);if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || ligature_state[2].advance_offset || ligature_state[3].ascender_offset!=570)return false;
     ligature_input(4);ligature_associations[2].component=sfnt_component_unknown;
-    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || result.matches!=2 || ligature_state[2].advance_offset!=-820 || ligature_state[2].ascender_offset!=570)return false;
+    if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok || ligature_state[2].advance_offset!=-820 || ligature_state[2].ascender_offset!=570)return false;
     // Anchor format 2 positions by its design coordinates; its contour point
     // matters only to hinting (OpenType GPOS Anchor Table Format 2; HarfBuzz).
     ligature_fixture(raw);put(raw,56,2);put(raw,62,9);if(sfnt_gpos_attachment_open({raw,64},5,4,&sub)!=SfntStatus::ok)return false;
     ligature_input(4);copy_bytes(before,ligature_state,sizeof(before));
-    if(ligature_run(lookup,4,3,false,{ligature_prefix,2},&result)!=SfntStatus::ok || result.matches!=1 || ligature_state[3].advance_offset!=-220 || ligature_state[3].ascender_offset!=570)return false;
+    if(ligature_run(lookup,4,3,false,{ligature_prefix,2},&result)!=SfntStatus::ok || ligature_state[3].advance_offset!=-220 || ligature_state[3].ascender_offset!=570)return false;
     // The ordered fallback obeys the same per-mark commit/work contract.
     ligature_fixture(raw);if(sfnt_gpos_attachment_open({raw,size},5,4,&sub)!=SfntStatus::ok)return false;
     ligature_input(4);ligature_state[0].advance=.5;copy_bytes(before,ligature_state,sizeof(before));
     if(ligature_run(lookup,4,0,false,{ligature_prefix,2},&result)!=SfntStatus::ok)return false;copy_bytes(complete,ligature_state,sizeof(complete));const u64 ordered_total=result.operations;
     for(u64 budget=0;budget<=ordered_total;++budget){copy_bytes(ligature_state,before,sizeof(before));const auto status=ligature_run(lookup,4,0,false,{ligature_prefix,2},&result,budget);++ligature_budget_checks;
-        if(status!=(budget<ordered_total?SfntStatus::resource_limit:SfntStatus::ok) || result.operations>budget || result.matches>2 || result.prefix_queries)return false;
-        for(u32 i=0;i<4;++i){const auto& expected=i>=2 && i-2<result.matches?complete[i]:before[i];if(!bytes_equal(&ligature_state[i],&expected,sizeof(expected)))return false;}}
+        if(status!=(budget<ordered_total?SfntStatus::resource_limit:SfntStatus::ok) || result.operations>budget)return false;
+        bool open=true;for(u32 i=0;i<4;++i){const bool done=i>=2 && open && bytes_equal(&ligature_state[i],&complete[i],sizeof(complete[i]));if(i>=2 && !done)open=false;
+            if(!done && !bytes_equal(&ligature_state[i],&before[i],sizeof(before[i])))return false;}}
     // Exact scratch capacity at an inaccessible page and stale-prefix reuse.
     SYSTEM_INFO info{};GetSystemInfo(&info);const u32 page=info.dwPageSize;auto* memory=static_cast<u8*>(pages_allocate(page*2));if(!memory)return false;if(!pages_protect(memory+page, page, PageAccess::none)){pages_release(memory);return false;}auto* guarded=reinterpret_cast<double*>(memory+page-2*sizeof(double));
     ligature_fixture(raw);bool ok=sfnt_gpos_attachment_open({raw,size},5,4,&sub)==SfntStatus::ok;ligature_input(4);
-    ok=ok && ligature_run(lookup,4,0,false,{guarded,2},&result)==SfntStatus::ok && result.prefix_queries==2;
-    ligature_input(4);ligature_state[0].advance=.5;ok=ok && ligature_run(lookup,4,0,false,{guarded,2},&result)==SfntStatus::ok && !result.prefix_queries && ligature_state[2].advance_offset==-520.5;
+    ok=ok && ligature_run(lookup,4,0,false,{guarded,2},&result)==SfntStatus::ok && ligature_state[2].advance_offset==-1120 && ligature_state[3].advance_offset==-220;
+    ligature_input(4);ligature_state[0].advance=.5;ok=ok && ligature_run(lookup,4,0,false,{guarded,2},&result)==SfntStatus::ok && ligature_state[2].advance_offset==-520.5;
     pages_release(memory);return ok;
 }

@@ -236,9 +236,9 @@ bool lookup_bound_guards() noexcept {
     SfntGposExecutableLookup lookup{};lookup.type=1;lookup.bounds.ready=1;
     SfntGposProgram program{{&lookup,1},{},1};SfntGposExecutionResult result{};
     auto execute=[&](u64 work) noexcept {return sfnt_gpos_execute_program_lookup(program,0,sfnt_glyph_view(ConstSlice<SfntGsubGlyph>{&glyph,1}),{&flag,1},{},{},{&position,1},0,1,false,{},SfntComponentAnchorPolicy::skip_missing,{},{work,100},&result);};
-    CHECK(execute(1)==SfntStatus::ok&&result.operations==1&&!result.matches&&position.advance==1);
+    CHECK(execute(1)==SfntStatus::ok&&result.operations==1&&position.advance==1);
     CHECK(execute(0)==SfntStatus::resource_limit&&result.operations==0);
-    lookup.bounds.ready=0;CHECK(execute(1)==SfntStatus::resource_limit);CHECK(execute(100)==SfntStatus::ok&&!result.matches&&position.advance==1);
+    lookup.bounds.ready=0;CHECK(execute(1)==SfntStatus::resource_limit);CHECK(execute(100)==SfntStatus::ok&&position.advance==1);
     lookup.bounds.ready=1;glyph.glyph=1;CHECK(execute(100)==SfntStatus::invalid_input);glyph.glyph=0;
     glyph.glyph_class=static_cast<SfntGlyphClass>(5);CHECK(execute(100)==SfntStatus::invalid_input);glyph.glyph_class=SfntGlyphClass::unassigned;
     const u64 nan_bits=0x7ff8000000000000ull;copy_bytes(&position.advance,&nan_bits,8);CHECK(execute(100)==SfntStatus::invalid_input);

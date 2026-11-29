@@ -114,7 +114,7 @@ SfntStatus sfnt_position_execute_lookup(const SfntGposLookup& lookup,const SfntG
         if(s==SfntStatus::ok&&pair){s=resolve(match.values[1],instance,&second,&left);b=adjusted(positions.data[match.second_input],second,rtl);}
         work=left;if(s!=SfntStatus::ok)return s;
         if(!valid(a) || (pair && !valid(b)))return SfntStatus::resource_limit;
-        positions.data[at]=a;if(pair)positions.data[match.second_input]=b;++result->matches;at=match.next_input;
+        positions.data[at]=a;if(pair)positions.data[match.second_input]=b;at=match.next_input;
     }return SfntStatus::ok;
 }
 // A zero-advance glyph keeps its offset: HarfBuzz zeroes mark advances without moving any glyph

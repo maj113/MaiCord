@@ -7,11 +7,11 @@ namespace maicord {
 struct SfntPosition {double advance,advance_offset,ascender_offset;};
 struct SfntPlacement {float advance,advance_offset,ascender_offset;};
 enum SfntPositionFlags : u8 {sfnt_position_zero_advance=1,sfnt_position_cluster_start=2};
-struct SfntPositionExecution {u64 operations,matches;};
+struct SfntPositionExecution {u64 operations;};
 // A contextual child applies only at start and bypasses initial filtering; its
 // other inputs still obey the lookup filter and input_end.
 enum class SfntPositionApplication : u8 {scan,selected};
-static_assert(sizeof(SfntPosition)==24 && sizeof(SfntPlacement)==12 && sizeof(SfntPositionExecution)==16);
+static_assert(sizeof(SfntPosition)==24 && sizeof(SfntPlacement)==12);
 // Nominal position: a zero-advance glyph keeps no advance and no offset in
 // either direction (HarfBuzz zeroes mark and default-ignorable advances alone).
 inline SfntPosition sfnt_position_nominal(double advance,bool zero) noexcept {

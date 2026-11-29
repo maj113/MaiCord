@@ -34,8 +34,8 @@ SfntStatus sfnt_position_execute_cursive_lookup(const SfntGposAttachmentLookup& 
     if(!lookup.subtables.count || start==end)return SfntStatus::ok;if(lookup.subtables.data[0].type!=3)return SfntStatus::unsupported;
     const bool backward=(lookup.filter.flags&1)!=0;const u32 length=end-start,words=backward?length/64+(length%64?1u:0u):0;
     if(bits.count<words)return SfntStatus::output_too_small;if(words && !bits.data)return SfntStatus::invalid_input;if(!spend(out,&work,words))return SfntStatus::resource_limit;
-    for(u32 i=0;i<words;++i)bits.data[i]=0;out->chain_words=words;u32 previous=0xffffffffu;
-    for(u32 at=start;at<end;++at){if(!spend(out,&work))return SfntStatus::resource_limit;++out->scan_steps;const auto& glyph=sfnt_glyph_at(glyphs,at);
+    for(u32 i=0;i<words;++i)bits.data[i]=0;u32 previous=0xffffffffu;
+    for(u32 at=start;at<end;++at){if(!spend(out,&work))return SfntStatus::resource_limit;const auto& glyph=sfnt_glyph_at(glyphs,at);
         // A joiner the application may skip is passed over (the cursive iterator has no match function).
         if(sfnt_lookup_ignores(gdef,lookup.filter,glyph.glyph,glyph.glyph_class)||(gdef.joiners&&sfnt_joiner_skipped(gdef,glyph.glyph,false)))continue;
         if(previous!=0xffffffffu){const auto& first=sfnt_glyph_at(glyphs,previous);
@@ -47,12 +47,12 @@ SfntStatus sfnt_position_execute_cursive_lookup(const SfntGposAttachmentLookup& 
                 auto p=positions.data[previous],q=positions.data[at];attach(p,q,ax,bx,rtl);
                 if(backward)p.ascender_offset=by-ay;else q.ascender_offset=p.ascender_offset+ay-by;
                 if(!valid(p)||!valid(q))return SfntStatus::resource_limit;positions.data[previous]=p;positions.data[at]=q;
-                if(backward){const u32 slot=previous-start;bits.data[slot/64]|=1ull<<(slot%64);}++out->matches;break;
+                if(backward){const u32 slot=previous-start;bits.data[slot/64]|=1ull<<(slot%64);}break;
             }
         }
         previous=at;
     }
-    if(backward){u32 next=0xffffffffu;for(u32 at=end;at>start;){--at;if(!spend(out,&work))return SfntStatus::resource_limit;++out->scan_steps;const auto& glyph=sfnt_glyph_at(glyphs,at);
+    if(backward){u32 next=0xffffffffu;for(u32 at=end;at>start;){--at;if(!spend(out,&work))return SfntStatus::resource_limit;const auto& glyph=sfnt_glyph_at(glyphs,at);
         if(sfnt_lookup_ignores(gdef,lookup.filter,glyph.glyph,glyph.glyph_class)||(gdef.joiners&&sfnt_joiner_skipped(gdef,glyph.glyph,false)))continue;const u32 slot=at-start;
         if(bits.data[slot/64]&(1ull<<(slot%64))){if(next==0xffffffffu)return SfntStatus::malformed;const double y=positions.data[at].ascender_offset+positions.data[next].ascender_offset;if(!is_finite(y))return SfntStatus::resource_limit;positions.data[at].ascender_offset=y;}
         next=at;}}
@@ -66,7 +66,7 @@ SfntStatus sfnt_position_execute_cursive_selected(const SfntGposAttachmentLookup
     if(backward && (chains.count<count || !chains.data))return SfntStatus::output_too_small;
     if(pending && pending->head!=0xffffffffu && (!backward || at!=pending->next)){const auto s=flush(positions,chains,pending,out,&work);if(s!=SfntStatus::ok)return s;}
     u32 other=at;bool found=false;
-    while(backward?other+1<end:other>0){other=backward?other+1:other-1;if(!spend(out,&work))return SfntStatus::resource_limit;++out->scan_steps;const auto& g=sfnt_glyph_at(glyphs,other);
+    while(backward?other+1<end:other>0){other=backward?other+1:other-1;if(!spend(out,&work))return SfntStatus::resource_limit;const auto& g=sfnt_glyph_at(glyphs,other);
         if(!sfnt_lookup_ignores(gdef,lookup.filter,g.glyph,g.glyph_class)&&!(gdef.joiners&&sfnt_joiner_skipped(gdef,g.glyph,false))){found=true;break;}
     }
     if(!found)return SfntStatus::ok;const u32 first=backward?at:other,second=backward?other:at;
@@ -103,7 +103,7 @@ SfntStatus sfnt_position_execute_cursive_selected(const SfntGposAttachmentLookup
             }
             if(defer){pending->translation+=delta;pending->magnitude+=absolute_value<double>(delta);pending->head=first;pending->next=second;p.ascender_offset-=pending->translation;}
         }
-        positions.data[first]=p;positions.data[second]=q;++out->matches;break;
+        positions.data[first]=p;positions.data[second]=q;break;
     }
     return SfntStatus::ok;
 }

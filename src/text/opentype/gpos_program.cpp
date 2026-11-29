@@ -110,17 +110,17 @@ struct Executor {
         const auto mode=selected?SfntPositionApplication::selected:SfntPositionApplication::scan;SfntStatus s;
         if(lookup.type<=6 && !(selected && lookup.type==3 && (lookup.filter.flags&1))){s=flush();if(s!=SfntStatus::ok)return s;}
         if(lookup.type<=2){
-            SfntPositionExecution r{};s=sfnt_position_execute_lookup({lookup.tables.basic,lookup.filter},program.gdef,glyphs,positions,at,end,rtl,instance,&r,work,match_work,mode,&lookup.bounds);work-=r.operations;result.matches+=r.matches;*resume=end;return s;}
+            SfntPositionExecution r{};s=sfnt_position_execute_lookup({lookup.tables.basic,lookup.filter},program.gdef,glyphs,positions,at,end,rtl,instance,&r,work,match_work,mode,&lookup.bounds);work-=r.operations;*resume=end;return s;}
         if(lookup.type<=6){const SfntGposAttachmentLookup attachment{lookup.tables.attachment,lookup.filter};
             if(lookup.type==3){SfntCursiveExecution r{};
                 if(selected){if((lookup.filter.flags&1) && !chains_ready){const u32 n=sfnt_glyph_count(glyphs);if(scratch.cursive_chains.count<n)return SfntStatus::output_too_small;if(!spend(&work,n))return SfntStatus::resource_limit;
                         for(u32 i=0;i<n;++i)scratch.cursive_chains.data[i]={0xffffffffu,0xffffffffu};chains_ready=true;}
                     s=sfnt_position_execute_cursive_selected(attachment,program.gdef,glyphs,positions,at,end,rtl,instance,scratch.cursive_chains,&r,work,sfnt_glyph_count(glyphs)>=32?&deferred:nullptr);}
                 else s=sfnt_position_execute_cursive_lookup(attachment,program.gdef,glyphs,positions,at,end,rtl,instance,scratch.cursive_bits,&r,work);
-                work-=r.operations;result.matches+=r.matches;
-            }else if(lookup.type==5){SfntLigatureExecution r{};s=sfnt_position_execute_ligature_lookup(attachment,program.gdef,glyphs,associations,targets,positions,at,end,rtl,instance,component_policy,scratch.ligature_prefix,&r,work,mode);work-=r.operations;result.matches+=r.matches;}
+                work-=r.operations;
+            }else if(lookup.type==5){SfntLigatureExecution r{};s=sfnt_position_execute_ligature_lookup(attachment,program.gdef,glyphs,associations,targets,positions,at,end,rtl,instance,component_policy,scratch.ligature_prefix,&r,work,mode);work-=r.operations;}
             else {
-                SfntMarkExecution r{};s=sfnt_position_execute_mark_lookup(attachment,program.gdef,glyphs,flags,positions,at,end,rtl,instance,&r,work,associations,mode,associations.count&&glyphs.record_size==sizeof(SfntComponentGlyph));work-=r.operations;result.matches+=r.matches;}
+                SfntMarkExecution r{};s=sfnt_position_execute_mark_lookup(attachment,program.gdef,glyphs,flags,positions,at,end,rtl,instance,&r,work,associations,mode,associations.count&&glyphs.record_size==sizeof(SfntComponentGlyph));work-=r.operations;}
             *resume=end;return s;
         }
         if(lookup.type!=7 && lookup.type!=8)return SfntStatus::unsupported;const auto& glyph=sfnt_glyph_at(glyphs,at);
@@ -147,11 +147,11 @@ struct Executor {
             if(lookup.bounds.ready&&first_coverage_index==sfnt_not_covered){first_coverage_index=sfnt_coverage_index(sfnt_context_first_coverage(lookup.tables.context[i]),glyph.glyph);if(first_coverage_index==sfnt_not_covered)continue;}
             const u32 allowance=static_cast<u32>(minimum<u64>(work,match_work));u32 left=allowance;
             s=context_match(lookup.tables.context.data[i],program.gdef,lookup.filter,glyphs,at,end,{scratch.positions.data?scratch.positions.data+used:nullptr,scratch.positions.count-used},&match,&left,0,first_coverage_index);work-=allowance-left;
-            if(s!=SfntStatus::ok)return s;if(!match.matched)continue;++result.matches;
+            if(s!=SfntStatus::ok)return s;if(!match.matched)continue;
             u32 nested_end=match.last_input+1;
             while(nested_end<end){if(!spend(&work))return SfntStatus::resource_limit;const auto& g=sfnt_glyph_at(glyphs,nested_end);if(!sfnt_lookup_ignores(program.gdef,lookup.filter,g.glyph,g.glyph_class))break;++nested_end;}
             *resume=nested_end;if(!match.actions.count)return SfntStatus::ok;if(depth==scratch.frames.count)return SfntStatus::resource_limit;
-            scratch.frames.data[depth++]={match.actions,used,match.input_count,0,nested_end};used+=match.input_count;result.max_depth=maximum(result.max_depth,depth);return SfntStatus::ok;
+            scratch.frames.data[depth++]={match.actions,used,match.input_count,0,nested_end};used+=match.input_count;return SfntStatus::ok;
         }
         return SfntStatus::ok;
     }
@@ -162,7 +162,7 @@ struct Executor {
                 // Open validated each action: its sequence index is below the
                 // matched input count. GPOS never edits, so that count holds.
                 if(!spend(&work))return SfntStatus::resource_limit;const u8* action=frame.actions.data+frame.next_action++*4;
-                const u32 position=scratch.positions.data[frame.positions+byte_load_be16(action)];u32 ignored=0;++result.actions;const u16 index=byte_load_be16(action+2);
+                const u32 position=scratch.positions.data[frame.positions+byte_load_be16(action)];u32 ignored=0;const u16 index=byte_load_be16(action+2);
                 s=attempt(index<program.lookups.count?sfnt_gpos_lookup(program,index):nullptr,position,frame.input_end,true,&ignored);if(s!=SfntStatus::ok)return s;
             }
             at=resume;

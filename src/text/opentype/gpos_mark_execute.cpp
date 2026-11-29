@@ -26,11 +26,11 @@ SfntStatus sfnt_position_execute_mark_lookup(const SfntGposAttachmentLookup& loo
     u32 target=0xffffffffu;double distance=0;
     // A glyph newly classified as a mark can still start a source cluster; it
     // attaches to the preceding eligible mark across that boundary (HarfBuzz too).
-    for(u32 before=type==6 && sfnt_glyph_at(glyphs,start).glyph_class!=SfntGlyphClass::mark && (flags.data[start]&sfnt_position_cluster_start)?0:start;before;){if(!spend(out,&work))return SfntStatus::resource_limit;++out->search_steps;--before;
+    for(u32 before=type==6 && sfnt_glyph_at(glyphs,start).glyph_class!=SfntGlyphClass::mark && (flags.data[start]&sfnt_position_cluster_start)?0:start;before;){if(!spend(out,&work))return SfntStatus::resource_limit;--before;
         const auto& glyph=sfnt_glyph_at(glyphs,before);auto s=glyph_check(glyph,limit);if(s!=SfntStatus::ok)return s;
         distance+=positions.data[before].advance;if(!is_finite(distance))return SfntStatus::resource_limit;
         if(target_eligible(glyph)){target=before;break;}if(type==6 && glyph.glyph_class!=SfntGlyphClass::mark && (flags.data[before]&sfnt_position_cluster_start) && !skipped(glyph))break;}
-    for(u32 at=start;at<end;++at){if(!spend(out,&work))return SfntStatus::resource_limit;++out->search_steps;
+    for(u32 at=start;at<end;++at){if(!spend(out,&work))return SfntStatus::resource_limit;
         const auto& glyph=sfnt_glyph_at(glyphs,at);auto s=glyph_check(glyph,limit);if(s!=SfntStatus::ok)return s;
         if(type==6 && glyph.glyph_class!=SfntGlyphClass::mark && (flags.data[at]&sfnt_position_cluster_start) && !skipped(glyph)){target=0xffffffffu;distance=0;}
         if(glyph.glyph_class==SfntGlyphClass::mark && (selected || !sfnt_lookup_ignores(gdef,lookup.filter,glyph.glyph,glyph.glyph_class)) && target!=0xffffffffu && (type==4 || sfnt_glyph_at(glyphs,target).glyph_class==SfntGlyphClass::mark)){
@@ -43,7 +43,7 @@ SfntStatus sfnt_position_execute_mark_lookup(const SfntGposAttachmentLookup& loo
                 SfntAnchor base{};s=sfnt_gpos_target_anchor(targets,0,mark.mark_class,&base);if(s!=SfntStatus::ok)return s;
                 bool applied=false;
                 s=position_detail::mark_position(base,mark.anchor,positions.data[target],&positions.data[at],distance,rtl,instance,&applied,&out->operations,&work);
-                if(s!=SfntStatus::ok)return s;if(!applied)continue;++out->matches;break;
+                if(s!=SfntStatus::ok)return s;if(!applied)continue;break;
             }
         }
         if(target_eligible(glyph)){target=at;distance=positions.data[at].advance;}

@@ -73,7 +73,7 @@ bool units() noexcept {
     const u32 offset=static_cast<u32>(match.actions.data-f.gsub.data);changed[offset+2]=changed[offset+3]=0;
     f.gsub={changed,f.gsub.count};if(!prepare(f,&program) || !records.open(f.input.data,f.count,16))return false;
     auto temp=scratch();temp.frames.count=4;SfntGsubExecutionResult result{};
-    if(records.execute(program,0,0,f.count,0,temp,{1000000,100000},&result)!=SfntStatus::resource_limit || result.max_depth!=4 || result.edits || !records.holds(f.input.data,f.count))return false;
+    if(records.execute(program,0,0,f.count,0,temp,{1000000,100000},&result)!=SfntStatus::resource_limit || result.edits || !records.holds(f.input.data,f.count))return false;
     return true;
 }
 volatile u32 guard_observations=0;

@@ -1,4 +1,4 @@
-u64 gpos_budget_checks=0,gpos_capacity_checks=0,gpos_guard_checks=0;u32 gpos_cycle_depth=0;
+u64 gpos_budget_checks=0,gpos_capacity_checks=0,gpos_guard_checks=0;
 u64 gpos_prepare_budgets=0,gpos_prepare_guards=0;
 u64 gpos_selected_lookups=0,gpos_all_lookups=0;
 bool gpos_selection_units() noexcept {
@@ -72,9 +72,8 @@ bool gpos_shared_coverage_units() noexcept {
             if(run(1000,optimized)!=SfntStatus::ok||position.advance!=100||position.advance_offset||position.ascender_offset)return false;
             // The ordinary scan keeps neither the shared certificate nor a digest.
             const auto bounds=lookup.bounds;lookup.bounds.ready=1;lookup.bounds.digest={};
-            if(run(1000,ordinary)!=SfntStatus::ok||ordinary.matches!=optimized.matches||ordinary.actions!=optimized.actions||position.advance!=100)return false;
+            if(run(1000,ordinary)!=SfntStatus::ok||position.advance!=100)return false;
             lookup.bounds=bounds;
-            if(optimized.matches!=static_cast<u64>(id!=2||mode==1))return false;
             if(mode!=1&&id==2&&optimized.operations>=ordinary.operations)return false;
             for(u64 budget=0;budget<=optimized.operations;++budget){SfntGposExecutionResult limited{};const auto status=run(budget,limited);
                 if(status!=(budget==optimized.operations?SfntStatus::ok:SfntStatus::resource_limit)||limited.operations>budget)return false;}
@@ -113,10 +112,12 @@ bool gpos_program_units(const SfntGposProgram& program,u16 index,SfntGlyphView v
     const u32 n=sfnt_glyph_count(view);if(n>64)return false;SfntPosition before[64],complete[64];copy_bytes(before,state.data,n*sizeof(SfntPosition));
     u64 bits=0;double prefix[64];SfntGposExecutionScratch scratch{{gpos_frames,32},{gpos_positions,256},{&bits,1},{prefix,targets.count},{cursive_chains,64}};
     auto execute=[&](u64 work,SfntGposExecutionScratch storage,SfntGposExecutionResult* out) noexcept {copy_bytes(state.data,before,n*sizeof(SfntPosition));return sfnt_gpos_execute_program_lookup(program,index,view,flags,associations,targets,state,0,n,false,{},SfntComponentAnchorPolicy::skip_missing,storage,{work,100000},out);};
-    SfntGposExecutionResult r{};if(execute(1000000,scratch,&r)!=SfntStatus::ok || r.operations>10000)return false;const u64 full=r.operations;const u32 depth=r.max_depth;copy_bytes(complete,state.data,n*sizeof(SfntPosition));
+    SfntGposExecutionResult r{};if(execute(1000000,scratch,&r)!=SfntStatus::ok || r.operations>10000)return false;const u64 full=r.operations;copy_bytes(complete,state.data,n*sizeof(SfntPosition));
     for(u64 budget=0;budget<=full;++budget){const auto s=execute(budget,scratch,&r);++gpos_budget_checks;
         if(s!=(budget<full?SfntStatus::resource_limit:SfntStatus::ok) || r.operations>budget || (s==SfntStatus::ok && !bytes_equal(state.data,complete,n*sizeof(SfntPosition))))return false;}
-    if(depth){auto small=scratch;small.frames.count=depth-1;if(execute(1000000,small,&r)!=SfntStatus::resource_limit)return false;++gpos_capacity_checks;}
+    // The fewest frames that complete the run; one fewer reaches the frame limit.
+    u32 depth=0;for(;;++depth){auto small=scratch;small.frames.count=depth;const auto s=execute(1000000,small,&r);++gpos_capacity_checks;
+        if(s==SfntStatus::ok)break;if(s!=SfntStatus::resource_limit||depth==scratch.frames.count)return false;}
     // Exact scratch arrays end at inaccessible pages. Determine the minimum
     // packed-position capacity using the published failure contract first.
     u32 need=0;bool found=false;
@@ -138,5 +139,5 @@ bool gpos_cycle_units() noexcept {
     const u8 flag=2;SfntPosition position{600,0,0};SfntGposExecutionResult result{};SfntGposExecutionFrame cycle_frames[8];u32 cycle_positions[9];
     SfntGlyphBuffer buffer{};if(sfnt_glyph_buffer_open({reinterpret_cast<u8*>(&glyph),sizeof(glyph)},sizeof(glyph),1,&buffer)!=SfntStatus::ok)return false;
     const auto status=sfnt_gpos_execute_program_lookup(program,0,sfnt_glyph_buffer_view(buffer),{&flag,1},{},{},{&position,1},0,1,false,{},SfntComponentAnchorPolicy::strict,{{cycle_frames,8},{cycle_positions,9},{},{},{}},{10000,1000},&result);
-    gpos_cycle_depth=result.max_depth;return status==SfntStatus::resource_limit && result.max_depth==8 && position.advance==600 && position.advance_offset==0 && position.ascender_offset==0;
+    return status==SfntStatus::resource_limit && position.advance==600 && position.advance_offset==0 && position.ascender_offset==0;
 }

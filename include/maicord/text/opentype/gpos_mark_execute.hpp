@@ -2,7 +2,7 @@
 #include "maicord/text/opentype/gpos_execute.hpp"
 #include "maicord/text/opentype/gpos_attachment.hpp"
 namespace maicord {
-struct SfntMarkExecution {u64 operations,matches,search_steps;};
+struct SfntMarkExecution {u64 operations;};
 // Resolved target slots in a caller-supplied target directory. UINT32_MAX means
 // no target. Type 6 compares target identity without resolving physical targets.
 // These are shaping inputs; glyph edits invalidate the resolved directory.
@@ -11,7 +11,6 @@ struct SfntMarkAssociation {u32 target,component;};
 // component (HarfBuzz). Known component indices never use this value.
 inline constexpr u32 sfnt_component_unknown=0xffffffffu;
 static_assert(sizeof(SfntMarkAssociation)==8);
-static_assert(sizeof(SfntMarkExecution)==24);
 // Natural horizontal lookup types 4/6. Nominal advances are the same metric
 // inputs used by position initialization; RTL anchor conversion needs them after
 // advances have changed.

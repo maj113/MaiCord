@@ -29,7 +29,7 @@ SfntGsubExecutionFrame frames[32];u32 positions[256],rebased[256],consumed[64];S
 SfntGposExecutableLookup gpos_lookups[32];SfntGposSubtable basic_storage[64];SfntGposAttachment attachment_storage[64];SfntContext context_storage[64];SfntCoverage gpos_coverages[256];SfntClassDef gpos_classes[64];
 SfntGposExecutableLookup shared_gpos_lookups[32];
 SfntGposExecutionFrame gpos_frames[32];u32 gpos_positions[256];SfntCursiveChainNode cursive_chains[64];
-u64 gpos_operations=0,gpos_actions=0;u32 gpos_depth=0;
+u64 gpos_operations=0;
 u64 shape_runs=0,glyph_checks=0,cluster_checks=0,flag_checks=0,placement_runs=0,float_checks=0,gsub_operations=0,component_export_work=0;u32 failures=0;
 // Known divergent fonts per class (harfbuzz_fixture.py COMPONENT_DIVERGENCES).
 u64 known_divergent[6]{};
@@ -182,7 +182,7 @@ bool corpus(ConstSlice<u8> bytes) noexcept {
                     const u16 lookup_index=byte_load_be16(gp_feature.lookup_indices.data+i*2);
                     if(!split && !c && sfnt_gpos_lookup(position_program,lookup_index)->type>=7 && !gpos_program_units(position_program,lookup_index,view,{flags,n},{associations,n},{targets,target_count},{state,n}))return error(f,split,utf8_literal("GPOS units"));
                     status=sfnt_gpos_execute_program_lookup(position_program,byte_load_be16(gp_feature.lookup_indices.data+i*2),view,{flags,n},{associations,n},{targets,target_count},{state,n},0,n,rtl!=0,{},SfntComponentAnchorPolicy::skip_missing,{{gpos_frames,32},{gpos_positions,256},{&chain,1},{prefix,target_count},{cursive_chains,64}},{1000000,100000},&result);
-                    gpos_operations+=result.operations;gpos_actions+=result.actions;gpos_depth=maximum(gpos_depth,result.max_depth);
+                    gpos_operations+=result.operations;
                     if(status!=SfntStatus::ok)return error(f,split,utf8_literal("GPOS status"),static_cast<u32>(status));}
                 if(sfnt_position_finalize({state,n},{flags,n},em,metrics.units_per_em,{output,n})!=SfntStatus::ok)return false;placements(expected[1],{output,n},f,split,c);++placement_runs;
             }
@@ -209,8 +209,8 @@ int run() noexcept {
     print(utf8_literal("affinity_first_work="));number(affinity_first_work);print(utf8_literal("\naffinity_repeat_work="));number(affinity_repeat_work);print(utf8_literal("\n"));
     print(utf8_literal("commit_budget_checks="));number(commit_budget_checks);print(utf8_literal("\ncommit_journal_checks="));number(commit_journal_checks);print(utf8_literal("\n"));
     print(utf8_literal("flag_checks="));number(flag_checks);print(utf8_literal("\n"));
-    print(utf8_literal("gpos_operations="));number(gpos_operations);print(utf8_literal("\ngpos_actions="));number(gpos_actions);print(utf8_literal("\ngpos_depth="));number(gpos_depth);print(utf8_literal("\n"));
-    print(utf8_literal("gpos_budget_checks="));number(gpos_budget_checks);print(utf8_literal("\ngpos_capacity_checks="));number(gpos_capacity_checks);print(utf8_literal("\ngpos_guard_checks="));number(gpos_guard_checks);print(utf8_literal("\ngpos_cycle_depth="));number(gpos_cycle_depth);print(utf8_literal("\n"));
+    print(utf8_literal("gpos_operations="));number(gpos_operations);print(utf8_literal("\n"));
+    print(utf8_literal("gpos_budget_checks="));number(gpos_budget_checks);print(utf8_literal("\ngpos_capacity_checks="));number(gpos_capacity_checks);print(utf8_literal("\ngpos_guard_checks="));number(gpos_guard_checks);print(utf8_literal("\n"));
     print(utf8_literal("gpos_prepare_budgets="));number(gpos_prepare_budgets);print(utf8_literal("\ngpos_prepare_guards="));number(gpos_prepare_guards);print(utf8_literal("\n"));
     print(utf8_literal("gpos_selected_lookups="));number(gpos_selected_lookups);print(utf8_literal("\ngpos_all_lookups="));number(gpos_all_lookups);print(utf8_literal("\n"));
     print(utf8_literal("coordinated_runs="));number(coordinated_runs);print(utf8_literal("\ncoordinated_values="));number(coordinated_values);print(utf8_literal("\n"));

@@ -60,7 +60,7 @@ bool program() noexcept {
     SfntGposExecutableLookup lookups[2]{};lookups[0].type=7;lookups[0].tables.context={&context,1};lookups[1].type=3;lookups[1].tables.attachment={&attachment,1};lookups[1].filter.flags=1;
     const SfntGposProgram prepared{{lookups,2},{},2};SfntGposExecutionFrame frame{};SfntGposExecutionResult result{};reset(n);
     const auto status=sfnt_gpos_execute_program_lookup(prepared,0,view(n),{flags,n},{},{},{coalesced,n},0,n,false,{},SfntComponentAnchorPolicy::strict,{{&frame,1},{matched,n},{},{},{coalesced_nodes,n}},{1000000,100000},&result);
-    program_work=result.operations;if(status!=SfntStatus::ok || result.actions!=n-1 || result.max_depth!=1 || program_work>static_cast<u64>(n)*20)return false;
+    program_work=result.operations;if(status!=SfntStatus::ok || program_work>static_cast<u64>(n)*20)return false;
     for(u32 i=0;i<n;++i)if(coalesced[i].ascender_offset!=-70.0*(n-1-i))return false;
     return true;
 }

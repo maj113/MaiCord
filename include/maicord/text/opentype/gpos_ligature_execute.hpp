@@ -2,8 +2,7 @@
 #include "maicord/text/opentype/gpos_mark_execute.hpp"
 namespace maicord {
 enum class SfntComponentAnchorPolicy : u8 {strict,skip_missing};
-struct SfntLigatureExecution {u64 operations,matches,scan_steps,prefix_queries,ordered_steps,missing_components;};
-static_assert(sizeof(SfntLigatureExecution)==48);
+struct SfntLigatureExecution {u64 operations;};
 // Natural horizontal lookup type 5 with caller-resolved target/component inputs.
 // Associations and glyphs must not change during the lookup; glyph edits
 // invalidate the target indices. Targets may precede start. A missing target

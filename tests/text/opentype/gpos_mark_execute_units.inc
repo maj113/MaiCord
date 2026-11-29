@@ -1,5 +1,4 @@
 SfntGsubGlyph long_marks[4097];SfntPosition long_positions[4097];double long_advances[4097];u8 long_flags[4097];
-u64 linear_search_steps=0,linear_mark_matches=0;
 void mark_fixture(u8* raw) noexcept {
     put(raw,0,1);put(raw,2,12);put(raw,4,18);put(raw,6,1);put(raw,8,24);put(raw,10,36);
     put(raw,12,1);put(raw,14,1);put(raw,16,2);put(raw,18,1);put(raw,20,1);put(raw,22,1);
@@ -23,7 +22,7 @@ bool mark_history_units() noexcept {
         positions[1].advance_offset=-220;positions[1].ascender_offset=470;
         const SfntMarkAssociation associations[]{{nil,nil},test.first,test.last};SfntMarkExecution result{};
         if(sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,3}),{flags,3},{positions,3},start,3,false,{},&result,1000,{associations,3})!=SfntStatus::ok ||
-           result.matches!=(test.matches?1u:0u) || positions[2].advance_offset!=(test.matches?60:0) || positions[2].ascender_offset!=(test.matches?1140:0))return false;
+           positions[2].advance_offset!=(test.matches?60:0) || positions[2].ascender_offset!=(test.matches?1140:0))return false;
     }
     return true;
 }
@@ -36,24 +35,22 @@ bool mark_units() noexcept {
     bool succeeded=false;
     for(u32 budget=0;budget<100;++budget){if(sfnt_position_initialize({nominal,2},{flags,2},{p,2})!=SfntStatus::ok)return false;copy_bytes(initial,p,sizeof(p));
         const auto s=sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,{},&result,budget);++budget_checks;
-        if(s==SfntStatus::ok){if(result.matches!=1 || p[1].advance_offset!=-320 || p[1].ascender_offset!=670)return false;succeeded=true;break;}
-        if(s!=SfntStatus::resource_limit || result.matches || result.operations>budget || !bytes_equal(p,initial,sizeof(p)))return false;}
+        if(s==SfntStatus::ok){if(p[1].advance_offset!=-320 || p[1].ascender_offset!=670)return false;succeeded=true;break;}
+        if(s!=SfntStatus::resource_limit || result.operations>budget || !bytes_equal(p,initial,sizeof(p)))return false;}
     if(!succeeded)return false;
     // A context's single mark input can attach to a target before input_start.
-    if(sfnt_position_initialize({nominal,2},{flags,2},{p,2})!=SfntStatus::ok || sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},1,2,false,{},&result)!=SfntStatus::ok || result.search_steps!=2 || p[1].advance_offset!=-320)return false;
+    if(sfnt_position_initialize({nominal,2},{flags,2},{p,2})!=SfntStatus::ok || sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},1,2,false,{},&result)!=SfntStatus::ok || p[1].advance_offset!=-320)return false;
     for(u32 i=0;i<4097;++i){long_marks[i]=glyphs[i?1:0];long_advances[i]=i?0:600;long_flags[i]=i?1:2;}
     if(sfnt_position_initialize({long_advances,4097},{long_flags,4097},{long_positions,4097})!=SfntStatus::ok || sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({long_marks,4097}),{long_flags,4097},{long_positions,4097},0,4097,false,{},&result,20000)!=SfntStatus::ok)return false;
-    linear_search_steps=result.search_steps;linear_mark_matches=result.matches;
-    if(linear_search_steps!=4097 || linear_mark_matches!=4096)return false;
     for(u32 i=1;i<4097;++i)if(long_positions[i].advance_offset!=-320 || long_positions[i].ascender_offset!=670)return false;
     // A NULL base anchor does not attach the mark (OpenType GPOS MarkBasePos
     // BaseArray; HarfBuzz): positions stay as they were.
     put(raw,38,0);if(sfnt_gpos_attachment_open({raw,46},4,3,&sub)!=SfntStatus::ok || sfnt_position_initialize({nominal,2},{flags,2},{p,2})!=SfntStatus::ok)return false;copy_bytes(initial,p,sizeof(p));
-    if(sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,{},&result)!=SfntStatus::ok || result.matches || !bytes_equal(p,initial,sizeof(p)))return false;
-    if(sfnt_gpos_attachment_open({raw,40},4,3,&sub)!=SfntStatus::ok || sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,{},&result)!=SfntStatus::ok || result.matches || !bytes_equal(p,initial,sizeof(p)))return false;
+    if(sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,{},&result)!=SfntStatus::ok || !bytes_equal(p,initial,sizeof(p)))return false;
+    if(sfnt_gpos_attachment_open({raw,40},4,3,&sub)!=SfntStatus::ok || sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,{},&result)!=SfntStatus::ok || !bytes_equal(p,initial,sizeof(p)))return false;
     // Anchor format 2 positions by its design coordinates (no hinting).
     put(raw,38,4);put(raw,40,2);put(raw,46,9);if(sfnt_gpos_attachment_open({raw,48},4,3,&sub)!=SfntStatus::ok)return false;
-    if(sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,{},&result)!=SfntStatus::ok || result.matches!=1 || p[1].advance_offset!=-320 || p[1].ascender_offset!=670)return false;
+    if(sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,{},&result)!=SfntStatus::ok || p[1].advance_offset!=-320 || p[1].ascender_offset!=670)return false;
     // Variable base-anchor resolution fails before the mark is changed.
     put(raw,40,3);put(raw,46,10);put(raw,48,0);put(raw,50,0);put(raw,52,0);put(raw,54,0x8000);
     if(sfnt_gpos_attachment_open({raw,56},4,3,&sub)!=SfntStatus::ok || sfnt_position_initialize({nominal,2},{flags,2},{p,2})!=SfntStatus::ok)return false;copy_bytes(initial,p,sizeof(p));
@@ -64,5 +61,5 @@ bool mark_units() noexcept {
     const SfntPositionInstance varied{&instance,0,0,true,VariationArithmetic::wide};
     if(sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,varied,&result)!=SfntStatus::ok || p[1].advance_offset!=-299.5 || p[1].ascender_offset!=670)return false;
     put(raw,38,0);if(sfnt_gpos_attachment_open({raw,56},4,3,&sub)!=SfntStatus::ok)return false;copy_bytes(initial,p,sizeof(p));
-    return sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,varied,&result)==SfntStatus::ok && !result.matches && bytes_equal(p,initial,sizeof(p));
+    return sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{flags,2},{p,2},0,2,false,varied,&result)==SfntStatus::ok && bytes_equal(p,initial,sizeof(p));
 }

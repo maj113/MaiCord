@@ -135,7 +135,7 @@ struct Executor {
         sfnt_cluster_map_commit(clusters,merge);
         copy_bytes(scratch.positions.data,scratch.rebased.data,used*sizeof(u32));
         u32 end=0;s=sfnt_glyph_edit_boundary(edit,result.input_end,&end);if(s!=SfntStatus::ok)return s;result.input_end=end;
-        ++result.edits;result.moved_records+=edit.moved_records;
+        ++result.edits;
         // Resume after the entire consumed span, retaining skipped survivors.
         return sfnt_glyph_edit_boundary(edit,match.last_input+1,resume);
     }
@@ -197,7 +197,7 @@ struct Executor {
                 if(context.input_count>scratch.positions.count-used)return SfntStatus::output_too_small;
                 if(!spend(&work,context.input_count))return SfntStatus::resource_limit;
                 copy_bytes(scratch.positions.data+used,scratch.consumed.data,context.input_count*sizeof(u32));
-                scratch.frames.data[depth++]={context.actions,used,context.input_count,0,nested_end};used+=context.input_count;result.max_depth=maximum(result.max_depth,depth);return SfntStatus::ok;
+                scratch.frames.data[depth++]={context.actions,used,context.input_count,0,nested_end};used+=context.input_count;return SfntStatus::ok;
             }
             if(s!=SfntStatus::ok)return s;if(!m.matched)continue;*matched=true;return apply(m,lookup.type,resume);
         }return SfntStatus::ok;

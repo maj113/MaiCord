@@ -30,9 +30,9 @@ bool gpos_backtrack_dispatch_units() noexcept {
             SfntGposExecutionResult optimized{},ordinary{};
             if(run(1000,optimized)!=SfntStatus::ok)return false;copy_bytes(expected,positioned,sizeof(expected));
             const auto ready=lookups[0].bounds.ready;lookups[0].bounds.ready&=~u16{4};
-            if(run(1000,ordinary)!=SfntStatus::ok||ordinary.matches!=optimized.matches||ordinary.actions!=optimized.actions||!bytes_equal(expected,positioned,sizeof(expected)))return false;
-            lookups[0].bounds.ready=ready;exercised+=static_cast<u32>(optimized.actions!=0);
-            if(mode==0&&gap==1&&key==7&&(optimized.actions!=1||positioned[n-1].advance!=111))return false;
+            if(run(1000,ordinary)!=SfntStatus::ok||!bytes_equal(expected,positioned,sizeof(expected)))return false;
+            lookups[0].bounds.ready=ready;exercised+=static_cast<u32>(expected[n-1].advance!=100);
+            if(mode==0&&gap==1&&key==7&&positioned[n-1].advance!=111)return false;
             for(u64 budget=0;budget<=optimized.operations;++budget){SfntGposExecutionResult limited{};const auto status=run(budget,limited);
                 if(status!=(budget==optimized.operations?SfntStatus::ok:SfntStatus::resource_limit)||limited.operations>budget)return false;}
         }
