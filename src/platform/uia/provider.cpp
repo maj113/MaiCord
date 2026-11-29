@@ -6,8 +6,8 @@
 namespace maicord {
 namespace provider_detail {
 
-UiaRuntime g_runtime;
-bool g_runtime_failed;
+static UiaRuntime g_runtime;
+static bool g_runtime_failed;
 
 template <typename T> bool resolve(HMODULE module, const char* name, T* target) noexcept {
     *target = reinterpret_cast<T>(reinterpret_cast<void*>(GetProcAddress(module, name)));
