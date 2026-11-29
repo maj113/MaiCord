@@ -204,6 +204,8 @@ bool reset_timeline(Fixture& f, UiRect viewport = kTall) noexcept {
         ok = message_store_upsert(&f.store, input_of(i)).ok();
     const u32 default_units = ui_extent_units(80.0f);
     f.viewport = viewport;
+    message_text_presentation_initialize(&f.presentation, {commands, 256}, {display, sizeof(display)}, {styles, 256},
+        {semantics, 128}, {measurements, kRowCount * 2}, {reveals, 16}, {scratch, 8192});
     return ok && ui_variable_list_initialize(&f.list, {f.units, kRowCount}, {f.fenwick, kRowCount}, kRowCount,
                                              default_units) &&
            message_timeline_initialize(&f.timeline, &f.store, &f.list, default_units,
@@ -211,9 +213,6 @@ bool reset_timeline(Fixture& f, UiRect viewport = kTall) noexcept {
            message_timeline_bind_rich_store(&f.timeline, &f.rich) &&
            message_scene_initialize_owned(&f.scene, &f.timeline, kMessageSceneTestRows, kRowCount, {widgets, kWidgets},
                                           {layout, kWidgets}) &&
-           message_text_presentation_initialize(&f.presentation, {commands, 256}, {display, sizeof(display)},
-                                                {styles, 256}, {semantics, 128}, {measurements, kRowCount * 2},
-                                                {reveals, 16}, {scratch, 8192}) &&
            scroll_to(f, 0);
 }
 
@@ -525,12 +524,10 @@ void test_message_cap() noexcept {
     ready = ready && ui_variable_list_initialize(&m.list, {m.units, kMany}, {m.fenwick, kMany}, kMany, units) &&
             message_timeline_initialize(&m.timeline, &m.store, &m.list, units, ui_extent_units(ui_rect_height(kShort)),
                                         false);
-    ready = ready &&
-            message_scene_initialize_owned(&m.scene, &m.timeline, kMessageSceneTestRows, kRowCount,
-                                           {widgets, kWidgets}, {layout, kWidgets}) &&
-            message_text_presentation_initialize(&m.presentation, {commands, 256}, {display, sizeof(display)},
-                                                 {styles, 256}, {semantics, 128}, {measurements, kRowCount * 2},
-                                                 {reveals, 16}, {scratch, 8192});
+    ready = ready && message_scene_initialize_owned(&m.scene, &m.timeline, kMessageSceneTestRows, kRowCount,
+                                                    {widgets, kWidgets}, {layout, kWidgets});
+    message_text_presentation_initialize(&m.presentation, {commands, 256}, {display, sizeof(display)}, {styles, 256},
+        {semantics, 128}, {measurements, kRowCount * 2}, {reveals, 16}, {scratch, 8192});
     check(ready, "message cap: the stores, timeline, scene and presentation initialize");
     ready = ready && many_build(m, 0);
     const u32 first = ready ? many_content(m, 0) : kMessageTextSelectionNoCommand;

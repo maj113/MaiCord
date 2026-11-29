@@ -229,7 +229,7 @@ u64 message_text_presentation_projection_signature(const MessageTextPresentation
     return hash;
 }
 
-bool message_text_presentation_initialize(MessageTextPresentation* presentation,
+void message_text_presentation_initialize(MessageTextPresentation* presentation,
                                           const Slice<MessageTextCommand>& commands, const Slice<char>& utf8,
                                           const Slice<TextStyleSpan>& styles,
                                           const Slice<MessageMarkdownSemantic>& semantics,
@@ -245,17 +245,15 @@ bool message_text_presentation_initialize(MessageTextPresentation* presentation,
     presentation->spoiler_reveals = spoiler_reveals;
     presentation->byte_style_scratch = byte_style_scratch;
     clear_failure_context(presentation);
-    return true;
 }
 
-bool message_markdown_cache_initialize(MessageMarkdownCache* cache, Slice<MessageMarkdownCacheEntry> entries,
+void message_markdown_cache_initialize(MessageMarkdownCache* cache, Slice<MessageMarkdownCacheEntry> entries,
                                        Slice<u8> arena) noexcept {
     reset_value<MessageMarkdownCache>(cache);
     cache->entries = entries.data;
     cache->arena = arena.data;
     cache->slot_count = entries.count;
     cache->arena_bytes = arena.count;
-    return true;
 }
 
 void message_markdown_cache_clear(MessageMarkdownCache* cache) noexcept {

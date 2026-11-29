@@ -85,14 +85,12 @@ struct Fixture {
         binding.measure = &cache;
         binding.backend_revision = 1;
         binding.can_vote = binding.can_view_voters = true;
+        message_text_presentation_initialize(&text, {commands, 96}, {display, sizeof(display)}, {styles, 96},
+                                             {semantics, 8}, {measurements, 4}, {reveals, 2}, {scratch, 512});
         return require(message_scene_bind_poll_source(&scene, &binding),
                        "poll message setup: native poll binding admits measured source") &&
                require(message_scene_update(&scene, {0, 0, 250, 1200}).ok(),
-                       "poll message setup: narrow measured row publishes") &&
-               require(message_text_presentation_initialize(
-                           &text, {commands, 96}, {display, sizeof(display)}, {styles, 96}, {semantics, 8},
-                           {measurements, 4}, {reveals, 2}, {scratch, 512}),
-                       "poll message setup: owning text bank initializes");
+                       "poll message setup: narrow measured row publishes");
     }
     void release() noexcept {
         message_scene_release(&scene);
@@ -172,6 +170,8 @@ bool build_result(ResultFixture& f, ConstSlice<GatewayMessageEmbedField> fields)
                      gateway_message_field_type | gateway_message_field_embeds | gateway_message_field_content;
     ChatStateStore state{};
     NavigationView navigation{};
+    message_text_presentation_initialize(&f.text, {f.commands, 64}, {f.display, sizeof(f.display)}, {f.styles, 64},
+                                         {f.semantics, 8}, {f.measurements, 2}, {f.reveals, 2}, {f.scratch, 512});
     return message_store_initialize(&f.store, {f.records, 1}, {f.order, 1}, {f.bytes, sizeof(f.bytes)}) &&
            message_reconcile_create(&f.store, message).ok() &&
            message_rich_store_initialize(&f.rich, {f.rich_records, 1}, {f.rich_order, 1},
@@ -185,9 +185,6 @@ bool build_result(ResultFixture& f, ConstSlice<GatewayMessageEmbedField> fields)
            message_scene_initialize_owned(&f.scene, &f.timeline, 1, 1, {f.widgets, kMessageSceneWidgetsPerRow + 1},
                                           {f.nodes, kMessageSceneWidgetsPerRow + 1}) &&
            message_scene_update(&f.scene, {0, 0, 600, 800}).ok() &&
-           message_text_presentation_initialize(&f.text, {f.commands, 64}, {f.display, sizeof(f.display)},
-                                                {f.styles, 64}, {f.semantics, 8}, {f.measurements, 2},
-                                                {f.reveals, 2}, {f.scratch, 512}) &&
            message_text_presentation_build(&f.text, f.scene, state, nullptr, navigation, kDefaultTheme, 0).ok();
 }
 void test_poll_result_card(void (*check)(bool, const char*) noexcept) noexcept {

@@ -264,7 +264,7 @@ struct MessageMarkdownCache {
 
 // entries start zeroed; their count is a power of two and arena.count a
 // multiple of eight.
-bool message_markdown_cache_initialize(MessageMarkdownCache* cache, Slice<MessageMarkdownCacheEntry> entries,
+void message_markdown_cache_initialize(MessageMarkdownCache* cache, Slice<MessageMarkdownCacheEntry> entries,
                                        Slice<u8> arena) noexcept;
 void message_markdown_cache_clear(MessageMarkdownCache* cache) noexcept;
 
@@ -335,7 +335,7 @@ struct MessageTextPresentation {
     MessageRichItemLayout row_items_before;
 };
 
-bool message_text_presentation_initialize(MessageTextPresentation* presentation,
+void message_text_presentation_initialize(MessageTextPresentation* presentation,
                                           const Slice<MessageTextCommand>& commands, const Slice<char>& utf8,
                                           const Slice<TextStyleSpan>& styles,
                                           const Slice<MessageMarkdownSemantic>& semantics,

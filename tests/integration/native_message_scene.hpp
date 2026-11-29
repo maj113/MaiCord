@@ -19,11 +19,11 @@ struct NativeMessageScene {
     u32 markdown_scratch[8192]{};
     ~NativeMessageScene() noexcept { message_scene_release(&scene); }
     bool initialize(MessageTimeline* timeline) noexcept {
+        message_text_presentation_initialize(&text, {commands, 128}, {bytes, sizeof(bytes)}, {styles, 128},
+                                             {semantics, 64}, {measurements, 8}, {reveals, 4}, {markdown_scratch, 8192});
         return message_scene_initialize_owned(&scene, timeline, kNativeMessageRows, 1,
             {widgets, kNativeMessageRows * kMessageSceneWidgetsPerRow + 1},
-            {nodes, kNativeMessageRows * kMessageSceneWidgetsPerRow + 1}) &&
-            message_text_presentation_initialize(&text, {commands, 128}, {bytes, sizeof(bytes)},
-                {styles, 128}, {semantics, 64}, {measurements, 8}, {reveals, 4}, {markdown_scratch, 8192});
+            {nodes, kNativeMessageRows * kMessageSceneWidgetsPerRow + 1});
     }
 };
 } // namespace maicord

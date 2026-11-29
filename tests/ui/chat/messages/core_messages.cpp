@@ -85,9 +85,9 @@ bool test_markdown_spoiler(void* opaque, u32) noexcept {
     return fixture && fixture->reveal_spoiler;
 }
 
-bool initialize_presentation(MessageTextPresentation* presentation, MessageTextCommand* commands,
+void initialize_presentation(MessageTextPresentation* presentation, MessageTextCommand* commands,
                              u32 command_count) noexcept {
-    return message_text_presentation_initialize(
+    message_text_presentation_initialize(
         presentation, Slice<MessageTextCommand>{commands, command_count},
         Slice<char>{g_message_text_utf8, kMaximumMessageTextUtf8Bytes},
         Slice<TextStyleSpan>{g_message_text_styles, kMaximumMessageTextStyleSpans},
@@ -774,8 +774,7 @@ void test_message_text_presentation() noexcept {
         rich_ready ? message_scene_update(&scene, viewport) : MessageSceneResult{};
 
     MessageTextPresentation presentation{};
-    const bool initialized =
-        initialize_presentation(&presentation, g_message_text_commands, kMaximumMessageTextCommands);
+    initialize_presentation(&presentation, g_message_text_commands, kMaximumMessageTextCommands);
     ChatStateStore state{};
     GuildRecord state_guilds[1]{};
     u16 state_guild_order[1]{};
@@ -829,7 +828,7 @@ void test_message_text_presentation() noexcept {
         reply_member_lookup && reply_member_lookup->role_color == 0x123456u;
     navigation.selected_channel_id = 7;
     const MessageTextPresentationResult built =
-        initialized && arranged.ok() && user_ready && state_ready && reply_members_bound
+        arranged.ok() && user_ready && state_ready && reply_members_bound
             ? message_text_presentation_build(&presentation, scene, state, &users, navigation,
                                               kDefaultTheme, 1'700'000'100ull)
             : MessageTextPresentationResult{};
@@ -1003,7 +1002,7 @@ void test_message_text_presentation() noexcept {
                                content->owner.handle.generation == row->content.generation &&
                                content->styles.count != 0 && content->semantics.count >= 2 &&
                                !utf8_equal(content->text, source);
-    expect(model_ready && rich_ready && arranged.ok() && initialized && user_ready && reply_members_bound &&
+    expect(model_ready && rich_ready && arranged.ok() && user_ready && reply_members_bound &&
                reply_member_lookup_ready && scene.count == 1 && built.ok() && built.command_count >= 2 &&
                built.measurement_count == 1,
            "message_text_projection_emits_commands_and_measurement");
@@ -1713,12 +1712,10 @@ void test_message_text_presentation() noexcept {
            "message_text_measurement_reflows_layout_engine");
 
     MessageTextPresentation tiny{};
-    const bool tiny_initialized = initialize_presentation(&tiny, g_tiny_message_text_commands, 1);
+    initialize_presentation(&tiny, g_tiny_message_text_commands, 1);
     const MessageTextPresentationResult tiny_result =
-        tiny_initialized ? message_text_presentation_build(&tiny, scene, state, &users, navigation,
-                                                           kDefaultTheme, 1'700'000'100ull)
-                         : MessageTextPresentationResult{};
-    expect(tiny_initialized && tiny_result.error == MessageTextPresentationError::capacity &&
+        message_text_presentation_build(&tiny, scene, state, &users, navigation, kDefaultTheme, 1'700'000'100ull);
+    expect(tiny_result.error == MessageTextPresentationError::capacity &&
                tiny.command_count == 0 && !tiny.active,
            "message_text_capacity_failure_is_atomic");
 
@@ -1908,8 +1905,7 @@ void test_chat_text_size() noexcept {
         message_timeline_bind_rich_store(&timeline, &rich_store) &&
         message_rich_store_apply(&rich_store, 91'000, source_message->revision, rich_event).ok();
     MessageTextPresentation presentation{};
-    const bool presentation_ready =
-        initialize_presentation(&presentation, g_message_text_commands, kMaximumMessageTextCommands);
+    initialize_presentation(&presentation, g_message_text_commands, kMaximumMessageTextCommands);
     ChatStateStore state{};
     GuildRecord state_guilds[1]{};
     u16 state_guild_order[1]{};
@@ -1944,9 +1940,9 @@ void test_chat_text_size() noexcept {
     const MessageTextCoordinatorRequest request{&scene,      &presentation,  &cache,           &state, &users,
                                                 &navigation, &kDefaultTheme, 1'700'000'100ull, 1};
     const bool arranged = message_scene_update(&scene, UiRect{0.0f, 0.0f, 720.0f, 320.0f}).ok();
-    expect(rich_ready && presentation_ready && state_ready && cache_ready && arranged,
+    expect(rich_ready && state_ready && cache_ready && arranged,
            "chat_text_size_fixture_is_ready");
-    if (!(rich_ready && presentation_ready && state_ready && cache_ready && arranged))
+    if (!(rich_ready && state_ready && cache_ready && arranged))
         return;
 
     constexpr float sizes[]{12.0f, 16.0f, 24.0f};

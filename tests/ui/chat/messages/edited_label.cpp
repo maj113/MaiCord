@@ -203,6 +203,8 @@ void run() noexcept {
     rich_event.attachments = {&attachment, 1};
     const auto tail_found = message_store_find(f.store, 13);
     const u32 default_units = ui_extent_units(80.0f);
+    message_text_presentation_initialize(&f.presentation, {commands, 256}, {display, sizeof(display)}, {styles, 256},
+        {semantics, 128}, {measurements, 8}, {reveals, 16}, {scratch, 8192});
     const bool arranged =
         tail_found.ok() &&
         message_rich_store_apply(&f.rich, 13, message_store_resolve(f.store, tail_found.handle)->revision, rich_event).ok() &&
@@ -212,9 +214,6 @@ void run() noexcept {
         message_scene_initialize_owned(&f.scene, &f.timeline, kMessageSceneTestRows, kRowCount,
                                        {widgets, kRowCount * kMessageSceneWidgetsPerRow + 1},
                                        {layout, kRowCount * kMessageSceneWidgetsPerRow + 1}) &&
-        message_text_presentation_initialize(&f.presentation, {commands, 256}, {display, sizeof(display)},
-                                             {styles, 256}, {semantics, 128}, {measurements, 8}, {reveals, 16},
-                                             {scratch, 8192}) &&
         rebuild(f);
     check(arranged, "edited label: scene and text presentation build");
     if (!arranged)

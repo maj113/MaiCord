@@ -768,13 +768,12 @@ bool initialize_stores(SceneFixture& f) noexcept {
 }
 // The timeline over `rows` stored messages, the scene, the presentation and the measure cache.
 bool initialize_scene(SceneFixture& f, u32 rows) noexcept {
+    message_text_presentation_initialize(&f.presentation, {f.commands, 256}, {f.utf8, sizeof(f.utf8)}, {f.styles, 512},
+        {f.semantics, 64}, {f.measurements, kRows}, {f.spoilers, 2}, {f.byte_styles, 4096});
     return ui_variable_list_initialize(&f.list, {f.heights, kRows}, {f.fenwick, kRows}, rows, ui_extent_units(57)) &&
            message_timeline_initialize(&f.timeline, &f.store, &f.list, ui_extent_units(57), ui_extent_units(2000), false) &&
            message_timeline_bind_rich_store(&f.timeline, &f.rich) &&
            message_scene_initialize_owned(&f.scene, &f.timeline, kRows, kRows, {f.widget, kWidgets}, {f.node, kWidgets}) &&
-           message_text_presentation_initialize(&f.presentation, {f.commands, 256}, {f.utf8, sizeof(f.utf8)},
-                                                {f.styles, 512}, {f.semantics, 64}, {f.measurements, kRows},
-                                                {f.spoilers, 2}, {f.byte_styles, 4096}) &&
            ui_text_measure_cache_initialize(&f.cache, {f.cache_records, 256}, measure, nullptr);
 }
 // A message in channel 7, `offset_ms` after the fixture's base time.

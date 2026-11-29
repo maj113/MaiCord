@@ -566,23 +566,20 @@ bool application_initialize_account_ui(Application& application) noexcept {
     runtime->renderer_text.decoration_capacity = kRendererTextDecorationCapacity;
     runtime->renderer_text.content_semantic_capacity = kRendererContentSemanticCapacity;
     runtime->renderer_text.content_hit_region_capacity = kRendererContentHitRegionCapacity;
-    if (!message_text_presentation_initialize(
-            &runtime->message_text,
-            Slice<MessageTextCommand>{runtime->message_text_commands, kMaximumMessageTextCommands},
-            Slice<char>{runtime->message_text_utf8, kMaximumMessageTextUtf8Bytes},
-            Slice<TextStyleSpan>{runtime->message_text_styles, kMaximumMessageTextStyleSpans},
-            Slice<MessageMarkdownSemantic>{runtime->message_text_semantics, kMaximumMessageTextSemantics},
-            Slice<MessageTextMeasurement>{runtime->message_text_measurements,
-                                          kMaximumMessageTextMeasurements},
-            Slice<MessageTextSpoilerReveal>{runtime->message_text_spoiler_reveals,
-                                            kMaximumMessageTextSpoilerReveals},
-            Slice<u32>{reinterpret_cast<u32*>(runtime->event_payload_scratch + kMessageTextByteStyleOffset),
-                       kMessageTextByteStyleScratchCapacity}) ||
-        !message_text_presentation_bind_guild_members(&runtime->message_text, &runtime->guild_member_store) ||
-        !message_markdown_cache_initialize(
-            &runtime->message_markdown_cache,
-            Slice<MessageMarkdownCacheEntry>{runtime->message_markdown_cache_entries, kMessageMarkdownCacheSlots},
-            Slice<u8>{runtime->message_markdown_cache_arena, kMessageMarkdownCacheArenaBytes}) ||
+    message_text_presentation_initialize(
+        &runtime->message_text, Slice<MessageTextCommand>{runtime->message_text_commands, kMaximumMessageTextCommands},
+        Slice<char>{runtime->message_text_utf8, kMaximumMessageTextUtf8Bytes},
+        Slice<TextStyleSpan>{runtime->message_text_styles, kMaximumMessageTextStyleSpans},
+        Slice<MessageMarkdownSemantic>{runtime->message_text_semantics, kMaximumMessageTextSemantics},
+        Slice<MessageTextMeasurement>{runtime->message_text_measurements, kMaximumMessageTextMeasurements},
+        Slice<MessageTextSpoilerReveal>{runtime->message_text_spoiler_reveals, kMaximumMessageTextSpoilerReveals},
+        Slice<u32>{reinterpret_cast<u32*>(runtime->event_payload_scratch + kMessageTextByteStyleOffset),
+                   kMessageTextByteStyleScratchCapacity});
+    message_markdown_cache_initialize(
+        &runtime->message_markdown_cache,
+        Slice<MessageMarkdownCacheEntry>{runtime->message_markdown_cache_entries, kMessageMarkdownCacheSlots},
+        Slice<u8>{runtime->message_markdown_cache_arena, kMessageMarkdownCacheArenaBytes});
+    if (!message_text_presentation_bind_guild_members(&runtime->message_text, &runtime->guild_member_store) ||
         !message_text_presentation_bind_markdown_cache(&runtime->message_text, &runtime->message_markdown_cache) ||
         !renderer_bind_text_storage(&application.renderer, &runtime->renderer_text) ||
         !ui_text_measure_cache_initialize(

@@ -126,7 +126,7 @@ void test_message_markdown_cache(void (*check)(bool, const char*) noexcept) noex
     MessageTextPresentation presentation{}, reference{};
     MessageMarkdownCache cache{};
     const auto initialize = [&](MessageTextPresentation* target) noexcept {
-        return message_text_presentation_initialize(
+        message_text_presentation_initialize(
             target, {f.commands, kMaximumMessageTextCommands}, {f.utf8, kMaximumMessageTextUtf8Bytes},
             {f.styles, kMaximumMessageTextStyleSpans}, {f.semantics, kMaximumMessageTextSemantics},
             {f.measurements, kMaximumMessageTextMeasurements}, {f.reveals, 8},
@@ -135,10 +135,9 @@ void test_message_markdown_cache(void (*check)(bool, const char*) noexcept) noex
     const auto build = [&](MessageTextPresentation* target, u64 now) noexcept {
         return message_text_presentation_build(target, f.scene, state, &users, navigation, kDefaultTheme, now).ok();
     };
-    ready = ready && initialize(&presentation) &&
-            message_markdown_cache_initialize(&cache, {f.entries, kMessageMarkdownCacheSlots},
-                                              {f.arena, sizeof(f.arena)}) &&
-            message_text_presentation_bind_markdown_cache(&presentation, &cache);
+    initialize(&presentation);
+    message_markdown_cache_initialize(&cache, {f.entries, kMessageMarkdownCacheSlots}, {f.arena, sizeof(f.arena)});
+    ready = ready && message_text_presentation_bind_markdown_cache(&presentation, &cache);
     const bool first = ready && build(&presentation, kNow);
     const u32 cold_parses = presentation.markdown_parses;
     const u64 cold_text = text_signature(presentation);
@@ -150,7 +149,8 @@ void test_message_markdown_cache(void (*check)(bool, const char*) noexcept) noex
     check(warm && presentation.markdown_parses == cold_parses &&
               text_signature(presentation) == cold_text && presentation.projection_signature == cold_projection,
           "markdown_cache_unchanged_rebuild_runs_no_parser_and_projects_identical_text");
-    const bool uncached = warm && initialize(&reference) && build(&reference, kNow);
+    initialize(&reference);
+    const bool uncached = warm && build(&reference, kNow);
     check(uncached && text_signature(reference) == cold_text && reference.projection_signature == cold_projection,
           "markdown_cache_hit_output_equals_an_uncached_parse");
 

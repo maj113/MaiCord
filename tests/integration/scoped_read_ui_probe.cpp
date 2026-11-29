@@ -325,13 +325,11 @@ bool account_storage() noexcept {
         return fail_at(__LINE__);
     // A visible empty timeline still has an active native MessageScene. Bind
     // its real empty presentation so the shipping renderer can validate it.
+    message_text_presentation_initialize(&ui.message_text, {ui.message_text_commands, 1}, {ui.message_text_utf8, 1},
+                                         {ui.message_text_styles, 1}, {ui.message_text_semantics, 1},
+                                         {ui.message_text_measurements, 1}, {ui.message_text_spoiler_reveals, 1},
+                                         {f.message_byte_styles, 4});
     const bool bound =
-        SCOPED_READ_REQUIRE(message_text_presentation_initialize(
-                                &ui.message_text, {ui.message_text_commands, 1}, {ui.message_text_utf8, 1},
-                                {ui.message_text_styles, 1}, {ui.message_text_semantics, 1},
-                                {ui.message_text_measurements, 1}, {ui.message_text_spoiler_reveals, 1},
-                                {f.message_byte_styles, 4}),
-                            358) &&
         SCOPED_READ_REQUIRE(renderer_bind_ui_scene(&g_app.renderer, &g_app.shell_scene), 350) &&
         SCOPED_READ_REQUIRE(renderer_bind_guild_rail_scene(&g_app.renderer, &g_app.guild_rail_scene),
                             351) &&

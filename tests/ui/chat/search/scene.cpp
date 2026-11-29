@@ -650,10 +650,9 @@ void rich_search_scene(void (*check)(bool, const char*) noexcept) noexcept {
     MessageTextPresentation p{};
     ChatStateStore state{};
     NavigationView navigation{};
+    message_text_presentation_initialize(&p, {f.commands, 256}, {f.display, 8192}, {f.styles, 256}, {f.semantics, 128},
+                                         {f.measurements, 48}, {f.reveals, 16}, {f.scratch, 8192});
     const bool text_ready =
-        message_text_presentation_initialize(&p, {f.commands, 256}, {f.display, 8192}, {f.styles, 256},
-                                             {f.semantics, 128}, {f.measurements, 48}, {f.reveals, 16},
-                                             {f.scratch, 8192}) &&
         message_text_presentation_build(&p, *native, state, nullptr, navigation, kDefaultTheme, 1700000000)
             .ok();
     const MessageTextCommand* outer_command = nullptr;

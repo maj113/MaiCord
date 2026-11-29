@@ -490,6 +490,8 @@ bool decode_message(Utf8View payload, GatewayMessageEvent* message) noexcept {
 
 bool initialize_fixture(const GatewayMessageEvent& message, float height) noexcept {
     auto& f = fixture;
+    message_text_presentation_initialize(&f.presentation, {f.commands, 256}, {f.utf8, sizeof(f.utf8)}, {f.styles, 1024},
+        {f.semantics, 256}, {f.measurements, 4}, {f.spoilers, 4}, {f.byte_styles, 32768});
     return message_store_initialize(&f.store, {f.record, 2}, {f.order, 2}, {f.text, sizeof(f.text)}) &&
            message_reconcile_create(&f.store, message).ok() &&
            message_rich_store_initialize(&f.rich, {f.rich_record, 2}, {f.rich_order, 2},
@@ -500,9 +502,6 @@ bool initialize_fixture(const GatewayMessageEvent& message, float height) noexce
                                        ui_extent_units(height), false) &&
            message_timeline_bind_rich_store(&f.timeline, &f.rich) &&
            message_scene_initialize_owned(&f.scene, &f.timeline, 2, 2, {f.widget, kWidgets}, {f.node, kWidgets}) &&
-           message_text_presentation_initialize(&f.presentation, {f.commands, 256}, {f.utf8, sizeof(f.utf8)},
-               {f.styles, 1024}, {f.semantics, 256}, {f.measurements, 4}, {f.spoilers, 4},
-               {f.byte_styles, 32768}) &&
            ui_text_measure_cache_initialize(&f.cache, {f.cache_records, 512}, measure, nullptr);
 }
 

@@ -72,10 +72,10 @@ void run() noexcept {
         message_scene_update(&scene, {0, 0, 720, 900}).ok();
     check(arranged, utf8_literal("forwarded_text_scene_ready")); if (!arranged) return;
     MessageTextPresentation p{}; ChatStateStore state{}; NavigationView navigation{};
-    const bool initialized = message_text_presentation_initialize(&p, {commands, 256}, {display, 8192},
-        {styles, 256}, {semantics, 128}, {measurements, 8}, {reveals, 16}, {scratch, 8192});
-    const bool built = initialized && message_text_presentation_build(&p, scene, state, nullptr, navigation,
-                                                                     kDefaultTheme, 1700000000).ok();
+    message_text_presentation_initialize(&p, {commands, 256}, {display, 8192}, {styles, 256}, {semantics, 128},
+                                         {measurements, 8}, {reveals, 16}, {scratch, 8192});
+    const bool built = message_text_presentation_build(&p, scene, state, nullptr, navigation,
+                                                       kDefaultTheme, 1700000000).ok();
     check(built, utf8_literal("forwarded_text_projection")); if (!built) return;
     const auto* body = command(p, 0xC001); const auto* inner_embed = command(p, 0xC004);
     const auto* outer_embed = command(p, 0x8004);

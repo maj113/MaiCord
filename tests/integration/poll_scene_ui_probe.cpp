@@ -102,10 +102,9 @@ struct Fixture {
         binding.measure = cache;
         binding.backend_revision = 1;
         binding.can_vote = binding.can_view_voters = true;
+        message_text_presentation_initialize(&text, {commands, 48}, {display, sizeof(display)}, {styles, 48},
+                                             {semantics, 8}, {measurements, 4}, {reveals, 2}, {scratch, 512});
         if (!message_scene_bind_poll_source(&messages, &binding) ||
-            !message_text_presentation_initialize(&text, {commands, 48}, {display, sizeof(display)},
-                                                  {styles, 48}, {semantics, 8}, {measurements, 4},
-                                                  {reveals, 2}, {scratch, 512}) ||
             !ui_scene_initialize_bootstrap(&shell) ||
             !guild_rail_scene_initialize(&guilds, {guild_rows, 1}, {guild_widgets, 1}, {guild_nodes, 1}) ||
             !shell_navigation_scene_initialize(&navigation, {navigation_rows, 1}, {navigation_widgets, 1},

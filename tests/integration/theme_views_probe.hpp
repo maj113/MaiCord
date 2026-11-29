@@ -151,6 +151,9 @@ inline bool theme_views_ui_probe(BackgroundThemeProbeContext c) noexcept {
               messages,
               composer,
               r.message_text};
+    message_text_presentation_initialize(&empty_presentation, {empty_commands, 1}, {empty_utf8, 128}, {empty_styles, 1},
+                                         {empty_semantics, 1}, {empty_measurements, 1}, {empty_reveals, 1},
+                                         {empty_style_scratch, 128});
     if (!ui_scene_initialize_bootstrap(&shell) ||
         !message_store_initialize(&empty_store, {empty_records, 1}, {empty_order, 1}, {empty_text, 512}) ||
         !ui_variable_list_initialize(&empty_list, {item_units, 1}, {fenwick, 1}, 0, ui_extent_units(48)) ||
@@ -158,10 +161,6 @@ inline bool theme_views_ui_probe(BackgroundThemeProbeContext c) noexcept {
                                      ui_extent_units(400), false) ||
         !message_scene_initialize_owned(&messages, &timeline, kMessageSceneTestRows, 4, {message_widgets, 256},
                                         {message_nodes, 256}) ||
-        !message_text_presentation_initialize(&empty_presentation, {empty_commands, 1}, {empty_utf8, 128},
-                                              {empty_styles, 1}, {empty_semantics, 1},
-                                              {empty_measurements, 1}, {empty_reveals, 1},
-                                              {empty_style_scratch, 128}) ||
         !message_composer_initialize(&model, {edit_bytes, 128}) ||
         message_composer_insert_utf8(&model, utf8_literal("Original draft")) !=
             MessageComposerResult::changed ||

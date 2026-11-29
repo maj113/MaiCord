@@ -234,6 +234,10 @@ bool initialize(Fixture& fixture) noexcept {
                 303))
             return false;
     }
+    message_text_presentation_initialize(&fixture.message_text, {fixture.commands, 32},
+                                         {fixture.display, sizeof(fixture.display)}, {fixture.styles, 32},
+                                         {fixture.semantics, 8}, {fixture.measurements, 8}, {fixture.reveals, 2},
+                                         {fixture.scratch, 512});
     // Timeline admission requires the model and height list to have identical
     // counts. Populate both resident records before binding the two-row list.
     return require(fixture.store.count == 2 && fixture.rich.count == 2 &&
@@ -247,12 +251,6 @@ bool initialize(Fixture& fixture) noexcept {
                                                   {fixture.widgets, 2 * kMessageSceneWidgetsPerRow + 1},
                                                   {fixture.nodes, 2 * kMessageSceneWidgetsPerRow + 1}),
                    305) &&
-           require(message_text_presentation_initialize(&fixture.message_text, {fixture.commands, 32},
-                                                        {fixture.display, sizeof(fixture.display)},
-                                                        {fixture.styles, 32}, {fixture.semantics, 8},
-                                                        {fixture.measurements, 8}, {fixture.reveals, 2},
-                                                        {fixture.scratch, 512}),
-                   306) &&
            require(ui_scene_initialize_bootstrap(&fixture.shell) &&
                        guild_rail_scene_initialize(&fixture.guilds, {fixture.guild_rows, 1},
                                                    {fixture.guild_widgets, 1}, {fixture.guild_nodes, 1}) &&

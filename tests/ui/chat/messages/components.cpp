@@ -67,6 +67,8 @@ void test_message_components(void (*check)(bool, const char*) noexcept) noexcept
         message.components.count == 5 && components[0].accent_color == 16724838 &&
         components[0].has_accent_color && components[3].parent == 2 && components[4].parent == 2,
         "interaction_and_container_roundtrip_preserves_attribution_rgb_and_parentage");
+    message_text_presentation_initialize(&f.presentation, {f.commands, 32}, {f.utf8, sizeof(f.utf8)}, {f.styles, 128},
+        {f.semantics, 32}, {f.measurements, 1}, {f.spoilers, 1}, {f.byte_styles, 4096});
     ok = ok && message_store_initialize(&f.store, {f.record, 1}, {f.order, 1}, {f.text, sizeof(f.text)}) &&
         message_reconcile_create(&f.store, message).ok() &&
         message_rich_store_initialize(&f.rich, {f.rich_record, 1}, {f.rich_order, 1}, {f.rich_text, sizeof(f.rich_text)}) &&
@@ -75,8 +77,6 @@ void test_message_components(void (*check)(bool, const char*) noexcept) noexcept
         message_timeline_initialize(&f.timeline, &f.store, &f.list, ui_extent_units(57), ui_extent_units(1000), false) &&
         message_timeline_bind_rich_store(&f.timeline, &f.rich) &&
         message_scene_initialize_owned(&f.scene, &f.timeline, 1, 1, {f.widget, widgets}, {f.node, widgets}) &&
-        message_text_presentation_initialize(&f.presentation, {f.commands, 32}, {f.utf8, sizeof(f.utf8)},
-            {f.styles, 128}, {f.semantics, 32}, {f.measurements, 1}, {f.spoilers, 1}, {f.byte_styles, 4096}) &&
         ui_text_measure_cache_initialize(&f.cache, {f.cache_records, 64}, measure, nullptr);
     ChatStateStore state{}; NavigationView navigation{};
     const float widths[]{740.0f, 460.0f, 900.0f};
@@ -165,6 +165,8 @@ void test_message_component_buttons(void (*check)(bool, const char*) noexcept) n
     GatewayMessageComponent components[40]{};
     GatewayMessageRichScratch scratch{}; scratch.components = {components, 40};
     GatewayMessageEvent message{};
+    message_text_presentation_initialize(&f.presentation, {f.commands, 32}, {f.utf8, sizeof(f.utf8)}, {f.styles, 128},
+        {f.semantics, 32}, {f.measurements, 1}, {f.spoilers, 1}, {f.byte_styles, 4096});
     bool ok = gateway_decode_envelope(payload, {structurals, 1024}, 32, &envelope).ok() &&
         gateway_client_route_dispatch(envelope, {structurals, 1024}, 32, {packed_text, sizeof(packed_text)},
             {ids, 100}, &routed, &packed, gateway_test_message_scratch()).ok() &&
@@ -177,8 +179,6 @@ void test_message_component_buttons(void (*check)(bool, const char*) noexcept) n
         message_timeline_initialize(&f.timeline, &f.store, &f.list, ui_extent_units(57), ui_extent_units(1000), false) &&
         message_timeline_bind_rich_store(&f.timeline, &f.rich) &&
         message_scene_initialize_owned(&f.scene, &f.timeline, 1, 1, {f.widget, widgets}, {f.node, widgets}) &&
-        message_text_presentation_initialize(&f.presentation, {f.commands, 32}, {f.utf8, sizeof(f.utf8)},
-            {f.styles, 128}, {f.semantics, 32}, {f.measurements, 1}, {f.spoilers, 1}, {f.byte_styles, 4096}) &&
         ui_text_measure_cache_initialize(&f.cache, {f.cache_records, 64}, measure, nullptr) &&
         message_scene_update(&f.scene, {0, 0, 740, 1000}).ok();
     ChatStateStore state{}; NavigationView navigation{};
@@ -315,6 +315,8 @@ bool legacy_command(const LegacyFixture& f, u64 message_id, Utf8View text,
     return false;
 }
 bool legacy_scene(LegacyFixture& f) noexcept {
+    message_text_presentation_initialize(&f.presentation, {f.commands, 128}, {f.utf8, sizeof(f.utf8)}, {f.styles, 256},
+        {f.semantics, 64}, {f.measurements, kLegacyRows}, {f.spoilers, 1}, {f.byte_styles, 4096});
     return ui_variable_list_initialize(&f.list, {f.heights, kLegacyRows}, {f.fenwick, kLegacyRows}, kLegacyRows,
                                        ui_extent_units(57)) &&
            message_timeline_initialize(&f.timeline, &f.store, &f.list, ui_extent_units(57), ui_extent_units(1000),
@@ -322,9 +324,6 @@ bool legacy_scene(LegacyFixture& f) noexcept {
            message_timeline_bind_rich_store(&f.timeline, &f.rich) &&
            message_scene_initialize_owned(&f.scene, &f.timeline, kLegacyRows, kLegacyRows,
                                           {f.widget, kLegacyWidgets}, {f.node, kLegacyWidgets}) &&
-           message_text_presentation_initialize(&f.presentation, {f.commands, 128}, {f.utf8, sizeof(f.utf8)},
-                                                {f.styles, 256}, {f.semantics, 64}, {f.measurements, kLegacyRows},
-                                                {f.spoilers, 1}, {f.byte_styles, 4096}) &&
            ui_text_measure_cache_initialize(&f.cache, {f.cache_records, 128}, measure, nullptr);
 }
 } // namespace

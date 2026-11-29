@@ -800,18 +800,15 @@ bool initialize_fixture(bool focused_text = false) noexcept {
     g_probe.text.content_hit_region_capacity = kRendererContentHitRegionCapacity;
     renderer_bind_navigation_view(&g_probe.renderer, &g_probe.chat_state, &g_probe.users, &g_probe.navigation);
     g_probe.failure_stage = 4;
+    message_text_presentation_initialize(
+        &g_probe.message_text, Slice<MessageTextCommand>{g_probe.message_text_commands, kMaximumMessageTextCommands},
+        Slice<char>{g_probe.message_text_utf8, kMaximumMessageTextUtf8Bytes},
+        Slice<TextStyleSpan>{g_probe.message_text_styles, kMaximumMessageTextStyleSpans},
+        Slice<MessageMarkdownSemantic>{g_probe.message_text_semantics, kMaximumMessageTextSemantics},
+        Slice<MessageTextMeasurement>{g_probe.message_text_measurements, kMaximumMessageTextMeasurements},
+        Slice<MessageTextSpoilerReveal>{g_probe.message_text_spoiler_reveals, kMaximumMessageTextSpoilerReveals},
+        Slice<u32>{g_probe.message_text_byte_styles, kMessageTextByteStyleScratchCapacity});
     if (!synchronize_probe_shell_layout() ||
-        !message_text_presentation_initialize(
-            &g_probe.message_text,
-            Slice<MessageTextCommand>{g_probe.message_text_commands, kMaximumMessageTextCommands},
-            Slice<char>{g_probe.message_text_utf8, kMaximumMessageTextUtf8Bytes},
-            Slice<TextStyleSpan>{g_probe.message_text_styles, kMaximumMessageTextStyleSpans},
-            Slice<MessageMarkdownSemantic>{g_probe.message_text_semantics, kMaximumMessageTextSemantics},
-            Slice<MessageTextMeasurement>{g_probe.message_text_measurements,
-                                          kMaximumMessageTextMeasurements},
-            Slice<MessageTextSpoilerReveal>{g_probe.message_text_spoiler_reveals,
-                                            kMaximumMessageTextSpoilerReveals},
-            Slice<u32>{g_probe.message_text_byte_styles, kMessageTextByteStyleScratchCapacity}) ||
         !renderer_bind_text_storage(&g_probe.renderer, &g_probe.text) ||
         !ui_text_measure_cache_initialize(
             &g_probe.text_measure_cache,

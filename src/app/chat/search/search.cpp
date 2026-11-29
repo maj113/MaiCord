@@ -454,17 +454,11 @@ MessageTextPresentation* application_search_message_text_presentation() noexcept
         if (!s->text_owner)
             return nullptr;
         auto& o = *s->text_owner;
-        if (!message_text_presentation_initialize(
-                &o.presentation, {o.commands, kMaximumMessageTextCommands},
-                {o.utf8, kMaximumMessageTextUtf8Bytes}, {o.styles, kMaximumMessageTextStyleSpans},
-                {o.semantics, kMaximumMessageTextSemantics},
-                {o.measurements, kMaximumMessageTextMeasurements},
-                {o.reveals, kMaximumMessageTextSpoilerReveals},
-                {o.byte_styles, kMessageTextByteStyleScratchCapacity})) {
-            pages_release(s->text_owner);
-            s->text_owner = nullptr;
-            return nullptr;
-        }
+        message_text_presentation_initialize(
+            &o.presentation, {o.commands, kMaximumMessageTextCommands}, {o.utf8, kMaximumMessageTextUtf8Bytes},
+            {o.styles, kMaximumMessageTextStyleSpans}, {o.semantics, kMaximumMessageTextSemantics},
+            {o.measurements, kMaximumMessageTextMeasurements}, {o.reveals, kMaximumMessageTextSpoilerReveals},
+            {o.byte_styles, kMessageTextByteStyleScratchCapacity});
     }
     message_text_presentation_bind_guild_members(&s->text_owner->presentation, &s->bank->members);
     return &s->text_owner->presentation;

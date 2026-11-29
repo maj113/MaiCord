@@ -95,9 +95,9 @@ inline bool accept(void* context,u32 index,const MessageSearchMessage& result) n
 inline bool initialize(Fixture& f) noexcept {
     if (!message_store_initialize(&f.store,{f.records,kRows},{f.order,kRows},{f.message_bytes,sizeof(f.message_bytes)}) ||
         !message_rich_store_initialize_owned_sparse(&f.rich,&f.rich_storage,kRows,{f.rich_order,kRows},{f.rich_bytes,sizeof(f.rich_bytes)}) ||
-        !f.user_bank.init(&f.users) ||
-        !message_text_presentation_initialize(&f.presentation,{f.commands,192},{f.text_bytes,sizeof(f.text_bytes)},
-            {f.styles,256},{f.semantics,128},{f.measurements,16},{f.reveals,16},{f.markdown_scratch,16384})) return false;
+        !f.user_bank.init(&f.users)) return false;
+    message_text_presentation_initialize(&f.presentation,{f.commands,192},{f.text_bytes,sizeof(f.text_bytes)},
+        {f.styles,256},{f.semantics,128},{f.measurements,16},{f.reveals,16},{f.markdown_scratch,16384});
     constexpr auto body = utf8_literal(R"({"total_results":29,"messages":[
         [{"id":"1270000000000000000","channel_id":"111","guild_id":"100","hit":true,"author":{"id":"123","username":"Aster"},"timestamp":"2026-10-05T12:30:00Z","content":"**Current note:** [review guide](https://original.example/review) and ||[private draft](https://original.example/private)||.","attachments":[{"id":"9100","filename":"outer-review-notes.pdf","content_type":"application/pdf","size":131072,"url":"https://cdn.discordapp.com/attachments/111/9100/outer-review-notes.pdf"}],"message_reference":{"type":1,"message_id":"8001","channel_id":"112"},"message_snapshots":[{"message":{"content":"**Frozen original:** [snapshot guide](https://original.example/snapshot). No original author is invented.","timestamp":"2026-10-04T12:30:00Z","attachments":[{"id":"9201","filename":"snapshot-original-bands.png","content_type":"image/png","size":8192,"url":"https://cdn.discordapp.com/attachments/112/9201/snapshot-original-bands.png","width":128,"height":64}]}}]}],
         [{"id":"9002","channel_id":"111","guild_id":"100","hit":true,"author":{"id":"124","username":"Mira"},"timestamp":"2026-10-05T12:31:00Z","content":"","attachments":[{"id":"9101","filename":"original-interface-bands.png","content_type":"image/png","size":16384,"url":"https://cdn.discordapp.com/attachments/111/9101/original-interface-bands.png","width":128,"height":64}]}],

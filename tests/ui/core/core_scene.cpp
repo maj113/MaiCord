@@ -1442,13 +1442,12 @@ void test_text_measure_cache() noexcept {
     UiTextMeasureRecord message_records[16]{};
     UiTextMeasureCache message_cache{};
     fixture.calls = 0;
-    expect(message_text_presentation_initialize(
-               &presentation, Slice<MessageTextCommand>{commands, 2}, Slice<char>{utf8, 8},
-               Slice<TextStyleSpan>{styles, 1}, Slice<MessageMarkdownSemantic>{semantics, 1},
-               Slice<MessageTextMeasurement>{measurements, 1}, Slice<MessageTextSpoilerReveal>{reveals, 1},
-               Slice<u32>{scratch, 8}) &&
-               ui_text_measure_cache_initialize(
-                   &message_cache, Slice<UiTextMeasureRecord>{message_records, 16}, backend, &fixture),
+    message_text_presentation_initialize(
+        &presentation, Slice<MessageTextCommand>{commands, 2}, Slice<char>{utf8, 8}, Slice<TextStyleSpan>{styles, 1},
+        Slice<MessageMarkdownSemantic>{semantics, 1}, Slice<MessageTextMeasurement>{measurements, 1},
+        Slice<MessageTextSpoilerReveal>{reveals, 1}, Slice<u32>{scratch, 8});
+    expect(ui_text_measure_cache_initialize(&message_cache, Slice<UiTextMeasureRecord>{message_records, 16}, backend,
+                                            &fixture),
            "message_text_measure_cache_fixture_initialize");
     presentation.active = true;
     presentation.command_count = 2;

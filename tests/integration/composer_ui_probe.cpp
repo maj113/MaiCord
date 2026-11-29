@@ -263,15 +263,14 @@ bool initialize(HWND window) noexcept {
             202))
         return false;
     auto& text = probe_bind_renderer_text(ui, fixture->hit_spans, fixture->hit_scratch, fixture->decorations);
-    if (!require(message_text_presentation_initialize(
-                     &ui.message_text, {ui.message_text_commands, kMaximumMessageTextCommands},
-                     {ui.message_text_utf8, kMaximumMessageTextUtf8Bytes},
-                     {ui.message_text_styles, kMaximumMessageTextStyleSpans},
-                     {ui.message_text_semantics, kMaximumMessageTextSemantics},
-                     {ui.message_text_measurements, kMaximumMessageTextMeasurements},
-                     {ui.message_text_spoiler_reveals, kMaximumMessageTextSpoilerReveals},
-                     {fixture->markdown, kMessageTextByteStyleScratchCapacity}) &&
-                     ui_text_measure_cache_initialize(
+    message_text_presentation_initialize(&ui.message_text, {ui.message_text_commands, kMaximumMessageTextCommands},
+                                         {ui.message_text_utf8, kMaximumMessageTextUtf8Bytes},
+                                         {ui.message_text_styles, kMaximumMessageTextStyleSpans},
+                                         {ui.message_text_semantics, kMaximumMessageTextSemantics},
+                                         {ui.message_text_measurements, kMaximumMessageTextMeasurements},
+                                         {ui.message_text_spoiler_reveals, kMaximumMessageTextSpoilerReveals},
+                                         {fixture->markdown, kMessageTextByteStyleScratchCapacity});
+    if (!require(ui_text_measure_cache_initialize(
                          &ui.text_measure_cache,
                          {ui.message_text_measure_cache_records, kMaximumMessageTextMeasureCacheRecords},
                          renderer_text_measure_backend, &g_app.renderer) &&

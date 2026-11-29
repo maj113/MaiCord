@@ -373,8 +373,9 @@ void test_reply_grouping(void (*check)(bool, const char*) noexcept) noexcept {
     MessageTextPresentation presentation{};
     auto& t = text_fixture;
     ChatStateStore state{}; NavigationView navigation{};
-    const bool text_ready = message_text_presentation_initialize(&presentation, {t.commands, 128},
-        {t.text, 4096}, {t.styles, 128}, {t.semantics, 32}, {t.measurements, count}, {t.reveals, 8}, {t.scratch, 4096}) &&
+    message_text_presentation_initialize(&presentation, {t.commands, 128}, {t.text, 4096}, {t.styles, 128},
+        {t.semantics, 32}, {t.measurements, count}, {t.reveals, 8}, {t.scratch, 4096});
+    const bool text_ready =
         message_text_presentation_build(&presentation, f.scene, state, nullptr, navigation,
             kDefaultTheme, start / 1000).ok();
     u32 divider_commands = 0;

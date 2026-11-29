@@ -87,6 +87,8 @@ void test_embed_convergence(void (*check)(bool, const char*) noexcept) noexcept 
                                       {ids, 100}, &routed, &packed, gateway_test_message_scratch())
             .ok() &&
         gateway_client_event_as_message(routed, packed, scratch, &message);
+    message_text_presentation_initialize(&f.presentation, {f.commands, 256}, {f.utf8, sizeof(f.utf8)}, {f.styles, 1024},
+        {f.semantics, 256}, {f.measurements, 8}, {f.spoilers, 8}, {f.byte_styles, 32768});
     ok = ok && message_store_initialize(&f.store, {f.record, 8}, {f.order, 8}, {f.text, sizeof(f.text)}) &&
          message_reconcile_create(&f.store, message).ok() &&
          message_rich_store_initialize(&f.rich, {f.rich_record, 8}, {f.rich_order, 8},
@@ -98,9 +100,6 @@ void test_embed_convergence(void (*check)(bool, const char*) noexcept) noexcept 
          message_timeline_bind_rich_store(&f.timeline, &f.rich) &&
          message_scene_initialize_owned(&f.scene, &f.timeline, 8, 8, {f.widget, widgets},
                                         {f.node, widgets}) &&
-         message_text_presentation_initialize(&f.presentation, {f.commands, 256}, {f.utf8, sizeof(f.utf8)},
-                                              {f.styles, 1024}, {f.semantics, 256}, {f.measurements, 8},
-                                              {f.spoilers, 8}, {f.byte_styles, 32768}) &&
          ui_text_measure_cache_initialize(&f.cache, {f.cache_records, 512}, measure, nullptr);
     check(ok, "embed_convergence_fixture");
     if (!ok) {
