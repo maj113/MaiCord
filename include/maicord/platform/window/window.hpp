@@ -22,7 +22,7 @@ struct WindowCaps {
 };
 const WindowCaps& window_caps() noexcept;
 
-enum class ShowMode : u8 { hide, show, show_default, minimize_no_activate, restore };
+enum class ShowMode : u8 { hide, show, show_default, minimize_no_activate };
 enum class Attention : u8 { stop, flash };
 
 // Straight-alpha BGRA, top-down, extent x extent.

@@ -878,10 +878,6 @@ void window_show(Window window, ShowMode mode) noexcept {
     case ShowMode::minimize_no_activate:
         window_minimize(window);
         break;
-    case ShowMode::restore:
-        if (g.window.states & (1u << xdg_toplevel_state_maximized))
-            xdg_toplevel_unset_maximized(g.window.toplevel);
-        break;
     }
     emit_state_changed();
 }

@@ -8,7 +8,7 @@ inline constexpr u32 kMediaAudioMinimumRingFrames=2048;
 inline constexpr u32 kMediaAudioMaximumRingFrames=16384;
 inline constexpr u32 kMediaAudioMaximumWriteFrames=2048;
 // server: the sound server did not answer or refused the connection, also on the retries (Linux only).
-enum class MediaAudioError:u8 {none,invalid_input,stale_epoch,capacity,memory,event,thread,device,stream,clock,stopped,join_pending,wait,release,server};
+enum class MediaAudioError:u8 {none,invalid_input,stale_epoch,capacity,memory,event,thread,device,stream,stopped,join_pending,wait,release,server};
 struct MediaAudioResult {MediaAudioError error;u32 native_error;bool ok()const noexcept{return error==MediaAudioError::none;}};
 // Ring storage belongs to the caller: aligned, interleaved, finite float32 at the
 // native source rate, mono or stereo. The caller must serialize the pure helpers

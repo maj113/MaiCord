@@ -1813,13 +1813,13 @@ void test_text_input() noexcept {
     window_wayland_text_input_disable(g_window);
     check(inject::helper_wait([&] { return helper.ime_active == 0; }, 3000), "disabling deactivates the input method");
 
-    // A password field: hidden text, no surrounding text.
+    // A secret PIN field: hidden text, no surrounding text, the digits purpose.
     request.sensitive = true;
-    request.purpose = TextInputPurpose::password;
-    check(window_wayland_text_input_enable(g_window, request), "text input enabled for a password");
+    request.purpose = TextInputPurpose::digits;
+    check(window_wayland_text_input_enable(g_window, request), "text input enabled for a secret");
     check(inject::helper_wait([&] { return helper.ime_active != 0 && helper.ime_hint != 0; }, 3000) && (helper.ime_hint & 0xC0) == 0xC0 &&
-              helper.ime_purpose == zwp_text_input_v3_content_purpose_password && helper.ime_surrounding_bytes == 0,
-          "a password is hidden and sensitive, with nothing around the caret");
+              helper.ime_purpose == zwp_text_input_v3_content_purpose_digits && helper.ime_surrounding_bytes == 0,
+          "a secret is hidden and sensitive, with nothing around the caret");
     window_wayland_text_input_disable(g_window);
     check(inject::helper_wait([&] { return helper.ime_active == 0; }, 3000), "and deactivates again");
 }

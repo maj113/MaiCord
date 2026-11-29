@@ -117,9 +117,6 @@ void window_show(Window window, ShowMode mode) noexcept {
     case ShowMode::minimize_no_activate:
         command = SW_SHOWMINNOACTIVE;
         break;
-    case ShowMode::restore:
-        command = SW_RESTORE;
-        break;
     }
     ShowWindow(win32_hwnd(window), command);
 }

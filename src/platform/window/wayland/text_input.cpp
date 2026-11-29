@@ -146,24 +146,8 @@ const zwp_text_input_v3_listener kListener = {on_enter,           on_leave,     
                                               on_commit_string,   on_delete_surrounding, on_done};
 
 u32 purpose_of(TextInputPurpose purpose) noexcept {
-    switch (purpose) {
-    case TextInputPurpose::digits:
-        return zwp_text_input_v3_content_purpose_digits;
-    case TextInputPurpose::number:
-        return zwp_text_input_v3_content_purpose_number;
-    case TextInputPurpose::phone:
-        return zwp_text_input_v3_content_purpose_phone;
-    case TextInputPurpose::url:
-        return zwp_text_input_v3_content_purpose_url;
-    case TextInputPurpose::email:
-        return zwp_text_input_v3_content_purpose_email;
-    case TextInputPurpose::password:
-        return zwp_text_input_v3_content_purpose_password;
-    case TextInputPurpose::pin:
-        return zwp_text_input_v3_content_purpose_pin;
-    default:
-        return zwp_text_input_v3_content_purpose_normal;
-    }
+    return purpose == TextInputPurpose::digits ? zwp_text_input_v3_content_purpose_digits
+                                               : zwp_text_input_v3_content_purpose_normal;
 }
 
 // Sends the whole input state and commits it.

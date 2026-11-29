@@ -41,7 +41,7 @@ bool window_wayland_system_bell() noexcept;
 // Text input (IME, zwp_text_input_v3). The app says a text field has focus, with the text around the caret and where the
 // caret is; the input method answers with ime_preedit, ime_commit and ime_delete_surrounding events (UTF-16, delete_*
 // in UTF-16 units). Without the protocol the call returns false and the keyboard's own text is all there is.
-enum class TextInputPurpose : u8 { normal, digits, number, phone, url, email, password, pin };
+enum class TextInputPurpose : u8 { normal, digits };
 struct TextInputRequest {
     Utf8View surrounding;  // UTF-8 text around the caret; cut at most 4000 bytes at character boundaries; unused when sensitive
     u32 cursor_byte, anchor_byte;  // caret and selection anchor in `surrounding`
