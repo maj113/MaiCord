@@ -382,7 +382,7 @@ struct ShortcutRecord {
 ShortcutRecord g_shortcut_events[8];
 u32 g_shortcut_event_count;
 
-void on_shortcut(void*, const char* id, bool active, u64 timestamp) noexcept {
+void on_shortcut(const char* id, bool active, u64 timestamp) noexcept {
     if (g_shortcut_event_count < 8) {
         ShortcutRecord& r = g_shortcut_events[g_shortcut_event_count++];
         copy_bytes(r.id, id, text_length(id) + 1);
@@ -439,7 +439,7 @@ void test_shortcuts() noexcept {
     clear_log();
     const GlobalShortcut shortcut{"maicord-hold-to-talk", "Push to talk", "CTRL+ALT+p"};
     g_shortcut_event_count = 0;
-    check(global_shortcuts_start(&shortcut, 1, on_shortcut, nullptr), "a session starts");
+    check(global_shortcuts_start(&shortcut, 1, on_shortcut), "a session starts");
     check(pump(bind_requested, 4000), "the session is created and the shortcut bound");
     const char* create = find_line("CreateSession");
     const char* bind = find_line("BindShortcuts");
@@ -463,7 +463,7 @@ void test_shortcuts() noexcept {
     // A new start on the open bus, as after a key change: the client makes a new session and binds again.
     clear_log();
     g_shortcut_event_count = 0;
-    check(global_shortcuts_start(&shortcut, 1, on_shortcut, nullptr) && pump(bind_requested, 4000),
+    check(global_shortcuts_start(&shortcut, 1, on_shortcut) && pump(bind_requested, 4000),
           "a restart on the open bus creates a new session and binds again");
     send_shortcut_state("maicord-hold-to-talk", true);
     check(pump(shortcut_event_seen, 3000) && g_shortcut_events[0].active, "and Activated reaches the handler again");
@@ -472,7 +472,7 @@ void test_shortcuts() noexcept {
     // The user declines the binding dialog: the session the portal made is still closed on the stop.
     set_mode("bind-cancel", true);
     clear_log();
-    check(global_shortcuts_start(&shortcut, 1, on_shortcut, nullptr) && pump(bind_requested, 4000),
+    check(global_shortcuts_start(&shortcut, 1, on_shortcut) && pump(bind_requested, 4000),
           "a cancelled binding: the client asked for it");
     settle(150);
     global_shortcuts_stop();
@@ -484,20 +484,20 @@ void test_shortcuts() noexcept {
     // A portal without the interface: no session, so the client asks for no binding and closes nothing.
     set_mode("shortcuts-error", true);
     clear_log();
-    check(global_shortcuts_start(&shortcut, 1, on_shortcut, nullptr) && pump(session_requested, 4000),
+    check(global_shortcuts_start(&shortcut, 1, on_shortcut) && pump(session_requested, 4000),
           "a portal without GlobalShortcuts: the client asked for a session");
     settle(150);
     global_shortcuts_stop();
     take_log();
     check(!find_line("BindShortcuts") && !find_line("Session.Close"), "it binds nothing and closes nothing");
     set_mode("shortcuts-error", false);
-    check(!global_shortcuts_start(&shortcut, 9, on_shortcut, nullptr), "too many shortcuts are refused");
+    check(!global_shortcuts_start(&shortcut, 9, on_shortcut), "too many shortcuts are refused");
 }
 
 void test_shortcuts_bare() noexcept {
     const GlobalShortcut shortcut{"maicord-hold-to-talk", "Push to talk", ""};
     g_shortcut_event_count = 0;
-    check(global_shortcuts_start(&shortcut, 1, on_shortcut, nullptr), "the session starts on the bus");
+    check(global_shortcuts_start(&shortcut, 1, on_shortcut), "the session starts on the bus");
     settle(300);
     check(g_shortcut_event_count == 0, "no portal: nothing arrives, silently");
     global_shortcuts_stop();

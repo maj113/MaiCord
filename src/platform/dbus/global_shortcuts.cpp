@@ -26,7 +26,6 @@ struct Shortcuts {
     bool started;
     bool hook_added;
     GlobalShortcutHandler handler;
-    void* context;
     Spec specs[kMaxShortcuts];
     u32 spec_count;
     char session[200];
@@ -54,7 +53,7 @@ void on_activated(void*, const Message& signal) noexcept {
     if (!c_string_equal(session, g.session))
         return;
     const bool active = signal.member[0] == 'A';  // Activated, not Deactivated (message_parse requires a signal's member)
-    g.handler(g.context, id, active, timestamp);
+    g.handler(id, active, timestamp);
 }
 
 void on_bound(void*, u32 code, Reader*) noexcept {
@@ -261,13 +260,11 @@ bool global_shortcut_trigger(Key key, u8 modifiers, char* out, u32 capacity) noe
     return true;
 }
 
-bool global_shortcuts_start(const GlobalShortcut* shortcuts, u32 count, GlobalShortcutHandler handler,
-                            void* context) noexcept {
+bool global_shortcuts_start(const GlobalShortcut* shortcuts, u32 count, GlobalShortcutHandler handler) noexcept {
     if (g.started || count > kMaxShortcuts)
         return false;
     g.started = true;
     g.handler = handler;
-    g.context = context;
     g.spec_count = count;
     for (u32 i = 0; i < count; ++i) {
         c_string_copy(g.specs[i].id, sizeof(g.specs[i].id), shortcuts[i].id);

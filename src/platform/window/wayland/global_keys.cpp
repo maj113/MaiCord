@@ -15,7 +15,7 @@ constexpr const char kShortcutId[] = "maicord-hold-to-talk";
 u32 g_portal_key;     // the Key bound through the portal, 0 for none
 u32 g_portal_active;  // 1 while the portal reports the shortcut held
 
-void on_shortcut(void*, const char* id, bool active, u64) noexcept {
+void on_shortcut(const char* id, bool active, u64) noexcept {
     for (u32 i = 0; i < sizeof(kShortcutId); ++i)
         if (id[i] != kShortcutId[i])
             return;
@@ -63,7 +63,7 @@ bool window_wayland_global_shortcut(Key key, u8 modifiers, const char* descripti
     dbus::global_shortcut_trigger(key, modifiers, trigger, sizeof(trigger));
     const dbus::GlobalShortcut shortcut{wayland::kShortcutId, description ? description : "Push to talk", trigger};
     __atomic_store_n(&wayland::g_portal_key, static_cast<u32>(key), __ATOMIC_RELEASE);
-    return dbus::global_shortcuts_start(&shortcut, 1, wayland::on_shortcut, nullptr);
+    return dbus::global_shortcuts_start(&shortcut, 1, wayland::on_shortcut);
 }
 
 } // namespace maicord

@@ -19,12 +19,11 @@ struct GlobalShortcut {
     const char* preferred_trigger;  // an XDG shortcut string ("CTRL+ALT+p"); null or empty: the user binds it
 };
 
-using GlobalShortcutHandler = void (*)(void* context, const char* id, bool active, u64 timestamp_us) noexcept;
+using GlobalShortcutHandler = void (*)(const char* id, bool active, u64 timestamp_us) noexcept;
 
 // Starts a session with these shortcuts (1 to 8 of them; the strings are copied) and a handler. Restarts from scratch
 // after a bus reconnect. False without a session bus.
-bool global_shortcuts_start(const GlobalShortcut* shortcuts, u32 count, GlobalShortcutHandler handler,
-                            void* context) noexcept;
+bool global_shortcuts_start(const GlobalShortcut* shortcuts, u32 count, GlobalShortcutHandler handler) noexcept;
 void global_shortcuts_stop() noexcept;
 
 // The XDG shortcut string for a key and the Modifier bits (mod_ctrl, mod_alt, mod_shift, mod_super) of key.hpp:
