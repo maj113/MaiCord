@@ -431,6 +431,18 @@ __forceinline void copy_match_exact(u8* destination, u32 distance, u32 length) n
         destination[index] = source[index];
 }
 
+// Shuffles for a distance below 16: `start` repeats the first `distance` bytes over 16 bytes, `next` moves such 16
+// bytes on by 16. A match then takes no load from the bytes that it stored just before.
+struct Repeats {
+    alignas(16) u8 start[16][16], next[16][16];
+};
+constexpr Repeats kRepeats = [] {
+    Repeats r{};
+    for (u32 d = 1; d < 16; ++d)
+        for (u32 i = 0; i < 16; ++i)
+            r.start[d][i] = static_cast<u8>(i % d), r.next[d][i] = static_cast<u8>((i + 16) % d);
+    return r;
+}();
 // May write up to 15 bytes past the match; the caller guarantees that room.
 __forceinline void copy_match_fast(u8* destination, u32 distance, u32 length) noexcept {
     u8* const end = destination + length;
@@ -443,27 +455,14 @@ __forceinline void copy_match_fast(u8* destination, u32 distance, u32 length) no
         } while (destination < end);
         return;
     }
-    if (distance == 1) {
-        const __m128i fill = _mm_set1_epi8(static_cast<char>(*source));
-        do {
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(destination), fill);
-            destination += 16;
-        } while (destination < end);
-        return;
-    }
-    // Extend the period to a multiple of distance >= 16, then copy in chunks.
-    const u32 period = distance * ((15 + distance) / distance);
-    const u32 head = minimum(period - distance, length);
-#pragma clang loop vectorize(disable) interleave(disable)
-    for (u32 index = 0; index < head; ++index)
-        destination[index] = source[index];
-    destination += head;
-    source = destination - period;
-    while (destination < end) {
-        copy16(destination, source);
+    const __m128i next = _mm_loadu_si128(reinterpret_cast<const __m128i*>(kRepeats.next[distance]));
+    __m128i pattern = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(source)),
+                                       _mm_loadu_si128(reinterpret_cast<const __m128i*>(kRepeats.start[distance])));
+    do {
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(destination), pattern);
+        pattern = _mm_shuffle_epi8(pattern, next);
         destination += 16;
-        source += 16;
-    }
+    } while (destination < end);
 }
 
 __forceinline bool distance_available(const InflateState& state, u32 distance, u32 position) noexcept {
