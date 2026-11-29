@@ -247,7 +247,6 @@ bool frame_ownership(ID3D11Device* device, ID3D11DeviceContext* context, Buffers
         expect(&capture, changed, 10);
         verify(&capture, {&replacement.gpu, 902, replacement.display_width, replacement.display_height, true});
         ok = !capture.mismatches && owned_views_valid(first.gpu) && owned_views_valid(replacement.gpu);
-        test_write_metric("h264 stream owned plane views ", first.gpu.luma && replacement.gpu.luma ? 4 : 0);
     }
     release_frame(&absent);
     release_frame(&first);
