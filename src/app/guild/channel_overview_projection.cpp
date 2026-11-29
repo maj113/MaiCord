@@ -5,7 +5,6 @@
 #include "maicord/model/guild/settings_model.hpp"
 #include "maicord/core/heap_sort.hpp"
 #include "maicord/core/intrinsics.hpp"
-#include "maicord/core/name_list.hpp"
 #include "../account/account_ui_runtime.hpp"
 #include "../shell/state.hpp"
 #include "maicord/core/deadline.hpp"
@@ -19,12 +18,15 @@ static_assert(__is_trivial(ChannelSettingsDraft));
 
 constexpr u64 kDeleteAction = 1;
 constexpr u32 slowmode_values[]{0, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600};
-constexpr char kSlowmodeLabels[] =
-    "Off\0" "5 seconds\0" "10 seconds\0" "15 seconds\0" "30 seconds\0" "1 minute\0" "2 minutes\0" "5 minutes\0"
-    "10 minutes\0" "15 minutes\0" "30 minutes\0" "1 hour\0" "2 hours\0" "6 hours\0" "Current custom value\0";
-static_assert(name_list_count(kSlowmodeLabels) == 15);
 // The labels the projection hands the scene; the menu lists the same ones.
-Utf8View slowmode_views[15];
+constexpr Utf8View slowmode_views[]{
+    utf8_literal("Off"),        utf8_literal("5 seconds"),  utf8_literal("10 seconds"), utf8_literal("15 seconds"),
+    utf8_literal("30 seconds"), utf8_literal("1 minute"),   utf8_literal("2 minutes"),  utf8_literal("5 minutes"),
+    utf8_literal("10 minutes"), utf8_literal("15 minutes"), utf8_literal("30 minutes"), utf8_literal("1 hour"),
+    utf8_literal("2 hours"),    utf8_literal("6 hours"),    utf8_literal("Current custom value")};
+static_assert(sizeof(slowmode_views) / sizeof(slowmode_views[0]) == 15);
+constexpr Utf8View kTriState[]{utf8_literal("Deny"), utf8_literal("Neutral"), utf8_literal("Allow")};
+constexpr u32 kBitrateSteps = sizeof(kChannelSettingsBitrates) / sizeof(kChannelSettingsBitrates[0]);
 
 constexpr u32 kTargetBase = 1'000;
 
@@ -220,7 +222,6 @@ inline u32 slowmode_index(u32 seconds) noexcept {
     return 14;
 }
 void add_slowmode(bool edit, u32 seconds) noexcept {
-    name_list_views(slowmode_views, kSlowmodeLabels, 15);
     auto& slowmode = add_control(3, utf8_literal("Slowmode"),
                                  utf8_literal("Members can send one message per interval unless they can bypass slowmode."),
                                  UiSettingsControlKind::choice, edit);
@@ -268,27 +269,23 @@ void project_generic_overview() noexcept {
         Editors::view(0, 1, p.type == 4 ? utf8_literal("Category name") : utf8_literal("Channel name"), edit);
     if (p.type == 4)
         return;
-    // Bitrate marks: the standard steps plus the stored value when higher.
-    p.bitrate_count = 0;
+    // Bitrate marks: the standard steps plus the stored value when higher (choosing it keeps the draft's value).
     Bank text{p.bitrate_text, sizeof(p.bitrate_text), 0};
-    u32 selected = 0;
+    u32 selected = 0, marks = 0;
     for (const u32 value : kChannelSettingsBitrates) {
-        p.bitrate_labels[p.bitrate_count] = text.number(value / 1000);
         if (value <= d.bitrate)
-            selected = p.bitrate_count;
-        p.bitrate_values[p.bitrate_count++] = value;
+            selected = marks;
+        p.bitrate_labels[marks++] = text.number(value / 1000);
     }
-    // The eight steps leave room for the stored value (16 labels).
-    if (d.bitrate > kChannelSettingsBitrates[7]) {
-        p.bitrate_labels[p.bitrate_count] = text.number(d.bitrate / 1000);
-        selected = p.bitrate_count;
-        p.bitrate_values[p.bitrate_count++] = d.bitrate;
+    if (d.bitrate > kChannelSettingsBitrates[kBitrateSteps - 1]) {
+        selected = marks;
+        p.bitrate_labels[marks++] = text.number(d.bitrate / 1000);
     }
     auto& bitrate = add_control(control_bitrate, utf8_literal("Bitrate (kbps)"),
                                 utf8_literal("Higher bitrates sound better but use more bandwidth."),
                                 UiSettingsControlKind::slider, edit, false,
                                 {UiSettingsVariant::standard, ui_settings_presentation_marks, 5});
-    bitrate.choices = {p.bitrate_labels, p.bitrate_count};
+    bitrate.choices = {p.bitrate_labels, marks};
     bitrate.selected_choice = selected;
     if (p.type == 2) {
         auto& limit = add_control(control_user_limit, utf8_literal("User limit"),
@@ -446,8 +443,6 @@ void project_permissions(Bank& bank) noexcept {
         (guild && guild->owner_id == state().self_user_id) || (mine & kPermissionAdministrator) ? kPermissionKnownMask
                                                                                                : mine;
     const auto entries = permission_grid_entries();
-    static Utf8View tri_state[3];
-    name_list_views(tri_state, "Deny\0Neutral\0Allow", 3);
     u32 group = ~0u;
     for (u32 i = 0; i < entries.count; ++i) {
         const auto& e = entries[i];
@@ -462,7 +457,7 @@ void project_permissions(Bank& bank) noexcept {
                                 permission_grid_description(e, scope_bits), UiSettingsControlKind::segments,
                                 edit && ((grantable & e.bit) == e.bit || value != PermissionTriState::neutral), false,
                                 {UiSettingsVariant::standard, ui_settings_presentation_tristate, kUiSettingsNoDefault});
-        row.choices = {tri_state, 3};
+        row.choices = {kTriState, 3};
         row.selected_choice = static_cast<u32>(value);
     }
 }
@@ -845,8 +840,8 @@ void activate_hook(SettingsLayer*, const SettingsLayerActivation& activation) no
         ui_settings_scene_animate_toggle(&p.scene, target, p.draft.nsfw, clock_monotonic_milliseconds());
     } else if (id == 3)
         open_slowmode(activation.anchor, p.draft.slowmode_seconds);
-    else if (id == control_bitrate && activation.value.selected_choice < p.bitrate_count)
-        p.draft.bitrate = p.bitrate_values[activation.value.selected_choice];
+    else if (id == control_bitrate && activation.value.selected_choice < kBitrateSteps)
+        p.draft.bitrate = kChannelSettingsBitrates[activation.value.selected_choice];
     else if (id == control_user_limit && activation.value.selected_choice <= kChannelSettingsUserLimitMaximum)
         p.draft.user_limit = activation.value.selected_choice;
     repaint();

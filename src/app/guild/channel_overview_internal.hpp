@@ -93,12 +93,11 @@ struct Overview : SettingsModal {
     u32 bank_index;
     Utf8View user_limit_labels[kChannelSettingsUserLimitMaximum + 1];
     char user_limit_text[1'200];
-    Utf8View bitrate_labels[16];
+    // The bitrate slider's labels: the standard steps and a stored value above them.
+    Utf8View bitrate_labels[sizeof(kChannelSettingsBitrates) / sizeof(kChannelSettingsBitrates[0]) + 1];
     // Packed RGBA accents of override rows; the last slot is the implicit @everyone.
     u32 row_accent[kPermissionOverwriteDraftMaximum + 1];
     u64 palette_revision;
-    u32 bitrate_values[16];
-    u32 bitrate_count;
     char bitrate_text[160];
 };
 
