@@ -10,21 +10,18 @@ namespace maicord {
 inline constexpr u32 kMp4DecodeMaximumDimension = 4'096;
 enum class Mp4FrameVisibility : u8 { invalid, before, visible, after };
 struct Mp4FrameInterval { Mp4FrameVisibility visibility;u64 visible_duration_us; };
-// Pure checked classification shared by mp4_frame_interval and the test fixtures. Keep
-// the source PTS unchanged; a frame beginning before 0 may still cover movie time 0.
-inline Mp4FrameInterval mp4_frame_interval_from(i64 pts,u64 duration,i64 target,u64 endpoint,bool edited) noexcept {
+// Pure checked classification against movie time 0 and the edit's endpoint. Keep the source PTS unchanged; a frame
+// beginning before 0 may still cover movie time 0.
+inline Mp4FrameInterval mp4_frame_interval(i64 pts,u64 duration,u64 endpoint,bool edited) noexcept {
     constexpr i64 limit=0x7fffffffffffffffll;
-    if(target<0||!duration||duration>static_cast<u64>(limit)||(edited&&endpoint>static_cast<u64>(limit))||
+    if(!duration||duration>static_cast<u64>(limit)||(edited&&endpoint>static_cast<u64>(limit))||
         (pts>=0&&duration>static_cast<u64>(limit-pts)))return {Mp4FrameVisibility::invalid,0};
     const i64 end=pts+static_cast<i64>(duration);
-    if(end<=target)return {Mp4FrameVisibility::before,0};
-    const u64 start=pts<target?static_cast<u64>(target):static_cast<u64>(pts);
+    if(end<=0)return {Mp4FrameVisibility::before,0};
+    const u64 start=pts<0?0:static_cast<u64>(pts);
     if(edited&&start>=endpoint)return {Mp4FrameVisibility::after,0};
     const u64 visible_end=edited?minimum(static_cast<u64>(end),endpoint):static_cast<u64>(end);
     return {Mp4FrameVisibility::visible,visible_end-start};
-}
-inline Mp4FrameInterval mp4_frame_interval(i64 pts,u64 duration,u64 endpoint,bool edited) noexcept {
-    return mp4_frame_interval_from(pts,duration,0,endpoint,edited);
 }
 
 enum class Mp4DecodeError : u8 {

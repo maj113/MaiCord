@@ -1315,12 +1315,6 @@ int run() noexcept {
         if (value.visibility != spec.visibility || value.visible_duration_us != spec.visible)
             return 16;
     }
-    if (mp4_frame_interval_from(25, 10, 35, 100, true).visibility != Mp4FrameVisibility::before ||
-        mp4_frame_interval_from(25, 15, 35, 100, true).visible_duration_us != 5 ||
-        mp4_frame_interval_from(-100, 120, 5, 100, true).visible_duration_us != 15 ||
-        mp4_frame_interval_from(80, 50, 90, 100, true).visible_duration_us != 10 ||
-        mp4_frame_interval_from(0, 10, -1, 100, true).visibility != Mp4FrameVisibility::invalid)
-        return 43;
     Writer writer{};
     if (!fixture(&writer)) {
         return 1;

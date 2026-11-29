@@ -182,11 +182,10 @@ void pictures(GpuDevice* device, GpuContext* context, const char* name, const u8
             frame = mp4_decoder_read(&decoder, false);
             if (!frame.ok())
                 break;
-            const auto interval = mp4_frame_interval_from(frame.presentation_time_us, frame.source_duration_us, target,
-                                                          info.duration_us, info.edited);
-            if (interval.visibility == Mp4FrameVisibility::before)
-                continue;
-            reached = interval.visibility == Mp4FrameVisibility::visible;
+            if (frame.presentation_time_us + static_cast<i64>(frame.source_duration_us) <= target)
+                continue; // the frame ends before the target
+            reached = mp4_frame_interval(frame.presentation_time_us, frame.source_duration_us, info.duration_us,
+                                         info.edited).visibility == Mp4FrameVisibility::visible;
             exact = reached && near(frame.presentation_time_us, target) && picture_matches(&p, frame, target_index);
         }
         check(reached && exact, "seek: reading from the point reaches the target picture");
@@ -342,11 +341,10 @@ void fragmented(GpuDevice* device, GpuContext* context, const Mp4Reference& r) n
             continue;
         if (!frame.ok())
             break;
-        const auto interval = mp4_frame_interval_from(frame.presentation_time_us, frame.source_duration_us, target,
-                                                      info.duration_us, info.edited);
-        if (interval.visibility == Mp4FrameVisibility::before)
-            continue;
-        reached = interval.visibility == Mp4FrameVisibility::visible;
+        if (frame.presentation_time_us + static_cast<i64>(frame.source_duration_us) <= target)
+            continue; // the frame ends before the target
+        reached = mp4_frame_interval(frame.presentation_time_us, frame.source_duration_us, info.duration_us,
+                                     info.edited).visibility == Mp4FrameVisibility::visible;
         exact = reached && near(frame.presentation_time_us, target) && picture_matches(&p, frame, target_index);
     }
     check(reached && exact, "fragments: reading from the seek point reaches the target picture");
