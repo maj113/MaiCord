@@ -110,10 +110,10 @@ bool native_text_candidate_trimmed_once(const TextSystem& system,const NativeTex
         if(!native_collect_hit_regions(owner,rendered,format->tab_stop,hits,true,output,&hit_count,directional?output:nullptr,nullptr,hidden))return false;
     }
     for(u32 i=0;i<written_runs;++i){const auto& r=owner.paragraph_runs[i];const auto* style=styled?owner.styled_spans.data+span_for(r.source_first):nullptr;const auto previous=output->runs[i];
-        output->runs[i]={style?style->binding()->font:plain->font,previous.baseline_x,r.baseline,style?style->em:format->em,previous.first_glyph,previous.glyph_count,r.source_first,r.source_count,style?style->flags:0,previous.bidi_level,false,true};}
+        output->runs[i]={style?style->binding()->font:plain->font,previous.baseline_x,r.baseline,style?style->em:format->em,previous.first_glyph,previous.glyph_count,r.source_first,r.source_count,style?style->flags:0,previous.bidi_level,true};}
     for(u32 i=0;i<layout.line_count;++i){const auto& line=fit[i];if(!(line.flags&native_line_fit_sign))continue;
         copy_bytes(output->glyphs+written_glyphs,sign+1,sign->glyphs*sizeof(TextGlyph));const float baseline=decoration_add(line.top,line.baseline);
-        output->runs[written_runs]={sign->font,line.width,decoration_add(decoration_add(baseline,-sign->baseline),sign->baseline),format->em,written_glyphs,sign->glyphs,0,1,0,0,false,true};
+        output->runs[written_runs]={sign->font,line.width,decoration_add(decoration_add(baseline,-sign->baseline),sign->baseline),format->em,written_glyphs,sign->glyphs,0,1,0,0,true};
         output->clusters[0]=static_cast<u16>(written_glyphs);written_glyphs+=sign->glyphs;++written_runs;
     }
     if(!retain_fonts(owner.fonts,output,written_runs))return false;

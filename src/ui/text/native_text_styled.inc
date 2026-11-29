@@ -817,7 +817,7 @@ bool native_text_styled_plan_or_output(const TextSystem& system,const NativeText
         for(u32 i=0;i<layout.run_count;++i){const auto& run=owner.paragraph_runs[i];while(span+1<owner.styled_spans.count&&owner.styled_spans[span].end_unit<=run.source_first)++span;const auto& style=owner.styled_spans[span];
             const float x=directional?output->runs[i].baseline_x:run.x;const u8 level=directional?output->runs[i].bidi_level:0;
             const u32 first_glyph=directional?output->runs[i].first_glyph:run.glyph_first,glyphs=directional?output->runs[i].glyph_count:run.glyph_count;
-            output->runs[i]={style.binding()->font,x,run.baseline,style.em,first_glyph,glyphs,run.source_first,run.source_count,style.flags,level,false,true};}
+            output->runs[i]={style.binding()->font,x,run.baseline,style.em,first_glyph,glyphs,run.source_first,run.source_count,style.flags,level,true};}
         if(!retain_fonts(owner.fonts,output,layout.run_count))return false;
         output->glyph_count=published_glyphs;output->run_count=layout.run_count;output->cluster_count=shape.source_units;output->decoration_count=decoration_count;output->hit_region_count=hit_count;output->width=layout.width;output->width_including_trailing_whitespace=layout.extent;output->height=layout.height;output->line_count=layout.line_count;++owner.shaped;++owner.paragraphs_shaped;
     }else{*measure={layout.width,layout.extent,layout.height,shape.source_units,layout.line_count,TextShapeError::none,layout.reuse_limit};++owner.measured;++owner.paragraphs_measured;}

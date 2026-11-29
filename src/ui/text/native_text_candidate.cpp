@@ -804,7 +804,7 @@ bool paragraph(const TextSystem& system,const Binding& binding,const NativeForma
                     return c.latin?native_latin_line(c.owner.store,c.binding.plan,piece,c.system.independent_letters,c.em,work,line,c.em*c.system.tracking,c.mode.profile,false,false,true,start):
                         native_ascii_line(c.owner.store,c.binding.plan,piece,c.system.independent_letters,c.em,work,line,c.em*c.system.tracking);}});}
         for(u32 i=0;i<shape.source_units;++i)output->clusters[i]=i<visible_source?static_cast<u16>(s.source_glyphs[i]):0xffffu;
-        for(u32 i=0;i<layout.run_count;++i){const auto& run=owner.paragraph_runs[i];output->runs[i]={binding.font,run.x,run.baseline,em,run.glyph_first,run.glyph_count,run.source_first,run.source_count,0,0,false,true};}
+        for(u32 i=0;i<layout.run_count;++i){const auto& run=owner.paragraph_runs[i];output->runs[i]={binding.font,run.x,run.baseline,em,run.glyph_first,run.glyph_count,run.source_first,run.source_count,0,0,true};}
         if(!retain_fonts(owner.fonts,output,layout.run_count))return false;
         output->glyph_count=visible_glyphs;output->run_count=layout.run_count;output->cluster_count=shape.source_units;output->width=layout.width;output->width_including_trailing_whitespace=layout.extent;output->height=layout.height;output->line_count=layout.line_count;
         ++owner.shaped;++owner.paragraphs_shaped;
@@ -968,9 +968,9 @@ bool trim_single_line(const TextSystem& system,const Binding* binding,const Nati
         }
         for(u32 i=0;i<placed.run_count;++i){const auto& r=owner.paragraph_runs[i];const auto* style=style_for(i);
             const float origin=written?output->runs[i].baseline_x:r.x;const u32 first=written?output->runs[i].first_glyph:r.glyph_first,count=written?output->runs[i].glyph_count:r.glyph_count;const u8 level=written?output->runs[i].bidi_level:0;
-            output->runs[i]={binding?binding->font:style->binding()->font,origin,baseline,style?style->em:format->em,first,count,r.source_first,r.source_count,style?style->flags:0,level,false,true};}
+            output->runs[i]={binding?binding->font:style->binding()->font,origin,baseline,style?style->em:format->em,first,count,r.source_first,r.source_count,style?style->flags:0,level,true};}
         const float y=add(add(baseline,-sign->baseline),sign->baseline);
-        if(cut.sign){output->runs[placed.run_count]={sign->font,x,y,format->em,published_glyphs,sign_glyphs,0,1,0,0,false,true};
+        if(cut.sign){output->runs[placed.run_count]={sign->font,x,y,format->em,published_glyphs,sign_glyphs,0,1,0,0,true};
             output->clusters[0]=static_cast<u16>(published_glyphs);}
         if(!retain_fonts(owner.fonts,output,placed.run_count+sign_runs))return false;
         output->glyph_count=published_glyphs+sign_glyphs;output->run_count=placed.run_count+sign_runs;
@@ -1117,8 +1117,8 @@ bool native_text_candidate_line_once(const TextSystem& system,const NativeTextRe
         TextGlyph* const out=output->glyphs;u16* const first_glyphs=output->clusters;const auto run=buffers.run;const u32 glyph_count=line.run.glyph_count,units=line.run.source_units;
         for(u32 i=0;i<glyph_count;++i){const auto& p=run.placements[i];out[i]={p.advance,p.advance_offset,p.ascender_offset,arabic?run.shaping.glyphs[i].glyph.glyph:run.glyphs[i],0};}
         for(u32 i=0;i<units;++i)first_glyphs[i]=static_cast<u16>(run.character_glyphs[i]);
-        output->runs[0]={selected->font,arabic?line.caret_end:0,line.vertical.baseline,em,0,split_glyph,0,split?trim:line.run.source_units,0,static_cast<u8>(arabic?1:0),false,true};
-        if(split){output->runs[1]={selected->font,tail.left,line.vertical.baseline,em,split_glyph,line.run.glyph_count-split_glyph,trim,line.trailing_source_units,0,0,false,true};}
+        output->runs[0]={selected->font,arabic?line.caret_end:0,line.vertical.baseline,em,0,split_glyph,0,split?trim:line.run.source_units,0,static_cast<u8>(arabic?1:0),true};
+        if(split){output->runs[1]={selected->font,tail.left,line.vertical.baseline,em,split_glyph,line.run.glyph_count-split_glyph,trim,line.trailing_source_units,0,0,true};}
         if(!retain_fonts(owner.fonts,output,run_count))return false;
         output->glyph_count=line.run.glyph_count;output->run_count=run_count;output->cluster_count=line.run.source_units;output->width=line.width;output->width_including_trailing_whitespace=line.width_including_trailing;output->height=line.vertical.height;output->line_count=1;++owner.shaped;
         if(arabic)++owner.arabic_shaped;

@@ -66,7 +66,6 @@ struct TextRun {
     u32 text_length;
     u32 style_flags;
     u8 bidi_level;
-    bool sideways;
     bool native_font;
 };
 

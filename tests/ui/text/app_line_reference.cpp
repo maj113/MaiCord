@@ -263,7 +263,7 @@ void observe_shape(const ShapedText& text,Utf8View source,bool independent,float
         const u64 identity=font<kFontCapacity?state.fonts[font].digest^state.fonts[font].face:font;
         const u32 simulations=record?record->simulations:0;
         const u32 words[13]{static_cast<u32>(identity),static_cast<u32>(identity>>32),simulations,bits(run.baseline_x),bits(run.baseline_y),bits(run.em_size),run.first_glyph,run.glyph_count,
-            run.text_position,run.text_length,run.style_flags,static_cast<u32>(run.bidi_level|run.sideways<<8|run.native_font<<9),record?record->source.count:0};
+            run.text_position,run.text_length,run.style_flags,static_cast<u32>(run.bidi_level|run.native_font<<9),record?record->source.count:0};
         observe_raw(words,sizeof(words));state.group_shaped=true;if(font<kFontCapacity)state.group_fonts|=1ull<<font;
         if(record)for(u32 a=0;a<record->source.count;++a)observe_raw(&record->source.settings[a],sizeof(FontAxisSetting));
         if(font<kFontCapacity&&record&&run.glyph_count&&!state.unshaped){if(state.foreign>>font&1)++state.runs_foreign;else check_run(text,run,font,*record,units,independent,tracking);}

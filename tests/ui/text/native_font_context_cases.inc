@@ -5,7 +5,7 @@ bool same_layout(const ShapedText& a,const ShapedText& b) noexcept {
         !bytes_equal(&a.width,&b.width,12)||!bytes_equal(a.glyphs,b.glyphs,a.glyph_count*sizeof(TextGlyph))||!bytes_equal(a.clusters,b.clusters,a.cluster_count*2)||
         !bytes_equal(a.decorations,b.decorations,a.decoration_count*sizeof(TextDecoration)))return false;
     for(u32 i=0;i<a.run_count;++i){const auto& x=a.runs[i];const auto& y=b.runs[i];
-        if(!bytes_equal(&x.baseline_x,&y.baseline_x,__builtin_offsetof(TextRun,bidi_level)-__builtin_offsetof(TextRun,baseline_x))||x.bidi_level!=y.bidi_level||x.sideways!=y.sideways||x.native_font!=y.native_font)return false;}
+        if(!bytes_equal(&x.baseline_x,&y.baseline_x,__builtin_offsetof(TextRun,bidi_level)-__builtin_offsetof(TextRun,baseline_x))||x.bidi_level!=y.bidi_level||x.native_font!=y.native_font)return false;}
     return true;
 }
 bool native_font_context_layouts() noexcept {
