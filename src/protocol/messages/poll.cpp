@@ -1,6 +1,5 @@
 #include "maicord/protocol/messages/poll.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
-#include "maicord/protocol/http/rest_route.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
 
 namespace maicord {
@@ -63,27 +62,27 @@ bool voters_member(void* opaque,JsonString name,JsonValue value) noexcept {
 PollWriteResult write_poll_request(const PollRequest& request,
     Slice<u8> target_output,Slice<u8> body_output) noexcept {
     PollWriteResult result{};
-    RouteWriter route{};
+    ProtocolWriter route{target_output,0};
     ProtocolWriter payload{body_output,0};
     const bool refresh=request.operation==PollOperation::refresh;
     const bool voters=request.operation==PollOperation::voters;
     // GET /channels/{c}/messages/{m} is bot-only (403, code 20002). A user
     // reads one message with /messages?limit=1&around={m}, an array whose
     // element must match {m}.
-    bool okay=route_writer_initialize(&route,target_output) &&
-        route_write(&route,"/api/v9/channels/",request.channel_id,
-                    refresh ? utf8_literal("/messages?limit=1&around=") : utf8_literal("/polls/"),request.message_id);
+    bool okay=protocol_write(&route,"/api/v9/channels/",request.channel_id,
+                             refresh ? utf8_literal("/messages?limit=1&around=") : utf8_literal("/polls/"),
+                             request.message_id);
     if (voters) {
-        okay=okay && route_write(&route,"/answers/",request.answer_id,"?limit=",request.limit) &&
-            (!request.after_user_id || route_write(&route,"&after=",request.after_user_id)) &&
-            route_write(&route,"&type=2");
+        okay=okay && protocol_write(&route,"/answers/",request.answer_id,"?limit=",request.limit) &&
+            (!request.after_user_id || protocol_write(&route,"&after=",request.after_user_id)) &&
+            protocol_write(&route,"&type=2");
         result.method=RestMethod::get; result.route_id=kPollVotersRouteId;
     } else if (refresh) {
         result.method=RestMethod::get; result.route_id=kPollMessageRouteId;
     } else {
         // The web client votes with String(answer_id) values (its selection set holds the string ids and
         // parseInt()s them only for analytics), so the body carries decimal strings.
-        okay=okay && route_write(&route,"/answers/@me") && protocol_write(&payload,"{\"answer_ids\":[");
+        okay=okay && protocol_write(&route,"/answers/@me") && protocol_write(&payload,"{\"answer_ids\":[");
         for (u32 i=0;okay && i<request.answer_count;++i)
             okay=(!i || protocol_write(&payload,',')) && protocol_write(&payload,snowflake_text(request.answer_ids[i]));
         okay=okay && protocol_write(&payload,"]}");
@@ -92,7 +91,7 @@ PollWriteResult write_poll_request(const PollRequest& request,
     if (!okay) {
         result.error=PollWriteError::output_capacity; return result;
     }
-    result.target_bytes=route.bytes; result.body_bytes=payload.used;
+    result.target_bytes=route.used; result.body_bytes=payload.used;
     return result;
 }
 PollMessageDecodeResult decode_poll_message(Utf8View input,

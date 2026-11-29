@@ -6,7 +6,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/name_list.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
-#include "maicord/protocol/http/rest_route.hpp"
 #include "maicord/protocol/guild/admin.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/core/json_scan.hpp"
@@ -615,17 +614,16 @@ GuildCommunityWriteResult guild_community_write_target(const GuildCommunityReque
     const auto index = static_cast<u32>(request.operation);
     const auto& r = kCommunityRoutes[index];
     const Utf8View suffix = name_list_at(kCommunitySuffixes, index);
-    RouteWriter route{};
-    bool ok = route_writer_initialize(&route, target) &&
-              (r.path == CommunityPath::root || route_write(&route, "/api/v9/guilds/", request.guild_id)) &&
-              (r.path != CommunityPath::event || route_write(&route, "/scheduled-events/", request.event_id)) &&
-              route_append_bytes(&route, suffix.data, suffix.bytes);
+    ProtocolWriter route{target, 0};
+    bool ok = (r.path == CommunityPath::root || protocol_write(&route, "/api/v9/guilds/", request.guild_id)) &&
+              (r.path != CommunityPath::event || protocol_write(&route, "/scheduled-events/", request.event_id)) &&
+              protocol_write(&route, suffix);
     switch (r.tail) {
-    case CommunityTail::code: ok = ok && route_write(&route, request.code); break;
-    case CommunityTail::event_id: ok = ok && route_write(&route, request.event_id); break;
-    case CommunityTail::guild_id: ok = ok && route_write(&route, request.guild_id); break;
+    case CommunityTail::code: ok = ok && protocol_write(&route, request.code); break;
+    case CommunityTail::event_id: ok = ok && protocol_write(&route, request.event_id); break;
+    case CommunityTail::guild_id: ok = ok && protocol_write(&route, request.guild_id); break;
     case CommunityTail::session:
-        ok = ok && (!session_id.bytes || route_write(&route, "&session_id=", session_id));
+        ok = ok && (!session_id.bytes || protocol_write(&route, "&session_id=", session_id));
         break;
     case CommunityTail::none: break;
     }
@@ -635,7 +633,7 @@ GuildCommunityWriteResult guild_community_write_target(const GuildCommunityReque
         result.error = GuildCommunityWriteError::output_capacity;
         return result;
     }
-    result.target_bytes = route.bytes;
+    result.target_bytes = route.used;
     return result;
 }
 

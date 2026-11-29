@@ -4,7 +4,6 @@
 #include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
-#include "maicord/protocol/http/rest_route.hpp"
 #include "maicord/core/json_scan.hpp"
 #include "../encoding/json_helpers.hpp"
 #include "../encoding/json_field_lists.hpp"
@@ -120,11 +119,9 @@ GuildInviteWriteResult guild_invite_write_request(const GuildInviteRequest& requ
         return result;
     }
     const bool accept = request.operation == GuildInviteOperation::accept;
-    RouteWriter route{};
-    const bool written =
-        route_writer_initialize(&route, target) &&
-        route_write(&route, "/api/v9/invites/", Utf8View{request.code, request.code_bytes}) &&
-        (accept || route_write(&route, "?with_counts=true&with_expiration=true"));
+    ProtocolWriter route{target, 0};
+    const bool written = protocol_write(&route, "/api/v9/invites/", Utf8View{request.code, request.code_bytes}) &&
+                         (accept || protocol_write(&route, "?with_counts=true&with_expiration=true"));
     if (!written) {
         result.error = GuildInviteWriteError::output_capacity;
         return result;
@@ -144,7 +141,7 @@ GuildInviteWriteResult guild_invite_write_request(const GuildInviteRequest& requ
         }
         result.body_bytes = json.used;
     }
-    result.target_bytes = route.bytes;
+    result.target_bytes = route.used;
     result.method = accept ? RestMethod::post : RestMethod::get;
     result.route_id = accept ? kGuildInviteAcceptRouteId : kGuildInviteResolveRouteId;
     return result;

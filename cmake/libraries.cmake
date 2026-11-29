@@ -112,7 +112,7 @@ maicord_library(maicord_protocol
     src/protocol/media/cdn_url.cpp src/protocol/media/attachment_refresh.cpp
     src/protocol/media/attachment_upload.cpp src/protocol/media/upload_allowance.cpp src/protocol/http/https_upload.cpp
     src/protocol/media/cdn_http.cpp src/protocol/http/rest.cpp src/protocol/encoding/json_ids.cpp
-    src/protocol/http/rest_route.cpp src/protocol/gateway/commands.cpp src/protocol/gateway/endpoint.cpp
+    src/protocol/gateway/commands.cpp src/protocol/gateway/endpoint.cpp
     src/protocol/gateway/events.cpp src/protocol/auth/account_requirement.cpp src/protocol/gateway/voice.cpp
     src/protocol/gateway/stream.cpp src/protocol/guild/stage_channel.cpp src/protocol/user/social.cpp
     src/protocol/guild/community.cpp src/protocol/guild/community_admin.cpp src/protocol/voice/gateway.cpp

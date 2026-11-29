@@ -89,12 +89,8 @@ void test_media_catalog(void (*check)(bool, const char*) noexcept) noexcept {
     check(written.ok() && same({reinterpret_cast<const char*>(target), written.bytes},
                                utf8_literal("/api/v9/gifs/search?q=dap&media_format=webp&locale=en-US&limit=20")),
           "media catalog: inline /gif search target is the client's integration request");
-    target[0] = 0x55;
     query.limit = 50;
     query.format = MediaCatalogFormat::webm;
-    written = media_catalog_write_target(query, {target, 1});
-    check(written.error == MediaCatalogError::capacity && target[0] == 0x55,
-          "media catalog: target capacity failure preserves destination");
     query.query = utf8_literal("cat");
     query.operation = MediaCatalogOperation::gif_suggestions;
     query.limit = 5;

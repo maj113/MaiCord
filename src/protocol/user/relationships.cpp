@@ -4,7 +4,6 @@
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "../encoding/json_helpers.hpp"
 #include "../encoding/json_field_lists.hpp"
-#include "maicord/protocol/http/rest_route.hpp"
 #include "maicord/core/heap_sort.hpp"
 #include "maicord/protocol/http/rest.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
@@ -169,16 +168,15 @@ RestMethod relationship_method(RelationshipOperation operation) noexcept {
 }
 // The friends code gives a user ID exactly to the operations on one relationship (queue in friends.cpp).
 RelationshipWriteResult write_relationship_target(RelationshipOperation operation, u64 user_id, Slice<u8> output) noexcept {
-    RouteWriter writer{};
-    route_writer_initialize(&writer, output);
-    route_write(&writer, "/api/v9/users/@me/relationships");
-    if (user_id) route_write(&writer, '/', user_id);
+    GuardedWriter writer{output};
+    writer.put("/api/v9/users/@me/relationships");
+    if (user_id) writer.put('/', user_id);
     if (operation == RelationshipOperation::ignore || operation == RelationshipOperation::unignore)
-        route_write(&writer, "/ignore");
+        writer.put("/ignore");
     if (operation == RelationshipOperation::clear_incoming || operation == RelationshipOperation::clear_hidden)
-        route_write(&writer, "?relationship_type=3");
-    if (!writer.valid) return {0, RelationshipWriteError::output_too_small};
-    return {writer.bytes, RelationshipWriteError::none};
+        writer.put("?relationship_type=3");
+    if (!writer.ok) return {0, RelationshipWriteError::output_too_small};
+    return {writer.writer.used, RelationshipWriteError::none};
 }
 RelationshipWriteResult write_relationship_body(RelationshipOperation operation, Utf8View username, Slice<u8> output) noexcept {
     ProtocolWriter writer{output, 0};

@@ -2,7 +2,7 @@
 #include "maicord/core/memory.hpp"
 
 #include "maicord/core/json_scan.hpp"
-#include "maicord/protocol/http/rest_route.hpp"
+#include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "../encoding/json_field_lists.hpp"
 
@@ -195,18 +195,16 @@ ReactionUsersWriteResult write_reaction_users_target(
     if (!utf8_validate(emoji_name).valid) {
         return write_error(ReactionUsersWriteError::invalid_utf8);
     }
-    RouteWriter writer{};
-    if (!route_writer_initialize(&writer, output) ||
-        !route_write(&writer, "/api/v9/channels/", channel_id, "/messages/", message_id, "/reactions/",
-                     path_component(emoji_name)) ||
-        (emoji_id != 0 && !route_write(&writer, ':', emoji_id)) ||
-        !route_write(&writer, "?limit=", limit) ||
-        (after_user_id != 0 && !route_write(&writer, "&after=", after_user_id)) ||
-        !route_write(&writer, "&type=", type_value)) {
+    ProtocolWriter writer{output, 0};
+    if (!protocol_write(&writer, "/api/v9/channels/", channel_id, "/messages/", message_id, "/reactions/",
+                        percent_text(emoji_name)) ||
+        (emoji_id != 0 && !protocol_write(&writer, ':', emoji_id)) ||
+        !protocol_write(&writer, "?limit=", limit) ||
+        (after_user_id != 0 && !protocol_write(&writer, "&after=", after_user_id)) ||
+        !protocol_write(&writer, "&type=", type_value)) {
         return write_error(ReactionUsersWriteError::output_too_small);
     }
-    return ReactionUsersWriteResult{
-        writer.bytes, ReactionUsersWriteError::none};
+    return ReactionUsersWriteResult{writer.used, ReactionUsersWriteError::none};
 }
 
 ReactionUsersDecodeResult decode_reaction_users(

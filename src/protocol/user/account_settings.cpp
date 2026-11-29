@@ -1,7 +1,7 @@
 #include "maicord/protocol/user/account_settings.hpp"
 #include "maicord/core/ascii.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
-#include "maicord/protocol/http/rest_route.hpp"
+#include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/protocol/user/settings_proto.hpp"
 #include "maicord/core/json_reader.hpp"
 #include "maicord/core/json_scan.hpp"
@@ -495,9 +495,7 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
     AccountSettingsWriteResult result{0, 0, 0, RestMethod::get, W::invalid_input};
     if (!account_settings_request_valid(r))
         return result;
-    RouteWriter route{};
-    if (!route_writer_initialize(&route, target))
-        return result;
+    ProtocolWriter route{target, 0};
     using namespace protocol_detail;
     Utf8View path{};
     u32 at = 0;
@@ -508,12 +506,12 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
     if (const auto* spec = text_operation(r.operation)) {
         result.route_id = kAccountActionRouteId + static_cast<u64>(r.operation);
         result.method = spec->method;
-        if (!route_write(&route, "/api/v9", text_path(r.operation)))
+        if (!protocol_write(&route, "/api/v9", text_path(r.operation)))
             return fail_capacity();
-        if (spec->extra == Extra::key_id && !route_write(&route, r.id))
+        if (spec->extra == Extra::key_id && !protocol_write(&route, r.id))
             return fail_capacity();
         if (spec->extra == Extra::connection &&
-            !route_write(&route, path_component(r.texts[0]), '/', path_component(r.texts[1])))
+            !protocol_write(&route, percent_text(r.texts[0]), '/', percent_text(r.texts[1])))
             return fail_capacity();
         if (text_body(r, *spec)) {
             GuardedWriter w{body};
@@ -566,14 +564,14 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
             result.route_id = kAccountTokensRouteId;
             if (r.operation == Op::token_revoke) {
                 result.method = RestMethod::delete_method;
-                if (!route_write(&route, "/api/v9/oauth2/tokens/", r.id))
+                if (!protocol_write(&route, "/api/v9/oauth2/tokens/", r.id))
                     return fail_capacity();
             } else
                 path = utf8_literal("/api/v9/oauth2/tokens");
             break;
         case Op::profile:
             result.route_id = kAccountProfileRouteId;
-            if (!route_write(&route, "/api/v9/users/", r.id, "/profile"))
+            if (!protocol_write(&route, "/api/v9/users/", r.id, "/profile"))
                 return fail_capacity();
             break;
         case Op::profile_patch:
@@ -596,11 +594,9 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
         default:
             return result;
         }
-    if (path.bytes && !route_write(&route, path))
+    if (path.bytes && !protocol_write(&route, path))
         return fail_capacity();
-    if (!route.valid)
-        return fail_capacity();
-    result.target_bytes = route.bytes;
+    result.target_bytes = route.used;
     result.body_bytes = at;
     result.error = W::none;
     return result;

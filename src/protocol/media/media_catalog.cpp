@@ -1,7 +1,8 @@
 #include "maicord/protocol/media/media_catalog.hpp"
 #include "maicord/core/ascii.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/protocol/http/rest_route.hpp"
+#include "maicord/core/utf.hpp"
+#include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "../encoding/json_field_lists.hpp"
 
@@ -445,20 +446,18 @@ MediaCatalogWriteResult media_catalog_write_target(const MediaCatalogQuery& quer
         ((query.operation == MediaCatalogOperation::guild_stickers) != (query.guild_id != 0)) ||
         (object_operation(query.operation) != (query.object_id != 0)))
         return {0, E::invalid_query};
-    u8 temporary[kMediaCatalogMaximumTargetBytes];
-    RouteWriter w{};
-    route_writer_initialize(&w, {temporary, sizeof(temporary)});
+    GuardedWriter w{output};
     // The target is a complete origin-form path; the REST transport adds no API prefix.
-    route_write(&w, "/api/v9");
+    w.put("/api/v9");
     switch (query.operation) {
-    case MediaCatalogOperation::gif_categories: route_write(&w, "/gifs/trending"); break;
-    case MediaCatalogOperation::gif_trending: route_write(&w, "/gifs/trending-gifs"); break;
-    case MediaCatalogOperation::gif_search: route_write(&w, "/gifs/search"); break;
-    case MediaCatalogOperation::gif_suggestions: route_write(&w, "/gifs/suggest"); break;
-    case MediaCatalogOperation::sticker_packs: route_write(&w, "/sticker-packs"); break;
-    case MediaCatalogOperation::guild_stickers: route_write(&w, "/guilds/", query.guild_id, "/stickers"); break;
-    case MediaCatalogOperation::sticker: route_write(&w, "/stickers/", query.object_id); break;
-    case MediaCatalogOperation::sticker_pack: route_write(&w, "/sticker-packs/", query.object_id); break;
+    case MediaCatalogOperation::gif_categories: w.put("/gifs/trending"); break;
+    case MediaCatalogOperation::gif_trending: w.put("/gifs/trending-gifs"); break;
+    case MediaCatalogOperation::gif_search: w.put("/gifs/search"); break;
+    case MediaCatalogOperation::gif_suggestions: w.put("/gifs/suggest"); break;
+    case MediaCatalogOperation::sticker_packs: w.put("/sticker-packs"); break;
+    case MediaCatalogOperation::guild_stickers: w.put("/guilds/", query.guild_id, "/stickers"); break;
+    case MediaCatalogOperation::sticker: w.put("/stickers/", query.object_id); break;
+    case MediaCatalogOperation::sticker_pack: w.put("/sticker-packs/", query.object_id); break;
     }
     if (query.operation != MediaCatalogOperation::guild_stickers && !object_operation(query.operation)) {
         // Each route's parameters in order: trending {locale,
@@ -466,11 +465,11 @@ MediaCatalogWriteResult media_catalog_write_target(const MediaCatalogQuery& quer
         // {q, media_format, locale, limit}, suggest {q, limit, locale}.
         bool first = true;
         const auto param = [&](const auto& name, const auto& value) noexcept {
-            route_write(&w, first ? '?' : '&', name, value);
+            w.put(first ? '?' : '&', name, value);
             first = false;
         };
-        const auto locale = [&]() noexcept { param("locale=", path_component(query.locale)); };
-        const auto text = [&]() noexcept { param("q=", path_component(query.query)); };
+        const auto locale = [&]() noexcept { param("locale=", percent_text(query.locale)); };
+        const auto text = [&]() noexcept { param("q=", percent_text(query.query)); };
         const auto format = [&]() noexcept {
             param("media_format=", query.format == MediaCatalogFormat::tiny_webp ? utf8_literal("tinywebp")
                                    : query.format == MediaCatalogFormat::webp    ? utf8_literal("webp")
@@ -507,11 +506,7 @@ MediaCatalogWriteResult media_catalog_write_target(const MediaCatalogQuery& quer
             break;
         }
     }
-    if (!w.valid || w.bytes > output.count)
-        return {w.bytes, E::capacity};
-    if (w.bytes)
-        copy_bytes(output.data, temporary, w.bytes);
-    return {w.bytes, E::none};
+    return w.ok ? MediaCatalogWriteResult{w.writer.used, E::none} : MediaCatalogWriteResult{0, E::capacity};
 }
 
 MediaCatalogDecodeResult media_catalog_measure(MediaCatalogOperation operation, Utf8View input,

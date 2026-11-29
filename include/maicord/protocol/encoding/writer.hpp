@@ -143,6 +143,9 @@ struct GuardedWriter {
         ok = ok && (present ? protocol_writer_append_snowflake(&writer, id)
                             : protocol_writer_append_c_string(&writer, "null"));
     }
+    __declspec(noinline) void put_percent(const Utf8View& text) noexcept {
+        ok = ok && protocol_writer_append_percent_encoded(&writer, text);
+    }
     __forceinline void put_one(const char* text) noexcept { put_text(text); }
     __forceinline void put_one(char byte) noexcept { put_byte(byte); }
     void put_one(bool) = delete;
@@ -152,6 +155,7 @@ struct GuardedWriter {
     __forceinline void put_one(const Utf8View& text) noexcept { put_bytes(text); }
     __forceinline void put_one(const JsonText& text) noexcept { put_json(text.value); }
     __forceinline void put_one(const SnowflakeText& id) noexcept { put_snowflake(id.id); }
+    __forceinline void put_one(const PercentText& text) noexcept { put_percent(text.value); }
     __forceinline void put_one(const OrNull<JsonText>& text) noexcept {
         put_optional_json(text.present, text.value.value);
     }
@@ -164,8 +168,8 @@ struct GuardedWriter {
         else
             put_text("null");
     }
-    // Writes the parts: a C string or literal, a char, an unsigned integer, a Utf8View, json_text, snowflake_text or
-    // or_null of those.
+    // Writes the parts: a C string or literal, a char, an unsigned integer, a Utf8View, json_text, snowflake_text,
+    // percent_text or or_null of those.
     template <typename... Parts> __forceinline void put(const Parts&... parts) noexcept { (put_one(parts), ...); }
 };
 

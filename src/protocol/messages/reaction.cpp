@@ -1,6 +1,6 @@
 #include "maicord/protocol/messages/reaction.hpp"
 
-#include "maicord/protocol/http/rest_route.hpp"
+#include "maicord/protocol/encoding/writer.hpp"
 
 namespace maicord {
 namespace {
@@ -25,23 +25,17 @@ MessageReactionWriteResult write_message_reaction_target(
     if (!utf8_validate(emoji_name).valid) {
         return error(MessageReactionWriteError::invalid_utf8);
     }
-    RouteWriter writer{};
-    if (!route_writer_initialize(&writer, output) ||
-        !route_write(&writer, "/api/v9/channels/", channel_id, "/messages/", message_id, "/reactions/",
-                     path_component(emoji_name)) ||
-        (emoji_id != 0 && !route_write(&writer, ':', emoji_id)) || !route_write(&writer, '/')) {
+    ProtocolWriter writer{output, 0};
+    const char type_digit = static_cast<char>('0' + type_value);
+    if (!protocol_write(&writer, "/api/v9/channels/", channel_id, "/messages/", message_id, "/reactions/",
+                        percent_text(emoji_name)) ||
+        (emoji_id != 0 && !protocol_write(&writer, ':', emoji_id)) ||
+        !(add ? protocol_write(&writer, "/@me?location=Message&type=", type_digit)
+              : protocol_write(&writer, '/', type_digit, "/@me?location=Message&burst=",
+                               json_bool(type == MessageReactionType::burst)))) {
         return error(MessageReactionWriteError::output_too_small);
     }
-    const bool suffix = add ? route_write(&writer, "@me?location=Message&type=")
-                            : route_write(&writer, static_cast<char>('0' + type_value),
-                                          "/@me?location=Message&burst=");
-    const bool burst_value =
-        add || route_write(&writer, type == MessageReactionType::burst ? utf8_literal("true") : utf8_literal("false"));
-    if (!suffix || (add && !route_write(&writer, static_cast<char>('0' + type_value))) || !burst_value) {
-        return error(MessageReactionWriteError::output_too_small);
-    }
-    return MessageReactionWriteResult{
-        writer.bytes, MessageReactionWriteError::none};
+    return MessageReactionWriteResult{writer.used, MessageReactionWriteError::none};
 }
 
 } // namespace maicord
