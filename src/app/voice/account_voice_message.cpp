@@ -9,23 +9,12 @@ namespace maicord {
 namespace {
 constexpr u32 kAccessDenied = 0x80070005u; // E_ACCESSDENIED: Windows microphone privacy.
 
-bool wasapi_start(void* self, const wchar_t* device, bool processing, VoiceAudioCaptureSink sink,
-                  VoiceAudioCaptureTick tick, void* context) noexcept {
-    return voice_audio_capture_start(static_cast<VoiceAudioCapture*>(self), device, processing, sink, tick, context);
-}
-void wasapi_stop(void* self) noexcept {
-    voice_audio_capture_stop(static_cast<VoiceAudioCapture*>(self));
-}
-VoiceAudioCaptureStatus wasapi_status(void* self) noexcept {
-    return voice_audio_capture_status(*static_cast<const VoiceAudioCapture*>(self));
-}
-constexpr VoiceMessageCaptureOps kWasapi{wasapi_start, wasapi_stop, wasapi_status};
 u64 no_wake(void*, u64) noexcept {
     return 0;
 }
 void stop_capture(AccountVoiceMessage* v) noexcept {
     if (v->capture_running)
-        v->capture_ops->stop(v->capture_self);
+        voice_audio_capture_stop(&v->capture);
     v->capture_running = v->capturing = false;
 }
 void stop_preview(AccountVoiceMessage* v) noexcept {
@@ -84,7 +73,7 @@ bool start(AccountVoiceMessage* v) noexcept {
         return true;
     }
     v->state = VoiceMessageState::recording;
-    v->capture_running = v->capture_ops->start(v->capture_self, v->input_device, v->processing, sink, no_wake, v);
+    v->capture_running = voice_audio_capture_start(&v->capture, v->input_device, v->processing, sink, no_wake, v);
     if (!v->capture_running)
         fail(v, VoiceMessageFailure::microphone);
     return true;
@@ -153,11 +142,8 @@ bool decode_next(VoiceMessagePreview* p) noexcept {
 }
 } // namespace
 
-void account_voice_message_initialize(AccountVoiceMessage* v, const VoiceMessageCaptureOps* ops,
-                                      void* capture_self) noexcept {
+void account_voice_message_initialize(AccountVoiceMessage* v) noexcept {
     v->lock = SRWLOCK_INIT;
-    v->capture_ops = ops ? ops : &kWasapi;
-    v->capture_self = ops ? capture_self : &v->capture;
     const auto defaults = voice_audio_settings_defaults();
     v->input_gain_percent = defaults.input_gain_percent;
     v->output_gain_percent = defaults.output_gain_percent;
@@ -165,8 +151,6 @@ void account_voice_message_initialize(AccountVoiceMessage* v, const VoiceMessage
 }
 
 void account_voice_message_configure(AccountVoiceMessage* v, const VoiceAudioSettings& settings) noexcept {
-    if (!v->capture_ops)
-        return;
     // A recording keeps the device it opened; the next one uses the new settings.
     copy_bytes(v->input_device, settings.input_device, sizeof(v->input_device));
     copy_bytes(v->output_device, settings.output_device, sizeof(v->output_device));
@@ -205,13 +189,11 @@ void account_voice_message_render(void* context, Slice<i16> pcm, u64) noexcept {
 
 bool account_voice_message_command(AccountVoiceMessage* v, const VoiceMessageCommand* command,
                                    VoiceMessageStatus* status) noexcept {
-    if (!v->capture_ops)
-        return false;
     bool accepted = true;
     // A microphone that cannot open (missing, or blocked by privacy settings)
     // ends the recording; the capture would otherwise retry forever.
     if (v->state == VoiceMessageState::recording && v->capture_running) {
-        const auto captured = v->capture_ops->status(v->capture_self);
+        const auto captured = voice_audio_capture_status(v->capture);
         v->capturing = captured.state == VoiceCaptureState::capturing;
         if (captured.state == VoiceCaptureState::waiting && captured.native_error)
             fail(v, captured.native_error == kAccessDenied ? VoiceMessageFailure::microphone_access
@@ -269,7 +251,6 @@ bool account_voice_message_command(AccountVoiceMessage* v, const VoiceMessageCom
 }
 
 void account_voice_message_release(AccountVoiceMessage* v) noexcept {
-    if (v && v->capture_ops)
-        discard(v);
+    discard(v);
 }
 } // namespace maicord

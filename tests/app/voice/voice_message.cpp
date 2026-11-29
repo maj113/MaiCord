@@ -508,35 +508,34 @@ struct FakeCapture {
     wchar_t device[kVoiceDeviceIdCharacters];
     bool processing;
     u32 starts, stops;
-};
-bool fake_start(void* self, const wchar_t* device, bool processing, VoiceAudioCaptureSink sink,
-                VoiceAudioCaptureTick, void* context) noexcept {
-    auto* c = static_cast<FakeCapture*>(self);
-    ++c->starts;
-    if (c->refuse)
+} capture;
+} // namespace
+// This test takes the place of src/platform/audio/voice_audio_capture.cpp.
+bool voice_audio_capture_start(VoiceAudioCapture*, const wchar_t* device, bool processing, VoiceAudioCaptureSink sink,
+                               VoiceAudioCaptureTick, void* context) noexcept {
+    ++capture.starts;
+    if (capture.refuse)
         return false;
-    c->sink = sink;
-    c->context = context;
-    c->running = true;
-    c->processing = processing;
-    copy_bytes(c->device, device, sizeof(c->device));
-    c->status = {VoiceCaptureState::capturing, 0};
+    capture.sink = sink;
+    capture.context = context;
+    capture.running = true;
+    capture.processing = processing;
+    copy_bytes(capture.device, device, sizeof(capture.device));
+    capture.status = {VoiceCaptureState::capturing, 0};
     return true;
 }
-void fake_stop(void* self) noexcept {
-    auto* c = static_cast<FakeCapture*>(self);
-    ++c->stops;
-    c->running = false;
+void voice_audio_capture_stop(VoiceAudioCapture*) noexcept {
+    ++capture.stops;
+    capture.running = false;
 }
-VoiceAudioCaptureStatus fake_status(void* self) noexcept {
-    return static_cast<FakeCapture*>(self)->status;
-}
-constexpr VoiceMessageCaptureOps kFakeOps{fake_start, fake_stop, fake_status};
+bool voice_audio_capture_running(const VoiceAudioCapture&) noexcept { return capture.running; }
+VoiceAudioCaptureStatus voice_audio_capture_status(const VoiceAudioCapture&) noexcept { return capture.status; }
+u32 voice_audio_devices(bool, Slice<VoiceAudioDevice>) noexcept { return 0; }
+namespace {
 
 void test_module_flow() noexcept {
     static AccountVoiceMessage v;
-    static FakeCapture capture;
-    account_voice_message_initialize(&v, &kFakeOps, &capture);
+    account_voice_message_initialize(&v);
     auto settings = voice_audio_settings_defaults();
     copy_bytes(settings.input_device, L"{mic}", 6 * sizeof(wchar_t));
     settings.voice_processing = false;

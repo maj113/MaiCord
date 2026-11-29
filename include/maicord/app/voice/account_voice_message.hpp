@@ -8,16 +8,6 @@
 #include "maicord/core/win32_records.hpp"
 
 namespace maicord {
-// The microphone behind a recording. Production opens shared-mode WASAPI on
-// the selected input (voice_audio_capture); tests substitute a synthetic
-// source that calls the sink themselves.
-struct VoiceMessageCaptureOps {
-    bool (*start)(void* self, const wchar_t* device, bool processing, VoiceAudioCaptureSink sink,
-                  VoiceAudioCaptureTick tick, void* context) noexcept;
-    void (*stop)(void* self) noexcept;
-    VoiceAudioCaptureStatus (*status)(void* self) noexcept;
-};
-
 // Preview decode state, committed only while a finished recording exists.
 struct VoiceMessagePreview {
     OggOpusDemuxer demux;
@@ -31,9 +21,7 @@ struct VoiceMessagePreview {
 // and the preview renders it on the output thread.
 struct AccountVoiceMessage {
     SrwLock lock;
-    const VoiceMessageCaptureOps* capture_ops;
-    void* capture_self;
-    VoiceAudioCapture capture; // The WASAPI source's state.
+    VoiceAudioCapture capture; // Shared-mode WASAPI on the selected input (a test links a synthetic source).
     VoiceAudioOutput preview;
     VoiceMessageRecorder recorder;
     VoiceMessageState state;
@@ -52,9 +40,8 @@ struct AccountVoiceMessage {
     u64 played_frames; // Audible frames rendered since the preview started.
     bool playing;
 };
-// Zeroed storage; null ops select WASAPI.
-void account_voice_message_initialize(AccountVoiceMessage*, const VoiceMessageCaptureOps* ops = nullptr,
-                                      void* capture_self = nullptr) noexcept;
+// Zeroed storage.
+void account_voice_message_initialize(AccountVoiceMessage*) noexcept;
 void account_voice_message_configure(AccountVoiceMessage*, const VoiceAudioSettings&) noexcept;
 // Applies the operation (if any) and fills status. False rejects the command.
 bool account_voice_message_command(AccountVoiceMessage*, const VoiceMessageCommand*, VoiceMessageStatus*) noexcept;

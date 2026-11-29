@@ -3390,13 +3390,13 @@ maicord_test(MaiCordOpusConformanceTests ENTRY maicord_opus_conformance_entry
     TIMEOUT 600 TEST maicord_opus_conformance)
 set_tests_properties(maicord_opus_conformance PROPERTIES SKIP_RETURN_CODE 77)
 # Voice messages: the Ogg Opus writer, recorder, waveform, upload/message
-# bodies, gating, the composer flow and the module with a synthetic microphone.
+# bodies, gating, the composer flow and the module with a synthetic microphone. Not bundled: the test defines the
+# WASAPI capture functions (src/platform/audio/voice_audio_capture.cpp) itself.
 maicord_test(MaiCordVoiceMessageTests ONLY WINDOWS ENTRY maicord_voice_message_tests_entry
     SOURCES tests/app/voice/voice_message.cpp
     LIBS maicord_app_core maicord_message_runtime maicord_model maicord_protocol maicord_platform
-        maicord_voice_encoder ole32 user32
+        maicord_voice_encoder maicord_media_codec maicord_core kernel32 ole32 user32
     INCLUDES tests
-    BUNDLE MaiCordCodecUnitTests
     TIMEOUT 10 TEST maicord_voice_message)
 # Discord-sized store limits: member role overflow, member roles in messages
 # and owned voice-state storage.
