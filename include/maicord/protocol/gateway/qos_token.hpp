@@ -16,7 +16,7 @@ inline constexpr u32 kGatewayQosTokenMaximumBytes = 4 * ((kGatewayQosDerivedMaxi
 // possibly zero for an empty message); false when it does not decode (the
 // client then sends no derived part) or does not fit.
 bool gateway_qos_derived_from_ready(Utf8View base64, Slice<u8> output, u32* bytes) noexcept;
-// The base64 token, with derived when has_derived; zero when output is too small.
+// The base64 token, with derived when has_derived, into kGatewayQosTokenMaximumBytes of output.
 u32 gateway_qos_token_write(bool active, bool has_derived, ConstSlice<u8> derived, Slice<char> output) noexcept;
 
 } // namespace maicord

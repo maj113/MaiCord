@@ -98,7 +98,7 @@ bool reencode(const u8* raw, u32 size, Slice<u8> output, u32* bytes) noexcept {
         copy_bytes(out + n, unknown[i].data, unknown[i].bytes);
         n += unknown[i].bytes;
     }
-    if (n > output.count || n > kGatewayQosDerivedMaximumBytes) {
+    if (n > output.count) {
         secure_clear_bytes(out, sizeof(out));
         return false;
     }
@@ -112,19 +112,13 @@ bool reencode(const u8* raw, u32 size, Slice<u8> output, u32* bytes) noexcept {
 
 bool gateway_qos_derived_from_ready(Utf8View base64, Slice<u8> output, u32* bytes) noexcept {
     u8 raw[kGatewayQosDerivedMaximumBytes];
-    *bytes = 0;
-    if ((!base64.data && base64.bytes) || !output.data)
-        return false;
-    const Base64Result decoded =
-        base64.bytes ? base64_decode(base64, {raw, sizeof(raw)}) : Base64Result{0, 0, Base64Error::none};
+    const Base64Result decoded = base64_decode(base64, {raw, sizeof(raw)});
     const bool ok = decoded.ok() && reencode(raw, decoded.bytes, output, bytes);
     secure_clear_bytes(raw, sizeof(raw));
     return ok;
 }
 
 u32 gateway_qos_token_write(bool active, bool has_derived, ConstSlice<u8> derived, Slice<char> output) noexcept {
-    if (derived.count > kGatewayQosDerivedMaximumBytes || (!derived.data && derived.count))
-        return 0;
     u8 token[kGatewayQosDerivedMaximumBytes + 16];
     u32 n = 0;
     token[n++] = 0x0A;
@@ -141,9 +135,9 @@ u32 gateway_qos_token_write(bool active, bool has_derived, ConstSlice<u8> derive
         copy_bytes(token + n, derived.data, derived.count);
         n += derived.count;
     }
-    const Base64Result encoded = base64_encode({token, n}, output);
+    const u32 encoded = base64_encode({token, n}, output).bytes;
     secure_clear_bytes(token, sizeof(token));
-    return encoded.ok() ? encoded.bytes : 0;
+    return encoded;
 }
 
 } // namespace maicord

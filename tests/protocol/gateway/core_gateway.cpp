@@ -3184,8 +3184,7 @@ void test_gateway_commands() noexcept {
                    gateway_qos_derived_from_ready(utf8_literal("GAo="), {derived, sizeof(derived)}, &key_only) &&
                    key_only == 2 &&
                    !gateway_qos_derived_from_ready(utf8_literal("Cg=="), {derived, sizeof(derived)}, &unused) &&
-                   !gateway_qos_derived_from_ready(utf8_literal("EgB4"), {derived, sizeof(derived)}, &unused) &&
-                   gateway_qos_token_write(true, false, {}, {token, 7}) == 0,
+                   !gateway_qos_derived_from_ready(utf8_literal("EgB4"), {derived, sizeof(derived)}, &unused),
                "gateway_qos_token_invalid_inputs");
     }
 #undef MAICORD_TEST_PROPERTIES_HEAD
