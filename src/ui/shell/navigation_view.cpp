@@ -317,9 +317,9 @@ u32 publish_conversation_pins(NavigationView* view, const ChatStateStore& state,
 // would not fit, the flat join order is used; it always fits because pins
 // leave room for state.guild_count.
 u32 build_guild_rows(NavigationView* view, const ChatStateStore& state, u32 first, bool* changed) noexcept {
-    constexpr u32 kScratch = 1024;
-    // 16 KiB on the stack made every rebuild walk its guard pages. The rebuild runs on
-    // the UI thread, is not re-entered, and touches only as many entries as there are guilds.
+    // As many guilds as the account's store holds (kChatStateGuildCapacity). A stack array walked its guard pages
+    // on every rebuild; the rebuild runs on the UI thread and is not re-entered.
+    constexpr u32 kScratch = 256;
     static GuildDisplayEntry display[kScratch];
     const auto* folders = view->guild_folders;
     u32 count = state.guild_count <= kScratch ? guild_display_order_build(folders, state, {display, kScratch}) : 0;
