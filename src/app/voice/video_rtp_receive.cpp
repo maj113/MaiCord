@@ -602,8 +602,6 @@ VideoRtpPush video_rtp_receive(VideoRtpReceiver* receiver, const VideoRtpSource&
         return VideoRtpPush::ignored;
     stream->last_packet_us = now_us;
     stream->user_id = source.user_id;
-    if (source.rtx)
-        stream->rtx_ssrc = layout.ssrc;
     if (payload.count > kVideoRtpPacketBytes)
         return VideoRtpPush::ignored; // Left missing: recovery or keyframe handles it.
     if (source.rtx)

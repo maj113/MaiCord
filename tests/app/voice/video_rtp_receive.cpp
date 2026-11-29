@@ -383,12 +383,6 @@ void collect(void* context, const VideoRtpFrame& frame) noexcept {
     }
     ++c.count;
 }
-bool event_has_rtx(const RtpVideoScenario& scenario) noexcept {
-    for (u32 i = 0; i != scenario.event_count; ++i)
-        if (scenario.events[i].kind == 1)
-            return true;
-    return false;
-}
 VideoRtpReceiver receiver_storage;
 bool start_receiver(VideoRtpReceiver& r, Collector& c) noexcept {
     r = {};
@@ -450,7 +444,7 @@ void run_scenarios(Check check, const RtpVideoScenario* scenarios, u32 count, co
         const auto* stream = video_rtp_find_stream(r, kOracleSsrc);
         check(fed && c.match && c.count == scenario.delivered_count, scenario.name);
         check(pli == scenario.keyframe_request && rtcp_bytes && (!deadline || deadline > now) && stream &&
-                  stream->rtx_ssrc == (event_has_rtx(scenario) ? kOracleRtxSsrc : 0) && !stream->missing,
+                  !stream->missing,
               scenario.name);
         video_rtp_release(&r);
     }
@@ -527,7 +521,7 @@ void test_receiver_feedback(Check check) noexcept {
     check(!video_rtp_feedback(&r, now + 1000, {rtcp, sizeof(rtcp)}),
           "video feedback is not rebuilt before the NACK retry or report interval");
     check(send_rtx(r, 9000, 102, 6000, view(inter), now += 1000) == VideoRtpPush::recovered && c.count == 4 &&
-              stream->missing == 0 && stream->stats.rtx_packets == 1 && stream->rtx_ssrc == kOracleRtxSsrc &&
+              stream->missing == 0 && stream->stats.rtx_packets == 1 &&
               send_rtx(r, 9001, 102, 6000, view(inter), now += 1000) == VideoRtpPush::late,
           "RTX unwraps the original sequence, fills the gap and releases blocked frames");
     send(r, 105, 15000, view(inter), now += 1000);

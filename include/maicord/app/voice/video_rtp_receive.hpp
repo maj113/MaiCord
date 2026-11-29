@@ -98,7 +98,7 @@ struct VideoRtpStream {
     u64 received, expected_prior, received_prior;
     u64 last_packet_us, last_sender_report_us, keyframe_request_us;
     u64 next_nack_us, oldest_missing_us;
-    u32 ssrc, rtx_ssrc, missing;
+    u32 ssrc, missing;
     u32 last_sender_report, prev_timestamp, last_timestamp, last_transit, jitter_timestamp;
     u32 consecutive_late, capacity; // capacity: allocated slots, a power of two up to kVideoRtpPacketSlots.
     i32 jitter_q4;
