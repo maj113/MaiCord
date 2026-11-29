@@ -188,16 +188,9 @@ void test_widget_scroll(void (*check)(bool, const char*) noexcept) noexcept {
     check(ui_widget_manager_layout_rectangle(&manager, {0, 0, 100, 100}).ok() &&
               ui_widget_reveal(&manager, big.handle).scrolled == 0,
           "oversized trailing edge remains stable");
-    UiScrollHost host{};
-    bool changed = false;
-    check(ui_scroll_host_wheel_widgets(&host, &manager, {10, 10}, 120, 3, false, 1'000'000) ==
-              UiScrollDispatch::handled,
-          "retained wheel accepts noninteractive scroll owner");
     nodes[big.handle.slot].spec.style.flags &= static_cast<u16>(~ui_layout_node_visible);
-    check(ui_widget_scroll_geometry(manager, big_root.handle, &geometry) && geometry.maximum.y == 0 &&
-              ui_scroll_host_tick(&host, 1'250'000, &changed) && changed && nodes[0].scroll_offset.y == 0 &&
-              !ui_scroll_host_active(host),
-          "wheel uses shared range after hidden content shrinks");
+    check(ui_widget_scroll_geometry(manager, big_root.handle, &geometry) && geometry.maximum.y == 0,
+          "hidden content leaves the scroll range");
 }
 
 } // namespace maicord

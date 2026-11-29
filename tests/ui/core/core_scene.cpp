@@ -2820,44 +2820,6 @@ void test_ui_scroll_host() noexcept {
     model.alive = false;
     expect(ui_scroll_host_tick(&host, 24'020'000, &changed) && !changed && !ui_scroll_host_active(host),
         "scroll_host_removed_owner_cancels_without_writing");
-
-    UiWidget widgets[5]{};
-    UiLayoutNode nodes[5]{};
-    UiWidgetManager manager{};
-    bool tree_ok = ui_widget_manager_initialize(&manager, {widgets, 5}, {nodes, 5});
-    auto style = ui_layout_style();
-    style.flow = UiLayoutFlow::vertical;
-    style.width = ui_layout_fill(); style.height = ui_layout_fill();
-    const auto root = ui_widget_manager_add(&manager, ui_widget_invalid_handle(),
-        {1, UiWidgetKind::container, ui_widget_enabled, {utf8_literal("root"), style, {}, 1}});
-    style.width = ui_layout_fixed(200); style.height = ui_layout_fixed(200);
-    const auto outer = ui_widget_manager_add(&manager, root.handle,
-        {2, UiWidgetKind::scroll_view, ui_widget_enabled, {utf8_literal("outer"), style, {}, 2}});
-    style.height = ui_layout_fixed(100);
-    const auto inner = ui_widget_manager_add(&manager, outer.handle,
-        {3, UiWidgetKind::scroll_view, ui_widget_enabled, {utf8_literal("inner"), style, {}, 3}});
-    style.height = ui_layout_fixed(500);
-    style.flags &= ~(ui_layout_node_scroll_vertical | ui_layout_node_clip_children);
-    const auto content = ui_widget_manager_add(&manager, inner.handle,
-        {4, UiWidgetKind::container, ui_widget_enabled, {utf8_literal("content"), style, {}, 4}});
-    const auto sibling = ui_widget_manager_add(&manager, outer.handle,
-        {5, UiWidgetKind::container, ui_widget_enabled, {utf8_literal("sibling"), style, {}, 5}});
-    tree_ok = tree_ok && root.ok() && outer.ok() && inner.ok() && content.ok() && sibling.ok() &&
-        ui_widget_manager_layout_rectangle(&manager, UiRect{0, 0, 400, 300}).ok();
-    const auto auto_wheel = ui_scroll_host_wheel_widgets(&host, &manager, {20, 20}, -120, 3, false, 30'000'000);
-    const bool auto_tick = ui_scroll_host_tick(&host, 30'250'000, &changed);
-    const auto* inner_node = ui_widget_manager_layout_node(manager, inner.handle);
-    const auto* outer_node = ui_widget_manager_layout_node(manager, outer.handle);
-    expect(tree_ok && auto_wheel == UiScrollDispatch::handled && auto_tick && changed &&
-        inner_node && outer_node && inner_node->scroll_offset.y == 96 && outer_node->scroll_offset.y == 0,
-        "scroll_host_discovers_nested_scroll_view_without_registration");
-    ui_scroll_host_wheel_widgets(&host, &manager, {20, 150}, -120, 3, false, 31'000'000);
-    expect(ui_scroll_host_tick(&host, 31'250'000, &changed) && changed && outer_node->scroll_offset.y == 96,
-        "scroll_host_routes_parent_outside_nested_clip");
-    ui_scroll_host_wheel_widgets(&host, &manager, {20, 150}, -120, 3, false, 32'000'000);
-    ui_widget_manager_reset(&manager);
-    expect(ui_scroll_host_tick(&host, 32'250'000, &changed) && !changed && !ui_scroll_host_active(host),
-        "scroll_host_widget_generation_invalidates_pending_animation");
 }
 
 void test_ui_smooth_scroll() noexcept {

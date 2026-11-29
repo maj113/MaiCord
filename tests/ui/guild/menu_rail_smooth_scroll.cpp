@@ -110,13 +110,6 @@ void test_menu_rail_smooth_scroll(void (*check)(bool, const char*) noexcept) noe
               ui_scroll_host_scroll_to(&host, rail_binding, 400, now) == UiScrollDispatch::handled &&
               settled_at(rail.scene.scroll_dips, 400) && !ui_scroll_host_active(host),
           "rail smooth scroll: with smoothing off wheel and reveal jump immediately");
-    // The client's retained-tree pass skips the rail's root (its virtual owner), so the wheel reaches the rail's
-    // surface binding.
-    host = {};
-    check(ui_scroll_host_wheel_widgets(&host, &rail.scene.widgets, inside, -120, 3, false, now, 1, rail.scene.root) ==
-                  UiScrollDispatch::unhandled &&
-              !ui_scroll_host_active(host),
-          "rail smooth scroll: the retained tree leaves the rail wheel to its surface binding");
 }
 
 } // namespace maicord

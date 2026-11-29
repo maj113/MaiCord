@@ -110,46 +110,5 @@ void test_scroll_host_preferences(void (*check)(bool, const char*) noexcept) noe
                              owners[i].offset == 10;
     }
     check(bounded && !ui_scroll_host_active(host), "scroll preference: idle immediate cache evicts within bounded capacity");
-
-    UiWidget widgets[5]{};
-    UiLayoutNode nodes[5]{};
-    UiWidgetManager manager{};
-    check(ui_widget_manager_initialize(&manager, {widgets, 5}, {nodes, 5}),
-          "scroll preference: retained widget fixture initializes");
-    auto style = ui_layout_style();
-    style.width = style.height = ui_layout_fill();
-    style.flow = UiLayoutFlow::vertical;
-    style.flags |= ui_layout_node_scroll_vertical | ui_layout_node_clip_children;
-    const auto outer = ui_widget_manager_add(&manager, ui_widget_invalid_handle(),
-        {1, UiWidgetKind::scroll_view, ui_widget_none, {{}, style}});
-    style.width = style.height = ui_layout_fixed(50);
-    const auto inner = ui_widget_manager_add(&manager, outer.handle,
-        {2, UiWidgetKind::scroll_view, ui_widget_none, {{}, style}});
-    style = ui_layout_style();
-    style.width = ui_layout_fixed(50); style.height = ui_layout_fixed(300);
-    const auto content = ui_widget_manager_add(&manager, inner.handle,
-        {3, UiWidgetKind::container, ui_widget_none, {{}, style}});
-    const auto below = ui_widget_manager_add(&manager, outer.handle,
-        {4, UiWidgetKind::container, ui_widget_none, {{}, style}});
-    const bool built = outer.ok() && inner.ok() && content.ok() && below.ok() &&
-                       ui_widget_manager_layout_rectangle(&manager, {0, 0, 100, 100}).ok();
-    check(built, "scroll preference: nested retained scroll owners arrange");
-    if (!built) return;
-    ui_scroll_host_cancel(&host);
-    check(ui_scroll_host_wheel_widgets(&host, &manager, {20, 20}, -120, 1, false, 1000) == UiScrollDispatch::handled &&
-          nodes[inner.handle.slot].scroll_offset.y == 32 && nodes[outer.handle.slot].scroll_offset.y == 0,
-          "scroll preference: deepest eligible retained owner gets immediate input");
-    check(ui_widget_manager_block_input(&manager, outer.handle, true) &&
-          ui_scroll_host_wheel_widgets(&host, &manager, {20, 20}, -120, 1, false, 2000) == UiScrollDispatch::unhandled &&
-          nodes[inner.handle.slot].scroll_offset.y == 32 && nodes[outer.handle.slot].scroll_offset.y == 0,
-          "scroll preference: modal background subtree block prevents inner and outer scrolling");
-    ui_widget_manager_block_input(&manager, outer.handle, false);
-    check(ui_scroll_host_wheel_widgets(&host, &manager, {20, 20}, -120, 1, false, 3000, 1, inner.handle) ==
-          UiScrollDispatch::handled && nodes[outer.handle.slot].scroll_offset.y == 32 &&
-          nodes[inner.handle.slot].scroll_offset.y == 32,
-          "scroll preference: virtual owner exclusion preserves retained fallback routing");
-    ui_widget_manager_reset(&manager);
-    check(ui_scroll_host_wheel_widgets(&host, &manager, {20, 20}, -120, 1, false, 4000) == UiScrollDispatch::unhandled,
-          "scroll preference: reset widget generation cannot route stale owner input");
 }
 } // namespace maicord

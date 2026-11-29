@@ -408,31 +408,9 @@ bool handle_scroll_wheel(const WindowEvent& event) noexcept {
         finish(pins, "pinned_scroll_dispatch_failed", false);
         return true;
     }
-    // Retained descendants route before their virtualized parent surfaces.
-    // Passing a virtual owner excludes only that node, not its descendants.
-    struct Tree {
-        UiWidgetManager* manager;
-        UiWidgetHandle virtual_owner;
-        bool active;
-    };
-    const bool base = !g_app.popup_scene.active && !g_app.reaction_viewer.active &&
-                      !(g_app.profile && g_app.profile->scene.active);
-    const bool content = base && !application_thread_browser_read_blocked();
-    Tree trees[] = {
-        {&g_app.reaction_viewer.widgets, ui_widget_invalid_handle(), g_app.reaction_viewer.active},
-        {&g_app.popup_scene.widgets, g_app.popup_scene.panel,
-         g_app.popup_scene.active && !g_app.reaction_viewer.active &&
-             g_app.popup_owner_kind != PopupOwnerKind::commands},
-        {&g_app.message_composer_scene.widgets, ui_widget_invalid_handle(),
-         content && g_app.message_composer_scene.active},
-        {&g_app.message_scene.widgets, g_app.message_scene.root, content && g_app.message_scene.active},
-        {&g_app.member_list_scene.widgets, g_app.member_list_scene.root,
-         content && g_app.member_list_scene.active},
-        {&g_app.guild_rail_scene.widgets, g_app.guild_rail_scene.root,
-         base && g_app.guild_rail_scene.active},
-        {&g_app.shell_navigation_scene.widgets, g_app.shell_navigation_scene.root,
-         base && g_app.shell_navigation_scene.active},
-    };
+    const bool content = !g_app.popup_scene.active && !g_app.reaction_viewer.active &&
+                         !(g_app.profile && g_app.profile->scene.active) &&
+                         !application_thread_browser_read_blocked();
     // The composer upload strip scrolls horizontally under the vertical wheel.
     if (content && g_app.message_composer_scene.active) {
         const auto strip = message_composer_scene_attachment_view(g_app.message_composer_scene, false);
@@ -441,18 +419,6 @@ bool handle_scroll_wheel(const WindowEvent& event) noexcept {
                                                          -static_cast<float>(delta) / 120.0f * 96.f) &&
                 !refresh_account_frame())
                 log_write(LogLevel::error, "ui", "attachment_strip_scroll_refresh_failed");
-            return true;
-        }
-    }
-    for (const auto& tree : trees) {
-        if (!tree.active)
-            continue;
-        const auto result =
-            ui_scroll_host_wheel_widgets(&g_app.scroll_host, tree.manager, point, delta, wheel_scroll.lines,
-                                         wheel_scroll.page, now, scale, tree.virtual_owner);
-        if (result != UiScrollDispatch::unhandled) {
-            finish(result, "retained_scroll_dispatch_failed",
-                   g_app.message_view.timeline.scroll_units != message_scroll_before);
             return true;
         }
     }

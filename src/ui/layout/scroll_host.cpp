@@ -1,6 +1,5 @@
 #include "maicord/ui/layout/scroll_host.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/ui/layout/widget_scroll.hpp"
 
 namespace maicord {
 namespace {
@@ -85,38 +84,6 @@ UiScrollDispatch queue_scroll(UiScrollEntry* entry, const UiScrollRange& range, 
                ? UiScrollDispatch::handled
                : UiScrollDispatch::failed;
 }
-UiWidgetHandle widget_handle(u64 key) noexcept {
-    return UiWidgetHandle{static_cast<u16>(key), static_cast<u16>(key >> 16)};
-}
-bool widget_read(void* context, u64 key, UiScrollRange* range) noexcept {
-    auto& manager = *static_cast<UiWidgetManager*>(context);
-    const UiWidget* widget = ui_widget_manager_resolve(manager, widget_handle(key));
-    const UiLayoutNode* node =
-        widget ? ui_widget_manager_layout_node(manager, widget_handle(key)) : nullptr;
-    if (!node || !node->visible || widget->kind != UiWidgetKind::scroll_view ||
-        !ui_widget_manager_input_reachable(manager, widget_handle(key)) ||
-        !(node->spec.style.flags & ui_layout_node_scroll_vertical))
-        return false;
-    UiWidgetScrollGeometry geometry{};
-    if (!ui_widget_scroll_geometry(manager, widget_handle(key), &geometry))
-        return false;
-    *range = UiScrollRange{ui_rect_intersection(node->rectangle, node->clip_rectangle), geometry.offset.y,
-                           geometry.maximum.y, kUiScrollLineDips, 1};
-    return true;
-}
-bool widget_write(void* context, u64 key, double offset, bool* changed) noexcept {
-    auto& manager = *static_cast<UiWidgetManager*>(context);
-    const UiLayoutNode* node = ui_widget_manager_layout_node(manager, widget_handle(key));
-    if (!node)
-        return false;
-    const float next = static_cast<float>(offset);
-    *changed = next != node->scroll_offset.y;
-    if (!*changed)
-        return true;
-    const UiRect viewport = manager.layout.storage[0].rectangle;
-    return ui_widget_manager_set_scroll(&manager, widget_handle(key), UiPoint{node->scroll_offset.x, next}) &&
-           ui_widget_manager_layout_rectangle(&manager, viewport).ok();
-}
 } // namespace
 
 UiScrollDispatch ui_scroll_host_wheel(UiScrollHost* host, UiScrollBinding binding, UiPoint point,
@@ -181,29 +148,6 @@ UiScrollDispatch ui_scroll_host_scroll_to(UiScrollHost* host, UiScrollBinding bi
     if (host->immediate) return write_immediate(entry, range, target);
     const double pending = entry->position + entry->animation.remaining;
     return queue_scroll(entry, range, target - pending, now_us, dips_per_pixel);
-}
-
-UiScrollDispatch ui_scroll_host_wheel_widgets(UiScrollHost* host, UiWidgetManager* widgets, UiPoint point,
-                                              i32 wheel_delta, u32 lines, bool page, u64 now_us,
-                                              double dips_per_pixel,
-                                              UiWidgetHandle virtual_owner) noexcept {
-    if (!widgets)
-        return UiScrollDispatch::unhandled;
-    // Later descendants paint over earlier ones. Resolve the containing
-    // scroll owner, not merely a hit-testable button inside that owner.
-    for (u32 i = widgets->count; i != 0; --i) {
-        const UiWidget& widget = widgets->storage[i - 1];
-        if (virtual_owner.slot == i - 1 && virtual_owner.generation == widgets->generation)
-            continue;
-        if (widget.kind != UiWidgetKind::scroll_view)
-            continue;
-        const u64 key = (static_cast<u64>(widgets->generation) << 16) | (i - 1);
-        const auto result = ui_scroll_host_wheel(host, {widgets, key, widget_read, widget_write}, point,
-                                                 wheel_delta, lines, page, now_us, dips_per_pixel);
-        if (result != UiScrollDispatch::unhandled)
-            return result;
-    }
-    return UiScrollDispatch::unhandled;
 }
 
 bool ui_scroll_host_tick(UiScrollHost* host, u64 now_us, bool* changed) noexcept {

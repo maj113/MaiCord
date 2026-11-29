@@ -1,7 +1,7 @@
 #pragma once
 
 #include "maicord/ui/layout/smooth_scroll.hpp"
-#include "maicord/ui/core/widget_manager.hpp"
+#include "maicord/ui/core/geometry.hpp"
 
 namespace maicord {
 
@@ -60,12 +60,6 @@ UiScrollDispatch ui_scroll_host_reveal(UiScrollHost* host, UiScrollBinding bindi
 // scroll-into-view targets an owner computed itself.
 UiScrollDispatch ui_scroll_host_scroll_to(UiScrollHost* host, UiScrollBinding binding, double target,
                                           u64 now_us, double dips_per_pixel = 1.0) noexcept;
-// Deepest eligible scroll_view under the point wins; all scroll_view widgets
-// share the same input, timing and boundary policy.
-UiScrollDispatch ui_scroll_host_wheel_widgets(
-    UiScrollHost* host, UiWidgetManager* widgets, UiPoint point, i32 wheel_delta, u32 lines, bool page,
-    u64 now_us, double dips_per_pixel = 1.0,
-    UiWidgetHandle virtual_owner = ui_widget_invalid_handle()) noexcept;
 bool ui_scroll_host_tick(UiScrollHost* host, u64 now_us, bool* changed) noexcept;
 bool ui_scroll_host_active(const UiScrollHost& host) noexcept;
 void ui_scroll_host_cancel(UiScrollHost* host) noexcept;
