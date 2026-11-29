@@ -456,7 +456,7 @@ void run_catalog_media_tests(void (*check)(bool, const char*) noexcept) noexcept
     const auto key = media_asset_catalog_preview(700, 9);
     check(media_asset_key_valid(key) && key.kind == MediaAssetKind::catalog_preview &&
               !media_asset_key_equal(key, media_asset_attachment(700, MediaAttachmentFormat::webp,
-                                                                 MediaResolutionTier::px256, true)),
+                                                                 MediaResolutionTier::px256)),
           "catalog_media_identity_is_opaque_typed_and_generation_scoped");
     const auto video_key = media_asset_catalog_preview(700, 9, MediaAttachmentFormat::mp4);
     check(media_asset_key_valid(video_key) && (video_key.flags & media_asset_flag_animated) != 0 &&

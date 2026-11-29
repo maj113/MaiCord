@@ -218,9 +218,8 @@ constexpr MediaAssetKey media_asset_sticker(u64 id, u32 format_type) noexcept {
                              : media_asset_flag_none};
 }
 
-constexpr MediaAssetKey media_asset_attachment(
-    u64 id, MediaAttachmentFormat format = MediaAttachmentFormat::unknown,
-    MediaResolutionTier resolution = MediaResolutionTier::original, bool animated = false) noexcept {
+constexpr MediaAssetKey media_asset_attachment(u64 id, MediaAttachmentFormat format = MediaAttachmentFormat::unknown,
+                                               MediaResolutionTier resolution = MediaResolutionTier::original) noexcept {
     // Native MP4 keeps one encoded source and scales its GPU surface at paint
     // time. A viewport change must not create another decoder identity.
     if (format > MediaAttachmentFormat::gif && !media_attachment_format_audio_supported(format))
@@ -234,7 +233,7 @@ constexpr MediaAssetKey media_asset_attachment(
                          kMediaAttachmentResolutionMask);
     const u16 format_flag = static_cast<u32>(format) >= 8 ? kMediaAttachmentFormatExtensionFlag : 0;
     return MediaAssetKey{id, variant, MediaAssetKind::attachment,
-                         static_cast<u16>(format_flag | (animated || format == MediaAttachmentFormat::gif ||
+                         static_cast<u16>(format_flag | (format == MediaAttachmentFormat::gif ||
                                                                  format == MediaAttachmentFormat::mp4
                                                              ? media_asset_flag_animated
                                                              : media_asset_flag_none))};
