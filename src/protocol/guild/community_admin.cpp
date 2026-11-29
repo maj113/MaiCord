@@ -209,8 +209,6 @@ constexpr FieldDef kTemplateDefs[]{
     {"code", MAICORD_FIELD_HOOK},
     {"name", MAICORD_FIELD_HOOK},
     {"description", MAICORD_FIELD_LABEL(GuildTemplate, description, description_bytes)},
-    {"usage_count", MAICORD_FIELD_SATURATE(GuildTemplate, usage_count)},
-    {"created_at", MAICORD_FIELD_TIMESTAMP(GuildTemplate, created_at_ms)},
     {"updated_at", MAICORD_FIELD_TIMESTAMP(GuildTemplate, updated_at_ms)},
     {"is_dirty", MAICORD_FIELD_BOOL(GuildTemplate, dirty)},
     {"serialized_source_guild", MAICORD_FIELD_HOOK},

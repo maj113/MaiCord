@@ -171,9 +171,9 @@ void test_templates() noexcept {
     static GuildTemplate t;
     const u32 count = guild_template_decode_list(list, {scratch, sizeof(scratch) / 4}, &t);
     check(count == 1 && utf8_equal({t.code, t.code_bytes}, utf8_literal("hgM48av5Q69A")) &&
-              utf8_equal({t.name, t.name_bytes}, utf8_literal("QA")) && !t.description_bytes && t.usage_count == 3 &&
-              t.dirty && t.updated_at_ms == 1793613600000ull && t.created_at_ms == 1793527200000ull,
-          "template: the list's template reads with its code, texts, use count, times and unsynced flag");
+              utf8_equal({t.name, t.name_bytes}, utf8_literal("QA")) && !t.description_bytes && t.dirty &&
+              t.updated_at_ms == 1793613600000ull,
+          "template: the list's template reads with its code, texts, sync time and unsynced flag");
     check(utf8_equal({t.preview, t.preview_bytes},
                      utf8_literal("Lounge (voice)\nText\n    # general\n@everyone\n@Mods\n")) &&
               t.channel_count == 3 && t.role_count == 2,

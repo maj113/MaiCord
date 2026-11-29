@@ -46,9 +46,7 @@ inline constexpr u32 kGuildTemplateDescriptionCodepoints = 120;
 inline constexpr u32 kGuildTemplatePreviewBytes = 2048;
 
 struct GuildTemplate {
-    // Unix milliseconds; zero when absent.
-    u64 created_at_ms, updated_at_ms;
-    u32 usage_count;
+    u64 updated_at_ms;  // Unix milliseconds; zero when absent.
     u16 name_bytes, description_bytes;
     u8 code_bytes;
     // is_dirty: the server changed since the last sync.
