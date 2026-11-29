@@ -151,7 +151,7 @@ tools=(cmake ninja python3)
 for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || { echo "Missing tool: $tool (see the host notes in this script's header)." >&2; exit 1; }
 done
-clang_version="$("$llvm_bin/clang" -dumpfullversion 2>/dev/null || "$llvm_bin/clang" -dumpversion)"
+clang_version="$("$llvm_bin/clang" -dumpversion)"
 if [ "${clang_version%%.*}" != "$llvm_major" ]; then
     echo "clang $llvm_major is required; $llvm_bin/clang is $clang_version (MAICORD_LLVM_MAJOR names another major)." >&2
     exit 1
