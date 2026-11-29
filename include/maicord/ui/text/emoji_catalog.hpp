@@ -77,7 +77,6 @@ static_assert(sizeof(EmojiCatalogEntry) == 6);
 ConstSlice<EmojiCatalogEntry> unicode_emoji_catalog() noexcept;
 EmojiCatalogRange emoji_catalog_category_range(EmojiCategory category) noexcept;
 bool emoji_catalog_name_starts_with(Utf8View name, Utf8View query) noexcept;
-bool emoji_catalog_name_contains(Utf8View name, Utf8View query) noexcept;
 
 void emoji_alias_entry_out_of_range() noexcept; // never defined; rejects a bad constant table
 // Six bytes: bit 7 of name_packed is bit 16 of the name offset (names < 128 bytes).

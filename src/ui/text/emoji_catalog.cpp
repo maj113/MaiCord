@@ -463,21 +463,6 @@ bool emoji_catalog_name_starts_with(Utf8View name, Utf8View query) noexcept {
                                range_equal_folded_ascii(name, 0, query));
 }
 
-bool emoji_catalog_name_contains(Utf8View name, Utf8View query) noexcept {
-    if (query.bytes == 0) {
-        return true;
-    }
-    if (!name.data || !query.data || query.bytes > name.bytes) {
-        return false;
-    }
-    for (u32 first = 0; first <= name.bytes - query.bytes; ++first) {
-        if (range_equal_folded_ascii(name, first, query)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool emoji_search_key(Utf8View query, Slice<char> output, u32* bytes) noexcept {
     if (query.bytes && !query.data)
         return false;

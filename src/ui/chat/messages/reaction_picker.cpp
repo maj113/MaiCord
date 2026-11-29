@@ -1,5 +1,5 @@
 #include "maicord/ui/chat/messages/reaction_picker.hpp"
-#include "maicord/core/ascii.hpp"
+#include "maicord/core/ascii_search.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/heap_sort.hpp"
 #include "maicord/core/memory.hpp"
@@ -296,13 +296,13 @@ ReactionPickerResult rebuild_results(ReactionPickerModel* picker) noexcept {
                 const u32 index = picker->custom_order[p];
                 const auto name = custom_name(picker->state->emojis[index]);
                 const bool prefix = emoji_catalog_name_starts_with(name, query);
-                if ((pass ? !prefix && emoji_catalog_name_contains(name, query) : prefix) &&
+                if ((pass ? !prefix && ascii_contains_ignore_case(name, query) : prefix) &&
                     !push_result(picker, kReactionPickerCustomResult | index))
                     return {ReactionPickerError::capacity, false};
             }
             for (u32 i = 0; i < catalog.count; ++i) {
                 const bool prefix = emoji_catalog_name_starts_with(catalog[i].name(), query);
-                if ((pass ? !prefix && emoji_catalog_name_contains(catalog[i].name(), query) : prefix) &&
+                if ((pass ? !prefix && ascii_contains_ignore_case(catalog[i].name(), query) : prefix) &&
                     !push_result(picker, i))
                     return {ReactionPickerError::capacity, false};
             }
