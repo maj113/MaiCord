@@ -1,12 +1,9 @@
 #include "maicord/ui/media/emoji_presentation.hpp"
 #include "maicord/core/utf.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "../../support/test_output.hpp"
 namespace maicord {namespace {
 u32 checks=0,cases=0;
-void print(Utf8View text) noexcept {DWORD done=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text.data,text.bytes,&done,nullptr);}
-void number(u32 v) noexcept {char s[16];u32 n=0;do{s[n++]=static_cast<char>('0'+v%10);v/=10;}while(v);for(u32 i=0;i<n/2;++i){const char c=s[i];s[i]=s[n-i-1];s[n-i-1]=c;}print({s,n});}
-#define CHECK(x) do{++checks;if(!(x)){print(utf8_literal("FAIL line="));number(__LINE__);print(utf8_literal(" case="));number(cases);print(utf8_literal("\n"));return false;}}while(0)
+#define CHECK(x) do{++checks;if(!(x)){test_write_text("FAIL line=");test_write_u64(__LINE__);test_write_text(" case=");test_write_u64(cases);test_write_line("");return false;}}while(0)
 struct Expected {u32 first,last;};
 bool expect(Utf8View text,Expected a={},Expected b={},Expected c={}) noexcept {
     ++cases;const Expected expected[]{a,b,c};TextEmojiCursor cursor{};TextEmojiRange range{};u32 count=0;
@@ -71,5 +68,5 @@ bool long_runs() noexcept {
 }}
 extern "C" int maicord_emoji_presentation_entry() noexcept {
     using namespace maicord;const bool ok=policy()&&errors()&&long_runs();
-    print(utf8_literal("cases="));number(cases);print(utf8_literal(" checks="));number(checks);print(ok?utf8_literal("\nPASS native emoji presentation\n"):utf8_literal("\nFAIL\n"));maicord::test_process_exit(ok?0u:1u);
+    test_write_text("cases=");test_write_u64(cases);test_write_text(" checks=");test_write_u64(checks);test_write_line(ok?"\nPASS native emoji presentation":"\nFAIL");maicord::test_process_exit(ok?0u:1u);
 }
