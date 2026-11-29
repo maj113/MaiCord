@@ -31,10 +31,11 @@ Vertex vs_main(uint id : SV_VertexID) {
 }
 
 float3 footprint(float2 centre, float2 step, uint taps) {
+    const float2 tap = step / taps, first = centre + (0.5 - 0.5 * taps) * tap;
     float3 sum = 0;
     [loop] for (uint y = 0; y < taps; ++y)
         [loop] for (uint x = 0; x < taps; ++x)
-            sum += Source.SampleLevel(Linear, centre + ((float2(x, y) + 0.5) / taps - 0.5) * step, 0).rgb;
+            sum += Source.SampleLevel(Linear, first + float2(x, y) * tap, 0).rgb;
     return sum / (taps * taps);
 }
 
