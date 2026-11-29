@@ -176,7 +176,7 @@ GatewayEventDecodeResult append_self_member_roles(JsonValue members, Slice<u32> 
                                                   u64 self_user_id, PayloadWriter* writer,
                                                   u32* count, GatewayClientStateMutation* guild,
                                                   bool* found, const JsonIndexedDocument* frame = nullptr) noexcept;
-bool hydrate_self_member(StateObjectContext* object, u64 self_user_id) noexcept;
+void hydrate_self_member(StateObjectContext* object, u64 self_user_id) noexcept;
 // `skipped` (guild snapshots): a malformed channel is skipped and counted there; null (THREAD_LIST_SYNC): it fails.
 GatewayEventDecodeResult append_channel_array(JsonValue array, u32 maximum_depth, u64 guild_id,
                                               PayloadWriter* writer, u32* count, u32* overwrite_count,

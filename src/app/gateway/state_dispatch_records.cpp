@@ -485,17 +485,16 @@ GatewayEventDecodeResult append_self_member_roles(JsonValue members, Slice<u32> 
     return decode_failure(GatewayEventDecodeError::none);
 }
 
-bool hydrate_self_member(StateObjectContext* object, u64 self_user_id) noexcept {
-    if (!object->thread_member_seen || object->thread_member.kind == JsonValueKind::null_value) return true;
+void hydrate_self_member(StateObjectContext* object, u64 self_user_id) noexcept {
+    if (!object->thread_member_seen || object->thread_member.kind == JsonValueKind::null_value) return;
     // The membership receipt is advisory: on a non-thread channel or in an
     // unexpected shape it leaves the joined state unknown, never the channel.
-    if (!channel_is_thread(object->mutation.type) || !self_user_id) return true;
+    if (!channel_is_thread(object->mutation.type) || !self_user_id) return;
     ThreadMemberSnapshot member{};
-    if (!thread_member_decode(object->thread_member.source, object->mutation.id, self_user_id, &member).ok()) return true;
+    if (!thread_member_decode(object->thread_member.source, object->mutation.id, self_user_id, &member).ok()) return;
     object->mutation.thread_self_joined = true;
     object->mutation.thread_self_joined_known = true;
     object->mutation.thread_join_seconds = thread_join_seconds_from_ms(member.join_timestamp_ms);
-    return true;
 }
 
 } // namespace state_dispatch_detail
@@ -573,8 +572,7 @@ bool visit_channel(void* opaque, u32, JsonValue value) noexcept {
         object.mutation.fields |= gateway_client_state_field_guild_id;
         object.mutation.guild_id = context->guild_id;
     }
-    if (!hydrate_self_member(&object, context->self_user_id))
-        return skip(GatewayEventDecodeError::invalid_data, nullptr);
+    hydrate_self_member(&object, context->self_user_id);
     if (context->tolerant) {
         if (object.mutation.guild_id != context->guild_id || object.mutation.type == 1 || object.mutation.type == 3)
             return skip(GatewayEventDecodeError::invalid_data, nullptr);

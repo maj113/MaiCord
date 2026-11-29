@@ -105,8 +105,7 @@ GatewayClientDispatchRouteResult gateway_client_route_channel_create(
     const auto decoded = decode_state_object(data, structural_scratch, maximum_depth, &object, true);
     if (!decoded.ok())
         return decode_route(decoded.error);
-    if (!hydrate_self_member(&object, self_user_id))
-        return decode_route(GatewayEventDecodeError::invalid_data);
+    hydrate_self_member(&object, self_user_id);
     PayloadWriter writer{storage, 0};
     event->state = object.mutation;
     auto routed = route_channel_object(object, maximum_depth, writer, event, true, false, false);
@@ -441,8 +440,8 @@ GatewayClientDispatchRouteResult route_state_dispatch(const GatewayEnvelope& env
     // and receipt routes keep their established error contract.
     if (!decoded.ok())
         return ready_guild ? route_decode_error(decoded) : decode_route(decoded.error);
-    if ((channel_create || channel_update) && !hydrate_self_member(&object, self_user_id))
-        return decode_route(GatewayEventDecodeError::invalid_data);
+    if (channel_create || channel_update)
+        hydrate_self_member(&object, self_user_id);
     if ((guild_create || guild_update) && object.properties_seen) {
         StateObjectContext properties;
         const GatewayEventDecodeResult property_decoded = decode_state_object(
