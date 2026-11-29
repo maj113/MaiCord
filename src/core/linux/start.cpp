@@ -205,7 +205,6 @@ maicord_start(maicord::usize* stack) noexcept {
         }
     }
     maicord_program_entry();
-    sys_exit_group(0);
 }
 
 // xor %ebp: the outermost frame. The stack is aligned for the call; rdx (the dynamic linker's exit hook) is unused.
