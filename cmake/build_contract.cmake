@@ -199,10 +199,9 @@ if(MAICORD_LINUX)
     set(maicord_libc_stub_files "${MAICORD_LIBC_STUB_DIRECTORY}/libc.so.6")
     file(MAKE_DIRECTORY "${MAICORD_LIBC_STUB_DIRECTORY}")
     add_custom_command(OUTPUT ${maicord_libc_stub_files}
-        COMMAND "${CMAKE_C_COMPILER}" -shared -fPIC -O0 -nostdlib -nostdinc -fuse-ld=lld
-            -fno-asynchronous-unwind-tables -fno-unwind-tables
+        COMMAND "${CMAKE_C_COMPILER}" -shared -fPIC -O0 -nostdlib -nostdinc -fuse-ld=lld -fno-asynchronous-unwind-tables
             -Wl,-soname,libc.so.6 "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/core/linux/libc_stub.ver"
-            -Wl,--build-id=none -Wl,-z,noexecstack
+            -Wl,--build-id=none
             -o ${maicord_libc_stub_files} "${CMAKE_CURRENT_SOURCE_DIR}/src/core/linux/libc_stub.c"
         DEPENDS src/core/linux/libc_stub.c src/core/linux/libc_stub.ver
         COMMENT "Linking the libc stub library"
