@@ -101,11 +101,12 @@ BOOL CALLBACK collect_child(HWND window, LPARAM opaque) {
 // app's own process owns the core window inside it.
 BOOL CALLBACK collect_window(HWND window, LPARAM opaque) {
     auto& owners = *reinterpret_cast<WindowOwners*>(opaque);
-    if (!IsWindowVisible(window) || GetWindow(window, GW_OWNER) || (owners.titled && !GetWindowTextLengthW(window)))
-        return TRUE;
-    add_owner(owners, window);
     constexpr wchar_t kFrame[] = L"ApplicationFrameWindow";
     wchar_t name[sizeof(kFrame) / sizeof(kFrame[0])];
+    if (!IsWindowVisible(window) || GetWindow(window, GW_OWNER) ||
+        (owners.titled && GetWindowTextW(window, name, 2) <= 0))
+        return TRUE;
+    add_owner(owners, window);
     if (GetClassNameW(window, name, sizeof(kFrame) / sizeof(kFrame[0])) == sizeof(kFrame) / sizeof(kFrame[0]) - 1 &&
         bytes_equal(name, kFrame, sizeof(kFrame)))
         EnumChildWindows(window, collect_child, opaque);

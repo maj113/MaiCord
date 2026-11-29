@@ -464,7 +464,7 @@ extern "C" __declspec(dllimport) BOOL WINAPI GetUpdateRect(HWND hWnd, LPRECT lpR
 extern "C" __declspec(dllimport) BOOL WINAPI InvalidateRect(HWND hWnd, const RECT* lpRect, BOOL bErase);
 extern "C" __declspec(dllimport) BOOL WINAPI ValidateRect(HWND hWnd, const RECT* lpRect);
 extern "C" __declspec(dllimport) BOOL WINAPI SetWindowTextW(HWND hWnd, LPCWSTR lpString);
-extern "C" __declspec(dllimport) int WINAPI GetWindowTextLengthW(HWND hWnd);
+extern "C" __declspec(dllimport) int WINAPI GetWindowTextW(HWND hWnd, LPWSTR lpString, int nMaxCount);
 extern "C" __declspec(dllimport) BOOL WINAPI GetClientRect(HWND hWnd, LPRECT lpRect);
 extern "C" __declspec(dllimport) BOOL WINAPI GetWindowRect(HWND hWnd, LPRECT lpRect);
 extern "C" __declspec(dllimport) BOOL WINAPI AdjustWindowRectEx(LPRECT lpRect, DWORD dwStyle, BOOL bMenu,

@@ -40,7 +40,6 @@ typedef _ICONINFO* PICONINFO;
 MAICORD_SYS_TYPES_END
 
 // <winuser.h>
-extern "C" __declspec(dllimport) int WINAPI GetWindowTextW(HWND hWnd, LPWSTR lpString, int nMaxCount);
 extern "C" __declspec(dllimport) BOOL WINAPI EnumDisplayMonitors(HDC hdc, LPCRECT lprcClip, MONITORENUMPROC lpfnEnum,
     LPARAM dwData);
 extern "C" __declspec(dllimport) HWND WINAPI GetShellWindow(void);

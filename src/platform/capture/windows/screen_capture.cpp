@@ -648,7 +648,8 @@ BOOL CALLBACK visit_window(HWND window, LPARAM parameter) {
     WINCOMPATTRDATA attribute{18, &cloaked, sizeof(cloaked)}; // DWMWA_CLOAKED (maicord/platform/window/win32.hpp)
     GetWindowCompositionAttribute(window, &attribute);
     facts.cloaked = cloaked != 0;
-    facts.title_chars = static_cast<u32>(maximum(GetWindowTextLengthW(window), 0));
+    wchar_t title[256];
+    facts.title_chars = static_cast<u32>(maximum(GetWindowTextW(window, title, 256), 0));
     RECT client{};
     GetClientRect(window, &client);
     facts.width = static_cast<u32>(maximum(client.right - client.left, 0L));
@@ -657,9 +658,6 @@ BOOL CALLBACK visit_window(HWND window, LPARAM parameter) {
         return TRUE;
     CaptureSource& source = list.output[list.count];
     reset_value(&source);
-    wchar_t title[256];
-    if (GetWindowTextW(window, title, 256) <= 0)
-        return TRUE;
     name_from_wide(&source, title);
     source.handle = reinterpret_cast<u64>(window);
     source.process_id = process;
