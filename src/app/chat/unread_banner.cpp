@@ -256,8 +256,13 @@ void application_unread_banner_synchronize(u64 now_ms) noexcept {
     const bool changed = ui_unread_banner_update(&g_banner, projection.view, {label, label_bytes},
                                                  timeline_presented() ? g_app.message_scene.viewport : UiRect{},
                                                  owner, now_ms, motion_allowed());
-    if (changed || notice_changed)
-        application_repaint();
+    // The frame being built draws the change (its present follows this). Only a moving bar asks for the next frame:
+    // a new viewport (each step of a window resize) or text needs none.
+    if (changed || notice_changed) {
+        g_app.renderer.retained_presentation.valid = false;
+        if (ui_unread_banner_next_wake(g_banner, motion_allowed()))
+            application_request_frame();
+    }
     // The hover toolbar belongs to the timeline layer: these bars draw above
     // it, so it clips (or hides) itself where they cover it.
     UiRect occluders[2]{};
