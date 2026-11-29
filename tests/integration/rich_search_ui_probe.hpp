@@ -411,8 +411,7 @@ inline bool rich_search_ui_probe(D3D11Renderer& renderer,UiTextMeasureCache& mea
         const auto x = static_cast<i32>(command.rectangle.left + 4),y = static_cast<i32>(command.rectangle.top + 8);
         if (ui_rect_contains(f.scene.panel,static_cast<float>(x),static_cast<float>(y))) continue;
         const auto selected = renderer_message_text_position_hit_test(renderer,x,y);
-        main_hit = selected.valid && selected.message_id == kMixedId && selected.command_identity == command.measurement_identity &&
-            selected.text_bytes == command.text.bytes;
+        main_hit = selected.valid && selected.command_index == i;
         if (main_hit) break;
     }
     if (!require(main_hit,6)) return false;

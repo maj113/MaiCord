@@ -304,13 +304,7 @@ MessagePositionHit message_position_hit_test(MessageHitTestCacheOwner* owner,
         // wrapped line is still a valid browser-style drag-selection position.
         u32 byte_offset=0;
         if(!native_position(*owner,x-command.rectangle.left,y-command.rectangle.top,&byte_offset))continue;
-        return MessagePositionHit{command.message_id,
-                                  command.measurement_identity,
-                                  command.message_revision,
-                                  command_index,
-                                  byte_offset,
-                                  command.text.bytes,
-                                  true};
+        return MessagePositionHit{command_index, byte_offset, true};
     }
     return MessagePositionHit{};
 }
@@ -361,8 +355,7 @@ MessagePositionHit message_position_nearest_hit_test(MessageHitTestCacheOwner* o
     u32 byte_offset = 0;
     if (!native_position(*owner, px - command.rectangle.left, py - command.rectangle.top, &byte_offset))
         return MessagePositionHit{};
-    return MessagePositionHit{command.message_id, command.measurement_identity, command.message_revision, nearest,
-                              byte_offset, command.text.bytes, true};
+    return MessagePositionHit{nearest, byte_offset, true};
 }
 
 MessageEmojiHit message_emoji_hit_test(MessageHitTestCacheOwner* owner, const MessageTextPresentation& presentation,

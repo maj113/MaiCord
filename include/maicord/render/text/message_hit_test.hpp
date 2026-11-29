@@ -11,12 +11,8 @@ struct TextSystem;
 inline constexpr u32 kMessageHitTestTextCapacity = 4 * 1'024;
 
 struct MessagePositionHit {
-    u64 message_id;
-    u64 command_identity;
-    u32 message_revision;
     u32 command_index;
     u32 byte_offset;
-    u32 text_bytes;
     bool valid;
 };
 
@@ -84,7 +80,7 @@ MessageEmojiHit message_emoji_hit_test(MessageHitTestCacheOwner* owner, const Me
                                        const TextSystem& text_system, const TextSystem& chat_system, float x,
                                        float y) noexcept;
 
-static_assert(sizeof(MessagePositionHit) == 40);
+static_assert(sizeof(MessagePositionHit) == 12);
 static_assert(sizeof(MessageHitTestCacheOwner) == 112);
 
 } // namespace maicord

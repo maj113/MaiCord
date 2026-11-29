@@ -1554,27 +1554,27 @@ bool initialize_fixture(bool focused_text = false) noexcept {
         static_cast<i32>(selectable_y * message_scale + 0.5f));
     const u32 unselected_quad_count = g_probe.text.quad_count;
     if (!selection_hit.valid || !retained_selection_hit.valid ||
-        retained_selection_hit.message_id != selection_hit.message_id ||
-        retained_selection_hit.command_identity != selection_hit.command_identity ||
         retained_selection_hit.command_index != selection_hit.command_index ||
         retained_selection_hit.byte_offset != selection_hit.byte_offset) {
         return false;
     }
     g_probe.failure_stage = 48;
+    const MessageTextCommand& selected_command = g_probe.renderer.message_text->commands[selection_hit.command_index];
+    const u64 selected_identity = selected_command.measurement_identity;
+    const u32 selected_bytes = selected_command.text.bytes;
     MessageTextSelectionRange selection{};
     UiTextPointerSelection selection_unit{};
     if (!message_text_selection_begin(&selection, &selection_unit, g_probe.message_text, selection_hit.command_index, 0,
                                       1) ||
         !message_text_selection_extend(&selection, selection_unit, g_probe.message_text, g_probe.message_view.store,
-                                       selection_hit.command_index, selection_hit.text_bytes))
+                                       selection_hit.command_index, selected_bytes))
         return false;
     renderer_set_message_text_selection(&g_probe.renderer, selection);
     if (!rebuild_probe_content_text() || g_probe.text.quad_count <= unselected_quad_count) {
         log_u64(LogLevel::error, "probe", "selection_unselected_quads", unselected_quad_count);
         log_u64(LogLevel::error, "probe", "selection_selected_quads", g_probe.text.quad_count);
-        log_u64(LogLevel::error, "probe", "selection_hit_text_bytes", selection_hit.text_bytes);
+        log_u64(LogLevel::error, "probe", "selection_hit_text_bytes", selected_bytes);
         log_u64(LogLevel::error, "probe", "selection_hit_command_index", selection_hit.command_index);
-        log_u64(LogLevel::error, "probe", "selection_hit_identity", selection_hit.command_identity);
         log_u64(LogLevel::error, "probe", "selection_renderer_message",
                 g_probe.renderer.message_text_selection.anchor.message_id);
         return false;
@@ -1582,7 +1582,9 @@ bool initialize_fixture(bool focused_text = false) noexcept {
     const MessagePositionHit post_rebuild_hit = renderer_message_text_position_hit_test(
         g_probe.renderer, static_cast<i32>(selectable_x * message_scale + 0.5f),
         static_cast<i32>(selectable_y * message_scale + 0.5f));
-    if (!post_rebuild_hit.valid || post_rebuild_hit.command_identity != selection_hit.command_identity) {
+    if (!post_rebuild_hit.valid ||
+        g_probe.renderer.message_text->commands[post_rebuild_hit.command_index].measurement_identity !=
+            selected_identity) {
         return false;
     }
     // A drag over every message the timeline presents (the rows past the viewport included): the span covers them

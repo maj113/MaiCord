@@ -481,7 +481,8 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
         };
         const UiPoint body_fill{body.left - 2.f, (body.top + body.bottom) * .5f};
         if (!require(avatar && ui_rect_has_area(body) && link_found && semantic_before.valid &&
-            semantic_before.message_id == event.id && position_before.valid && position_before.message_id == event.id &&
+            semantic_before.message_id == event.id && position_before.valid &&
+            renderer.message_text->commands[position_before.command_index].message_id == event.id &&
             text.message_geometry_quads > 0 && renderer.media_quad_count > 0 &&
             readback.initialize(renderer) && read_native() && tile_pixels() &&
             blended_ink(readback, body, renderer.dpi / 96.f, body_ink, body_fill), 21)) return false;

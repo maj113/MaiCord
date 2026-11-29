@@ -354,7 +354,8 @@ bool click() noexcept {
             found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
         if (!record || !hit.valid || hit.message_id != kSourceMessage ||
             hit.message_revision != record->revision || !position.valid ||
-            position.message_id != kSourceMessage || position.message_revision != record->revision)
+            r.message_text->commands[position.command_index].message_id != kSourceMessage ||
+            r.message_text->commands[position.command_index].message_revision != record->revision)
             return false;
         // The Win32 boundary passes the physical point to shipping input. It
         // never fabricates a MessageTextHit, Source ticket or navigation result.
