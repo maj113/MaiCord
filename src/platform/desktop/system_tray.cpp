@@ -174,7 +174,7 @@ u32 tray_tooltip(const TrayInput& input, wchar_t* text, u32 capacity) noexcept {
 
 bool tray_icon_render(TrayIconState state, u8 badge, const TrayIconPalette& palette, u32 extent,
                       Slice<u32> pixels) noexcept {
-    if (extent < 16 || extent > kTrayIconMaximumExtent || !pixels.data || pixels.count < extent * extent)
+    if (extent < 16 || extent > kTrayIconMaximumExtent)
         return false;
     tray_mark_render(palette, extent, pixels);
     const float e = static_cast<float>(extent);
@@ -228,7 +228,7 @@ HICON create_icon(TrayIconState state, u8 badge, const TrayIconPalette& palette,
     ScratchPages<u32[kTrayIconMaximumExtent * kTrayIconMaximumExtent]> pixels;
     if (!pixels.data || !tray_icon_render(state, badge, palette, extent, {*pixels.data, extent * extent}))
         return nullptr;
-    return win32_create_icon({*pixels.data, extent * extent}, extent);
+    return win32_create_icon(*pixels.data, extent);
 }
 } // namespace
 

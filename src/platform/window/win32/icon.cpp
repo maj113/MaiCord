@@ -16,7 +16,7 @@ HICON g_window_icons[2];
 void window_set_icon(Window window, const IconImage* images, u32 count) noexcept {
     const IconImage* const slots[2] = {&images[0], &images[count - 1]};
     for (u32 i = 0; i < 2; ++i) {
-        const HICON icon = win32_create_icon({slots[i]->pixels, slots[i]->extent * slots[i]->extent}, slots[i]->extent);
+        const HICON icon = win32_create_icon(slots[i]->pixels, slots[i]->extent);
         if (!icon)
             continue;
         SendMessageW(win32_hwnd(window), WM_SETICON, i ? ICON_BIG : ICON_SMALL, reinterpret_cast<LPARAM>(icon));

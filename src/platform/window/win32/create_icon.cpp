@@ -13,9 +13,7 @@ constexpr u32 kIconMaximumExtent = 64;
 
 } // namespace
 
-HICON win32_create_icon(ConstSlice<u32> pixels, u32 extent) noexcept {
-    if (!pixels.data || !extent || extent > kIconMaximumExtent || pixels.count < extent * extent)
-        return nullptr;
+HICON win32_create_icon(const u32* pixels, u32 extent) noexcept {
     ScratchPages<u8[sizeof(BITMAPINFOHEADER) + kIconMaximumExtent * kIconMaximumExtent * 4 + kIconMaximumExtent * 8]>
         scratch;
     if (!scratch.data)
@@ -32,7 +30,7 @@ HICON win32_create_icon(ConstSlice<u32> pixels, u32 extent) noexcept {
     copy_bytes(resource, &header, sizeof(header));
     u8* rows = resource + sizeof(header);
     for (u32 y = 0; y < extent; ++y) // bottom-up
-        copy_bytes(rows + (extent - 1 - y) * extent * 4, pixels.data + y * extent, extent * 4);
+        copy_bytes(rows + (extent - 1 - y) * extent * 4, pixels + y * extent, extent * 4);
     const u32 mask_bytes = extent * ((extent + 31) / 32 * 4);
     const u32 total = static_cast<u32>(sizeof(header)) + extent * extent * 4 + mask_bytes;
     return CreateIconFromResourceEx(resource, total, TRUE, 0x00030000, static_cast<int>(extent),

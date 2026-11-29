@@ -62,7 +62,7 @@ HICON create_icon(u8 badge, u32 extent) noexcept {
     ScratchPages<u32[kTaskbarBadgeMaximumExtent * kTaskbarBadgeMaximumExtent]> pixels;
     if (!pixels.data || !taskbar_attention_render_badge(badge, extent, {*pixels.data, extent * extent}))
         return nullptr;
-    return win32_create_icon({*pixels.data, extent * extent}, extent);
+    return win32_create_icon(*pixels.data, extent);
 }
 // The shell's taskbar object is activated when the first badge is shown; a
 // session that never shows one never pays for it. One attempt per session.
@@ -124,8 +124,7 @@ TaskbarAttentionPlan taskbar_attention_plan(TaskbarAttentionState* state, const 
 }
 
 bool taskbar_attention_render_badge(u8 badge, u32 extent, Slice<u32> pixels) noexcept {
-    if (!badge || badge > kTaskbarBadgeDot || extent < 8 || extent > kTaskbarBadgeMaximumExtent || !pixels.data ||
-        pixels.count < extent * extent)
+    if (!badge || badge > kTaskbarBadgeDot || extent < 8 || extent > kTaskbarBadgeMaximumExtent)
         return false;
     const float full = static_cast<float>(extent) * .5f - .5f;
     disc(pixels, extent, badge == kTaskbarBadgeDot ? full * .6f : full);

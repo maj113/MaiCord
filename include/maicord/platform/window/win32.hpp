@@ -42,9 +42,9 @@ void win32_settings_reset() noexcept;
 // Then FlushMenuThemes (ordinal 136) drops the menu themes uxtheme cached for the previous mode.
 void win32_menu_appearance(bool dark) noexcept;
 
-// A top-down straight-alpha BGRA image (side `extent`, at most 64) as an icon the system copies from it; the caller
-// destroys the icon. Null for an invalid image.
-HICON win32_create_icon(ConstSlice<u32> pixels, u32 extent) noexcept;
+// A top-down straight-alpha BGRA image (side `extent`, 8 to 64; the renders of the tray and the badge check it) as an
+// icon the system copies from it; the caller destroys the icon.
+HICON win32_create_icon(const u32* pixels, u32 extent) noexcept;
 
 // The application's half of the window procedure, called by name (src/app/windows/platform_window.cpp defines them;
 // a test that creates a window defines its own).

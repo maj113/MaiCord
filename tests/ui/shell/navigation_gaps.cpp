@@ -561,8 +561,7 @@ void taskbar() noexcept {
     check(white, "count badges draw white digits");
     check(taskbar_attention_render_badge(kTaskbarBadgeOverflow, 32, {pixels, 32 * 32}) &&
               taskbar_attention_render_badge(kTaskbarBadgeDot, 32, {pixels, 32 * 32}) && (pixels[16 * 32 + 2] >> 24) == 0 &&
-              (pixels[16 * 32 + 16] >> 24) == 255 && !taskbar_attention_render_badge(kTaskbarBadgeNone, 16, {pixels, 256}) &&
-              !taskbar_attention_render_badge(3, 16, {pixels, 100}),
+              (pixels[16 * 32 + 16] >> 24) == 255 && !taskbar_attention_render_badge(kTaskbarBadgeNone, 16, {pixels, 256}),
           "overflow and dot badges render; invalid requests are rejected");
 }
 
