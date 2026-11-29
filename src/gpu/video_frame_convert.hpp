@@ -13,7 +13,7 @@ namespace maicord {
 
 struct VideoConstants {
     u32 crop_x, crop_y, width, height, x, y;
-    float y_scale, bias, red_cr, green_cb, green_cr, blue_cb; // the integer conversion's, over 256 (exact)
+    float y_scale, bias, red_cr, green_cb, green_cr, blue_cb; // for samples and output in 0..1
     u32 step, visible_width, visible_height, rotation;
     u32 lanes, unused[3];
 };
@@ -41,7 +41,7 @@ __forceinline GpuStatus video_frame_convert(VideoFrameGpu* gpu, GpuContext1* con
     const u32 lanes = video_frame_gpu_lanes(step);
     const YuvRgbCoefficients c = yuv_rgb_coefficients(frame.bt709, frame.full_range);
     const VideoConstants constants{frame.crop_x, frame.crop_y, width, height, x, y,
-                                   c.y_scale / 256.0f, (128 - c.y_offset * c.y_scale) / 256.0f, c.red_cr / 256.0f,
+                                   c.y_scale / 256.0f, -c.y_offset * c.y_scale / 65280.0f, c.red_cr / 256.0f,
                                    -c.green_cb / 256.0f, -c.green_cr / 256.0f, c.blue_cb / 256.0f,
                                    step, frame.width, frame.height, frame.rotation, lanes, {}};
     copy_bytes(mapped, &constants, sizeof(constants));

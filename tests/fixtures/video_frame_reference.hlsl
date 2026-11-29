@@ -8,8 +8,8 @@ cbuffer VideoConstants : register(b0) {
     uint2 Source;
     uint2 Size;
     uint2 Destination;
-    // The host's integer coefficients over 256 (VideoConstants): YScale, 128 - YOffset * YScale, RedCr, -GreenCb,
-    // -GreenCr and BlueCb.
+    // The host's integer coefficients over 256 (VideoConstants): YScale, -YOffset * YScale over 256 * 255, RedCr,
+    // -GreenCb, -GreenCr and BlueCb.
     float YScale, Bias, RedCr, GreenCb, GreenCr, BlueCb;
     // Integer box reduction; Size is the reduced extent and Visible the
     // cropped source extent that bounds every Step x Step block.
@@ -24,7 +24,7 @@ cbuffer VideoConstants : register(b0) {
 float3 convert(uint2 position) {
     int luma = int(Luma.Load(int4(position, 0, 0)) * 255.0 + 0.5);
     int2 uv = int2(Chroma.Load(int4(position / 2, 0, 0)) * 255.0 + 0.5) - 128;
-    int y = luma * int(YScale * 256.0) + int(Bias * 256.0);
+    int y = luma * int(YScale * 256.0) + 128 + int(round(Bias * 65280.0));
     int3 rgb = int3(y + int(RedCr * 256.0) * uv.y,
                    y + int(GreenCb * 256.0) * uv.x + int(GreenCr * 256.0) * uv.y,
                    y + int(BlueCb * 256.0) * uv.x);

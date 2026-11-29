@@ -1,4 +1,4 @@
-// twin: src/render/shaders/video_frame.hlsl ba6a5daaa5422e6a
+// twin: src/render/shaders/video_frame.hlsl a42904c05c24cd04
 // cs_main (STAGE_CS): converts a decoder's luma and chroma planes into RGB at the target (rotation, poster box reduction).
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -11,8 +11,8 @@ layout(std140, binding = 0) uniform VideoConstants {
     uvec2 Source;
     uvec2 Size;
     uvec2 Destination;
-    // The integer conversion's coefficients over 256: YScale, (128 - YOffset * YScale), RedCr, -GreenCb, -GreenCr
-    // and BlueCb (VideoConstants).
+    // The conversion's coefficients for samples and output in 0..1: YScale, Bias (the luma offset's share), RedCr,
+    // -GreenCb, -GreenCr and BlueCb (VideoConstants).
     float YScale, Bias, RedCr, GreenCb, GreenCr, BlueCb;
     // Integer box reduction; Size is the reduced extent and Visible the cropped source extent that bounds every
     // Step x Step block.
@@ -24,16 +24,15 @@ layout(std140, binding = 0) uniform VideoConstants {
     uint Lanes;
 };
 
-// The integer conversion clamp(((Y - YOffset) * YScale + terms + 128) >> 8, 0, 255) in float32: every term is an
-// integer below 2^18 over 256, so each step is exact. A chroma texel's share is shared by its luma samples.
+// RGB = clamp(YScale Y + Bias + the chroma terms, 0, 1); the rgba8 image rounds. A chroma texel's share is shared by
+// its luma samples.
 vec3 chroma_terms(uvec2 texel) {
-    vec2 uv = roundEven(texelFetch(chroma_plane, ivec2(texel), 0).xy * 255.0) - 128.0;
+    vec2 uv = texelFetch(chroma_plane, ivec2(texel), 0).xy - 128.0 / 255.0;
     return vec3(RedCr * uv.y, GreenCb * uv.x + GreenCr * uv.y, BlueCb * uv.x) + Bias;
 }
 
 vec3 convert(uvec2 position, vec3 terms) {
-    float luma = texelFetch(luma_plane, ivec2(position), 0).x;
-    return clamp(floor(roundEven(luma * 255.0) * YScale + terms), 0.0, 255.0);
+    return clamp(texelFetch(luma_plane, ivec2(position), 0).x * YScale + terms, 0.0, 1.0);
 }
 
 // Written pixel -> unrotated (reduced) source pixel.
@@ -90,13 +89,13 @@ vec3 block_quads(uvec2 first, uvec2 last, uint y0, uint stride) {
 
 void store_average(uvec2 written, vec3 sum, uvec2 first, uvec2 last) {
     uvec2 count = last - first;
-    imageStore(target, ivec2(Destination + written), vec4(sum / (255.0 * float(count.x) * float(count.y)), 1.0));
+    imageStore(target, ivec2(Destination + written), vec4(sum / (float(count.x) * float(count.y)), 1.0));
 }
 
 shared vec3 Partial[64];
 
 // Poster thumbnails and small tiles average Step x Step blocks, clipped at the visible edge; each RGB value is
-// clamped before the sum. All sums are integers that fit in float32, so their order is free.
+// clamped before the sum.
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
     uint index = gl_LocalInvocationIndex;
@@ -128,7 +127,7 @@ void main() {
     uvec2 pixel = source_pixel(id);
     if (Step <= 1u) {
         uvec2 p = Source + pixel;
-        imageStore(target, ivec2(Destination + id), vec4(convert(p, chroma_terms(p / 2u)) * (1.0 / 255.0), 1.0));
+        imageStore(target, ivec2(Destination + id), vec4(convert(p, chroma_terms(p / 2u)), 1.0));
         return;
     }
     uvec2 first = pixel * Step;
