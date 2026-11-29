@@ -272,14 +272,26 @@ u32 batch(ConstSlice<u8> first, ConstSlice<u8> second, u8* output) noexcept {
     const ConstSlice<u8> items[]{first, second};
     return batch_of({items, 2}, output);
 }
-u32 unmerged_at(const DaveSession& session, u32 node) noexcept {
+MlsTreeNode node_at(const DaveSession& session, u32 index) noexcept {
     auto iterator = mls_tree_iterate(session.group.active.tree);
-    MlsTreeNode current{};
+    MlsTreeNode node{};
     bool has = false;
-    while (mls_tree_next(iterator, &current, &has) == MlsStatus::ok && has)
-        if (current.index == node)
-            return current.present && current.type == kMlsNodeParent ? current.parent.unmerged_count : 0;
-    return 0;
+    while (mls_tree_next(iterator, &node, &has) == MlsStatus::ok && has)
+        if (node.index == index)
+            return node;
+    return {};
+}
+u32 unmerged_at(const DaveSession& session, u32 index) noexcept {
+    const auto node = node_at(session, index);
+    return node.present && node.type == kMlsNodeParent ? node.parent.unmerged_count : 0;
+}
+// Each node key a member keeps belongs to a parent node of its active tree.
+bool keys_match_tree(const DaveSession& session) noexcept {
+    const auto& state = session.group.active.tree_private;
+    for (u32 i = 0; i != state.path_count; ++i)
+        if (!node_at(session, state.path_nodes[i]).present)
+            return false;
+    return true;
 }
 
 // Four members: a path Commit, a no-path Add that leaves the joiner as an
@@ -370,6 +382,17 @@ void unmerged(Check check, KdfSha256Workspace& kdf) noexcept {
               bytes_equal(e.session.group.active.epoch.exporter_secret,
                           a.session.group.active.epoch.exporter_secret, 32),
           "the former unmerged joiner derives the new path and epoch");
+    // Epoch 4 left c and e a key for node 5. Removing e blanks it, and a's path
+    // skips it (its copath child holds only the blank leaf of b).
+    const ConstSlice<u8> remove_e{items[0], proposal(kdf, gateway, group, 4, {}, 3, items[0])};
+    bytes = batch_of({&remove_e, 1}, f->batch);
+    Member* last[]{&a, &c};
+    check(play(*f, {remaining, 3, 0, nullptr, 0, {present, 4}}, {f->batch, bytes}, 5, statuses) ==
+                  MlsStatus::ok &&
+              statuses[0] == MlsStatus::ok && statuses[1] == MlsStatus::ok &&
+              statuses[2] == MlsStatus::member_removed && execute_all(last, 2, 5, 500) &&
+              exchange(*f, c, a, 6, 501) && keys_match_tree(a.session) && keys_match_tree(c.session),
+          "no member keeps the key of a node a Remove blanked");
     Member* members[]{&a, &b, &c, &d, &e};
     for (auto* member : members)
         dave_session_release(&member->session);

@@ -49,11 +49,17 @@ MlsStatus set_path_secret(MlsTreeKemPrivate& state, u32 node, const u8* secret, 
     *fresh |= 1u << slot;
     return MlsStatus::ok;
 }
-// Drops secrets for nodes beyond a shrunk tree.
-void truncate_private(MlsTreeKemPrivate& state, u32 node_count) noexcept {
+// Keeps only the secrets of nodes present in the next tree: a node the tree
+// truncated or blanked takes its old key with it (RFC 9420 7.5, 16.6).
+MlsStatus drop_blank_keys(MlsTreeKemPrivate& state, const MlsTreeIndex& index) noexcept {
     u32 kept = 0;
     for (u32 i = 0; i != state.path_count; ++i) {
-        if (state.path_nodes[i] >= node_count)
+        MlsTreeNode node{};
+        if (state.path_nodes[i] < index.tree->node_count)
+            if (const auto status = mls_tree_index_node(index, state.path_nodes[i], &node);
+                status != MlsStatus::ok)
+                return status;
+        if (!node.present)
             continue;
         if (kept != i) {
             state.path_nodes[kept] = state.path_nodes[i];
@@ -66,6 +72,7 @@ void truncate_private(MlsTreeKemPrivate& state, u32 node_count) noexcept {
         secure_clear_bytes(state.path_secrets[i], kMlsHashBytes);
     }
     state.path_count = kept;
+    return MlsStatus::ok;
 }
 // Every retained secret must match its public node. Slots in `fresh` were
 // already matched against this tree; `keys`, when given, holds every slot's
@@ -84,9 +91,7 @@ MlsStatus verify_state(KdfSha256Workspace& kdf, const MlsTreeKemPrivate& state, 
     for (u32 i = 0; i != state.path_count; ++i) {
         if (status = mls_tree_index_node(index, state.path_nodes[i], &node); status != MlsStatus::ok)
             return status;
-        if (!node.present)
-            continue;
-        if (node.type != kMlsNodeParent)
+        if (!node.present || node.type != kMlsNodeParent)
             return MlsStatus::malformed;
         if ((fresh >> i) & 1)
             continue;
@@ -239,9 +244,10 @@ MlsStatus mls_treekem_carry_forward(KdfSha256Workspace& kdf, MlsTreeKemPrivate* 
     auto status = mls_tree_index_init(&index, tree, scratch);
     if (status == MlsStatus::ok) {
         *next = current;
-        truncate_private(*next, tree.node_count);
-        status = verify_state(kdf, *next, index);
+        status = drop_blank_keys(*next, index);
     }
+    if (status == MlsStatus::ok)
+        status = verify_state(kdf, *next, index);
     if (status != MlsStatus::ok)
         secure_clear_bytes(next, sizeof(*next));
     return status;
@@ -501,7 +507,8 @@ MlsStatus mls_treekem_decap(KdfSha256Workspace& kdf, MlsTreeKemPrivate* next,
     if (status != MlsStatus::ok)
         return status;
     candidate = current;
-    truncate_private(candidate, merged.node_count);
+    if (status = drop_blank_keys(candidate, index); status != MlsStatus::ok)
+        return status;
     MlsTreeNode node{};
     if (status = mls_tree_index_node(index, candidate.leaf_index * 2, &node); status != MlsStatus::ok)
         return status;
