@@ -486,7 +486,6 @@ bool application_updates_project_view(const ApplicationUpdatesView& v, u64 now, 
 
 void application_updates_changelog_build(const ApplicationUpdatesView& v, const UpdateChangelog& log,
     ApplicationUpdatesChangelogRows* out) noexcept {
-    if (!out) return;
     out->count = 0; reset_value(&out->note); out->built = true;
     const u64 own = v.own_version, offer = offered_version(v);
     out->built_revision = v.changelog_revision; out->built_own = own; out->built_offer = offer; out->built_stamp = out->stamp;

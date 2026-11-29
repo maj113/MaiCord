@@ -104,6 +104,5 @@ UiUnreadBannerAction ui_unread_banner_hit_test(const UiUnreadBannerScene&, float
 bool ui_unread_banner_set_hover(UiUnreadBannerScene*, UiUnreadBannerAction) noexcept;
 bool ui_unread_banner_paint(const UiUnreadBannerScene&, const Theme&, PaintStream*) noexcept;
 bool ui_unread_banner_text_output(const UiUnreadBannerScene&, const Theme&, UiTextOutput*) noexcept;
-void ui_unread_banner_clear(UiUnreadBannerScene*) noexcept;
 
 } // namespace maicord

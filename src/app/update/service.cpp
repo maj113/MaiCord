@@ -222,7 +222,7 @@ bool remove_stage(const UpdatePaths& paths) noexcept { return update_tree_remove
 } // namespace
 
 bool update_service_config(Utf8View repository, Utf8View key_hex, u64 own_version, UpdateServiceConfig* out) noexcept {
-    if (!out || !own_version) return false;
+    if (!own_version) return false;
     UpdateServiceConfig c{};
     c.own_version = own_version; c.maximum_artifact_bytes = kUpdateDefaultArtifactCap;
     c.default_channel = update_version_channel(own_version);

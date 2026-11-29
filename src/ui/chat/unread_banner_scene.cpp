@@ -176,14 +176,6 @@ bool ui_unread_banner_set_notice(UiUnreadBannerScene* scene, const UiBannerNotic
     return true;
 }
 
-void ui_unread_banner_clear(UiUnreadBannerScene* scene) noexcept {
-    const u32 revision = scene->revision + 1;
-    const auto style = scene->style;
-    reset_value(scene);
-    scene->style = style;
-    scene->revision = revision;
-}
-
 bool ui_unread_banner_update(UiUnreadBannerScene* scene, const UiUnreadBannerView& view, Utf8View label,
                              UiRect viewport, UiWidgetReference text_owner, u64 now_ms, bool animate) noexcept {
     const bool usable = ui_rect_valid(viewport) && ui_rect_width(viewport) >= 160 &&
