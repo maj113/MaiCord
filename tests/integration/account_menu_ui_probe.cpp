@@ -63,9 +63,7 @@ bool account_menu_ui_probe(D3D11Renderer& renderer,
         PopupItemLayout edit{};
         bool changed = false;
         valid = valid && popup_scene_resolve_item_layout(popup, 2, &edit) &&
-                popup_scene_set_hover(
-                    &popup, (edit.visible_rectangle.left + edit.visible_rectangle.right) * .5f,
-                    (edit.visible_rectangle.top + edit.visible_rectangle.bottom) * .5f, &changed) &&
+                popup_scene_set_hover(&popup, popup_item_center(edit).x, popup_item_center(edit).y, &changed) &&
                 renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
                 probe_present(&renderer, kDefaultTheme) &&
                 d3d11_renderer_interaction_text_state_current(renderer) &&
@@ -96,13 +94,11 @@ bool account_menu_ui_probe(D3D11Renderer& renderer,
         for (u32 i = 0; valid && i < model.count; ++i) {
             PopupItemLayout row{};
             valid = popup_scene_resolve_item_layout(popup, i, &row) && row.visible && row.label &&
-                    ui_rect_equal(row.visible_rectangle, row.label->rectangle);
+                    ui_rect_equal(ui_rect_intersection(row.label->rectangle, row.clip_rectangle), row.label->rectangle);
         }
         PopupItemLayout idle{};
         valid = valid && popup_scene_resolve_item_layout(popup, 5, &idle) &&
-                popup_scene_set_hover(
-                    &popup, (idle.visible_rectangle.left + idle.visible_rectangle.right) * .5f,
-                    (idle.visible_rectangle.top + idle.visible_rectangle.bottom) * .5f, &changed) &&
+                popup_scene_set_hover(&popup, popup_item_center(idle).x, popup_item_center(idle).y, &changed) &&
                 renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
                 probe_present(&renderer, kDefaultTheme) &&
                 d3d11_renderer_interaction_text_state_current(renderer) &&

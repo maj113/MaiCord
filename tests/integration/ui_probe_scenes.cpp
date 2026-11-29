@@ -657,8 +657,7 @@ bool probe_ui_surface_motion() noexcept {
     PopupItemLayout row{};
     if (!popup_scene_resolve_item_layout(popup, 0, &row) || !row.visible)
         return false;
-    const float popup_x = (row.visible_rectangle.left + row.visible_rectangle.right) * .5f;
-    const float popup_y = (row.visible_rectangle.top + row.visible_rectangle.bottom) * .5f;
+    const auto [popup_x, popup_y] = popup_item_center(row);
     const auto popup_hit = popup_scene_hit_test(popup, popup_x, popup_y);
     if (!popup_hit.inside || !popup_hit.enabled || popup_hit.action != 7)
         return false;
@@ -712,8 +711,7 @@ bool probe_ui_surface_motion() noexcept {
              .ok() ||
         !popup_scene_resolve_item_layout(popup, 0, &row) || !row.visible)
         return false;
-    const float choice_x = (row.visible_rectangle.left + row.visible_rectangle.right) * .5f;
-    const float choice_y = (row.visible_rectangle.top + row.visible_rectangle.bottom) * .5f;
+    const auto [choice_x, choice_y] = popup_item_center(row);
     const auto choice_hit = popup_scene_hit_test(popup, choice_x, choice_y);
     if (!choice_hit.inside || !choice_hit.enabled || choice_hit.action != kUiSettingsChoiceActionFirst)
         return false;

@@ -199,8 +199,7 @@ void test_message_unread_context_menu(void (*check)(bool, const char*) noexcept)
         "native keyboard selection resolves the appended unread action under full plugin capacity");
     PopupItemLayout layout{};
     check(popup_scene_resolve_item_layout(f.popup, unread_index, &layout) && layout.visible &&
-        popup_scene_hit_test(f.popup, (layout.visible_rectangle.left + layout.visible_rectangle.right) * .5f,
-            (layout.visible_rectangle.top + layout.visible_rectangle.bottom) * .5f).action == static_cast<u32>(MessageContextAction::mark_unread),
+        popup_scene_hit_test(f.popup, popup_item_center(layout).x, popup_item_center(layout).y).action == static_cast<u32>(MessageContextAction::mark_unread),
         "native pointer hit resolves the same unread row that keyboard focus selects");
     const auto prior_revision = f.popup.revision;
     const PopupItem collision{utf8_literal("Impersonated"), static_cast<u32>(MessageContextAction::mark_unread), popup_item_enabled, 0};

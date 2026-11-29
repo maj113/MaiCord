@@ -203,7 +203,6 @@ struct PopupHit {
 struct PopupItemLayout {
     const UiLayoutNode* row;
     const UiLayoutNode* label;
-    UiRect visible_rectangle;
     UiRect clip_rectangle;
     bool visible;
 };

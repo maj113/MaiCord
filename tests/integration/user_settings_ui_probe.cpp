@@ -391,8 +391,7 @@ bool show_interval_menu(Fixture& f, D3D11Renderer& renderer, UiRect viewport, Ui
                                   {m.nodes, 2 + 8 * kPopupWidgetsPerItem}) &&
            popup_scene_open(&m.popup, PopupKind::settings_choice, id, {m.choices, count}, anchor, viewport, 240).ok() &&
            renderer_bind_popup_scene(&renderer, &m.popup) && popup_scene_resolve_item_layout(m.popup, 1, &next) && next.visible &&
-           popup_scene_set_hover(&m.popup, (next.visible_rectangle.left + next.visible_rectangle.right) * .5f,
-                                 (next.visible_rectangle.top + next.visible_rectangle.bottom) * .5f, &changed) &&
+           popup_scene_set_hover(&m.popup, popup_item_center(next).x, popup_item_center(next).y, &changed) &&
            (m.choices[0].flags & popup_item_checked) != 0 && renderer_rebuild_content_text(&renderer, kDefaultTheme) &&
            probe_present(&renderer, kDefaultTheme) && renderer.interaction_text_popup_revision == m.popup.revision &&
            capture(L"updates-interval-menu.bmp");

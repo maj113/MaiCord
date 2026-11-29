@@ -95,9 +95,7 @@ bool probe_popup_overlays() noexcept {
             popup_scene_selected_action(g_probe.popup_scene) != popup_action_attachment_spoiler ||
             ((g_probe.popup_scene.items[1].flags & popup_item_checked) != 0) != (spoiler != 0))
             return false;
-        const auto hit = popup_scene_hit_test(
-            g_probe.popup_scene, (control.visible_rectangle.left + control.visible_rectangle.right) * 0.5f,
-            (control.visible_rectangle.top + control.visible_rectangle.bottom) * 0.5f);
+        const auto hit = popup_scene_hit_test(g_probe.popup_scene, popup_item_center(control).x, popup_item_center(control).y);
         if (!hit.enabled || hit.action != popup_action_attachment_spoiler)
             return false;
     }

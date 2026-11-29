@@ -318,8 +318,7 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
             PopupItemLayout geometry{}; bool changed{};
             if (!popup_scene_resolve_item_layout(popup, index, &geometry) || !geometry.visible)
                 return false;
-            const float x = (geometry.visible_rectangle.left + geometry.visible_rectangle.right) * .5f;
-            const float y = (geometry.visible_rectangle.top + geometry.visible_rectangle.bottom) * .5f;
+            const auto [x, y] = popup_item_center(geometry);
             if (!popup_scene_set_hover(&popup, x, y, &changed))
                 return false;
             const auto hit = popup_scene_hit_test(popup, x, y);

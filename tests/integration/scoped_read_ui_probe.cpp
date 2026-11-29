@@ -418,7 +418,8 @@ bool visual(const D3D11_MAPPED_SUBRESOURCE& mapped) noexcept {
             continue;
         const auto color = p.items[i].flags & popup_item_enabled ? fixture->theme.text_primary
                                                                  : fixture->theme.text_secondary;
-        label_ink = label_ink || probe_ink(mapped, layout.visible_rectangle, color);
+        label_ink = label_ink ||
+                    probe_ink(mapped, ui_rect_intersection(layout.label->rectangle, layout.clip_rectangle), color);
     }
     if (!SCOPED_READ_REQUIRE(label_ink, 203))
         return fail_at(__LINE__);
@@ -669,9 +670,9 @@ bool action(u32 action_id, bool keyboard) noexcept {
         if (keyboard)
             SendMessageW(win32_hwnd(g_app.window), WM_KEYDOWN, key::enter, 0);
         else {
-            SendMessageW(win32_hwnd(g_app.window), WM_MOUSEMOVE, 0, center(layout.visible_rectangle));
-            SendMessageW(win32_hwnd(g_app.window), WM_LBUTTONDOWN, MK_LBUTTON, center(layout.visible_rectangle));
-            SendMessageW(win32_hwnd(g_app.window), WM_LBUTTONUP, 0, center(layout.visible_rectangle));
+            SendMessageW(win32_hwnd(g_app.window), WM_MOUSEMOVE, 0, center(popup_item_hit_rectangle(layout)));
+            SendMessageW(win32_hwnd(g_app.window), WM_LBUTTONDOWN, MK_LBUTTON, center(popup_item_hit_rectangle(layout)));
+            SendMessageW(win32_hwnd(g_app.window), WM_LBUTTONUP, 0, center(popup_item_hit_rectangle(layout)));
         }
         return project();
     }
@@ -1153,7 +1154,7 @@ bool scenarios() noexcept {
     PopupItemLayout disabled{};
     if (!popup_scene_resolve_item_layout(g_app.popup_scene, 0, &disabled))
         return fail_at(__LINE__);
-    SendMessageW(win32_hwnd(g_app.window), WM_LBUTTONDOWN, MK_LBUTTON, center(disabled.visible_rectangle));
+    SendMessageW(win32_hwnd(g_app.window), WM_LBUTTONDOWN, MK_LBUTTON, center(popup_item_hit_rectangle(disabled)));
     if (!SCOPED_READ_REQUIRE(f.bulk_posts == posts && g_app.popup_scene.active &&
                                  !(g_app.popup_scene.items[0].flags & popup_item_enabled),
                              301))

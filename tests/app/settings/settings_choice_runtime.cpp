@@ -318,9 +318,8 @@ void test_application_settings_choice_runtime(void (*check)(bool, const char*) n
     bool mouse = focused && application_settings_synchronize() && open() &&
                  popup_scene_resolve_item_layout(g_app.popup_scene, 2, &item) && item.visible;
     if (mouse) {
-        const LPARAM point = MAKELPARAM(
-            static_cast<short>((item.visible_rectangle.left + item.visible_rectangle.right) * .5f),
-            static_cast<short>((item.visible_rectangle.top + item.visible_rectangle.bottom) * .5f));
+        const UiPoint center = popup_item_center(item);
+        const LPARAM point = MAKELPARAM(static_cast<short>(center.x), static_cast<short>(center.y));
         mouse = application_settings_window_event(window_test::pointer_down(window_test::x_of(point), window_test::y_of(point)));
         mouse = mouse && application_settings_window_event(window_test::pointer_up(window_test::x_of(point), window_test::y_of(point), PointerButton::left));
     }
@@ -330,9 +329,8 @@ void test_application_settings_choice_runtime(void (*check)(bool, const char*) n
                         "before the chosen index is applied");
     bool replaced = open() && popup_scene_resolve_item_layout(g_app.popup_scene, 1, &item) && item.visible;
     if (replaced) {
-        const LPARAM point = MAKELPARAM(
-            static_cast<short>((item.visible_rectangle.left + item.visible_rectangle.right) * .5f),
-            static_cast<short>((item.visible_rectangle.top + item.visible_rectangle.bottom) * .5f));
+        const UiPoint center = popup_item_center(item);
+        const LPARAM point = MAKELPARAM(static_cast<short>(center.x), static_cast<short>(center.y));
         replaced = application_settings_window_event(window_test::pointer_down(window_test::x_of(point), window_test::y_of(point)));
         f.replace_on_capture = true;
         replaced = replaced && application_settings_window_event(window_test::pointer_up(window_test::x_of(point), window_test::y_of(point), PointerButton::left));

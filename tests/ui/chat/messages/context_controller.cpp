@@ -469,9 +469,7 @@ void test_message_context_controller_extensions(void (*check)(bool, const char*)
         popup_scene_select_index(&pin_popup.popup, create_index, &creation_focus_changed) &&
         popup_scene_selected_action(pin_popup.popup) == static_cast<u32>(MessageContextAction::create_thread) &&
         popup_scene_resolve_item_layout(pin_popup.popup, create_index, &creation_layout) && creation_layout.visible &&
-        popup_scene_hit_test(pin_popup.popup,
-            (creation_layout.visible_rectangle.left + creation_layout.visible_rectangle.right) * .5f,
-            (creation_layout.visible_rectangle.top + creation_layout.visible_rectangle.bottom) * .5f).action ==
+        popup_scene_hit_test(pin_popup.popup, popup_item_center(creation_layout).x, popup_item_center(creation_layout).y).action ==
                 static_cast<u32>(MessageContextAction::create_thread),
         "message context creation: actual retained keyboard focus and pointer hit resolve same Create thread action");
     const u32 creation_revision = pin_popup.popup.revision;

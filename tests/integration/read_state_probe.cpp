@@ -287,8 +287,7 @@ bool read_state_probe(D3D11Renderer& renderer, UiTextMeasureCache&,
             if (valid) {
                 PopupItemLayout item{};
                 valid = check(popup_scene_resolve_item_layout(f.popup, 0, &item) && item.visible && popup_scene_hit_test(f.popup,
-                    (item.visible_rectangle.left + item.visible_rectangle.right) * .5f,
-                    (item.visible_rectangle.top + item.visible_rectangle.bottom) * .5f).action == kMarkAction,
+                    popup_item_center(item).x, popup_item_center(item).y).action == kMarkAction,
                     "native_mark_read_menu_hit_incorrect");
             }
         }

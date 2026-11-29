@@ -1131,8 +1131,8 @@ bool popup_scene_resolve_item_layout(const PopupScene& scene, u32 index, PopupIt
         clip = ui_rect_intersection(clip, column);
     }
     // A picker row shows its own background, so any visible part counts.
-    const UiRect visible = ui_rect_intersection(picker ? row->rectangle : label->rectangle, clip);
-    *layout = PopupItemLayout{row, label, visible, clip, ui_rect_has_area(visible)};
+    *layout = PopupItemLayout{row, label, clip,
+                              ui_rect_has_area(ui_rect_intersection(picker ? row->rectangle : label->rectangle, clip))};
     return true;
 }
 

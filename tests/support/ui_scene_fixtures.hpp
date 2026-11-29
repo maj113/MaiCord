@@ -23,6 +23,15 @@ inline bool popup_scene_initialize(PopupScene* scene, Slice<PopupItem> items, Sl
     return ui_widget_manager_initialize(&scene->widgets, widgets, layout_nodes);
 }
 
+// A popup row's hit area (popup_scene_hit_test takes a point inside its row and its clip) and that area's centre.
+inline UiRect popup_item_hit_rectangle(const PopupItemLayout& layout) noexcept {
+    return ui_rect_intersection(layout.row->rectangle, layout.clip_rectangle);
+}
+inline UiPoint popup_item_center(const PopupItemLayout& layout) noexcept {
+    const UiRect r = popup_item_hit_rectangle(layout);
+    return {(r.left + r.right) * .5f, (r.top + r.bottom) * .5f};
+}
+
 // The member list scene's media cache: the client gives every scene with a source one.
 inline MemberMediaCache* test_member_media_cache() noexcept {
     static MemberMediaCache cache{};

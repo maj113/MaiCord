@@ -2,6 +2,7 @@
 #include "maicord/ui/widgets/settings_choice.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/ui/settings/scene.hpp"
+#include "../support/ui_scene_fixtures.hpp"
 
 namespace maicord {
 namespace {
@@ -85,8 +86,7 @@ bool settings_choice_ui_probe(D3D11Renderer& renderer, PopupScene& popup,
             valid = renderer_rebuild_content_text(&renderer, kDefaultTheme) && probe_present(&renderer, kDefaultTheme);
             const u32 before_hover = renderer.paint_stream_builds;
             valid = valid && popup_scene_resolve_item_layout(popup, hover, &row) && row.visible &&
-                popup_scene_set_hover(&popup, (row.visible_rectangle.left + row.visible_rectangle.right) * .5f,
-                    (row.visible_rectangle.top + row.visible_rectangle.bottom) * .5f, &changed) && changed &&
+                popup_scene_set_hover(&popup, popup_item_center(row).x, popup_item_center(row).y, &changed) && changed &&
                 renderer_rebuild_content_text(&renderer, kDefaultTheme) && probe_present(&renderer, kDefaultTheme) &&
                 renderer.paint_stream_builds > before_hover && renderer.interaction_text_popup_revision == popup.revision &&
                 select_row(popup, pages[i]);

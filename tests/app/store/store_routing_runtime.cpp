@@ -190,10 +190,10 @@ bool click_store(u32 action) noexcept {
 bool choose(u32 index) noexcept {
     PopupItemLayout layout{};
     if (!g_app.popup_scene.active || !popup_scene_resolve_item_layout(g_app.popup_scene, index, &layout) ||
-        !ui_rect_has_area(layout.visible_rectangle))
+        !layout.visible)
         return false;
-    const auto& r = layout.visible_rectangle;
-    click((r.left + r.right) * .5f, (r.top + r.bottom) * .5f);
+    const UiPoint center = popup_item_center(layout);
+    click(center.x, center.y);
     return true;
 }
 // The sort dropdown shows `label`.
