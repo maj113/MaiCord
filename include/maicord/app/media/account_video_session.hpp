@@ -71,10 +71,10 @@ struct AccountVideoStatus {
     u32 native_error;
     AccountVideoError error;
     float desired_volume{1}, applied_volume;
-    bool has_audio, playing, paused{true}, seeking, buffering, ended, muted, volume_valid,
-        frame_pending, clock_valid, release_pending;
+    bool has_audio, playing, paused{true}, seeking, buffering, ended, muted, volume_valid, clock_valid,
+        release_pending;
     AccountPlaybackKind kind;
-    bool live; // Uses tail padding; existing status fields keep their offsets.
+    bool live;
 };
 static_assert(sizeof(AccountVideoStatus) == 136);
 struct AccountVideoService {

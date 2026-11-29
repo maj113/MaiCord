@@ -365,7 +365,6 @@ bool drop_frame(AccountVideoSession& s) noexcept {
         return false;
     }
     s.held = s.published = false;
-    s.status.frame_pending = false;
     reset_value(&s.held_frame);
     return true;
 }

@@ -246,7 +246,6 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
             (!s->audio_epoch_ready || (s->desired_play && !s->status.clock_valid && !s->seeking)))
             break;
         s->published = true;
-        s->status.frame_pending = true;
         s->status.frame_serial = ++s->frame_counter;
         out.frame = frame;
         out.frame_ready = true;

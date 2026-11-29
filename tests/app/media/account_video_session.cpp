@@ -56,7 +56,7 @@ void aac_session(void (*check)(bool, const char*) noexcept, const AccountVideoId
         check(seek.admitted && session.status.error == AccountVideoError::none &&
                   !session.status.seeking && session.status.paused && !session.status.ended &&
                   progress.written_frames == 8192 && !progress.consumed_frames &&
-                  !session.status.frame_pending &&
+                  !session.published &&
                   !account_video_session_acknowledge(&session, id, session.playback_epoch, 1),
               "AAC preview: paused seek primes bounded edit silence without waiting for a nonexistent picture");
         const auto bytes = account_video_session_owned_bytes(&session);
@@ -114,7 +114,7 @@ void mp3_session(void (*check)(bool, const char*) noexcept, const AccountVideoId
     check(session.status.error == AccountVideoError::none && progress.written_frames == 3608 &&
               !progress.consumed_frames && !session.status.seeking && session.status.paused &&
               !session.status.playing && !session.status.clock_valid && !session.status.ended &&
-              !session.status.frame_pending &&
+              !session.published &&
               !account_video_session_acknowledge(&session, id, session.playback_epoch, 1),
           "MP3 session: real decoder discards exact seek prefix and queues four bounded writes without "
           "GPU or playback completion");
@@ -287,7 +287,7 @@ void opus_session(void (*check)(bool, const char*) noexcept, const AccountVideoI
     const auto initialized = account_video_session_initialize_audio(&session, &generic, id, event);
     check(initialized.completed && session.status.kind == AccountPlaybackKind::ogg_opus &&
               session.status.has_audio && session.status.duration_100ns == 158333 && !session.video &&
-              !session.workspace && !session.status.frame_pending,
+              !session.workspace && !session.published,
           "Opus session: metadata initialization owns no H264 GPU PCM endpoint or worker");
     if (!initialized.ok()) {
         if (event)
@@ -374,7 +374,7 @@ void picture_session(void (*check)(bool, const char*) noexcept, const AccountVid
     const auto served = account_video_session_service(&s);
     const i64 hidden_position = s.status.position_100ns;
     check(!served.frame_ready && !served.needs_service && s.status.error == AccountVideoError::none &&
-              !s.held && !s.status.frame_pending && s.status.playing && hidden_position >= 300000 &&
+              !s.held && !s.published && s.status.playing && hidden_position >= 300000 &&
               served.next_service_delay_ms <= 60000 && s.playback_epoch == 2,
           "picture off: service decodes and hands out no picture while the clock runs and wakes for the end");
     const auto again = account_video_session_control(&s, id, 3, AccountVideoCommand::picture_off);
@@ -507,18 +507,17 @@ void test_account_video_session(void (*check)(bool, const char*) noexcept) noexc
               s.status.observed_command == 1 && s.playback_epoch == before.playback_epoch && !s.workspace,
           "selected video controls: rejected seek persists its receipt without mutating source cursor or "
           "playback epoch");
-    s.published = s.held = s.status.frame_pending = true;
+    s.published = s.held = true;
     s.status.frame_serial = 7;
     check(account_video_session_control(&s, id, 2, AccountVideoCommand::stop).error ==
                   AccountVideoError::busy &&
-              s.status.rejected_error == AccountVideoError::busy && s.status.frame_pending &&
+              s.status.rejected_error == AccountVideoError::busy && s.published &&
               s.status.desired_command == 1 && s.status.frame_serial == 7 &&
               !account_video_session_acknowledge(&s, id, s.playback_epoch + 1, 7) &&
-              s.status.frame_pending && !account_video_session_acknowledge(&s, id, s.playback_epoch, 6) &&
-              s.status.frame_pending,
+              s.published && !account_video_session_acknowledge(&s, id, s.playback_epoch, 6) && s.published,
           "selected video lease: stop and mismatched acknowledgements cannot revoke an outstanding "
           "copied-frame fence");
-    s.held = s.published = s.status.frame_pending = false;
+    s.held = s.published = false;
     u32 called{};
     const auto service = account_video_session_service(&s, cancel, &called);
     check(called == 1 && service.interrupted && !service.frame_ready && !s.workspace,

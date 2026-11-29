@@ -321,7 +321,6 @@ AccountVideoService dispatch_fixture_service(AccountVideoSession* session, bool 
     if (fixture.audio_only)
         return output;
     session->published = true;
-    session->status.frame_pending = true;
     output.frame.gpu = &fixture.gpu;
     output.playback_epoch = media_video_dispatch_test::kPlaybackEpoch;
     output.frame_serial = media_video_dispatch_test::kFrameSerial;
@@ -349,7 +348,6 @@ bool dispatch_fixture_acknowledge(AccountVideoSession* session, const AccountVid
     }
     InterlockedIncrement(&fixture.acknowledgements);
     session->published = false;
-    session->status.frame_pending = false;
     return true;
 }
 AccountVideoStatus dispatch_fixture_status(const AccountVideoSession* session) noexcept {
@@ -429,13 +427,9 @@ void test_account_media_video_dispatch(void (*check)(bool, const char*) noexcept
     }
     AccountVideoStatus before{}, after{};
     after.frame_serial = 1;
-    after.frame_pending = true;
     check(!changed(before, after), "video notification: frame delivery owns its notification");
-    before = after;
-    after.frame_pending = false;
-    check(!changed(before, after), "video notification: frame acknowledgement alone does not wake the UI");
     after.buffering = true;
-    check(changed(before, after), "video notification: buffering still wakes the UI after acknowledgement");
+    check(changed(before, after), "video notification: buffering wakes the UI");
     auto* publisher = static_cast<AccountMediaWorker*>(VirtualAlloc(nullptr, sizeof(AccountMediaWorker),
         MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(publisher != nullptr, "video notification: mailbox fixture allocates");
@@ -452,17 +446,13 @@ void test_account_media_video_dispatch(void (*check)(bool, const char*) noexcept
             for (u32 serial = 1; serial <= 60; ++serial) {
                 frame.frame_serial = serial;
                 runtime.session.status.frame_serial = serial;
-                runtime.session.status.frame_pending = true;
                 publish_status(runtime, nullptr, &frame);
                 notifications += WaitForSingleObject(publisher->output_event, 0) == WAIT_OBJECT_0;
                 check(runtime.frame.gpu == &gpu && runtime.frame.frame_serial == serial &&
-                          runtime.snapshot.playback.frame_serial == serial && runtime.snapshot.playback.frame_pending,
+                          runtime.snapshot.playback.frame_serial == serial,
                       "video notification: wake exposes matching frame and status");
-                runtime.session.status.frame_pending = false;
                 publish_status(runtime);
                 notifications += WaitForSingleObject(publisher->output_event, 0) == WAIT_OBJECT_0;
-                check(!runtime.snapshot.playback.frame_pending,
-                      "video notification: acknowledgement still updates the public snapshot");
             }
             check(notifications == 60, "video notification: sixty frames and acknowledgements produce sixty wakes");
             runtime.session.status.buffering = true;

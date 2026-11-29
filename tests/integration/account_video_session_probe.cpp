@@ -337,7 +337,7 @@ bool run_audio(Probe& p, MediaAttachmentFormat format) noexcept {
     if (!command(p, AccountVideoCommand::stop) || !pump(p, Until::stop))
         return false;
     p.stopped = true;
-    return p.max_consumed > 0 && !p.session.status.frame_pending && !p.session.video &&
+    return p.max_consumed > 0 && !p.session.published && !p.session.video &&
            p.session.status.error == AccountVideoError::none;
 }
 bool release(Probe& p) noexcept {
