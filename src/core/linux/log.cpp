@@ -1,7 +1,7 @@
 // log.hpp on Linux: the same buffered file log as src/core/log.cpp, on open/write/rename and an SRW lock (the futex
 // twin of os/linux/srwlock.hpp). Lines end in "\n". Time stamps are local time in the user's zone (os/local_time.hpp:
 // $TZ or the /etc/localtime TZif database; UTC when none is readable), as on Windows. The file is <state
-// directory>/logs/maicord.log (D19: $XDG_STATE_HOME/maicord, see state_path in data_path.hpp).
+// directory>/logs/maicord.log ($XDG_STATE_HOME/maicord, see state_path in data_path.hpp).
 //
 // Lines are formatted in place after the buffered bytes, under the lock: one lock and one copy per line, whatever its
 // fields (core/log_event.hpp builds a multi-field event on the caller's stack first). Warning and error lines, a full

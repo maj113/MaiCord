@@ -4,7 +4,7 @@
 // maicord/sys/sdk.hpp.
 
 #if !defined(_WIN32)
-// Linux keeps the value vocabulary (D17) in its own header.
+// Linux keeps the value vocabulary in its own header.
 #include "maicord/os/linux/types.hpp"
 #else
 

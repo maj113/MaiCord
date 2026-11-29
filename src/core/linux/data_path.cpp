@@ -2,7 +2,7 @@
 // XDG_DATA_HOME is unset or not absolute (the XDG base directory rule). Paths stay UTF-16 wchar_t strings (see
 // maicord/sys/linux/path.hpp): the separator written is '/', and a relative path may use either separator.
 //
-// D19 also names a cache directory ($XDG_CACHE_HOME/maicord, else $HOME/.cache/maicord) for what can be created
+// Linux also has a cache directory ($XDG_CACHE_HOME/maicord, else $HOME/.cache/maicord) for what can be created
 // again and a state directory ($XDG_STATE_HOME/maicord, else $HOME/.local/state/maicord) for logs and state: the
 // same rule and the same builder, under cache_path and state_path. On Windows both are the data directory.
 #include "maicord/core/data_path.hpp"

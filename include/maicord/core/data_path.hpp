@@ -41,7 +41,7 @@ struct DataPathResult {
 DataPathResult data_path(wchar_t* output, u32 capacity, const wchar_t* relative,
                          bool create_parents = false) noexcept;
 
-// The cache and state directories (D19): for what can be created again, and for logs and state. Linux keeps them
+// The cache and state directories: for what can be created again, and for logs and state. Linux keeps them
 // apart ($XDG_CACHE_HOME/maicord, else ~/.cache/maicord; $XDG_STATE_HOME/maicord, else ~/.local/state/maicord);
 // Windows keeps everything under data_path, so these are that. Same arguments and result as data_path.
 #if defined(_WIN32)

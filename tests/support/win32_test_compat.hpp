@@ -3,7 +3,7 @@
 // The handful of Win32 file, console and command-line calls the shared tests make, on Linux: raw system calls under
 // the Win32 names, so a test source builds unchanged on both systems. Test code only (the Linux build force-includes
 // this header into every test executable; cmake/test_support.cmake): shipping code takes the neutral os layer
-// instead, and the files seam replaces what is here when it lands.
+// instead (maicord/os/file.hpp and the other seams).
 //
 // A HANDLE is the file descriptor plus one (so 0 is never a handle); INVALID_HANDLE_VALUE is -1.
 #if !defined(_WIN32)

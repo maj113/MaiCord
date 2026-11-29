@@ -4,7 +4,7 @@
 // maicord/sys/sdk.hpp.
 
 #if !defined(_WIN32)
-// Linux keeps the part of this vocabulary that portable code uses (D17) in its own header.
+// Linux keeps the part of this vocabulary that portable code uses in its own header.
 #include "maicord/os/linux/kernel.hpp"
 #else
 
