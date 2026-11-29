@@ -451,8 +451,6 @@ void run() noexcept {
         check(false, "device creation");
         return;
     }
-    test_write_text("device: ");
-    test_write_line(gpu_device_description(device));
     g_capturing = capture_io::environment("MAICORD_GPU_EFFECT_CAPTURE", g_capture, sizeof(g_capture));
     if (!g_capturing)
         capture_io::environment("MAICORD_GPU_EFFECT_DUMP", g_capture, sizeof(g_capture));

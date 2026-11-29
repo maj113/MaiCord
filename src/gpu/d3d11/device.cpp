@@ -158,10 +158,6 @@ const GpuCaps& gpu_caps(const GpuDevice* device) {
     return caps;
 }
 
-const char* gpu_device_description(const GpuDevice*) {
-    return "Direct3D 11";
-}
-
 u64 gpu_adapter_key(const GpuDevice* device) {
     IDXGIDevice* dxgi_device;
     IDXGIAdapter* adapter = nullptr;

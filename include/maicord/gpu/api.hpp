@@ -135,8 +135,10 @@ GpuStatus gpu_device_create(GpuDevice** device, GpuContext** context);
 // Releases every resource the device still tracks, then the device. The caller released its own handles first.
 void gpu_device_destroy(GpuDevice** device, GpuContext** context);
 const GpuCaps& gpu_caps(const GpuDevice* device);
-// Names the driver stack for logs: vendor, renderer and API version in one line.
+#if !defined(_WIN32)
+// Names the OpenGL ES driver stack for logs: vendor, renderer and API version in one line.
 const char* gpu_device_description(const GpuDevice* device);
+#endif
 // A stable identity of the GPU (vendor, device, revision and adapter) that per-GPU records are keyed by.
 u64 gpu_adapter_key(const GpuDevice* device);
 // True after the driver reported a lost or reset device; every later call may fail.
