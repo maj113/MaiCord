@@ -258,12 +258,11 @@ void remove_covered_shell_paint(PaintStream* stream, const UiRect& panel) noexce
     stream->sealed_batches = minimum(stream->sealed_batches, batches);
 }
 
-bool composer_composition_geometry(const D3D11Renderer& renderer, Slice<TextCompositionMark> marks,
-                                   u32* written) noexcept {
-    *written = 0;
+// The composition or spelling marks under the composer's text, at most marks.count.
+u32 composer_composition_geometry(const D3D11Renderer& renderer, Slice<TextCompositionMark> marks) noexcept {
     const auto* scene = renderer.message_composer_scene;
     if (!scene || !scene->model || !renderer.composer_layout.active)
-        return true;
+        return 0;
     // An active IME composition replaces the spelling marks; those describe one
     // model text revision and are shown without focus.
     const bool composing = scene->model->focused && scene->composition.count;
@@ -271,8 +270,7 @@ bool composer_composition_geometry(const D3D11Renderer& renderer, Slice<TextComp
                        : scene->spelling_text_revision == scene->model->text_revision
                            ? scene->spelling
                            : ConstSlice<TextCompositionSpan>{};
-    if ((!spans.data && spans.count) || spans.count > kTextCompositionSpanCapacity)
-        return false;
+    u32 written = 0;
     for (u32 i = 0; i < spans.count; ++i) {
         const auto& span = spans[i];
         u32 first = 0, last = 0;
@@ -284,24 +282,23 @@ bool composer_composition_geometry(const D3D11Renderer& renderer, Slice<TextComp
                                                {metrics, kTextEditSelectionCapacity}, &count))
             continue;
         for (u32 j = 0; j < count; ++j) {
-            if (*written == marks.count)
-                return true;
+            if (written == marks.count)
+                return written;
             const auto& metric = metrics[j];
-            marks[(*written)++] = {
-                {metric.left, metric.top, metric.left + metric.width, metric.top + metric.height}, span};
+            marks[written++] = {{metric.left, metric.top, metric.left + metric.width, metric.top + metric.height},
+                                span};
         }
     }
-    return true;
+    return written;
 }
 // The selected command's option chips, per line: the name segment and the
 // value segment. A value that runs to the end of the draft keeps its end
 // padding past the last glyph (the padding before the value is as wide).
-bool composer_chip_geometry(const D3D11Renderer& renderer, Slice<MessageComposerChipGeometry> output,
-                            u32* written) noexcept {
-    *written = 0;
+u32 composer_chip_geometry(const D3D11Renderer& renderer, Slice<MessageComposerChipGeometry> output) noexcept {
     const auto* scene = renderer.message_composer_scene;
     if (!scene || !scene->model || !renderer.composer_layout.active)
-        return true;
+        return 0;
+    u32 written = 0;
     const auto& layout = renderer.composer_layout;
     const float scale = static_cast<float>(maximum(renderer.dpi, 1u)) / 96.0f;
     MessageComposerChipRange ranges[25];
@@ -322,21 +319,21 @@ bool composer_chip_geometry(const D3D11Renderer& renderer, Slice<MessageComposer
             return UiRect{m.left, m.top, m.left + m.width, m.top + m.height};
         };
         // A long name may wrap: each name line is a chip piece of its own.
-        for (u32 k = 0; k + 1 < key_count && *written < output.count; ++k)
-            output[(*written)++] = {rect(keys[k]), {}, range.flags};
+        for (u32 k = 0; k + 1 < key_count && written < output.count; ++k)
+            output[written++] = {rect(keys[k]), {}, range.flags};
         const UiRect key = rect(keys[key_count - 1]);
-        for (u32 v = 0; v < value_count && *written < output.count; ++v) {
+        for (u32 v = 0; v < value_count && written < output.count; ++v) {
             UiRect value = rect(values[v]);
             if (range.open_end && v + 1 == value_count)
                 value.right += padding[0].width;
             const bool head = v == 0 && values[v].top == keys[key_count - 1].top;
             if (v == 0 && !head)
-                output[(*written)++] = {key, {}, range.flags};
-            if (*written < output.count)
-                output[(*written)++] = {head ? key : UiRect{}, value, range.flags};
+                output[written++] = {key, {}, range.flags};
+            if (written < output.count)
+                output[written++] = {head ? key : UiRect{}, value, range.flags};
         }
     }
-    return true;
+    return written;
 }
 RECT physical_damage_rect(const D3D11Renderer& renderer, const PresentationDamageRect& rectangle) noexcept {
     const float pixel_scale = static_cast<float>(maximum(renderer.dpi, 1u)) / 96.0f;
@@ -1216,17 +1213,11 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     }
     const TextEditMetric& composer_caret = renderer->composer_layout.caret;
     TextCompositionMark* const composer_marks = scratch->composer_marks;
-    u32 composer_mark_count = 0;
-    if (!content_hidden &&
-        !composer_composition_geometry(*renderer, {composer_marks, kTextCompositionSpanCapacity},
-                                       &composer_mark_count))
-        return layout_step_failed(__LINE__);
+    const u32 composer_mark_count =
+        content_hidden ? 0u : composer_composition_geometry(*renderer, {composer_marks, kTextCompositionSpanCapacity});
     MessageComposerChipGeometry* const composer_chips = scratch->composer_chips;
-    u32 composer_chip_count = 0;
-    if (!content_hidden &&
-        !composer_chip_geometry(*renderer, {composer_chips, kMessageComposerChipGeometryCapacity},
-                                &composer_chip_count))
-        return layout_step_failed(__LINE__);
+    const u32 composer_chip_count =
+        content_hidden ? 0u : composer_chip_geometry(*renderer, {composer_chips, kMessageComposerChipGeometryCapacity});
     const MessageComposerPresentationInput composer_presentation{
         ConstSlice<UiRect>{composer_selections,
                            content_hidden ? 0u : renderer->composer_layout.selection_count},
