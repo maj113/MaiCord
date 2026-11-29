@@ -264,19 +264,8 @@ SecureBufferResult captcha_bridge_take_token(CaptchaBridge* bridge, u64 expected
     ReleaseSRWLockExclusive(&runtime->lock);
     return result;
 }
+// After stop the phase is not waiting, so no request is admitted.
 CaptchaBridgeStatus captcha_bridge_stop(CaptchaBridge* bridge, u32 timeout_ms) noexcept {
-    auto* runtime = runtime_of(bridge);
-    if (!runtime) return {};
-    AcquireSRWLockExclusive(&runtime->lock);
-    if (live(runtime->status.phase) || runtime->status.phase == CaptchaBridgePhase::stopping) {
-        runtime->status.phase = CaptchaBridgePhase::cancelled; runtime->status.error = CaptchaBridgeError::none;
-    }
-    runtime->spent = true;
-    erase_secrets(runtime);
-    ReleaseSRWLockExclusive(&runtime->lock);
-    bool joined;
-    const auto status = loopback_stop_worker(runtime, timeout_ms, &joined);
-    if (joined) loopback_release<Runtime>(bridge);
-    return status;
+    return loopback_stop<live, erase_secrets, Runtime>(bridge, timeout_ms);
 }
 } // namespace maicord

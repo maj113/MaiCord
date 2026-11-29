@@ -171,16 +171,6 @@ BrowserSignInReceiverStatus browser_sign_in_receiver_finish_exchange(BrowserSign
     ReleaseSRWLockExclusive(&runtime->lock); event_set(runtime->wake_event); loopback_notify(runtime); return status;
 }
 BrowserSignInReceiverStatus browser_sign_in_receiver_stop(BrowserSignInReceiver* receiver, u32 timeout_ms) noexcept {
-    auto* runtime = runtime_of(receiver); if (!runtime) return {};
-    AcquireSRWLockExclusive(&runtime->lock);
-    if (live(runtime->status.phase) || runtime->status.phase == BrowserSignInReceiverPhase::stopping) {
-        runtime->status.phase = BrowserSignInReceiverPhase::cancelled; runtime->status.error = BrowserSignInReceiverError::none;
-    }
-    erase_secrets(runtime);
-    ReleaseSRWLockExclusive(&runtime->lock);
-    bool joined;
-    const auto status = loopback_stop_worker(runtime, timeout_ms, &joined);
-    if (joined) loopback_release<Runtime>(receiver);
-    return status;
+    return loopback_stop<live, erase_secrets, Runtime>(receiver, timeout_ms);
 }
 } // namespace maicord

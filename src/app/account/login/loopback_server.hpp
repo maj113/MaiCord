@@ -70,13 +70,15 @@ void loopback_destroy(LoopbackServer* server, u32 owner_bytes) noexcept;
 
 // Helpers for the owners' runtime blocks. A runtime derives from
 // LoopbackServer and holds `status` (phase, error, native_error) after it; its
-// public phase/error enums share starting, waiting, stopping and stop.
+// public phase/error enums share starting, waiting, cancelled, stopping, none and stop.
 template <typename Runtime>
 inline constexpr u32 loopback_owner_bytes = static_cast<u32>((sizeof(Runtime) + 4095) & ~usize{4095});
 template <typename Runtime>
 using LoopbackPhase = decltype(static_cast<Runtime*>(nullptr)->status.phase);
 template <typename Runtime>
 using LoopbackError = decltype(static_cast<Runtime*>(nullptr)->status.error);
+template <typename Runtime>
+using LoopbackStatus = decltype(static_cast<Runtime*>(nullptr)->status);
 template <typename Runtime>
 auto loopback_snapshot(Runtime* runtime) noexcept {
     AcquireSRWLockShared(&runtime->lock);
@@ -109,27 +111,38 @@ void loopback_bound(LoopbackServer* server, u16 port) noexcept {
     ReleaseSRWLockExclusive(&runtime->lock);
     loopback_notify(runtime);
 }
-// Joins the worker after the owner cancelled under its lock. *joined false
-// leaves the runtime live in the stopping phase for a retry; the returned
-// status is the one to report either way.
-template <typename Runtime>
-auto loopback_stop_worker(Runtime* runtime, u32 timeout_ms, bool* joined) noexcept {
-    const DWORD waited = loopback_join(runtime, timeout_ms);
-    *joined = waited == WAIT_OBJECT_0;
-    if (*joined) return loopback_snapshot(runtime);
-    AcquireSRWLockExclusive(&runtime->lock);
-    runtime->status.phase = LoopbackPhase<Runtime>::stopping; runtime->status.error = LoopbackError<Runtime>::stop;
-    runtime->status.native_error = waited == WAIT_TIMEOUT ? WAIT_TIMEOUT : thread_last_error();
-    const auto status = runtime->status;
-    ReleaseSRWLockExclusive(&runtime->lock);
-    return status;
-}
 // Frees the runtime block behind an owner handle and clears the handle.
 template <typename Runtime, typename Owner>
 void loopback_release(Owner* owner) noexcept {
     auto* runtime = static_cast<Runtime*>(owner->runtime);
     if (!runtime) return;
     loopback_destroy(runtime, loopback_owner_bytes<Runtime>); owner->runtime = nullptr;
+}
+// Cancels a live (or stopping) attempt and erases its secrets under the lock, then joins the worker and releases the
+// runtime. A failed join leaves the runtime live in the stopping phase for a retry; the returned status is the one to
+// report either way.
+template <auto Live, auto Erase, typename Runtime, typename Owner>
+auto loopback_stop(Owner* owner, u32 timeout_ms) noexcept {
+    auto* runtime = static_cast<Runtime*>(owner->runtime);
+    if (!runtime) return LoopbackStatus<Runtime>{};
+    AcquireSRWLockExclusive(&runtime->lock);
+    if (Live(runtime->status.phase) || runtime->status.phase == LoopbackPhase<Runtime>::stopping) {
+        runtime->status.phase = LoopbackPhase<Runtime>::cancelled; runtime->status.error = LoopbackError<Runtime>::none;
+    }
+    Erase(runtime);
+    ReleaseSRWLockExclusive(&runtime->lock);
+    const DWORD waited = loopback_join(runtime, timeout_ms);
+    if (waited == WAIT_OBJECT_0) {
+        const auto status = loopback_snapshot(runtime);
+        loopback_release<Runtime>(owner);
+        return status;
+    }
+    AcquireSRWLockExclusive(&runtime->lock);
+    runtime->status.phase = LoopbackPhase<Runtime>::stopping; runtime->status.error = LoopbackError<Runtime>::stop;
+    runtime->status.native_error = waited == WAIT_TIMEOUT ? WAIT_TIMEOUT : thread_last_error();
+    const auto status = runtime->status;
+    ReleaseSRWLockExclusive(&runtime->lock);
+    return status;
 }
 // The copy_url/take result: success, else invalid input (or output_too_small
 // when capacity) with the bytes the writer reported.
