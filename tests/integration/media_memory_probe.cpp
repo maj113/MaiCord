@@ -96,6 +96,8 @@ void settle(ID3D11DeviceContext* context) noexcept {
 }
 
 Usage usage(IDXGIAdapter3* adapter, ID3D11DeviceContext* context) noexcept {
+    if (!adapter)
+        return {};
     settle(context);
     DXGI_QUERY_VIDEO_MEMORY_INFO local{}, remote{};
     if (FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)) ||
@@ -349,14 +351,19 @@ bool media_memory_probe(D3D11Renderer& r) noexcept {
     if (length && length < 1024)
         report.file = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
                                   FILE_ATTRIBUTE_NORMAL, nullptr);
-    IDXGIDevice* dxgi = nullptr;
-    IDXGIAdapter* base = nullptr;
+    // DXGI usage feeds only the report: without a report file the probe neither queries it nor waits for the GPU
+    // to release memory before each query.
     IDXGIAdapter3* adapter = nullptr;
-    bool ok = SUCCEEDED(r.graphics.device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi))) &&
-              SUCCEEDED(dxgi->GetAdapter(&base)) &&
-              SUCCEEDED(base->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter)));
-    com_release(base);
-    com_release(dxgi);
+    bool ok = true;
+    if (report.file != INVALID_HANDLE_VALUE) {
+        IDXGIDevice* dxgi = nullptr;
+        IDXGIAdapter* base = nullptr;
+        ok = SUCCEEDED(r.graphics.device->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi))) &&
+             SUCCEEDED(dxgi->GetAdapter(&base)) &&
+             SUCCEEDED(base->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter)));
+        com_release(base);
+        com_release(dxgi);
+    }
     auto* old_primary = r.media_atlas;
     auto* old_preview = r.preview_media_atlas;
     char name[96];
@@ -378,7 +385,8 @@ bool media_memory_probe(D3D11Renderer& r) noexcept {
             for (u32 i = 0; part[i] && n < 63; ++i)
                 metric[n++] = part[i];
         metric[n] = 0;
-        report.line(label(metric), now.local > start.local ? now.local - start.local : 0);
+        if (adapter)
+            report.line(label(metric), now.local > start.local ? now.local - start.local : 0);
         n = 0;
         const char* const owned_parts[] = {scenario, "_owned"};
         for (const char* part : owned_parts)
@@ -538,12 +546,14 @@ bool media_memory_probe(D3D11Renderer& r) noexcept {
             // Hidden call view: the decoder releases its DXVA objects.
             const bool released = gpu_stream_decoder_release_idle(decoder);
             const Usage idle = usage(adapter, r.graphics.context1);
-            report.line(label("stream_hidden_freed"), active.local > idle.local ? active.local - idle.local : 0);
+            if (adapter)
+                report.line(label("stream_hidden_freed"), active.local > idle.local ? active.local - idle.local : 0);
             ok = released && gpu_stream_decoder_stats(decoder).surfaces == 0;
         }
         gpu_stream_decoder_destroy(decoder);
         const Usage gone = usage(adapter, r.graphics.context1);
-        report.line(label(kDecoderBytes[variant]), active.local > gone.local ? active.local - gone.local : 0);
+        if (adapter)
+            report.line(label(kDecoderBytes[variant]), active.local > gone.local ? active.local - gone.local : 0);
     }
 
     ok = ok && bind_production_atlases(r) && video_display_extent_probe(r);
