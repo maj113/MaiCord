@@ -9,7 +9,7 @@ constexpr u32 kCommitGranularity = 64 * 1024;
 } // namespace
 
 bool reserved_bytes_initialize(ReservedBytes* bytes, u32 reserve_bytes) noexcept {
-    if (!bytes || bytes->base || !reserve_bytes || reserve_bytes > 0x7FFF0000u)
+    if (bytes->base || !reserve_bytes || reserve_bytes > 0x7FFF0000u)
         return false;
     const u32 reserved = (reserve_bytes + kCommitGranularity - 1) & ~(kCommitGranularity - 1);
     auto* base = static_cast<u8*>(pages_reserve(reserved));
@@ -20,7 +20,7 @@ bool reserved_bytes_initialize(ReservedBytes* bytes, u32 reserve_bytes) noexcept
 }
 
 bool reserved_bytes_commit(ReservedBytes* bytes, u32 required) noexcept {
-    if (!bytes || !bytes->base || !required || required > bytes->reserved)
+    if (!bytes->base || !required || required > bytes->reserved)
         return false;
     if (required <= bytes->committed)
         return true;
