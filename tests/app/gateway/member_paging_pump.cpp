@@ -196,8 +196,8 @@ void test_role_hydration(void (*check)(bool, const char*) noexcept) noexcept {
     ConstSlice<u8> roles{};
     u32 offset = 0, index = 0;
     check(routed &&
-              gateway_client_event_member_list_record(event, payload, &offset, &index, &mutation, &roles,
-                                                      &nickname, &display, &avatar) &&
+              gateway_client_event_member_list_record(payload, &offset, &index, &mutation, &roles, &nickname,
+                                                      &display, &avatar) &&
               mutation.hydration_flags == gateway_member_roles_omitted && !mutation.role_count,
           "member roles: actual producer/reader preserves omitted role presence without growing binary "
           "records");
@@ -309,43 +309,6 @@ void test_nullable_presence(void (*check)(bool, const char*) noexcept) noexcept 
             project() && member_list_view_row(f.projection, 2) &&
             member_list_view_row(f.projection, 2)->group_count == 3,
         "member pump: summary-less count-less header UPDATE preserves the same group's known count");
-
-    GatewayClientEvent flag_event{};
-    ConstSlice<u8> flag_payload{};
-    const bool flag_routed = route(
-        utf8_literal(
-            R"({"op":0,"s":5,"t":"GUILD_MEMBER_LIST_UPDATE","d":{"guild_id":"7","id":"70","groups":[{"id":"online","count":1},{"id":"offline","count":3}],"ops":[{"op":"UPDATE","index":1,"item":{"member":{"user":{"id":"20","username":"Must not publish"},"roles":[]}}},{"op":"UPDATE","index":2,"item":{"group":{"id":"offline"}}}]}})"),
-        &flag_event, &flag_payload);
-    const u64 flag_before = state_hash();
-    bool flag_rejected = flag_routed;
-    if (flag_routed) {
-        constexpr u32 record_bytes = static_cast<u32>(sizeof(GatewayClientMemberListMutation));
-        const u32 group_offset = flag_payload.count - 3 * record_bytes;
-        const u32 summary_offset = flag_payload.count - record_bytes;
-        struct InvalidFlag {
-            u32 offset;
-            u8 flags;
-            u32 count;
-        };
-        const InvalidFlag invalid_flags[] = {{0, gateway_member_group_count_omitted, 0},
-                                             {summary_offset, gateway_member_group_count_omitted, 3},
-                                             {group_offset, gateway_thread_member_known, 0},
-                                             {group_offset, gateway_member_group_count_omitted, 1}};
-        for (const auto invalid : invalid_flags) {
-            GatewayClientMemberListMutation original{};
-            copy_bytes(&original, flag_payload.data + invalid.offset, sizeof(original));
-            auto corrupted = original;
-            corrupted.hydration_flags = invalid.flags;
-            corrupted.range_end = invalid.count;
-            copy_bytes(f.payload + invalid.offset, &corrupted, sizeof(corrupted));
-            flag_rejected &= !message_event_pump_consume(&f.pump, flag_event, flag_payload).ok() &&
-                             state_hash() == flag_before;
-            copy_bytes(f.payload + invalid.offset, &original, sizeof(original));
-        }
-    }
-    check(flag_rejected && project() && label(1, utf8_literal("New display")),
-          "member pump: kind-invalid count metadata and contradictory count flags reject before an earlier "
-          "valid member update");
 
     const Utf8View malformed_fields[] = {
         utf8_literal(R"("presence":false)"),
@@ -689,34 +652,7 @@ void test_member_paging_pump(void (*check)(bool, const char*) noexcept) noexcept
 
     const auto update = utf8_literal(
         R"({"op":0,"s":2,"t":"GUILD_MEMBER_LIST_UPDATE","d":{"guild_id":"7","id":"70","groups":[{"id":"online","count":49999},{"id":"offline","count":50001}],"ops":[{"op":"UPDATE","index":50001,"item":{"member":{"user":{"id":"13","username":"Changed"},"nick":"New","roles":[]}}}]}})");
-    GatewayClientEvent event{};
-    ConstSlice<u8> payload{};
-    const bool routed = route(update, &event, &payload);
-    check(routed, "member pump: replacement fixture routes");
-    if (!routed)
-        return;
-    const u64 before = state_hash();
-    GatewayClientMemberListMutation tail{};
-    const u32 tail_offset = payload.count - sizeof(tail);
-    copy_bytes(&tail, payload.data + tail_offset, sizeof(tail));
-    const auto correct_tail = tail;
-    ++tail.index;
-    copy_bytes(f.payload + tail_offset, &tail, sizeof(tail));
-    check(!message_event_pump_consume(&f.pump, event, payload).ok() && state_hash() == before &&
-              user(50001) == 11 && !user_store_find(f.users, 13),
-          "member pump: malformed trailing summary cannot partially replace a valid earlier member");
-    copy_bytes(f.payload + tail_offset, &correct_tail, sizeof(correct_tail));
-    tail = correct_tail;
-    tail.user_id = kMemberListOnlineGroup;
-    copy_bytes(f.payload + tail_offset, &tail, sizeof(tail));
-    check(!message_event_pump_consume(&f.pump, event, payload).ok() && state_hash() == before,
-          "member pump: duplicate typed group IDs preserve all earlier positional and identity state");
-    copy_bytes(f.payload + tail_offset, &correct_tail, sizeof(correct_tail));
-    ++event.member_list.logical_count;
-    check(!message_event_pump_consume(&f.pump, event, payload).ok() && state_hash() == before,
-          "member pump: descriptor summary-count mismatch preserves positional and identity state");
-    --event.member_list.logical_count;
-    const bool updated = message_event_pump_consume(&f.pump, event, payload).ok() && project();
+    const bool updated = apply(update) && project();
     const auto* withdrawn = guild_member_store_find(f.members, 7, 11);
     check(updated && user(50001) == 13 && withdrawn && withdrawn->list_index == ~0u,
           "member pump: valid UPDATE withdraws old positional identity before replacement");

@@ -298,8 +298,9 @@ void client_status() noexcept {
     GatewayClientMemberListMutation mutation{};
     ConstSlice<u8> roles{};
     Utf8View nickname{}, display{}, avatar{};
-    while (routed && gateway_client_event_member_list_record(event, payload, &cursor, &index, &mutation, &roles,
-                                                             &nickname, &display, &avatar))
+    while (routed && index < event.member_list.record_count &&
+           gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname, &display,
+                                                   &avatar))
         if (mutation.kind == GatewayClientMemberListItemKind::member &&
             mutation.operation != GatewayClientMemberListOperation::invalidate && members < 2)
             seen[members++] = mutation.client_status;
@@ -458,8 +459,9 @@ void guild_presences() noexcept {
     GatewayClientMemberListMutation mutation{};
     ConstSlice<u8> roles{}, global_extra{}, guild_extra{};
     Utf8View nickname{}, display{}, avatar{}, username{};
-    while (ok && gateway_client_event_member_list_record(event, payload, &cursor, &index, &mutation, &roles, &nickname,
-                                                         &display, &avatar, &username, &global_extra, &guild_extra)) {
+    while (ok && index < event.member_list.record_count &&
+           gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname, &display,
+                                                   &avatar, &username, &global_extra, &guild_extra)) {
         // A SYNC also invalidates its range first.
         if (mutation.kind != GatewayClientMemberListItemKind::member ||
             mutation.operation == GatewayClientMemberListOperation::invalidate)

@@ -9,7 +9,8 @@
 
 #include "dispatch_common.hpp"
 #include "payload_writer.hpp"
-#include "member_list_validation.hpp"
+#include "maicord/core/byte_order.hpp"
+#include "maicord/core/heap_sort.hpp"
 #include "../../protocol/encoding/json_field_lists.hpp"
 #include "maicord/protocol/gateway/commands.hpp"
 
@@ -24,6 +25,33 @@ inline constexpr u32 kMemberListMaximumRecords = 2048;
 
 static_assert(sizeof(GatewayClientMemberListMutation) == 40);
 static_assert(sizeof(GatewayClientMemberListUpdate) == 48);
+
+// The group summaries are fixed-size records at the tail of the packed body: true when their ids do not repeat,
+// checked in blocks of 256 without keeping every id.
+bool summary_ids_unique(ConstSlice<u8> payload, u32 groups) noexcept {
+    if (!groups) return true;
+    const u32 stride = sizeof(GatewayClientMemberListMutation);
+    const u32 begin = payload.count - groups * stride;
+    u64 keys[256];
+    for (u32 first = 0; first < groups; first += 256) {
+        const u32 count = minimum(256u, groups - first);
+        for (u32 i = 0; i < count; ++i)
+            keys[i] = byte_load_le64(payload.data + begin + (first + i) * stride);
+        heap_sort(keys, count, [](u64 left, u64 right) noexcept { return left < right; });
+        for (u32 i = 1; i < count; ++i) if (keys[i - 1] == keys[i]) return false;
+        for (u32 prior = 0; prior < first; ++prior) {
+            const u64 id = byte_load_le64(payload.data + begin + prior * stride);
+            u32 low = 0, high = count;
+            while (low < high) {
+                const u32 middle = low + (high - low) / 2;
+                if (keys[middle] < id) low = middle + 1;
+                else high = middle;
+            }
+            if (low < count && keys[low] == id) return false;
+        }
+    }
+    return true;
+}
 
 struct PayloadWriter : GatewayPayloadWriter {
     u32 records;
@@ -652,15 +680,6 @@ bool visit_operation(void* opaque, u32, JsonValue value) noexcept {
                               context->maximum_depth, &context->error);
 }
 
-template <typename Value> bool read_packed(ConstSlice<u8> payload, u32* cursor, Value* output) noexcept {
-    if (!cursor || !output || *cursor > payload.count || sizeof(Value) > payload.count - *cursor) {
-        return false;
-    }
-    copy_bytes(output, payload.data + *cursor, static_cast<u32>(sizeof(Value)));
-    *cursor += static_cast<u32>(sizeof(Value));
-    return true;
-}
-
 } // namespace
 
 bool gateway_visit_member_user(void* opaque, JsonString name, JsonValue value) noexcept {
@@ -988,7 +1007,7 @@ GatewayClientDispatchRouteResult gateway_client_route_member_list_dispatch(
         }
     }
     const ConstSlice<u8> packed{reinterpret_cast<const u8*>(payload_scratch.data), writer.used};
-    if (!gateway_member_list_summary_ids_unique(packed, groups.group_count))
+    if (!summary_ids_unique(packed, groups.group_count))
         return result(GatewayClientDispatchRouteError::decode, GatewayEventDecodeError::duplicate_field);
     event->dispatch_kind = GatewayClientDispatchKind::guild_member_list_update;
     event->member_list =
@@ -1002,79 +1021,19 @@ GatewayClientDispatchRouteResult gateway_client_route_member_list_dispatch(
     return result(GatewayClientDispatchRouteError::none);
 }
 
-bool gateway_client_event_member_list_record(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                             u32* cursor, u32* index,
+bool gateway_client_event_member_list_record(ConstSlice<u8> payload, u32* cursor, u32* index,
                                              GatewayClientMemberListMutation* mutation,
                                              ConstSlice<u8>* role_payload, Utf8View* nickname,
                                              Utf8View* display_name, Utf8View* avatar_hash,
                                              Utf8View* username, ConstSlice<u8>* user_appearance,
                                              ConstSlice<u8>* member_appearance) noexcept {
-    if (!cursor || !index || !mutation || !role_payload || !nickname || !display_name || !avatar_hash ||
-        event.kind != GatewayClientEventKind::dispatch ||
-        (event.dispatch_kind != GatewayClientDispatchKind::guild_member_list_update &&
-         event.dispatch_kind != GatewayClientDispatchKind::guild_members_chunk &&
-         event.dispatch_kind != GatewayClientDispatchKind::guild_member_profile_update) ||
-        event.dispatch_payload_bytes != payload.count || *index >= event.member_list.record_count ||
-        *cursor > payload.count || !read_packed(payload, cursor, mutation) ||
-        mutation->operation > GatewayClientMemberListOperation::group_summary ||
-        mutation->status > GatewayClientMemberListStatus::offline ||
-        mutation->role_count > kMemberListMaximumRoles) {
-        return false;
-    }
-    const bool positional = mutation->operation == GatewayClientMemberListOperation::sync ||
-                            mutation->operation == GatewayClientMemberListOperation::update ||
-                            mutation->operation == GatewayClientMemberListOperation::insert;
-    const bool member = positional && mutation->kind == GatewayClientMemberListItemKind::member;
-    const bool group = positional && mutation->kind == GatewayClientMemberListItemKind::group;
-    const bool summary = mutation->operation == GatewayClientMemberListOperation::group_summary &&
-                         mutation->kind == GatewayClientMemberListItemKind::summary;
-    // Presence markers are specific to ordinary member/group records; thread flags fail closed. The route sets
-    // roles_omitted only without roles and quarantined only with quarantine_known.
-    const u8 member_flags =
-        static_cast<u8>(gateway_member_roles_omitted | gateway_member_timeout_known | gateway_member_activities_known |
-                        gateway_member_quarantine_known | gateway_member_quarantined |
-                        (event.dispatch_kind == GatewayClientDispatchKind::guild_member_profile_update
-                             ? gateway_member_nickname_omitted | gateway_member_avatar_omitted
-                             : 0));
-    if (group ? ((mutation->hydration_flags & ~gateway_member_group_count_omitted) != 0 ||
-                 ((mutation->hydration_flags & gateway_member_group_count_omitted) && mutation->range_end))
-        : member ? (mutation->hydration_flags & ~member_flags) != 0
-                 : mutation->hydration_flags != 0)
-        return false;
-    if (mutation->communication_disabled_until &&
-        (!member || !(mutation->hydration_flags & gateway_member_timeout_known)))
-        return false;
-    if (((mutation->hydration_flags & gateway_member_nickname_omitted) && mutation->nickname_bytes) ||
-        ((mutation->hydration_flags & gateway_member_avatar_omitted) && mutation->avatar_hash_bytes))
-        return false;
-    if (mutation->index == ~0u || ((group || summary) && mutation->range_end == ~0u) ||
-        ((!member) && mutation->status != GatewayClientMemberListStatus::unknown) ||
-        (member && mutation->range_end != 0) ||
-        (mutation->operation == GatewayClientMemberListOperation::remove &&
-         mutation->range_end != mutation->index))
-        return false;
-    if ((!positional && !summary && mutation->kind != GatewayClientMemberListItemKind::member) ||
-        (positional && !member && !group) ||
-        (mutation->operation == GatewayClientMemberListOperation::group_summary && !summary))
-        return false;
-    const u32 role_bytes = static_cast<u32>(mutation->role_count) * 8u;
-    const u32 text_bytes = static_cast<u32>(mutation->nickname_bytes) + mutation->display_name_bytes +
-                           mutation->avatar_hash_bytes + mutation->username_bytes +
-                           mutation->user_appearance_bytes + mutation->member_appearance_bytes;
-    // append_member_item writes every text: at most 128 bytes (gateway_member_string_size), an avatar hash of at most
-    // kUserAvatarHashMaximumBytes, and UTF-8 (a scanned JSON string or a whole json_string_decode_utf8 output).
-    if ((member && (mutation->user_id == 0 || mutation->display_name_bytes == 0)) ||
-        (!member && ((!group && !summary && mutation->user_id != 0) || mutation->role_count != 0 ||
-                     text_bytes != 0)) ||
-        (mutation->operation == GatewayClientMemberListOperation::invalidate &&
-         mutation->range_end < mutation->index) ||
-        *cursor > payload.count || role_bytes > payload.count - *cursor ||
-        text_bytes > payload.count - *cursor - role_bytes) {
-        return false;
-    }
+    // gateway_client_route_member_list_dispatch wrote the payload's records, each a header, its roles, its texts
+    // and its appearances, and checked them but for two Discord values that are tested here.
+    copy_bytes(mutation, payload.data + *cursor, sizeof(*mutation));
+    *cursor += sizeof(*mutation);
     role_payload->data = payload.data + *cursor;
-    role_payload->count = role_bytes;
-    *cursor += role_bytes;
+    role_payload->count = static_cast<u32>(mutation->role_count) * 8u;
+    *cursor += role_payload->count;
     nickname->data = reinterpret_cast<const char*>(payload.data + *cursor);
     nickname->bytes = mutation->nickname_bytes;
     *cursor += mutation->nickname_bytes;
@@ -1084,31 +1043,18 @@ bool gateway_client_event_member_list_record(const GatewayClientEvent& event, Co
     avatar_hash->data = reinterpret_cast<const char*>(payload.data + *cursor);
     avatar_hash->bytes = mutation->avatar_hash_bytes;
     *cursor += mutation->avatar_hash_bytes;
-    const Utf8View login_name{reinterpret_cast<const char*>(payload.data + *cursor),
-                              mutation->username_bytes};
-    *cursor += mutation->username_bytes;
     if (username)
-        *username = login_name;
-    const ConstSlice<u8> global_extra{payload.data + *cursor, mutation->user_appearance_bytes};
-    *cursor += mutation->user_appearance_bytes;
-    const ConstSlice<u8> guild_extra{payload.data + *cursor, mutation->member_appearance_bytes};
-    *cursor += mutation->member_appearance_bytes;
-    // append_member_appearances writes both appearances with user_appearance_write from user_appearance_decode and
-    // activity_decode_list outputs, and the activity tail with user_activities_write from user_activities_decode_list
-    // only together with gateway_member_activities_known: user_appearance_read and user_activities_read accept them.
+        *username = {reinterpret_cast<const char*>(payload.data + *cursor), mutation->username_bytes};
+    *cursor += mutation->username_bytes;
     if (user_appearance)
-        *user_appearance = global_extra;
+        *user_appearance = {payload.data + *cursor, mutation->user_appearance_bytes};
+    *cursor += mutation->user_appearance_bytes;
     if (member_appearance)
-        *member_appearance = guild_extra;
-    // The writer does not check that the avatar hash is hex. It writes the roles that gateway_visit_member_roles
-    // read: nonzero snowflakes without a repeat.
-    if (!gateway_avatar_hash_valid(*avatar_hash))
-        return false;
+        *member_appearance = {payload.data + *cursor, mutation->member_appearance_bytes};
+    *cursor += mutation->member_appearance_bytes;
     ++*index;
-    if (*index == event.member_list.record_count && *cursor != payload.count) {
-        return false;
-    }
-    return true;
+    // The route passes a list position of ~0 and an avatar hash that is not hexadecimal.
+    return mutation->index != ~0u && gateway_avatar_hash_valid(*avatar_hash);
 }
 
 } // namespace maicord

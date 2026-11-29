@@ -232,8 +232,8 @@ void test_gateway_member_list_update() noexcept {
         Utf8View name{};
         Utf8View avatar_hash{};
         Utf8View username{};
-        records_valid = gateway_client_event_member_list_record(event, payload, &cursor, &index, &mutation,
-                                                                &roles, &nickname, &name, &avatar_hash, &username);
+        records_valid = gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles,
+                                                                &nickname, &name, &avatar_hash, &username);
         records_valid = records_valid && mutation.operation == expected_operations[expected] &&
                         mutation.index == expected_indices[expected];
         if (expected == 1) {

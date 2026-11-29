@@ -297,8 +297,9 @@ void member_changed(const GatewayClientEvent& event, ConstSlice<u8> payload, con
         GatewayClientMemberListMutation mutation{};
         ConstSlice<u8> roles{};
         Utf8View nickname{}, display{}, avatar{}, username{};
-        if (event.member_list.record_count != 1 ||
-            !gateway_client_event_member_list_record(event, payload, &cursor, &index, &mutation, &roles, &nickname,
+        // An oversized record arrives without its payload.
+        if (event.member_list.record_count != 1 || payload.count != event.dispatch_payload_bytes ||
+            !gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname,
                                                      &display, &avatar, &username))
             return;
         out.kind = event.member_list.member_added ? MC_EVENT_MEMBER_ADD : MC_EVENT_MEMBER_UPDATE;

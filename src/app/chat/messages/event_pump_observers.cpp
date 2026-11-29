@@ -1,6 +1,6 @@
 #include "event_pump_internal.hpp"
 #include "maicord/app/guild/member_list_channel_binding.hpp"
-#include "../../gateway/member_list_validation.hpp"
+#include "maicord/core/byte_order.hpp"
 
 namespace maicord {
 namespace {
@@ -114,59 +114,22 @@ inline GuildMemberStatus member_status(GatewayClientMemberListStatus status) noe
 
 bool validate_member_list(const MessageEventPump& pump, const GatewayClientEvent& event,
                           ConstSlice<u8> payload) noexcept {
-    const auto& list = event.member_list;
-    if ((!payload.data && payload.count) || list.record_count > 2'048 ||
-        list.member_record_count > list.record_count || !pump.users->records || !pump.users->order ||
-        !pump.users->names || !pump.users->capacity || !pump.members->records || !pump.members->order ||
-        !pump.members->capacity || pump.members->count > pump.members->capacity)
+    if (!pump.users->records || !pump.users->order || !pump.users->names || !pump.users->capacity ||
+        !pump.members->records || !pump.members->order || !pump.members->capacity ||
+        pump.members->count > pump.members->capacity)
         return false;
-    // Decode the complete packed body before modifying positions, counts or
-    // identity caches. Malformed trailing records must not partially apply an
-    // otherwise valid SYNC/INSERT. This adds no packet-sized snapshot/buffer.
-    u32 cursor = 0, index = 0, members = 0, groups = 0, logical = 0;
-    bool summaries = false;
-    while (index < list.record_count) {
+    // The route wrote and checked the records. One with a Discord value it passes, or a member whose names do not
+    // fit the user store, rejects the event before an earlier record changes positions, counts or caches.
+    for (u32 cursor = 0, index = 0; index < event.member_list.record_count;) {
         GatewayClientMemberListMutation mutation{};
-        ConstSlice<u8> roles{}, global_extra{}, guild_extra{};
+        ConstSlice<u8> roles{};
         Utf8View nickname{}, name{}, avatar{}, username{};
-        if (!gateway_client_event_member_list_record(event, payload, &cursor, &index, &mutation, &roles,
-                                                     &nickname, &name, &avatar, &username, &global_extra,
-                                                     &guild_extra))
+        if (!gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname, &name,
+                                                     &avatar, &username) ||
+            name.bytes + username.bytes > pump.users->name_bank_bytes)
             return false;
-        if (event.dispatch_kind == GatewayClientDispatchKind::guild_members_chunk &&
-            (mutation.kind != GatewayClientMemberListItemKind::member ||
-             mutation.operation != GatewayClientMemberListOperation::sync ||
-             (mutation.hydration_flags & ~(gateway_member_timeout_known |
-                                          gateway_member_quarantine_known | gateway_member_quarantined))))
-            return false;
-        if (event.dispatch_kind == GatewayClientDispatchKind::guild_member_profile_update &&
-            (mutation.kind != GatewayClientMemberListItemKind::member ||
-             mutation.operation != GatewayClientMemberListOperation::sync))
-            return false;
-        if (mutation.kind == GatewayClientMemberListItemKind::summary) {
-            summaries = true;
-            if (!list.groups_known || mutation.index != logical || mutation.range_end > ~0u - logical - 1u)
-                return false;
-            logical += mutation.range_end + 1u;
-            ++groups;
-        } else {
-            if (summaries)
-                return false;
-            if (mutation.operation == GatewayClientMemberListOperation::sync ||
-                mutation.operation == GatewayClientMemberListOperation::insert ||
-                mutation.operation == GatewayClientMemberListOperation::update) {
-                if (mutation.kind == GatewayClientMemberListItemKind::member) {
-                    if (name.bytes + username.bytes > pump.users->name_bank_bytes)
-                        return false;
-                    ++members;
-                }
-            }
-        }
     }
-    return cursor == payload.count && members == list.member_record_count &&
-           (list.groups_known ? groups == list.group_count && logical == list.logical_count
-                              : groups == 0 && list.group_count == 0 && list.logical_count == 0) &&
-           gateway_member_list_summary_ids_unique(payload, groups);
+    return true;
 }
 
 inline bool affects_visible_members(const GuildMemberStore& members, u64 guild_id, u64 list_id, u32 first,
@@ -249,7 +212,6 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
         return false;
     u32 cursor = 0;
     u32 record_index = 0;
-    u32 member_records = 0;
     while (record_index < event.member_list.record_count) {
         GatewayClientMemberListMutation mutation{};
         ConstSlice<u8> roles{};
@@ -258,11 +220,9 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
         Utf8View avatar_hash{};
         Utf8View username{};
         ConstSlice<u8> global_extra{}, guild_extra{};
-        if (!gateway_client_event_member_list_record(event, payload, &cursor, &record_index, &mutation,
-                                                     &roles, &nickname, &display_name, &avatar_hash,
-                                                     &username, &global_extra, &guild_extra)) {
-            return false;
-        }
+        // validate_member_list read every record.
+        gateway_client_event_member_list_record(payload, &cursor, &record_index, &mutation, &roles, &nickname,
+                                                &display_name, &avatar_hash, &username, &global_extra, &guild_extra);
         if (mutation.kind == GatewayClientMemberListItemKind::summary) {
             if (!guild_member_store_group_summary(pump->members, list.guild_id, list_id,
                                                           mutation.index, mutation.user_id,
@@ -394,7 +354,6 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
                 apply_member_flags();
                 if (row_visible)
                     user_store_pin(pump->users, mutation.user_id);
-                ++member_records;
                 continue;
             }
             // Its sorted group changed: replace the positional row instead.
@@ -422,13 +381,12 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
             if (profile && user_store_pinned(*pump->users, *profile))
                 guild_member_store_refresh_visible_users(*pump->members, pump->users);
         }
-        ++member_records;
     }
     if (list.groups_known) {
         guild_member_store_finish_groups(pump->members, list.guild_id, list_id);
         refresh_visible(0, ~0u);
     }
-    return cursor == payload.count && member_records == event.member_list.member_record_count;
+    return true;
 }
 
 MessageContentAvailability resolve_content_access(const MessageEventPump& pump,
