@@ -36,7 +36,7 @@ u32 decode_all(ConstSlice<u8> source, u8* storage, float* pcm, u32 capacity) noe
             break;
         if (!packet.ok() || (frames + packet.duration_frames) * stream.channels > capacity)
             return ~0u;
-        const auto decoded = mp3_decoder_decode(&decoder, packet.bytes, pcm + frames * stream.channels);
+        const auto decoded = mp3_decoder_decode(&decoder, packet, pcm + frames * stream.channels);
         if (decoded.error == Mp3Error::need_preroll && !frames)
             continue;
         if (!decoded.ok() || decoded.frames != packet.duration_frames)
@@ -158,9 +158,9 @@ void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
             if (p.error == Mp3Error::end_of_stream)
                 break;
             dirty_stack(0xa5);
-            const auto r = mp3_decoder_decode(&a, p.bytes, pcm);
+            const auto r = mp3_decoder_decode(&a, p, pcm);
             dirty_stack(0x5a);
-            const auto t = mp3_decoder_decode(&b, q.bytes, pcm2);
+            const auto t = mp3_decoder_decode(&b, q, pcm2);
             same = r.ok() && t.ok() && bytes_equal(pcm, pcm2, 2304 * sizeof(float)) &&
                    bytes_equal(storage, other, mp3_decoder_storage_bytes());
         }
@@ -259,7 +259,7 @@ void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
                 const auto packet = mp3_stream_next(&source);
                 if (packet.error == Mp3Error::end_of_stream)
                     break;
-                const auto r = mp3_decoder_decode(&decoder, packet.bytes, exact);
+                const auto r = mp3_decoder_decode(&decoder, packet, exact);
                 same = packet.ok() && (r.ok() || (r.error == Mp3Error::need_preroll && !decoded)) &&
                        bytes_equal(exact, pcm + decoded * 2, r.frames * 2 * sizeof(float));
                 decoded += r.frames;

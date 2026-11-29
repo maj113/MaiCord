@@ -72,17 +72,11 @@ SoundboardClip* decode_mp3(u64 sound_id, ConstSlice<u8> encoded) noexcept {
         const auto packet = mp3_stream_next(&stream);
         if (packet.error == Mp3Error::end_of_stream)
             break;
-        if (!packet.ok() || !packet.duration_frames || packet.duration_frames > kMp3MaximumFrames ||
-            packet.trim_front_frames > packet.duration_frames ||
-            packet.trim_back_frames > packet.duration_frames - packet.trim_front_frames) {
-            ok = false;
-            break;
-        }
-        const auto decoded = mp3_decoder_decode(&decoder, packet.bytes, packet_pcm);
+        const auto decoded = mp3_decoder_decode(&decoder, packet, packet_pcm);
         const u32 frames = packet.duration_frames - packet.trim_front_frames - packet.trim_back_frames;
         if (decoded.error == Mp3Error::need_preroll && !frames)
             continue;
-        if (!decoded.ok() || decoded.frames != packet.duration_frames) {
+        if (!decoded.ok()) {
             ok = false;
             break;
         }

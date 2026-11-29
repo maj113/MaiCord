@@ -1,6 +1,7 @@
 #pragma once
 
 #include "maicord/core/slice.hpp"
+#include "maicord/media/audio/mp3_decoder.h"
 
 namespace maicord {
 inline constexpr u32 kMp3MaximumFrames = 1152;
@@ -35,6 +36,7 @@ struct Mp3SeekIndex {
     u32 point_count;
 };
 struct Mp3Packet {
+    Mp3Frame frame; // The header and side information of bytes, parsed once for the decoder.
     ConstSlice<u8> bytes;
     u64 decoded_first_frame;
     u32 duration_frames, trim_front_frames, trim_back_frames;
@@ -62,7 +64,9 @@ Mp3Error mp3_stream_initialize(Mp3Stream*, ConstSlice<u8>, Mp3Cancelled = nullpt
 // Points of a stream that mp3_stream_initialize accepted, into bank (2 to 4096 points).
 Mp3Error mp3_stream_build_index(const Mp3Stream&, Mp3SeekIndex*, Slice<Mp3SeekPoint>,
                                 Mp3Cancelled = nullptr, void* = nullptr) noexcept;
-// The next packet of a stream that mp3_stream_initialize accepted, or end_of_stream.
+// The next packet of a stream that mp3_stream_initialize accepted, or end_of_stream
+// (its only error). A packet's duration is the stream's frames_per_packet (576 or
+// 1152), its first frame counts from the stream's start and its trims lie inside it.
 Mp3Packet mp3_stream_next(Mp3Stream*) noexcept;
 // Relative audible frame target. Caller resets decoder and decodes/discards all
 // preroll packets; checkpoints cover 511B reservoir before two DSP frames.
@@ -75,8 +79,9 @@ u32 mp3_decoder_storage_bytes() noexcept;
 void mp3_decoder_initialize(Mp3Decoder*, void* storage) noexcept;
 void mp3_decoder_reset(Mp3Decoder*) noexcept;
 // Decode one packet of mp3_stream_next of the stream the caller decodes into
-// interleaved float PCM with room for its frames. need_preroll is allowed only
-// when caller discards the whole packet; never fabricate silence for a missing
-// reservoir or corrupt side info.
-Mp3DecodeResult mp3_decoder_decode(Mp3Decoder*, ConstSlice<u8>, float* pcm) noexcept;
+// interleaved float PCM with room for its frames: all of its duration_frames, or
+// need_preroll (the reservoir lacks its main data; pcm untouched). need_preroll is
+// allowed only when caller discards the whole packet; never fabricate silence for
+// a missing reservoir or corrupt side info.
+Mp3DecodeResult mp3_decoder_decode(Mp3Decoder*, const Mp3Packet&, float* pcm) noexcept;
 } // namespace maicord

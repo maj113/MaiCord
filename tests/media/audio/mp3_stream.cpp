@@ -55,7 +55,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
     check(packet.ok() && packet.bytes.count == 417 && packet.duration_frames == 1152 &&
               !packet.trim_front_frames && !packet.trim_back_frames,
           "MP3 the first packet of four-frame mono silence is one whole frame without trims");
-    auto decoded = mp3_decoder_decode(&decoder, packet.bytes, pcm);
+    auto decoded = mp3_decoder_decode(&decoder, packet, pcm);
     bool silent = decoded.ok() && decoded.frames == 1152 && pcm[1152] == 123;
     for (u32 i = 0; i < 1152; ++i)
         silent = silent && pcm[i] == 0;
@@ -77,7 +77,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
         mp3_decoder_initialize(&decoder, storage);
         for (u32 i = 0; i < 2 && low_ok; ++i) {
             const auto next = mp3_stream_next(&stream);
-            decoded = mp3_decoder_decode(&decoder, next.bytes, pcm);
+            decoded = mp3_decoder_decode(&decoder, next, pcm);
             low_ok = next.ok() && decoded.ok() && decoded.frames == 576;
             for (u32 j = 0; j < 576; ++j)
                 low_ok = low_ok && pcm[j] == 0;
@@ -94,7 +94,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
         const auto next = mp3_stream_next(&stream);
         for (float& sample : pcm)
             sample = 123;
-        decoded = mp3_decoder_decode(&decoder, next.bytes, pcm);
+        decoded = mp3_decoder_decode(&decoder, next, pcm);
         stereo_ok = stereo_ok && next.ok() && decoded.ok() && decoded.frames == 1152 && pcm[2304] == 123;
         for (u32 j = 0; j < 2304; ++j)
             stereo_ok = stereo_ok && pcm[j] == 0;
@@ -206,7 +206,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
     bool tone_ok = true;
     while (written < kMp3OriginalToneFrames) {
         const auto next = mp3_stream_next(&stream);
-        decoded = mp3_decoder_decode(&decoder, next.bytes, pcm);
+        decoded = mp3_decoder_decode(&decoder, next, pcm);
         if (!next.ok() || !decoded.ok() || decoded.frames != next.duration_frames) {
             tone_ok = false;
             break;
@@ -238,7 +238,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
     written = 0;
     while (long_ok && written < stream.total_frames) {
         const auto next = mp3_stream_next(&stream);
-        decoded = mp3_decoder_decode(&decoder, next.bytes, pcm);
+        decoded = mp3_decoder_decode(&decoder, next, pcm);
         long_ok = next.ok() && decoded.ok() && decoded.frames == next.duration_frames;
         if (long_ok) {
             copy_bytes(linear + written, pcm, decoded.frames * sizeof(float));
@@ -264,7 +264,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
                 seek_ok = false;
                 break;
             }
-            decoded = mp3_decoder_decode(&decoder, next.bytes, pcm);
+            decoded = mp3_decoder_decode(&decoder, next, pcm);
             const u32 kept = next.duration_frames - next.trim_front_frames - next.trim_back_frames;
             if (decoded.error == Mp3Error::need_preroll && !kept)
                 continue;

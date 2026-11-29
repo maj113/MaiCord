@@ -1,5 +1,4 @@
 #include "maicord/media/audio/mp3_stream.hpp"
-#include "maicord/media/audio/mp3_decoder.h"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/byte_order.hpp"
 
@@ -204,7 +203,7 @@ Mp3Packet mp3_stream_next(Mp3Stream* s) noexcept {
         packet.error = Mp3Error::end_of_stream;
         return packet;
     }
-    Mp3Frame f; // mp3_stream_initialize accepted every frame of the stream
+    Mp3Frame& f = packet.frame; // mp3_stream_initialize accepted every frame of the stream
     frame({s->encoded.data, s->audio_end}, s->cursor_offset, &f);
     packet.bytes = {s->encoded.data + s->cursor_offset, f.bytes};
     packet.decoded_first_frame = s->cursor_frame;
@@ -283,12 +282,11 @@ void mp3_decoder_initialize(Mp3Decoder* decoder, void* storage) noexcept {
 void mp3_decoder_reset(Mp3Decoder* decoder) noexcept {
     clear_bytes(decoder->state, static_cast<u32>(sizeof(Mp3DecoderState)));
 }
-Mp3DecodeResult mp3_decoder_decode(Mp3Decoder* decoder, ConstSlice<u8> packet, float* pcm) noexcept {
-    Mp3Frame f;
-    mp3_frame_parse(packet.data, packet.count, &f); // mp3_stream_next accepted it
+Mp3DecodeResult mp3_decoder_decode(Mp3Decoder* decoder, const Mp3Packet& packet, float* pcm) noexcept {
     // Every sample is finite: dequantized lines stay below 2^30 and each stage
     // sums a bounded number of them with bounded weights.
-    const u32 frames = mp3_frame_decode(static_cast<Mp3DecoderState*>(decoder->state), packet.data, &f, pcm);
+    const u32 frames =
+        mp3_frame_decode(static_cast<Mp3DecoderState*>(decoder->state), packet.bytes.data, &packet.frame, pcm);
     return frames ? Mp3DecodeResult{Mp3Error::none, frames} : Mp3DecodeResult{Mp3Error::need_preroll};
 }
 } // namespace maicord

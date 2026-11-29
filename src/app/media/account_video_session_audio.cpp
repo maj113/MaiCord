@@ -828,26 +828,19 @@ bool pcm_service(AccountVideoSession& s, bool (*cancelled)(void*) noexcept, void
                 w.decoded_end = true;
                 continue;
             }
-            if (!packet.ok() || !packet.duration_frames || packet.duration_frames > kMp3MaximumFrames ||
-                packet.trim_front_frames > packet.duration_frames ||
-                packet.trim_back_frames > packet.duration_frames - packet.trim_front_frames ||
-                packet.decoded_first_frame > ~u64{0} - packet.duration_frames) {
-                terminal(s, AccountVideoError::demux, static_cast<u32>(packet.error));
-                break;
-            }
             if (cancelled && cancelled(context)) {
                 mp3.demux = before;
                 *interrupted = true;
                 return true;
             }
-            const auto decoded = mp3_decoder_decode(&mp3.decoder, packet.bytes, w.pcm);
+            const auto decoded = mp3_decoder_decode(&mp3.decoder, packet, w.pcm);
             ++blocks;
             const u32 frames = packet.duration_frames - packet.trim_front_frames - packet.trim_back_frames;
             if (decoded.error == Mp3Error::need_preroll && !frames) {
                 w.source_frames = packet.decoded_first_frame + packet.duration_frames;
                 continue;
             }
-            if (!decoded.ok() || decoded.frames != packet.duration_frames) {
+            if (!decoded.ok()) {
                 terminal(s, AccountVideoError::decoder, static_cast<u32>(decoded.error));
                 break;
             }
