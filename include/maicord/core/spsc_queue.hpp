@@ -9,7 +9,7 @@ namespace maicord {
 // One producer and one consumer. Monotonic 32-bit sequences make every slot
 // usable; unsigned subtraction remains correct across wrap as long as Capacity
 // is far below 2^31. Acquire loads and release stores publish each item, as in
-// SpscMailbox; the build pins x64 /volatile:ms semantics. Publication is not a
+// SpscMailbox; x64 clang-cl compiles volatile with /volatile:ms semantics. Publication is not a
 // full fence: a caller that checks for a waiting consumer after a push must
 // order that check itself.
 template <typename T, u32 Capacity> struct SpscQueue {

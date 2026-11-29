@@ -444,7 +444,7 @@ function(maicord_add_test_codegen_twins target_list_variable)
                 LINK_LIBRARIES INTERFACE_LINK_LIBRARIES INTERFACE_INCLUDE_DIRECTORIES
                 INTERFACE_COMPILE_DEFINITIONS INTERFACE_COMPILE_OPTIONS INTERFACE_COMPILE_FEATURES
                 INTERFACE_LINK_OPTIONS STATIC_LIBRARY_OPTIONS C_STANDARD C_EXTENSIONS CXX_STANDARD
-                CXX_EXTENSIONS MSVC_RUNTIME_LIBRARY)
+                CXX_EXTENSIONS)
             get_target_property(value ${library} ${property})
             if(NOT value STREQUAL "value-NOTFOUND")
                 set_property(TARGET ${twin} PROPERTY ${property} "${value}")
@@ -495,18 +495,15 @@ endfunction()
 # in nine of them). Each such source is compiled once into an OBJECT library shared by the executables whose settings
 # match: same definitions, options, features and language settings, and dependencies whose only usage requirements
 # come from the compile contract. The shared object is the one each consumer would have built itself. Shared/module
-# fixtures keep their implicit export definitions and position-independent compilation separate. Two settings do not
-# split a source:
-# - the runtime (MSVC_RUNTIME_LIBRARY): every unit compiles /Zl and no source reads _DLL or _MT, so /MD and /MT
-#   objects are the same code (the client, /MT, already links the /MD libraries);
-# - for a src/ source, the include directories: it compiles with those of the production target that builds it (its
-#   library, or the client for the client's own sources), not with those a test adds for its own sources (src/app,
-#   tests, the generated directory), where no src/ source finds another header than in its own build.
+# fixtures keep their implicit export definitions and position-independent compilation separate. For a src/ source the
+# include directories do not split it: it compiles with those of the production target that builds it (its library,
+# or the client for the client's own sources), not with those a test adds for its own sources (src/app, tests, the
+# generated directory), where no src/ source finds another header than in its own build.
 # A test's definitions and options still apply to its src/ sources (MAICORD_TEST_HOOKS, the /FI clock of the scoped
 # read probe). Called after the codegen twins.
 function(maicord_share_test_objects target_list_variable)
     set(properties INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS COMPILE_FLAGS COMPILE_FEATURES
-        PRECOMPILE_HEADERS CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS MSVC_RUNTIME_LIBRARY
+        PRECOMPILE_HEADERS CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS
         POSITION_INDEPENDENT_CODE CXX_VISIBILITY_PRESET VISIBILITY_INLINES_HIDDEN)
     # The include directories of the first production target that builds each src/ source.
     foreach(owner IN LISTS maicord_production_targets)
@@ -530,7 +527,7 @@ function(maicord_share_test_objects target_list_variable)
     endforeach()
     set(signatures)
     set(compared ${properties})
-    list(REMOVE_ITEM compared INCLUDE_DIRECTORIES MSVC_RUNTIME_LIBRARY)
+    list(REMOVE_ITEM compared INCLUDE_DIRECTORIES)
     foreach(target IN LISTS ${target_list_variable})
         get_target_property(type ${target} TYPE)
         get_target_property(codegen ${target} MAICORD_TEST_CODEGEN)
@@ -706,7 +703,7 @@ function(maicord_precompile_test_application_sources target_list_variable)
     set(groups)
     foreach(target IN LISTS ARGN)
         maicord_test_compile_signature(signature ${target} INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS
-            COMPILE_FLAGS COMPILE_FEATURES CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS MSVC_RUNTIME_LIBRARY
+            COMPILE_FLAGS COMPILE_FEATURES CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS
             MAICORD_SDK_INCLUDES MAICORD_INLINE_ANY MAICORD_TEST_CODEGEN)
         if(NOT signature)
             set(signature ${target})

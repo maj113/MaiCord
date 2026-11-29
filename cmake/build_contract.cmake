@@ -136,16 +136,16 @@ elseif(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_CXX_COMPILER_FRON
     message(FATAL_ERROR "MaiCord builds with clang-cl, lld-link and llvm-lib (tools/build.ps1 -LlvmBin).")
 endif()
 
-# The contract owns every code generation option: no CMake defaults (/EHsc, /O2 /Ob2 and /INCREMENTAL:NO on Windows,
-# -O3, -fPIE or -pie on Linux) ahead of the per-target ones.
-if(MAICORD_LINUX)
-    set(CMAKE_C_FLAGS_RELEASE -DNDEBUG)
-    set(CMAKE_CXX_FLAGS_RELEASE -DNDEBUG)
-else()
-    string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-    set(CMAKE_C_FLAGS_RELEASE /DNDEBUG)
-    set(CMAKE_CXX_FLAGS_RELEASE /DNDEBUG)
-    set(CMAKE_ASM_MASM_FLAGS_RELEASE "")
+# The contract owns every code generation option: no CMake defaults (/DWIN32 /D_WINDOWS /EHsc, /O2 /Ob2, /DNDEBUG,
+# /machine:x64 and /INCREMENTAL:NO on Windows, -O3 and -DNDEBUG on Linux) ahead of the per-target ones. No MaiCord
+# source reads NDEBUG, WIN32 or _WINDOWS, and lld-link and llvm-lib take the machine from the objects.
+foreach(flags C CXX EXE_LINKER SHARED_LINKER MODULE_LINKER)
+    set(CMAKE_${flags}_FLAGS_RELEASE "")
+endforeach()
+if(NOT MAICORD_LINUX)
+    foreach(flags C CXX RC EXE_LINKER SHARED_LINKER MODULE_LINKER STATIC_LINKER)
+        set(CMAKE_${flags}_FLAGS "")
+    endforeach()
     # Every image states its /SUBSYSTEM (with the minimum version) itself.
     foreach(lang C CXX)
         set(CMAKE_${lang}_CREATE_WIN32_EXE "")
@@ -163,9 +163,6 @@ else()
         set(CMAKE_${lang}_LINKER_MANIFEST_FLAG "/MANIFESTINPUT:")
     endforeach()
 endif()
-set(CMAKE_EXE_LINKER_FLAGS_RELEASE "")
-set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "")
-set(CMAKE_MODULE_LINKER_FLAGS_RELEASE "")
 
 # Whole-program optimization: full LTO (-flto) in every shipping object, linked by lld.
 # Cold code is compiled for size with MAICORD_SIZE_OPTION.
@@ -249,17 +246,20 @@ endif()
 
 add_library(maicord_compile_contract INTERFACE)
 target_link_libraries(maicord_compile_contract INTERFACE maicord_link_contract)
-target_include_directories(maicord_compile_contract INTERFACE include)
 # -nostdinc: no include path but MaiCord's own, neither the system's (on Windows
 # the SDK's and the INCLUDE environment's) nor the compiler's resource headers.
 # The system, C library and compiler declarations MaiCord uses are its own
 # (include/maicord/sys, with C library names in sys/libc and the kernel and glibc
 # interface in sys/linux). A Windows target with MAICORD_SDK_INCLUDES (the SDK
-# conformance unit, the reference oracles) compiles against the SDK instead.
+# conformance unit, the reference oracles) compiles against the SDK instead, with
+# the Win32 macros the SDK headers read (MaiCord's own headers read none of them).
+# The assembler and resource compiler read no header.
 set(maicord_sdk_includes "$<BOOL:$<TARGET_PROPERTY:MAICORD_SDK_INCLUDES>>")
 target_include_directories(maicord_compile_contract INTERFACE
-    "$<$<NOT:${maicord_sdk_includes}>:${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/sys/libc>")
-target_compile_definitions(maicord_compile_contract INTERFACE "$<${maicord_sdk_includes}:MAICORD_SDK_INCLUDES>")
+    "$<$<COMPILE_LANGUAGE:C,CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:${maicord_sdk_includes}>>:${CMAKE_CURRENT_SOURCE_DIR}/include/maicord/sys/libc>")
+target_compile_definitions(maicord_compile_contract INTERFACE
+    "$<${maicord_sdk_includes}:MAICORD_SDK_INCLUDES;WIN32;_WINDOWS;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;NOMINMAX;_WIN32_WINNT=0x0A00;WINVER=0x0A00>")
 target_compile_options(maicord_compile_contract INTERFACE
     "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:${maicord_sdk_includes}>>:${maicord_clang}-nostdinc>")
 target_compile_features(maicord_compile_contract INTERFACE cxx_std_23)
@@ -306,20 +306,14 @@ if(MAICORD_LINUX)
         target_compile_options(maicord_compile_contract INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c++26-extensions>")
     endif()
 else()
-    target_compile_definitions(maicord_compile_contract INTERFACE
-        UNICODE
-        _UNICODE
-        WIN32_LEAN_AND_MEAN
-        NOMINMAX
-        _WIN32_WINNT=0x0A00
-        WINVER=0x0A00)
-    # /volatile:ms pins the SDK ReadAcquire/WriteRelease semantics (already the x64 default). Strict IEEE semantics:
-    # text metrics and hit tests are bit-exact and NaN and infinity guards hold. This is /fp:precise (clang-cl's
-    # default) less its contraction of a * b + c, which LLVM folds fused for constant operands and computes unfused at
-    # run time: as on Linux, every a * b + c rounds twice. /O2 implies /Gy and /GF. MAICORD_INLINE_ANY takes /Ob2
-    # instead of /Ob1. No C library: LLVM must not turn string-length loops into strlen/wcslen calls.
+    # Strict IEEE semantics: text metrics and hit tests are bit-exact and NaN and infinity guards hold. This is
+    # /fp:precise (clang-cl's default) less its contraction of a * b + c, which LLVM folds fused for constant operands
+    # and computes unfused at run time: as on Linux, every a * b + c rounds twice. MAICORD_INLINE_ANY takes /Ob2 instead
+    # of /Ob1. No C library: LLVM must not turn string-length loops into strlen/wcslen calls. Implied, so not given:
+    # /Gy and /GF (by /O2), the conformance of /permissive- (by C++23), no C++ exceptions (/EHs-c-) and /volatile:ms (the
+    # SDK's ReadAcquire/WriteRelease semantics, on x64).
     target_compile_options(maicord_compile_contract INTERFACE
-        "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/permissive-;/volatile:ms;/Zl;/GS-;/GR-;/EHs-c-;/clang:-ffp-contract=off>"
+        "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/Zl;/GS-;/GR-;/clang:-ffp-contract=off>"
         "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2;-maes;-mno-avx2;-mno-fma;/Zc:threadSafeInit-;/Gw;/Brepro>"
         "$<$<COMPILE_LANGUAGE:ASM_MASM>:/Brepro>"
         "$<$<COMPILE_LANGUAGE:CXX>:/O2;/Ob$<IF:$<BOOL:$<TARGET_PROPERTY:MAICORD_INLINE_ANY>>,2,1>>"

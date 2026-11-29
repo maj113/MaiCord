@@ -14,8 +14,7 @@ maicord_program(MaiCordPerfAccount SHARED ENTRY maicord_perf_account_entry
     SOURCES tools/perf/perf_account.cpp tools/perf/perf_account_fixture.cpp
     LIBS maicord_core maicord_platform maicord_protocol maicord_app_core maicord_model kernel32
     LINK_OPTIONS /EXPORT:maicord_account_get_api /EXPORT:maicord_perf_account_control
-        /EXPORT:maicord_perf_account_counters
-    PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+        /EXPORT:maicord_perf_account_counters)
 get_target_property(maicord_perf_probe_sources MaiCord SOURCES)
 # MaiCord's precompiled-header stubs generate MaiCord's own .pch (a second
 # target listing them is a duplicate Ninja rule). The probe leaves
@@ -27,12 +26,12 @@ add_executable(MaiCordPerfProbe WIN32 ${maicord_perf_probe_sources} $<TARGET_OBJ
     tools/perf/perf_startup.cpp tools/perf/perf_owners.cpp tools/perf/perf_account_load.cpp
     tests/support/account_module_fake.cpp)
 target_link_libraries(MaiCordPerfProbe PRIVATE ${maicord_perf_probe_links})
-target_include_directories(MaiCordPerfProbe PRIVATE "${MAICORD_GENERATED_DIRECTORY}" src/app)
+target_include_directories(MaiCordPerfProbe PRIVATE src/app)
 # The probe calls the synthetic account module through the account fake (tests/support/account_module_fake.hpp), which
 # its account_host_load fills from the DLL and which stands in for the linked module.
 target_compile_definitions(MaiCordPerfProbe PRIVATE MAICORD_PERF_PROBE=1)
 # run_perf.ps1 resolves allocation call stacks through the map.
 target_link_options(MaiCordPerfProbe PRIVATE /ENTRY:maicord_entry /SUBSYSTEM:WINDOWS,6.02
     "/MAP:${MAICORD_OUTPUT_DIRECTORY}/MaiCordPerfProbe.map" ${MAICORD_CLIENT_DELAY_LOAD_OPTIONS})
-set_target_properties(MaiCordPerfProbe PROPERTIES CXX_EXTENSIONS OFF MSVC_RUNTIME_LIBRARY "MultiThreaded")
+set_target_properties(MaiCordPerfProbe PROPERTIES CXX_EXTENSIONS OFF)
 add_dependencies(MaiCordPerfProbe MaiCordPerfAccount)

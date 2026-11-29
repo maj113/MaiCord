@@ -24,8 +24,7 @@ if(MAICORD_LINUX)
     maicord_program(MaiCord ENTRY maicord_entry
         SOURCES ${MAICORD_SHELL_SOURCES} src/app/linux/entry.cpp src/app/linux/platform_window.cpp
             src/app/linux/shutdown_signal.cpp src/app/linux/desktop_fonts.cpp
-        LIBS maicord_compile_contract
-            maicord_app_client maicord_ui_secure_text maicord_ui maicord_text_system maicord_text_catalog
+        LIBS maicord_app_client maicord_ui_secure_text maicord_ui maicord_text_system maicord_text_catalog
             maicord_font_system maicord_font maicord_font_color maicord_theme maicord_unicode
             maicord_renderer maicord_atlas_gpu maicord_render_colr_paint maicord_paint_program maicord_render_core
             maicord_effect_host maicord_gpu_gles_video maicord_gpu_gles_shaders maicord_gpu_gles
@@ -57,10 +56,9 @@ else()
         kernel32 ${maicord_tls_libs} maicord_voice_encoder)
 
     # The icon and notification sounds resource objects (linked into MaiCord below,
-    # and into the perf probe).
+    # and into the perf probe). The scripts name their files by path: they need
+    # no include directory or definition.
     add_library(maicord_client_resources OBJECT config/maicord.rc "${MAICORD_NOTIFICATION_SOUND_RESOURCE}")
-    target_link_libraries(maicord_client_resources PRIVATE maicord_compile_contract)
-    target_include_directories(maicord_client_resources PRIVATE "${MAICORD_GENERATED_DIRECTORY}")
 
     maicord_program(MaiCord WIN32 ENTRY maicord_entry
         SOURCES src/app/chat/polls/poll.cpp config/maicord.manifest
@@ -180,15 +178,12 @@ else()
         src/app/chat/application_channel_memory.cpp src/app/shell/startup_history.cpp
         src/app/shell/application_startup_shell.cpp
         src/app/guild/invite_cards.cpp src/app/voice/stream.cpp src/app/voice/go_live.cpp src/app/account/profile_card.cpp
-        LIBS maicord_compile_contract
-        maicord_core maicord_text maicord_ui maicord_model maicord_client_preferences maicord_packages
+        LIBS maicord_core maicord_text maicord_ui maicord_model maicord_client_preferences maicord_packages
         maicord_notification_sound_assets maicord_plugin_catalog
         maicord_plugin_runtime maicord_ui_input
         maicord_message_runtime maicord_message_media maicord_account_paths maicord_account_host
         maicord_render_core maicord_atlas_gpu maicord_renderer maicord_media_core maicord_webauthn maicord_capture
-        kernel32 user32 shell32 d3d11 dxgi dcomp maicord_uia maicord_app_core ws2_32 maicord_sspicli bcrypt
-        INCLUDES "${MAICORD_GENERATED_DIRECTORY}"
-        PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+        kernel32 user32 shell32 d3d11 dxgi dcomp maicord_uia maicord_app_core ws2_32 maicord_sspicli bcrypt)
     # The resources are plain link inputs, not sources: a generated input of one
     # source (the icon) orders every object of its target after its generator.
     target_link_options(MaiCord PRIVATE "$<TARGET_OBJECTS:maicord_client_resources>")
@@ -538,7 +533,7 @@ endfunction()
 function(maicord_application_pch_library library target)
     add_library(${library} OBJECT)
     foreach(property IN ITEMS INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS COMPILE_FLAGS
-            COMPILE_FEATURES CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS MSVC_RUNTIME_LIBRARY LINK_LIBRARIES
+            COMPILE_FEATURES CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS LINK_LIBRARIES
             MAICORD_SDK_INCLUDES MAICORD_INLINE_ANY MAICORD_TEST_CODEGEN)
         get_target_property(value ${target} ${property})
         if(NOT value STREQUAL "value-NOTFOUND")

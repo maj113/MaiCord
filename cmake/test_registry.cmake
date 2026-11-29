@@ -3182,8 +3182,7 @@ maicord_test(MaiCordUiProbe ONLY WINDOWS WIN32 ENTRY maicord_ui_probe_entry
         maicord_message_runtime maicord_render_core maicord_media_codec maicord_atlas_gpu
         maicord_renderer maicord_platform maicord_protocol maicord_app_core maicord_message_media maicord_account_media
         kernel32 user32 ${maicord_tls_libs} d3d11 dxgi dcomp dwmapi
-    INCLUDES "${MAICORD_GENERATED_DIRECTORY}" src/app
-    PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    INCLUDES "${MAICORD_GENERATED_DIRECTORY}" src/app)
 if(NOT MAICORD_LINUX)
     # The constinit probe state (renderer plus every scene owner) exceeds the
     # default constant-evaluation step budget.
