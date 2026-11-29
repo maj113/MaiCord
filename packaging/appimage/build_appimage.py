@@ -106,7 +106,6 @@ def stage(unpacked: Path, appdir: Path, version: str) -> None:
     program.mkdir(parents=True)
     # The program finds fonts/ and licenses/ next to its own executable.
     shutil.copyfile(unpacked / 'MaiCord', program / 'MaiCord')
-    (program / 'MaiCord').chmod(0o755)
     for directory in ('fonts', 'licenses'):
         shutil.copytree(unpacked / directory, program / directory)
     share = appdir / 'usr' / 'share'
@@ -124,7 +123,6 @@ def stage(unpacked: Path, appdir: Path, version: str) -> None:
 
     shutil.copyfile(HERE / 'AppRun', appdir / 'AppRun')
     (appdir / 'AppRun').write_bytes((appdir / 'AppRun').read_bytes().replace(b'\r\n', b'\n'))
-    (appdir / 'AppRun').chmod(0o755)
     for path in appdir.rglob('*'):
         if path.is_symlink():
             continue
