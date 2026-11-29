@@ -25,8 +25,6 @@ maicord.overrideAttrs (old: {
     "MaiCordGpuEffectsTests"
     "MaiCordGpuBitmapGlyphTests"
   ];
-  # Only the test programs are built, and they carry the test hooks the client's audit refuses.
-  postBuild = "";
 
   doCheck = true;
   # The test programs are freestanding images like the client, and need the loader and libraries the way it does.

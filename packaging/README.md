@@ -215,8 +215,8 @@ or when the recipes that take a release tarball name different releases.
 * **Nix (`nix/`) and nixpkgs.** `nix/package.nix` is the recipe that nixpkgs' `pkgs/by-name/ma/maicord/package.nix` is made from, and
   `nix/gpu-tests.nix` is its `passthru.tests.gpu` (copied as it is); the flake adds `-bin` (`package-bin.nix`, the release tarball
   of the version it pins, with the source package's run-time libraries) and a `gpu-tests` output. Both build with
-  `llvmPackages_23` and need no shader tools. The nixpkgs copy is `package.nix` of the tag it builds (its comments and the audit
-  script it runs, `tools/audit_image.py`, earlier `audit_elf.py`, belong to that source) with the lines marked `nixpkgs:`
+  `llvmPackages_23` and need no shader tools. The nixpkgs copy is `package.nix` of the tag it builds (its comments belong to that
+  source) with the lines marked `nixpkgs:`
   changed: the `src` and `version` arguments become `fetchFromGitHub` (owner `maj113`, repo `MaiCord`, `tag = "v${finalAttrs.version}"`
   and its `hash`; the tree has no submodules, LFS files or `export-ignore` paths, so the tag's archive is the whole source),
   `maintainers` names `maj113`, and the header paragraph that points here is left out. Keep the two in step:
@@ -249,8 +249,8 @@ cmake --build BUILD
 * **Install** `MaiCord` with `fonts/` and `licenses/` beside it (the program reads them next to its real executable, so a `bin/`
   link to `lib/<name>/MaiCord` works and a copy of the program elsewhere does not), `SRC/assets/desktop/{applications,icons}` into
   `share/` and the metainfo from `metainfo/*.in` with `@RELEASES@` replaced by a
-  `<releases>` element or nothing. Never install the marker. Run `tools/audit_image.py --no-test-hooks BUILD/MaiCord` before the
-  distribution patches the interpreter or adds a run path (the audit forbids RUNPATH); the image is linked stripped already.
+  `<releases>` element or nothing. Never install the marker. The build audits the image when it links (`tools/audit_image.py
+  --no-test-hooks`, which forbids RUNPATH): patch the interpreter or add a run path after it; the image is linked stripped already.
 * **Run-time libraries** are all `dlopen`ed by soname (below); a distribution that sets no loader search path itself can name
   directories in `MAICORD_LIBRARY_PATH`, or give the image a RUNPATH after the audit, as the Nix recipe does.
 

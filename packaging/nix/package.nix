@@ -105,13 +105,6 @@ stdenv.mkDerivation (finalAttrs: {
     cmakeBuildDir=$NIX_BUILD_TOP/build
   '';
 
-  # The project's audit of the image (no GLIBC_ symbol above 2.34, libc.so.6 the only DT_NEEDED entry, no run path, no
-  # test hooks): it forbids what autoPatchelfHook adds below, so it runs before the fixup. The script is the one in the
-  # source being built (tools/audit_elf.py up to 0.6.6).
-  postBuild = ''
-    python3 -B $cmakeDir/tools/audit_image.py --no-test-hooks MaiCord
-  '';
-
   installPhase = ''
     runHook preInstall
 
