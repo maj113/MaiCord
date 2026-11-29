@@ -283,7 +283,7 @@ void opus_session(void (*check)(bool, const char*) noexcept, const AccountVideoI
     check(generic_initialized.completed && session.encoded_metadata == &generic &&
               session.status.kind == AccountPlaybackKind::ogg_opus &&
               !session.workspace && account_video_session_release(&session, 0).completed,
-          "Opus session: generic retained source preserves legacy audio kind and metadata-only release");
+          "Opus session: the generic metadata gives the Ogg Opus kind and releases without a workspace");
     const auto initialized = account_video_session_initialize_audio(&session, &generic, id, event);
     check(initialized.completed && session.status.kind == AccountPlaybackKind::ogg_opus &&
               session.status.has_audio && session.status.duration_100ns == 158333 && !session.video &&
