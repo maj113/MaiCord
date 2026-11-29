@@ -174,8 +174,9 @@ __declspec(noinline) bool ApplicationMediaPump::request_visible_default_avatar(c
     *stop_scan = false;
     if (!application.account_ui)
         return false;
-    // A default avatar is one of six shared pictures: skip it unless a visible surface shows it.
-    if (visibility_only || !is_default_avatar_key(key) || !media_key_is_current(key))
+    // A default avatar is one of six shared pictures: skip it when resident or when no visible surface shows it.
+    if (visibility_only || media_atlas_find(application.renderer.media_atlas, key).ok() ||
+        !media_key_is_current(key))
         return true;
     constexpr auto host = utf8_literal("https://cdn.discordapp.com/");
     char path[kDefaultAvatarPathBytes], url[host.bytes + kDefaultAvatarPathBytes];
@@ -206,14 +207,14 @@ __declspec(noinline) bool ApplicationMediaPump::request_visible_hashed_identity(
     *stop_scan = false;
     if (visibility_only || !media_asset_key_valid(key) || !hash.bytes)
         return true;
-    // A grouped or clipped author can be collected without a visible avatar.
-    // Reject that owner before queueing the decode that the take path discards.
-    if (!media_key_is_current(key))
-        return true;
     const auto resident = media_atlas_find(application.renderer.media_atlas, key);
     if ((resident.ok() && (!force_request || !media_atlas_decoded_animation(
                                                  *application.renderer.media_atlas, resident.handle))) ||
         asset_backed_off(key))
+        return true;
+    // A grouped or clipped author can be collected without a visible avatar.
+    // Reject that owner before queueing the decode that the take path discards.
+    if (!media_key_is_current(key))
         return true;
     // The account ABI keeps this historical name, but the request is the
     // generic hash-addressed CDN asset path. The asset key selects

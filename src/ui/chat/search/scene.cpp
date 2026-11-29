@@ -646,12 +646,11 @@ bool ui_search_scene_contains(const UiSearchScene& s, float x, float y) noexcept
             (chooser_open(s) && ui_rect_contains(s.chooser, x, y)));
 }
 bool ui_search_scene_avatar(const UiSearchScene& s, u32 slot, UiRect* rectangle, UiRect* clip) noexcept {
-    // rebuild keeps count within kUiSearchVisibleRows.
-    if (!current(s) || !s.content->panel || slot >= s.count ||
-        !ui_widget_manager_resolve(s.widgets, s.rows[slot]))
+    // rebuild keeps count within kUiSearchVisibleRows; only a current scene has a message scene.
+    const auto* scene = slot < s.count ? ui_search_scene_message_scene(s) : nullptr;
+    if (!scene || !s.content->panel || !ui_widget_manager_resolve(s.widgets, s.rows[slot]))
         return false;
-    const auto* scene = ui_search_scene_message_scene(s);
-    const auto* row = scene ? message_scene_find_row(*scene, s.first + slot) : nullptr;
+    const auto* row = message_scene_find_row(*scene, s.first + slot);
     const auto* avatar = row ? message_scene_layout_node(*scene, row->avatar) : nullptr;
     if (!avatar)
         return false;
