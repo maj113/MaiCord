@@ -1203,7 +1203,7 @@ maicord_test(MaiCordAccountPumpTests ONLY WINDOWS ENTRY maicord_account_pump_tes
 maicord_test(MaiCordSurfaceMotionTests ONLY WINDOWS ENTRY maicord_surface_motion_entry
     SOURCES tests/app/shell/surface_motion.cpp src/app/shell/surface_motion_owner.cpp
     LIBS maicord_core maicord_ui kernel32
-    INCLUDES src/app)
+    INCLUDES src/app TIMEOUT 10 TEST maicord_surface_motion)
 maicord_test(MaiCordChannelOverviewRuntimeTests ONLY WINDOWS ENTRY maicord_application_channel_overview_runtime_entry
     SOURCES ${maicord_account_fake}
     SOURCES tests/app/guild/channel_overview_runtime.cpp src/app/settings/layer.cpp
@@ -1375,7 +1375,6 @@ endif()
 maicord_test(MaiCordGuildAdminGatewayTests ONLY WINDOWS ENTRY maicord_guild_admin_gateway_entry
     SOURCES tests/protocol/guild/admin_gateway.cpp
     BUNDLE MaiCordAppUnitTests TIMEOUT 15 TEST maicord_guild_admin_gateway)
-maicord_add_tests(MaiCordSurfaceMotionTests TIMEOUT 10 TEST maicord_surface_motion)
 maicord_test(MaiCordSurfaceMotionHostTests ONLY WINDOWS ENTRY maicord_surface_motion_host_entry
     SOURCES tests/app/shell/surface_motion_host.cpp src/app/shell/surface_motion.cpp src/app/shell/surface_motion_owner.cpp
         src/app/shell/state.cpp src/render/d3d11/layer_presentation.cpp
@@ -2447,9 +2446,11 @@ maicord_font_test(MaiCordLayoutDirectoryTests maicord_layout_directory_entry tex
     TEST maicord_native_layout_directory)
 maicord_font_test(MaiCordGsubTests maicord_gsub_tests_entry text/opentype/gsub_test TEST maicord_native_gsub)
 maicord_font_test(MaiCordContextTests maicord_context_tests_entry text/opentype/context_test TEST maicord_native_context)
-maicord_font_test(MaiCordGlyphBufferTests maicord_glyph_buffer_entry text/opentype/glyph_buffer_test)
-maicord_font_test(MaiCordGsubExecuteTests maicord_gsub_execute_entry text/opentype/gsub_execute_test)
-maicord_font_test(MaiCordClustersTests maicord_clusters_entry text/shaping/clusters_test)
+maicord_font_test(MaiCordGlyphBufferTests maicord_glyph_buffer_entry text/opentype/glyph_buffer_test
+    TEST maicord_native_glyph_buffer)
+maicord_font_test(MaiCordGsubExecuteTests maicord_gsub_execute_entry text/opentype/gsub_execute_test
+    TEST maicord_native_gsub_execute)
+maicord_font_test(MaiCordClustersTests maicord_clusters_entry text/shaping/clusters_test TEST maicord_native_clusters)
 maicord_font_test(MaiCordComponentShapingTests maicord_component_shaping_entry text/opentype/component_shaping_test UNICODE
     TEST maicord_native_component_shaping)
 maicord_font_test(MaiCordSyllabicShapeTests maicord_syllabic_shape_entry text/scripts/syllabic_shape_test UNICODE TIMEOUT 5
@@ -2945,10 +2946,10 @@ maicord_font_test(MaiCordMetricVariationsTests maicord_metric_variations_entry t
     TEST maicord_native_metric_variations)
 maicord_font_test(MaiCordGvarOutlineTests maicord_gvar_outline_entry text/opentype/gvar_outline_test
     TEST maicord_native_gvar_outlines)
-maicord_font_test(MaiCordTtInterpreterTests maicord_tt_interpreter_entry text/opentype/tt_interpreter_test)
+maicord_font_test(MaiCordTtInterpreterTests maicord_tt_interpreter_entry text/opentype/tt_interpreter_test
+    TEST maicord_native_tt_interpreter)
 maicord_font_test(MaiCordTtOrientationTests maicord_tt_orientation_entry text/opentype/tt_orientation_test
     TEST maicord_native_tt_orientation)
-maicord_add_tests(MaiCordTtInterpreterTests TEST maicord_native_tt_interpreter)
 maicord_font_test(MaiCordTtOutlineTests maicord_tt_outline_entry text/opentype/tt_outline_test
     TEST maicord_native_tt_bold bold
     TEST maicord_native_tt_bold_oblique bold-oblique
@@ -3035,16 +3036,12 @@ if(MAICORD_LINUX)
             XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-profile/maicord_native_text_catalog_desktop_font/config
         TEST maicord_native_text_catalog_desktop_font --desktop-font)
 endif()
-maicord_font_test(MaiCordGposTests maicord_gpos_tests_entry text/opentype/gpos_test)
+maicord_font_test(MaiCordGposTests maicord_gpos_tests_entry text/opentype/gpos_test TEST maicord_native_gpos)
 # Basic, mark, cursive and ligature placement corpora in one run.
 maicord_font_test(MaiCordGposExecuteTests maicord_gpos_execute_tests_entry text/opentype/gpos_execute_test TIMEOUT 5
     LABELS native-text-gpos-marks TEST maicord_native_gpos_execute)
 maicord_font_test(MaiCordGposAttachmentTests maicord_gpos_attachment_tests_entry text/opentype/gpos_attachment_test
     TEST maicord_native_gpos_attachments)
-maicord_add_tests(MaiCordGposTests TEST maicord_native_gpos)
-maicord_add_tests(MaiCordClustersTests TEST maicord_native_clusters)
-maicord_add_tests(MaiCordGsubExecuteTests TEST maicord_native_gsub_execute)
-maicord_add_tests(MaiCordGlyphBufferTests TEST maicord_native_glyph_buffer)
 maicord_test(MaiCordFontTests ENTRY maicord_font_tests_entry
     SOURCES tests/text/opentype/sfnt_test.cpp tests/text/opentype/tt_bold_points_test.cpp
         tests/text/opentype/truetype_outline_test.cpp tests/text/opentype/cff_outline_test.cpp tests/text/opentype/color_font_test.cpp
