@@ -34,11 +34,6 @@ MlsStatus context_from_view(const MlsGroupContextView& view, ConstSlice<u8> exte
                 view.epoch};
     return MlsStatus::ok;
 }
-MlsStatus transcript_interim(KdfSha256Workspace& kdf, MlsTranscript* transcript, const u8* tag) noexcept {
-    return mls_status(
-        mls_transcript_interim(kdf, {transcript->confirmed, transcript->has_confirmed ? kMlsHashBytes : 0},
-                               {tag, kMlsHashBytes}, {transcript->interim, kMlsHashBytes}));
-}
 } // namespace
 
 MlsStatus mls_key_package_parse(KdfSha256Workspace& kdf, ConstSlice<u8> input, bool verify,
@@ -241,20 +236,12 @@ MlsStatus mls_group_info_verify_confirmation(KdfSha256Workspace& kdf, const MlsG
     return mls_equal(expected, info.confirmation_tag, kMlsHashBytes) ? MlsStatus::ok : MlsStatus::crypto_failure;
 }
 
-MlsStatus mls_transcript_initial(KdfSha256Workspace& kdf, MlsTranscript* transcript,
-                                 const u8* tag) noexcept {
-    if (!tag)
-        return MlsStatus::invalid_argument;
-    reset_value(transcript);
-    return transcript_interim(kdf, transcript, tag);
-}
 MlsStatus mls_transcript_join(KdfSha256Workspace& kdf, MlsTranscript* transcript, const u8* confirmed,
                               const u8* tag) noexcept {
-    if (!confirmed || !tag)
-        return MlsStatus::invalid_argument;
     reset_value(transcript);
-    copy_bytes(transcript->confirmed, confirmed, kMlsHashBytes);
-    transcript->has_confirmed = true;
-    return transcript_interim(kdf, transcript, tag);
+    if (confirmed)
+        copy_bytes(transcript->confirmed, confirmed, kMlsHashBytes);
+    return mls_status(mls_transcript_interim(kdf, {transcript->confirmed, confirmed ? kMlsHashBytes : 0},
+                                             {tag, kMlsHashBytes}, {transcript->interim, kMlsHashBytes}));
 }
 } // namespace maicord

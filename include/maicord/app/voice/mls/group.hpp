@@ -71,10 +71,8 @@ MlsStatus mls_group_info_verify_confirmation(KdfSha256Workspace& kdf, const MlsG
 
 struct MlsTranscript {
     u8 confirmed[kMlsHashBytes], interim[kMlsHashBytes];
-    bool has_confirmed;
 };
-MlsStatus mls_transcript_initial(KdfSha256Workspace& kdf, MlsTranscript* transcript,
-                                 const u8* tag) noexcept;
+// The confirmed hash is null at epoch 0, where it is empty (RFC 9420 11).
 MlsStatus mls_transcript_join(KdfSha256Workspace& kdf, MlsTranscript* transcript, const u8* confirmed,
                               const u8* tag) noexcept;
 

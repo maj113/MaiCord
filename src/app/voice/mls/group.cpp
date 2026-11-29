@@ -104,7 +104,7 @@ MlsStatus mls_group_create_initial(KdfSha256Workspace& kdf, MlsGroup* group, u64
         status = mls_status(
             mls_epoch_initial(kdf, {init_secret, kMlsHashBytes}, context.serialized, &epoch));
     if (status == MlsStatus::ok)
-        status = mls_transcript_initial(kdf, &transcript, epoch.confirmation_tag);
+        status = mls_transcript_join(kdf, &transcript, nullptr, epoch.confirmation_tag);
     const MlsRatchetTree tree{{tree_output.data + nodes_offset, self.leaf_node.count + 2},
                               {tree_output.data, writer.used},
                               context.group_id_bytes,
