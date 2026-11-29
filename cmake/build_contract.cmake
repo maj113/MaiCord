@@ -240,6 +240,13 @@ else()
         # The only unwind data is the delay-load thunks' 120 bytes: keep it in
         # .rdata instead of a section of its own (512 file bytes).
         /MERGE:.pdata=.rdata
+        # Loops are not aligned to 16 bytes: the nop padding before a loop also
+        # raises its function's COFF section to 16-byte alignment, so lld-link
+        # pads the gap before the function with int3 and the 1-byte function
+        # alignment is lost (22 KB of the client; no perf probe phase is
+        # slower). An LLVM code generation option of the LTO link, so lld-link
+        # takes it for the whole program.
+        /mllvm:-align-loops=1
         /DEBUG:NONE)
 endif()
 
