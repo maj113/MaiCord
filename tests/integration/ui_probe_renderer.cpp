@@ -501,18 +501,7 @@ bool run_resize_stress() noexcept {
 }
 
 bool initialize_probe_renderer() noexcept {
-    LARGE_INTEGER begin{}, end{}, frequency{};
-    ULONG64 first_cycles = 0, last_cycles = 0;
-    QueryPerformanceFrequency(&frequency);
-    QueryThreadCycleTime(GetCurrentThread(), &first_cycles);
-    QueryPerformanceCounter(&begin);
-    const bool result = renderer_initialize(&g_probe.renderer, probe_window_surface(g_probe.window), true);
-    QueryPerformanceCounter(&end);
-    QueryThreadCycleTime(GetCurrentThread(), &last_cycles);
-    log_u64(LogLevel::info, "bootstrap", "renderer_init_us",
-            static_cast<u64>(end.QuadPart - begin.QuadPart) * 1'000'000 / frequency.QuadPart);
-    log_u64(LogLevel::info, "bootstrap", "renderer_init_cycles", last_cycles - first_cycles);
-    return result;
+    return renderer_initialize(&g_probe.renderer, probe_window_surface(g_probe.window), true);
 }
 
 bool probe_bootstrap_title() noexcept {

@@ -2638,27 +2638,17 @@ bool probe_settings_backdrop() noexcept {
             sum += pixels[i][0] + pixels[i][1] + pixels[i][2];
         return sum;
     };
-    LARGE_INTEGER frequency{};
-    QueryPerformanceFrequency(&frequency);
-    // Mean CPU microseconds per present; animate notes a new frame of media
-    // first, exactly as an uploaded GIF, emoji or avatar frame does.
+    // Presents `count` frames; animate notes a new frame of media first,
+    // exactly as an uploaded GIF, emoji or avatar frame does.
     MediaAtlasHandle frame_handle{};
     u8 frame_domain = 0;
-    const auto present_us = [&](u32 count, bool animate) noexcept -> u64 {
-        u64 total = 0;
-        for (u32 i = 0; i < count; ++i) {
-            if (animate &&
-                !presentation_damage_note_media(&g_probe.renderer.presentation_damage, frame_handle, frame_domain))
-                return ~0ull;
-            LARGE_INTEGER begin{}, end{};
-            QueryPerformanceCounter(&begin);
-            if (!probe_present(&g_probe.renderer, kDefaultTheme))
-                return ~0ull;
-            QueryPerformanceCounter(&end);
-            total += static_cast<u64>(end.QuadPart - begin.QuadPart) * 1'000'000ull /
-                     static_cast<u64>(frequency.QuadPart);
-        }
-        return total / count;
+    const auto present = [&](u32 count, bool animate) noexcept {
+        for (u32 i = 0; i < count; ++i)
+            if ((animate &&
+                 !presentation_damage_note_media(&g_probe.renderer.presentation_damage, frame_handle, frame_domain)) ||
+                !probe_present(&g_probe.renderer, kDefaultTheme))
+                return false;
+        return true;
     };
     renderer_bind_settings_scene(&g_probe.renderer, &scene);
     const u32 renders = g_probe.renderer.settings_backdrop_renders;
@@ -2673,16 +2663,14 @@ bool probe_settings_backdrop() noexcept {
     g_probe.failure_stage = 734;
     // Idle: modal-only frames reuse the backdrop and the retained stream.
     const u32 paints = g_probe.renderer.paint_stream_builds;
-    const u64 idle_us = present_us(8, false);
-    if (idle_us == ~0ull || g_probe.renderer.settings_backdrop_renders != renders + 1 ||
+    if (!present(8, false) || g_probe.renderer.settings_backdrop_renders != renders + 1 ||
         g_probe.renderer.paint_stream_builds != paints)
         return false;
     g_probe.failure_stage = 735;
     // Animated media behind: every new frame redraws the backdrop once, and
     // nothing is replayed afterwards.
-    const u64 animated_us = present_us(8, true);
-    if (animated_us == ~0ull || g_probe.renderer.settings_backdrop_renders != renders + 9 ||
-        present_us(2, false) == ~0ull || g_probe.renderer.settings_backdrop_renders != renders + 9)
+    if (!present(8, true) || g_probe.renderer.settings_backdrop_renders != renders + 9 ||
+        !present(2, false) || g_probe.renderer.settings_backdrop_renders != renders + 9)
         return false;
     g_probe.failure_stage = 736;
     // A theme change re-themes the shell beneath the modal.
@@ -2727,15 +2715,6 @@ bool probe_settings_backdrop() noexcept {
     }
     if (matching * 10 < kColumns * kRows * 9)
         return false;
-    g_probe.failure_stage = 738;
-    // The same media frame with no modal open, for the cost comparison.
-    const u64 shell_us = present_us(8, true);
-    if (shell_us == ~0ull)
-        return false;
-    log_u64(LogLevel::info, "probe", "settings_backdrop_idle_present_us", idle_us);
-    log_u64(LogLevel::info, "probe", "settings_backdrop_animated_present_us", animated_us);
-    log_u64(LogLevel::info, "probe", "shell_animated_present_us", shell_us);
-    log_u64(LogLevel::info, "probe", "settings_backdrop_matching_samples", matching);
     log_write(LogLevel::info, "probe", "settings_live_backdrop_theme_resize_animation_retention_passed");
     return true;
 }
