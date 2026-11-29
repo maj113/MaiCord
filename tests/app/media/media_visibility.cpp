@@ -437,9 +437,8 @@ void run_animation_owner_test(
     const auto new_owner =
         animation_timeline_publish(&g_app.animations.timeline, {key, 1000, 1, 3, 0, true}, 1100);
     own();
-    bool consumed = true;
     check(
-        new_owner.ok() && pump.consume_pending_animation_frame(frame, &repaint, &consumed) && !consumed &&
+        new_owner.ok() && !pump.consume_pending_animation_frame(frame, &repaint) &&
             !repaint && animation_timeline_find(&g_app.animations.timeline, key).ok() && visual.occupied &&
             visual.source_revision == fixture.records[1].revision,
         "media owner: retired pending token cannot consume late frame or destroy same-cachegen new owner");

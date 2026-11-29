@@ -233,13 +233,8 @@ bool ApplicationMediaPump::pump_visible_static_media(bool* repaint) noexcept {
                 *repaint = true;
             continue;
         }
-        bool animation_consumed = false;
-        if (!consume_pending_animation_frame(pending, repaint, &animation_consumed)) {
-            return false;
-        }
-        if (animation_consumed) {
+        if (consume_pending_animation_frame(pending, repaint))
             continue;
-        }
         // A cancelled cold advance may still finish in its borrowed codec worker.
         // Only a pending request that is still current can accept later animation frames.
         if (pending.frame_index &&
@@ -1163,9 +1158,7 @@ bool ApplicationMediaPump::pump_covered_animations(bool* repaint) noexcept {
             break;
         if (pending.source_kind == AccountMediaSourceKind::local_draft_preview)
             continue;
-        bool consumed = false;
-        if (!consume_pending_animation_frame(pending, repaint, &consumed))
-            return false;
+        const bool consumed = consume_pending_animation_frame(pending, repaint);
         // Forum post cards are the browser's own content: their author avatars
         // upload here. Other completions are leased without being shown, exactly
         // like the browser-covered forum preview drain; normal reacquisition reloads them.

@@ -411,19 +411,19 @@ bool ApplicationMediaPump::animation_frame_is_current(const AnimationFrameAdvanc
     return true;
 }
 
-__declspec(noinline) bool ApplicationMediaPump::apply_animation_frame(const AnimationFrameAdvance& advance,
+__declspec(noinline) void ApplicationMediaPump::apply_animation_frame(const AnimationFrameAdvance& advance,
                                                                       const AccountMediaFrame& frame,
                                                                       bool* repaint) noexcept {
     if (application.animations.timeline.suspended) {
         animation_timeline_defer_advance(
             &application.animations.timeline, advance,
             clock_microseconds(application.clock, application.process_start, clock_now()), 1'000);
-        return true;
+        return;
     }
     AnimationVisualState* visual = find_animation_visual(advance.key, advance.generation);
     if (!visual || !animation_frame_is_current(advance, frame, *visual)) {
         release_animation_visual(advance.key, advance.generation);
-        return true;
+        return;
     }
 
     bool composed = false;
@@ -486,7 +486,7 @@ __declspec(noinline) bool ApplicationMediaPump::apply_animation_frame(const Anim
         !animation_timeline_commit_advance(&application.animations.timeline, advance, frame.duration_us)
              .ok()) {
         release_animation_visual(advance.key, advance.generation);
-        return true;
+        return;
     }
     capture_animation_frame(frame);
     if (frame.kind == AccountMediaFrameKind::apng_scanlines) {
@@ -501,7 +501,6 @@ __declspec(noinline) bool ApplicationMediaPump::apply_animation_frame(const Anim
     if (repaint) {
         *repaint = true;
     }
-    return true;
 }
 
 bool ApplicationMediaPump::restore_cached_animation_frame(
@@ -563,9 +562,7 @@ ApplicationMediaPump::remove_pending_animation(u32 index) noexcept {
     return removed;
 }
 
-bool ApplicationMediaPump::consume_pending_animation_frame(
-    const AccountMediaFrame& frame, bool* repaint, bool* consumed) noexcept {
-    *consumed = false;
+bool ApplicationMediaPump::consume_pending_animation_frame(const AccountMediaFrame& frame, bool* repaint) noexcept {
     for (u32 index = 0; index < application.animations.pending_advance_count; ++index) {
         const AnimationFrameAdvance& pending = application.animations.pending_advances[index];
         const AnimationVisualState* visual = find_animation_visual(pending.key, pending.generation);
@@ -573,11 +570,10 @@ bool ApplicationMediaPump::consume_pending_animation_frame(
             !visual || visual->cache_generation != frame.cache_generation) {
             continue;
         }
-        const AnimationFrameAdvance advance = remove_pending_animation(index);
-        *consumed = true;
-        return apply_animation_frame(advance, frame, repaint);
+        apply_animation_frame(remove_pending_animation(index), frame, repaint);
+        return true;
     }
-    return true;
+    return false;
 }
 
 bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
@@ -625,9 +621,7 @@ bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
             release_animation_visual(advance.key, advance.generation);
             continue;
         }
-        if (!apply_animation_frame(advance, frame, repaint)) {
-            return false;
-        }
+        apply_animation_frame(advance, frame, repaint);
     }
 
     // Cached animations are presentation metadata updates, so drain a wide
@@ -701,9 +695,7 @@ bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
             release_animation_visual(advance.key, advance.generation);
             continue;
         }
-        if (!apply_animation_frame(advance, frame, repaint)) {
-            return false;
-        }
+        apply_animation_frame(advance, frame, repaint);
     }
     return true;
 }

@@ -105,7 +105,7 @@ struct ApplicationMediaPump {
     __declspec(noinline) AnimationVisualState* find_animation_visual(const MediaAssetKey& key,
                                                                      u32 generation) noexcept;
     __declspec(noinline) void release_animation_visual(MediaAssetKey key, u32 generation) noexcept;
-    __declspec(noinline) bool apply_animation_frame(const AnimationFrameAdvance& advance,
+    __declspec(noinline) void apply_animation_frame(const AnimationFrameAdvance& advance,
                                                     const AccountMediaFrame& frame, bool* repaint) noexcept;
     bool animation_frame_is_current(const AnimationFrameAdvance& advance, const AccountMediaFrame& frame,
                                     const AnimationVisualState& visual) noexcept;
@@ -119,7 +119,8 @@ struct ApplicationMediaPump {
                                         bool* repaint) noexcept;
     u32 find_pending_animation(const AnimationFrameAdvance& advance) noexcept;
     __declspec(noinline) AnimationFrameAdvance remove_pending_animation(u32 index) noexcept;
-    bool consume_pending_animation_frame(const AccountMediaFrame& frame, bool* repaint, bool* consumed) noexcept;
+    // True when a pending advance took the frame (applied, deferred or dropped).
+    bool consume_pending_animation_frame(const AccountMediaFrame& frame, bool* repaint) noexcept;
     bool pump_due_animations(bool* repaint) noexcept;
 
     __declspec(noinline) bool request_visible_static_media(const MediaAssetKey& key, bool* stop_scan,

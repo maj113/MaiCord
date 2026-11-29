@@ -337,13 +337,12 @@ bool application_media_animation_ui_probe(D3D11Renderer& renderer,
             for (u32 x = 0; x < kCanvas; ++x)
                 fixture.indices[y * kCanvas + x] = ((x / 8 + y / 8) % 2) ? 3 : 1;
         bool repaint = false;
-        bool consumed = false;
         valid = require(stale_cached_rejected, 16) &&
                 require(collected.ok() && collected.advances == 1 &&
                             !pump.message_image_frame_is_current(frame),
                         10) &&
-                require(pump.consume_pending_animation_frame(frame, &repaint, &consumed), 11) &&
-                require(consumed && repaint && application->animations.pending_advance_count == 0 &&
+                require(pump.consume_pending_animation_frame(frame, &repaint), 11) &&
+                require(repaint && application->animations.pending_advance_count == 0 &&
                             application->animations.timeline.entries[published.slot].frame_index == 1 &&
                             !(application->animations.timeline.entries[published.slot].flags &
                               animation_timeline_entry_pending) &&
