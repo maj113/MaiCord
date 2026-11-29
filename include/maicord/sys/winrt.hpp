@@ -38,7 +38,6 @@ struct HSTRING_HEADER {
 };
 // <roapi.h>
 enum RO_INIT_TYPE {
-    RO_INIT_SINGLETHREADED = 0,
 };
 MAICORD_SYS_TYPES_END
 
