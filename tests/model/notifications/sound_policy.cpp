@@ -37,14 +37,9 @@ void test_notification_sound_policy(void(*check)(bool,const char*)noexcept) noex
     selected=selected_input();selected.gates=notification_gate_age_access|notification_gate_request|notification_gate_own_activity;
     check(notification_selected_sound_admission(selected)==A::allowed,"selected source predicate does not inherit unrelated popup gates");
 
-    auto i=message_input();auto d=notification_message_sound_decide(i);
-    check(!d.selected_direct&&d.ordinary==R::popup,"desktop ALL routes ordinary sound via popup adapter");
-    i.desktop_never=true;check(notification_message_sound_decide(i).ordinary==R::direct,"desktop NEVER uses direct unthrottled ordinary sound");
-    i.selected=A::allowed;i.ordinary=A::denied;
-    d=notification_message_sound_decide(i);check(d.selected_direct&&d.ordinary==R::none,"selected-only candidate emits message3 independent of popup admission");
-    i.ordinary=A::allowed;d=notification_message_sound_decide(i);
-    check(d.selected_direct&&d.ordinary==R::none,"blurred selected candidate returns before ordinary sound");
-    i.focused=true;d=notification_message_sound_decide(i);
+    // The rules table (rules.cpp) covers the routes of the composed decision; these inputs it cannot reach.
+    auto i=message_input();i.desktop_never=true;i.selected=A::allowed;i.focused=true;
+    auto d=notification_message_sound_decide(i);
     check(d.selected_direct&&d.ordinary==R::direct,"focused selected and ordinary candidates may emit both sounds");
     i.overlay=A::denied;d=notification_message_sound_decide(i);
     check(d.selected_direct&&d.ordinary==R::none,"overlay early return is after selected sound");
@@ -52,12 +47,6 @@ void test_notification_sound_policy(void(*check)(bool,const char*)noexcept) noex
     check(!d.selected_direct&&d.ordinary==R::none,"restricted hours required action and changelog gate both paths");
     i=message_input();i.selected=A::unknown;
     check(notification_message_sound_decide(i).ordinary==R::none,"unknown blurred selected path cannot choose incorrect ordinary sound");
-    i=message_input();i.message1_enabled=false;i.selected=A::allowed;
-    d=notification_message_sound_decide(i);check(!d.selected_direct&&d.ordinary==R::none,"message1 disabled preference also suppresses message3");
-    check(!d.ordinary_notification,"blurred selected path stops popup continuation even when its sound is disabled");
-    i.selected=A::denied;d=notification_message_sound_decide(i);
-    check(d.ordinary_notification&&!d.selected_direct&&d.ordinary==R::none,
-        "disabled message1 sound preserves ordinary text and popup branch");
     i=message_input();i.duplicate=true;check(notification_message_sound_decide(i).ordinary==R::none,"duplicate sound admission suppresses both transport paths");
     i.duplicate=false;i.live=false;check(notification_message_sound_decide(i).ordinary==R::none,"history edit and pre-resume admission do not synthesize sound");
 

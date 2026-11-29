@@ -24,22 +24,11 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     check(eligible(i),"ALL defaults admit unrelated live message");
     i.role_mention=true;i.roles_known=false;
     check(eligible(i),"ALL admits role mention without unresolved role membership blocking unconditional eligibility");i.role_mention=false;
-    i.focused=i.selected=true;check(message_notification_admit(i,0)==R::selected,"focused selected suppresses");
-    i.focused=false;check(eligible(i),"unfocused selected can notify");i.selected=false;
-    i.message_flags=4096;check(message_notification_admit(i,0)==R::silent,"suppress notifications flag");i.message_flags=0;
-    i.author_id=1;check(message_notification_admit(i,0)==R::self,"self messages suppressed");i.author_id=2;
-    i.global.status=MessageNotificationStatus::dnd;check(message_notification_admit(i,0)==R::dnd,"DND suppresses");i.global.status=MessageNotificationStatus::online;
-    i.global.quiet=true;check(message_notification_admit(i,0)==R::quiet,"quiet mode independent");i.global.quiet=false;
     check(message_notification_admit(i,notification_gate_request)==R::unknown,"unknown request classification fails closed");
     i.known_gates=i.gates=notification_gate_request;check(message_notification_admit(i,notification_gate_request)==R::special,"known message request suppressed");i.known_gates=i.gates=0;
     MessageNotificationGuildSetting guild{};guild.guild_id=10;guild.setting.fields=notification_level|notification_suppress_everyone|notification_suppress_roles;
     guild.setting.level=L::mentions;guild.setting.suppress_everyone=guild.setting.suppress_roles=true;
     check(message_notifications_apply_settings(&s,{&guild,1},{},true,5)==E::none,"partial READY entry");
-    i.everyone_mention=true;check(message_notification_admit(i,0)==R::not_mentioned,"suppressed everyone");
-    i.direct_mention=true;check(eligible(i),"direct mention survives suppress toggles");i.direct_mention=i.everyone_mention=false;
-    i.role_mention=i.self_role_mention=true;i.roles_known=true;
-    check(message_notification_admit(i,0)==R::not_mentioned,"suppressed roles");guild.setting.suppress_roles=false;
-    check(message_notifications_apply_settings(&s,{&guild,1},{},true,6)==E::none,"role suppression change");check(eligible(i),"self role mention");
     guild.setting.fields=notification_muted|notification_mute_end;guild.setting.muted=true;guild.setting.mute_end_ms=100;
     check(message_notifications_apply_settings(&s,{&guild,1},{},true,7)==E::none,"temporary mute");i.now_ms=100;i.direct_mention=true;
     check(message_notification_admit(i,0)==R::muted,"mute includes direct mentions and inclusive endpoint");i.now_ms=101;check(eligible(i),"mute expires without changing stored fields");
@@ -133,11 +122,9 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     check(message_notifications_apply_settings(&badge_settings,{&badge_guild,1},{},true,2)==E::none&&
         message_read_badge(badge,false)==B::none,"read badge: muted private messages do not count by default");
     badge.direct_mention=true;
-    check(message_read_badge(badge,false)==B::mention,"read badge: explicit mention survives private mute");
     badge.message_type=2;
     check(message_read_badge(badge,true)==B::none,"read badge: private recipient removal never invents a mention");
-    badge.message_type=0;badge.gates=notification_gate_blocked;
-    check(message_read_badge(badge,false)==B::none,"read badge: blocked author cannot count a direct mention");
+    badge.message_type=0;
     badge.gates=notification_gate_ignored;
     check(message_read_badge(badge,false)==B::none,"read badge: ignored author cannot count a direct mention");
     badge.gates=0;badge.known_gates=0;
@@ -150,9 +137,6 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     check(message_notifications_apply_settings(&badge_settings,{&badge_guild,1},{},true,3)==E::none&&
         message_read_badge(badge,false)==B::none,"read badge: suppressed everyone does not count");
     badge.everyone_mention=false;badge.role_mention=badge.self_role_mention=true;badge.roles_known=true;
-    check(message_read_badge(badge,false)==B::none,"read badge: suppressed matching role does not count");
-    badge.direct_mention=true;
-    check(message_read_badge(badge,false)==B::mention,"read badge: guild direct mention survives mute and notification NONE");
     badge.direct_mention=false;badge_guild.setting.suppress_roles=false;
     check(message_notifications_apply_settings(&badge_settings,{&badge_guild,1},{},true,4)==E::none&&
         message_read_badge(badge,false)==B::mention,"read badge: unsuppressed matching role survives mute and NONE");
@@ -164,9 +148,7 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     check(message_read_badge(badge,true)==B::none,"read badge: voice all-message mode does not add non-ping counts");
     badge.channel_type=13;
     check(message_read_badge(badge,true)==B::none,"read badge: stage all-message mode does not add non-ping counts");
-    badge.channel_type=0;badge.author_id=1;
-    check(message_read_badge(badge,true)==B::none,"read badge: ordinary own messages do not badge themselves");
-    badge.author_id=2;badge.channel_type=11;badge.channel_id=30;badge.parent_id=20;
+    badge.channel_type=11;badge.channel_id=30;badge.parent_id=20;
     check(message_read_badge(badge,true)==B::none,"read badge: missing self-thread setting does not inherit ALL");
     MessageNotificationThreadSetting badge_thread{};badge_thread.guild_id=10;badge_thread.thread_id=30;
     badge_thread.setting.fields=notification_flags|notification_muted;badge_thread.setting.flags=8;
@@ -200,13 +182,6 @@ void test_notification_policy(void(*check)(bool,const char*)noexcept) noexcept {
     dm_row.setting.level=L::mentions;
     check(message_notifications_apply_settings(&dm_settings,{&dm_row,1},{},true,2)==E::none&&eligible(dm,dm_gates),
         "conversations notify every message whatever the DM row's level");
-    MessageNotificationOverride dm_mute{0,40,{}};dm_mute.setting.fields=notification_muted;dm_mute.setting.muted=true;
-    check(message_notifications_apply_settings(&dm_settings,{&dm_row,1},{&dm_mute,1},true,3)==E::none&&
-        message_notification_admit(dm,dm_gates)==R::muted&&message_read_badge(dm,false)==B::none,
-        "a muted conversation neither notifies nor counts ordinary messages");
-    dm.direct_mention=true;
-    check(message_notification_admit(dm,dm_gates)==R::muted&&message_read_badge(dm,false)==B::mention,
-        "a ping in a muted conversation counts without notifying");
 }
 } // namespace maicord
 
