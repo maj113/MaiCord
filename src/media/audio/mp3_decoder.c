@@ -524,8 +524,10 @@ static void scalefactors(Reader* r, const Mp3Frame* f, const Mp3Granule* g, uint
 }
 #pragma clang attribute pop
 
-// v^(4/3) beyond the table: v^2 y^2 for y Newton's inverse cube root. Rare
-// (escaped values from 16 on), so compiled for size.
+// v^(4/3) beyond the table: v^2 y^2 for y Newton's inverse cube root. The
+// first guess is within 3.5%, so three steps leave the result within 6e-8 of
+// exact, a float's rounding. Rare (escaped values from 16 on), so compiled
+// for size.
 __attribute__((minsize)) static float pow43(uint32_t v) {
     const double d = v;
     uint64_t bits;
@@ -533,7 +535,7 @@ __attribute__((minsize)) static float pow43(uint32_t v) {
     bits = 0x553ef0ff289dd796ull - bits / 3;
     double y;
     memcpy(&y, &bits, 8);
-    for (uint32_t i = 0; i < 4; ++i)
+    for (uint32_t i = 0; i < 3; ++i)
         y *= (4 - d * y * y * y) * (1.0 / 3);
     return (float)(d * d * y * y);
 }
