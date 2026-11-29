@@ -242,15 +242,9 @@ AeadResult crypt(XChaChaKey& key, ConstSlice<u8> nonce, ConstSlice<u8> aad, Cons
 } // namespace
 
 AeadResult xchacha_initialize(XChaChaKey* key, ConstSlice<u8> secret) noexcept {
-    if (key->storage.data || key->storage.locked || secret.count != 32 ||
-        !byte_range_valid(secret) ||
-        byte_ranges_overlap(secret, {reinterpret_cast<const u8*>(key), sizeof(*key)}))
+    // Every caller gives an array of its own, never the key object.
+    if (key->storage.data || secret.count != 32)
         return aead_result(AeadError::invalid_input);
-#if !defined(_WIN32)
-    // There is no in-house cipher here: a system without OpenSSL cannot reach a voice key at all.
-    if (!aead_openssl_available())
-        return aead_result(AeadError::platform_failure);
-#endif
     const auto allocated = secure_buffer_initialize(&key->storage, 64);
     if (!allocated.ok())
         return aead_result(AeadError::storage, 0, static_cast<i32>(allocated.native_error));

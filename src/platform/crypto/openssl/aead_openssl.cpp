@@ -4,11 +4,6 @@
 
 namespace maicord {
 
-// Once per probe: compiled for size.
-__attribute__((minsize)) bool aead_openssl_available() noexcept {
-    return openssl::crypto() != nullptr;
-}
-
 // A new context for each packet: its init call fixes its direction, key and nonce. A failure after the init,
 // including a tag mismatch, erases the attempted output prefix (and, when encrypting, the tag), returns zero bytes
 // and is never valid plaintext. The voice and Go Live packets it seals fit in a datagram, far below INT_MAX.

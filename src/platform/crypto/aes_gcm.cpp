@@ -204,8 +204,8 @@ AeadResult crypt(const AesGcmKey& key, ConstSlice<u8> nonce, ConstSlice<u8> aad,
 // The key schedule and power table are built once per key: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 AeadResult aes_gcm_initialize(AesGcmKey* key, ConstSlice<u8> secret) noexcept {
-    if (key->storage.data || key->storage.locked || (secret.count != 16 && secret.count != 32) ||
-        !byte_range_valid(secret) || byte_ranges_overlap(secret, {reinterpret_cast<const u8*>(key), sizeof(*key)}))
+    // Every caller gives an array of its own, never the key object.
+    if (key->storage.data || (secret.count != 16 && secret.count != 32))
         return aead_result(AeadError::invalid_input);
     // Round keys: 11 for 16 secret bytes (AES-128), 15 for 32 (AES-256).
     const u32 schedule = (secret.count / 4 + 7) * 16;

@@ -29,10 +29,11 @@ void aes_gcm_release(AesGcmKey* key) noexcept;
 // caller passes no other overlap: no argument overlaps the key object or its
 // storage, and writes do not overlap the payload, nonce, AAD or tag. Only the
 // input-length prefix of output is used, so a trailing packet tag is allowed.
-// Invalid arguments/short output leave destinations unchanged. Decryption
-// verifies the complete tag before it produces any plaintext. A failed
-// authentication erases the attempted output prefix, returns zero bytes and
-// must never be interpreted as authenticated plaintext.
+// The calls do not check the nonce, tag or output sizes: the caller gives a
+// 12-byte nonce, an 8- or 16-byte tag and an output at least as long as the
+// input. Decryption verifies the complete tag before it produces any
+// plaintext. A failed authentication erases the attempted output prefix,
+// returns zero bytes and must never be interpreted as authenticated plaintext.
 AeadResult aes_gcm_encrypt(const AesGcmKey& key, ConstSlice<u8> nonce, ConstSlice<u8> aad,
                            ConstSlice<u8> plaintext, Slice<u8> ciphertext, Slice<u8> tag) noexcept;
 AeadResult aes_gcm_decrypt(const AesGcmKey& key, ConstSlice<u8> nonce, ConstSlice<u8> aad,

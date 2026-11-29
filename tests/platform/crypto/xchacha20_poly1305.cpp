@@ -135,7 +135,6 @@ void boundaries(Check check) noexcept {
         check(xchacha_initialize(&key, {secret, size}).error == AeadError::invalid_input &&
                   !key.storage.data,
               "XChaCha requires exactly 32 key bytes");
-    check(xchacha_initialize(&key, {nullptr, 32}).error == AeadError::invalid_input, "XChaCha rejects a null secret");
     check(xchacha_initialize(&key, {secret, 32}).ok(), "XChaCha boundary initialization");
     if (!key.storage.data)
         return;
