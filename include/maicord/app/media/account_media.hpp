@@ -94,6 +94,9 @@ struct AccountMediaRequestResult {
     // Metadata is available even if the selected collection track fails.
     u16 collection_count, collection_track;
     bool collection_more;
+    // The CDN client's system error (CdnClientResponse::native_error): a Win32 or Winsock code (Linux maps errno to
+    // these), all below 65536. Diagnostics only.
+    u16 client_native_error;
 
     constexpr bool ok() const noexcept {
         return error == AccountMediaError::none;

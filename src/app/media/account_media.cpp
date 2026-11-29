@@ -658,6 +658,7 @@ AccountMediaRequestResult ensure_client_started(AccountMedia* media) noexcept {
         AccountMediaRequestResult failure =
             result(AccountMediaRequestState::failed, AccountMediaError::client);
         failure.client_error = started.error;
+        failure.client_native_error = static_cast<u16>(started.native_error);
         return failure;
     }
     media->client_started = true;
