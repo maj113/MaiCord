@@ -217,7 +217,7 @@ float nav_extent(const UiSettingsScene& scene, const UiSettingsMetrics& m, u32* 
 float dialog_footer_height(const UiSettingsMetrics& m) noexcept;
 Frame frame(const UiSettingsScene& scene, const UiSettingsMetrics& m) noexcept;
 float body_width(const UiSettingsScene& scene) noexcept;
-AsideLayout aside_layout(const UiSettingsScene& scene) noexcept;
+AsideLayout aside_layout(const UiSettingsPageContent& content, float full) noexcept;
 float row_start(const UiSettingsScene& scene, u32 row) noexcept;
 float content_extent(const UiSettingsScene& scene, const UiSettingsMetrics& m) noexcept;
 // The height the sidebar or the page scrolls over.
@@ -238,8 +238,9 @@ UiWidgetHandle target_handle(const UiSettingsScene& scene, const UiSettingsTarge
 bool build(UiSettingsScene* scene, bool scrolled = false) noexcept;
 bool row_layout_for(const UiSettingsScene& scene, const UiSettingsLayoutTokens& t, UiWidgetHandle handle, u32 source,
                     RowLayout* layout, UiRect* clip = nullptr) noexcept;
+// The signature of the row geometry of `content` in a body `width` wide.
 u64 layout_signature(const UiSettingsScene& scene, const UiSettingsPageContent& content, const UiSettingsStyle& style,
-                     UiRect viewport, UiPageKey page, u32 registry_revision) noexcept;
+                     UiRect viewport, UiPageKey page, u32 registry_revision, float width) noexcept;
 void synchronize_input(UiSettingsScene& scene) noexcept;
 // Keeps the focus valid after the page or its rows changed: a control that stopped being focusable (a button
 // replaced by a status row) keeps the focus parked on its slot, a removed one hands it to the nearest focusable

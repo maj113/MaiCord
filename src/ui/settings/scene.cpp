@@ -354,24 +354,25 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
     // Markdown blocks live only while their page is shown.
     if (changed_page)
         ui_markdown_bank_release(&scene->markdown);
+    // A layout that stays (the same signature) builds nothing, and only a dialog's fit reads its rows' height.
+    const u64 signature = layout_signature(*scene, content, style, viewport, selected, registry->revision, width);
+    const bool retain_layout = scene->active && scene->registry == registry && scene->layout_signature == signature &&
+                               scene->projected_theme_geometry_revision == scene->theme_geometry_revision;
+    const bool dialog = scene->presentation == UiSettingsPresentation::dialog;
     const auto context = row_context(*scene);
     float rows = 0;
-    for (u32 i = 0; i < content.controls.count; ++i) {
+    for (u32 i = 0; (!retain_layout || dialog) && i < content.controls.count; ++i) {
         rows += row_layout(tokens, style, content, i, 0, 0, width, context).height;
         if (rows > kMaximumUiCoordinate - 8192)
             return false;
     }
-    const bool previous_active = scene->active;
-    const auto* previous_registry = scene->registry;
-    const u64 previous_signature = scene->layout_signature;
-    const u32 previous_theme = scene->projected_theme_geometry_revision;
     scene->registry = registry;
     copy_value(&scene->content, content);
     scene->style = style;
     scene->footer = content.footer ? *content.footer : UiSettingsFooter{};
     scene->viewport = viewport;
     scene->layout = layout;
-    if (scene->presentation == UiSettingsPresentation::dialog) {
+    if (dialog) {
         // Fit the dialog to its title, rows and footer band.
         const auto f = frame(*scene, tokens.metric);
         ui_settings_dialog_fit(&scene->layout, viewport,
@@ -379,9 +380,6 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
                                    (scene->footer.visible ? dialog_footer_height(tokens.metric)
                                                           : kUiSettingsDialogPadding));
     }
-    const u64 signature = layout_signature(*scene, content, style, viewport, selected, registry->revision);
-    const bool retain_layout = previous_active && previous_registry == registry && previous_signature == signature &&
-                               previous_theme == scene->theme_geometry_revision;
     if (!scene->active || changed_page)
         ++scene->page_generation;
     if (!scene->active)
@@ -392,7 +390,7 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
     scene->projected_navigation_revision = scene->navigation_revision;
     scene->layout_signature = signature;
     scene->selected_page = selected;
-    track_segments(scene, previous_active && !changed_page);
+    track_segments(scene, scene->active && !changed_page);
     if (changed_page) {
         scene->content_offset = 0;
         scene->flash_control = 0;
@@ -401,7 +399,7 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
     }
     // A page that opens, or changes by keyboard or a link, scrolls its sidebar entry into view.
     const UiSettingsTarget entry{UiSettingsTargetKind::page, selected, 0};
-    const bool reveal = changed_page || !previous_active;
+    const bool reveal = changed_page || !scene->active;
     if (retain_layout) {
         synchronize_input(*scene);
         ++scene->revision;
@@ -1115,7 +1113,7 @@ bool ui_settings_scene_palette_hover(UiSettingsScene* scene, const UiSettingsTar
 bool ui_settings_scene_aside(const UiSettingsScene& scene, UiRect* heading, UiRect* card, UiRect* clip) noexcept {
     if (!current(scene))
         return false;
-    const auto aside = aside_layout(scene);
+    const auto aside = aside_layout(scene.content, body_width(scene));
     if (!aside.active)
         return false;
     const SceneTokens t(scene);

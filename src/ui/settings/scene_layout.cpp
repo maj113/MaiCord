@@ -1101,12 +1101,10 @@ Frame frame(const UiSettingsScene& scene, const UiSettingsMetrics& m) noexcept {
 float body_width(const UiSettingsScene& scene) noexcept {
     return maximum(1.f, ui_rect_width(scene.layout.column));
 }
-AsideLayout aside_layout(const UiSettingsScene& scene) noexcept {
-    const auto& c = scene.content;
+AsideLayout aside_layout(const UiSettingsPageContent& c, float full) noexcept {
     AsideLayout a{};
     if (!(c.aside_width > 0) || !(c.aside_height > 0) || c.aside_row > c.controls.count)
         return a;
-    const float full = body_width(scene);
     a.active = true;
     a.width = minimum(c.aside_width, full);
     a.block = (c.aside_label.bytes ? kUiSettingsLabelLine + kAsideHeadingGap : 0) + c.aside_height;
@@ -1115,8 +1113,8 @@ AsideLayout aside_layout(const UiSettingsScene& scene) noexcept {
     return a;
 }
 namespace {
-float row_width(const UiSettingsScene& scene, const AsideLayout& aside, u32 index) noexcept {
-    return aside.active && aside.beside && index >= scene.content.aside_row ? aside.form : body_width(scene);
+float row_width(const UiSettingsPageContent& content, const AsideLayout& aside, float width, u32 index) noexcept {
+    return aside.beside && index >= content.aside_row ? aside.form : width;
 }
 } // namespace
 float row_start(const UiSettingsScene& scene, u32 row) noexcept {
@@ -1124,7 +1122,7 @@ float row_start(const UiSettingsScene& scene, u32 row) noexcept {
 }
 float content_extent(const UiSettingsScene& scene, const UiSettingsMetrics& m) noexcept {
     float rows = row_start(scene, scene.content.controls.count);
-    const auto aside = aside_layout(scene);
+    const auto aside = aside_layout(scene.content, body_width(scene));
     if (aside.active && aside.beside)
         rows = maximum(rows, row_start(scene, scene.content.aside_row) + aside.block);
     return rows +
@@ -1506,7 +1504,7 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
     scene->widgets.hit_filter = row_pointer_region;
     scene->widgets.hit_filter_context = scene;
     const float width = body_width(*scene);
-    const auto aside = aside_layout(*scene);
+    const auto aside = aside_layout(scene->content, width);
     const auto context = row_context(*scene);
     auto* prefix = prefixes(*scene);
     // Stacked asides take a block (and a section gap) before their row.
@@ -1517,10 +1515,11 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
         float height = 0;
         const auto place = cell_place(scene->content, i);
         if (!place.cell)
-            height = row_layout(t, scene->style, scene->content, i, 0, 0, row_width(*scene, aside, i), context).height;
+            height = row_layout(t, scene->style, scene->content, i, 0, 0, row_width(scene->content, aside, width, i),
+                                context).height;
         else if (i + 1 == place.line_end) {
             // A line of cells is as tall as its tallest cell, lead_gap above the next line.
-            const float cell = cell_width(t, row_width(*scene, aside, place.line_first), place.columns);
+            const float cell = cell_width(t, row_width(scene->content, aside, width, place.line_first), place.columns);
             for (u32 k = place.line_first; k < place.line_end; ++k)
                 height = maximum(height, row_layout(t, scene->style, scene->content, k, 0, 0, cell, context).height);
             height += place.line_end < place.run_end ? m.lead_gap : 0;
@@ -1600,11 +1599,11 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
         const bool interactive_row = focusable_control(*scene, i);
         const auto kind = editor_kind(c.kind) ? UiWidgetKind::text_field : UiWidgetKind::button;
         const auto place = cell_place(scene->content, i);
-        auto row = sized(row_width(*scene, aside, i), row_start(*scene, i + 1) - row_start(*scene, i));
+        auto row = sized(row_width(scene->content, aside, width, i), row_start(*scene, i + 1) - row_start(*scene, i));
         if (place.cell) {
             if (i == place.line_first) {
                 // The line: its cells side by side, lead_gap apart, its gap to the next line below them.
-                const float line_width = row_width(*scene, aside, place.line_first);
+                const float line_width = row_width(scene->content, aside, width, place.line_first);
                 const float line_height = row_start(*scene, place.line_end) - row_start(*scene, place.line_first);
                 cell = cell_width(t, line_width, place.columns);
                 cell_height = line_height - (place.line_end < place.run_end ? m.lead_gap : 0);
@@ -1736,8 +1735,8 @@ bool row_pointer_region(const void* context, UiWidgetHandle handle, float x, flo
 }
 } // namespace
 u64 layout_signature(const UiSettingsScene& scene, const UiSettingsPageContent& content, const UiSettingsStyle& style,
-                     UiRect viewport, UiPageKey page, u32 registry_revision) noexcept {
-    const auto aside = aside_layout(scene);
+                     UiRect viewport, UiPageKey page, u32 registry_revision, float width) noexcept {
+    const auto aside = aside_layout(content, width);
     u64 hash = hash64_bytes(kHash64Seed, &viewport, sizeof(viewport));
     hash = hash64_mix(hash, page.owner_id);
     hash = hash64_mix(hash, page.page_id);
@@ -1788,7 +1787,7 @@ u64 layout_signature(const UiSettingsScene& scene, const UiSettingsPageContent& 
                 hash = hash64_words(hash, c.choices[j].data, c.choices[j].bytes);
         // A multi-line field relayouts when its text grows or shrinks a line.
         if (c.kind == UiSettingsControlKind::multiline)
-            hash = hash64_mix(hash, static_cast<u64>(multiline_height(style, c, row_width(scene, aside, i)) * 4));
+            hash = hash64_mix(hash, static_cast<u64>(multiline_height(style, c, row_width(content, aside, width, i)) * 4));
     }
     return hash;
 }
