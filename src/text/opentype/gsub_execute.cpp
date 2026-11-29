@@ -118,7 +118,7 @@ struct Executor {
             const SfntGsubGlyph replacement{glyph,source.glyph_class,source.reserved};u8* record=scratch.replacements.data+static_cast<u32>(i)*stride;
             copy_bytes(record,&sfnt_glyph_at(view,first),stride);
             copy_bytes(record,&replacement,sizeof(replacement));copy_bytes(record+4,&source_index,sizeof(source_index));}
-        SfntGlyphEdit edit{{scratch.consumed.data,match.input_count},first,n,n-match.input_count+match.output_count,match.output_count,0};
+        SfntGlyphEdit edit{{scratch.consumed.data,match.input_count},first,n,match.output_count,0};
         // Rebasing is prepared before the edit: an error invalidates scratch but
         // leaves the glyph edit atomic, and a successful commit needs only the packed copy.
         s=rebase(edit);if(s!=SfntStatus::ok)return s;

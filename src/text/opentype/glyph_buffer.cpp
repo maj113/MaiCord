@@ -37,7 +37,7 @@ SfntStatus sfnt_glyph_buffer_replace(SfntGlyphBuffer* b,u32 start,ConstSlice<u32
     const u32 stationary=early && inserted==b->gap_end-b->gap_begin+1 && consumed.count>1?consumed.data[1]-start-1:0;
     const u64 moved=(!consumed.count && !inserted)?0:static_cast<u64>(distance(*b,start))+inserted+surviving-stationary+(consumed.count && !early?surviving:0);
     if(static_cast<u64>(consumed.count)+moved>work)return SfntStatus::resource_limit;
-    SfntGlyphEdit result{consumed,start,before,static_cast<u32>(after),inserted,moved};if(!consumed.count && !inserted){*output=result;return SfntStatus::ok;}
+    SfntGlyphEdit result{consumed,start,before,inserted,moved};if(!consumed.count && !inserted){*output=result;return SfntStatus::ok;}
     seek(*b,start);
     if(consumed.count){++b->gap_end;if(early){copy_bytes(slot(*b,b->gap_begin),replacements.data,replacements.count);b->gap_begin+=inserted;}
         for(u32 i=1;i<consumed.count;++i){advance(*b,consumed.data[i]-consumed.data[i-1]-1);++b->gap_end;}

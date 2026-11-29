@@ -29,7 +29,7 @@ bool exercise(u32 initial,u32 seed) noexcept {
         const auto status=sfnt_glyph_buffer_replace(&buffer,start,{positions,consumed},{reinterpret_cast<const u8*>(replacement),static_cast<u32>(inserted*sizeof(Record))},&edit);
         const u32 after=count-consumed+inserted;
         if(after>capacity){if(status!=SfntStatus::output_too_small || edit.consumed.data || edit.moved_records || !bytes_equal(&buffer,&previous,sizeof(buffer)) || !bytes_equal(before,storage,sizeof(storage)))return false;continue;}
-        if(status!=SfntStatus::ok || edit.old_count!=count || edit.new_count!=after || edit.start!=start || edit.replacement_count!=inserted || edit.consumed.count!=consumed)return false;
+        if(status!=SfntStatus::ok || edit.old_count!=count || edit.start!=start || edit.replacement_count!=inserted || edit.consumed.count!=consumed)return false;
         // Build an independent flat result by walking old records and emitting
         // replacement records at the insertion point. Track surviving old slots.
         u32 n=0,p=0;for(u32 old=0;old<=count;++old){if(old==start)for(u32 i=0;i<inserted;++i){next[n]=replacement[i];origins[n++]=inserted_origin;}if(old==count)break;

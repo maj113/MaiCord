@@ -17,7 +17,7 @@ inline bool sfnt_glyph_valid(const SfntGsubGlyph& glyph,u32 limit) noexcept {
 // storage layer does not choose cluster, class or ligature-provenance policies.
 struct SfntGlyphView {const SfntGsubGlyph* prefix;const SfntGsubGlyph* suffix;u32 prefix_count,suffix_count,record_size;};
 struct SfntGlyphBuffer {Slice<u8> storage;u32 record_size,capacity,gap_begin,gap_end;};
-struct SfntGlyphEdit {ConstSlice<u32> consumed;u32 start,old_count,new_count,replacement_count;u64 moved_records;};
+struct SfntGlyphEdit {ConstSlice<u32> consumed;u32 start,old_count,replacement_count;u64 moved_records;};
 static_assert(sizeof(SfntGsubGlyph)==4 && sizeof(SfntGlyphView)==32 && sizeof(SfntGlyphBuffer)==32 && sizeof(SfntGlyphEdit)==40);
 inline u32 sfnt_glyph_count(const SfntGlyphView& view) noexcept {return view.prefix_count+view.suffix_count;}
 inline const SfntGsubGlyph& sfnt_glyph_at(const SfntGlyphView& view,u32 index) noexcept {
