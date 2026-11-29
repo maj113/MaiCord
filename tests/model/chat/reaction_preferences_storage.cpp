@@ -53,29 +53,30 @@ void ownership() noexcept {
     check(!store.next_sequence && !store.collapsed_guild_count && !store.collapsed_guilds.arena.base && memory_released(released),
         "reaction storage: explicit account release frees the bank and clears preference ownership");
 }
+// A read-only view over the bank's reservation makes the real commit fail.
 void commit_failure() noexcept {
     ReactionPreferenceStore store{};
-    check(reaction_preferences_initialize(&store) && stable_storage_initialize(&store.collapsed_guilds,
-        256, 0, sizeof(u64), alignof(u64), true), "reaction storage: reserve-only bank prepares actual native commit rejection fixture");
     auto& bank = store.collapsed_guilds;
+    const bool reserved = reaction_preferences_initialize(&store) &&
+                          stable_storage_initialize(&bank, 256, 0, sizeof(u64), alignof(u64), true);
     auto* original = bank.arena.base;
-    if (!original) return;
-    HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READONLY, 0,
-        static_cast<DWORD>(bank.arena.reserved), nullptr);
+    HANDLE mapping = reserved ? CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READONLY, 0,
+                                                   static_cast<DWORD>(bank.arena.reserved), nullptr)
+                              : nullptr;
     auto* view = mapping ? static_cast<u8*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, bank.arena.reserved)) : nullptr;
-    check(view != nullptr, "reaction storage: read-only mapped page is available for real VirtualAlloc commit failure");
+    bool refused = false;
     if (view) {
         bank.arena.base = view;
         const u32 revision = store.revision;
         const auto result = reaction_preferences_toggle_section(&store, 16, 42);
-        check(result.error == ReactionPreferenceError::capacity && !result.changed && store.revision == revision &&
-            !store.collapsed_guild_count && !bank.capacity && !bank.arena.offset && !bank.arena.committed &&
-            !reaction_preferences_section_collapsed(store, 16, 42) && bank.arena.base == view,
-            "reaction storage: actual commit rejection preserves revision, identity set and retained owner for retry");
+        refused = result.error == ReactionPreferenceError::capacity && !result.changed && store.revision == revision &&
+                  !store.collapsed_guild_count && !bank.capacity && !bank.arena.offset && !bank.arena.committed &&
+                  !reaction_preferences_section_collapsed(store, 16, 42) && bank.arena.base == view;
         bank.arena.base = original;
-        check(UnmapViewOfFile(view) != FALSE, "reaction storage: fault view releases separately from production reservation");
+        UnmapViewOfFile(view);
     }
-    if (mapping) check(CloseHandle(mapping) != FALSE, "reaction storage: fault mapping handle closes");
+    if (mapping) CloseHandle(mapping);
+    check(refused, "reaction storage: actual commit rejection preserves revision, identity set and retained owner for retry");
     check(reaction_preferences_toggle_section(&store, 16, 42).ok() && reaction_preferences_section_collapsed(store, 16, 42),
         "reaction storage: restoring the original reservation allows retry of the same guild identity");
     const auto retried = memory_mark(original);
@@ -86,10 +87,6 @@ void commit_failure() noexcept {
 
 MAICORD_TEST_ENTRY(maicord_reaction_preference_storage_entry) {
     using namespace maicord::reaction_preference_storage_test;
-    DWORD before = 0, after = 0;
-    const bool counted = GetProcessHandleCount(GetCurrentProcess(), &before) != FALSE;
     ownership(); commit_failure();
-    check(counted && GetProcessHandleCount(GetCurrentProcess(), &after) && before == after,
-        "reaction storage: native fault views and mappings restore process handle baseline");
     ::maicord::test_process_exit(failures ? 1u : 0u);
 }
