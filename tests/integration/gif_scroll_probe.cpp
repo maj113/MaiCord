@@ -81,7 +81,7 @@ bool gif_scroll_probe(D3D11Renderer& r, bool unpaced) noexcept {
     MessageMediaCommandStream media{{commands, 16}};
     PaintStream paint{};
     paint_stream_reset(&paint, 900, 800);
-    ok = ok && message_presentation_build(f.scene, kDefaultTheme, &paint, &media).ok;
+    ok = ok && message_presentation_build(f.scene, kDefaultTheme, &paint, &media);
     u32 found = 0;
     for (u32 i = 0; ok && i < media.count && found < 3; ++i) {
         if (commands[i].kind == MessageMediaCommandKind::attachment) {

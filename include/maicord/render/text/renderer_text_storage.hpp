@@ -63,7 +63,6 @@ struct RendererTextStorage {
     u32 content_hit_region_count;
     u32 rebuilds;
     u32 rejected;
-    u32 message_geometry_quads;
     RendererTextBuildError last_error;
     TextShapeError last_shape_error;
     u16 substitutions;

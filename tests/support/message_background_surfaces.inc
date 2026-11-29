@@ -64,8 +64,8 @@ inline void test_message_background_surfaces(const MessageScene& original, u64 r
     bool ready =
         paint_stream_initialize(&flat) && paint_stream_initialize(&gradient) && paint_stream_reset(&flat) &&
         paint_stream_reset(&gradient) && visible &&
-        message_presentation_build(scene, kDefaultTheme, &flat, &flat_media).ok &&
-        message_presentation_build(scene, theme, &gradient, &gradient_media).ok;
+        message_presentation_build(scene, kDefaultTheme, &flat, &flat_media) &&
+        message_presentation_build(scene, theme, &gradient, &gradient_media);
     bool geometry = ready && flat.count == gradient.count && flat.clip_count == gradient.clip_count &&
                     flat.batch_count == gradient.batch_count &&
                     flat_media.count == gradient_media.count;

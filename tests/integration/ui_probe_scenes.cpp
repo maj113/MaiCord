@@ -799,7 +799,7 @@ bool probe_media_underlay_and_quick_reactions() noexcept {
     MessageMediaCommand commands[8]{};
     MessageMediaCommandStream stream{{commands, 8}};
     if (!paint_stream_initialize(&paint) || !paint_stream_reset(&paint) ||
-        !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream).ok ||
+        !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream) ||
         stream.count != 3)
         return false;
     const auto& row = g_probe.message_scene.rows[0];
@@ -1627,7 +1627,7 @@ bool probe_friends_scene() noexcept {
             g_probe.shell_scene.view != UiShellView::friends)
             return false;
         if (!renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme) ||
-            !probe_present(&g_probe.renderer, kDefaultTheme) || g_probe.text.message_geometry_quads ||
+            !probe_present(&g_probe.renderer, kDefaultTheme) ||
             !pixels(friends, fixture.count > 0, fixture.count == 1) || !probe_capture_frame(captures[tab]))
             return false;
     }
@@ -1845,8 +1845,7 @@ bool probe_friends_scene() noexcept {
         return false;
     renderer_bind_settings_scene(&g_probe.renderer, &settings);
     if (!renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme) ||
-        !probe_present(&g_probe.renderer, kDefaultTheme) || g_probe.renderer.media_quad_count ||
-        g_probe.text.message_geometry_quads)
+        !probe_present(&g_probe.renderer, kDefaultTheme) || g_probe.renderer.media_quad_count)
         return false;
     const auto settings_stamp = renderer_capture_presentation_stamp(g_probe.renderer, kDefaultTheme);
     const auto settings_text = content_text_builds(g_probe.renderer),
@@ -2117,7 +2116,7 @@ bool probe_friends_requests_scene() noexcept {
                probe_present(&g_probe.renderer, kDefaultTheme) &&
                g_probe.renderer.paint_stream.count <= kMaxPaintQuads &&
                g_probe.renderer.paint_stream.clip_count <= kMaxPaintClips &&
-               !g_probe.renderer.paint_stream.rejected && !g_probe.text.message_geometry_quads &&
+               !g_probe.renderer.paint_stream.rejected &&
                d3d11_renderer_interaction_text_state_current(g_probe.renderer);
     };
     if (!update_main())
@@ -2405,7 +2404,6 @@ bool probe_friends_requests_scene() noexcept {
     if (!compact_check(g_probe.renderer.paint_stream.count <= kMaxPaintQuads &&
                            g_probe.renderer.paint_stream.clip_count <= kMaxPaintClips &&
                            !g_probe.renderer.paint_stream.rejected &&
-                           !g_probe.text.message_geometry_quads &&
                            g_probe.renderer.paint_stream.filter_scrollbars &&
                            d3d11_renderer_interaction_text_state_current(g_probe.renderer),
                        "requests_compact_budget_or_currentness_failed"))
@@ -3100,7 +3098,7 @@ bool probe_settings_scene() noexcept {
     if (!ui_settings_scene_focus(&scene, {UiSettingsTargetKind::control, appearance_key, 1}) ||
         !renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme) ||
         !probe_present(&g_probe.renderer, kDefaultTheme) || !settings_pixels(scene, false) ||
-        g_probe.renderer.media_quad_count || g_probe.text.message_geometry_quads ||
+        g_probe.renderer.media_quad_count ||
         !probe_capture_frame(L"settings-dark.bmp"))
         return false;
     const u32 text_builds = content_text_builds(g_probe.renderer);
@@ -6022,7 +6020,7 @@ bool probe_gif_favorite_star() noexcept {
     MessageMediaCommand commands[8]{};
     MessageMediaCommandStream stream{{commands, 8}};
     if (!paint_stream_initialize(&paint) || !paint_stream_reset(&paint) ||
-        !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream).ok)
+        !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream))
         return false;
     bool embed_star = false, webp_star = false, png_star = true;
     UiRect embed_media{}, webp_media{};

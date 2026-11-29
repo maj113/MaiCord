@@ -484,14 +484,11 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
     if (!scratch)
         return layout_step_failed(__LINE__);
     MessageMediaCommandStream message_media_stream{{scratch->media_commands, kRendererMessageMediaCommandCapacity}};
-    MessagePresentationResult message_presentation{};
     if (messages_visible &&
-        !(message_presentation = message_presentation_build(
-              *renderer->message_scene, theme, &renderer->paint_stream, &message_media_stream,
-              renderer->message_text && renderer->message_text->active ? renderer->message_text : nullptr))
-             .ok) {
+        !message_presentation_build(*renderer->message_scene, theme, &renderer->paint_stream, &message_media_stream,
+                                    renderer->message_text && renderer->message_text->active ? renderer->message_text
+                                                                                             : nullptr))
         return layout_step_failed(__LINE__);
-    }
     if (messages_visible && renderer->user_store && renderer->media_atlas &&
         renderer->media_gpu.texture_view) {
         if (renderer->message_text && renderer->chat_state) {
@@ -651,10 +648,6 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
             first_thumbnail = false;
         }
     }
-    if (renderer->content_text) {
-        renderer->content_text->message_geometry_quads = message_presentation.geometry_quads;
-    }
-
     // The DM profile panel: its card, then its media with the shell's; its
     // foreground follows above that media, its text with the shell's.
     const ProfileScene* dm_panel =

@@ -440,8 +440,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
         s.atlas(*renderer.preview_media_atlas);
     if (renderer.content_text) {
         const TimelineInputs timeline(&stamp);
-        s.span(renderer.content_text->quad_count, renderer.content_text->rebuilds)
-            .push(renderer.content_text->message_geometry_quads);
+        s.span(renderer.content_text->quad_count, renderer.content_text->rebuilds);
     }
     if (renderer.media_atlas)
         s.atlas(*renderer.media_atlas);

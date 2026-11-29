@@ -1209,9 +1209,6 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     if (!renderer->guild_rail_scene || !renderer->shell_navigation_scene) {
         return layout_step_failed(__LINE__);
     }
-    if (renderer->content_text) {
-        renderer->content_text->message_geometry_quads = 0;
-    }
     ShellPresentationRegions shell{};
     const bool friends_active = d3d11_renderer_active(renderer->friends_scene);
     const bool friends_requests_active = d3d11_renderer_active(renderer->friends_requests_scene);
@@ -2340,19 +2337,18 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     return queue_inline_flags(renderer, shown);
 }
 
-// Stamped inputs that build_layout itself moves: the timeline geometry count
-// it publishes and media atlas entries a lookup erases as stale. While they
+// Stamped inputs that build_layout itself moves: media atlas entries a lookup
+// erases as stale and the edit geometry scene paint publishes. While they
 // hold, the stamp captured before the build still describes the frame.
 struct BuildMarks {
-    u64 values[14];
+    u64 values[13];
 };
 BuildMarks build_marks(const D3D11Renderer& renderer) noexcept {
     BuildMarks marks{};
-    marks.values[0] = renderer.content_text ? renderer.content_text->message_geometry_quads : ~0ull;
     const MediaAtlas* atlases[2]{renderer.media_atlas, renderer.preview_media_atlas};
     for (u32 i = 0; i < 2; ++i) {
         if (const MediaAtlas* atlas = atlases[i]) {
-            u64* value = marks.values + 1 + i * 6;
+            u64* value = marks.values + i * 6;
             value[0] = atlas->entry_count;
             value[1] = atlas->insertions;
             value[2] = atlas->stale_entries;
@@ -2361,7 +2357,6 @@ BuildMarks build_marks(const D3D11Renderer& renderer) noexcept {
             value[5] = atlas->next_allocation_key;
         }
     }
-    // Edit geometry that scene paint publishes for the stamp.
     const UiEditGeometry* geometry[]{&renderer.search_edit_geometry, &renderer.media_picker_edit_geometry,
                                      &renderer.friends_search_geometry};
     u64 hash = kHash64Seed;
@@ -2370,7 +2365,7 @@ BuildMarks build_marks(const D3D11Renderer& renderer) noexcept {
         hash = hash64_words(hash, &edit->text, sizeof(edit->text) + sizeof(edit->caret));
         hash = hash64_words(hash64_mix(hash, edit->selection_count), edit->selections, selections * sizeof(UiRect));
     }
-    marks.values[13] = hash;
+    marks.values[12] = hash;
     return marks;
 }
 

@@ -797,7 +797,7 @@ bool paints(const MessageScene& scene) noexcept {
     MessageMediaCommand media_storage[64];
     MessageMediaCommandStream media{{media_storage, 64}};
     const bool ok = paint_stream_initialize(&paint) && paint_stream_reset(&paint, 800, 2000) &&
-                    message_presentation_build(scene, kDefaultTheme, &paint, &media).ok;
+                    message_presentation_build(scene, kDefaultTheme, &paint, &media);
     paint_stream_release(&paint);
     return ok;
 }
@@ -1209,7 +1209,7 @@ void test_plugin_card_embed_geometry(Check check) noexcept {
     MessageMediaCommand media_storage[64];
     MessageMediaCommandStream media{{media_storage, 64}};
     ok = ok && paint_stream_initialize(&paint) && paint_stream_reset(&paint, 800, 2000) &&
-         message_presentation_build(f.scene, kDefaultTheme, &paint, &media).ok;
+         message_presentation_build(f.scene, kDefaultTheme, &paint, &media);
     const UiLayoutNode* notice = card_row ? message_scene_layout_node(f.scene, card_row->notice) : nullptr;
     const float card_top = notice ? notice->content_rectangle.top + card_row->rich_item_layout.plugin_card_top : 0.0f;
     const PaintQuad* strips[2]{};

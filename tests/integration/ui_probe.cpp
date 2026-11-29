@@ -2518,9 +2518,6 @@ int run_probe() noexcept {
         log_u64(LogLevel::error, "probe", "retained_presentation_stage", 6);
         return finish_probe(4);
     }
-    if (g_probe.text.message_geometry_quads < 6) {
-        return finish_probe(5);
-    }
     if (!video_retention_probe(g_probe.renderer, live_visible_key, live_visible_source.width,
                                live_visible_source.height)) {
         return finish_probe(10);

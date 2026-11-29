@@ -439,7 +439,7 @@ UiWidgetReference poster_metadata(void (*check)(bool, const char*) noexcept) noe
     MessageMediaCommand commands[8]{};
     MessageMediaCommandStream media{{commands, 8}};
     ready = ready && paint_stream_initialize(&paint) && paint_stream_reset(&paint, 740, 1800) &&
-            message_presentation_build(f.scene, kDefaultTheme, &paint, &media).ok;
+            message_presentation_build(f.scene, kDefaultTheme, &paint, &media);
     u32 ordinary = 0, excluded = 0, gifs = 0, misflagged = 0;
     for (u32 i = 0; ready && i < media.count; ++i) {
         ordinary += commands[i].ordinary_video;

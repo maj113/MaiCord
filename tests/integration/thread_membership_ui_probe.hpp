@@ -481,7 +481,7 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
         if (!require(avatar && ui_rect_has_area(body) && link_found && semantic_before.valid &&
             semantic_before.message_id == event.id && position_before.valid &&
             renderer.message_text->commands[position_before.command_index].message_id == event.id &&
-            text.message_geometry_quads > 0 && renderer.media_quad_count > 0 &&
+            renderer.media_quad_count > 0 &&
             readback.initialize(renderer) && read_native() && tile_pixels() &&
             blended_ink(readback, body, renderer.dpi / 96.f, body_ink, body_fill), 21)) return false;
         // Preserve both authoritative records and the retained text source;
@@ -492,13 +492,13 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
             !ui_rect_has_area(context.native.scene.viewport) && store->count == 2 &&
             context.native.text.command_count == retained_commands && retained_commands &&
             renderer_rebuild_content_text(&renderer, context.theme) && probe_present(&renderer, context.theme) &&
-            read_native() && text.message_geometry_quads == 0 && text.content_semantic_count == 0 &&
+            read_native() && text.content_semantic_count == 0 &&
             text.content_hit_region_count == 0 && renderer.media_quad_count == 0 &&
             !renderer_content_hit_test(renderer, link_x, link_y).valid &&
             !renderer_message_text_position_hit_test(renderer, link_x, link_y).valid &&
             !tile_pixels() && !blended_ink(readback, body, renderer.dpi / 96.f, body_ink, body_fill), 22)) return false;
         if (!require(context.project() && probe_present(&renderer, context.theme) && read_native() &&
-            context.native.scene.active && store->count == 2 && text.message_geometry_quads > 0 &&
+            context.native.scene.active && store->count == 2 &&
             text.content_semantic_count > 0 && text.content_hit_region_count > 0 && tile_pixels(), 23)) return false;
         log_write(LogLevel::info, "probe", "thread_membership_inactive_cached_main_geometry_text_media_hits_pixels_cleared_restored");
     }

@@ -395,7 +395,7 @@ void test_reply_grouping(void (*check)(bool, const char*) noexcept) noexcept {
     const Theme themes[]{kDefaultTheme, kLightTheme, ui_theme_amoled()};
     for (const auto& theme : themes) {
         painted &= paint_stream_reset(&paint, viewport.right, viewport.bottom) &&
-            message_presentation_build(f.scene, theme, &paint, &media).ok;
+            message_presentation_build(f.scene, theme, &paint, &media);
         const auto line = ui_unread_divider_geometry(divider).line;
         bool found_line = false;
         for (u32 q = 0; q < paint.count; ++q) {

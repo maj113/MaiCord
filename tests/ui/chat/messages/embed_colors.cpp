@@ -67,7 +67,7 @@ void test_embed_colors(void (*check)(bool, const char*) noexcept) noexcept {
         paint_stream_reset(&f.paint, viewport.right, viewport.bottom);
         MessageMediaCommand commands[1]{};
         MessageMediaCommandStream media{{commands, 1}};
-        ready = ready && message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
+        ready = ready && message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media);
         const auto* row = message_scene_find_row(f.scene, 0);
         for (u32 i = 0; ready && row && i < 4; ++i) {
             const UiLayoutNode* item = message_scene_rich_item_layout_node(f.scene, *row, MessageSceneRichItemKind::embed, i);

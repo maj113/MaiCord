@@ -631,7 +631,6 @@ bool renderer_bind_text_storage(D3D11Renderer* renderer, RendererTextStorage* st
     storage->batch_count = 0;
     storage->content_semantic_count = 0;
     storage->content_hit_region_count = 0;
-    storage->message_geometry_quads = 0;
     storage->last_error = RendererTextBuildError::none;
     storage->last_shape_error = TextShapeError::none;
     content_text_retention_reset(&renderer->content_text_retention);

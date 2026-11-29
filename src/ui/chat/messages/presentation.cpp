@@ -282,7 +282,7 @@ __declspec(noinline) bool paint_audio_attachment(const MessageRichStore& store, 
 
 // `hovered` is the row under the pointer (message_scene_resolve of the hovered widget), resolved once a build.
 bool append_row(const MessageScene& scene, const MessageSceneRowWidget& row, const Theme& theme,
-                PaintStream* paint, MessageMediaCommandStream* media, u32* geometry_quads,
+                PaintStream* paint, MessageMediaCommandStream* media,
                 const MessageSceneRowWidget* hovered) noexcept {
     if (row.redacted || scene.content_gated)
         return true;
@@ -297,7 +297,6 @@ bool append_row(const MessageScene& scene, const MessageSceneRowWidget& row, con
     if (!ui_rect_has_area(row_clip)) {
         return true;
     }
-    const u32 geometry_begin = paint->count;
     const UiRect message_rectangle = message_scene_message_rectangle(scene, row);
     const UiRect divider = message_scene_unread_divider_rectangle(scene, row);
     if (ui_rect_has_area(divider) &&
@@ -358,10 +357,8 @@ bool append_row(const MessageScene& scene, const MessageSceneRowWidget& row, con
         return false;
     // A rich record comes from the message record, so the rest of the row has both. The caller marks the commands
     // of a forwarded snapshot as snapshot commands.
-    if (!rich) {
-        *geometry_quads += paint->count - geometry_begin;
+    if (!rich)
         return true;
-    }
 
     // A non-forwarded row's rich record is the outer one already found above.
     const MessageMediaPolicyResult media_policy = message_scene_media_policy(
@@ -880,7 +877,6 @@ bool append_row(const MessageScene& scene, const MessageSceneRowWidget& row, con
         }
     }
 
-    *geometry_quads += paint->count - geometry_begin;
     return true;
 }
 
@@ -934,11 +930,10 @@ bool append_code_blocks(const MessageScene& scene, const MessageTextPresentation
 }
 } // namespace
 
-MessagePresentationResult message_presentation_build(const MessageScene& scene, const Theme& theme,
-                                                     PaintStream* paint, MessageMediaCommandStream* media,
-                                                     const MessageTextPresentation* text) noexcept {
+bool message_presentation_build(const MessageScene& scene, const Theme& theme, PaintStream* paint,
+                                MessageMediaCommandStream* media, const MessageTextPresentation* text) noexcept {
     if (!scene.active || !scene.timeline || !ui_rect_has_area(scene.viewport))
-        return {};
+        return false;
     const u32 paint_count = paint->count;
     const u32 paint_clip_count = paint->clip_count;
     const u32 paint_batch_count = paint->batch_count;
@@ -951,20 +946,19 @@ MessagePresentationResult message_presentation_build(const MessageScene& scene, 
         paint->clip_depth = paint_clip_depth;
         saturating_increment_if(paint->rejected == paint_rejected, paint->rejected);
         media->count = 0;
-        return MessagePresentationResult{};
+        return false;
     };
     media->count = 0;
     if (!paint_stream_push_clip(paint, scene.viewport) || !append_intro(scene, theme, paint))
         return rollback();
-    u32 geometry_quads = 0;
     const MessageSceneRowWidget* hovered = message_scene_resolve(scene, scene.widgets.hovered);
     for (u32 index = 0; index < scene.count; ++index) {
         const u32 outer_media_begin = media->count;
-        if (!append_row(scene, scene.rows[index], theme, paint, media, &geometry_quads, hovered))
+        if (!append_row(scene, scene.rows[index], theme, paint, media, hovered))
             return rollback();
         const auto* child = message_scene_snapshot_row(scene, scene.rows[index]);
         const u32 child_media_begin = media->count;
-        if (child && !append_row(scene, *child, theme, paint, media, &geometry_quads, hovered))
+        if (child && !append_row(scene, *child, theme, paint, media, hovered))
             return rollback();
         for (u32 i = outer_media_begin; i < media->count; ++i) {
             media->storage[i].search_result = scene.result_cards;
@@ -980,7 +974,7 @@ MessagePresentationResult message_presentation_build(const MessageScene& scene, 
     if ((text && !append_code_blocks(scene, *text, theme, paint)) ||
         (!scene.result_cards && !ui_scrollbar_paint(paint, scrollbar, theme)) || !paint_stream_pop_clip(paint))
         return rollback();
-    return {geometry_quads, true};
+    return true;
 }
 
 } // namespace maicord

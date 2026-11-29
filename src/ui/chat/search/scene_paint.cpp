@@ -84,7 +84,7 @@ bool ui_search_scene_paint(const UiSearchScene& s, const Theme& theme, PaintStre
                                                kSemantic);
         if (p && rich_enabled(s) && !tiled(s)) {
             const auto* scene = ui_search_scene_message_scene(s);
-            if (scene && rich_media && message_presentation_build(*scene, theme, out, rich_media, rich_text).ok) {
+            if (scene && rich_media && message_presentation_build(*scene, theme, out, rich_media, rich_text)) {
                 for (u32 i = 0; i < rich_media->count; ++i) {
                     auto& command = rich_media->storage[i];
                     command.clip = rich_item_clip(s, command.rectangle, command.clip);

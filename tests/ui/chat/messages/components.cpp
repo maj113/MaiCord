@@ -207,7 +207,7 @@ void test_message_component_buttons(void (*check)(bool, const char*) noexcept) n
     MessageMediaCommand media_commands[8]{};
     MessageMediaCommandStream media{{media_commands, 8}};
     ok = ok && paint_stream_initialize(&f.paint) && paint_stream_reset(&f.paint) &&
-         message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
+         message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media);
     u32 chrome = 0;
     for (u32 i = 0; ok && zoom && download && i < f.paint.count; ++i) {
         const auto& q = f.paint.quads[i];
@@ -249,7 +249,7 @@ void test_message_component_buttons(void (*check)(bool, const char*) noexcept) n
     ok = ok && message_scene_set_interaction(&f.scene, {1, 2, true, false}) &&
          message_scene_update(&f.scene, {0, 0, 740, 1000}).ok() && message_text_coordinator_converge(request).ok() &&
          paint_stream_reset(&f.paint) &&
-         message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
+         message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media);
     const auto* loading = ok ? message_scene_rich_item_layout_node(f.scene, *message_scene_find_row(f.scene, 0),
                                                                    MessageSceneRichItemKind::component, 2)
                              : nullptr;

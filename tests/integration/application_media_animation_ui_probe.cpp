@@ -105,7 +105,7 @@ bool attachment_presentation(const MessageScene& scene, MessageMediaCommand* out
     MessageMediaCommandStream media{{commands, 2}};
     const bool built = paint_stream_initialize(&paint) &&
                        paint_stream_reset(&paint, scene.viewport.right, scene.viewport.bottom) &&
-                       message_presentation_build(scene, kDefaultTheme, &paint, &media).ok;
+                       message_presentation_build(scene, kDefaultTheme, &paint, &media);
     bool found = false;
     if (built && output) {
         for (u32 index = 0; index < media.count; ++index) {

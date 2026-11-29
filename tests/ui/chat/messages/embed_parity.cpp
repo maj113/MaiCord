@@ -1173,7 +1173,7 @@ void test_code_block_embeds(Check check) noexcept {
     paint_stream_reset(&f.paint, 900, 1000);
     MessageMediaCommandStream media{{f.media, 32}};
     bool paint_ok = c.row &&
-                    message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &f.presentation).ok;
+                    message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &f.presentation);
     u32 cards = 0, accents = 0, boxes = 0;
     const Color code_fill = kDefaultTheme.tokens.background.secondary;
     for (u32 i = 0; paint_ok && i < f.paint.count; ++i) {

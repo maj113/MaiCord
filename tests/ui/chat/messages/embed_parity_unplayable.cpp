@@ -20,11 +20,10 @@ void test_unplayable_video(Check check) noexcept {
     const MessageTextCoordinatorRequest request{&f.scene, &f.presentation, &f.cache, &state, nullptr, &navigation,
                                                 &kDefaultTheme, 1'791'600'000, 1};
     MessageMediaCommandStream media{{f.media, 32}};
-    MessagePresentationResult painted{};
     const auto repaint = [&]() noexcept {
         return message_scene_update(&f.scene, {0, 0, 900, 4000}).ok() &&
                message_text_coordinator_converge(request).ok() && paint_stream_reset(&f.paint, 900, 4000) &&
-               (painted = message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media)).ok;
+               message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media);
     };
     struct Shot {
         UiRect attachment, embed, row;
@@ -51,7 +50,7 @@ void test_unplayable_video(Check check) noexcept {
         const auto* row = message_scene_find_row(f.scene, 0);
         const auto* node = row ? message_scene_layout_node(f.scene, row->widget) : nullptr;
         s->row = node ? node->rectangle : UiRect{};
-        s->quads = painted.geometry_quads;
+        s->quads = f.paint.count;
         // The boxes keep the fill the preview had: the theme's surface_high.
         for (u32 i = 0; i < f.paint.count; ++i) {
             const auto& q = f.paint.quads[i];

@@ -280,7 +280,7 @@ inline bool theme_views_ui_probe(BackgroundThemeProbeContext c) noexcept {
                                                 ui_rect_height(viewport), &preflight, &regions, nullptr);
             const bool message_ready =
                 shell_ready && ui_rect_equal(messages.viewport, regions.message_view) &&
-                message_presentation_build(messages, theme, &preflight, &media).ok;
+                message_presentation_build(messages, theme, &preflight, &media);
             paint_stream_release(&preflight);
             if (!shell_ready)
                 return fail(110 + phase);

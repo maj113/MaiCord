@@ -108,7 +108,7 @@ void test_fxtwitter_embed(Check check) noexcept {
           "embed_author_media_footer_geometry");
     paint_stream_reset(&f.paint, 900, 1000);
     MessageMediaCommandStream media{{f.media, 32}};
-    bool paint_ok = message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
+    bool paint_ok = message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media);
     u32 videos = 0, thumbnails = 0, round_icons = 0;
     const Utf8View author_url = message_rich_embed_author_icon(f.rich, *embed);
     const Utf8View footer_url = message_rich_embed_footer_icon(f.rich, *embed);
@@ -846,7 +846,7 @@ const MessageSceneRowWidget* converge_native(Utf8View payload, GatewayMessageEve
     for (auto& command : f.media)
         command.tile_radius = command.obscure = command.cover = command.gif = 255;
     *media = {{f.media, 32}};
-    if (!row || !message_presentation_build(f.scene, kDefaultTheme, &f.paint, media).ok)
+    if (!row || !message_presentation_build(f.scene, kDefaultTheme, &f.paint, media))
         row = nullptr;
     for (u32 i = 0; row && i < media->count; ++i)
         if (f.media[i].tile_radius == 255 || f.media[i].obscure == 255 ||
@@ -940,7 +940,7 @@ void test_vxtwitter_embeds(Check check) noexcept {
             return message_scene_update(&f.scene, {0, 0, 900, 4000}).ok() &&
                    message_text_coordinator_converge(request).ok() &&
                    paint_stream_reset(&f.paint, 900, 4000) &&
-                   message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media).ok;
+                   message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media);
         };
         const auto media_members = [&](u32 clear, u32 blurred) noexcept {
             u32 seen = 0;

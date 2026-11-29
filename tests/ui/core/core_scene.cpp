@@ -1023,7 +1023,7 @@ void test_ui_scene() noexcept {
     MessageMediaCommandStream message_media_stream{{message_media_commands, 8}};
     const bool message_presentation_ready =
         message_presentation_build(virtual_message_scene, kDefaultTheme, &message_presentation_paint,
-                                   &message_media_stream).ok;
+                                   &message_media_stream);
     u32 attachment_commands = 0;
     u32 embed_commands = 0;
     u32 sticker_commands = 0;
@@ -1066,7 +1066,7 @@ void test_ui_scene() noexcept {
     const u32 paint_count_before_tiny = message_presentation_paint.count;
     const bool tiny_message_presentation_failed =
         !message_presentation_build(virtual_message_scene, kDefaultTheme, &message_presentation_paint,
-                                    &tiny_message_media_stream).ok;
+                                    &tiny_message_media_stream);
 
     const UiLayoutValidationResult message_structure = ui_layout_engine_validate(
         virtual_message_scene.widgets.layout, Slice<UiLayoutDiagnostic>{message_scene_diagnostics, 32});

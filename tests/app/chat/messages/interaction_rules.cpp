@@ -339,7 +339,7 @@ void test_action_bar(Check check) noexcept {
     MessageMediaCommand media_storage[1]{};
     MessageMediaCommandStream media{{media_storage, 1}};
     bool tinted = paint_stream_reset(&paint, 740, 600) &&
-                  message_presentation_build(f.scene, kDefaultTheme, &paint, &media).ok;
+                  message_presentation_build(f.scene, kDefaultTheme, &paint, &media);
     bool found = false;
     const float alpha = kMessageSceneHighlightAlpha * 0.5f;
     for (u32 i = 0; tinted && i < paint.count; ++i) {
