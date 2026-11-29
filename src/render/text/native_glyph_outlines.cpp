@@ -137,38 +137,36 @@ bool native_color_glyph_build(NativeGlyphOutlines** pointer,u16 face_id,u16 glyp
     // The traversal source is the first member: the outline callbacks get it as their context.
     struct Source {ColrNativeSource colr;NativeGlyphOutlines** owner;u16 face_id;NativeFontSession* fonts;NativeFontRunHandle run;
         const SfntTrueType* truetype;} source{};
-    const auto provider=+[](void* context,u16 glyph,GlyphOutline* output) noexcept {
+    const auto provider=+[](void* context,u16 glyph,ColrOutlineWriter* writer) noexcept {
         const auto& c=*static_cast<Source*>(context);
         auto& owner=**c.owner;auto& color=*owner.color;
-        if(color.builds<64)return outline_impl(c.owner,c.face_id,glyph,output,SfntOutlineMode::colr,c.fonts,c.run);
+        // The bound needs the immutable font behind the provider, whose simple-glyph topology the provider keeps.
+        const u32 bound=c.truetype?sfnt_truetype_outline_capacity(*c.truetype,glyph):0,capacity=bound?minimum<u32>(bound,2048):2048;
         const auto instance=owner.bindings[c.face_id-1];
         const u32 key=glyph|(static_cast<u32>(c.face_id)<<16),slot=(glyph*2654435761u^c.face_id*40503u)&63;
-        auto* cached=color.outlines?color.outlines+slot:nullptr;
-        if(cached&&cached->key==key&&cached->instance.slot==instance.slot&&cached->instance.generation==instance.generation&&cached->outline.count<=output->capacity){
-            auto* commands=output->commands;const u32 output_capacity=output->capacity;*output=cached->outline;output->commands=commands;output->capacity=output_capacity;
-            copy_bytes(commands,cached->commands,output->count*sizeof(GlyphPathCommand));return true;
+        auto* cached=color.builds>=64&&color.outlines?color.outlines+slot:nullptr;
+        if(cached&&cached->key==key&&cached->instance.slot==instance.slot&&cached->instance.generation==instance.generation&&cached->outline.count<=capacity){
+            auto outline=cached->outline;outline.commands=cached->commands;return colr_outline_commands(writer,outline);}
+        GlyphOutline outline{static_cast<GlyphPathCommand*>(_alloca(capacity*sizeof(GlyphPathCommand))),capacity};
+        if(!outline_impl(c.owner,c.face_id,glyph,&outline,SfntOutlineMode::colr,c.fonts,c.run))return false;
+        if(color.builds>=64&&outline.count<=32){
+            if(!color.outline_cache_attempted){color.outline_cache_attempted=true;
+                color.outlines=static_cast<NativeColorOutline*>(commit_pages(64*sizeof(NativeColorOutline)));}
+            if(color.outlines){auto& saved=color.outlines[slot];saved.key=key;saved.instance=owner.bindings[c.face_id-1];saved.outline=outline;
+                saved.outline.commands=nullptr;saved.outline.capacity=0;copy_bytes(saved.commands,outline.commands,outline.count*sizeof(GlyphPathCommand));}
         }
-        if(!outline_impl(c.owner,c.face_id,glyph,output,SfntOutlineMode::colr,c.fonts,c.run))return false;
-        if(output->count>32)return true;
-        if(!color.outline_cache_attempted){color.outline_cache_attempted=true;
-            color.outlines=static_cast<NativeColorOutline*>(commit_pages(64*sizeof(NativeColorOutline)));}
-        if(color.outlines){auto& saved=color.outlines[slot];saved.key=key;saved.instance=owner.bindings[c.face_id-1];saved.outline=*output;
-            saved.outline.commands=nullptr;saved.outline.capacity=0;copy_bytes(saved.commands,output->commands,output->count*sizeof(GlyphPathCommand));}
-        return true;
+        return colr_outline_commands(writer,outline);
     };
     source.colr.font=&c.font;source.colr.variation=&c.variation;source.colr.frames={c.frames,65};source.colr.foreground=foreground;
     source.colr.inverse_em=1.f/(geometry.kind==FontGeometryKind::truetype?geometry.outline.truetype.metrics.units_per_em:geometry.outline.cff.units_per_em);
     source.colr.stop_arena=&c.stops;source.owner=pointer;source.face_id=face_id;source.fonts=fonts;source.run=run;
-    // The bound needs the immutable font behind the provider, whose simple-glyph topology the provider keeps.
     source.truetype=geometry.kind==FontGeometryKind::truetype?&geometry.outline.truetype:nullptr;
     ColrPaintElement root;ColrRect clip{};ColrPaintSource callbacks{};callbacks.outline=provider;
-    if(source.truetype)callbacks.outline_capacity=+[](void* context,u16 glyph) noexcept {
-        return sfnt_truetype_outline_capacity(*static_cast<Source*>(context)->truetype,glyph);};
     const auto status=colr_source_begin(&source.colr,glyph,1000000,&root,&clip,&callbacks);
     if(status==SfntStatus::unsupported_sequence){
         // Ordinary glyphs in the selected color font retain their own outline.
         reset_value(&root);root.kind=ColrPaintKind::solid_glyph;root.paint.solidGlyph={glyph,{foreground}};
-        source.colr.status=SfntStatus::ok;source.colr.uses_foreground=true;
+        source.colr.status=SfntStatus::ok;source.colr.uses_foreground=true;source.truetype=nullptr; // No outline bound.
         callbacks={&source,+[](void*,ColrPaintElement*) noexcept{return false;},
             +[](void*,ColrPaintElement*) noexcept{return false;},+[](void*) noexcept{return false;},
             +[](void*,Slice<ColrGradientStop>) noexcept{return false;},provider};

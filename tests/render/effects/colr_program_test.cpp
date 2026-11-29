@@ -36,7 +36,7 @@ bool packed_bounds_cases() noexcept {
     }
     return true;
 }
-struct Source { u32 child=0,outlines=0,commands=0,stop_count=0; bool fail=false,cycle=false; u32 bound=0,last_capacity=0; };
+struct Source { u32 child=0,outlines=0,commands=0,stop_count=0; bool fail=false,cycle=false; };
 void solid(Source& source,ColrPaintElement* output) noexcept {
     *output={};output->kind=ColrPaintKind::solid_glyph;
     output->paint.solidGlyph={7,{{source.child?0.f:1.f,0,source.child?1.f:0.f,1}}};
@@ -53,23 +53,18 @@ bool parent(void*) noexcept {return true;}
 bool stops(void*,Slice<ColrGradientStop> output) noexcept {
     for(u32 i=0;i<output.count;++i)output[i]={i?1.f:0.f,{1,0,0,1}};return true;
 }
-bool outline(void* context,u16 glyph,GlyphOutline* output) noexcept {
+// Glyph 7: a unit square, or with `commands` set one figure of that many commands (begin, lines, close).
+bool outline(void* context,u16 glyph,ColrOutlineWriter* writer) noexcept {
     auto& source=*static_cast<Source*>(context);++source.outlines;
-    source.last_capacity=output->capacity;
-    if(glyph!=7 || output->capacity<4)return false;
+    if(glyph!=7)return false;
     if(source.commands) {
-        if(source.commands<3 || source.commands>output->capacity)return false;
-        output->commands[0]={0,0,0,0,0,0,GlyphPathCommandKind::begin_filled,{}};
+        if(source.commands<3 || !colr_outline_begin(writer,0,0,true))return false;
         for(u32 i=1;i+1<source.commands;++i)
-            output->commands[i]={static_cast<float>(i&1),static_cast<float>((i>>1)&1),0,0,0,0,GlyphPathCommandKind::line,{}};
-        output->commands[source.commands-1]={0,0,0,0,0,0,GlyphPathCommandKind::end_closed,{}};
-        output->count=source.commands;output->fill_rule=GlyphFillRule::winding;return true;
+            if(!colr_outline_line(writer,static_cast<float>(i&1),static_cast<float>((i>>1)&1)))return false;
+        return colr_outline_close(writer);
     }
-    output->commands[0]={0,0,0,0,0,0,GlyphPathCommandKind::begin_filled,{}};
-    output->commands[1]={1,0,0,0,0,0,GlyphPathCommandKind::line,{}};
-    output->commands[2]={1,1,0,0,0,0,GlyphPathCommandKind::line,{}};
-    output->commands[3]={0,0,0,0,0,0,GlyphPathCommandKind::end_closed,{}};
-    output->count=4;output->fill_rule=GlyphFillRule::winding;return true;
+    return colr_outline_begin(writer,0,0,true)&&colr_outline_line(writer,1,0)&&colr_outline_line(writer,1,1)&&
+        colr_outline_close(writer);
 }
 bool edge_comparison_cases() noexcept {
     using colr_test::Edge;
@@ -92,14 +87,14 @@ bool edge_comparison_cases() noexcept {
 bool closing_edge_cases() noexcept {
     u32 mode=0;
     ColrPaintSource callbacks{&mode,first,next,parent,stops,
-        +[](void* context,u16 glyph,GlyphOutline* output) noexcept {
-            if(glyph!=7||output->capacity<10)return false;const u32 mode=*static_cast<u32*>(context);u32 count=0;
-            const auto add=[&](GlyphPathCommandKind kind,float x=0,float y=0) noexcept {output->commands[count++]={x,y,0,0,0,0,kind,{}};};
+        +[](void* context,u16 glyph,ColrOutlineWriter* writer) noexcept {
+            if(glyph!=7)return false;const u32 mode=*static_cast<u32*>(context);GlyphPathCommand commands[10];u32 count=0;
+            const auto add=[&](GlyphPathCommandKind kind,float x=0,float y=0) noexcept {commands[count++]={x,y,0,0,0,0,kind,{}};};
             if(mode!=2){add(mode==4?GlyphPathCommandKind::begin_hollow:GlyphPathCommandKind::begin_filled);
                 add(GlyphPathCommandKind::line,1,0);add(GlyphPathCommandKind::line,1,1);
                 if(mode)add(GlyphPathCommandKind::line);add(GlyphPathCommandKind::end_closed);}
             if(mode==2||mode==3){add(GlyphPathCommandKind::begin_filled,2,3);add(GlyphPathCommandKind::end_closed);}
-            output->count=count;output->fill_rule=GlyphFillRule::winding;return true;
+            GlyphOutline outline{commands,10,count};outline.fill_rule=GlyphFillRule::winding;return colr_outline_commands(writer,outline);
         }};
     ColrPaintElement root{};root.kind=ColrPaintKind::solid_glyph;root.paint.solidGlyph={7,{{1,0,0,1}}};
     ColrPaintProgram implicit{},explicit_close{};
@@ -169,7 +164,7 @@ bool gradient_value_cases() noexcept {
         +[](void*,ColrPaintElement*) noexcept {return false;},
         +[](void*) noexcept {return true;},
         +[](void*,Slice<ColrGradientStop>) noexcept {return true;},
-        +[](void*,u16,GlyphOutline*) noexcept {return false;}};
+        +[](void*,u16,ColrOutlineWriter*) noexcept {return false;}};
     ColrPaintProgram program{};
     struct Release {ColrPaintProgram& program;~Release() noexcept {arena_release(&program.storage);}} release{program};
     const auto node=[&]() noexcept {
@@ -225,18 +220,16 @@ bool segment_capacity_cases() noexcept {
 bool row_bin_cases() noexcept {
     struct Fixture {u32 mode;float height;} fixture{};
     ColrPaintSource callbacks{&fixture,first,next,parent,stops,
-        +[](void* context,u16 glyph,GlyphOutline* output) noexcept {
+        +[](void* context,u16 glyph,ColrOutlineWriter* writer) noexcept {
             const auto& f=*static_cast<Fixture*>(context);
-            if(glyph!=7||output->capacity<34)return false;
-            output->commands[0]={-1,-.25f,0,0,0,0,GlyphPathCommandKind::begin_filled,{}};
+            if(glyph!=7||!colr_outline_begin(writer,-1,-.25f,true))return false;
             const u32 count=f.mode==3?4u:34u;
             for(u32 i=1;i+1<count;++i){
                 const float y=f.mode==0?-.25f:f.mode==1?(i&1?f.height:-.25f):
                     f.mode==2?static_cast<float>((i*19)%31)*f.height/30-.25f:(i==1?f.height:-.25f);
-                output->commands[i]={static_cast<float>(i%7)-3,y,0,0,0,0,GlyphPathCommandKind::line,{}};
+                if(!colr_outline_line(writer,static_cast<float>(i%7)-3,y))return false;
             }
-            output->commands[count-1]={0,0,0,0,0,0,GlyphPathCommandKind::end_closed,{}};
-            output->count=count;output->fill_rule=GlyphFillRule::winding;return true;
+            return colr_outline_close(writer);
         }};
     ColrPaintElement root{};root.kind=ColrPaintKind::solid_glyph;root.paint.solidGlyph={7,{{1,0,0,1}}};
     ColrPaintProgram program{};
@@ -295,23 +288,13 @@ bool row_bin_cases() noexcept {
     }
     return true;
 }
-bool outline_capacity_cases() noexcept {
+// colr_test::equal finds a changed edge index, a mask past the program and impossible rows.
+bool program_equality_cases() noexcept {
     Source source{};ColrPaintSource callbacks{&source,first,next,parent,stops,outline};
     ColrPaintElement root{};root.kind=ColrPaintKind::layers;root.paint.layers.childCount=2;
     ColrPaintProgram reference{},candidate{};
     struct Release {ColrPaintProgram &a,&b;~Release() noexcept {arena_release(&a.storage);arena_release(&b.storage);}} release{reference,candidate};
-    if(!colr_program_build(&reference,callbacks,root,{},32)||source.last_capacity!=2048||source.outlines!=1)return false;
-    callbacks.outline_capacity=+[](void* context,u16) noexcept {return static_cast<Source*>(context)->bound;};
-    const u32 bounds[]{0,4,7,64,2048,2049,0xffffffffu};
-    for(u32 bound:bounds){source.bound=bound;source.outlines=0;
-        if(!colr_program_build(&candidate,callbacks,root,{},32)||source.outlines!=1||
-           source.last_capacity!=(bound?minimum<u32>(bound,2048):2048)||candidate.storage.offset!=reference.storage.offset||
-           !bytes_equal(candidate.storage.base,reference.storage.base,static_cast<u32>(reference.storage.offset)))return false;
-    }
-    source.bound=1;if(colr_program_build(&candidate,callbacks,root,{},32))return false;
-    source.bound=4;
-    if(!colr_program_build(&candidate,callbacks,root,{},32)||candidate.storage.offset!=reference.storage.offset||
-       !bytes_equal(candidate.storage.base,reference.storage.base,static_cast<u32>(reference.storage.offset))||
+    if(!colr_program_build(&reference,callbacks,root,{},32)||!colr_program_build(&candidate,callbacks,root,{},32)||
        !colr_test::equal(candidate,reference))return false;
     auto* node=reinterpret_cast<ColrPaintOp*>(candidate.storage.base+candidate.first);
     auto* job=reinterpret_cast<ColrMask*>(candidate.storage.base+node->reserved);
@@ -551,7 +534,7 @@ bool colr_program_tests() noexcept {
     ok=ok && colr_program_build(&program,callbacks,root,{0,0,1,1},32) && program.nodes==2;
     root.paint.linearGradient.gradientStopCount=0;
     ok=ok && !colr_program_build(&program,callbacks,root,{},32);
-    arena_release(&program.storage);return vector_ok && ok && segment_capacity_cases() && row_bin_cases() && outline_capacity_cases() && packed_bounds_cases() && matrix_validation_cases() && gradient_value_cases() && closing_edge_cases() && layer_group_cases();
+    arena_release(&program.storage);return vector_ok && ok && segment_capacity_cases() && row_bin_cases() && program_equality_cases() && packed_bounds_cases() && matrix_validation_cases() && gradient_value_cases() && closing_edge_cases() && layer_group_cases();
 }
 bool colr_source_tests() noexcept;
 } // namespace maicord

@@ -134,14 +134,9 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
             },
             +[](void*) noexcept {return true;},
             +[](void*,Slice<ColrGradientStop>) noexcept {return false;},
-            +[](void*,u16,GlyphOutline* output) noexcept {
-                if(output->capacity<5)return false;
-                output->commands[0]={0,0,0,0,0,0,GlyphPathCommandKind::begin_filled,{}};
-                output->commands[1]={.5f,0,0,0,0,0,GlyphPathCommandKind::line,{}};
-                output->commands[2]={.5f,.5f,0,0,0,0,GlyphPathCommandKind::line,{}};
-                output->commands[3]={0,.5f,0,0,0,0,GlyphPathCommandKind::line,{}};
-                output->commands[4]={0,0,0,0,0,0,GlyphPathCommandKind::end_closed,{}};
-                output->count=5;output->fill_rule=GlyphFillRule::winding;return true;
+            +[](void*,u16,ColrOutlineWriter* writer) noexcept {
+                return colr_outline_begin(writer,0,0,true)&&colr_outline_line(writer,.5f,0)&&colr_outline_line(writer,.5f,.5f)&&
+                    colr_outline_line(writer,0,.5f)&&colr_outline_close(writer);
             }};
         ColrPaintGpu planned{};ColrPaintProgram built{};ID3D11Texture2D* copy=nullptr;
         struct ReleasePlanned {ColrPaintGpu& g;ColrPaintProgram& p;ID3D11Texture2D*& s;

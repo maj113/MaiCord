@@ -98,17 +98,26 @@ void bounds_point(GlyphOutline& r, Point p) noexcept {
         r.maximum_y = maximum(r.maximum_y, p.y);
     }
 }
-struct SegmentWriter {
+} // namespace
+// The mask being written: its segments go straight to the program arena, past the last record.
+struct ColrOutlineWriter {
     Arena& storage;
     u8* next;
     u8* last;
     float scale;
-    ~SegmentWriter() noexcept {
+    const ColrMatrix& m;
+    ColrMask* job;
+    Point current, start;
+    const u8* figure;
+    u32 commands;
+    bool filled;
+    ~ColrOutlineWriter() noexcept {
         storage.offset=static_cast<usize>(next-storage.base);
         storage.peak=maximum(storage.peak,storage.offset);
     }
 };
-bool line(SegmentWriter& writer, Point a, Point c) noexcept {
+namespace {
+bool line(ColrOutlineWriter& writer, Point a, Point c) noexcept {
     auto& storage=writer.storage;Segment* segment;
     // All program records and segment sizes preserve four-byte alignment.
     // During this scope no callback or other record allocator can intervene.
@@ -133,7 +142,7 @@ float absf(float x) noexcept {
 // Flatten in device space, so scale/shear/DPI cannot magnify curve error. Each split goes on with its first half
 // and keeps the second half on a stack (one entry for each depth below 12): the segments come out in curve order,
 // with no call for each split.
-bool curve(SegmentWriter& b, Point a, Point c1, Point c2, Point z) noexcept {
+bool curve(ColrOutlineWriter& b, Point a, Point c1, Point c2, Point z) noexcept {
     struct Half {
         Point a, c1, c2, z;
         u32 depth;
@@ -186,13 +195,9 @@ bool emit_mask(Builder& b, u32 job) noexcept {
     node->data = job;
     return true;
 }
-// Keep the full-capacity outline frame behind the mask-cache miss.
+// Keeps the mask build out of the recursive tree() frames: mask() calls it on a cache miss.
 __declspec(noinline) bool build_mask(Builder& b, u32 glyph, const ColrMatrix& m) noexcept {
-    const u32 bound=glyph<=65535&&b.source->outline_capacity?b.source->outline_capacity(b.source->context,static_cast<u16>(glyph)):0;
-    const u32 capacity=bound?minimum<u32>(bound,2048):2048;
-    auto* commands=static_cast<GlyphPathCommand*>(_alloca(static_cast<usize>(capacity)*sizeof(GlyphPathCommand)));
-    GlyphOutline outline{commands,capacity};
-    if (glyph > 65535 || !b.source->outline(b.source->context,static_cast<u16>(glyph),&outline))
+    if (glyph > 65535)
         return false;
     auto* job = arena_allocate_zero<ColrMask>(&b.p->storage);
     if (!job)
@@ -205,43 +210,13 @@ __declspec(noinline) bool build_mask(Builder& b, u32 glyph, const ColrMatrix& m)
     b.mask_buckets[glyph & 255] = at;
     job->glyph = glyph;
     job->transform = m;
-    job->fill = outline.fill_rule == GlyphFillRule::winding ? 1u : 0u;
+    job->fill = 1;
     job->segments = static_cast<u32>(b.p->storage.offset);
-    Point current{}, start{};
-    bool filled = false;
     {
-        SegmentWriter writer{b.p->storage,b.p->storage.base+b.p->storage.offset,
-            b.p->storage.base+b.p->storage.committed-sizeof(Segment),b.scale};
-        const u8* figure = nullptr;
-        for (u32 i = 0; i < outline.count; ++i) {
-            const auto& c = commands[i];
-            const u32 kind = static_cast<u32>(c.kind);
-            // Close/end commands use the figure start, never their unused points.
-            if (kind > 3) {
-                if (kind == 5) {
-                    if (filled && (writer.next == figure || current.x != start.x || current.y != start.y) &&
-                        !line(writer, current, start))
-                        return false;
-                    current = start;
-                }
-                continue;
-            }
-            const auto p1 = transform(m, {c.x1, c.y1});
-            if (kind < 2) {
-                current = start = p1;
-                filled = kind == 0;
-                figure = writer.next;
-            } else if (kind == 2) {
-                if (filled && !line(writer, current, p1))
-                    return false;
-                current = p1;
-            } else {
-                const auto p2 = transform(m, {c.x2, c.y2}), p3 = transform(m, {c.x3, c.y3});
-                if (filled && !curve(writer, current, p1, p2, p3))
-                    return false;
-                current = p3;
-            }
-        }
+        ColrOutlineWriter writer{b.p->storage,b.p->storage.base+b.p->storage.offset,
+            b.p->storage.base+b.p->storage.committed-sizeof(Segment),b.scale,m,job,{},{},nullptr,0,false};
+        if (!b.source->outline(b.source->context, static_cast<u16>(glyph), &writer))
+            return false;
     }
     job->segment_count = static_cast<u32>((b.p->storage.offset - job->segments) / sizeof(Segment));
     const auto* segments = reinterpret_cast<const Segment*>(b.p->storage.base + job->segments);
@@ -454,6 +429,48 @@ bool tree(Builder& b, const ColrPaintElement& e, const ColrMatrix& m, u32 depth,
     }
 }
 } // namespace
+bool colr_outline_begin(ColrOutlineWriter* w, float x, float y, bool filled) noexcept {
+    w->current = w->start = transform(w->m, {x, y});
+    w->filled = filled;
+    w->figure = w->next;
+    return ++w->commands <= 2048;
+}
+bool colr_outline_line(ColrOutlineWriter* w, float x, float y) noexcept {
+    const auto p = transform(w->m, {x, y});
+    if (++w->commands > 2048 || (w->filled && !line(*w, w->current, p)))
+        return false;
+    w->current = p;
+    return true;
+}
+bool colr_outline_cubic(ColrOutlineWriter* w, float x1, float y1, float x2, float y2, float x3, float y3) noexcept {
+    const auto p1 = transform(w->m, {x1, y1}), p2 = transform(w->m, {x2, y2}), p3 = transform(w->m, {x3, y3});
+    if (++w->commands > 2048 || (w->filled && !curve(*w, w->current, p1, p2, p3)))
+        return false;
+    w->current = p3;
+    return true;
+}
+bool colr_outline_close(ColrOutlineWriter* w) noexcept {
+    if (++w->commands > 2048 || (w->filled && (w->next == w->figure || w->current.x != w->start.x ||
+                                               w->current.y != w->start.y) && !line(*w, w->current, w->start)))
+        return false;
+    w->current = w->start;
+    return true;
+}
+bool colr_outline_commands(ColrOutlineWriter* w, const GlyphOutline& outline) noexcept {
+    w->job->fill = outline.fill_rule == GlyphFillRule::winding ? 1u : 0u;
+    for (u32 i = 0; i < outline.count; ++i) {
+        const auto& c = outline.commands[i];
+        // Close and end commands use the figure start, never their unused points; an open end adds nothing.
+        using enum GlyphPathCommandKind;
+        if (!(c.kind <= begin_hollow ? colr_outline_begin(w, c.x1, c.y1, c.kind == begin_filled)
+              : c.kind == line       ? colr_outline_line(w, c.x1, c.y1)
+              : c.kind == cubic      ? colr_outline_cubic(w, c.x1, c.y1, c.x2, c.y2, c.x3, c.y3)
+              : c.kind == end_closed ? colr_outline_close(w)
+                                     : ++w->commands <= 2048))
+            return false;
+    }
+    return true;
+}
 
 bool colr_program_build(ColrPaintProgram* p, const ColrPaintSource& source,
                       const ColrPaintElement& root, ColrRect bounds, float scale) noexcept {

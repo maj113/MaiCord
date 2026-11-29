@@ -1047,26 +1047,21 @@ struct Document {
     }
 };
 static_assert(sizeof(Document) == 743544);
-// A leaf's outline as glyph path commands; a figure is closed as a fill closes it.
+// A leaf's outline into the mask being built; a figure is closed as a fill closes it. The first failure stops it.
 struct OutlineSink {
-    GlyphOutline* out;
-    void push(GlyphPathCommand command) noexcept {
-        if (out->count == out->capacity)
-            ++out->rejected;
-        else
-            out->commands[out->count++] = command;
-    }
+    ColrOutlineWriter* writer;
+    bool ok = true;
     void begin(Point p) noexcept {
-        push({p.x, p.y, 0, 0, 0, 0, GlyphPathCommandKind::begin_filled, {}});
+        ok = ok && colr_outline_begin(writer, p.x, p.y, true);
     }
     void line(Point p) noexcept {
-        push({p.x, p.y, 0, 0, 0, 0, GlyphPathCommandKind::line, {}});
+        ok = ok && colr_outline_line(writer, p.x, p.y);
     }
     void cubic(Point a, Point b, Point c) noexcept {
-        push({a.x, a.y, b.x, b.y, c.x, c.y, GlyphPathCommandKind::cubic, {}});
+        ok = ok && colr_outline_cubic(writer, a.x, a.y, b.x, b.y, c.x, c.y);
     }
     void end() noexcept {
-        push({0, 0, 0, 0, 0, 0, GlyphPathCommandKind::end_closed, {}});
+        ok = ok && colr_outline_close(writer);
     }
 };
 ColrPaintElement leaf(const Document& doc) noexcept {
@@ -1163,19 +1158,18 @@ bool compile_indexed(const JsonIndexedDocument& json, ColrPaintProgram* program,
                                return true;
                            },
                            // The builder asks for the stops of the gradient this source named, and only for leaves
-                           // this source named, with an empty outline.
+                           // this source named.
                            +[](void* p, Slice<ColrGradientStop> out) noexcept {
                                auto& d = *static_cast<Document*>(p);
                                copy_bytes(out.data, d.gradient_of(d.leaf_index)->stops,
                                           out.count * sizeof(*out.data));
                                return true;
                            },
-                           +[](void* p, u16 id, GlyphOutline* out) noexcept {
+                           +[](void* p, u16 id, ColrOutlineWriter* writer) noexcept {
                                const auto& leaf = static_cast<Document*>(p)->leaves[id];
-                               out->fill_rule = GlyphFillRule::winding;
-                               OutlineSink sink{out};
+                               OutlineSink sink{writer};
                                walk(*leaf.geometry, leaf.transform, sink);
-                               return !out->rejected;
+                               return sink.ok;
                            }};
     ColrPaintElement root_paint{};
     root_paint.kind = ColrPaintKind::layers;

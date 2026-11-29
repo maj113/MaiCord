@@ -72,19 +72,28 @@ static_assert(offsetof(ColrPaintNode,mode)==16);
 static_assert(offsetof(ColrPaintNode,reserved)==20);
 static_assert(sizeof(ColrGradientStop)==20);
 
+// A mask's outline goes straight into the program: the source's outline callback gives its figures (em units, Y
+// down) to these calls, which place them by the paint's transform and flatten them. A figure starts with begin
+// (filled or hollow); close adds the closing edge of a filled figure. Each call is one command; more than 2,048
+// commands, or a full program, return false, and the callback then returns false.
+struct ColrOutlineWriter;
+bool colr_outline_begin(ColrOutlineWriter* writer,float x,float y,bool filled) noexcept;
+bool colr_outline_line(ColrOutlineWriter* writer,float x,float y) noexcept;
+bool colr_outline_cubic(ColrOutlineWriter* writer,float x1,float y1,float x2,float y2,float x3,float y3) noexcept;
+bool colr_outline_close(ColrOutlineWriter* writer) noexcept;
+// Gives `outline`'s commands and fill rule (the default is winding).
+bool colr_outline_commands(ColrOutlineWriter* writer,const GlyphOutline& outline) noexcept;
+
 // A traversal borrows one source, initially positioned at the supplied root.
-// Stops belong to the current leaf. Outline output storage is caller-owned.
-// Callbacks must not mutate the program arena or re-enter the same source.
+// Stops belong to the current leaf. Callbacks must not mutate the program
+// arena or re-enter the same source.
 struct ColrPaintSource {
     void* context;
     bool (*first_child)(void*,ColrPaintElement*) noexcept;
     bool (*next_sibling)(void*,ColrPaintElement*) noexcept;
     bool (*parent)(void*) noexcept;
     bool (*stops)(void*,Slice<ColrGradientStop>) noexcept;
-    bool (*outline)(void*,u16,GlyphOutline*) noexcept;
-    // Optional conservative command bound. Zero means unknown; the compiler
-    // preserves its full 2,048-command capacity. This does not validate a glyph.
-    u32 (*outline_capacity)(void*,u16) noexcept = nullptr;
+    bool (*outline)(void*,u16,ColrOutlineWriter*) noexcept;
 };
 // Failed output must not be submitted; the same program arena can be reset and reused.
 bool colr_program_build(ColrPaintProgram* program,const ColrPaintSource& source,
