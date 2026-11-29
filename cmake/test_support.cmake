@@ -5,6 +5,13 @@
 set(maicord_windows_import_libraries advapi32 bcrypt crypt32 d3d11 dcomp dwmapi dxgi dxguid gdi32 kernel32 ntdll ole32
     oleaut32 psapi runtimeobject shell32 user32 ws2_32 maicord_sspicli)
 
+# The maicord_program arguments of every test image: on Linux the shared tests make a few Win32 file and console calls
+# (tests/support/win32_test_compat.hpp).
+set(maicord_test_program_options)
+if(MAICORD_LINUX)
+    set(maicord_test_program_options OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp")
+endif()
+
 # maicord_test_select(<variable> <word>...): the words of a registry call that apply to this system. ONLY WINDOWS or
 # ONLY LINUX registers the whole call on that system alone (<variable> is then unset on the other). After WINDOWS or
 # LINUX the words belong to that system until the next WINDOWS, LINUX or BOTH; on Linux the Windows import libraries
@@ -73,10 +80,14 @@ endfunction()
 # maicord_test(<target> [ONLY WINDOWS|LINUX] <maicord_program arguments>... [WINDOWS|LINUX|BOTH <argument>...]...
 #              [BUNDLE <bundle>] [USES_CLIENT <target>...] [<test properties>] [TEST <name> [<argument>...]]...)
 # A test executable or fixture (see maicord_program) and the CTest cases that run it, on both systems unless ONLY names
-# one; WINDOWS and LINUX mark the program arguments of one system (maicord_test_select). USES_CLIENT, the test
-# properties and the TEST rows come last; they are passed to maicord_test_uses_client() and maicord_add_tests(). BUNDLE
-# links the sources into the shared executable <bundle> instead (declared with maicord_test_bundle, which also lists
-# its libraries); <target> then only names the test.
+# one; WINDOWS and LINUX mark the program arguments of one system (maicord_test_select). The test properties and the
+# TEST rows come last and go to maicord_add_tests(). BUNDLE links the sources into the shared executable <bundle>
+# instead (declared with maicord_test_bundle, which also lists its libraries; maicord_finish_test_bundles creates it);
+# <target> then only names the test, and its ENTRY, SOURCES, LIBS and INCLUDES are the only arguments it takes.
+# USES_CLIENT names the shipping images the test exercises itself (update staging, the account DLL's exports): the test
+# links after them, unless the caller supplies them (MAICORD_TEST_PREBUILT_CLIENT: CI hands the client job's binaries
+# to the test job, and a local run can keep using a client that is open). They are link inputs, not target
+# dependencies, so the test's objects compile while they build.
 function(maicord_test target)
     list(FIND ARGN TEST first)
     foreach(keyword IN ITEMS TIMEOUT COST LABELS RESOURCE_LOCK ENVIRONMENT ENVIRONMENT_MODIFICATION WORKING_DIRECTORY
@@ -114,19 +125,29 @@ function(maicord_test target)
         endif()
     endforeach()
     if(bundle)
-        maicord_test_bundle_member(${bundle} ${target} ${program})
+        cmake_parse_arguments(ARG "" "ENTRY" "SOURCES;LIBS;INCLUDES" ${program})
+        if(ARG_UNPARSED_ARGUMENTS OR NOT ARG_ENTRY OR NOT ARG_SOURCES)
+            message(FATAL_ERROR "maicord_test(${target} BUNDLE ${bundle}): needs ENTRY and SOURCES; "
+                "unexpected: ${ARG_UNPARSED_ARGUMENTS}")
+        endif()
+        set_property(GLOBAL APPEND PROPERTY MAICORD_TEST_BUNDLES ${bundle})
+        set_property(GLOBAL PROPERTY MAICORD_BUNDLE_OF_${target} ${bundle})
+        set_property(GLOBAL PROPERTY MAICORD_BUNDLE_ENTRY_${target} ${ARG_ENTRY})
+        set_property(GLOBAL APPEND PROPERTY MAICORD_BUNDLE_ENTRIES_${bundle} ${ARG_ENTRY})
+        foreach(kind IN ITEMS SOURCES LIBS INCLUDES)
+            set_property(GLOBAL APPEND PROPERTY MAICORD_BUNDLE_${kind}_${bundle} ${ARG_${kind}})
+        endforeach()
     else()
         maicord_test_start(program)
-        if(MAICORD_LINUX)
-            # The shared tests make a few Win32 file and console calls (tests/support/win32_test_compat.hpp).
-            maicord_program(${target} ${program}
-                OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp")
-        else()
-            maicord_program(${target} ${program})
-        endif()
+        maicord_program(${target} ${program} ${maicord_test_program_options})
     endif()
     if(client)
-        maicord_test_uses_client(${target} ${client})
+        set_property(TARGET ${target} PROPERTY MAICORD_TEST_USES_CLIENT ON)
+        if(NOT MAICORD_TEST_PREBUILT_CLIENT)
+            foreach(image IN LISTS client)
+                set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:${image}>")
+            endforeach()
+        endif()
     endif()
     if(tests)
         maicord_add_tests(${target} ${tests})
@@ -213,29 +234,9 @@ function(maicord_test_bundle bundle)
     set_property(GLOBAL APPEND PROPERTY MAICORD_BUNDLE_INCLUDES_${bundle} ${ARG_INCLUDES})
 endfunction()
 
-# maicord_test_bundle_member(<bundle> <target> ENTRY <symbol> SOURCES <file>...
-#     [LIBS <library>...] [INCLUDES <dir>...])
-# Adds a test to the executable <bundle>. The bundle runs the member whose
-# entry symbol MAICORD_TEST_ENTRY names, which maicord_add_tests(<target>)
-# sets for each case. Members must not define symbols the others or the
-# libraries define, and need no DEFINES, OPTIONS or DEPENDS of their own.
-function(maicord_test_bundle_member bundle target)
-    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "ENTRY" "SOURCES;LIBS;INCLUDES")
-    if(ARG_UNPARSED_ARGUMENTS OR NOT ARG_ENTRY OR NOT ARG_SOURCES)
-        message(FATAL_ERROR "maicord_test_bundle_member(${bundle} ${target}): needs ENTRY and SOURCES; "
-            "unexpected: ${ARG_UNPARSED_ARGUMENTS}")
-    endif()
-    set_property(GLOBAL APPEND PROPERTY MAICORD_TEST_BUNDLES ${bundle})
-    set_property(GLOBAL PROPERTY MAICORD_BUNDLE_OF_${target} ${bundle})
-    set_property(GLOBAL PROPERTY MAICORD_BUNDLE_ENTRY_${target} ${ARG_ENTRY})
-    set_property(GLOBAL APPEND PROPERTY MAICORD_BUNDLE_ENTRIES_${bundle} ${ARG_ENTRY})
-    set_property(GLOBAL APPEND PROPERTY MAICORD_BUNDLE_SOURCES_${bundle} ${ARG_SOURCES})
-    set_property(GLOBAL APPEND PROPERTY MAICORD_BUNDLE_LIBS_${bundle} ${ARG_LIBS})
-    set_property(GLOBAL APPEND PROPERTY MAICORD_BUNDLE_INCLUDES_${bundle} ${ARG_INCLUDES})
-endfunction()
-
-# maicord_finish_test_bundles(): creates every bundle executable with a
-# generated /ENTRY that calls the member selected by MAICORD_TEST_ENTRY.
+# maicord_finish_test_bundles(): creates every bundle executable with a generated /ENTRY that calls the member whose
+# entry symbol MAICORD_TEST_ENTRY names (maicord_add_tests sets it for each case). Members must not define symbols the
+# others or the libraries define.
 function(maicord_finish_test_bundles)
     get_property(bundles GLOBAL PROPERTY MAICORD_TEST_BUNDLES)
     list(REMOVE_DUPLICATES bundles)
@@ -258,15 +259,12 @@ function(maicord_finish_test_bundles)
         set(test_output "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_output.hpp")
         set(program ENTRY maicord_test_bundle_entry SOURCES "${dispatcher}" ${SOURCES} LIBS ${LIBS} INCLUDES ${INCLUDES})
         maicord_test_start(program)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        if(MAICORD_LINUX)
             # The same dispatcher over C strings and the Linux runtime.
             string(REPLACE "{L\"" "{\"" table "${table}")
             configure_file("${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_bundle_linux.cpp.in" "${dispatcher}" @ONLY)
-            maicord_program(${bundle} ${program}
-                OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp")
-            continue()
-        endif()
-        file(CONFIGURE OUTPUT "${dispatcher}" CONTENT [=[
+        else()
+            file(CONFIGURE OUTPUT "${dispatcher}" CONTENT [=[
 #include "maicord/core/win32_kernel.hpp"
 #include "@test_output@"
 
@@ -311,7 +309,8 @@ extern "C" __declspec(noreturn) void WINAPI maicord_test_bundle_entry() noexcept
     maicord::test_process_exit(2);
 }
 ]=] @ONLY)
-        maicord_program(${bundle} ${program})
+        endif()
+        maicord_program(${bundle} ${program} ${maicord_test_program_options})
     endforeach()
 endfunction()
 
@@ -345,18 +344,6 @@ function(maicord_native_profile_tests timeout profile family)
     maicord_add_tests(MaiCordNativeAppLineTests TIMEOUT ${timeout} LABELS native-text-${profile} ${rows})
 endfunction()
 
-# maicord_indic_plan_tests(<script> <mode>...)
-# MaiCordDevanagariPlanTests --<script>-<mode> as maicord_native_<script>_<mode>,
-# labelled native-text-<script>-plan.
-function(maicord_indic_plan_tests script)
-    set(rows)
-    foreach(mode IN LISTS ARGN)
-        string(REPLACE "_" "-" option "--${script}-${mode}")
-        list(APPEND rows TEST maicord_native_${script}_${mode} ${option})
-    endforeach()
-    maicord_add_tests(MaiCordDevanagariPlanTests TIMEOUT 5 LABELS native-text-${script}-plan ${rows})
-endfunction()
-
 # maicord_ui_probe_test(<test> <variable> [BOOTSTRAP] [WARP] [<maicord_add_tests property>...])
 # MaiCordUiProbe with MAICORD_<variable>=1, the native bootstrap when
 # BOOTSTRAP is given. WARP runs it on WARP with the Direct3D 11 debug layer
@@ -387,8 +374,8 @@ function(maicord_plugin target)
     target_include_directories(${target} PRIVATE include include/maicord/sys/libc)
     set_target_properties(${target} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_compile_definitions(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:MC_RUNTIME>)
     if(MAICORD_LINUX)
-        target_compile_definitions(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:MC_RUNTIME>)
         # No libc: LLVM 24 turns a string-length loop into a strlen call (an import the loader refuses) unless told not
         # to, as the compile contract does.
         target_compile_options(${target} PRIVATE -nostdinc -fPIC -fvisibility=hidden -fno-stack-protector
@@ -402,26 +389,11 @@ function(maicord_plugin target)
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins")
         return()
     endif()
-    target_compile_definitions(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:MC_RUNTIME>)
     # No C library in a plugin: LLVM must not turn string-length loops into strlen/wcslen imports.
     target_compile_options(${target} PRIVATE /clang:-nostdinc /W4 /WX /utf-8 /Zl /GS- /O2
         /clang:-fno-builtin-strlen /clang:-fno-builtin-wcslen $<$<COMPILE_LANGUAGE:CXX>:/GR->)
     target_link_libraries(${target} PRIVATE maicord_link_contract)
     target_link_options(${target} PRIVATE /NOENTRY /SUBSYSTEM:WINDOWS,6.02)
-endfunction()
-
-# Tests that exercise the shipping pair itself (update staging, the account
-# DLL's exports) link after it, unless the caller supplies that pair: CI hands
-# the client job's binaries to the test job, and a local run can keep using a
-# client that is open (tools/build.ps1 -SkipClient). The pair is a link
-# input, not a target dependency, so the test's objects compile while it builds.
-function(maicord_test_uses_client target)
-    set_property(TARGET ${target} PROPERTY MAICORD_TEST_USES_CLIENT ON)
-    if(NOT MAICORD_TEST_PREBUILT_CLIENT)
-        foreach(client IN LISTS ARGN)
-            set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:${client}>")
-        endforeach()
-    endif()
 endfunction()
 
 # Temporary tests do not ship, so they skip whole-program optimization. A -flto
@@ -839,7 +811,7 @@ function(maicord_order_tests_after_client)
     endforeach()
 endfunction()
 # maicord_test_runs_client(<test>...): tests whose command runs the client itself, with no test executable of their own.
-# The test manifest marks them as maicord_test_uses_client() marks the tests of a target.
+# The test manifest marks them as maicord_test(USES_CLIENT) marks the tests of a target.
 function(maicord_test_runs_client)
     foreach(test IN LISTS ARGN)
         set_property(GLOBAL PROPERTY MAICORD_TEST_RUNS_CLIENT_${test} TRUE)

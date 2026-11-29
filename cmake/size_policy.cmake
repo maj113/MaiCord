@@ -324,13 +324,29 @@ foreach(source IN LISTS maicord_ui_sources)
         set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${MAICORD_FOLD_OPTION})
     endif()
 endforeach()
-# The same /Ob2 for the other size-compiled sources that fold well: the protocol, model, render and text libraries,
-# the Windows window, GPU and socket backends, the desktop services, the crypto setup and the image encoders. Sources
-# that grew with /Ob2 keep /Ob1: the message stores (model/chat), the Gateway and HTTP encoders (protocol/encoding,
-# protocol/http), the glyph and media renderers (render/text, render/media) and the OpenType tables; model/voice
-# gained nothing. The D3D11 shader pack keeps /Ob1 so its shader creation stays out of the per-frame video present.
-function(maicord_fold_helpers)
-    cmake_parse_arguments(ARG "" "" "INCLUDE;EXCLUDE" ${ARGN})
+# The same /Ob2 for the other size-compiled sources that fold well (include): the protocol, model, render and text
+# libraries, the Windows window, GPU and socket backends, the desktop services, the crypto setup and the image encoders.
+# Sources that grew with /Ob2 keep /Ob1 (exclude): the message stores (model/chat), the Gateway and HTTP encoders
+# (protocol/encoding, protocol/http), the glyph and media renderers (render/text, render/media) and the OpenType tables;
+# model/voice gained nothing. The D3D11 shader pack keeps /Ob1 so its shader creation stays out of the per-frame video
+# present. Also the application's cold units that fold to less code, linked: sign-in, the account module's session and
+# request wrappers, the Gateway client's connection, outputs and storage, plugins, packages, the stores, updates and the
+# UI Automation provider, all once per user action, request or session. The rest of src/app keeps /Ob1: folded as a
+# whole it grew the client by 40 KiB, its helpers inlined into /O2 callers. So do the units beside the byte paths: REST
+# and CDN transfer, TLS records and the Gateway transport.
+block()
+    set(include "(^|/)src/(protocol|model|render|text)/" "(^|/)src/platform/(window/(win32|wayland)|desktop|crypto|dbus)/"
+        "(^|/)src/gpu/(d3d11|gles)/" "(^|/)src/platform/net/(linux/)?socket\\.cpp$" "(^|/)src/media/image/"
+        "(^|/)src/app/account/(account_(host|module|module_login|profile|session_store))\\.cpp$"
+        "(^|/)src/app/account/login/(account_credential_forget(_io)?|browser_sign_in_receiver|captcha_bridge|captcha_challenge|remote_auth_client|remote_auth_handshake)\\.cpp$"
+        "(^|/)src/app/gateway/client(_outputs|_storage)?\\.cpp$"
+        "(^|/)src/app/media/(account_media_requests|regional_flag_assets)\\.cpp$" "(^|/)src/app/packages/(link|mcfx)\\.cpp$"
+        "(^|/)src/app/plugins/(api|binding|catalog_index|catalog_service|catalog_state|http|http_network|keep|pipeline_api|settings_page)\\.cpp$"
+        "(^|/)src/app/settings/(catalog|client_theme_document)\\.cpp$" "(^|/)src/app/shell/startup_shell_state\\.cpp$"
+        "(^|/)src/app/store/store_(act|page)\\.cpp$" "(^|/)src/app/update/(acceptance|artifact|https|package|service)\\.cpp$"
+        "(^|/)src/app/voice/(account_voice_message|connection_setup)\\.cpp$" "(^|/)src/platform/uia/provider(_patterns)?\\.cpp$")
+    set(exclude "(^|/)src/model/(chat|voice)/" "(^|/)src/protocol/(encoding|http)/" "(^|/)src/render/(text|media)/"
+        "(^|/)src/text/opentype/" "(^|/)src/gpu/d3d11/shader_pack\\.cpp$")
     get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS targets)
         get_target_property(type ${target} TYPE)
@@ -348,13 +364,13 @@ function(maicord_fold_helpers)
                 continue()
             endif()
             set(selected FALSE)
-            foreach(pattern IN LISTS ARG_INCLUDE)
+            foreach(pattern IN LISTS include)
                 if(source MATCHES "${pattern}")
                     set(selected TRUE)
                     break()
                 endif()
             endforeach()
-            foreach(pattern IN LISTS ARG_EXCLUDE)
+            foreach(pattern IN LISTS exclude)
                 if(source MATCHES "${pattern}")
                     set(selected FALSE)
                     break()
@@ -365,26 +381,7 @@ function(maicord_fold_helpers)
             endif()
         endforeach()
     endforeach()
-endfunction()
-maicord_fold_helpers(
-    INCLUDE "(^|/)src/(protocol|model|render|text)/" "(^|/)src/platform/(window/(win32|wayland)|desktop|crypto|dbus)/"
-        "(^|/)src/gpu/(d3d11|gles)/" "(^|/)src/platform/net/(linux/)?socket\\.cpp$" "(^|/)src/media/image/"
-    EXCLUDE "(^|/)src/model/(chat|voice)/" "(^|/)src/protocol/(encoding|http)/" "(^|/)src/render/(text|media)/"
-        "(^|/)src/text/opentype/" "(^|/)src/gpu/d3d11/shader_pack\\.cpp$")
-# The application's cold units that fold to less code, linked: sign-in, the account module's session and request
-# wrappers, the Gateway client's connection, outputs and storage, plugins, packages, the stores, updates and the UI
-# Automation provider, all once per user action, request or session. The rest of src/app keeps /Ob1: folded as a
-# whole it grew the client by 40 KiB, its helpers inlined into /O2 callers. So do the units beside the byte paths:
-# REST and CDN transfer, TLS records and the Gateway transport.
-maicord_fold_helpers(
-    INCLUDE "(^|/)src/app/account/(account_(host|module|module_login|profile|session_store))\\.cpp$"
-        "(^|/)src/app/account/login/(account_credential_forget(_io)?|browser_sign_in_receiver|captcha_bridge|captcha_challenge|remote_auth_client|remote_auth_handshake)\\.cpp$"
-        "(^|/)src/app/gateway/client(_outputs|_storage)?\\.cpp$"
-        "(^|/)src/app/media/(account_media_requests|regional_flag_assets)\\.cpp$" "(^|/)src/app/packages/(link|mcfx)\\.cpp$"
-        "(^|/)src/app/plugins/(api|binding|catalog_index|catalog_service|catalog_state|http|http_network|keep|pipeline_api|settings_page)\\.cpp$"
-        "(^|/)src/app/settings/(catalog|client_theme_document)\\.cpp$" "(^|/)src/app/shell/startup_shell_state\\.cpp$"
-        "(^|/)src/app/store/store_(act|page)\\.cpp$" "(^|/)src/app/update/(acceptance|artifact|https|package|service)\\.cpp$"
-        "(^|/)src/app/voice/(account_voice_message|connection_setup)\\.cpp$" "(^|/)src/platform/uia/provider(_patterns)?\\.cpp$")
+endblock()
 # The syllabic (Khmer, Myanmar, Sinhala, Tibetan) and Latin shapers loop over a few scalars or glyphs per run: with
 # unrolling and vectorizing off, the client is 7.7 KB smaller and their runs take 0.4-3% fewer cycles (min of 600 rounds
 # over the fixture strings, and over Latin, Cyrillic and Greek text in Segoe UI). The Arabic mark order and run are

@@ -2485,7 +2485,8 @@ maicord_test(MaiCordDevanagariPlanTests ONLY WINDOWS ENTRY maicord_devanagari_pl
     TIMEOUT 5 LABELS native-text-devanagari-plan
     TEST maicord_native_devanagari_plan)
 foreach(script IN ITEMS devanagari tamil bengali gujarati gurmukhi odia telugu kannada malayalam)
-    maicord_indic_plan_tests(${script} input)
+    maicord_add_tests(MaiCordDevanagariPlanTests TIMEOUT 5 LABELS native-text-${script}-plan
+        TEST maicord_native_${script}_input --${script}-input)
 endforeach()
 maicord_test(MaiCordFontCatalogTests ONLY WINDOWS ENTRY maicord_font_catalog_entry
     SOURCES tests/text/fonts/catalog_test.cpp

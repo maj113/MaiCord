@@ -33,11 +33,5 @@ add_custom_command(OUTPUT ${maicord_runtime_asset_outputs}
     COMMENT "Copying the licenses and fonts"
     VERBATIM)
 add_custom_target(maicord_runtime_assets DEPENDS ${maicord_runtime_asset_outputs})
-# maicord_copy_fonts(<target>...): targets whose run reads the bundled fonts
-# next to their executable.
-function(maicord_copy_fonts)
-    foreach(target IN LISTS ARGN)
-        add_dependencies(${target} maicord_runtime_assets)
-    endforeach()
-endfunction()
-maicord_copy_fonts(MaiCord)
+# The client reads the bundled fonts next to it (so do the tests that tests.cmake names).
+add_dependencies(MaiCord maicord_runtime_assets)

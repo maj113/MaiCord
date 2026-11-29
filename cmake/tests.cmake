@@ -41,8 +41,11 @@ maicord_finish_test_bundles()
 get_property(maicord_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 list(REMOVE_ITEM maicord_test_targets ${maicord_production_targets})
 if(NOT MAICORD_LINUX)
-    maicord_copy_fonts(MaiCordUiProbe MaiCordMessageLinkUiProbe MaiCordComposerUiProbe MaiCordAccountLogoutUiProbe
-        MaiCordScopedReadUiProbe MaiCordTextUnitTests)
+    # The tests that read the bundled fonts next to their executable.
+    foreach(maicord_font_reader IN ITEMS MaiCordUiProbe MaiCordMessageLinkUiProbe MaiCordComposerUiProbe
+            MaiCordAccountLogoutUiProbe MaiCordScopedReadUiProbe MaiCordTextUnitTests)
+        add_dependencies(${maicord_font_reader} maicord_runtime_assets)
+    endforeach()
 endif()
 maicord_add_test_codegen_twins(maicord_test_targets)
 maicord_share_test_objects(maicord_test_targets)

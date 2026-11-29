@@ -261,33 +261,29 @@ set_property(TARGET MaiCord APPEND PROPERTY LINK_DEPENDS "${maicord_source_rules
 # The cold-code size policy (MAICORD_SIZE_OPTION sources and their folding), one list for both clients.
 include(cmake/size_policy.cmake)
 
-# maicord_quoted_include_paths(<variable> <spelling> <includer> <directory>):
-# where a quoted include of <includer> can name an application header: beside
-# <includer>, or under <directory> (src/app, an include directory of tests).
-function(maicord_quoted_include_paths variable spelling includer directory)
-    cmake_path(GET includer PARENT_PATH base)
-    cmake_path(ABSOLUTE_PATH spelling BASE_DIRECTORY "${base}" NORMALIZE OUTPUT_VARIABLE beside)
-    cmake_path(ABSOLUTE_PATH spelling BASE_DIRECTORY "${directory}" NORMALIZE OUTPUT_VARIABLE included)
-    set(${variable} "${beside}" "${included}" PARENT_SCOPE)
-endfunction()
-
-# maicord_application_state_headers(<variable> <directory>): the paths of
-# <directory>/shell/state.hpp and of the headers under <directory> that include
-# it, directly or through another of them.
-function(maicord_application_state_headers variable directory)
-    file(GLOB_RECURSE headers "${directory}/*.hpp")
-    set(app_headers "${directory}/shell/state.hpp")
+# The application state headers: src/app/shell/state.hpp and the src/app headers that include it, directly or through
+# another of them (a quoted include names a header beside its includer or under src/app). For one string search per
+# candidate, maicord_application_state_paths holds their paths and maicord_application_state_names their file names,
+# each between two |.
+set(maicord_application_directory "${CMAKE_CURRENT_SOURCE_DIR}/src/app")
+block(PROPAGATE maicord_application_state_paths maicord_application_state_names)
+    file(GLOB_RECURSE headers "${maicord_application_directory}/*.hpp")
+    set(app_headers "${maicord_application_directory}/shell/state.hpp")
     set(pending)
     set(index 0)
     foreach(path IN LISTS headers)
         math(EXPR index "${index} + 1")
         set(path_${index} "${path}")
+        cmake_path(GET path PARENT_PATH base)
         file(STRINGS "${path}" lines REGEX "^[ \t]*#[ \t]*include[ \t]*\"")
         set(includes_${index})
         foreach(line IN LISTS lines)
             if(line MATCHES "\"([^\"]+)\"")
-                maicord_quoted_include_paths(included "${CMAKE_MATCH_1}" "${path}" "${directory}")
-                list(APPEND includes_${index} ${included})
+                set(spelling "${CMAKE_MATCH_1}")
+                cmake_path(ABSOLUTE_PATH spelling BASE_DIRECTORY "${base}" NORMALIZE OUTPUT_VARIABLE beside)
+                cmake_path(ABSOLUTE_PATH spelling BASE_DIRECTORY "${maicord_application_directory}" NORMALIZE
+                    OUTPUT_VARIABLE included)
+                list(APPEND includes_${index} "${beside}" "${included}")
             endif()
         endforeach()
         list(APPEND pending ${index})
@@ -306,18 +302,19 @@ function(maicord_application_state_headers variable directory)
             endforeach()
         endforeach()
     endwhile()
-    set(${variable} ${app_headers} PARENT_SCOPE)
-endfunction()
+    string(JOIN "|" maicord_application_state_paths "" ${app_headers} "")
+    set(maicord_application_state_names "|")
+    foreach(header IN LISTS app_headers)
+        cmake_path(GET header FILENAME name)
+        string(APPEND maicord_application_state_names "${name}|")
+    endforeach()
+endblock()
 
-# maicord_reaches_application_state(<variable> <source> <directory> <names> <paths>):
-# whether <source> includes one of the application state headers before any
-# #define, #undef or #pragma of its own. <paths> holds the headers' paths and
-# <names> their file names, each between two | (one string search per
-# candidate, and a path only for a header's file name). A src/app source or a
-# tests/ header that a test includes counts by its own includes (one answer per
-# file; <variable>_stopped is true when such a source stopped the search first).
-# The macros of a header do not stop it, as for every other header.
-function(maicord_reaches_application_state variable source directory names app_headers)
+# maicord_reaches_application_state(<variable> <source>): whether <source> includes one of the application state
+# headers before any #define, #undef or #pragma of its own. A src/app source or a tests/ header that a test includes
+# counts by its own includes (one answer per file; <variable>_stopped is true when such a source stopped the search
+# first). The macros of a header do not stop it, as for every other header.
+function(maicord_reaches_application_state variable source)
     set(app FALSE)
     set(stopped FALSE)
     set(tests "${CMAKE_CURRENT_SOURCE_DIR}/tests")
@@ -327,18 +324,18 @@ function(maicord_reaches_application_state variable source directory names app_h
         if(line MATCHES "^[ \t]*#[ \t]*include[ \t]*\"([^\"]+)\"")
             set(spelling "${CMAKE_MATCH_1}")
             cmake_path(GET spelling FILENAME name)
-            string(FIND "${names}" "|${name}|" found)
+            string(FIND "${maicord_application_state_names}" "|${name}|" found)
             if(found LESS 0)
                 cmake_path(ABSOLUTE_PATH spelling BASE_DIRECTORY "${base}" NORMALIZE OUTPUT_VARIABLE path)
                 cmake_path(IS_PREFIX tests "${path}" in_tests)
-                cmake_path(IS_PREFIX directory "${path}" in_app)
+                cmake_path(IS_PREFIX maicord_application_directory "${path}" in_app)
                 if(EXISTS "${path}" AND (in_tests OR (in_app AND path MATCHES "\\.cpp$")))
                     string(SHA1 key "${path}")
                     get_property(known GLOBAL PROPERTY MAICORD_APPLICATION_STATE_${key} SET)
                     if(NOT known)
                         # An include cycle reads the provisional answer.
                         set_property(GLOBAL PROPERTY MAICORD_APPLICATION_STATE_${key} FALSE)
-                        maicord_reaches_application_state(nested "${path}" "${directory}" "${names}" "${app_headers}")
+                        maicord_reaches_application_state(nested "${path}")
                         if(nested_stopped)
                             set(nested STOP)
                         endif()
@@ -355,9 +352,9 @@ function(maicord_reaches_application_state variable source directory names app_h
                 endif()
                 continue()
             endif()
-            foreach(root IN ITEMS "${base}" "${directory}")
+            foreach(root IN ITEMS "${base}" "${maicord_application_directory}")
                 cmake_path(ABSOLUTE_PATH spelling BASE_DIRECTORY "${root}" NORMALIZE OUTPUT_VARIABLE path)
-                string(FIND "${app_headers}" "|${path}|" found)
+                string(FIND "${maicord_application_state_paths}" "|${path}|" found)
                 if(found GREATER_EQUAL 0)
                     set(app TRUE)
                 endif()
@@ -386,21 +383,8 @@ function(maicord_application_pch_mode variable path)
     endif()
     get_source_file_property(app "${path}" MAICORD_REACHES_APPLICATION_STATE)
     if(app STREQUAL "NOTFOUND")
-        # Each source asks the same question once: the header set and each source's answer are computed one time.
-        get_property(app_headers GLOBAL PROPERTY MAICORD_APPLICATION_STATE_HEADERS)
-        get_property(names GLOBAL PROPERTY MAICORD_APPLICATION_STATE_NAMES)
-        if(NOT app_headers)
-            maicord_application_state_headers(headers "${CMAKE_CURRENT_SOURCE_DIR}/src/app")
-            string(JOIN "|" app_headers "" ${headers} "")
-            set(names "|")
-            foreach(header IN LISTS headers)
-                cmake_path(GET header FILENAME name)
-                string(APPEND names "${name}|")
-            endforeach()
-            set_property(GLOBAL PROPERTY MAICORD_APPLICATION_STATE_HEADERS "${app_headers}")
-            set_property(GLOBAL PROPERTY MAICORD_APPLICATION_STATE_NAMES "${names}")
-        endif()
-        maicord_reaches_application_state(app "${path}" "${CMAKE_CURRENT_SOURCE_DIR}/src/app" "${names}" "${app_headers}")
+        # Each source asks the question once.
+        maicord_reaches_application_state(app "${path}")
         set_property(SOURCE "${path}" PROPERTY MAICORD_REACHES_APPLICATION_STATE ${app})
     endif()
     if(NOT app)
