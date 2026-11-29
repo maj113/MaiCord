@@ -20,7 +20,7 @@ bool paint_grabber(PaintStream* paint, const UiSettingsTokens& tokens, const UiR
                    bool focused) noexcept {
     const auto& c = tokens.color;
     const float radius = ui_rect_width(grabber) * .5f;
-    return ui_settings_shadow_paint(paint, grabber, radius, 2, .14f * alpha) &&
+    return paint_stream_push_shadow(paint, grabber, {0, 0, 0, .14f * alpha / 3}, radius, 2.f / 3, 3, 1) &&
            paint_stream_push_rounded_border(paint, grabber, ui_settings_color_alpha(c.thumb, alpha),
                                             ui_settings_color_alpha(c.border_normal, alpha), radius, 1) &&
            (!focused || ui_settings_focus_paint(paint, tokens, grabber, radius));

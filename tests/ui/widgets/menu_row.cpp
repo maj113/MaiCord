@@ -477,7 +477,7 @@ void test_menu_row(void (*check)(bool, const char*) noexcept) noexcept {
         PaintStream styled{};
         bool painted = paint_stream_initialize(&styled) && paint_stream_reset(&styled, 320, 160) &&
                        popup_presentation_build(themed.scene, theme, &styled) &&
-                       styled.count > kUiSurfaceShadowLayers && styled.quads[kUiSurfaceShadowLayers].radius == 14.f &&
+                       styled.count > 1 && styled.quads[1].radius == 14.f &&
                        styled.quads[0].radius == 14.f + kUiSurfaceShadowStep * kUiSurfaceShadowLayers;
         ++styles.revision;
         ++styles.paint_revision;
@@ -486,7 +486,7 @@ void test_menu_row(void (*check)(bool, const char*) noexcept) noexcept {
                    themed.scene.widgets.layout.revision == layout_revision &&
                    themed.scene.revision == scene_revision && paint_stream_reset(&styled, 320, 160) &&
                    popup_presentation_build(themed.scene, theme, &styled) &&
-                   styled.quads[kUiSurfaceShadowLayers].radius == 18.f;
+                   styled.quads[1].radius == 18.f;
         check(painted, "popup theme: paint-only radius publication preserves retained geometry and updates "
                        "actual panel paint");
         paint_stream_release(&styled);

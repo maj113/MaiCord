@@ -65,16 +65,16 @@ void test_account_menu(void (*check)(bool, const char*) noexcept) noexcept {
     gradient.background = background_theme_defaults();
     const bool painted = paint_stream_initialize(&themed) && paint_stream_reset(&themed, 800, 640) &&
                          popup_presentation_build(popup, gradient, &themed);
-    // The popover's drop shadow plates come first; the panel plate follows.
-    const auto& plate = themed.quads[kUiSurfaceShadowLayers];
-    check(painted && popup.panel_material == PopupPanelMaterial::gradient && themed.count > kUiSurfaceShadowLayers &&
+    // The popover's drop shadow comes first; the panel plate follows.
+    const auto& plate = themed.quads[1];
+    check(painted && popup.panel_material == PopupPanelMaterial::gradient && themed.count > 1 &&
               plate.border_width == -7 && plate.reserved_x == -1 && plate.fill.alpha == 1 &&
               plate.radius == kUiThemeMetricsDefault.menu_radius && themed.rejected == 0 && themed.clip_depth == 1,
           "account menu: typed opt-in paints one opaque clipped global-gradient panel and palette edge");
     bool flat =
         paint_stream_reset(&themed, 800, 640) && popup_presentation_build(popup, kDefaultTheme, &themed);
-    check(flat && themed.quads[kUiSurfaceShadowLayers].border_width == 1 &&
-              bytes_equal(&themed.quads[kUiSurfaceShadowLayers].fill, &kDefaultTheme.base_lower, sizeof(Color)),
+    check(flat && themed.quads[1].border_width == 1 &&
+              bytes_equal(&themed.quads[1].fill, &kDefaultTheme.base_lower, sizeof(Color)),
           "account menu: gradient opt-in keeps flat theme's original opaque panel colors");
     paint_stream_release(&themed);
     UiMenuRowGeometry header{}, edit{};

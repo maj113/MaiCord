@@ -127,6 +127,10 @@ bool paint_stream_push_edge_strip(PaintStream* stream, const UiRect& shape, floa
 inline constexpr float kPaintBannerGlowMode = -11;
 bool paint_stream_push_banner_glow(PaintStream* stream, const UiRect& rectangle, const Color& outer, const Color& inner,
                                    float radius, float gradient_height) noexcept;
+// One instance (kind -12) for `plates` rounded rectangles of `plate` around `surface` moved `drop` DIPs down, each
+// `step` DIPs and radius larger than the one inside it: the shader composes them as their over-blends would.
+bool paint_stream_push_shadow(PaintStream* stream, const UiRect& surface, const Color& plate, float radius, float step,
+                              float plates, float drop = 0) noexcept;
 // A single clipped, transparent focus outline. No geometry for ineligible focus.
 bool paint_stream_push_focus(PaintStream* stream, const UiWidgetManager& owner,
                              const Color& color) noexcept;

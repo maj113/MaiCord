@@ -119,15 +119,4 @@ Color ui_settings_button_text(const UiSettingsTokens& tokens, UiSettingsButtonVa
     return ui_settings_color_alpha(color, state.enabled ? 1.f : tokens.disabled_alpha);
 }
 
-bool ui_settings_shadow_paint(PaintStream* paint, const UiRect& rect, float radius, float spread, float alpha) noexcept {
-    // Three widening layers approximate a blurred drop shadow offset downward.
-    for (u32 i = 0; i < 3; ++i) {
-        const float grow = spread * (i + 1) / 3.f, offset = spread * .5f;
-        if (!paint_stream_push_rounded(paint, rect.left - grow, rect.top - grow + offset, rect.right + grow,
-                                       rect.bottom + grow + offset, {0, 0, 0, alpha / 3.f}, radius + grow))
-            return false;
-    }
-    return true;
-}
-
 } // namespace maicord

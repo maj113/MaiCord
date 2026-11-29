@@ -165,9 +165,6 @@ bool ui_admin_avatar_paint(PaintStream*, const UiSettingsTokens&, const UiRect& 
 // Initials of up to two words, uppercase ASCII where possible; output is borrowed from storage.
 Utf8View ui_admin_initials(const Utf8View& label, const Slice<char>& storage) noexcept;
 
-// Layered soft shadow approximated with translucent rounded rectangles.
-bool ui_settings_shadow_paint(PaintStream*, const UiRect&, float radius, float spread, float alpha) noexcept;
-
 // Text metrics used by settings layout. Without a shaping backend at layout
 // time, widths are estimated from per-character advances of a UI sans face.
 inline constexpr float kUiSettingsLabelEm = 16, kUiSettingsLabelLine = 20;

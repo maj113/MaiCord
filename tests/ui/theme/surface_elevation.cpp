@@ -101,8 +101,8 @@ void test_surface_elevation(void (*check)(bool, const char*) noexcept) noexcept 
     bool painted = true;
     for (u32 i = 0; i < kUiElevationCount; ++i) {
         const auto elevation = static_cast<UiElevation>(i);
-        // Popovers and dialogs push their shadow plates first.
-        const u32 plate = ui_surface_casts_shadow(elevation) ? kUiSurfaceShadowLayers : 0;
+        // Popovers and dialogs push their shadow first.
+        const u32 plate = ui_surface_casts_shadow(elevation) ? 1 : 0;
         painted = painted && paint_stream_reset(&paint, 400, 300) &&
                   ui_surface_paint(&paint, {10, 10, 200, 120}, gradient, elevation, 8) && paint.count == plate + 1 &&
                   gradient_material(paint.quads[plate], gradient, elevation) && paint.quads[plate].reserved_x < 0 &&
@@ -118,10 +118,10 @@ void test_surface_elevation(void (*check)(bool, const char*) noexcept) noexcept 
     // tooltips cast none.
     bool shadows = paint_stream_reset(&paint, 400, 300) &&
                    ui_surface_paint(&paint, {10, 10, 200, 120}, kLightTheme, UiElevation::popover, 8) &&
-                   paint.count == kUiSurfaceShadowLayers + 1 && paint.quads[0].left < 10 &&
+                   paint.count == 2 && paint.quads[0].left < 10 &&
                    paint.quads[0].bottom > 120 + kUiSurfaceShadowOffset && paint.quads[0].fill.alpha < .1f &&
-                   paint.quads[kUiSurfaceShadowLayers].left == 10 &&
-                   same(paint.quads[kUiSurfaceShadowLayers].fill, ui_surface_style(kLightTheme, UiElevation::popover).fill);
+                   paint.quads[1].left == 10 &&
+                   same(paint.quads[1].fill, ui_surface_style(kLightTheme, UiElevation::popover).fill);
     const UiElevation shadowless[]{UiElevation::card, UiElevation::banner, UiElevation::tooltip};
     for (const auto elevation : shadowless)
         shadows = shadows && paint_stream_reset(&paint, 400, 300) &&
@@ -134,16 +134,16 @@ void test_surface_elevation(void (*check)(bool, const char*) noexcept) noexcept 
         const auto dialog = ui_surface_shadow_color(*dark, UiElevation::dialog);
         shadows = shadows && dark->appearance != ThemeAppearance::light && paint_stream_reset(&paint, 400, 300) &&
                   ui_surface_paint(&paint, {10, 10, 200, 120}, *dark, UiElevation::dialog, 8) &&
-                  paint.count == kUiSurfaceShadowLayers + 1 && paint.quads[0].left < 10 &&
+                  paint.count == 2 && paint.quads[0].left < 10 &&
                   paint.quads[0].bottom > 120 + kUiSurfaceShadowOffset * 1.5f &&
                   same(paint.quads[0].fill, dialog) && dialog.red == 0 && dialog.alpha > .07f &&
                   dialog.alpha > ui_surface_shadow_color(kLightTheme, UiElevation::dialog).alpha &&
                   ui_surface_shadow_color(*dark, UiElevation::popover).alpha < dialog.alpha &&
-                  paint.quads[kUiSurfaceShadowLayers].left == 10;
+                  paint.quads[1].left == 10;
     }
     shadows = shadows && paint_stream_reset(&paint, 400, 300) &&
               ui_surface_paint(&paint, {10, 10, 200, 120}, gradients[4], UiElevation::popover, 8) &&
-              paint.count == kUiSurfaceShadowLayers + 1;
+              paint.count == 2;
     check(shadows, "surface elevation: popovers and dialogs cast a drop shadow on light, dark and gradient themes "
                    "(denser on dark); cards, banners and tooltips none");
 
@@ -162,11 +162,9 @@ void test_surface_elevation(void (*check)(bool, const char*) noexcept) noexcept 
                                          {0, 0, 800, 600}, 220)
                             .ok();
     check(opened && paint_stream_reset(&paint, 800, 600) && popup_presentation_build(popup, gradient, &paint) &&
-              paint.count > kUiSurfaceShadowLayers &&
-              gradient_material(paint.quads[kUiSurfaceShadowLayers], gradient, UiElevation::popover) &&
+              paint.count > 1 && gradient_material(paint.quads[1], gradient, UiElevation::popover) &&
               paint_stream_reset(&paint, 800, 600) && popup_presentation_build(popup, kDefaultTheme, &paint) &&
-              same(paint.quads[kUiSurfaceShadowLayers].fill, kDefaultTheme.base_lower) &&
-              paint.quads[kUiSurfaceShadowLayers].border_width == 1,
+              same(paint.quads[1].fill, kDefaultTheme.base_lower) && paint.quads[1].border_width == 1,
           "surface elevation: context menu panel uses the popover material (gradient) and flat panel (plain)");
     popup_scene_close(&popup);
 

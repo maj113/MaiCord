@@ -70,6 +70,7 @@ inline constexpr Quad kQuads[] = {
     {{8, 96, 96, 124}, {1, 1, 1, 1}, {0, 0, 0, 0}, {0, -3, 0, 0}},
     // Accent strip (-10): a leading strip of parameters.z width.
     {{100, 120, 130, 127}, {1.0f, 0.75f, 0.10f, 1.0f}, {0, 0, 0, 0}, {3, -10, 4, 0}},
+    {{134, 100, 190, 126}, {0, 0, 0, 0.25f}, {0, 0, 0, 0.25f}, {12, -12, 2, 4}}, // Drop shadow (-12): 4 plates 2 DIPs apart.
 };
 inline constexpr u32 kQuadCount = sizeof(kQuads) / sizeof(kQuads[0]);
 

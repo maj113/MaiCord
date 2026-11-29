@@ -1,4 +1,4 @@
-// twin: src/render/shaders/ui.hlsl 307a1e2f4fd5f23b
+// twin: src/render/shaders/ui.hlsl d4bc0a99a1130b71
 // Rectangles, borders, gradients, lines and icons of the UI pass: ui_vertex (STAGE_VS) and ui_pixel (STAGE_PS).
 
 // xy: offset from the rectangle centre, z: the backdrop gradient's position (unclamped); parameters: x radius, y kind,
@@ -193,6 +193,13 @@ vec4 shade() {
         float t = length(offset / max(vec2(width * 1.0543, height * 1.2705), vec2(0.0001)));
         vec4 color = mix(v_border, v_fill, clamp((t - 0.2065) / (0.8516 - 0.2065), 0.0, 1.0));
         return vec4(color.rgb * color.a, color.a) * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
+    }
+    if (kind == -12.0) {
+        // Drop shadow: v_params.w plates of v_fill.a, v_params.z DIPs apart, composed as their over-blends would.
+        float clear = 1.0, coverage = 0.5 - dist * frame.pixels_per_dip;
+        for (uint i = 0u; i < uint(v_params.w); ++i, coverage -= v_params.z * frame.pixels_per_dip)
+            clear *= 1.0 - v_fill.a * clamp(coverage, 0.0, 1.0);
+        return vec4(v_fill.rgb, 1.0) * (1.0 - clear);
     }
     // -2: vertical two-colour gradient.
     vec4 gradient = mix(v_fill, v_border, clamp((local.y + half_size.y) / max(half_size.y * 2.0, 0.0001), 0.0, 1.0));

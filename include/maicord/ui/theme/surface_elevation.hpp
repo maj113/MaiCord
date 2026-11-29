@@ -118,8 +118,7 @@ __declspec(noinline) inline bool ui_surface_paint_material(PaintStream* stream, 
 // the soft shadow token, dark and gradient-dark themes the denser one (a black
 // falloff over a dark canvas needs more weight to read). Only popovers and
 // dialogs cast one; cards, banners and tooltips stay flat.
-inline constexpr u32 kUiSurfaceShadowLayers = 6;
-inline constexpr float kUiSurfaceShadowStep = 2, kUiSurfaceShadowOffset = 4;
+inline constexpr float kUiSurfaceShadowLayers = 6, kUiSurfaceShadowStep = 2, kUiSurfaceShadowOffset = 4;
 // Dark themes drop the shadow further (12:8 ratio).
 inline float ui_surface_shadow_offset(const Theme& theme) noexcept {
     return kUiSurfaceShadowOffset * (theme.appearance == ThemeAppearance::light ? 1.f : 1.5f);
@@ -139,16 +138,8 @@ __declspec(noinline) inline bool ui_surface_shadow_paint(PaintStream* stream, Ui
                                                          float radius, float alpha = 1) noexcept {
     if (!ui_surface_casts_shadow(elevation) || !(alpha > 0))
         return true;
-    const Color shadow = ui_surface_shadow_color(theme, elevation, alpha);
-    const float offset = ui_surface_shadow_offset(theme);
-    for (u32 i = kUiSurfaceShadowLayers; i > 0; --i) {
-        const float grow = kUiSurfaceShadowStep * i;
-        if (!paint_stream_push_rounded(stream, rectangle.left - grow, rectangle.top - grow + offset,
-                                       rectangle.right + grow, rectangle.bottom + grow + offset, shadow,
-                                       radius + grow))
-            return false;
-    }
-    return true;
+    return paint_stream_push_shadow(stream, rectangle, ui_surface_shadow_color(theme, elevation, alpha), radius,
+                                    kUiSurfaceShadowStep, kUiSurfaceShadowLayers, ui_surface_shadow_offset(theme));
 }
 
 // Extent of the shadow plates around a surface rectangle.

@@ -229,6 +229,13 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float4 color = lerp(input.border, input.fill, saturate((t - 0.2065f) / (0.8516f - 0.2065f)));
         return float4(color.rgb * color.a, color.a) * saturate(0.5f - signed_distance * pixels_per_dip);
     }
+    if (input.parameters.y == -12.0f) {
+        // Drop shadow: parameters.w plates of fill.a, parameters.z DIPs apart, composed as their over-blends would.
+        float clear = 1.0f, coverage = 0.5f - signed_distance * pixels_per_dip;
+        [loop] for (uint i = 0; i < (uint)input.parameters.w; ++i, coverage -= input.parameters.z * pixels_per_dip)
+            clear *= 1.0f - input.fill.a * saturate(coverage);
+        return float4(input.fill.rgb, 1.0f) * (1.0f - clear);
+    }
     // -2: vertical two-colour gradient.
     const float4 gradient =
         lerp(input.fill, input.border, saturate((local.y + half_size.y) / max(half_size.y * 2.0f, 0.0001f)));

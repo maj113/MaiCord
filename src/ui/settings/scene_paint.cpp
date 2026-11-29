@@ -891,7 +891,7 @@ bool ui_settings_scene_paint(const UiSettingsScene& scene, const Theme& theme, P
     const float radius = modal && !l.compact ? t.metric.modal_radius : 0;
     if (modal) {
         if (!l.compact)
-            p.use<ui_settings_shadow_paint>(l.modal, radius, 12.f, .3f);
+            p.use<paint_stream_push_shadow>(l.modal, Color{0, 0, 0, .3f / 3}, radius, 4.f, 3.f, 6.f);
         p.use<ui_background_paint_surface>(l.modal, theme, tc.modal_background, !l.compact ? tc.border_subtle : Color{},
                                            radius, !l.compact ? 1.f : 0.f, .9f, UiBackgroundSurfaceMode::gradient,
                                            UiBackgroundTier::higher, UiBackgroundBorderTone::palette);
@@ -974,7 +974,7 @@ bool ui_settings_scene_paint(const UiSettingsScene& scene, const Theme& theme, P
                                                        fill, Color{}, 0.f, 0.f, .9f, UiBackgroundSurfaceMode::gradient,
                                                        UiBackgroundTier::high, UiBackgroundBorderTone::semantic);
             } else {
-                p.use<ui_settings_shadow_paint>(f, t.metric.control_radius, 6.f, .25f)
+                p.use<paint_stream_push_shadow>(f, Color{0, 0, 0, .25f / 3}, t.metric.control_radius, 2.f, 3.f, 3.f)
                     .rounded_border(f, ui_settings_color_mix(theme.base_lowest, tc.critical, alert),
                                     scene.footer.failed || alert > 0 ? tc.critical_text : tc.border_subtle,
                                     t.metric.control_radius, 1);
