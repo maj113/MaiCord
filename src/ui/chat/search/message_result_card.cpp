@@ -18,7 +18,6 @@ MessageResultCardHeaderLayout message_result_card_header_layout(float left, floa
     layout.name = {left, 0, left + name, 0};
     if (stamp > 0)
         layout.timestamp = {left + name + kMessageResultCardHeaderGap, 0, right, 0};
-    layout.timestamp_width = stamp;
     return layout;
 }
 } // namespace maicord

@@ -126,7 +126,7 @@ bool corpus(ConstSlice<u8> fixture) noexcept {
                 SfntFace changed_face{};FontGeometry changed_geometry{};FontGeometryInstance changed_instance{};TtOutlineInstance changed_prepared{};
                 if(sfnt_open({changed_font,bytes.count},0,&changed_face)!=SfntStatus::ok || font_geometry_open(changed_face,&changed_geometry)!=SfntStatus::ok || font_geometry_instance(changed_geometry,{}, {},&changed_instance)!=SfntStatus::ok || prepare(changed_geometry,&changed_prepared,&execution)!=SfntStatus::ok)return fail(f,14);
                 ctx=context(&changed_prepared);
-                if(decode_outline(changed_instance,0,&scratch,&output)!=SfntStatus::unsupported || output.count || scratch.truetype.point_count || scratch.truetype.contour_count || ctx.execution.opcode!=0x83)return fail(f,15);
+                if(decode_outline(changed_instance,0,&scratch,&output)!=SfntStatus::unsupported || output.count || scratch.truetype.point_count || scratch.truetype.contour_count)return fail(f,15);
                 ++invalid;rejected_program_checked=true;
             }
         }

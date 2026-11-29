@@ -883,14 +883,14 @@ void test_search_scene(void (*check)(bool, const char*) noexcept) noexcept {
         const auto short_name = message_result_card_header_layout(left, right, 40, 120);
         const auto long_name = message_result_card_header_layout(left, right, 400, 120);
         const auto narrow = message_result_card_header_layout(left, left + 100, 400, 160);
-        check(short_name.timestamp_width == 120 && short_name.name.right == left + 41 &&
+        check(short_name.name.right == left + 41 &&
                   short_name.timestamp.left == short_name.name.right + kMessageResultCardHeaderGap &&
-                  long_name.timestamp_width == 120 && long_name.timestamp.right == right &&
+                  long_name.timestamp.right == right &&
                   long_name.timestamp.left == right - 120 &&
                   long_name.name.right == long_name.timestamp.left - kMessageResultCardHeaderGap &&
                   narrow.name.right - narrow.name.left >= kMessageResultCardNameMinimum &&
                   narrow.timestamp.right == left + 100 &&
-                  message_result_card_header_layout(left, right, 40, 0).timestamp_width == 0,
+                  ui_rect_width(message_result_card_header_layout(left, right, 40, 0).timestamp) == 0,
               "search_scene_result_header_timestamp_fits_and_long_names_truncate_first");
     }
     fixture.scope_current = false;

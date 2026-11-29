@@ -20,8 +20,6 @@ i64 rounded(i32 v,const TtGraphicsState& g) noexcept {
 inline u32 tt_outline_information(u32 selector) noexcept {return (selector&1?42u:0u)|(selector&8?1024u:0u)|(selector&16?2048u:0u);}
 struct Machine {
     TtInterpreter& s;TtExecution& result;TtPhase phase;u32 work,depth=0;ConstSlice<u8> code;u32 at=0;
-    // The executing opcode and its offset, published as diagnostics on exit.
-    u32 op_at=0;u8 op_code=0;
     bool spend(u32 n=1) noexcept {if(n>work)return false;work-=n;return true;}
     bool push(i32 v) noexcept {if(s.stack_count>=s.stack.count)return false;s.stack[s.stack_count++]=v;return true;}
     // Only where the same instruction already popped a value (or checked the room): the slot is free.
@@ -128,7 +126,6 @@ struct Machine {
     SfntStatus run() noexcept {
         while(true){
             if(at==code.count){if(!depth)return SfntStatus::ok;if(!spend())return SfntStatus::resource_limit;auto& frame=s.frames[depth-1];if(frame.remaining>1){--frame.remaining;at=0;continue;}code=frame.code;at=frame.offset;--depth;continue;}
-            op_at=at;op_code=code[at];
             if(!spend())return SfntStatus::resource_limit;const u8 op=code[at++];i32 a=0,b=0;auto& g=s.graphics;
             if(op==0x40 || op==0x41 || (op>=0xb0 && op<=0xbf)){
                 u32 n=0,width=1;if(!operands(op,&n,&width) || n*width>code.count-at)return SfntStatus::truncated;
@@ -228,7 +225,6 @@ SfntStatus tt_execute(TtInterpreter* state,ConstSlice<u8> program,TtPhase phase,
     // The state's arrays come from tt_outline_prepare/apply, which validate every capacity first.
     if(phase==TtPhase::glyph && (state->graphics.instruction_control&1))return SfntStatus::ok;
     Machine machine{*state,*result,phase,work,0,program,0};const auto status=machine.run();
-    result->operations=work-machine.work;result->byte_offset=machine.op_at;result->opcode=machine.op_code;
-    result->stack_count=state->stack_count;result->call_depth=machine.depth;return status;
+    result->operations=work-machine.work;return status;
 }
 } // namespace maicord

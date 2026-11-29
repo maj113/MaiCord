@@ -24,7 +24,7 @@ struct TtInterpreter {
     TtGraphicsState graphics;
     u32 stack_count=0,units_per_em=0;
 };
-struct TtExecution {u32 operations,byte_offset,opcode,stack_count,call_depth;bool missing_function;};
+struct TtExecution {u32 operations;bool missing_function;};
 // Normalized-outline compatibility profile matching Windows. The point
 // arrays and CVT use signed F26Dot6, with one pixel per design unit. Callers provide
 // all storage and must keep borrowed FDEF bytecode unchanged. No recursion or allocation.

@@ -26,7 +26,6 @@ inline constexpr float kMessageResultCardHeaderGap = 6;
 inline constexpr float kMessageResultCardNameMinimum = 24;
 struct MessageResultCardHeaderLayout {
     UiRect name, timestamp;
-    float timestamp_width;
 };
 MessageResultCardHeaderLayout message_result_card_header_layout(float left, float right, float name_width,
                                                                 float timestamp_width) noexcept;

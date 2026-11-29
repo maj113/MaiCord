@@ -59,7 +59,8 @@ bool control_flow() noexcept {
     const u8 conditional[]{0xb0,0,0x58,0xb1,0x59,0x1b,0x58,0xb0,99,0x59,0x1b,0xb0,7,0x59};
     s=fresh();if(tt_execute(&s,{conditional,sizeof(conditional)},TtPhase::glyph,&r)!=SfntStatus::ok || s.stack_count!=1 || stack[0]!=7)return fail(0,11);++controls;
     const u8 recursive[]{0xb0,0,0x2c,0xb0,0,0x2b,0x2d},call[]{0xb0,0,0x2b};
-    s=fresh();if(tt_execute(&s,{recursive,sizeof(recursive)},TtPhase::font,&r)!=SfntStatus::ok || tt_execute(&s,{call,sizeof(call)},TtPhase::glyph,&r)!=SfntStatus::resource_limit || r.call_depth!=32)return fail(0,12);++controls;
+    // Unbounded recursion stops at the call-depth limit, long before the work limit.
+    s=fresh();if(tt_execute(&s,{recursive,sizeof(recursive)},TtPhase::font,&r)!=SfntStatus::ok || tt_execute(&s,{call,sizeof(call)},TtPhase::glyph,&r)!=SfntStatus::resource_limit || r.operations>=1000)return fail(0,12);++controls;
     const u8 jump[]{0xb8,0xff,0xfd,0x1c};s=fresh();if(tt_execute(&s,{jump,sizeof(jump)},TtPhase::glyph,&r,64)!=SfntStatus::resource_limit || r.operations!=64)return fail(0,13);++controls;
     const u8 missing[]{0xb0,89,0x2b},underflow_call[]{0x2b},negative_call[]{0xb8,0xff,0xff,0x2b};
     s=fresh();if(tt_execute(&s,{missing,sizeof(missing)},TtPhase::prep,&r)!=SfntStatus::malformed||!r.missing_function)return fail(0,16);++controls;

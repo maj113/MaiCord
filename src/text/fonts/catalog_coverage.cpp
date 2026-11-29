@@ -22,11 +22,11 @@ NativeFontResult lookup(NativeFontCoverageCache* c,const NativeFontCatalog& cata
     evict(*c,slot);auto* fonts=native_font_session_fonts(c->session);NativeFontHandle handle{};
     auto result=native_font_session_face(c->session,catalog.path,catalog.face_index,&handle);if(!result.ok())return result;
     result=native_font_catalog_validate(catalog,*fonts,handle);if(!result.ok()){native_font_release(fonts,handle);return result;}
-    slot={&catalog,handle,++c->clock};++c->acquisitions;*output=handle;return {};
+    slot={&catalog,handle,++c->clock};*output=handle;return {};
 }
 }
 bool native_font_coverage_initialize(NativeFontSession* session,Slice<NativeFontCoverageSlot> slots,NativeFontCoverageCache* output) noexcept {
-    if(!native_font_session_retain(session))return false;*output={session,slots,0,0};return true;
+    if(!native_font_session_retain(session))return false;*output={session,slots,0};return true;
 }
 bool native_font_coverage_reset(NativeFontCoverageCache* c) noexcept {
     auto* fonts=native_font_session_fonts(c->session);bool okay=true;
@@ -52,6 +52,6 @@ NativeFontResult native_font_coverage_acquire(NativeFontCoverageCache* c,const N
 NativeFontResult native_font_coverage_remember(NativeFontCoverageCache* c,const NativeFontCatalog& catalog,NativeFontHandle ready) noexcept {
     auto& slot=slot_for(*c,catalog);evict(*c,slot);
     if(!native_font_retain(native_font_session_fonts(c->session),ready))return {NativeFontError::capacity,SfntStatus::resource_limit,0};
-    slot={&catalog,ready,++c->clock};++c->acquisitions;return {};
+    slot={&catalog,ready,++c->clock};return {};
 }
 }

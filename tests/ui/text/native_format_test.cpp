@@ -72,11 +72,11 @@ bool family_cache(NativeFontSession* session) noexcept {
     NativeTextFontQuery query{0,{family,7},{400,5,0}};NativeTextFontRange normal{},bold{},again{};
     CHECK(native_text_catalog_range(&catalogs,query,session,&scratch,utf8_literal("a\xcb\x91"),&normal)&&normal.bytes==1&&normal.units==1);
     CHECK(native_text_catalog_range(&catalogs,query,session,&scratch,utf8_literal("\xcb\x91\xcc\x81" "a"),&bold)&&bold.bytes==4&&bold.units==2&&normal.match.index!=bold.match.index&&!bold.match.simulations);
-    const auto acquisitions=catalogs.coverage.acquisitions;const auto* order=catalogs.families;
+    const auto* order=catalogs.families;
     const auto mark=arena_mark(&scratch);auto* sentinel=arena_allocate<u64>(&scratch);CHECK(sentinel);*sentinel=0x7391257ee9234411ull;
     query.family={lower,7};
     for(u32 i=0;i<2;++i)CHECK(native_text_catalog_range(&catalogs,query,session,&scratch,utf8_literal("\xcb\x91\xcc\x81" "a"),&again)&&again.bytes==bold.bytes&&again.units==bold.units&&again.match.index==bold.match.index);
-    CHECK(catalogs.families==order&&catalogs.coverage.acquisitions==acquisitions&&*sentinel==0x7391257ee9234411ull&&arena_rewind(&scratch,mark));
+    CHECK(catalogs.families==order&&*sentinel==0x7391257ee9234411ull&&arena_rewind(&scratch,mark));
     CHECK(!native_text_catalog_range(&catalogs,query,session,&scratch,utf8_literal("\xff"),&again)&&!again.bytes&&!again.units&&again.match.index==native_fallback_missing);
     NativeFontInstanceHandle instance{};NativeFontSelection selected{};
     CHECK(native_text_catalog_select_face(&catalogs,0,bold.match.index,0,session,&scratch,&instance,&selected)&&instance.slot);
@@ -113,10 +113,10 @@ bool system_cache(NativeFontSession* session,const wchar_t* path) noexcept {
     const auto* held_catalog=&catalogs.scopes[scope].catalog;u32 extra_scope=0;
     CHECK(native_text_catalog_register_path(&catalogs,L"unused-stability-scope",&extra_scope)&&extra_scope!=scope);
     CHECK(&catalogs.scopes[scope].catalog==held_catalog);
-    const auto acquisitions=catalogs.coverage.acquisitions;const auto* families=catalogs.families;
+    const auto* families=catalogs.families;
     const auto mark=arena_mark(&scratch);auto* sentinel=arena_allocate<u64>(&scratch);CHECK(sentinel);*sentinel=0x751eb32ea039c291ull;
     for(u32 i=0;i<2;++i)CHECK(native_text_catalog_range(&catalogs,query,session,&scratch,utf8_literal("\xce\xb1" "A"),&again)&&bytes_equal(&again,&other,sizeof(other)));
-    CHECK(catalogs.coverage.acquisitions==acquisitions&&catalogs.families==families&&*sentinel==0x751eb32ea039c291ull&&arena_rewind(&scratch,mark));
+    CHECK(catalogs.families==families&&*sentinel==0x751eb32ea039c291ull&&arena_rewind(&scratch,mark));
     NativeFontInstanceHandle instance{};NativeFontSelection selection{};u32 selected_scope=0xffffffffu,picked=0,simulations=0;
     CHECK(native_text_catalog_select_face(&catalogs,other.scope,other.match.index,other.match.simulations,session,&scratch,&instance,&selection)&&instance.slot);
     CHECK(native_font_instance_release(native_font_session_instances(session),instance));

@@ -51,11 +51,11 @@ bool run() noexcept {
     const auto initial=native_font_session_stats(session);CHECK(initial.references==1&&!initial.live.files);
     CHECK(!native_font_coverage_initialize(nullptr,{owner.slots,3},&cache));
     CHECK(native_font_coverage_initialize(session,{owner.slots,3},&cache));
-    const auto ready=native_font_session_stats(session);CHECK(ready.references==2&&ready.metadata_committed==initial.metadata_committed&&!ready.live.files&&!cache.acquisitions);
-    bool covered=true;CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok()&&covered&&cache.acquisitions==1);
+    const auto ready=native_font_session_stats(session);CHECK(ready.references==2&&ready.metadata_committed==initial.metadata_committed&&!ready.live.files);
+    bool covered=true;CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok()&&covered);
     const auto first=owner.slots[0].handle;const auto* stable=native_font_get(*fonts,first);CHECK(stable&&native_font_session_stats(session).live.references==1);
     for(u32 cp=0;cp<1024;++cp){CHECK(native_font_coverage_probe(&cache,c,cp,&covered).ok()&&covered==(cp==65));}
-    CHECK(cache.acquisitions==1&&native_font_get(*fonts,first)==stable);
+    CHECK(native_font_get(*fonts,first)==stable);
     const auto references=native_font_session_stats(session).live.references;
     const NativeFontFace* borrowed=nullptr;
     CHECK(native_font_coverage_probe(&cache,c,65,&covered,&borrowed).ok()&&covered&&borrowed==stable);
@@ -63,29 +63,27 @@ bool run() noexcept {
     CHECK(native_font_coverage_probe(&cache,c,66,&covered,&borrowed).ok()&&!covered&&borrowed==stable);
     CHECK(native_font_coverage_acquire(&cache,c,owner.retained).ok()&&same(owner.retained[0],first));
     CHECK(native_font_session_instance(session,first,{},false,{},&owner.instance).ok());
-    CHECK(native_font_coverage_probe(&cache,alias,65,&covered).ok()&&covered&&cache.acquisitions==2&&same(owner.slots[1].handle,first));
-    CHECK(native_font_coverage_probe(&cache,owner.faces[1].catalog,65,&covered).ok()&&covered&&cache.acquisitions==3);
+    CHECK(native_font_coverage_probe(&cache,alias,65,&covered).ok()&&covered&&same(owner.slots[1].handle,first));
+    CHECK(native_font_coverage_probe(&cache,owner.faces[1].catalog,65,&covered).ok()&&covered);
     CHECK(native_font_session_stats(session).live.files==1&&native_font_session_stats(session).live.faces==2);
     // Touch the first entry; the separate catalog entry must be evicted first, so the first stays cached.
     CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok());
     CHECK(native_font_coverage_probe(&cache,owner.faces[2].catalog,65,&covered).ok());
     CHECK(native_font_get(*fonts,owner.retained[0])==stable&&native_font_instance_get(*native_font_session_instances(session),owner.instance));
-    const auto kept=cache.acquisitions;
-    CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok()&&cache.acquisitions==kept);
-    CHECK(native_font_coverage_probe(&cache,owner.faces[3].catalog,65,&covered).ok()&&cache.acquisitions==kept+1);
+    CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok());
+    CHECK(native_font_coverage_probe(&cache,owner.faces[3].catalog,65,&covered).ok());
     NativeFontHandle revalidated{};const auto live=native_font_session_stats(session).live.references;
-    for(u32 i=0;i<3;++i){const auto acquired=cache.acquisitions;
-        CHECK(native_font_coverage_acquire(&cache,c,&revalidated,true).ok()&&same(revalidated,first)&&cache.acquisitions==acquired+1);
+    for(u32 i=0;i<3;++i){
+        CHECK(native_font_coverage_acquire(&cache,c,&revalidated,true).ok()&&same(revalidated,first));
         CHECK(native_font_release(fonts,revalidated)&&native_font_session_stats(session).live.references==live);
-        CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok()&&covered&&cache.acquisitions==acquired+1);
+        CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok()&&covered);
     }
     const auto stamp=c.stamp.change;c.stamp.change.dwLowDateTime^=1;
     const auto rejected=native_font_coverage_acquire(&cache,c,&revalidated,true);c.stamp.change=stamp;
     CHECK(rejected.native_error==ERROR_RETRY&&!revalidated.slot&&native_font_get(*fonts,first)==stable);
     CHECK(native_font_session_stats(session).live.references==live-1);
     CHECK(native_font_coverage_remember(&cache,c,first).ok()&&native_font_session_stats(session).live.references==live);
-    const auto remembered=cache.acquisitions;
-    CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok()&&covered&&cache.acquisitions==remembered);
+    CHECK(native_font_coverage_probe(&cache,c,65,&covered).ok()&&covered);
     CHECK(native_font_coverage_reset(&cache)&&native_font_session_stats(session).live.faces==1);
     CHECK(native_font_get(*fonts,owner.retained[0])==stable);CHECK(native_font_release(fonts,owner.retained[0]));owner.retained[0]={};
     CHECK(native_font_instance_release(native_font_session_instances(session),owner.instance));owner.instance={};CHECK(!native_font_session_stats(session).live.files);
