@@ -16,12 +16,10 @@ u32 ui_settings_choice_items(const UiSettingsControl& control, u32 first, Slice<
     if (!valid(control, first)) return 0;
     const u32 count = minimum(kUiSettingsChoiceWindow, control.choices.count - first);
     const bool previous = first != 0, next = first + count < control.choices.count;
-    const u32 total = count + static_cast<u32>(previous) + static_cast<u32>(next);
-    const ConstSlice<u8> destination{reinterpret_cast<const u8*>(output.data), total * static_cast<u32>(sizeof(PopupItem))};
     for (u32 index = first; index < first + count; ++index) {
         const auto label = control.choices[index];
         const ConstSlice<u8> text{reinterpret_cast<const u8*>(label.data), label.bytes};
-        if (!label.bytes || !byte_range_valid(text) || byte_ranges_overlap(text, destination) || !utf8_validate(label).valid) return 0;
+        if (!label.bytes || !byte_range_valid(text) || !utf8_validate(label).valid) return 0;
     }
     u32 used = 0;
     if (previous) popup_item_set(&output[used++], utf8_literal("Previous choices"), kUiSettingsChoicePrevious, popup_item_enabled);

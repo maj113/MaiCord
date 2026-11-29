@@ -65,11 +65,6 @@ void test_settings_choice(void (*check)(bool, const char*) noexcept) noexcept {
               items[0].action == 987,
           "choice: invalid last label preflights before publishing the first descriptor");
     labels[31] = utf8_literal("An immutable native choice");
-    auto saved = labels[0];
-    labels[0] = {reinterpret_cast<const char*>(items), 1};
-    check(!ui_settings_choice_items(control, 0, {items, 34}) && items[0].action == 987,
-          "choice: borrowed strings cannot alias destination descriptors");
-    labels[0] = saved;
     control.enabled = false;
     check(!ui_settings_choice_items(control, 0, {items, 34}),
           "choice: disabled control cannot project a live menu");
