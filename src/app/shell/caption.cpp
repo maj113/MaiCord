@@ -55,7 +55,7 @@ struct CaptionState {
     // The app icon's pixel size on the renderer, zero until decoded.
     u32 icon_extent;
     // Visible frame pixels beside the client beyond those above it; stale
-    // after a size change until the next frame measures it.
+    // after a maximize or restore until the next frame measures it.
     u32 side_frame;
     bool side_frame_stale;
     // When the hovered part's tooltip is due; zero while none is pending or
@@ -629,16 +629,15 @@ void application_caption_synchronize() noexcept {
 bool application_caption_event(const WindowEvent& event) noexcept {
     if (!g_caption.enabled)
         return false;
-    // The platform publishes the new frame bounds after the move completes.
-    if (event.type == EventType::resize && !(event.flags & ev_provisional))
-        g_caption.side_frame_stale = true;
     // The bar's height follows the scale of the monitor the window is on.
-    else if (event.type == EventType::scale_changed)
+    if (event.type == EventType::scale_changed)
         renderer_set_caption_height(&g_app.renderer, application_caption_pixels(input_dpi(event)));
-    // A maximized or full-screen window shows Restore and does not resize from the bar.
+    // A maximized or full-screen window shows Restore and does not resize from the bar. A maximized one has no side
+    // frame: the next frame measures it again (this event comes once the window has its new bounds).
     else if (event.type == EventType::state_changed) {
         application_caption_maximized((event.window_state.state & state_maximized) != 0);
         g_caption.fullscreen = (event.window_state.state & state_fullscreen) != 0;
+        g_caption.side_frame_stale |= (event.window_state.changed & state_maximized) != 0;
     }
     return g_app.renderer.caption_height && item_pointer(event);
 }

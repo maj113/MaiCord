@@ -696,6 +696,21 @@ void frame_hits() noexcept {
           "caption frame: a restored window resizes from the band again");
 }
 
+// A restored window's visible frame beside the client (Windows' DWM border) moves the window buttons' fills; a
+// maximized window has none. The bar measures it again once the window has its new bounds.
+void side_frame() noexcept {
+    check(fixture(1000), "caption side frame: fixture");
+    null_window_set_frame_inset(1);
+    application_caption_synchronize();
+    const float restored = drawn.frame;
+    null_window_set_frame_inset(0);
+    WindowEvent event = window_test::plain(EventType::state_changed);
+    event.window_state.state = event.window_state.changed = state_maximized;
+    send(event);
+    application_caption_synchronize();
+    check(restored == 1 && drawn.frame == 0, "caption side frame: measured again after a maximize");
+}
+
 void run() noexcept {
     clicks();
     drags();
@@ -710,6 +725,7 @@ void run() noexcept {
     access_details();
     connection();
     frame_hits();
+    side_frame();
     window_test::close();
 }
 } // namespace maicord::caption_tabs_test

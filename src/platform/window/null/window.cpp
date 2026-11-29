@@ -27,6 +27,7 @@ struct Null {
     u64 keys_down[4];  // bit k of word k / 64: Key k is down
     u64 toggles[4];
     WindowMetrics metrics;
+    u32 frame_inset;
     bool focus_denied;
 } g{};
 WindowObjectStorage g_object;
@@ -83,6 +84,10 @@ void null_window_release_keys() noexcept {
 
 void null_window_set_metrics(const WindowMetrics& metrics) noexcept {
     g.metrics = metrics;
+}
+
+void null_window_set_frame_inset(u32 pixels) noexcept {
+    g.frame_inset = pixels;
 }
 
 void null_window_set_focus_allowed(bool allowed) noexcept {
@@ -310,7 +315,7 @@ u32 window_resize_border(Window, u32 dpi) noexcept {
 }
 
 bool window_frame_inset(Window, u32* pixels) noexcept {
-    *pixels = 0;
+    *pixels = g.frame_inset;
     return true;
 }
 

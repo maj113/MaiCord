@@ -47,6 +47,8 @@ void null_window_set_key(Key key, bool down) noexcept;
 void null_window_set_toggle(Key key, bool on) noexcept;
 void null_window_release_keys() noexcept;
 void null_window_set_metrics(const WindowMetrics& metrics) noexcept;
+// What window_frame_inset reports: the visible frame beside the client (a restored Windows window's DWM border).
+void null_window_set_frame_inset(u32 pixels) noexcept;
 // Whether the window has a text input protocol at all (the Wayland compositor's text-input-v3).
 void null_window_set_text_input_available(bool available) noexcept;
 
