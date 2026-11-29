@@ -25,7 +25,6 @@ struct SecureEditPolicy {
     bool multiline;
 };
 
-using SecureEditHistory = TextEditHistory;
 struct SecureEdit {
     SecureBuffer storage;
     u32 anchor;
@@ -35,7 +34,7 @@ struct SecureEdit {
     u16 pending_high_surrogate;
     bool password;
     bool multiline;
-    SecureEditHistory* history;
+    TextEditHistory* history;
 };
 
 struct SecureEditRenderWindow {
