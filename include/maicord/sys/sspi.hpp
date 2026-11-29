@@ -68,15 +68,6 @@ typedef PSecHandle PCtxtHandle;
 typedef LARGE_INTEGER SECURITY_INTEGER;
 typedef SECURITY_INTEGER TimeStamp;
 typedef SECURITY_INTEGER* PTimeStamp;
-struct _SecPkgInfoW {
-    unsigned long fCapabilities;
-    unsigned short wVersion;
-    unsigned short wRPCID;
-    unsigned long cbMaxToken;
-    SEC_WCHAR* Name;
-    SEC_WCHAR* Comment;
-};
-typedef _SecPkgInfoW* PSecPkgInfoW;
 struct _SecBuffer {
     unsigned long cbBuffer;
     unsigned long BufferType;
@@ -147,5 +138,3 @@ extern "C" SECURITY_STATUS WINAPI EncryptMessage(PCtxtHandle phContext, unsigned
     unsigned long MessageSeqNo);
 extern "C" SECURITY_STATUS WINAPI DecryptMessage(PCtxtHandle phContext, PSecBufferDesc pMessage,
     unsigned long MessageSeqNo, unsigned long* pfQOP);
-extern "C" __declspec(dllimport) SECURITY_STATUS WINAPI QuerySecurityPackageInfoW(LPWSTR pszPackageName,
-    PSecPkgInfoW* ppPackageInfo);

@@ -11,4 +11,3 @@ EXPORTS
     FreeContextBuffer
     InitializeSecurityContextW
     QueryContextAttributesW
-    QuerySecurityPackageInfoW

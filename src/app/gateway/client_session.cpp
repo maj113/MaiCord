@@ -692,7 +692,7 @@ NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime*
         }
         release_resolver(runtime);
         const TlsResult initialized = tls_client_initialize(&runtime->tls, runtime->endpoint.host_wide);
-        if (!initialized.ok() || runtime->tls.maximum_token_bytes > kHandshakeBytes) {
+        if (!initialized.ok()) {
             return reconnect_or_fail(client, runtime, GatewayClientError::tls,
                                      static_cast<u32>(initialized.native_status), event.now_ms);
         }

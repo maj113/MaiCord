@@ -34,7 +34,8 @@ namespace maicord {
 namespace {
 
 #if defined(_WIN32)
-inline constexpr u32 kTlsTokenCapacity = 256 * 1024;
+// The handshake buffer of the TLS stream's owners.
+inline constexpr u32 kTlsTokenCapacity = 32 * 1024;
 u8 g_tls_token[kTlsTokenCapacity + 1];
 #endif
 u8 g_websocket_payload[64 * 1024];
@@ -1248,34 +1249,39 @@ void test_network_worker_cancel_drain() noexcept {
 }
 #if defined(_WIN32)
 void test_tls_client_bootstrap() noexcept {
+    // A first step whose ClientHello does not fit the output fails, and writes nothing past the output.
+    TlsClient small{};
+    g_tls_token[16] = 0xA5;
+    const bool small_ready = tls_client_initialize(&small, L"discord.com").ok();
+    const TlsHandshakeStep refused = tls_client_handshake(&small, ConstSlice<u8>{nullptr, 0}, Slice<u8>{g_tls_token, 16});
+    expect(small_ready && refused.state == TlsHandshakeState::failed && refused.error == TlsError::output_too_small &&
+               refused.produced == 0 && g_tls_token[16] == 0xA5,
+           "tls_client_refuses_a_token_larger_than_the_output");
+    tls_client_release(&small);
+
     TlsClient client{};
     const TlsResult initialized = tls_client_initialize(&client, L"discord.com");
-    expect(initialized.ok() && client.credentials_valid && client.maximum_token_bytes != 0,
-           "tls_client_credentials");
+    expect(initialized.ok() && client.credentials_valid, "tls_client_credentials");
     if (!initialized.ok()) {
         return;
     }
-    const u32 capacity = client.maximum_token_bytes;
-    bool hello_started = false;
-    expect(capacity <= kTlsTokenCapacity, "tls_token_capacity_contract");
-    if (capacity && capacity <= kTlsTokenCapacity) {
-        g_tls_token[capacity] = 0xA5;
-        const TlsHandshakeStep hello = tls_client_handshake(&client, ConstSlice<u8>{nullptr, 0},
-                                                            Slice<u8>{g_tls_token, capacity});
-        hello_started = hello.ok();
-        expect(hello.ok() && hello.state == TlsHandshakeState::need_send && hello.produced != 0 &&
-                   hello.produced <= capacity && g_tls_token[capacity] == 0xA5 &&
-                   client.context_valid && !client.handshake_complete,
-               "tls_client_hello_generated");
-        if (hello_started) {
-            const u8 partial[]{22, 3, 3, 0, 80};
-            for (u32 length = 0; length <= sizeof(partial); ++length) {
-                const auto wait = tls_client_handshake(&client, {partial, length}, {g_tls_token, capacity});
-                expect(wait.ok() && wait.state == TlsHandshakeState::need_receive &&
-                           wait.native_status == SEC_E_INCOMPLETE_MESSAGE && wait.produced == 0 &&
-                           wait.consumed == 0 && g_tls_token[capacity] == 0xA5,
-                       "fragmented TLS input never publishes the untouched output capacity");
-            }
+    constexpr u32 capacity = kTlsTokenCapacity;
+    g_tls_token[capacity] = 0xA5;
+    const TlsHandshakeStep hello = tls_client_handshake(&client, ConstSlice<u8>{nullptr, 0},
+                                                        Slice<u8>{g_tls_token, capacity});
+    const bool hello_started = hello.ok();
+    expect(hello.ok() && hello.state == TlsHandshakeState::need_send && hello.produced != 0 &&
+               hello.produced <= capacity && g_tls_token[capacity] == 0xA5 &&
+               client.context_valid && !client.handshake_complete,
+           "tls_client_hello_generated");
+    if (hello_started) {
+        const u8 partial[]{22, 3, 3, 0, 80};
+        for (u32 length = 0; length <= sizeof(partial); ++length) {
+            const auto wait = tls_client_handshake(&client, {partial, length}, {g_tls_token, capacity});
+            expect(wait.ok() && wait.state == TlsHandshakeState::need_receive &&
+                       wait.native_status == SEC_E_INCOMPLETE_MESSAGE && wait.produced == 0 &&
+                       wait.consumed == 0 && g_tls_token[capacity] == 0xA5,
+                   "fragmented TLS input never publishes the untouched output capacity");
         }
     }
 
@@ -1341,7 +1347,7 @@ void test_tls_client_shared_credential() noexcept {
     const TlsSecurityHandle shared = first.native.credentials;
     tls_client_release(&first);
     const auto hello = tls_client_handshake(&second, ConstSlice<u8>{nullptr, 0},
-                                            Slice<u8>{g_tls_token, second.maximum_token_bytes});
+                                            Slice<u8>{g_tls_token, kTlsTokenCapacity});
     expect(hello.ok() && hello.state == TlsHandshakeState::need_send && hello.produced != 0,
            "tls_credential_survives_release_of_another_client");
     tls_client_release(&second);
@@ -1370,13 +1376,12 @@ void test_tls_client_hello() noexcept {
     constexpr u16 kSupportedVersions = 43;
     static const u8 http11[]{0, 9, 8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
     TlsClient client{};
-    if (!tls_client_initialize(&client, L"translate.googleapis.com").ok() ||
-        client.maximum_token_bytes > kTlsTokenCapacity) {
+    if (!tls_client_initialize(&client, L"translate.googleapis.com").ok()) {
         expect(false, "tls_hello_client");
         return;
     }
     const TlsHandshakeStep step = tls_client_handshake(&client, ConstSlice<u8>{nullptr, 0},
-                                                       Slice<u8>{g_tls_token, client.maximum_token_bytes});
+                                                       Slice<u8>{g_tls_token, kTlsTokenCapacity});
     const ConstSlice<u8> hello = step.ok() && step.state == TlsHandshakeState::need_send
                                      ? ConstSlice<u8>{g_tls_token, step.produced}
                                      : ConstSlice<u8>{};

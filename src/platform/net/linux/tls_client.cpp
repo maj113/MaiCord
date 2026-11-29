@@ -277,10 +277,7 @@ TlsResult start_client(TlsClient* client) noexcept {
         }
     }
     ReleaseSRWLockExclusive(&g_context_lock);
-    if (outcome.ok()) {
-        client->maximum_token_bytes = kMaximumPlaintext;
-        client->credentials_valid = true;
-    }
+    client->credentials_valid = outcome.ok();
     return outcome;
 }
 

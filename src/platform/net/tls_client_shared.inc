@@ -40,11 +40,10 @@ TlsResult tls_client_initialize(TlsClient* client, const wchar_t* server_name) n
 }
 
 TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming, Slice<u8> outgoing) noexcept {
-    // The TLS stream and the Gateway give their client member, their readable queue and their handshake buffer.
-    if (!client->credentials_valid || client->handshake_complete || outgoing.count < client->maximum_token_bytes) {
-        const TlsError error = outgoing.count < client->maximum_token_bytes ? TlsError::output_too_small
-                                                                            : TlsError::invalid_argument;
-        return handshake_failure(error, kStatusInvalidArgument);
+    // The TLS stream and the Gateway give their client member, their readable queue and their handshake buffer. Each
+    // step refuses a token larger than that buffer (output_too_small).
+    if (!client->credentials_valid || client->handshake_complete) {
+        return handshake_failure(TlsError::invalid_argument, kStatusInvalidArgument);
     }
     if (client->context_valid && incoming.count == 0) {
         return TlsHandshakeStep{0, 0, kTlsStatusIncomplete, TlsError::none, TlsHandshakeState::need_receive};

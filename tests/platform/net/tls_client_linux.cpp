@@ -238,15 +238,24 @@ void bootstrap_cases() noexcept {
     check(tls_client_initialize(&g_connection.tls, L"").error == TlsError::invalid_argument,
           "tls_client_initialize rejects an empty name");
 
+    // A first step whose ClientHello does not fit the output fails, and writes nothing past the output.
+    TlsClient small{};
+    memset(g_token, 0xa5, sizeof(g_token));
+    const bool small_ready = tls_client_initialize(&small, L"discord.com").ok();
+    const TlsHandshakeStep refused = tls_client_handshake(&small, {}, {g_token, 16});
+    check(small_ready && refused.state == TlsHandshakeState::failed && refused.error == TlsError::output_too_small &&
+              refused.produced == 0 && g_token[16] == 0xa5,
+          "a ClientHello larger than the output is refused");
+    tls_client_release(&small);
+
     TlsClient client{};
     const TlsResult initialized = tls_client_initialize(&client, L"discord.com");
-    check(initialized.ok() && client.credentials_valid && !client.context_valid && !client.handshake_complete &&
-              client.maximum_token_bytes != 0 && client.maximum_token_bytes <= kTokenCapacity,
+    check(initialized.ok() && client.credentials_valid && !client.context_valid && !client.handshake_complete,
           "tls_client_initialize prepares a client without a connection");
     if (!initialized.ok())
         return;
     memset(g_token, 0xa5, sizeof(g_token));
-    const u32 capacity = client.maximum_token_bytes;
+    const u32 capacity = kTokenCapacity;
     const TlsHandshakeStep hello = tls_client_handshake(&client, {}, {g_token, capacity});
     check(hello.ok() && hello.state == TlsHandshakeState::need_send && hello.produced != 0 && hello.produced <= capacity &&
               hello.consumed == 0 && g_token[capacity] == 0xa5 && client.context_valid && !client.handshake_complete &&
@@ -289,7 +298,7 @@ void bootstrap_cases() noexcept {
         check(false, "tls_alpn_client");
         return;
     }
-    const TlsHandshakeStep first = tls_client_handshake(&asking, {}, {g_token, asking.maximum_token_bytes});
+    const TlsHandshakeStep first = tls_client_handshake(&asking, {}, {g_token, kTokenCapacity});
     const ConstSlice<u8> offered = first.ok() ? ConstSlice<u8>{g_token, first.produced} : ConstSlice<u8>{};
     const ConstSlice<u8> alpn = hello_extension(offered, kAlpn);
     const ConstSlice<u8> server_name = hello_extension(offered, 0);
@@ -327,7 +336,7 @@ void bootstrap_cases() noexcept {
     // An address literal is not sent as a server name.
     TlsClient literal{};
     if (tls_client_initialize(&literal, L"192.0.2.1").ok()) {
-        const auto first = tls_client_handshake(&literal, {}, {g_token, literal.maximum_token_bytes});
+        const auto first = tls_client_handshake(&literal, {}, {g_token, kTokenCapacity});
         check(first.ok() && hello_extension({g_token, first.produced}, 0).count == 0,
               "the ClientHello of an address literal carries no server name");
     }
@@ -335,7 +344,7 @@ void bootstrap_cases() noexcept {
     // A name that is not ASCII, or too long, is refused at the first step.
     TlsClient bad{};
     check(tls_client_initialize(&bad, L"caf\x00e9.example").ok() &&
-              tls_client_handshake(&bad, {}, {g_token, bad.maximum_token_bytes}).error == TlsError::invalid_argument,
+              tls_client_handshake(&bad, {}, {g_token, kTokenCapacity}).error == TlsError::invalid_argument,
           "a non-ASCII name is refused");
     tls_client_release(&bad);
 }

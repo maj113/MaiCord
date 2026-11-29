@@ -49,7 +49,6 @@ struct TlsClient {
     TlsNative native;
     TlsStreamSizes stream_sizes;
     const wchar_t* server_name;
-    u32 maximum_token_bytes;
     bool credentials_valid;
     bool context_valid;
     bool handshake_complete;

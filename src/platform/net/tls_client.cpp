@@ -64,7 +64,6 @@ constexpr Http11Protocols kHttp11Protocols{kHttp11ProtocolsBytes - kProtocolList
 // and 1.2 where Schannel has TLS 1.3 (Windows 11, Server 2022), TLS 1.2 elsewhere.
 SRWLOCK g_credentials_lock = SRWLOCK_INIT;
 CredHandle g_credentials;
-u32 g_maximum_token_bytes;
 bool g_credentials_acquired;
 
 TlsResult start_client(TlsClient* client) noexcept {
@@ -75,18 +74,6 @@ TlsResult start_client(TlsClient* client) noexcept {
         ~Lock() noexcept { ReleaseSRWLockExclusive(&g_credentials_lock); }
     } lock;
     if (!g_credentials_acquired) {
-        PSecPkgInfoW package_info = nullptr;
-        SECURITY_STATUS status =
-            QuerySecurityPackageInfoW(const_cast<wchar_t*>(UNISP_NAME_W), &package_info);
-        if (status != SEC_E_OK || !package_info || package_info->cbMaxToken == 0) {
-            if (package_info) {
-                FreeContextBuffer(package_info);
-            }
-            return result(TlsError::package_query, status);
-        }
-        const u32 maximum_token_bytes = package_info->cbMaxToken;
-        FreeContextBuffer(package_info);
-
         DWORD flags = SCH_CRED_AUTO_CRED_VALIDATION | SCH_CRED_NO_DEFAULT_CREDS | SCH_USE_STRONG_CRYPTO;
 #if defined(MAICORD_TEST_HOOKS)
         // MAICORD_TEST_CA_FILE: Schannel does not validate the server's certificate; tls_client_handshake does, against
@@ -100,17 +87,15 @@ TlsResult start_client(TlsClient* client) noexcept {
         configuration.dwVersion = SCH_CREDENTIALS_VERSION;
         configuration.dwFlags = flags;
         TimeStamp expiry{};
-        status = AcquireCredentialsHandleW(nullptr, const_cast<wchar_t*>(UNISP_NAME_W),
-                                           SECPKG_CRED_OUTBOUND, nullptr, &configuration, nullptr, nullptr,
-                                           &g_credentials, &expiry);
+        const SECURITY_STATUS status =
+            AcquireCredentialsHandleW(nullptr, const_cast<wchar_t*>(UNISP_NAME_W), SECPKG_CRED_OUTBOUND, nullptr,
+                                      &configuration, nullptr, nullptr, &g_credentials, &expiry);
         if (status != SEC_E_OK) {
             return result(TlsError::credential_acquire, status);
         }
-        g_maximum_token_bytes = maximum_token_bytes;
         g_credentials_acquired = true;
     }
     *credentials(client) = g_credentials;
-    client->maximum_token_bytes = g_maximum_token_bytes;
     client->credentials_valid = true;
     return result(TlsError::none, SEC_E_OK);
 }

@@ -419,12 +419,8 @@ TlsStreamEvent tls_stream_begin_connect(TlsStream* stream, NetworkLoop* loop) no
     clear_bytes(stream, static_cast<u32>(offsetof(TlsStream, encrypted_input)));
     network_connection_reset(&stream->connection);
     const TlsResult initialized = tls_client_initialize(&stream->tls, stream->server_name);
-    if (!initialized.ok() || stream->tls.maximum_token_bytes > stream->buffers.handshake_output.count) {
-        if (initialized.ok()) {
-            tls_client_release(&stream->tls);
-        }
-        return failure(stream, initialized.ok() ? TlsStreamError::capacity : TlsStreamError::tls, 0,
-                       initialized.native_status);
+    if (!initialized.ok()) {
+        return failure(stream, TlsStreamError::tls, 0, initialized.native_status);
     }
     stream->tls_initialized = true;
     const NetworkResult resolving =
