@@ -1,15 +1,15 @@
-#include "kdf_internal.hpp"
+#include "maicord/platform/crypto/hkdf_sha256.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/sys/crypto.hpp"
 
 namespace maicord {
-using namespace kdf_internal;
+#include "kdf_shared.inc"
 namespace {
 NTSTATUS feed(void* hash, ConstSlice<u8> bytes) noexcept {
     return bytes.count ? BCryptHashData(hash, const_cast<u8*>(bytes.data), bytes.count, 0) : 0;
 }
 KdfResult calculate(KdfSha256Workspace& workspace, ConstSlice<u8> key, ConstSlice<ConstSlice<u8>> parts,
-                    Slice<u8> output, bool expand, bool keyed = true, ConstSlice<u8> prefix = {}) noexcept {
+                    Slice<u8> output, bool expand, bool keyed, ConstSlice<u8> prefix) noexcept {
     // The callers' spans are their own arrays, disjoint from each other and from the workspace, and a hash or HMAC
     // output holds 32 bytes: only a workspace whose initialization failed is refused.
     if (!workspace.storage.data)
@@ -76,5 +76,4 @@ KdfResult kdf_sha256_initialize(KdfSha256Workspace* workspace) noexcept {
 void kdf_sha256_release(KdfSha256Workspace* workspace) noexcept {
     secure_buffer_release(&workspace->storage);
 }
-#include "kdf_shared.inc"
 } // namespace maicord

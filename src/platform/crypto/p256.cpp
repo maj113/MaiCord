@@ -1,10 +1,10 @@
-#include "p256_internal.hpp"
+#include "maicord/platform/crypto/p256.hpp"
 #include "maicord/platform/crypto/random.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/sys/crypto.hpp"
 
 namespace maicord {
-using namespace p256_internal;
+#include "p256_shared.inc"
 namespace {
 struct Blob {
     BCRYPT_ECCKEY_BLOB header;
@@ -80,7 +80,6 @@ void p256_release(P256Key* key) noexcept {
         BCryptDestroyKey(key->handle);
     reset_value(key);
 }
-#include "p256_shared.inc"
 P256Result p256_ecdh(const P256Key& key, const P256Key& peer, Slice<u8> output) noexcept {
     auto result = ecdh_arguments(key, peer, output);
     if (!result.ok())

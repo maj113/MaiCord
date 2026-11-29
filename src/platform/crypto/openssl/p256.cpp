@@ -1,5 +1,5 @@
 // p256.hpp over the system OpenSSL: a key is an EVP_PKEY. The argument rules (scalar range, SEC1 shape and output
-// capacities) are src/platform/crypto/p256_internal.hpp's, the same as the Windows file; this file adds the
+// capacities) are src/platform/crypto/p256_shared.inc's, the same as the Windows file; this file adds the
 // OpenSSL encodings:
 //   - a public key is imported with EVP_PKEY_fromdata (group "P-256", "pub" = the 65 SEC1 bytes), which rejects a
 //     point that is not on the curve;
@@ -8,20 +8,16 @@
 //     private scalar does not (its key then has no public half); a supplied public point must equal the derived one;
 //   - ECDH returns OpenSSL's raw x coordinate, already big-endian (the CNG reversal is not needed);
 //   - signatures are converted between OpenSSL's DER and the 64-byte IEEE P1363 r||s of the API.
-#include "../p256_internal.hpp"
+#include "maicord/platform/crypto/p256.hpp"
 #include "openssl.hpp"
 #include "maicord/platform/crypto/random.hpp"
 #include "maicord/core/memory.hpp"
 
 namespace maicord {
-using namespace p256_internal;
+#include "../p256_shared.inc"
 namespace {
 
 constexpr u32 kDerPrivateBytes = 51;
-
-P256Result library_failure(u32 failure) noexcept {
-    return {0, openssl::library_status(failure), P256Error::platform_failure};
-}
 
 P256Result platform_failure(const openssl::Crypto& library) noexcept {
     return {0, openssl::error_status(library), P256Error::platform_failure};
@@ -79,7 +75,7 @@ P256Result import(P256Key* key, P256Kind kind, ConstSlice<u8> point, ConstSlice<
     u32 failure = 0;
     const openssl::Crypto* library = openssl::crypto(&failure);
     if (!library)
-        return library_failure(failure);
+        return {0, openssl::library_status(failure), P256Error::platform_failure};
     void* pkey = private_scalar ? private_key(*library, scalar) : public_key(*library, point);
     if (!pkey) {
         // Only an import the library refused for this key is an invalid key; no library error queue entry is read.
@@ -104,9 +100,8 @@ P256Result export_key(const P256Key& key, Slice<u8> output, bool private_scalar)
         return result;
     if (private_scalar && !key.has_private)
         return {0, 0, P256Error::private_required};
+    // A key handle exists only after an import that loaded the library (here and below).
     const openssl::Crypto* library = openssl::crypto();
-    if (!library)
-        return library_failure(openssl::kFailureLibrary);
     u8 exported[65]{};
     bool good = false;
     if (private_scalar) {
@@ -180,24 +175,18 @@ u32 raw_to_der(const u8 (&raw)[64], u8 (&der)[72]) noexcept {
 
 } // namespace
 
+// A key handle exists only after an import that loaded the library.
 void p256_release(P256Key* key) noexcept {
-    if (key->handle) {
-        const openssl::Crypto* library = openssl::crypto();
-        if (library)
-            library->EVP_PKEY_free(key->handle);
-    }
+    if (key->handle)
+        openssl::crypto()->EVP_PKEY_free(key->handle);
     reset_value(key);
 }
-
-#include "../p256_shared.inc"
 
 P256Result p256_ecdh(const P256Key& key, const P256Key& peer, Slice<u8> output) noexcept {
     auto result = ecdh_arguments(key, peer, output);
     if (!result.ok())
         return result;
     const openssl::Crypto* library = openssl::crypto();
-    if (!library)
-        return library_failure(openssl::kFailureLibrary);
     u8 shared[32];
     usize written = 32;
     void* context = library->EVP_PKEY_CTX_new(key.handle, nullptr);
@@ -221,8 +210,6 @@ P256Result p256_sign_digest(const P256Key& key, ConstSlice<u8> digest, Slice<u8>
     if (!result.ok())
         return result;
     const openssl::Crypto* library = openssl::crypto();
-    if (!library)
-        return library_failure(openssl::kFailureLibrary);
     u8 der[80];
     u8 raw[64];
     usize written = sizeof(der);
@@ -250,8 +237,6 @@ P256Result p256_verify_digest(const P256Key& key, ConstSlice<u8> digest, ConstSl
     if (digest.count != 32 || signature.count != 64)
         return {0, 0, P256Error::invalid_input};
     const openssl::Crypto* library = openssl::crypto();
-    if (!library)
-        return library_failure(openssl::kFailureLibrary);
     u8 raw[64];
     u8 der[72];
     copy_bytes(raw, signature.data, 64);
