@@ -46,8 +46,9 @@ void test_dave_package_policy(Check check) noexcept {
         kdf_sha256_release(&workspace);
         return;
     }
-    // Every fixture is validly signed (tools/dave_package_policy_vectors.py verifies each signature), so a rejection is
-    // the profile's; tests/protocol/voice/mls_objects.cpp checks the reference against an independent hash.
+    // Every fixture is validly signed (tools/dave_package_policy_vectors.py, removed in 5d2c32982, verified each
+    // signature), so a rejection is the profile's; tests/protocol/voice/mls_objects.cpp checks the reference against an
+    // independent hash.
     for (const auto& fixture : dave_policy_vectors) {
         const u32 count = test_unhex(fixture.wire, buffer);
         MlsSignedKeyPackage checked;

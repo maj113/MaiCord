@@ -1,6 +1,6 @@
 // The media player's own session (account_video_session: the code Windows runs over its DXVA decoder) over the Linux
-// movie decoder, with the software tier forced (MAICORD_VAAPI=off), a movie from tools/generate_mp4_fixtures.py and the
-// GLES conversion of the pictures it presents:
+// movie decoder, with the software tier forced (MAICORD_VAAPI=off), a movie from tools/generate_mp4_fixtures.py
+// (removed in 5d2c32982) and the GLES conversion of the pictures it presents:
 //
 //   play      the session paces the pictures by the clock: every picture of the movie arrives once, in order, with the
 //             container's presentation time, converts to the reference's picture, and the movie ends; only a picture
