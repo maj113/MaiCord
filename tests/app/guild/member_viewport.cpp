@@ -377,7 +377,7 @@ u32 test_member_media_cache_scroll() noexcept {
     u32 compared = 0, badges = 0;
     const auto frame = [&]() noexcept {
         for (u32 i = 0; i < scene.count; ++i) {
-            MemberMediaPlacement placed{};
+            MemberMediaPlacement placed{}, layers[kMemberMediaLayerCount];
             AvatarMedia plain{};
             const bool plain_expected = member_plain_avatar_resolve(scene, i, &plain);
             const UiBadgeWidget badge_expected = member_list_badge_resolve(scene, i);
@@ -386,14 +386,16 @@ u32 test_member_media_cache_scroll() noexcept {
                   (!plain_cached || (media_asset_key_equal(placed.key, plain.key) &&
                                      same_rect(placed.rectangle, plain.rectangle) &&
                                      ui_rect_equal(placed.clip, plain.clip) && placed.circular)));
+            const u32 placed_layers = member_media_place(scene, i, layers);
             for (u32 layer = 0; layer < kMemberMediaLayerCount; ++layer) {
                 ProfileMedia media{};
                 const bool expected = member_media_resolve(scene, i, static_cast<MemberMedia>(layer), &media);
-                const bool cached = member_media_place(scene, i, static_cast<MemberMedia>(layer), &placed);
+                const bool cached = (placed_layers >> layer) & 1u;
+                const MemberMediaPlacement& got = layers[layer];
                 check(cached == expected &&
-                      (!cached || (media_asset_key_equal(placed.key, media.key) &&
-                                   same_rect(placed.rectangle, media.rectangle) &&
-                                   ui_rect_equal(placed.clip, media.clip) && placed.circular == media.circular)));
+                      (!cached || (media_asset_key_equal(got.key, media.key) &&
+                                   same_rect(got.rectangle, media.rectangle) && ui_rect_equal(got.clip, media.clip) &&
+                                   got.circular == media.circular)));
                 compared += cached;
             }
             const UiBadgeWidget badge = member_list_badge(scene, i);
@@ -431,9 +433,9 @@ u32 test_member_media_cache_scroll() noexcept {
     guild_avatar.avatar.bytes = 32;
     check(user_appearance_upsert(&users.appearance, guild_avatar));
     frame();
-    MemberMediaPlacement own{};
-    check(!member_plain_avatar_place(scene, 4, &own) &&
-          member_media_place(scene, 4, MemberMedia::avatar, &own) && own.circular);
+    MemberMediaPlacement own{}, own_layers[kMemberMediaLayerCount];
+    check(!member_plain_avatar_place(scene, 4, &own) && (member_media_place(scene, 4, own_layers) & 2u) &&
+          own_layers[static_cast<u32>(MemberMedia::avatar)].circular); // bit 1: MemberMedia::avatar
     // An arriving activity adds a status line: the cached badge moves onto the name line.
     u32 tagged = scene.count;
     for (u32 i = 0; i < scene.count && tagged == scene.count; ++i)

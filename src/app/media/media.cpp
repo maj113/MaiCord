@@ -1072,10 +1072,10 @@ __declspec(noinline) bool ApplicationMediaPump::scan_visible_media(u64 us) noexc
             if (row.kind != MemberListRowKind::member || row.user_id == 0) {
                 continue;
             }
-            for (u32 layer = 0; layer < kMemberMediaLayerCount; ++layer) {
-                MemberMediaPlacement placed{};
-                if (!member_media_place(members, visible, static_cast<MemberMedia>(layer), &placed))
-                    continue;
+            MemberMediaPlacement placements[kMemberMediaLayerCount];
+            for (u32 bits = member_media_place(members, visible, placements); bits; bits &= bits - 1) {
+                const u32 layer = static_cast<u32>(__builtin_ctz(bits));
+                const MemberMediaPlacement& placed = placements[layer];
                 // request_profile_media's resident and playback checks.
                 const bool resident = media_atlas_find(atlas, placed.key).ok();
                 if (placed.key.flags & media_asset_flag_animated) {

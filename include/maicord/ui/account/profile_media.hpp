@@ -74,9 +74,9 @@ struct MemberMediaPlacement {
     UiRect rectangle, clip;
     bool circular;
 };
-// member_media_resolve without the URL, through the scene cache (a scene with a source always has one).
-bool member_media_place(const MemberListScene& scene, u32 index, MemberMedia layer,
-                        MemberMediaPlacement* output) noexcept;
+// Every member_media_resolve layer without URLs, from one cache look-up: bit l of the result is output[l].
+u32 member_media_place(const MemberListScene& scene, u32 index,
+                       MemberMediaPlacement (&output)[kMemberMediaLayerCount]) noexcept;
 // member_plain_avatar_resolve without the hash, through the scene cache.
 bool member_plain_avatar_place(const MemberListScene& scene, u32 index, MemberMediaPlacement* output) noexcept;
 bool profile_effect_media_resolve(const ProfileScene& scene, u32 index, u64 now_ms,

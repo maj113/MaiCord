@@ -632,19 +632,20 @@ void member_media_cache_reset(MemberMediaCache* cache) noexcept {
         entry.user_id = 0;
 }
 
-bool member_media_place(const MemberListScene& s, u32 index, MemberMedia layer,
-                        MemberMediaPlacement* out) noexcept {
+u32 member_media_place(const MemberListScene& s, u32 index,
+                       MemberMediaPlacement (&out)[kMemberMediaLayerCount]) noexcept {
     const UiLayoutNode* node = nullptr;
     const auto* entry = member_media_entry(s, index, &node);
-    const u32 bit = 1u << static_cast<u32>(layer);
-    if (!entry || !(entry->layer_mask & bit) || (layer == MemberMedia::avatar && entry->plain_avatar) ||
-        !ui_rect_intersects(node->rectangle, s.viewport))
-        return false;
-    *out = {entry->keys[static_cast<u32>(layer)],
-            member_media_offset(entry->rectangles[static_cast<u32>(layer)], node->rectangle.left,
-                                node->rectangle.top),
-            s.viewport, (entry->circular_mask & bit) != 0};
-    return true;
+    if (!entry || !ui_rect_intersects(node->rectangle, s.viewport))
+        return 0;
+    const u32 placed = entry->layer_mask & ~(entry->plain_avatar << static_cast<u32>(MemberMedia::avatar));
+    const float x = node->rectangle.left, y = node->rectangle.top;
+    for (u32 bits = placed; bits; bits &= bits - 1) {
+        const u32 layer = static_cast<u32>(__builtin_ctz(bits));
+        out[layer] = {entry->keys[layer], member_media_offset(entry->rectangles[layer], x, y), s.viewport,
+                      ((entry->circular_mask >> layer) & 1u) != 0};
+    }
+    return placed;
 }
 
 bool member_plain_avatar_place(const MemberListScene& s, u32 index, MemberMediaPlacement* out) noexcept {

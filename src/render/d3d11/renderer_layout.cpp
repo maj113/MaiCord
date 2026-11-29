@@ -1583,11 +1583,14 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                 row.kind != MemberListRowKind::member || row.user_id == 0) {
                 continue;
             }
+            // Resolved once per user and moved with its row (member_media_place).
+            MemberMediaPlacement placements[kMemberMediaLayerCount];
+            const u32 placed_layers = member_media_place(member_scene, index, placements);
             for (u32 layer = 0; layer < 5; ++layer) {
-                // Resolved once per user and moved with its row (member_media_place).
                 MemberMediaPlacement media{};
                 MediaAtlasResult allocation{};
-                if (member_media_place(member_scene, index, static_cast<MemberMedia>(layer), &media)) {
+                if ((placed_layers >> layer) & 1u) {
+                    media = placements[layer];
                     allocation = media_atlas_find(renderer->media_atlas, media.key);
                     if (!allocation.ok() && layer == static_cast<u32>(MemberMedia::avatar)) {
                         // A guild avatar still loading falls back to the shared one.
@@ -1598,13 +1601,10 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                     if (!allocation.ok() && (layer == static_cast<u32>(MemberMedia::nameplate) ||
                                              layer == static_cast<u32>(MemberMedia::decoration))) {
                         // A hovered row's animated ornament still loading keeps its still.
-                        MemberMediaPlacement still{};
-                        if (member_media_place(member_scene, index,
-                                               layer == static_cast<u32>(MemberMedia::nameplate)
-                                                   ? MemberMedia::nameplate_still
-                                                   : MemberMedia::decoration_still,
-                                               &still))
-                            allocation = media_atlas_find(renderer->media_atlas, still.key);
+                        const u32 still = static_cast<u32>(layer ? MemberMedia::decoration_still
+                                                                 : MemberMedia::nameplate_still);
+                        if ((placed_layers >> still) & 1u)
+                            allocation = media_atlas_find(renderer->media_atlas, placements[still].key);
                     }
                 } else if (layer == static_cast<u32>(MemberMedia::avatar)) {
                     if (!member_plain_avatar_place(member_scene, index, &media))
