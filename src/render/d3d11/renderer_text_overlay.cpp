@@ -150,37 +150,33 @@ bool project_toast_text(const D3D11Renderer* renderer, u32 shown, const Theme& t
     return ui_toast_text_output(*renderer->toast_scene, theme, output);
 }
 
-// Both callers walk index below command_count of an active presentation while Search shows.
-bool search_message_command(const D3D11Renderer& renderer, u32 index, MessageTextCommand* native,
-                            UiTextCommand* neutral) noexcept {
-    const auto* presentation = renderer.search_message_text;
-    *native = presentation->commands[index];
-    native->clip = ui_search_scene_content_clip(*renderer.search_scene, native->clip);
-    if (!native->text.bytes || !ui_rect_has_area(native->rectangle) || !ui_rect_has_area(native->clip))
-        return false;
-    reset_value(neutral);
-    neutral->text = native->text;
-    neutral->owner = native->owner;
-    neutral->rectangle = native->rectangle;
-    neutral->clip = native->clip;
-    neutral->color = native->color;
-    neutral->styles = native->styles;
-    neutral->horizontal_alignment = native->horizontal_alignment;
-    neutral->vertical_alignment = native->vertical_alignment;
-    neutral->wrapping = native->wrapping;
-    neutral->overflow = native->overflow;
-    return true;
+// The clip of search result command `command`, narrowed to the results; empty when it draws nothing. Both callers
+// walk the commands of an active presentation while Search shows.
+UiRect search_message_clip(const D3D11Renderer& renderer, const MessageTextCommand& command) noexcept {
+    const UiRect clip = ui_search_scene_content_clip(*renderer.search_scene, command.clip);
+    return command.text.bytes && ui_rect_has_area(command.rectangle) && ui_rect_has_area(clip) ? clip : UiRect{};
 }
-bool project_search_message_text(D3D11Renderer* renderer, u32 shown, UiTextEmitter* emitter) noexcept {
+// Out of line: its command copy would otherwise widen the frame of the whole overlay projection.
+__declspec(noinline) bool project_search_message_text(D3D11Renderer* renderer, u32 shown,
+                                                      UiTextEmitter* emitter) noexcept {
     const auto* presentation = renderer->search_message_text;
     if (!(shown & d3d11_surface_search) || !presentation || !presentation->active)
         return true;
     UiTextOutput output{nullptr, emitter};
     for (u32 i = 0; i < presentation->command_count; ++i) {
-        MessageTextCommand native{};
-        UiTextCommand neutral{};
-        if (search_message_command(*renderer, i, &native, &neutral) &&
-            !ui_text_output_push(&output, neutral))
+        const MessageTextCommand& command = presentation->commands[i];
+        const UiRect clip = search_message_clip(*renderer, command);
+        if (ui_rect_has_area(clip) &&
+            !ui_text_output_push(&output, {.text = command.text,
+                                           .owner = command.owner,
+                                           .rectangle = command.rectangle,
+                                           .clip = clip,
+                                           .color = command.color,
+                                           .horizontal_alignment = command.horizontal_alignment,
+                                           .vertical_alignment = command.vertical_alignment,
+                                           .wrapping = command.wrapping,
+                                           .overflow = command.overflow,
+                                           .styles = command.styles}))
             return false;
     }
     // Semantic/reveal changes can preserve identical displayed bytes.
@@ -573,23 +569,22 @@ bool raster_text_command(void* context, const UiTextCommand& command, u32 ordina
     if (raster.overlay && ordinal >= raster.boundaries->search_rich_start &&
         ordinal < raster.boundaries->search_rich_end) {
         const auto* presentation = renderer->search_message_text;
-        MessageTextCommand native{};
-        UiTextCommand neutral{};
         bool found = false;
         while (presentation && raster.search_command_cursor < presentation->command_count) {
             const u32 index = raster.search_command_cursor++;
-            if (!search_message_command(*renderer, index, &native, &neutral))
-                continue;
+            const MessageTextCommand& source = presentation->commands[index];
+            const UiRect clip = search_message_clip(*renderer, source);
             // The emitter validates every command but omits fully clipped labels.
             // Advance this source cursor over the same omitted commands.
-            if (!ui_rect_intersects(neutral.rectangle, neutral.clip))
+            if (!ui_rect_has_area(clip) || !ui_rect_intersects(source.rectangle, clip))
                 continue;
             // The hashing and raster visitors walk the same immutable projection.
-            if (neutral.text.data != command.text.data || neutral.text.bytes != command.text.bytes ||
-                neutral.owner.manager != command.owner.manager ||
-                neutral.owner.handle.slot != command.owner.handle.slot ||
-                !ui_rect_equal(neutral.clip, command.clip))
+            if (source.text.data != command.text.data || source.text.bytes != command.text.bytes ||
+                source.owner.manager != command.owner.manager ||
+                source.owner.handle.slot != command.owner.handle.slot || !ui_rect_equal(clip, command.clip))
                 return false;
+            MessageTextCommand native = source;
+            native.clip = clip;
             appended = append_message_text_command(renderer, presentation, native, index, *raster.theme, raster.shown,
                                                    raster.atlas_invalidated, true, raster.pending_boundary);
             found = true;
