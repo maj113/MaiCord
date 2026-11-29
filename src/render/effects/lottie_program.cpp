@@ -156,54 +156,32 @@ struct AreaSink {
         line(start);
     }
 };
+struct Gradient {
+    ColrPaintElement paint;
+    ColrGradientStop stops[32];
+};
 struct Leaf {
     Geometry* geometry;
     Matrix transform;
     ColrColor color;
 };
-struct Gradient {
-    ColrPaintElement paint;
-    u32 stop_count;
-    ColrGradientStop stops[32];
-};
-constexpr u16 gradient_flag = 0x8000;
-constexpr u16 gradient_prefix_mask = gradient_flag - 1;
-constexpr u32 leaf_pool_bytes = maximum_leaves * (sizeof(Leaf) + sizeof(Gradient));
-static_assert(sizeof(Leaf) == 48 && sizeof(Gradient) == 680);
-static_assert(sizeof(Gradient) % alignof(Leaf) == 0);
-static_assert(alignof(Leaf) >= alignof(Gradient) && sizeof(Leaf) % alignof(Gradient) == 0);
-static_assert(maximum_leaves <= gradient_prefix_mask);
 struct Document {
     JsonIndexedDocument json;
     JsonValue assets;
     geometry::Factory* factory = nullptr;
-    u32 leaf_count = 0, leaf_index = 0, level = 0;
+    u32 leaf_count = 0, leaf_index = 0, level = 0, gradient_count = 0;
     float frame = 0;
     bool invalid_parent = false;
-    u16 gradient_count = 0;
-    // The low bits count prior gradient records. The high bit marks a gradient.
-    u16 leaf_records[maximum_leaves];
-    alignas(Leaf) u8 leaf_pool[leaf_pool_bytes];
     // Active matte/mask region in world space (everything outside it when
     // clip_outside), and the combine tolerance there.
     Geometry* clip = nullptr;
     float tolerance = .1f;
     bool clip_outside = false;
-    u32 leaf_offset(u32 index) const noexcept {
-        return static_cast<u32>(index * sizeof(Leaf) +
-                                (leaf_records[index] & gradient_prefix_mask) * sizeof(Gradient));
-    }
-    Leaf& get_leaf(u32 index) noexcept {
-        return *reinterpret_cast<Leaf*>(leaf_pool + leaf_offset(index));
-    }
-    const Leaf& get_leaf(u32 index) const noexcept {
-        return *reinterpret_cast<const Leaf*>(leaf_pool + leaf_offset(index));
-    }
-    Gradient& get_gradient(u32 index) noexcept {
-        return *reinterpret_cast<Gradient*>(leaf_pool + leaf_offset(index) + sizeof(Leaf));
-    }
-    bool has_gradient(u32 index) const noexcept {
-        return (leaf_records[index] & gradient_flag) != 0;
+    Leaf leaves[maximum_leaves];
+    u16 leaf_gradients[maximum_leaves]; // the leaf's gradient + 1; 0: a solid colour
+    Gradient gradients[maximum_leaves];
+    Gradient* gradient_of(u32 leaf) noexcept {
+        return leaf_gradients[leaf] ? &gradients[leaf_gradients[leaf] - 1] : nullptr;
     }
     void whitespace(u32& at) const noexcept {
         while(at<json.input.bytes && (json.input.data[at]==' ' || json.input.data[at]=='\r' ||
@@ -508,17 +486,8 @@ struct Document {
             return true;
         if (leaf_count == maximum_leaves)
             return false;
-        leaf_records[leaf_count] = gradient_count;
-        auto* storage = leaf_pool + leaf_offset(leaf_count);
-        auto& leaf = *new (storage) Leaf;
-        leaf.geometry = geometry;
-        leaf.transform = *placement;
-        leaf.color = c;
-        if (gradient) {
-            new (storage + sizeof(Leaf)) Gradient;
-            ++gradient_count;
-        }
-        ++leaf_count;
+        leaf_gradients[leaf_count] = gradient ? static_cast<u16>(++gradient_count) : 0;
+        leaves[leaf_count++] = {geometry, *placement, c};
         return true;
     }
     // A fill or stroke item of a shape list and what every shape under it draws with, read once for the list: its
@@ -568,7 +537,7 @@ struct Document {
             return false;
         if (previous == leaf_count)
             return true;
-        auto& leaf = get_leaf(previous);
+        const auto& leaf = leaves[previous];
         const auto gradient = get(item, "g");
         const u32 colors = static_cast<u32>(field(gradient, "p"));
         const auto animated=sampled(get(gradient,"k"));
@@ -579,9 +548,7 @@ struct Document {
         const auto at = [&](u32 dimension) noexcept {
             return gradient_component(animated, components, dimension);
         };
-        auto& data = get_gradient(previous);
-        data.stop_count = colors;
-        leaf_records[previous] |= gradient_flag;
+        auto& data = *gradient_of(previous);
         for (u32 i = 0; i < colors; ++i) {
             auto& stop = data.stops[i];
             stop.position = at(i * 4);
@@ -933,8 +900,7 @@ struct Document {
     // The world-space union of a matte source's painted geometry.
     Geometry* matte_region(const JsonValue& source, Siblings& siblings, const Matrix& world,
                            float opacity, u32 depth) noexcept {
-        const u32 mark = leaf_count;
-        const u16 gradients = gradient_count;
+        const u32 mark = leaf_count, gradients = gradient_count;
         Geometry* const outer = clip;
         const bool outer_outside = clip_outside;
         clip = nullptr;
@@ -943,7 +909,7 @@ struct Document {
         clip_outside = outer_outside;
         Geometry* region = okay ? geometry::geometry_create(factory) : nullptr;
         for (u32 i = mark; region && i < leaf_count; ++i) {
-            const auto& leaf = get_leaf(i);
+            const auto& leaf = leaves[i];
             Geometry* placed = geometry_transform(leaf.geometry, leaf.transform);
             region = placed ? geometry_combine(region, placed, geometry::combine_union, tolerance) : nullptr;
         }
@@ -1083,37 +1049,15 @@ struct Document {
         return true;
     }
 };
-static_assert(offsetof(Document, leaf_records) == 100);
-static_assert(offsetof(Document, leaf_pool) == 2152);
-static_assert(sizeof(Document) == 747640);
+static_assert(sizeof(Document) == 743544);
 // A leaf's outline as glyph path commands; a figure is closed as a fill closes it.
 struct OutlineSink {
     GlyphOutline* out;
     void push(GlyphPathCommand command) noexcept {
-        if (out->count == out->capacity) {
+        if (out->count == out->capacity)
             ++out->rejected;
-            return;
-        }
-        out->commands[out->count++] = command;
-        const u32 points = command.kind == GlyphPathCommandKind::cubic ? 3
-                           : command.kind == GlyphPathCommandKind::line ||
-                                   command.kind == GlyphPathCommandKind::begin_filled
-                               ? 1
-                               : 0;
-        const float xy[]{command.x1, command.y1, command.x2, command.y2, command.x3, command.y3};
-        for (u32 i = 0; i < points; ++i) {
-            const float x = xy[i * 2], y = xy[i * 2 + 1];
-            if (!out->has_bounds) {
-                out->minimum_x = out->maximum_x = x;
-                out->minimum_y = out->maximum_y = y;
-                out->has_bounds = true;
-            } else {
-                out->minimum_x = minimum(out->minimum_x, x);
-                out->maximum_x = maximum(out->maximum_x, x);
-                out->minimum_y = minimum(out->minimum_y, y);
-                out->maximum_y = maximum(out->maximum_y, y);
-            }
-        }
+        else
+            out->commands[out->count++] = command;
     }
     void begin(Point p) noexcept {
         push({p.x, p.y, 0, 0, 0, 0, GlyphPathCommandKind::begin_filled, {}});
@@ -1130,12 +1074,12 @@ struct OutlineSink {
 };
 ColrPaintElement leaf(const Document& doc) noexcept {
     ColrPaintElement e{};
-    if (doc.has_gradient(doc.leaf_index)) {
+    if (doc.leaf_gradients[doc.leaf_index]) {
         e.kind = ColrPaintKind::glyph;
         e.paint.glyph.glyphIndex = doc.leaf_index;
     } else {
         e.kind = ColrPaintKind::solid_glyph;
-        e.paint.solidGlyph = {doc.leaf_index, {doc.get_leaf(doc.leaf_index).color}};
+        e.paint.solidGlyph = {doc.leaf_index, {doc.leaves[doc.leaf_index].color}};
     }
     return e;
 }
@@ -1160,9 +1104,6 @@ bool read_header(const Utf8View& text, ConstSlice<u32> index, u32* ends, LottieT
         timing->frames=static_cast<u32>(count)+(count>static_cast<u32>(count));
         timing->duration_us=static_cast<u64>(1000000.0/h.rate+.5);}
     return true;
-}
-bool compile_parameters_valid(ColrPaintProgram* program, float frame, float pixels) noexcept {
-    return program && pixels > 0 && pixels <= 512 && frame >= 0 && frame < 100000;
 }
 bool compile_indexed(const JsonIndexedDocument& json, ColrPaintProgram* program, float frame, float pixels) noexcept {
     void* block = commit_pages(sizeof(Document));
@@ -1202,9 +1143,9 @@ bool compile_indexed(const JsonIndexedDocument& json, ColrPaintProgram* program,
                                    *e = leaf(d);
                                    return true;
                                }
-                               if (d.level == 1 && d.has_gradient(d.leaf_index)) {
+                               if (d.level == 1 && d.leaf_gradients[d.leaf_index]) {
                                    d.level = 2;
-                                   *e = d.get_gradient(d.leaf_index).paint;
+                                   *e = d.gradient_of(d.leaf_index)->paint;
                                    return true;
                                }
                                return false;
@@ -1224,21 +1165,16 @@ bool compile_indexed(const JsonIndexedDocument& json, ColrPaintProgram* program,
                                --d.level;
                                return true;
                            },
+                           // The builder asks for the stops of the gradient this source named, and only for leaves
+                           // this source named, with an empty outline.
                            +[](void* p, Slice<ColrGradientStop> out) noexcept {
                                auto& d = *static_cast<Document*>(p);
-                               const auto& gradient = d.get_gradient(d.leaf_index);
-                               if (out.count != gradient.stop_count)
-                                   return false;
-                               copy_bytes(out.data, gradient.stops, out.count * sizeof(*out.data));
+                               copy_bytes(out.data, d.gradient_of(d.leaf_index)->stops,
+                                          out.count * sizeof(*out.data));
                                return true;
                            },
                            +[](void* p, u16 id, GlyphOutline* out) noexcept {
-                               auto& d = *static_cast<Document*>(p);
-                               if (id >= d.leaf_count)
-                                   return false;
-                               const auto& leaf = d.get_leaf(id);
-                               out->count = out->rejected = 0;
-                               out->has_bounds = false;
+                               const auto& leaf = static_cast<Document*>(p)->leaves[id];
                                out->fill_rule = GlyphFillRule::winding;
                                OutlineSink sink{out};
                                walk(*leaf.geometry, leaf.transform, sink);
@@ -1312,9 +1248,10 @@ void lottie_document_release(LottieDocument* document) noexcept {
 bool lottie_program_compile_frame(const LottieDocument& document, ConstSlice<u8> json, u32 frame_index, float pixels,
                                   ColrPaintProgram* program) noexcept {
     const float frame = document.timing.first + frame_index;
-    const JsonIndexedDocument indexed{{reinterpret_cast<const char*>(json.data), json.count},
-                                      {document.index, document.count}, 0, document.index + document.count};
-    return compile_parameters_valid(program, frame, pixels) && compile_indexed(indexed, program, frame, pixels);
+    return frame < 100000 &&
+           compile_indexed({{reinterpret_cast<const char*>(json.data), json.count}, {document.index, document.count}, 0,
+                            document.index + document.count},
+                           program, frame, pixels);
 }
 } // namespace maicord
 #pragma clang attribute pop

@@ -275,7 +275,6 @@ struct Stroker {
         for (u32 i = 0; i < n; ++i)
             reversed.data[i] = {v[n - 1 - i].p, v[n - 1 - i].out * -1, v[n - 1 - i].in * -1, v[n - 1 - i].flags};
         const Poly forward{v, n, closed}, backward{reversed.data, n, closed};
-        ring.count = 0;
         left_path(forward);
         // Caps face the way the curve itself leaves its ends.
         if (closed) {

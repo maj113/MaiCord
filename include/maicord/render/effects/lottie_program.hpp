@@ -28,8 +28,8 @@ struct LottieDocument {
 bool lottie_document_read(ConstSlice<u8> json, LottieDocument* document) noexcept;
 void lottie_document_release(LottieDocument* document) noexcept;
 // Compile frame `frame_index` (below document.timing.frames) of the document read from exactly `json` into the
-// hardware paint program. Canvas coordinates are normalized so the larger extent is one. Temporary native geometry is
-// released before this call returns.
+// hardware paint program at `pixels` (lottie_raster_pixels). Canvas coordinates are normalized so the larger extent is
+// one. Temporary native geometry is released before this call returns.
 bool lottie_program_compile_frame(const LottieDocument& document, ConstSlice<u8> json, u32 frame_index, float pixels,
                                   ColrPaintProgram* program) noexcept;
 } // namespace maicord
