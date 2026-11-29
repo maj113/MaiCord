@@ -343,8 +343,7 @@ bool message_reaction_controller_peek_due(const MessageReactionController& contr
 bool message_reaction_controller_admit(MessageReactionController* controller,
                                        const MessageReactionIntent& intent, u64 request_id, u64 now_ms,
                                        MessageReactionTicket* ticket) noexcept {
-    if (!request_id || controller->flight.active ||
-        controller->generation == ~u64{0})
+    if (!request_id || controller->flight.active)
         return false;
     const u32 index = find_intent(*controller, intent.target);
     if (index == kMissingIndex || controller->entries[index].awaiting_echo ||

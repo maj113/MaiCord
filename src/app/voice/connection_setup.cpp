@@ -9,13 +9,6 @@ Utf8View view(const SecureBuffer& buffer, u32 offset, u32 bytes) noexcept {
     return {buffer.data ? reinterpret_cast<const char*>(buffer.data + offset) : nullptr, bytes};
 }
 
-bool advance(VoiceConnectionSetup* setup) noexcept {
-    if (setup->generation == ~u64{0})
-        return false;
-    ++setup->generation;
-    return true;
-}
-
 void clear_server(VoiceConnectionSetup* setup) noexcept {
     secure_buffer_clear(&setup->server_credentials);
     setup->token_bytes = setup->endpoint_bytes = 0;
@@ -51,7 +44,7 @@ VoiceSetupResult evaluate(VoiceConnectionSetup* setup) noexcept {
 } // namespace
 
 void voice_setup_leave(VoiceConnectionSetup* setup) noexcept {
-    advance(setup);
+    ++setup->generation;
     secure_buffer_release(&setup->server_credentials);
     setup->guild_id = setup->channel_id = setup->state_deadline_ms = 0;
     setup->token_bytes = setup->endpoint_bytes = setup->flags = setup->present_flags = 0;
@@ -117,10 +110,7 @@ namespace {
 VoiceSetupResult assign_server(VoiceConnectionSetup* setup, JsonString token, JsonString endpoint,
                                bool unavailable) noexcept {
     if (unavailable) {
-        if (!advance(setup)) {
-            voice_setup_leave(setup);
-            return VoiceSetupResult::disconnected;
-        }
+        ++setup->generation;
         clear_server(setup);
         return evaluate(setup);
     }
@@ -130,10 +120,7 @@ VoiceSetupResult assign_server(VoiceConnectionSetup* setup, JsonString token, Js
                                 view(setup->server_credentials, setup->token_bytes, setup->endpoint_bytes)))
         return VoiceSetupResult::ignored;
     // Invalidate the previous transport before replacing either credential.
-    if (!advance(setup)) {
-        voice_setup_leave(setup);
-        return VoiceSetupResult::disconnected;
-    }
+    ++setup->generation;
     clear_server(setup);
     u32 token_bytes = 0, endpoint_bytes = 0;
     if (!measured(token, &token_bytes) || !measured(endpoint, &endpoint_bytes) ||
@@ -176,8 +163,6 @@ bool voice_setup_stream_begin(VoiceConnectionSetup* setup, u64 server_id, u64 ch
         setup->channel_id == channel_id)
         return true;
     voice_setup_leave(setup);
-    if (setup->generation == ~u64{0})
-        return false;
     setup->server_id = server_id;
     setup->channel_id = channel_id;
     setup->stream = true;

@@ -330,7 +330,6 @@ bool application_quick_switcher_open() noexcept {
         if (!message_composer_initialize(&q->edit, {q->query, sizeof(q->query)})) { pages_release(q); return false; }
         g_app.quick_switcher = q;
     }
-    if (g_app.quick_switcher_lifetime_serial == ~u64{0}) return false;
     q->identity = ++g_app.quick_switcher_lifetime_serial;
     q->active = q->focused = q->edit.focused = true;
     reset_value(&q->controller);

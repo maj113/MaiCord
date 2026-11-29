@@ -27,10 +27,6 @@ bool answers_equal(const PollControllerSnapshot& a,const PollControllerSnapshot&
     for (u32 i=0;i<a.answer_count;++i) if (a.answer_ids[i]!=b.answer_ids[i]) return false;
     return true;
 }
-bool advance(PollController& c) noexcept {
-    if (c.epoch==~u64{0}) return false;
-    ++c.epoch; return true;
-}
 void drop_pending(PollController& c) noexcept {
     reset_value(&c.pending); c.pending_ready=false;
 }
@@ -82,7 +78,7 @@ bool poll_controller_source_equal(const PollControllerSource& a,const PollContro
         a.channel_generation==b.channel_generation;
 }
 void poll_controller_close(PollController* c) noexcept {
-    retire_source(*c); c->source_active=false; reset_value(&c->snapshot); advance(*c);
+    retire_source(*c); c->source_active=false; reset_value(&c->snapshot); ++c->epoch;
 }
 PollControllerResult poll_controller_observe(PollController* c,const PollControllerSnapshot& p,
                                             bool authoritative_refresh) noexcept {
@@ -91,7 +87,7 @@ PollControllerResult poll_controller_observe(PollController* c,const PollControl
     const bool replaced=!c->source_active || !poll_controller_source_equal(c->snapshot.source,p.source) ||
                         !answers_equal(c->snapshot,p);
     if (replaced) {
-        if (!advance(*c)) return result(*c,PollControllerError::exhausted);
+        ++c->epoch;
         retire_source(*c);
     }
     c->snapshot=p; c->source_active=true;
@@ -154,7 +150,7 @@ PollControllerResult poll_controller_queue_vote(PollController* c,u16 mask,u64 n
         return result(*c,PollControllerError::uncertain,true);
     }
     if (c->snapshot.mine_mask==mask) return result(*c);
-    if (!advance(*c)) return result(*c,PollControllerError::exhausted);
+    ++c->epoch;
     reset_value(&c->pending); c->pending.snapshot=c->snapshot; c->pending.kind=PollControllerWorkKind::vote;
     c->pending.desired_mask=mask; c->pending.epoch=c->epoch; c->pending.due_at_ms=now;
     c->pending_ready=true; c->desired_active=true; c->desired_mask=mask;
@@ -170,7 +166,7 @@ PollControllerResult poll_controller_queue_voter_page(PollController* c,u32 answ
     if (!found) return result(*c,PollControllerError::selection);
     if (c->pending_ready && c->pending.kind!=PollControllerWorkKind::voters)
         return result(*c,PollControllerError::busy);
-    if (!advance(*c)) return result(*c,PollControllerError::exhausted);
+    ++c->epoch;
     if (c->flight.active && c->flight.command.kind==PollControllerWorkKind::voters)
         c->flight.retired=true;
     reset_value(&c->pending); c->pending.snapshot=c->snapshot; c->pending.kind=PollControllerWorkKind::voters;
@@ -184,7 +180,7 @@ PollControllerResult poll_controller_queue_refresh(PollController* c,u64 now) no
     if (!c->source_active || !now) return {PollControllerError::invalid_input};
     if (!c->snapshot.can_inspect) return result(*c,PollControllerError::forbidden);
     if (c->pending_ready) return result(*c,PollControllerError::busy);
-    if (!advance(*c)) return result(*c,PollControllerError::exhausted);
+    ++c->epoch;
     reset_value(&c->pending); c->pending.snapshot=c->snapshot; c->pending.kind=PollControllerWorkKind::refresh;
     c->pending.epoch=c->epoch; c->pending.due_at_ms=now; c->pending_ready=true;
     return result(*c,PollControllerError::none,true);

@@ -174,7 +174,6 @@ void audio_observe(ApplicationNotifications& n) noexcept {
     if(state.worker_exited || state.stopping) audio_error(n,{NotificationAudioError::stopped,state.native_error});
 }
 void audio_reset(ApplicationNotifications& n,bool enabled) noexcept {
-    if(n.audio_epoch==~u64{0}) { audio_error(n,{NotificationAudioError::timeline_exhausted,0}); return; }
     ++n.audio_epoch;
     notification_sound_throttle_generation(&n.sound_throttle,n.audio_epoch);
     // A failed enqueue must not bypass cancellation of earlier voices.

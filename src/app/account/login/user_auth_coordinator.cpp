@@ -210,7 +210,7 @@ UserAuthCoordinatorResult submit_failed(UserAuthCoordinator* coordinator, RestCl
 
 u64 claim_request_id(UserAuthCoordinator* coordinator) noexcept {
     const u64 request_id = coordinator->next_request_id == 0 ? 1 : coordinator->next_request_id;
-    coordinator->next_request_id = request_id == ~0ull ? 1 : request_id + 1;
+    coordinator->next_request_id = request_id + 1;
     return request_id;
 }
 

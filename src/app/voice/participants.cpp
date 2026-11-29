@@ -126,17 +126,10 @@ VoiceParticipantsError update_sources(VoiceParticipants& participants,
         clear_bytes(stage.sources, stage.count * static_cast<u32>(sizeof(VoiceSsrcBinding)));
         return VoiceParticipantsError::conflicting_sources;
     }
-    u32 fresh = 0;
     for (u32 i = 0; i != stage.count; ++i) {
         const auto old = voice_participants_source(participants, stage.sources[i].ssrc);
         if (same_source(old, stage.sources[i]))
             stage.sources[i].revision = old.revision;
-        else
-            ++fresh;
-    }
-    if (participants.source_revision > ~u64{0} - fresh) {
-        clear_bytes(stage.sources, stage.count * static_cast<u32>(sizeof(VoiceSsrcBinding)));
-        return VoiceParticipantsError::revision_exhausted;
     }
     // Mark removals before compacting so lookups for RTX's old primary still
     // see the complete sorted old mapping. Use revision==0 temporarily as a

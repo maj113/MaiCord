@@ -200,11 +200,6 @@ void state(Check check) noexcept {
                   VoiceParticipantsError::stale_generation &&
               !voice_participants_user(participants, 7).user_id,
           "stale credential generation cannot populate the participant set");
-    participants.source_revision = ~u64{0};
-    check(apply(participants, 5, utf8_literal(R"({"user_id":"8","ssrc":100,"speaking":1})")).error ==
-                  VoiceParticipantsError::revision_exhausted &&
-              !voice_participants_user(participants, 8).user_id && !participants.source_count,
-          "source revision exhaustion cannot wrap or partially insert a member");
     voice_participants_release(&participants);
     check(!participants.generation && !participants.users && !participants.sources &&
               !participants.user_capacity,

@@ -853,9 +853,6 @@ AccountMediaRequestResult queue(AccountMediaWorker* worker, const AccountMediaWo
             if (load_phase(&lane) != AccountMediaWorkerPhase::idle) {
                 continue;
             }
-            if (work.kind == AccountMediaWorkKind::local_draft_preview &&
-                worker->next_lease_serial == ~u64{0})
-                return request_result(AccountMediaRequestState::invalid, AccountMediaError::invalid_input);
             if (const auto started = start_lane(worker, lane); !started.ok())
                 return started;
             lane.command = work;

@@ -47,8 +47,7 @@ u8 difference(const ChannelOverviewSnapshot& a, const ChannelOverviewSnapshot& b
     return changed;
 }
 void revise(ChannelOverviewController& value) noexcept {
-    if (value.revision != ~u64{0})
-        ++value.revision;
+    ++value.revision;
 }
 void fetch(ChannelOverviewController& value) noexcept {
     value.operation = ChannelOverviewOperation::fetch;
@@ -81,7 +80,7 @@ bool channel_overview_scope_equal(ChannelOverviewScope a, ChannelOverviewScope b
            a.channel_generation == b.channel_generation;
 }
 bool channel_overview_controller_open(ChannelOverviewController* value, ChannelOverviewScope scope) noexcept {
-    if (!scope_valid(scope) || value->revision == ~u64{0})
+    if (!scope_valid(scope))
         return false;
     const u64 revision = value->revision;
     reset_value(value);
@@ -229,10 +228,6 @@ void channel_overview_controller_admission_failed(ChannelOverviewController* val
     revise(*value);
 }
 void channel_overview_controller_invalidate(ChannelOverviewController* value) noexcept {
-    if (value->remote_revision == ~u64{0}) {
-        channel_overview_controller_cancel(value);
-        return;
-    }
     ++value->remote_revision;
     value->authoritative = false;
     if (!value->request_id)

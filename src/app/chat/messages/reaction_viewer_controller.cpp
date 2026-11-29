@@ -9,7 +9,7 @@ namespace maicord {
 namespace {
 
 inline u64 next_epoch(u64 epoch) noexcept {
-    return epoch == ~0ull ? 1 : epoch + 1;
+    return epoch + 1;
 }
 
 ReactionViewerControllerResult failure(ReactionViewerControllerError error, bool changed = false) noexcept {

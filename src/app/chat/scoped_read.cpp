@@ -240,7 +240,7 @@ bool install(const ApplicationScopedReadTicket& ticket, ConstSlice<ReadScopeTarg
 } // namespace
 bool application_scoped_read_capture(ReadScopeKind kind, u64 id,
                                      ApplicationScopedReadTicket* out) noexcept {
-    if (!actor_live() || scoped_ticket_serial == ~u64{0})
+    if (!actor_live())
         return false;
     ApplicationScopedReadTicket t{};
     if (!read_scope_source(g_app.account_ui->chat_state, kind, id, &t.source))

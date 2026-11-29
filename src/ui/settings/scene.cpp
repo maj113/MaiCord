@@ -347,8 +347,6 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
                                 ? *content.style
                                 : ui_theme_settings_style(scene->theme_styles);
     const bool changed_page = scene->registry != registry || !ui_page_key_equal(selected, scene->selected_page);
-    if ((!scene->active || changed_page) && scene->page_generation == ~u64{0})
-        return false;
     // Validate once before touching retained state, then reuse the same geometry.
     const SceneTokens tokens(*scene);
     const auto layout = ui_settings_modal_layout(tokens, viewport, scene->presentation, content.wide);

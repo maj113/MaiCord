@@ -156,7 +156,7 @@ SecureBufferResult account_host_login_take_phone_reset_token(AccountHost* host, 
         account_module_login_take_phone_reset_token(host->login_instance, expected_generation, output);
     if (result.ok()) {
         host->login_status.phase = AccountLoginPhase::phone_token_taken;
-        host->login_status.generation = expected_generation == ~0ull ? 1 : expected_generation + 1;
+        host->login_status.generation = expected_generation + 1;
         host->login_status.request_id = 0;
     }
     return result;

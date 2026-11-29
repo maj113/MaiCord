@@ -28,8 +28,7 @@ enum class VoiceParticipantsError : u8 {
     stale_generation,
     decode,
     storage,
-    conflicting_sources,
-    revision_exhausted
+    conflicting_sources
 };
 struct VoiceParticipantsResult {
     VoiceParticipantsError error;

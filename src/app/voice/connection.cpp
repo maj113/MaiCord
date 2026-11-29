@@ -278,8 +278,7 @@ bool prepare(VoiceConnection* connection, const VoiceSetupCredentials& credentia
 }
 } // namespace
 VoiceMediaSetupError voice_connection_ready(VoiceConnection* connection, const VoiceReady& ready) noexcept {
-    if (!connection->identify_submitted ||
-        connection->socket.phase != VoiceSocketPhase::open || connection->ready_revision == ~u64{0})
+    if (!connection->identify_submitted || connection->socket.phase != VoiceSocketPhase::open)
         return VoiceMediaSetupError::order;
     const auto result = voice_media_ready(&connection->media, ready);
     if (result == VoiceMediaSetupError::none) {

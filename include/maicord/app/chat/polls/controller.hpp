@@ -40,7 +40,7 @@ enum class PollControllerWorkKind : u8 { none, vote, voters, refresh };
 enum class PollControllerVotePhase : u8 { idle, queued, sending, awaiting_authority, uncertain, failed };
 enum class PollControllerError : u8 {
     none, invalid_input, stale, busy, forbidden, expired, finalized, selection,
-    transport, http, decode, uncertain, exhausted,
+    transport, http, decode, uncertain,
 };
 struct PollControllerCommand {
     PollControllerSnapshot snapshot;

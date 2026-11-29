@@ -314,7 +314,7 @@ void retire_channel(ApplicationReadState& o, u64 channel_id, bool own_activity) 
     const auto* c = scoped(o) ? readable(channel_id) : nullptr;
     const bool retain_read = own_activity && c && !c->read_auto_ack_suppressed && c->last_message_id &&
                              c->last_read_message_id == c->last_message_id && has_echo(o, channel_id) &&
-                             o.action_serial != ~u64{0} && action_capacity(o, channel_id);
+                             action_capacity(o, channel_id);
     ReadActionSource read{};
     if (retain_read) {
         read.channel_id = channel_id;
@@ -412,7 +412,7 @@ void abandon(ApplicationReadState& o, u64 channel_id, const ReadActionSource* ca
         application_scoped_read_individual_result(channel_id, captured->serial, false, false);
 }
 bool queue_manual(ApplicationReadState& o, ReadActionSource source) noexcept {
-    if (!source_current(o, source) || o.action_serial == ~u64{0} || !action_capacity(o, source.channel_id))
+    if (!source_current(o, source) || !action_capacity(o, source.channel_id))
         return false;
     ReadAckIntent desired{};
     desired.channel_id = source.channel_id;
@@ -542,8 +542,6 @@ bool application_read_state_mark(u64 channel_id, bool immediate) noexcept {
         return false;
     const bool tracked = action(*owner, channel_id) || has_echo(*owner, channel_id);
     const bool clears_failure = owner->failed_manual.channel_id != 0;
-    if ((tracked || clears_failure) && owner->action_serial == ~u64{0})
-        return false;
     if (tracked && !action_capacity(*owner, channel_id))
         return false;
     const u32 flags = channel_is_thread(channel->type) ? 2u : channel->guild_id ? 1u : 0u;
@@ -683,7 +681,7 @@ bool application_read_state_submit(u64 request_id, u64 now_ms) noexcept {
     // First ordinary ACKs also need owned echo evidence. Reserve before any
     // the request is queued; marking alone keeps the idle footprint small.
     if (!captured) {
-        if (owner.action_serial == ~u64{0} || !action_capacity(owner, intent.channel_id))
+        if (!action_capacity(owner, intent.channel_id))
             return false;
         ReadActionSource source{};
         source.channel_id = intent.channel_id;
@@ -914,7 +912,7 @@ bool application_read_state_scoped_prepare(ConstSlice<ReadScopeTarget> targets, 
         return false;
     application_read_state_ready();
     auto* o = ensure_owner();
-    if (!o || o->action_serial == ~u64{0} || targets.count > ~u64{0} - o->action_serial)
+    if (!o)
         return false;
     u32 actions = o->action_count, pending = o->queue.count, echoes = o->echo_count;
     for (u32 i = 0; i < targets.count; ++i) {
@@ -945,8 +943,7 @@ bool application_read_state_scoped_prepare(ConstSlice<ReadScopeTarget> targets, 
 bool application_read_state_scoped_commit(ConstSlice<ReadScopeTarget> targets, bool individual,
                                           u64 first_serial) noexcept {
     auto* o = g_app.read_state;
-    if (!o || !scoped(*o) || !first_serial || first_serial != o->action_serial + 1 ||
-        (!targets.data && targets.count) || targets.count > ~u64{0} - o->action_serial)
+    if (!o || !scoped(*o) || !first_serial || first_serial != o->action_serial + 1 || (!targets.data && targets.count))
         return false;
     // Preparation established all writable prefixes. Validate the whole plan
     // and backing again before the first mutation. This cannot invoke UI input.

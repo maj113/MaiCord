@@ -403,7 +403,7 @@ bool video_seek(AccountVideoSession& s, i64 target) noexcept {
     return true;
 }
 bool reset(AccountVideoSession& s, i64 target) noexcept {
-    if (s.published || s.playback_epoch == ~u64{0})
+    if (s.published)
         return false;
     if (!drop_frame(s))
         return false;
