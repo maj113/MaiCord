@@ -482,7 +482,7 @@ MessageSnapshotRestoreResult message_snapshot_cache_restore(MessageSnapshotCache
                                                             MessageTimeline* timeline) noexcept {
     MessageSnapshotRestoreResult result{};
     result.status = MessageSnapshotRestoreStatus::missing;
-    MessageSnapshotEntry* entry = cache && channel_id ? find_entry(cache, channel_id) : nullptr;
+    MessageSnapshotEntry* entry = find_entry(cache, channel_id);
     if (!entry)
         return result;
     const bool missed_tail = entry->live_edge && !entry->creates && channel_last_message_id > entry->newest_id;
@@ -492,9 +492,9 @@ MessageSnapshotRestoreResult message_snapshot_cache_restore(MessageSnapshotCache
         return result;
     }
     result.status = MessageSnapshotRestoreStatus::failed;
-    if (!timeline || !timeline->store || !timeline->list || timeline->store->count || timeline->list->count ||
+    if (!timeline->store || !timeline->list || timeline->store->count || timeline->list->count ||
         entry->count > timeline->store->capacity || entry->count > timeline->list->capacity) {
-        if (timeline && timeline->store && timeline->list)
+        if (timeline->store && timeline->list)
             message_timeline_reset(timeline);
         remove_entry(cache, entry);
         return result;

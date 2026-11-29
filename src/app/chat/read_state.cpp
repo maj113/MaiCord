@@ -1024,7 +1024,7 @@ void application_read_state_scoped_cancel(u64 channel_id, u64 serial) noexcept {
 }
 bool application_read_state_echo_prepare(ConstSlice<ApplicationReadEchoProof> proofs) noexcept {
     auto* o = g_app.read_state;
-    if (!o || !scoped(*o) || (!proofs.data && proofs.count))
+    if (!o || !scoped(*o))
         return false;
     u32 required = o->echo_count;
     const auto* entries = stable_storage_data<ManualReadEcho>(o->echoes);

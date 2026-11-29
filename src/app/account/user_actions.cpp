@@ -565,7 +565,7 @@ bool application_user_menu_activate(u32 action) noexcept {
         s.role_user = user;
         s.role_guild = s.menu_guild;
         s.role_id = ids[at];
-        if (s.role_override_id == ids[at] && s.role_user == user)
+        if (s.role_override_id == ids[at])
             held[at] = s.role_override_add;
         s.role_add = !held[at];
         s.role_queued = true;
