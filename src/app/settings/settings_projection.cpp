@@ -11,7 +11,7 @@
 #include "test_mode.hpp"
 #include "maicord/ui/widgets/kit.hpp"
 #include "maicord/core/win32_process.hpp"
-#include "../store/store_host.hpp"
+#include "maicord/core/os_text.hpp"
 #include "user_settings.hpp"
 #include "account_settings.hpp"
 #include "keybinds_settings.hpp"
@@ -471,10 +471,6 @@ void project(ApplicationSettings& settings) noexcept {
             if (settings.content[i].controls.count)
                 changed[i] = true;
             reset_value(&settings.content[i].controls);
-            settings.content[i].presentation = nullptr;
-            settings.content[i].meters = nullptr;
-            settings.content[i].avatar_media = nullptr;
-            settings.content[i].list_items = nullptr;
         }
         settings.native_page = native;
         application_voice_settings_visible(native == static_cast<u32>(SettingsPanel::voice) + 1);
@@ -484,98 +480,69 @@ void project(ApplicationSettings& settings) noexcept {
                                                  ? static_cast<SettingsPanel>(native - 1)
                                                  : SettingsPanel::count);
     }
-    auto& appearance = settings.content[static_cast<u32>(SettingsPanel::appearance)];
-    // The page's one-line subtitle; theme import and save feedback lives on the Themes page.
-    const Utf8View summary = settings_catalog_panel(SettingsPanel::appearance).summary;
-    if (!utf8_equal(appearance.description, summary)) {
-        appearance.description = summary;
-        changed[static_cast<u32>(SettingsPanel::appearance)] = true;
-    }
-    CatalogKind store_kind{};
-    if (application_store_kind(native, &store_kind)) {
-        // A host page: the store scene draws its own column in the rectangle the settings scene gives it.
-    } else if (native == static_cast<u32>(SettingsPanel::updates) + 1 && application_updates_settings_bank()) {
-        // Updates borrows its own bank for the changelog rows and the status
-        // card's progress meter.
+    // The store pages are host pages: their scene draws its own column in the rectangle the settings scene gives it.
+    if (native && !settings.content[native - 1].host) {
+        // Updates (its changelog rows and the status card's meter), Keybinds (every default shortcut), Connected Apps
+        // (every connection's display options and authorized app) and Messaging Permissions (every blocked and
+        // ignored account) borrow banks of their own; the other panels and the search results share this one.
         auto& page = changed[native - 1];
         auto& content = settings.content[native - 1];
-        auto& bank = *application_updates_settings_bank();
-        const u32 count = project_panel(settings, native - 1, &page, bank.controls, bank.presentation,
-                                        kApplicationUpdatesSettingsRows);
-        UiSettingsSchemaLocation location{};
-        const u64 status = settings_catalog_binding(SettingBinding::update_status, &location)
-                               ? settings_control_id(location.panel, location.node)
-                               : 0;
-        for (u32 i = 0; i < count; ++i)
-            bank.meters[i] = bank.controls[i].id == status ? application_updates_meter() : kUiSettingsNoMeter;
-        page = page || content.controls.count != count || content.controls.data != bank.controls;
-        content.controls = {bank.controls, count};
-        content.presentation = bank.presentation;
-        content.list_items = nullptr;
-        content.meters = bank.meters;
-        content.avatar_media = nullptr;
-    } else if (native == static_cast<u32>(SettingsPanel::keybinds) + 1) {
-        // Keybinds borrows its own bank, sized for every default shortcut.
-        auto& page = changed[native - 1];
-        auto& content = settings.content[native - 1];
-        UiSettingsControl* controls = nullptr;
-        UiSettingsControlPresentation* presentation = nullptr;
-        application_keybinds_settings_bank(&controls, &presentation);
-        const u32 count =
-            project_panel(settings, native - 1, &page, controls, presentation, kKeybindsSettingsBankCapacity);
-        page = page || content.controls.count != count || content.controls.data != controls;
-        content.controls = {controls, count};
-        content.presentation = presentation;
-        content.avatar_media = nullptr;
-        content.meters = nullptr;
-    } else if (UiSettingsControl* controls = nullptr;
-               (native == static_cast<u32>(SettingsPanel::authorized_apps) + 1 ||
-                native == static_cast<u32>(SettingsPanel::content_social) + 1) &&
-               application_account_settings_bank(&controls, nullptr)) {
-        // Connected Apps (every connection's display options and every authorized app) and Messaging Permissions
-        // (every blocked and ignored account) borrow the account bank.
-        auto& page = changed[native - 1];
-        auto& content = settings.content[native - 1];
-        UiSettingsControlPresentation* presentation = nullptr;
-        application_account_settings_bank(&controls, &presentation);
-        const u32 count = project_panel(settings, native - 1, &page, controls, presentation, kAccountSettingsBankRows);
-        page = page || content.controls.count != count || content.controls.data != controls;
-        content.controls = {controls, count};
-        content.presentation = presentation;
-        content.avatar_media = nullptr;
-        content.meters = nullptr;
-    } else if (native) {
-        auto& page = changed[native - 1];
+        auto* updates =
+            native == static_cast<u32>(SettingsPanel::updates) + 1 ? application_updates_settings_bank() : nullptr;
+        UiSettingsControl* controls = settings.controls;
+        UiSettingsControlPresentation* presentation = settings.presentation;
+        u32 capacity = kSettingsControlCapacity;
+        if (updates) {
+            controls = updates->controls;
+            presentation = updates->presentation;
+            capacity = kApplicationUpdatesSettingsRows;
+        } else if (native == static_cast<u32>(SettingsPanel::keybinds) + 1) {
+            application_keybinds_settings_bank(&controls, &presentation);
+            capacity = kKeybindsSettingsBankCapacity;
+        } else if ((native == static_cast<u32>(SettingsPanel::authorized_apps) + 1 ||
+                    native == static_cast<u32>(SettingsPanel::content_social) + 1) &&
+                   application_account_settings_bank(&controls, &presentation))
+            capacity = kAccountSettingsBankRows;
         const u32 count = native == kSettingsSearchPage
                               ? project_search(settings, &page)
-                              : project_panel(settings, native - 1, &page, settings.controls, settings.presentation,
-                                              kSettingsControlCapacity);
-        auto& content = settings.content[native - 1];
-        page = page || content.controls.count != count;
-        content.controls = {settings.controls, count};
-        content.presentation = settings.presentation;
-        // Accessibility's preview row draws this sample (project_accessibility_preview).
-        content.preview = &g_accessibility_preview;
-        // The account card draws the cached self avatar over its initials,
-        // through the same user-avatar key as the footer and message authors.
-        UiSettingsSchemaLocation card{};
-        const u64 card_id =
-            settings_catalog_binding(SettingBinding::account_card, &card) ? settings_control_id(card.panel, card.node) : 0;
-        const auto self = self_avatar_media();
-        for (u32 i = 0; i < count; ++i) {
-            const auto media = card_id && settings.controls[i].id == card_id && i < kSettingsAvatarRows
-                                   ? self
-                                   : UiSettingsAvatarMedia{};
-            if (i < kSettingsAvatarRows && !same_avatar_media(settings.avatar_media[i], media)) {
-                settings.avatar_media[i] = media;
-                page = true;
+                              : project_panel(settings, native - 1, &page, controls, presentation, capacity);
+        // A page that moved banks, or was released, has other rows: the shared bank's avatar media follow its rows.
+        page = page || content.controls.count != count || content.controls.data != controls;
+        content.controls = {controls, count};
+        content.presentation = presentation;
+        content.avatar_media = nullptr;
+        content.meters = nullptr;
+        if (updates) {
+            UiSettingsSchemaLocation location{};
+            const u64 status = settings_catalog_binding(SettingBinding::update_status, &location)
+                                   ? settings_control_id(location.panel, location.node)
+                                   : 0;
+            for (u32 i = 0; i < count; ++i)
+                updates->meters[i] = controls[i].id == status ? application_updates_meter() : kUiSettingsNoMeter;
+            content.meters = updates->meters;
+        } else if (controls == settings.controls) {
+            // Accessibility's preview row draws this sample (project_accessibility_preview).
+            content.preview = &g_accessibility_preview;
+            // The account card draws the cached self avatar over its initials,
+            // through the same user-avatar key as the footer and message authors.
+            UiSettingsSchemaLocation card{};
+            const u64 card_id = settings_catalog_binding(SettingBinding::account_card, &card)
+                                    ? settings_control_id(card.panel, card.node)
+                                    : 0;
+            const auto self = self_avatar_media();
+            for (u32 i = 0; i < count; ++i) {
+                const auto media = card_id && controls[i].id == card_id && i < kSettingsAvatarRows
+                                       ? self
+                                       : UiSettingsAvatarMedia{};
+                if (i < kSettingsAvatarRows && !same_avatar_media(settings.avatar_media[i], media)) {
+                    settings.avatar_media[i] = media;
+                    page = true;
+                }
             }
+            content.avatar_media = settings.avatar_media;
+            if (native == static_cast<u32>(SettingsPanel::voice) + 1)
+                content.meters = application_voice_settings_meters({controls, count});
         }
-        page = page || content.avatar_media != settings.avatar_media;
-        content.avatar_media = settings.avatar_media;
-        content.meters = native == static_cast<u32>(SettingsPanel::voice) + 1
-                             ? application_voice_settings_meters({settings.controls, count})
-                             : nullptr;
     }
     for (u32 i = 0; i < kSettingsSearchPage; ++i)
         if (changed[i])

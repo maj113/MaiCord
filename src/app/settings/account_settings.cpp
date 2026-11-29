@@ -1806,8 +1806,7 @@ bool application_account_settings_bank(UiSettingsControl** controls,
     if (!bank())
         return false;
     *controls = g_owner.bank->controls;
-    if (presentation)
-        *presentation = g_owner.bank->presentation;
+    *presentation = g_owner.bank->presentation;
     return true;
 }
 

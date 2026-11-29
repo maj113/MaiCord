@@ -360,15 +360,8 @@ void application_settings_drop_borrowed() noexcept {
     if (!settings)
         return;
     // The pages' last controls borrow texts from the owner about to free them: forget them all, so the next projection
-    // compares against nothing and rebuilds every native page.
+    // compares against nothing, releases every native page and rebuilds the shown one.
     reset_value(&settings->controls);
-    for (auto& content : settings->content) {
-        reset_value(&content.controls);
-        content.presentation = nullptr;
-        content.meters = nullptr;
-        content.avatar_media = nullptr;
-        content.list_items = nullptr;
-    }
     settings->native_page = 0;
 }
 bool application_settings_active() noexcept {
