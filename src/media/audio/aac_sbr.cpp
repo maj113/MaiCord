@@ -697,7 +697,7 @@ void synthesis(Aac& d, Sbr& s, SbrChannel& c, float* out) noexcept {
 
 // The envelope and noise floor values as energies (4.6.18.3.5), per band of their tables, into s.levels and
 // s.floors.
-void dequantize(Sbr& s, u32 channels) noexcept {
+__attribute__((minsize)) void dequantize(Sbr& s, u32 channels) noexcept {
     const SbrTables& t = s.tables;
     for (u32 ch = 0; ch < channels; ++ch) {
         const SbrFrame& f = s.frame[ch];
@@ -820,13 +820,13 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
     const SbrHeader& h = s.header;
     const u32 kx = t.kx, m = t.m, first = 2 * f.borders[0], last = 2 * f.borders[f.envelopes];
     // Inverse filtering: the covariance method's second-order predictor of each low band (4.6.18.6.2). The sums over
-    // the 40 slots run for all the bands at once.
+    // the 40 slots run for all 32 analysis bands at once (a constant length: one loop, no tail); k0 of them count.
     float sum0[32]{}, sum1_re[32]{}, sum1_im[32]{}, sum2_re[32]{}, sum2_im[32]{};
     const u32 k0 = t.k0;
     for (u32 n = 1; n < 38; ++n) {
         const float *x_re = c.low_re[n], *x_im = c.low_im[n], *y_re = c.low_re[n + 1], *y_im = c.low_im[n + 1];
         const float *z_re = c.low_re[n + 2], *z_im = c.low_im[n + 2];
-        for (u32 p = 0; p < k0; ++p) {
+        for (u32 p = 0; p < 32; ++p) {
             sum0[p] += x_re[p] * x_re[p] + x_im[p] * x_im[p];
             sum1_re[p] += x_re[p] * y_re[p] + x_im[p] * y_im[p];
             sum1_im[p] += x_re[p] * y_im[p] - x_im[p] * y_re[p];
@@ -867,11 +867,13 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
         c.chirp[i] = next < 0.015625f ? 0.0f : next;
         c.invf[i] = f.invf[i];
     }
-    // The patches (4.6.18.6.3): each a run of low bands copied up, filtered by the chirped predictor of its band.
+    // The patches (4.6.18.6.3): each a run of low bands copied up, filtered by the chirped predictor of its band. Four
+    // bands at a time: the last step may write up to 3 bands past the patch, which the next patch or the zeros below
+    // overwrite, or the slack of the row takes.
     u32 k = kx, g = 0;
     for (u32 j = 0; j < t.patches; ++j) {
         const u32 bands = t.patch_bands[j], source = t.patch_start[j];
-        float a0_re[32], a0_im[32], a1_re[32], a1_im[32];
+        float a0_re[36]{}, a0_im[36]{}, a1_re[36]{}, a1_im[36]{};
         for (u32 x = 0; x < bands; ++x) {
             while (g + 1 < t.n_noise && k + x >= t.noise[g + 1])
                 ++g;
@@ -886,9 +888,13 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
             const float *l0_re = c.low_re[i + 2] + source, *l0_im = c.low_im[i + 2] + source;
             float* const h_re = s.high_re[i] + k;
             float* const h_im = s.high_im[i] + k;
-            for (u32 x = 0; x < bands; ++x) {
-                h_re[x] = l2_re[x] * a1_re[x] - l2_im[x] * a1_im[x] + l1_re[x] * a0_re[x] - l1_im[x] * a0_im[x] + l0_re[x];
-                h_im[x] = l2_im[x] * a1_re[x] + l2_re[x] * a1_im[x] + l1_im[x] * a0_re[x] + l1_re[x] * a0_im[x] + l0_im[x];
+            for (u32 x = 0; x < bands; x += 4) {
+                const F4 b2_re = load4(l2_re + x), b2_im = load4(l2_im + x);
+                const F4 b1_re = load4(l1_re + x), b1_im = load4(l1_im + x);
+                const F4 c1_re = load4(a1_re + x), c1_im = load4(a1_im + x);
+                const F4 c0_re = load4(a0_re + x), c0_im = load4(a0_im + x);
+                store4(h_re + x, b2_re * c1_re - b2_im * c1_im + b1_re * c0_re - b1_im * c0_im + load4(l0_re + x));
+                store4(h_im + x, b2_im * c1_re + b2_re * c1_im + b1_im * c0_re + b1_re * c0_im + load4(l0_im + x));
             }
         }
         k += bands;
@@ -960,14 +966,15 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
         const bool steady = static_cast<i32>(e) != transient && static_cast<i32>(e) != previous_transient;
         const float* sine_gain = s.sine_gain[e];
         for (u32 i = 2 * f.borders[e]; i < 2 * f.borders[e + 1]; ++i) {
+            // The smoothing runs over all kHighBands columns (a constant length); m of them count.
             float gain[kHighBands], level[kHighBands];
             if (smooth && steady) {
-                for (u32 q = 0; q < m; ++q)
+                for (u32 q = 0; q < kHighBands; ++q)
                     gain[q] = level[q] = 0;
                 for (u32 j = 0; j <= smooth; ++j) {
                     const float* g = c.gains[i + smooth - j];
                     const float* n = c.noise_levels[i + smooth - j];
-                    for (u32 q = 0; q < m; ++q) {
+                    for (u32 q = 0; q < kHighBands; ++q) {
                         gain[q] += g[q] * kSmooth[j];
                         level[q] += n[q] * kSmooth[j];
                     }
@@ -978,10 +985,8 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
             }
             float* const y_re = c.x_re[i] + kx;
             float* const y_im = c.x_im[i] + kx;
-            for (u32 q = 0; q < m; ++q) {
-                y_re[q] = s.high_re[i][kx + q] * gain[q];
-                y_im[q] = s.high_im[i][kx + q] * gain[q];
-            }
+            const float* const h_re = s.high_re[i] + kx;
+            const float* const h_im = s.high_im[i] + kx;
             // The sinusoid's phase: 1, i, -1, -i by slot, the imaginary ones alternating in sign by band.
             const float real_sign = sine_index == 0 ? 1.0f : sine_index == 2 ? -1.0f : 0.0f;
             float imaginary_sign = sine_index == 1 ? 1.0f : sine_index == 3 ? -1.0f : 0.0f;
@@ -989,6 +994,8 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
                 imaginary_sign = -imaginary_sign;
             for (u32 q = 0; q < m; ++q) {
                 noise_index = (noise_index + 1) & 511;
+                y_re[q] = h_re[q] * gain[q];
+                y_im[q] = h_im[q] * gain[q];
                 if (sine_gain[q] != 0) {
                     y_re[q] += sine_gain[q] * real_sign;
                     y_im[q] += sine_gain[q] * imaginary_sign;

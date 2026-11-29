@@ -172,13 +172,14 @@ void ps_initialize(Ps& p) noexcept {
             p.matrices[i][icc][3] = static_cast<float>(c1 * sin_difference);
         }
     }
-    // The eight-band hybrid filters: the prototype modulated to (q + 1/2) / 8 (8.6.4.3).
+    // The eight-band hybrid filters: the prototype modulated to (q + 1/2) / 8 (8.6.4.3), stored tap by tap with the
+    // eight bands side by side.
     for (u32 q = 0; q < 8; ++q)
         for (u32 n = 0; n < 7; ++n) {
             double c, s;
             cos_sin(2 * kPi * (q + 0.5) * (static_cast<double>(n) - 6) / 8, &c, &s);
-            p.hybrid[q][n][0] = static_cast<float>(kPrototype8[n] * c);
-            p.hybrid[q][n][1] = static_cast<float>(-kPrototype8[n] * s);
+            p.hybrid_re[n][q] = static_cast<float>(kPrototype8[n] * c);
+            p.hybrid_im[n][q] = static_cast<float>(-kPrototype8[n] * s);
         }
     // The decorrelator's fractional delays per all-pass band, and its link coefficients: the all-pass factors times
     // the decay slope, 1 up to band 10 and 0.05 less for each band above (8.6.4.5.2).
@@ -238,18 +239,12 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         float* const s_im = p.s_im[14 + n];
         const float* x_re = in_re[0] + n;
         const float* x_im = in_im[0] + n;
-        float t_re[8], t_im[8];
-        for (u32 q = 0; q < 8; ++q) {
-            float sum_re = p.hybrid[q][6][0] * x_re[6], sum_im = p.hybrid[q][6][0] * x_im[6];
-            // The file keeps its loops rolled (cmake/libraries.cmake); these two unroll: 3% of the PS time here, 10%
-            // in the gather over the hybrid bands below, whose band numbers then become constants.
-#pragma clang loop unroll(full)
-            for (u32 j = 0; j < 6; ++j) {
-                const float fr = p.hybrid[q][j][0], fi = p.hybrid[q][j][1];
-                sum_re += fr * (x_re[j] + x_re[12 - j]) - fi * (x_im[j] - x_im[12 - j]);
-                sum_im += fr * (x_im[j] + x_im[12 - j]) + fi * (x_re[j] - x_re[12 - j]);
-            }
-            t_re[q] = sum_re, t_im[q] = sum_im;
+        // The eight bands of QMF band 0 at once, band q in lane q; the taps j and 12 - j share a coefficient.
+        F8 t_re = load8(p.hybrid_re[6]) * splat8(x_re[6]), t_im = load8(p.hybrid_re[6]) * splat8(x_im[6]);
+        for (u32 j = 0; j < 6; ++j) {
+            const F8 fr = load8(p.hybrid_re[j]), fi = load8(p.hybrid_im[j]);
+            t_re += fr * splat8(x_re[j] + x_re[12 - j]) - fi * splat8(x_im[j] - x_im[12 - j]);
+            t_im += fr * splat8(x_im[j] + x_im[12 - j]) + fi * splat8(x_re[j] - x_re[12 - j]);
         }
         static constexpr u8 kOrder[6][2] = {{6, 6}, {7, 7}, {0, 0}, {1, 1}, {2, 5}, {3, 4}};
         for (u32 i = 0; i < 6; ++i) {
@@ -277,8 +272,8 @@ void ps_apply(Sbr& s, u32 top) noexcept {
     // Transient attenuation (8.6.4.5.1): per stereo band and slot, from the decay of the band's peak power.
     float(&gain)[kSlots][kPsBands] = p.transient;
     for (u32 n = 0; n < kSlots; ++n) {
-        float energy[kHybridBands], power[kPsBands];
-        for (u32 k = 0; k < kHybridBands; ++k)
+        float energy[kHybridRow], power[kPsBands];
+        for (u32 k = 0; k < kHybridRow; ++k)
             energy[k] = p.s_re[14 + n][k] * p.s_re[14 + n][k] + p.s_im[14 + n][k] * p.s_im[14 + n][k];
         // Stereo bands 0 and 1 take hybrid bands 1, 2 and 0, 3; bands 2..13 one each; the others a run each.
         power[0] = energy[1] + energy[2];
@@ -305,13 +300,16 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         float* const d_re = p.d_re[n];
         float* const d_im = p.d_im[n];
         float transient[kHybridBands];
+        // The file keeps its loops rolled (cmake/libraries.cmake); this one unrolls, so the band numbers become
+        // constants: 10% of the PS time.
 #pragma clang loop unroll(full)
         for (u32 k = 0; k < kHybridBands; ++k)
             transient[k] = gain[n][kBandOfHybrid[k]];
         const float* const a_re = p.s_re[12 + n];
         const float* const a_im = p.s_im[12 + n];
-        float re[kAllpassBands], im[kAllpassBands];
-        for (u32 k = 0; k < kAllpassBands; ++k) {
+        // Over whole rows of 32: bands 30 and 31 have zero coefficients, and the delays below overwrite their output.
+        float re[kAllpassRow], im[kAllpassRow];
+        for (u32 k = 0; k < kAllpassRow; ++k) {
             re[k] = a_re[k] * p.fraction_re[k] - a_im[k] * p.fraction_im[k];
             im[k] = a_re[k] * p.fraction_im[k] + a_im[k] * p.fraction_re[k];
         }
@@ -321,7 +319,7 @@ void ps_apply(Sbr& s, u32 top) noexcept {
             float* const to_re = p.allpass_re[m][n + 5];
             float* const to_im = p.allpass_im[m][n + 5];
             const float* const g = p.link_gain[m];
-            for (u32 k = 0; k < kAllpassBands; ++k) {
+            for (u32 k = 0; k < kAllpassRow; ++k) {
                 const float next_re = link_re[k] * p.link_re[m][k] - link_im[k] * p.link_im[m][k] - g[k] * re[k];
                 const float next_im = link_re[k] * p.link_im[m][k] + link_im[k] * p.link_re[m][k] - g[k] * im[k];
                 to_re[k] = re[k] + g[k] * next_re;
@@ -329,7 +327,7 @@ void ps_apply(Sbr& s, u32 top) noexcept {
                 re[k] = next_re, im[k] = next_im;
             }
         }
-        for (u32 k = 0; k < kAllpassBands; ++k)
+        for (u32 k = 0; k < kAllpassRow; ++k)
             d_re[k] = transient[k] * re[k], d_im[k] = transient[k] * im[k];
         for (u32 k = kAllpassBands; k < kHybridBands; ++k) {
             const u32 row = k < 42 ? n : 13 + n;
@@ -337,8 +335,8 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         }
     }
     // Mixing (8.6.4.6): per envelope, the matrices of its parameters, reached by linear steps from the previous ones.
-    float(&mix)[4][kHybridBands] = p.band_mix;
-    float(&step)[4][kHybridBands] = p.band_step;
+    float(&mix)[4][kHybridRow] = p.band_mix;
+    float(&step)[4][kHybridRow] = p.band_step;
     for (u32 e = 0; e < f.envelopes; ++e) {
         i8 iid[kPsBands], icc[kPsBands];
         map_to_20(f.iid[e], p.iid_bands, iid);
@@ -363,11 +361,11 @@ void ps_apply(Sbr& s, u32 top) noexcept {
             const float* const s_im = p.s_im[14 + n];
             const float* const d_re = p.d_re[n];
             const float* const d_im = p.d_im[n];
-            float out[2][2][kHybridBands]; // [left, right][real, imaginary]
+            float out[2][2][kHybridRow]; // [left, right][real, imaginary]
             for (u32 i = 0; i < 4; ++i)
-                for (u32 k = 0; k < kHybridBands; ++k)
+                for (u32 k = 0; k < kHybridRow; ++k)
                     mix[i][k] += step[i][k];
-            for (u32 k = 0; k < kHybridBands; ++k) {
+            for (u32 k = 0; k < kHybridRow; ++k) {
                 out[0][0][k] = mix[0][k] * s_re[k] + mix[2][k] * d_re[k];
                 out[0][1][k] = mix[0][k] * s_im[k] + mix[2][k] * d_im[k];
                 out[1][0][k] = mix[1][k] * s_re[k] + mix[3][k] * d_re[k];

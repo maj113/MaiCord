@@ -77,7 +77,7 @@ maicord_library(maicord_aac_decoder
     linux:src/platform/decode/linux/aac_decoder.cpp
     LIBS maicord_core)
 # SBR and parametric stereo keep their loops rolled: unrolled they took 35 KB more code and were slower (dev DLL, best
-# of 21 runs: HE-AAC 2% and HE-AAC v2 8% faster rolled, with the two unrolls that aac_ps.cpp asks for).
+# of 21 runs: HE-AAC 2% and HE-AAC v2 8% faster rolled, with the one unroll that aac_ps.cpp asks for).
 set_property(SOURCE src/media/audio/aac_sbr.cpp src/media/audio/aac_ps.cpp
     APPEND PROPERTY COMPILE_OPTIONS ${maicord_clang}-fno-unroll-loops)
 

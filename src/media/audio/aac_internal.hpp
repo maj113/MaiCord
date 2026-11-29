@@ -158,7 +158,9 @@ struct SbrChannel {
 
 constexpr u32 kPsBands = 20;  // parameter bands of the baseline decoder
 constexpr u32 kHybridBands = 71;
+constexpr u32 kHybridRow = 72; // the hybrid signals' rows: 71 bands and a zero, whole vectors of eight
 constexpr u32 kAllpassBands = 30;
+constexpr u32 kAllpassRow = 32; // the all-pass rows and coefficients: 30 bands and zeros, whole vectors of eight
 
 struct PsFrame {
     bool present;
@@ -173,18 +175,18 @@ struct Ps {
     float mix[4][kPsBands]; // the last envelope's mixing matrix
     float peak[kPsBands], power[kPsBands], peak_difference[kPsBands];
     float history_re[6][3], history_im[6][3]; // QMF bands 0..2 of the last 6 slots, for the hybrid filters
-    alignas(64) float s_re[14 + kSlots][kHybridBands], s_im[14 + kSlots][kHybridBands]; // 14 slots of history
-    alignas(64) float allpass_re[3][5 + kSlots][kAllpassBands], allpass_im[3][5 + kSlots][kAllpassBands];
+    alignas(64) float s_re[14 + kSlots][kHybridRow], s_im[14 + kSlots][kHybridRow]; // 14 slots of history
+    alignas(64) float allpass_re[3][5 + kSlots][kAllpassRow], allpass_im[3][5 + kSlots][kAllpassRow];
     // The frame's work: the decorrelated signal, the transient gains, the mixing matrices per hybrid band.
-    alignas(64) float d_re[kSlots][kHybridBands], d_im[kSlots][kHybridBands];
-    float transient[kSlots][kPsBands], band_mix[4][kHybridBands], band_step[4][kHybridBands];
+    alignas(64) float d_re[kSlots][kHybridRow], d_im[kSlots][kHybridRow];
+    float transient[kSlots][kPsBands], band_mix[4][kHybridRow], band_step[4][kHybridRow];
     // Tables.
     float matrices[46][8][4];
-    float hybrid[8][7][2];
+    alignas(32) float hybrid_re[7][8], hybrid_im[7][8]; // [tap][band]: the eight bands of a tap in one vector
     // The decorrelator per all-pass band: the fractional delay, each link's fractional delay and its coefficient
     // (the link's all-pass factor times the band's decay slope).
-    float fraction_re[kAllpassBands], fraction_im[kAllpassBands];
-    float link_re[3][kAllpassBands], link_im[3][kAllpassBands], link_gain[3][kAllpassBands];
+    float fraction_re[kAllpassRow], fraction_im[kAllpassRow];
+    float link_re[3][kAllpassRow], link_im[3][kAllpassRow], link_gain[3][kAllpassRow];
 };
 
 struct Sbr {
@@ -200,7 +202,8 @@ struct Sbr {
     SbrChannel channel[2];
     Ps ps;
     // The frame's work.
-    alignas(64) float high_re[38][kBands], high_im[38][kBands];
+    // The HF generator's output, rows of 64 bands and 4 floats of slack for its four-band steps.
+    alignas(64) float high_re[38][kBands + 4], high_im[38][kBands + 4];
     float alpha_re[2][32], alpha_im[2][32];
     float levels[2][kMaximumEnvelopes][kHighBands], floors[2][2][5]; // dequantized, per band of their tables
     float energy[kMaximumEnvelopes][kHighBands], noise[kMaximumEnvelopes][kHighBands];

@@ -637,19 +637,18 @@ void apply_stereo(Aac& d, Channel& left, Channel& right, bool mid_side_present) 
                 continue;
             const float sign = (book == kIntensityInPhase) != mid_side ? 1.0f : -1.0f;
             const float scale = intensity ? sign * power_quarters(-right.value[index]) : 0.0f;
-            const u32 width = ics.bands[sfb + 1] - ics.bands[sfb];
+            const u32 width = ics.bands[sfb + 1] - ics.bands[sfb]; // a multiple of 4 lines
             for (u32 w = 0; w < ics.group_length[g]; ++w) {
                 const u32 base = (window + w) * kShortLines * (ics.windows > 1) + ics.bands[sfb];
                 float* a = left.coefficient + base;
                 float* b = right.coefficient + base;
-                if (intensity) {
-                    for (u32 k = 0; k < width; ++k)
-                        b[k] = a[k] * scale;
-                } else {
-                    for (u32 k = 0; k < width; ++k) {
-                        const float m = a[k], s = b[k];
-                        a[k] = m + s;
-                        b[k] = m - s;
+                for (u32 k = 0; k < width; k += 4) {
+                    const F4 m = load4(a + k), s = load4(b + k);
+                    if (intensity) {
+                        store4(b + k, m * splat4(scale));
+                    } else {
+                        store4(a + k, m + s);
+                        store4(b + k, m - s);
                     }
                 }
             }
