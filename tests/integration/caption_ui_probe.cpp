@@ -25,6 +25,7 @@
 
 namespace maicord {
 namespace {
+constexpr UiCaptionTitle kNativeLab{utf8_literal("Native Lab"), UiIcon::count, {}};
 
 struct Pixel {
     u8 b, g, r, a;
@@ -145,7 +146,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
     // The exe's icon, decoded once like the client does.
     const u32 icon_extent = static_cast<u32>(theme.scale.caption_icon * scale + .5f);
     static u32 icon[kAppIconLargestExtent * kAppIconLargestExtent];
-    if (!renderer_set_caption(&renderer, {}, utf8_literal("Native Lab")) ||
+    if (!renderer_set_caption(&renderer, {}, kNativeLab) ||
         !app_icon_decode(icon_extent, icon) ||
         !renderer_set_caption_icon(&renderer, icon, icon_extent))
         return fail(3);
@@ -170,7 +171,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
     u32 title_ink[2]{};
     for (u32 shot = 0; shot < sizeof(shots) / sizeof(shots[0]); ++shot) {
         const UiCaptionBarState& state = shots[shot].state;
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme))
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme))
             return fail(10 + shot);
         ProbeTargetReadback image{};
         if (probe_target_readback(renderer, &image) || image.height != renderer.height + caption)
@@ -249,13 +250,14 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
         if (plain < 0 || glyph < 0 ||
             plain - glyph < static_cast<i32>((kUiCaptionTitleGlyph + kUiCaptionTitleGap) * .25f * scale))
             return fail(81);
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")))
+        if (!renderer_set_caption(&renderer, state, kNativeLab))
             return fail(82);
     }
     // The sign-in screen: Settings and a ready update in the caption.
     {
         const UiCaptionBarState state{none, none, true, false, UiCaptionUpdate::ready, true, 1};
-        if (!show_login(true) || !renderer_set_caption(&renderer, state, utf8_literal("MaiCord")) ||
+        if (!show_login(true) ||
+            !renderer_set_caption(&renderer, state, {utf8_literal("MaiCord"), UiIcon::count, {}}) ||
             !draw(renderer, theme))
             return fail(81);
         ProbeTargetReadback image{};
@@ -270,7 +272,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
     // presents only the caption rows.
     const auto hover = [&](UiCaptionPart part) noexcept {
         return renderer_set_caption(&renderer, {part, none, true, false, UiCaptionUpdate::hidden, false, 0},
-                                    utf8_literal("Native Lab")) &&
+                                    kNativeLab) &&
                renderer_present(&renderer, theme);
     };
     if (!renderer_present(&renderer, theme) || !renderer_present(&renderer, theme) ||
@@ -285,11 +287,11 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
     {
         UiCaptionBarState state{UiCaptionPart::close, none, true, false, UiCaptionUpdate::hidden, false, 0};
         ProbeTargetReadback plain{}, shown{};
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
             probe_target_readback(renderer, &plain))
             return fail(92);
         state.tooltip = UiCaptionPart::close;
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
             probe_target_readback(renderer, &shown))
             return fail(93);
         // Rows below the close button change; the leading half stays.
@@ -312,7 +314,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
             return fail(94);
         presentation_damage_commit(&renderer.presentation_damage);
         state.tooltip = none;
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) ||
+        if (!renderer_set_caption(&renderer, state, kNativeLab) ||
             presentation_damage_empty(renderer.presentation_damage))
             return fail(96);
         if (!draw(renderer, theme))
@@ -325,7 +327,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
         const UiCaptionBarState state{UiCaptionPart::close, none, true, false, UiCaptionUpdate::hidden, false, 0};
         const Color scrim = theme.tokens.overlay.scrim;
         ProbeTargetReadback image{};
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme, &scrim) ||
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme, &scrim) ||
             probe_target_readback(renderer, &image))
             return fail(105);
         const Pixel stroke = strongest_ink(image, glyph_x, caption);
@@ -346,7 +348,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
     {
         UiCaptionBarState state{none, none, true, false, UiCaptionUpdate::hidden, false, 0};
         ProbeTargetReadback first{}, again{};
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
             probe_target_readback(renderer, &first))
             return fail(110);
         const u32 builds = d3d11_renderer_caption_builds(renderer);
@@ -358,7 +360,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
                 if (!equal(read(first, x, y), read(again, x, y)))
                     return fail(112);
         state.hovered = UiCaptionPart::minimize;
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
             !draw(renderer, theme) || d3d11_renderer_caption_builds(renderer) != builds + 1)
             return fail(113);
         // Settled on both buffers: full content frames draw no caption.
@@ -388,7 +390,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
                         return fail(122);
         }
         state.hovered = state.tooltip = UiCaptionPart::close;
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
             d3d11_renderer_caption_builds(renderer) != builds + 2)
             return fail(115);
         // The tooltip covers content: every full frame draws it again.
@@ -402,7 +404,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
             dirty.bottom <= static_cast<LONG>(caption + px(16)))
             return fail(116);
         state.hovered = state.tooltip = none;
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme))
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme))
             return fail(117);
     }
 
@@ -414,7 +416,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
         gradient.background = background_theme_defaults();
         const UiCaptionBarState state{none, none, true, false, UiCaptionUpdate::hidden, false, 0};
         ProbeTargetReadback image{};
-        if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, gradient) ||
+        if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, gradient) ||
             probe_target_readback(renderer, &image))
             return fail(100);
         const Color flat = over(gradient.tokens.caption.background, gradient.base_lowest);
@@ -584,11 +586,11 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
                 }();
                 ProbeTargetReadback plain{}, image{};
                 state.tabs = nullptr;
-                if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+                if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
                     probe_target_readback(renderer, &plain))
                     return fail(141);
                 state.tabs = &tabs;
-                if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+                if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
                     probe_target_readback(renderer, &image))
                     return fail(142);
                 const u32 builds = d3d11_renderer_caption_builds(renderer);
@@ -630,7 +632,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
                     tabs.hovered = {UiTabHitKind::tab, 3};
                     tabs.items[3].hover = 1;
                     ProbeTargetReadback hovered{};
-                    if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+                    if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
                         probe_target_readback(renderer, &hovered))
                         return fail(153);
                     if (ink_pixels(hovered, x_box, scale, over(tokens.hover, background)) < 8)
@@ -641,7 +643,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
                 if (c == 1) {
                     tabs.hovered = {UiTabHitKind::tab, 0};
                     tabs.items[0].hover = 1;
-                    if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+                    if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
                         d3d11_renderer_caption_builds(renderer) != builds + 1)
                         return fail(150);
                 }
@@ -651,7 +653,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
                     // the capture, so the active tab is the one lit tab in it. Captured for review.
                     tabs.hovered = {};
                     tabs.items[0].hover = 0;
-                    if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme))
+                    if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme))
                         return fail(159);
                     const UiRect glyph = ui_tab_strip_icon(bar.tabs, 1);
                     const u32 dot_x = px(glyph.right), dot_y = px(glyph.top);
@@ -659,7 +661,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
                     const u32 before_builds = d3d11_renderer_caption_builds(renderer);
                     tabs.items[1].flags = kUiTabUnread;
                     ProbeTargetReadback unread{};
-                    if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+                    if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
                         probe_target_readback(renderer, &unread))
                         return fail(156);
                     if (equal(read(unread, dot_x, dot_y), before) ||
@@ -703,7 +705,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
             tabs.items[0].hover = 1;
             const UiCaptionBarLayout bar = ui_caption_bar_layout(variant, 1000, state, height, scale);
             ProbeTargetReadback hover_shot{};
-            if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, variant) ||
+            if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, variant) ||
                 probe_target_readback(renderer, &hover_shot))
                 return fail(161);
             const auto foot = [&](const UiRect& body) noexcept { return read(hover_shot, px(body.left) + 2, px(bar.height) - 2); };
@@ -721,7 +723,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
             tabs.items[0].tooltip = utf8_literal("#general \xC2\xB7 Native Lab");
             state.hovered = state.tooltip = UiCaptionPart::tab;
             ProbeTargetReadback tip_shot{};
-            if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, variant) ||
+            if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, variant) ||
                 probe_target_readback(renderer, &tip_shot))
                 return fail(167);
             const auto changed = [&](const UiRect& body) noexcept {
@@ -742,7 +744,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
             tabs.drag_left = ui_tab_strip_tab(bar.tabs, 1).left + 30;
             const UiCaptionBarLayout dragging = ui_caption_bar_layout(variant, 1000, state, height, scale);
             ProbeTargetReadback drag_shot{};
-            if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, variant) ||
+            if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, variant) ||
                 probe_target_readback(renderer, &drag_shot))
                 return fail(164);
             const UiRect held = ui_tab_strip_tab(dragging.tabs, 3);
@@ -771,7 +773,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
             state.tabs = &tabs;
             const UiCaptionBarLayout bar = ui_caption_bar_layout(aurora, 1000, state, height, scale);
             ProbeTargetReadback shot{};
-            if (!ui_background_active(aurora) || !renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) ||
+            if (!ui_background_active(aurora) || !renderer_set_caption(&renderer, state, kNativeLab) ||
                 !draw(renderer, aurora) || probe_target_readback(renderer, &shot) ||
                 !probe_write_capture(shot, L"titlebar_tabs_aurora.bmp"))
                 return fail(180);
@@ -813,7 +815,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
                 tabs.items[0].select = 1;
                 const u32 resets = renderer.glyph_text.allocator.full_resets;
                 const u32 evicted = renderer.glyph_text.allocator.evicted_entries;
-                if (!renderer_set_caption(&renderer, state, utf8_literal("Native Lab")) || !draw(renderer, theme) ||
+                if (!renderer_set_caption(&renderer, state, kNativeLab) || !draw(renderer, theme) ||
                     !draw(renderer, theme) || probe_target_readback(renderer, &shots[pass]) ||
                     (pass && !probe_write_capture(shots[1], L"titlebar_tabs_long_labels.bmp")))
                     return fail(171);
@@ -838,7 +840,7 @@ bool caption_ui_probe(D3D11Renderer& renderer, bool (*relayout)(u32 content_heig
         }
         UiCaptionBarState off{none, none, true, false, UiCaptionUpdate::hidden, false, 0};
         if (!renderer_resize(&renderer, original_width, renderer.height) || !relayout(renderer.height) ||
-            !renderer_set_caption(&renderer, off, utf8_literal("Native Lab")) || !draw(renderer, theme))
+            !renderer_set_caption(&renderer, off, kNativeLab) || !draw(renderer, theme))
             return fail(151);
     }
     log_u64(LogLevel::info, "probe", "caption_height_px", caption);

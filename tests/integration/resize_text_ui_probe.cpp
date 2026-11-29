@@ -207,7 +207,7 @@ bool caption_titles(D3D11Renderer& renderer, bool (*resize)(u32, u32) noexcept) 
         if (!resize(width, kHeight - caption) ||
             !renderer_set_caption(&renderer, {UiCaptionPart::none, UiCaptionPart::none, true, false,
                                               UiCaptionUpdate::hidden, false, 0},
-                                  utf8_literal("Jamosis Lounge")))
+                                  {utf8_literal("Jamosis Lounge"), UiIcon::count, {}}))
             return fail(50 + i);
         counts[i & 1] = caption_ink(renderer, caption, scale, ink[i & 1]);
         if (counts[i & 1] < 40)

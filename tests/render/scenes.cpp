@@ -26,6 +26,7 @@ namespace maicord {
 namespace {
 
 constexpr u32 kWidth = 640, kHeight = 360;
+constexpr UiCaptionTitle kNativeLab{utf8_literal("Native Lab"), UiIcon::count, {}};
 
 u32 g_failures = 0;
 char g_dump[512];
@@ -168,7 +169,7 @@ void test_caption() noexcept {
     const u32 fill_y = caption / 2;
     const u32 glyph_x = px((minimize.left + minimize.right) * .5f);
     const Color background = over(tokens.background, theme.base_lowest);
-    check(renderer_set_caption(&r, {}, utf8_literal("Native Lab")), "the caption title is set");
+    check(renderer_set_caption(&r, {}, kNativeLab), "the caption title is set");
     struct Shot {
         const char* name;
         UiCaptionBarState state;
@@ -186,7 +187,7 @@ void test_caption() noexcept {
     u32 title_ink[2]{};
     for (u32 shot = 0; shot < sizeof(shots) / sizeof(shots[0]); ++shot) {
         const UiCaptionBarState& state = shots[shot].state;
-        check(renderer_set_caption(&r, state, utf8_literal("Native Lab")) && draw() && read_frame(r, g_pixels),
+        check(renderer_set_caption(&r, state, kNativeLab) && draw() && read_frame(r, g_pixels),
               shots[shot].name);
         dump(shots[shot].name);
         // The band's leading edge, clear of the title.
@@ -232,8 +233,8 @@ void test_caption() noexcept {
     check(title_ink[0] >= 20 && title_ink[1] >= 20, "the title is drawn focused and unfocused");
     // Redrawing an unchanged caption builds nothing new.
     const u32 builds = d3d11_renderer_caption_builds(r);
-    check(renderer_set_caption(&r, shots[0].state, utf8_literal("Native Lab")) && draw() &&
-              renderer_set_caption(&r, shots[0].state, utf8_literal("Native Lab")) && draw() &&
+    check(renderer_set_caption(&r, shots[0].state, kNativeLab) && draw() &&
+              renderer_set_caption(&r, shots[0].state, kNativeLab) && draw() &&
               d3d11_renderer_caption_builds(r) <= builds + 2,
           "an unchanged caption is reused");
     // The caption goes away with its height.

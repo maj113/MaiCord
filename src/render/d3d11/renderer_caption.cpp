@@ -589,10 +589,6 @@ bool content_covers_tooltip(const D3D11Renderer& renderer, const RendererCaption
 
 } // namespace
 
-bool renderer_set_caption(D3D11Renderer* renderer, const UiCaptionBarState& state, Utf8View title) noexcept {
-    return renderer_set_caption(renderer, state, UiCaptionTitle{title, UiIcon::count, {}});
-}
-
 bool renderer_set_caption(D3D11Renderer* renderer, const UiCaptionBarState& state,
                           const UiCaptionTitle& title_content) noexcept {
     const Utf8View title = title_content.text;

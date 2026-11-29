@@ -716,10 +716,9 @@ bool renderer_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept;
 // the initial client splits the same way; afterwards follow a change with
 // renderer_resize to the new content size. Zero (the default) removes it.
 void renderer_set_caption_height(D3D11Renderer* renderer, u32 height) noexcept;
-// Caption state and title for the next frame. The caption is redrawn, and
-// presented as its own dirty rectangle, only when its appearance changes.
-bool renderer_set_caption(D3D11Renderer* renderer, const UiCaptionBarState& state, Utf8View title) noexcept;
-// The same with the title's glyph or server icon (ui_caption_title).
+// Caption state and title (ui_caption_title: text with its glyph or server
+// icon) for the next frame. The caption is redrawn, and presented as its own
+// dirty rectangle, only when its appearance changes.
 bool renderer_set_caption(D3D11Renderer* renderer, const UiCaptionBarState& state,
                           const UiCaptionTitle& title) noexcept;
 // The app icon for the caption: `extent` x `extent` premultiplied BGRA, kept

@@ -695,10 +695,11 @@ bool probe_startup_glyph_atlas() noexcept {
     const auto frame = glyph_frame;
     const u32 caption = static_cast<u32>(ui_caption_bar_height(kDefaultTheme) * r.dpi / 96.0f + .5f);
     renderer_set_caption_height(&r, caption);
+    const UiCaptionTitle title{utf8_literal("MaiCord"), UiIcon::count, {}};
     const UiCaptionBarState signin{UiCaptionPart::none, UiCaptionPart::none, false, false, UiCaptionUpdate::hidden,
                                    true, 1};
     if (r.glyph_text.cache_builds || !renderer_resize(&r, r.width, r.height - caption) ||
-        !renderer_set_caption(&r, signin, utf8_literal("MaiCord")) ||
+        !renderer_set_caption(&r, signin, title) ||
         !set_probe_login_view(probe_login_view(LoginStatus::idle, true)) || !r.glyph_text.cache_builds ||
         !frame("startup_glyph_atlas_first", "startup_glyph_quads_first"))
         return false;
@@ -706,7 +707,7 @@ bool probe_startup_glyph_atlas() noexcept {
     shown.active = true;
     LoginView focused = probe_login_view(LoginStatus::idle, true);
     focused.focus = LoginControl::login;
-    if (!renderer_set_caption(&r, shown, utf8_literal("MaiCord")) || !set_probe_login_view(focused) ||
+    if (!renderer_set_caption(&r, shown, title) || !set_probe_login_view(focused) ||
         !set_probe_login_view(focused) || !frame("startup_glyph_atlas_shown", "startup_glyph_quads_shown"))
         return false;
     return glyph_maintenance("startup_glyph_atlas_loop", "startup_glyph_quads_loop", "startup_glyph_atlas_idle",
