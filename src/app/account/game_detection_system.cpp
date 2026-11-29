@@ -117,13 +117,14 @@ bool owns_window(const WindowOwners& owners, u32 pid) noexcept {
             return true;
     return false;
 }
-// The image path of a process as UTF-8, or 0.
+// The image path of a process as UTF-8, or 0: the query QueryFullProcessImageNameW makes (ProcessImageFileNameWin32,
+// 43 in ntddk.h; a UNICODE_STRING and its text follow) into the 2,064 bytes that call gives it, without its heap copy.
 u32 image_path(HANDLE process, char* output, u32 capacity) noexcept {
-    wchar_t image[1024];
-    DWORD length = 1024;
-    if (!process || !QueryFullProcessImageNameW(process, 0, image, &length) || !length)
+    UNICODE_STRING image[1 + 2048 / sizeof(UNICODE_STRING)];
+    if (!process ||
+        NtQueryInformationProcess(process, static_cast<PROCESSINFOCLASS>(43), image, sizeof(image), nullptr) < 0)
         return 0;
-    return utf16_to_utf8(image, length, output, capacity, false);
+    return utf16_to_utf8(image->Buffer, image->Length / 2u, output, capacity, false);
 }
 Utf8View command_line(HANDLE process) noexcept {
     if (!process)

@@ -131,9 +131,6 @@ extern "C" BOOL WINAPI K32GetProcessMemoryInfo(HANDLE Process, PPROCESS_MEMORY_C
 // <processthreadsapi.h>
 extern "C" __declspec(dllimport) HANDLE WINAPI OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle,
     DWORD dwProcessId);
-// <WinBase.h>
-extern "C" __declspec(dllimport) BOOL WINAPI QueryFullProcessImageNameW(HANDLE hProcess, DWORD dwFlags,
-    LPWSTR lpExeName, PDWORD lpdwSize);
 // <winternl.h>
 extern "C" NTSTATUS NTAPI NtQueryInformationProcess(HANDLE ProcessHandle, PROCESSINFOCLASS ProcessInformationClass,
     PVOID ProcessInformation, ULONG ProcessInformationLength, PULONG ReturnLength);
