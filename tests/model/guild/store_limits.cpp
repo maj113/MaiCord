@@ -15,9 +15,7 @@ namespace maicord::store_limits_test {
 namespace {
 u32 failures = 0;
 void check(bool condition, const char* name) noexcept {
-    test_write_text(condition ? "PASS " : "FAIL ");
-    test_write_line(name);
-    failures += condition ? 0u : 1u;
+    test_check(&failures, condition, name);
 }
 
 constexpr u64 kGuild = 7;

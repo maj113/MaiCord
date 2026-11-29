@@ -10,7 +10,6 @@
 #include "maicord/ui/controls/settings_tokens.hpp"
 #include "maicord/ui/settings/scene.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "../../support/test_output.hpp"
 
 namespace maicord {
@@ -399,9 +398,5 @@ MAICORD_TEST_ENTRY(maicord_role_manager_entry) {
     test_reorder();
     test_view_as();
     test_locks_and_drafts();
-    constexpr char pass[] = "PASS role manager\n";
-    constexpr char fail[] = "FAIL role manager\n";
-    DWORD written = 0;
-    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), failures ? fail : pass, sizeof(pass) - 1, &written, nullptr);
-    ::maicord::test_process_exit(failures ? 1 : 0);
+    ::maicord::test_exit(failures, "role manager");
 }

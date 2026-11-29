@@ -409,6 +409,5 @@ MAICORD_TEST_ENTRY(maicord_permission_compute_entry) {
     test_store();
     test_moderation();
     test_bans();
-    maicord::test_write_text(failures ? "FAIL permission compute and moderation policy\n" : "PASS permission compute and moderation policy\n");
-    ::maicord::test_process_exit(failures ? 1 : 0);
+    ::maicord::test_exit(failures, "permission compute and moderation policy");
 }
