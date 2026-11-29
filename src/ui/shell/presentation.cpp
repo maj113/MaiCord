@@ -1078,22 +1078,10 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
         if (node.badge && cell && !ui_plugin_slot_count_paint(stream, cell->rectangle, node.badge, theme))
             return false;
     }
-    if (message_composer_scene_attachment_row(*composer_scene) == message_composer_attachment_row_strip) {
-        if (!ui_composer_attachment_strip_paint_base(message_composer_scene_attachment_view(*composer_scene, true),
-                                                     theme, stream))
-            return false;
-    } else if (message_composer_scene_attachment_label(*composer_scene).bytes) {
-        const auto* attachments =
-            message_composer_scene_layout_node(*composer_scene, MessageComposerControl::attachments);
-        if (!attachments ||
-            !ui_background_paint_surface(stream, attachments->rectangle, theme,
-                                         ui_button_background(composer_scene->widgets,
-                                                              composer_scene->attachments, theme,
-                                                              theme.base_lower),
-                                         theme.interactive, theme.scale.radius_sm, 0, 1, UiBackgroundSurfaceMode::gradient,
-                                         UiBackgroundTier::highest, UiBackgroundBorderTone::palette))
-            return false;
-    }
+    if (message_composer_scene_attachment_row(*composer_scene) &&
+        !ui_composer_attachment_strip_paint_base(message_composer_scene_attachment_view(*composer_scene, true), theme,
+                                                 stream))
+        return false;
     if (composer_scene->reply_message_id != 0) {
         if (!reply ||
             !ui_background_paint_surface(stream, reply->rectangle, theme, theme.base_lower,

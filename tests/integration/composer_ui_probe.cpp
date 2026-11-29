@@ -141,9 +141,15 @@ bool project() noexcept {
         metrics.flags = static_cast<u16>(metrics.flags & ~ui_shell_layout_navigation);
     const float full_width = ui_scene_composer_width(metrics, r.width * 96.f / r.dpi);
     const bool command_bar = fixture->command && fixture->command->command_bar_name.bytes;
+    // An attachment summary comes with its upload tile.
+    UiComposerAttachmentTile tile{};
+    tile.id = 1;
+    tile.filename = fixture->attachments;
+    const MessageComposerAttachmentInput attachments{fixture->attachments, true, true, false,
+                                                     {&tile, fixture->attachments.bytes ? 1u : 0u}};
+    const u8 attachment_row = message_composer_attachment_row(attachments);
     metrics.composer_height = message_composer_scene_cached_height(
-        g_app.message_composer_scene, reply.message_id != 0, fixture->attachments.bytes != 0, full_width,
-        command_bar);
+        g_app.message_composer_scene, reply.message_id != 0, attachment_row, full_width, command_bar);
     MessageComposerProjectionContext projection{&ui.user_store, &ui.chat_state, kGuild};
     if (const auto* command = fixture->command) {
         projection.command = command->command;
@@ -171,7 +177,7 @@ bool project() noexcept {
                  &g_app.message_composer_scene, &g_app.message_composer,
                  ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::composer), true,
                  reply.message_id, reply_label, &projection, fixture->typing,
-                 {fixture->attachments, true, true}, false, reply.mention_reply_author, true)
+                 attachments, false, reply.mention_reply_author, true)
                  .ok())
             return false;
         float measured{};
@@ -180,7 +186,7 @@ bool project() noexcept {
         const float width = ui_rect_width(g_app.message_composer_scene.viewport);
         g_app.message_composer_scene.measured_row_height =
             measured -
-            message_composer_scene_chrome_height(reply.message_id != 0, fixture->attachments.bytes != 0, nullptr,
+            message_composer_scene_chrome_height(reply.message_id != 0, attachment_row, nullptr,
                                                  command_bar) -
             message_composer_scene_toolbar_height(width);
         if (measured == metrics.composer_height) {
@@ -739,11 +745,10 @@ bool compact160_routes() noexcept {
     return fixture->refresh_ok;
 }
 bool routing() noexcept {
-    const MessageComposerControl controls[]{
-        MessageComposerControl::add_attachment, MessageComposerControl::attachments,
-        MessageComposerControl::gif, MessageComposerControl::sticker, MessageComposerControl::emoji};
-    u32* counts[]{&fixture->picks, &fixture->manages, &fixture->gifs, &fixture->stickers, &fixture->emojis};
-    for (u32 i = 0; i < 5; ++i) {
+    const MessageComposerControl controls[]{MessageComposerControl::add_attachment, MessageComposerControl::gif,
+                                            MessageComposerControl::sticker, MessageComposerControl::emoji};
+    u32* counts[]{&fixture->picks, &fixture->gifs, &fixture->stickers, &fixture->emojis};
+    for (u32 i = 0; i < 4; ++i) {
         const auto before = *counts[i];
         if (!pointer(controls[i]) || *counts[i] != before + 1 || !button(controls[i]) ||
             *counts[i] != before + 2 || g_app.button_keyboard.pressed.manager)

@@ -135,6 +135,12 @@ void test_composer_geometry(void (*check)(bool, const char*) noexcept) noexcept 
         message_composer_scene_release(&scene);
         return;
     }
+    // One upload tile: the attachment row is the strip.
+    UiComposerAttachmentTile tile{};
+    tile.id = 1;
+    tile.filename = utf8_literal("photo.png");
+    const ConstSlice<UiComposerAttachmentTile> one_tile{&tile, 1};
+    const float strip_row = ui_composer_attachment_strip_height() + 4.0f;
 
     const Utf8View content[]{{}, utf8_literal("hello"), utf8_literal("one\ntwo\nthree")};
     bool compact = true;
@@ -161,14 +167,14 @@ void test_composer_geometry(void (*check)(bool, const char*) noexcept) noexcept 
                 const bool attachments = (mode & 4u) != 0;
                 const float height = message_composer_scene_preferred_height(model, width, reply, attachments);
                 compact = compact && height == base + toolbar_height + 24.0f + (reply ? 32.0f : 0.0f) +
-                                                   (attachments ? 32.0f : 0.0f);
+                                                   (attachments ? strip_row : 0.0f);
                 const UiRect viewport{10, 20, 10 + width, 20 + height};
                 clean = clean && message_composer_scene_update(
                                      &scene, &model, viewport, true, reply ? 77 : 0,
                                      reply ? utf8_literal("Replying to someone") : Utf8View{}, nullptr,
                                      typing ? utf8_literal("Someone is typing…") : Utf8View{},
                                      {attachments ? utf8_literal("photo.png - uploading 50%") : Utf8View{},
-                                      false, true})
+                                      false, true, false, attachments ? one_tile : ConstSlice<UiComposerAttachmentTile>{}})
                                      .ok();
                 const UiLayoutNode* edit =
                     message_composer_scene_layout_node(scene, MessageComposerControl::edit);
@@ -178,7 +184,7 @@ void test_composer_geometry(void (*check)(bool, const char*) noexcept) noexcept 
                 separate_typing =
                     separate_typing && surface && indicator &&
                     ui_rect_height(surface->rectangle) ==
-                        base + toolbar_height + (reply ? 32.0f : 0.0f) + (attachments ? 32.0f : 0.0f) &&
+                        base + toolbar_height + (reply ? 32.0f : 0.0f) + (attachments ? strip_row : 0.0f) &&
                     indicator->rectangle.top == viewport.top &&
                     indicator->rectangle.bottom + 4.0f == surface->rectangle.top &&
                     !ui_rect_has_area(ui_rect_intersection(indicator->rectangle, surface->rectangle));
@@ -262,7 +268,8 @@ void test_composer_geometry(void (*check)(bool, const char*) noexcept) noexcept 
                         &scene, &model, responsive_viewport, true, reply ? 77 : 0,
                         reply ? utf8_literal("Replying to author") : Utf8View{}, nullptr,
                         typing ? utf8_literal("Someone is typing…") : Utf8View{},
-                        {attachments ? utf8_literal("photo.png - ready") : Utf8View{}, true, true});
+                        {attachments ? utf8_literal("photo.png - ready") : Utf8View{}, true, true, false,
+                         attachments ? one_tile : ConstSlice<UiComposerAttachmentTile>{}});
                 };
                 usable &= update().ok();
                 const auto* edit = message_composer_scene_layout_node(scene, MessageComposerControl::edit);
@@ -498,23 +505,23 @@ void test_composer_geometry(void (*check)(bool, const char*) noexcept) noexcept 
     check(rich && mention_style && code_style && scene.projection_span_count == 1,
           "composer_resolved_channel_uses_shared_blue_bold_style_and_code_suppresses_projection");
     message_composer_reset(&model, 42, false);
-    const UiRect attached_viewport{0, 0, 280, 116};
+    const UiRect attached_viewport{0, 0, 280, message_composer_scene_preferred_height(model, 280, false, true)};
     bool attached =
         message_composer_scene_update(&scene, &model, attached_viewport, true, 0, {}, nullptr, {},
-                                      {utf8_literal("photo.png - uploading 50%"), false, true})
+                                      {utf8_literal("photo.png - uploading 50%"), false, true, false, one_tile})
             .ok() &&
         !message_composer_scene_can_send(scene) &&
         message_composer_scene_focus_control(&scene, MessageComposerControl::attachments);
     attached = attached &&
                message_composer_scene_update(&scene, &model, attached_viewport, true, 0, {}, nullptr, {},
-                                             {utf8_literal("photo.png - ready"), true, true})
+                                             {utf8_literal("photo.png - ready"), true, true, false, one_tile})
                    .changed &&
                message_composer_scene_can_send(scene);
     const auto next = ui_widget_manager_next_focus(scene.widgets, scene.attachments, false, false);
     attached = attached && next.slot == scene.add_attachment.slot;
     check(attached, "composer_attachment_only_ready_send_and_keyboard");
     check(message_composer_scene_update(&scene, &model, attached_viewport, true, 0, {}, nullptr, {},
-                                        {utf8_literal("photo.png - ready"), true, false})
+                                        {utf8_literal("photo.png - ready"), true, false, false, one_tile})
                   .ok() &&
               !message_composer_scene_can_send(scene) &&
               !message_composer_scene_focus_control(&scene, MessageComposerControl::add_attachment) &&
@@ -679,12 +686,13 @@ void test_composer_geometry(void (*check)(bool, const char*) noexcept) noexcept 
                          message_composer_scene_toolbar_height(311.5f, &styles) > 0.f &&
                          message_composer_scene_toolbar_height(312.f, &styles) == 0.f &&
                          message_composer_scene_toolbar_height(160.f, &styles) == 96.f &&
-                         message_composer_scene_toolbar_height(216.f, &styles) == 48.f && height == 212.f;
+                         message_composer_scene_toolbar_height(216.f, &styles) == 48.f &&
+                         height == 212.f - 28.f + ui_composer_attachment_strip_height();
         const UiRect styled_viewport{0.f, 0.f, 304.f, height};
         const auto update = [&]() noexcept {
             return message_composer_scene_update(
                 &scene, &model, styled_viewport, true, 77, utf8_literal("Replying to author"), nullptr,
-                utf8_literal("Someone is typing"), {utf8_literal("photo.png - ready"), true, true});
+                utf8_literal("Someone is typing"), {utf8_literal("photo.png - ready"), true, true, false, one_tile});
         };
         projected &= update().ok() && !scene.geometry_dirty;
         const MessageComposerControl controls[]{

@@ -823,20 +823,10 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
         if (!edit || !send || !typing)
             return reject(stream);
         const Utf8View reply_text = message_composer_scene_reply_label(*composer_scene);
-        const Utf8View attachments_text = message_composer_scene_attachment_label(*composer_scene);
-        if (message_composer_scene_attachment_row(*composer_scene) == message_composer_attachment_row_strip) {
-            if (!ui_composer_attachment_strip_text(message_composer_scene_attachment_view(*composer_scene, true),
-                                                   theme, stream))
-                return reject(stream);
-        } else if (attachments_text.bytes) {
-            const auto* attachments =
-                message_composer_scene_layout_node(*composer_scene, MessageComposerControl::attachments);
-            if (!attachments ||
-                !append_command(composer_scene->widgets, composer_scene->attachments, attachments_text,
-                                attachments->content_rectangle, attachments->clip_rectangle,
-                                ui_background_muted_text_color(theme), stream, kLookLine))
-                return reject(stream);
-        }
+        if (message_composer_scene_attachment_row(*composer_scene) &&
+            !ui_composer_attachment_strip_text(message_composer_scene_attachment_view(*composer_scene, true), theme,
+                                               stream))
+            return reject(stream);
         if (reply_text.bytes != 0 &&
             (!reply || !append_command(composer_scene->widgets, composer_scene->reply, reply_text,
                                        message_composer_scene_reply_text_rectangle(*composer_scene), reply->clip_rectangle,

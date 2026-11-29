@@ -479,12 +479,12 @@ void test_ui_scene() noexcept {
                                       {composer->rectangle.left, composer->rectangle.top - 80,
                                        composer->rectangle.right, composer->rectangle.bottom},
                                       true, 72, utf8_literal("Replying to user - click to cancel"), nullptr,
-                                      {}, {utf8_literal("image.png · Ready"), true, true})
+                                      {}, {})
             .ok();
     Theme banner_theme = kDefaultTheme;
     banner_theme.background = background_theme_defaults();
     bool themed_banners = composer_banners;
-    const UiWidgetHandle banner_handles[] = {shell_composer_scene.reply, shell_composer_scene.attachments};
+    const UiWidgetHandle banner_handles[] = {shell_composer_scene.reply};
     for (const auto handle : banner_handles) {
         const auto* node = ui_widget_manager_layout_node(shell_composer_scene.widgets, handle);
         shell_composer_scene.widgets.hovered = handle;
@@ -501,7 +501,7 @@ void test_ui_scene() noexcept {
         }
         themed_banners = themed_banners && found;
     }
-    expect(themed_banners, "composer_reply_and_attachment_banners_retain_gradient_when_hovered");
+    expect(themed_banners, "composer_reply_banner_retains_gradient_when_hovered");
 
     GuildViewRow virtual_guild_rows[256]{};
     for (u32 index = 0; index < 256; ++index) {

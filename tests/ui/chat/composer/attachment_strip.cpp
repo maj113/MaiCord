@@ -199,15 +199,14 @@ void test_composer_attachment_strip(void (*check)(bool, const char*) noexcept) n
         const float width = 740;
         const float height = message_composer_scene_preferred_height(model, width, false,
                                                                      message_composer_attachment_row_strip);
-        const float label_height =
-            message_composer_scene_preferred_height(model, width, false, message_composer_attachment_row_label);
+        const float bare_height = message_composer_scene_preferred_height(model, width, false);
         const UiRect viewport{0, 300, width, 300 + height};
         MessageComposerAttachmentInput input{utf8_literal("4 attachments - uploading 10%"), false, true};
         input.tiles = all;
         bool ok = message_composer_scene_update(&scene, &model, viewport, true, 0, {}, nullptr, {}, input).ok();
         const auto strip_view = message_composer_scene_attachment_view(scene, true);
         const auto* edit = message_composer_scene_layout_node(scene, MessageComposerControl::edit);
-        check(ok && height - label_height == ui_composer_attachment_strip_height() - 28 &&
+        check(ok && height - bare_height == ui_composer_attachment_strip_height() + ui_theme_metrics(nullptr).composer_padding &&
                   message_composer_scene_attachment_row(scene) == message_composer_attachment_row_strip &&
                   strip_view.tiles.count == 4 && ui_rect_height(strip_view.strip) == ui_composer_attachment_strip_height() &&
                   edit && edit->rectangle.top >= strip_view.strip.bottom && !message_composer_scene_can_send(scene) &&
@@ -246,11 +245,6 @@ void test_composer_attachment_strip(void (*check)(bool, const char*) noexcept) n
         check(ok && message_composer_scene_attachment_selected(scene) == kUiComposerAttachmentNoTile &&
                   message_composer_scene_attachment_view(scene, false).hovered == 0,
               "a removed tile drops its selection");
-        input = {utf8_literal("Preparing files… Click to cancel."), false, true};
-        ok = message_composer_scene_update(&scene, &model, viewport, true, 0, {}, nullptr, {}, input).ok();
-        check(ok && message_composer_scene_attachment_row(scene) == message_composer_attachment_row_label &&
-                  !message_composer_scene_attachment_view(scene, false).tiles.count,
-              "a label without tiles keeps the compact attachment row");
     }
     message_composer_scene_release(&scene);
 

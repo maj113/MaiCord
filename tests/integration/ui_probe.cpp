@@ -2754,8 +2754,12 @@ int run_probe() noexcept {
         renderer_bind_focus_owner(&g_probe.renderer, nullptr);
         log_write(LogLevel::info, "probe", "composer_button_tab_and_focus_paint_passed");
         message_composer_reset(&g_probe.message_composer, 9999, false);
+        UiComposerAttachmentTile ready_tile{};
+        ready_tile.id = 1;
+        ready_tile.filename = utf8_literal("photo.png");
+        ready_tile.phase = UiComposerAttachmentPhase::ready;
         if (!synchronize_probe_shell_layout(
-                {}, {utf8_literal("photo.png · Ready"), true, true}) ||
+                {}, {utf8_literal("photo.png · Ready"), true, true, false, {&ready_tile, 1}}) ||
             !message_composer_scene_can_send(g_probe.message_composer_scene) ||
             !message_composer_scene_focus_control(&g_probe.message_composer_scene,
                                                   MessageComposerControl::attachments) ||

@@ -1190,12 +1190,8 @@ MessageComposerSceneResult message_composer_scene_update(
         !utf8_equal(message_composer_scene_attachment_label(*scene), attachments.label) ||
         scene->attachments_ready != attachments.ready || scene->can_attach != attachments.can_attach ||
         scene->retained_content != attachments.retained_content || tiles_changed;
-    banner_row(attachment_layout, attachment_row != 0,
-               attachment_row == message_composer_attachment_row_strip ? ui_composer_attachment_strip_height()
-                                                                       : kComposerReplyHeight);
-    attachment_layout->spec.style.padding = attachment_row == message_composer_attachment_row_strip
-                                                ? UiInsets{}
-                                                : reply_style(scene->theme_styles).padding;
+    banner_row(attachment_layout, attachment_row != 0, ui_composer_attachment_strip_height());
+    attachment_layout->spec.style.padding = attachment_row ? UiInsets{} : reply_style(scene->theme_styles).padding;
     attachment_widget->flags = attachment_row ? kComposerInteractiveFlags : ui_widget_none;
     banner_row(reply_layout, reply_message_id != 0, kComposerReplyHeight);
     reply->flags = ui_widget_none;
@@ -1332,9 +1328,7 @@ Utf8View message_composer_scene_attachment_label(const MessageComposerScene& sce
     return Utf8View{scene.attachment_strip->label, scene.attachment_label_bytes};
 }
 u8 message_composer_scene_attachment_row(const MessageComposerScene& scene) noexcept {
-    return scene.attachment_strip->count ? message_composer_attachment_row_strip
-           : scene.attachment_label_bytes ? message_composer_attachment_row_label
-                                          : message_composer_attachment_row_none;
+    return scene.attachment_strip->count ? message_composer_attachment_row_strip : message_composer_attachment_row_none;
 }
 ConstSlice<UiComposerAttachmentTile> message_composer_scene_attachment_tiles(const MessageComposerScene& scene) noexcept {
     return {scene.attachment_strip->tiles, scene.attachment_strip->count};
@@ -1648,9 +1642,7 @@ float message_composer_scene_chrome_height(
     // The typing strip is always reserved: the indicator draws inside it, so the message list above never moves.
     return (command_bar ? kMessageComposerCommandBarHeight + gap : 0.f) + (reply ? kComposerReplyHeight + gap : 0.f) +
            kComposerTypingHeight + gap +
-           (attachments == message_composer_attachment_row_strip ? ui_composer_attachment_strip_height() + gap
-            : attachments                                         ? kComposerReplyHeight + gap
-                                                                  : 0.f);
+           (attachments ? ui_composer_attachment_strip_height() + gap : 0.f);
 }
 
 } // namespace maicord

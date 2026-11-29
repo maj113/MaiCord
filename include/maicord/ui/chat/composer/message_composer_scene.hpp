@@ -156,21 +156,18 @@ struct MessageComposerAttachmentInput {
     bool ready;
     bool can_attach;
     bool retained_content;
-    // Tiles replace the one-line label with the upload strip. The label stays
-    // the send-admission summary; tile strings are copied by the update.
+    // The tiles show as the upload strip; the label is the send-admission summary that comes with them. Tile
+    // strings are copied by the update.
     ConstSlice<UiComposerAttachmentTile> tiles;
 };
 
-// Height class of the attachment row: none, the 28 DIP label, or the strip.
+// Height class of the attachment row: none or the upload strip.
 enum MessageComposerAttachmentRow : u8 {
     message_composer_attachment_row_none = 0,
-    message_composer_attachment_row_label = 1,
-    message_composer_attachment_row_strip = 2,
+    message_composer_attachment_row_strip = 1,
 };
 constexpr u8 message_composer_attachment_row(const MessageComposerAttachmentInput& input) noexcept {
-    return input.tiles.count ? message_composer_attachment_row_strip
-           : input.label.bytes ? message_composer_attachment_row_label
-                               : message_composer_attachment_row_none;
+    return input.tiles.count ? message_composer_attachment_row_strip : message_composer_attachment_row_none;
 }
 
 inline constexpr u32 kMessageComposerAttachmentNameBytes = 256;
@@ -312,7 +309,7 @@ float message_composer_scene_toolbar_height(float composer_width,
 bool message_composer_scene_control_visible(const MessageComposerScene&, MessageComposerControl) noexcept;
 // Keyboard-focused plugin toolbar button, or kMessageComposerPluginSlots.
 u32 message_composer_scene_focused_plugin_slot(const MessageComposerScene&) noexcept;
-// attachments is a MessageComposerAttachmentRow; true selects the label row. The
+// attachments is a MessageComposerAttachmentRow; true selects the strip. The
 // typing strip above the surface is always part of the height, so showing or
 // hiding the indicator never moves the message list.
 float message_composer_scene_measured_height(const MessageComposerScene& scene, float text_height) noexcept;
