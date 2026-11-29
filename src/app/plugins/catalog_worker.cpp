@@ -188,23 +188,20 @@ inline CatalogError fetch_error(const UpdateFetchResult& r) noexcept {
     default: return CatalogError::unreachable;
     }
 }
-// Fetches relative into a new allocation of exactly `exact` bytes (or at most `maximum` when exact is 0).
-CatalogError fetch(Worker& w, Network& net, const Utf8View& relative, u32 maximum, u32 exact, u8** out,
-                   u32* bytes, u64* retry_at = nullptr) noexcept {
+// Fetches relative into `into`: exactly `exact` bytes, or at most its count when exact is 0.
+CatalogError fetch(Worker& w, Network& net, const Utf8View& relative, Slice<u8> into, u32 exact, u32* bytes,
+                   u64* retry_at = nullptr) noexcept {
     UpdateLocation start{};
     if (!net.open() || !location(w, relative, &start)) return CatalogError::unreachable;
-    ProgressSink sink{{commit_pages<u8>(exact ? exact : maximum), exact ? exact : maximum, 0}, &w};
-    if (!sink.buffer.data) return CatalogError::storage;
+    ProgressSink sink{{into.data, into.count, 0}, &w};
     write_release(&w.progress_bytes, 0);
     write_release(&w.progress_total, exact);
-    const auto result = update_fetch(net.transport, start, sink.buffer.capacity, exact, progress_sink, &sink, now_unix(w));
+    const auto result = update_fetch(net.transport, start, into.count, exact, progress_sink, &sink, now_unix(w));
     if (!result.ok()) {
-        release(sink.buffer.data);
         if (retry_at) *retry_at = result.retry_at_unix;
         UpdateLog(kLog, "fetch").field("error", static_cast<u8>(result.error)).field("status", result.status).write(LogLevel::warning);
         return fetch_error(result);
     }
-    *out = sink.buffer.data;
     *bytes = sink.buffer.used;
     return CatalogError::none;
 }
@@ -268,35 +265,35 @@ void load_cache(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept 
     release(record);
 }
 void check(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
+    // The cache is the signature, then the document: one buffer takes both fetches and is written as it is, one file,
+    // so the pair can't tear.
+    u8* record = commit_pages<u8>(kSignatureBytes + kCatalogIndexMaximumBytes);
+    if (!record) {
+        r.error = CatalogError::storage;
+        return;
+    }
     Network net{&w};
-    u8 *document = nullptr, *signature = nullptr;
     u32 document_bytes = 0, signature_bytes = 0;
     // The index lists every item with the interface it needs (catalog_index.hpp); the file is the one this system's
     // client reads. The older indexes leave out what their clients can't read and are signed lower, so each update
     // moves forward.
-    r.error = fetch(w, net, kCatalogIndexFile, kCatalogIndexMaximumBytes, 0, &document, &document_bytes, &r.retry_at_unix);
+    r.error = fetch(w, net, kCatalogIndexFile, {record + kSignatureBytes, kCatalogIndexMaximumBytes}, 0, &document_bytes,
+                    &r.retry_at_unix);
     if (r.error == CatalogError::none)
-        r.error = fetch(w, net, kCatalogIndexSignatureFile, kSignatureBytes, kSignatureBytes, &signature, &signature_bytes,
+        r.error = fetch(w, net, kCatalogIndexSignatureFile, {record, kSignatureBytes}, kSignatureBytes, &signature_bytes,
                         &r.retry_at_unix);
     Crypto crypto{};
     if (r.error == CatalogError::none)
-        r.error = verify(w, crypto, job, {signature, signature_bytes}, {reinterpret_cast<const char*>(document), document_bytes},
-                         false, &r.index);
+        r.error = verify(w, crypto, job, {record, kSignatureBytes},
+                         {reinterpret_cast<const char*>(record + kSignatureBytes), document_bytes}, false, &r.index);
     if (r.error == CatalogError::none) {
-        // The cache is the signature, then the document: one file, so the pair can't tear.
-        auto* record = commit_pages<u8>(kSignatureBytes + document_bytes);
         wchar_t path[600];
-        if (record && catalog_path(base(w), L"catalog.bin", path) && directory_ensure(w.base)) {
-            copy_bytes(record, signature, kSignatureBytes);
-            copy_bytes(record + kSignatureBytes, document, document_bytes);
-            if (!write_file(path, {record, kSignatureBytes + document_bytes}))
-                UpdateLog(kLog, "cache_write_failed").field("error", thread_last_error()).write(LogLevel::warning);
-        }
-        release(record);
+        if (catalog_path(base(w), L"catalog.bin", path) && directory_ensure(w.base) &&
+            !write_file(path, {record, kSignatureBytes + document_bytes}))
+            UpdateLog(kLog, "cache_write_failed").field("error", thread_last_error()).write(LogLevel::warning);
         UpdateLog(kLog, "index_accepted").field("sequence", r.index->sequence).field("items", r.index->item_count).write();
     }
-    release(document);
-    release(signature);
+    release(record);
 }
 
 static_assert(static_cast<u8>(CatalogKind::theme) == static_cast<u8>(PackageLinkKind::theme) &&
@@ -332,10 +329,10 @@ void download(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
         if (same) return;
     }
     Network net{&w};
-    u8* bytes = nullptr;
+    u8* bytes = commit_pages<u8>(job.blob.bytes);
     u32 count = 0;
-    r.error = fetch(w, net, {relative, relative_bytes}, job.blob.bytes, job.blob.bytes, &bytes, &count);
-    if (r.error != CatalogError::none) return;
+    r.error = bytes ? fetch(w, net, {relative, relative_bytes}, {bytes, job.blob.bytes}, job.blob.bytes, &count) : CatalogError::storage;
+    if (r.error != CatalogError::none) return release(bytes);
     if (!crypto.matches({bytes, count}, job.blob.sha256)) r.error = CatalogError::digest;
     else if (job.item_kind != CatalogKind::plugin && !catalog_host_validate_package(job.item_kind, {bytes, count}, slug))
         r.error = CatalogError::package;
@@ -398,8 +395,9 @@ void asset(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
         t.add(digest, 64);
         t.add(job.asset == CatalogAssetKind::details ? utf8_literal(".md") : utf8_literal(".png"));
         Network net{&w};
-        r.error = fetch(w, net, {relative, t.used}, job.blob.bytes, job.blob.bytes, &bytes, &count);
-        if (r.error != CatalogError::none) return;
+        bytes = commit_pages<u8>(job.blob.bytes);
+        r.error = bytes ? fetch(w, net, {relative, t.used}, {bytes, job.blob.bytes}, job.blob.bytes, &count) : CatalogError::storage;
+        if (r.error != CatalogError::none) return release(bytes);
         if (!crypto.matches({bytes, count}, job.blob.sha256)) {
             release(bytes);
             r.error = CatalogError::digest;
