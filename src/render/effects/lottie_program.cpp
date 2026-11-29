@@ -237,12 +237,12 @@ struct Document {
         else e.more=false;
         return true;
     }
-    // The elements of an array in `output`; false when it has more than output.count.
-    bool array(const JsonValue& input,Slice<JsonValue> output,u32* count) noexcept {
-        *count=0;if(input.kind!=JsonValueKind::array || !input.source.bytes)return false;
-        JsonValue item{};
-        for(auto walk=elements(input);step(walk,&item);output[(*count)++]=item)if(*count==output.count)return false;
-        return true;
+    // The elements of an array in `output`: their count, or more than output.count when it is no array or longer.
+    u32 array(const JsonValue& input,Slice<JsonValue> output) noexcept {
+        if(input.kind!=JsonValueKind::array || !input.source.bytes)return ~0u;
+        u32 count=0;JsonValue item{};
+        for(auto walk=elements(input);step(walk,&item);output[count++]=item)if(count==output.count)return ~0u;
+        return count;
     }
     // hidden_item: an item with "hd" set (item_kinds); never a "ty" code.
     enum class Shape : u8 { other, group, path, ellipse, rectangle, fill, stroke, gradient_fill, gradient_stroke,
@@ -265,13 +265,10 @@ struct Document {
                 return static_cast<Shape>(i + 1);
         return Shape::other;
     }
-    bool hidden(const JsonValue& value) noexcept {
-        return flag_field(value, "hd");
-    }
     // What a shape list's items are, each read once: the passes over a list look at them twice.
     void item_kinds(const JsonValue* items, u32 count, Shape* kinds) noexcept {
         for (u32 i = 0; i < count; ++i)
-            kinds[i] = hidden(items[i]) ? Shape::hidden_item : shape_kind(items[i]);
+            kinds[i] = flag_field(items[i], "hd") ? Shape::hidden_item : shape_kind(items[i]);
     }
     struct Sample { JsonValue start,end,key; float progress=0; };
     Sample sampled(JsonValue property) noexcept {
@@ -341,14 +338,14 @@ struct Document {
         JsonValue scalar_end;
     };
     bool gradient_components(const Sample& value, GradientComponents* output) noexcept {
-        if (!array(value.start, {output->ends, 256}, &output->count) || !output->count)
+        output->count = array(value.start, {output->ends, 256});
+        if (!output->count || output->count > 256)
             return false;
         for (u32 i = 0; i < output->count; ++i)
             output->starts[i] = number(output->ends[i]);
         output->scalar_end = value.end;
-        output->end_count = 0;
-        if (value.end.kind == JsonValueKind::array &&
-            !array(value.end, {output->ends, 256}, &output->end_count))
+        output->end_count = array(value.end, {output->ends, 256});
+        if (output->end_count > 256)
             output->end_count = 0;
         return true;
     }
@@ -384,7 +381,7 @@ struct Document {
     __declspec(noinline) Point point_field(const JsonValue& object, const char* key, Point fallback = {}) noexcept {
         return point(get(object, key), fallback);
     }
-    __declspec(noinline) Point point_array_components(const JsonValue& value, Point fallback) noexcept {
+    Point point_array_components(const JsonValue& value, Point fallback) noexcept {
         auto walk = elements(value);
         if (!walk.count || walk.count > 256)
             return fallback;
@@ -663,8 +660,8 @@ struct Document {
         if (depth > 24)
             return false;
         ValueScratch<512> shapes;
-        u32 count = 0;
-        if (!array(items, {shapes, 512}, &count))
+        const u32 count = array(items, {shapes, 512});
+        if (count > 512)
             return false;
         Shape kinds[512];
         item_kinds(shapes, count, kinds);
@@ -757,8 +754,8 @@ struct Document {
         if (depth > 24)
             return nullptr;
         ValueScratch<512> shapes;
-        u32 n = 0;
-        if (!array(items, {shapes, 512}, &n))
+        const u32 n = array(items, {shapes, 512});
+        if (n > 512)
             return nullptr;
         Shape kinds[512];
         item_kinds(shapes, n, kinds);
@@ -844,7 +841,7 @@ struct Document {
     // One layer's leaves. A matte source draws even when hidden.
     bool layer(const JsonValue& value, Siblings& siblings, const Matrix& world, float opacity, u32 depth,
                bool matte = false) noexcept {
-        if ((!matte && hidden(value)) || frame < field(value, "ip", -100000) ||
+        if ((!matte && flag_field(value, "hd")) || frame < field(value, "ip", -100000) ||
             frame >= field(value, "op", 100000))
             return true;
         const float ty = field(value, "ty", -1);
@@ -956,8 +953,8 @@ struct Document {
         if (!property.source.bytes)
             return true;
         ValueScratch<64> masks;
-        u32 count = 0;
-        if (!array(property, {masks, 64}, &count))
+        const u32 count = array(property, {masks, 64});
+        if (count > 64)
             return false;
         Geometry* region = nullptr;
         bool region_outside = false;
@@ -1006,8 +1003,8 @@ struct Document {
         if (depth > 16)
             return false;
         ValueScratch<512> values;
-        u32 count = 0;
-        if (!array(array_value, {values, 512}, &count))
+        const u32 count = array(array_value, {values, 512});
+        if (count > 512)
             return false;
         float indices[512];
         Siblings siblings{{values, count}, indices, false};
