@@ -27,7 +27,7 @@ bool parse_four_digits(const char* data, u32* value) noexcept {
 } // namespace
 
 bool gateway_message_waveform_valid(Utf8View waveform) noexcept {
-    if (waveform.bytes > kGatewayMessageWaveformMaximumBytes || (!waveform.data && waveform.bytes))
+    if (waveform.bytes > kGatewayMessageWaveformMaximumBytes)
         return false;
     const auto result = base64_decode(waveform, {});
     return (result.ok() || result.error == Base64Error::output_too_small) &&

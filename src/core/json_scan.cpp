@@ -278,9 +278,6 @@ JsonScanResult json_scan_structurals_avx1(const Utf8View& input_view, const Slic
     // Value copies: each view is read once, and LTO passes its fields in registers.
     const Utf8View input = input_view;
     const Slice<u32> output = output_view;
-    if ((!input.data && input.bytes != 0) || (!output.data && output.count != 0)) {
-        return JsonScanResult{0, JsonScanError::invalid_input};
-    }
     JsonScanResult served;
     if (g_source.owner && input.bytes >= kServedMinimumBytes && g_source.owner == current_thread_id() &&
         serve_from_source(input, output, &served))

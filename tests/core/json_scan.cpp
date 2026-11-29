@@ -76,16 +76,8 @@ void test_json_scan() noexcept {
     }
     expect(boundary_matrix_matches, "json_scan_escape_boundary_matrix");
 
-    u32 offsets[1]{};
     const JsonScanResult empty = json_scan_structurals_avx1(Utf8View{nullptr, 0}, Slice<u32>{nullptr, 0});
     expect(empty.ok() && empty.count == 0, "json_scan_empty");
-
-    const JsonScanResult bad_input =
-        json_scan_structurals_avx1(Utf8View{nullptr, 1}, Slice<u32>{offsets, 1});
-    expect(bad_input.error == JsonScanError::invalid_input, "json_scan_invalid_input");
-    const JsonScanResult bad_output =
-        json_scan_structurals_avx1(utf8_literal("{}"), Slice<u32>{nullptr, 1});
-    expect(bad_output.error == JsonScanError::invalid_input, "json_scan_invalid_output");
 
     // Random quote/backslash/punctuation/control mixes across chunk boundaries, some into a small output, against
     // the reference: overflow, control characters and unterminated strings at their offsets included.

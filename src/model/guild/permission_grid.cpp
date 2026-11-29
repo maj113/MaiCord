@@ -95,7 +95,7 @@ void permission_tri_set(PermissionSet* allow, PermissionSet* deny, PermissionSet
 
 bool permission_overwrite_draft_load(PermissionOverwriteDraft* draft,
                                      ConstSlice<PermissionOverwriteRecord> source) noexcept {
-    if (source.count > kPermissionOverwriteDraftMaximum || (source.count && !source.data))
+    if (source.count > kPermissionOverwriteDraftMaximum)
         return false;
     for (u32 i = 0; i < source.count; ++i)
         draft->entries[i] = source[i];

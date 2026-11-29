@@ -307,8 +307,7 @@ RestAuditReasonResult rest_encode_audit_reason(const Utf8View& reason_view, cons
     // Value copies: the output stores below must not force reloads of the caller's views.
     const Utf8View reason = reason_view;
     const Slice<u8> output = output_view;
-    if ((!reason.data && reason.bytes) || (!output.data && output.count) ||
-        reason.bytes > kRestAuditReasonMaximumBytes)
+    if (reason.bytes > kRestAuditReasonMaximumBytes)
         return {0, false};
     const auto text = utf8_validate(reason);
     if (!text.valid || text.codepoints > kRestAuditReasonMaximumCodepoints)
@@ -337,7 +336,7 @@ RestAuditReasonResult rest_encode_audit_reason(const Utf8View& reason_view, cons
 }
 
 bool rest_audit_reason_valid(const ConstSlice<u8>& encoded) noexcept {
-    if ((!encoded.data && encoded.count) || encoded.count > kRestAuditReasonMaximumEncodedBytes)
+    if (encoded.count > kRestAuditReasonMaximumEncodedBytes)
         return false;
     for (u32 i = 0; i < encoded.count; ++i) {
         if (audit_unreserved(encoded[i]))
@@ -377,7 +376,7 @@ struct ExtraHeaderLines {
 };
 ExtraHeaderLines extra_header_lines(const ConstSlice<u8>& headers) noexcept {
     ExtraHeaderLines lines{headers.count, 0, false};
-    if ((!headers.data && headers.count) || headers.count > kRestExtraHeadersMaximumBytes)
+    if (headers.count > kRestExtraHeadersMaximumBytes)
         return lines;
     u32 at = 0;
     while (at < headers.count) {
@@ -588,10 +587,8 @@ RestRequestWriteResult write_rest_request_head(const RestRequestHead& request,
         return RestRequestWriteResult{0, RestRequestError::invalid_input};
     const bool normal_user = request.authorization == RestAuthorization::normal_user;
     const ExtraHeaderLines lines = extra_header_lines(request.extra_headers);
-    if (!method || (!output.data && output.count != 0) ||
-        (!normal_user && request.token.count != 0) || (normal_user && !request.user_headers) ||
+    if (!method || (!normal_user && request.token.count != 0) || (normal_user && !request.user_headers) ||
         (request.user_headers && !rest_user_headers_valid(*request.user_headers)) ||
-        (!request.token.data && request.token.count != 0) ||
         (!request.json_body && request.content_length != 0) ||
         !rest_audit_reason_valid(request.audit_reason) ||
         (request.send_empty_audit_reason && request.method == RestMethod::get) ||

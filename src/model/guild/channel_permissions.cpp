@@ -624,7 +624,7 @@ bool chat_state_store_remove_role(ChatStateStore* store, u64 guild_id, u64 role_
 bool chat_state_store_set_self_roles(ChatStateStore* store, u64 guild_id, u64 owner_id,
                                         u64 self_user_id, ConstSlice<u64> role_ids) noexcept {
     if (guild_id == 0 || owner_id == 0 || self_user_id == 0 ||
-        role_ids.count > kGuildRoleMaximum || (!role_ids.data && role_ids.count != 0) ||
+        role_ids.count > kGuildRoleMaximum ||
         (store->self_user_id != 0 && store->self_user_id != self_user_id)) {
         return false;
     }

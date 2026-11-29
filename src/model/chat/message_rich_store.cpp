@@ -356,7 +356,7 @@ bool compact_excluding(MessageRichStore* store, u16 target_slot, bool has_target
 // Callers bound the item counts first, so a sum of 16-bit lengths cannot wrap. Every producer hands valid UTF-8:
 // the JSON reader validates network strings, and local events copy validated store text.
 bool add_bytes(u64* total, const Utf8View& value) noexcept {
-    if ((!value.data && value.bytes != 0) || value.bytes > 0xFFFFu) {
+    if (value.bytes > 0xFFFFu) {
         return false;
     }
     *total += value.bytes;
@@ -373,8 +373,7 @@ bool validate_embed_media(const GatewayMessageEmbedMedia& media, u64* desired_by
 }
 
 bool validate_attachments(ConstSlice<GatewayMessageAttachment> attachments, u64* desired_bytes) noexcept {
-    if (attachments.count > kGatewayMessageAttachmentMaximum ||
-        (!attachments.data && attachments.count))
+    if (attachments.count > kGatewayMessageAttachmentMaximum)
         return false;
     for (u32 index = 0; index < attachments.count; ++index) {
         const auto& item = attachments[index];

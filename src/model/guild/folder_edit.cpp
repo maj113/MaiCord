@@ -315,8 +315,8 @@ GuildFolderEditError guild_folders_move(GuildFolderSettings* settings, GuildFold
 
 GuildFolderEditError guild_folders_edit(GuildFolderSettings* settings, u64 folder_id, Utf8View name, u32 color,
                                         bool has_color) noexcept {
-    if (!folder_id || name.bytes > kGuildFolderNameBytes || (name.bytes && !name.data) ||
-        !utf8_validate(name).valid || (has_color && color > 0xFFFFFF))
+    if (!folder_id || name.bytes > kGuildFolderNameBytes || !utf8_validate(name).valid ||
+        (has_color && color > 0xFFFFFF))
         return E::input;
     const u32 index = guild_folders_find_folder(*settings, folder_id);
     if (index == ~0u)

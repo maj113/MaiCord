@@ -44,7 +44,7 @@ Slice<u8> byte_queue_writable(ByteQueue* queue) noexcept {
 }
 
 bool byte_queue_append(ByteQueue* queue, const ConstSlice<u8>& input) noexcept {
-    if ((!input.data && input.count != 0) || input.count > byte_queue_available(*queue)) {
+    if (input.count > byte_queue_available(*queue)) {
         return false;
     }
     if (queue->capacity - queue->end < input.count) {

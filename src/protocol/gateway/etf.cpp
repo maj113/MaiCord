@@ -686,7 +686,7 @@ MAICORD_HASWELL EtfResult etf_to_json_indexed(ConstSlice<u8> etf, Slice<u8>* out
                                               EtfGrowOutput grow, void* context, Slice<u32> index,
                                               EtfGrowIndex grow_index, u32* index_count) noexcept {
     *index_count = ~0u;
-    if (!etf.data || !etf.count || !output || (!output->data && output->count) || (!index.data && index.count))
+    if (!etf.count || !output)
         return {0, EtfError::invalid_input};
     if (etf[0] != kVersion)
         return {0, EtfError::bad_version};
@@ -1098,7 +1098,7 @@ struct Encoder {
 } // namespace
 
 EtfResult etf_from_json(Utf8View json, Slice<u8> output) noexcept {
-    if (!json.data || !json.bytes || (!output.data && output.count))
+    if (!json.bytes)
         return {0, EtfError::invalid_input};
     Encoder e{json.data, json.data + json.bytes, output.data, output.count, 0, false};
     e.put(kVersion);

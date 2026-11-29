@@ -730,7 +730,7 @@ ZlibInflateResult zlib_inflate(ConstSlice<DeflateInputSpan> input, Slice<u8> out
     InflateState state{};
     state.output = output;
     state.workspace = workspace;
-    if (!workspace || (!output.data && output.count != 0) || !reader_initialize(&state.reader, input)) {
+    if (!workspace || !reader_initialize(&state.reader, input)) {
         return failure(state, ZlibInflateError::invalid_input);
     }
     if (expected_output_bytes != ~0u && expected_output_bytes > output.count) {
@@ -789,7 +789,7 @@ ZlibInflateResult zlib_inflate_windowed(ConstSlice<DeflateInputSpan> input, Slic
 ZlibInflateResult gzip_inflate(ConstSlice<u8> input, Slice<u8> output,
                                DeflateWorkspace* workspace) noexcept {
     ZlibInflateResult result{};
-    if (!input.data || !workspace || (!output.data && output.count) || !input.count) {
+    if (!workspace || !input.count) {
         result.error = ZlibInflateError::invalid_input;
         return result;
     }

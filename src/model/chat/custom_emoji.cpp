@@ -38,8 +38,7 @@ inline bool read_role(ConstSlice<u8> roles, u32 index, u64* role_id) noexcept {
 }
 
 inline bool roles_valid(ConstSlice<u8> roles, u32 role_count) noexcept {
-    if ((!roles.data && roles.count != 0) || role_count > kGuildRoleMaximum ||
-        roles.count != role_count * 8u) {
+    if (role_count > kGuildRoleMaximum || roles.count != role_count * 8u) {
         return false;
     }
     for (u32 index = 0; index < role_count; ++index) {

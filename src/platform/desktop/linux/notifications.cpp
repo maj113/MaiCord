@@ -139,8 +139,6 @@ bool file_uri_path(Utf8View uri, char* output, u32 capacity) noexcept {
 }
 
 bool text_valid(Utf8View text) noexcept {
-    if (text.bytes && !text.data)
-        return false;
     for (u32 i = 0; i < text.bytes; ++i)
         if (!text.data[i])
             return false;

@@ -278,7 +278,7 @@ void write_frecency(ProtoWriter& out, ConstSlice<u8> group, ConstSlice<EmojiFrec
 }
 
 bool entries_valid(ConstSlice<EmojiFrecencyEntry> entries) noexcept {
-    if (entries.count > kEmojiPreferencesMaximumFrecencyEntries || (entries.count && !entries.data))
+    if (entries.count > kEmojiPreferencesMaximumFrecencyEntries)
         return false;
     for (u32 i = 0; i < entries.count; ++i)
         if (!key_valid(entries[i].key) || entries[i].item.recent_count > kFrecencyRecentUses)

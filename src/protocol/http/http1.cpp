@@ -310,8 +310,6 @@ Utf8View http_trim_ows(Utf8View value) noexcept {
 }
 
 bool http_field_value_valid(ConstSlice<u8> value) noexcept {
-    if (!value.data && value.count != 0)
-        return false;
     for (u32 index = 0; index < value.count; ++index)
         if (value[index] != '\t' && (value[index] < 0x20 || value[index] == 0x7F))
             return false;
@@ -412,7 +410,7 @@ HttpRequestError http_parse_request_fields(const HttpRequestHead& head, const ch
 
 HttpHeadResult http_parse_response_head(ConstSlice<u8> input, u32 maximum_header_bytes, u32 maximum_fields,
                                         HttpFieldVisitor visitor, void* context) noexcept {
-    if ((!input.data && input.count != 0) || maximum_header_bytes < 4 || maximum_fields == 0)
+    if (maximum_header_bytes < 4 || maximum_fields == 0)
         return head_error(HttpError::invalid_input, 0);
     u32 header_bytes = 0;
     u32 scan_error = 0;

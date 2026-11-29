@@ -123,7 +123,7 @@ u32 random(u32& state) noexcept { state ^= state << 13; state ^= state >> 17; st
 }
 void test_json_string_decode(void (*check)(bool, const char*) noexcept) noexcept {
     using namespace json_string_probe;
-    const Utf8View integer_cases[]{ {}, {nullptr, 1}, utf8_literal("0"), utf8_literal("00"),
+    const Utf8View integer_cases[]{ {}, utf8_literal("0"), utf8_literal("00"),
         utf8_literal("18446744073709551614"), utf8_literal("18446744073709551615"),
         utf8_literal("18446744073709551616"), utf8_literal("184467440737095516150"),
         utf8_literal("00000018446744073709551615"), utf8_literal("1844674407370955161"),
@@ -178,7 +178,7 @@ void test_json_string_decode(void (*check)(bool, const char*) noexcept) noexcept
         if (!compare_ascii({&a, 1}, {&b, 1})) { ascii_valid = false; break; }
     }
     check(ascii_valid, "JSON ASCII equality preserves every single-byte source comparison");
-    const Utf8View ascii_cases[]{ {}, {nullptr, 1}, utf8_literal("id"), utf8_literal("identifier"),
+    const Utf8View ascii_cases[]{ {}, utf8_literal("id"), utf8_literal("identifier"),
         utf8_literal("\\u0069d"), utf8_literal("\\n"), utf8_literal("\n"), utf8_literal("\\\\"),
         utf8_literal("\\\""), utf8_literal("\""), utf8_literal("\\u0000"), {"\0", 1},
         utf8_literal("\\u00e9"), utf8_literal("\xc3\xa9"), utf8_literal("\\ud83d\\ude00"),

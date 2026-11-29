@@ -91,7 +91,7 @@ bool selection_valid(const MessageComposer* composer) noexcept {
 MessageComposerResult replace_selection(MessageComposer* composer, Utf8View inserted,
     TextEditHistoryInput input = TextEditHistoryInput::isolated, u64 time_ms = 0,
     u32 original_anchor = ~0u, u32 original_caret = ~0u) noexcept {
-    if (!selection_valid(composer) || composer->capacity == 0 || (!inserted.data && inserted.bytes != 0))
+    if (!selection_valid(composer) || composer->capacity == 0)
         return MessageComposerResult::invalid_input;
     // A borrowed source may be overwritten by the suffix move. Reject it
     // before recording history or changing the document.
@@ -247,8 +247,7 @@ void message_composer_reset(MessageComposer* composer, u64 channel_id, bool reta
 bool message_composer_restore(MessageComposer* composer, u64 channel_id, const Utf8View& text_view, u32 anchor,
                               u32 caret) noexcept {
     const Utf8View text = text_view; // the composer is written below
-    if (!composer || !composer->text || (!text.data && text.bytes != 0) ||
-        text.bytes > composer->capacity || anchor > text.bytes || caret > text.bytes ||
+    if (!composer || !composer->text || text.bytes > composer->capacity || anchor > text.bytes || caret > text.bytes ||
         !utf8_validate(text).valid || !utf8_is_boundary(text, anchor) || !utf8_is_boundary(text, caret)) {
         return false;
     }
@@ -362,9 +361,6 @@ MessageComposerResult message_composer_insert_utf16(MessageComposer* composer, u
 }
 
 MessageComposerResult message_composer_insert_utf8(MessageComposer* composer, Utf8View text) noexcept {
-    if (!text.data && text.bytes != 0) {
-        return MessageComposerResult::invalid_utf8;
-    }
     u32 offset = 0;
     while (offset < text.bytes) {
         const Utf8DecodeResult decoded = utf8_decode_one(text.data + offset, text.bytes - offset);
@@ -381,7 +377,7 @@ MessageComposerResult message_composer_replace_range(MessageComposer* composer, 
                                                      const Utf8View& text_view) noexcept {
     const Utf8View text = text_view; // the composer is written below
     if (!usable(composer) || begin > end || end > composer->bytes || !text_boundary(*composer, begin) ||
-        !text_boundary(*composer, end) || (!text.data && text.bytes != 0)) {
+        !text_boundary(*composer, end)) {
         return MessageComposerResult::invalid_input;
     }
     u32 offset = 0;

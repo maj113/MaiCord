@@ -19,9 +19,6 @@ bool measure_encoded_string(const Utf8View& source, bool require_nonempty, u32 m
 } // namespace
 
 bool measure_json_string(const Utf8View& source, u32* encoded_bytes) noexcept {
-    if (!source.data && source.bytes != 0) {
-        return false;
-    }
     u64 bytes = 2;
     for (u32 index = 0; index < source.bytes; ++index) {
         const u8 value = static_cast<u8>(source.data[index]);

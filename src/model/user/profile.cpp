@@ -381,7 +381,7 @@ u32 user_appearance_write(const UserAppearance& a, Slice<u8> output) noexcept {
 }
 namespace {
 bool read_appearance(ConstSlice<u8> input, u64 user, u64 guild, UserAppearance* output, u32* consumed) noexcept {
-    if (!output || !user || (!input.data && input.count))
+    if (!output || !user)
         return false;
     UserAppearance& a = *output;
     reset_value(&a);

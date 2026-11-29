@@ -23,7 +23,7 @@ u32 bounded_length(const wchar_t* s, u32 bound) noexcept {
     u32 i = 0; while (i <= bound && s[i]) ++i; return i;
 }
 bool xml_utf8(Utf8View v) noexcept {
-    if ((!v.data && v.bytes) || v.bytes >= kDesktopNotificationXmlBytes) return false;
+    if (v.bytes >= kDesktopNotificationXmlBytes) return false;
     for (u32 i=0; i<v.bytes;) {
         u32 c=static_cast<u8>(v.data[i++]), n=0, floor=0;
         if (c>=0xC2&&c<=0xDF) {c&=31;n=1;floor=0x80;}

@@ -246,9 +246,6 @@ bool word_range(Utf8View text, u32 position, bool selection, u32* first, u32* la
 // Walks scalars until `utf16_position` UTF-16 units are covered; fails when the position splits a
 // surrogate pair or runs past the text, and writes the outputs only on success.
 bool walk_to_utf16_position(const Utf8View& text, u32 utf16_position, u32* byte_offset, u32* codepoints) noexcept {
-    if (!text.data && text.bytes != 0) {
-        return false;
-    }
     u32 offset = 0;
     u32 count = 0;
     u32 utf16_units = 0;
@@ -359,8 +356,7 @@ u8 utf8_encode(u32 codepoint, char output[4]) noexcept {
 
 bool utf8_utf16_position_for_byte_offset(const Utf8View& text, u32 byte_offset,
                                          u32* utf16_position) noexcept {
-    if (!utf16_position || byte_offset > text.bytes ||
-        (!text.data && text.bytes != 0)) {
+    if (!utf16_position || byte_offset > text.bytes) {
         return false;
     }
     u32 offset = 0;
@@ -386,7 +382,7 @@ bool utf8_byte_offset_for_utf16_position(const Utf8View& text, u32 utf16_positio
 
 bool utf8_utf16_position_for_codepoint(const Utf8View& text, u32 codepoint_index,
                                        u32* utf16_position) noexcept {
-    if (!utf16_position || (!text.data && text.bytes != 0)) {
+    if (!utf16_position) {
         return false;
     }
     u32 offset = 0;
@@ -437,7 +433,7 @@ bool utf8_copy_utf16_range(const Utf8View& text_view, u32 start, u32 end, const 
     // Value copies: the code unit stores below must not force reloads of the caller's views.
     const Utf8View text = text_view;
     const Slice<u16> output = output_view;
-    if (!written || !next || (!output.data && output.count) || start > end) return false;
+    if (!written || !next || start > end) return false;
     u32 first = 0, last = 0;
     if (!utf8_byte_offset_for_utf16_position(text, start, &first) || !utf8_byte_offset_for_utf16_position(text, end, &last)) return false;
     u32 copied = 0, position = start;

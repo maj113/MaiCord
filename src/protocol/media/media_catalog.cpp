@@ -24,8 +24,7 @@ u32 item_limit(MediaCatalogOperation operation) noexcept {
                                                                  : kMediaCatalogMaximumPageItems;
 }
 bool text_valid(Utf8View text, u32 maximum, bool required, bool whitespace = false) noexcept {
-    if ((!text.data && text.bytes) || text.bytes > maximum || (required && !text.bytes) ||
-        !utf8_validate(text).valid)
+    if (text.bytes > maximum || (required && !text.bytes) || !utf8_validate(text).valid)
         return false;
     for (u32 i = 0; i < text.bytes; ++i)
         if ((static_cast<u8>(text.data[i]) < 32 &&

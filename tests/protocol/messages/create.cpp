@@ -53,10 +53,8 @@ void test_message_create_stickers(void (*check)(bool, const char*) noexcept) noe
         write_message_create_body({}, 99, 0, 0, {}, {invalid + 1, 2}, {body, sizeof(body)}).error ==
             MessageCreateWriteError::invalid_input &&
         write_message_create_body({}, 99, 0, 0, {}, {invalid, 4}, {body, sizeof(body)}).error ==
-            MessageCreateWriteError::invalid_input &&
-        write_message_create_body({}, 99, 0, 0, {}, {nullptr, 1}, {body, sizeof(body)}).error ==
             MessageCreateWriteError::invalid_input,
-        "sticker message rejects zero, duplicate, excessive, and missing IDs before writing");
+        "sticker message rejects zero, duplicate and excessive IDs before writing");
     check(write_message_create_body({}, 99, 0, 0, {}, {}, {body, sizeof(body)}).error ==
         MessageCreateWriteError::invalid_input &&
         write_message_create_body({}, 99, 0, 0, {}, {ids, 1}, {body, 4}).error ==
@@ -92,8 +90,6 @@ void test_message_create_stickers(void (*check)(bool, const char*) noexcept) noe
         write_message_forward_body({}, 1, {8, 0, 6}, {body, sizeof(body)}).error ==
             MessageCreateWriteError::invalid_input &&
         write_message_forward_body({}, 0, {8, 7, 6}, {body, sizeof(body)}).error ==
-            MessageCreateWriteError::invalid_input &&
-        write_message_forward_body({nullptr, 1}, 1, {8, 7, 6}, {body, sizeof(body)}).error ==
             MessageCreateWriteError::invalid_input &&
         write_message_forward_body({malformed, 2}, 1, {8, 7, 6}, {body, sizeof(body)}).error ==
             MessageCreateWriteError::invalid_utf8 && body[0] == 0xa5,

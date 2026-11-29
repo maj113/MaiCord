@@ -269,7 +269,7 @@ bool message_interaction_write_body(const MessageInteractionRequest& request, Ut
 bool message_interaction_write_component_data(u16 component_type, Utf8View custom_id,
                                               ConstSlice<Utf8View> values, ProtocolWriter* output) noexcept {
     if (!component_type || !custom_id.bytes || custom_id.bytes > kMessageInteractionCustomIdMaximumBytes ||
-        values.count > kMessageInteractionMaximumValues || (!values.data && values.count))
+        values.count > kMessageInteractionMaximumValues)
         return false;
     const bool select = component_type == 3 || (component_type >= 5 && component_type <= 8);
     bool ok = protocol_write(output, "{\"component_type\":", component_type, ",\"custom_id\":", json_text(custom_id));

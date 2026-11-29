@@ -861,7 +861,7 @@ bool zstd_stream_set_storage(ZstdStreamDecoder* d, Slice<u8> storage) noexcept {
 
 ZstdDecodeResult zstd_stream_decompress(ZstdStreamDecoder* d, ConstSlice<u8> input, u32 maximum_output,
                                         ConstSlice<u8>* output) noexcept {
-    if (!d || !d->initialized || !output || (!input.data && input.count))
+    if (!d || !d->initialized || !output)
         return {ZstdError::invalid_input};
     if (d->failed)
         return {ZstdError::poisoned};

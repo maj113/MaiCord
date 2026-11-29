@@ -229,7 +229,7 @@ RemoteAuthDecodeResult remote_auth_decode_server_packet(Utf8View body, Slice<u32
     }
     decoded.kind = static_cast<RemoteAuthPacketKind>(op < 7 ? op + 1 : 0);
 
-    if (packet_text.encoded.bytes > text.count || (packet_text.encoded.bytes != 0 && !text.data)) {
+    if (packet_text.encoded.bytes > text.count) {
         return failure(RemoteAuthError::output_too_small, packet_text.source_offset);
     }
     copy_bytes(text.data, packet_text.encoded.data, packet_text.encoded.bytes);

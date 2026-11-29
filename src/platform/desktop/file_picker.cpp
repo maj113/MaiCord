@@ -326,7 +326,7 @@ bool launch(NativeFilePicker* picker, LPTHREAD_START_ROUTINE routine) noexcept {
 }
 // An empty title, or one without NULs that fits the dialog.
 bool title_plain(Utf8View title) noexcept {
-    if (title.bytes > 1024 || (!title.data && title.bytes)) return false;
+    if (title.bytes > 1024) return false;
     for (u32 i = 0; i < title.bytes; ++i) if (!title.data[i]) return false;
     return true;
 }

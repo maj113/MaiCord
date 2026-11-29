@@ -83,8 +83,6 @@ struct JsonCommandWriter {
 
 // Runs emit(writer) once to measure the command and once to write it.
 template <typename Emit> GatewayCommandWriteResult write_json_command(Slice<u8> output, Emit emit) noexcept {
-    if (!output.data && output.count)
-        return {0, GatewayCommandError::invalid_input};
     JsonCommandWriter measure{};
     emit(measure);
     if (measure.at > ~u32{0})

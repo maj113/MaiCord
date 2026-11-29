@@ -23,7 +23,7 @@ void stage_instance_store_reset(StageInstanceStore* store) noexcept {
 
 bool stage_instance_store_apply(StageInstanceStore* store, u64 id, u64 guild_id, u64 channel_id, u8 privacy_level,
                                 Utf8View topic) noexcept {
-    if (!channel_id || (topic.bytes && !topic.data))
+    if (!channel_id)
         return false;
     const u32 existing = index_of(*store, channel_id);
     if (!id) {

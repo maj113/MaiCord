@@ -26,12 +26,11 @@ MessageCreateWriteResult write_message_create_target(u64 channel_id,
 MessageCreateWriteResult write_message_create_body(Utf8View content, u64 nonce,
     u64 channel_id, u64 reply_message_id, ConstSlice<UploadedAttachment> attachments,
     ConstSlice<u64> sticker_ids, Slice<u8> output, bool mention_reply_author, u32 flags) noexcept {
-    if (!output.data || (!content.data && content.bytes) || (!content.bytes && !attachments.count && !sticker_ids.count) ||
+    if (!output.data || (!content.bytes && !attachments.count && !sticker_ids.count) ||
         (flags & ~(kMessageFlagSuppressNotifications | kMessageFlagVoiceMessage | kMessageCreateTts)) != 0 ||
         content.bytes > kMessageCreateMaximumContentBytes || nonce == 0 ||
         ((channel_id == 0) != (reply_message_id == 0)) ||
-        attachments.count > kAttachmentUploadMaximumCount || (!attachments.data && attachments.count) ||
-        sticker_ids.count > kMessageCreateMaximumStickerCount || (!sticker_ids.data && sticker_ids.count)) {
+        attachments.count > kAttachmentUploadMaximumCount || sticker_ids.count > kMessageCreateMaximumStickerCount) {
         return error(MessageCreateWriteError::invalid_input);
     }
     for (u32 i = 0; i < sticker_ids.count; ++i) {
@@ -166,8 +165,7 @@ MessageCreateWriteResult write_message_poll_body(const PollCreate& poll, u64 non
 
 MessageCreateWriteResult write_message_forward_body(Utf8View caption, u64 nonce,
     MessageForwardReference source, Slice<u8> output) noexcept {
-    if ((!caption.data && caption.bytes) ||
-        caption.bytes > kMessageCreateMaximumContentBytes || !nonce ||
+    if (caption.bytes > kMessageCreateMaximumContentBytes || !nonce ||
         !message_forward_reference_valid(source))
         return error(MessageCreateWriteError::invalid_input);
     if (caption.bytes && !utf8_validate(caption).valid)

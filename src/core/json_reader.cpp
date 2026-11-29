@@ -751,9 +751,6 @@ static JsonReadResult visit_range(bool object, Utf8View input, ConstSlice<u32> s
                                   u32* fill = nullptr) noexcept {
     const char open = object ? '{' : '[';
     const char close = object ? '}' : ']';
-    if ((!input.data && input.bytes != 0) || (!structurals.data && structurals.count != 0)) {
-        return JsonReadResult{0, JsonReadError::invalid_input};
-    }
 
     IndexedReader reader{input, structurals, begin, 0, maximum_depth, 0, JsonReadError::none, ends, fill, 0};
     if (begin == 0) skip_optional_utf8_bom(&reader);
@@ -937,9 +934,6 @@ __declspec(noinline) static bool escaped_equals_ascii(const char* encoded, u32 e
 
 bool json_string_equals_ascii_bytes(const char* encoded, u32 encoded_bytes, const char* ascii_data,
                                     u32 ascii_bytes) noexcept {
-    if ((!encoded && encoded_bytes != 0) || (!ascii_data && ascii_bytes != 0)) {
-        return false;
-    }
     // Up to the first backslash each encoded byte is one scalar, so compare
     // bytes directly; only an escape needs the decoding loop.
     const u32 common = minimum(encoded_bytes, ascii_bytes);
@@ -956,7 +950,6 @@ bool json_string_equals_ascii_bytes(const char* encoded, u32 encoded_bytes, cons
 }
 
 bool json_string_equals_utf8(const JsonString& value, const Utf8View& text) noexcept {
-    if ((!value.encoded.data && value.encoded.bytes) || (!text.data && text.bytes)) return false;
     u32 source = 0, target = 0;
     while (source < value.encoded.bytes && target < text.bytes) {
         u32 scalar = 0;
@@ -1041,7 +1034,7 @@ __declspec(noinline) static bool decimal_to_u64(const char* data, u32 bytes, con
 }
 
 bool json_string_to_u64(const JsonString& value, u64* output) noexcept {
-    if (!value.encoded.data || value.encoded.bytes == 0) {
+    if (value.encoded.bytes == 0) {
         return false;
     }
     return decimal_to_u64(value.encoded.data, value.encoded.bytes, &value, output);
@@ -1126,9 +1119,6 @@ MAICORD_HASWELL __declspec(noinline) static JsonStringDecodeResult decode_specia
 
 MAICORD_HASWELL JsonStringDecodeResult json_string_decode_utf8(const JsonString& value,
                                                                const Slice<char>& output) noexcept {
-    if ((!value.encoded.data && value.encoded.bytes != 0) || (!output.data && output.count != 0)) {
-        return JsonStringDecodeResult{0, JsonStringDecodeError::invalid_input};
-    }
     const u32 plain = unmarked_prefix(value.encoded.data, value.encoded.bytes, true);
     if (plain != value.encoded.bytes) {
         return decode_special_string(value, output, plain);

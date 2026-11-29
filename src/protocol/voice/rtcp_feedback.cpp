@@ -23,7 +23,7 @@ u8* header(const Slice<u8>& output, u32 offset, u32 bytes, u8 count, u8 type) no
 
 u32 rtcp_write_receiver_report(Slice<u8> output, u32 offset, u32 sender_ssrc,
                                ConstSlice<RtcpReportBlock> blocks) noexcept {
-    if (blocks.count > kRtcpMaxReportBlocks || (blocks.count && !blocks.data))
+    if (blocks.count > kRtcpMaxReportBlocks)
         return 0;
     const u32 bytes = 8 + blocks.count * kRtcpReportBlockBytes;
     u8* packet = header(output, offset, bytes, static_cast<u8>(blocks.count), kRtcpReceiverReport);

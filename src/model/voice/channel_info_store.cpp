@@ -77,8 +77,7 @@ bool voice_channel_info_store_set_start(VoiceChannelInfoStore* s, u64 guild_id, 
 
 bool voice_channel_info_store_set_status(VoiceChannelInfoStore* s, u64 guild_id, u64 channel_id,
                                          Utf8View status) noexcept {
-    if (!guild_id || !channel_id || (!status.data && status.bytes) ||
-        status.bytes > kVoiceChannelInfoTextBytes)
+    if (!guild_id || !channel_id || status.bytes > kVoiceChannelInfoTextBytes)
         return false;
     if (const auto* current = voice_channel_info_store_find(*s, channel_id)) {
         if (current->guild_id == guild_id && utf8_equal(voice_channel_info_status(*s, *current), status))

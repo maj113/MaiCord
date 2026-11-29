@@ -252,7 +252,7 @@ VoiceStateResult voice_state_store_apply(VoiceStateStore* store, u64 guild_id,
 }
 
 VoiceStateResult voice_state_store_apply_batch(VoiceStateStore* store, ConstSlice<u8> packed) noexcept {
-    if (!store_valid(*store) || (!packed.data && packed.count) || packed.count % sizeof(VoiceState))
+    if (!store_valid(*store) || packed.count % sizeof(VoiceState))
         return VoiceStateResult::invalid_input;
     const u32 rows = static_cast<u32>(packed.count / sizeof(VoiceState));
     const u32 revision = store->revision;

@@ -117,8 +117,6 @@ bool guild_tag_draft_equal(const GuildTagDraft& a, const GuildTagDraft& b) noexc
 }
 
 void guild_tag_set_text(GuildTagDraft* draft, Utf8View text) noexcept {
-    if (!text.data && text.bytes)
-        return;
     utf8_assign(draft->tag, draft->tag_bytes, text);
 }
 
