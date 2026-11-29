@@ -90,13 +90,6 @@ maicord_library(maicord_window_win32 src/platform/window/win32/keys.cpp src/plat
     src/platform/window/win32/caption_frame.cpp
     LIBS maicord_core maicord_window_post user32 maicord_user32 maicord_kernelbase shell32)
 
-# What the test hooks (include/maicord/core/test_hook.hpp) of a client built with tools/build.ps1 -TestHooks add; a
-# shipping build compiles none of it.
-set(maicord_test_hook_net_sources)
-if(MAICORD_CLIENT_TEST_HOOKS)
-    set(maicord_test_hook_net_sources src/platform/net/test_server.cpp)
-endif()
-
 maicord_library(maicord_platform
     src/platform/desktop/staged_file.cpp src/platform/desktop/browser_sign_in_launcher.cpp
     src/platform/audio/media_audio.cpp src/platform/audio/media_audio_ring.cpp
@@ -115,9 +108,13 @@ maicord_library(maicord_platform
     # Used by the application core and client preferences, which both link this
     # library: one compile for every image.
     src/app/net/file_persistence.cpp
-    ${maicord_test_hook_net_sources}
     LIBS maicord_core maicord_media_codec maicord_window_win32 ${maicord_tls_libs} ole32 user32 gdi32 shell32 mfuuid ntdll
         maicord_combase maicord_kernelbase)
+# What the test hooks (include/maicord/core/test_hook.hpp) of a client built with tools/build.ps1 -TestHooks add; a
+# shipping build compiles none of it.
+if(MAICORD_CLIENT_TEST_HOOKS)
+    target_sources(maicord_platform PRIVATE src/platform/net/test_server.cpp)
+endif()
 
 maicord_library(maicord_notification_audio src/platform/audio/notification_audio.cpp
     src/platform/audio/notification_audio_mixer.cpp src/platform/audio/notification_audio_system.cpp
