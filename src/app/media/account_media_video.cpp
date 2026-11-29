@@ -10,17 +10,16 @@
 
 namespace maicord {
 struct AccountMediaVideoRuntime {
-    SRWLOCK lock{};
-    AccountVideoSession session{};
-    AccountVideoSelection selection{};
-    AccountVideoCommandQueue commands{};
-    AccountVideoPlaybackStatus snapshot{};
-    AccountVideoFrame frame{};
-    AccountMediaWorker* worker{};
-    volatile LONG selected_lane{-1}, command_pending{};
-    u64 last_command{}, ack_epoch{}, ack_serial{};
-    u64 buffered_generation{}, buffered_at_ms{};
-    bool frame_taken{}, ack_pending{}, stop_requested{};
+    SRWLOCK lock;
+    AccountVideoSession session;
+    AccountVideoSelection selection;
+    AccountVideoCommandQueue commands;
+    AccountVideoPlaybackStatus snapshot;
+    AccountVideoFrame frame;
+    AccountMediaWorker* worker;
+    volatile LONG selected_lane{-1}, command_pending;
+    u64 last_command, ack_epoch, ack_serial, buffered_generation, buffered_at_ms;
+    bool frame_taken, ack_pending, stop_requested;
 };
 static_assert(sizeof(AccountMediaVideoRuntime) <= 4096);
 namespace {
