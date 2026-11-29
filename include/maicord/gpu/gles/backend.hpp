@@ -50,8 +50,8 @@ struct GpuSurface {
 // answers through gpu_surface_frame_callback (the frame clock). EGL commits the buffer, so the request has to be made
 // first. False refuses the present: the window takes no buffer now (a hidden Wayland window), and the surface drops the
 // frame. One hook per process; null removes it, and a surface without one is paced by the caller's watchdog alone.
-using GpuFrameRequest = bool (*)(void* context) noexcept;
-void gpu_surface_set_frame_request(GpuFrameRequest request, void* context) noexcept;
+using GpuFrameRequest = bool (*)() noexcept;
+void gpu_surface_set_frame_request(GpuFrameRequest request) noexcept;
 
 // Frame timing, held by value, zeroed: a pair of GL timestamp queries (GL_EXT_disjoint_timer_query), so the create
 // fails where caps.timer_query is false.

@@ -10,7 +10,6 @@ using namespace gles;
 
 GlesSurface g_surface;
 GpuFrameRequest g_frame_request;
-void* g_frame_request_context;
 
 struct WaylandEglApi {
     void* (*create)(void* surface, int width, int height);
@@ -229,7 +228,7 @@ GpuStatus gpu_surface_present(GpuSurface* surface, u32 sync_interval, const GpuR
     flush_barriers();
     // The compositor's answer to this frame is the frame clock's next tick: asked before the swap commits the buffer.
     // A window that takes no buffer now (hidden) refuses: the frame is dropped, and the next one is shown whole.
-    if (g_frame_request && !g_frame_request(g_frame_request_context)) {
+    if (g_frame_request && !g_frame_request()) {
         s.needs_full = true;
         gles::poll_fences();
         return kGpuOk;
@@ -367,9 +366,8 @@ void gpu_surface_frame_callback(GpuSurface* surface) {
     set_clock(surface->impl);
 }
 
-void gpu_surface_set_frame_request(GpuFrameRequest request, void* context) noexcept {
+void gpu_surface_set_frame_request(GpuFrameRequest request) noexcept {
     g_frame_request = request;
-    g_frame_request_context = context;
 }
 
 } // namespace maicord
