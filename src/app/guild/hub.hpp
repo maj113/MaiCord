@@ -1,5 +1,4 @@
 #pragma once
-#include "maicord/app/net/rest_client.hpp"
 #include "maicord/protocol/guild/community.hpp"
 
 namespace maicord {

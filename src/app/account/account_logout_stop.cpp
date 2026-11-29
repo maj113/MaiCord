@@ -1,7 +1,6 @@
 #include "maicord/app/account/account_logout_stop.hpp"
 #include "maicord/core/memory.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/thread.hpp"
 
 namespace maicord {

@@ -1,6 +1,5 @@
 #pragma once
 #include "maicord/core/utf.hpp"
-#include "maicord/model/chat/forwarded_input.hpp"
 #include "maicord/platform/window/clipboard.hpp"
 #include "maicord/platform/window/key.hpp"
 #include "maicord/model/chat/message_composer.hpp"

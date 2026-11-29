@@ -22,7 +22,6 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/text_bank.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/media/core/asset.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/platform/desktop/shell_open.hpp"
 #include "maicord/platform/window/key.hpp"

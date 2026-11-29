@@ -8,8 +8,6 @@
 #include "theme_publication.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
-
 namespace maicord::app_detail {
 namespace {
 // The theme's effect's month and phase knobs (application_effects_drawn_knob); a change makes the schedule due at once,

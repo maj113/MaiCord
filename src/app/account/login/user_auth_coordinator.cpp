@@ -3,7 +3,6 @@
 #include "maicord/core/time.hpp"
 #include "maicord/protocol/auth/login_continuations.hpp"
 #include "maicord/protocol/auth/browser_sign_in.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/scratch_pages.hpp"
 
 namespace maicord {

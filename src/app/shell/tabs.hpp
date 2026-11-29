@@ -2,7 +2,6 @@
 
 #include "maicord/app/shell/shortcut_registry.hpp"
 #include "maicord/core/base.hpp"
-#include "maicord/ui/core/geometry.hpp"
 #include "maicord/ui/shell/tab_strip.hpp"
 
 namespace maicord::app_detail {

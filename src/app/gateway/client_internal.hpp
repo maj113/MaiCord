@@ -30,7 +30,6 @@
 #include "maicord/app/chat/messages/event_scratch.hpp"
 #include "maicord/app/gateway/channel_info_requests.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/thread.hpp"
 
 namespace maicord {

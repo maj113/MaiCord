@@ -1,7 +1,6 @@
 #include "maicord/app/gateway/go_live_devices.hpp"
 #include "maicord/core/interlocked.hpp"
 #include "maicord/core/log_event.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/wait.hpp"
 #include "maicord/gpu/api.hpp"
 

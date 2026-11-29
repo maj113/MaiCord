@@ -17,7 +17,6 @@
 #include "maicord/ui/account/login_view.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/core/utf.hpp"
 #include "maicord/core/win32_error.hpp"
 
 #include "maicord/core/memory.hpp"

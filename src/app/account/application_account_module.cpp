@@ -1,6 +1,5 @@
 #include "user_actions.hpp"
 #include "maicord/app/gateway/client_event.hpp"
-#include "maicord/app/chat/visible_author_hydration_plan.hpp"
 #include "../guild/community.hpp"
 #include "../plugins/pipeline_host.hpp"
 #include "activity.hpp"

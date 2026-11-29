@@ -1,6 +1,5 @@
 #pragma once
 // Shared by search.cpp and its parts (search_*.cpp); private to them.
-#include "search.hpp"
 #include "../../account/account_presentation.hpp"
 #include "../threads/browser.hpp"
 #include "../channel_authority.hpp"
