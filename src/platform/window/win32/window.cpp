@@ -113,7 +113,8 @@ void window_show(Window window, ShowMode mode) noexcept {
     case ShowMode::show_default:
         // A window restored maximized (win32_window_create) shows maximized. SW_SHOWDEFAULT would take the launcher's
         // SW_SHOWNORMAL, which restores it.
-        command = IsZoomed(win32_hwnd(window)) ? SW_SHOWMAXIMIZED : SW_SHOWDEFAULT;
+        command = (GetWindowLongPtrW(win32_hwnd(window), GWL_STYLE) & WS_MAXIMIZE) ? SW_SHOWMAXIMIZED
+                                                                                    : SW_SHOWDEFAULT;
         break;
     case ShowMode::minimize_no_activate:
         command = SW_SHOWMINNOACTIVE;
@@ -140,7 +141,8 @@ void window_minimize(Window window) noexcept {
 
 void window_toggle_maximize(Window window) noexcept {
     const HWND hwnd = win32_hwnd(window);
-    SendMessageW(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, 0);
+    const bool maximized = (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MAXIMIZE) != 0;
+    SendMessageW(hwnd, WM_SYSCOMMAND, maximized ? SC_RESTORE : SC_MAXIMIZE, 0);
 }
 
 void window_request_close(Window window) noexcept {
@@ -284,16 +286,10 @@ u32 window_display_count() noexcept {
 
 u32 window_state(Window window) noexcept {
     const HWND hwnd = win32_hwnd(window);
-    u32 state = 0;
-    if (IsIconic(hwnd))
-        state |= state_minimized;
-    if (IsWindowVisible(hwnd))
-        state |= state_visible;
-    if (IsZoomed(hwnd))
-        state |= state_maximized;
-    if (g_fullscreen.on)
-        state |= state_fullscreen;
-    return state;
+    // IsIconic and IsZoomed only test the WS_MINIMIZE and WS_MAXIMIZE bits of the style.
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    return ((style & WS_MINIMIZE) ? state_minimized : 0) | ((style & WS_MAXIMIZE) ? state_maximized : 0) |
+           (IsWindowVisible(hwnd) ? state_visible : 0) | (g_fullscreen.on ? state_fullscreen : 0);
 }
 
 bool window_placement(Window window, WindowPlacement* placement) noexcept {
@@ -305,8 +301,9 @@ bool window_placement(Window window, WindowPlacement* placement) noexcept {
         saved = g_fullscreen.placement;
     else if (!GetWindowPlacement(hwnd, &saved))
         return false;
-    const bool zoomed = g_fullscreen.on ? saved.showCmd == SW_SHOWMAXIMIZED : IsZoomed(hwnd) != FALSE;
-    const bool iconic = !g_fullscreen.on && IsIconic(hwnd);
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool zoomed = g_fullscreen.on ? saved.showCmd == SW_SHOWMAXIMIZED : (style & WS_MAXIMIZE) != 0;
+    const bool iconic = !g_fullscreen.on && (style & WS_MINIMIZE) != 0;
     RECT rect = saved.rcNormalPosition;
     if (!g_fullscreen.on && !zoomed && !iconic) {
         // A restored window is where its rectangle is. A window snapped to half the screen is restored too, but its
@@ -338,7 +335,8 @@ bool window_frame_inset(Window window, u32* pixels) noexcept {
     RECT visible{}, client{};
     POINT origin{};
     WINCOMPATTRDATA bounds{8, &visible, sizeof(visible)}; // DWMWA_EXTENDED_FRAME_BOUNDS (win32.hpp)
-    if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || !GetClientRect(hwnd, &client) || !ClientToScreen(hwnd, &origin) ||
+    if (!IsWindowVisible(hwnd) || (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MINIMIZE) ||
+        !GetClientRect(hwnd, &client) || !ClientToScreen(hwnd, &origin) ||
         !GetWindowCompositionAttribute(hwnd, &bounds))
         return false;
     const LONG side = minimum(origin.x - visible.left, visible.right - origin.x - client.right);

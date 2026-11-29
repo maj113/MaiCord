@@ -101,7 +101,7 @@ u8 autohide_edges(const RECT& monitor) noexcept {
 }
 
 void calculate_client(HWND window, RECT* rectangle) noexcept {
-    const bool maximized = IsZoomed(window) != FALSE;
+    const bool maximized = (GetWindowLongPtrW(window, GWL_STYLE) & WS_MAXIMIZE) != 0; // IsZoomed's test
     RECT work{};
     u8 edges = 0;
     if (maximized) {

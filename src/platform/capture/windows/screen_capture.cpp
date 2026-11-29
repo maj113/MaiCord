@@ -404,7 +404,7 @@ bool source_alive(Runtime& r, bool* minimized) noexcept {
         const HWND window = reinterpret_cast<HWND>(source.handle);
         if (!IsWindow(window))
             return false;
-        const bool iconic = IsIconic(window) != 0;
+        const bool iconic = (GetWindowLongPtrW(window, GWL_STYLE) & WS_MINIMIZE) != 0; // IsIconic's test
         if (iconic != *minimized) {
             *minimized = iconic;
             if (r.sink.minimized)
@@ -643,7 +643,7 @@ BOOL CALLBACK visit_window(HWND window, LPARAM parameter) {
     facts.tool_window = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0;
     facts.owned = GetWindow(window, GW_OWNER) != nullptr;
     facts.shell = window == list.shell;
-    facts.minimized = IsIconic(window) != 0;
+    facts.minimized = (GetWindowLongPtrW(window, GWL_STYLE) & WS_MINIMIZE) != 0; // IsIconic's test
     DWORD cloaked = 0;
     WINCOMPATTRDATA attribute{18, &cloaked, sizeof(cloaked)}; // DWMWA_CLOAKED (maicord/platform/window/win32.hpp)
     GetWindowCompositionAttribute(window, &attribute);
@@ -696,7 +696,8 @@ bool capture_thumbnail(GpuDevice* device, const CaptureSource& source, u32 max_w
         return false;
     *width = *height = 0;
     const bool window = source.kind == CaptureSourceKind::window;
-    if (window && (!IsWindow(reinterpret_cast<HWND>(source.handle)) || IsIconic(reinterpret_cast<HWND>(source.handle))))
+    const HWND hwnd = reinterpret_cast<HWND>(source.handle);
+    if (window && (!IsWindow(hwnd) || (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MINIMIZE)))
         return false;
     const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     bool ok = false;

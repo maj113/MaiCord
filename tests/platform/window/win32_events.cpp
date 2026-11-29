@@ -511,7 +511,6 @@ constexpr Counted kCounted[]{
     {"MsgWaitForMultipleObjectsEx", 5, true}, {"SetWaitableTimerEx", 7, true},
     {"CancelWaitableTimer", 4, true},  {"ValidateRect", 4, true},
     {"GetFocus", 4, false},            {"ScreenToClient", 4, false},
-    {"IsIconic", 4, false},            {"IsZoomed", 4, false},
     {"IsWindowVisible", 4, false},     {"GetClientRect", 4, false},
     {"GetDpiForWindow", 4, false},     {"GetSystemMetricsForDpi", 4, false},
     {"GetWindowLongPtrW", 4, false},   {"DispatchMessageW", 4, false},

@@ -542,7 +542,7 @@ void desktop_window_reveal(Window owner) noexcept {
     const HWND window = win32_hwnd(owner);
     if (!window)
         return;
-    if (IsIconic(window))
+    if (GetWindowLongPtrW(window, GWL_STYLE) & WS_MINIMIZE) // IsIconic's test
         ShowWindow(window, SW_RESTORE);
     else if (!IsWindowVisible(window))
         ShowWindow(window, SW_SHOW);

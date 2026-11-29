@@ -233,13 +233,10 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
         break;
     case WM_WINDOWPOSCHANGED: {
         event.type = EventType::state_changed;
-        u32 state = 0;
-        if (IsIconic(window))
-            state |= state_minimized;
-        if (IsWindowVisible(window))
-            state |= state_visible;
-        if (IsZoomed(window))
-            state |= state_maximized;
+        // IsIconic and IsZoomed only test the WS_MINIMIZE and WS_MAXIMIZE bits of the style.
+        const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+        const u32 state = ((style & WS_MINIMIZE) ? state_minimized : 0) |
+                          ((style & WS_MAXIMIZE) ? state_maximized : 0) | (IsWindowVisible(window) ? state_visible : 0);
         u32 changed = state ^ g_window_state;
         g_window_state = state;
         const auto& position = *reinterpret_cast<const WINDOWPOS*>(lparam);
