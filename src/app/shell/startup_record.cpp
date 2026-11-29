@@ -141,7 +141,7 @@ void application_log_start_display(Window window) noexcept {
 }
 
 void application_log_start_install() noexcept {
-    const ApplicationUpdatesView view = application_updates_view();
+    const ApplicationUpdatesView& view = application_updates_view();
     LogEvent("install")
         .field("kind", application_update_install_kind())
         .field("channel", view.channel == UpdateChannel::preview ? "preview" : "stable")

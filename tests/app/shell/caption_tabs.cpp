@@ -776,8 +776,9 @@ bool application_settings_open() noexcept {
 bool application_settings_open_page(UiPageKey) noexcept {
     return true;
 }
-ApplicationUpdatesView application_updates_view() noexcept {
-    return {};
+const ApplicationUpdatesView& application_updates_view() noexcept {
+    static constexpr ApplicationUpdatesView view{};
+    return view;
 }
 bool application_updates_restart() noexcept {
     return false;

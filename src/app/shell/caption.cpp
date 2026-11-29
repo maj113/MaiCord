@@ -461,7 +461,7 @@ UiCaptionBarState application_caption_state() noexcept {
         g_caption.tooltip_shown = true;
     const bool tooltip = g_caption.tooltip_shown && g_caption.pressed == UiCaptionPart::none &&
                          ui_caption_bar_part_tooltip(g_caption.hovered);
-    const ApplicationUpdatesView updates = application_updates_view();
+    const ApplicationUpdatesView& updates = application_updates_view();
     // A newly shown tooltip pops in (opacity) on the tooltip spring.
     const UiCaptionPart shown = tooltip ? g_caption.hovered : UiCaptionPart::none;
     float entrance = 0;

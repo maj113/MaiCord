@@ -166,8 +166,8 @@ struct ApplicationUpdatesSettingsBank {
 };
 ApplicationUpdatesSettingsBank* application_updates_settings_bank() noexcept;
 bool application_updates_activate(SettingBinding, u32 choice) noexcept;
-// The view as of the last poll.
-ApplicationUpdatesView application_updates_view() noexcept;
+// The view as of the last poll; the next poll changes it.
+const ApplicationUpdatesView& application_updates_view() noexcept;
 // Restart to update: installs a ready update (a normal exit swaps it in, then
 // relaunches); false in any other state.
 bool application_updates_restart() noexcept;

@@ -844,7 +844,7 @@ u32 application_updates_release_notes(const Slice<char>& output) noexcept {
 ApplicationUpdatesSettingsBank* application_updates_settings_bank() noexcept {
     return g_worker ? &g_worker->bank : nullptr;
 }
-ApplicationUpdatesView application_updates_view() noexcept {
+const ApplicationUpdatesView& application_updates_view() noexcept {
     return g_view;
 }
 bool application_updates_restart() noexcept {

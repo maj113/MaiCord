@@ -29,10 +29,8 @@ Utf8View application_update_build_commit() noexcept {
 const char* application_update_install_kind() noexcept {
     return "portable";
 }
-ApplicationUpdatesView application_updates_view() noexcept {
-    ApplicationUpdatesView view{};
-    view.state = ApplicationUpdateState::idle;
-    view.channel = UpdateChannel::preview;
+const ApplicationUpdatesView& application_updates_view() noexcept {
+    static constexpr ApplicationUpdatesView view{ApplicationUpdateState::idle, UpdateChannel::preview};
     return view;
 }
 } // namespace maicord::app_detail
