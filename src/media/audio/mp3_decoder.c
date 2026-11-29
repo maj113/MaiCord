@@ -309,8 +309,8 @@ typedef struct Reader {
     const uint8_t* data;
     uint32_t at;
 } Reader;
-// peek, splat, lanes and negate are forced inline: minsize callers otherwise
-// keep them calls.
+// peek, field, splat, lanes and negate are forced inline: minsize callers
+// otherwise keep them calls.
 static __forceinline uint64_t peek(const uint8_t* data, uint32_t at) {
     uint64_t v;
     memcpy(&v, data + (at >> 3), 8);
@@ -320,6 +320,12 @@ static inline uint32_t take(Reader* r, uint32_t bits) {
     const uint32_t v = bits ? (uint32_t)(peek(r->data, r->at) >> (64 - bits)) : 0;
     r->at += bits;
     return v;
+}
+// The first `bits` (1 to 32) of the window *v, which moves on past them.
+static __forceinline uint32_t field(uint64_t* v, uint32_t bits) {
+    const uint32_t value = (uint32_t)(*v >> (64 - bits));
+    *v <<= bits;
+    return value;
 }
 static __forceinline V splat(float v) {
     return _mm256_set1_ps(v);
@@ -337,69 +343,65 @@ static __forceinline V negate(V v) {
 int mp3_frame_parse(const uint8_t* h, uint32_t available, Mp3Frame* out) {
     if (available < 4)
         return 4;
-    if (h[0] != 0xff || (h[1] & 0xe6) != 0xe2 || ((h[1] >> 3) & 3) == 1 || (h[2] >> 4) == 15 ||
-        ((h[2] >> 2) & 3) == 3 || (h[3] & 3) == 2)
+    const uint32_t version = (h[1] >> 3) & 3, crc = h[1] & 1 ? 0 : 2, bitrate = h[2] >> 4, rate = (h[2] >> 2) & 3,
+                   padding = (h[2] >> 1) & 1, mode = h[3] >> 6, extension = (h[3] >> 4) & 3;
+    if (h[0] != 0xff || (h[1] & 0xe6) != 0xe2 || version == 1 || bitrate == 15 || rate == 3 || (h[3] & 3) == 2)
         return 2;
-    if (!(h[2] >> 4))
+    if (!bitrate)
         return 3; // Free format: the header gives no frame size.
-    Mp3Frame f;
-    memset(&f, 0, sizeof(f));
-    f.version = (h[1] >> 3) & 3;
-    const uint32_t lsf = f.version != 3, mono = h[3] >> 6 == 3, crc = h[1] & 1 ? 0 : 2;
-    const uint32_t side = lsf ? (mono ? 9 : 17) : (mono ? 17 : 32);
-    f.rate_index = (uint8_t)(((h[2] >> 2) & 3) + (lsf ? (f.version ? 3 : 6) : 0));
-    f.sample_rate = kRates[(h[2] >> 2) & 3] >> (lsf + !f.version);
-    f.channels = (uint8_t)(2 - mono);
-    f.samples = (uint16_t)(1152 >> lsf);
-    f.mid_side = h[3] >> 6 == 1 && (h[3] & 0x20);
-    f.intensity = h[3] >> 6 == 1 && (h[3] & 0x10);
-    f.bytes = (lsf ? 576000u : 1152000u) * kBitrates[lsf][h[2] >> 4] / f.sample_rate + ((h[2] >> 1) & 1);
-    if (f.bytes > available)
+    const uint32_t lsf = version != 3, mono = mode == 3, side = lsf ? (mono ? 9 : 17) : (mono ? 17 : 32);
+    Mp3Frame* f = out; // On failure its content is unspecified.
+    memset(f, 0, sizeof(*f));
+    f->version = (uint8_t)version;
+    f->rate_index = (uint8_t)(rate + (lsf ? (version ? 3 : 6) : 0));
+    f->sample_rate = kRates[rate] >> (lsf + !version);
+    f->channels = (uint8_t)(2 - mono);
+    f->samples = (uint16_t)(1152 >> lsf);
+    f->joint = (uint8_t)(mode == 1 ? extension : 0);
+    f->bytes = (lsf ? 576000u : 1152000u) * kBitrates[lsf][bitrate] / f->sample_rate + padding;
+    if (f->bytes > available)
         return 4;
-    f.main_bytes = f.bytes - 4 - crc - side;
-    // The side information (its CRC is not checked), from a copy padded for peek.
+    f->main_bytes = f->bytes - 4 - crc - side;
+    // The side information (its CRC is not checked), from a copy padded for peek: main_data_begin, private bits and
+    // MPEG-1's scfsi (4 bits per channel) in the first window, then two windows per granule channel.
     uint8_t bits[40] = {0};
     memcpy(bits, h + 4 + crc, side);
-    Reader r = {bits, 0};
-    f.main_data_begin = take(&r, lsf ? 8 : 9);
-    r.at += lsf ? f.channels : mono ? 5 : 3;
-    const uint32_t scfsi = lsf ? 0 : take(&r, 4 * f.channels), count = (uint32_t)f.channels << !lsf;
-    uint32_t parts = 0;
+    uint32_t at = lsf ? 8u + f->channels : mono ? 18 : 20, parts = 0;
+    uint64_t v = peek(bits, 0);
+    const uint32_t scfsi = lsf ? 0 : (uint32_t)(v >> (64 - at)), count = (uint32_t)f->channels << !lsf;
+    f->main_data_begin = field(&v, lsf ? 8 : 9);
     for (uint32_t i = 0; i < count; ++i) {
-        Mp3Granule* g = &f.granules[i];
-        g->part2_3_bits = (uint16_t)take(&r, 12);
-        g->big_values = (uint16_t)take(&r, 9);
-        g->global_gain = (uint8_t)take(&r, 8);
-        g->scalefac_compress = (uint16_t)take(&r, lsf ? 9 : 4);
-        parts += g->part2_3_bits;
-        if (g->big_values > 288)
-            return 2;
-        if (take(&r, 1)) {
-            g->block_type = (uint8_t)take(&r, 2);
-            g->mixed = (uint8_t)take(&r, 1);
-            if (!g->block_type)
-                return 2;
-            for (uint32_t t = 0; t < 2; ++t)
-                g->table[t] = (uint8_t)take(&r, 5);
-            for (uint32_t w = 0; w < 3; ++w)
-                g->subblock_gain[w] = (uint8_t)take(&r, 3);
-        } else {
-            for (uint32_t t = 0; t < 3; ++t)
-                g->table[t] = (uint8_t)take(&r, 5);
-            g->region0 = (uint8_t)take(&r, 4);
-            g->region1 = (uint8_t)take(&r, 3);
+        Mp3Granule* g = &f->granules[i];
+        v = peek(bits, at);
+        parts += g->part2_3_bits = (uint16_t)field(&v, 12);
+        g->big_values = (uint16_t)field(&v, 9);
+        g->global_gain = (uint8_t)field(&v, 8);
+        g->scalefac_compress = (uint16_t)field(&v, lsf ? 9 : 4);
+        const uint32_t switched = field(&v, 1);
+        v = peek(bits, at += lsf ? 39 : 34); // 22 bits by the kind of block, then the flags.
+        at += lsf ? 24 : 25;
+        if (switched) {
+            g->block_type = (uint8_t)field(&v, 2);
+            g->mixed = (uint8_t)field(&v, 1);
         }
-        g->preflag = (uint8_t)(lsf ? 0 : take(&r, 1));
-        g->scalefac_scale = (uint8_t)take(&r, 1);
-        g->count1_table = (uint8_t)take(&r, 1);
+        for (uint32_t t = 0; t < 3u - switched; ++t)
+            g->table[t] = (uint8_t)field(&v, 5);
+        for (uint32_t w = 0; w < 3 * switched; ++w)
+            g->subblock_gain[w] = (uint8_t)field(&v, 3);
+        if (!switched) {
+            g->region0 = (uint8_t)field(&v, 4);
+            g->region1 = (uint8_t)field(&v, 3);
+        }
+        g->preflag = (uint8_t)(lsf ? 0 : field(&v, 1));
+        g->scalefac_scale = (uint8_t)field(&v, 1);
+        g->count1_table = (uint8_t)field(&v, 1);
+        if (g->big_values > 288 || (switched && !g->block_type))
+            return 2;
         // Second granules' long blocks may share scalefactor groups with the first.
-        if (i >= f.channels && g->block_type != 2)
-            g->scfsi = (uint8_t)((scfsi >> 4 * (2 * f.channels - 1 - i)) & 15);
+        if (i >= f->channels && g->block_type != 2)
+            g->scfsi = (uint8_t)((scfsi >> 4 * (2 * f->channels - 1 - i)) & 15);
     }
-    if (parts > (f.main_bytes + f.main_data_begin) * 8)
-        return 2;
-    *out = f;
-    return 0;
+    return parts > (f->main_bytes + f->main_data_begin) * 8 ? 2 : 0;
 }
 
 // One granule channel's scalefactor bands in bitstream order (the long bands,
@@ -764,8 +766,8 @@ static void stereo(float* l, const Mp3Frame* f, const Mp3Granule* g, const uint8
                    const uint8_t* limits, uint32_t scale_bit) {
     float* r = l + 32;
     const V half = splat(0.70710678f);
-    if (!f->intensity) { // Mid/side everywhere: lines past both channels' last are zeros either way.
-        for (uint32_t n = 0; f->mid_side && n < 18 * 64; n += 64)
+    if (!(f->joint & 1)) { // Mid/side everywhere: lines past both channels' last are zeros either way.
+        for (uint32_t n = 0; (f->joint & 2) && n < 18 * 64; n += 64)
             for (uint32_t i = n; i < n + 32; i += 8) {
                 const V m = _mm256_loadu_ps(l + i), s = _mm256_loadu_ps(r + i);
                 _mm256_storeu_ps(l + i, _mm256_mul_ps(_mm256_add_ps(m, s), half));
@@ -804,7 +806,7 @@ static void stereo(float* l, const Mp3Frame* f, const Mp3Granule* g, const uint8
         }
         Walk w = walk(b, e);
         if (sfb < from || position >= limit) {
-            for (uint32_t k = 0; f->mid_side && k < b->width[e]; ++k, advance(&w, 64)) {
+            for (uint32_t k = 0; (f->joint & 2) && k < b->width[e]; ++k, advance(&w, 64)) {
                 const float m = l[w.at], s = r[w.at];
                 l[w.at] = (m + s) * 0.70710678f;
                 r[w.at] = (m - s) * 0.70710678f;
@@ -1249,7 +1251,7 @@ static uint32_t unpack(Mp3DecoderState* s, const uint8_t* data, const Mp3Frame* 
                 const Mp3Granule* g = &f->granules[gr * channels + ch];
                 const uint32_t end = r.at + g->part2_3_bits;
                 layout(f, g, stride, &bands);
-                scalefactors(&r, f, g, f->intensity && ch, sf[ch], limit[ch], &bands);
+                scalefactors(&r, f, g, f->joint & ch, sf[ch], limit[ch], &bands);
                 lines(main, r.at, end, g, &bands, pcm + gr * 18 * stride + 32 * ch, stride);
                 r.at = end;
             }

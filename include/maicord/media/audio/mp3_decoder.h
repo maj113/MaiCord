@@ -24,7 +24,8 @@ typedef struct Mp3Frame {
     uint16_t samples;
     // version: the header's ID bits, 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5. rate_index:
     // 0-2 MPEG-1 44.1/48/32 kHz, 3-5 MPEG-2 22.05/24/16, 6-8 MPEG-2.5 11.025/12/8.
-    uint8_t channels, version, rate_index, mid_side, intensity;
+    // joint: a joint stereo frame's mode extension, 1 intensity | 2 mid/side.
+    uint8_t channels, version, rate_index, joint;
     Mp3Granule granules[4]; // [granule * channels + channel]
 } Mp3Frame;
 

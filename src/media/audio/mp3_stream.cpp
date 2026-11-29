@@ -13,8 +13,8 @@ bool cancelled(Mp3Cancelled callback, void* context) noexcept {
 }
 // Header and side information, bounded as the decoder consumes them. The
 // protection CRC is skipped, not verified. Callers pass offsets within bytes.
-// On success out is wholly written (mp3_frame_parse copies a cleared frame);
-// on failure it is untouched and unread, so callers leave it uninitialized.
+// On success out is wholly written; on failure its content is unspecified and
+// callers do not read it, so they leave it uninitialized.
 Mp3Error frame(ConstSlice<u8> bytes, u32 offset, Mp3Frame* out) noexcept {
     return static_cast<Mp3Error>(mp3_frame_parse(bytes.data + offset, bytes.count - offset, out));
 }
