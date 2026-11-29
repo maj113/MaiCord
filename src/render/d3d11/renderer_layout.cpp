@@ -1193,14 +1193,10 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         u32 base = renderer->paint_stream.batch_count;
         if (!split_paint_quad_boundary(&renderer->paint_stream, base_quad, &base))
             return layout_step_failed(__LINE__);
-        renderer->media_overlay_paint_first_batch = base;
-        renderer->profile_foreground_first_batch = base;
-        renderer->menu_paint_first_batch = base;
-        renderer->overlay_paint_first_batch = base;
-        renderer->unread_banner_paint_end_batch = base;
-        renderer->edit_overlay_paint_first_batch = base;
-        renderer->form_paint_first_batch = base;
-        renderer->forum_paint_end_batch = base;
+        renderer->media_overlay_paint_first_batch = renderer->profile_foreground_first_batch =
+            renderer->menu_paint_first_batch = renderer->overlay_paint_first_batch =
+                renderer->unread_banner_paint_end_batch = renderer->edit_overlay_paint_first_batch =
+                    renderer->form_paint_first_batch = renderer->forum_paint_end_batch = base;
         return true;
     }
     if (!renderer->ui_scene || renderer->ui_scene->count == 0) {
@@ -1667,7 +1663,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     }
 
     const auto* focus_owner = d3d11_renderer_visible_focus_owner(*renderer, shown);
-    if (focus_owner && !renderer->login_visible && !friends_requests_active &&
+    if (focus_owner && !friends_requests_active &&
         !(shown & d3d11_surface_media_picker) &&
         !d3d11_renderer_active(renderer->popup_scene) &&
         !d3d11_renderer_form_active(*renderer) &&
@@ -1675,7 +1671,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         !paint_stream_push_focus(&renderer->paint_stream, *focus_owner, theme.tokens.border.focus))
         return layout_step_failed(__LINE__);
     renderer->edit_overlay_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
-    if (messages_visible && !content_hidden && !paint_chip_icons(renderer, theme, false))
+    if (messages_visible && !paint_chip_icons(renderer, theme, false))
         return layout_step_failed(__LINE__);
     UiTypingDotsPaint typing_dots{};
     if (!content_hidden &&
@@ -1915,29 +1911,24 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     if (renderer->profile_scene &&
         !profile_scene_paint(*renderer->profile_scene, theme, &renderer->paint_stream))
         return layout_step_failed(__LINE__);
-    renderer->profile_foreground_first_batch = ~0u;
-    renderer->profile_controls_first_batch = ~0u;
-    renderer->popup_media_first_batch = renderer->media_batch_count;
-    renderer->profile_media_first_batch = renderer->media_batch_count;
-    renderer->profile_effect_media_first_batch = renderer->media_batch_count;
-    if (d3d11_renderer_active(renderer->profile_scene) &&
-        !queue_profile_media(renderer, *renderer->profile_scene, theme,
-                             &renderer->profile_effect_media_first_batch))
-        return layout_step_failed(__LINE__);
+    renderer->profile_foreground_first_batch = renderer->profile_controls_first_batch = ~0u;
+    renderer->popup_media_first_batch = renderer->profile_media_first_batch =
+        renderer->profile_effect_media_first_batch = renderer->media_batch_count;
     if (d3d11_renderer_active(renderer->profile_scene)) {
+        if (!queue_profile_media(renderer, *renderer->profile_scene, theme,
+                                 &renderer->profile_effect_media_first_batch))
+            return layout_step_failed(__LINE__);
         renderer->profile_foreground_first_batch = paint_stream_seal(&renderer->paint_stream);
         const auto edit = d3d11_renderer_profile_edit_geometry(*renderer);
         if (!profile_scene_foreground(*renderer->profile_scene, theme, &renderer->paint_stream, &edit,
                                       renderer->dpi, &renderer->profile_controls_first_batch))
             return layout_step_failed(__LINE__);
     }
-    renderer->profile_paint_end_batch = paint_stream_seal(&renderer->paint_stream);
-    renderer->profile_media_end_batch = renderer->media_batch_count;
-    renderer->menu_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
-    renderer->menu_media_first_batch = renderer->media_batch_count;
-    renderer->popup_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
-    renderer->popup_scene_media_first_batch = renderer->popup_scene_media_end_batch =
-        renderer->popup_menu_media_first_batch = renderer->media_batch_count;
+    // The profile layer ends where the menu and popup layers start.
+    renderer->profile_paint_end_batch = renderer->menu_paint_first_batch = renderer->popup_paint_first_batch =
+        paint_stream_seal(&renderer->paint_stream);
+    renderer->profile_media_end_batch = renderer->menu_media_first_batch = renderer->popup_scene_media_first_batch =
+        renderer->popup_scene_media_end_batch = renderer->popup_menu_media_first_batch = renderer->media_batch_count;
     if (shown & d3d11_surface_download) {
         const UnfilteredPaint scope(&renderer->paint_stream);
         if (!ui_download_scene_paint(*renderer->download_scene, theme, &renderer->paint_stream))

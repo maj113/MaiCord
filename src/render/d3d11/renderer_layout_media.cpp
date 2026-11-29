@@ -754,7 +754,7 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
     // Link chip server icons are the timeline's last media range: they draw
     // after the message text, above a hovered chip's accent pill.
     renderer->chip_media_first_batch = renderer->media_batch_count;
-    if (messages_visible && !content_hidden &&
+    if (messages_visible &&
         (!paint_chip_initial_plates(renderer, theme, false) || !queue_chip_guild_icons(renderer, theme, false)))
         return layout_step_failed(__LINE__);
     renderer->chip_media_end_batch = renderer->media_batch_count;
@@ -829,17 +829,11 @@ bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme)
     renderer_pin_settings_backdrop_media(renderer);
     renderer->paint_stream.filter_scrollbars = false;
     paint_stream_reset(&renderer->paint_stream);
-    renderer->media_quad_count = 0;
-    renderer->media_batch_count = 0;
-    renderer->media_overlay_paint_first_batch = 0;
-    renderer->profile_foreground_first_batch = 0;
-    renderer->popup_media_first_batch = 0;
-    renderer->menu_paint_first_batch = 0;
-    renderer->menu_media_first_batch = 0;
-    renderer->overlay_paint_first_batch = 0;
-    renderer->unread_banner_paint_end_batch = 0;
-    renderer->edit_overlay_paint_first_batch = 0;
-    renderer->form_paint_first_batch = 0;
+    renderer->media_quad_count = renderer->media_batch_count = renderer->media_overlay_paint_first_batch =
+        renderer->profile_foreground_first_batch = renderer->popup_media_first_batch =
+            renderer->menu_paint_first_batch = renderer->menu_media_first_batch = renderer->overlay_paint_first_batch =
+                renderer->unread_banner_paint_end_batch = renderer->edit_overlay_paint_first_batch =
+                    renderer->form_paint_first_batch = 0;
     UiSettingsPaintRanges ranges{};
     u32 modal_end = 0;
     // Split in ascending quad order so earlier batch indices stay valid.
