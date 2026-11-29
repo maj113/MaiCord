@@ -105,16 +105,10 @@ const char kMenuIntrospection[] =
     "<signal name=\"ItemActivationRequested\"><arg type=\"i\" name=\"id\"/><arg type=\"u\" name=\"timestamp\"/></signal>"
     "</interface>";
 
-void emit_event(TrayEventKind kind, i32 x, i32 y, u32 command) noexcept {
+void emit_event(TrayEventKind kind, u32 command = 0) noexcept {
     if (!g.handler)
         return;
-    TrayEvent event{};
-    event.kind = kind;
-    event.x = x;
-    event.y = y;
-    event.command = command;
-    event.activation_token = g.activation_token;
-    g.handler(event);
+    g.handler(TrayEvent{kind, command, g.activation_token});
     g.activation_token[0] = 0;
 }
 
@@ -250,7 +244,7 @@ bool item_call(void*, Connection* c, const Message& call) noexcept {
     message_reader(call, &r);
     if (c_string_equal(call.member, "Activate") || c_string_equal(call.member, "SecondaryActivate") ||
         c_string_equal(call.member, "ContextMenu")) {
-        i32 x = 0;
+        i32 x = 0; // the screen position: checked, not used (the window and its menu place themselves)
         i32 y = 0;
         if (!reader_i32(&r, &x) || !reader_i32(&r, &y)) {
             connection_reply_error(c, call, "org.freedesktop.DBus.Error.InvalidArgs", "(ii)");
@@ -259,8 +253,7 @@ bool item_call(void*, Connection* c, const Message& call) noexcept {
         connection_reply(c, call, nullptr);
         emit_event(c_string_equal(call.member, "Activate")            ? TrayEventKind::activate
                    : c_string_equal(call.member, "SecondaryActivate") ? TrayEventKind::secondary_activate
-                                                                  : TrayEventKind::context_menu,
-                   x, y, 0);
+                                                                  : TrayEventKind::context_menu);
         return true;
     }
     if (c_string_equal(call.member, "Scroll")) {
@@ -398,7 +391,7 @@ void write_layout(Builder* b, i32 id, i32 depth) noexcept {
 void menu_clicked(i32 id) noexcept {
     const Item* item = item_by_id(id);
     if (item && item->command)  // a separator's is 0
-        emit_event(TrayEventKind::command, 0, 0, item->command);
+        emit_event(TrayEventKind::command, item->command);
 }
 
 // An InvalidArgs error for `call`, dropping the reply body being built.

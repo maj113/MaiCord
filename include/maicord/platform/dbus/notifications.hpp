@@ -28,8 +28,8 @@ struct NotificationRequest {
 
 enum class NotificationEventKind : u8 {
     shown,   // the server accepted it: `id` is set
-    action,  // it was activated: `action_key` (and `activation_token` when given)
-    closed,  // `reason`: 1 expired, 2 dismissed by the user, 3 closed by notification_close, 4 other
+    action,  // it was activated (`activation_token` when given)
+    closed,  // expired, dismissed or closed
     failed,  // the server refused it or there is none
 };
 
@@ -37,9 +37,7 @@ struct NotificationEvent {
     NotificationEventKind kind;
     u64 cookie;
     u32 id;
-    const char* action_key;        // valid during the call
     const char* activation_token;  // an xdg-activation token the server made for the click; null when none
-    u32 reason;
 };
 
 using NotificationHandler = void (*)(void* context, const NotificationEvent& event) noexcept;

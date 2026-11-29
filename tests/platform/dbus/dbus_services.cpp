@@ -144,10 +144,8 @@ struct Recorded {
     NotificationEventKind kind;
     u64 cookie;
     u32 id;
-    char key[32];
     char token[32];
     bool has_token;
-    u32 reason;
 };
 
 Recorded g_events[16];
@@ -161,12 +159,6 @@ void on_notification(void*, const NotificationEvent& event) noexcept {
     r.kind = event.kind;
     r.cookie = event.cookie;
     r.id = event.id;
-    if (event.action_key) {
-        u32 i = 0;
-        for (; event.action_key[i] && i < sizeof(r.key) - 1; ++i)
-            r.key[i] = event.action_key[i];
-        r.key[i] = 0;
-    }
     if (event.activation_token) {
         r.has_token = true;
         u32 i = 0;
@@ -174,7 +166,6 @@ void on_notification(void*, const NotificationEvent& event) noexcept {
             r.token[i] = event.activation_token[i];
         r.token[i] = 0;
     }
-    r.reason = event.reason;
 }
 
 u32 g_events_seen;
@@ -228,7 +219,7 @@ void test_notification_direct() noexcept {
     builder_release(&b);
     const Recorded* action = next_event();
     check(action && action->kind == NotificationEventKind::action && action->cookie == 77 && action->id == id &&
-              text_equal(action->key, "reply") && action->has_token && text_equal(action->token, "token-123"),
+              action->has_token && text_equal(action->token, "token-123"),
           "an action with its activation token");
     builder_init(&b);
     builder_string(&b, "default");
@@ -236,7 +227,7 @@ void test_notification_direct() noexcept {
     control("NotifyAction", &b);
     builder_release(&b);
     action = next_event();
-    check(action && action->kind == NotificationEventKind::action && text_equal(action->key, "default") && !action->has_token,
+    check(action && action->kind == NotificationEventKind::action && !action->has_token,
           "the token belongs to one activation");
 
     // Another application's notification is none of ours.
@@ -254,7 +245,7 @@ void test_notification_direct() noexcept {
     control("NotifyClosed", &b);
     builder_release(&b);
     const Recorded* closed = next_event();
-    check(closed && closed->kind == NotificationEventKind::closed && closed->cookie == 77 && closed->reason == 2,
+    check(closed && closed->kind == NotificationEventKind::closed && closed->cookie == 77,
           "the user's dismissal");
     builder_init(&b);
     builder_string(&b, "default");
@@ -275,8 +266,7 @@ void test_notification_direct() noexcept {
 
     check(notification_close(first_id), "closing a notification");
     const Recorded* closed_by_call = next_event();
-    check(closed_by_call && closed_by_call->kind == NotificationEventKind::closed && closed_by_call->cookie == 1 &&
-              closed_by_call->reason == 3,
+    check(closed_by_call && closed_by_call->kind == NotificationEventKind::closed && closed_by_call->cookie == 1,
           "the daemon reports the close");
     fresh_log();
     check(find_line("CloseNotification") != nullptr, "CloseNotification reached the daemon");
@@ -395,8 +385,7 @@ void test_notification_portal() noexcept {
     control("PortalAction", &b);
     builder_release(&b);
     const Recorded* action = next_event();
-    check(action && action->kind == NotificationEventKind::action && action->cookie == 9 && action->id == 1 &&
-              text_equal(action->key, "reply"),
+    check(action && action->kind == NotificationEventKind::action && action->cookie == 9 && action->id == 1,
           "the portal's ActionInvoked");
     builder_init(&b);
     builder_string(&b, "default");
@@ -408,7 +397,7 @@ void test_notification_portal() noexcept {
 
     check(notification_close(1), "RemoveNotification");
     const Recorded* closed = next_event();
-    check(closed && closed->kind == NotificationEventKind::closed && closed->cookie == 9 && closed->reason == 3, "closed");
+    check(closed && closed->kind == NotificationEventKind::closed && closed->cookie == 9, "closed");
     fresh_log();
     expect_line("RemoveNotification", "RemoveNotification s:1", "RemoveNotification's argument");
 

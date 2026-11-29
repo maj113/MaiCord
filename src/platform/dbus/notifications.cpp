@@ -44,17 +44,9 @@ NotificationBackend g_backend;  // none until chosen
 u32 g_markup;                   // 0 not asked, 1 the daemon reads markup in the body, 2 it does not
 char g_escaped[kEscapedCapacity];
 
-void emit(NotificationEventKind kind, u64 cookie, u32 id, const char* key, const char* token, u32 reason) noexcept {
-    if (!g_handler)
-        return;
-    NotificationEvent event{};
-    event.kind = kind;
-    event.cookie = cookie;
-    event.id = id;
-    event.action_key = key;
-    event.activation_token = token;
-    event.reason = reason;
-    g_handler(g_handler_context, event);
+void emit(NotificationEventKind kind, u64 cookie, u32 id, const char* token = nullptr) noexcept {
+    if (g_handler)
+        g_handler(g_handler_context, NotificationEvent{kind, cookie, id, token});
 }
 
 Entry* find_by_id(u32 id) noexcept {
@@ -97,7 +89,7 @@ void on_action_invoked(void*, const Message& signal) noexcept {
     Reader r;
     message_reader(signal, &r);
     u32 id = 0;
-    const char* key = nullptr;
+    const char* key = nullptr; // the action: every action opens the target
     if (!reader_u32(&r, &id) || !reader_string(&r, &key, nullptr))
         return;
     Entry* entry = find_by_id(id);
@@ -106,14 +98,14 @@ void on_action_invoked(void*, const Message& signal) noexcept {
     char token[kTokenCapacity];
     copy_bytes(token, entry->token, kTokenCapacity);
     entry->token[0] = 0;
-    emit(NotificationEventKind::action, entry->cookie, id, key, token[0] ? token : nullptr, 0);
+    emit(NotificationEventKind::action, entry->cookie, id, token[0] ? token : nullptr);
 }
 
 void on_closed(void*, const Message& signal) noexcept {
     Reader r;
     message_reader(signal, &r);
     u32 id = 0;
-    u32 reason = 0;
+    u32 reason = 0; // checked as the signal's shape; every reason closes it alike
     if (!reader_u32(&r, &id) || !reader_u32(&r, &reason))
         return;
     Entry* entry = find_by_id(id);
@@ -121,7 +113,7 @@ void on_closed(void*, const Message& signal) noexcept {
         return;
     const u64 cookie = entry->cookie;
     *entry = Entry{};
-    emit(NotificationEventKind::closed, cookie, id, nullptr, nullptr, reason);
+    emit(NotificationEventKind::closed, cookie, id);
 }
 
 void on_activation_token(void*, const Message& signal) noexcept {
@@ -149,7 +141,7 @@ void on_portal_action(void*, const Message& signal) noexcept {
         id = id * 10 + static_cast<u32>(*p - '0');
     Entry* entry = find_by_id(id);
     if (entry)
-        emit(NotificationEventKind::action, entry->cookie, id, action, nullptr, 0);
+        emit(NotificationEventKind::action, entry->cookie, id);
 }
 
 void subscribe(Connection* c) noexcept {
@@ -192,7 +184,7 @@ void fail_entry(Entry* entry, Status status, const Message* reply, const char* f
     const u64 cookie = entry->cookie;
     *entry = Entry{};
     log_write(LogLevel::info, "notifications", reply_error_name(status, reply, fallback));
-    emit(NotificationEventKind::failed, cookie, 0, nullptr, nullptr, 0);
+    emit(NotificationEventKind::failed, cookie, 0);
 }
 
 void on_notify_reply(void* context, Status status, const Message* reply) noexcept {
@@ -213,7 +205,7 @@ void on_notify_reply(void* context, Status status, const Message* reply) noexcep
     if (Entry* previous = find_by_id(id); previous && previous != entry)
         *previous = Entry{};
     entry->id = id;
-    emit(NotificationEventKind::shown, entry->cookie, id, nullptr, nullptr, 0);
+    emit(NotificationEventKind::shown, entry->cookie, id);
 }
 
 void on_portal_reply(void* context, Status status, const Message* reply) noexcept {
@@ -224,7 +216,7 @@ void on_portal_reply(void* context, Status status, const Message* reply) noexcep
         fail_entry(entry, status, reply, "AddNotification failed");
         return;
     }
-    emit(NotificationEventKind::shown, entry->cookie, entry->id, nullptr, nullptr, 0);
+    emit(NotificationEventKind::shown, entry->cookie, entry->id);
 }
 
 // Whether the daemon reads markup in the body (the capability body-markup of the specification), asked once per session.
@@ -439,7 +431,7 @@ bool notification_close(u32 id) noexcept {
         if (Entry* entry = find_by_id(id)) {
             const u64 cookie = entry->cookie;
             *entry = Entry{};
-            emit(NotificationEventKind::closed, cookie, id, nullptr, nullptr, 3);
+            emit(NotificationEventKind::closed, cookie, id);
         }
     } else {
         builder_u32(&body, id);

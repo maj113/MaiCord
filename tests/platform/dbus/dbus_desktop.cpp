@@ -31,7 +31,6 @@ constexpr const char kApplicationId[] = "io.github.maj113.MaiCord";
 
 struct TrayRecord {
     TrayEventKind kind;
-    i32 x, y;
     u32 command;
     char token[kTrayTokenCapacity];
 };
@@ -43,7 +42,7 @@ void on_tray(const TrayEvent& event) noexcept {
     if (g_tray_event_count >= 16)
         return;
     TrayRecord& record = g_tray_events[g_tray_event_count++];
-    record = TrayRecord{event.kind, event.x, event.y, event.command, {}};
+    record = TrayRecord{event.kind, event.command, {}};
     if (event.activation_token)
         c_string_copy(record.token, sizeof(record.token), event.activation_token);
 }
@@ -237,10 +236,10 @@ void test_tray() noexcept {
     call_item("context", "/StatusNotifierItem", "org.kde.StatusNotifierItem", "ContextMenu", "ii", args_point);
     const char* scrolled = call_item("scroll", "/StatusNotifierItem", "org.kde.StatusNotifierItem", "Scroll", "is", args_scroll);
     check(scrolled && contains(scrolled, " ok "), "Scroll is accepted");
-    check(g_tray_event_count == 3 && g_tray_events[0].kind == TrayEventKind::activate && g_tray_events[0].x == 10 &&
-              g_tray_events[0].y == 20 && g_tray_events[1].kind == TrayEventKind::secondary_activate &&
-              g_tray_events[2].kind == TrayEventKind::context_menu && g_tray_events[2].x == 10,
-          "activate, secondary activate and context menu reach the handler with the position");
+    check(g_tray_event_count == 3 && g_tray_events[0].kind == TrayEventKind::activate &&
+              g_tray_events[1].kind == TrayEventKind::secondary_activate &&
+              g_tray_events[2].kind == TrayEventKind::context_menu,
+          "activate, secondary activate and context menu reach the handler");
     check(!g_tray_events[0].token[0] && !g_tray_events[1].token[0], "a click without a token reports none");
 
     // Plasma gives an xdg-activation token just before a click: the next event carries it, and only that one. A token

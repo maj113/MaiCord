@@ -54,7 +54,6 @@ inline constexpr u32 kTrayTokenCapacity = 128;
 
 struct TrayEvent {
     TrayEventKind kind;
-    i32 x, y;     // screen position the host gave, 0 when none
     u32 command;  // TrayEventKind::command
     // The xdg-activation token the host gave with ProvideXdgActivationToken before this event, "" when none. Plasma
     // gives one before it activates the item or a menu entry. With it the compositor may give the window the focus.
