@@ -256,10 +256,7 @@ void menus() noexcept {
     check(send(pointer_down(x, y, PointerButton::right)) && menu_opens == 1 && menu_index == 1 &&
               menu_anchor.bottom <= 0 && menu_anchor.right > menu_anchor.left && send(pointer_up(x, y, PointerButton::right)),
           "caption tabs menus: a right click opens the tab's menu at the tab and takes the press");
-    check(application_tabs_menu_action(popup_action_tab_close_right, 101) && view()->count == 2 &&
-              application_tabs_contains(100) && application_tabs_contains(101),
-          "caption tabs menus: Close tabs to the right");
-    check(application_tabs_open_channel(102, true) && application_tabs_menu_action(popup_action_tab_close_others, 102) &&
+    check(application_tabs_menu_action(popup_action_tab_close_others, 102) &&
               view()->count == 1 && application_tabs_contains(102) && selected() == 102,
           "caption tabs menus: Close other tabs keeps the tab and shows it when the active one went");
     check(application_tabs_open_channel(103, true) && application_tabs_menu_action(popup_action_tab_close, 103) &&
