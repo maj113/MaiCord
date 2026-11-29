@@ -60,21 +60,18 @@ const GifFavoriteRecord* gif_favorites_find(ConstSlice<GifFavoriteRecord>, Const
                                             Utf8View url) noexcept;
 enum class GifFavoriteMutationKind : u8 {
     add,
-    remove,
-    reorder
+    remove
 };
 struct GifFavoriteMutation {
     Utf8View url, src;
-    u32 width, height, order;
+    u32 width, height;
     GifFavoriteFormat format;
     GifFavoriteMutationKind kind;
 };
 using GifFavoritesWriteResult = ByteResult<GifFavoritesError>;
-// Add/re-add uses max(saved order)+1; remove deletes every matching map entry;
-// reorder changes only the supplied key's order. Unknown group/entry/value fields
-// are preserved. Writes the changed group (field 2, framed) into output when it
-// fits; bytes is its size either way. Scratch holds the index of the observed
-// group: gif_favorites_index_words(entries) words, entries as measured.
+// Add/re-add uses max(saved order)+1; remove deletes every matching map entry. Unknown group/entry/value fields are
+// preserved. Writes the changed group (field 2, framed) into output when it fits; bytes is its size either way.
+// Scratch holds the index of the observed group: gif_favorites_index_words(entries) words, entries as measured.
 GifFavoritesWriteResult gif_favorites_write_group(ConstSlice<u8> observed_group, const GifFavoriteMutation&,
                                                   Slice<u8> index_scratch, Slice<u8> output) noexcept;
 // FavoriteGIF key and src as the official client saves them. The key of a

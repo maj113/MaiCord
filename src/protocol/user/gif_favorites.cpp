@@ -337,19 +337,16 @@ void changed_value(const ProtoSource& group, const Entry* observed, const GifFav
                 u32 vf = 0, vt = 0;
                 proto_tag(group, p, stop, vf, vt);
                 proto_skip(group, p, stop, vt, vf);
-                const bool replaced =
-                    mutation.kind == GifFavoriteMutationKind::add ? vf >= 1 && vf <= 5 : vf == 5;
+                const bool replaced = vf >= 1 && vf <= 5;
                 if (!replaced)
                     out.bytes(group.raw.data + begin, p - begin);
             }
         }
     }
-    if (mutation.kind == GifFavoriteMutationKind::add) {
-        out.scalar(1, static_cast<u32>(mutation.format));
-        out.string(2, mutation.src);
-        out.scalar(3, mutation.width);
-        out.scalar(4, mutation.height);
-    }
+    out.scalar(1, static_cast<u32>(mutation.format));
+    out.string(2, mutation.src);
+    out.scalar(3, mutation.width);
+    out.scalar(4, mutation.height);
     out.scalar(5, order);
 }
 void changed_entry(const ProtoSource& group, const Entry* observed, const GifFavoriteMutation& mutation, u32 order,
@@ -435,7 +432,6 @@ GifFavoritesWriteResult gif_favorites_write_group(ConstSlice<u8> observed, const
     Index index{scratch.data, measured.index_words};
     MutationPlan plan{};
     plan.records = index_group(group, index);
-    plan.order = mutation.order;
     u32 maximum_order = 0;
     for (u32 bucket = 0; bucket < index.words / 2; ++bucket) {
         const u32 last = index.get(bucket * 2 + 1);

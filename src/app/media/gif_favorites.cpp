@@ -219,7 +219,6 @@ u32 write(Slice<u8> output) noexcept {
                                        {action.src, action.src_bytes},
                                        action.width,
                                        action.height,
-                                       0,
                                        action.format,
                                        action.desired ? GifFavoriteMutationKind::add : GifFavoriteMutationKind::remove};
     const auto written =

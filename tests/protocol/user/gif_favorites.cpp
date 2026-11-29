@@ -137,7 +137,6 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
                             utf8_literal("https://example.test/new.webp"),
                             640,
                             360,
-                            999,
                             GifFavoriteFormat::image,
                             GifFavoriteMutationKind::add};
     auto written = gif_favorites_write_group({owned, decoded.group_bytes}, add, {scratch, sizeof(scratch)},
@@ -163,20 +162,8 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
               contains({changed, updated.group_bytes}, {first_bytes + 2, 20}),
           "GIF favorites: re-add replaces only winning value while retaining opaque group/map/value and "
           "older duplicate bytes");
-    GifFavoriteMutation reorder{
-        key_b, {}, 0, 0, 1, GifFavoriteFormat::none, GifFavoriteMutationKind::reorder};
-    written = gif_favorites_write_group({owned, decoded.group_bytes}, reorder, {scratch, sizeof(scratch)},
-                                        {json, sizeof(json)});
-    updated = decode({json, written.bytes}, {changed, sizeof(changed)}, {records, 16}, {index, measured.index_words});
-    const auto* legacy =
-        gif_favorites_find({records, updated.record_count}, {index, updated.index_words}, key_b);
-    check(
-        written.ok() && updated.ok() && legacy && legacy->order == 1 &&
-            legacy->format == GifFavoriteFormat::video && legacy->width == 320 &&
-            utf8_equal(legacy->src, utf8_literal("https://example.test/legacy.webm")),
-        "GIF favorites: explicit reorder changes order only and retains unsupported legacy video metadata");
     GifFavoriteMutation remove{
-        key_a, {}, 0, 0, 0, GifFavoriteFormat::none, GifFavoriteMutationKind::remove};
+        key_a, {}, 0, 0, GifFavoriteFormat::none, GifFavoriteMutationKind::remove};
     written = gif_favorites_write_group({owned, decoded.group_bytes}, remove, {scratch, sizeof(scratch)},
                                         {json, sizeof(json)});
     updated = decode({json, written.bytes}, {changed, sizeof(changed)}, {records, 16}, {index, 4});
