@@ -177,11 +177,11 @@ MAICORD_HASWELL bool validate_string_content(IndexedReader* reader, u32 begin, u
             continue;
         }
         if (value != '\\') {
-            const Utf8DecodeResult decoded = utf8_decode_one(reader->input.data + offset, end - offset);
-            if (!decoded.valid) {
+            const u32 width = utf8_sequence_width(reader->input.data + offset, end - offset);
+            if (!width) {
                 return fail(reader, JsonReadError::invalid_utf8, offset);
             }
-            offset += decoded.width;
+            offset += width;
             continue;
         }
 

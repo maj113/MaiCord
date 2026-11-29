@@ -5,6 +5,7 @@
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/json_reader.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/utf.hpp"
 #include "maicord/sys/intrin.hpp"
 #include "maicord/sys/simd_haswell.hpp"
 
@@ -270,31 +271,19 @@ MAICORD_HASWELL bool write_string_slow(Writer* w, const u8* s, u32 n, bool latin
         }
         // A run of UTF-8 sequences: each one whole, or U+FFFD for an invalid byte.
         for (;;) {
-            const u8 lead = s[i];
-            u32 length = 0, minimum_code = 0, code = 0;
-            if (lead >= 0xC2 && lead <= 0xDF)
-                length = 2, code = lead & 0x1F, minimum_code = 0x80;
-            else if (lead >= 0xE0 && lead <= 0xEF)
-                length = 3, code = lead & 0x0F, minimum_code = 0x800;
-            else if (lead >= 0xF0 && lead <= 0xF4)
-                length = 4, code = lead & 0x07, minimum_code = 0x10000;
-            at[0] = lead;
-            bool valid = length != 0 && n - i >= length;
-            for (u32 k = 1; valid && k < length; ++k) {
-                valid = (s[i + k] & 0xC0) == 0x80;
-                code = code << 6 | (s[i + k] & 0x3F);
-                at[k] = s[i + k];
-            }
-            if (valid && (code < minimum_code || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)))
-                valid = false;
-            if (!valid) {
+            const u32 length = utf8_sequence_width(reinterpret_cast<const char*>(s + i), n - i);
+            if (length) {
+                for (u32 k = 0; k < length; ++k)
+                    at[k] = s[i + k];
+                w->used += length;
+                i += length;
+            } else {
                 at[0] = 0xEF;
                 at[1] = 0xBF;
                 at[2] = 0xBD;
-                length = 3;
+                w->used += 3;
+                ++i;
             }
-            w->used += length;
-            i += valid ? length : 1;
             if (i == n || s[i] < 0x80)
                 break;
             at = w->reserve(4);
