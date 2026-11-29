@@ -286,9 +286,7 @@ MessagePositionHit message_position_hit_test(MessageHitTestCacheOwner* owner,
                                              const MessageTextPresentation& presentation,
                                              const TextSystem& text_system, const TextSystem& chat_system, u32 dpi,
                                              i32 client_x_pixels, i32 client_y_pixels) noexcept {
-    if (!presentation.active || dpi == 0 ||
-        client_x_pixels < 0 || client_y_pixels < 0 ||
-        presentation.command_count > presentation.commands.count) {
+    if (!presentation.active || dpi == 0 || client_x_pixels < 0 || client_y_pixels < 0) {
         return MessagePositionHit{};
     }
     const float x = static_cast<float>(client_x_pixels) * 96.0f / static_cast<float>(dpi);
@@ -322,8 +320,7 @@ MessagePositionHit message_position_nearest_hit_test(MessageHitTestCacheOwner* o
                                                      const TextSystem& text_system, const TextSystem& chat_system,
                                                      u32 dpi, i32 client_x_pixels, i32 client_y_pixels,
                                                      const UiRect& bounds) noexcept {
-    if (!presentation.active || dpi == 0 || !ui_rect_has_area(bounds) ||
-        presentation.command_count > presentation.commands.count)
+    if (!presentation.active || dpi == 0 || !ui_rect_has_area(bounds))
         return MessagePositionHit{};
     constexpr float kInside = 0.01f;
     const float x = clamp_value(static_cast<float>(client_x_pixels) * 96.0f / static_cast<float>(dpi), bounds.left,
@@ -371,8 +368,7 @@ MessagePositionHit message_position_nearest_hit_test(MessageHitTestCacheOwner* o
 MessageEmojiHit message_emoji_hit_test(MessageHitTestCacheOwner* owner, const MessageTextPresentation& presentation,
                                        const TextSystem& text_system, const TextSystem& chat_system, float x,
                                        float y) noexcept {
-    if (!presentation.active || presentation.command_count > presentation.commands.count ||
-        !ui_coordinate_valid(x) || !ui_coordinate_valid(y))
+    if (!presentation.active || !ui_coordinate_valid(x) || !ui_coordinate_valid(y))
         return {};
     for (u32 cursor = presentation.command_count; cursor != 0; --cursor) {
         const u32 command_index = cursor - 1;

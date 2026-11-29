@@ -459,10 +459,8 @@ void picker_text(UiTextPen<>& text, const PopupScene& scene, u32 index, const Th
 
 bool popup_presentation_build(const PopupScene& scene, const Theme& theme, PaintStream* paint,
                               UiTextMeasureCache* measure) noexcept {
-    if (!scene.active || scene.item_count == 0 || scene.item_count > scene.items.count ||
-        scene.item_count > scene.rows.count) {
+    if (!scene.active || scene.item_count == 0)
         return !scene.active;
-    }
     const UiLayoutNode* panel = popup_scene_layout_node(scene, scene.panel);
     if (!panel)
         return false;
@@ -556,10 +554,8 @@ bool popup_presentation_build(const PopupScene& scene, const Theme& theme, Paint
 bool popup_text_presentation_build_output(const PopupScene& scene, const Theme& theme,
                                           UiTextOutput* output, UiTextMeasureCache* measure) noexcept {
     UiTextPen text{output, scene.widgets, kUiNoRect};
-    if (!text.ok() || !scene.active || scene.item_count == 0 || scene.item_count > scene.items.count ||
-        scene.item_count > scene.rows.count) {
+    if (!text.ok() || !scene.active || scene.item_count == 0)
         return !scene.active;
-    }
     const bool picker = popup_items_command_picker({scene.items.data, scene.item_count});
     u32 first = 0, end = 0;
     popup_scene_visible_rows(scene, &first, &end);

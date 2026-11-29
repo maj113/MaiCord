@@ -701,11 +701,8 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
                        !browser_active && d3d11_renderer_active(renderer->message_scene);
     RendererTextStorage* storage = renderer->content_text;
     const MessageTextPresentation* presentation = renderer->message_text;
-    if (include_messages && (!presentation || !presentation->active ||
-                             presentation->command_count > presentation->commands.count ||
-                             presentation->measurement_count > presentation->measurements.count)) {
+    if (include_messages && (!presentation || !presentation->active))
         return false;
-    }
     *atlas_invalidated = false;
     *storage_modified = false;
     *prefix_reused = false;

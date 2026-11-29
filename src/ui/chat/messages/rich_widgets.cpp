@@ -150,8 +150,7 @@ bool build_preflight(UiWidgetManager& manager, UiWidgetHandle parent, u32 row_wi
             component_parent == 0xFFFFu ? 2 : static_cast<u8>(component_depth[component_parent] + 1);
         extra_depth = maximum(extra_depth, static_cast<u32>(component_depth[i]));
     }
-    if (!parent_node || manager.count > manager.storage.count ||
-        manager.layout.count > manager.layout.storage.count ||
+    if (!parent_node ||
         static_cast<u32>(parent_node->depth) + extra_depth >= kMaximumUiLayoutDepth ||
         required > kInvalidUiWidgetSlot - manager.count ||
         !ui_widget_manager_reserve(&manager, manager.count + required)) {

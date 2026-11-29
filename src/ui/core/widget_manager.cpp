@@ -379,8 +379,7 @@ UiWidgetHandle ui_widget_manager_move_focus(UiWidgetManager* manager, bool rever
 
 UiWidgetHandle ui_widget_manager_next_focus(const UiWidgetManager& manager, UiWidgetHandle handle,
                                             bool reverse, bool wrap) noexcept {
-    if (!manager.count || !manager.storage.data || manager.count > manager.storage.count ||
-        manager.count > kInvalidUiWidgetSlot)
+    if (!manager.count)
         return ui_widget_invalid_handle();
     u32 current = ui_widget_manager_resolve(manager, handle) ? handle.slot : manager.count;
     for (u32 step = 0; step < manager.count; ++step) {

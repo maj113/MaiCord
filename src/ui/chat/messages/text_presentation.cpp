@@ -188,10 +188,6 @@ __declspec(noinline) void drop_unmeasured(MessageTextPresentation* presentation,
 } // namespace
 
 u64 message_text_presentation_projection_signature(const MessageTextPresentation& presentation) noexcept {
-    if ((!presentation.commands.data && presentation.commands.count != 0) ||
-        presentation.command_count > presentation.commands.count) {
-        return 0;
-    }
     u64 hash = kHash64Seed;
     const auto mix = [](u64 value, u64 input) noexcept { return hash64_mix(value, input); };
     // Two floats, or several small fields, share one 8-byte word and one mix.
@@ -302,8 +298,7 @@ MessageTextPresentationResult message_text_presentation_build(
         return result(*presentation, presentation->last_error);
     }
     const u32 previous_count = presentation->command_count;
-    if (previous_count > presentation->commands.count ||
-        previous_count > presentation->byte_style_scratch.count / 4u) {
+    if (previous_count > presentation->byte_style_scratch.count / 4u) {
         reject_atomically(presentation, MessageTextPresentationError::capacity);
         return result(*presentation, presentation->last_error);
     }
@@ -374,10 +369,7 @@ void message_text_presentation_shift(MessageTextPresentation* presentation, floa
 bool message_text_presentation_measure(MessageTextPresentation* presentation, UiTextMeasureCache* cache,
                                        u16 backend_revision, bool* changed) noexcept {
     *changed = false;
-    if (!presentation->active ||
-        presentation->command_count > presentation->commands.count ||
-        presentation->measurement_count > presentation->measurements.count ||
-        presentation->command_count > presentation->byte_style_scratch.count / 2u ||
+    if (!presentation->active || presentation->command_count > presentation->byte_style_scratch.count / 2u ||
         presentation->command_count > 0xFFFFu) {
         presentation->last_error = MessageTextPresentationError::measurement;
         return false;
@@ -478,10 +470,8 @@ bool message_text_presentation_apply_measurements(MessageScene* scene,
                                                   const MessageTextPresentation& presentation,
                                                   bool* changed) noexcept {
     *changed = false;
-    if (!presentation.active ||
-        presentation.measurement_count > presentation.measurements.count) {
+    if (!presentation.active)
         return false;
-    }
     for (u32 index = 0; index < presentation.measurement_count; ++index) {
         const MessageTextMeasurement& measurement = presentation.measurements[index];
         const MessageSceneRowWidget* row = message_scene_find_row(*scene, measurement.source_index);

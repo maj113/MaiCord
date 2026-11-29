@@ -386,11 +386,8 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                                           const GuildRailScene* guild_scene,
                                           u64 visual_selected_channel_id, UiTextMeasureCache* measure) noexcept {
     if (scene.count == 0 ||
-        (guild_scene && guild_scene->active &&
-         (!guild_scene->rows.data || guild_scene->count > guild_scene->rows.count ||
-          !ui_rect_has_area(guild_scene->viewport))) ||
-        (channel_scene.active &&
-         (!ui_rect_has_area(channel_scene.viewport) || channel_scene.count > channel_scene.rows.count))) {
+        (guild_scene && guild_scene->active && (!guild_scene->rows.data || !ui_rect_has_area(guild_scene->viewport))) ||
+        (channel_scene.active && !ui_rect_has_area(channel_scene.viewport))) {
         return reject(stream);
     }
     ui_text_output_reset(stream);

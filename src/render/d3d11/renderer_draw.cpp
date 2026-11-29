@@ -1007,12 +1007,6 @@ bool prepare_text_effects(D3D11Renderer* renderer, u64 effect_ms) noexcept {
 
 bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, bool upload_paint,
                                 bool upload_media, const RECT* damage, u64 effect_time_ms) noexcept {
-    if (renderer->paint_stream.count > renderer->paint_stream.quad_capacity ||
-        renderer->paint_stream.count > kMaxPaintQuads ||
-        renderer->paint_stream.clip_count > kMaxPaintClips ||
-        renderer->paint_stream.batch_count > kMaxPaintBatches ||
-        (renderer->paint_stream.count && !renderer->paint_stream.quads))
-        return false;
     const u32 background_updates = renderer->pipeline.background_updates;
     if (!d3d11_draw_pipeline_update_background(&renderer->pipeline, renderer->graphics.device,
                                                renderer->graphics.context, theme))

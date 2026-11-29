@@ -175,8 +175,6 @@ bool project_search_message_text(D3D11Renderer* renderer, u32 shown, UiTextEmitt
     const auto* presentation = renderer->search_message_text;
     if (!(shown & d3d11_surface_search) || !presentation || !presentation->active)
         return true;
-    if (presentation->command_count > presentation->commands.count)
-        return false;
     UiTextOutput output{nullptr, emitter};
     for (u32 i = 0; i < presentation->command_count; ++i) {
         MessageTextCommand native{};
