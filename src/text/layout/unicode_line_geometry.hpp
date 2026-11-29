@@ -14,7 +14,7 @@ SfntStatus native_unicode_line_geometry(const SfntFontLayoutMetrics&,const Utf8V
 // when zero), the font's line metrics and cluster geometry. *output is written
 // only on success.
 SfntStatus native_finish_line(const NativeRunPlanStore&,NativeRunPlanHandle,const Utf8View&,float em,const NativeAsciiLineStorage&,
-    NativeAsciiLineResult& line,NativeAsciiLineResult* output,SfntShapeLimits limits,float trailing_spacing,bool rtl,NativeLineText) noexcept;
+    NativeAsciiLineResult& line,NativeAsciiLineResult* output,float trailing_spacing,bool rtl,NativeLineText) noexcept;
 // Paragraph assembly shared by the ASCII, alphabetic and emoji frontends. A
 // control item (tab, newline, nonvisual) of `units` source units becomes one
 // glyphless cluster; a shaped line (in s.work) is appended with its glyphs,

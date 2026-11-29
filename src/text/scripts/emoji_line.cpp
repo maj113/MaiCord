@@ -6,6 +6,6 @@ SfntStatus native_emoji_line(const NativeRunPlanStore& store,const NativeEmojiPl
     const NativeAsciiLineStorage& s,NativeAsciiLineResult* output,bool rtl,bool arabic,bool paragraph_only,bool paragraph_start) noexcept {
     reset_value(output);
     NativeAsciiLineResult line{};const auto status=native_emoji_run(store,plan,text,em,s.run,&line.run,{},false,rtl,arabic,paragraph_start);if(status!=SfntStatus::ok)return status;
-    return native_finish_line(store,plan.run,text,em,s,line,output,{},0,false,paragraph_only?NativeLineText::paragraph:NativeLineText::unicode);
+    return native_finish_line(store,plan.run,text,em,s,line,output,0,false,paragraph_only?NativeLineText::paragraph:NativeLineText::unicode);
 }
 }

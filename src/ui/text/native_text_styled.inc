@@ -804,7 +804,7 @@ bool native_text_styled_plan_or_output(const TextSystem& system,const NativeText
                 if(lo==groups.count||!groups[lo].binding)return 0xffffffffu;*first=groups[lo].first_unit;*end=groups[lo].end_unit;return lo;},
             [](void* context,u32 key) noexcept {const auto& o=*static_cast<const NativeTextContext*>(context);const auto& group=o.styled_groups[key];return cut_font(o.store,group.binding->plan,o.last_independent,group.em);},
             [](void* context,u32 key,Utf8View piece,bool start,const NativeAsciiLineStorage& work,NativeAsciiLineResult* line) noexcept {const auto& o=*static_cast<const NativeTextContext*>(context);const auto& group=o.styled_groups[key];
-                return native_latin_line(o.store,group.binding->plan,piece,o.last_independent,group.em,work,line,{},o.styled_spans[0].em*o.last_tracking,group.profile,group.force,false,true,start);}});
+                return native_latin_line(o.store,group.binding->plan,piece,o.last_independent,group.em,work,line,o.styled_spans[0].em*o.last_tracking,group.profile,group.force,false,true,start);}});
         const u32 published_glyphs=directional?rtl_output.written:visible_glyphs;
         u32 decoration_count=0;if(decorations&&!native_styled_decorations(owner,layout,width,tab_stop,{output->decorations,output->decoration_capacity},&decoration_count,directional?output:nullptr))return false;
         u32 hit_count=0;

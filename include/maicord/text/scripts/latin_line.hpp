@@ -14,5 +14,5 @@ struct NativeAlphabeticPlan;
 // paragraph collector uses it, after shaping validates source clusters.
 // paragraph_start follows native_latin_run.
 SfntStatus native_latin_line(const NativeRunPlanStore&,NativeRunPlanHandle,Utf8View,
-    bool independent,float em,const NativeAsciiLineStorage&,NativeAsciiLineResult*,SfntShapeLimits limits={},float trailing_spacing=0,const NativeAlphabeticPlan* profile=nullptr,bool force_shaping=false,bool rtl=false,bool paragraph_only=false,bool paragraph_start=true) noexcept;
+    bool independent,float em,const NativeAsciiLineStorage&,NativeAsciiLineResult*,float trailing_spacing=0,const NativeAlphabeticPlan* profile=nullptr,bool force_shaping=false,bool rtl=false,bool paragraph_only=false,bool paragraph_start=true) noexcept;
 }

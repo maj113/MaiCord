@@ -801,8 +801,8 @@ bool paragraph(const TextSystem& system,const Binding& binding,const NativeForma
                 [](void* context,u32,u32* first,u32* end) noexcept {*first=0;*end=static_cast<const Cut*>(context)->units;return 0u;},
                 [](void* context,u32) noexcept {const auto& c=*static_cast<const Cut*>(context);return cut_font(c.owner.store,c.binding.plan,c.system.independent_letters,c.em);},
                 [](void* context,u32,Utf8View piece,bool start,const NativeAsciiLineStorage& work,NativeAsciiLineResult* line) noexcept {const auto& c=*static_cast<const Cut*>(context);
-                    return c.latin?native_latin_line(c.owner.store,c.binding.plan,piece,c.system.independent_letters,c.em,work,line,{},c.em*c.system.tracking,c.mode.profile,false,false,true,start):
-                        native_ascii_line(c.owner.store,c.binding.plan,piece,c.system.independent_letters,c.em,work,line,{},c.em*c.system.tracking);}});}
+                    return c.latin?native_latin_line(c.owner.store,c.binding.plan,piece,c.system.independent_letters,c.em,work,line,c.em*c.system.tracking,c.mode.profile,false,false,true,start):
+                        native_ascii_line(c.owner.store,c.binding.plan,piece,c.system.independent_letters,c.em,work,line,c.em*c.system.tracking);}});}
         for(u32 i=0;i<shape.source_units;++i)output->clusters[i]=i<visible_source?static_cast<u16>(s.source_glyphs[i]):0xffffu;
         for(u32 i=0;i<layout.run_count;++i){const auto& run=owner.paragraph_runs[i];output->runs[i]={binding.font,run.x,run.baseline,em,run.glyph_first,run.glyph_count,run.source_first,run.source_count,0,0,false,true};}
         if(!retain_fonts(owner.fonts,output,layout.run_count))return false;
@@ -1095,7 +1095,7 @@ bool native_text_candidate_line_once(const TextSystem& system,const NativeTextRe
             arena_reset(&owner.scratch);saved_text=take<char>(owner.scratch,text.bytes);if(!saved_text.data)return false;
             buffers=storage(owner.scratch,text.bytes,text.bytes*(attempt?4u:1u)+16,arabic,attempt!=0);
             reset_value(&line);
-            status=arabic?arabic_line(owner,*selected,text,system.independent_letters,em,buffers,&line):latin?native_latin_line(owner.store,selected->plan,text,system.independent_letters,em,buffers,&line,{},em*system.tracking,profile):native_ascii_line(owner.store,selected->plan,text,system.independent_letters,em,buffers,&line,{},em*system.tracking);
+            status=arabic?arabic_line(owner,*selected,text,system.independent_letters,em,buffers,&line):latin?native_latin_line(owner.store,selected->plan,text,system.independent_letters,em,buffers,&line,em*system.tracking,profile):native_ascii_line(owner.store,selected->plan,text,system.independent_letters,em,buffers,&line,em*system.tracking);
             if(status!=SfntStatus::output_too_small||attempt)break;++owner.storage_retries;
         }
         if(status!=SfntStatus::ok){++owner.execute_failed;return styled();}

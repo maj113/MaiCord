@@ -70,7 +70,7 @@ SfntStatus native_latin_paragraph_shape(const NativeRunPlanStore& store,NativeRu
     const auto* metrics=native_run_plan_metrics(store,plan);if(!metrics)return SfntStatus::invalid_input;
     struct Source {const NativeRunPlanStore& store;NativeRunPlanHandle plan;const NativeAlphabeticPlan* profile;float spacing;bool independent,force,rtl;} source{store,plan,profile,trailing_spacing,independent,force_shaping,rtl};
     const auto shape=[](void* opaque,Utf8View text,float size,const NativeAsciiLineStorage& storage,NativeAsciiLineResult* result,bool start) noexcept {
-        const auto& c=*static_cast<Source*>(opaque);return native_latin_line(c.store,c.plan,text,c.independent,size,storage,result,{},c.spacing,c.profile,c.force,c.rtl,true,start);
+        const auto& c=*static_cast<Source*>(opaque);return native_latin_line(c.store,c.plan,text,c.independent,size,storage,result,c.spacing,c.profile,c.force,c.rtl,true,start);
     };
     return native_script_paragraph_shape(*metrics,input,em,s,boundaries,output,{&source,shape},paragraph_start);
 }

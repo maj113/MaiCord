@@ -59,10 +59,10 @@ SfntStatus native_unicode_line_geometry(const SfntFontLayoutMetrics& metrics,con
     return kind==NativeLineText::printable_ascii?geometry<Geometry::printable_ascii>(text,s,line):geometry<Geometry::unicode>(text,s,line);
 }
 SfntStatus native_finish_line(const NativeRunPlanStore& store,NativeRunPlanHandle handle,const Utf8View& text,float em,const NativeAsciiLineStorage& s,
-    NativeAsciiLineResult& line,NativeAsciiLineResult* output,SfntShapeLimits limits,float trailing_spacing,bool rtl,NativeLineText kind) noexcept {
+    NativeAsciiLineResult& line,NativeAsciiLineResult* output,float trailing_spacing,bool rtl,NativeLineText kind) noexcept {
     u32 spacing_bits=0;copy_bytes(&spacing_bits,&trailing_spacing,4);
     if(spacing_bits&0x7fffffffu){const auto status=sfnt_trailing_spacing({s.run.placements.data,line.run.glyph_count},
-        line.run.nominal_ranges?ConstSlice<u8>{}:ConstSlice<u8>{s.run.shaping.flags.data,line.run.glyph_count},trailing_spacing,limits.stage_work,rtl);
+        line.run.nominal_ranges?ConstSlice<u8>{}:ConstSlice<u8>{s.run.shaping.flags.data,line.run.glyph_count},trailing_spacing,SfntShapeLimits{}.stage_work,rtl);
         if(status!=SfntStatus::ok)return status;}
     if(s.clusters.count&&!s.clusters.data)return SfntStatus::invalid_input;
     const auto* metrics=native_run_plan_metrics(store,handle);if(!metrics)return SfntStatus::invalid_input;

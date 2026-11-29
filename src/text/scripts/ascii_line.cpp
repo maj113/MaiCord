@@ -3,11 +3,11 @@
 #include "../opentype/layout_float.hpp"
 namespace maicord {
 SfntStatus native_ascii_line(const NativeRunPlanStore& store,NativeRunPlanHandle handle,
-    Utf8View input,bool independent,float em,const NativeAsciiLineStorage& s,NativeAsciiLineResult* output,SfntShapeLimits limits,float trailing_spacing) noexcept {
+    Utf8View input,bool independent,float em,const NativeAsciiLineStorage& s,NativeAsciiLineResult* output,float trailing_spacing) noexcept {
     reset_value(output);
-    NativeAsciiLineResult line{};const auto status=native_ascii_run(store,handle,input,independent,em,s.run,&line.run,limits);
+    NativeAsciiLineResult line{};const auto status=native_ascii_run(store,handle,input,independent,em,s.run,&line.run);
     if(status!=SfntStatus::ok)return status;
-    return native_finish_line(store,handle,input,em,s,line,output,limits,trailing_spacing,false,NativeLineText::printable_ascii);
+    return native_finish_line(store,handle,input,em,s,line,output,trailing_spacing,false,NativeLineText::printable_ascii);
 }
 SfntStatus native_ascii_line_position(ConstSlice<NativeLineCluster> clusters,const NativeAsciiLineResult& line,
     u32 position,bool trailing,NativeLinePosition* output) noexcept {

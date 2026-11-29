@@ -123,7 +123,7 @@ SfntStatus native_ascii_paragraph_shape(const NativeRunPlanStore& store,NativeRu
             at+=count;continue;
         }
         u32 end=at;while(end<input.bytes&&input.data[end]>=32)++end;
-        NativeAsciiLineResult line{};status=native_ascii_line(store,plan,{input.data+at,end-at},independent,em,s.work,&line,{},trailing_spacing);if(status!=SfntStatus::ok)return status;
+        NativeAsciiLineResult line{};status=native_ascii_line(store,plan,{input.data+at,end-at},independent,em,s.work,&line,trailing_spacing);if(status!=SfntStatus::ok)return status;
         status=native_paragraph_append_line(s,line,shaped);if(status!=SfntStatus::ok)return status;
         at=end;
     }

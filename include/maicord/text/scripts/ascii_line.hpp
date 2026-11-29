@@ -24,7 +24,7 @@ static_assert(sizeof(NativeLineCluster)==12&&sizeof(NativeLinePosition)==20);
 // No allocation or OS service.
 SfntStatus native_ascii_line(const NativeRunPlanStore& store,NativeRunPlanHandle plan,
     Utf8View input,bool independent_letters,float em_size,const NativeAsciiLineStorage& storage,
-    NativeAsciiLineResult* result,SfntShapeLimits limits={},float trailing_spacing=0) noexcept;
+    NativeAsciiLineResult* result,float trailing_spacing=0) noexcept;
 // O(log clusters) source-position query on unchanged successful line output.
 // Leading/trailing hit snaps to the corresponding edge of the whole cluster.
 // End-of-text has zero source length/width; top/y are zero and height is in line.
