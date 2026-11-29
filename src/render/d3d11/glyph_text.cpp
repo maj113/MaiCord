@@ -9,7 +9,6 @@
 #include "maicord/ui/theme/foreground_color.hpp"
 #include "maicord/ui/text/ansi_text.hpp"
 #include "maicord/render/effects/colr_paint.hpp"
-#include "maicord/media/image/regional_flag_art.hpp"
 #include "maicord/render/text/native_glyph_outlines.hpp"
 #include "maicord/text/layout/pill_extent.hpp"
 #include "maicord/text/fonts/run.hpp"
@@ -35,39 +34,23 @@ D3D11ColorGlyphOwner* color_owner(D3D11GlyphTextOwner* owner) noexcept {
             commit_pages(sizeof(D3D11ColorGlyphOwner)));
     return owner->color;
 }
-
+} // namespace
 // Worker-compiled programs borrow account-module storage only for this call.
-bool rasterize_program(D3D11GlyphTextOwner* owner, GpuContext* context,
-                       const ColrPaintProgram& program, const GlyphAtlasAllocation& allocation,
-                       u16 extent, float pixels_per_unit, u16 target_width, u16 target_height,
-                       u16 padding, GpuUav* target) noexcept {
-    if (!owner->gpu.width || !context || !target || allocation.width != extent ||
-        allocation.height != extent)
+bool d3d11_glyph_text_rasterize_program(D3D11GlyphTextOwner* owner, GpuContext* context,
+                                        const ColrPaintProgram& program, const GlyphAtlasAllocation& allocation,
+                                        float pixels_per_unit, u16 target_width, u16 target_height, u16 padding,
+                                        GpuUav* target) noexcept {
+    if (!owner->gpu.width || !context || !target)
         return false;
     if (owner->color_batch)
         owner->color_batch->reset();
     if (!color_owner(owner))
         return false;
+    const u16 extent = allocation.width;
     const GlyphRasterBounds bounds{0, 0, extent, extent, extent, extent};
     return colr_paint_rasterize_target(&owner->color->gpu, context, program, bounds, allocation,
                                        pixels_per_unit, target_width, target_height,
                                        padding, target);
-}
-} // namespace
-bool d3d11_glyph_text_rasterize_flag_program(D3D11GlyphTextOwner* owner, GpuContext* context,
-                                             const ColrPaintProgram& program,
-                                             const GlyphAtlasAllocation& allocation, u16 target_width,
-                                             u16 target_height, u16 padding,
-                                             GpuUav* target) noexcept {
-    return rasterize_program(owner, context, program, allocation, 64, kRegionalFlagPixelsPerUnit,
-                             target_width, target_height, padding, target);
-}
-// The frame was compiled at its tile's extent (lottie_raster_pixels).
-bool d3d11_glyph_text_rasterize_lottie_program(D3D11GlyphTextOwner* owner, GpuContext* context,
-    const ColrPaintProgram& program,const GlyphAtlasAllocation& allocation,u16 target_width,
-    u16 target_height,u16 padding,GpuUav* target) noexcept {
-    return rasterize_program(owner, context, program, allocation, static_cast<u16>(allocation.width),
-                             static_cast<float>(allocation.width), target_width, target_height, padding, target);
 }
 namespace {
 constexpr u16 color_face_flag = 2;

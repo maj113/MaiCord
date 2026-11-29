@@ -171,14 +171,11 @@ __forceinline void glyph_quad_in_page(GlyphQuad* quad, u32 pages) noexcept {
     quad->v1 = quad->v1 * static_cast<float>(pages) - static_cast<float>(page);
 }
 struct ColrPaintProgram;
-// Programs compiled by the account module's media worker (Lottie stickers at
-// 128 px, regional flags at 64 px), rasterized on the owning render thread.
-bool d3d11_glyph_text_rasterize_lottie_program(D3D11GlyphTextOwner* owner, GpuContext* context,
-    const ColrPaintProgram& program,const GlyphAtlasAllocation& allocation,u16 target_width,
-    u16 target_height,u16 padding,GpuUav* target) noexcept;
-bool d3d11_glyph_text_rasterize_flag_program(D3D11GlyphTextOwner* owner, GpuContext* context,
-    const ColrPaintProgram& program, const GlyphAtlasAllocation& allocation, u16 target_width,
-    u16 target_height, u16 padding, GpuUav* target) noexcept;
+// Programs compiled by the account module's media worker (Lottie stickers at their tile's extent, regional flags
+// at 64 px), rasterized on the owning render thread into a square `allocation`.
+bool d3d11_glyph_text_rasterize_program(D3D11GlyphTextOwner* owner, GpuContext* context,
+    const ColrPaintProgram& program, const GlyphAtlasAllocation& allocation, float pixels_per_unit,
+    u16 target_width, u16 target_height, u16 padding, GpuUav* target) noexcept;
 void d3d11_glyph_text_reset_atlas(D3D11GlyphTextOwner* owner) noexcept;
 // After a device loss: new atlas textures on `device` at the allocator's height, and an empty allocator. The
 // caller rebuilds the retained text.

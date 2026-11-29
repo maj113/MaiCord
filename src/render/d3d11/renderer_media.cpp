@@ -7,6 +7,7 @@
 #include "maicord/render/effects/colr_program.hpp"
 #include "maicord/render/effects/lottie_program.hpp"
 #include "maicord/ui/text/regional_flag.hpp"
+#include "maicord/media/image/regional_flag_art.hpp"
 #include "maicord/media/image/jpeg.hpp"
 #include "maicord/media/image/dominant_color.hpp"
 #include "maicord/core/scratch_pages.hpp"
@@ -319,13 +320,10 @@ static bool rgba_image_valid(const MediaAtlas& atlas, u32 width, u32 height, u32
            height + atlas.allocations.padding * 2u <= atlas.allocations.page_rows;
 }
 
-using ProgramRasterizer = bool (*)(D3D11GlyphTextOwner*, GpuContext*, const ColrPaintProgram&,
-                                   const GlyphAtlasAllocation&, u16, u16, u16, GpuUav*) noexcept;
-
 // Rasterizes a compiled program into its own extent-square atlas tile; a failed raster drops the atlas.
 static MediaAtlasGpuResult bake_program(D3D11Renderer* renderer, MediaAtlas* atlas, const MediaAssetKey& key,
                                         u16 extent, bool preview, const ColrPaintProgram& program,
-                                        ProgramRasterizer rasterize) noexcept {
+                                        float pixels_per_unit) noexcept {
     const auto allocation = media_atlas_allocate(atlas, key, extent, extent);
     if (!allocation.ok())
         return {allocation, E_FAIL, MediaAtlasGpuError::atlas_failure};
@@ -342,8 +340,9 @@ static MediaAtlasGpuResult bake_program(D3D11Renderer* renderer, MediaAtlas* atl
     target.error = GlyphAtlasError::none;
     // The page's rows start `allocation.y - local.y` rows into the virtual surface.
     const u16 target_height = static_cast<u16>(atlas->allocations.height - (allocation.y - local.y));
-    if (!rasterize(&renderer->glyph_text, renderer->graphics.context, program, target, atlas->allocations.width,
-                   target_height, atlas->allocations.padding, renderer->media_gpu.texture_uav)) {
+    if (!d3d11_glyph_text_rasterize_program(&renderer->glyph_text, renderer->graphics.context, program, target,
+                                            pixels_per_unit, atlas->allocations.width, target_height,
+                                            atlas->allocations.padding, renderer->media_gpu.texture_uav)) {
         media_atlas_reset(atlas);
         presentation_damage_invalidate_full(&renderer->presentation_damage);
         return {allocation, E_FAIL, MediaAtlasGpuError::device_failure};
@@ -363,8 +362,7 @@ MediaAtlasGpuResult renderer_upload_regional_flag(D3D11Renderer* renderer, Media
         return kRejectedMediaRequest;
     AnimationAtlasTarget surface(renderer, key);
     if (!surface.initialized.ok()) return surface.initialized;
-    return bake_program(renderer, surface.atlas, key, 64, false, program,
-                        d3d11_glyph_text_rasterize_flag_program);
+    return bake_program(renderer, surface.atlas, key, 64, false, program, kRegionalFlagPixelsPerUnit);
 }
 
 MediaAtlasGpuResult renderer_upload_lottie_program(D3D11Renderer* renderer, MediaAssetKey key,
@@ -377,8 +375,7 @@ MediaAtlasGpuResult renderer_upload_lottie_program(D3D11Renderer* renderer, Medi
     const u16 extent = static_cast<u16>(lottie_raster_pixels(key));
     AnimationAtlasTarget surface(renderer, key);
     if (!surface.initialized.ok()) return surface.initialized;
-    return bake_program(renderer, surface.atlas, key, extent, surface.preview, program,
-                        d3d11_glyph_text_rasterize_lottie_program);
+    return bake_program(renderer, surface.atlas, key, extent, surface.preview, program, static_cast<float>(extent));
 }
 MediaAtlasGpuResult renderer_upload_media_straight_rgba8(D3D11Renderer* renderer, MediaAssetKey key,
                                                          u16 width, u16 height, u32 row_pitch,
