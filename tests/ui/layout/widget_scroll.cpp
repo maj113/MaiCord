@@ -6,6 +6,10 @@
 #include "maicord/core/memory.hpp"
 
 namespace maicord {
+static bool fully_visible(const UiLayoutNode& n) noexcept {
+    return ui_rect_has_area(n.rectangle) &&
+           ui_rect_equal(ui_rect_intersection(n.rectangle, n.clip_rectangle), n.rectangle);
+}
 
 void test_widget_scroll(void (*check)(bool, const char*) noexcept) noexcept {
     {
@@ -122,7 +126,7 @@ void test_widget_scroll(void (*check)(bool, const char*) noexcept) noexcept {
     const u32 revision = manager.layout.revision;
     ui_widget_manager_focus(&manager, target.handle);
     const auto revealed = ui_widget_reveal(&manager, target.handle);
-    check(revealed.ok() && revealed.fully_visible && revealed.scrolled == 2 &&
+    check(revealed.ok() && fully_visible(nodes[target.handle.slot]) && revealed.scrolled == 2 &&
               manager.layout.revision == revision + 1 && manager.focused.slot == target.handle.slot &&
               nodes[outer.handle.slot].scroll_offset.x == 75 &&
               nodes[outer.handle.slot].scroll_offset.y == 95 &&
@@ -130,7 +134,7 @@ void test_widget_scroll(void (*check)(bool, const char*) noexcept) noexcept {
               nodes[inner.handle.slot].scroll_offset.y == 120,
           "nested two-axis reveal commits one layout and preserves focus");
     const auto unchanged = ui_widget_reveal(&manager, target.handle);
-    check(unchanged.ok() && unchanged.fully_visible && unchanged.scrolled == 0 &&
+    check(unchanged.ok() && fully_visible(nodes[target.handle.slot]) && unchanged.scrolled == 0 &&
               manager.layout.revision == revision + 1,
           "visible reveal does not arrange again");
     ui_widget_manager_block_input(&manager, inner.handle, true);
@@ -177,7 +181,7 @@ void test_widget_scroll(void (*check)(bool, const char*) noexcept) noexcept {
                          ui_widget_enabled | ui_widget_focusable | ui_widget_hit_test);
     check(big.ok() && ui_widget_manager_layout_rectangle(&manager, {0, 0, 100, 100}).ok(), "oversized reveal layout");
     const auto big_reveal = ui_widget_reveal(&manager, big.handle);
-    check(big_reveal.ok() && !big_reveal.fully_visible && big_reveal.scrolled == 1 &&
+    check(big_reveal.ok() && !fully_visible(nodes[big.handle.slot]) && big_reveal.scrolled == 1 &&
               nodes[0].scroll_offset.y == 150 && ui_widget_reveal(&manager, big.handle).scrolled == 0,
           "oversized reveal uses nearest edge without oscillation");
     ui_layout_engine_set_scroll(&manager.layout, {0, manager.layout.generation}, {0, 250});

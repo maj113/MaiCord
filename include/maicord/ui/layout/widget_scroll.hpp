@@ -22,7 +22,6 @@ bool ui_widget_scroll_geometry(const UiWidgetManager& manager, UiWidgetHandle ow
 struct UiWidgetRevealResult {
     UiLayoutError error;
     u32 scrolled;
-    bool fully_visible;
     constexpr bool ok() const noexcept { return error == UiLayoutError::none; }
 };
 

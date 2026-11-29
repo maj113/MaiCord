@@ -14,11 +14,6 @@ float reveal_offset(float first, float last, float start, float end, float offse
     return minimum(maximum(offset + delta, 0.0f), limit);
 }
 
-bool contains(const UiRect& outer, const UiRect& inner) noexcept {
-    return ui_rect_has_area(inner) && inner.left >= outer.left && inner.top >= outer.top &&
-        inner.right <= outer.right && inner.bottom <= outer.bottom;
-}
-
 } // namespace
 
 bool ui_scroll_reveal_offset(float first, float last, float viewport_first, float viewport_last,
@@ -72,10 +67,10 @@ bool ui_widget_scroll_geometry(const UiWidgetManager& manager, UiWidgetHandle ow
 
 UiWidgetRevealResult ui_widget_reveal(UiWidgetManager* manager, UiWidgetHandle target) noexcept {
     if (!ui_widget_manager_input_enabled(*manager, target))
-        return {UiLayoutError::invalid_argument, 0, false};
+        return {UiLayoutError::invalid_argument, 0};
     const auto* target_node = ui_widget_manager_layout_node(*manager, target);
     if (!target_node || !ui_rect_valid(target_node->rectangle))
-        return {UiLayoutError::invalid_argument, 0, false};
+        return {UiLayoutError::invalid_argument, 0};
     struct Move { UiLayoutNodeHandle node; UiPoint offset; };
     Move moves[kMaximumUiLayoutDepth];
     u32 count = 0;
@@ -98,7 +93,7 @@ UiWidgetRevealResult ui_widget_reveal(UiWidgetManager* manager, UiWidgetHandle t
             if (next.x != node->scroll_offset.x || next.y != node->scroll_offset.y) {
                 UiWidgetScrollGeometry geometry{};
                 if (!ui_widget_scroll_geometry(*manager, ancestor, &geometry))
-                    return {UiLayoutError::invalid_argument, 0, false};
+                    return {UiLayoutError::invalid_argument, 0};
                 next.x = minimum(next.x, geometry.maximum.x);
                 next.y = minimum(next.y, geometry.maximum.y);
                 if (next.x != geometry.offset.x || next.y != geometry.offset.y) {
@@ -119,13 +114,12 @@ UiWidgetRevealResult ui_widget_reveal(UiWidgetManager* manager, UiWidgetHandle t
         const UiRect viewport = manager->layout.storage[0].rectangle;
         for (u32 i = 0; i < count; ++i) {
             if (!ui_layout_engine_set_scroll(&manager->layout, moves[i].node, moves[i].offset))
-                return {UiLayoutError::invalid_argument, i, false};
+                return {UiLayoutError::invalid_argument, i};
         }
         const auto layout = ui_widget_manager_layout_rectangle(manager, viewport);
-        if (!layout.ok()) return {layout.error, count, false};
+        if (!layout.ok()) return {layout.error, count};
     }
-    target_node = ui_widget_manager_layout_node(*manager, target);
-    return {UiLayoutError::none, count, target_node && contains(target_node->clip_rectangle, target_node->rectangle)};
+    return {UiLayoutError::none, count};
 }
 
 } // namespace maicord
