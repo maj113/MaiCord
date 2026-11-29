@@ -9,24 +9,20 @@ namespace {
 
 bool reference(const Utf8View& url, Slice<u8> target, AttachmentUrlResult* result,
                u32* path_bytes) noexcept {
-    const auto parsed = parse_media_url(url, target);
-    if (!parsed.ok() || (parsed.host != CdnHost::cdn && parsed.host != CdnHost::media)) return false;
-    u32 end = 0;
-    while (end < parsed.target_bytes && target[end] != '?') ++end;
-    u32 slash = 1;
-    while (slash < end && target[slash] != '/') ++slash;
-    const Utf8View prefix{reinterpret_cast<const char*>(target.data), slash};
-    if (!utf8_equal(prefix, utf8_literal("/attachments")) &&
-        !utf8_equal(prefix, utf8_literal("/ephemeral-attachments"))) return false;
-    ++slash;
-    while (slash < end && target[slash] != '/') ++slash;
+    // The id is the segment after the fifth slash (https://host/attachments/channel/id/name); the parse below checks
+    // the whole URL, that segment and that id, so a URL it accepts gave the id read here.
+    u32 at = 0;
+    for (u32 slashes = 0; at < url.bytes && slashes < 5; ++at)
+        slashes += url.data[at] == '/';
     u64 id = 0;
-    for (++slash; slash < end && target[slash] != '/'; ++slash) {
-        const u8 digit = static_cast<u8>(target[slash] - '0');
+    for (; at < url.bytes && url.data[at] != '/'; ++at) {
+        const u8 digit = static_cast<u8>(url.data[at] - '0');
         if (digit > 9 || id > (~0ull - digit) / 10) return false;
         id = id * 10 + digit;
     }
     *result = parse_signed_attachment_url(url, id, target);
+    u32 end = 0;
+    while (end < result->target_bytes && target[end] != '?') ++end;
     *path_bytes = end;
     return result->ok();
 }
