@@ -133,7 +133,7 @@ if ($RuntimeOnly) {
             }
         } else {
             if ($path -notmatch '\\CMakeFiles\\[A-Za-z0-9_.+-]+\.dir$') { throw 'Invalid build object directory.' }
-            Add-Tree $path '(?i:\.(obj|res|rsp|pdb|idb|iobj|ipdb|ilk|exp|lib|pch|i))$|^application_pch_O(?:2|s)\.cpp$'
+            Add-Tree $path '(?i:\.(obj|res|rsp|pdb|idb|iobj|ipdb|ilk|exp|lib|pch|i))$'
         }
     }
     foreach ($name in @('build.ninja', 'cmake_install.cmake', 'compile_commands.json', '.ninja_deps', '.ninja_log', '.ninja_lock',
@@ -155,9 +155,11 @@ if ($RuntimeOnly) {
         }
     }
     [void]$targets.Add($ownership)
-    # Include empty configure-created directories without treating unknown
-    # files in them as disposable products.
-    foreach ($name in @('generated', 'CMakeFiles')) { Add-Tree (Join-Path $cmakeRoot $name) $null }
+    # The empty directories under generated and CMakeFiles, and the application PCH stubs that each configure writes
+    # (cmake/client.cmake), also those of targets that a kept run of another configuration left. No other unknown file
+    # there is a product.
+    Add-Tree (Join-Path $cmakeRoot 'generated') $null
+    Add-Tree (Join-Path $cmakeRoot 'CMakeFiles') '^application_pch_O[12s]\.cpp$'
     # Test bundle dispatchers (maicord_finish_test_bundles); every configure writes them again.
     Add-Tree (Join-Path $cmakeRoot 'test_bundles') '^MaiCord[A-Za-z0-9]+\.cpp$'
     # The resource editor's precompiled cache is not a build input or runtime asset.

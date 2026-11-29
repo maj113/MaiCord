@@ -55,10 +55,11 @@ foreach(output IN ITEMS "${MAICORD_EMOJI_POOL_INCLUDE}" "${MAICORD_EMOJI_POOL_PA
         "${maicord_user32_import_library}"
         ${MAICORD_PACKED_SHADER_HEADERS}
         # The source rules' stamp and depfile (cmake/client.cmake), the stamp of the client's inputs that test targets
-        # wait for (maicord_order_tests_after_client, cmake/test_support.cmake), and the linker map of a -SizeReport run,
-        # which a later run without it no longer writes but must still remove.
+        # wait for (maicord_order_tests_after_client, cmake/test_support.cmake), and the client's linker map, in the tree
+        # or, from a -SizeReport run, beside the client.
         "${maicord_source_rules_stamp}" "${maicord_source_rules_stamp}.d"
-        "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/maicord_client_inputs.stamp" "${MAICORD_OUTPUT_DIRECTORY}/MaiCord.map")
+        "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/maicord_client_inputs.stamp" "${CMAKE_CURRENT_BINARY_DIR}/MaiCord.map"
+        "${MAICORD_OUTPUT_DIRECTORY}/MaiCord.map")
     cmake_path(IS_PREFIX MAICORD_OUTPUT_DIRECTORY "${output}" NORMALIZE contained)
     if(NOT contained)
         message(FATAL_ERROR "Generated build output is outside the Release directory: ${output}")
