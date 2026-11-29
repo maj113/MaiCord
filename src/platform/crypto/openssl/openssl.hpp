@@ -50,7 +50,6 @@ inline constexpr Param param_octets(const char* key, const void* value, usize le
 inline constexpr u32 kFailureLibrary = 1;  // no libcrypto/libssl of a supported soname
 inline constexpr u32 kFailureSymbol = 2;   // a function of the tables is missing
 inline constexpr u32 kFailureTrust = 3;    // no certificate authorities (TLS context)
-inline constexpr u32 kFailureOutput = 5;   // the caller's output buffer is smaller than the result
 
 // Constants (openssl/evp.h, ssl.h, bio.h, x509_vfy.h, obj_mac.h, rsa.h).
 inline constexpr int kCtrlAeadGetTag = 0x10;       // EVP_CTRL_AEAD_GET_TAG

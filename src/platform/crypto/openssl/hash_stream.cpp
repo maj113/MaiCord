@@ -22,30 +22,22 @@ i32 hash_stream_begin(HashStream* stream, HashAlgorithm algorithm) noexcept {
     return 0;
 }
 
-// Update and finish run only on a stream that begin made, so the library is loaded and the stream is live.
+// Update and finish run only on a stream that begin made, so the library is loaded and the stream is live. Every
+// caller gives a digest array of exactly the algorithm's size, so the digest is written in place.
 i32 hash_stream_update(HashStream stream, const void* data, u32 bytes) noexcept {
     const openssl::Crypto* library = openssl::crypto();
     return library->EVP_DigestUpdate(stream, data, bytes) == 1 ? 0 : openssl::error_status(*library);
 }
 
-i32 hash_stream_finish(HashStream stream, u8* digest, u32 digest_bytes) noexcept {
+i32 hash_stream_finish(HashStream stream, u8* digest, u32) noexcept {
     const openssl::Crypto* library = openssl::crypto();
-    u8 value[64];
-    u32 length = 0;
-    if (library->EVP_DigestFinal_ex(stream, value, &length) != 1)
-        return openssl::error_status(*library);
-    if (length != digest_bytes)
-        return openssl::library_status(openssl::kFailureOutput);
-    for (u32 i = 0; i != length; ++i)
-        digest[i] = value[i];
-    return 0;
+    return library->EVP_DigestFinal_ex(stream, digest, nullptr) == 1 ? 0 : openssl::error_status(*library);
 }
 
+// A stream exists only after a begin that loaded the library.
 i32 hash_stream_destroy(HashStream stream) noexcept {
-    const openssl::Crypto* library = openssl::crypto();
-    if (!library || !stream)
-        return 0;
-    library->EVP_MD_CTX_free(stream);
+    if (stream)
+        openssl::crypto()->EVP_MD_CTX_free(stream);
     return 0;
 }
 

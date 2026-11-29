@@ -49,20 +49,12 @@ bool resolve(const SharedLibrary& library, const char* library_name, void* table
     return !missing;
 }
 
-bool resolve_crypto(const SharedLibrary& library, const char* library_name, Crypto* table) noexcept {
-    return resolve(library, library_name, table, sizeof(*table), kCryptoSymbols);
-}
-
-bool resolve_ssl(const SharedLibrary& library, const char* library_name, Ssl* table) noexcept {
-    return resolve(library, library_name, &table->crypto + 1, sizeof(*table) - sizeof(table->crypto), kSslSymbols);
-}
-
 // Opens kCryptoNames[index] into `library` and fills `table`; *failure says why not. The soname is the version.
 bool open_crypto(u32 index, SharedLibrary* library, Crypto* table, u32* failure) noexcept {
     const char* const name = kCryptoNames[index];
     if (!shared_library_open(library, name))
         return false;
-    if (!resolve_crypto(*library, name, table)) {
+    if (!resolve(*library, name, table, sizeof(*table), kCryptoSymbols)) {
         shared_library_close(library);
         *failure = kFailureSymbol;
         return false;
@@ -107,7 +99,7 @@ const Ssl* ssl(u32* failure) noexcept {
             shared_library_close(&g_ssl_library);
             continue;
         }
-        if (!resolve_ssl(g_ssl_library, name, &g_ssl)) {
+        if (!resolve(g_ssl_library, name, &g_ssl.crypto + 1, sizeof(g_ssl) - sizeof(g_ssl.crypto), kSslSymbols)) {
             shared_library_close(&g_ssl_library);
             shared_library_close(&g_ssl_crypto_library);
             reason = kFailureSymbol;
