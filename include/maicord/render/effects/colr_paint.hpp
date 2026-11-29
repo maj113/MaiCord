@@ -6,9 +6,8 @@
 
 namespace maicord {
 
-// The colour atlas is a paged surface (gpu_paged_texture_*): the renderer's shares the glyph allocator's pages
-// (colr_paint_attach_surface, backed as the allocator commits); otherwise the first raster makes a one-page atlas of
-// the size it names, backed whole.
+// The colour atlas is a paged surface (gpu_paged_texture_*) that shares the glyph allocator's pages
+// (colr_paint_attach_surface, backed as the allocator commits).
 struct ColrPaintGpu {
     GpuPagedTexture* surface;
     GpuSrv* view; // the surface's view, owned by it
@@ -20,7 +19,7 @@ struct ColrPaintGpu {
     GpuComputeShader* layers_shader;
     u32 capacity, dispatches, upload_cursor;
     u32 spatial_jobs;
-    u16 width, height; // The atlas surface.
+    u16 width, height, padding; // The atlas surface and the allocator's gutter.
     bool append_upload;
 };
 
@@ -59,20 +58,19 @@ struct ColrPaintBatch {
     void reset() noexcept;
 };
 
-// The colour atlas takes `atlas`'s pages (the glyph allocator's); its rows are backed with gpu_paged_texture_commit.
+// The colour atlas takes `atlas`'s pages (the glyph allocator's), size and padding; its rows are backed with
+// gpu_paged_texture_commit. Painting and uploads need it.
 bool colr_paint_attach_surface(ColrPaintGpu* gpu, GpuDevice* device, const GlyphAtlasAllocator& atlas) noexcept;
 
 bool colr_paint_rasterize(ColrPaintGpu* gpu, GpuContext* context, const ColrPaintProgram& program,
                           const GlyphRasterBounds& bounds, const GlyphAtlasAllocation& allocation,
-                          float pixels_per_em, u16 atlas_width, u16 atlas_height, u16 padding,
-                          ColrPaintBatch* batch=nullptr) noexcept;
+                          float pixels_per_em, ColrPaintBatch* batch=nullptr) noexcept;
 #if !defined(_WIN32)
 // Writes the premultiplied RGBA8 pixels of a decoded colour bitmap glyph (bitmap_color_glyph_build) into the colour
 // atlas at `allocation`, its padding gutter transparent, as a paint program would have left it. `scratch` supplies the
 // padded copy and is rewound; queued paint jobs are dispatched first. The same size rules as colr_paint_rasterize.
 bool colr_paint_upload_pixels(ColrPaintGpu* gpu, GpuContext* context, const GlyphAtlasAllocation& allocation,
-                              u16 atlas_width, u16 atlas_height, u16 padding, const u32* pixels, Arena* scratch,
-                              ColrPaintBatch* batch=nullptr) noexcept;
+                              const u32* pixels, Arena* scratch, ColrPaintBatch* batch=nullptr) noexcept;
 #endif
 void colr_paint_gpu_release(ColrPaintGpu* gpu) noexcept;
 // Bakes immediately into a caller-provided RGBA UAV; the program, shader and

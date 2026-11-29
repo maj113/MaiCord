@@ -6,30 +6,6 @@
 
 namespace maicord {
 namespace {
-// Resources are created once per atlas: compiled for size.
-#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
-// A one-page atlas of extent x height, backed whole (`surface`), and the shared job constants.
-bool initialize(ColrPaintGpu* g, GpuContext* context, GpuDevice* device, u16 extent, u16 height,
-                bool surface) noexcept {
-    g->append_upload = gpu_caps(device).map_no_overwrite_on_srv;
-    if ((surface && !g->surface &&
-         (FAILED(gpu_paged_texture_create(device, {extent, height, 1, GpuFormat::rgba8, gpu_bind_srv | gpu_bind_uav},
-                                          &g->surface)) ||
-          FAILED(gpu_paged_texture_commit(context, g->surface, 0, height)))) ||
-        (!g->constants &&
-         FAILED(gpu_buffer_create(device, {sizeof(ColrPaintJob) * kColrPaintBatchJobs, GpuUsage::dynamic, gpu_bind_constant, false},
-                                  nullptr, &g->constants)))) {
-        colr_paint_gpu_release(g);
-        return false;
-    }
-    if (g->surface && !g->width) {
-        g->view = gpu_paged_texture_view(g->surface);
-        g->width = extent;
-        g->height = height;
-    }
-    return true;
-}
-#pragma clang attribute pop
 // Only an already accumulated destination followed by one shaped source may
 // use the stack-free kernel. Nested groups, masks and other composite modes
 // keep the general interpreter and its evaluation order.
@@ -116,16 +92,21 @@ void unbind_colr(GpuContext* context) noexcept {
     gpu_set_constants(context,GpuStage::compute,0,1,&buffer);
     gpu_set_shader(context,static_cast<GpuComputeShader*>(nullptr));
 }
-GpuComputeShader* ensure_colr(ColrPaintGpu* g,GpuContext* context,u32 bytes,bool general,u16 extent,u16 height,bool external_target=false,bool layers=false) noexcept {
+GpuComputeShader* ensure_colr(ColrPaintGpu* g,GpuContext* context,u32 bytes,bool general,bool layers) noexcept {
     auto** shader = layers ? &g->layers_shader : general ? &g->wide_shader : &g->shader;
-    const bool initialize_resources = !g->constants || (!external_target && !g->surface);
-    const bool resize = initialize_resources || bytes > g->capacity || !*shader;
+    const bool resize = !g->constants || bytes > g->capacity || !*shader;
     GpuDevice* device = nullptr;
     if (resize)
         device = gpu_context_device(context);
     bool ok = !resize || device;
-    if (ok && initialize_resources)
-        ok = initialize(g, context, device, extent, height, !external_target);
+    if (ok && !g->constants) {
+        g->append_upload = gpu_caps(device).map_no_overwrite_on_srv;
+        ok = SUCCEEDED(gpu_buffer_create(
+            device, {sizeof(ColrPaintJob) * kColrPaintBatchJobs, GpuUsage::dynamic, gpu_bind_constant, false}, nullptr,
+            &g->constants));
+        if (!ok)
+            colr_paint_gpu_release(g);
+    }
     if (ok && bytes > g->capacity) {
         // Retain upload slack without doubling a large paint's entire buffer.
         // Programs are bounded by the eight-MiB compilation arena.
@@ -191,7 +172,7 @@ void ColrPaintBatch::reset() noexcept {
 static bool rasterize_colr(ColrPaintGpu* g, GpuContext* context, const ColrPaintProgram& p,
                           const GlyphRasterBounds& bounds, const GlyphAtlasAllocation& a, float scale,
                           u16 extent, u16 target_height, u16 padding, ColrPaintBatch* batch, GpuUav* target) noexcept {
-    if (!g || !context || !p.storage.base || !p.nodes || p.stack != 1 || p.peak_stack > 64 ||
+    if (!context || !p.storage.base || !p.nodes || p.stack != 1 || p.peak_stack > 64 ||
         p.first >= p.storage.offset || !a.ok() || a.width != bounds.width || a.height != bounds.height ||
         a.x < padding || a.y < padding || a.x + a.width + padding > extent ||
         a.y + a.height + padding > target_height || !(scale > 0.f) || scale > 1024.f ||
@@ -202,9 +183,7 @@ static bool rasterize_colr(ColrPaintGpu* g, GpuContext* context, const ColrPaint
     const u32 bytes = static_cast<u32>(p.storage.offset)+plan_capacity;
     const bool general = !layers && p.peak_stack > 8;
     // Without a target the job writes the page of the atlas holding it, in that page's rows.
-    const GpuPage page = target ? GpuPage{nullptr, target, nullptr, 0}
-                         : g->surface ? gpu_paged_texture_page(g->surface, a.y)
-                                      : GpuPage{};
+    const GpuPage page = target ? GpuPage{nullptr, target, nullptr, 0} : gpu_paged_texture_page(g->surface, a.y);
     ColrPaintJob job{static_cast<u32>(a.x - padding), static_cast<u32>(a.y - padding) - page.first_row,
                      static_cast<u32>(a.width + 2 * padding), static_cast<u32>(a.height + 2 * padding),
                      static_cast<float>(bounds.left), static_cast<float>(bounds.top), scale, p.first, padding, p.nodes, 0,
@@ -225,10 +204,10 @@ static bool rasterize_colr(ColrPaintGpu* g, GpuContext* context, const ColrPaint
         if (flush && !batch->flush())
             return false;
     }
-    auto* shader=ensure_colr(g,context,bytes,general,extent,target_height,target!=nullptr,layers);
+    auto* shader=ensure_colr(g,context,bytes,general,layers);
     if(!shader)return false;
-    // A one-page atlas made just now: its page. The job with its gutter lies in backed rows of the atlas.
-    const GpuUav* output = page.uav ? page.uav : gpu_paged_texture_page(g->surface, a.y).uav;
+    // The job with its gutter lies in backed rows of the atlas.
+    GpuUav* const output = page.uav;
     if (!output || (!target && !gpu_paged_texture_backed(g->surface, a.y - padding, a.height + 2u * padding)))
         return false;
     // Append disjoint ranges until full. DISCARD renames the entire resource,
@@ -253,34 +232,27 @@ static bool rasterize_colr(ColrPaintGpu* g, GpuContext* context, const ColrPaint
         batch->jobs[batch->pending++] = job;
         batch->gpu = g;
         batch->shader = shader;
-        batch->output = const_cast<GpuUav*>(output);
+        batch->output = output;
         return true;
     }
-    const bool dispatched = dispatch_jobs(g, context, shader, &job, 1, const_cast<GpuUav*>(output));
+    const bool dispatched = dispatch_jobs(g, context, shader, &job, 1, output);
     unbind_colr(context);
     return dispatched;
 }
 bool colr_paint_rasterize(ColrPaintGpu* g, GpuContext* context, const ColrPaintProgram& p,
-    const GlyphRasterBounds& bounds, const GlyphAtlasAllocation& allocation, float scale,
-    u16 atlas_width, u16 atlas_height, u16 padding, ColrPaintBatch* batch) noexcept {
-    // An atlas made at another size cannot take it.
-    if (g && g->surface && (g->width != atlas_width || g->height != atlas_height))
-        return false;
-    return rasterize_colr(g,context,p,bounds,allocation,scale,atlas_width,atlas_height,padding,batch,nullptr);
+    const GlyphRasterBounds& bounds, const GlyphAtlasAllocation& allocation, float scale, ColrPaintBatch* batch) noexcept {
+    // Without an attached surface the zero size refuses every allocation.
+    return rasterize_colr(g,context,p,bounds,allocation,scale,g->width,g->height,g->padding,batch,nullptr);
 }
 #if !defined(_WIN32)
-bool colr_paint_upload_pixels(ColrPaintGpu* g, GpuContext* context, const GlyphAtlasAllocation& a, u16 atlas_width,
-                              u16 atlas_height, u16 padding, const u32* pixels, Arena* scratch,
-                              ColrPaintBatch* batch) noexcept {
+bool colr_paint_upload_pixels(ColrPaintGpu* g, GpuContext* context, const GlyphAtlasAllocation& a, const u32* pixels,
+                              Arena* scratch, ColrPaintBatch* batch) noexcept {
+    const u32 padding = g->padding;
     if (!context || !pixels || !scratch->base || !a.ok() || a.x < padding || a.y < padding ||
-        a.x + a.width + padding > atlas_width || a.y + a.height + padding > atlas_height ||
+        a.x + a.width + padding > g->width || a.y + a.height + padding > g->height ||
         (batch && batch->context != context))
         return false;
-    if (g->surface && (g->width != atlas_width || g->height != atlas_height))
-        return false;
     GpuDevice* device = gpu_context_device(context);
-    if (!g->surface && !initialize(g, context, device, atlas_width, atlas_height, true))
-        return false;
     // Queued paint jobs write this texture too.
     if (batch && batch->pending && !batch->flush())
         return false;
@@ -327,6 +299,7 @@ bool colr_paint_attach_surface(ColrPaintGpu* g, GpuDevice* device, const GlyphAt
         g->view = gpu_paged_texture_view(g->surface);
         g->width = atlas.width;
         g->height = atlas.height;
+        g->padding = atlas.padding;
     }
     return true;
 }

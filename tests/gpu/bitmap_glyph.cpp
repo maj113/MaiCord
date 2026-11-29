@@ -86,14 +86,19 @@ void run() noexcept {
     ColrPaintGpu gpu{};
     static bool written[kAtlas * kAtlas];
     const GlyphAtlasAllocation first = allocation(4, 6, small.width, small.height);
-    check(!colr_paint_upload_pixels(&gpu, context, first, kAtlas, kAtlas, 8, small.pixels, &arena),
+    check(!colr_paint_upload_pixels(&gpu, context, first, small.pixels, &arena), "an upload without a surface is refused");
+    GlyphAtlasAllocator atlas{};
+    atlas.width = atlas.height = atlas.page_rows = kAtlas;
+    atlas.padding = 8;
+    atlas.page_count = 1;
+    check(colr_paint_attach_surface(&gpu, device, atlas) && gpu_ok(gpu_paged_texture_commit(context, gpu.surface, 0, kAtlas)),
+          "the atlas surface is made");
+    check(!colr_paint_upload_pixels(&gpu, context, first, small.pixels, &arena),
           "an allocation inside the padding is refused");
-    check(!colr_paint_upload_pixels(&gpu, context, allocation(60, 6, small.width, small.height), kAtlas, kAtlas,
-                                    kPadding, small.pixels, &arena),
+    gpu.padding = kPadding;
+    check(!colr_paint_upload_pixels(&gpu, context, allocation(60, 6, small.width, small.height), small.pixels, &arena),
           "an allocation past the atlas is refused");
-    check(colr_paint_upload_pixels(&gpu, context, first, kAtlas, kAtlas, kPadding, small.pixels, &arena),
-          "the first tile uploads");
-    check(gpu.surface && gpu.width == kAtlas && gpu.height == kAtlas, "the atlas surface is made at the atlas size");
+    check(colr_paint_upload_pixels(&gpu, context, first, small.pixels, &arena), "the first tile uploads");
     check(read_atlas(device, context, gpu_paged_texture_page(gpu.surface, 0).texture) &&
               tile_in_atlas(first, small, written, 0),
           "the first tile is in the atlas, its gutter clear, the rest untouched");
@@ -102,7 +107,7 @@ void run() noexcept {
             written[y * kAtlas + x] = true;
 
     const GlyphAtlasAllocation second = allocation(20, 30, large.width, large.height);
-    check(colr_paint_upload_pixels(&gpu, context, second, kAtlas, kAtlas, kPadding, large.pixels, &arena),
+    check(colr_paint_upload_pixels(&gpu, context, second, large.pixels, &arena),
           "the second tile uploads into the existing texture");
     check(read_atlas(device, context, gpu_paged_texture_page(gpu.surface, 0).texture) &&
               tile_in_atlas(second, large, written, 0),
@@ -113,9 +118,6 @@ void run() noexcept {
         for (u32 x = 0; x < first.width; ++x)
             first_intact = first_intact && g_atlas[(first.y + y) * kAtlas + first.x + x] == small.pixels[y * small.width + x];
     check(first_intact, "the first tile survives the second upload");
-
-    check(!colr_paint_upload_pixels(&gpu, context, first, 128, 128, kPadding, small.pixels, &arena),
-          "an atlas size other than the texture's is refused");
 
     colr_paint_gpu_release(&gpu);
     arena_release(&arena);

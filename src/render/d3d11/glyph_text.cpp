@@ -457,8 +457,7 @@ BitmapGlyph build_bitmap_glyph(D3D11GlyphTextOwner* owner, GpuContext* context,
     const auto allocation = allocate_glyph(owner, context, key, bounds.width, bounds.height);
     if (!allocation.ok())
         return BitmapGlyph::failed;
-    if (!colr_paint_upload_pixels(&color.gpu, context, allocation, owner->allocator.width, owner->allocator.height,
-                                  owner->allocator.padding, tile.pixels, &scratch.arena, owner->color_batch)) {
+    if (!colr_paint_upload_pixels(&color.gpu, context, allocation, tile.pixels, &scratch.arena, owner->color_batch)) {
         log_u64(LogLevel::error, "render", "bitmap_glyph_upload_failed", glyph);
         glyph_atlas_reset(&owner->allocator);
         return BitmapGlyph::failed;
@@ -551,7 +550,6 @@ bool append_color_glyph_run(D3D11GlyphTextOwner* owner, GpuContext* context,
             if (!allocation.ok())
                 return false;
             if (!colr_paint_rasterize(&color.gpu, context, color.program, bounds, allocation, pixels_per_em,
-                                      owner->allocator.width, owner->allocator.height, owner->allocator.padding,
                                       owner->color_batch)) {
                 log_u64(LogLevel::error, "render", "colrv1_raster_failed", glyph.index);
                 glyph_atlas_reset(&owner->allocator);

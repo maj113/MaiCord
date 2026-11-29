@@ -16,6 +16,11 @@ inline bool colr_compute_bindings_empty(ID3D11DeviceContext* context) noexcept {
     for(u32 i=0;i<2;++i){com_release(views[i]);com_release(outputs[i]);}
     return empty;
 }
+// A one-page colour atlas of extent x extent with a one-pixel gutter, backed whole.
+inline bool colr_probe_surface(ColrPaintGpu& g,ID3D11Device* device,ID3D11DeviceContext* context,u16 extent) noexcept {
+    GlyphAtlasAllocator atlas{};atlas.width=atlas.height=atlas.page_rows=extent;atlas.padding=1;atlas.page_count=1;
+    return colr_paint_attach_surface(&g,device,atlas)&&SUCCEEDED(gpu_paged_texture_commit(context,g.surface,0,extent));
+}
 // Hand-built postfix programs over one square mask, one per kernel the
 // rasterizer selects: a lone shaped source is a layered program (layers
 // kernel), a shaped source composited over a pushed value is general with a
@@ -30,6 +35,7 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
         log_u64(LogLevel::error,"probe","colr_binding_failure_stage",failed);stage=failed;return false;};
     if(!colr_compute_bindings_empty(context))return fail(1);
     if(!arena_initialize(&program.storage,512*1024,512*1024,4096))return fail(2);
+    if(!colr_probe_surface(gpu,device,context,32)||!colr_probe_surface(other,device,context,32))return fail(3);
     u8* base=program.storage.base;
     constexpr u32 kSize=sizeof(ColrPaintNode);
     constexpr u32 kShallow=768,kShallowComposite=kShallow+kSize,kDeep=kShallowComposite+kSize;
@@ -80,7 +86,7 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
             for(u32 c=0;c<3;++c)node_at(0)->values[c]=node_at(kDeep)->values[c]=colors[i][c]/255.f;
             if(i==3)node_at(kDeep)->values[1]=0;
             GlyphAtlasAllocation allocation{};allocation.x=static_cast<u16>(1+i*4);allocation.y=1;allocation.width=allocation.height=2;
-            if(!colr_paint_rasterize(&gpu,context,program,rectangle,allocation,16,32,32,1,&batch)||
+            if(!colr_paint_rasterize(&gpu,context,program,rectangle,allocation,16,&batch)||
                !batch.active())return fail(10+i);
         }
         // Two layered jobs ran the layers kernel; the deep program created the wide one.
@@ -95,7 +101,7 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
         for(u32 i=0;i<2;++i){
             auto& selected=i?gpu:other;
             GlyphAtlasAllocation allocation{};allocation.x=i?13:1;allocation.y=1;allocation.width=allocation.height=2;
-            if(!colr_paint_rasterize(&selected,context,program,rectangle,allocation,16,32,32,1,&batch)||!batch.flush())return fail(20+i);
+            if(!colr_paint_rasterize(&selected,context,program,rectangle,allocation,16,&batch)||!batch.flush())return fail(20+i);
             ID3D11Buffer* bound=nullptr;context->CSGetConstantBuffers(0,1,&bound);
             const bool correct=bound==selected.constants;com_release(bound);if(!correct)return fail(23+i*2);
             ID3D11ShaderResourceView* bound_program=nullptr;context->CSGetShaderResources(0,1,&bound_program);
@@ -103,7 +109,7 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
         }
         // Failed submission must still leave a scope that releases references.
         GlyphAtlasAllocation invalid{};
-        if(colr_paint_rasterize(&gpu,context,program,rectangle,invalid,16,32,32,1,&batch))return fail(5);
+        if(colr_paint_rasterize(&gpu,context,program,rectangle,invalid,16,&batch))return fail(5);
     }
     if(!colr_compute_bindings_empty(context))return fail(6);
     // A compiled layered program over several tiles: three opaque half-em squares, red at the left, blue at the right
@@ -148,7 +154,7 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
            !glyph_raster_bounds(built.bounds.minimum_x,built.bounds.minimum_y,built.bounds.maximum_x,built.bounds.maximum_y,32,&bounds)||
            bounds.width!=34||bounds.height!=18)return fail(30);
         GlyphAtlasAllocation allocation{};allocation.x=allocation.y=1;allocation.width=bounds.width;allocation.height=bounds.height;
-        if(!colr_paint_rasterize(&planned,context,built,bounds,allocation,32,64,64,1)||planned.spatial_jobs!=1||
+        if(!colr_probe_surface(planned,device,context,64)||!colr_paint_rasterize(&planned,context,built,bounds,allocation,32)||planned.spatial_jobs!=1||
            !colr_compute_bindings_empty(context))return fail(31);
         D3D11_TEXTURE2D_DESC description{};planned.surface->texture->GetDesc(&description);
         description.Usage=D3D11_USAGE_STAGING;description.BindFlags=description.MiscFlags=0;
@@ -176,13 +182,14 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
         description.Width=description.Height=1;
         if(FAILED(device->CreateTexture2D(&description,nullptr,&pixel)))return fail(35);
         struct Stack {u32 count;float scale;u16 extent;} const stacks[]{{64,504,254},{65,504,254},{2,520,262}};
+        if(!colr_probe_surface(stack,device,context,512))return fail(35);
         for(const Stack& s:stacks){
             squares={0,false,true};root.paint.layers.childCount=s.count;
             if(!colr_program_build(&built,callbacks,root,{},s.scale)||built.nodes!=s.count*2-1||
                !glyph_raster_bounds(built.bounds.minimum_x,built.bounds.minimum_y,built.bounds.maximum_x,built.bounds.maximum_y,s.scale,&bounds)||
                bounds.width!=s.extent||bounds.height!=s.extent)return fail(36);
             allocation.width=bounds.width;allocation.height=bounds.height;
-            if(!colr_paint_rasterize(&stack,context,built,bounds,allocation,s.scale,512,512,1)||stack.spatial_jobs!=1)return fail(37);
+            if(!colr_paint_rasterize(&stack,context,built,bounds,allocation,s.scale)||stack.spatial_jobs!=1)return fail(37);
             const D3D11_BOX center{128,128,0,129,129,1};
             context->CopySubresourceRegion(pixel,0,0,0,0,stack.surface->texture,0,&center);
             if(FAILED(context->Map(pixel,0,D3D11_MAP_READ,0,&mapped)))return fail(38);
