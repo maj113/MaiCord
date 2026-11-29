@@ -218,6 +218,8 @@ MAICORD_HASWELL_FMA void dct4(Transform& t, const float* in, float* out, u32 siz
 
 namespace {
 
+// The tables are built once per decoder: these builders take the smallest code.
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // The rotations of one size and the FFT twiddles, once per decoder.
 void build_transform(Transform& t) noexcept {
     float* rotation = t.rotations;
@@ -311,6 +313,7 @@ void build_books(Aac& d) noexcept {
         c.limit[19] = 1 << 19;
     }
 }
+#pragma clang attribute pop
 typedef i32 Limits __attribute__((__vector_size__(16), __may_alias__));
 
 // The symbol of the next codeword of `book`: for the spectral books, its values as bit fields (aac_tables.inc).

@@ -38,6 +38,8 @@ i32 decode(const Sbr& s, Code code, Bits& b) noexcept {
 
 } // namespace
 
+// The setup code (the math, the band tables, the windows) runs once per stream or header: it takes the smallest code.
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // log2 and 2^x in double precision, for the band and mixing tables.
 double log2_of(double x) noexcept {
     const u64 bits = __builtin_bit_cast(u64, x);
@@ -283,6 +285,7 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
     }
     return true;
 }
+#pragma clang attribute pop
 
 // ---- The bitstream (4.4.2.8) ---------------------------------------------------------------------------------------
 
@@ -561,6 +564,7 @@ AacError sbr_parse(Sbr& s, Bits& b, u32 bits, bool crc, u32 channels) noexcept {
     return AacError::none;
 }
 
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 void sbr_initialize(Sbr& s, u32 rate) noexcept {
     s.rate = rate;
     // The analysis window c(2 n) and the synthesis window c(n), with the banks' scales: the core's output is in units
@@ -627,6 +631,7 @@ void sbr_reset(Sbr& s) noexcept {
         for (u32 i = 0; i < 4; ++i)
             p.mix[i][b] = p.matrices[7][0][i];
 }
+#pragma clang attribute pop
 
 // ---- Signal processing ---------------------------------------------------------------------------------------------
 

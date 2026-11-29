@@ -152,6 +152,7 @@ AacError ps_parse(Sbr& s, Bits& b, u32 bits) noexcept {
     return AacError::none;
 }
 
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 void ps_initialize(Ps& p) noexcept {
     // The mixing matrices Ra per IID (default steps 0..14, fine 15..45) and ICC (8.6.4.6.2).
     for (u32 i = 0; i < 46; ++i) {
@@ -196,6 +197,7 @@ void ps_initialize(Ps& p) noexcept {
         }
     }
 }
+#pragma clang attribute pop
 
 void ps_apply(Sbr& s, u32 top) noexcept {
     Ps& p = s.ps;
@@ -240,6 +242,9 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         float t_re[8], t_im[8];
         for (u32 q = 0; q < 8; ++q) {
             float sum_re = p.hybrid[q][6][0] * x_re[6], sum_im = p.hybrid[q][6][0] * x_im[6];
+            // The file keeps its loops rolled (cmake/libraries.cmake); these three unroll: 3% of the PS time here,
+            // 10% in the two loops over the hybrid bands, whose band numbers then become constants.
+#pragma clang loop unroll(full)
             for (u32 j = 0; j < 6; ++j) {
                 const float fr = p.hybrid[q][j][0], fi = p.hybrid[q][j][1];
                 sum_re += fr * (x_re[j] + x_re[12 - j]) - fi * (x_im[j] - x_im[12 - j]);
@@ -274,6 +279,7 @@ void ps_apply(Sbr& s, u32 top) noexcept {
     float(&gain)[kSlots][kPsBands] = p.transient;
     for (u32 n = 0; n < kSlots; ++n) {
         float power[kPsBands]{};
+#pragma clang loop unroll(full)
         for (u32 k = 0; k < kHybridBands; ++k)
             power[kBandOfHybrid[k]] += p.s_re[14 + n][k] * p.s_re[14 + n][k] + p.s_im[14 + n][k] * p.s_im[14 + n][k];
         for (u32 i = 0; i < kPsBands; ++i) {
@@ -290,6 +296,7 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         float* const d_re = p.d_re[n];
         float* const d_im = p.d_im[n];
         float transient[kHybridBands];
+#pragma clang loop unroll(full)
         for (u32 k = 0; k < kHybridBands; ++k)
             transient[k] = gain[n][kBandOfHybrid[k]];
         const float* const a_re = p.s_re[12 + n];
