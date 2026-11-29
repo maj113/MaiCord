@@ -4,18 +4,12 @@
 namespace maicord {
 namespace {
 
-enum class Base64CodecAlphabet : u8 { standard, url };
-
 inline constexpr char kStandardAlphabet[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 inline constexpr char kUrlAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 Base64Result failure(Base64Error error, u32 offset = 0, u32 bytes = 0) noexcept {
     return Base64Result{bytes, offset, error};
-}
-
-inline const char* alphabet_text(Base64CodecAlphabet alphabet) noexcept {
-    return alphabet == Base64CodecAlphabet::standard ? kStandardAlphabet : kUrlAlphabet;
 }
 
 // For each ASCII byte: its digit value in the low 6 bits, kStandardDigit when the standard alphabet has it and
@@ -34,10 +28,10 @@ constexpr DigitTable make_digit_table() noexcept {
 }
 constexpr DigitTable kDigits = make_digit_table();
 
-// padded: decode requires '=' padding, or accepts it only in canonical form when false; encode emits it, or omits
-// it when false.
-Base64Result base64_codec_decode(Utf8View input, Slice<u8> output, Base64CodecAlphabet alphabet,
-                                 bool padded) noexcept {
+// url: the URL alphabet, where decode accepts '=' padding only in canonical form and encode omits it. Otherwise the
+// standard alphabet, where decode requires the padding and encode emits it.
+Base64Result base64_codec_decode(Utf8View input, Slice<u8> output, bool url) noexcept {
+    const bool padded = !url;
     if (padded && (input.bytes & 3u) != 0) {
         return failure(Base64Error::invalid_length, input.bytes);
     }
@@ -64,7 +58,7 @@ Base64Result base64_codec_decode(Utf8View input, Slice<u8> output, Base64CodecAl
             return failure(Base64Error::invalid_padding, digits);
         }
     }
-    const u8 accepted = alphabet == Base64CodecAlphabet::standard ? kStandardDigit : kUrlDigit;
+    const u8 accepted = url ? kUrlDigit : kStandardDigit;
     u8 final_digit = 0;
     for (u32 index = 0; index < digits; ++index) {
         const u8 byte = static_cast<u8>(input.data[index]);
@@ -106,8 +100,8 @@ Base64Result base64_codec_decode(Utf8View input, Slice<u8> output, Base64CodecAl
     return Base64Result{destination, 0, Base64Error::none};
 }
 
-Base64Result base64_codec_encode(ConstSlice<u8> input, Slice<char> output, Base64CodecAlphabet alphabet,
-                                 bool padded) noexcept {
+Base64Result base64_codec_encode(ConstSlice<u8> input, Slice<char> output, bool url) noexcept {
+    const bool padded = !url;
     const u32 remainder = input.count % 3u;
     const u32 required =
         padded ? (input.count + 2u) / 3u * 4u : input.count / 3u * 4u + (remainder ? remainder + 1u : 0u);
@@ -115,7 +109,7 @@ Base64Result base64_codec_encode(ConstSlice<u8> input, Slice<char> output, Base6
         return failure(Base64Error::output_too_small, 0, required);
     }
 
-    const char* digits = alphabet_text(alphabet);
+    const char* digits = url ? kUrlAlphabet : kStandardAlphabet;
     u32 source = 0;
     u32 destination = 0;
     while (source + 3 <= input.count) {
@@ -150,16 +144,16 @@ Base64Result base64_codec_encode(ConstSlice<u8> input, Slice<char> output, Base6
 } // namespace
 
 Base64Result base64_decode(const Utf8View& input, const Slice<u8>& output) noexcept {
-    return base64_codec_decode(input, output, Base64CodecAlphabet::standard, true);
+    return base64_codec_decode(input, output, false);
 }
 Base64Result base64_encode(const ConstSlice<u8>& input, const Slice<char>& output) noexcept {
-    return base64_codec_encode(input, output, Base64CodecAlphabet::standard, true);
+    return base64_codec_encode(input, output, false);
 }
 Base64Result base64url_decode(const Utf8View& input, const Slice<u8>& output) noexcept {
-    return base64_codec_decode(input, output, Base64CodecAlphabet::url, false);
+    return base64_codec_decode(input, output, true);
 }
 Base64Result base64url_encode(const ConstSlice<u8>& input, const Slice<char>& output) noexcept {
-    return base64_codec_encode(input, output, Base64CodecAlphabet::url, false);
+    return base64_codec_encode(input, output, true);
 }
 
 } // namespace maicord
