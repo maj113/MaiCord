@@ -1116,11 +1116,7 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
     // Typing dots animate in the composer overlay; a notice keeps resting ones.
     if (message_composer_scene_typing_label(*composer_scene).bytes != 0 && !composer_scene->typing_dots &&
         !ui_typing_dots_paint(stream, typing_dots_box(*typing),
-                              composer_scene->status_is_error || composer_scene->status_tone == 4 ? theme.notification
-                              : composer_scene->status_tone == 3 ? theme.tokens.text.warning
-                              : composer_scene->status_tone == 2 ? theme.tokens.text.positive
-                              : composer_scene->status_tone == 1 ? theme.accent
-                                                                 : theme.text_primary,
+                              composer_scene->status_is_error ? theme.notification : theme.text_primary,
                               kUiTypingDotsRest))
         return false;
     // The selected command's option chips (1 DIP

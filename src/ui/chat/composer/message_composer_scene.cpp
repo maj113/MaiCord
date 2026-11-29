@@ -1055,7 +1055,7 @@ MessageComposerSceneResult message_composer_scene_update(
     u64 reply_message_id, const Utf8View& reply_label, const MessageComposerProjectionContext* projection,
     const Utf8View& typing_label, MessageComposerAttachmentInput attachments, bool sending_restricted,
     bool mention_reply_author, bool reply_mention_visible, bool status_is_error,
-    bool reply_sendable, u8 status_tone) noexcept {
+    bool reply_sendable) noexcept {
     if (!ui_rect_valid_or_empty(viewport) ||
         (model && (!model->text || model->bytes > model->capacity || model->anchor > model->bytes ||
                    model->caret > model->bytes)) ||
@@ -1100,7 +1100,6 @@ MessageComposerSceneResult message_composer_scene_update(
         scene->attachment_strip->hovered = kUiComposerAttachmentNoTile;
         scene->attachments_ready = scene->can_attach = false;
         scene->retained_content = scene->status_is_error = false;
-        scene->status_tone = 0;
         return MessageComposerSceneResult{MessageComposerSceneError::none, changed};
     }
     ui_widget_manager_block_input(&scene->widgets, scene->root, false);
@@ -1206,8 +1205,7 @@ MessageComposerSceneResult message_composer_scene_update(
                                           projection ? projection->command.avatar : MediaAssetKey{}) ||
                    scene->channel_allows_send != can_send || reply_changed || typing_changed || bar_changed ||
                    attachments_changed || scene->mention_reply_author != mention_reply_author ||
-                   scene->status_is_error != status_is_error || scene->reply_sendable != reply_sendable ||
-                   scene->status_tone != status_tone;
+                   scene->status_is_error != status_is_error || scene->reply_sendable != reply_sendable;
     changed = update_placeholder(scene, *model, projection) || changed;
     if (relayout) {
         configure_controls(scene, viewport,
@@ -1246,7 +1244,6 @@ MessageComposerSceneResult message_composer_scene_update(
     scene->reply_mention_visible = reply_mention_visible;
     scene->status_is_error = status_is_error;
     scene->reply_sendable = reply_sendable;
-    scene->status_tone = status_tone;
     scene->reply_label_bytes = static_cast<u16>(reply_label.bytes);
     copy_bytes(scene->reply_label, reply_label.data, reply_label.bytes);
     scene->typing_label_bytes = static_cast<u16>(typing_label.bytes);

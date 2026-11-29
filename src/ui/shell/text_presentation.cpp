@@ -898,12 +898,7 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                                    composer_scene->model->bytes == 0 ? kLookLine : kLookDraft)) {
             return reject(stream);
         }
-        const Color typing_color = composer_scene->status_is_error || composer_scene->status_tone == 4
-                                       ? theme.notification
-                                   : composer_scene->status_tone == 3 ? theme.tokens.text.warning
-                                   : composer_scene->status_tone == 2 ? theme.tokens.text.positive
-                                   : composer_scene->status_tone == 1 ? theme.accent
-                                                                      : theme.text_primary;
+        const Color typing_color = composer_scene->status_is_error ? theme.notification : theme.text_primary;
         if (!typing_output(*composer_scene, *typing, message_composer_scene_typing_label(*composer_scene),
                            typing_color, measure, stream))
             return reject(stream);

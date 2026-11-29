@@ -265,9 +265,6 @@ struct MessageComposerScene {
     bool retained_content;
     bool status_is_error;
     bool reply_sendable;
-    // Status line tone when not an error: 0 neutral, 1 accent, 2 positive,
-    // 3 warning, 4 critical (plugin notices).
-    u8 status_tone;
     // The status line is someone typing, not a notice: its dots pulse at
     // typing_phase (typing_indicator.hpp), which the host's frame clock sets.
     bool typing_dots;
@@ -329,7 +326,7 @@ MessageComposerSceneResult message_composer_scene_update(
     MessageComposerAttachmentInput attachments = {}, bool sending_restricted = false,
     // Edit banners share the reply row; their host hides the author-mention toggle.
     bool mention_reply_author = true, bool reply_mention_visible = true, bool status_is_error = false,
-    bool reply_sendable = true, u8 status_tone = 0) noexcept;
+    bool reply_sendable = true) noexcept;
 bool message_composer_scene_can_send(const MessageComposerScene& scene) noexcept;
 // Voice message mode. available turns Send into the microphone; the recording
 // modes turn the editor into the recording bar, Add into Delete and Emoji into
