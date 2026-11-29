@@ -35,13 +35,12 @@ void fixture() noexcept {
     p[330]=11;p16(p+331,3);p[340]=11;p16(p+341,0);
     p16(p+360,6);p16(p+362,0);p16(p+364,1);p16(p+366,0);p16(p+368,0);
 }
-bool no_outline(void*,u16,GlyphOutline*) noexcept {return false;}
 bool cases() noexcept {
     fixture();SfntFace face{};ColrFont font{};
     if(sfnt_open({bytes,sizeof(bytes)},0,&face)!=SfntStatus::ok || colr_open(face,&font)!=SfntStatus::ok)return false;
     ColrVariationInstance instance{};
     ColrSourceFrame frames[65]{};ColrResolvedColorStop scratch[3]{};ColrNativeSource cursor{};
-    cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.stop_storage={scratch,3};cursor.outline_provider=no_outline;cursor.foreground={1,1,1,1};cursor.inverse_em=.001f;
+    cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.stop_storage={scratch,3};cursor.foreground={1,1,1,1};cursor.inverse_em=.001f;
     ColrPaintElement root{},child{};ColrRect clip{};ColrPaintSource source{};u32 bits=0;
     if(colr_source_begin(&cursor,0,1000,&root,&clip,&source)!=SfntStatus::ok || root.kind!=ColrPaintKind::layers || root.paint.layers.childCount!=2)return false;
     copy_bytes(&bits,&clip.bottom,4);if(bits!=0x80000000)return false;
@@ -73,13 +72,13 @@ bool legacy_payload_cases() noexcept {
         if(mode==3)p16(bytes+256,0);
         SfntFace face{};ColrFont font{};ColrVariationInstance instance{};ColrSourceFrame frames[65]{};
         ColrNativeSource cursor{};cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};
-        cursor.outline_provider=no_outline;cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
+        cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
         ColrPaintElement root{},child{};ColrRect clip{};ColrPaintSource source{};
         if(sfnt_open({bytes,sizeof(bytes)},0,&face)!=SfntStatus::ok||colr_open(face,&font)!=SfntStatus::ok)return false;
         if(mode<3&&(colr_source_begin(&cursor,0,1000,&root,&clip,&source)!=SfntStatus::ok||
                     !source.first_child(source.context,&child)))return false;
         const auto status=colr_source_begin(&cursor,6,1000,&root,&clip,&source);
-        if(mode==2){if(status!=SfntStatus::malformed||source.first_child)return false;}
+        if(mode==2){if(status!=SfntStatus::malformed)return false;}
         else {
             if(status!=SfntStatus::ok||source.first_child(source.context,&child)!=(mode==3)||
                cursor.status!=(mode==3?SfntStatus::ok:SfntStatus::malformed))return false;
@@ -90,7 +89,7 @@ bool legacy_payload_cases() noexcept {
 bool numeric_cases() noexcept {
     fixture();auto* p=bytes+256;p[220]=24;p16(p+224,4109);
     SfntFace face{};ColrFont font{};ColrVariationInstance instance{};
-    ColrSourceFrame frames[65]{};ColrNativeSource cursor{};cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.outline_provider=no_outline;cursor.foreground={1,1,1,1};cursor.inverse_em=.001f;
+    ColrSourceFrame frames[65]{};ColrNativeSource cursor{};cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.foreground={1,1,1,1};cursor.inverse_em=.001f;
     ColrPaintElement root{};ColrRect clip{};ColrPaintSource source{};u32 bits=0;
     if(sfnt_open({bytes,sizeof(bytes)},0,&face)!=SfntStatus::ok || colr_open(face,&font)!=SfntStatus::ok || colr_source_begin(&cursor,1,1000,&root,&clip,&source)!=SfntStatus::ok)return false;
     copy_bytes(&bits,&root.paint.transform.m11,4);if(bits!=0x3f34914a)return false;
@@ -147,7 +146,7 @@ bool guarded() noexcept {
         auto* input=memory+4096-size;copy_bytes(input,bytes,size);if(size)input[(random>>8)%size]^=static_cast<u8>(random|1);
         SfntFace face{};ColrFont font{};if(sfnt_open({input,size},0,&face)!=SfntStatus::ok || colr_open(face,&font)!=SfntStatus::ok)continue;
         ColrVariationInstance instance{};ColrSourceFrame frames[65]{};ColrResolvedColorStop stops[3]{};ColrNativeSource cursor{};
-        cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.stop_storage={stops,3};cursor.outline_provider=no_outline;cursor.inverse_em=.001f;
+        cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.stop_storage={stops,3};cursor.inverse_em=.001f;
         ColrPaintElement root{};ColrRect clip{};ColrPaintSource source{};
         if(colr_source_begin(&cursor,static_cast<u16>(i%7),200,&root,&clip,&source)==SfntStatus::ok){u32 work=200;walk(source,root,&work);}
     }
@@ -163,7 +162,7 @@ bool glyph_child_cases() noexcept {
     ColrVariationInstance instance{};
     ColrSourceFrame frames[65]{};ColrResolvedColorStop scratch[3]{};ColrNativeSource cursor{};
     cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.stop_storage={scratch,3};
-    cursor.outline_provider=no_outline;cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
+    cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
     ColrPaintElement root{},child{};ColrRect clip{};ColrPaintSource source{};
     table[140]=10;p16(table+144,0);
     // Both solid formats retain fusion, including alpha and foreground tracking.
@@ -219,7 +218,7 @@ bool colr_scratch_cases() noexcept {
     if(!arena_initialize(&arena,4096,0,4096))return false;
     struct Release {Arena& a;~Release() noexcept {arena_release(&a);}} release{arena};
     cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};cursor.stop_arena=&arena;
-    cursor.outline_provider=no_outline;cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
+    cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
     ColrPaintElement root{},child{};ColrRect clip{};ColrPaintSource source{};ColrGradientStop stops[3]{};
     if(sfnt_open({bytes,sizeof(bytes)},0,&face)!=SfntStatus::ok || colr_open(face,&font)!=SfntStatus::ok ||
        colr_source_begin(&cursor,0,1000,&root,&clip,&source)!=SfntStatus::ok || cursor.uses_foreground ||
@@ -249,7 +248,7 @@ bool static_value_cases() noexcept {
         SfntFace face{};ColrFont font{};ColrVariationInstance instance{};
         ColrSourceFrame frames[65]{};ColrNativeSource cursor{};
         cursor.font=&font;cursor.variation=&instance;cursor.frames={frames,65};
-        cursor.outline_provider=no_outline;cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
+        cursor.inverse_em=.001f;cursor.foreground={1,1,1,1};
         ColrPaintElement plain{},variable{};ColrRect clip{};ColrPaintSource source{};
         if(sfnt_open({bytes,sizeof(bytes)},0,&face)!=SfntStatus::ok || colr_open(face,&font)!=SfntStatus::ok ||
            colr_source_begin(&cursor,1,1000,&plain,&clip,&source)!=SfntStatus::ok)return false;

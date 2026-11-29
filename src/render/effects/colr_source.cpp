@@ -1,6 +1,5 @@
 #include "maicord/render/effects/colr_source.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/text/opentype/truetype_outline.hpp"
 #include "maicord/core/byte_order.hpp"
 
 namespace maicord {
@@ -199,26 +198,19 @@ bool stops(void* context,Slice<ColrGradientStop> output) noexcept {
     for(u32 i=0;i<line.count;++i){output[i].position=scalar(s.stop_storage[i].position);if(!color(s,s.stop_storage[i].palette,s.stop_storage[i].alpha,&output[i].color))return false;}
     return true;
 }
-bool outline(void* context,u16 glyph,GlyphOutline* output) noexcept {
-    auto& s=*static_cast<ColrNativeSource*>(context);return s.outline_provider(s.outline_context,glyph,output);
-}
-u32 outline_capacity(void* context,u16 glyph) noexcept {
-    const auto& s=*static_cast<const ColrNativeSource*>(context);
-    return sfnt_truetype_outline_capacity(*s.outline_capacity_font,glyph);
-}
 #pragma float_control(pop)
 }
 SfntStatus colr_source_begin(ColrNativeSource* source,u16 glyph,u32 work,ColrPaintElement* root,ColrRect* clip,ColrPaintSource* callbacks) noexcept {
-    auto& s=*source;reset_value(root);reset_value(clip);reset_value(callbacks);s.status=SfntStatus::ok;s.depth=0;s.work=work;s.uses_foreground=false;
-    if(!s.font || !s.variation || !s.frames.count || !s.frames.data || !s.outline_provider || !(s.inverse_em>0) || s.palette>=s.font->palette.palette_count)return s.status=SfntStatus::invalid_input;
-    ColrSourceFrame frame{};ColrPaint raw;u32 offset=0;auto status=colr_base_paint(*s.font,glyph,&offset);
+    auto& s=*source;s.status=SfntStatus::ok;s.depth=0;s.work=work;s.uses_foreground=false;
+    if(!s.font || !s.variation || !s.frames.count || !s.frames.data || !(s.inverse_em>0) || s.palette>=s.font->palette.palette_count)return s.status=SfntStatus::invalid_input;
+    ColrSourceFrame& frame=s.frames[0];reset_value(&frame);ColrPaint raw;u32 offset=0;auto status=colr_base_paint(*s.font,glyph,&offset);
     if(status==SfntStatus::unsupported_sequence) {
         ColrLayerRange range{};status=colr_legacy_layers(*s.font,glyph,&range);
         if(status==SfntStatus::ok){frame.legacy=true;reset_value(&raw);raw.first_layer=range.first;raw.child[0]=range.count;}
     } else if(status==SfntStatus::ok)status=colr_paint_read(*s.font,offset,&raw);
     if(status!=SfntStatus::ok)return s.status=status;
-    s.frames[0]=frame;
-    if(!resolve(s,s.frames[0],raw,root) || !clip_box(s,glyph,clip))return s.status;
-    *callbacks={&s,first,next,parent,stops,outline,s.outline_capacity_font?outline_capacity:nullptr};return SfntStatus::ok;
+    if(!resolve(s,frame,raw,root) || !clip_box(s,glyph,clip))return s.status;
+    callbacks->context=&s;callbacks->first_child=first;callbacks->next_sibling=next;callbacks->parent=parent;callbacks->stops=stops;
+    return SfntStatus::ok;
 }
 } // namespace maicord
