@@ -129,11 +129,7 @@ static_assert(sizeof(SfntShapeStagePolicy)==40);
 // may borrow the substitution replacement scratch (consumed by the initial glyph
 // copy before any lookup reuses it) or the position buffer prefix (consumed
 // before positioning).
-// defer_output returns raw design-unit positions and flags, skipping source map
-// export and placement writes; a script frontend must do its final reordering,
-// source map export and finalization before using the placed run. Ordinary
-// callers use the default complete finalization.
 SfntStatus sfnt_shape_run(const SfntShapePlan& plan,ConstSlice<SfntClusterGlyph> input,
     u32 source_units,ConstSlice<u32> cluster_boundaries,bool rtl,float em_size,
-    const SfntShapeStorage& storage,SfntShapeRunResult* result,SfntShapeLimits limits={},ConstSlice<SfntLookupStep> steps={},ConstSlice<u32> input_order={},SfntShapeGlyphPolicy glyph_policy={},const SfntShapeInputPolicy* input_policy=nullptr,const SfntShapeStagePolicy* stage_policy=nullptr,bool defer_output=false) noexcept;
+    const SfntShapeStorage& storage,SfntShapeRunResult* result,SfntShapeLimits limits={},ConstSlice<SfntLookupStep> steps={},ConstSlice<u32> input_order={},SfntShapeGlyphPolicy glyph_policy={},const SfntShapeInputPolicy* input_policy=nullptr,const SfntShapeStagePolicy* stage_policy=nullptr) noexcept;
 }

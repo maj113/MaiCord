@@ -127,17 +127,6 @@ bool run() noexcept {
     CHECK(result.source_units==3&&characters[0]==0&&characters[1]==0&&characters[2]==0&&placements[0].advance==100);
     CHECK(policy.calls==6);for(u16 i=0;i<6;++i)CHECK(policy.visited[i]==i);
     const u64 full_work=result.lookup_operations;
-    // Deferred placement keeps the completed shaping/positioning state, while
-    // leaving final source maps and placement buffers untouched until exported.
-    const auto expected_position=positions_out[0];const auto expected_placement=placements[0];
-    placements[0]={-17,-19,-23};const auto sentinel=placements[0];policy={};
-    for(u32 i=0;i<3;++i)characters[i]=0xffffffffu;
-    CHECK(sfnt_shape_run(plan,{input,3},3,{boundaries,1},false,1000,storage(),&result,{}, {steps,2},{},{},nullptr,&stages,true)==SfntStatus::ok);
-    CHECK(result.glyph_count==1&&result.source_units==3&&result.lookup_operations==full_work&&glyphs[0].glyph.glyph==5);
-    CHECK(bytes_equal(&positions_out[0],&expected_position,sizeof(expected_position))&&bytes_equal(&placements[0],&sentinel,sizeof(sentinel)));
-    CHECK(characters[0]==0xffffffffu&&characters[1]==0xffffffffu&&characters[2]==0xffffffffu);
-    CHECK(sfnt_position_finalize({positions_out,1},{flags,1},1000,plan.units_per_em,{placements,1})==SfntStatus::ok);
-    CHECK(bytes_equal(&placements[0],&expected_placement,sizeof(expected_placement)));
     for(u64 budget=0;budget<=full_work;++budget){policy={};const auto status=shape(budget);
         CHECK(result.lookup_operations<=budget);CHECK(status==(budget==full_work?SfntStatus::ok:SfntStatus::resource_limit));
         if(status!=SfntStatus::ok)CHECK(!result.glyph_count&&!result.source_units);}
