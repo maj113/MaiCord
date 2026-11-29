@@ -467,18 +467,21 @@ bool message_scene_scroll_by(MessageScene* scene, i64 delta_units, u64 bottom_to
                              bool* changed) noexcept;
 bool message_scene_scroll_to_start(MessageScene* scene, bool* changed) noexcept;
 bool message_scene_scroll_to_bottom(MessageScene* scene, bool* changed) noexcept;
+// rich_item_layout may be the row's own layout, which the text build wrote in place: items_changed then tells whether
+// that build changed it.
 bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float reply_height,
                                     float content_height, bool content_present,
                                     const MessageSceneRichLayout* rich_layout,
                                     const MessageSceneRichItemLayout* rich_item_layout,
-                                    const ConstSlice<float>& reaction_widths, bool* changed) noexcept;
+                                    const ConstSlice<float>& reaction_widths, bool* changed,
+                                    bool items_changed = false) noexcept;
 const MessageSceneRowWidget* message_scene_snapshot_row(const MessageScene& scene,
                                                         const MessageSceneRowWidget& outer) noexcept;
 bool message_scene_set_snapshot_text_metrics(MessageScene* scene, u32 source_index, float content_height,
                                              bool content_present,
                                              const MessageSceneRichLayout* rich_layout,
                                              const MessageSceneRichItemLayout* rich_item_layout,
-                                             bool* changed) noexcept;
+                                             bool* changed, bool items_changed = false) noexcept;
 UiWidgetHandle message_scene_rich_item_widget(const MessageSceneRowWidget& row,
                                               MessageSceneRichItemKind kind, u32 index) noexcept;
 const UiLayoutNode* message_scene_rich_item_layout_node(const MessageScene& scene,

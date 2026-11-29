@@ -256,7 +256,7 @@ void run() noexcept {
           "edited label: a message without text shows the label alone, in the group of its own");
     check(group && attachments && group->rectangle.top >= attachments->rectangle.bottom - 0.01f &&
               tail_measure && tail_measure->rich_layout.edited > 0.0f &&
-              tail_measure->rich_item_layout.edited_height == tail_measure->rich_layout.edited,
+              tail_measure->items->edited_height == tail_measure->rich_layout.edited,
           "edited label: that group follows the accessories and takes the line's height");
     check(tail_row && tail_row->rich_layout.total() >= tail_row->rich_layout.edited,
           "edited label: the row's rich height counts the group");

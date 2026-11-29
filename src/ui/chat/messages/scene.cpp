@@ -858,7 +858,8 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
                                     float content_height, bool content_present,
                                     const MessageSceneRichLayout* rich_layout,
                                     const MessageSceneRichItemLayout* rich_item_layout,
-                                    const ConstSlice<float>& reaction_widths, bool* changed) noexcept {
+                                    const ConstSlice<float>& reaction_widths, bool* changed,
+                                    bool items_changed) noexcept {
     *changed = false;
     if (!scene->timeline || !ui_extent_valid(reply_height) ||
         !ui_extent_valid(content_height) || (rich_layout && !message_rich_layout_valid(*rich_layout)) ||
@@ -921,7 +922,7 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
     const bool metrics_changed = reaction_metrics_changed || !row->text_measured ||
                                  row->measured_reply_height != measured_reply ||
                                  row->measured_content_height != measured_content ||
-                                 !message_rich_layout_equal(row->rich_layout, measured_rich) ||
+                                 !message_rich_layout_equal(row->rich_layout, measured_rich) || items_changed ||
                                  !message_rich_item_layout_equal(row->rich_item_layout, measured_items);
     row->measured_reply_height = measured_reply;
     row->measured_content_height = measured_content;
@@ -982,7 +983,7 @@ bool message_scene_set_snapshot_text_metrics(MessageScene* scene, u32 source_ind
                                              bool content_present,
                                              const MessageSceneRichLayout* rich_layout,
                                              const MessageSceneRichItemLayout* rich_item_layout,
-                                             bool* changed) noexcept {
+                                             bool* changed, bool items_changed) noexcept {
     *changed = false;
     if (!ui_extent_valid(content_height) ||
         (rich_layout && !message_rich_layout_valid(*rich_layout)) ||
@@ -1003,7 +1004,7 @@ bool message_scene_set_snapshot_text_metrics(MessageScene* scene, u32 source_ind
                                    message_rich_aggregate_layout(*rich, items, child->measured_width)))
         return false;
     *changed = !child->text_measured || child->measured_content_height != content ||
-               !message_rich_layout_equal(child->rich_layout, layout) ||
+               !message_rich_layout_equal(child->rich_layout, layout) || items_changed ||
                !message_rich_item_layout_equal(child->rich_item_layout, items);
     child->measured_content_height = content;
     child->rich_layout = layout;

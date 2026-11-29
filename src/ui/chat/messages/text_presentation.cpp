@@ -127,11 +127,24 @@ bool append_row_isolated(MessageTextPresentation* presentation, const MessageSce
                          const NavigationView& navigation, const Theme& theme, u64 now_unix_seconds,
                          bool forwarded) noexcept {
     const RowMark mark = mark_row(*presentation);
+    // The build writes the row's item layout in place. The copy taken here undoes a failed attempt, and it tells the
+    // row's measurement and the scene whether the build changed the layout (the scene lays a changed row out again,
+    // also when no measurement reaches it).
+    MessageSceneRichItemLayout& items = const_cast<MessageSceneRowWidget&>(row).rich_item_layout;
+    copy_value(&presentation->row_items_before, items);
+    const auto built = [&]() noexcept {
+        const bool changed = !message_rich_item_layout_equal(items, presentation->row_items_before);
+        if (presentation->measurement_count > mark.measurement_count)
+            presentation->measurements[mark.measurement_count].items_changed = changed;
+        const_cast<MessageScene&>(scene).dirty |= changed;
+        return true;
+    };
     // A row that fails before it names a stage (its message is not in the store) reports none, not the stage of
     // the row before it.
     presentation->failure_stage = MessageTextPresentationStage::none;
     if (append_row(presentation, scene, row, state, users, navigation, theme, now_unix_seconds, forwarded))
-        return true;
+        return built();
+    copy_value(&items, presentation->row_items_before);
     if (!degradable(presentation->last_error))
         return false;
     MessageTextDegradation degradation{row.message_id,
@@ -149,13 +162,16 @@ bool append_row_isolated(MessageTextPresentation* presentation, const MessageSce
                          degradation.stage != MessageTextPresentationStage::content;
     if (!partial || !append_row(presentation, scene, row, state, users, navigation, theme, now_unix_seconds,
                                 forwarded, degradation.stage)) {
-        if (partial && !degradable(presentation->last_error))
+        if (partial && !degradable(presentation->last_error)) {
+            copy_value(&items, presentation->row_items_before);
             return false;
+        }
         restore_row(presentation, mark);
+        copy_value(&items, presentation->row_items_before);
         degradation.text_dropped = true;
     }
     record_degradation(presentation, degradation);
-    return true;
+    return built();
 }
 
 // One text that the text system cannot measure must not take the other messages with it. The command keeps the size
@@ -469,25 +485,27 @@ bool message_text_presentation_apply_measurements(MessageScene* scene,
     for (u32 index = 0; index < presentation.measurement_count; ++index) {
         const MessageTextMeasurement& measurement = presentation.measurements[index];
         const MessageSceneRowWidget* row = message_scene_find_row(*scene, measurement.source_index);
-        if (!row || row->message_id != measurement.message_id ||
-            row->message_revision != measurement.message_revision) {
+        const MessageSceneRowWidget* owner =
+            row && measurement.forwarded ? message_scene_snapshot_row(*scene, *row) : row;
+        if (!owner || row->message_id != measurement.message_id ||
+            row->message_revision != measurement.message_revision || measurement.items != &owner->rich_item_layout) {
             return false;
         }
         bool row_changed = false;
         if (measurement.forwarded) {
             if (!message_scene_set_snapshot_text_metrics(
                     scene, measurement.source_index, measurement.content_height,
-                    measurement.content_present, &measurement.rich_layout, &measurement.rich_item_layout,
-                    &row_changed))
+                    measurement.content_present, &measurement.rich_layout, measurement.items,
+                    &row_changed, measurement.items_changed))
                 return false;
             *changed = *changed || row_changed;
             continue;
         }
         if (!message_scene_set_text_metrics(
                 scene, measurement.source_index, measurement.reply_height, measurement.content_height,
-                measurement.content_present, &measurement.rich_layout, &measurement.rich_item_layout,
+                measurement.content_present, &measurement.rich_layout, measurement.items,
                 ConstSlice<float>{measurement.reaction_widths, kGatewayMessageReactionMaximum},
-                &row_changed)) {
+                &row_changed, measurement.items_changed)) {
             return false;
         }
         *changed = *changed || row_changed;

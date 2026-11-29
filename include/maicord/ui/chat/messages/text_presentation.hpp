@@ -113,10 +113,13 @@ struct MessageTextMeasurement {
     float reply_height;
     float content_height;
     MessageSceneRichLayout rich_layout;
-    MessageSceneRichItemLayout rich_item_layout;
+    // The scene row's (or snapshot row's) item layout: the build writes it in place. items_changed tells whether the
+    // build changed it, against the copy taken when the row's build began.
+    MessageSceneRichItemLayout* items;
     float reaction_widths[kGatewayMessageReactionMaximum];
     bool content_present;
     bool forwarded;
+    bool items_changed;
 };
 
 struct MessageTextSemantic {
@@ -328,6 +331,8 @@ struct MessageTextPresentation {
     MessageTextPresentationStage failure_stage;
     MessageTextPresentationOperation failure_operation;
     UiTextFlowError failure_flow_error;
+    // The item layout of the row being built, as it was before the build wrote it (see MessageTextMeasurement::items).
+    MessageSceneRichItemLayout row_items_before;
 };
 
 bool message_text_presentation_initialize(MessageTextPresentation* presentation,
@@ -385,7 +390,7 @@ static_assert(sizeof(MessageTextSemantic) == 32);
 static_assert(sizeof(MessageTextHit) == 32);
 static_assert(sizeof(MessageTextSpoilerReveal) == 16);
 static_assert(sizeof(MessageTextCommand) == 176);
-static_assert(sizeof(MessageTextMeasurement) == 832);
+static_assert(sizeof(MessageTextMeasurement) == 160);
 static_assert(sizeof(MessageTextRichMetrics) == 32);
 static_assert(sizeof(MessageTextDegradation) == 24);
 static_assert(sizeof(MessageMarkdownCacheEntry) == 56);

@@ -412,9 +412,9 @@ bool append_annotations(MessageTextPresentation* presentation, const MessageScen
     // (offset): an annotation that went away (a card hidden, an ephemeral message no longer) takes its space along,
     // instead of the row keeping the height its previous pass measured.
     auto& measured = presentation->measurements[measurement_index];
-    measured.rich_item_layout.plugin_card_top = 0.0f;
-    measured.rich_item_layout.plugin_card_height = 0.0f;
-    measured.rich_item_layout.plugin_card_width = 0.0f;
+    measured.items->plugin_card_top = 0.0f;
+    measured.items->plugin_card_height = 0.0f;
+    measured.items->plugin_card_width = 0.0f;
     if (forwarded)
         return true;
     // A failure on a control shows under its action row instead.
@@ -424,7 +424,7 @@ bool append_annotations(MessageTextPresentation* presentation, const MessageScen
     const bool accessories = decoration && decoration->accessory_count;
     const bool card = decoration && decoration->has_card;
     if (!failed && !ephemeral && !accessories && !card) {
-        measured.rich_item_layout.heights[kMessageRichNoticeItemOffset] = offset;
+        measured.items->heights[kMessageRichNoticeItemOffset] = offset;
         measured.rich_layout.notice = offset;
         return true;
     }
@@ -435,7 +435,7 @@ bool append_annotations(MessageTextPresentation* presentation, const MessageScen
     float top = region.top + offset;
     const UiWidgetReference owner{&scene.widgets, row.notice};
     if (card) {
-        auto& items = measured.rich_item_layout;
+        auto& items = *measured.items;
         items.plugin_card_top = offset;
         if (!append_plugin_card(presentation, decoration->card, region, row_clip, owner, theme, record,
                                 measurement_index, &top, &items.plugin_card_height, &items.plugin_card_width))
@@ -484,8 +484,8 @@ bool append_annotations(MessageTextPresentation* presentation, const MessageScen
     if (accessories && !append_plugin_accessories(presentation, *decoration, region, row_clip, owner, theme, record,
                                                   measurement_index, &top))
         return false;
-    measured.rich_item_layout.heights[kMessageRichNoticeItemOffset] = top - region.top;
-    measured.rich_layout.notice = measured.rich_item_layout.heights[kMessageRichNoticeItemOffset];
+    measured.items->heights[kMessageRichNoticeItemOffset] = top - region.top;
+    measured.rich_layout.notice = measured.items->heights[kMessageRichNoticeItemOffset];
     return true;
 }
 
@@ -497,7 +497,7 @@ bool append_edited_tail(MessageTextPresentation* presentation, const MessageScen
         return fail(presentation, MessageTextPresentationError::layout);
     // The group takes the line's height from this pass, as the notice group does.
     MessageTextMeasurement& measured = presentation->measurements[measurement_index];
-    measured.rich_layout.edited = measured.rich_item_layout.edited_height = kAnnotationLineHeight;
+    measured.rich_layout.edited = measured.items->edited_height = kAnnotationLineHeight;
     const UiRect region = group->content_rectangle;
     const UiRect line{region.left, region.top, maximum(region.left + 1.0f, region.right),
                       region.top + kAnnotationLineHeight};
@@ -611,7 +611,7 @@ bool append_invite_cards(MessageTextPresentation* presentation, const MessageSce
     float total = 0;
     for (u32 i = 0; i < count; ++i) {
         const u32 slot = kMessageRichInviteItemOffset + i;
-        measurement->rich_item_layout.heights[slot] = kMessageInviteCardHeight;
+        measurement->items->heights[slot] = kMessageInviteCardHeight;
         total += kMessageInviteCardHeight + (i ? kMessageInviteCardGap : 0.0f);
         const UiWidgetHandle item_widget = message_scene_rich_item_widget(row, MessageSceneRichItemKind::invite, i);
         const UiLayoutNode* node = message_scene_layout_node(scene, item_widget);
@@ -882,13 +882,13 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             }
             const u32 slot = kMessageRichAttachmentItemOffset + index;
             if (!ui_text_flow_ensure_extent(&flow, required_extent) ||
-                !finish_flow(presentation, flow, &row_measurement.rich_item_layout.heights[slot])) {
+                !finish_flow(presentation, flow, &row_measurement.items->heights[slot])) {
                 return fail(presentation, MessageTextPresentationError::layout);
             }
             saturating_accumulate(presentation->rich.attachments);
         }
         row_measurement.rich_layout.attachments = rich_item_total(
-            row_measurement.rich_item_layout, kMessageRichAttachmentItemOffset, rich->attachment_count);
+            *row_measurement.items, kMessageRichAttachmentItemOffset, rich->attachment_count);
     }
 
     if (rich->embed_count != 0 && message_rich_display().embeds &&
@@ -903,7 +903,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                 return fail(presentation, MessageTextPresentationError::layout);
             }
             const UiWidgetReference owner{&scene.widgets, item_widget};
-            MessageRichItemLayout& merged_items = row_measurement.rich_item_layout;
+            MessageRichItemLayout& merged_items = *row_measurement.items;
             if (message_rich_embed_merge_host(*rich_store, *rich, index) != index) {
                 // A merged embed's image is drawn in the first embed's gallery.
                 merged_items.heights[kMessageRichEmbedItemOffset + index] = 0.0f;
@@ -936,7 +936,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             }
             const u32 embed_command_begin = presentation->command_count;
             float natural_width = 0;
-            MessageRichItemLayout& measured_items = row_measurement.rich_item_layout;
+            MessageRichItemLayout& measured_items = *row_measurement.items;
             measured_items.embed_author_tops[index] = 0.0f;
             measured_items.embed_footer_tops[index] = 0.0f;
             const auto measure_from = [&](u32 first_command, float inset) noexcept {
@@ -1143,12 +1143,12 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             if (measured && retained_width <= 0)
                 measured_items.embed_widths[index] =
                     minimum(maximum_width, maximum(kMessageEmbedMinimumWidth, natural_width));
-            if (!finish_flow(presentation, flow, &row_measurement.rich_item_layout.heights[slot])) {
+            if (!finish_flow(presentation, flow, &row_measurement.items->heights[slot])) {
                 return false;
             }
             saturating_accumulate(presentation->rich.embeds);
         }
-        row_measurement.rich_layout.embeds = rich_item_total(row_measurement.rich_item_layout,
+        row_measurement.rich_layout.embeds = rich_item_total(*row_measurement.items,
                                                              kMessageRichEmbedItemOffset, rich->embed_count);
     }
 

@@ -264,7 +264,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
     row_measurement.content_height = 0.0f;
     row_measurement.forwarded = forwarded;
     row_measurement.rich_layout = row.rich_layout;
-    copy_value(&row_measurement.rich_item_layout, row.rich_item_layout);
+    row_measurement.items = &const_cast<MessageSceneRowWidget&>(row).rich_item_layout; // see append_row_isolated
     row_measurement.content_present = content.bytes != 0;
     for (u32 index = 0; index < kGatewayMessageReactionMaximum; ++index) {
         row_measurement.reaction_widths[index] = row.reaction_widths[index];
@@ -408,7 +408,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
         }
         {
             const MessageTextCommand& line = presentation->commands[presentation->command_count - 1];
-            row_measurement.rich_item_layout.reply_width =
+            row_measurement.items->reply_width =
                 reply_icon != MessageReplyIcon::none
                     ? minimum(line.measured_width, ui_rect_width(line.rectangle))
                     : 0.0f;
@@ -587,7 +587,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
         !append_invite_cards(presentation, scene, row, *record, state, theme, row_clip, measurement_index,
                              now_unix_seconds))
         return false;
-    row_measurement.rich_layout.edited = row_measurement.rich_item_layout.edited_height = 0.0f;
+    row_measurement.rich_layout.edited = row_measurement.items->edited_height = 0.0f;
     if (edited_tail && !append_edited_tail(presentation, scene, row, row_clip, theme, *record, measurement_index))
         return false;
     if (!rich) {
@@ -602,7 +602,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
         // Stickers draw no caption: the name is their tooltip's, popout's and
         // accessible name.
         for (u32 index = 0; index < rich->sticker_count; ++index) {
-            row_measurement.rich_item_layout.heights[kMessageRichStickerItemOffset + index] =
+            row_measurement.items->heights[kMessageRichStickerItemOffset + index] =
                 kDefaultMessageStickerLayoutMetrics.extent;
             saturating_accumulate(presentation->rich.stickers);
         }
@@ -616,7 +616,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
             const MessageRichComponent& component = rich->components[index];
             const MessageComponentKind kind = message_component_kind(component);
             const u32 slot = kMessageRichComponentItemOffset + index;
-            auto& measured_items = row_measurement.rich_item_layout;
+            auto& measured_items = *row_measurement.items;
             const UiWidgetHandle item_widget =
                 message_scene_rich_item_widget(row, MessageSceneRichItemKind::component, index);
             const UiWidgetReference owner{&scene.widgets, item_widget};
@@ -830,7 +830,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
             components_region ? ui_rect_width(components_region->content_rectangle) : text_width;
         const u32 error_host = forwarded ? kMessageComponentNone : failed_component_host(scene, *record);
         row_measurement.rich_layout.components = message_component_measure_tree(
-            *rich, &row_measurement.rich_item_layout, maximum(1.0f, components_available), error_host);
+            *rich, row_measurement.items, maximum(1.0f, components_available), error_host);
         // The failed control's error line: after the icon, in the space the
         // measure reserved under its row or section.
         const UiWidgetHandle host_widget =
@@ -932,14 +932,14 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                               ui_background_muted_text_color(theme),
                               UiWidgetReference{&scene.widgets, item_widget}, *record,
                               measurement_index, MessageTextMeasurementKind::notice) ||
-            !finish_flow(presentation, flow, &row_measurement.rich_item_layout.heights[kMessageRichNoticeItemOffset])) {
+            !finish_flow(presentation, flow, &row_measurement.items->heights[kMessageRichNoticeItemOffset])) {
             return false;
         }
-        row_measurement.rich_layout.notice = row_measurement.rich_item_layout.heights[kMessageRichNoticeItemOffset];
+        row_measurement.rich_layout.notice = row_measurement.items->heights[kMessageRichNoticeItemOffset];
     }
     return append_annotations(presentation, scene, row, *record, theme, row_clip, measurement_index, forwarded,
                               rich->truncations != 0
-                                  ? row_measurement.rich_item_layout.heights[kMessageRichNoticeItemOffset]
+                                  ? row_measurement.items->heights[kMessageRichNoticeItemOffset]
                                   : 0.0f,
                               collapsed ? nullptr : decoration);
 }
