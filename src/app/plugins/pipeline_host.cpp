@@ -293,19 +293,18 @@ void member_changed(const GatewayClientEvent& event, ConstSlice<u8> payload, con
         out.kind = MC_EVENT_MEMBER_REMOVE;
         out.name = name;
     } else {
-        u32 cursor = 0, index = 0;
-        GatewayClientMemberListMutation mutation{};
-        ConstSlice<u8> roles{};
-        Utf8View nickname{}, display{}, avatar{}, username{};
+        u32 cursor = 0;
+        GatewayClientMemberListRecord record;
         // An oversized record arrives without its payload.
         if (event.member_list.record_count != 1 || payload.count != event.dispatch_payload_bytes ||
-            !gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname,
-                                                     &display, &avatar, &username))
+            !gateway_client_event_member_list_record(payload, &cursor, &record))
             return;
         out.kind = event.member_list.member_added ? MC_EVENT_MEMBER_ADD : MC_EVENT_MEMBER_UPDATE;
         out.guild_id = event.member_list.guild_id;
-        out.user_id = mutation.user_id;
-        out.name = nickname.bytes ? nickname : display.bytes ? display : username;
+        out.user_id = record.mutation.user_id;
+        out.name = record.nickname.bytes       ? record.nickname
+                   : record.display_name.bytes ? record.display_name
+                                               : record.username;
     }
     if (!out.guild_id || !out.user_id) return;
     if (!out.name.bytes && ui) out.name = display_name(*ui, out.guild_id, out.user_id);

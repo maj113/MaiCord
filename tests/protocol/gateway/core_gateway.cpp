@@ -227,14 +227,10 @@ void test_gateway_member_list_update() noexcept {
     };
     u32 expected_indices[] = {0, 0, 1, 2, 2, 3, 1, 100, 0, 19};
     for (u32 expected = 0; expected < 10 && records_valid; ++expected) {
-        GatewayClientMemberListMutation mutation{};
-        ConstSlice<u8> roles{};
-        Utf8View nickname{};
-        Utf8View name{};
-        Utf8View avatar_hash{};
-        Utf8View username{};
-        records_valid = gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles,
-                                                                &nickname, &name, &avatar_hash, &username);
+        GatewayClientMemberListRecord record;
+        records_valid = gateway_client_event_member_list_record(payload, &cursor, &record);
+        ++index;
+        const auto& [mutation, roles, user_extra, member_extra, nickname, name, avatar_hash, username] = record;
         records_valid = records_valid && mutation.operation == expected_operations[expected] &&
                         mutation.index == expected_indices[expected];
         if (expected == 1) {

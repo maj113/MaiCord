@@ -292,13 +292,16 @@ bool gateway_client_event_channel_overwrites(const GatewayClientEvent& event, Co
 bool gateway_client_permission_overwrite_at(ConstSlice<u8> overwrite_payload, u32 overwrite_count,
                                             u32 index,
                                             GatewayClientPermissionOverwriteMutation* overwrite) noexcept;
-// The next record of a member list event's payload (the payload exactly as published) and its slices. False for a
-// record that names list position ~0 or an avatar hash that is not hexadecimal.
-bool gateway_client_event_member_list_record(
-    ConstSlice<u8> payload, u32* cursor, u32* index, GatewayClientMemberListMutation* mutation,
-    ConstSlice<u8>* role_payload, Utf8View* nickname, Utf8View* display_name, Utf8View* avatar_hash,
-    Utf8View* username = nullptr, ConstSlice<u8>* user_appearance = nullptr,
-    ConstSlice<u8>* member_appearance = nullptr) noexcept;
+// One record of a member list event's payload: its header and the slices behind it.
+struct GatewayClientMemberListRecord {
+    GatewayClientMemberListMutation mutation;
+    ConstSlice<u8> roles, user_appearance, member_appearance;
+    Utf8View nickname, display_name, avatar_hash, username;
+};
+// Reads the record at *cursor of a member list event's payload (the payload exactly as published) and moves the
+// cursor past it. False for a record that names list position ~0 or an avatar hash that is not hexadecimal.
+bool gateway_client_event_member_list_record(ConstSlice<u8> payload, u32* cursor,
+                                             GatewayClientMemberListRecord* record) noexcept;
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload,
                                      GatewayMessageEvent* message) noexcept;
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload,

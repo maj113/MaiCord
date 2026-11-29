@@ -124,12 +124,11 @@ void test_membership() noexcept {
 }
 
 bool member_record(GatewayClientMemberListMutation* mutation) noexcept {
-    u32 cursor = 0, index = 0;
-    ConstSlice<u8> roles{}, user_extra{}, member_extra{};
-    Utf8View nickname{}, display{}, avatar{}, username{};
-    return gateway_client_event_member_list_record(payload, &cursor, &index, mutation, &roles, &nickname, &display,
-                                                   &avatar, &username, &user_extra, &member_extra) &&
-           cursor == payload.count;
+    u32 cursor = 0;
+    GatewayClientMemberListRecord record;
+    const bool read = gateway_client_event_member_list_record(payload, &cursor, &record);
+    *mutation = record.mutation;
+    return read && cursor == payload.count;
 }
 
 // A bulk ban's outcome reaches the client verbatim and decodes to counts.

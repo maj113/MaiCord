@@ -293,14 +293,13 @@ void client_status() noexcept {
                   handled;
     event.kind = GatewayClientEventKind::dispatch;
     event.dispatch_payload_bytes = static_cast<u32>(payload.count);
-    u32 cursor = 0, index = 0, members = 0;
+    u32 cursor = 0, members = 0;
     u8 seen[2]{};
-    GatewayClientMemberListMutation mutation{};
-    ConstSlice<u8> roles{};
-    Utf8View nickname{}, display{}, avatar{};
-    while (routed && index < event.member_list.record_count &&
-           gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname, &display,
-                                                   &avatar))
+    GatewayClientMemberListRecord record;
+    const auto& mutation = record.mutation;
+    for (u32 index = 0; routed && index < event.member_list.record_count &&
+                        gateway_client_event_member_list_record(payload, &cursor, &record);
+         ++index)
         if (mutation.kind == GatewayClientMemberListItemKind::member &&
             mutation.operation != GatewayClientMemberListOperation::invalidate && members < 2)
             seen[members++] = mutation.client_status;
@@ -455,13 +454,13 @@ void guild_presences() noexcept {
               handled;
     event.kind = GatewayClientEventKind::dispatch;
     event.dispatch_payload_bytes = static_cast<u32>(payload.count);
-    u32 cursor = 0, index = 0, members = 0, trailers = 0, known = 0;
-    GatewayClientMemberListMutation mutation{};
-    ConstSlice<u8> roles{}, global_extra{}, guild_extra{};
-    Utf8View nickname{}, display{}, avatar{}, username{};
-    while (ok && index < event.member_list.record_count &&
-           gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname, &display,
-                                                   &avatar, &username, &global_extra, &guild_extra)) {
+    u32 cursor = 0, members = 0, trailers = 0, known = 0;
+    GatewayClientMemberListRecord record;
+    const auto& mutation = record.mutation;
+    const auto& guild_extra = record.member_appearance;
+    for (u32 index = 0; ok && index < event.member_list.record_count &&
+                        gateway_client_event_member_list_record(payload, &cursor, &record);
+         ++index) {
         // A SYNC also invalidates its range first.
         if (mutation.kind != GatewayClientMemberListItemKind::member ||
             mutation.operation == GatewayClientMemberListOperation::invalidate)

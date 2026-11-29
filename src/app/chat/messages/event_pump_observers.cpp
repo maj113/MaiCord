@@ -117,15 +117,11 @@ bool validate_member_list(const MessageEventPump& pump, const GatewayClientEvent
         return false;
     // The route wrote and checked the records. One with a Discord value it passes, or a member whose names do not
     // fit the user store, rejects the event before an earlier record changes positions, counts or caches.
-    for (u32 cursor = 0, index = 0; index < event.member_list.record_count;) {
-        GatewayClientMemberListMutation mutation{};
-        ConstSlice<u8> roles{};
-        Utf8View nickname{}, name{}, avatar{}, username{};
-        if (!gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname, &name,
-                                                     &avatar, &username) ||
-            name.bytes + username.bytes > pump.users->name_bank_bytes)
+    GatewayClientMemberListRecord record;
+    for (u32 cursor = 0, index = 0; index < event.member_list.record_count; ++index)
+        if (!gateway_client_event_member_list_record(payload, &cursor, &record) ||
+            record.display_name.bytes + record.username.bytes > pump.users->name_bank_bytes)
             return false;
-    }
     return true;
 }
 
@@ -208,18 +204,11 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
                                                  list.groups_known, list.group_count, list.logical_count))
         return false;
     u32 cursor = 0;
-    u32 record_index = 0;
-    while (record_index < event.member_list.record_count) {
-        GatewayClientMemberListMutation mutation{};
-        ConstSlice<u8> roles{};
-        Utf8View nickname{};
-        Utf8View display_name{};
-        Utf8View avatar_hash{};
-        Utf8View username{};
-        ConstSlice<u8> global_extra{}, guild_extra{};
+    GatewayClientMemberListRecord record;
+    for (u32 record_index = 0; record_index < event.member_list.record_count; ++record_index) {
         // validate_member_list read every record.
-        gateway_client_event_member_list_record(payload, &cursor, &record_index, &mutation, &roles, &nickname,
-                                                &display_name, &avatar_hash, &username, &global_extra, &guild_extra);
+        gateway_client_event_member_list_record(payload, &cursor, &record);
+        auto& [mutation, roles, global_extra, guild_extra, nickname, display_name, avatar_hash, username] = record;
         if (mutation.kind == GatewayClientMemberListItemKind::summary) {
             if (!guild_member_store_group_summary(pump->members, list.guild_id, list_id,
                                                           mutation.index, mutation.user_id,

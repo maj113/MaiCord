@@ -341,10 +341,11 @@ void test_member_list_sparse_wire(void (*check)(bool, const char*) noexcept) noe
     u32 cursor = 0, index = 0;
     bool valid = true;
     while (index < event.member_list.record_count) {
-        GatewayClientMemberListMutation mutation{};
-        ConstSlice<u8> roles{}; Utf8View nickname{}, display{}, avatar{};
-        valid &= gateway_client_event_member_list_record(payload, &cursor, &index, &mutation, &roles, &nickname, &display, &avatar);
+        GatewayClientMemberListRecord record;
+        valid &= gateway_client_event_member_list_record(payload, &cursor, &record);
+        ++index;
         if (!valid) break;
+        const auto& mutation = record.mutation;
         if (index == 2) valid &= mutation.kind == GatewayClientMemberListItemKind::group && mutation.index == 100001 && mutation.user_id == ~0ull && mutation.range_end == 200000;
         if (index == 6) valid &= mutation.operation == GatewayClientMemberListOperation::group_summary && mutation.index == 100001;
     }

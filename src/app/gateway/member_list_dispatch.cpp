@@ -1021,40 +1021,31 @@ GatewayClientDispatchRouteResult gateway_client_route_member_list_dispatch(
     return result(GatewayClientDispatchRouteError::none);
 }
 
-bool gateway_client_event_member_list_record(ConstSlice<u8> payload, u32* cursor, u32* index,
-                                             GatewayClientMemberListMutation* mutation,
-                                             ConstSlice<u8>* role_payload, Utf8View* nickname,
-                                             Utf8View* display_name, Utf8View* avatar_hash,
-                                             Utf8View* username, ConstSlice<u8>* user_appearance,
-                                             ConstSlice<u8>* member_appearance) noexcept {
+bool gateway_client_event_member_list_record(ConstSlice<u8> payload, u32* cursor,
+                                             GatewayClientMemberListRecord* record) noexcept {
     // gateway_client_route_member_list_dispatch wrote the payload's records, each a header, its roles, its texts
     // and its appearances, and checked them but for two Discord values that are tested here.
-    copy_bytes(mutation, payload.data + *cursor, sizeof(*mutation));
-    *cursor += sizeof(*mutation);
-    role_payload->data = payload.data + *cursor;
-    role_payload->count = static_cast<u32>(mutation->role_count) * 8u;
-    *cursor += role_payload->count;
-    nickname->data = reinterpret_cast<const char*>(payload.data + *cursor);
-    nickname->bytes = mutation->nickname_bytes;
-    *cursor += mutation->nickname_bytes;
-    display_name->data = reinterpret_cast<const char*>(payload.data + *cursor);
-    display_name->bytes = mutation->display_name_bytes;
-    *cursor += mutation->display_name_bytes;
-    avatar_hash->data = reinterpret_cast<const char*>(payload.data + *cursor);
-    avatar_hash->bytes = mutation->avatar_hash_bytes;
-    *cursor += mutation->avatar_hash_bytes;
-    if (username)
-        *username = {reinterpret_cast<const char*>(payload.data + *cursor), mutation->username_bytes};
-    *cursor += mutation->username_bytes;
-    if (user_appearance)
-        *user_appearance = {payload.data + *cursor, mutation->user_appearance_bytes};
-    *cursor += mutation->user_appearance_bytes;
-    if (member_appearance)
-        *member_appearance = {payload.data + *cursor, mutation->member_appearance_bytes};
-    *cursor += mutation->member_appearance_bytes;
-    ++*index;
+    auto& mutation = record->mutation;
+    copy_bytes(&mutation, payload.data + *cursor, sizeof(mutation));
+    const u8* at = payload.data + *cursor + sizeof(mutation);
+    const auto take = [&at](u32 bytes) noexcept {
+        const u8* start = at;
+        at += bytes;
+        return start;
+    };
+    const auto text = [&take](u32 bytes) noexcept {
+        return Utf8View{reinterpret_cast<const char*>(take(bytes)), bytes};
+    };
+    record->roles = {take(static_cast<u32>(mutation.role_count) * 8u), static_cast<u32>(mutation.role_count) * 8u};
+    record->nickname = text(mutation.nickname_bytes);
+    record->display_name = text(mutation.display_name_bytes);
+    record->avatar_hash = text(mutation.avatar_hash_bytes);
+    record->username = text(mutation.username_bytes);
+    record->user_appearance = {take(mutation.user_appearance_bytes), mutation.user_appearance_bytes};
+    record->member_appearance = {take(mutation.member_appearance_bytes), mutation.member_appearance_bytes};
+    *cursor = static_cast<u32>(at - payload.data);
     // The route passes a list position of ~0 and an avatar hash that is not hexadecimal.
-    return mutation->index != ~0u && gateway_avatar_hash_valid(*avatar_hash);
+    return mutation.index != ~0u && gateway_avatar_hash_valid(record->avatar_hash);
 }
 
 } // namespace maicord

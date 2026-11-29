@@ -191,14 +191,10 @@ void test_role_hydration(void (*check)(bool, const char*) noexcept) noexcept {
     GatewayClientEvent event{};
     ConstSlice<u8> payload{};
     const bool routed = route(sparse, &event, &payload);
-    GatewayClientMemberListMutation mutation{};
-    Utf8View nickname{}, display{}, avatar{};
-    ConstSlice<u8> roles{};
-    u32 offset = 0, index = 0;
-    check(routed &&
-              gateway_client_event_member_list_record(payload, &offset, &index, &mutation, &roles, &nickname,
-                                                      &display, &avatar) &&
-              mutation.hydration_flags == gateway_member_roles_omitted && !mutation.role_count,
+    GatewayClientMemberListRecord record;
+    u32 offset = 0;
+    check(routed && gateway_client_event_member_list_record(payload, &offset, &record) &&
+              record.mutation.hydration_flags == gateway_member_roles_omitted && !record.mutation.role_count,
           "member roles: actual producer/reader preserves omitted role presence without growing binary "
           "records");
     const bool preserved = routed && message_event_pump_consume(&f.pump, event, payload).ok();
