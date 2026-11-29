@@ -320,7 +320,7 @@ try {
     }, {
         if ($locked -and $KeepIntermediates) { if ($testProfile) { Remove-Item -LiteralPath $testProfile -Recurse -Force -ErrorAction SilentlyContinue } }
         elseif ($locked) {
-            & "$PSScriptRoot\maintain_build_outputs.ps1" -Apply -RuntimeOnly:(Test-Path -LiteralPath "$build\maicord-build-outputs.txt")
+            & "$PSScriptRoot\maintain_build_outputs.ps1" -RuntimeOnly:(Test-Path -LiteralPath "$build\maicord-build-outputs.txt")
             # Generated sources and test packages are rebuilt by every run that needs them; none is a runtime asset.
             if (Test-Path -LiteralPath "$build\generated") { Remove-Item -LiteralPath "$build\generated" -Recurse -Force }
         }

@@ -1,9 +1,9 @@
 #requires -Version 5.1
+# Removes what a tools/build.ps1 run made in ..\MaiCord-build\Release, except the client, its runtime assets and the
+# CMake cache. Without -RuntimeOnly (no ownership manifest, as after a failed configure) it removes only the test
+# profile, the CTest results and the configured test resources.
 [CmdletBinding()]
-param(
-    [switch]$Apply,
-    [switch]$RuntimeOnly
-)
+param([switch]$RuntimeOnly)
 
 $ErrorActionPreference = 'Stop'
 $repository = (Resolve-Path -LiteralPath (Split-Path -Parent $PSScriptRoot)).ProviderPath
@@ -30,7 +30,7 @@ try {
     # The supported wrapper holds this same mutex through build/test/cleanup.
     # Its synchronous script calls acquire it reentrantly; standalone cleanup
     # cannot classify or remove outputs while another wrapper owns the cache.
-    if ($Apply) { $cleanupMutex = Enter-ReleaseCleanupLock (& "$PSScriptRoot\build_lock_name.ps1" $releaseRoot) }
+    $cleanupMutex = Enter-ReleaseCleanupLock (& "$PSScriptRoot\build_lock_name.ps1" $releaseRoot)
 
 # The attribute bit of a reparse point. A missing path has the attributes -1, which the checks skip. The checks call no
 # function: a PowerShell call costs about 40 us, and they run several times for each file of the build directory.
@@ -76,27 +76,22 @@ function Add-File([string]$Path) {
     $absolute = Assert-ReleasePath $Path
     if (Test-Path -LiteralPath $absolute -PathType Leaf) { [void]$targets.Add($absolute) }
 }
-function Get-CMakeVersionDirectories {
-    Get-ChildItem -LiteralPath (Join-Path $cmakeRoot 'CMakeFiles') -Directory -Force | Where-Object { $_.Name -match '^\d+\.\d+(?:\.\d+)?$' }
-}
 # CTest overwrites these files, so they are cleaned by directory, not as new outputs.
 $testingRoot = Assert-ReleasePath (Join-Path $cmakeRoot 'Testing')
 if (Test-Path -LiteralPath $testingRoot -PathType Container) {
     [void]$ownedTestRoots.Add($testingRoot)
     Add-Tree $testingRoot
 }
-# The runner's profile (test-profile, and the GUID names of older runs) is explicitly authorized runner-owned cleanup.
-# Any surviving marker must still match this repository, including old runs.
-foreach ($profile in Get-ChildItem -LiteralPath $cmakeRoot -Directory -Force -ErrorAction SilentlyContinue) {
-    if ($profile.Name -notmatch '^\.?test-profile(-[0-9a-f]{32})?$') { continue }
-    $candidateProfile = Assert-ReleasePath $profile.FullName
-    $marker = Assert-ReleasePath (Join-Path $candidateProfile '.maicord-test-profile')
+# The runner's profile is runner-owned cleanup; its marker must name this repository.
+$testProfile = Assert-ReleasePath (Join-Path $cmakeRoot 'test-profile')
+if (Test-Path -LiteralPath $testProfile -PathType Container) {
+    $marker = Assert-ReleasePath (Join-Path $testProfile '.maicord-test-profile')
     if ((Test-Path -LiteralPath $marker) -and
         ((Get-Content -LiteralPath $marker -Raw).Trim() -ne $repository)) {
-        throw "Stale profile ownership marker differs: $candidateProfile"
+        throw "Stale profile ownership marker differs: $testProfile"
     }
-    [void]$ownedTestRoots.Add($candidateProfile)
-    Add-Tree $candidateProfile
+    [void]$ownedTestRoots.Add($testProfile)
+    Add-Tree $testProfile
 }
 # Test-only files the ownership manifest omits: configure_file() resources (found in the build definition, removed even
 # when a failed run left them).
@@ -137,10 +132,9 @@ if ($RuntimeOnly) {
         }
     }
     foreach ($name in @('build.ninja', 'cmake_install.cmake', 'compile_commands.json', '.ninja_deps', '.ninja_log', '.ninja_lock',
-            'CTestTestfile.cmake', 'maicord-test-targets.txt', 'maicord-tests.txt', 'notification_sounds.rc',
-            'CMakeFiles\cmake.check_cache', 'CMakeFiles\cmake.verify_globs', 'CMakeFiles\InstallScripts.json',
-            'CMakeFiles\rules.ninja', 'CMakeFiles\TargetDirectories.txt', 'CMakeFiles\VerifyGlobs.cmake',
-            'CMakeFiles\feature_tests.bin',
+            'CTestTestfile.cmake', 'maicord-tests.txt', 'notification_sounds.rc', 'CMakeFiles\cmake.check_cache',
+            'CMakeFiles\CMakeConfigureLog.yaml', 'CMakeFiles\InstallScripts.json', 'CMakeFiles\rules.ninja',
+            'CMakeFiles\TargetDirectories.txt', 'CMakeFiles\feature_tests.bin',
             'CMakeFiles\ShowIncludes\foo.h', 'CMakeFiles\ShowIncludes\main.c', 'CMakeFiles\ShowIncludes\main.obj')) {
         Add-File (Join-Path $cmakeRoot $name)
     }
@@ -149,12 +143,23 @@ if ($RuntimeOnly) {
     foreach ($script in Get-ChildItem -LiteralPath (Join-Path $cmakeRoot 'CMakeFiles') -Filter '*.bat' -File -Force -ErrorAction SilentlyContinue) {
         if ($script.Name -cmatch '^[A-Za-z0-9_]+-[0-9a-f]{7}\.bat$') { Add-File $script.FullName }
     }
-    foreach ($version in Get-CMakeVersionDirectories) {
+    # What the compiler detection of a new cache leaves in CMakeFiles\<CMake version>.
+    foreach ($version in Get-ChildItem -LiteralPath (Join-Path $cmakeRoot 'CMakeFiles') -Directory -Force | Where-Object { $_.Name -match '^\d+\.\d+(?:\.\d+)?$' }) {
         foreach ($name in @('CMakeDetermineCompilerABI_C.bin', 'CMakeDetermineCompilerABI_CXX.bin')) {
             Add-File (Join-Path $version.FullName $name)
         }
+        foreach ($identity in @('CompilerIdC', 'CompilerIdCXX', 'CompilerIdASM_MASM')) {
+            $scratch = Assert-ReleasePath (Join-Path $version.FullName $identity)
+            if (!(Test-Path -LiteralPath $scratch -PathType Container)) { continue }
+            [void]$scratchDirectories.Add($scratch)
+            foreach ($directory in Get-ChildItem -LiteralPath $scratch -Directory -Recurse -Force) {
+                [void]$scratchDirectories.Add((Assert-ReleasePath $directory.FullName))
+            }
+            foreach ($file in Get-ChildItem -LiteralPath $scratch -File -Recurse -Force) {
+                [void]$targets.Add((Assert-ReleasePath $file.FullName))
+            }
+        }
     }
-    [void]$targets.Add($ownership)
     # The empty directories under generated and CMakeFiles, and the application PCH stubs that each configure writes
     # (cmake/client.cmake), also those of targets that a kept run of another configuration left. No other unknown file
     # there is a product.
@@ -162,8 +167,6 @@ if ($RuntimeOnly) {
     Add-Tree (Join-Path $cmakeRoot 'CMakeFiles') '^application_pch_O[12s]\.cpp$'
     # Test bundle dispatchers (maicord_finish_test_bundles); every configure writes them again.
     Add-Tree (Join-Path $cmakeRoot 'test_bundles') '^MaiCord[A-Za-z0-9]+\.cpp$'
-    # The resource editor's precompiled cache is not a build input or runtime asset.
-    Add-File (Join-Path $cmakeRoot 'notification_sounds.aps')
     # Interrupted atomic configuration writes are disposable only after the
     # canonical replacement exists and is at least as new. Never scan other
     # locations or classify arbitrary .tmp files as configure output.
@@ -182,109 +185,90 @@ if ($RuntimeOnly) {
             [void]$targets.Add($temporary)
         }
     }
-    Add-File (Join-Path $cmakeRoot 'CMakeFiles\CMakeConfigureLog.yaml')
-    foreach ($version in Get-CMakeVersionDirectories) {
-        foreach ($identity in @('CompilerIdC', 'CompilerIdCXX', 'CompilerIdASM_MASM')) {
-            $scratch = Assert-ReleasePath (Join-Path $version.FullName $identity)
-            if (!(Test-Path -LiteralPath $scratch -PathType Container)) { continue }
-            [void]$scratchDirectories.Add($scratch)
-            foreach ($directory in Get-ChildItem -LiteralPath $scratch -Directory -Recurse -Force) {
-                [void]$scratchDirectories.Add((Assert-ReleasePath $directory.FullName))
-            }
-            foreach ($file in Get-ChildItem -LiteralPath $scratch -File -Recurse -Force) {
-                [void]$targets.Add((Assert-ReleasePath $file.FullName))
-            }
-        }
-    }
 }
-if ($Apply) {
-    function Test-ProtectedBuildProcess($ProcessRecord, $SnapshotById) {
-        # Unknown processes in other projects do not own this fixed workspace.
-        # Explicit MaiCord paths also catch surviving producers after a wrapper
-        # exits; their children inherit ownership only through valid identities.
-        $visited = [Collections.Generic.HashSet[int]]::new()
-        $child = $ProcessRecord
-        while ($child) {
-            $command = ([string]$child.CommandLine).Replace('/', '\')
-            foreach ($protected in @($repository, $releaseRoot)) {
-                $path = $protected.TrimEnd('\')
-                if ([regex]::IsMatch($command, [regex]::Escape($path) + '(?=[\\\s"]|$)',
-                        [Text.RegularExpressions.RegexOptions]::IgnoreCase)) { return $true }
-                if ($child.ExecutablePath) {
-                    $executable = [IO.Path]::GetFullPath($child.ExecutablePath)
-                    if ($executable.Equals($path, [StringComparison]::OrdinalIgnoreCase) -or
-                        $executable.StartsWith($path + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
-                }
+function Test-ProtectedBuildProcess($ProcessRecord, $SnapshotById) {
+    # Unknown processes in other projects do not own this fixed workspace.
+    # Explicit MaiCord paths also catch surviving producers after a wrapper
+    # exits; their children inherit ownership only through valid identities.
+    $visited = [Collections.Generic.HashSet[int]]::new()
+    $child = $ProcessRecord
+    while ($child) {
+        $command = ([string]$child.CommandLine).Replace('/', '\')
+        foreach ($protected in @($repository, $releaseRoot)) {
+            $path = $protected.TrimEnd('\')
+            if ([regex]::IsMatch($command, [regex]::Escape($path) + '(?=[\\\s"]|$)',
+                    [Text.RegularExpressions.RegexOptions]::IgnoreCase)) { return $true }
+            if ($child.ExecutablePath) {
+                $executable = [IO.Path]::GetFullPath($child.ExecutablePath)
+                if ($executable.Equals($path, [StringComparison]::OrdinalIgnoreCase) -or
+                    $executable.StartsWith($path + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
             }
-            if (!$child.CreationDate -or !$visited.Add([int]$child.ProcessId)) { return $false }
-            $parentId = [int]$child.ParentProcessId
-            if (!$SnapshotById.ContainsKey($parentId)) { return $false }
-            $parent = $SnapshotById[$parentId]
-            # Parent IDs survive process exit. Reject a replacement process
-            # that started after this child, including through shell wrappers.
-            if (!$parent.CreationDate -or
-                $parent.CreationDate.ToUniversalTime() -gt $child.CreationDate.ToUniversalTime()) { return $false }
-            $child = $parent
         }
-        return $false
+        if (!$child.CreationDate -or !$visited.Add([int]$child.ProcessId)) { return $false }
+        $parentId = [int]$child.ParentProcessId
+        if (!$SnapshotById.ContainsKey($parentId)) { return $false }
+        $parent = $SnapshotById[$parentId]
+        # Parent IDs survive process exit. Reject a replacement process
+        # that started after this child, including through shell wrappers.
+        if (!$parent.CreationDate -or
+            $parent.CreationDate.ToUniversalTime() -gt $child.CreationDate.ToUniversalTime()) { return $false }
+        $child = $parent
     }
-    $processes = @(Get-CimInstance Win32_Process)
-    $snapshotById = @{}
-    foreach ($process in $processes) { $snapshotById.Add([int]$process.ProcessId, $process) }
-    $processHandles = [Collections.Generic.List[Diagnostics.Process]]::new()
-    $exitGrace = [Diagnostics.Stopwatch]::StartNew()
-    try {
-        foreach ($process in $processes) {
-            # The supported build wrapper selects the fixed Ninja preset.
-            # MSBuild hosts are outside this graph, including reusable workers.
-            # Exact cleanup-target executables still block regardless of name.
-            $builder = $process.Name -in @('cl.exe', 'link.exe', 'ninja.exe', 'cmake.exe', 'ctest.exe')
-            $target = $process.ExecutablePath -and $targets.Contains([IO.Path]::GetFullPath($process.ExecutablePath))
-            if (!$target -and !($builder -and (Test-ProtectedBuildProcess $process $snapshotById))) { continue }
-            # A CIM snapshot can still describe a process that exited before
-            # this guard runs. Only a live, matching process blocks cleanup.
-            try {
-                $live = [Diagnostics.Process]::GetProcessById([int]$process.ProcessId)
-            } catch {
-                if ($_.Exception.GetBaseException() -is [ArgumentException]) { continue }
-                throw
-            }
-            $processHandles.Add($live)
-            # Query/access failures deliberately propagate: an unverified
-            # candidate is not permission to remove its possible outputs.
-            try {
-                $null = $live.Handle
-                if ($live.HasExited) { continue }
-                $started = $live.StartTime.ToUniversalTime()
-            } catch {
-                $queryFailure = $_
-                # Exit can also race handle acquisition or the start-time
-                # query. Ignore it only when exit is positively confirmed.
-                $exited = $false
-                try { $exited = $live.HasExited } catch {}
-                if ($exited) { continue }
-                throw $queryFailure
-            }
-            if (!$process.CreationDate -or
-                [Math]::Abs(($started - $process.CreationDate.ToUniversalTime()).Ticks) -ge 10) {
-                throw "Build or test process identity changed ($($process.Name), PID $($process.ProcessId)); temporary outputs were retained."
-            }
-            # Briefly tolerate a verified process finishing at the snapshot
-            # boundary. All candidates share one second, outside test timing.
-            $remainingGrace = [Math]::Max(0, 1000 - [int]$exitGrace.ElapsedMilliseconds)
-            if ($live.WaitForExit($remainingGrace)) { continue }
-            if ($builder) {
-                throw "Build or test process is still active ($($process.Name), PID $($process.ProcessId)); temporary outputs were retained."
-            }
-            throw "A temporary test executable is still running ($($process.Name), PID $($process.ProcessId))."
-        }
-    } finally {
-        foreach ($live in $processHandles) { $live.Dispose() }
-    }
+    return $false
 }
-$parents = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($directory in $scratchDirectories) { [void]$parents.Add($directory) }
-$removedBytes = 0L
+$processes = @(Get-CimInstance Win32_Process)
+$snapshotById = @{}
+foreach ($process in $processes) { $snapshotById.Add([int]$process.ProcessId, $process) }
+$processHandles = [Collections.Generic.List[Diagnostics.Process]]::new()
+$exitGrace = [Diagnostics.Stopwatch]::StartNew()
+try {
+    foreach ($process in $processes) {
+        # The supported build wrapper selects the fixed Ninja preset.
+        # MSBuild hosts are outside this graph, including reusable workers.
+        # Exact cleanup-target executables still block regardless of name.
+        $builder = $process.Name -in @('cl.exe', 'link.exe', 'ninja.exe', 'cmake.exe', 'ctest.exe')
+        $target = $process.ExecutablePath -and $targets.Contains([IO.Path]::GetFullPath($process.ExecutablePath))
+        if (!$target -and !($builder -and (Test-ProtectedBuildProcess $process $snapshotById))) { continue }
+        # A CIM snapshot can still describe a process that exited before
+        # this guard runs. Only a live, matching process blocks cleanup.
+        try {
+            $live = [Diagnostics.Process]::GetProcessById([int]$process.ProcessId)
+        } catch {
+            if ($_.Exception.GetBaseException() -is [ArgumentException]) { continue }
+            throw
+        }
+        $processHandles.Add($live)
+        # Query/access failures deliberately propagate: an unverified
+        # candidate is not permission to remove its possible outputs.
+        try {
+            $null = $live.Handle
+            if ($live.HasExited) { continue }
+            $started = $live.StartTime.ToUniversalTime()
+        } catch {
+            $queryFailure = $_
+            # Exit can also race handle acquisition or the start-time
+            # query. Ignore it only when exit is positively confirmed.
+            $exited = $false
+            try { $exited = $live.HasExited } catch {}
+            if ($exited) { continue }
+            throw $queryFailure
+        }
+        if (!$process.CreationDate -or
+            [Math]::Abs(($started - $process.CreationDate.ToUniversalTime()).Ticks) -ge 10) {
+            throw "Build or test process identity changed ($($process.Name), PID $($process.ProcessId)); temporary outputs were retained."
+        }
+        # Briefly tolerate a verified process finishing at the snapshot
+        # boundary. All candidates share one second, outside test timing.
+        $remainingGrace = [Math]::Max(0, 1000 - [int]$exitGrace.ElapsedMilliseconds)
+        if ($live.WaitForExit($remainingGrace)) { continue }
+        if ($builder) {
+            throw "Build or test process is still active ($($process.Name), PID $($process.ProcessId)); temporary outputs were retained."
+        }
+        throw "A temporary test executable is still running ($($process.Name), PID $($process.ProcessId))."
+    }
+} finally {
+    foreach ($live in $processHandles) { $live.Dispose() }
+}
 # Every path that this checks passed Assert-ReleasePath. Just before it is removed, neither it nor its directory may have
 # become a reparse point.
 function Assert-CurrentPlain([string]$Path) {
@@ -293,43 +277,35 @@ function Assert-CurrentPlain([string]$Path) {
         if ($attributes -ne -1 -and ($attributes -band $reparsePoint)) { throw "Reparse point appeared during cleanup: $current" }
     }
 }
-$orderedTargets = @(foreach ($target in $targets) { if (!$RuntimeOnly -or $target -ne $ownership) { $target } })
 $walked = $null
-foreach ($path in $orderedTargets) {
+foreach ($path in $targets) {
     Assert-CurrentPlain $path
     $file = [IO.FileInfo]::new($path)
-    $removedBytes += $file.Length
-    if ($Apply) {
-        if ($file.IsReadOnly) { $file.IsReadOnly = $false }
-        $file.Delete()
-    }
+    if ($file.IsReadOnly) { $file.IsReadOnly = $false }
+    $file.Delete()
     # A walk up from the directory of the previous file adds nothing new.
     $directory = [IO.Path]::GetDirectoryName($path)
     if ($directory.Equals($walked)) { continue }
     $walked = $parent = $directory
     while ($parent -and !$parent.Equals($releaseRoot, [StringComparison]::OrdinalIgnoreCase)) {
-        [void]$parents.Add($parent)
+        [void]$scratchDirectories.Add($parent)
         $parent = [IO.Path]::GetDirectoryName($parent)
     }
 }
-if ($Apply) {
-    foreach ($parent in $parents | Sort-Object Length -Descending) {
-        Assert-CurrentPlain $parent
-        if ([IO.Directory]::Exists($parent) -and ![IO.Directory]::GetFileSystemEntries($parent).Length) {
-            [IO.Directory]::Delete($parent)
-        }
+foreach ($parent in $scratchDirectories | Sort-Object Length -Descending) {
+    Assert-CurrentPlain $parent
+    if ([IO.Directory]::Exists($parent) -and ![IO.Directory]::GetFileSystemEntries($parent).Length) {
+        [IO.Directory]::Delete($parent)
     }
-    foreach ($root in $ownedTestRoots) {
-        if (Test-Path -LiteralPath $root) { throw "Owned temporary test directory remains: $root" }
-    }
+}
+foreach ($root in $ownedTestRoots) {
+    if (Test-Path -LiteralPath $root) { throw "Owned temporary test directory remains: $root" }
 }
 # Keep retry authority through every file/directory operation and assertion.
 if ($RuntimeOnly) {
     Assert-CurrentPlain $ownership
-    $removedBytes += (Get-Item -LiteralPath $ownership -Force).Length
-    if ($Apply) { Remove-Item -LiteralPath $ownership -Force }
+    Remove-Item -LiteralPath $ownership -Force
 }
-[pscustomobject]@{ TemporaryFiles = $targets.Count; TemporaryBytes = $removedBytes; Removed = [bool]$Apply }
 } finally {
     if ($cleanupMutex) {
         try { $cleanupMutex.ReleaseMutex() }
