@@ -147,7 +147,7 @@ __declspec(noinline) static void apply_visible_author_interest(AccountUiRuntime&
             break;
         g_author_people = people;
         follow_visible_members(ui, selected ? selected->guild_id : 0, ids, count);
-        u64 missing[kVisibleAuthorMaximum];
+        u64* const missing = ids; // In place: each entry is read before a later write reaches it.
         u32 missing_count = 0;
         // Rebuild only finite resident interest, retaining positional range pins.
         // Otherwise scrolling through authors could permanently pin the whole cache.
