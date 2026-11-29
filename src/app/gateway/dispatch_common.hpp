@@ -187,7 +187,7 @@ inline bool gateway_store_named_member(void* opaque, JsonString name, JsonValue 
     return true;
 }
 
-// Out of line: the zeroed descriptor (232 bytes) would otherwise be filled at each of its 15 callers.
+// Out of line: the zeroed descriptor (232 bytes) would otherwise be filled at each of its callers.
 __declspec(noinline) inline GatewayClientEvent gateway_dispatch_event(GatewayClientDispatchKind kind, u64 sequence,
                                                                      u64 now_ms) noexcept {
     GatewayClientEvent event{};

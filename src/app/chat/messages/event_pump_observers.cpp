@@ -11,7 +11,7 @@ static_assert(sizeof(MessageEventPump) == 312 + sizeof(ReservedBytes));
 namespace {
 
 // One presence record's activities (consume_presence and observe_member_extras: single-threaded, never
-// nested). A UserActivitySet is 3.5 KB, which would otherwise cost every presence a stack probe.
+// nested). A UserActivitySet is 3.3 KB, which would otherwise cost every presence a stack probe.
 UserActivitySet g_activity_scratch;
 
 } // namespace

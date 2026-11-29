@@ -573,7 +573,7 @@ GatewayClientDispatchRouteResult gateway_frame_index(const GatewayEnvelope& enve
 
 namespace {
 
-// Out of line: the activity set (3.5 KB) would otherwise cost every dispatch route a stack probe. Appends
+// Out of line: the activity set (3.3 KB) would otherwise cost every dispatch route a stack probe. Appends
 // the rich-presence record behind the appearance bytes already written; false when it does not fit.
 __declspec(noinline) bool append_presence_activities(const JsonIndexedDocument& document, const JsonValue& listed,
                                                      Slice<char> content_scratch, u64 user_id,

@@ -27,8 +27,8 @@ inline bool gateway_channel_info_queued(const GatewayChannelInfoRequests& owner,
             return true;
     return false;
 }
-// guild_id is not zero (both callers test it). False for a guild already asked this session or queued, or a full
-// queue.
+// guild_id is not zero (the one caller, gateway_client_request_channel_info, tests it). False for a guild already
+// asked this session or queued, or a full queue.
 inline bool gateway_channel_info_admit(GatewayChannelInfoRequests* owner, u64 guild_id) noexcept {
     if (gateway_channel_info_requested(*owner, guild_id) ||
         gateway_channel_info_queued(*owner, guild_id) || owner->pending_count == kGatewayChannelInfoPending)

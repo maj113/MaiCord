@@ -374,7 +374,7 @@ bool append_appearance(PayloadWriter* writer, const UserAppearance& appearance, 
     return true;
 }
 
-// Out of line: the decoded activity set (3.5 KB) would otherwise join every member item's stack frame. Appends
+// Out of line: the decoded activity set (3.3 KB) would otherwise join every member item's stack frame. Appends
 // a member's rich presence behind its appearance record. A quarter of the payload stays free so rich presence
 // never crowds out the rest of a list update; true when the activities are known (possibly none), and then
 // *member_extra_bytes includes them.

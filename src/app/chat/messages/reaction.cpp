@@ -186,7 +186,7 @@ bool project(const MessageReactionTarget& target, const MessageReactionProjectio
     if (rich && rich->message_revision != record->revision)
         return false;
     // UI-thread scratch, not re-entered: every entry is written before it is read, and on the
-    // stack the pair (over 4 KiB) walked its guard pages on each click.
+    // stack the pair (3.3 KB) walked its guard pages on each click.
     static GatewayMessageReaction values[kGatewayMessageReactionMaximum];
     static char labels[kGatewayMessageReactionMaximum][kMessageReactionMaximumEmojiNameBytes];
     u32 count = 0;
