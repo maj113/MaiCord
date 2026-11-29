@@ -435,7 +435,7 @@ bool application_commands_pending(u64 now) noexcept {
     // The picker, or a selected command showing only its option bar, wants the indexes.
     const bool lane = c.queued || builtin_commands_pending() ||
                       ((c.pending || suggest) && (c.context_wanted || g_app.popup_owner_kind == PopupOwnerKind::commands ||
-                                                  command_in_draft()));
+                                                  application_commands_bar_visible()));
     return !c.sending && c.retry_at <= now && lane;
 }
 bool application_commands_submit(u64 now) noexcept {
@@ -456,7 +456,7 @@ bool application_commands_submit(u64 now) noexcept {
     }
     const u8 slot = (c.pending & 1) ? 0 : 1;
     const bool popup = g_app.popup_owner_kind == PopupOwnerKind::commands;
-    const bool indexes = c.pending && (c.context_wanted || popup || command_in_draft());
+    const bool indexes = c.pending && (c.context_wanted || popup || application_commands_bar_visible());
     const bool suggest = popup && c.autocomplete.phase == CommandAutocompletePhase::debounce &&
                          now >= c.autocomplete.due_at;
     if (!c.queued && !indexes && !suggest)
@@ -803,7 +803,7 @@ bool application_commands_option_tab(bool reverse) noexcept {
 }
 void application_commands_prepare_delete(bool forward) noexcept {
     auto& composer = g_app.message_composer;
-    if (!command_in_draft() || composer.anchor != composer.caret)
+    if (!application_commands_bar_visible() || composer.anchor != composer.caret)
         return;
     const auto input = message_composer_text(composer);
     CommandArgumentSpan spans[25];
@@ -873,7 +873,7 @@ void application_commands_dismiss() noexcept {
 }
 bool application_commands_escape() noexcept {
     const auto& composer = g_app.message_composer;
-    if (!command_in_draft() || commands->selected.index != builtin_commands_index() ||
+    if (!application_commands_bar_visible() || commands->selected.index != builtin_commands_index() ||
         (commands->dismissed_document == composer.document_identity &&
          commands->dismissed_revision == composer.text_revision))
         return false;
@@ -1012,7 +1012,7 @@ u64 application_commands_next_wake() noexcept {
         wake = earliest_deadline(wake, maximum(c.autocomplete.due_at, c.retry_at));
     if (c.sending ||
         (!c.queued && (!c.pending || (g_app.popup_owner_kind != PopupOwnerKind::commands && !c.context_wanted &&
-                                      !command_in_draft()))))
+                                      !application_commands_bar_visible()))))
         return wake;
     return earliest_deadline(wake, c.retry_at ? c.retry_at : 1);
 }

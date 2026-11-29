@@ -574,8 +574,10 @@ bool send_check(bool* blocked) noexcept {
     return result == MessageComposerResult::changed ? composer_apply_result(result, false)
                                                     : refresh_message_composer_ui();
 }
-// The selected command still leads the composer's draft.
-bool command_in_draft() noexcept {
+
+} // namespace commands_detail
+
+bool application_commands_bar_visible() noexcept {
     if (!commands || !commands->selected.command || g_app.message_edit.editor_active)
         return false;
     const auto input = message_composer_text(g_app.message_composer);
@@ -584,18 +586,12 @@ bool command_in_draft() noexcept {
            input.bytes >= name.bytes + 1 && input.data[0] == '/' && utf8_equal({input.data + 1, name.bytes}, name) &&
            (input.bytes == name.bytes + 1 || ascii_is_space(input.data[name.bytes + 1]));
 }
-
-} // namespace commands_detail
-
-bool application_commands_bar_visible() noexcept {
-    return command_in_draft();
-}
 void application_commands_composer(MessageComposerProjectionContext* projection) noexcept {
     reset_value(&projection->command);
     projection->option_chip_count = 0;
     projection->command_bar_name = projection->command_bar_detail = {};
     projection->command_bar_error = false;
-    if (!command_in_draft())
+    if (!application_commands_bar_visible())
         return;
     const auto& c = *commands;
     const auto input = message_composer_text(g_app.message_composer);

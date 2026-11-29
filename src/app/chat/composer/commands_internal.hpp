@@ -274,7 +274,6 @@ MessageComposerResult select_chip(const CommandArgumentSpan& span) noexcept;
 void shake_app() noexcept;
 void shake_step(u64 now) noexcept;
 bool send_check(bool* blocked) noexcept;
-bool command_in_draft() noexcept;
 
 } // namespace commands_detail
 } // namespace maicord::app_detail
