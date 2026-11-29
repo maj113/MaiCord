@@ -52,7 +52,7 @@ bool step(LoopbackServer* server, LoopbackState* state) noexcept {
     const u64 now = clock_monotonic_milliseconds();
     if (!live(current.phase)) return false;
     if (deadline_due(now, current.deadline_ms)) { terminal(runtime, BrowserSignInReceiverPhase::expired, BrowserSignInReceiverError::none); return false; }
-    *state = {now, current.deadline_ms, true, current.phase == BrowserSignInReceiverPhase::waiting};
+    *state = {now, current.deadline_ms, true, true};
     return true;
 }
 void fail(LoopbackServer* server, LoopbackFailure failure, u32 native) noexcept {
@@ -72,13 +72,16 @@ LoopbackRequest request(LoopbackServer* server) noexcept {
     if (!response.ok()) return LoopbackRequest::close;
     bool candidate = false;
     if (parsed.request.has_token) {
+        // Any page can send a callback (a redirect GET needs no Origin), so a decoy can come first. A later callback
+        // replaces a candidate not yet taken and, during an exchange, waits for that exchange's result.
         AcquireSRWLockExclusive(&runtime->lock);
-        if (runtime->status.phase == BrowserSignInReceiverPhase::waiting && !deadline_due(clock_monotonic_milliseconds(), runtime->status.deadline_ms) && runtime->status.candidate_id != ~u64{0}) {
+        const bool exchanging = runtime->status.phase == BrowserSignInReceiverPhase::exchange_pending;
+        if (live(runtime->status.phase) && !deadline_due(clock_monotonic_milliseconds(), runtime->status.deadline_ms) && runtime->status.candidate_id != ~u64{0}) {
             const auto decoded = json_string_decode_utf8(parsed.request.token,
                 {reinterpret_cast<char*>(runtime->storage.data + kTokenOffset), kBrowserSignInMaximumTokenBytes});
             if (decoded.ok() && decoded.bytes) {
-                runtime->token_bytes = decoded.bytes; ++runtime->status.candidate_id;
-                runtime->status.phase = BrowserSignInReceiverPhase::candidate_ready; candidate = true;
+                runtime->token_bytes = decoded.bytes; candidate = true;
+                if (!exchanging) { ++runtime->status.candidate_id; runtime->status.phase = BrowserSignInReceiverPhase::candidate_ready; }
             } else clear_candidate(runtime);
         }
         ReleaseSRWLockExclusive(&runtime->lock);
@@ -158,7 +161,11 @@ BrowserSignInReceiverStatus browser_sign_in_receiver_finish_exchange(BrowserSign
     const bool pending = admit(runtime, expected_generation, BrowserSignInReceiverPhase::exchange_pending, expected_candidate_id);
     const bool discard = !accepted && admit(runtime, expected_generation, BrowserSignInReceiverPhase::candidate_ready, expected_candidate_id);
     if (!pending && !discard) { ReleaseSRWLockExclusive(&runtime->lock); return invalid(BrowserSignInReceiverError::state); }
-    clear_candidate(runtime); runtime->status.phase = accepted ? BrowserSignInReceiverPhase::complete : BrowserSignInReceiverPhase::waiting;
+    // A callback kept during a refused exchange is the next candidate.
+    const bool next = pending && !accepted && runtime->token_bytes;
+    if (next) ++runtime->status.candidate_id; else clear_candidate(runtime);
+    runtime->status.phase = accepted ? BrowserSignInReceiverPhase::complete :
+        next ? BrowserSignInReceiverPhase::candidate_ready : BrowserSignInReceiverPhase::waiting;
     if (accepted) clear_key(runtime);
     const auto status = runtime->status;
     ReleaseSRWLockExclusive(&runtime->lock); event_set(runtime->wake_event); loopback_notify(runtime); return status;

@@ -46,8 +46,10 @@ SecureBufferResult browser_sign_in_receiver_take_exchange(BrowserSignInReceiver*
     u64 expected_generation, u64 expected_candidate_id, SecureBuffer* output) noexcept;
 // accepted=true is permitted only after the server validated the exchange with
 // this attempt's key. false erases the candidate and resumes the same bounded
-// wait: invalid/unbound local traffic must not destroy the waiting attempt.
-// false may also discard candidate_ready after a snapshot capacity failure.
+// wait: invalid/unbound local traffic must not destroy the waiting attempt. A
+// callback that arrived during the exchange becomes the next candidate (any page
+// can send a decoy callback first). false may also discard candidate_ready after
+// a snapshot capacity failure.
 BrowserSignInReceiverStatus browser_sign_in_receiver_finish_exchange(BrowserSignInReceiver* receiver,
     u64 expected_generation, u64 expected_candidate_id, bool accepted) noexcept;
 // Rejects new work and erases the key/token before signaling stop.
