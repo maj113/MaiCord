@@ -45,7 +45,6 @@ constexpr GUID activator_id{0x92c1a487,0x6a5e,0x4a7c,{0x9c,0xcb,0x72,0xcf,0xee,0
 constexpr u32 guild_capacity = kChatStateGuildCapacity + 1;
 constexpr u32 channel_capacity = kChatStateChannelCapacity;
 struct Scope { u64 id, guild; u32 flags, known_gates, gates; };
-struct Seen { u64 channel, message; };
 struct Identity {
     wchar_t executable[1024], icon[1024];
     u32 icon_units;
@@ -116,7 +115,7 @@ struct ApplicationNotifications {
     NotificationSoundAssetBank sound_assets;
     NotificationSoundThrottle sound_throttle;
     DesktopNotificationActivation pending;
-    Seen seen[256];
+    u64 seen[256]; // The last MESSAGE_CREATE IDs (nonzero; a message ID is unique across channels).
     Display* display;
     u64 generation;
     u64 profile, audio_epoch, audio_failures_logged, selected, create_sequence;
@@ -1065,9 +1064,9 @@ void application_notifications_message(void* context,const GatewayClientEvent& e
     auto& n=*a->notifications; auto& ui=*a->account_ui; const auto& state=ui.chat_state;
     if(n.profile!=a->account.status.profile_id || !event.has_sequence) return;
     if(n.has_create_sequence && event.sequence<=n.create_sequence) return;
-    for(const auto& seen:n.seen)
-        if(seen.channel==event.message.channel_id && seen.message==event.message.id) return;
-    n.seen[n.seen_next++%256]={event.message.channel_id,event.message.id};
+    for(const u64 seen:n.seen)
+        if(seen==event.message.id) return;
+    n.seen[n.seen_next++%256]=event.message.id;
     n.create_sequence=maximum(n.create_sequence,event.sequence); n.has_create_sequence=true;
     audio_preferences(*a,n); audio_observe(n);
     const bool has_popup_sink=popup_sink(*a,n);
