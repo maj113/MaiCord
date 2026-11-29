@@ -2,14 +2,10 @@
 
 // Win32 is not part of the base: headers name its types through
 // maicord/core/win32_types.hpp, and code that calls it includes the
-// declarations it needs (maicord/sys). These keep <Windows.h> lean where the
-// SDK's own headers are used (MAICORD_SDK_INCLUDES).
-#if !defined(WIN32_LEAN_AND_MEAN)
-#define WIN32_LEAN_AND_MEAN
-#endif
-#if !defined(NOMINMAX)
-#define NOMINMAX
-#endif
+// declarations it needs (maicord/sys). The build contract defines
+// WIN32_LEAN_AND_MEAN and NOMINMAX for every Windows unit
+// (cmake/build_contract.cmake), so <Windows.h> stays lean where the SDK's own
+// headers are used (MAICORD_SDK_INCLUDES).
 
 // For the code that runs before the processor check (maicord/app/shell/processor_check.hpp) returns: it runs on a
 // processor without AVX, so the compiler uses only the instructions of the first x86-64 there.
