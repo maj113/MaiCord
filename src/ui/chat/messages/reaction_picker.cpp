@@ -323,7 +323,7 @@ ReactionPickerResult reaction_picker_open(ReactionPickerModel* picker, u64 messa
                                           const ChatStateStore* state, u64 guild_id,
                                           MessageComposer* search,
                                           ReactionPreferenceKind kind) noexcept {
-    if (message_id == 0 || static_cast<u32>(kind) >= kReactionPreferenceKindCount ||
+    if (message_id == 0 ||
         search->bytes > kReactionPickerMaximumQueryBytes ||
         !utf8_validate(message_composer_text(*search)).valid) {
         return ReactionPickerResult{ReactionPickerError::invalid_input, false};
