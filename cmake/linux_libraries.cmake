@@ -185,7 +185,7 @@ maicord_library(maicord_app_update
     LIBS maicord_app_net maicord_compression maicord_core maicord_protocol maicord_net INCLUDES src/app)
 
 # Effect and theme packages (src/app/packages): the link parser, the container reader and the installer; the session
-# owner packages.cpp talks to the shell and stays Windows-only.
+# owner packages.cpp talks to the shell and builds with the rest of src/app (maicord_app_client, below).
 maicord_library(maicord_app_packages
     src/app/packages/link.cpp src/app/packages/mcfx.cpp src/app/packages/install.cpp
     LIBS maicord_app_net maicord_crypto maicord_core INCLUDES src/app)
