@@ -484,7 +484,7 @@ void session(Check check, KdfSha256Workspace& kdf) noexcept {
     check(exchange(*f, alice, bob, 1, 1001) && exchange(*f, bob, alice, 2, 1002),
           "per-sender exported keys round-trip frames in both directions");
     const u32 nonce = alice.session.sealer.truncated_nonce;
-    check(dave_session_prepare_transition(&alice.session, 50, 1, false) == MlsStatus::ok &&
+    check(dave_session_prepare_transition(&alice.session, 50, 1) == MlsStatus::ok &&
               dave_session_execute_transition(&alice.session, 50, 1003) == MlsStatus::ok && nonce &&
               alice.session.sealer.truncated_nonce == nonce && exchange(*f, alice, bob, 11, 1004),
           "re-executing a transition into the keyed epoch keeps the sender's nonce sequence");
@@ -586,17 +586,6 @@ void session(Check check, KdfSha256Workspace& kdf) noexcept {
               exchange(*f, bob, alice, 10, 20002),
           "the recovered member joins the next epoch and media resumes");
 
-    // Downgrade to transport-only media.
-    check(dave_session_prepare_transition(&alice.session, 9, 0, false) == MlsStatus::ok &&
-              dave_session_execute_transition(&alice.session, 9, 21000) == MlsStatus::ok &&
-              dave_session_can_encrypt(alice.session) && !alice.session.group.initialized,
-          "a version-zero transition drops DAVE keys and permits passthrough");
-    const auto plain = dave_session_encrypt(&alice.session, {opus, 64}, {f->frame, sizeof(f->frame)});
-    opened = dave_session_decrypt(&alice.session, bob.user_id, {f->frame, 64}, 21001,
-                                  {f->scratch, sizeof(f->scratch)}, {f->output, sizeof(f->output)});
-    check(plain.ok() && plain.bytes == 64 && bytes_equal(f->frame, opus, 64) && opened.ok() &&
-              opened.bytes == 64 && bytes_equal(f->output, opus, 64),
-          "passthrough media is copied unchanged");
     check(dave_session_execute_transition(&bob.session, 77, 21002) == MlsStatus::state_conflict,
           "an unprepared transition cannot execute");
 
@@ -821,8 +810,8 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
           "the new group's Commit is acknowledged and its Welcome processed");
     drain(*c);
     c->socket.now_ms = 1000;
-    check(json(R"({"op":22,"seq":18,"d":{"transition_id":7}})") && voice_connection_dave_ready(*c) &&
-              c->dave_session.active_protocol_version == 1,
+    check(json(R"({"op":22,"seq":18,"d":{"transition_id":7}})") &&
+              dave_session_can_encrypt(c->dave_session),
           "the new group executes with the member");
     frame = voice_connection_dave_encrypt(c, {opus, 40}, {sealed, sizeof(sealed)});
     result = dave_session_decrypt(&bob->session, 1111, {sealed, frame.bytes}, 1001, {work, sizeof(work)},

@@ -20,7 +20,6 @@ enum class DaveTransitionKind : u8 {
 struct DaveTransition {
     u16 id, version;
     DaveTransitionKind kind;
-    bool allow_pending_group;
 };
 enum class DaveGroupState : u8 {
     none,    // Waiting for our KeyPackage and the gateway ExternalSender.
@@ -67,7 +66,7 @@ struct DaveSession {
     // executes, as libdave's decryptor does. Zero once fully encrypted.
     u64 passthrough_until_ms;
     u32 receiver_count, external_sender_bytes, outbound_bytes, outbound_commit_bytes;
-    u16 protocol_version, active_protocol_version;
+    u16 protocol_version;
     DaveGroupState group_state;
     u8 active_state, active_context, pending_state_a, pending_state_b, pending_context;
     bool key_package_ready, external_sender_ready, sealer_ready, initialized;
@@ -92,11 +91,11 @@ MlsStatus dave_session_proposals(DaveSession* session, ConstSlice<u8> input, Con
 MlsStatus dave_session_commit(DaveSession* session, u16 transition_id, ConstSlice<u8> message) noexcept;
 MlsStatus dave_session_welcome(DaveSession* session, u16 transition_id, ConstSlice<u8> welcome,
                                ConstSlice<u64> recognized) noexcept;
-// Opcode 21/24. allow_pending_group lets a protocol transition to a nonzero
-// version execute while only our pending group exists (no sender key yet:
-// media waits for the commit that establishes the group).
-MlsStatus dave_session_prepare_transition(DaveSession* session, u16 transition_id, u16 protocol_version,
-                                          bool allow_pending_group) noexcept;
+// Opcode 21/24 with a nonzero version (the connection refuses downgrades). A
+// protocol transition may execute while only our pending group exists (no
+// sender key yet: media waits for the commit that establishes the group).
+MlsStatus dave_session_prepare_transition(DaveSession* session, u16 transition_id,
+                                          u16 protocol_version) noexcept;
 bool dave_session_transition_prepared(const DaveSession& session, u16 transition_id) noexcept;
 // Opcode 22. Installs the epoch's sender key and re-keys every receiver with
 // the new exporter secret; previous receive epochs stay for the grace period.

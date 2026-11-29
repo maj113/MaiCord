@@ -172,7 +172,7 @@ bool stage_and_acknowledge(VoiceConnection& connection, u16 transition_id, u16 v
     auto& session = connection.dave_session;
     if (!version)
         return refuse_downgrade(connection, DowngradeAt::transition, transition_id);
-    const auto status = dave_session_prepare_transition(&session, transition_id, version, true);
+    const auto status = dave_session_prepare_transition(&session, transition_id, version);
     if (status != MlsStatus::ok) {
         // Unready: the gateway times the transition out and the next one or
         // an execute we did not prepare (ignored) follows.

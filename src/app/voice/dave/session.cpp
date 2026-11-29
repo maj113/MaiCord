@@ -182,18 +182,6 @@ MlsStatus select_outputs(const DaveSession& session, u8* a, u8* b, u8* c) noexce
     return *a == kNoBuffer || *b == kNoBuffer || *c == kNoBuffer ? MlsStatus::state_conflict
                                                                  : MlsStatus::ok;
 }
-MlsStatus validate_recognized(ConstSlice<u64> users) noexcept {
-    if (!users.data || !users.count || users.count > kDaveMaxMembers)
-        return MlsStatus::invalid_argument;
-    for (u32 i = 0; i != users.count; ++i) {
-        if (!users[i])
-            return MlsStatus::malformed;
-        for (u32 prior = 0; prior != i; ++prior)
-            if (users[prior] == users[i])
-                return MlsStatus::malformed;
-    }
-    return MlsStatus::ok;
-}
 MlsStatus create_initial_group(DaveSession& session) noexcept {
     if (!session.key_package_ready || !session.external_sender_ready ||
         session.group_state != DaveGroupState::none)
@@ -214,9 +202,8 @@ MlsStatus create_initial_group(DaveSession& session) noexcept {
     }
     return status;
 }
-MlsStatus stage(DaveSession& session, u16 id, u16 version, bool allow_pending_group,
-                DaveTransitionKind kind) noexcept {
-    if (!session.initialized || version > kDaveProtocolVersion || kind == DaveTransitionKind::none)
+MlsStatus stage(DaveSession& session, u16 id, u16 version, DaveTransitionKind kind) noexcept {
+    if (!session.initialized || version > kDaveProtocolVersion)
         return MlsStatus::invalid_argument;
     DaveTransition* slot = nullptr;
     for (auto& transition : session.transitions) {
@@ -232,17 +219,14 @@ MlsStatus stage(DaveSession& session, u16 id, u16 version, bool allow_pending_gr
     if (slot->kind != DaveTransitionKind::none) {
         if (slot->version != version)
             return MlsStatus::state_conflict;
-        if (kind == DaveTransitionKind::protocol && slot->kind != DaveTransitionKind::protocol) {
-            slot->allow_pending_group |= allow_pending_group;
+        if (kind == DaveTransitionKind::protocol)
             return MlsStatus::ok;
-        }
         if (slot->kind != DaveTransitionKind::protocol && slot->kind != kind)
             return MlsStatus::state_conflict;
     }
     slot->id = id;
     slot->version = version;
     slot->kind = kind;
-    slot->allow_pending_group |= allow_pending_group;
     return MlsStatus::ok;
 }
 DaveReceiveSender* find_receiver(const DaveSession& session, u64 user_id) noexcept {
@@ -381,15 +365,13 @@ void dave_session_release(DaveSession* session) noexcept {
     secure_clear_bytes(session, sizeof(*session));
 }
 MlsStatus dave_session_reinitialize(DaveSession* session, u16 protocol_version) noexcept {
-    if (!session->initialized || !protocol_version || protocol_version > kDaveProtocolVersion)
+    if (protocol_version > kDaveProtocolVersion)
         return MlsStatus::invalid_argument;
     reset_group(*session);
     session->protocol_version = protocol_version;
     return prepare_leaf(*session);
 }
 MlsStatus dave_session_set_external_sender(DaveSession* session, ConstSlice<u8> input) noexcept {
-    if (!session->initialized || !input.data || !input.count)
-        return MlsStatus::invalid_argument;
     if (input.count > kMlsMaxExternalSenderBytes)
         return MlsStatus::buffer_too_small;
     const auto buffer = external_sender_buffer(*session);
@@ -410,8 +392,6 @@ MlsStatus dave_session_set_external_sender(DaveSession* session, ConstSlice<u8> 
 }
 MlsStatus dave_session_key_package(DaveSession* session, ConstSlice<u8>* output) noexcept {
     reset_value(output);
-    if (!session->initialized || !session->protocol_version || !session->signing_key.handle)
-        return MlsStatus::state_conflict;
     drop_key_package(*session);
     auto status = dave_key_package_create(session->kdf, session->signing_key, session->self_user_id,
                                           &session->package)
@@ -439,11 +419,8 @@ MlsStatus dave_session_proposals(DaveSession* session, ConstSlice<u8> input, Con
                                  ConstSlice<u8>* output, u32* commit_bytes) noexcept {
     reset_value(output);
     *commit_bytes = 0;
-    if (!session->initialized || !input.data || !input.count ||
-        session->group_state == DaveGroupState::none || !session->group.initialized)
+    if (session->group_state == DaveGroupState::none)
         return MlsStatus::state_conflict;
-    if (const auto status = validate_recognized(recognized); status != MlsStatus::ok)
-        return status;
     u8 leaf_secret[kMlsHashBytes];
     MlsWipe wipe{leaf_secret, sizeof(leaf_secret)};
     if (!secure_random_fill({leaf_secret, sizeof(leaf_secret)}).ok())
@@ -492,8 +469,7 @@ MlsStatus dave_session_proposals(DaveSession* session, ConstSlice<u8> input, Con
     return MlsStatus::ok;
 }
 MlsStatus dave_session_commit(DaveSession* session, u16 transition_id, ConstSlice<u8> message) noexcept {
-    if (!session->initialized || !message.data || !message.count ||
-        session->group_state == DaveGroupState::none)
+    if (session->group_state == DaveGroupState::none)
         return MlsStatus::invalid_argument;
     u8 a = session->pending_state_a, b = session->pending_state_b, c = session->pending_context;
     if (session->group.pending != MlsPending::local)
@@ -516,7 +492,7 @@ MlsStatus dave_session_commit(DaveSession* session, u16 transition_id, ConstSlic
     session->pending_state_a = a;
     session->pending_state_b = b;
     session->pending_context = c;
-    status = stage(*session, transition_id, session->protocol_version, false, DaveTransitionKind::commit);
+    status = stage(*session, transition_id, session->protocol_version, DaveTransitionKind::commit);
     if (status != MlsStatus::ok) {
         mls_group_cancel_pending(&session->group);
         clear_pending_slots(*session);
@@ -529,19 +505,15 @@ MlsStatus dave_session_commit(DaveSession* session, u16 transition_id, ConstSlic
 }
 MlsStatus dave_session_welcome(DaveSession* session, u16 transition_id, ConstSlice<u8> welcome,
                                ConstSlice<u64> recognized) noexcept {
-    if (!session->initialized || !welcome.data || !welcome.count ||
-        !session->key_package_ready || !session->external_sender_ready ||
+    if (!session->key_package_ready || !session->external_sender_ready ||
         session->group_state == DaveGroupState::established)
         return MlsStatus::state_conflict;
-    if (const auto status = validate_recognized(recognized); status != MlsStatus::ok)
-        return status;
     u8 slot = 0;
     while (slot == session->active_state)
         ++slot;
     DaveTransition saved[kDaveMaxTransitions];
     copy_bytes(saved, session->transitions, sizeof(saved));
-    auto status =
-        stage(*session, transition_id, session->protocol_version, false, DaveTransitionKind::welcome);
+    auto status = stage(*session, transition_id, session->protocol_version, DaveTransitionKind::welcome);
     if (status != MlsStatus::ok)
         return status;
     status = with_growth(*session, kWelcomeGrowth, [&]() noexcept {
@@ -564,40 +536,24 @@ MlsStatus dave_session_welcome(DaveSession* session, u16 transition_id, ConstSli
     ++session->group_serial;
     return MlsStatus::ok;
 }
-MlsStatus dave_session_prepare_transition(DaveSession* session, u16 transition_id, u16 protocol_version,
-                                          bool allow_pending_group) noexcept {
-    return stage(*session, transition_id, protocol_version, allow_pending_group,
-                 DaveTransitionKind::protocol);
+MlsStatus dave_session_prepare_transition(DaveSession* session, u16 transition_id,
+                                          u16 protocol_version) noexcept {
+    return stage(*session, transition_id, protocol_version, DaveTransitionKind::protocol);
 }
 bool dave_session_transition_prepared(const DaveSession& session, u16 transition_id) noexcept {
-    if (!session.initialized)
-        return false;
     for (const auto& transition : session.transitions)
         if (transition.kind != DaveTransitionKind::none && transition.id == transition_id)
             return true;
     return false;
 }
+// A released or never initialized session has no staged transition.
 MlsStatus dave_session_execute_transition(DaveSession* session, u16 transition_id, u64 now_ms) noexcept {
-    if (!session->initialized)
-        return MlsStatus::invalid_argument;
     DaveTransition* slot = nullptr;
     for (auto& transition : session->transitions)
         if (transition.kind != DaveTransitionKind::none && transition.id == transition_id)
             slot = &transition;
     if (!slot)
         return MlsStatus::state_conflict;
-    if (!slot->version) {
-        // Downgrade to transport-only media: every DAVE key is dropped.
-        dave_frame_sealer_release(&session->sealer);
-        session->sealer_ready = false;
-        reset_group(*session);
-        drop_key_package(*session);
-        session->protocol_version = session->active_protocol_version = 0;
-        session->keyed_serial = session->keyed_epoch = 0;
-        session->passthrough_until_ms = kDavePassthroughForever;
-        retire_receivers(*session, now_ms);
-        return MlsStatus::ok;
-    }
     const MlsEpochSecrets* epoch = nullptr;
     u64 epoch_number = 0;
     const bool commit = slot->kind == DaveTransitionKind::commit;
@@ -611,8 +567,7 @@ MlsStatus dave_session_execute_transition(DaveSession* session, u16 transition_i
     } else if (session->group_state == DaveGroupState::established) {
         epoch = &session->group.active.epoch;
         epoch_number = session->group.active.context.epoch;
-    } else if (!slot->allow_pending_group)
-        return MlsStatus::state_conflict;
+    }
     const bool rekey = epoch && !(session->sealer_ready && session->keyed_serial == session->group_serial &&
                                   session->keyed_epoch == epoch_number);
     DaveFrameSealer candidate{};
@@ -645,7 +600,6 @@ MlsStatus dave_session_execute_transition(DaveSession* session, u16 transition_i
         session->sealer_ready = false;
         session->keyed_serial = session->keyed_epoch = 0;
     }
-    session->active_protocol_version = epoch ? slot->version : 0;
     session->protocol_version = slot->version;
     // Members keep sending transport-only frames until they execute the upgrade.
     const u64 grace = now_ms + kDaveEpochGraceMs;
@@ -669,36 +623,32 @@ MlsStatus dave_session_execute_transition(DaveSession* session, u16 transition_i
     retire_receivers(*session, now_ms);
     return MlsStatus::ok;
 }
+// Until an upgrade executes, media stays transport-only even while a new
+// version-1 group is being prepared (opcode 24).
 bool dave_session_can_encrypt(const DaveSession& session) noexcept {
-    if (!session.initialized)
-        return false;
-    // Until an upgrade executes, media stays transport-only even while a new
-    // version-1 group is being prepared (opcode 24).
-    if (session.passthrough_until_ms == kDavePassthroughForever)
-        return true;
-    return session.protocol_version && session.active_protocol_version == session.protocol_version &&
-           session.sealer_ready;
+    return session.passthrough_until_ms == kDavePassthroughForever || session.sealer_ready;
 }
 DaveSealResult dave_session_encrypt(DaveSession* session, ConstSlice<u8> opus, Slice<u8> output) noexcept {
     // Encoder packets fit the callers' outputs (at most 1275 bytes, RFC 6716); a failed encode is empty.
     if (!opus.count)
         return {0, 0, 0, DaveSealError::invalid_input};
-    if (!dave_session_can_encrypt(*session))
+    if (session->passthrough_until_ms == kDavePassthroughForever) {
+        copy_bytes(output.data, opus.data, opus.count);
+        return {opus.count, 0, 0, DaveSealError::none};
+    }
+    if (!session->sealer_ready)
         return {0, 0, 0, DaveSealError::not_initialized};
-    if (session->passthrough_until_ms != kDavePassthroughForever)
-        return dave_frame_seal(session->sealer, session->kdf, opus, output);
-    copy_bytes(output.data, opus.data, opus.count);
-    return {opus.count, 0, 0, DaveSealError::none};
+    return dave_frame_seal(session->sealer, session->kdf, opus, output);
 }
 DaveSealResult dave_session_encrypt_video(DaveSession* session, DaveVideoCodec codec, ConstSlice<u8> frame,
                                           Slice<u8> prepared, Slice<u8> scratch, Slice<u8> output) noexcept {
     // The caller (go_live_stream.cpp) queues only nonempty units of at most kGoLiveFrameBytes, its output's size.
-    if (!dave_session_can_encrypt(*session))
-        return {0, 0, 0, DaveSealError::not_initialized};
     if (session->passthrough_until_ms == kDavePassthroughForever) {
         copy_bytes(output.data, frame.data, frame.count);
         return {frame.count, 0, 0, DaveSealError::none};
     }
+    if (!session->sealer_ready)
+        return {0, 0, 0, DaveSealError::not_initialized};
     DaveClearRange ranges[kDaveMaximumClearRanges];
     const auto plan = dave_frame_prepare(codec, frame, prepared, {ranges, kDaveMaximumClearRanges});
     if (!plan.bytes)
@@ -720,10 +670,9 @@ DaveMediaResult dave_session_decrypt(DaveSession* session, u64 user_id, const Co
     DaveMediaResult result{};
     // The callers checked the session and the user (voice_connection_dave_decrypt and _decrypt_frame), and pass a
     // nonempty frame no larger than their output and scratch.
-    // Unmarked frames pass through while the executed protocol is version 0
-    // and for the grace period after an upgrade; the Opus silence frame is
-    // never encrypted. Marked frames still open with retained keys after a
-    // downgrade.
+    // Unmarked frames pass through while a stage call is at version 0 and for
+    // the grace period after its upgrade; the Opus silence frame is never
+    // encrypted.
     const bool marked =
         frame.count >= 2 && frame[frame.count - 1] == 0xfa && frame[frame.count - 2] == 0xfa;
     const bool silence = frame.count == 3 && frame[0] == 0xf8 && frame[1] == 0xff && frame[2] == 0xfe;
