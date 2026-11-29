@@ -129,12 +129,22 @@ void select_point(SettingsLayer* layer, float x, float y, bool extend) noexcept 
     message_composer_set_selection(model, extend ? model->anchor : byte, byte);
     settings_layer_edit_changed(layer, false);
 }
-bool replace_selection(SettingsLayer* layer, Utf8View text, bool multiline_allowed) noexcept {
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
-    bool multiline = false;
-    if (!focused_editor(layer, &model, &binding, &multiline))
+bool replace_selection(MessageComposer* model, BoundedEdit* binding, ConstSlice<u16> input) noexcept {
+    u32 first = 0, last = 0;
+    const auto current = message_composer_text(*model);
+    if (!utf8_utf16_position_for_byte_offset(current, minimum(model->anchor, model->caret), &first) ||
+        !utf8_utf16_position_for_byte_offset(current, maximum(model->anchor, model->caret), &last))
         return false;
+    TextInputChange change{};
+    const auto target = bounded_edit_input_target(binding);
+    const bool group = text_input_begin_group(target);
+    const auto result = text_input_replace(target, first, last, input, &change);
+    if (group)
+        text_input_end_group(target);
+    return result == TextInputResult::changed;
+}
+// Pasted or replacing UTF-8 text: its 8 KiB of UTF-16 stays off the path of typed keys.
+bool replace_selection_utf8(MessageComposer* model, BoundedEdit* binding, bool multiline, Utf8View text) noexcept {
     u16 input[kEditBufferUnits];
     u32 units = 0;
     for (u32 offset = 0; offset < text.bytes;) {
@@ -149,7 +159,7 @@ bool replace_selection(SettingsLayer* layer, Utf8View text, bool multiline_allow
                 ++offset;
             codepoint = '\n';
         }
-        if (codepoint == '\n' && (!multiline || !multiline_allowed))
+        if (codepoint == '\n' && !multiline)
             codepoint = ' ';
         if (codepoint <= 0xffff)
             input[units++] = static_cast<u16>(codepoint);
@@ -161,24 +171,13 @@ bool replace_selection(SettingsLayer* layer, Utf8View text, bool multiline_allow
             input[units++] = static_cast<u16>(0xdc00 + (codepoint & 1023));
         }
     }
-    u32 first = 0, last = 0;
-    const auto current = message_composer_text(*model);
-    if (!utf8_utf16_position_for_byte_offset(current, minimum(model->anchor, model->caret), &first) ||
-        !utf8_utf16_position_for_byte_offset(current, maximum(model->anchor, model->caret), &last))
-        return false;
-    TextInputChange change{};
-    const auto target = bounded_edit_input_target(binding);
-    const bool group = text_input_begin_group(target);
-    const auto result = text_input_replace(target, first, last, {input, units}, &change);
-    if (group)
-        text_input_end_group(target);
-    return result == TextInputResult::changed;
+    return replace_selection(model, binding, {input, units});
 }
 // Out of line: the 4 KiB read buffer would otherwise probe the stack on every key.
-__declspec(noinline) bool paste_clipboard(SettingsLayer* layer) noexcept {
+__declspec(noinline) bool paste_clipboard(MessageComposer* model, BoundedEdit* binding, bool multiline) noexcept {
     char buffer[kEditBufferUnits];
     const auto read = clipboard_read_utf8({buffer, sizeof(buffer)});
-    return read.ok() && replace_selection(layer, {buffer, read.bytes}, true);
+    return read.ok() && replace_selection_utf8(model, binding, multiline, {buffer, read.bytes});
 }
 void dispatch(SettingsLayer* layer, const UiSettingsActivation& value, bool pointer, bool button) noexcept {
     SettingsLayerActivation activation{value, pointer, button, {}};
@@ -439,11 +438,12 @@ bool settings_layer_edit_changed(SettingsLayer* layer, bool content) noexcept {
 bool settings_layer_replace_text(SettingsLayer* layer, Utf8View text) noexcept {
     MessageComposer* model = nullptr;
     BoundedEdit* binding = nullptr;
-    if (!focused_editor(layer, &model, &binding, nullptr))
+    bool multiline = false;
+    if (!focused_editor(layer, &model, &binding, &multiline))
         return false;
     const u32 revision = model->text_revision;
     message_composer_select_all(model);
-    const bool replaced = replace_selection(layer, text, true);
+    const bool replaced = replace_selection_utf8(model, binding, multiline, text);
     return settings_layer_edit_changed(layer, replaced || model->text_revision != revision);
 }
 
@@ -501,20 +501,16 @@ bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool 
     if (kind == UiInputKind::character) {
         if (!editing || control || key > 0xffff || key < 32 || (key >= 127 && key <= 159))
             return true;
-        u32 scalar = key;
         if (key >= 0xd800 && key <= 0xdbff) {
             layer->pending_surrogate = static_cast<u16>(key);
             return true;
         }
-        if (key >= 0xdc00 && key <= 0xdfff) {
-            if (!layer->pending_surrogate)
-                return true;
-            scalar = 0x10000 + ((layer->pending_surrogate - 0xd800) << 10) + (key - 0xdc00);
-        }
+        const bool pair = key >= 0xdc00 && key <= 0xdfff;
+        if (pair && !layer->pending_surrogate)
+            return true;
+        const u16 units[2]{layer->pending_surrogate, static_cast<u16>(key)};
         layer->pending_surrogate = 0;
-        char encoded[4]{};
-        const u32 bytes = utf8_encode(scalar, encoded);
-        if (bytes && replace_selection(layer, {encoded, bytes}, false))
+        if (replace_selection(model, binding, {pair ? units : units + 1, pair ? 2u : 1u}))
             settings_layer_edit_changed(layer, true);
         return true;
     }
@@ -574,14 +570,15 @@ bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool 
         layer->held_key = key;
         if (group)
             text_input_end_group(native_target);
-        if (multiline && replace_selection(layer, utf8_literal("\n"), true))
+        const u16 newline = '\n';
+        if (multiline && replace_selection(model, binding, {&newline, 1}))
             settings_layer_edit_changed(layer, true);
         else if (!multiline && !repeated && layer->hooks->editor_enter)
             layer->hooks->editor_enter(layer, ui_settings_scene_focused(*scene).control_id);
         return true;
     }
     if (control && key == 'V') {
-        if (paste_clipboard(layer))
+        if (paste_clipboard(model, binding, multiline))
             result = MessageComposerResult::changed;
     } else if (!message_composer_edit_key(model, key, control, shift, &result) &&
                (key == key::up || key == key::down)) {
