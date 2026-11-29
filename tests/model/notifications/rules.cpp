@@ -29,11 +29,11 @@ struct Case {
     Mention mention;
     Status status;
     Author author;
-    bool focused, selected, silent, desktop, selected_sounds, sounds, flash;
+    bool focused, selected, silent, desktop, selected_sounds, sounds;
 };
 struct Expected {
     MessageReadBadge badge;
-    bool selected_sound, popup, flash;
+    bool selected_sound, popup;
     NotificationMessageSoundRoute sound;
 };
 
@@ -98,7 +98,7 @@ struct Official {
         return mentioned(c, s.suppress, s.suppress) ? MessageReadBadge::mention : MessageReadBadge::none;
     }
     Expected expect(const Case& c) const noexcept {
-        Expected e{badge(c), false, false, false, NotificationMessageSoundRoute::none};
+        Expected e{badge(c), false, false, NotificationMessageSoundRoute::none};
         const bool p = should_notify(c, !c.focused);
         const bool t = c.selected_sounds && selected_check(c);
         if (!p && !t) return e;
@@ -112,7 +112,6 @@ struct Official {
             return e;
         }
         e.popup = true;
-        e.flash = c.flash;
         e.sound = c.sounds ? NotificationMessageSoundRoute::popup : NotificationMessageSoundRoute::none;
         return e;
     }
@@ -172,7 +171,8 @@ bool apply(const Settings& s) noexcept {
     return true;
 }
 
-MessageNotificationOutputs decide(const Settings& s, const Case& c) noexcept {
+// The outputs of one message; the badge is message_read_badge's (the read state computes it apart).
+MessageNotificationOutputs decide(const Settings& s, const Case& c, MessageReadBadge* badge) noexcept {
     MessageNotificationPolicyInput in{};
     in.settings = &g_store.store;
     in.self_id = kSelf;
@@ -198,12 +198,12 @@ MessageNotificationOutputs decide(const Settings& s, const Case& c) noexcept {
     in.everyone_mention = c.mention == everyone_mention;
     in.focused = c.focused;
     in.selected = c.selected;
-    const MessageNotificationDevice device{c.desktop, c.sounds, c.flash, false};
-    return message_notification_outputs({&in, c.selected, c.selected_sounds}, device);
+    *badge = message_read_badge(in, false);
+    return message_notification_outputs({&in, c.selected, c.selected_sounds}, {c.desktop, c.sounds});
 }
 
 struct Tally {
-    u32 badge, selected_sound, sound, popup, flash, reported;
+    u32 badge, selected_sound, sound, popup, reported;
 };
 void report(Tally& t, const Settings& s, const Case& c, const char* output) noexcept {
     if (t.reported++ >= 8) return;
@@ -214,14 +214,14 @@ void report(Tally& t, const Settings& s, const Case& c, const char* output) noex
                                          u64{s.mute} << 16 | u64{s.flags} << 20 | u64{s.suppress} << 24);
     test_write_metric(" case=", u64{c.mention} | u64{c.status} << 4 | u64{c.author} << 8 | u64{c.focused} << 12 |
                                     u64{c.selected} << 13 | u64{c.silent} << 14 | u64{c.desktop} << 15 |
-                                    u64{c.selected_sounds} << 16 | u64{c.sounds} << 17 | u64{c.flash} << 18);
+                                    u64{c.selected_sounds} << 16 | u64{c.sounds} << 17);
 }
-// The full pass fixes sounds and flashing on and skips invisible; the extended
-// pass varies them too.
+// The full pass fixes sounds on and skips invisible; the extended pass varies
+// them too.
 void run_cases(Tally& t, const Settings& s, bool extended) noexcept {
     const Official official{s};
     const u8 statuses = extended ? status_count : invisible;
-    const u32 variants = extended ? 128 : 32;
+    const u32 variants = extended ? 64 : 32;
     for (u8 m = 0; m < mention_count; ++m) {
         if (s.kind == direct && (m == everyone_mention || m == role_mention)) continue;
         for (u8 st = 0; st < statuses; ++st)
@@ -229,14 +229,14 @@ void run_cases(Tally& t, const Settings& s, bool extended) noexcept {
                 for (u32 bits = 0; bits < variants; ++bits) {
                     Case c{static_cast<Mention>(m), static_cast<Status>(st), static_cast<Author>(au),
                            (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0,
-                           (bits & 16) != 0, (bits & 32) == 0, (bits & 64) == 0};
+                           (bits & 16) != 0, (bits & 32) == 0};
                     const auto e = official.expect(c);
-                    const auto o = decide(s, c);
-                    if (o.badge != e.badge) { ++t.badge; report(t, s, c, "badge"); }
+                    MessageReadBadge badge;
+                    const auto o = decide(s, c, &badge);
+                    if (badge != e.badge) { ++t.badge; report(t, s, c, "badge"); }
                     if (o.selected_sound != e.selected_sound) { ++t.selected_sound; report(t, s, c, "selected sound"); }
                     if (o.sound != e.sound) { ++t.sound; report(t, s, c, "sound"); }
                     if (o.popup != e.popup) { ++t.popup; report(t, s, c, "popup"); }
-                    if (o.flash != e.flash) { ++t.flash; report(t, s, c, "flash"); }
                 }
     }
 }
@@ -278,6 +278,5 @@ void test_notification_rules(void (*check)(bool, const char*) noexcept) noexcept
     check(!t.selected_sound, "notification rules: selected-channel sound matches the official client");
     check(!t.sound, "notification rules: message sound matches the official client");
     check(!t.popup, "notification rules: popup matches the official client");
-    check(!t.flash, "notification rules: taskbar flash matches the official client");
 }
 } // namespace maicord

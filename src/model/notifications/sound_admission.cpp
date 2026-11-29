@@ -40,7 +40,6 @@ MessageNotificationOutputs message_notification_outputs(const NotificationSoundA
     using A=NotificationSoundDecision;
     MessageNotificationOutputs out{};
     const auto& p=*i.policy;
-    out.badge=message_read_badge(p,device.mention_on_all);
     const auto admissions=notification_sound_admissions(i);
     const auto gate=[&](u32 mask) noexcept {
         return (p.gates&mask)?A::denied:(p.known_gates&mask)==mask?A::allowed:A::unknown;
@@ -52,9 +51,8 @@ MessageNotificationOutputs message_notification_outputs(const NotificationSoundA
     out.selected_sound=decided.selected_direct;
     out.ordinary=decided.ordinary_notification;
     out.sound=decided.ordinary;
-    // Streamer mode hides the popup and its flash; the sound stays.
+    // Streamer mode hides the popup; the sound stays.
     out.popup=out.ordinary&&device.desktop_enabled&&gate(notification_gate_streamer)==A::allowed;
-    out.flash=out.popup&&device.taskbar_flash;
     return out;
 }
 } // namespace maicord

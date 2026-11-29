@@ -1154,8 +1154,7 @@ void application_notifications_message(void* context,const GatewayClientEvent& e
             }
         }
     }
-    const MessageNotificationDevice device{a->preferences.desktop_enabled,a->preferences.message_sounds_enabled,
-        a->preferences.taskbar_flash,n.mention_on_all};
+    const MessageNotificationDevice device{a->preferences.desktop_enabled,a->preferences.message_sounds_enabled};
     const auto outputs=message_notification_outputs({&input,channel->id==state.selected_channel_id,
         a->preferences.selected_message_sounds_enabled},device);
     // Selected message3 is direct and precedes preview/ordinary transport. It
