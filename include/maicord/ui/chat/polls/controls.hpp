@@ -65,7 +65,6 @@ struct UiPollStyle {
     Utf8View loading{utf8_literal("Updating poll\xE2\x80\xA6")},
         failed{utf8_literal("Seems like something's gone wrong. Sorry about that.")};
 };
-inline constexpr UiPollStyle kDefaultUiPollStyle{};
 enum class UiPollControl : u8 {
     none,
     answer,

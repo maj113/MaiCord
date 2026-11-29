@@ -235,7 +235,7 @@ bool poll_scene_ui_probe(D3D11Renderer& renderer, PollProbeCapture probe_capture
         f.answers[0].me_voted = compact;
         const UiWidgetReference root{&f.messages.widgets, f.messages.rows[0].poll};
         valid = require(ui_poll_scene_project(&f.card, state, static_card.geometry.bounds, viewport, root,
-                                              UiPollSourceSurface::timeline, kDefaultUiPollStyle, theme,
+                                              UiPollSourceSurface::timeline, UiPollStyle{}, theme,
                                               renderer.message_measure_cache, 1),
                         6);
         valid = valid && require(!compact || (ui_rect_width(f.card.projection.geometry.bounds) >= 151 &&

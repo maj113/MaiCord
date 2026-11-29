@@ -126,7 +126,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     const float narrow_widths[]{128.f, 152.f};
     for (float narrow : narrow_widths) {
         UiPollProjection p{};
-        geometry = geometry && ui_poll_controls_project(f.state, {0, 0, narrow, 1}, kDefaultUiPollStyle,
+        geometry = geometry && ui_poll_controls_project(f.state, {0, 0, narrow, 1}, UiPollStyle{},
                                                         kDefaultTheme, &f.cache, 1, &p) &&
                    contained(p.geometry.bounds, p.geometry.answers[2].bounds);
     }
@@ -134,7 +134,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
         for (auto* theme : themes) {
             UiPollProjection p{};
             geometry = geometry &&
-                       ui_poll_controls_project(f.state, {16, 16, 16 + width, 17}, kDefaultUiPollStyle,
+                       ui_poll_controls_project(f.state, {16, 16, 16 + width, 17}, UiPollStyle{},
                                                 *theme, &f.cache, 1, &p) &&
                        layout_clean(p) && ui_rect_width(p.geometry.bounds) == minimum(width, 472.f) &&
                        same(p.foreground, ui_foreground_color(*theme, theme->text_primary));
@@ -143,7 +143,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
                     "the selection icon right of the label and a footer below");
     // The official card's container, answer rows and footer bar at full width.
     UiPollProjection reference{};
-    const bool measured = ui_poll_controls_project(f.state, {0, 0, 800, 1}, kDefaultUiPollStyle, kDefaultTheme,
+    const bool measured = ui_poll_controls_project(f.state, {0, 0, 800, 1}, UiPollStyle{}, kDefaultTheme,
                                                    &f.cache, 1, &reference);
     const auto& g = reference.geometry;
     check(measured && ui_rect_width(g.bounds) == 472 && g.question.left == 16 && g.question.top == 16 &&
@@ -158,26 +158,26 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     // 270 DIPs of content: the 52-character failure status would wrap, and
     // "Poll closed" fits beside "Show results" + "Vote".
     UiPollProjection narrow{};
-    check(ui_poll_controls_project(f.state, {0, 0, 302, 1}, kDefaultUiPollStyle, kDefaultTheme, &f.cache, 1,
+    check(ui_poll_controls_project(f.state, {0, 0, 302, 1}, UiPollStyle{}, kDefaultTheme, &f.cache, 1,
                                    &narrow) &&
               ui_rect_height(narrow.geometry.instruction) == 16 && narrow.geometry.footer_rows == 1,
           "poll narrow card: a long status reserves one ellipsized line and the footer stays one row");
     ui_text_measure_cache_invalidate(&f.cache);
     UiPollLayout layout{};
-    bool ready = ui_poll_measure_layout(f.state, 152, kDefaultUiPollStyle, &f.cache, 1, &layout);
+    bool ready = ui_poll_measure_layout(f.state, 152, UiPollStyle{}, &f.cache, 1, &layout);
     const auto backend = text_measure_calls(&f.cache);
     bool stable = ready;
     for (u32 i = 0; i < 2; ++i) {
         UiPollLayout repeated{};
         stable = stable &&
-                 ui_poll_measure_layout(f.state, 152, kDefaultUiPollStyle, &f.cache, 1, &repeated) &&
+                 ui_poll_measure_layout(f.state, 152, UiPollStyle{}, &f.cache, 1, &repeated) &&
                  repeated.height == layout.height;
     }
     check(stable && text_measure_calls(&f.cache) == backend, "poll retention: unchanged wrapped projections "
                                                       "reuse native-measure cache without backend calls");
     UiPollProjection ballot{}, results{};
     const UiRect card{0, 0, 152, 1};
-    ready = ready && ui_poll_controls_project(f.state, card, kDefaultUiPollStyle, kDefaultTheme, &f.cache, 1, &ballot);
+    ready = ready && ui_poll_controls_project(f.state, card, UiPollStyle{}, kDefaultTheme, &f.cache, 1, &ballot);
     check(ready && ui_poll_target_visible(ballot, {UiPollControl::vote}) &&
               !ui_poll_target_enabled(ballot, {UiPollControl::vote}) &&
               ui_poll_target_visible(ballot, {UiPollControl::results}) && !ballot.results_primary &&
@@ -187,7 +187,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     gradient.background = background_theme_defaults();
     UiPollProjection themed{};
     check(ui_theme_resolve_emphasis(&gradient) &&
-              ui_poll_controls_project(f.state, card, kDefaultUiPollStyle, gradient, &f.cache, 1, &themed) &&
+              ui_poll_controls_project(f.state, card, UiPollStyle{}, gradient, &f.cache, 1, &themed) &&
               same(themed.accent, gradient.tokens.emphasis.fill) &&
               same(themed.outline, gradient.tokens.emphasis.outline) &&
               same(themed.answer_fill, gradient.tokens.fill.subtle) &&
@@ -207,7 +207,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     f.state.total_votes = 4;
     f.state.revision++;
     f.state.result_revision++;
-    ready = ready && ui_poll_controls_project(f.state, card, kDefaultUiPollStyle, kLightTheme, &f.cache, 1, &results);
+    ready = ready && ui_poll_controls_project(f.state, card, UiPollStyle{}, kLightTheme, &f.cache, 1, &results);
     check(ready && layout_clean(results) && results.percentages[0] == 75 && results.percentages[1] == 25 &&
               utf8_equal(ui_poll_count_label(results, 0), utf8_literal("3 votes")) &&
               utf8_equal(ui_poll_count_label(results, 1), utf8_literal("1 vote")) &&
@@ -228,7 +228,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
         f.state.expiry_ms = expiries[i];
         UiPollProjection timed{};
         details = details &&
-                  ui_poll_controls_project(f.state, card, kDefaultUiPollStyle, kLightTheme, &f.cache, 1, &timed) &&
+                  ui_poll_controls_project(f.state, card, UiPollStyle{}, kLightTheme, &f.cache, 1, &timed) &&
                   utf8_equal(ui_poll_summary_label(timed), Utf8View{labels[i], c_string_length(labels[i])});
     }
     check(details, "poll footer: \"{n} votes \xE2\x88\x99 {d}d/{h}h/{m}m/< 1m left\" like the official client");
@@ -238,7 +238,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     f.state.can_retry = true;
     f.state.status = utf8_literal("A bounded retry status");
     UiPollProjection pending{};
-    check(ui_poll_controls_project(f.state, card, kDefaultUiPollStyle, kLightTheme, &f.cache, 1, &pending) &&
+    check(ui_poll_controls_project(f.state, card, UiPollStyle{}, kLightTheme, &f.cache, 1, &pending) &&
               ui_rect_equal(results.geometry.bounds, pending.geometry.bounds) &&
               !ui_poll_target_enabled(pending, {UiPollControl::retry}) &&
               ui_poll_target_visible(pending, {UiPollControl::retry}),
@@ -246,22 +246,22 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     auto invalid = f.state;
     const auto saved = results.geometry.bounds;
     invalid.answers = {f.answers, 11};
-    bool atomic = !ui_poll_controls_project(invalid, card, kDefaultUiPollStyle, kLightTheme, &f.cache, 1, &results) &&
+    bool atomic = !ui_poll_controls_project(invalid, card, UiPollStyle{}, kLightTheme, &f.cache, 1, &results) &&
                   ui_rect_equal(results.geometry.bounds, saved);
     invalid = f.state;
     const auto id = f.answers[1].id;
     f.answers[1].id = f.answers[0].id;
-    atomic = atomic && !ui_poll_measure_layout(invalid, 152, kDefaultUiPollStyle, &f.cache, 1, &layout);
+    atomic = atomic && !ui_poll_measure_layout(invalid, 152, UiPollStyle{}, &f.cache, 1, &layout);
     f.answers[1].id = id;
     invalid.question = {"\xff", 1};
-    atomic = atomic && !ui_poll_measure_layout(invalid, 152, kDefaultUiPollStyle, &f.cache, 1, &layout);
+    atomic = atomic && !ui_poll_measure_layout(invalid, 152, UiPollStyle{}, &f.cache, 1, &layout);
     check(atomic, "poll validation: oversized, duplicate-ID and invalid UTF8 polls fail atomically");
     f.state.loading = f.state.error = f.state.can_retry = f.state.results = false;
     f.state.status = {};
     f.answers[0].selected = true;
     UiPollScene scene{};
     ready = ui_poll_scene_project(&scene, f.state, {0, 0, 320, 1}, {0, 0, 320, 2000}, f.owner(),
-                                  UiPollSourceSurface::timeline, kDefaultUiPollStyle, kDefaultTheme,
+                                  UiPollSourceSurface::timeline, UiPollStyle{}, kDefaultTheme,
                                   &f.cache, 1);
     auto point = center(scene.projection.geometry.answers[1].bounds);
     const auto down = ui_poll_scene_pointer(&scene, UiPollPointerEvent::down, point);
@@ -277,7 +277,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     ui_poll_scene_pointer(&scene, UiPollPointerEvent::down, point);
     f.state.revision++;
     ready = ui_poll_scene_project(&scene, f.state, {0, 0, 320, 1}, {0, 0, 320, 2000}, f.owner(),
-                                  UiPollSourceSurface::timeline, kDefaultUiPollStyle, kDefaultTheme,
+                                  UiPollSourceSurface::timeline, UiPollStyle{}, kDefaultTheme,
                                   &f.cache, 1);
     const auto busy = ui_poll_scene_pointer(&scene, UiPollPointerEvent::up, point);
     check(ready && busy.action_requested && busy.action.answer_id == 42 &&
@@ -287,7 +287,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     ui_poll_scene_pointer(&scene, UiPollPointerEvent::down, point);
     f.state.generation++;
     ready = ui_poll_scene_project(&scene, f.state, {0, 0, 320, 1}, {0, 0, 320, 2000}, f.owner(),
-                                  UiPollSourceSurface::timeline, kDefaultUiPollStyle, kDefaultTheme,
+                                  UiPollSourceSurface::timeline, UiPollStyle{}, kDefaultTheme,
                                   &f.cache, 1);
     stale.generation = f.state.generation - 1;
     check(ready && scene.capture.control == UiPollControl::none &&
@@ -308,7 +308,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     f.state.results = true;
     ready =
         ui_poll_scene_project(&scene, f.state, {0, 0, 320, 1}, {0, 0, 320, 2000}, f.owner(),
-                              UiPollSourceSurface::timeline, kDefaultUiPollStyle, kLightTheme, &f.cache, 1);
+                              UiPollSourceSurface::timeline, UiPollStyle{}, kLightTheme, &f.cache, 1);
     check(ready && ui_poll_target_visible(scene.projection, {UiPollControl::remove_vote}) &&
               ui_poll_target_enabled(scene.projection, {UiPollControl::remove_vote}) &&
               !ui_poll_target_visible(scene.projection, {UiPollControl::vote}) &&
@@ -317,7 +317,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     f.state.now_ms = 5000;
     ready =
         ui_poll_scene_project(&scene, f.state, {0, 0, 320, 1}, {0, 0, 320, 2000}, f.owner(),
-                              UiPollSourceSurface::timeline, kDefaultUiPollStyle, kLightTheme, &f.cache, 1);
+                              UiPollSourceSurface::timeline, UiPollStyle{}, kLightTheme, &f.cache, 1);
     check(ready && !ui_poll_target_visible(scene.projection, {UiPollControl::vote}) &&
               !ui_poll_target_visible(scene.projection, {UiPollControl::remove_vote}) &&
               scene.projection.victor_answers[0] && !scene.projection.victor_answers[1] &&
@@ -327,7 +327,7 @@ void card_tests(Fixture& f, void (*check)(bool, const char*) noexcept) noexcept 
     f.state.now_ms = 100;
     ready =
         ui_poll_scene_project(&scene, f.state, {0, 0, 320, 1}, {0, 0, 320, 2000}, f.owner(),
-                              UiPollSourceSurface::timeline, kDefaultUiPollStyle, kLightTheme, &f.cache, 1);
+                              UiPollSourceSurface::timeline, UiPollStyle{}, kLightTheme, &f.cache, 1);
     UiPollAction voters{};
     check(ready && ui_poll_controls_action(scene.projection, {UiPollControl::answer, 42}, &voters) &&
               voters.kind == UiPollActionKind::voters,

@@ -178,7 +178,7 @@ void test_poll(Check check) noexcept {
     answers[0].selected = true;
     UiPollProjection projection{};
     const bool projected = ui_text_measure_cache_initialize(&cache, {records, 128}, measure, nullptr) &&
-                           ui_poll_controls_project(state, {0, 0, 420, 0}, kDefaultUiPollStyle, kDefaultTheme,
+                           ui_poll_controls_project(state, {0, 0, 420, 0}, UiPollStyle{}, kDefaultTheme,
                                                     &cache, 1, &projection);
     u32 hands = 0;
     bool exact = projected;

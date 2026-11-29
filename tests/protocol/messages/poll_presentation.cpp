@@ -286,7 +286,7 @@ void test_message_poll_presentation(void (*check)(bool, const char*) noexcept) n
             utf8_equal(fixture.commands[i].text,
                        utf8_literal("First answer with enough original text to wrap")))
             plain_answer = fixture.commands[i].styles.count == 1 &&
-                           fixture.commands[i].styles[0].flags == kDefaultUiPollStyle.answer_style;
+                           fixture.commands[i].styles[0].flags == UiPollStyle{}.answer_style;
     }
     check(ready && plain_answer && styled_question,
           "poll message: answers keep the official text-sm/semibold style and the question stays bold");
@@ -320,7 +320,7 @@ void test_message_poll_presentation(void (*check)(bool, const char*) noexcept) n
                 .ok();
     bool unavailable{};
     for (u32 i = 0; i < fixture.text.command_count; ++i)
-        unavailable = unavailable || utf8_equal(fixture.commands[i].text, kDefaultUiPollStyle.unavailable);
+        unavailable = unavailable || utf8_equal(fixture.commands[i].text, UiPollStyle{}.unavailable);
     check(ready && unavailable && fixture.scene.rows[0].poll_unavailable &&
               fixture.scene.rows[0].poll_height == 64 &&
               !ui_widget_manager_input_enabled(fixture.scene.widgets, fixture.scene.rows[0].poll),
