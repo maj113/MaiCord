@@ -121,7 +121,6 @@ inline bool pinned_messages_ui_probe(D3D11Renderer& renderer,
         renderer.paint_instance_uploads != paint_uploads || renderer.text_instance_uploads != text_uploads ||
         renderer.media_instance_uploads != media_uploads || renderer.painted_frames != painted)
         return false;
-    log_u64(LogLevel::info, "probe", "pinned_retained_frames", 8);
     log_write(LogLevel::info, "probe", "pinned_zero_resolve_layout_shape_raster_upload_draw_passed");
     const auto visible = renderer_capture_presentation_stamp(renderer, kDefaultTheme);
     fixture.current = false;

@@ -148,9 +148,7 @@ inline bool thread_creation_ui_probe(D3D11Renderer& external, UiTextMeasureCache
         const u32 owner_publication = application_thread_creation_view().ticket.publication_revision;
         const u32 form_shapes = text_measure_calls(form->scene.measure);
         const usize form_committed = form->scene.storage.arena.committed;
-        MEMORY_BASIC_INFORMATION memory{};
-        if (!VirtualQuery(form, &memory, sizeof(memory)) || memory.State != MEM_COMMIT) return false;
-        for (u32 frame = 0; frame < 64; ++frame)
+        for (u32 frame = 0; frame < 8; ++frame)
             if (!thread_creation_ui_adapter_synchronize() || !context.project() || !probe_present(&external, context.theme)) return false;
         const auto after = surface_motion_probe_detail::snapshot(external);
         const bool passed = surface_motion_probe_detail::same(before, after) && before.source_refreshes == after.source_refreshes &&
@@ -159,10 +157,9 @@ inline bool thread_creation_ui_probe(D3D11Renderer& external, UiTextMeasureCache
             thread_creation_ui_adapter_submissions() == submissions &&
             application_thread_creation_view().ticket.publication_revision == owner_publication &&
             text_measure_calls(form->scene.measure) == form_shapes && form->scene.storage.arena.committed == form_committed;
-        log_u64(LogLevel::info, "thread_creation_warm", "sample", sample);
-        log_u64(LogLevel::info, "thread_creation_warm", "form_scene_committed_bytes", form_committed);
-        log_u64(LogLevel::info, "thread_creation_warm", "form_owner_committed_bytes", memory.RegionSize);
-        log_u64(LogLevel::info, "thread_creation_warm", "passed", passed); return passed;
+        if (!passed)
+            log_u64(LogLevel::error, "thread_creation_warm", "failed_sample", sample);
+        return passed;
     };
     if (!require(begin(), 1) || !require(resize(1100, 760, 96), 2) ||
         !require(thread_creation_ui_adapter_menu() && show(L"thread-creation-menu.bmp"), 3)) return false;

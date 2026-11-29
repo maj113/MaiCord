@@ -189,10 +189,6 @@ bool inline_flags_ui_probe(InlineFlagsProbeContext c) noexcept {
     if (!VirtualQuery(r.inline_media.flags, &bank, sizeof(bank)) || bank.State != MEM_COMMIT ||
         bank.RegionSize < kRendererInlineFlagCapacity * sizeof(RendererInlineFlag))
         return failed(5);
-    log_u64(LogLevel::info, "probe", "inline_flags_lazy_committed_bytes", bank.RegionSize);
-    log_u64(LogLevel::info, "probe", "inline_flags_record_capacity", kRendererInlineFlagCapacity);
-    log_u64(LogLevel::info, "probe", "inline_flags_actual_em_millidip",
-            static_cast<u64>(ui_rect_width(header.rectangle) * 1000));
     u8 artwork[32 * 32 * 4]{};
     for (u32 i = 0; i < 32 * 32; ++i) {
         artwork[i * 4] = 23;
@@ -251,7 +247,6 @@ bool inline_flags_ui_probe(InlineFlagsProbeContext c) noexcept {
         !probe_present(&r, kDefaultTheme) || !pixel_is_fixture(r, header.rectangle, true) ||
         !pixel_is_fixture(r, navigation.rectangle, true))
         return failed(72);
-    log_u64(LogLevel::info, "probe", "inline_flags_actual_small_resize_steps", 6);
     if (!popup_scene_initialize(&popup, {item_storage, 1}, {row_storage, 1}, {widgets, 8}, {nodes, 8}) ||
         !renderer_bind_popup_scene(&r, &popup))
         return failed(8);

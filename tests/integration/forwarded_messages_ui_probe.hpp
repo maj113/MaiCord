@@ -222,9 +222,6 @@ inline bool forwarded_messages_ui_probe(D3D11Renderer& renderer, UiTextMeasureCa
         child_frame->spec.style.margin.bottom == kUiThemeMetricsDefault.message_rich_gap &&
         outer_media->rectangle.top >= child_frame->rectangle.bottom + kUiThemeMetricsDefault.message_rich_gap,
         12)) return false;
-    log_u64(LogLevel::info, "probe", "forwarded_rich_live_extent", fixture.rich.record_extent);
-    log_u64(LogLevel::info, "probe", "forwarded_scene_admitted_slots", fixture.scene.owned_rows.capacity);
-    log_u64(LogLevel::info, "probe", "forwarded_measurement_admitted_slots", fixture.scene.owned_measurements.capacity);
     MessageTextHit snapshot_link{};
     for (u32 i = 0; i < fixture.presentation.command_count; ++i) {
         const auto& command = fixture.presentation.commands[i];

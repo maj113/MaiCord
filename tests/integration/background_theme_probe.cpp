@@ -747,9 +747,6 @@ bool background_theme_ui_probe(BackgroundThemeProbeContext c) noexcept {
     const bool views_passed = theme_views_ui_probe(c);
     if (!editor_passed || !settings_passed || !views_passed || !picker_passed)
         return false;
-    log_u64(LogLevel::info, "probe", "background_theme_lazy_gpu_constant_bytes", buffer.ByteWidth);
-    log_u64(LogLevel::info, "probe", "background_theme_pipeline_owner_bytes",
-            sizeof(D3D11DrawPipelineOwner));
     log_write(LogLevel::info, "probe",
               "background_theme_3_5_stops_direction_intensity_effect_pixels_retention_resize_passed");
     return true;

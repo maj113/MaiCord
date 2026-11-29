@@ -239,8 +239,8 @@ inline bool reply_draft_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache& me
             composer.layout_passes == layout && renderer.ui_scene->layout_passes == shell_layout &&
             text_measure_calls(&measure) == shape && renderer.painted_frames == painted &&
             reply_draft_ui_adapter_controller()->drafts->revision == commits;
-        log_u64(LogLevel::info, "reply_draft_warm", "sample", sample);
-        log_u64(LogLevel::info, "reply_draft_warm", "passed", passed);
+        if (!passed)
+            log_u64(LogLevel::error, "reply_draft_warm", "failed_sample", sample);
         return passed;
     };
     if (!require(resize(1100, 760, 96) && reply_draft_ui_adapter_begin_reply(kReplyDraftProbeMessage) &&
