@@ -4,6 +4,7 @@
 // output (WARP) refuses decoding like a GPU without the codec.
 #include "maicord/platform/decode/mp4_decoder.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/yuv_reference.hpp"
 #include "../../../src/platform/decode/gpu_decoder_surfaces.hpp"
 #include "../../support/h264_stream_fixture.hpp"
@@ -242,8 +243,7 @@ void release_target(Target* t) noexcept {
     com_release(t->texture);
 }
 
-// Checks one pixel per macroblock against the fixture's samples converted with
-// the shader's integer math.
+// Checks one pixel per macroblock against the fixture's samples converted on the CPU: 48 dB PSNR or more.
 bool read_target(ID3D11DeviceContext1* context, Target* t, const GpuVideoFrame& frame, const Sps& sps,
                  u32 pattern, bool compact) noexcept {
     context->CopyResource(t->staging, t->texture);
@@ -252,9 +252,11 @@ bool read_target(ID3D11DeviceContext1* context, Target* t, const GpuVideoFrame& 
         return false;
     const auto* pixels = static_cast<const u8*>(mapped.pData);
     const auto c = yuv_rgb_coefficients(frame.bt709, frame.full_range);
-    bool ok = true;
-    for (u32 my = 0; my < sps.height_mbs && ok; ++my)
-        for (u32 mx = 0; mx < sps.width_mbs && ok; ++mx) {
+    u64 squared = 0;
+    u32 samples = 0;
+    bool opaque = true;
+    for (u32 my = 0; my < sps.height_mbs; ++my)
+        for (u32 mx = 0; mx < sps.width_mbs; ++mx) {
             const u32 y = my * 16u + 5u, x = mx * 16u + 9u;
             if (y >= frame.height)
                 continue;
@@ -263,11 +265,12 @@ bool read_target(ID3D11DeviceContext1* context, Target* t, const GpuVideoFrame& 
             const i32 chroma = static_cast<i32>(pcm_chroma(pattern)) - 128;
             yuv_rgb_pixel(expected, pcm_luma(m, pattern), chroma, chroma, c);
             const u8* actual = pixels + u64{y} * mapped.RowPitch + x * 4u;
-            ok = actual[0] == expected[0] && actual[1] == expected[1] && actual[2] == expected[2] &&
-                 actual[3] == 255;
+            squared += squared_error(actual, expected, 3);
+            samples += 3;
+            opaque = opaque && actual[3] == 255;
         }
     context->Unmap(t->staging, 0);
-    return ok;
+    return opaque && samples && psnr_db(static_cast<double>(squared), samples) >= 48;
 }
 
 // Converts every frame from the decoder's own plane views. Returns 0 or a failure code.

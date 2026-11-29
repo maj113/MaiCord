@@ -16,6 +16,7 @@
 // Status 77: no EGL device or no libopenh264 (--audio: no sound server).
 #include "../../fixtures/mp4/mp4_fixtures.hpp"
 #include "../../fixtures/webm/webm_fixtures.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 #include "../../support/yuv_reference.hpp"
 #include "maicord/app/media/account_video_session.hpp"
@@ -105,13 +106,9 @@ bool picture_is(Playback* p, const Mp4DecodedFrame& frame, u32 index) noexcept {
             const usize chroma = usize{row / 2} * (r.width / 2) + column / 2;
             u8 expected[4];
             yuv_rgb_pixel(expected, y[usize{row} * r.width + column], cb[chroma] - 128, cr[chroma] - 128, coefficients);
-            const u8* got = g_rgba + (usize{row} * r.width + column) * 4;
-            for (u32 c = 0; c < 3; ++c) {
-                const i32 difference = static_cast<i32>(got[c]) - static_cast<i32>(expected[c]);
-                squared += static_cast<u64>(difference * difference);
-            }
+            squared += squared_error(g_rgba + (usize{row} * r.width + column) * 4, expected, 3);
         }
-    return squared * 1000 <= u64{r.width} * r.height * 3 * 50'000; // mean squared error of 50 at most
+    return psnr_db(static_cast<double>(squared), 3.0 * r.width * r.height) >= 31; // a mean squared error of 50
 }
 
 // The index of the reference picture presented at `time_us` (the nearest start), or the frame count.

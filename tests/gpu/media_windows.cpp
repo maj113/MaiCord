@@ -251,6 +251,8 @@ bool run() noexcept {
                                 media_scene::kFrameTolerance.channel);
         test_write_metric("atlas maximum difference=", atlas_difference.maximum);
         test_write_metric("frame maximum difference=", frame_difference.maximum);
+        test_write_metric("atlas psnr (centi-dB)=", static_cast<u64>(atlas_difference.psnr_db * 100));
+        test_write_metric("frame psnr (centi-dB)=", static_cast<u64>(frame_difference.psnr_db * 100));
         if (!png_golden::within(atlas_difference, media_scene::kAtlasTolerance))
             result = fail("the atlas differs from tests/gpu/golden/media_atlas.png");
         else if (!png_golden::within(frame_difference, media_scene::kFrameTolerance))

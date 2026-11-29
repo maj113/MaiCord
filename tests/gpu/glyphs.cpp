@@ -231,6 +231,7 @@ void run() noexcept {
                 png_golden::compare(g_atlas, g_atlas_golden, glyph_scene::kAtlasWidth, glyph_scene::kAtlasHeight, 1,
                                     glyph_scene::kAtlasTolerance.channel);
             test_write_metric("atlas maximum channel difference=", atlas_difference.maximum);
+            test_write_metric("atlas psnr (centi-dB)=", static_cast<u64>(atlas_difference.psnr_db * 100));
             test_write_metric("atlas pixels over tolerance=", atlas_difference.over_tolerance);
             check(png_golden::within(atlas_difference, glyph_scene::kAtlasTolerance),
                   "the atlas matches tests/gpu/golden/glyph_atlas.png");
@@ -238,6 +239,7 @@ void run() noexcept {
                 png_golden::compare(g_frame, g_frame_golden, glyph_scene::kFrameWidth, glyph_scene::kFrameHeight, 4,
                                     glyph_scene::kFrameTolerance.channel);
             test_write_metric("frame maximum channel difference=", frame_difference.maximum);
+            test_write_metric("frame psnr (centi-dB)=", static_cast<u64>(frame_difference.psnr_db * 100));
             test_write_metric("frame pixels over tolerance=", frame_difference.over_tolerance);
             if (frame_difference.over_tolerance) {
                 test_write_metric("first pixel x=", frame_difference.first_x);

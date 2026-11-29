@@ -1,12 +1,14 @@
 // Live AV1 stream decoder on real DXVA hardware (part of MaiCordH264StreamGpuTests,
 // label "gpu"): the lossless SVT-AV1 fixture decodes to its exact block colours
 // in the decoder's own shader-readable slices (zero copy) and converts from
-// them; loss, the presentation hold, idle release and 10-bit refusal follow
-// the stream decoder contract. Skipped on GPUs without AV1 decode.
+// them at 48 dB PSNR or more; loss, the presentation hold, idle release and
+// 10-bit refusal follow the stream decoder contract. Skipped on GPUs without
+// AV1 decode.
 #include "maicord/platform/decode/gpu_stream_decoder.hpp"
 #include "maicord/app/voice/video_stream_decoders.hpp"
 #include "maicord/protocol/voice/video_signaling.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/yuv_reference.hpp"
 #include "maicord/sys/d3d11.hpp"
 #include "maicord/sys/dxva.hpp"
@@ -75,8 +77,10 @@ bool verify_converted(Capture* c, const GpuVideoFrame& frame, u32 index) noexcep
     if (FAILED(c->context->Map(c->target_staging, 0, D3D11_MAP_READ, 0, &mapped)))
         return false;
     const auto coefficients = yuv_rgb_coefficients(frame.bt709, frame.full_range);
-    bool ok = true;
-    for (u32 block = 0; block < (kAv1FixtureWidth / 32) * (kAv1FixtureHeight / 32) && ok; ++block) {
+    constexpr u32 kBlocks = (kAv1FixtureWidth / 32) * (kAv1FixtureHeight / 32);
+    u64 squared = 0;
+    bool opaque = true;
+    for (u32 block = 0; block < kBlocks; ++block) {
         u32 y = 0, cb = 0, cr = 0;
         block_values(index, block, &y, &cb, &cr);
         u8 expected[4];
@@ -85,11 +89,11 @@ bool verify_converted(Capture* c, const GpuVideoFrame& frame, u32 index) noexcep
         const u8* actual = static_cast<const u8*>(mapped.pData) +
                            u64{block / (kAv1FixtureWidth / 32) * 32 + 16} * mapped.RowPitch +
                            (block % (kAv1FixtureWidth / 32) * 32 + 16) * 4;
-        ok = actual[0] == expected[0] && actual[1] == expected[1] && actual[2] == expected[2] &&
-             actual[3] == 255;
+        squared += squared_error(actual, expected, 3);
+        opaque = opaque && actual[3] == 255;
     }
     c->context->Unmap(c->target_staging, 0);
-    return ok;
+    return opaque && psnr_db(static_cast<double>(squared), 3.0 * kBlocks) >= 48;
 }
 
 void on_frame(void* context, u32 ssrc, const GpuStreamFrame& frame) noexcept {

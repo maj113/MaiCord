@@ -55,22 +55,23 @@ inline constexpr u8 kWebpLossy4x4[] = {
 };
 
 
-// A multi-macroblock lossy VP8 vector. Its decoded RGBA oracle is the
-// FNV-1a hash produced by libwebp through Pillow when this fixture was authored.
-inline constexpr u64 kWebpLossy32x24RgbaFnv1a = 0xD01E2835CBF76683ull;
+// A multi-macroblock lossy VP8 vector (32 x 24) and a 33 x 19 frame (odd width and height, 3 x 2 macroblocks: the edge
+// columns and rows of the fancy upsampler), each with its RGBA oracle: libwebp 1.6.0's decode through Pillow 12.3.0.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc++26-extensions"
 inline constexpr u8 kWebpLossy32x24[]{
 #embed "webp_fixture.bin"
 };
+inline constexpr u8 kWebpLossy32x24Rgba[]{
+#embed "webp_fixture_rgba.bin"
+};
 inline constexpr u8 kWebpLossy33x19[]{
 #embed "webp_fixture_33x19.bin"
 };
+inline constexpr u8 kWebpLossy33x19Rgba[]{
+#embed "webp_fixture_33x19_rgba.bin"
+};
 #pragma clang diagnostic pop
-
-// A 33 x 19 lossy frame (odd width and height, 3 x 2 macroblocks) with the same
-// kind of libwebp oracle: the edge columns and rows of the fancy upsampler.
-inline constexpr u64 kWebpLossy33x19RgbaFnv1a = 0x3E5E52A81EF4D10Aull;
 
 
 } // namespace maicord

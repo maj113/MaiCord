@@ -3,11 +3,12 @@
 // What the GPU golden tests share: reading a golden PNG (8-bit, non-interlaced, grayscale or RGBA, the formats
 // tools/update_gpu_goldens.py writes) and comparing a render with it. A render matches when no channel is off by more
 // than `maximum` and at most `outliers` pixels are off by more than `channel`: antialiased edges and gradients differ
-// between GPUs by a few levels.
+// between GPUs by a few levels. The comparison also gives the PSNR, which a change that moves the pixels reports.
 
 #include "maicord/core/heap.hpp"
 #include "maicord/core/slice.hpp"
 #include "maicord/media/compression/deflate.hpp"
+#include "../support/psnr.hpp"
 
 namespace maicord::png_golden {
 
@@ -112,11 +113,13 @@ struct Difference {
     u32 maximum;          // the largest channel difference
     u32 over_tolerance;   // pixels with a channel difference above Tolerance::channel
     u32 first_x, first_y; // the first such pixel
+    double psnr_db;       // over every channel
 };
 
 inline Difference compare(const u8* actual, const u8* golden, u32 width, u32 height, u32 channels,
                           u32 channel_tolerance) noexcept {
     Difference result{};
+    u64 squared = 0;
     for (u32 pixel = 0; pixel < width * height; ++pixel) {
         u32 worst = 0;
         for (u32 channel = 0; channel < channels; ++channel) {
@@ -124,6 +127,7 @@ inline Difference compare(const u8* actual, const u8* golden, u32 width, u32 hei
                           static_cast<i32>(golden[pixel * channels + channel]);
             const u32 magnitude = static_cast<u32>(d < 0 ? -d : d);
             worst = magnitude > worst ? magnitude : worst;
+            squared += u64{magnitude} * magnitude;
         }
         if (worst > result.maximum)
             result.maximum = worst;
@@ -135,6 +139,7 @@ inline Difference compare(const u8* actual, const u8* golden, u32 width, u32 hei
             ++result.over_tolerance;
         }
     }
+    result.psnr_db = psnr_db(static_cast<double>(squared), static_cast<double>(width) * height * channels);
     return result;
 }
 

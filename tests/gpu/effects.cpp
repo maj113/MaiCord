@@ -20,7 +20,6 @@
 #include "maicord/gpu/api.hpp"
 #include "maicord/render/d3d11/effect_renderer.hpp"
 #include "maicord/ui/theme/theme.hpp"
-#include "../support/psnr.hpp"
 #include "../support/test_output.hpp"
 #include "capture_io.hpp"
 #include "png_golden.hpp"
@@ -225,14 +224,13 @@ void compare(const char* name, u32 frame, ConstSlice<u8> png, u32 decibels) noex
         check(false, "a golden PNG decodes");
         return;
     }
-    const double reached = psnr_db(g_pixels, g_golden, kPixels);
     const png_golden::Difference difference = png_golden::compare(g_pixels, g_golden, kWidth, kHeight, 4, 255);
     test_write_text(": psnr_db>=");
-    test_write_u64(static_cast<u64>(reached));
+    test_write_u64(static_cast<u64>(difference.psnr_db));
     test_write_text(" maximum difference=");
     test_write_u64(difference.maximum);
     test_write_line("");
-    check(reached >= decibels, "the picture reaches its PSNR");
+    check(difference.psnr_db >= decibels, "the picture reaches its PSNR");
 }
 
 struct UiFrame {

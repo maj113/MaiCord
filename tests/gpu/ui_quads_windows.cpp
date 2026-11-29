@@ -99,6 +99,7 @@ bool run() noexcept {
         return fail("the golden PNG does not decode");
     const ui_quads::Difference difference = ui_quads::compare(g_pixels, g_golden);
     test_write_metric("maximum channel difference=", difference.maximum);
+    test_write_metric("psnr (centi-dB)=", static_cast<u64>(difference.psnr_db * 100));
     test_write_metric("pixels over tolerance=", difference.over_tolerance);
     if (!ui_quads::within_tolerance(difference))
         return fail("the render differs from tests/gpu/golden/ui_quads.png");

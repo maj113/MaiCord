@@ -328,6 +328,7 @@ void run() noexcept {
                 png_golden::compare(g_atlas, g_atlas_golden, media_scene::kAtlasWidth, media_scene::kAtlasHeight, 4,
                                     media_scene::kAtlasTolerance.channel);
             test_write_metric("atlas maximum channel difference=", atlas_difference.maximum);
+            test_write_metric("atlas psnr (centi-dB)=", static_cast<u64>(atlas_difference.psnr_db * 100));
             test_write_metric("atlas pixels over tolerance=", atlas_difference.over_tolerance);
             if (atlas_difference.over_tolerance) {
                 test_write_metric("first atlas pixel x=", atlas_difference.first_x);
@@ -339,6 +340,7 @@ void run() noexcept {
                 png_golden::compare(g_frame, g_frame_golden, media_scene::kFrameWidth, media_scene::kFrameHeight, 4,
                                     media_scene::kFrameTolerance.channel);
             test_write_metric("frame maximum channel difference=", frame_difference.maximum);
+            test_write_metric("frame psnr (centi-dB)=", static_cast<u64>(frame_difference.psnr_db * 100));
             test_write_metric("frame pixels over tolerance=", frame_difference.over_tolerance);
             if (frame_difference.over_tolerance) {
                 test_write_metric("first frame pixel x=", frame_difference.first_x);

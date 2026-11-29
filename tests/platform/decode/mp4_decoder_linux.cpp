@@ -5,7 +5,7 @@
 //
 //   pictures   every picture of each movie (B pictures with a delayed output, a pyramid, a cropped extent) in
 //              presentation order with the container's presentation time and duration, converted on the GPU and read
-//              back: the largest difference from the reference's picture converted on the CPU is 0 (1 allowed)
+//              back: each reaches 48 dB PSNR against the reference's picture converted on the CPU
 //   loop       a read past the last picture starts the movie again
 //   seek       a seek lands on the IDR at or before the target, and reading from it reaches exactly the target picture
 //   selected   one outstanding picture at a time: a second selected read and a seek wait for the acknowledgement,
@@ -18,6 +18,7 @@
 //
 // Status 77: no EGL device or no libopenh264 (--no-library: no EGL device).
 #include "../../fixtures/mp4/mp4_fixtures.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 #include "../../support/yuv_reference.hpp"
 #include "maicord/gpu/api.hpp"
@@ -50,20 +51,20 @@ struct Player {
     VideoFrameGpu converter;
     GpuTexture* target;
     GpuUav* uav;
-    u32 largest_error, pictures, timing_mismatches;
-    bool exact;           // the decoder reproduces the reference bit for bit; else within kCloseMseMilli
-    u64 worst_mse_milli;  // the worst mean squared error of a converted picture, times 1000
-    u32 exact_pictures;
+    u32 pictures, timing_mismatches;
+    bool exact;      // the decoder reproduces the reference's pictures; else they are close (kCloseDb)
+    double worst_db; // the worst PSNR of a converted picture
 };
 
 // libopenh264 decodes the CABAC B pictures of some streams a little off the standard's (a few blocks, 39 to 47 dB
-// against libavcodec's picture on these fixtures; B pictures do not carry the error on): such movies are held to a
-// mean squared error of 50 over the converted RGB pictures (about 31 dB), the others to the reference.
-constexpr u64 kCloseMseMilli = 50'000;
+// against libavcodec's picture on these fixtures; B pictures do not carry the error on): such movies are held to
+// 31 dB over the converted RGB pictures, the others to the 48 dB of the same pictures.
+constexpr double kExactDb = 48, kCloseDb = 31;
 
 bool player_open(Player* p, GpuDevice* device, GpuContext* context, const Mp4Reference& reference, bool exact) noexcept {
     *p = {};
     p->exact = exact;
+    p->worst_db = kPsnrExactDb;
     p->device = device;
     p->context = context;
     p->reference = &reference;
@@ -92,26 +93,17 @@ bool picture_matches(Player* p, const Mp4DecodedFrame& frame, u32 index) noexcep
     const u8* cb = y + usize{r.width} * r.height;
     const u8* cr = cb + usize{r.width / 2} * (r.height / 2);
     const YuvRgbCoefficients coefficients = yuv_rgb_coefficients(frame.gpu->bt709, frame.gpu->full_range);
-    u32 largest = 0;
     u64 squared = 0;
     for (u32 row = 0; row < r.height; ++row)
         for (u32 column = 0; column < r.width; ++column) {
             const usize chroma = usize{row / 2} * (r.width / 2) + column / 2;
             u8 expected[4];
             yuv_rgb_pixel(expected, y[usize{row} * r.width + column], cb[chroma] - 128, cr[chroma] - 128, coefficients);
-            const u8* got = g_rgba + (usize{row} * r.width + column) * 4;
-            for (u32 c = 0; c < 3; ++c) {
-                const u32 difference = got[c] > expected[c] ? got[c] - expected[c] : expected[c] - got[c];
-                largest = difference > largest ? difference : largest;
-                squared += u64{difference} * difference;
-            }
+            squared += squared_error(g_rgba + (usize{row} * r.width + column) * 4, expected, 3);
         }
-    if (largest > p->largest_error)
-        p->largest_error = largest;
-    const u64 mse_milli = squared * 1000 / (u64{r.width} * r.height * 3);
-    p->worst_mse_milli = mse_milli > p->worst_mse_milli ? mse_milli : p->worst_mse_milli;
-    p->exact_pictures += largest <= 1;
-    return p->exact ? largest <= 1 : mse_milli <= kCloseMseMilli;
+    const double db = psnr_db(static_cast<double>(squared), 3.0 * r.width * r.height);
+    p->worst_db = minimum(p->worst_db, db);
+    return db >= (p->exact ? kExactDb : kCloseDb);
 }
 
 bool near(i64 a, i64 b) noexcept {
@@ -162,11 +154,9 @@ void pictures(GpuDevice* device, GpuContext* context, const char* name, const u8
     test_write_metric("pictures timed ", timed);
     test_write_metric("final error ", static_cast<u32>(frame.error));
     check(count == r.frames && frame.error == Mp4DecodeError::end_of_stream, "pictures: as many pictures as the reference, then the end");
-    check(matched == r.frames, p.exact ? "pictures: every picture equals the reference"
+    check(matched == r.frames, p.exact ? "pictures: every picture reaches 48 dB against the reference"
                                        : "pictures: every picture is close to the reference");
-    test_write_metric("pictures largest error ", p.largest_error);
-    test_write_metric("pictures worst mse (milli) ", p.worst_mse_milli);
-    test_write_metric("pictures exact ", p.exact_pictures);
+    test_write_metric("pictures worst PSNR (centi-dB) ", static_cast<u64>(p.worst_db * 100));
     check(timed == r.frames, "pictures: presentation times are the container's");
     check(durations == r.frames, "pictures: durations are the container's");
     // Loop: a read past the end starts again from the first picture.

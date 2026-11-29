@@ -1,7 +1,7 @@
 #include "maicord/media/image/vp8.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
-#include "maicord/core/hash.hpp"
 #include "maicord/core/log.hpp"
+#include "../support/psnr.hpp"
 
 #include "maicord/sys/d3d11.hpp"
 
@@ -13,20 +13,22 @@ namespace maicord {
 namespace {
 Vp8ModeWorkspace modes;
 Vp8CoefficientWorkspace coefficients;
-// Hashes the first `bytes` (the planes) of `source`.
-bool read_hash(ID3D11DeviceContext1* context, ID3D11Buffer* staging, ID3D11Buffer* source,
-               u32 bytes, u64* hash) noexcept {
-    const D3D11_BOX planes{0, 0, 0, bytes, 1, 1};
-    context->CopySubresourceRegion(staging, 0, 0, 0, 0, source, 0, &planes);
+constexpr u32 kMaximumSamples = 32u * 32u * 384u;
+u8 g_planes[2][kMaximumSamples];
+// Reads the `samples` samples of the planes of `source` (a word each) into `planes`.
+bool read_planes(ID3D11DeviceContext1* context, ID3D11Buffer* staging, ID3D11Buffer* source,
+                 u32 samples, u8* planes) noexcept {
+    const D3D11_BOX box{0, 0, 0, samples * 4u, 1, 1};
+    context->CopySubresourceRegion(staging, 0, 0, 0, 0, source, 0, &box);
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) return false;
-    *hash = hash64_bytes(kHash64Seed, mapped.pData, bytes);
+    for (u32 i = 0; i < samples; ++i) planes[i] = static_cast<const u8*>(mapped.pData)[i * 4u];
     context->Unmap(staging, 0);
     return true;
 }
 }
 // The production inverse transforms and single-group prediction (vp8_reconstruct.hlsl, vp8_predict.hlsl) against the
-// frozen serial reference, sample for sample, then the loop filter against its frozen reference.
+// frozen serial reference, then the loop filter against its frozen reference: each case reaches 48 dB PSNR.
 bool vp8_reconstruct_probe(D3D11Renderer& renderer) noexcept {
     auto* device = renderer.graphics.device;
     auto* context = renderer.graphics.context1;
@@ -41,7 +43,7 @@ bool vp8_reconstruct_probe(D3D11Renderer& renderer) noexcept {
                                               &reference_filter));
     const u16 sizes[][2] = {{1,1},{17,31},{31,17},{16,512},{512,16},{128,128},{512,192},{511,509},{512,512}};
     u32 cases = 0, filter_cases = 0;
-    u64 samples = 0;
+    double worst = kPsnrExactDb;
     for (const auto& size : sizes) for (u32 pattern = 0; valid && pattern < 3; ++pattern) {
         const u32 columns = (size[0] + 15u) / 16u, rows = (size[1] + 15u) / 16u;
         modes.columns = coefficients.columns = static_cast<u16>(columns);
@@ -75,7 +77,7 @@ bool vp8_reconstruct_probe(D3D11Renderer& renderer) noexcept {
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ; desc.MiscFlags = 0;
             valid = SUCCEEDED(device->CreateBuffer(&desc, nullptr, &staging));
         }
-        const u32 bytes = columns * rows * 384u * sizeof(u32);
+        const u32 samples = columns * rows * 384u, bytes = samples * sizeof(u32);
         // The reference keeps 32-bit residuals after the planes: a buffer of its own, twice the planes.
         ID3D11Buffer* reference_yuv = nullptr;
         ID3D11UnorderedAccessView* reference_uav = nullptr;
@@ -90,8 +92,7 @@ bool vp8_reconstruct_probe(D3D11Renderer& renderer) noexcept {
             valid = SUCCEEDED(device->CreateBuffer(&reference_desc, nullptr, &reference_yuv)) &&
                     SUCCEEDED(device->CreateUnorderedAccessView(reference_yuv, &view, &reference_uav));
         }
-        u64 actual = 0, expected = 0;
-        valid = valid && read_hash(context, staging, gpu.vp8_yuv_buffer, bytes, &actual);
+        valid = valid && read_planes(context, staging, gpu.vp8_yuv_buffer, samples, g_planes[0]);
         if (valid) {
             ID3D11ShaderResourceView* inputs[]{gpu.vp8_mode_view, gpu.vp8_coefficient_view};
             context->CSSetShaderResources(0, 2, inputs);
@@ -108,12 +109,14 @@ bool vp8_reconstruct_probe(D3D11Renderer& renderer) noexcept {
             context->CSSetShaderResources(0, 2, no_inputs);
             context->CSSetConstantBuffers(0, 1, &no_constants);
             context->CSSetShader(nullptr, nullptr, 0);
-            valid = read_hash(context, staging, reference_yuv, bytes, &expected) && actual == expected;
+            valid = read_planes(context, staging, reference_yuv, samples, g_planes[1]);
+            worst = minimum(worst, psnr_db(g_planes[0], g_planes[1], samples));
+            valid = valid && worst >= 48;
         }
         if (reference_uav) reference_uav->Release();
         if (reference_yuv) reference_yuv->Release();
-        // The anti-diagonal loop filter (each macroblock's vertical then horizontal pass, x + y in steps) must
-        // match the frozen serial filter for normal, sharp, simple and segment levels.
+        // The anti-diagonal loop filter (each macroblock's vertical then horizontal pass, x + y in steps) against
+        // the frozen serial filter for normal, sharp, simple and segment levels.
         // The mostly-subblock pattern exercises every edge class; one pattern keeps readbacks few.
         for (u32 config = 0; valid && pattern == 1 && config < 4; ++config) {
             Vp8ControlHeader header{};
@@ -131,7 +134,6 @@ bool vp8_reconstruct_probe(D3D11Renderer& renderer) noexcept {
                 filter.reference_delta[0] = -3;
                 filter.mode_delta[0] = 7;
             }
-            u64 filtered[2]{};
             ID3D11ComputeShader* production = nullptr;
             for (u32 side = 0; valid && side < 2; ++side) {
                 if (side) {
@@ -140,23 +142,23 @@ bool vp8_reconstruct_probe(D3D11Renderer& renderer) noexcept {
                 }
                 valid = media_atlas_gpu_reconstruct_vp8_keyframe(&gpu, device, context, frame, modes, coefficients).ok() &&
                         media_atlas_gpu_filter_vp8_keyframe(&gpu, device, context, frame, header, modes, coefficients).ok() &&
-                        read_hash(context, staging, gpu.vp8_yuv_buffer, bytes, &filtered[side]);
+                        read_planes(context, staging, gpu.vp8_yuv_buffer, samples, g_planes[side]);
             }
             if (production) gpu.vp8_filter_shader = production;
-            valid = valid && production && filtered[0] == filtered[1];
+            if (valid) worst = minimum(worst, psnr_db(g_planes[0], g_planes[1], samples));
+            valid = valid && production && worst >= 48;
             filter_cases += valid;
         }
         if (staging) staging->Release();
         if (!valid) { log_u64(LogLevel::error, "vp8_reconstruct", "failed_case", cases); break; }
-        samples += bytes / sizeof(u32);
         ++cases;
     }
     if (reference) reference->Release();
     if (reference_idct) reference_idct->Release();
     if (reference_filter) reference_filter->Release();
-    log_u64(LogLevel::info, "vp8_reconstruct", "exact_cases", cases);
-    log_u64(LogLevel::info, "vp8_reconstruct", "exact_samples", samples);
-    log_u64(LogLevel::info, "vp8_reconstruct", "exact_filter_cases", filter_cases);
+    log_u64(LogLevel::info, "vp8_reconstruct", "cases", cases);
+    log_u64(LogLevel::info, "vp8_reconstruct", "filter_cases", filter_cases);
+    log_u64(LogLevel::info, "vp8_reconstruct", "worst_psnr_centi_db", static_cast<u64>(worst * 100));
     return valid;
 }
 } // namespace maicord

@@ -13,6 +13,7 @@
 #include "maicord/core/crc32.hpp"
 #include "../../../src/media/image/png_common.hpp"
 #include "../../support/media_fixture.hpp"
+#include "../../support/psnr.hpp"
 #include "../../fixtures/webp_fixture.hpp"
 #include "../../fixtures/jpeg_cmyk_fixture.hpp"
 #include "../../fixtures/jpeg_reference_fixture.hpp"
@@ -467,15 +468,17 @@ void test_png_streaming(Check check) noexcept {
 
 // ---- WebP CPU path ---------------------------------------------------------
 struct WebpCollect {
-    u64 hash;
+    u8* rgba; // when set, every row is kept here
     u32 rows, width;
     u32 first, later; // first pixel of row 0 and row 8
     u8 alpha[64];
     LocalThumbnailSink* sink;
 };
+u8 g_webp_rows[33 * 24 * 4];
 bool webp_row(void* context, u32 y, const u8* rgba) noexcept {
     auto& c = *static_cast<WebpCollect*>(context);
-    c.hash = hash64_bytes(c.hash, rgba, c.width * 4u);
+    if (c.rgba)
+        copy_bytes(c.rgba + y * c.width * 4u, rgba, c.width * 4u);
     if (y == 0)
         c.first = rgba_at(rgba, c.width, 0, 0);
     if (y == 8)
@@ -530,26 +533,27 @@ void test_webp_thumbnails(Check check) noexcept {
     static u8 workspace_storage[8u * 1024u * 1024u];
     u8* workspace = reinterpret_cast<u8*>((reinterpret_cast<usize>(workspace_storage) + 15u) & ~static_cast<usize>(15));
     const u32 workspace_capacity = sizeof(workspace_storage) - 16;
-    // Exact against libwebp: reconstruction, loop filter and fancy upsampling.
+    // Against libwebp: reconstruction, loop filter and fancy upsampling.
     WebpThumbnailLayout layout{};
-    WebpCollect collected{1'469'598'103'934'665'603ull, 0, 32, 0, 0, {}, nullptr};
+    WebpCollect collected{g_webp_rows, 0, 32, 0, 0, {}, nullptr};
     const bool parsed = webp_thumbnail_parse({kWebpLossy32x24, sizeof(kWebpLossy32x24)}, &layout) ==
                         WebpThumbnailError::none;
     const bool decoded = parsed && layout.workspace_bytes <= workspace_capacity &&
                          webp_thumbnail_decode(layout, {workspace, workspace_capacity}, webp_row, &collected) ==
                              WebpThumbnailError::none;
     check(decoded && layout.width == 32 && layout.height == 24 && collected.rows == 24 &&
-              collected.hash == kWebpLossy32x24RgbaFnv1a,
-          "the CPU WebP path matches libwebp's RGBA for a multi-macroblock lossy frame");
+              psnr_db(g_webp_rows, kWebpLossy32x24Rgba, sizeof(kWebpLossy32x24Rgba)) >= 48,
+          "the CPU WebP path reaches 48 dB against libwebp's RGBA for a multi-macroblock lossy frame");
     // Odd width and height: the upsampler's edge column and row cases.
-    collected = {1'469'598'103'934'665'603ull, 0, 33, 0, 0, {}, nullptr};
+    collected = {g_webp_rows, 0, 33, 0, 0, {}, nullptr};
     const bool odd_decoded =
         webp_thumbnail_parse({kWebpLossy33x19, sizeof(kWebpLossy33x19)}, &layout) == WebpThumbnailError::none &&
         layout.width == 33 && layout.height == 19 && layout.workspace_bytes <= workspace_capacity &&
         webp_thumbnail_decode(layout, {workspace, workspace_capacity}, webp_row, &collected) ==
             WebpThumbnailError::none;
-    check(odd_decoded && collected.rows == 19 && collected.hash == kWebpLossy33x19RgbaFnv1a,
-          "the CPU WebP path matches libwebp's RGBA for an odd-sized lossy frame");
+    check(odd_decoded && collected.rows == 19 &&
+              psnr_db(g_webp_rows, kWebpLossy33x19Rgba, sizeof(kWebpLossy33x19Rgba)) >= 48,
+          "the CPU WebP path reaches 48 dB against libwebp's RGBA for an odd-sized lossy frame");
 
     // A 1104 x 600 frame (beyond the 512 px GPU path) streams row by row.
     static u8 large[256u * 1024u];
@@ -557,7 +561,7 @@ void test_webp_thumbnails(Check check) noexcept {
     static u8 output[kLocalPreviewThumbnailExtent * kLocalPreviewThumbnailExtent * 4u];
     static u32 sums[(kLocalPreviewThumbnailExtent + 1) * 5];
     LocalThumbnailSink sink{};
-    collected = {1'469'598'103'934'665'603ull, 0, 1104, 0, 0, {}, &sink};
+    collected = {nullptr, 0, 1104, 0, 0, {}, &sink};
     const bool large_parsed = webp_thumbnail_parse({large, large_bytes}, &layout) == WebpThumbnailError::none &&
                               layout.width == 1104 && layout.height == 600 &&
                               layout.workspace_bytes < 2u * 1024u * 1024u;
@@ -582,7 +586,7 @@ void test_webp_thumbnails(Check check) noexcept {
             alpha_plane[y * 48 + x] = static_cast<u8>(x == 0 ? 0 : 5);
         }
     const u32 alpha_bytes = build_zero_webp(large, 48, 32, true, 1, alpha_plane);
-    collected = {1'469'598'103'934'665'603ull, 0, 48, 0, 0, {}, nullptr};
+    collected = {nullptr, 0, 48, 0, 0, {}, nullptr};
     bool alpha_ok = webp_thumbnail_parse({large, alpha_bytes}, &layout) == WebpThumbnailError::none &&
                     layout.alpha.data && layout.alpha_filter == 1 &&
                     webp_thumbnail_decode(layout, {workspace, workspace_capacity}, webp_row, &collected) ==

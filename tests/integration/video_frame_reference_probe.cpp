@@ -1,11 +1,12 @@
 // video_frame.hlsl (float conversion, unrolled small blocks, chroma quads and
-// split large blocks) must match the frozen per-pixel converter for every
-// step, crop, range and matrix; a frame without plane views is refused.
+// split large blocks) against the frozen per-pixel converter for every step,
+// crop, range and matrix: each picture reaches 48 dB PSNR. A frame without
+// plane views is refused.
 #include "maicord/render/d3d11/renderer.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
-#include "maicord/core/hash.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/memory.hpp"
+#include "../support/psnr.hpp"
 
 #include "maicord/sys/d3d11.hpp"
 
@@ -18,18 +19,32 @@ constexpr u32 kCodedWidth = 196, kCodedHeight = 132;
 constexpr u32 kCellWidth = 200, kCellHeight = 140, kColumns = 10, kRows = 7;
 constexpr u32 kTargetWidth = kCellWidth * kColumns, kTargetHeight = kCellHeight * kRows;
 
+// The picture of one case: its place in the target and its extent.
+struct Cell {
+    u32 x, y, width, height;
+};
+u8 g_targets[2][kTargetWidth * kTargetHeight * 4];
+
 bool read_target(ID3D11DeviceContext1* context, ID3D11Texture2D* staging, ID3D11Texture2D* target,
-                 u64* hash) noexcept {
+                 u8* pixels) noexcept {
     context->CopyResource(staging, target);
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) return false;
-    u64 value = kHash64Seed;
     for (u32 y = 0; y < kTargetHeight; ++y)
-        value = hash64_counted_bytes(value, static_cast<const u8*>(mapped.pData) + y * mapped.RowPitch,
-                                     kTargetWidth * 4);
+        copy_bytes(pixels + y * kTargetWidth * 4, static_cast<const u8*>(mapped.pData) + y * mapped.RowPitch,
+                   kTargetWidth * 4);
     context->Unmap(staging, 0);
-    *hash = value;
     return true;
+}
+
+// The squared error of a picture against the reference's.
+u64 cell_squared_error(const Cell& cell) noexcept {
+    u64 sum = 0;
+    for (u32 y = cell.y; y < cell.y + cell.height; ++y) {
+        const usize at = (usize{y} * kTargetWidth + cell.x) * 4;
+        sum += squared_error(g_targets[0] + at, g_targets[1] + at, cell.width * 4);
+    }
+    return sum;
 }
 
 // Each turned picture equals the upright one read through the inverse
@@ -138,7 +153,7 @@ bool video_frame_reference_probe(D3D11Renderer& renderer) noexcept {
     // Steps 7 and 11 take the shader's split blocks (4 and 8 lanes, video_frame_gpu_lanes).
     constexpr u32 steps[] = {1, 2, 3, 4, 5, 7, 11};
     u32 cases = 0;
-    u64 hashes[2]{};
+    Cell cells[kColumns * kRows]{};
     ID3D11ComputeShader* production = nullptr;
     for (u32 side = 0; valid && side < 2; ++side) {
         if (side) {
@@ -155,18 +170,32 @@ bool video_frame_reference_probe(D3D11Renderer& renderer) noexcept {
                     GpuVideoFrame frame{source, 0, geometry.crop_x, geometry.crop_y, geometry.width,
                                         geometry.height, variant != 0, variant != 0, 0, {},
                                         planes[0], planes[1]};
-                    valid = cell < kColumns * kRows &&
-                            SUCCEEDED(video_frame_gpu_present(&converter, device, context, frame, target_view,
-                                                              cell % kColumns * kCellWidth + 1 + cell % 3,
-                                                              cell / kColumns * kCellHeight + 1 + cell % 5, step));
+                    valid = cell < kColumns * kRows;
+                    if (!valid)
+                        break;
+                    cells[cell] = {cell % kColumns * kCellWidth + 1 + cell % 3,
+                                   cell / kColumns * kCellHeight + 1 + cell % 5,
+                                   gpu_video_frame_reduced(geometry.width, step),
+                                   gpu_video_frame_reduced(geometry.height, step)};
+                    valid = SUCCEEDED(video_frame_gpu_present(&converter, device, context, frame, target_view,
+                                                              cells[cell].x, cells[cell].y, step));
                 }
             }
         }
         cases = cell;
-        valid = valid && read_target(context, staging, target, &hashes[side]);
+        valid = valid && read_target(context, staging, target, g_targets[side]);
     }
     if (production) converter.shader = production;
-    valid = valid && production && hashes[0] == hashes[1] && cases == 42;
+    // Each picture reaches the floor, and nothing outside the pictures differs.
+    double worst = kPsnrExactDb;
+    u64 inside = 0;
+    for (u32 i = 0; valid && i < cases; ++i) {
+        const u64 error = cell_squared_error(cells[i]);
+        inside += error;
+        worst = minimum(worst, psnr_db(static_cast<double>(error), 4.0 * cells[i].width * cells[i].height));
+    }
+    valid = valid && production && worst >= 48 && cases == 42 &&
+            squared_error(g_targets[0], g_targets[1], sizeof(g_targets[0])) == inside;
     // Plane views are required: there is no copy into a renderer surface.
     const u32 converted = converter.frames;
     valid = valid && video_frame_gpu_present(&converter, device, context,
@@ -187,7 +216,8 @@ bool video_frame_reference_probe(D3D11Renderer& renderer) noexcept {
     com_release(planes[1]);
     com_release(planes[0]);
     com_release(source);
-    log_u64(valid ? LogLevel::info : LogLevel::error, "video_frame_reference", "exact_cases", cases);
+    log_u64(valid ? LogLevel::info : LogLevel::error, "video_frame_reference", "cases", cases);
+    log_u64(LogLevel::info, "video_frame_reference", "worst_psnr_centi_db", static_cast<u64>(worst * 100));
     return valid;
 }
 } // namespace maicord

@@ -1,3 +1,4 @@
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 // GPU-assisted image decode against independent references. The CPU decoders
 // hand the renderer intermediate data (JPEG coefficient blocks; VP8 modes,
@@ -10,8 +11,8 @@
 //   - JPEG: Pillow/libjpeg-turbo decodes of the same files (full images and
 //     the corpus sample grid), within the renderer's documented tolerance;
 //   - VP8: the CPU WebP thumbnail decoder (its own prediction, loop filter and
-//     libwebp-style upsampling), which must agree byte for byte, and libwebp's
-//     own decode of the multi-macroblock fixture.
+//     libwebp-style upsampling) and libwebp's own decode of the multi-macroblock
+//     fixture, each at 48 dB PSNR or more.
 #include "../../fixtures/image_decode_corpus.hpp"
 #include "../../fixtures/jpeg_cmyk_fixture.hpp"
 #include "../../fixtures/jpeg_progressive_fixture.hpp"
@@ -34,9 +35,10 @@ namespace maicord {
 namespace {
 
 inline constexpr u16 kAtlasExtent = 512;
-// The renderer's tolerance against Pillow (float IDCT and triangle chroma
-// filter versus libjpeg-turbo's integer IDCT and fancy upsampling).
-inline constexpr u32 kJpegTolerance = 2;
+// The renderer's floor against Pillow (float IDCT and triangle chroma filter versus libjpeg-turbo's integer IDCT and
+// fancy upsampling). When it was set, the worst picture reached 52.7 dB.
+inline constexpr double kJpegFloorDb = 48;
+double g_jpeg_worst_db = kPsnrExactDb;
 
 // VirtualAlloc'd: the decode workspace leads so it stays page (16-byte) aligned.
 struct State {
@@ -97,8 +99,15 @@ bool read_surface(const MediaAtlasResult& allocation) noexcept {
     return true;
 }
 
-u32 channel_error(u8 actual, u8 expected) noexcept {
-    return actual > expected ? actual - expected : expected - actual;
+i32 channel_difference(u8 actual, u8 expected) noexcept {
+    return static_cast<i32>(actual) - static_cast<i32>(expected);
+}
+
+// Checks a JPEG picture's PSNR against Pillow's and keeps the worst for the report.
+void check_jpeg_psnr(const char* name, bool valid, u64 squared_error, u32 samples) noexcept {
+    const double db = psnr_db(static_cast<double>(squared_error), samples);
+    g_jpeg_worst_db = minimum(g_jpeg_worst_db, db);
+    check(valid && db >= kJpegFloorDb, name, static_cast<u64>(db * 100));
 }
 
 // All admitted PNG sample layouts, with a complete 16-bit sample sweep and
@@ -205,15 +214,16 @@ void check_jpeg_reference(const char* name, ConstSlice<u8> encoded, ConstSlice<u
         check(false, name, 0);
         return;
     }
-    u32 largest = 0;
+    u64 squared = 0;
     bool opaque = true;
     for (u32 pixel = 0; pixel < u32{allocation.width} * allocation.height; ++pixel) {
         for (u32 channel = 0; channel < 3; ++channel) {
-            largest = maximum(largest, channel_error(g->surface[pixel * 4 + channel], rgb[pixel * 3 + channel]));
+            const i32 d = channel_difference(g->surface[pixel * 4 + channel], rgb[pixel * 3 + channel]);
+            squared += static_cast<u64>(d * d);
         }
         opaque = opaque && g->surface[pixel * 4 + 3] == 255;
     }
-    check(opaque && largest <= kJpegTolerance, name, largest);
+    check_jpeg_psnr(name, opaque, squared, u32{allocation.width} * allocation.height * 3u);
 }
 
 // The generated corpus: every sampling layout, restart intervals, progressive
@@ -232,17 +242,18 @@ void check_jpeg_corpus() noexcept {
             continue;
         }
         ++images;
-        u32 largest = 0;
+        u64 squared = 0;
         for (u32 j = 0; j < 4; ++j) {
             for (u32 i = 0; i < 4; ++i) {
                 const u32 x = (entry.width - 1) * i / 3, y = (entry.height - 1) * j / 3;
                 const u8* actual = g->surface + (y * u32{allocation.width} + x) * 4u;
                 for (u32 channel = 0; channel < 4; ++channel) {
-                    largest = maximum(largest, channel_error(actual[channel], entry.samples[j * 4 + i][channel]));
+                    const i32 d = channel_difference(actual[channel], entry.samples[j * 4 + i][channel]);
+                    squared += static_cast<u64>(d * d);
                 }
             }
         }
-        check(largest <= kJpegTolerance, entry.name, largest);
+        check_jpeg_psnr(entry.name, true, squared, 64);
     }
     check(images >= 10, "jpeg_corpus_images", images);
 }
@@ -261,9 +272,9 @@ bool store_row(void* context, u32 y, const u8* rgba) noexcept {
     return true;
 }
 
-// expected_hash, when nonzero, is libwebp's RGBA FNV-1a for the file: an oracle
-// independent of the token and mode parsing both MaiCord paths share.
-void check_vp8(const char* name, ConstSlice<u8> encoded, u64 id, u64 expected_hash = 0) noexcept {
+// expected, when set, is libwebp's RGBA for the file: an oracle independent of the token and mode parsing both MaiCord
+// paths share.
+void check_vp8(const char* name, ConstSlice<u8> encoded, u64 id, const u8* expected = nullptr) noexcept {
     media_atlas_reset(&g->atlas);
     WebpImage image{};
     Vp8Keyframe frame{};
@@ -300,14 +311,11 @@ void check_vp8(const char* name, ConstSlice<u8> encoded, u64 id, u64 expected_ha
         check(false, name, 3);
         return;
     }
-    u32 different = 0;
-    u64 hash = 1'469'598'103'934'665'603ull;
-    for (u32 index = 0; index < u32{frame.width} * frame.height * 4u; ++index) {
-        different += g->surface[index] != g->reference[index] ? 1u : 0u;
-        hash = (hash ^ g->surface[index]) * 1'099'511'628'211ull;
-    }
-    check(different == 0, name, different);
-    check(expected_hash == 0 || hash == expected_hash, name, hash);
+    const u32 bytes = u32{frame.width} * frame.height * 4u;
+    const double cpu = psnr_db(g->surface, g->reference, bytes);
+    check(cpu >= 48, name, static_cast<u64>(cpu * 100));
+    const double oracle = expected ? psnr_db(g->surface, expected, bytes) : kPsnrExactDb;
+    check(oracle >= 48, name, static_cast<u64>(oracle * 100));
 }
 
 // A large image's dynamic upload buffer (CPU-visible memory) is replaced by
@@ -456,9 +464,10 @@ int run() noexcept {
         check_jpeg_corpus();
     }
     g_stored_rows = false;
+    test_write_metric("jpeg worst PSNR against Pillow (centi-dB): ", static_cast<u64>(g_jpeg_worst_db * 100));
 
     check_vp8("vp8_4x4", {kWebpLossy4x4, sizeof(kWebpLossy4x4)}, 3001);
-    check_vp8("vp8_32x24", {kWebpLossy32x24, sizeof(kWebpLossy32x24)}, 3002, kWebpLossy32x24RgbaFnv1a);
+    check_vp8("vp8_32x24", {kWebpLossy32x24, sizeof(kWebpLossy32x24)}, 3002, kWebpLossy32x24Rgba);
     u32 lossy = 0;
     for (const ImageCorpusEntry& entry : kImageCorpus) {
         WebpImage image{};

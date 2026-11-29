@@ -294,9 +294,10 @@ with the area's design and test notes.
   must compile to the call it replaces (compare per object with the previous commit, not whole executables: LTO moves code).
   A creation call that fills a description runs once per resource and is out of line on both (`src/gpu/d3d11/resources.cpp`).
 - **Shaders.** [The twins' README](src/render/shaders/gles/README.md#keeping-a-twin-in-step) has the steps for changing an
-  HLSL shader with its GLSL twin. A change to a shader or to the ui quads, glyph or media scenes renews the PNGs under
-  `tests/gpu/golden` from Direct3D 11 with `tools/update_gpu_goldens.py`; the Linux renders must match them within the
-  tolerances of the scene headers (`tests/gpu/*_scene.hpp`, `png_golden.hpp`).
+  HLSL shader with its GLSL twin. A change that moves the pixels of a shader or of the ui quads, glyph or media scenes
+  gives their PSNR against the old PNGs under `tests/gpu/golden` (the tests print it) and renews them from Direct3D 11
+  with `tools/update_gpu_goldens.py`; the Linux renders must match them within the tolerances of the scene headers
+  (`tests/gpu/*_scene.hpp`, `png_golden.hpp`).
 - **Constant buffers.** An HLSL cbuffer keeps the layout its C++ struct has under HLSL packing, and Linux reads the same
   buffer as a std140 uniform block (a `float3` or `uint2` that straddles a register, or a `packoffset` gap, differs). Where
   the two differ, name the bytes with scalars and the gaps with `_unused_` members inside `#if defined(__spirv__)` (the

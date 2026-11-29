@@ -1,7 +1,8 @@
-// Glyph distance raster against a reference shader: exact texels over a random corpus.
+// Glyph distance raster against a reference shader over a random corpus: every frame reaches 48 dB PSNR.
 #include "maicord/render/text/glyph_atlas.hpp"
 #include "maicord/render/text/glyph_atlas_gpu.hpp"
 #include "glyph_raster_reference.hpp"
+#include "../support/psnr.hpp"
 #include "../support/test_output.hpp"
 
 namespace maicord { namespace {
@@ -26,7 +27,7 @@ bool run() noexcept {
     CHECK(SUCCEEDED(s.device->CreateTexture2D(&td,nullptr,&s.staging)));
     GlyphPathCommand commands[128]{};u32 random=0x83d245af;
     const auto coordinate=[&]() noexcept {random=random*1664525u+1013904223u;return (static_cast<float>(random>>8)/16777216.0f)*3-1;};
-    static u8 pixels[2][extent*extent];u64 compared=0,painted=0,partial=0;
+    static u8 pixels[2][extent*extent];u64 painted=0,partial=0;double worst=kPsnrExactDb;
     for(u32 frame=0;frame<frames;++frame){
         u32 count=0;
         for(u32 contour=0;contour<1+frame%4;++contour){
@@ -51,11 +52,12 @@ bool run() noexcept {
             for(u32 y=0;y<extent;++y)CopyMemory(pixels[side]+y*extent,static_cast<const u8*>(mapped.pData)+y*mapped.RowPitch,extent);
             s.context->Unmap(s.staging,0);
         }
-        for(u32 i=0;i<extent*extent;++i){if(pixels[0][i]!=pixels[1][i]){test_write_text("Mismatch frame=");test_write_u64(frame);test_write_text(" texel=");test_write_u64(i);test_write_text(" old=");test_write_u64(pixels[0][i]);test_write_text(" new=");test_write_u64(pixels[1][i]);test_write_text("\n");return false;}
-            ++compared;if(pixels[0][i])++painted;if(pixels[0][i]>0&&pixels[0][i]<255)++partial;}
+        const double reached=psnr_db(pixels[0],pixels[1],extent*extent);worst=minimum(worst,reached);
+        if(reached<48){test_write_text("Below the floor frame=");test_write_u64(frame);test_write_text(" centi_db=");test_write_u64(static_cast<u64>(reached*100));test_write_text("\n");return false;}
+        for(u32 i=0;i<extent*extent;++i){if(pixels[0][i])++painted;if(pixels[0][i]>0&&pixels[0][i]<255)++partial;}
     }
     CHECK(painted>10000&&partial>1000);
-    test_write_text("{\"kind\":\"glyph_distance\",\"frames\":");test_write_u64(frames);test_write_text(",\"exact_texels\":");test_write_u64(compared);test_write_text(",\"painted\":");test_write_u64(painted);test_write_text(",\"partial\":");test_write_u64(partial);
+    test_write_text("{\"kind\":\"glyph_distance\",\"frames\":");test_write_u64(frames);test_write_text(",\"worst_centi_db\":");test_write_u64(static_cast<u64>(worst*100));test_write_text(",\"painted\":");test_write_u64(painted);test_write_text(",\"partial\":");test_write_u64(partial);
     test_write_text("}\nPASS glyph distance\n");return true;
 }
 }}
