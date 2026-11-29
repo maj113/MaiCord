@@ -167,29 +167,26 @@ set(CMAKE_EXE_LINKER_FLAGS_RELEASE "")
 set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "")
 set(CMAKE_MODULE_LINKER_FLAGS_RELEASE "")
 
-# Whole-program optimization: full LTO in every shipping object, linked by lld.
+# Whole-program optimization: full LTO (-flto) in every shipping object, linked by lld.
 # Cold code is compiled for size with MAICORD_SIZE_OPTION.
-set(MAICORD_WHOLE_PROGRAM_OPTION -flto)
 # Machine outlining (enabled at link time below) trades call overhead for size
 # and slowed speed-compiled code by 5-60% (zstd, WebP, XChaCha, Opus), so only
 # sources compiled for size are outlined: the contract's -mno-outline marks
 # every function nooutline and the size option's -moutline lifts it again.
-set(MAICORD_NO_OUTLINE_OPTION ${maicord_clang}-mno-outline)
 set(MAICORD_SIZE_OPTION ${maicord_clang}-Oz ${maicord_clang}-moutline)
+# Between the size option and the contract's -O2: -Os for the sources that no measurement shows hot
+# (cmake/size_policy.cmake): inlining and unrolling are limited and nothing is vectorized, but nothing is outlined
+# either (-moutline stays with the size option: outlining the -Os group slowed the stores and text entry). Linux takes
+# it for the sources the Windows build leaves at -O2, Windows for a measured part of them.
+set(MAICORD_BALANCED_OPTION ${maicord_clang}-Os)
 # The size-compiled sources that fold well take MAICORD_FOLD_OPTION over the contract's inlining (cmake/size_policy.cmake):
 # /Ob2 over /Ob1 on Windows; on Linux -finline-functions over -finline-hint-functions, whose hint-only inlining marks
 # every function not declared inline noinline, so the helpers of a -Oz source stay calls even where inlining them is
 # smaller.
 if(MAICORD_LINUX)
     set(MAICORD_FOLD_OPTION -finline-functions)
-    # Between the two: -Os for the sources that no measurement shows hot (cmake/size_policy.cmake,
-    # maicord_source_options): inlining and unrolling are limited and nothing is vectorized, but nothing is outlined
-    # either (-moutline stays with the size option: outlining the -Os group slowed the stores and text entry). Linux
-    # takes it for the sources the Windows build leaves at -O2, Windows for a measured part of them.
-    set(MAICORD_BALANCED_OPTION -Os)
 else()
     set(MAICORD_FOLD_OPTION /Ob2)
-    set(MAICORD_BALANCED_OPTION /clang:-Os)
 endif()
 
 # The generators and checks of the build are Python scripts. This is the one search: each search starts Python 8 times.
@@ -279,7 +276,7 @@ if(MAICORD_LINUX)
         # Freestanding by construction (the headers are MaiCord's own, nothing is hosted), but not -ffreestanding: it
         # implies -fno-builtin, which would turn every memcpy of a constant size into a call. Only the string-length
         # builtins are off, as on Windows: LLVM must not turn string-length loops into strlen/wcslen calls.
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-builtin-strlen;-fno-builtin-wcslen;-fno-math-errno;${MAICORD_NO_OUTLINE_OPTION}>"
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-builtin-strlen;-fno-builtin-wcslen;-fno-math-errno;-mno-outline>"
         "$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-threadsafe-statics>"
         # MaiCord's shared code is written for MSVC dialect: __declspec, __forceinline, __unaligned, __int64 and
         # volatile with acquire/release semantics, and wchar_t holds UTF-16 code units as on Windows.
@@ -296,7 +293,7 @@ if(MAICORD_LINUX)
         # Sandy Bridge's own tuning grew the client by 38 KB.
         "$<$<COMPILE_LANGUAGE:CXX>:-march=haswell;-mtune=generic;-maes;-mno-avx2;-mno-fma>"
         "$<$<COMPILE_LANGUAGE:C,CXX>:-O2>" "$<$<COMPILE_LANGUAGE:CXX>:-finline-hint-functions>"
-        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:${MAICORD_WHOLE_PROGRAM_OPTION}>"
+        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:-flto>"
         "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>"
         "$<$<COMPILE_LANGUAGE:CXX>:${maicord_warning_exceptions}>")
     # #embed (the Linux resources, tables and fixtures) is a C23 extension to clang 23's C++ and a C++26 one to clang
@@ -316,37 +313,19 @@ else()
         NOMINMAX
         _WIN32_WINNT=0x0A00
         WINVER=0x0A00)
+    # /volatile:ms pins the SDK ReadAcquire/WriteRelease semantics (already the x64 default). Strict IEEE semantics:
+    # text metrics and hit tests are bit-exact and NaN and infinity guards hold. This is /fp:precise (clang-cl's
+    # default) less its contraction of a * b + c, which LLVM folds fused for constant operands and computes unfused at
+    # run time: as on Linux, every a * b + c rounds twice. /d2FH4: compact C++ EH metadata (FH4). MAICORD_INLINE_ANY
+    # takes /Ob2 instead of /Ob1. No C library: LLVM must not turn string-length loops into strlen/wcslen calls.
     target_compile_options(maicord_compile_contract INTERFACE
-        $<$<COMPILE_LANGUAGE:CXX>:/W4>
-        $<$<COMPILE_LANGUAGE:CXX>:/WX>
-        $<$<COMPILE_LANGUAGE:CXX>:/permissive->
-        # Pin the SDK ReadAcquire/WriteRelease semantics; this is already the x64 default.
-        $<$<COMPILE_LANGUAGE:CXX>:/volatile:ms>
-        $<$<COMPILE_LANGUAGE:CXX>:/Zl>
-        $<$<COMPILE_LANGUAGE:CXX>:/GS->
-        $<$<COMPILE_LANGUAGE:CXX>:/GR->
-        $<$<COMPILE_LANGUAGE:CXX>:/EHs-c->
-        # Strict IEEE semantics: text metrics and hit tests are bit-exact and NaN and infinity guards hold. This is
-        # /fp:precise (clang-cl's default) less its contraction of a * b + c, which LLVM folds fused for constant
-        # operands and computes unfused at run time: as on Linux, every a * b + c rounds twice.
-        $<$<COMPILE_LANGUAGE:CXX>:/clang:-ffp-contract=off>
-        $<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2>
-        "$<$<COMPILE_LANGUAGE:CXX>:-maes;-mno-avx2;-mno-fma>"
-        $<$<COMPILE_LANGUAGE:CXX>:/Zc:threadSafeInit->
-        $<$<COMPILE_LANGUAGE:CXX>:/Gy>
-        $<$<COMPILE_LANGUAGE:CXX>:/Gw>
-        $<$<COMPILE_LANGUAGE:CXX>:/GF>
-        $<$<COMPILE_LANGUAGE:CXX>:/Brepro>
-        $<$<COMPILE_LANGUAGE:ASM_MASM>:/Brepro>)
-    target_compile_options(maicord_compile_contract INTERFACE
-        # MAICORD_INLINE_ANY: /Ob2 instead.
+        "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/permissive-;/volatile:ms;/Zl;/GS-;/GR-;/EHs-c-;/clang:-ffp-contract=off>"
+        "$<$<COMPILE_LANGUAGE:CXX>:/arch:AVX2;-maes;-mno-avx2;-mno-fma;/Zc:threadSafeInit-;/Gy;/Gw;/GF;/Brepro>"
+        "$<$<COMPILE_LANGUAGE:ASM_MASM>:/Brepro>"
         "$<$<COMPILE_LANGUAGE:CXX>:/O2;/Ob$<IF:$<BOOL:$<TARGET_PROPERTY:MAICORD_INLINE_ANY>>,2,1>>"
-        $<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:${MAICORD_WHOLE_PROGRAM_OPTION}>
-        # Compact C++ EH metadata (FH4).
-        $<$<COMPILE_LANGUAGE:CXX>:/d2FH4>
-        "$<$<COMPILE_LANGUAGE:CXX>:${maicord_warning_exceptions}>"
-        # No C library: LLVM must not turn string-length loops into strlen/wcslen calls.
-        "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-builtin-strlen;-fno-builtin-wcslen;${MAICORD_NO_OUTLINE_OPTION}>")
+        "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:-flto>"
+        "$<$<COMPILE_LANGUAGE:CXX>:/d2FH4;${maicord_warning_exceptions}>"
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-builtin-strlen;-fno-builtin-wcslen;/clang:-mno-outline>")
 endif()
 # No unwind tables (.pdata/.xdata on Windows): MaiCord code never throws, catches
 # or walks a stack. A crash still ends the process (Windows Error Reporting,
