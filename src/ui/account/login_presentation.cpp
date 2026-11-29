@@ -9,11 +9,10 @@ float pixel_truncated(float value) noexcept {
     return static_cast<float>(static_cast<i32>(value));
 }
 
-bool push_rounded_truncated(PaintStream* stream, const UiRect& rectangle, const Color& color,
-                            float radius) noexcept {
+bool push_rounded_truncated(PaintStream* stream, const UiRect& rectangle, const Color& color) noexcept {
     return paint_stream_push_rounded(stream, pixel_truncated(rectangle.left),
                                      pixel_truncated(rectangle.top), pixel_truncated(rectangle.right),
-                                     pixel_truncated(rectangle.bottom), color, radius);
+                                     pixel_truncated(rectangle.bottom), color, 4.0f);
 }
 
 bool push_border_truncated(PaintStream* stream, const Theme& theme, const UiRect& rectangle,
@@ -182,15 +181,15 @@ bool login_presentation_build(const LoginScene& scene, const LoginPresentationIn
         !push_border_truncated(stream, theme, login_scene_rectangle(scene, LoginElement::browser_sign_in),
                                theme.base_low, theme.tokens.border.focus, 4.0f, 1.0f))
         return false;
-    if (!push_rounded_truncated(stream, submit, scene.submit_disabled ? theme.interactive : theme.tokens.emphasis.fill,
-                                4.0f)) {
+    if (!push_rounded_truncated(stream, submit,
+                                scene.submit_disabled ? theme.interactive : theme.tokens.emphasis.fill)) {
         return false;
     }
 
     if (!scene.qr_visible) {
         return true;
     }
-    if (!push_rounded_truncated(stream, qr, theme.text_primary, 4.0f)) {
+    if (!push_rounded_truncated(stream, qr, theme.text_primary)) {
         return false;
     }
     if (!input.qr_code) {

@@ -7,8 +7,8 @@
 
 namespace maicord {
 namespace {
-UiRect square(float right, float middle, float size) noexcept {
-    return {right - size, middle - size * .5f, right, middle + size * .5f};
+UiRect square(float right, float middle) noexcept {
+    return {right - 32, middle - 16, right, middle + 16};
 }
 bool button(PaintStream* stream, const UiRect& r, UiIcon icon, const Color& ink, bool hovered, bool pressed, bool active,
             const Theme& theme, const Color* active_tint = nullptr) noexcept {
@@ -27,7 +27,7 @@ bool button(PaintStream* stream, const UiRect& r, UiIcon icon, const Color& ink,
 // The screen-share slot, whether or not the button shows.
 UiRect share_slot(const UiRect& panel) noexcept {
     const UiRect leave = ui_voice_panel_disconnect(panel);
-    return square(leave.left - 4, (panel.top + panel.bottom) * .5f, 32);
+    return square(leave.left - 4, (panel.top + panel.bottom) * .5f);
 }
 } // namespace
 
@@ -36,7 +36,7 @@ UiRect ui_voice_panel_rectangle(const UiRect& footer) noexcept {
             footer.top - kUiVoicePanelGap};
 }
 UiRect ui_voice_panel_disconnect(const UiRect& panel) noexcept {
-    return square(panel.right - 8, (panel.top + panel.bottom) * .5f, 32);
+    return square(panel.right - 8, (panel.top + panel.bottom) * .5f);
 }
 UiRect ui_voice_panel_screen_share(const UiRect& panel, const UiVoicePanelView& view) noexcept {
     return view.state == UiVoicePanelState::connected ? share_slot(panel) : UiRect{};
@@ -50,8 +50,8 @@ UiRect ui_voice_panel_channel_text(const UiRect& panel) noexcept {
 UiRect ui_voice_account_button(const UiRect& footer, UiVoiceControl control) noexcept {
     const float middle = (footer.top + footer.bottom) * .5f;
     // Settings sits at right - 4; each button is 32 DIP with a 4 DIP gap.
-    return control == UiVoiceControl::deafen ? square(footer.right - 40, middle, 32)
-           : control == UiVoiceControl::mute ? square(footer.right - 76, middle, 32)
+    return control == UiVoiceControl::deafen ? square(footer.right - 40, middle)
+           : control == UiVoiceControl::mute ? square(footer.right - 76, middle)
                                              : UiRect{};
 }
 UiVoiceControl ui_voice_hit(const UiRect& footer, const UiVoicePanelView& view, float x, float y) noexcept {

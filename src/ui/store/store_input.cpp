@@ -68,13 +68,13 @@ void labels_follow(UiStoreScene* s, u32 before, u32 after) noexcept {
     }
 }
 
-bool set_focus(UiStoreScene* s, u16 index, bool visible_ring) noexcept {
+bool set_focus(UiStoreScene* s, u16 index) noexcept {
     const u32 action = s->nodes[index].action;
-    const bool changed = s->focus_action != action || s->focus_visible != visible_ring;
+    const bool changed = s->focus_action != action || !s->focus_visible;
     if (changed)
         labels_follow(s, s->focus_action, action);
     s->focus_action = action;
-    s->focus_visible = visible_ring;
+    s->focus_visible = true;
     reveal(s, index);
     if (changed)
         ++s->motion;
@@ -329,7 +329,7 @@ bool ui_store_scene_key(UiStoreScene* s, UiStoreKey key, UiStoreEvent* event) no
             next = scan(*s, range.first, range.end, reverse); // A dialog traps focus: wrap around.
         if (next == kUiStoreNone)
             return false;
-        set_focus(s, next, true);
+        set_focus(s, next);
         return true;
     }
     if (current == kUiStoreNone) {
@@ -338,7 +338,7 @@ bool ui_store_scene_key(UiStoreScene* s, UiStoreKey key, UiStoreEvent* event) no
         if (key == UiStoreKey::down || key == UiStoreKey::right) {
             const u16 first = scan(*s, range.first, range.end, false);
             if (first != kUiStoreNone) {
-                set_focus(s, first, true);
+                set_focus(s, first);
                 return true;
             }
         }
@@ -419,7 +419,7 @@ bool ui_store_scene_key(UiStoreScene* s, UiStoreKey key, UiStoreEvent* event) no
     }
     if (target == kUiStoreNone)
         return true; // the key belongs to the group even at its edge
-    set_focus(s, target, true);
+    set_focus(s, target);
     // Selection follows focus on tabs and segments.
     const auto kind = s->nodes[target].kind;
     if (kind == UiStoreKind::tab || kind == UiStoreKind::segment)
