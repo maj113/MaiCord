@@ -218,19 +218,19 @@ jobs:
         with:
           linux-packages: tests
 
-      # The same build and suite as ci.yml.
-      - name: Build, audit and test
+      # The client that ships: a build without the tests (no test-only environment switches); the build audits it
+      # (tools/audit_image.py, without test hooks), and build_tarball.py audits it again.
+      - name: Build and audit
         env:
           MAICORD_UPDATE_VERSION: ${{ steps.version.outputs.semver }}
-        run: bash tools/build_linux.sh --test --keep-intermediates --test-timeout-scale 3
-
-      # The client that ships: a build without the tests (no test-only environment switches), in a directory of its own;
-      # the build audits it (tools/audit_image.py, without test hooks), and build_tarball.py audits it again.
-      - name: Build the shipping client
-        env:
-          MAICORD_UPDATE_VERSION: ${{ steps.version.outputs.semver }}
-          MAICORD_LINUX_BUILD: ${{ runner.temp }}/ship
         run: bash tools/build_linux.sh
+
+      # The suite ci.yml runs. As in ci.yml's linux-client job, --skip-client keeps the client above: the tests that run
+      # the client run that one, and the packages take it.
+      - name: Test
+        env:
+          MAICORD_UPDATE_VERSION: ${{ steps.version.outputs.semver }}
+        run: bash tools/build_linux.sh --test --skip-client --test-timeout-scale 3
 
       - name: Install the packaging tools
         run: |
@@ -247,8 +247,8 @@ jobs:
           set -eu
           dist="$RUNNER_TEMP/linux-dist"
           export PATH="$RUNNER_TEMP/tools:$PATH"
-          python3 -B packaging/build_tarball.py --binary "$RUNNER_TEMP/ship/MaiCord" --version "$SEMVER" --output-dir "$dist"
-          python3 -B packaging/build_tarball.py --binary "$RUNNER_TEMP/ship/MaiCord" --version "$SEMVER" --libc musl --output-dir "$dist"
+          python3 -B packaging/build_tarball.py --binary "$HOME/mc-build/MaiCord" --version "$SEMVER" --output-dir "$dist"
+          python3 -B packaging/build_tarball.py --binary "$HOME/mc-build/MaiCord" --version "$SEMVER" --libc musl --output-dir "$dist"
           python3 -B packaging/appimage/build_appimage.py --tarball "$dist/maicord-$SEMVER-linux-x86_64.tar.gz" --output-dir "$dist"
           python3 -B packaging/appimage/build_appimage.py --tarball "$dist/maicord-$SEMVER-linux-x86_64-musl.tar.gz" --output-dir "$dist"
           sh packaging/nfpm/build.sh "$dist/maicord-$SEMVER-linux-x86_64.tar.gz" "$dist"
