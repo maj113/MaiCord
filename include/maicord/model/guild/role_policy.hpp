@@ -78,18 +78,15 @@ inline const RoleRecord* role_display_next(u64 guild_id, ConstSlice<RoleRecord> 
     return next;
 }
 
-// Sort only transient ordinal indices; the lookup backing stays in place. The
-// comparator parameter also permits deterministic work-bound tests.
-template <typename Before>
-inline bool role_display_order(ConstSlice<RoleRecord> roles, Slice<u16> order,
-                                       Before before) noexcept {
+// Sort only transient ordinal indices in role_before order; the lookup backing stays in place.
+inline bool role_display_order(ConstSlice<RoleRecord> roles, Slice<u16> order) noexcept {
     if (roles.count > order.count || roles.count > 65'536 ||
         (roles.count != 0 && (!roles.data || !order.data)))
         return false;
     for (u32 index = 0; index < roles.count; ++index)
         order[index] = static_cast<u16>(index);
     heap_sort_shared(order.data, roles.count,
-              [&](u16 left, u16 right) noexcept { return before(roles[left], roles[right]); });
+              [&](u16 left, u16 right) noexcept { return role_before(roles[left], roles[right]); });
     return true;
 }
 

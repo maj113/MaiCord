@@ -168,7 +168,7 @@ void test_role_lookup_performance(void (*check)(bool, const char*) noexcept) noe
     check(display_order && !role_display_next(50, {named.state.roles, named.state.role_count}, previous),
           "role chooser: position then ID order, @everyone last, survives lookup-order storage and excludes foreign guild");
     u16 named_order[4]{};
-    bool named_sorted = role_display_order({named.state.roles, 4}, {named_order, 4}, role_before);
+    bool named_sorted = role_display_order({named.state.roles, 4}, {named_order, 4});
     for (u32 index = 0; index < 4; ++index)
         named_sorted = named.state.roles[named_order[index]].id == display_ids[index] && named_sorted;
     check(named_sorted, "role chooser: transient heap order uses the shared role comparator without reordering records");
@@ -200,7 +200,7 @@ void test_role_lookup_performance(void (*check)(bool, const char*) noexcept) noe
         records[index].position = (index * 4051u + 31u) & 8191u;
     }
     u16 order[8192];
-    bool sorted = role_display_order({records, 8192}, {order, 8192}, role_before);
+    bool sorted = role_display_order({records, 8192}, {order, 8192});
     // Record 7 is the guild's @everyone and ranks last whatever its position.
     const u32 everyone_position = records[6].position;
     u32 expected_position = 8191;
@@ -215,7 +215,7 @@ void test_role_lookup_performance(void (*check)(bool, const char*) noexcept) noe
             records[index].position == ((index * 4051u + 31u) & 8191u) && backing_unchanged;
     check(sorted && backing_unchanged, "role chooser: 8192 shuffled roles sort and preserve lookup backing");
     u16 too_small[1]{0xA5A5};
-    check(!role_display_order({records, 8192}, {too_small, 1}, role_before) && too_small[0] == 0xA5A5,
+    check(!role_display_order({records, 8192}, {too_small, 1}) && too_small[0] == 0xA5A5,
           "role chooser: insufficient transient index capacity rejects before writing for complete fallback traversal");
 
     bool policy_fixture = chat_state_store_upsert_guild(&state,

@@ -263,7 +263,7 @@ bool open_role_menu(ApplicationProfile& p, UiRect anchor) noexcept {
     const auto roles = chat_state_store_guild_roles(state, guild);
     const auto policy = role_edit_policy(state, guild);
     u16 order[8192];
-    const bool ordered = roles.count && role_display_order(roles, {order, 8192}, role_before);
+    const bool ordered = roles.count && role_display_order(roles, {order, 8192});
     u32 count = 0;
     const RoleRecord* previous = nullptr;
     for (u32 i = 0; i < roles.count && count < 100; ++i) {

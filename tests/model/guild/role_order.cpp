@@ -145,7 +145,7 @@ void test_role_order(void (*check)(bool, const char*) noexcept) noexcept {
     }
     traversal = traversal && !role_display_next(kGuild, {f.state.roles, f.state.role_count}, walked);
     u16 order[16]{};
-    bool sorted = role_display_order({f.state.roles, f.state.role_count}, {order, 16}, role_before);
+    bool sorted = role_display_order({f.state.roles, f.state.role_count}, {order, 16});
     for (u32 index = 0; index < 7; ++index)
         sorted = sorted && f.state.roles[order[index]].id == ranked[index];
     check(traversal && sorted,
