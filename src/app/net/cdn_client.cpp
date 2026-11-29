@@ -40,7 +40,7 @@ struct CdnClientCommand {
 };
 
 struct CdnClientRuntime {
-    wchar_t provider_host[254]; // Stable TLS peer name; never mutated while connected.
+    wchar_t server_name[254]; // Stable TLS peer name; never mutated while connected.
     TlsStream transport;
     NetworkSignal request_signal;
     NetworkSignal cancel_signal;
@@ -141,23 +141,6 @@ void publish_client_failure(CdnClient* client, CdnClientError error,
     }
     publish_phase(client, CdnClientPhase::failed);
     event_set(client->response_event);
-}
-
-const wchar_t* host_wide(CdnHost host) noexcept {
-    switch (host) {
-    case CdnHost::cdn: return L"cdn.discordapp.com";
-    case CdnHost::media: return L"media.discordapp.net";
-    case CdnHost::images_ext_1: return L"images-ext-1.discordapp.net";
-    case CdnHost::images_ext_2: return L"images-ext-2.discordapp.net";
-    case CdnHost::catalog_klipy: return L"static.klipy.com";
-    case CdnHost::catalog_klipy2: return L"static2.klipy.com";
-    case CdnHost::catalog_tenor: return L"media.tenor.com";
-    case CdnHost::catalog_giphy: return L"media.giphy.com";
-    case CdnHost::activity_art: return L"i.scdn.co";
-    case CdnHost::web_asset: return L"discord.com";
-    case CdnHost::track_art: return L"i.ytimg.com";
-    default: return nullptr;
-    }
 }
 
 void erase_command(CdnClientRuntime* runtime) noexcept {
@@ -387,8 +370,11 @@ void publish_transport_phase(CdnClient* client, const CdnClientRuntime* runtime)
 }
 
 bool initialize_transport(CdnClientRuntime* runtime, CdnHost host) noexcept {
-    const wchar_t* server_name = host_wide(host);
-    if (!server_name && !embed_stream_host(host)) {
+    EmbedStreamLocation location{cdn_host_name(host), {}};
+    if (embed_stream_host(host) &&
+        !embed_stream_location(host, {reinterpret_cast<const char*>(runtime->request_target),
+            runtime->command.target_bytes}, &location)) return false;
+    if (location.host.empty()) {
         return false;
     }
     if (runtime->transport_initialized) {
@@ -397,16 +383,10 @@ bool initialize_transport(CdnClientRuntime* runtime, CdnHost host) noexcept {
             return false;
         }
     }
-    if (embed_stream_host(host)) {
-        EmbedStreamLocation location{};
-        if (!embed_stream_location(host, {reinterpret_cast<const char*>(runtime->request_target),
-                runtime->command.target_bytes}, &location)) return false;
-        for (u32 i = 0; i < location.host.bytes; ++i)
-            runtime->provider_host[i] = static_cast<wchar_t>(ascii_lower(location.host.data[i]));
-        runtime->provider_host[location.host.bytes] = 0;
-        server_name = runtime->provider_host;
-    }
-    if (!tls_stream_initialize(&runtime->transport, server_name,
+    for (u32 i = 0; i < location.host.bytes; ++i)
+        runtime->server_name[i] = static_cast<wchar_t>(ascii_lower(location.host.data[i]));
+    runtime->server_name[location.host.bytes] = 0;
+    if (!tls_stream_initialize(&runtime->transport, runtime->server_name,
                                TlsStreamBuffers{Slice<u8>{runtime->encrypted_storage, kEncryptedInputBytes},
                                                 Slice<u8>{runtime->handshake_output, kHandshakeOutputBytes},
                                                 Slice<u8>{runtime->record_output, kRecordOutputBytes}, true})) {
@@ -462,8 +442,8 @@ TlsStreamEvent begin_exchange(CdnClient* client, CdnClientRuntime* runtime,
         same_provider = embed_stream_location(runtime->command.host, {reinterpret_cast<const char*>(runtime->request_target),
             runtime->command.target_bytes}, &location);
         for (u32 i = 0; same_provider && i < location.host.bytes; ++i)
-            same_provider = runtime->provider_host[i] == static_cast<wchar_t>(ascii_lower(location.host.data[i]));
-        same_provider = same_provider && !runtime->provider_host[location.host.bytes];
+            same_provider = runtime->server_name[i] == static_cast<wchar_t>(ascii_lower(location.host.data[i]));
+        same_provider = same_provider && !runtime->server_name[location.host.bytes];
     }
     if (same_provider && runtime->transport_ready && runtime->transport_host == runtime->command.host &&
         runtime->transport.state == TlsStreamState::ready) {
@@ -789,7 +769,7 @@ CdnClientSubmitResult cdn_client_submit(CdnClient* client,
                                         const CdnClientRequest& request) noexcept {
     const bool provider = embed_stream_host(request.host);
     if (!client->runtime || !client->worker.thread || request.request_id == 0 ||
-        (!host_wide(request.host) && !provider) ||
+        (cdn_host_name(request.host).empty() && !provider) ||
         (provider && (request.etag.count ||
             (embed_playlist_host(request.host)
                 ? (request.image_type != CdnImageType::hls_playlist || request.range.first || request.range.bytes)
