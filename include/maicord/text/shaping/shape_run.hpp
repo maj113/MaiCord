@@ -72,15 +72,15 @@ struct SfntShapeGlyphPolicy {
     SfntStatus (*prepare)(void*,Slice<SfntComponentGlyph>,Slice<u8>,u64) noexcept=nullptr;
     // Optional script-specific source boundary repair after GSUB. The source
     // metadata and component forest remain live; no glyph-count change is allowed.
-    SfntStatus (*clusters)(void*,SfntClusterMap*,const SfntComponentForest&,Slice<SfntComponentGlyph>,u64) noexcept=nullptr;
+    SfntStatus (*clusters)(void*,SfntClusterMap*,const SfntComponentForest&,u64) noexcept=nullptr;
 };
 static_assert(sizeof(SfntShapeGlyphPolicy)==24);
 // Optional pre-GSUB composition over initialized component/source history.
-// State is borrowed for this call. Edits must preserve buffer/forest/map
+// State is borrowed for this call. Edits must preserve buffer/forest
 // invariants and honor the supplied setup-work bound. On failure no output is valid.
 struct SfntShapeInputPolicy {
     void* context;
-    SfntStatus (*prepare)(void*,SfntGlyphBuffer*,SfntClusterMap*,SfntComponentForest*,const SfntGsubExecutionScratch&,u64) noexcept;
+    SfntStatus (*prepare)(void*,SfntGlyphBuffer*,SfntComponentForest*,u64) noexcept;
 };
 
 // Script processing between substitution stages (for example Indic final
@@ -93,7 +93,7 @@ struct SfntShapeInputPolicy {
 // run. Failure leaves result lengths unset.
 struct SfntShapeStagePolicy {
     void* context;
-    SfntStatus (*prepare)(void*,u16,SfntGlyphBuffer*,SfntClusterMap*,SfntComponentForest*,const SfntGsubExecutionScratch&,u64,u64*) noexcept;
+    SfntStatus (*prepare)(void*,u16,SfntGlyphBuffer*,SfntComponentForest*,u64,u64*) noexcept;
     u16 count; // 1..256; stage IDs use a one-byte representation.
     // True when the callback only reorders valid records or changes component
     // metadata and eligibility bits, never glyph IDs, classes or source indices:

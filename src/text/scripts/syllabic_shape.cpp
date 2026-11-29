@@ -319,7 +319,7 @@ void use_reorder(Glyphs& s,u32 start,u32 end) noexcept {
         else{const auto c=s.use(i);if((c==U::vpre||c==U::vmpre)&&s.g[i].component!=nil&&j<i)s.move(i,j);}
     }
 }
-SfntStatus prepare(void* opaque,u16 stage,SfntGlyphBuffer* buffer,SfntClusterMap*,SfntComponentForest* forest,const SfntGsubExecutionScratch&,u64 available,u64* used) noexcept {
+SfntStatus prepare(void* opaque,u16 stage,SfntGlyphBuffer* buffer,SfntComponentForest* forest,u64 available,u64* used) noexcept {
     auto& p=*static_cast<Policy*>(opaque);script_work::Metered work{available,used};
     const u32 count=sfnt_glyph_count(sfnt_glyph_buffer_view(*buffer));if(!work.spend(static_cast<u64>(count)*2))return SfntStatus::resource_limit;
     auto status=sfnt_glyph_buffer_seek(buffer,count,static_cast<u64>(count)*2);if(status!=SfntStatus::ok)return status;
@@ -362,7 +362,7 @@ SfntStatus finish(void* opaque,Slice<SfntComponentGlyph> glyphs,Slice<u8> zero,u
     return s.status;
 }
 // A syllable that begins inside a grapheme joins the cluster before it (HarfBuzz merges graphemes).
-SfntStatus merge(void* opaque,SfntClusterMap* clusters,const SfntComponentForest& forest,Slice<SfntComponentGlyph>,u64 available) noexcept {
+SfntStatus merge(void* opaque,SfntClusterMap* clusters,const SfntComponentForest& forest,u64 available) noexcept {
     const auto& p=*static_cast<const Policy*>(opaque);if(p.count>available)return SfntStatus::resource_limit;u64 left=available-p.count;
     for(u32 i=0;i<p.count;++i){if(!(forest.nodes[i].reserved>>8&merge_bit))continue;
         const u32 start=sfnt_cluster_map_start(*clusters,forest.nodes[i].source);if(!start||start==nil)continue;

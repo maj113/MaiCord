@@ -23,7 +23,7 @@ SfntStatus finish_controls(void* opaque,Slice<SfntComponentGlyph> glyphs,Slice<u
 }
 // A ligature keeps its first component's mask and a decomposition its input's (HarfBuzz), not the component forest's
 // preserved forms.
-SfntStatus first_component_masks(void*,SfntGlyphBuffer*,SfntClusterMap*,SfntComponentForest* forest,const SfntGsubExecutionScratch&,u64) noexcept {
+SfntStatus first_component_masks(void*,SfntGlyphBuffer*,SfntComponentForest* forest,u64) noexcept {
     forest->preserve_forms=false;return SfntStatus::ok;
 }
 }

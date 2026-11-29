@@ -227,7 +227,7 @@ void final_reordering(Policy& p,Glyphs& s,u32 count) noexcept {
             s.move(i,target);if(target<=base&&base<i)++base;}
         break;}
 }
-SfntStatus prepare(void* opaque,u16 stage,SfntGlyphBuffer* buffer,SfntClusterMap*,SfntComponentForest* forest,const SfntGsubExecutionScratch&,u64 available,u64* used) noexcept {
+SfntStatus prepare(void* opaque,u16 stage,SfntGlyphBuffer* buffer,SfntComponentForest* forest,u64 available,u64* used) noexcept {
     auto& p=*static_cast<Policy*>(opaque);script_work::Metered work{available,used};
     // Stage 0 starts the basic forms, stage 1 the presentation forms (after the final reordering).
     const u32 count=sfnt_glyph_count(sfnt_glyph_buffer_view(*buffer));if(!work.spend(static_cast<u64>(count)*2))return SfntStatus::resource_limit;

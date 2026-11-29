@@ -90,7 +90,7 @@ SfntStatus sfnt_shape_run(const SfntShapePlan& plan,ConstSlice<SfntClusterGlyph>
         sizeof(SfntComponentGlyph),input.count,&buffer);
     if(status!=SfntStatus::ok)return status;
     if(initial){if(!initial->prepare)return SfntStatus::invalid_input;
-        status=initial->prepare(initial->context,&buffer,&clusters,&forest,s.substitutions,limits.stage_work);if(status!=SfntStatus::ok)return status;
+        status=initial->prepare(initial->context,&buffer,&forest,limits.stage_work);if(status!=SfntStatus::ok)return status;
         const auto prepared=sfnt_glyph_buffer_view(buffer);const u32 count=sfnt_glyph_count(prepared);if(count>limits.stage_work)return SfntStatus::resource_limit;
         reset_value(&substitution);
         for(u32 i=0;i<count;++i)sfnt_glyph_summary_add(substitution,sfnt_glyph_at(prepared,i).glyph);
@@ -102,7 +102,7 @@ SfntStatus sfnt_shape_run(const SfntShapePlan& plan,ConstSlice<SfntClusterGlyph>
         while(next_stage<=last){
             if(!work)return SfntStatus::resource_limit;--work;++result->lookup_operations;
             const u64 available=minimum(work,static_cast<u64>(limits.stage_work));u64 used=0;
-            const auto prepared=stages->prepare(stages->context,next_stage++,&buffer,&clusters,&forest,s.substitutions,available,&used);
+            const auto prepared=stages->prepare(stages->context,next_stage++,&buffer,&forest,available,&used);
             if(used>available)return SfntStatus::invalid_input;
             work-=used;result->lookup_operations+=used;if(prepared!=SfntStatus::ok)return prepared;
         }
@@ -154,7 +154,7 @@ SfntStatus sfnt_shape_run(const SfntShapePlan& plan,ConstSlice<SfntClusterGlyph>
     status=sfnt_glyph_buffer_seek(&buffer,count,limits.stage_work);if(status!=SfntStatus::ok)return status;
     const auto glyphs=sfnt_glyph_buffer_view(buffer);
     if(policy.prepare){status=policy.prepare(policy.context,{s.glyphs.data,count},{s.flags.data,count},limits.stage_work);if(status!=SfntStatus::ok)return status;}
-    if(policy.clusters){status=policy.clusters(policy.context,&clusters,forest,{s.glyphs.data,count},limits.stage_work);if(status!=SfntStatus::ok)return status;}
+    if(policy.clusters){status=policy.clusters(policy.context,&clusters,forest,limits.stage_work);if(status!=SfntStatus::ok)return status;}
     // One pass resolves final classes, lookup summaries, nominal advances,
     // cluster flags, initial positions and (unless deferred) first glyphs per
     // source cluster. Work bounds match the separate export/flag passes.

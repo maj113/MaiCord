@@ -101,7 +101,7 @@ bool selects(const SfntCmap& cmap,u32 scalar,u32 selector) noexcept {u16 glyph=0
 struct Controls {const SfntGdef* gdef;const u32* sources;u32 units;u16 space;bool expansion_attachments;mutable bool hidden=false;bool keep_marks=false;};
 // Preserve the origin of inserted dotted circles in existing component padding.
 // A missing synthetic base is permitted; a missing user character is not.
-SfntStatus remember_synthetic_bases(void*,SfntGlyphBuffer* buffer,SfntClusterMap*,SfntComponentForest* forest,const SfntGsubExecutionScratch&,u64 work) noexcept {
+SfntStatus remember_synthetic_bases(void*,SfntGlyphBuffer* buffer,SfntComponentForest* forest,u64 work) noexcept {
     const auto view=sfnt_glyph_buffer_view(*buffer);const u32 count=sfnt_glyph_count(view);
     if(count>work)return SfntStatus::resource_limit;if(count!=forest->nodes.count)return SfntStatus::invalid_input;
     for(u32 i=0;i<count;++i){auto& glyph=const_cast<SfntGsubGlyph&>(sfnt_glyph_at(view,i));

@@ -111,7 +111,7 @@ bool coordinated(const SfntCmap& cmap,const SfntHorizontalMetrics& metrics,const
             ++coordinated_failures;
             if(!c && positioned){
                 u32 callback_calls=0;SfntShapeGlyphPolicy policy{};policy.context=&callback_calls;
-                policy.clusters=+[](void* context,SfntClusterMap*,const SfntComponentForest&,Slice<SfntComponentGlyph>,u64) noexcept {
+                policy.clusters=+[](void* context,SfntClusterMap*,const SfntComponentForest&,u64) noexcept {
                     ++*static_cast<u32*>(context);return SfntStatus::unsupported_sequence;};
                 if(sfnt_shape_run(plan,{input,input_count},units,{starts,start_count},rtl!=0,em,storage,&result,{}, {}, {},policy)!=SfntStatus::unsupported_sequence||callback_calls!=1||result.glyph_count||result.source_units)return false;
                 ++coordinated_failures;
