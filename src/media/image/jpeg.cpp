@@ -134,7 +134,6 @@ JpegError parse_quantization(ConstSlice<u8> encoded, u32 payload, u32 bytes, u8 
             return JpegError::quantization;
         }
         JpegQuantizationTable& table = tables->quantization[identifier];
-        reset_value<JpegQuantizationTable>(&table);
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
         for (u32 index = 0; index < 64; ++index) {
             const u8 value = encoded[cursor++];
