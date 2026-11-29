@@ -31,4 +31,4 @@
       - any-glob-to-any-file: ["CMakeLists.txt", "cmake/**", "CMakePresets.json", "tools/*.ps1", "tools/*.py", ".github/**"]
 documentation:
   - changed-files:
-      - any-glob-to-any-file: ["**/*.md", "docs/**"]
+      - any-glob-to-any-file: ["**/*.md"]
