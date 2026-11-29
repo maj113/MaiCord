@@ -204,7 +204,7 @@ void select_pipeline(D3D11Renderer* renderer, DrawSubmissionState* submission, D
         gpu_set_shader(context, pipeline.ui_vertex_shader);
         gpu_set_shader(context, pipeline.ui_pixel_shader);
         // Opaque gradient surfaces sample global DIP dimensions (b0) and the
-        // background palette (b1) in UiPS; b1 is empty without a background.
+        // background palette (b1) in ui_pixel; b1 is empty without a background.
         GpuBuffer* constants[2]{pipeline.ui_frame_buffer,
                                 pipeline.background_active ? pipeline.background_buffer : nullptr};
         if (draw_submission_pixel_constants(submission, true, constants[1]))
