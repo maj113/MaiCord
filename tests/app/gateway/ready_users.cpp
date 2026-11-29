@@ -350,6 +350,42 @@ void private_call_roster(void (*check)(bool, const char*) noexcept) noexcept {
     check(other && removed && !voice_state_store_channel(store, 7).count && remaining.count == 1 &&
               remaining[0].user_id == 4 && store.count == 1,
           "CHANNEL_DELETE clears its channel's voice states and keeps another channel's");
+    // Issue #37: a DM call that we start. The other user joins after us and leaves again; both come as
+    // VOICE_STATE_UPDATE without guild_id. The call grid (project_participants) draws one tile for each voice state
+    // of the channel, so the roster must show the user while they are in the call and drop them when they leave.
+    const bool started =
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"VOICE_STATE_UPDATE","s":95,"d":{"user_id":"1","suppress":false,)"
+            R"("session_id":"worker-projection","self_video":false,"self_mute":false,"self_deaf":false,)"
+            R"("request_to_speak_timestamp":null,"mute":false,"deaf":false,"channel_id":"13"}})")) &&
+        apply() &&
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"CALL_CREATE","s":96,"d":{"voice_states":[{"user_id":"1","suppress":false,)"
+            R"("session_id":"worker-projection","self_video":false,"self_mute":false,"self_deaf":false,)"
+            R"("mute":false,"deaf":false,"channel_id":"13"}],"ringing":["2"],"region":"rotterdam",)"
+            R"("message_id":"51","embedded_activities":[],"channel_id":"13"}})")) &&
+        apply();
+    const auto alone = voice_state_store_channel(store, 13);
+    const bool alone_ok = alone.count == 1 && alone[0].user_id == 1;
+    const bool second =
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"VOICE_STATE_UPDATE","s":97,"d":{"user_id":"2","suppress":false,)"
+            R"("session_id":"other-session","self_video":false,"self_mute":true,"self_deaf":false,)"
+            R"("request_to_speak_timestamp":null,"mute":false,"deaf":false,"channel_id":"13"}})")) &&
+        apply();
+    const auto pair = voice_state_store_channel(store, 13);
+    check(started && alone_ok && second && pair.count == 2 && pair[0].user_id == 1 && pair[1].user_id == 2 &&
+              !pair[1].guild_id && (pair[1].flags & voice_self_mute),
+          "DM call: the other user who joins after us reaches the call roster");
+    const bool left =
+        dispatch_frame(utf8_literal(
+            R"({"op":0,"t":"VOICE_STATE_UPDATE","s":98,"d":{"user_id":"2","suppress":false,)"
+            R"("session_id":"other-session","self_video":false,"self_mute":true,"self_deaf":false,)"
+            R"("request_to_speak_timestamp":null,"mute":false,"deaf":false,"channel_id":null}})")) &&
+        apply();
+    const auto after = voice_state_store_channel(store, 13);
+    check(left && after.count == 1 && after[0].user_id == 1 && voice_state_store_channel(store, 8).count == 1,
+          "DM call: the other user who leaves goes from the call roster, and we stay");
 }
 
 // The worker's oversized guild record: routed into its reservation, handed to
