@@ -16,7 +16,6 @@ struct Proxy;
 struct wl_display;
 struct wl_shm;
 struct wl_buffer;
-struct wl_surface;
 
 struct Interface;
 
