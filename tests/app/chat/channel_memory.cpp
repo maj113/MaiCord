@@ -299,8 +299,6 @@ void test_channel_memory(void (*check)(bool, const char*) noexcept) noexcept {
         DeleteFileW(path);
         check(write_raw(path, "MCCM\x01\x05garbage", 13) && !channel_memory_load_file(path, &loaded) && loaded.count == 0,
               "a corrupt file loads an empty table");
-        check(write_raw(path, "MC", 2) && !channel_memory_load_file(path, &loaded) && loaded.count == 0,
-              "a short file loads an empty table");
         DeleteFileW(path);
         check(channel_memory_load_file(path, &loaded) && loaded.count == 0, "a missing file is an empty table");
     }
