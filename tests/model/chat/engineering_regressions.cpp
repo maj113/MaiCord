@@ -194,8 +194,8 @@ void test_mailbox_regressions(Check check) noexcept {
     }
     check(exact, "mailbox: 992 ring offset/length combinations preserve payload and guards");
     mailbox = SpscMailbox<u32, 4, 31>{};
-    mailbox.read_sequence = static_cast<LONG>(0xFFFFFFFEu);
-    mailbox.write_sequence = static_cast<LONG>(0xFFFFFFFEu);
+    mailbox.read_sequence = static_cast<Atomic32>(0xFFFFFFFEu);
+    mailbox.write_sequence = static_cast<Atomic32>(0xFFFFFFFEu);
     bool wrap = true;
     for (u32 i = 0; i < 20; ++i) {
         u32 value = ~0u;

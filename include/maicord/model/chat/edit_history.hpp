@@ -1,5 +1,5 @@
 #pragma once
-#include "maicord/core/slice.hpp"
+#include "maicord/core/base.hpp"
 
 namespace maicord {
 struct TextEditHistory;

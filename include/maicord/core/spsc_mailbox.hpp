@@ -4,9 +4,6 @@
 #include "maicord/core/memory.hpp"
 
 #include "maicord/core/interlocked.hpp"
-#if defined(_WIN32)
-#include "maicord/core/win32_types.hpp"
-#endif
 
 namespace maicord {
 
