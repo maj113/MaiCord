@@ -196,9 +196,6 @@ bool message_composer_initialize_owned(MessageComposer* composer, u32 capacity) 
 }
 
 void message_composer_release(MessageComposer* composer) noexcept {
-    if (!composer) {
-        return;
-    }
     auto history = history_state(*composer); text_edit_history_release(&history);
     if (composer->owns_storage) {
         arena_reset(&composer->owned_storage, ArenaRewindMode::erase);
@@ -270,7 +267,7 @@ bool message_composer_restore(MessageComposer* composer, u64 channel_id, const U
 }
 
 bool message_composer_refresh_borrowed(MessageComposer* composer, u32 bytes) noexcept {
-    if (!composer || !composer->text || composer->owns_storage || !composer->capacity ||
+    if (!composer->text || composer->owns_storage || !composer->capacity ||
         composer->capacity > kMessageComposerMaximumBytes || bytes > composer->capacity ||
         !utf8_validate({composer->text, bytes}).valid)
         return false;

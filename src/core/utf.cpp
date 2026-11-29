@@ -213,7 +213,7 @@ bool navigation_word_range(Utf8View text, u32 position, u32* first, u32* last) n
 }
 
 bool word_range(Utf8View text, u32 position, bool selection, u32* first, u32* last) noexcept {
-    if (!first || !last || !utf8_is_boundary(text, position) || !utf8_validate(text).valid) return false;
+    if (!utf8_is_boundary(text, position) || !utf8_validate(text).valid) return false;
     if (!text.bytes) { *first = *last = 0; return true; }
     if (!selection) return navigation_word_range(text, position, first, last);
     const WordText t{text};
@@ -293,7 +293,7 @@ bool utf8_word_range_near(const Utf8View& text, u32 position, u32* first, u32* l
 }
 
 bool utf8_line_range(const Utf8View& text, u32 position, u32* first, u32* last) noexcept {
-    if (!first || !last || !utf8_is_boundary(text, position) || !utf8_validate(text).valid) return false;
+    if (!utf8_is_boundary(text, position) || !utf8_validate(text).valid) return false;
     const WordText t{text};
     u32 begin = position, end = position;
     while (begin && t.raw(t.previous(begin)) != WordClass::line) begin = t.previous(begin);
@@ -305,7 +305,7 @@ bool utf8_line_range(const Utf8View& text, u32 position, u32* first, u32* last) 
 
 bool utf8_word_boundary(const Utf8View& text, u32 position, bool forward, u32* boundary) noexcept {
     u32 first = 0, last = 0;
-    if (!boundary || !word_range(text, position, false, &first, &last)) return false;
+    if (!word_range(text, position, false, &first, &last)) return false;
     const auto space = [&text](u32 p) noexcept {
         const char c = text.data[p]; return c == ' ' || c == '\t' || c == '\r' || c == '\n';
     };

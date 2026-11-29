@@ -52,7 +52,7 @@ TextEditHistoryResult restore(TextEditHistoryState* edit, bool forward) noexcept
 }
 }
 bool text_edit_enable_history(TextEditHistoryState* edit, u32 byte_budget) noexcept {
-    if (!edit || !edit->storage.data || !edit->storage.capacity || edit->storage.bytes > edit->storage.capacity ||
+    if (!edit->storage.data || !edit->storage.capacity || edit->storage.bytes > edit->storage.capacity ||
         edit->anchor > edit->storage.bytes || edit->caret > edit->storage.bytes || edit->history ||
         byte_budget > 1024 * 1024 || edit->storage.capacity > byte_budget / 2) return false;
     auto* history = static_cast<TextEditHistory*>(commit_pages(sizeof(TextEditHistory)));

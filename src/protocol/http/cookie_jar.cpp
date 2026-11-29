@@ -594,8 +594,6 @@ bool cookie_jar_has_persistent(CookieJar* jar, u32* revision) noexcept {
 }
 
 void cookie_jar_copy(CookieJar* destination, CookieJar* source) noexcept {
-    if (!destination || !source || destination == source)
-        return;
     JarLock from(source);
     JarLock to(destination);
     destination->count = source->count;

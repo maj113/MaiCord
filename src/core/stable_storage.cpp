@@ -27,7 +27,7 @@ bool stable_storage_initialize(StableStorage* storage, u32 reserved_capacity,
 }
 
 bool stable_storage_grow(StableStorage* storage, u32 required_capacity) noexcept {
-    if (!storage || required_capacity == 0 || required_capacity > storage->reserved_capacity) {
+    if (required_capacity == 0 || required_capacity > storage->reserved_capacity) {
         return false;
     }
     const u32 capacity = storage->capacity;
@@ -40,7 +40,7 @@ bool stable_storage_grow(StableStorage* storage, u32 required_capacity) noexcept
 }
 
 bool stable_storage_shrink(StableStorage* storage, u32 capacity) noexcept {
-    if (!storage || !storage->arena.base || capacity > storage->capacity) {
+    if (!storage->arena.base || capacity > storage->capacity) {
         return false;
     }
     if (capacity == storage->capacity) {
