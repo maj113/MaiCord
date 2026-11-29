@@ -206,9 +206,6 @@ MessageNotificationReason message_notification_admit(const MessageNotificationPo
     if(mentioned)return R::eligible;
     return R::not_mentioned;
 }
-MessageNotificationReason message_notification_admit(const MessageNotificationPolicyInput&i) noexcept {
-    return message_notification_admit(i,i.required_gates);
-}
 MessageReadBadge message_read_badge(const MessageNotificationPolicyInput& i,
                                     bool mention_on_all_messages) noexcept {
     using B=MessageReadBadge;using L=MessageNotificationLevel;

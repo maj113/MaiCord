@@ -91,7 +91,7 @@ struct MessageNotificationPolicyInput {
     const MessageNotificationStore* settings;
     u64 self_id, author_id, guild_id, channel_id, parent_id, category_id, now_ms;
     MessageNotificationGlobal global;
-    u32 message_flags, gates, known_gates, required_gates;
+    u32 message_flags, gates, known_gates;
     u16 message_type;
     u8 channel_type;
     MessageNotificationLevel guild_default;
@@ -120,9 +120,7 @@ MessageNotificationScope message_notification_scope_resolve(const MessageNotific
 MessageNotificationGlobal message_notification_effective_global(const MessageNotificationGlobal&,u64 now_ms,
     bool connected) noexcept;
 // Admission is independent of desktop/sound device output booleans. Callers
-// choose their exact required gate mask; this overload uses the input's required_gates.
-MessageNotificationReason message_notification_admit(const MessageNotificationPolicyInput&) noexcept;
-// Override the gate mask without copying the input's roles/global/scope facts.
+// choose their exact required gate mask.
 MessageNotificationReason message_notification_admit(const MessageNotificationPolicyInput&,u32 required_gates) noexcept;
 enum class MessageReadBadge : u8 { none, mention, low_importance };
 // Read-state automations use relationship, mention and mute facts only. Device

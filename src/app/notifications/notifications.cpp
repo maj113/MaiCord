@@ -1154,7 +1154,6 @@ void application_notifications_message(void* context,const GatewayClientEvent& e
             }
         }
     }
-    input.required_gates=(1u<<16)-1;
     const MessageNotificationDevice device{a->preferences.desktop_enabled,a->preferences.message_sounds_enabled,
         a->preferences.taskbar_flash,n.mention_on_all};
     const auto outputs=message_notification_outputs({&input,channel->id==state.selected_channel_id,

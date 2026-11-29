@@ -190,7 +190,7 @@ MessageNotificationOutputs decide(const Settings& s, const Case& c) noexcept {
                                                : MessageNotificationStatus::online;
     in.global.quiet = c.status == quiet;
     in.message_flags = c.silent ? 4096u : 0u;
-    in.known_gates = in.required_gates = 0xFFFFu;
+    in.known_gates = 0xFFFFu;
     in.gates = c.author == blocked ? notification_gate_blocked : 0u;
     in.guild_default = L::all;
     in.ready = in.live = in.identities_known = in.roles_known = in.type_known = in.guild_default_known = true;

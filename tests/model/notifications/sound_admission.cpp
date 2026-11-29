@@ -18,8 +18,7 @@ struct Fixture {
         policy.parent_id=21;policy.category_id=21;policy.now_ms=100;
         policy.ready=policy.live=policy.identities_known=policy.type_known=policy.guild_default_known=true;
         policy.guild_default=L::all;policy.global.fields=notification_status|notification_quiet;
-        policy.global.status=MessageNotificationStatus::online;policy.required_gates=(1u<<16)-1;
-        policy.known_gates=policy.required_gates;
+        policy.global.status=MessageNotificationStatus::online;policy.known_gates=(1u<<16)-1;
         sound={&policy,false,false};return true;
     }
     bool settings(ConstSlice<MessageNotificationOverride> rows={}) noexcept {
@@ -36,7 +35,7 @@ void test_notification_sound_admission(void(*check)(bool,const char*)noexcept) n
     check(pair.ordinary==A::allowed&&pair.selected==A::denied,"ordinary ALL admission is independent of default-disabled selected preference");
     f.policy.gates=notification_gate_streamer|notification_gate_overlay|notification_gate_restricted_hours|
         notification_gate_required_action|notification_gate_changelog;
-    check(message_notification_admit(f.policy)==R::special&&notification_sound_ordinary_admit(f.policy)==R::eligible,
+    check(message_notification_admit(f.policy,(1u<<16)-1)==R::special&&notification_sound_ordinary_admit(f.policy)==R::eligible,
         "the ordinary sound excludes only later NotificationStore and popup transport gates");
     f.policy.gates=notification_gate_active_application;
     check(notification_sound_ordinary_admit(f.policy)==R::special,"active embedded application remains an ordinary gate");
