@@ -191,7 +191,7 @@ MessageComposerAttachmentInput application_attachment_input() noexcept {
     MessageComposerAttachmentInput input{}; input.can_attach = can_attach();
     auto* state = g_app.attachments;
     if (!current(state) || g_app.message_edit.editor_active) return input;
-    u64 ids[kAttachmentUploadMaximumCount]{};
+    u64 ids[kAttachmentUploadMaximumCount];
     const u32 count = minimum(kAttachmentUploadMaximumCount, message_attachment_drafts_channel(&state->drafts,
         g_app.account_ui->active_channel_id, {ids, kAttachmentUploadMaximumCount}));
     state->tile_count = 0;

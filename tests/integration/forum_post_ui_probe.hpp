@@ -67,7 +67,7 @@ inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& mea
                 !renderer_bind_message_composer_scene(&r, composer))
                 return false;
             model->focused = false;
-            message_composer_scene_set_caret_visible(composer, false);
+            composer->caret_visible = false;
             const auto message_viewport = !application_thread_browser_active() &&
                                                   (state->selected_channel_id == kReplyDraftProbeChannelA ||
                                                    state->selected_channel_id == kForumPostProbeThread)

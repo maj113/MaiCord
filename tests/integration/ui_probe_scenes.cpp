@@ -5739,7 +5739,7 @@ bool probe_rich_composer() noexcept {
         return false;
     const auto code = utf8_literal("```cpp\nint x = 1;\n```");
     model.focused = true;
-    message_composer_scene_set_caret_visible(&scene, true);
+    scene.caret_visible = true;
     valid = valid && message_composer_restore(&model, 42, code, 7, 10) && refresh() &&
             renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme) &&
             probe_present(&g_probe.renderer, kDefaultTheme);
@@ -5761,10 +5761,10 @@ bool probe_rich_composer() noexcept {
             g_probe.renderer.edit_overlay_paint_first_batch < g_probe.renderer.paint_stream.batch_count &&
             probe_capture_frame(L"code-selection.bmp");
     const auto text_builds = g_probe.text.rebuilds;
-    message_composer_scene_set_caret_visible(&scene, false);
+    scene.caret_visible = false;
     valid =
         valid && probe_present(&g_probe.renderer, kDefaultTheme) && g_probe.text.rebuilds == text_builds;
-    message_composer_scene_set_caret_visible(&scene, true);
+    scene.caret_visible = true;
     valid = valid && message_composer_set_selection(&model, 10, 10) == MessageComposerResult::changed &&
             refresh() && renderer_rebuild_content_text(&g_probe.renderer, kDefaultTheme) &&
             probe_present(&g_probe.renderer, kDefaultTheme) && probe_capture_frame(L"code-caret.bmp");
@@ -5775,7 +5775,7 @@ bool probe_rich_composer() noexcept {
         const auto& r = g_probe.renderer;
         const u32 shaped = g_probe.text.rebuilds;
         const u64 pixels = r.partial_present_pixels;
-        message_composer_scene_set_caret_visible(&scene, toggle % 2 != 0);
+        scene.caret_visible = toggle % 2 != 0;
         valid = probe_present(&g_probe.renderer, kDefaultTheme) && g_probe.text.rebuilds == shaped &&
                 (toggle == 0 || (r.partial_present_pixels > pixels &&
                                  r.partial_present_pixels - pixels < static_cast<u64>(r.width) * r.height / 16));

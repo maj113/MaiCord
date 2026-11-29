@@ -905,7 +905,7 @@ bool message_composer_controller_restore_local(MessageComposerController* contro
     *changed = false;
     if (!controller->timeline->list) return false;
     if (!channel_id || !controller->request_count || !controller->timeline->follow_bottom) return true;
-    const MessageComposerRequest* selected[kMessageComposerRequestCapacity]{};
+    const MessageComposerRequest* selected[kMessageComposerRequestCapacity];
     u32 count = 0;
     for (const auto& request : controller->requests) {
         // An echoed send has its server row; a delivered one is no longer local.

@@ -118,7 +118,7 @@ bool project() noexcept {
              .ok())
         return false;
     g_app.message_composer.focused = false;
-    message_composer_scene_set_caret_visible(&g_app.message_composer_scene, false);
+    g_app.message_composer_scene.caret_visible = false;
     renderer_bind_navigation_view(&r, &ui.chat_state, &ui.user_store, &ui.navigation_view);
     r.message_measure_cache = &ui.text_measure_cache;
     return message_text_coordinator_converge(

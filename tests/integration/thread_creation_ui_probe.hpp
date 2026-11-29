@@ -38,7 +38,7 @@ inline bool thread_creation_ui_probe(D3D11Renderer& external, UiTextMeasureCache
             const MessageComposerProjectionContext projection{users, state, navigation.selected_guild_id};
             if (!message_composer_scene_update(composer, model, ui_scene_content_rectangle(*shell, UiSemantic::composer),
                 false, 0, {}, &projection).ok() || !renderer_bind_message_composer_scene(&r, composer)) return false;
-            model->focused = false; message_composer_scene_set_caret_visible(composer, false);
+            model->focused = false; composer->caret_visible = false;
             if (!message_scene_update(&native.scene, state->selected_channel_id == kReplyDraftProbeChannelA
                 ? ui_scene_content_rectangle(*shell, UiSemantic::message_view) : UiRect{}).ok() ||
                 !renderer_bind_message_scene(&r, &native.scene)) return false;

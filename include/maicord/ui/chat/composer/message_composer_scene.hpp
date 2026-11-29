@@ -364,7 +364,6 @@ bool message_composer_scene_focus_edit(MessageComposerScene* scene) noexcept;
 bool message_composer_scene_focus_control(MessageComposerScene* scene,
                                           MessageComposerControl control) noexcept;
 MessageComposerControl message_composer_scene_focused_control(const MessageComposerScene& scene) noexcept;
-void message_composer_scene_set_caret_visible(MessageComposerScene* scene, bool visible) noexcept;
 void message_composer_scene_release(MessageComposerScene* scene) noexcept;
 Utf8View message_composer_scene_display_text(const MessageComposerScene& scene) noexcept;
 Utf8View message_composer_scene_reply_label(const MessageComposerScene& scene) noexcept;

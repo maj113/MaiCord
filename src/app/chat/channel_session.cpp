@@ -52,9 +52,7 @@ bool synchronize_selected_channel() noexcept {
         log_write(LogLevel::error, "message", "message_edit_channel_cancel_failed");
         return false;
     }
-    if (ui.active_channel_id != 0 && !stop_local_typing(ui.active_channel_id)) {
-        log_write(LogLevel::warning, "typing", "channel_switch_stop_failed");
-    }
+    stop_local_typing(ui.active_channel_id);
     end_message_composer_pointer_selection();
     application_voice_message_channel_changed(state.selected_channel_id);
     const MessageComposerControllerResult selected = message_composer_controller_select_channel(

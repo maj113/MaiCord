@@ -701,9 +701,7 @@ void end_scrollbar_drag() noexcept {
 }
 void end_pane_resize() noexcept {
 }
-bool stop_local_typing(u64) noexcept {
-    return true;
-}
+void stop_local_typing(u64) noexcept {}
 void reset_message_composer_caret_timing(bool) noexcept {
 }
 void set_popup_owner(PopupOwnerKind owner) noexcept {

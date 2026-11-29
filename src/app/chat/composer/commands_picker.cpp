@@ -227,8 +227,8 @@ bool project(const Utf8View& input) noexcept {
             const i32 names = compare_names(candidates[a].command->name, candidates[b].command->name);
             return names ? names < 0 : a < b;
         });
-        u32 picked[frequently_shown]{};
-        i32 scores[frequently_shown]{};
+        u32 picked[frequently_shown];
+        i32 scores[frequently_shown];
         u32 frequent = 0;
         for (u32 n = 0; n < candidate_count; ++n) {
             const i32 score = frequently_score(*candidates[order[n]].command, c.guild);

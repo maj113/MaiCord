@@ -295,7 +295,7 @@ void application_release_account_ui(Application& application) noexcept {
     message_composer_reset(&application.message_composer, 0, false);
     application.message_composer.focused = false;
     application.message_composer_caret_blink_at_ms = 0;
-    application.message_composer_caret_visible = false;
+    application.message_composer_scene.caret_visible = false;
     const bool composer_had_capture =
         application.message_composer_pointer_selection && window_pointer_captured(application.window);
     application.message_composer_pointer_selection = false;
@@ -307,7 +307,6 @@ void application_release_account_ui(Application& application) noexcept {
     if (composer_had_capture) {
         window_release_capture(application.window);
     }
-    message_composer_scene_set_caret_visible(&application.message_composer_scene, false);
     message_event_pump_reset(&application.message_pump);
     application.startup_shell_provisional = false;
     application_channel_snapshots_reset();

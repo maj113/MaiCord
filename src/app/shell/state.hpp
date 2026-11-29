@@ -479,7 +479,6 @@ struct Application {
     bool keyboard_focus_visible;
     bool first_present_recorded;
     bool frame_clock_timer_fallback;
-    bool message_composer_caret_visible;
     bool message_composer_pointer_selection;
     bool message_text_pointer_selection;
     bool member_pane_visible;

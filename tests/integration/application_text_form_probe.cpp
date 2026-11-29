@@ -67,9 +67,7 @@ bool handle_shell_click(const WindowEvent&) noexcept {
 }
 // The shipping form host runs against the probe's native renderer/window.
 // These unrelated conversation side effects are outside this form fixture.
-bool stop_local_typing(u64) noexcept {
-    return true;
-}
+void stop_local_typing(u64) noexcept {}
 bool composer_apply_result(MessageComposerResult, bool) noexcept {
     return true;
 }
@@ -83,7 +81,7 @@ bool application_profile_edit_focused() noexcept {
     return g_app.profile && g_app.profile->message.focused && !g_app.profile->message_pending;
 }
 void reset_message_composer_caret_timing(bool visible) noexcept {
-    g_app.message_composer_caret_visible = visible;
+    g_app.message_composer_scene.caret_visible = visible;
 }
 void end_message_text_selection() noexcept {
 }

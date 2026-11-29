@@ -806,9 +806,7 @@ void end_scrollbar_drag() noexcept {
 void end_pane_resize() noexcept {
     g_app.pane_resize = PaneResizeKind::none;
 }
-bool stop_local_typing(u64) noexcept {
-    return true;
-}
+void stop_local_typing(u64) noexcept {}
 void reset_message_composer_caret_timing(bool) noexcept {
 }
 bool application_forum_form_active() noexcept {

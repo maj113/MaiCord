@@ -949,7 +949,7 @@ bool project(Fixture& f, D3D11Renderer& r) noexcept {
         return false;
     r.search_scene = &f.search;
     f.composer_scene.typing_dots = typing.bytes != 0;
-    message_composer_scene_set_caret_visible(&f.composer_scene, false);
+    f.composer_scene.caret_visible = false;
     if (!renderer_bind_ui_scene(&r, &f.shell) || !renderer_bind_guild_rail_scene(&r, &f.rail) ||
         !renderer_bind_shell_navigation_scene(&r, &f.navigation) ||
         !renderer_bind_message_scene(&r, &f.messages) ||
@@ -1835,8 +1835,7 @@ void hero_loop(Fixture& f, D3D11Renderer& r, bool silk, float phase) noexcept {
         if ((changed || composing) && !project(f, r))
             return;
         if (composing) {
-            message_composer_scene_set_caret_visible(&f.composer_scene,
-                                                     (frame - composing_from) / 6 % 2 == 0);
+            f.composer_scene.caret_visible = (frame - composing_from) / 6 % 2 == 0;
             r.retained_presentation.valid = false;
         }
         if (popup != Popup::none) {

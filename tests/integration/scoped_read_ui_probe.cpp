@@ -823,7 +823,7 @@ void set_popup_owner(PopupOwnerKind owner) noexcept {
     // Surrounding composer/scroll owner transition only. All scope menu source
     // capture and row/popup/widget generation checks remain production code.
     ui_button_keyboard_cancel(&g_app.button_keyboard);
-    g_app.message_composer_caret_visible = false;
+    g_app.message_composer_scene.caret_visible = false;
     g_app.popup_owner_kind = owner;
 }
 bool application_message_navigation_cancel() noexcept {

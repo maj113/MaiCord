@@ -275,7 +275,7 @@ void append_mention_extras(ComposerAutocomplete* autocomplete, const MessageComp
     if (!guild_id || autocomplete->count >= kMentionAutocompleteLimit)
         return;
     const bool mention_everyone = (channel->actions & channel_action_mention_everyone) != 0;
-    RoleCandidate roles[kMentionAutocompleteLimit]{};
+    RoleCandidate roles[kMentionAutocompleteLimit];
     const u32 role_room = kMentionAutocompleteLimit - autocomplete->count;
     u32 role_count = 0;
     const auto guild_roles = chat_state_store_guild_roles(state, guild_id);
@@ -470,7 +470,7 @@ void append_mention_users(ComposerAutocomplete* autocomplete, const MessageCompo
     UserRanking ranking{};
     if (guild_id && member_store) {
         if (!query.bytes && messages) {
-            UserCandidate authors[kMentionAutocompleteLimit]{};
+            UserCandidate authors[kMentionAutocompleteLimit];
             const u32 count = recent_authors(*messages, *member_store, guild_id, composer.channel_id, authors);
             for (u32 index = 0; index < count; ++index)
                 append_user(autocomplete, users, members, authors[index]);

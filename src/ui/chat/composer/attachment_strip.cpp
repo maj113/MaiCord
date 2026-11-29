@@ -367,7 +367,7 @@ u32 ui_composer_attachment_tile_tags(const UiComposerAttachmentTile& tile, const
                                      const Slice<UiComposerAttachmentTag>& output, const Slice<char>& duration_storage) noexcept {
     if (tile.phase == UiComposerAttachmentPhase::preparing)
         return 0;
-    Utf8View labels[kUiComposerAttachmentTags]{};
+    Utf8View labels[kUiComposerAttachmentTags];
     u32 count = 0;
     if (tile.kind == UiAttachmentFileKind::video && tile.duration_ms) {
         const u32 bytes = ui_attachment_format_duration(tile.duration_ms, duration_storage);

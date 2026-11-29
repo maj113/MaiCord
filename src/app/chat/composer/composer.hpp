@@ -33,7 +33,7 @@ u64 application_mention_member_query_next_wake() noexcept;
 void application_member_query_note(u64 guild_id, u64 channel_id, Utf8View query) noexcept;
 // Withdraws Search suggestions without cancelling a newer composer query.
 void application_member_query_cancel() noexcept;
-bool stop_local_typing(u64 channel_id) noexcept;
+void stop_local_typing(u64 channel_id) noexcept;
 bool composer_apply_result(MessageComposerResult result, bool content_input = false) noexcept;
 
 } // namespace maicord::app_detail

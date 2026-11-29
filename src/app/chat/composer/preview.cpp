@@ -128,7 +128,7 @@ bool application_composer_preview_request(u64 now, u64 unix_now) noexcept {
     if (!state || state->closing || !g_app.account.instance ||
         !g_app.account_ui || state->profile_id != g_app.account.status.profile_id)
         return true;
-    u64 ids[kAttachmentUploadMaximumCount]{};
+    u64 ids[kAttachmentUploadMaximumCount];
     const u32 count = message_attachment_drafts_channel(&state->drafts, g_app.account_ui->active_channel_id,
                                                         {ids, kAttachmentUploadMaximumCount});
     if (!count)

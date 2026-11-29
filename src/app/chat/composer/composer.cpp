@@ -42,7 +42,7 @@ void cancel_member_query() noexcept {
 }
 
 void note_member_query(u64 guild_id, u64 channel_id, const Utf8View& query) noexcept {
-    char folded[kGatewayGuildMemberQueryMaximumBytes]{};
+    char folded[kGatewayGuildMemberQueryMaximumBytes];
     u32 bytes = 0;
     if (!guild_id || !channel_id || !mention_member_query_fold(query, folded, &bytes)) {
         cancel_member_query();
@@ -309,8 +309,7 @@ void reset_message_composer_caret_timing(bool edit_active) noexcept {
     if (!edit_active) message_composer_break_history_run(&g_app.message_composer);
     const bool visible = edit_active && g_app.account_ui && application_window_keyboard_focus();
     const u32 blink_ms = caret_blink_ms();
-    g_app.message_composer_caret_visible = visible;
-    message_composer_scene_set_caret_visible(&g_app.message_composer_scene, visible);
+    g_app.message_composer_scene.caret_visible = visible;
     g_app.message_composer_caret_blink_at_ms =
         visible && blink_ms != INFINITE ? clock_monotonic_milliseconds() + blink_ms : 0;
 }
@@ -328,48 +327,43 @@ void application_tick_message_composer_caret(u64 now_ms) noexcept {
         reset_message_composer_caret_timing(false);
         return;
     }
-    g_app.message_composer_caret_visible = !g_app.message_composer_caret_visible;
-    message_composer_scene_set_caret_visible(&g_app.message_composer_scene,
-                                             g_app.message_composer_caret_visible);
+    g_app.message_composer_scene.caret_visible = !g_app.message_composer_scene.caret_visible;
     g_app.message_composer_caret_blink_at_ms = now_ms + blink_ms;
     application_request_frame();
 }
 
-bool stop_local_typing(u64 channel_id) noexcept {
+void stop_local_typing(u64 channel_id) noexcept {
     if (!g_app.account_ui || channel_id == 0) {
-        return true;
+        return;
     }
     const TypingStoreResult stopped =
         typing_store_stop_local(&g_app.account_ui->typing_store, channel_id);
     if (!stopped.ok()) {
         log_u64(LogLevel::warning, "typing", "local_stop_error", static_cast<u64>(stopped.error));
-        return true;
-    }
-    if (stopped.changed) {
+    } else if (stopped.changed) {
         refresh_account_text(true);
         if (g_app.window) {
             application_request_frame();
         }
     }
-    return true;
 }
 
-static bool note_local_typing_input() noexcept {
+static void note_local_typing_input() noexcept {
     if (!g_app.account_ui || g_app.message_edit.editor_active ||
         g_app.account.status.required_action != AccountRequirement::none) {
-        return true;
+        return;
     }
     AccountUiRuntime& ui = *g_app.account_ui;
     const u64 channel_id = ui.active_channel_id;
     if (channel_id == 0 || ui.chat_state.self_user_id == 0 ||
         g_app.message_composer.channel_id != channel_id) {
-        return true;
+        return;
     }
     if (g_app.message_composer.bytes == 0) {
         return stop_local_typing(channel_id);
     }
     // A plugin may keep the typing notice from going out.
-    if (application_plugins_typing_suppressed(channel_id)) return true;
+    if (application_plugins_typing_suppressed(channel_id)) return;
     const ChannelRecord* channel = chat_state_store_find_channel(ui.chat_state, channel_id);
     const TypingStoreResult noted = typing_store_note_local_input(
         &ui.typing_store, channel_id, channel ? channel->guild_id : 0, ui.chat_state.self_user_id,
@@ -378,7 +372,6 @@ static bool note_local_typing_input() noexcept {
         log_u64(noted.error == TypingStoreError::capacity ? LogLevel::warning : LogLevel::error,
                 "typing", "local_input_error", static_cast<u64>(noted.error));
     }
-    return true;
 }
 
 bool composer_apply_result(MessageComposerResult result, bool content_input) noexcept {
@@ -396,7 +389,9 @@ bool composer_apply_result(MessageComposerResult result, bool content_input) noe
             }
         }
         reset_message_composer_caret_timing(g_app.message_composer.focused);
-        return (!content_input || note_local_typing_input()) && refresh_message_composer_ui();
+        if (content_input)
+            note_local_typing_input();
+        return refresh_message_composer_ui();
     }
     return result == MessageComposerResult::unchanged || result == MessageComposerResult::capacity;
 }

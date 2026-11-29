@@ -1140,7 +1140,6 @@ MessageComposerSceneResult message_composer_scene_update(
                                            : ui_widget_none;
     const bool plugins_changed = scene->plugin_count != plugin_count;
     scene->plugin_count = static_cast<u8>(plugin_count);
-    ui_widget_manager_reconcile_input(&scene->widgets);
     UiWidget* reply = ui_widget_manager_resolve(&scene->widgets, scene->reply);
     UiLayoutNode* reply_layout =
         ui_widget_manager_layout_node(&scene->widgets, scene->reply);
@@ -1465,10 +1464,6 @@ u32 message_composer_scene_focused_plugin_slot(const MessageComposerScene& scene
         if (ui_widget_handle_equal(scene.plugin_slots[i], scene.widgets.focused))
             return i;
     return kMessageComposerPluginSlots;
-}
-
-void message_composer_scene_set_caret_visible(MessageComposerScene* scene, bool visible) noexcept {
-    scene->caret_visible = visible;
 }
 
 void message_composer_scene_release(MessageComposerScene* scene) noexcept {

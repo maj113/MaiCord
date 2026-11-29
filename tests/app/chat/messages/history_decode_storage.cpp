@@ -935,7 +935,7 @@ bool pump_message_history() noexcept { ++history_decode_storage_test::history_pu
 void reset_message_composer_caret_timing(bool) noexcept {}
 void application_composer_text_input_suspend() noexcept {}
 bool application_composer_text_input_composing() noexcept { return false; }
-bool stop_local_typing(u64) noexcept { return true; }
+void stop_local_typing(u64) noexcept {}
 bool application_composer_prepare_send(bool* handled) noexcept { *handled = false; return true; }
 void application_composer_note_sent(u64 channel) noexcept {
     ++history_decode_storage_test::slowmode_starts;

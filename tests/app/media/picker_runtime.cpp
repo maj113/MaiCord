@@ -1652,7 +1652,7 @@ bool text_edit_layout_hit_test(const TextEditLayoutOwner&, float, float, u32* po
 }
 namespace app_detail {
 void reset_message_composer_caret_timing(bool) noexcept {}
-bool stop_local_typing(u64) noexcept { return true; }
+void stop_local_typing(u64) noexcept {}
 bool application_thread_header_activate_target(UiThreadHeader*, const UiThreadHeaderTarget&) noexcept { return false; }
 bool handle_shell_click(const WindowEvent& point) noexcept {
     const auto handle =

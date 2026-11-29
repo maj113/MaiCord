@@ -2647,7 +2647,7 @@ int run_probe() noexcept {
                 utf8_literal("\xE3\x81\x8B\xF0\x9F\x98\x80\nRTL \xD7\x90\xD7\x91"));
             g_probe.message_composer.focused = true;
             ++g_probe.message_composer.revision;
-            message_composer_scene_set_caret_visible(&g_probe.message_composer_scene, true);
+            g_probe.message_composer_scene.caret_visible = true;
             if (!synchronize_probe_shell_layout() || !rebuild_probe_content_text() ||
                 !probe_present(&g_probe.renderer, kDefaultTheme))
                 return 13;
