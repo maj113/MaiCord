@@ -327,7 +327,7 @@ void test_ui_scene() noexcept {
                                                &chrome_navigation_scene, nullptr, nullptr, kDefaultTheme, 1280.0f, 800.0f,
                                                &shell_paint, &shell_regions) &&
                shell_paint.rejected == 0 && shell_paint.count >= 16 && navigation_scroll == 0.0f &&
-               shell_regions.member_sidebar_visible && shell_regions.message_view.left == 304.0f &&
+               shell_regions.message_view.left == 304.0f &&
                shell_regions.message_view.right == 1040.0f,
            "shell_presentation_renderer_neutral_chrome");
     {

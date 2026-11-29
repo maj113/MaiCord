@@ -42,8 +42,6 @@ float shell_category_name_space(const UiRect& row, const ChannelViewRow& view) n
 
 struct ShellPresentationRegions {
     UiRect message_view;
-    UiRect member_sidebar;
-    bool member_sidebar_visible;
     u16 overlay_first; // the paint batch where the overlays over the shell's media start (the renderer's)
 };
 UiRect caret_pixel_rectangle(const UiRect& caret, const UiRect& clip, u32 dpi) noexcept;

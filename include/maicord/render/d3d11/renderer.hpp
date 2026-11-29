@@ -693,7 +693,7 @@ struct D3D11Renderer {
 };
 static_assert(offsetof(D3D11Renderer, dpi) < 128);
 #if defined(_WIN32)
-static_assert(sizeof(D3D11Renderer) == 127624);
+static_assert(sizeof(D3D11Renderer) == 127608);
 #endif
 
 // Starts hardware device and draw-pipeline creation on a worker at process

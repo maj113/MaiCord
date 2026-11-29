@@ -477,8 +477,7 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
     if (!paint_stream_reset(stream, viewport_width, viewport_height)) {
         return false;
     }
-    *regions = ShellPresentationRegions{messages->rectangle, members ? members->rectangle : UiRect{},
-                                        members != nullptr};
+    *regions = ShellPresentationRegions{messages->rectangle};
     const bool background = ui_background_active(theme);
     if (!ui_background_paint_canvas(stream, root->rectangle, theme, theme.base_low))
         return false;
