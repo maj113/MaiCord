@@ -199,12 +199,10 @@ struct MessageEventPump {
     ReservedBytes large_payload;
     Slice<u64> bulk_id_scratch;
     Slice<u64> guild_id_scratch;
-    u64 last_sequence;
     // Message authors or members the user/member caches could not take; the
     // message itself still applied.
     u32 hydration_skipped;
     MessageContentAvailability content_access;
-    bool has_sequence;
     bool resync_required;
     bool catchup_required;
     bool view_active;

@@ -12,7 +12,6 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         input_event.kind == GatewayClientEventKind::dispatch &&
         input_event.notification_payload_bytes == 0 &&
         input_event.dispatch_payload_bytes == input_payload.count) {
-        observe_sequence(pump, input_event);
         MessageEventPumpConsumeResult ignored{};
         ignored.kind = MessageEventPumpConsumeKind::ignored_dispatch;
         return ignored;
@@ -29,7 +28,6 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         rejected.kind = MessageEventPumpConsumeKind::rejected;
         return rejected;
     }
-    observe_sequence(pump, event);
 
     MessageEventPumpConsumeResult result{};
     if (event.dispatch_payload_bytes != payload.count) {

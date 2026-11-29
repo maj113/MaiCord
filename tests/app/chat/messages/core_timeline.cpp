@@ -547,8 +547,6 @@ void test_message_event_pump() noexcept {
 
     GatewayClientEvent empty_create =
         timeline_message_event(GatewayClientDispatchKind::message_create, 10, 7, 11, create_fields, 0);
-    empty_create.sequence = 10;
-    empty_create.has_sequence = true;
     const MessageEventPumpConsumeResult restricted =
         message_event_pump_consume(&pump, empty_create, ConstSlice<u8>{nullptr, 0});
     const MessageStoreResult found_10 = message_store_find(store, 10);
@@ -556,7 +554,7 @@ void test_message_event_pump() noexcept {
     expect(restricted.ok() && restricted.kind == MessageEventPumpConsumeKind::applied &&
                restricted.repaint && record_10 &&
                record_10->content_availability == MessageContentAvailability::available &&
-               pump.has_sequence && pump.last_sequence == 10 && typing_store.count == 0,
+               typing_store.count == 0,
            "message_event_pump_explicit_empty_content_is_available");
 
     GatewayClientEvent visible_update =
@@ -639,21 +637,15 @@ void test_message_event_pump() noexcept {
     {
         MessageEventPump normalization_pump{};
         normalization_pump.timeline = &timeline;
-        normalization_pump.has_sequence = true;
-        normalization_pump.last_sequence = 40;
         GatewayClientEvent input{};
         input.kind = GatewayClientEventKind::dispatch;
         input.dispatch_kind = GatewayClientDispatchKind::unknown;
-        input.has_sequence = true;
-        input.sequence = 41;
         const GatewayClientEvent original = input;
         const auto borrowed = message_event_pump_consume(&normalization_pump, input, {});
         expect(borrowed.ok() && borrowed.kind == MessageEventPumpConsumeKind::ignored_dispatch &&
-                   normalization_pump.last_sequence == 41 &&
                    maicord::bytes_equal(&input, &original, sizeof(input)),
-               "message_event_pump_plain_event_advances_sequence_without_input_mutation");
+               "message_event_pump_plain_event_is_ignored_without_input_mutation");
 
-        input.sequence = 42;
         GatewayClientNotificationSidecar sidecar{};
         sidecar.guild_id = 10;
         sidecar.thread_count = 1;
@@ -670,35 +662,23 @@ void test_message_event_pump() noexcept {
         copy_bytes(original_body, body, sizeof(body));
         const auto trimmed = message_event_pump_consume(&normalization_pump, input, {body, sizeof(body)});
         expect(trimmed.ok() && trimmed.kind == MessageEventPumpConsumeKind::ignored_dispatch &&
-                   normalization_pump.last_sequence == 42 &&
                    maicord::bytes_equal(&input, &original_sidecar_event, sizeof(input)) &&
                    maicord::bytes_equal(body, original_body, sizeof(body)),
-               "message_event_pump_valid_sidecar_advances_sequence_without_input_mutation");
+               "message_event_pump_valid_sidecar_is_ignored_without_input_mutation");
 
-        input.sequence = 43;
         input.dispatch_payload_bytes = 0;
         input.notification_payload_bytes = kGatewayNotificationMetadataIncomplete;
         const auto incomplete = message_event_pump_consume(&normalization_pump, input, {});
         expect(incomplete.ok() && incomplete.kind == MessageEventPumpConsumeKind::ignored_dispatch &&
-                   normalization_pump.last_sequence == 43 &&
                    input.notification_payload_bytes == kGatewayNotificationMetadataIncomplete && store.count == 1,
                "message_event_pump_incomplete_sidecar_preserves_event_and_ordinary_state");
 
-        input.sequence = 44;
         input.notification_payload_bytes = 0;
         input.dispatch_payload_bytes = 3;
         const auto plain_body = message_event_pump_consume(&normalization_pump, input, byte_literal("raw"));
         expect(plain_body.ok() && plain_body.kind == MessageEventPumpConsumeKind::ignored_dispatch &&
-                   !plain_body.repaint && normalization_pump.last_sequence == 44 &&
-                   normalization_pump.has_sequence && store.count == 1,
-               "message_event_pump_plain_unknown_body_preserves_sequence");
-        input.has_sequence = false;
-        input.sequence = 99;
-        const auto unsequenced = message_event_pump_consume(&normalization_pump, input, byte_literal("raw"));
-        expect(unsequenced.ok() && unsequenced.kind == MessageEventPumpConsumeKind::ignored_dispatch &&
-                   normalization_pump.last_sequence == 44 && normalization_pump.has_sequence &&
-                   store.count == 1,
-               "message_event_pump_plain_unknown_without_sequence_preserves_last_sequence");
+                   !plain_body.repaint && store.count == 1,
+               "message_event_pump_plain_unknown_body_is_ignored");
     }
 
     MessageRecord drain_records[8]{};
@@ -730,10 +710,6 @@ void test_message_event_pump() noexcept {
         {timeline_message_event(GatewayClientDispatchKind::message_update, 300, 7, 0, update_fields, 4),
          byte_literal("THRE")},
     };
-    for (u32 index = 0; index < 4; ++index) {
-        entries[index].event.sequence = index + 1;
-        entries[index].event.has_sequence = true;
-    }
     PumpFixtureSource source{entries, 4, 0};
     const MessageEventPumpDrainResult first_drain =
         message_event_pump_drain(&drain_pump, &source, pump_fixture_pop, 3);
@@ -746,8 +722,7 @@ void test_message_event_pump() noexcept {
                drain_store.count == 3 && drain_list.count == 3 && second_drain.ok() &&
                second_drain.popped == 1 && second_drain.applied == 1 &&
                second_drain.invalidation.first == 2 && !second_drain.invalidation.structural &&
-               empty_drain.ok() && empty_drain.popped == 0 &&
-               drain_pump.last_sequence == 4,
+               empty_drain.ok() && empty_drain.popped == 0,
            "message_event_pump_bounded_drain_and_damage_merge");
 
     char outbox_composer_text[16]{};

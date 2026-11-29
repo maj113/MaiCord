@@ -5,7 +5,7 @@
 namespace maicord {
 namespace {
 
-static_assert(sizeof(MessageEventPump) == 312 + sizeof(ReservedBytes));
+static_assert(sizeof(MessageEventPump) == 304 + sizeof(ReservedBytes));
 
 } // namespace
 namespace {
@@ -478,13 +478,6 @@ __declspec(noinline) bool observe_message_member(MessageEventPump* pump, const G
                                              ConstSlice<u64>{roles, event.message.member_role_count}, true,
                                              GuildMemberStatus::unknown)
         .ok();
-}
-
-void observe_sequence(MessageEventPump* pump, const GatewayClientEvent& event) noexcept {
-    if (event.has_sequence) {
-        pump->last_sequence = event.sequence;
-        pump->has_sequence = true;
-    }
 }
 
 void merge_invalidation(MessageTimelineInvalidation* destination,

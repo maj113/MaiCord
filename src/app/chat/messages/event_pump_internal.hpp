@@ -51,7 +51,6 @@ bool observe_message_users(MessageEventPump* pump, const GatewayClientEvent& eve
                            ConstSlice<u8> payload) noexcept;
 __declspec(noinline) bool observe_message_member(MessageEventPump* pump, const GatewayClientEvent& event,
                                                  ConstSlice<u8> payload) noexcept;
-void observe_sequence(MessageEventPump* pump, const GatewayClientEvent& event) noexcept;
 void merge_invalidation(MessageTimelineInvalidation* destination,
                         const MessageTimelineInvalidation& source) noexcept;
 MessageEventPumpConsumeResult consume_error(MessageEventPumpRejectReason reason) noexcept;

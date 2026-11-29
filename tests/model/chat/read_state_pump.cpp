@@ -158,9 +158,9 @@ void cursor_cases(void (*check)(bool, const char*) noexcept) noexcept {
     const auto offscreen = consume(passive, utf8_literal("{\"guild_id\":\"7\",\"updated_channels\":[{\"id\":\"81\",\"last_message_id\":\"250\"}]}"));
     check(offscreen.ok() && offscreen.repaint && find(81)->last_message_id == 250 &&
         find(81)->last_read_message_id == 200 && !find(81)->mention_count && f.guild.unread_channels == 2 &&
-        f.pump.has_sequence && f.pump.last_sequence == 42 && !f.pump.catchup_required &&
+        !f.pump.catchup_required &&
         !f.timeline.newer_refetch_required && !f.pump.resync_required && !f.messages.count,
-        "channel cursor pump: offscreen activity updates unread aggregation and sequence without fetching content");
+        "channel cursor pump: offscreen activity updates unread aggregation without fetching content");
     const auto offscreen_before = *find(81);
     const u32 mutation_before = f.state.channel_mutations;
     const auto old = consume(passive, utf8_literal("{\"guild_id\":\"7\",\"updated_channels\":[{\"id\":\"81\",\"last_message_id\":\"250\"},{\"id\":\"81\",\"last_message_id\":\"240\"},{\"id\":\"81\",\"last_message_id\":null}]}"), 43);
