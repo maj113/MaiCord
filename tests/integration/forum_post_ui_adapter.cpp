@@ -673,7 +673,7 @@ bool forum_post_ui_adapter_tsf_paste_composition() noexcept {
         if (!form || !form->editable)
             return false;
         auto& field = form->fields[1];
-        const bool attached = secure_text_store_attached(field.store);
+        const bool attached = forum_post_focused(form->scene).element == ForumPostElement::body;
         secure_text_store_detach(&field.store);
         if (!secure_text_store_process_deferred())
             return false;

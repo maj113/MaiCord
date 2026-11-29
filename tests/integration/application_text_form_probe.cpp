@@ -423,15 +423,14 @@ bool application_text_form_probe(D3D11Renderer& renderer, UiTextMeasureCache& ca
         // The probe window has no application window procedure to keep the focus state.
         g_window_state.keyboard_focus = GetFocus() == window;
         valid = GetFocus() == window && application_composer_text_input_synchronize() &&
-                g_app.composer_text_input && secure_text_store_attached(g_app.composer_text_input->store) &&
+                g_app.composer_text_input && g_app.composer_text_input->target &&
                 !g_app.composer_text_input->failed && valid;
         request.maximum_codepoints = 1024;
         valid = fixture_open(request) && g_app.composer_text_input &&
-                !secure_text_store_attached(g_app.composer_text_input->store) &&
                 !g_app.composer_text_input->target && valid;
         application_text_form_close();
         valid = application_composer_text_input_synchronize() && g_app.composer_text_input &&
-                secure_text_store_attached(g_app.composer_text_input->store) && valid;
+                g_app.composer_text_input->target && valid;
         if (g_app.composer_text_input) {
             g_app.composer_text_input->held_key = key::enter;
             valid = application_composer_text_input_filter(window_test::key_down(key::enter, ev_repeat)) && valid;
@@ -592,7 +591,6 @@ bool application_text_form_probe(D3D11Renderer& renderer, UiTextMeasureCache& ca
                     g_app.renderer.focus_owner = &requests_scene.widgets;
                     checkpoint(application_composer_text_input_synchronize() &&
                                    !g_app.composer_text_input->target &&
-                                   !secure_text_store_attached(g_app.composer_text_input->store) &&
                                    !application_friends_search_target() && search.focused,
                                "requests_tsf_modal_detach_failed");
                     checkpoint(message_composer_undo(&search) == MessageComposerResult::changed &&

@@ -1439,11 +1439,6 @@ void secure_text_store_detach(SecureTextStore* store) noexcept {
     }
 }
 
-bool secure_text_store_attached(const SecureTextStore& store) noexcept {
-    const auto* value = implementation(store);
-    return value && value->thread_manager;
-}
-
 bool secure_text_store_bind(SecureTextStore* store, SecureEdit* edit, SecureTextInputScope scope) noexcept {
     return secure_text_store_bind_target(store, secure_edit_input_target(edit), scope);
 }

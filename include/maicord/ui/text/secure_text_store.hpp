@@ -80,7 +80,6 @@ bool secure_text_store_process_deferred() noexcept;
 // imports and startup are unaffected.
 bool secure_text_store_attach(SecureTextStore* store) noexcept;
 void secure_text_store_detach(SecureTextStore* store) noexcept;
-bool secure_text_store_attached(const SecureTextStore& store) noexcept;
 // Call with a key_down or key_up event before the application handles it (WindowPumpHooks::key_prefilter).
 // Consumed key events must not also reach application editing or generate a second character event. Only a
 // text service that sees keys first (TSF) consumes any; the Windows store reads the

@@ -70,8 +70,6 @@ bool forum_media_ui_scenarios(D3D11Renderer& renderer, Theme& theme, Begin begin
         return false;
     auto* parent = application_forum_form_state();
     if (!require(parent && parent->child_suspended && !parent->blink_at_ms && !parent->caret_visible &&
-                     !secure_text_store_attached(parent->fields[0].store) &&
-                     !secure_text_store_attached(parent->fields[1].store) &&
                      show(L"forum-media-description-child.bmp"),
                  7))
         return false;

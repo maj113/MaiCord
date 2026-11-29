@@ -318,11 +318,6 @@ void secure_text_store_detach(SecureTextStore* store) noexcept {
     }
 }
 
-bool secure_text_store_attached(const SecureTextStore& store) noexcept {
-    const auto* value = implementation(store);
-    return value && value->attached;
-}
-
 // Keys reach this store as plain events; only a text service that sees them first (TSF) takes any.
 bool secure_text_store_filter_key(SecureTextStore*, const WindowEvent&) noexcept {
     return false;
