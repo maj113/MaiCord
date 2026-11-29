@@ -77,14 +77,14 @@ __forceinline float root(float x) noexcept {
 // implementation of filter banks based on time domain aliasing cancellation", ICASSP 1991). The 1024- and 128-point
 // rotations carry the IMDCT's scale; the 64-point one (the QMF banks') is unscaled.
 struct Transform {
-    float fft_re[kLines / 2], fft_im[kLines / 2];
+    alignas(64) float fft_re[kLines / 2], fft_im[kLines / 2];
     // Per size (1024, 128, 64): the pre- and post-rotation as [pre real, pre imaginary, post real, post imaginary]
     // [size / 2].
-    float rotations[(kLines + kShortLines + 64) * 2];
+    alignas(64) float rotations[(kLines + kShortLines + 64) * 2];
     // FFT twiddles: exp(-2 pi i s j / (4 m)) of the radix-4 passes over sub-blocks of m = 4, 16 and 64, at 2 (m - 4)
     // as [s - 1][real, imaginary][j]; exp(-2 pi i j / 512) and exp(-2 pi i j / 32) of the radix-2 passes, as [real,
     // imaginary][j].
-    float four[504];
+    alignas(64) float four[504];
     float two[2][kLines / 4];
     float two32[2][16];
 };
@@ -106,7 +106,7 @@ struct Channel {
     u8 pulse_count;
     u16 pulse_position[4];
     u8 pulse_amplitude[4];
-    float coefficient[kLines];
+    alignas(64) float coefficient[kLines];
 };
 
 // A canonical Huffman codebook of the core (aac.cpp).
@@ -140,18 +140,18 @@ struct SbrFrame {
     u8 envelope[kMaximumEnvelopes][kHighBands];
     u8 noise[2][5];
 };
-// One channel's memory across frames.
+// One channel's memory across frames. The filter banks' arrays start on cache lines.
 struct SbrChannel {
     // Of the previous frame, as the parse of the next one reads them.
     u8 envelope[kHighBands], noise[5], resolution, envelopes, transient, end, invf[5];
     u8 sines[kHighBands]; // the sinusoids of the last envelope, per QMF band above kx
     u32 noise_index, sine_index;
     float chirp[5];
-    float gains[42][kHighBands], noise_levels[42][kHighBands]; // per slot + 4, the last 4 slots of a frame kept
-    float input[288 + aac::kLines];                            // the analysis bank's history and this frame
-    float low_re[40][32], low_im[40][32];                      // X_low: 8 slots of history and the frame's 32
-    float x_re[38][kBands], x_im[38][kBands];                  // the synthesis bank's input, 6 slots carried over
-    float synthesis[1152 + 32 * 128];
+    alignas(64) float gains[42][kHighBands], noise_levels[42][kHighBands]; // per slot + 4, the last 4 slots kept
+    alignas(64) float input[288 + aac::kLines];                           // the analysis bank's history and frame
+    alignas(64) float low_re[40][32], low_im[40][32]; // X_low: 8 slots of history and the frame's 32
+    alignas(64) float x_re[38][kBands], x_im[38][kBands]; // the synthesis bank's input, 6 slots carried over
+    alignas(64) float synthesis[1152 + 32 * 128];
 };
 
 // ---- PS (aac_ps.cpp) ----------------------------------------------------------------------------------------------
@@ -173,10 +173,10 @@ struct Ps {
     float mix[4][kPsBands]; // the last envelope's mixing matrix
     float peak[kPsBands], power[kPsBands], peak_difference[kPsBands];
     float history_re[6][3], history_im[6][3]; // QMF bands 0..2 of the last 6 slots, for the hybrid filters
-    float s_re[14 + kSlots][kHybridBands], s_im[14 + kSlots][kHybridBands]; // 14 slots of history
-    float allpass_re[3][5 + kSlots][kAllpassBands], allpass_im[3][5 + kSlots][kAllpassBands];
+    alignas(64) float s_re[14 + kSlots][kHybridBands], s_im[14 + kSlots][kHybridBands]; // 14 slots of history
+    alignas(64) float allpass_re[3][5 + kSlots][kAllpassBands], allpass_im[3][5 + kSlots][kAllpassBands];
     // The frame's work: the decorrelated signal, the transient gains, the mixing matrices per hybrid band.
-    float d_re[kSlots][kHybridBands], d_im[kSlots][kHybridBands];
+    alignas(64) float d_re[kSlots][kHybridBands], d_im[kSlots][kHybridBands];
     float transient[kSlots][kPsBands], band_mix[4][kHybridBands], band_step[4][kHybridBands];
     // Tables.
     float matrices[46][8][4];
@@ -200,15 +200,15 @@ struct Sbr {
     SbrChannel channel[2];
     Ps ps;
     // The frame's work.
-    float high_re[38][kBands], high_im[38][kBands];
+    alignas(64) float high_re[38][kBands], high_im[38][kBands];
     float alpha_re[2][32], alpha_im[2][32];
     float levels[2][kMaximumEnvelopes][kHighBands], floors[2][2][5]; // dequantized, per band of their tables
     float energy[kMaximumEnvelopes][kHighBands], noise[kMaximumEnvelopes][kHighBands];
     float gain[kMaximumEnvelopes][kHighBands], noise_gain[kMaximumEnvelopes][kHighBands];
     float sine_gain[kMaximumEnvelopes][kHighBands];
-    float work[3][kBands];
+    alignas(64) float work[3][kBands];
     // Tables.
-    float analysis_window[320], synthesis_window[640];
+    alignas(64) float analysis_window[320], synthesis_window[640];
     float noise_table[512][2];
     u32 codes[604 + 210];
 };
@@ -237,19 +237,22 @@ struct Aac {
     aac::Channel channel[2];
     u8 mid_side[aac::kMaximumBands];
     i16 quantized[aac::kLines]; // escapes reach 8191, pulses 15 more
-    float overlap[2][aac::kLines];
-    float pcm[2][aac::kLines];        // the core's output of the frame
-    float windows[2 * aac::kLines];   // the eight short windows of a frame, overlapped
-    float spectrum[aac::kLines];      // a DCT-IV's output
+    // The filter bank's arrays start on cache lines.
+    alignas(64) float overlap[2][aac::kLines];
+    alignas(64) float pcm[2][aac::kLines];      // the core's output of the frame
+    alignas(64) float windows[2 * aac::kLines]; // the eight short windows of a frame, overlapped
+    alignas(64) float spectrum[aac::kLines];    // a DCT-IV's output
     aac::Transform transform;
     // Tables.
     aac::Canonical books[12];
-    float power43[aac::kPowerEntries];
-    float rise_long[2][aac::kLines]; // [0] sine, [1] Kaiser-Bessel-derived
-    float rise_stop[2][aac::kLines]; // zeros, the short rise, ones: the left half of a stop window
-    float rise_short[2][aac::kShortLines];
-    // SBR and PS, last: an AAC-LC decoder's memory ends before them.
-    float output[2][2 * aac::kLines];
+    alignas(64) float power43[aac::kPowerEntries];
+    alignas(64) float rise_long[2][aac::kLines]; // [0] sine, [1] Kaiser-Bessel-derived
+    alignas(64) float rise_stop[2][aac::kLines]; // zeros, the short rise, ones: the left half of a stop window
+    alignas(64) float rise_short[2][aac::kShortLines];
+    u16 long_bands[52], short_bands[16]; // the scalefactor band offsets at the core's frequency, count + 1 each
+    u8 long_count, short_count;
+    // SBR and PS, last: an AAC-LC decoder's memory ends before them. On a cache line, as the filter banks' rows are.
+    alignas(64) float output[2][2 * aac::kLines];
     aac::Sbr sbr_state;
 };
 

@@ -15,6 +15,8 @@ constexpr u8 kBandOfHybrid[kHybridBands] = {
     16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 19, 19, 19, 19, 19, 19,
     19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
 };
+// The first hybrid band of stereo bands 14..19 and the end of band 19 (bands 2..13 have one each, k = band + 2).
+constexpr u8 kBandStart[7] = {16, 18, 21, 25, 30, 42, 71};
 // The centre frequencies of the ten hybrid bands of QMF bands 0..2, in eighths of a QMF band (Table 8.47).
 constexpr i8 kHybridCentres[10] = {-3, -1, 1, 3, 5, 7, 10, 14, 18, 22};
 // The hybrid filters' prototypes, taps 0..6 of 13 (symmetric): QMF band 0 into eight bands; bands 1 and 2 into two,
@@ -77,8 +79,6 @@ void map_to_20(const i8* in, u32 count, i8* out) noexcept {
             out[b] = in[count == 10 ? b / 2 : b];
     }
 }
-
-#pragma clang attribute pop
 
 } // namespace
 
@@ -152,7 +152,6 @@ AacError ps_parse(Sbr& s, Bits& b, u32 bits) noexcept {
     return AacError::none;
 }
 
-#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 void ps_initialize(Ps& p) noexcept {
     // The mixing matrices Ra per IID (default steps 0..14, fine 15..45) and ICC (8.6.4.6.2).
     for (u32 i = 0; i < 46; ++i) {
@@ -242,8 +241,8 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         float t_re[8], t_im[8];
         for (u32 q = 0; q < 8; ++q) {
             float sum_re = p.hybrid[q][6][0] * x_re[6], sum_im = p.hybrid[q][6][0] * x_im[6];
-            // The file keeps its loops rolled (cmake/libraries.cmake); these three unroll: 3% of the PS time here,
-            // 10% in the two loops over the hybrid bands, whose band numbers then become constants.
+            // The file keeps its loops rolled (cmake/libraries.cmake); these two unroll: 3% of the PS time here, 10%
+            // in the gather over the hybrid bands below, whose band numbers then become constants.
 #pragma clang loop unroll(full)
             for (u32 j = 0; j < 6; ++j) {
                 const float fr = p.hybrid[q][j][0], fi = p.hybrid[q][j][1];
@@ -278,10 +277,20 @@ void ps_apply(Sbr& s, u32 top) noexcept {
     // Transient attenuation (8.6.4.5.1): per stereo band and slot, from the decay of the band's peak power.
     float(&gain)[kSlots][kPsBands] = p.transient;
     for (u32 n = 0; n < kSlots; ++n) {
-        float power[kPsBands]{};
-#pragma clang loop unroll(full)
+        float energy[kHybridBands], power[kPsBands];
         for (u32 k = 0; k < kHybridBands; ++k)
-            power[kBandOfHybrid[k]] += p.s_re[14 + n][k] * p.s_re[14 + n][k] + p.s_im[14 + n][k] * p.s_im[14 + n][k];
+            energy[k] = p.s_re[14 + n][k] * p.s_re[14 + n][k] + p.s_im[14 + n][k] * p.s_im[14 + n][k];
+        // Stereo bands 0 and 1 take hybrid bands 1, 2 and 0, 3; bands 2..13 one each; the others a run each.
+        power[0] = energy[1] + energy[2];
+        power[1] = energy[0] + energy[3];
+        for (u32 i = 2; i < 14; ++i)
+            power[i] = energy[i + 2];
+        for (u32 i = 14; i < kPsBands; ++i) {
+            float sum = 0;
+            for (u32 k = kBandStart[i - 14]; k < kBandStart[i - 13]; ++k)
+                sum += energy[k];
+            power[i] = sum;
+        }
         for (u32 i = 0; i < kPsBands; ++i) {
             p.peak[i] = maximum(0.76592833836465f * p.peak[i], power[i]);
             p.power[i] += 0.25f * (power[i] - p.power[i]);

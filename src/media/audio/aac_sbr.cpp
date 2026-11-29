@@ -38,7 +38,8 @@ i32 decode(const Sbr& s, Code code, Bits& b) noexcept {
 
 } // namespace
 
-// The setup code (the math, the band tables, the windows) runs once per stream or header: it takes the smallest code.
+// The setup code (the math, the band tables) runs once per stream or header, and the bitstream readers once per frame:
+// they take the smallest code.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // log2 and 2^x in double precision, for the band and mixing tables.
 double log2_of(double x) noexcept {
@@ -100,8 +101,6 @@ bool in_list(const u8* list, u32 count, u32 value) noexcept {
             return true;
     return false;
 }
-
-#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 // The master table, the derived tables, the patches and the limiter table of header `h` at output rate `rate`;
 // false when the header breaks the standard's limits.
@@ -285,7 +284,6 @@ bool build_tables(const SbrHeader& h, u32 rate, SbrTables& t) noexcept {
     }
     return true;
 }
-#pragma clang attribute pop
 
 // ---- The bitstream (4.4.2.8) ---------------------------------------------------------------------------------------
 
@@ -522,8 +520,6 @@ AacError read_data(Sbr& s, const SbrTables& t, Bits& b, u32 channels, u8 amp_res
     return b.error ? AacError::truncated : AacError::none;
 }
 
-#pragma clang attribute pop
-
 } // namespace
 
 AacError sbr_parse(Sbr& s, Bits& b, u32 bits, bool crc, u32 channels) noexcept {
@@ -564,7 +560,6 @@ AacError sbr_parse(Sbr& s, Bits& b, u32 bits, bool crc, u32 channels) noexcept {
     return AacError::none;
 }
 
-#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 void sbr_initialize(Sbr& s, u32 rate) noexcept {
     s.rate = rate;
     // The analysis window c(2 n) and the synthesis window c(n), with the banks' scales: the core's output is in units
@@ -736,6 +731,87 @@ void dequantize(Sbr& s, u32 channels) noexcept {
     }
 }
 
+// Mapping, sinusoids and limited gains per envelope (4.6.18.7.2, 4.6.18.7.4, 4.6.18.7.5), from the dequantized values
+// and `current`, the energy of each envelope's generated high band. A few hundred values a frame: the smallest code.
+__declspec(noinline) __attribute__((minsize)) void envelope_gains(Sbr& s, SbrChannel& c, const SbrFrame& f,
+                                                                  const float (*energies)[kHighBands],
+                                                                  const float (*noises)[5],
+                                                                  const float (*current)[kHighBands]) noexcept {
+    const SbrTables& t = s.tables;
+    const u32 kx = t.kx;
+    static constexpr float kLimiterGain[4] = {0.70795f, 1.0f, 1.41254f, 10000000000.0f};
+    const i32 transient = static_cast<i32>(f.transient) - 1; // l_A, -1 for none
+    const i32 previous_transient = c.transient && c.transient - 1 == c.envelopes ? 0 : -1;
+    u8 sines[kMaximumEnvelopes + 1][kHighBands];
+    copy_bytes(sines[0], c.sines, sizeof(c.sines));
+    for (u32 e = 0; e < f.envelopes; ++e) {
+        const u8* table = f.resolution[e] ? t.high : t.low;
+        const u32 bands = f.resolution[e] ? t.n_high : t.n_low;
+        float* const energy = s.energy[e];
+        float* const noise = s.noise[e];
+        u8 sine_band[kHighBands];
+        for (u32 i = 0; i < bands; ++i)
+            for (u32 q = table[i]; q < table[i + 1]; ++q)
+                energy[q - kx] = energies[e][i];
+        const u32 floor = f.noises > 1 && f.borders[e] >= f.noise_borders[1];
+        for (u32 i = 0; i < t.n_noise; ++i)
+            for (u32 q = t.noise[i]; q < t.noise[i + 1]; ++q)
+                noise[q - kx] = noises[floor][i];
+        clear_bytes(sines[e + 1], kHighBands);
+        if (f.harmonic_flag)
+            for (u32 i = 0; i < t.n_high; ++i) {
+                const u32 middle = ((t.high[i] + t.high[i + 1]) >> 1) - kx;
+                sines[e + 1][middle] =
+                    f.harmonic[i] && (static_cast<i32>(e) >= transient || sines[0][middle] == 1) ? 1 : 0;
+            }
+        for (u32 i = 0; i < bands; ++i) {
+            u8 present = 0;
+            for (u32 q = table[i]; q < table[i + 1]; ++q)
+                present |= sines[e + 1][q - kx];
+            for (u32 q = table[i]; q < table[i + 1]; ++q)
+                sine_band[q - kx] = present;
+        }
+        const bool delta = !(static_cast<i32>(e) == transient || static_cast<i32>(e) == previous_transient);
+        const float* const now = current[e];
+        float* const gain = s.gain[e];
+        float* const noise_gain = s.noise_gain[e];
+        float* const sine_gain = s.sine_gain[e];
+        for (u32 band = 0; band < t.n_limit; ++band) {
+            const u32 low = t.limit[band] - kx, high = t.limit[band + 1] - kx;
+            float sum_original = 0, sum_current = 0;
+            for (u32 q = low; q < high; ++q) {
+                const float temp = energy[q] / (1.0f + noise[q]);
+                noise_gain[q] = root(temp * noise[q]);
+                sine_gain[q] = root(temp * sines[e + 1][q]);
+                gain[q] = sine_band[q] ? root(energy[q] * noise[q] / ((1.0f + now[q]) * (1.0f + noise[q])))
+                                       : root(energy[q] / ((1.0f + now[q]) * (1.0f + noise[q] * delta)));
+                gain[q] += 1.17549435e-38f;
+                sum_original += energy[q];
+                sum_current += now[q];
+            }
+            constexpr float kEpsilon = 1.1920929e-7f;
+            float limit = kLimiterGain[s.header.limiter_gains] *
+                          root((kEpsilon + sum_original) / (kEpsilon + sum_current));
+            limit = minimum(100000.0f, limit);
+            float sum_adjusted = 0;
+            for (u32 q = low; q < high; ++q) {
+                noise_gain[q] = minimum(noise_gain[q], noise_gain[q] * limit / gain[q]);
+                gain[q] = minimum(gain[q], limit);
+                sum_adjusted += now[q] * gain[q] * gain[q] + sine_gain[q] * sine_gain[q] +
+                                (delta && !sine_gain[q]) * noise_gain[q] * noise_gain[q];
+            }
+            const float boost =
+                minimum(1.584893192f, root((kEpsilon + sum_original) / (kEpsilon + sum_adjusted)));
+            for (u32 q = low; q < high; ++q) {
+                gain[q] *= boost;
+                noise_gain[q] *= boost;
+                sine_gain[q] *= boost;
+            }
+        }
+    }
+    copy_bytes(c.sines, sines[f.envelopes], sizeof(c.sines));
+}
+
 // The HF generator and adjuster of one channel (4.6.18.6, 4.6.18.7): the high band of the frame's envelopes into
 // c.x rows 2 t_E(0) .. 2 t_E(L_E) - 1. `energies` and `noises` are the dequantized values per table band.
 void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)[kHighBands],
@@ -820,41 +896,11 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
     for (u32 i = first; i < last; ++i)
         for (u32 q = k; q < kx + m; ++q)
             s.high_re[i][q] = s.high_im[i][q] = 0;
-    // Mapping, estimation and gains per envelope (4.6.18.7).
-    static constexpr float kLimiterGain[4] = {0.70795f, 1.0f, 1.41254f, 10000000000.0f};
-    const i32 transient = static_cast<i32>(f.transient) - 1; // l_A, -1 for none
-    const i32 previous_transient = c.transient && c.transient - 1 == c.envelopes ? 0 : -1;
-    u8 sines[kMaximumEnvelopes + 1][kHighBands];
-    copy_bytes(sines[0], c.sines, sizeof(c.sines));
+    // The energy of each envelope's generated high band (4.6.18.7.3), then its gains.
+    float current[kMaximumEnvelopes][kHighBands];
     for (u32 e = 0; e < f.envelopes; ++e) {
         const u8* table = f.resolution[e] ? t.high : t.low;
         const u32 bands = f.resolution[e] ? t.n_high : t.n_low;
-        float* const energy = s.energy[e];
-        float* const noise = s.noise[e];
-        float current[kHighBands];
-        u8 sine_band[kHighBands];
-        for (u32 i = 0; i < bands; ++i)
-            for (u32 q = table[i]; q < table[i + 1]; ++q)
-                energy[q - kx] = energies[e][i];
-        const u32 floor = f.noises > 1 && f.borders[e] >= f.noise_borders[1];
-        for (u32 i = 0; i < t.n_noise; ++i)
-            for (u32 q = t.noise[i]; q < t.noise[i + 1]; ++q)
-                noise[q - kx] = noises[floor][i];
-        clear_bytes(sines[e + 1], kHighBands);
-        if (f.harmonic_flag)
-            for (u32 i = 0; i < t.n_high; ++i) {
-                const u32 middle = ((t.high[i] + t.high[i + 1]) >> 1) - kx;
-                sines[e + 1][middle] =
-                    f.harmonic[i] && (static_cast<i32>(e) >= transient || sines[0][middle] == 1) ? 1 : 0;
-            }
-        for (u32 i = 0; i < bands; ++i) {
-            u8 present = 0;
-            for (u32 q = table[i]; q < table[i + 1]; ++q)
-                present |= sines[e + 1][q - kx];
-            for (u32 q = table[i]; q < table[i + 1]; ++q)
-                sine_band[q - kx] = present;
-        }
-        // The energy of the generated high band (4.6.18.7.3).
         const u32 from = 2 * f.borders[e], to = 2 * f.borders[e + 1];
         if (h.interpol_freq) {
             const float scale = 0.5f / (f.borders[e + 1] - f.borders[e]);
@@ -868,7 +914,7 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
                 }
             }
             for (u32 q = 0; q < m; ++q)
-                current[q] = (sum_re[q] + sum_im[q]) * scale;
+                current[e][q] = (sum_re[q] + sum_im[q]) * scale;
         } else {
             for (u32 i = 0; i < bands; ++i) {
                 float sum = 0;
@@ -882,47 +928,13 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
                 }
                 sum /= static_cast<float>((to - from) * (table[i + 1] - table[i]));
                 for (u32 q = table[i]; q < table[i + 1]; ++q)
-                    current[q - kx] = sum;
-            }
-        }
-        // Gains, limited per limiter band (4.6.18.7.4, 4.6.18.7.5).
-        const bool delta = !(static_cast<i32>(e) == transient || static_cast<i32>(e) == previous_transient);
-        float* const gain = s.gain[e];
-        float* const noise_gain = s.noise_gain[e];
-        float* const sine_gain = s.sine_gain[e];
-        for (u32 band = 0; band < t.n_limit; ++band) {
-            const u32 low = t.limit[band] - kx, high = t.limit[band + 1] - kx;
-            float sum_original = 0, sum_current = 0;
-            for (u32 q = low; q < high; ++q) {
-                const float temp = energy[q] / (1.0f + noise[q]);
-                noise_gain[q] = root(temp * noise[q]);
-                sine_gain[q] = root(temp * sines[e + 1][q]);
-                gain[q] = sine_band[q] ? root(energy[q] * noise[q] / ((1.0f + current[q]) * (1.0f + noise[q])))
-                                       : root(energy[q] / ((1.0f + current[q]) * (1.0f + noise[q] * delta)));
-                gain[q] += 1.17549435e-38f;
-                sum_original += energy[q];
-                sum_current += current[q];
-            }
-            constexpr float kEpsilon = 1.1920929e-7f;
-            float limit = kLimiterGain[h.limiter_gains] * root((kEpsilon + sum_original) / (kEpsilon + sum_current));
-            limit = minimum(100000.0f, limit);
-            float sum_adjusted = 0;
-            for (u32 q = low; q < high; ++q) {
-                noise_gain[q] = minimum(noise_gain[q], noise_gain[q] * limit / gain[q]);
-                gain[q] = minimum(gain[q], limit);
-                sum_adjusted += current[q] * gain[q] * gain[q] + sine_gain[q] * sine_gain[q] +
-                                (delta && !sine_gain[q]) * noise_gain[q] * noise_gain[q];
-            }
-            const float boost =
-                minimum(1.584893192f, root((kEpsilon + sum_original) / (kEpsilon + sum_adjusted)));
-            for (u32 q = low; q < high; ++q) {
-                gain[q] *= boost;
-                noise_gain[q] *= boost;
-                sine_gain[q] *= boost;
+                    current[e][q - kx] = sum;
             }
         }
     }
-    copy_bytes(c.sines, sines[f.envelopes], sizeof(c.sines));
+    envelope_gains(s, c, f, energies, noises, current);
+    const i32 transient = static_cast<i32>(f.transient) - 1; // l_A, -1 for none
+    const i32 previous_transient = c.transient && c.transient - 1 == c.envelopes ? 0 : -1;
     // Assembly (4.6.18.7.6): the gains smoothed over 4 slots unless bs_smoothing_mode, noise or a sinusoid added.
     static constexpr float kSmooth[5] = {0.33333333333333f, 0.30150283239582f, 0.21816949906249f, 0.11516383427084f,
                                          0.03183050093751f};

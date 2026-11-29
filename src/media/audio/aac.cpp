@@ -313,6 +313,14 @@ void build_books(Aac& d) noexcept {
         c.limit[19] = 1 << 19;
     }
 }
+// The scalefactor band offsets of layout `row` (offsets[0], zero, stays), from its widths (aac_tables.inc); its count.
+u8 band_offsets(const u8* rows, const u8* widths, u32 row, u16* offsets) noexcept {
+    for (u32 r = 0; r < row; ++r)
+        widths += rows[r];
+    for (u32 i = 0; i < rows[row]; ++i)
+        offsets[i + 1] = static_cast<u16>(offsets[i] + 4 * widths[i]);
+    return rows[row];
+}
 #pragma clang attribute pop
 typedef i32 Limits __attribute__((__vector_size__(16), __may_alias__));
 
@@ -365,8 +373,8 @@ AacError parse_ics_info(const Aac& d, Bits& b, Ics& ics) noexcept {
                 ics.group_length[ics.groups++] = 1;
         }
         ics.windows = 8;
-        ics.num_swb = kAacShortBandCount[d.rate_index];
-        ics.bands = kAacShortBands[kAacShortBandRow[d.rate_index]];
+        ics.num_swb = d.short_count;
+        ics.bands = d.short_bands;
         ics.tns_max_bands = kAacTnsMaxBandsShort[d.rate_index];
     } else {
         ics.max_sfb = static_cast<u8>(b.get(6));
@@ -375,8 +383,8 @@ AacError parse_ics_info(const Aac& d, Bits& b, Ics& ics) noexcept {
         ics.groups = 1;
         ics.group_length[0] = 1;
         ics.windows = 1;
-        ics.num_swb = kAacLongBandCount[d.rate_index];
-        ics.bands = kAacLongBands[kAacLongBandRow[d.rate_index]];
+        ics.num_swb = d.long_count;
+        ics.bands = d.long_bands;
         ics.tns_max_bands = kAacTnsMaxBandsLong[d.rate_index];
     }
     if (b.error)
@@ -615,44 +623,35 @@ void dequantize(Aac& d, Channel& c, u32& random) noexcept {
     }
 }
 
-void apply_mid_side(Aac& d, Channel& left, Channel& right) noexcept {
-    const Ics& ics = left.ics;
-    u32 index = 0, window = 0;
-    for (u32 g = 0; g < ics.groups; window += ics.group_length[g++])
-        for (u32 sfb = 0; sfb < ics.max_sfb; ++sfb, ++index) {
-            if (!d.mid_side[index] || left.band_type[index] >= kNoiseBook || right.band_type[index] >= kNoiseBook)
-                continue;
-            for (u32 w = 0; w < ics.group_length[g]; ++w) {
-                const u32 base = (window + w) * kShortLines * (ics.windows > 1) + ics.bands[sfb];
-                float* a = left.coefficient + base;
-                float* b = right.coefficient + base;
-                const u32 width = ics.bands[sfb + 1] - ics.bands[sfb];
-                for (u32 k = 0; k < width; ++k) {
-                    const float m = a[k], s = b[k];
-                    a[k] = m + s;
-                    b[k] = m - s;
-                }
-            }
-        }
-}
-
-void apply_intensity(Aac& d, Channel& left, Channel& right, bool mid_side_present) noexcept {
+// Mid/side (on the bands where both channels carry spectra) and intensity stereo of a pair, band by band. Mid/side
+// needs a common window, so the right channel's window serves both.
+void apply_stereo(Aac& d, Channel& left, Channel& right, bool mid_side_present) noexcept {
     const Ics& ics = right.ics;
     u32 index = 0, window = 0;
     for (u32 g = 0; g < ics.groups; window += ics.group_length[g++])
         for (u32 sfb = 0; sfb < ics.max_sfb; ++sfb, ++index) {
             const u32 book = right.band_type[index];
-            if (book != kIntensityInPhase && book != kIntensityOutOfPhase)
+            const bool mid_side = mid_side_present && d.mid_side[index];
+            const bool intensity = book == kIntensityInPhase || book == kIntensityOutOfPhase;
+            if (!intensity && !(mid_side && left.band_type[index] < kNoiseBook && book < kNoiseBook))
                 continue;
-            float sign = book == kIntensityInPhase ? 1.0f : -1.0f;
-            if (mid_side_present && d.mid_side[index])
-                sign = -sign;
-            const float scale = sign * power_quarters(-right.value[index]);
+            const float sign = (book == kIntensityInPhase) != mid_side ? 1.0f : -1.0f;
+            const float scale = intensity ? sign * power_quarters(-right.value[index]) : 0.0f;
+            const u32 width = ics.bands[sfb + 1] - ics.bands[sfb];
             for (u32 w = 0; w < ics.group_length[g]; ++w) {
                 const u32 base = (window + w) * kShortLines * (ics.windows > 1) + ics.bands[sfb];
-                const u32 width = ics.bands[sfb + 1] - ics.bands[sfb];
-                for (u32 k = 0; k < width; ++k)
-                    right.coefficient[base + k] = left.coefficient[base + k] * scale;
+                float* a = left.coefficient + base;
+                float* b = right.coefficient + base;
+                if (intensity) {
+                    for (u32 k = 0; k < width; ++k)
+                        b[k] = a[k] * scale;
+                } else {
+                    for (u32 k = 0; k < width; ++k) {
+                        const float m = a[k], s = b[k];
+                        a[k] = m + s;
+                        b[k] = m - s;
+                    }
+                }
             }
         }
 }
@@ -799,9 +798,7 @@ AacError read_pair(Aac& d, Bits& b) noexcept {
         error = read_channel(d, b, right, common);
     if (error != AacError::none)
         return error;
-    if (mask_present)
-        apply_mid_side(d, left, right);
-    apply_intensity(d, left, right, mask_present != 0);
+    apply_stereo(d, left, right, mask_present != 0);
     return AacError::none;
 }
 
@@ -863,6 +860,8 @@ Aac* aac_initialize(void* memory, const AacConfiguration& configuration) noexcep
     build_windows(*d);
     build_transform(d->transform);
     build_books(*d);
+    d->long_count = band_offsets(kAacLongRows, kAacLongWidths, kAacLongBandRow[d->rate_index], d->long_bands);
+    d->short_count = band_offsets(kAacShortRows, kAacShortWidths, kAacShortBandRow[d->rate_index], d->short_bands);
     // clear_bytes above cleared the overlap and the window shapes.
     d->random_state = kNoiseSeed;
     d->sbr = configuration.sbr;
