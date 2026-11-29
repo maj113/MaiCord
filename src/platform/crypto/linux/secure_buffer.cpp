@@ -126,9 +126,12 @@ long install_key(const char* path, const u8 (&key)[32]) noexcept {
     length += decimal_write(temporary + length, process_id());
     temporary[length] = 0;
 
-    const long opened = sys_openat(kAtCurrentDirectory, temporary,
-                                   kOpenWriteOnly | kOpenCreate | kOpenExclusive | kOpenNoFollow | kOpenCloseOnExec,
-                                   0600);
+    // An existing temporary file is one that a crash of an earlier process with this id left (a sandbox gives the
+    // same id each start): it is replaced, else no later start with that id could make the key.
+    const int flags = kOpenWriteOnly | kOpenCreate | kOpenExclusive | kOpenNoFollow | kOpenCloseOnExec;
+    long opened = sys_openat(kAtCurrentDirectory, temporary, flags, 0600);
+    if (opened == -kErrorExists && !syscall_failed(sys_unlink(temporary)))
+        opened = sys_openat(kAtCurrentDirectory, temporary, flags, 0600);
     if (syscall_failed(opened))
         return -opened;
     const int file = static_cast<int>(opened);

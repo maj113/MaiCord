@@ -3,6 +3,7 @@
 // with a private XDG_DATA_HOME and the others with the environment they need.
 #include "maicord/platform/crypto/secure_buffer.hpp"
 #include "maicord/core/data_path.hpp"
+#include "maicord/core/decimal.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/sys/linux/calls.hpp"
@@ -275,6 +276,25 @@ void user_bound_cases() noexcept {
               secure_buffer_unprotect_user_bound({blob, blob_bytes}, entropy, &opened).error ==
                   SecureBufferError::unprotect_failed,
           "a new key file seals new blobs and does not open the old ones");
+
+    // A crash between the temporary file and its link leaves "<key>.tmp.<process id>". A later process with the same
+    // id (a sandbox gives the same one each start) still creates the key.
+    check(!syscall_failed(sys_unlink(path)), "the key file is removable again");
+    char stale[1024 + 24];
+    u32 length = 0;
+    while (path[length])
+        stale[length] = path[length], ++length;
+    copy_bytes(stale + length, ".tmp.", 5);
+    length += 5;
+    length += decimal_write(stale + length, process_id());
+    stale[length] = 0;
+    const long planted = sys_openat(kAtCurrentDirectory, stale, kOpenWriteOnly | kOpenCreate | kOpenCloseOnExec, 0600);
+    if (!syscall_failed(planted))
+        sys_close(static_cast<int>(planted));
+    check(!syscall_failed(planted) && secure_buffer_protect_user_bound(plaintext, entropy, {other, 200}).ok() &&
+              secure_buffer_unprotect_user_bound({other, blob_bytes}, entropy, &opened).ok() &&
+              syscall_failed(syscall2(kCallStat, reinterpret_cast<long>(stale), reinterpret_cast<long>(status))),
+          "a temporary key file that a crash left does not stop the key creation");
 
     secure_buffer_release(&plaintext);
     secure_buffer_release(&opened);
