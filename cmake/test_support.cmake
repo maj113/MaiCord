@@ -376,7 +376,7 @@ function(maicord_ui_probe_test test variable)
 endfunction()
 
 # maicord_plugin(<target> <source>...)
-# An ABI-6 plugin built as samples/plugins/clear-urls/README.md documents. Windows: a DLL from only the SDK headers
+# An ABI-6 plugin built as include/maicord/sdk/README.md documents. Windows: a DLL from only the SDK headers
 # (<stdint.h> and <stddef.h> from sys/libc), /W4 /WX without the client's warning exceptions, no CRT and no entry
 # point. Linux: plugins/<target's output name>.so from the same headers, -Wall -Wextra -Werror, no libc, hidden
 # symbols, a non-executable stack and only relative relocations (-fPIC with -Bsymbolic), whose one export is the

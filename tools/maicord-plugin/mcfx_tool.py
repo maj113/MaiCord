@@ -1,8 +1,8 @@
 """The effect half of maicord-plugin: `effect new`, `effect build` and `effect preview`.
 
 An effect is one HLSL file written against maicord/sdk/background.hlsli. Its knobs and metadata are comments at
-the top of the file (`// @effect`, `// @knob`, `// @uses`, `// @blend`, design section 16.3); this tool reads them,
-compiles the file to ps_5_0 bytecode, lints what the client will run (only b0, t0-t4 and s0-s2, no UAVs, at most
+the top of the file (`// @effect`, `// @knob`, `// @uses`, `// @blend`; samples/effects/README.md); this tool reads
+them, compiles the file to ps_5_0 bytecode, lints what the client will run (only b0, t0-t4 and s0-s2, no UAVs, at most
 4,096 instructions and 64 texture reads), keeps the `<slug>.effect` sidecar in step with the comments and packs the
 `.mcfx` container the client's mcfx_parse reads:
 

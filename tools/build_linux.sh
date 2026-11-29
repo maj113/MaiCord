@@ -56,7 +56,7 @@
 #             it when it links (without a test hook unless the build has tests, and with the processor entry check on
 #             the linker map), and this script on its musl form (--libc musl) and on the other images in the build
 #             directory.
-#   Tests     ctest under the build directory; each case runs with a private XDG_DATA_HOME below it.
+#   Tests     ctest under the build directory; each case runs with private XDG data, state and cache directories.
 #   Cleanup   Unless --keep-intermediates, the run ends with the build directory holding only the client (MaiCord) and
 #             its runtime assets (fonts/, licenses/), as tools/build.ps1 leaves the Windows one.
 #   Foreign   The images run on NixOS through nix-ld, or ld.so --library-path <glibc>:<libs> <image>.

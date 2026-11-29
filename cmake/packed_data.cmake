@@ -48,8 +48,8 @@ add_custom_command(
 add_custom_target(maicord_icon_pack_data DEPENDS "${MAICORD_ICON_PACK_INCLUDE}")
 
 # Regional flags ship as binary layer records (fills and path commands, no SVG
-# left to parse) in one deflate stream; the generator compiles the committed
-# Twemoji sources and the first flag request inflates the stream once.
+# left to parse) in one zstd frame; the generator compiles the committed
+# Twemoji sources and the first flag request unpacks the frame once.
 file(GLOB MAICORD_REGIONAL_FLAG_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/regional_flags/*.svg")
 set(MAICORD_REGIONAL_FLAG_BUNDLE "${MAICORD_GENERATED_DIRECTORY}/regional_flag_bundle.inc")

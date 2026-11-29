@@ -349,7 +349,7 @@ def best_deflate(data):
 
 
 def stream_order(flags):
-    """The records in one deflate stream, each next to the flags it shares the most artwork with (within the
+    """The records in one compressed stream, each next to the flags it shares the most artwork with (within the
     window's last 30 KB). Short byte strings sample the artwork; ones most flags share help little, so they are
     left out."""
     features = [{record[i:i + 6] for i in range(0, len(record) - 5, 3)} for _, record in flags]
