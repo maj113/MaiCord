@@ -212,7 +212,7 @@ void test_application_settings_choice_runtime(void (*check)(bool, const char*) n
                                                                         static_cast<float>(x),
                                                                         static_cast<float>(y)),
                                              theme_target) &&
-                    ui_settings_scene_palette_pointer(*native_scene, theme_target, static_cast<float>(x),
+                    ui_settings_scene_choice_pointer(*native_scene, theme_target, static_cast<float>(x),
                                                       static_cast<float>(y), &candidate) &&
                     candidate.selected_choice == 2) {
                     card_point = MAKELPARAM(static_cast<short>(x), static_cast<short>(y));

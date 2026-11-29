@@ -1698,15 +1698,13 @@ bool row_pointer_region(const void* context, UiWidgetHandle handle, float x, flo
     case UiSettingsControlKind::slider:
         return ui_settings_scene_slider_hit(scene, entry.target, x, y);
     case UiSettingsControlKind::palette:
-        return ui_settings_scene_palette_pointer(scene, entry.target, x, y, &activation);
     case UiSettingsControlKind::radio:
-        return ui_settings_scene_radio_pointer(scene, entry.target, x, y, &activation);
     case UiSettingsControlKind::segments:
     case UiSettingsControlKind::swatches:
     case UiSettingsControlKind::tabs:
     case UiSettingsControlKind::buttons:
     case UiSettingsControlKind::colors:
-        return ui_settings_scene_option_pointer(scene, entry.target, x, y, &activation);
+        return ui_settings_scene_choice_pointer(scene, entry.target, x, y, &activation);
     case UiSettingsControlKind::error:
         return false;
     case UiSettingsControlKind::action:

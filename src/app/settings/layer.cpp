@@ -768,9 +768,7 @@ bool settings_layer_window_event(SettingsLayer* layer, const WindowEvent& event)
             if (!pointer.activate || !ui_settings_target_equal(pressed, target))
                 return true;
             UiSettingsActivation activation{};
-            if (ui_settings_scene_option_pointer(*scene, target, x, y, &activation) ||
-                ui_settings_scene_radio_pointer(*scene, target, x, y, &activation) ||
-                ui_settings_scene_palette_pointer(*scene, target, x, y, &activation)) {
+            if (ui_settings_scene_choice_pointer(*scene, target, x, y, &activation)) {
                 dispatch(layer, activation, true, true);
                 return true;
             }

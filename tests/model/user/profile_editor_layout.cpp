@@ -176,13 +176,12 @@ void test_page(Check check) noexcept {
         UiSettingsActivation hit{}, tab_hit{};
         find(&scene, 4);
         const auto shown_remove = visible(remove, scene);
-        const bool remove_hit = ui_settings_scene_option_pointer(
-            scene, {UiSettingsTargetKind::control, {1, 1}, 4}, (shown_remove.left + shown_remove.right) * .5f,
-            (shown_remove.top + shown_remove.bottom) * .5f, &hit);
+        const bool remove_hit = ui_settings_scene_choice_pointer(scene, {UiSettingsTargetKind::control, {1, 1}, 4}, (shown_remove.left + shown_remove.right) * .5f,
+        (shown_remove.top + shown_remove.bottom) * .5f, &hit);
         find(&scene, 1);
         const auto shown_tab = visible(second_tab, scene);
         check(remove_hit && hit.selected_choice == 1 &&
-                  ui_settings_scene_option_pointer(scene, {UiSettingsTargetKind::control, {1, 1}, 1},
+                  ui_settings_scene_choice_pointer(scene, {UiSettingsTargetKind::control, {1, 1}, 1},
                                                    (shown_tab.left + shown_tab.right) * .5f,
                                                    (shown_tab.top + shown_tab.bottom) * .5f, &tab_hit) &&
                   tab_hit.selected_choice == 1,
@@ -219,7 +218,7 @@ bool pressed_run(const UiSettingsScene& scene, const UiSettingsTarget& target, c
     for (float y = field.top + 3; y < field.bottom; y += 6) {
         const auto pressed = [&](float x) noexcept {
             UiSettingsActivation hit{};
-            return ui_settings_scene_option_pointer(scene, target, x, y, &hit) && hit.selected_choice == choice;
+            return ui_settings_scene_choice_pointer(scene, target, x, y, &hit) && hit.selected_choice == choice;
         };
         for (float x = field.left + 4; x < field.right; x += 8) {
             if (!pressed(x))
@@ -272,7 +271,7 @@ void test_name_styles(Check check) noexcept {
                                swatch.left >= edge - .5f && swatch.right <= g.field.right + .5f &&
                                ui_rect_width(swatch) >= 32 && close_to(ui_rect_height(swatch), 50);
                         pressed = pressed &&
-                                  ui_settings_scene_option_pointer(scene, row, (swatch.left + swatch.right) * .5f,
+                                  ui_settings_scene_choice_pointer(scene, row, (swatch.left + swatch.right) * .5f,
                                                                    (swatch.top + swatch.bottom) * .5f, &hit) &&
                                   hit.selected_choice == i;
                         edge = swatch.right + 8;

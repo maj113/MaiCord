@@ -473,16 +473,11 @@ bool application_settings_window_event(const WindowEvent& event) noexcept {
                 profile == g_app.account.status.profile_id && pointer.activate &&
                 ui_settings_target_equal(hit, pressed) && revision == settings->scene.revision) {
                 UiSettingsActivation value{};
-                if (control && control->kind == UiSettingsControlKind::palette) {
-                    if (ui_settings_scene_palette_pointer(settings->scene, hit, x, y, &value))
-                        activate(hit, false, false, value.selected_choice);
-                } else if (control && control->kind == UiSettingsControlKind::radio) {
-                    if (ui_settings_scene_radio_pointer(settings->scene, hit, x, y, &value))
-                        activate(hit, false, false, value.selected_choice);
-                } else if (control && settings_option_row(control->kind)) {
-                    // Tabs, segments, swatches and button groups take the
-                    // option under the pointer; a click between them does nothing.
-                    if (ui_settings_scene_option_pointer(settings->scene, hit, x, y, &value))
+                if (control && (control->kind == UiSettingsControlKind::palette ||
+                                control->kind == UiSettingsControlKind::radio || settings_option_row(control->kind))) {
+                    // Swatches, radios, tabs, segments and button groups take the option under the pointer; a click
+                    // between them does nothing.
+                    if (ui_settings_scene_choice_pointer(settings->scene, hit, x, y, &value))
                         activate(hit, false, false, value.selected_choice);
                 } else if (control && (control->kind == UiSettingsControlKind::action ||
                                        control->kind == UiSettingsControlKind::notice ||

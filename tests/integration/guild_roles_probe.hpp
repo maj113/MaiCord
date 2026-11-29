@@ -205,10 +205,10 @@ inline bool guild_roles_ui_probe(D3D11Renderer& renderer) noexcept {
         !ui_settings_scene_choice_rectangle(scene, moderators, ui_settings_list_action, &edit) ||
         !ui_settings_scene_choice_rectangle(scene, moderators, ui_settings_list_action + 1, &more) ||
         !(column.right < edit.left && edit.right < more.left && more.right <= row.right) ||
-        !ui_settings_scene_option_pointer(scene, moderators, (more.left + more.right) * .5f,
+        !ui_settings_scene_choice_pointer(scene, moderators, (more.left + more.right) * .5f,
                                           (more.top + more.bottom) * .5f, &part) ||
         part.selected_choice != ui_settings_list_action + 1 ||
-        !ui_settings_scene_option_pointer(scene, moderators, row.left + ui_rect_width(row) * .3f,
+        !ui_settings_scene_choice_pointer(scene, moderators, row.left + ui_rect_width(row) * .3f,
                                           (row.top + row.bottom) * .5f, &part) ||
         part.selected_choice != ui_settings_list_row)
         return fail();

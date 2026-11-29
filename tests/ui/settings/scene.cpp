@@ -378,7 +378,7 @@ void test_modal_scene(Check check) noexcept {
     const UiSettingsThemeTokens tokens(kDefaultTheme);
     const bool radio_ok = ui_settings_scene_control_geometry(scene, radio, &radio_geometry);
     const auto compact = ui_radio_option(tokens, radio_geometry.field, 1);
-    check(radio_ok && ui_settings_scene_radio_pointer(scene, radio, center(compact).x, center(compact).y, &activation) &&
+    check(radio_ok && ui_settings_scene_choice_pointer(scene, radio, center(compact).x, center(compact).y, &activation) &&
               activation.selected_choice == 1 &&
               ui_settings_scene_slider_key(scene, radio, UiSettingsSliderKey::increase, &activation) &&
               activation.selected_choice == 1,
@@ -386,7 +386,7 @@ void test_modal_scene(Check check) noexcept {
     UiSettingsControlGeometry swatches{};
     const bool swatch_ok = ui_settings_scene_control_geometry(scene, palette, &swatches);
     const auto amoled = ui_swatch_rect(tokens, swatches.field, 2, ui_swatch_columns(tokens, ui_rect_width(swatches.field)));
-    check(swatch_ok && ui_settings_scene_palette_pointer(scene, palette, center(amoled).x, center(amoled).y, &activation) &&
+    check(swatch_ok && ui_settings_scene_choice_pointer(scene, palette, center(amoled).x, center(amoled).y, &activation) &&
               activation.selected_choice == 2,
           "settings modal: theme swatches resolve the tile under the pointer");
     UiSettingsControlGeometry button{};
@@ -909,7 +909,7 @@ void test_card_pages(Check check) noexcept {
               close_to(segmented.field.right, scene.layout.column.right - m.card_inset) &&
               ui_settings_scene_choice_rectangle(scene, target(5), 1, &option) && option.left >= segmented.field.left &&
               option.right <= segmented.field.right && option.top >= segmented.field.top && option.bottom <= segmented.field.bottom &&
-              ui_settings_scene_option_pointer(scene, target(5), center(option).x, center(option).y, &activation) &&
+              ui_settings_scene_choice_pointer(scene, target(5), center(option).x, center(option).y, &activation) &&
               activation.selected_choice == 1 && activation.kind == UiSettingsControlKind::segments &&
               ui_settings_scene_slider_key(scene, target(5), UiSettingsSliderKey::increase, &activation) &&
               activation.selected_choice == 1,
@@ -1148,7 +1148,7 @@ void test_segment_hover(Check check) noexcept {
             ui_settings_scene_palette_hover(&scene, target, x, y);
             hovered_index = hovered_index && scene.palette_hovered_index == i;
             UiSettingsActivation activation{};
-            clicked = clicked && ui_settings_scene_option_pointer(scene, target, x, y, &activation) &&
+            clicked = clicked && ui_settings_scene_choice_pointer(scene, target, x, y, &activation) &&
                       activation.selected_choice == i && activation.kind == UiSettingsControlKind::segments;
             // The plate: the selected segment (0) has its own look; any other hovered segment gets the hover fill, and
             // no other segment of any row does.
@@ -1179,7 +1179,7 @@ void test_segment_hover(Check check) noexcept {
         // Leaving the segments clears the hover: the pointer on the page's corner is no option.
         UiSettingsActivation none{};
         ui_settings_scene_palette_hover(&scene, target, 1, 1);
-        stale = stale && !ui_settings_scene_option_pointer(scene, target, 1, 1, &none) &&
+        stale = stale && !ui_settings_scene_choice_pointer(scene, target, 1, 1, &none) &&
                 scene.palette_hovered_index == ~u32{0};
     }
     check(hovered_index, "settings segments: hovering any segment of a 2-, 3- and 5-segment row hovers exactly that index");

@@ -799,15 +799,13 @@ UiCursor ui_settings_scene_cursor(const UiSettingsScene& scene, float x, float y
     case UiSettingsControlKind::notice:
         return ui_action_cursor(ui_settings_scene_button_hit(scene, target, x, y));
     case UiSettingsControlKind::palette:
-        return ui_action_cursor(ui_settings_scene_palette_pointer(scene, target, x, y, &activation));
     case UiSettingsControlKind::radio:
-        return ui_action_cursor(ui_settings_scene_radio_pointer(scene, target, x, y, &activation));
     case UiSettingsControlKind::segments:
     case UiSettingsControlKind::swatches:
     case UiSettingsControlKind::tabs:
     case UiSettingsControlKind::buttons:
     case UiSettingsControlKind::colors:
-        return ui_action_cursor(ui_settings_scene_option_pointer(scene, target, x, y, &activation));
+        return ui_action_cursor(ui_settings_scene_choice_pointer(scene, target, x, y, &activation));
     case UiSettingsControlKind::error:
         return UiCursor::arrow;
     default:
@@ -827,17 +825,6 @@ namespace {
 bool report(const UiSettingsTarget& target, const UiSettingsControl& c, u32 choice, UiSettingsActivation* output) noexcept {
     *output = {target, c.kind, c.checked, choice};
     return true;
-}
-// The enabled control of `kind` the pointer is on, with its geometry.
-const UiSettingsControl* pointer_control(const UiSettingsScene& scene, const UiSettingsTarget& target,
-                                         UiSettingsControlKind kind, float x, float y,
-                                         UiSettingsControlGeometry* geometry) noexcept {
-    const auto* c = ui_settings_scene_control(scene, target);
-    return ui_coordinate_valid(x) && ui_coordinate_valid(y) && c && c->kind == kind && c->enabled &&
-                   ui_settings_scene_control_geometry(scene, target, geometry) &&
-                   ui_rect_contains(geometry->clip, x, y)
-               ? c
-               : nullptr;
 }
 } // namespace
 bool ui_settings_scene_slider_geometry(const UiSettingsScene& scene, const UiSettingsTarget& target,
@@ -898,29 +885,6 @@ bool ui_settings_scene_slider_key(const UiSettingsScene& scene, const UiSettings
                             : (selected == ~0u ? 0 : minimum(selected + step, last));
     return report(target, *c, value, output);
 }
-bool ui_settings_scene_palette_pointer(const UiSettingsScene& scene, const UiSettingsTarget& target, float x, float y,
-                                       UiSettingsActivation* output) noexcept {
-    UiSettingsControlGeometry geometry;
-    const auto* c = pointer_control(scene, target, UiSettingsControlKind::palette, x, y, &geometry);
-    if (!c)
-        return false;
-    const SceneTokens t(scene);
-    const u32 columns = ui_swatch_columns(t, ui_rect_width(geometry.field));
-    for (u32 i = 0; i < c->choices.count; ++i) {
-        auto swatch = ui_swatch_rect(t, geometry.field, i, columns);
-        swatch.bottom += ui_swatch_label_height();
-        if (ui_rect_contains(swatch, x, y))
-            return report(target, *c, i, output);
-    }
-    return false;
-}
-bool ui_settings_scene_radio_pointer(const UiSettingsScene& scene, const UiSettingsTarget& target, float x, float y,
-                                     UiSettingsActivation* output) noexcept {
-    UiSettingsControlGeometry geometry;
-    const auto* c = pointer_control(scene, target, UiSettingsControlKind::radio, x, y, &geometry);
-    const u32 choice = c ? ui_radio_hit(SceneTokens(scene), geometry.field, c->choices.count, x, y) : ~0u;
-    return choice != ~0u && report(target, *c, choice, output);
-}
 bool ui_settings_scene_button_hit(const UiSettingsScene& scene, const UiSettingsTarget& target, float x, float y) noexcept {
     u32 index = 0;
     const auto* c = ui_settings_scene_control(scene, target, &index);
@@ -947,8 +911,20 @@ __forceinline u32 option_hit(const UiSettingsLayoutTokens& t, const UiSettingsCo
             return i;
     return ~0u;
 }
+// A palette's swatch under the pointer, its caption included.
+u32 palette_hit(const UiSettingsLayoutTokens& t, const UiSettingsControl& c, const UiRect& field, float x,
+                float y) noexcept {
+    const u32 columns = ui_swatch_columns(t, ui_rect_width(field));
+    for (u32 i = 0; i < c.choices.count; ++i) {
+        auto swatch = ui_swatch_rect(t, field, i, columns);
+        swatch.bottom += ui_swatch_label_height();
+        if (ui_rect_contains(swatch, x, y))
+            return i;
+    }
+    return ~0u;
+}
 } // namespace
-bool ui_settings_scene_option_pointer(const UiSettingsScene& scene, const UiSettingsTarget& target, float x, float y,
+bool ui_settings_scene_choice_pointer(const UiSettingsScene& scene, const UiSettingsTarget& target, float x, float y,
                                       UiSettingsActivation* output) noexcept {
     u32 index = 0;
     const auto* c = ui_settings_scene_control(scene, target, &index);
@@ -974,12 +950,14 @@ bool ui_settings_scene_option_pointer(const UiSettingsScene& scene, const UiSett
             return false;
         return report(target, *c, part, output);
     }
-    if (!option_kind(c->kind) || !ui_settings_scene_control_geometry(scene, target, &geometry) ||
-        !ui_rect_contains(geometry.clip, x, y))
+    if ((!option_kind(c->kind) && c->kind != UiSettingsControlKind::palette && c->kind != UiSettingsControlKind::radio) ||
+        !ui_settings_scene_control_geometry(scene, target, &geometry) || !ui_rect_contains(geometry.clip, x, y))
         return false;
     const SceneTokens t(scene);
     const bool tristate = has_flag(scene.content, index, ui_settings_presentation_tristate);
-    const u32 choice = c->kind == UiSettingsControlKind::segments
+    const u32 choice = c->kind == UiSettingsControlKind::radio     ? ui_radio_hit(t, geometry.field, c->choices.count, x, y)
+                       : c->kind == UiSettingsControlKind::palette ? palette_hit(t, *c, geometry.field, x, y)
+                       : c->kind == UiSettingsControlKind::segments
                            ? (tristate ? ui_tristate_hit(t, geometry.field, x, y)
                                        : ui_segmented_hit(t, geometry.field, c->choices.count, x, y))
                        : c->kind == UiSettingsControlKind::swatches
@@ -1095,15 +1073,9 @@ bool ui_settings_scene_set_footer_motion(UiSettingsScene* scene, float shift, fl
     return true;
 }
 bool ui_settings_scene_palette_hover(UiSettingsScene* scene, const UiSettingsTarget& target, float x, float y) noexcept {
-    // Only the pointer helper of the control's kind can hit, so the others are not tried.
     UiSettingsActivation activation;
-    const auto* c = ui_settings_scene_control(*scene, target);
-    const bool hit = c && (c->kind == UiSettingsControlKind::palette
-                               ? ui_settings_scene_palette_pointer(*scene, target, x, y, &activation)
-                           : c->kind == UiSettingsControlKind::radio
-                               ? ui_settings_scene_radio_pointer(*scene, target, x, y, &activation)
-                               : ui_settings_scene_option_pointer(*scene, target, x, y, &activation));
-    const u32 index = hit ? activation.selected_choice : ~u32{0};
+    const u32 index = ui_settings_scene_choice_pointer(*scene, target, x, y, &activation) ? activation.selected_choice
+                                                                                           : ~u32{0};
     if (scene->palette_hovered_index == index)
         return false;
     scene->palette_hovered_index = index;

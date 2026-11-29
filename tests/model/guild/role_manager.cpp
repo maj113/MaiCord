@@ -202,10 +202,10 @@ void test_tristate_control() noexcept {
     UiSettingsActivation hit{};
     bool pointer = geometry;
     for (u32 i = 0; pointer && i < kUiTristateCount; ++i)
-        pointer = ui_settings_scene_option_pointer(scene, target, (rect[i].left + rect[i].right) * .5f,
+        pointer = ui_settings_scene_choice_pointer(scene, target, (rect[i].left + rect[i].right) * .5f,
                                                    (rect[i].top + rect[i].bottom) * .5f, &hit) &&
                   hit.selected_choice == i;
-    check(pointer && !ui_settings_scene_option_pointer(scene, target, rect[2].right + 4, rect[2].top + 2, &hit),
+    check(pointer && !ui_settings_scene_choice_pointer(scene, target, rect[2].right + 4, rect[2].top + 2, &hit),
           "tri-state control: scene geometry is the joined group and the pointer selects the segment under it");
     u32 sequence[4]{};
     bool keys = ready;

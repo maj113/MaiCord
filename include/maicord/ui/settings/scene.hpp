@@ -579,19 +579,15 @@ bool ui_settings_scene_slider_pointer(const UiSettingsScene&, const UiSettingsTa
                                       UiSettingsActivation*) noexcept;
 bool ui_settings_scene_slider_key(const UiSettingsScene&, const UiSettingsTarget&, UiSettingsSliderKey,
                                   UiSettingsActivation*) noexcept;
-bool ui_settings_scene_palette_pointer(const UiSettingsScene&, const UiSettingsTarget&, float x, float y,
-                                       UiSettingsActivation*) noexcept;
+// The option under the pointer, by the row's kind: a palette's swatch, a radio option, an option of a segments,
+// swatches, tabs, buttons or colors row, a list row's part (UiSettingsListPart), or an edit row's button (choice 0;
+// an edit cell's leading button is choice 1).
+bool ui_settings_scene_choice_pointer(const UiSettingsScene&, const UiSettingsTarget&, float x, float y,
+                                      UiSettingsActivation*) noexcept;
 bool ui_settings_scene_palette_hover(UiSettingsScene*, const UiSettingsTarget&, float x, float y) noexcept;
-// Radio rows resolve the option under the pointer.
-bool ui_settings_scene_radio_pointer(const UiSettingsScene&, const UiSettingsTarget&, float x, float y,
-                                     UiSettingsActivation*) noexcept;
 // Notice and action rows activate only on their button (list rows on the
 // whole row); edit rows with an action_label on the button beside the field.
 bool ui_settings_scene_button_hit(const UiSettingsScene&, const UiSettingsTarget&, float x, float y) noexcept;
-// Segments and swatches rows resolve the option under the pointer; list rows
-// the part (UiSettingsListPart).
-bool ui_settings_scene_option_pointer(const UiSettingsScene&, const UiSettingsTarget&, float x, float y,
-                                      UiSettingsActivation*) noexcept;
 // Full rectangle of one option of a radio or segments row, or one part of a
 // list row (what the pointer helpers above hit-test); false for other kinds
 // or an unmaterialized row.
