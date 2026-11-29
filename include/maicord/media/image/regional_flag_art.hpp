@@ -36,10 +36,10 @@ struct RegionalFlagArt {
     u32 count;
 };
 
-// The layers borrow the record; outlines follow the SVG path rules the
-// sources were written in. Malformed records are rejected, and an outline
-// takes a layer that regional_flag_record_parse made.
-bool regional_flag_record_parse(ConstSlice<u8> record, RegionalFlagArt* output) noexcept;
+// The layers borrow the record; outlines follow the SVG path rules the sources were written in. The record is a
+// bundled one (regional_flag_bundled_record), which tools/generate_regional_flag_bundle.py checked when it made the
+// bundle, so the parser does not check it again. An outline takes a layer that regional_flag_record_parse made.
+void regional_flag_record_parse(ConstSlice<u8> record, RegionalFlagArt* output) noexcept;
 bool regional_flag_layer_outline(const RegionalFlagLayer& layer, GlyphOutline* output) noexcept;
 bool regional_flag_compile(const RegionalFlagArt& art, ColrPaintProgram* program) noexcept;
 

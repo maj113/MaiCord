@@ -164,9 +164,9 @@ bool publish_vector(AccountMedia* media, MediaAssetKey key, ConstSlice<u8> encod
             return false;
     } else {
         RegionalFlagArt art;
-        ColrPaintProgram* program = nullptr;
-        if (!regional_flag_record_parse(encoded, &art) || !(program = workspace()) ||
-            !regional_flag_compile(art, program))
+        regional_flag_record_parse(encoded, &art);
+        ColrPaintProgram* const program = workspace();
+        if (!program || !regional_flag_compile(art, program))
             return false;
     }
     stage_frame(media, key, static_cast<u32>(sizeof(ColrPaintProgram)), request_id, 0, 0);

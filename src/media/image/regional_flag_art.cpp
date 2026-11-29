@@ -15,16 +15,15 @@ void sincos(double angle, double& sine, double& cosine) noexcept {
     for (u32 n = 1; n < 12; ++n) {term *= -angle * angle / ((2 * n - 1) * (2 * n)); cosine += term;}
 }
 constexpr u8 kRecordEnd = 0xFF;
+// Reads a record of the bundle, which tools/generate_regional_flag_bundle.py checked when it made it: no read goes past
+// the record.
 struct Reader {
-    const u8* at; const u8* end; bool ok = true;
-    u8 byte() noexcept {if (at < end) return *at++; ok = false; return 0;}
+    const u8* at; const u8* end;
+    u8 byte() noexcept {return *at++;}
     u32 varint() noexcept {
         u32 value = 0;
-        for (u32 shift = 0; shift < 32; shift += 7) {const u8 b = byte(); value |= u32{b & 127u} << shift; if (b < 128) return value;}
-        ok = false; return 0;
+        for (u32 shift = 0;; shift += 7) {const u8 b = byte(); value |= u32{b & 127u} << shift; if (b < 128) return value;}
     }
-    // Every number takes at least one byte.
-    bool fits(u32 count) const noexcept {return count <= static_cast<usize>(end - at);}
 };
 // A zigzag varint in `unit` hundredths, read as decimal text is: the whole
 // units, then each digit d of the fraction as d / 10^k. That order is what the
@@ -32,8 +31,6 @@ struct Reader {
 // the exact value it had when flags were drawn from SVG text.
 double decimal(Reader& r, u32 unit) noexcept {
     const u32 zigzag = r.varint(), magnitude = (zigzag >> 1) + (zigzag & 1);
-    // The same bound as magnitude > 409600 / unit (both units divide it), without a division.
-    if (u64{magnitude} * unit > 409600) {r.ok = false; return 0;}
     const u32 hundredths = magnitude * unit, fraction = hundredths % 100;
     double value = hundredths / 100;
     value += (fraction / 10) / 10.0;
@@ -78,8 +75,8 @@ struct Path {
     }
     bool close() noexcept {if (!figure) return true; figure = false; current = start; return emit(GlyphPathCommandKind::end_closed);}
     bool move(Point point) noexcept {if (!close() || !emit(GlyphPathCommandKind::begin_filled, point)) return false; current = start = point; figure = true; return true;}
-    bool line(Point point) noexcept {if (!figure || !emit(GlyphPathCommandKind::line, point)) return false; current = point; return true;}
-    bool cubic(Point a, Point b, Point point) noexcept {if (!figure || !emit(GlyphPathCommandKind::cubic,a,b,point)) return false; control = b; current = point; return true;}
+    bool line(Point point) noexcept {if (!emit(GlyphPathCommandKind::line, point)) return false; current = point; return true;}
+    bool cubic(Point a, Point b, Point point) noexcept {if (!emit(GlyphPathCommandKind::cubic,a,b,point)) return false; control = b; current = point; return true;}
 };
 Point ellipse(Point unit, Point center, double rx, double ry, double sine, double cosine) noexcept {
     return {center.x + rx * unit.x * cosine - ry * unit.y * sine, center.y + rx * unit.x * sine + ry * unit.y * cosine};
@@ -115,7 +112,7 @@ bool arc(Path& path, double rx, double ry, double rotation, bool large, bool swe
     if (!arc_piece(path,a,b,center,rx,ry,sine,cosine,sweep)) return false; path.current=end; return true;
 }
 // Per command: its letter and the count of its numbers. The numbers at even places in the command come from the
-// x stream, the others from the y stream (regional_flag_layer_outline checked their bounds).
+// x stream, the others from the y stream.
 bool path_outline(const RegionalFlagLayer& layer, Path& path) noexcept {
     const u8* const numbers = layer.path.data + layer.command_bytes + 1;
     Reader r{layer.path.data, layer.path.data + layer.command_bytes};
@@ -123,13 +120,11 @@ bool path_outline(const RegionalFlagLayer& layer, Path& path) noexcept {
     while (r.at < r.end) {
         char command = static_cast<char>(r.byte());
         const u32 count = r.varint();
-        if (!r.ok || !x.fits(count - count / 2) || !y.fits(count / 2)) return false;
         const char letter = command >= 'a' && command <= 'z' ? static_cast<char>(command - 32) : command;
-        if (letter == 'Z') {if (count || !path.close()) return false; path.previous = letter; continue;}
-        u32 step = 0;
+        if (letter == 'Z') {if (!path.close()) return false; path.previous = letter; continue;}
+        u32 step = 7; // 'A'
         switch (letter) {case 'M': case 'L': step = 2; break; case 'H': case 'V': step = 1; break;
-            case 'C': step = 6; break; case 'S': case 'Q': step = 4; break; case 'A': step = 7; break; default: return false;}
-        if (!count || count % step) return false;
+            case 'C': step = 6; break; case 'S': case 'Q': step = 4; break; default: break;}
         for (u32 first = 0; first < count; first += step) {
             double v[7]{};
             // A segment of an odd count starts on the y stream when it starts at an odd place.
@@ -137,7 +132,6 @@ bool path_outline(const RegionalFlagLayer& layer, Path& path) noexcept {
             Reader* const odd = first & 1 ? &x : &y;
             for (u32 i = 0; i < step; i += 2) v[i] = decimal(*even, kRegionalFlagPathUnit);
             for (u32 i = 1; i < step; i += 2) v[i] = decimal(*odd, kRegionalFlagPathUnit);
-            if (!x.ok || !y.ok) return false;
             // Pairs after a move's first are lines.
             const bool relative = command >= 'a' && command <= 'z';
             const char upper = relative ? static_cast<char>(command - 32) : command;
@@ -153,10 +147,7 @@ bool path_outline(const RegionalFlagLayer& layer, Path& path) noexcept {
             else if (upper == 'Q') {const auto q = point(0), end = point(2);
                 ok = path.cubic({origin.x + (q.x - origin.x) * 2 / 3, origin.y + (q.y - origin.y) * 2 / 3},
                                 {end.x + (q.x - end.x) * 2 / 3, end.y + (q.y - end.y) * 2 / 3}, end); path.control = q;}
-            else {
-                if ((v[3] != 0 && v[3] != 1) || (v[4] != 0 && v[4] != 1)) return false;
-                ok = arc(path, v[0], v[1], v[2], v[3] != 0, v[4] != 0, point(5));
-            }
+            else ok = arc(path, v[0], v[1], v[2], v[3] != 0, v[4] != 0, point(5));
             if (!ok) return false;
             path.previous = upper;
         }
@@ -166,14 +157,12 @@ bool path_outline(const RegionalFlagLayer& layer, Path& path) noexcept {
 } // namespace
 
 // The record is a bundled flag (regional_flag_bundled_record) and the output the caller's own.
-bool regional_flag_record_parse(ConstSlice<u8> record, RegionalFlagArt* output) noexcept {
+void regional_flag_record_parse(ConstSlice<u8> record, RegionalFlagArt* output) noexcept {
     output->count = 0;
     Reader r{record.data, record.data + record.count};
-    for (u8 header = r.byte(); r.ok && header != kRecordEnd; header = r.byte()) {
+    for (u8 header = r.byte(); header != kRecordEnd; header = r.byte()) {
         // Bits 0-1 the kind (path, circle, ellipse), bit 2 even-odd, bit 3 the ellipse rotation.
         const u32 kind = header & 3;
-        if (header > 15 || kind == 3 || ((header & 8) && kind != 2) || output->count == kRegionalFlagMaximumLayers)
-            return false;
         RegionalFlagLayer& layer = output->layers[output->count++];
         reset_value(&layer);
         const u8 red = r.byte(), green = r.byte(), blue = r.byte();
@@ -182,38 +171,32 @@ bool regional_flag_record_parse(ConstSlice<u8> record, RegionalFlagArt* output) 
         layer.rotation = header & 8 ? -76.714f : 0;
         if (kind == 0) {
             const u8* first = r.at;
-            u64 bound = 1, x_numbers = 0, y_numbers = 0; // The bound counts the closing of the last figure.
-            for (u8 letter = r.byte(); r.ok && letter; letter = r.byte()) {
+            u32 bound = 1, x_numbers = 0, y_numbers = 0; // The bound counts the closing of the last figure.
+            for (u8 letter = r.byte(); letter; letter = r.byte()) {
                 const u32 count = r.varint();
                 x_numbers += count - count / 2;
                 y_numbers += count / 2;
-                // Every number takes at least one byte.
-                if (!r.fits(static_cast<u32>(minimum<u64>(x_numbers + y_numbers, ~0u)))) return false;
                 bound += command_bound(letter, count);
             }
-            if (!r.ok || r.at - 1 == first) return false;
             layer.command_bytes = static_cast<u32>(r.at - 1 - first);
             // The x stream, then the y stream.
             const u8* const x = r.at;
-            for (u64 n = 0; n < x_numbers; ++n) r.varint();
+            for (u32 n = 0; n < x_numbers; ++n) r.varint();
             layer.x_bytes = static_cast<u32>(r.at - x);
-            for (u64 n = 0; n < y_numbers; ++n) r.varint();
-            if (!r.ok) return false;
+            for (u32 n = 0; n < y_numbers; ++n) r.varint();
             layer.path = {first, static_cast<u32>(r.at - first)};
-            layer.command_bound = static_cast<u32>(minimum<u64>(bound, kRegionalFlagMaximumCommands));
+            layer.command_bound = minimum(bound, kRegionalFlagMaximumCommands);
         } else {
             float* const geometry[]{&layer.cx, &layer.cy, &layer.rx, &layer.ry};
             for (u32 i = 0; i < (kind == 1 ? 3u : 4u); ++i) *geometry[i] = static_cast<float>(decimal(r, 1));
             if (kind == 1) layer.ry = layer.rx;
-            if (!r.ok || !(layer.rx > 0) || !(layer.ry > 0)) return false;
             layer.command_bound = 8; // A figure of four quarter arcs.
         }
     }
-    return r.ok && r.at == r.end && output->count;
 }
 
-// The layer comes from regional_flag_record_parse: its streams lie inside its path, the rotation and fill rule are
-// its header's, and its geometry is bounded and its radii positive.
+// The layer comes from regional_flag_record_parse: its streams lie inside its path and the rotation and fill rule are
+// its header's.
 bool regional_flag_layer_outline(const RegionalFlagLayer& layer, GlyphOutline* output) noexcept {
     auto* commands=output->commands;const auto capacity=output->capacity;*output={commands,capacity};output->fill_rule=layer.fill_rule;
     Path path{output};

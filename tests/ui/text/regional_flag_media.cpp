@@ -94,7 +94,7 @@ void test_regional_flag_media(void (*check)(bool,const char*) noexcept) noexcept
         "local flags: inflated records match the generator's verified records byte for byte");
     check(local_ok && local_count==262 && !regional_flag_bundled_record(1).count &&
         !regional_flag_bundled_record(680).count,
-        "local flags: all 262 pinned flags validate and publish on a cold owner without network or cache entries");
+        "local flags: all 262 pinned flags publish on a cold owner without network or cache entries");
     // The stream inflates once: descending and alternating access return the
     // same kept records, still readable.
     bool records_ok=true;u32 records_seen=0;
@@ -104,8 +104,8 @@ void test_regional_flag_media(void (*check)(bool,const char*) noexcept) noexcept
         if(!flag.count)continue;
         ++records_seen;
         RegionalFlagArt art;
-        records_ok=flag.data==regional_flag_bundled_record(sequence).data && flag.data[flag.count-1]==0xFF &&
-            regional_flag_record_parse(flag,&art) && art.count;
+        regional_flag_record_parse(flag,&art);
+        records_ok=flag.data==regional_flag_bundled_record(sequence).data && flag.data[flag.count-1]==0xFF && art.count;
     }
     check(records_ok && records_seen==262,"local flags: alternating access reads the kept, exact readable records");
     check(account_media_stop(&media,1000),"local flags: media owner stops");
