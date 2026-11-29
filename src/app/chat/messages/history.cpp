@@ -45,7 +45,6 @@
 #include "../../shell/load_trace.hpp"
 #include "../../account/self_status.hpp"
 #include "../../settings/user_settings.hpp"
-#include "../../guild/folders.hpp"
 #include "../../settings/account_settings.hpp"
 #include "../private_channel.hpp"
 #include "../../notifications/controls.hpp"
