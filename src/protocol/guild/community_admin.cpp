@@ -153,8 +153,7 @@ bool snapshot_roles(void* opaque, JsonString name, JsonValue value) noexcept {
 }
 // The preview: uncategorized channels, each category with its channels, then the roles.
 void decode_snapshot(const JsonIndexedDocument& document, JsonValue snapshot, GuildTemplate& t) noexcept {
-    static SnapshotPass p;
-    reset_value(&p);
+    SnapshotPass p{};
     p.document = &document;
     p.output = &t;
     json_visit_indexed_object(document, snapshot, kDepth, snapshot_member, &p);
@@ -219,8 +218,7 @@ constexpr FieldDef kTemplateDefs[]{
 MAICORD_FIELD_TABLE(kTemplateSpec, kTemplateDefs, template_hook, kLenientCodes, kDepth, 0, 0, 0, 0, 16);
 // One template object: the root of `document` when `object` is null.
 bool decode_template(const JsonIndexedDocument& document, const JsonValue* object, GuildTemplate* output) noexcept {
-    static GuildTemplate decoded;
-    reset_value(&decoded);
+    GuildTemplate decoded{};
     TemplateReader pass{{{&document, 0}, &kTemplateSpec, reinterpret_cast<u8*>(&decoded), 0}, false, false};
     const auto read = object ? json_visit_indexed_object(document, *object, kDepth, read_member, &pass)
                              : json_visit_root_object(document.input, document.structurals, kDepth, read_member, &pass);
