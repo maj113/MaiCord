@@ -19,10 +19,6 @@ LONG load_state() noexcept {
     return ReadAcquire(&g_state);
 }
 
-void log_unavailable(const char* what) noexcept {
-    log_write(LogLevel::warning, "audio", what);
-}
-
 // Every symbol of Api, in member order.
 #define MAICORD_PULSE_SYMBOL(ret, name, args) #name "\0"
 constexpr char kSymbols[] = MAICORD_PULSE_FUNCTIONS(MAICORD_PULSE_SYMBOL);
@@ -35,7 +31,7 @@ bool load() noexcept {
     if (!soname || !*soname)
         soname = "libpulse.so.0";
     if (!shared_library_open(&g_library, soname)) {
-        log_unavailable("libpulse.so.0 is not installed: audio is unavailable");
+        log_write(LogLevel::warning, "audio", "libpulse.so.0 is not installed: audio is unavailable");
         return false;
     }
     // The symbols fill g_api in place: it is read only once g_state says loaded.

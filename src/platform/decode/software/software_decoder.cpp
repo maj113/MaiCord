@@ -31,10 +31,6 @@ template <typename Api> struct Library {
 Library<Dav1dApi> g_dav1d;
 Library<OpenH264Api> g_openh264;
 
-void log_unavailable(const char* what) noexcept {
-    log_write(LogLevel::info, "video", what);
-}
-
 bool open_first(SharedLibrary* library, const char* override_name, const char* const* names, u32 count) noexcept {
     if (override_name && *override_name)
         return shared_library_open(library, override_name);
@@ -53,11 +49,11 @@ static_assert(shared_library_name_count(kDav1dNames) * sizeof(void*) == sizeof(D
 bool load_dav1d() noexcept {
     static constexpr const char* names[]{"libdav1d.so.7", "libdav1d.so.6"};
     if (!open_first(&g_dav1d.library, test_hook("MAICORD_DAV1D_LIBRARY"), names, 2)) {
-        log_unavailable("libdav1d is not installed: no software AV1 decode");
+        log_write(LogLevel::info, "video", "libdav1d is not installed: no software AV1 decode");
         return false;
     }
     if (shared_library_resolve(g_dav1d.library, &g_dav1d.api, sizeof(Dav1dApi), kDav1dNames)) {
-        log_unavailable("libdav1d lacks a function: no software AV1 decode");
+        log_write(LogLevel::info, "video", "libdav1d lacks a function: no software AV1 decode");
         shared_library_close(&g_dav1d.library);
         return false;
     }
@@ -67,13 +63,14 @@ bool load_dav1d() noexcept {
 bool load_openh264() noexcept {
     static constexpr const char* names[]{"libopenh264.so.7", "libopenh264.so.6", "libopenh264.so.8"};
     if (!open_first(&g_openh264.library, test_hook("MAICORD_OPENH264_LIBRARY"), names, 3)) {
-        log_unavailable("libopenh264 is not installed: no software H.264 decode");
+        log_write(LogLevel::info, "video", "libopenh264 is not installed: no software H.264 decode");
         return false;
     }
     static constexpr char kNames[] = "WelsCreateDecoder\0WelsDestroyDecoder\0";
     static_assert(shared_library_name_count(kNames) * sizeof(void*) == sizeof(OpenH264Api));
     if (shared_library_resolve(g_openh264.library, &g_openh264.api, sizeof(OpenH264Api), kNames)) {
-        log_unavailable("libopenh264 lacks WelsCreateDecoder: no software H.264 decode");
+        log_write(LogLevel::info, "video",
+                  "libopenh264 lacks WelsCreateDecoder: no software H.264 decode");
         shared_library_close(&g_openh264.library);
         return false;
     }
