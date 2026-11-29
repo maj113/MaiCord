@@ -69,10 +69,10 @@ fixture through the session into a sound server.
 ## AAC (`src/media/audio`, `src/platform/decode/linux/aac_decoder.cpp`)
 
 AAC is behind `include/maicord/platform/decode/aac_decoder.hpp`: Media Foundation on Windows (unchanged), on Linux the in-house
-AAC-LC decoder `src/media/audio/aac_lc.cpp` (no libm, no allocation: the caller gives it memory) with the adapter in
+AAC-LC decoder `src/media/audio/aac.cpp` (no libm, no allocation: the caller gives it memory) with the adapter in
 `platform/decode/linux/aac_decoder.cpp`. Mono and stereo, section and scalefactor data, Huffman codebooks, pulses, M/S, intensity
 stereo, PNS, TNS, sine and KBD windows, long and short blocks. HE-AAC (SBR, PS) is refused at `aac_decoder_initialize`: every
 streaming source the client resolves (DASH, HLS, embeds) is `mp4a.40.2`, and only a user-uploaded MP4 can carry HE-AAC.
 `src/media/audio/aac_tables.inc` holds the standard's tables, made from libavcodec's (the Huffman symbols packed as bit
-fields), and `tests/fixtures/aac` holds libavcodec's encodes and decodes. `maicord_aac_lc` compares the decoder with
+fields), and `tests/fixtures/aac` holds libavcodec's encodes and decodes. `maicord_aac` compares the decoder with
 libavcodec within half a PCM16 step, feeds the MP4 and ADTS paths, builds a pulse frame by hand and corrupts frames.

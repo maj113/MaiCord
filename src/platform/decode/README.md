@@ -5,8 +5,9 @@ rules) and the codec backends (`h264_gpu_stream_decoder.cpp`, `hevc_gpu_stream_d
 on both systems over `gpu_stream_decoder_backend.hpp`, and submit through DXVA (`gpu_stream_dxva.cpp`) on Windows and
 `vaapi/va_stream.cpp` here. So is the HEVC movie decoder (`hevc_gpu_decoder.cpp`). `linux/` holds the choice of tier
 (`stream.hpp`), the H.264 movie decoder (`h264_file_decoder.cpp`; both run under the shared `mp4_decoder.cpp`) and the
-in-house AAC-LC decoder; the other DXVA files are Windows-only. Backends never call GL: they publish planes
-(`include/maicord/gpu/video_planes.hpp`, `src/gpu/gles/video_planes.cpp`) that the renderer realizes as GL textures.
+interface over the in-house AAC decoder (`src/media/audio/aac.cpp`); the other DXVA files are Windows-only. Backends
+never call GL: they publish planes (`include/maicord/gpu/video_planes.hpp`, `src/gpu/gles/video_planes.cpp`) that the
+renderer realizes as GL textures.
 
 ## Tiers
 

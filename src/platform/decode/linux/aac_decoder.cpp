@@ -1,50 +1,46 @@
-// The AAC decoder interface (include/maicord/platform/decode/aac_decoder.hpp) on Linux: the in-house AAC-LC core
-// (src/media/audio/aac_lc.cpp) behind the calls the Media Foundation transform answers on Windows. One frame goes in
-// per submit and its 1024 interleaved float samples come out of the next read, stamped with the packet's timestamp;
-// the core has no delay of its own beyond the MDCT overlap, which the container's edit list accounts for as it does
-// for the Windows decoder. HE-AAC (SBR, PS) is refused at initialization: its core stream is not the PCM the
-// container's configuration promises.
+// The AAC decoder interface (include/maicord/platform/decode/aac_decoder.hpp) on Linux: the in-house AAC-LC decoder
+// (src/media/audio/aac.cpp) behind the calls the Media Foundation transform answers on Windows. One frame goes in per
+// submit and its 1024 interleaved float samples come out of the next read, stamped with the packet's timestamp; the
+// decoder has no delay of its own beyond the MDCT overlap, which the container's edit list accounts for as it does for
+// the Windows decoder. HE-AAC (SBR, PS) is refused at initialization: its core stream is not the PCM the container's
+// configuration promises.
 #include "maicord/platform/decode/aac_decoder.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/virtual_memory.hpp"
-#include "maicord/media/audio/aac_lc.hpp"
+#include "maicord/media/audio/aac.hpp"
 
 namespace maicord {
 namespace {
 using Error = AacDecodeError;
 
-constexpr u32 kFrameSamples = kAacLcFrameSamples;
-
 struct State {
-    AacLc* decoder;
     usize bytes;
     i64 pending_time;
+    u16 frames;
     bool pending;
-    float pcm[kFrameSamples * kAacLcMaximumChannels];
 };
 
-constexpr usize align_up(usize value) noexcept {
-    return (value + kAacLcStateAlignment - 1) & ~(kAacLcStateAlignment - 1);
-}
+// The State block and the decoder in one allocation: the block in the first 64 bytes (the decoder's alignment, which a
+// page gives), then the decoder.
+constexpr usize kDecoderOffset = kAacStateAlignment;
+static_assert(sizeof(State) <= kDecoderOffset);
 
-// The decoder state and the State block in one allocation: the core first (it needs 64-byte alignment, a page gives
-// it), then the block.
 State* open(AacDecoder& owner) noexcept {
-    const usize core = align_up(aac_lc_state_bytes()), total = core + align_up(sizeof(State));
-    auto* memory = static_cast<u8*>(pages_allocate(total));
-    if (!memory)
+    AacConfiguration configuration{};
+    aac_configuration_decode({owner.asc, owner.asc_bytes}, &configuration);
+    const usize total = kDecoderOffset + aac_state_bytes(configuration);
+    auto* state = static_cast<State*>(pages_allocate(total));
+    if (!state)
         return nullptr;
-    auto* state = reinterpret_cast<State*>(memory + core);
-    state->decoder = aac_lc_initialize(memory, owner.sample_rate, owner.channels);
+    aac_initialize(reinterpret_cast<u8*>(state) + kDecoderOffset, configuration);
     state->bytes = total;
-    owner.runtime = memory;
+    state->frames = configuration.frames_per_packet;
+    owner.runtime = state;
     return state;
 }
 
-State* state_of(const AacDecoder& owner) noexcept {
-    return owner.runtime ? reinterpret_cast<State*>(static_cast<u8*>(owner.runtime) +
-                                                    align_up(aac_lc_state_bytes()))
-                         : nullptr;
+Aac* decoder_of(State* state) noexcept {
+    return reinterpret_cast<Aac*>(reinterpret_cast<u8*>(state) + kDecoderOffset);
 }
 } // namespace
 
@@ -54,7 +50,7 @@ AacDecodeResult aac_decoder_initialize(AacDecoder* owner, ConstSlice<u8> asc, u3
     AacConfiguration configuration{};
     aac_configuration_decode(asc, &configuration);
     // SBR and PS need their own decoder; the AAC-LC core alone would give half-bandwidth audio at the wrong rate.
-    if (configuration.sbr || configuration.ps || !aac_lc_supported(rate, channels))
+    if (configuration.sbr || configuration.ps)
         return {Error::unsupported};
     reset_value(owner);
     copy_bytes(owner->asc, asc.data, asc.count);
@@ -71,7 +67,7 @@ AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 
         return {Error::invalid_input};
     if (owner->draining || owner->ended)
         return {Error::end_of_stream};
-    State* state = state_of(*owner);
+    auto* state = static_cast<State*>(owner->runtime);
     if (!state) {
         state = open(*owner);
         if (!state) {
@@ -81,9 +77,9 @@ AacDecodeResult aac_decoder_submit(AacDecoder* owner, ConstSlice<u8> frame, i64 
     }
     if (state->pending)
         return {Error::need_output};
-    const AacLcError error = aac_lc_decode(state->decoder, frame, state->pcm);
-    if (error != AacLcError::none) {
-        // The core left its state as it was: the next packet decodes as if this one were missing.
+    const AacError error = aac_decode(decoder_of(state), frame);
+    if (error != AacError::none) {
+        // The decoder left its state as it was: the next packet decodes as if this one were missing.
         owner->native_status = static_cast<i32>(error);
         return {Error::input, owner->native_status};
     }
@@ -97,7 +93,7 @@ AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
         return {Error::invalid_input};
     if (owner->ended)
         return {Error::end_of_stream};
-    State* state = state_of(*owner);
+    auto* state = static_cast<State*>(owner->runtime);
     if (!state || !state->pending) {
         if (owner->draining) {
             owner->ended = true;
@@ -105,10 +101,10 @@ AacDecodedBlock aac_decoder_read(AacDecoder* owner, Slice<u8> pcm) noexcept {
         }
         return {Error::need_input};
     }
-    const u32 bytes = kFrameSamples * owner->channels * static_cast<u32>(sizeof(float));
-    copy_bytes(pcm.data, state->pcm, bytes);
+    aac_output(decoder_of(state), reinterpret_cast<float*>(pcm.data));
     state->pending = false;
-    return {Error::none, 0, bytes, kFrameSamples, state->pending_time, true};
+    return {Error::none, 0, state->frames * owner->channels * static_cast<u32>(sizeof(float)), state->frames,
+            state->pending_time, true};
 }
 
 AacDecodeResult aac_decoder_drain(AacDecoder* owner) noexcept {
@@ -125,8 +121,8 @@ AacDecodeResult aac_decoder_drain(AacDecoder* owner) noexcept {
 AacDecodeResult aac_decoder_flush(AacDecoder* owner) noexcept {
     if (!owner->initialized)
         return {Error::invalid_input};
-    if (State* state = state_of(*owner)) {
-        aac_lc_reset(state->decoder);
+    if (auto* state = static_cast<State*>(owner->runtime)) {
+        aac_reset(decoder_of(state));
         state->pending = false;
     }
     owner->draining = owner->ended = false;
@@ -135,12 +131,9 @@ AacDecodeResult aac_decoder_flush(AacDecoder* owner) noexcept {
 }
 
 AacDecodeResult aac_decoder_release(AacDecoder* owner) noexcept {
-    if (State* state = state_of(*owner)) {
-        void* memory = owner->runtime;
-        const usize bytes = state->bytes;
-        if (!pages_release(memory, bytes))
+    if (auto* state = static_cast<State*>(owner->runtime))
+        if (!pages_release(state, state->bytes))
             return {Error::release, -1};
-    }
     reset_value(owner);
     return {};
 }

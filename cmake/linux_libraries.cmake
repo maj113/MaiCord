@@ -132,14 +132,6 @@ maicord_library(maicord_audio_pulse
     src/platform/audio/pulse/notification_audio.cpp src/platform/audio/speechd/speech.cpp
     LIBS maicord_core)
 
-# The AAC decoder interface of include/maicord/platform/decode/aac_decoder.hpp on Linux (Windows decodes AAC through
-# Media Foundation, src/platform/decode/aac_decoder.cpp): an in-house AAC-LC core in src/media/audio/aac_lc.cpp with
-# the Huffman codebooks and band tables of aac_tables.inc (checked in), and the adapter that
-# answers submit/read/drain/flush with it.
-maicord_library(maicord_aac_decoder
-    src/media/audio/aac_lc.cpp src/platform/decode/linux/aac_decoder.cpp
-    LIBS maicord_core)
-
 # The D-Bus client of the Linux build (src/platform/dbus, include/maicord/platform/dbus): the wire format, the bus
 # connection over the Unix socket, and the desktop services over it (settings portal, notifications, OpenURI, the Secret
 # Service, portal probes, the tray, global shortcuts, single instance, the file chooser, the launcher badge, the

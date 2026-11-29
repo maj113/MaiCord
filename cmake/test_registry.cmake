@@ -188,15 +188,15 @@ if(MAICORD_LINUX)
     if(NOT "$ENV{MAICORD_PULSE_STALL_INTEGRATION}")
         set_tests_properties(${maicord_pulse_stall_tests} PROPERTIES DISABLED TRUE)
     endif()
-    # The AAC-LC decoder (src/media/audio/aac_lc.cpp) behind the decoder interface of the Linux build, against fixtures
-    # from libavcodec's encoder and decoder: conformance to the reference decoder within
-    # half a PCM16 step, the MP4 and ADTS paths, pulse data against the standard's IMDCT, the interface's lifecycle rules,
-    # and corrupted frames.
-    maicord_test(MaiCordAacLcTests ENTRY maicord_aac_lc_entry
-        SOURCES tests/platform/decode/aac_lc.cpp
-        LIBS maicord_aac_decoder maicord_media_codec maicord_core
-        TIMEOUT 30 TEST maicord_aac_lc)
 endif()
+# The in-house AAC-LC decoder (src/media/audio/aac.cpp) against fixtures from libavcodec's encoder and decoder
+# (tools/generate_aac_fixtures.py): conformance to the reference decoder within half a PCM16 step, pulse data against
+# the standard's IMDCT and corrupted frames; on Linux also the decoder interface over it (the MP4 and ADTS paths and the
+# lifecycle rules).
+maicord_test(MaiCordAacTests ENTRY maicord_aac_entry
+    SOURCES tests/platform/decode/aac.cpp
+    LIBS maicord_aac_decoder maicord_media_codec maicord_core kernel32
+    TIMEOUT 30 TEST maicord_aac)
 # The WebM Opus reader (src/media/containers/webm_opus.cpp), the audio adapter over it and the float output of the Opus
 # decoder, on the fixture in tests/fixtures/webm: every packet against ffprobe's list, seeks, a file without
 # Cues, a sparse file, cut and damaged files behind a page with no access.
