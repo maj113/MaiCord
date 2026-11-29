@@ -259,7 +259,7 @@ bool handle_thread_header_key(u32 key, bool down, bool repeated) noexcept {
         const auto captured = thread_header_keyboard;
         reset_value(&thread_header_keyboard);
         return application_thread_header_activate(
-            application_thread_header_activation_source(&g_app.thread_header, captured.ticket), captured.target).handled;
+            application_thread_header_activation_source(&g_app.thread_header, captured.ticket), captured.target);
     }
     if (!down || logical == UiButtonKey::enter) reset_value(&thread_header_keyboard);
     return result.handled || focused;

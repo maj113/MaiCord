@@ -33,9 +33,8 @@ UiThreadHeader* thread_membership_ui_adapter_header() noexcept;
 app_detail::ApplicationThreadActionView thread_membership_ui_adapter_view(u64 thread_id) noexcept;
 void thread_membership_ui_adapter_bind_header(UiThreadHeader*, UiRect viewport) noexcept;
 bool thread_membership_ui_adapter_open_menu(u64 thread_id, UiRect anchor, UiRect viewport) noexcept;
-app_detail::ApplicationThreadHeaderActivationResult thread_membership_ui_adapter_activate(
-    const UiThreadHeaderTarget&) noexcept;
-app_detail::ApplicationThreadHeaderActivationResult thread_membership_ui_adapter_menu_activate(u32 action) noexcept;
+bool thread_membership_ui_adapter_activate(const UiThreadHeaderTarget&) noexcept;
+bool thread_membership_ui_adapter_menu_activate(u32 action) noexcept;
 UiThreadMenuActions thread_membership_ui_adapter_menu_actions() noexcept;
 bool thread_membership_ui_adapter_submit(u64 request_id) noexcept;
 bool thread_membership_ui_adapter_response(u16 status, Utf8View body = {},

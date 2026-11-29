@@ -62,7 +62,7 @@ static bool activate_popup_action(u32 action, bool shift_pressed) noexcept {
     if (thread_menu_action(action)) {
         if (!thread_menu_scope.active || g_app.popup_owner_kind != PopupOwnerKind::channel)
             return true;
-        return application_thread_menu_activate(thread_menu_activation_source(), action).handled;
+        return application_thread_menu_activate(thread_menu_activation_source(), action);
     }
     if (!g_app.account_ui)
         return false;

@@ -42,6 +42,6 @@ ApplicationThreadHeaderActivationSource application_thread_header_activation_sou
 bool application_thread_header_activate_target(UiThreadHeader* header, const UiThreadHeaderTarget& target) noexcept {
     if (!target.thread_id) return false;
     const auto host = application_thread_actions_view(target.thread_id);
-    return application_thread_header_activate(application_thread_header_activation_source(header, host.ticket), target).handled;
+    return application_thread_header_activate(application_thread_header_activation_source(header, host.ticket), target);
 }
 } // namespace maicord::app_detail

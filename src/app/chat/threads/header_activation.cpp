@@ -32,36 +32,28 @@ inline UiThreadAction menu_action(UiThreadMenuActions ids, u32 action) noexcept 
     if (action == ids.cancel) return UiThreadAction::cancel;
     return UiThreadAction::none;
 }
-ApplicationThreadHeaderActivationResult refuse(const ApplicationThreadHeaderActivationSource& s,
-    ApplicationThreadActionEnqueueResult why) noexcept {
+bool refuse(const ApplicationThreadHeaderActivationSource& s, ApplicationThreadActionEnqueueResult why) noexcept {
     // A refused scoped command is consumed. It never falls through to channel
     // selection, another context action, or a second mutation.
     s.notice(s.context, s.ticket, why);
     s.refresh(s.context);
-    return {why, true, false};
+    return true;
 }
-ApplicationThreadHeaderActivationResult dispatch(const ApplicationThreadHeaderActivationSource& s,
-    UiThreadAction action, UiRect anchor = {}) noexcept {
+bool dispatch(const ApplicationThreadHeaderActivationSource& s, UiThreadAction action, UiRect anchor = {}) noexcept {
     if (!s.ticket.thread_id || !s.current(s.context, s.ticket))
         return refuse(s, ApplicationThreadActionEnqueueResult::stale);
     const auto host = s.view(s.context, s.ticket.thread_id);
     if (host.ticket != s.ticket) return refuse(s, ApplicationThreadActionEnqueueResult::stale);
     const auto ui = application_thread_header_projection(host);
     if (action == UiThreadAction::menu) {
-        const bool opened = s.open_menu(s.context, s.ticket, anchor);
-        return {opened ? ApplicationThreadActionEnqueueResult::accepted : ApplicationThreadActionEnqueueResult::invalid,
-            true, opened};
+        s.open_menu(s.context, s.ticket, anchor);
+        return true;
     }
     if (!(ui.enabled_actions & ui_thread_action_bit(action)) || (ui.busy && action != UiThreadAction::cancel))
         return refuse(s, ui.busy ? ApplicationThreadActionEnqueueResult::busy : ApplicationThreadActionEnqueueResult::permission);
-    ApplicationThreadActionEnqueueResult admission = ApplicationThreadActionEnqueueResult::invalid;
-    if (action == UiThreadAction::retry) {
-        admission = s.retry(s.context, s.ticket) ? ApplicationThreadActionEnqueueResult::accepted
-            : ApplicationThreadActionEnqueueResult::stale;
-    } else if (action == UiThreadAction::cancel) {
-        admission = s.cancel(s.context, s.ticket) ? ApplicationThreadActionEnqueueResult::accepted
-            : ApplicationThreadActionEnqueueResult::stale;
-    } else {
+    if (action == UiThreadAction::retry) s.retry(s.context, s.ticket);
+    else if (action == UiThreadAction::cancel) s.cancel(s.context, s.ticket);
+    else {
         ThreadActionOperation op{};
         switch (action) {
         case UiThreadAction::check_status: op = ThreadActionOperation::fetch_self; break;
@@ -70,11 +62,10 @@ ApplicationThreadHeaderActivationResult dispatch(const ApplicationThreadHeaderAc
         case UiThreadAction::unarchive: op = ThreadActionOperation::unarchive; break;
         default: return refuse(s, ApplicationThreadActionEnqueueResult::invalid);
         }
-        admission = s.activate(s.context, s.ticket, op);
+        s.activate(s.context, s.ticket, op);
     }
     s.refresh(s.context);
-    return {admission, true, admission == ApplicationThreadActionEnqueueResult::accepted ||
-        admission == ApplicationThreadActionEnqueueResult::coalesced};
+    return true;
 }
 } // namespace
 UiThreadHeaderView application_thread_header_projection(const ApplicationThreadActionView& h) noexcept {
@@ -100,19 +91,18 @@ UiThreadHeaderView application_thread_header_projection(const ApplicationThreadA
     ui.status = h.status; ui.status_error = h.error;
     return ui;
 }
-ApplicationThreadHeaderActivationResult application_thread_header_activate(
-    const ApplicationThreadHeaderActivationSource& s, const UiThreadHeaderTarget& target) noexcept {
-    if (!target.thread_id || target.action == UiThreadAction::none) return {};
+bool application_thread_header_activate(const ApplicationThreadHeaderActivationSource& s,
+                                        const UiThreadHeaderTarget& target) noexcept {
+    if (!target.thread_id || target.action == UiThreadAction::none) return false;
     if (target.thread_id != s.ticket.thread_id || target.source_publication != publication(s.ticket) ||
         !ui_thread_header_current(*s.header, target)) return refuse(s, ApplicationThreadActionEnqueueResult::stale);
     const auto* n = s.header->manager ? ui_widget_manager_layout_node(*s.header->manager, target.widget) : nullptr;
     return n ? dispatch(s, target.action, ui_rect_intersection(n->rectangle, n->clip_rectangle))
         : refuse(s, ApplicationThreadActionEnqueueResult::stale);
 }
-ApplicationThreadHeaderActivationResult application_thread_menu_activate(
-    const ApplicationThreadHeaderActivationSource& s, u32 action) noexcept {
+bool application_thread_menu_activate(const ApplicationThreadHeaderActivationSource& s, u32 action) noexcept {
     const auto semantic = menu_action(s.menu_actions, action);
-    if (semantic == UiThreadAction::none) return {};
+    if (semantic == UiThreadAction::none) return false;
     if (!s.popup->active || s.popup->owner_id != s.ticket.thread_id ||
         s.popup->source_revision != s.ticket.publication_revision)
         return refuse(s, ApplicationThreadActionEnqueueResult::stale);

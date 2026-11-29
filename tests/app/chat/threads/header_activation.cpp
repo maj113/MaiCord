@@ -15,7 +15,7 @@ struct ThreadActivationFixture {
     UiWidget popup_widgets[18];
     UiLayoutNode popup_nodes[18];
     ApplicationThreadActionView host;
-    ApplicationThreadActionEnqueueResult admission;
+    ApplicationThreadActionEnqueueResult admission, noticed;
     u32 calls, retries, cancels, menus, refreshes, notices;
     ThreadActionOperation selected;
     bool current;
@@ -55,9 +55,10 @@ bool open_menu(void* opaque, const ApplicationThreadActionTicket& ticket, UiRect
     ++static_cast<ThreadActivationFixture*>(opaque)->menus; return true;
 }
 bool refresh(void* opaque) noexcept { ++static_cast<ThreadActivationFixture*>(opaque)->refreshes; return true; }
-bool notice(void* opaque, const ApplicationThreadActionTicket& ticket, ApplicationThreadActionEnqueueResult) noexcept {
+bool notice(void* opaque, const ApplicationThreadActionTicket& ticket, ApplicationThreadActionEnqueueResult why) noexcept {
     auto& f = *static_cast<ThreadActivationFixture*>(opaque);
     if (!current(opaque, ticket)) return false;
+    f.noticed = why;
     ++f.notices; return true;
 }
 ApplicationThreadHeaderActivationSource source() noexcept {
@@ -95,12 +96,11 @@ void test_application_thread_header_activation(void (*check)(bool, const char*) 
     if (!f.header.manager) { ui_scene_release(&f.shell); return; }
     const auto initial = ui_thread_header_widget_target(f.header, f.header.widgets.primary);
     const auto initial_source = source();
-    const auto accepted = application_thread_header_activate(initial_source, initial);
-    check(accepted.handled && accepted.accepted && f.calls == 1 && f.selected == ThreadActionOperation::fetch_self,
+    check(application_thread_header_activate(initial_source, initial) && f.calls == 1 &&
+        f.selected == ThreadActionOperation::fetch_self,
         "thread activation: Unknown Refresh dispatches exact fetch_self once through typed host admission");
     f.current = false;
-    const auto stale = application_thread_header_activate(initial_source, initial);
-    check(stale.handled && !stale.accepted && f.calls == 1 && !f.notices,
+    check(application_thread_header_activate(initial_source, initial) && f.calls == 1 && !f.notices,
         "thread activation: retired actor ticket consumes the command without enqueue or attaching feedback to another scope");
     f.current = true;
     f.host.membership = ApplicationThreadMembershipStatus::not_joined;
@@ -112,53 +112,50 @@ void test_application_thread_header_activation(void (*check)(bool, const char*) 
     const auto press = ui_button_keyboard_key(&keyboard, &f.shell.widgets, UiButtonKey::space, true);
     const auto keyboard_source = source();
     const auto release = ui_button_keyboard_key(&keyboard, &f.shell.widgets, UiButtonKey::space, false);
-    const auto joined = release.activate ? application_thread_header_activate(keyboard_source, join)
-        : ApplicationThreadHeaderActivationResult{};
-    check(press.handled && release.activate && joined.accepted && f.selected == ThreadActionOperation::join && f.calls == 2,
+    const bool joined = release.activate && application_thread_header_activate(keyboard_source, join);
+    check(press.handled && joined && f.selected == ThreadActionOperation::join && f.calls == 2,
         "thread activation: keyboard Space uses the native focused widget and captured exact Join source on release");
     ui_button_keyboard_key(&keyboard, &f.shell.widgets, UiButtonKey::space, true);
     const auto retired_keyboard = source();
     ++f.host.ticket.channel_revision;
     project();
     ui_button_keyboard_key(&keyboard, &f.shell.widgets, UiButtonKey::space, false);
-    const auto no_stale_join = application_thread_header_activate(retired_keyboard, join);
-    check(no_stale_join.handled && !no_stale_join.accepted && f.calls == 2,
+    check(application_thread_header_activate(retired_keyboard, join) && f.calls == 2,
         "thread activation: channel metadata change between keyboard press and release refuses the original Join");
     f.host.membership = ApplicationThreadMembershipStatus::joined;
     f.host.actions = thread_action_leave | thread_action_fetch;
     ++f.host.ticket.publication_revision; project();
     const auto overflow = ui_thread_header_widget_target(f.header, f.header.widgets.overflow);
-    check(application_thread_header_activate(source(), overflow).accepted && f.menus == 1 && f.calls == 2,
+    check(application_thread_header_activate(source(), overflow) && f.menus == 1 && f.calls == 2,
         "thread activation: Joined overflow opens actions without implicitly leaving the thread");
     check(popup(), "thread activation: joined menu publishes native visible Leave row");
     const auto menu_source = source();
-    check(application_thread_menu_activate(menu_source, menu_source.menu_actions.leave).accepted &&
+    check(application_thread_menu_activate(menu_source, menu_source.menu_actions.leave) &&
         f.calls == 3 && f.selected == ThreadActionOperation::leave && f.popup.active,
         "thread activation: native visible menu Leave is scoped independently and retains the popup for queued feedback");
     f.host.actions = thread_action_fetch;
-    const auto refused = application_thread_menu_activate(source(), source().menu_actions.leave);
-    check(refused.handled && !refused.accepted && refused.admission == ApplicationThreadActionEnqueueResult::permission &&
-        f.calls == 3 && f.notices == 1 && f.popup.active,
+    check(application_thread_menu_activate(source(), source().menu_actions.leave) &&
+        f.noticed == ApplicationThreadActionEnqueueResult::permission && f.calls == 3 && f.notices == 1 && f.popup.active,
         "thread activation: changed host permission consumes native menu selection and publishes scoped refusal without falling through");
     ++f.host.ticket.publication_revision;
-    check(!application_thread_menu_activate(menu_source, menu_source.menu_actions.leave).accepted && f.calls == 3,
+    check(application_thread_menu_activate(menu_source, menu_source.menu_actions.leave) && f.calls == 3,
         "thread activation: stale popup publication cannot enqueue a refreshed source action");
-    check(!application_thread_menu_activate(source(), 9999).handled,
+    check(!application_thread_menu_activate(source(), 9999),
         "thread activation: unrelated menu action remains owned by ordinary dispatch");
     f.host.archived = true; f.host.actions = thread_action_unarchive | thread_action_fetch;
     project(); popup();
-    check(application_thread_menu_activate(source(), source().menu_actions.unarchive).accepted &&
+    check(application_thread_menu_activate(source(), source().menu_actions.unarchive) &&
         f.selected == ThreadActionOperation::unarchive && f.calls == 4,
         "thread activation: Archived explicitly dispatches Unarchive rather than Join or an implicit read mutation");
     f.host.phase = ApplicationThreadActionPhase::retry_wait; f.host.operation = ThreadActionOperation::unarchive;
     f.host.actions = thread_action_cancel; f.host.status = utf8_literal("Waiting before retrying Unarchive.");
     ++f.host.ticket.publication_revision; project(); popup();
-    const auto cancelled = application_thread_header_activate(source(), ui_thread_header_widget_target(f.header, f.header.widgets.cancel));
-    check(cancelled.handled && cancelled.accepted && f.cancels == 1 && f.calls == 4,
+    check(application_thread_header_activate(source(), ui_thread_header_widget_target(f.header, f.header.widgets.cancel)) &&
+        f.cancels == 1 && f.calls == 4,
         "thread activation: rate-wait Cancel targets the same operation without issuing a duplicate request");
     f.host.phase = ApplicationThreadActionPhase::failed; f.host.actions = thread_action_retry | thread_action_cancel;
     ++f.host.ticket.publication_revision; project();
-    check(application_thread_header_activate(source(), ui_thread_header_widget_target(f.header, f.header.widgets.primary)).accepted &&
+    check(application_thread_header_activate(source(), ui_thread_header_widget_target(f.header, f.header.widgets.primary)) &&
         f.retries == 1 && f.calls == 4,
         "thread activation: failed Retry is an exact-owner retry callback rather than a new guessed operation");
     f.host.ticket.account_scope++;

@@ -23,13 +23,9 @@ struct ApplicationThreadHeaderActivationSource {
     bool (*refresh)(void*) noexcept;
     bool (*notice)(void*, const ApplicationThreadActionTicket&, ApplicationThreadActionEnqueueResult) noexcept;
 };
-struct ApplicationThreadHeaderActivationResult {
-    ApplicationThreadActionEnqueueResult admission;
-    bool handled, accepted;
-};
 UiThreadHeaderView application_thread_header_projection(const ApplicationThreadActionView&) noexcept;
-ApplicationThreadHeaderActivationResult application_thread_header_activate(
-    const ApplicationThreadHeaderActivationSource&, const UiThreadHeaderTarget&) noexcept;
-ApplicationThreadHeaderActivationResult application_thread_menu_activate(
-    const ApplicationThreadHeaderActivationSource&, u32 action) noexcept;
+// True when the command was consumed: dispatched, or refused with scoped feedback.
+bool application_thread_header_activate(const ApplicationThreadHeaderActivationSource&,
+                                        const UiThreadHeaderTarget&) noexcept;
+bool application_thread_menu_activate(const ApplicationThreadHeaderActivationSource&, u32 action) noexcept;
 } // namespace maicord::app_detail

@@ -308,16 +308,12 @@ bool thread_membership_ui_adapter_open_menu(u64 thread_id, UiRect anchor, UiRect
     thread_adapter->menu_ticket = view.ticket;
     return thread_membership_ui_adapter_refresh();
 }
-ApplicationThreadHeaderActivationResult thread_membership_ui_adapter_activate(
-    const UiThreadHeaderTarget& target) noexcept {
-    if (!thread_adapter || !thread_adapter->header)
-        return {ApplicationThreadActionEnqueueResult::invalid, false, false};
-    return application_thread_header_activate(source(thread_adapter->header_ticket, thread_adapter->header), target);
+bool thread_membership_ui_adapter_activate(const UiThreadHeaderTarget& target) noexcept {
+    return thread_adapter && thread_adapter->header &&
+        application_thread_header_activate(source(thread_adapter->header_ticket, thread_adapter->header), target);
 }
-ApplicationThreadHeaderActivationResult thread_membership_ui_adapter_menu_activate(u32 action) noexcept {
-    if (!thread_adapter)
-        return {ApplicationThreadActionEnqueueResult::invalid, false, false};
-    return application_thread_menu_activate(source(thread_adapter->menu_ticket, nullptr), action);
+bool thread_membership_ui_adapter_menu_activate(u32 action) noexcept {
+    return thread_adapter && application_thread_menu_activate(source(thread_adapter->menu_ticket, nullptr), action);
 }
 UiThreadMenuActions thread_membership_ui_adapter_menu_actions() noexcept { return kMenuActions; }
 bool thread_membership_ui_adapter_submit(u64 request_id) noexcept {

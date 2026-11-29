@@ -85,7 +85,6 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
     bool (*capture)(const wchar_t*, const Theme&) noexcept) noexcept {
     using namespace thread_membership_probe_detail;
     using namespace app_detail;
-    using Admission = ApplicationThreadActionEnqueueResult;
     if (!renderer.ui_scene || !renderer.message_scene || !renderer.message_text ||
         !renderer.navigation_view || !renderer.chat_state || !renderer.content_text || !window)
         return false;
@@ -229,19 +228,17 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
     const auto header = [&]() noexcept -> UiThreadHeader& { return *thread_membership_ui_adapter_header(); };
     const auto pointer = [&](UiWidgetHandle widget) noexcept {
         const auto* node = ui_widget_manager_layout_node(*header().manager, widget);
-        if (!node) return ApplicationThreadHeaderActivationResult{Admission::invalid, false, false};
+        if (!node) return false;
         const UiPoint point{(node->rectangle.left + node->rectangle.right) * .5f,
             (node->rectangle.top + node->rectangle.bottom) * .5f};
         const auto press = ui_thread_header_pointer(&header(), UiButtonPointerEvent::press, point);
         const auto release = ui_thread_header_pointer(&header(), UiButtonPointerEvent::release, point);
-        return press.handled && release.handled && release.activate
-            ? thread_membership_ui_adapter_activate(release.target)
-            : ApplicationThreadHeaderActivationResult{Admission::invalid, false, false};
+        return press.handled && release.handled && release.activate &&
+            thread_membership_ui_adapter_activate(release.target);
     };
     const auto keyboard = [&](UiWidgetHandle widget) noexcept {
-        if (!ui_widget_manager_focus(header().manager, widget))
-            return ApplicationThreadHeaderActivationResult{Admission::invalid, false, false};
-        return thread_membership_ui_adapter_activate(ui_thread_header_widget_target(header(), widget));
+        return ui_widget_manager_focus(header().manager, widget) &&
+            thread_membership_ui_adapter_activate(ui_thread_header_widget_target(header(), widget));
     };
     const auto pixels = [&]() noexcept {
         surface_motion_probe_detail::Readback rb{};
@@ -320,16 +317,15 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
             if (popup.items[index].action != action) continue;
             PopupItemLayout geometry{}; bool changed{};
             if (!popup_scene_resolve_item_layout(popup, index, &geometry) || !geometry.visible)
-                return ApplicationThreadHeaderActivationResult{Admission::invalid, false, false};
+                return false;
             const float x = (geometry.visible_rectangle.left + geometry.visible_rectangle.right) * .5f;
             const float y = (geometry.visible_rectangle.top + geometry.visible_rectangle.bottom) * .5f;
             if (!popup_scene_set_hover(&popup, x, y, &changed))
-                return ApplicationThreadHeaderActivationResult{Admission::invalid, false, false};
+                return false;
             const auto hit = popup_scene_hit_test(popup, x, y);
-            return hit.enabled && hit.action == action ? thread_membership_ui_adapter_menu_activate(action)
-                : ApplicationThreadHeaderActivationResult{Admission::invalid, false, false};
+            return hit.enabled && hit.action == action && thread_membership_ui_adapter_menu_activate(action);
         }
-        return ApplicationThreadHeaderActivationResult{Admission::invalid, false, false};
+        return false;
     };
     const auto exact_submit = [&](u64 id, ThreadActionOperation operation) noexcept {
         ThreadActionRequest request{}; u64 actual{};
@@ -341,15 +337,15 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
     renderer_set_dpi(&renderer, 96);
     if (!require(resize(1100, 760), 2)) return false;
     const auto menu = thread_membership_ui_adapter_menu_actions();
-    const auto opened = pointer(header().widgets.overflow);
-    if (!require(opened.handled && opened.accepted &&
+    // The overflow button opens the thread menu.
+    if (!require(pointer(header().widgets.overflow) && thread_membership_ui_adapter_popup()->active &&
         show(L"thread-membership-joined.bmp") && pixels(), 3)) return false;
     popup_scene_close(thread_membership_ui_adapter_popup());
     if (!require(context.project() && probe_present(&renderer, context.theme) && warm(1), 4)) return false;
-    if (!require(pointer(header().widgets.overflow).accepted, 5)) return false;
+    if (!require(pointer(header().widgets.overflow) && thread_membership_ui_adapter_popup()->active, 5)) return false;
     const auto leave = menu_click(menu.leave);
     popup_scene_close(thread_membership_ui_adapter_popup());
-    if (!require(leave.handled && leave.accepted && exact_submit(2001, ThreadActionOperation::leave) &&
+    if (!require(leave && exact_submit(2001, ThreadActionOperation::leave) &&
         thread_membership_ui_adapter_view(kThreadMembershipProbePublic).membership == ApplicationThreadMembershipStatus::joined &&
         thread_membership_ui_adapter_response(204) &&
         thread_membership_ui_adapter_view(kThreadMembershipProbePublic).membership == ApplicationThreadMembershipStatus::not_joined &&
@@ -368,10 +364,11 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
         disabled_private_join |= blocked.items[index].action == menu.join &&
             !(blocked.items[index].flags & popup_item_enabled);
     const auto private_refused = thread_membership_ui_adapter_menu_activate(menu.join);
-    if (!require(disabled_private_join && private_refused.handled && !private_refused.accepted &&
+    if (!require(disabled_private_join && private_refused &&
+        !application_thread_actions_pending(clock_monotonic_milliseconds()) &&
         show(L"thread-membership-unknown-private.bmp") && pixels(), 9)) return false;
     popup_scene_close(thread_membership_ui_adapter_popup());
-    if (!require(context.project() && keyboard(header().widgets.primary).accepted &&
+    if (!require(context.project() && keyboard(header().widgets.primary) &&
         exact_submit(2002, ThreadActionOperation::fetch_self) &&
         thread_membership_ui_adapter_response(200, utf8_literal(
             R"({"id":"96110","user_id":"96005","join_timestamp":"2026-10-05T00:00:00Z","flags":0})")) &&
@@ -380,7 +377,7 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
         application_thread_actions_channel_readable(kThreadMembershipProbePublic) &&
         !application_thread_actions_channel_sendable(kThreadMembershipProbePublic) && context.project(), 10)) return false;
     const auto unarchive = keyboard(header().widgets.primary);
-    if (!require(unarchive.handled && unarchive.accepted && exact_submit(2003, ThreadActionOperation::unarchive) &&
+    if (!require(unarchive && exact_submit(2003, ThreadActionOperation::unarchive) &&
         thread_membership_ui_adapter_view(kThreadMembershipProbePublic).archived &&
         show(L"thread-membership-unarchive-pending.bmp") && pixels() &&
         context.project() && probe_present(&renderer, context.theme) && warm(2), 11)) return false;
@@ -392,7 +389,8 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
     if (!require(chat_state_store_set_thread_locked(thread_membership_ui_adapter_state(),
             kThreadMembershipProbePublic, kThreadMembershipProbeSelf, true) && context.project(), 13)) return false;
     const auto refused = thread_membership_ui_adapter_activate(stale);
-    if (!require(refused.handled && !refused.accepted && refused.admission == Admission::stale &&
+    if (!require(refused &&
+        thread_membership_ui_adapter_view(kThreadMembershipProbePublic).phase == ApplicationThreadActionPhase::failed &&
         chat_state_store_set_thread_locked(thread_membership_ui_adapter_state(),
             kThreadMembershipProbePublic, kThreadMembershipProbeSelf, false), 14)) return false;
     context.theme = kLightTheme;
@@ -401,10 +399,10 @@ inline bool thread_membership_ui_probe(D3D11Renderer& renderer, UiTextMeasureCac
     if (!require(resize(960, 900) && show(L"thread-membership-narrow-light-dpi144.bmp") && pixels(), 15)) return false;
     const auto retry = keyboard(header().widgets.primary);
     const auto cancel = pointer(header().widgets.cancel);
-    if (!require(retry.handled && retry.accepted && cancel.handled && cancel.accepted &&
+    if (!require(retry && cancel &&
         thread_membership_ui_adapter_view(kThreadMembershipProbePublic).phase == ApplicationThreadActionPhase::cancelled &&
         !application_thread_actions_pending(clock_monotonic_milliseconds()) && context.project(), 16)) return false;
-    if (!require(keyboard(header().widgets.primary).accepted && exact_submit(2004, ThreadActionOperation::unarchive) &&
+    if (!require(keyboard(header().widgets.primary) && exact_submit(2004, ThreadActionOperation::unarchive) &&
         thread_membership_ui_adapter_response(200, utf8_literal(
             R"({"id":"96110","guild_id":"96000","parent_id":"96100","type":11,"name":"Native thread review","thread_metadata":{"archived":false,"locked":false}})")) &&
         !thread_membership_ui_adapter_view(kThreadMembershipProbePublic).archived &&
