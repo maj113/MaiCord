@@ -763,7 +763,7 @@ void test_recreate() noexcept {
     check(read_back && read.left == 0 && read.top == 0 && read.dpi == 96 && read.maximized == maximized &&
               (floating ? width == now.logical_width && height == now.logical_height : width == 700 && height == 500),
           "the placement reads back the floating size and the maximized state");
-    if (!maximized && window_caps().maximize) {
+    if (!maximized) {
         window_toggle_maximize(g_window);
         const bool on_request = pump_until([] { return (window_state(g_window) & state_maximized) != 0; }, 1000);
         check(!on_request, "a compositor that maximizes on request maximized the restored window from the start");

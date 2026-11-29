@@ -192,7 +192,6 @@ void on_toplevel_configure_bounds(void*, xdg_toplevel*, i32, i32) noexcept {}
 
 void on_toplevel_wm_capabilities(void*, xdg_toplevel*, Array* capabilities) noexcept {
     bool menu = false;
-    bool maximize = false;
     bool fullscreen = false;
     if (capabilities && capabilities->data) {
         const u32* value = static_cast<const u32*>(capabilities->data);
@@ -200,12 +199,10 @@ void on_toplevel_wm_capabilities(void*, xdg_toplevel*, Array* capabilities) noex
 #pragma clang loop vectorize(disable) interleave(disable)
         for (usize i = 0; i < capabilities->size / sizeof(u32); ++i) {
             menu |= value[i] == xdg_toplevel_wm_capabilities_window_menu;
-            maximize |= value[i] == xdg_toplevel_wm_capabilities_maximize;
             fullscreen |= value[i] == xdg_toplevel_wm_capabilities_fullscreen;
         }
     }
     g.caps.window_menu = menu;
-    g.caps.maximize = maximize;
     g.caps.fullscreen = fullscreen;
 }
 
@@ -801,7 +798,6 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, Window* out) n
     g.caps = WindowCaps{};
     g.caps.csd = true;
     g.caps.window_menu = true;
-    g.caps.maximize = true;
     g.caps.fullscreen = true;
 
     copy_text(window.title, sizeof(window.title), info.title);

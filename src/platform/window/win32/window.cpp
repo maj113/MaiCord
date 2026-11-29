@@ -18,7 +18,6 @@ constexpr WindowCaps kCaps{
     true,  // csd: the caption bar is drawn into the client area (WM_NCCALCSIZE)
     true,  // native_caption_buttons: snap layouts need the frame hit-test answers
     true,  // window_menu
-    true,  // maximize
     true,  // fullscreen
 };
 
