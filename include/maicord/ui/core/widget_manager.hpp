@@ -65,8 +65,7 @@ struct UiWidgetResult {
     }
 };
 
-using UiWidgetStorageGrowCallback = bool (*)(void* context, u32 required_count, Slice<UiWidget>* widgets,
-                                             Slice<UiLayoutNode>* layout_nodes) noexcept;
+struct UiWidgetStorageOwner;
 // Narrows a hit-testable widget's pointer region to its interactive part (a
 // settings row answers only on its button or switch). Rejected points fall
 // through to the widgets below. Keyboard focus still covers the whole widget.
@@ -75,8 +74,8 @@ using UiWidgetHitFilter = bool (*)(const void* context, UiWidgetHandle handle, f
 struct UiWidgetManager {
     Slice<UiWidget> storage;
     UiLayoutEngine layout;
-    UiWidgetStorageGrowCallback grow_storage;
-    void* grow_storage_context;
+    // Page-committed storage that grows the manager's slices in place (null: fixed storage).
+    UiWidgetStorageOwner* growable;
     UiWidgetHitFilter hit_filter;
     const void* hit_filter_context;
     UiWidgetHandle focused;
@@ -113,8 +112,8 @@ struct UiWidgetReference {
 bool ui_widget_manager_initialize(UiWidgetManager* manager, const Slice<UiWidget>& widget_storage,
                                   const Slice<UiLayoutNode>& layout_storage) noexcept;
 void ui_widget_manager_reset(UiWidgetManager* manager) noexcept;
-bool ui_widget_manager_bind_growable_storage(UiWidgetManager* manager, UiWidgetStorageGrowCallback callback,
-                                             void* context) noexcept;
+// Grows the manager's storage through `storage`, whose widgets and layout nodes the manager was initialized with.
+bool ui_widget_manager_bind_growable_storage(UiWidgetManager* manager, UiWidgetStorageOwner* storage) noexcept;
 bool ui_widget_manager_reserve(UiWidgetManager* manager, u32 required_count) noexcept;
 bool ui_widget_manager_set_measure_callback(UiWidgetManager* manager, UiLayoutMeasureCallback callback,
                                             void* context) noexcept;

@@ -42,7 +42,7 @@ inline bool thread_browser_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache&
                 !shell_navigation_scene_initialize(&sidebar,
                     ui_virtual_row_storage_rows<ShellNavigationRowWidget>(sidebar_rows),
                     ui_widget_storage_widgets(sidebar_widgets), ui_widget_storage_layout_nodes(sidebar_widgets)) ||
-                !ui_widget_manager_bind_growable_storage(&sidebar.widgets, ui_widget_storage_grow, &sidebar_widgets)) return false;
+                !ui_widget_manager_bind_growable_storage(&sidebar.widgets, &sidebar_widgets)) return false;
             sidebar.row_storage = &sidebar_rows;
             return true;
         }

@@ -175,7 +175,7 @@ bool application_initialize_shell_scenes(Application& application) noexcept {
             ui_widget_storage_widgets(application.guild_rail_storage),
             ui_widget_storage_layout_nodes(application.guild_rail_storage)) ||
         !ui_widget_manager_bind_growable_storage(&application.guild_rail_scene.widgets,
-                                                 ui_widget_storage_grow, &application.guild_rail_storage) ||
+                                                 &application.guild_rail_storage) ||
         !ui_virtual_row_storage_initialize(&application.shell_navigation_rows, kShellNavigationRowCapacity,
                                            kInitialVirtualRowCapacity, sizeof(ShellNavigationRowWidget),
                                            alignof(ShellNavigationRowWidget)) ||
@@ -187,7 +187,6 @@ bool application_initialize_shell_scenes(Application& application) noexcept {
             ui_widget_storage_widgets(application.shell_navigation_storage),
             ui_widget_storage_layout_nodes(application.shell_navigation_storage)) ||
         !ui_widget_manager_bind_growable_storage(&application.shell_navigation_scene.widgets,
-                                                 ui_widget_storage_grow,
                                                  &application.shell_navigation_storage) ||
         !ui_virtual_row_storage_initialize(&application.member_list_rows, kMemberListRowCapacity,
                                            kInitialVirtualRowCapacity, sizeof(MemberListRowWidget),
@@ -200,15 +199,13 @@ bool application_initialize_shell_scenes(Application& application) noexcept {
             ui_widget_storage_widgets(application.member_list_storage),
             ui_widget_storage_layout_nodes(application.member_list_storage)) ||
         !ui_widget_manager_bind_growable_storage(&application.member_list_scene.widgets,
-                                                 ui_widget_storage_grow,
                                                  &application.member_list_storage) ||
         !ui_widget_storage_initialize(&application.popup_storage, kPopupWidgetCapacity,
                                       kPopupInitialWidgetCapacity) ||
         !popup_scene_initialize_owned(&application.popup_scene, kPopupItemCapacity,
                                       ui_widget_storage_widgets(application.popup_storage),
                                       ui_widget_storage_layout_nodes(application.popup_storage)) ||
-        !ui_widget_manager_bind_growable_storage(&application.popup_scene.widgets, ui_widget_storage_grow,
-                                                 &application.popup_storage)) {
+        !ui_widget_manager_bind_growable_storage(&application.popup_scene.widgets, &application.popup_storage)) {
         release_shell_storage(application);
         return false;
     }
@@ -229,7 +226,7 @@ bool application_initialize_message_scene(Application& application) noexcept {
             &application.message_scene, &application.message_view.timeline, kMessageSceneRowCapacity, 32,
             ui_widget_storage_widgets(application.message_scene_storage),
             ui_widget_storage_layout_nodes(application.message_scene_storage), true) ||
-        !ui_widget_manager_bind_growable_storage(&application.message_scene.widgets, ui_widget_storage_grow,
+        !ui_widget_manager_bind_growable_storage(&application.message_scene.widgets,
                                                  &application.message_scene_storage)) {
         message_scene_release(&application.message_scene);
         ui_widget_storage_release(&application.message_scene_storage);

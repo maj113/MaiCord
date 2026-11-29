@@ -35,8 +35,6 @@ struct UiFixedWidgetStorageOwner {
 bool ui_widget_storage_initialize(UiWidgetStorageOwner* storage, u32 reserved_capacity,
                                   u32 initial_capacity) noexcept;
 bool ui_widget_storage_reserve(UiWidgetStorageOwner* storage, u32 required_capacity) noexcept;
-bool ui_widget_storage_grow(void* context, u32 required_count, Slice<UiWidget>* widgets,
-                            Slice<UiLayoutNode>* layout_nodes) noexcept;
 void ui_widget_storage_release(UiWidgetStorageOwner* storage) noexcept;
 
 bool ui_virtual_row_storage_initialize(UiVirtualRowStorageOwner* storage, u32 reserved_capacity,

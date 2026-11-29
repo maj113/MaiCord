@@ -136,8 +136,7 @@ bool bind_rich(UiSearchScene& s) noexcept {
         if (!message_scene_initialize_owned(&p.scene, timeline, kUiSearchVisibleRows, 4,
                                             ui_widget_storage_widgets(p.widgets),
                                             ui_widget_storage_layout_nodes(p.widgets)) ||
-            !ui_widget_manager_bind_growable_storage(&p.scene.widgets, ui_widget_storage_grow,
-                                                     &p.widgets) ||
+            !ui_widget_manager_bind_growable_storage(&p.scene.widgets, &p.widgets) ||
             !message_scene_show_result_cards(&p.scene) ||
             !message_scene_set_source_order(&p.scene, s.source->rich_order, s.source->revision))
             return false;

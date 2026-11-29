@@ -54,17 +54,6 @@ bool ui_widget_storage_reserve(UiWidgetStorageOwner* storage, u32 required_capac
     return true;
 }
 
-bool ui_widget_storage_grow(void* context, u32 required_count, Slice<UiWidget>* widgets,
-                            Slice<UiLayoutNode>* layout_nodes) noexcept {
-    auto* storage = static_cast<UiWidgetStorageOwner*>(context);
-    if (!widgets || !layout_nodes || !ui_widget_storage_reserve(storage, required_count)) {
-        return false;
-    }
-    *widgets = ui_widget_storage_widgets(*storage);
-    *layout_nodes = ui_widget_storage_layout_nodes(*storage);
-    return true;
-}
-
 void ui_widget_storage_release(UiWidgetStorageOwner* storage) noexcept {
     if (!storage) {
         return;

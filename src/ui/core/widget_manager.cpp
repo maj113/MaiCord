@@ -1,6 +1,6 @@
 #include "maicord/core/time.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/ui/core/widget_manager.hpp"
+#include "maicord/ui/core/widget_storage.hpp"
 
 namespace maicord {
 namespace {
@@ -101,13 +101,10 @@ void ui_widget_manager_reset(UiWidgetManager* manager) noexcept {
     ui_layout_engine_reset(&manager->layout);
 }
 
-bool ui_widget_manager_bind_growable_storage(UiWidgetManager* manager, UiWidgetStorageGrowCallback callback,
-                                             void* context) noexcept {
-    if (!manager->storage.data || !manager->layout.storage.data || !callback || !context) {
+bool ui_widget_manager_bind_growable_storage(UiWidgetManager* manager, UiWidgetStorageOwner* storage) noexcept {
+    if (!manager->storage.data)
         return false;
-    }
-    manager->grow_storage = callback;
-    manager->grow_storage_context = context;
+    manager->growable = storage;
     return true;
 }
 
@@ -118,19 +115,11 @@ bool ui_widget_manager_reserve(UiWidgetManager* manager, u32 required_count) noe
     if (required_count <= manager->storage.count && required_count <= manager->layout.storage.count) {
         return true;
     }
-    if (!manager->grow_storage) {
+    // The storage keeps its base address and admits at most kInvalidUiWidgetSlot slots, so the slices only lengthen.
+    if (!manager->growable || !ui_widget_storage_reserve(manager->growable, required_count))
         return false;
-    }
-    Slice<UiWidget> widgets = manager->storage;
-    Slice<UiLayoutNode> layout_nodes = manager->layout.storage;
-    if (!manager->grow_storage(manager->grow_storage_context, required_count, &widgets, &layout_nodes) ||
-        widgets.data != manager->storage.data || layout_nodes.data != manager->layout.storage.data ||
-        widgets.count < required_count || layout_nodes.count < required_count ||
-        widgets.count > kInvalidUiWidgetSlot) {
-        return false;
-    }
-    manager->storage = widgets;
-    manager->layout.storage = layout_nodes;
+    manager->storage = ui_widget_storage_widgets(*manager->growable);
+    manager->layout.storage = ui_widget_storage_layout_nodes(*manager->growable);
     return true;
 }
 

@@ -114,8 +114,7 @@ void run() noexcept {
               popup_scene_initialize_owned(&g_app.popup_scene, kPopupItemCapacity,
                                            ui_widget_storage_widgets(g_app.popup_storage),
                                            ui_widget_storage_layout_nodes(g_app.popup_storage)) &&
-              ui_widget_manager_bind_growable_storage(&g_app.popup_scene.widgets, ui_widget_storage_grow,
-                                                      &g_app.popup_storage),
+              ui_widget_manager_bind_growable_storage(&g_app.popup_scene.widgets, &g_app.popup_storage),
           "server profile: the shared popup initializes");
     check(application_guild_settings_available(10), "server profile: the owner may open Server Settings");
     check(application_guild_settings_open(10, static_cast<u8>(Page::profile)) && owner && owner->page == Page::profile,

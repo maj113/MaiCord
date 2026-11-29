@@ -1787,7 +1787,7 @@ void test_widget_storage_growth() noexcept {
     UiWidgetManager manager{};
     expect(ui_widget_manager_initialize(&manager, ui_widget_storage_widgets(storage),
                                         ui_widget_storage_layout_nodes(storage)) &&
-               ui_widget_manager_bind_growable_storage(&manager, ui_widget_storage_grow, &storage),
+               ui_widget_manager_bind_growable_storage(&manager, &storage),
            "widget_manager_bind_growable_storage");
     UiLayoutStyle style = ui_layout_style();
     style.width = ui_layout_fill();
@@ -1846,7 +1846,7 @@ void test_widget_storage_growth() noexcept {
         popup_scene_initialize(
             &popup, Slice<PopupItem>{popup_items, 4}, Slice<PopupRowWidget>{popup_rows, 4},
             ui_widget_storage_widgets(popup_storage), ui_widget_storage_layout_nodes(popup_storage)) &&
-        ui_widget_manager_bind_growable_storage(&popup.widgets, ui_widget_storage_grow, &popup_storage);
+        ui_widget_manager_bind_growable_storage(&popup.widgets, &popup_storage);
     const PopupSceneResult popup_opened =
         popup_ready
             ? popup_scene_open(&popup, PopupKind::context_menu, 1, ConstSlice<PopupItem>{popup_source, 3},
@@ -1933,8 +1933,7 @@ void test_member_list_scene() noexcept {
     if (initialized) {
         scene.media_cache = test_member_media_cache();
         scene.row_storage = &row_storage;
-        initialized = ui_widget_manager_bind_growable_storage(&scene.widgets, ui_widget_storage_grow,
-                                                              &widget_storage);
+        initialized = ui_widget_manager_bind_growable_storage(&scene.widgets, &widget_storage);
     }
     const MemberListSceneResult first =
         initialized
