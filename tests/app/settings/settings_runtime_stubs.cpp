@@ -6,10 +6,9 @@
 #include "account/profile_editor.hpp"
 #include "shell/content_input.hpp"
 #include "voice/voice.hpp"
-#include "settings_runtime_keys.hpp"
 #include "../../support/test_output.hpp"
+#include "maicord/ui/settings/scene.hpp"
 
-#include "../../../src/app/store/store_host.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
 
 namespace maicord {

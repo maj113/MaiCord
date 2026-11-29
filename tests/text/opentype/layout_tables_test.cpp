@@ -1,5 +1,4 @@
 #include "maicord/text/opentype/layout_tables.hpp"
-#include "maicord/core/byte_order.hpp"
 #include "../../support/text_test_support.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "../../support/test_output.hpp"

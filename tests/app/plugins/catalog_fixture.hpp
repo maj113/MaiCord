@@ -6,7 +6,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/name_list.hpp"
 #include "maicord/core/win32_kernel.hpp"
-#include "../../support/test_output.hpp"
 #include "plugin_fixture.hpp"
 
 namespace maicord::catalog_fixture {

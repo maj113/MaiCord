@@ -4,7 +4,6 @@
 #include "plugins/plugins.hpp"
 #include "settings_runtime_internal.hpp"
 #include "../../support/window_fixture.hpp"
-#include "maicord/ui/widgets/settings_choice.hpp"
 #include "shell/window_state.hpp"
 #include "shell/window_events.hpp"
 #include "../../../src/app/account/account_ui_runtime.hpp"

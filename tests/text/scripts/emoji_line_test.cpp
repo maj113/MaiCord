@@ -2,7 +2,6 @@
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "../../support/test_output.hpp"
-#include "maicord/core/virtual_memory.hpp"
 namespace maicord {namespace {
 #include "emoji_test_support.inc"
 #include "../../generated/emoji_line_fixture.inc"

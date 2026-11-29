@@ -3,7 +3,6 @@
 // plugins\ and data\ folders, and the copy of a built fixture DLL (they sit beside the test executable).
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/utf.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/file.hpp"
 

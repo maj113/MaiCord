@@ -9,7 +9,6 @@
 #include "maicord/text/opentype/gpos_cursive_execute.hpp"
 #include "maicord/text/opentype/gpos_program.hpp"
 #include "maicord/text/shaping/shape_run.hpp"
-#include "maicord/text/shaping/run_plan.hpp"
 #include "maicord/text/unicode/grapheme.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "../../../src/text/shaping/run_profile.hpp"

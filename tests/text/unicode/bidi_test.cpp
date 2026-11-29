@@ -3,7 +3,6 @@
 #include "../../support/text_seams.hpp"
 #include "../../support/bidi_conformance.hpp"
 #include "maicord/text/unicode/bidi_ltr.hpp"
-#include "maicord/core/byte_order.hpp"
 #include "../../support/text_test_support.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/virtual_memory.hpp"
