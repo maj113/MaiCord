@@ -551,13 +551,13 @@ bool same_media_sources(const MediaPolicyInputs& a, const MediaPolicyInputs& b) 
            a.live_generation == b.live_generation && a.search_revision == b.search_revision &&
            same_media_store(a.live, b.live) && same_media_store(a.search, b.search);
 }
-bool same_media_owner(const MessageMediaOwner& a, const MessageMediaOwner& b) noexcept {
-    return a.channel_id == b.channel_id && a.author_id == b.author_id &&
-           a.source_channel_id == b.source_channel_id && a.source_message_id == b.source_message_id &&
-           a.forwarded == b.forwarded;
+// Field by field, not as one chain of equalities: LLVM makes a memcmp call of such a chain.
+inline bool same_media_owner(const MessageMediaOwner& a, const MessageMediaOwner& b) noexcept {
+    return a.channel_id == b.channel_id && !((a.author_id ^ b.author_id) | (a.source_channel_id ^ b.source_channel_id) |
+                                             (a.source_message_id ^ b.source_message_id) | (a.forwarded ^ b.forwarded));
 }
-bool same_media_context(const ApplicationMediaContext& a, const ApplicationMediaContext& b) noexcept {
-    return a.author_id == b.author_id && a.context == b.context && a.self_authored == b.self_authored;
+inline bool same_media_context(const ApplicationMediaContext& a, const ApplicationMediaContext& b) noexcept {
+    return a.author_id == b.author_id && !((a.context != b.context) | (a.self_authored != b.self_authored));
 }
 ApplicationMediaContext resolve_media_context(const MediaPolicyInputs& inputs, const MessageMediaOwner& media) noexcept {
     return application_media_context_resolve(media, inputs.self_user_id, inputs.channels, inputs.relationships,
