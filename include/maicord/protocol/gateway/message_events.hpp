@@ -27,7 +27,7 @@ bool parse_iso_timestamp(const JsonString& value, u64* timestamp_ms) noexcept;
 // Content is unescaped into caller storage; the returned view is valid only
 // while that storage is. The fields mask distinguishes an absent MESSAGE_UPDATE
 // field from a present empty or null value. Snapshot core fields are partial
-// and carry no message/channel/author identity.
+// and carry no message/channel/author identity. The output is undefined after a failure.
 //
 // Overloads taking a JsonIndexedDocument decode a value of an already indexed document
 // (a page of messages): nothing is scanned and the index stays intact.

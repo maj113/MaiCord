@@ -76,15 +76,13 @@ bool visit_page_message(void* opaque, u32 index, JsonValue value) noexcept {
         // detail: an unexpected nested shape degrades only that message to its
         // core text. Core failures still fail the page. A failed attempt commits
         // nothing; pool cursors advance only after a successful message.
-        GatewayMessageEvent core;
         const GatewayEventDecodeResult fallback = gateway_decode_message_create(
             context->document, value, context->maximum_depth, content,
-            Slice<u64>{mention_roles, kGatewayMessageMentionRoleMaximumIds}, mentions, 0, &core);
+            Slice<u64>{mention_roles, kGatewayMessageMentionRoleMaximumIds}, mentions, 0, &message);
         if (fallback.ok()) {
-            core.fields &= ~kMessageHistoryRichFieldMask;
-            core.forwarding_features &= static_cast<u8>(~gateway_message_forwarding_poll);
-            reset_value(&core.poll);
-            message = core;
+            message.fields &= ~kMessageHistoryRichFieldMask;
+            message.forwarding_features &= static_cast<u8>(~gateway_message_forwarding_poll);
+            reset_value(&message.poll);
             decoded = fallback;
             ++context->degraded;
         }

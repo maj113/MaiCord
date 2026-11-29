@@ -1085,7 +1085,7 @@ void application_notifications_message(void* context,const GatewayClientEvent& e
     const auto* policy_parent=policy_channel->parent_id?chat_state_store_find_channel(state,policy_channel->parent_id):nullptr;
     const auto* gs=find_scope(n.guild_scopes,n.guild_scope_count,channel->guild_id);
     const auto* cs=find_scope(n.channel_scopes,n.channel_scope_count,policy_channel->id);
-    GatewayMessageEvent message{};
+    GatewayMessageEvent message;
     if(!gateway_client_event_as_message(event,payload,&message)) return;
     bool self_role=false;
     if(!self_role_mentioned(state,channel->guild_id,event,payload,&self_role)) return;

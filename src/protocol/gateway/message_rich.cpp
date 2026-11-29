@@ -208,7 +208,7 @@ GatewayEventDecodeResult decode_snapshot(JsonValue value, const JsonIndexedDocum
     auto result = extract_snapshot(value, document, maximum_depth, &body_value, &present, &child);
     if (!result.ok() || !present)
         return result;
-    GatewayMessageEvent body{};
+    GatewayMessageEvent body; // the decoder resets it
     result = gateway_decode_message_snapshot_core(
         document, body_value, maximum_depth,
         {text.data + *used, text.count - *used}, scratch.mention_users, &body);

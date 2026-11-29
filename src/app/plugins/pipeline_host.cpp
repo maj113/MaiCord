@@ -189,7 +189,7 @@ void message_changed(const GatewayClientEvent& event, ConstSlice<u8> payload, co
     const u64 bit = MC_EVENT_BIT(create ? MC_EVENT_MESSAGE_CREATE : MC_EVENT_MESSAGE_UPDATE);
     const bool edit_hook = !create && plugin_hook_subscribed(PluginHook::message_edited);
     if (!(plugin_events_interest() & bit) && !edit_hook) return;
-    GatewayMessageEvent message{};
+    GatewayMessageEvent message;
     if (!gateway_client_event_as_message(event, payload, &message)) return;
     Utf8View before_content{};
     const MessageRecord* record = edit_hook ? resident(message.channel_id, message.id, &before_content) : nullptr;
