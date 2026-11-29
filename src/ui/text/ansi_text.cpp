@@ -355,15 +355,12 @@ u32 fixed_level(u32 step) noexcept {
     return step ? step * 40u + 55u : 0u;
 }
 
-void fixed_rgb(u8 index, u32* red, u32* green, u32* blue) noexcept {
-    if (index >= 232) {
-        *red = *green = *blue = 8u + 10u * (index - 232u);
-        return;
-    }
+// The 0xRRGGBB of a fixed xterm colour (16-255).
+u32 fixed_rgb24(u8 index) noexcept {
+    if (index >= 232)
+        return (8u + 10u * (index - 232u)) * 0x010101u;
     const u32 cube = index - 16u;
-    *red = fixed_level(cube / 36u);
-    *green = fixed_level((cube / 6u) % 6u);
-    *blue = fixed_level(cube % 6u);
+    return fixed_level(cube / 36u) << 16 | fixed_level(cube / 6u % 6u) << 8 | fixed_level(cube % 6u);
 }
 
 } // namespace
@@ -455,21 +452,25 @@ bool ansi_text_tag_glyphs(const ShapedText& text, Utf8View source, ConstSlice<Te
     return true;
 }
 
+// Squared distance adds up per channel, so the nearest cube colour takes each channel's nearest level and the nearest
+// grey is the one nearest the channels' mean. A value halfway between two takes the lower, and the cube wins a tie
+// with a grey: the lowest index, as a scan of 16-255 finds.
 u8 ansi_nearest_fixed_color(u32 red, u32 green, u32 blue) noexcept {
-    u32 best = 16, best_distance = ~0u;
-    for (u32 index = 16; index < 256; ++index) {
-        u32 r = 0, g = 0, b = 0;
-        fixed_rgb(static_cast<u8>(index), &r, &g, &b);
-        const i32 dr = static_cast<i32>(r) - static_cast<i32>(red & 255u);
-        const i32 dg = static_cast<i32>(g) - static_cast<i32>(green & 255u);
-        const i32 db = static_cast<i32>(b) - static_cast<i32>(blue & 255u);
-        const u32 distance = static_cast<u32>(dr * dr + dg * dg + db * db);
-        if (distance < best_distance) {
-            best_distance = distance;
-            best = index;
-        }
+    const u32 channels[3]{red & 255u, green & 255u, blue & 255u};
+    const u32 sum = channels[0] + channels[1] + channels[2];
+    // Grey k is 8 + 10k: the k whose 3 (8 + 10k) is nearest the sum.
+    const u32 grey = sum < 10u ? 0u : minimum((sum - 10u) / 30u, 23u);
+    u32 cube = 0, cube_distance = 0, grey_distance = 0;
+    for (const u32 value : channels) {
+        // Levels 0, 95, 135, 175, 215, 255: 0-47 take 0, 48-115 take 95, then one level per 40 values.
+        const u32 step = value < 116u ? u32{value >= 48u} : (value - 116u) / 40u + 2u;
+        const i32 to_level = static_cast<i32>(fixed_level(step)) - static_cast<i32>(value);
+        const i32 to_grey = static_cast<i32>(8u + 10u * grey) - static_cast<i32>(value);
+        cube = cube * 6u + step;
+        cube_distance += static_cast<u32>(to_level * to_level);
+        grey_distance += static_cast<u32>(to_grey * to_grey);
     }
-    return static_cast<u8>(best);
+    return static_cast<u8>(grey_distance < cube_distance ? 232u + grey : 16u + cube);
 }
 
 Color ansi_palette_color(const Theme& theme, u8 index) noexcept {
@@ -486,9 +487,7 @@ Color ansi_palette_color(const Theme& theme, u8 index) noexcept {
     };
     if (index < 16)
         return theme.tokens.ansi.*palette[index];
-    u32 red = 0, green = 0, blue = 0;
-    fixed_rgb(index, &red, &green, &blue);
-    return color_from_rgb24(red << 16 | green << 8 | blue);
+    return color_from_rgb24(fixed_rgb24(index));
 }
 
 } // namespace maicord
