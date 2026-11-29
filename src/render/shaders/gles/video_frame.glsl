@@ -1,4 +1,4 @@
-// twin: src/render/shaders/video_frame.hlsl 1371ec9f4e7c57a9
+// twin: src/render/shaders/video_frame.hlsl 7b1831a764121b86
 // cs_main (STAGE_CS): converts a decoder's luma and chroma planes into RGB at the target (rotation, poster box reduction).
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -11,12 +11,9 @@ layout(std140, binding = 0) uniform VideoConstants {
     uvec2 Source;
     uvec2 Size;
     uvec2 Destination;
-    int YScale;
-    int YOffset;
-    int RedCr;
-    int GreenCb;
-    int GreenCr;
-    int BlueCb;
+    // The integer conversion's coefficients over 256: YScale, (128 - YOffset * YScale), RedCr, -GreenCb, -GreenCr
+    // and BlueCb (VideoConstants).
+    float YScale, Bias, RedCr, GreenCb, GreenCr, BlueCb;
     // Integer box reduction; Size is the reduced extent and Visible the cropped source extent that bounds every
     // Step x Step block.
     uint Step;
@@ -28,17 +25,15 @@ layout(std140, binding = 0) uniform VideoConstants {
 };
 
 // The integer conversion clamp(((Y - YOffset) * YScale + terms + 128) >> 8, 0, 255) in float32: every term is an
-// integer below 2^18 and the shift a division by 256, so each step is exact. A chroma texel's share is
-// pre-divided by 256 and shared by its luma samples.
+// integer below 2^18 over 256, so each step is exact. A chroma texel's share is shared by its luma samples.
 vec3 chroma_terms(uvec2 texel) {
     vec2 uv = roundEven(texelFetch(chroma_plane, ivec2(texel), 0).xy * 255.0) - 128.0;
-    vec3 terms = vec3(float(RedCr) * uv.y, -float(GreenCb) * uv.x - float(GreenCr) * uv.y, float(BlueCb) * uv.x);
-    return (terms + float(128 - YOffset * YScale)) * (1.0 / 256.0);
+    return vec3(RedCr * uv.y, GreenCb * uv.x + GreenCr * uv.y, BlueCb * uv.x) + Bias;
 }
 
 vec3 convert(uvec2 position, vec3 terms) {
     float luma = texelFetch(luma_plane, ivec2(position), 0).x;
-    return clamp(floor(roundEven(luma * 255.0) * (float(YScale) * (1.0 / 256.0)) + terms), 0.0, 255.0);
+    return clamp(floor(roundEven(luma * 255.0) * YScale + terms), 0.0, 255.0);
 }
 
 // Written pixel -> unrotated (reduced) source pixel.

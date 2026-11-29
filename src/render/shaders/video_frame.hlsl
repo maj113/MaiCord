@@ -8,12 +8,9 @@ cbuffer VideoConstants : register(b0) {
     uint2 Source;
     uint2 Size;
     uint2 Destination;
-    int YScale;
-    int YOffset;
-    int RedCr;
-    int GreenCb;
-    int GreenCr;
-    int BlueCb;
+    // The integer conversion's coefficients over 256: YScale, (128 - YOffset * YScale), RedCr, -GreenCb, -GreenCr
+    // and BlueCb (VideoConstants).
+    float YScale, Bias, RedCr, GreenCb, GreenCr, BlueCb;
     // Integer box reduction; Size is the reduced extent and Visible the
     // cropped source extent that bounds every Step x Step block.
     uint Step;
@@ -33,17 +30,15 @@ cbuffer VideoConstants : register(b0) {
 };
 
 // The integer conversion clamp(((Y - YOffset) * YScale + terms + 128) >> 8, 0, 255) in float32: every term is an
-// integer below 2^18 and the shift a division by 256, so each step is exact. A chroma texel's share is
-// pre-divided by 256 and shared by its luma samples.
+// integer below 2^18 over 256, so each step is exact. A chroma texel's share is shared by its luma samples.
 float3 chroma_terms(uint2 texel) {
     const float2 uv = round(Chroma.Load(PLANE_TEXEL(texel)) * 255.0) - 128.0;
-    const float3 terms = float3(RedCr * uv.y, -GreenCb * uv.x - GreenCr * uv.y, BlueCb * uv.x);
-    return (terms + float(128 - YOffset * YScale)) * (1.0 / 256.0);
+    return float3(RedCr * uv.y, GreenCb * uv.x + GreenCr * uv.y, BlueCb * uv.x) + Bias;
 }
 
 float3 convert(uint2 position, float3 terms) {
     const float luma = Luma.Load(PLANE_TEXEL(position));
-    return clamp(floor(round(luma * 255.0) * (YScale * (1.0 / 256.0)) + terms), 0.0, 255.0);
+    return clamp(floor(round(luma * 255.0) * YScale + terms), 0.0, 255.0);
 }
 
 // Written pixel -> unrotated (reduced) source pixel.
