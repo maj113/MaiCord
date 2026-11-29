@@ -308,9 +308,7 @@ maicord_library(maicord_ui
     # On Linux the text system entry points, the emoji presentation and the theme
     # typography are maicord_text_system's, the theme maicord_theme's.
     LIBS maicord_core maicord_model maicord_media_core maicord_unicode maicord_compression
-        linux:maicord_theme
-    INCLUDES linux:src "${MAICORD_GENERATED_DIRECTORY}"
-    DEPENDS maicord_emoji_catalog_data maicord_icon_pack_data)
+        linux:maicord_theme)
 
 maicord_library(maicord_edit_history src/model/chat/edit_history.cpp
     LIBS maicord_core windows:maicord_platform linux:maicord_crypto)
@@ -355,8 +353,7 @@ maicord_library(maicord_atlas_gpu
     "windows:${MAICORD_VP8_FILTER_HEADER}" "windows:${MAICORD_VP8_ATLAS_HEADER}" "windows:${MAICORD_JPEG_IDCT_HEADER}"
     "windows:${MAICORD_JPEG_ATLAS_HEADER}"
     LIBS maicord_core maicord_render_core windows:maicord_text windows:maicord_gpu_d3d11 windows:d3d11
-        linux:maicord_gpu_gles
-    INCLUDES linux:src "${MAICORD_GENERATED_DIRECTORY}")
+        linux:maicord_gpu_gles)
 
 maicord_library(maicord_renderer
     src/render/media/animation_frame_cache_gpu.cpp src/render/text/content_text_retention.cpp
@@ -377,7 +374,6 @@ maicord_library(maicord_renderer
     # On Linux the colour paint programs are maicord_render_colr_paint's and the effect host maicord_effect_host's.
     LIBS maicord_media_core maicord_font windows:maicord_paint_program windows:maicord_gpu_d3d11 linux:maicord_gpu_gles
         linux:maicord_core linux:maicord_atlas_gpu linux:maicord_effect_host
-    INCLUDES linux:src "${MAICORD_GENERATED_DIRECTORY}"
     DEPENDS windows:maicord_atlas_gpu)
 
 if(MAICORD_LINUX)

@@ -1,6 +1,5 @@
-# The packed data both systems' clients embed, generated into ${MAICORD_GENERATED_DIRECTORY} (cmake/generated_sources.cmake
-# includes this file once maicord_generated_include_options holds the compiler's way of adding that directory to the
-# include path, and wires what each system consumes).
+# The packed data both systems' clients embed, generated into ${MAICORD_GENERATED_DIRECTORY} (included by
+# cmake/generated_sources.cmake).
 #
 # Each include #embeds its byte arrays from .bin files written beside it, and ships the deflate streams of
 # tools/deflate_cache.txt (tools/optimal_deflate.py).
@@ -22,8 +21,6 @@ add_custom_command(
     DEPENDS tools/pack_emoji_pools.py tools/embed_fixture.py tools/optimal_deflate.py tools/deflate_cache.txt
         src/ui/text/unicode_emoji_16.inc src/ui/text/emoji_shortcodes.inc
     VERBATIM)
-# The libraries that consume the emoji catalog wait for it through this target.
-add_custom_target(maicord_emoji_catalog_data DEPENDS "${MAICORD_EMOJI_POOL_INCLUDE}")
 
 # The icon manifest (its order defines UiIcon) and its vendored SVG sources.
 file(GLOB MAICORD_ICON_SOURCES
@@ -44,8 +41,6 @@ add_custom_command(
         include/maicord/ui/widgets/icon_ids.inc
         ${MAICORD_ICON_SOURCES}
     VERBATIM)
-# The libraries that consume the icon pack wait for it through this target.
-add_custom_target(maicord_icon_pack_data DEPENDS "${MAICORD_ICON_PACK_INCLUDE}")
 
 # Regional flags ship as binary layer records (fills and path commands, no SVG
 # left to parse) in one zstd frame; the generator compiles the committed
@@ -119,11 +114,14 @@ add_custom_command(
     VERBATIM)
 
 # maicord_embed_pack(<source> <pack>...): <source> includes the packs, so they are order-only inputs of its object and
-# the generated directory joins its include path.
+# the generated directory joins its include path (in every target that compiles it, the tests' too).
 function(maicord_embed_pack source)
     set_source_files_properties(${source} PROPERTIES OBJECT_DEPENDS "${ARGN}"
-        COMPILE_OPTIONS "${maicord_generated_include_options}")
+        COMPILE_OPTIONS "-I${MAICORD_GENERATED_DIRECTORY}")
 endfunction()
+maicord_embed_pack(src/ui/text/emoji_catalog.cpp "${MAICORD_EMOJI_POOL_INCLUDE}")
+maicord_embed_pack(src/ui/widgets/icon_pack.cpp "${MAICORD_ICON_PACK_INCLUDE}")
+maicord_embed_pack(src/app/media/regional_flag_assets.cpp "${MAICORD_REGIONAL_FLAG_BUNDLE}")
 maicord_embed_pack(src/app/settings/catalog.cpp "${MAICORD_SETTINGS_CATALOG_PACK}")
 maicord_embed_pack(src/model/guild/permission_grid.cpp "${MAICORD_PERMISSION_GRID_PACK}")
 maicord_embed_pack(src/app/chat/composer/builtin_commands.cpp "${MAICORD_BUILTIN_COMMANDS_PACK}")

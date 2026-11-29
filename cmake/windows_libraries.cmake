@@ -222,9 +222,7 @@ maicord_library(maicord_account_media
     src/platform/decode/gpu_decoder_surfaces.cpp src/platform/decode/gpu_stream_decoder.cpp src/platform/decode/hevc_gpu_stream_decoder.cpp
     src/platform/decode/av1_gpu_stream.cpp src/platform/decode/av1_dxva_parameters.cpp src/platform/decode/gpu_stream_dxva.cpp
     LIBS maicord_core maicord_platform maicord_protocol maicord_app_core maicord_media_core maicord_media_codec
-        maicord_cdn_media maicord_paint_program maicord_aac_decoder d3d11 dxguid maicord_compression
-    INCLUDES "${MAICORD_GENERATED_DIRECTORY}"
-    DEPENDS maicord_regional_flag_data)
+        maicord_cdn_media maicord_paint_program maicord_aac_decoder d3d11 dxguid maicord_compression)
 
 maicord_library(maicord_text
     src/ui/text/text.cpp src/ui/text/native_text_candidate.cpp src/ui/text/native_text_catalog.cpp src/core/log.cpp

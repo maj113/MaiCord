@@ -31,8 +31,7 @@ if(MAICORD_LINUX)
             maicord_window_wayland maicord_audio_pulse maicord_aac_decoder maicord_video_decode
             maicord_desktop_system maicord_dbus maicord_atspi maicord_model maicord_protocol maicord_voice_encoder
             maicord_notification_pcm maicord_media_core maicord_media_codec maicord_compression
-            maicord_crypto maicord_net maicord_core
-        INCLUDES src/app "${MAICORD_GENERATED_DIRECTORY}")
+            maicord_crypto maicord_net maicord_core)
     target_link_options(MaiCord PRIVATE "LINKER:-Map=${maicord_client_map}")
     if(NOT MAICORD_SIZE_REPORT)
         target_link_options(MaiCord PRIVATE LINKER:--strip-all)

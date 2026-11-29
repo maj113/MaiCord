@@ -4,19 +4,13 @@
 # the libraries that consume an output list it as a source or an OBJECT_DEPENDS and take the directory as an include
 # path (see libraries.cmake).
 
-if(MAICORD_LINUX)
-    set(maicord_generated_include_options "-I${CMAKE_CURRENT_BINARY_DIR}/generated")
-else()
+if(NOT MAICORD_LINUX)
     # fxc comes from the Windows SDK's bin directory on PATH (tools/build.ps1).
     find_program(MAICORD_FXC_EXECUTABLE fxc REQUIRED)
-    set(maicord_generated_include_options "/I${CMAKE_CURRENT_BINARY_DIR}/generated")
 endif()
 include(cmake/packed_data.cmake)
 
 if(MAICORD_LINUX)
-    maicord_embed_pack(src/ui/text/emoji_catalog.cpp "${MAICORD_EMOJI_POOL_INCLUDE}")
-    maicord_embed_pack(src/ui/widgets/icon_pack.cpp "${MAICORD_ICON_PACK_INCLUDE}")
-    maicord_embed_pack(src/app/media/regional_flag_assets.cpp "${MAICORD_REGIONAL_FLAG_BUNDLE}")
     # The GLSL shader pack of maicord_gpu_gles_shaders: the hand-written twins (src/render/shaders/gles) of the shaders
     # the Windows branch below packs, in the same order (tools/build_gles_shader_pack.py reads the maicord_shader calls).
     set(MAICORD_GLES_SHADER_PACK "${MAICORD_GENERATED_DIRECTORY}/maicord_shader_pack_gles.inc")
@@ -65,9 +59,6 @@ if(MAICORD_LINUX)
         VERBATIM)
     return()
 endif()
-
-# The libraries that consume the regional flags wait for them through this target.
-add_custom_target(maicord_regional_flag_data DEPENDS "${MAICORD_REGIONAL_FLAG_BUNDLE}")
 
 set(MAICORD_NOTIFICATION_SOUND_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/sounds")
 set(MAICORD_NOTIFICATION_SOUND_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/notification_sounds.rc")
