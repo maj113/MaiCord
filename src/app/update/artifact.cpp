@@ -89,7 +89,7 @@ UpdateArtifactResult update_artifact_verify(ConstSlice<wchar_t> absolute_path,
     status = hash_stream_destroy(temporary.hash);
     if (status < 0) return result(UpdateArtifactError::hash, 0, status);
     temporary.hash = nullptr;
-    if (!file_seek(temporary.file, 0, FileSeek::begin)) return result(UpdateArtifactError::read, thread_last_error());
+    if (!file_seek(temporary.file, 0)) return result(UpdateArtifactError::read, thread_last_error());
     UpdateArtifact candidate{};
     candidate.file = temporary.file;
     candidate.bytes = approved.artifact_bytes;

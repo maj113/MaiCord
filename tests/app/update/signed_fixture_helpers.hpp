@@ -26,7 +26,7 @@ inline bool write(HANDLE h, const void* data, u32 bytes) noexcept {
     while (done < bytes) { u32 n = 0; if (!file_write(h, static_cast<const u8*>(data) + done, bytes - done, &n) || !n || n > bytes - done) return false; done += n; }
     return true;
 }
-inline bool seek(HANDLE h) noexcept { return file_seek(h, 0, FileSeek::begin); }
+inline bool seek(HANDLE h) noexcept { return file_seek(h, 0); }
 inline bool copy(HANDLE source, HANDLE destination, u64 bytes) noexcept {
     if (!seek(source)) return false; u8 buffer[kFixtureIoBufferBytes]{};
     while (bytes) { u32 got = 0; const u32 wanted = static_cast<u32>(minimum<u64>(bytes, sizeof(buffer)));

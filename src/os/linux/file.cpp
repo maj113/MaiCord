@@ -193,9 +193,6 @@ FileHandle file_open(const wchar_t* path, const FileOpen& options) noexcept {
     case FileAccess::read_write:
         flags = kOpenReadWrite;
         break;
-    case FileAccess::append:
-        flags = kOpenWriteOnly | kOpenAppend;
-        break;
     case FileAccess::attributes:
         flags = kOpenPath;
         break;
@@ -331,19 +328,12 @@ bool file_write(FileHandle file, const void* buffer, u32 bytes, u32* written) no
     return true;
 }
 
-bool file_seek(FileHandle file, i64 offset, FileSeek origin, u64* position) noexcept {
+bool file_seek(FileHandle file, u64 offset) noexcept {
     if (!valid(file)) {
         return invalid_handle();
     }
-    const int whence = origin == FileSeek::begin ? kSeekSet : origin == FileSeek::current ? kSeekCurrent : kSeekEnd;
-    const long result = sys_seek(descriptor(file), offset, whence);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
-    if (position != nullptr) {
-        *position = static_cast<u64>(result);
-    }
-    return true;
+    const long result = sys_seek(descriptor(file), static_cast<i64>(offset), kSeekSet);
+    return !syscall_failed(result) || fail(result);
 }
 
 bool file_size(FileHandle file, u64* bytes) noexcept {

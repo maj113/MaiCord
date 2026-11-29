@@ -25,7 +25,7 @@ bool write_fixture(const wchar_t* path, const u8* data, u32 count) noexcept {
 bool read_abc(HANDLE file) noexcept {
     u8 bytes[4]{}; u32 read = 0;
     constexpr u8 abc[]{'a','b','c'};
-    return file_seek(file, 0, FileSeek::begin) && file_read(file, bytes, sizeof(bytes), &read) &&
+    return file_seek(file, 0) && file_read(file, bytes, sizeof(bytes), &read) &&
         read == 3 && bytes_equal(bytes, abc, 3);
 }
 bool exists(const wchar_t* path) noexcept { FileStat stat{}; return file_path_stat(path, &stat); }

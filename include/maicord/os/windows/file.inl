@@ -19,9 +19,6 @@ constexpr DWORD windows_access(const FileOpen& options) noexcept {
     case FileAccess::read_write:
         access = GENERIC_READ | GENERIC_WRITE;
         break;
-    case FileAccess::append:
-        access = FILE_APPEND_DATA;
-        break;
     case FileAccess::attributes:
         access = FILE_READ_ATTRIBUTES;
         break;
@@ -103,16 +100,10 @@ __forceinline bool file_write(FileHandle file, const void* buffer, u32 bytes, u3
     return ok != 0;
 }
 
-inline bool file_seek(FileHandle file, i64 offset, FileSeek origin, u64* position = nullptr) noexcept {
+__forceinline bool file_seek(FileHandle file, u64 offset) noexcept {
     LARGE_INTEGER distance{};
-    LARGE_INTEGER moved{};
-    distance.QuadPart = offset;
-    const DWORD method = origin == FileSeek::begin ? FILE_BEGIN : origin == FileSeek::current ? FILE_CURRENT : FILE_END;
-    if (!SetFilePointerEx(file, distance, &moved, method))
-        return false;
-    if (position)
-        *position = static_cast<u64>(moved.QuadPart);
-    return true;
+    distance.QuadPart = static_cast<LONGLONG>(offset);
+    return SetFilePointerEx(file, distance, nullptr, FILE_BEGIN) != 0;
 }
 
 __forceinline bool file_size(FileHandle file, u64* bytes) noexcept {

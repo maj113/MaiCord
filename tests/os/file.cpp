@@ -138,14 +138,6 @@ void test_open_modes() noexcept {
     check(remove_file(L"missing.bin") && !exists(L"missing.bin"), "remove");
     check(!remove_file(L"missing.bin") && thread_last_error() == ERROR_FILE_NOT_FOUND,
           "removing a missing file fails with ERROR_FILE_NOT_FOUND");
-
-    for (u32 round = 0; round < 2; ++round) {
-        const FileHandle append = file_open(path, {FileAccess::append, FileCreate::open_always,
-                                                    kFileShareRead | kFileShareWrite, 0});
-        check(append != INVALID_HANDLE_VALUE && file_write(append, "ab", 2, &count) && count == 2, "append writes");
-        file_close(append);
-    }
-    check(content_is(L"modes.bin", "abab"), "append goes to the end");
 }
 
 void test_read_write_seek() noexcept {
@@ -155,12 +147,10 @@ void test_read_write_seek() noexcept {
     check(file != INVALID_HANDLE_VALUE, "open read_write");
     u32 count = 0;
     check(file_write(file, "0123456789", 10, &count) && count == 10, "write 10");
-    u64 position = 0;
-    check(file_seek(file, 0, FileSeek::current, &position) && position == 10, "position after writing");
-    check(file_seek(file, 2, FileSeek::begin, &position) && position == 2, "seek begin");
+    check(file_seek(file, 2), "seek");
     char text[16]{};
     check(file_read(file, text, 4, &count) && count == 4 && bytes_equal(text, "2345", 4), "read from the position");
-    check(file_seek(file, -3, FileSeek::end, &position) && position == 7, "seek end");
+    check(file_seek(file, 7), "seek again");
     check(file_read(file, text, 16, &count) && count == 3 && bytes_equal(text, "789", 3), "read stops at the end");
     check(file_read(file, text, 16, &count) && count == 0, "read at the end returns nothing");
     check(file_read_at(file, 1, text, 3, &count) && count == 3 && bytes_equal(text, "123", 3), "read_at");

@@ -26,7 +26,7 @@ struct Reader {
         if (offset > bytes || count > bytes - offset) return fail(UpdatePackageError::size);
         if (cursor != offset) {
             cursor = kUnknownCursor;
-            if (!file_seek(file, static_cast<i64>(offset), FileSeek::begin)) return fail(UpdatePackageError::read, thread_last_error());
+            if (!file_seek(file, offset)) return fail(UpdatePackageError::read, thread_last_error());
         }
         cursor = kUnknownCursor;
         u32 done = 0;

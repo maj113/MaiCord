@@ -34,8 +34,6 @@ enum class FileAccess : u8 {
     read,
     write,
     read_write,
-    // Every write goes to the end (FILE_APPEND_DATA / O_APPEND).
-    append,
     // Neither read nor write: stat the file, or pin a directory (with kFileDirectory) to open things under it.
     attributes,
 };
@@ -107,8 +105,6 @@ struct FileStat {
     Win32FileIdInfo id;
 };
 
-enum class FileSeek : u8 { begin, current, end };
-
 // One directory entry; dir_next never returns "." or "..".
 struct DirEntry {
     wchar_t name[260];
@@ -176,10 +172,10 @@ bool file_close(FileHandle file) noexcept;
 bool file_read(FileHandle file, void* buffer, u32 bytes, u32* read) noexcept;
 // The same from `offset`; the current position afterwards is unspecified (Windows moves it, Linux does not).
 bool file_read_at(FileHandle file, u64 offset, void* buffer, u32 bytes, u32* read) noexcept;
-// Writes all `bytes` at the current position (the end, for FileAccess::append). *written is the count.
+// Writes all `bytes` at the current position. *written is the count.
 bool file_write(FileHandle file, const void* buffer, u32 bytes, u32* written) noexcept;
-// Moves the position; *position (optional) receives the new one.
-bool file_seek(FileHandle file, i64 offset, FileSeek origin, u64* position = nullptr) noexcept;
+// Moves the position to `offset` bytes from the start.
+bool file_seek(FileHandle file, u64 offset) noexcept;
 bool file_size(FileHandle file, u64* bytes) noexcept;
 // Writes the file's data and metadata to the storage (FlushFileBuffers / fsync).
 bool file_flush(FileHandle file) noexcept;
