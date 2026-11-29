@@ -160,6 +160,15 @@ inline SecureBuffer partition(UserAuthCoordinatorRuntime* runtime, u32 offset, u
     return SecureBuffer{secret(runtime, offset), capacity, bytes, true};
 }
 
+// The MFA code as sent: a WebAuthn assertion as given, another code normalized into the token partition (the caller
+// clears it after the write). Null, with nothing written, when the code does not normalize.
+const SecureBuffer* prepare_code(UserAuthCoordinatorRuntime* runtime, const UserAuthMfaInput& input,
+                                 SecureBuffer* normalized) noexcept {
+    if (input.type == UserAuthMfaType::webauthn) return input.code;
+    *normalized = partition(runtime, kTokenOffset, kLoginMfaNormalizedCodeBytes, 0);
+    return login_mfa_prepare_code(input.type, secure_buffer_view(*input.code), normalized).ok() ? normalized : nullptr;
+}
+
 } // namespace
 namespace user_auth_coordinator_detail {
 
@@ -373,14 +382,8 @@ static UserAuthCoordinatorResult submit_reset_mfa(UserAuthCoordinator* coordinat
     UserAuthState next = runtime->flow;
     if (!user_auth_state_begin_mfa(&next, input.type).ok()) return fail(coordinator, UserAuthCoordinatorError::state);
     SecureBuffer normalized{};
-    const SecureBuffer* code = input.code;
-    if (input.type != UserAuthMfaType::webauthn) {
-        normalized = partition(runtime, kTokenOffset, kLoginMfaNormalizedCodeBytes, 0);
-        if (!login_mfa_prepare_code(input.type, secure_buffer_view(*code), &normalized).ok()) {
-            secure_buffer_clear(&normalized); return fail(coordinator, UserAuthCoordinatorError::invalid_input);
-        }
-        code = &normalized;
-    }
+    const SecureBuffer* code = prepare_code(runtime, input, &normalized);
+    if (!code) return fail(coordinator, UserAuthCoordinatorError::invalid_input);
     const Utf8View ticket{reinterpret_cast<const char*>(secret(runtime, kTicketOffset)), runtime->ticket_bytes};
     const u32 offset = runtime->continuation_base_bytes - 1;
     const auto written = user_auth_write_reset_mfa_suffix(secure_utf8(*code), ticket, input.type,
@@ -568,16 +571,9 @@ UserAuthCoordinatorResult user_auth_coordinator_submit_mfa(UserAuthCoordinator* 
         return fail(coordinator, UserAuthCoordinatorError::state);
     }
     SecureBuffer normalized_code{};
-    const SecureBuffer* prepared_code = input.code;
-    if (input.type != UserAuthMfaType::webauthn) {
-        normalized_code = partition(runtime, kTokenOffset, kLoginMfaNormalizedCodeBytes, 0);
-        const LoginMfaCodeResult prepared =
-            login_mfa_prepare_code(input.type, secure_buffer_view(*input.code), &normalized_code);
-        if (!prepared.ok()) {
-            secure_buffer_clear(&normalized_code);
-            return fail(coordinator, UserAuthCoordinatorError::invalid_input);
-        }
-        prepared_code = &normalized_code;
+    const SecureBuffer* prepared_code = prepare_code(runtime, input, &normalized_code);
+    if (!prepared_code) {
+        return fail(coordinator, UserAuthCoordinatorError::invalid_input);
     }
     const UserAuthWriteResult written = user_auth_write_mfa_request(
         UserAuthMfaRequest{
