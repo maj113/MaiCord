@@ -148,7 +148,8 @@ bool application_content_page_synchronize() noexcept {
     if (ui_store_scene_tick(&p.scene, clock_monotonic_milliseconds(), reduced,
                             reduced ? timing.switch_reduced_ms : timing.switch_ms))
         application_request_frame();
-    return renderer_bind_content_page(&g_app.renderer, &p.scene, p.owner->row);
+    renderer_bind_content_page(&g_app.renderer, &p.scene, p.owner->row);
+    return true;
 }
 
 bool application_content_page_refresh() noexcept {

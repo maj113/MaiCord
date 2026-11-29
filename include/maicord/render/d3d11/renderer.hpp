@@ -770,9 +770,9 @@ void renderer_accept_begin_frame(D3D11Renderer* renderer) noexcept;
 bool renderer_present(D3D11Renderer* renderer, const Theme& theme) noexcept;
 bool renderer_bind_ui_scene(D3D11Renderer* renderer, const UiScene* scene) noexcept;
 bool renderer_bind_thread_header(D3D11Renderer* renderer, const UiThreadHeader* header) noexcept;
-bool renderer_bind_thread_browser_scene(D3D11Renderer* renderer, UiThreadBrowserScene* scene) noexcept;
+void renderer_bind_thread_browser_scene(D3D11Renderer* renderer, UiThreadBrowserScene* scene) noexcept;
 // Null scene: no content page.
-bool renderer_bind_content_page(D3D11Renderer* renderer, const UiStoreScene* scene, u64 row) noexcept;
+void renderer_bind_content_page(D3D11Renderer* renderer, const UiStoreScene* scene, u64 row) noexcept;
 bool renderer_bind_audio_scene(D3D11Renderer* renderer, const UiAudioScene* scene) noexcept;
 bool renderer_bind_poll_scene(D3D11Renderer*, const UiPollScene*) noexcept;
 bool renderer_bind_poll_voters_scene(D3D11Renderer*, const UiPollVotersScene*) noexcept;
@@ -783,7 +783,7 @@ bool renderer_bind_guild_rail_scene(D3D11Renderer* renderer, const GuildRailScen
 bool renderer_bind_shell_navigation_scene(D3D11Renderer* renderer,
                                           const ShellNavigationScene* scene) noexcept;
 bool renderer_bind_message_scene(D3D11Renderer* renderer, const MessageScene* scene) noexcept;
-bool renderer_bind_message_action_bar(D3D11Renderer* renderer, const MessageActionBar* bar) noexcept;
+void renderer_bind_message_action_bar(D3D11Renderer* renderer, const MessageActionBar* bar) noexcept;
 bool renderer_bind_message_composer_scene(D3D11Renderer* renderer,
                                           const MessageComposerScene* scene) noexcept;
 bool renderer_bind_member_list_scene(D3D11Renderer* renderer, const MemberListScene* scene) noexcept;
@@ -796,7 +796,7 @@ void renderer_bind_text_form(D3D11Renderer* renderer, TextFormSurface* surface) 
 // before releasing; ordinary login never allocates this storage.
 bool renderer_prepare_login_form_text(D3D11Renderer* renderer) noexcept;
 void renderer_release_login_form_text(D3D11Renderer* renderer) noexcept;
-bool renderer_bind_reaction_viewer(D3D11Renderer* renderer, const ReactionViewer* viewer) noexcept;
+void renderer_bind_reaction_viewer(D3D11Renderer* renderer, const ReactionViewer* viewer) noexcept;
 bool renderer_measure_message_composer(D3D11Renderer* renderer, float* preferred_height) noexcept;
 bool renderer_bind_message_text_presentation(D3D11Renderer* renderer,
                                              const MessageTextPresentation* presentation) noexcept;

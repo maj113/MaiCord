@@ -1593,23 +1593,21 @@ u32 renderer_typography_revision(const D3D11Renderer& renderer) noexcept {
     return renderer.typography_revision;
 }
 
-bool renderer_bind_thread_browser_scene(D3D11Renderer* renderer, UiThreadBrowserScene* scene) noexcept {
+void renderer_bind_thread_browser_scene(D3D11Renderer* renderer, UiThreadBrowserScene* scene) noexcept {
     if (renderer->thread_browser_scene == scene)
-        return true;
+        return;
     renderer->thread_browser_scene = scene;
     text_edit_layout_invalidate(&renderer->composer_layout);
     content_text_retention_invalidate(&renderer->content_text_retention);
-    return true;
 }
 
-bool renderer_bind_content_page(D3D11Renderer* renderer, const UiStoreScene* scene, u64 row) noexcept {
+void renderer_bind_content_page(D3D11Renderer* renderer, const UiStoreScene* scene, u64 row) noexcept {
     if (renderer->content_page == scene && renderer->content_page_row == row)
-        return true;
+        return;
     renderer->content_page = scene;
     renderer->content_page_row = scene ? row : 0;
     text_edit_layout_invalidate(&renderer->composer_layout);
     content_text_retention_invalidate(&renderer->content_text_retention);
-    return true;
 }
 
 bool d3d11_renderer_rebuild_text_mode(D3D11Renderer* renderer, const Theme& theme,

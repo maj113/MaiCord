@@ -524,14 +524,13 @@ bool synchronize_shell_layout() noexcept {
         MAICORD_SHELL_LAYOUT_STEP(
             renderer_bind_shell_navigation_scene(&g_app.renderer, &g_app.shell_navigation_scene));
         MAICORD_SHELL_LAYOUT_STEP(renderer_bind_message_scene(&g_app.renderer, &g_app.message_scene));
-        MAICORD_SHELL_LAYOUT_STEP(
-            renderer_bind_message_action_bar(&g_app.renderer, &g_app.message_action_bar));
+        renderer_bind_message_action_bar(&g_app.renderer, &g_app.message_action_bar);
         MAICORD_SHELL_LAYOUT_STEP(
             renderer_bind_message_composer_scene(&g_app.renderer, &g_app.message_composer_scene));
         MAICORD_SHELL_LAYOUT_STEP(
             renderer_bind_member_list_scene(&g_app.renderer, &g_app.member_list_scene));
         MAICORD_SHELL_LAYOUT_STEP(renderer_bind_popup_scene(&g_app.renderer, &g_app.popup_scene));
-        MAICORD_SHELL_LAYOUT_STEP(renderer_bind_reaction_viewer(&g_app.renderer, &g_app.reaction_viewer));
+        renderer_bind_reaction_viewer(&g_app.renderer, &g_app.reaction_viewer);
         MAICORD_SHELL_LAYOUT_STEP(application_friends_synchronize());
 
 #undef MAICORD_SHELL_LAYOUT_STEP

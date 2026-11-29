@@ -82,7 +82,7 @@ inline bool thread_browser_ui_probe(D3D11Renderer& renderer, UiTextMeasureCache&
             renderer.message_composer_scene = nullptr; renderer.popup_scene = nullptr;
             thread_browser_ui_adapter_viewport(renderer, *shell);
             if (!application_thread_browser_synchronize()) return failed(5);
-            if (!renderer_bind_thread_browser_scene(&renderer, application_thread_browser_scene())) return failed(6);
+            renderer_bind_thread_browser_scene(&renderer, application_thread_browser_scene());
             if (!renderer_rebuild_content_text(&renderer, theme)) {
                 log_u64(LogLevel::error, "thread_browser", "native_text_build_error", static_cast<u64>(renderer.content_text->last_error));
                 return failed(7);

@@ -933,10 +933,10 @@ bool probe_media_underlay_and_quick_reactions() noexcept {
         }
     }
     stage = 5;
+    renderer_bind_message_action_bar(&renderer, &g_probe.message_action_bar);
     if (!message_action_bar_open(&g_probe.message_action_bar, g_probe.message_scene,
                                  {row.message_id, row.widget, row.source_index}, *record)
              .ok() ||
-        !renderer_bind_message_action_bar(&renderer, &g_probe.message_action_bar) ||
         !renderer_refresh_interaction_text(&renderer, kDefaultTheme) || !probe_prepare_capture() ||
         !draw_changed() || !readback.read(renderer, 3))
         return false;
@@ -4004,9 +4004,9 @@ bool probe_plugin_surfaces() noexcept {
     // The hover bar lists the message's plugin buttons after its own.
     const auto* row = row_of(g_messages[0]);
     const auto* record = row ? message_store_resolve(g_probe.message_view.store, row->message) : nullptr;
+    renderer_bind_message_action_bar(&g_probe.renderer, &g_probe.message_action_bar);
     valid = valid && record &&
             message_action_bar_open(&g_probe.message_action_bar, scene, {record->id, row->widget, row->source_index}, *record).ok() &&
-            renderer_bind_message_action_bar(&g_probe.renderer, &g_probe.message_action_bar) &&
             renderer_refresh_interaction_text(&g_probe.renderer, kDefaultTheme) &&
             probe_present(&g_probe.renderer, kDefaultTheme) && probe_capture_frame(L"plugin-surfaces-hover-bar.bmp");
     message_action_bar_close(&g_probe.message_action_bar);

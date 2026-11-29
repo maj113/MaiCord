@@ -154,8 +154,8 @@ bool probe_popup_overlays() noexcept {
                           MessageSceneHit{bar_row->message_id, bar_row->widget, bar_row->source_index},
                           *bar_message)
                     : MessageActionBarResult{};
+    renderer_bind_message_action_bar(&g_probe.renderer, &g_probe.message_action_bar);
     if (!bar_opened.ok() ||
-        !renderer_bind_message_action_bar(&g_probe.renderer, &g_probe.message_action_bar) ||
         !rebuild_probe_content_text() || !probe_present(&g_probe.renderer, kDefaultTheme)) {
         return false;
     }

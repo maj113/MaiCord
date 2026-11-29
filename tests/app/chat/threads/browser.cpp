@@ -665,8 +665,8 @@ bool renderer_rebuild_content_text(D3D11Renderer*, const Theme&) noexcept {
     ++thread_browser_test::text_rebuilds;
     return true;
 }
-bool renderer_bind_thread_browser_scene(D3D11Renderer* renderer, UiThreadBrowserScene* scene) noexcept {
-    renderer->thread_browser_scene = scene; return true;
+void renderer_bind_thread_browser_scene(D3D11Renderer* renderer, UiThreadBrowserScene* scene) noexcept {
+    renderer->thread_browser_scene = scene;
 }
 namespace app_detail {
 bool application_forum_form_active() noexcept { return false; }

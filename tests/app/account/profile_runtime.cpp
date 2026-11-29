@@ -774,9 +774,7 @@ bool rest_client_cancel(RestClient*, u64) noexcept {
     return true;
 }
 // No renderer: the page binds to no draw slot.
-bool renderer_bind_content_page(D3D11Renderer*, const UiStoreScene*, u64) noexcept {
-    return true;
-}
+void renderer_bind_content_page(D3D11Renderer*, const UiStoreScene*, u64) noexcept {}
 bool renderer_rebuild_content_text(D3D11Renderer*, const Theme&) noexcept {
     return true;
 }

@@ -105,9 +105,8 @@ bool renderer_bind_message_scene(D3D11Renderer* renderer, const MessageScene* sc
     return true;
 }
 
-bool renderer_bind_message_action_bar(D3D11Renderer* renderer, const MessageActionBar* bar) noexcept {
+void renderer_bind_message_action_bar(D3D11Renderer* renderer, const MessageActionBar* bar) noexcept {
     renderer->message_action_bar = bar;
-    return true;
 }
 
 bool renderer_bind_message_composer_scene(D3D11Renderer* renderer,
@@ -138,9 +137,8 @@ bool renderer_bind_popup_scene(D3D11Renderer* renderer, const PopupScene* scene)
     return true;
 }
 
-bool renderer_bind_reaction_viewer(D3D11Renderer* renderer, const ReactionViewer* viewer) noexcept {
+void renderer_bind_reaction_viewer(D3D11Renderer* renderer, const ReactionViewer* viewer) noexcept {
     renderer->reaction_viewer = viewer;
-    return true;
 }
 
 void renderer_bind_forum_form(D3D11Renderer* renderer, ForumPostSurface* surface) noexcept {

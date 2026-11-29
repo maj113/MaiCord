@@ -1403,9 +1403,9 @@ bool show_page(Fixture& f, D3D11Renderer& r, const app_detail::ContentPageOwner*
     ui_store_scene_begin(&g_page_scene);
     UiStoreBuilder builder(&g_page_scene);
     owner->build(builder, width);
-    if (!check(ui_store_scene_commit(&g_page_scene, viewport, column, viewport), "page_commit_failed") ||
-        !check(renderer_bind_content_page(&r, &g_page_scene, owner->row), "page_bind_failed"))
+    if (!check(ui_store_scene_commit(&g_page_scene, viewport, column, viewport), "page_commit_failed"))
         return false;
+    renderer_bind_content_page(&r, &g_page_scene, owner->row);
     r.retained_presentation.valid = false;
     return check(upload_page_pictures(r, hub), "page_pictures_failed");
 }

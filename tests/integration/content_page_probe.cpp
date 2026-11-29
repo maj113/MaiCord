@@ -149,8 +149,8 @@ bool content_page_ui_probe(ContentPageProbeContext c) noexcept {
     if (!b.ok() || !ui_store_scene_commit(&scene, kPanel, column, kPanel))
         return failed(3);
     scene.active = true;
-    if (!renderer_bind_content_page(&r, &scene, 0) || !c.rebuild() || !probe_present(&r, theme) ||
-        !probe_present(&r, theme))
+    renderer_bind_content_page(&r, &scene, 0);
+    if (!c.rebuild() || !probe_present(&r, theme) || !probe_present(&r, theme))
         return failed(4);
     // Order: the banner picture, then the page's top paint layer with the scrim, then the icon picture.
     const u32 banner_media = media_batch(r, kBanner), icon_media = media_batch(r, kIcon);
