@@ -252,6 +252,13 @@ MessageComposerAttachmentInput application_attachment_input() noexcept {
     input.tiles = {state->tiles, state->tile_count};
     return input;
 }
+u8 application_attachment_row() noexcept {
+    const auto* state = g_app.attachments;
+    if (!current(state) || g_app.message_edit.editor_active) return message_composer_attachment_row_none;
+    const u64 channel = g_app.account_ui->active_channel_id;
+    return message_attachment_drafts_channel(&state->drafts, channel, {}) || preparing(state, channel)
+               ? message_composer_attachment_row_strip : message_composer_attachment_row_none;
+}
 void application_sync_attachment_drop_target() noexcept {
     if (!g_app.window) return;
     const auto* state = g_app.attachments;

@@ -456,7 +456,7 @@ bool synchronize_shell_layout() noexcept {
     } else {
         const bool command_bar = application_commands_bar_visible();
         const bool context = application_reply_draft().message_id != 0 || g_app.message_edit.editor_active;
-        const u8 attachment_row = message_composer_attachment_row(application_attachment_input());
+        const u8 attachment_row = application_attachment_row();
         composer_chrome = message_composer_scene_chrome_height(context, attachment_row, styles, command_bar);
         metrics.composer_height =
             message_composer_scene_cached_height(g_app.message_composer_scene, context, attachment_row,

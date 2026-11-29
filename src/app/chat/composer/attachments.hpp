@@ -29,6 +29,8 @@ inline bool g_install_drop_wanted;
 bool application_manage_attachments() noexcept;
 bool application_attachment_action(u32 action) noexcept;
 MessageComposerAttachmentInput application_attachment_input() noexcept;
+// message_composer_attachment_row(application_attachment_input()) without building the tiles and the label.
+u8 application_attachment_row() noexcept;
 // Upload strip: pointer activation of a tile part, keyboard while the strip
 // has focus (Left/Right/Home/End select; D, Delete or Backspace remove;
 // Ctrl+Backspace clears all; E, Enter or Space modify; S spoiler; R retry;

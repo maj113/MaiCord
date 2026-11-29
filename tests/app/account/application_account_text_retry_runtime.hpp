@@ -36,8 +36,8 @@ bool application_friends_synchronize() noexcept {
 Utf8View application_account_notice() noexcept {
     return {};
 }
-MessageComposerAttachmentInput application_attachment_input() noexcept {
-    return {};
+u8 application_attachment_row() noexcept {
+    return 0;
 }
 bool synchronize_shell_layout() noexcept {
     ++account_text_retry_runtime_test::shell_syncs;

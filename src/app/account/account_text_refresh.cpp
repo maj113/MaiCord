@@ -151,7 +151,7 @@ bool refresh_shell_text(bool force) noexcept {
     const float required_composer_height = message_composer_scene_cached_height(
         g_app.message_composer_scene,
         application_reply_draft().message_id != 0 || g_app.message_edit.editor_active,
-        message_composer_attachment_row(application_attachment_input()), 0.f, application_commands_bar_visible());
+        application_attachment_row(), 0.f, application_commands_bar_visible());
     const bool composer_height_changed =
         g_app.message_composer_scene.active &&
         ui_extent_units(ui_rect_height(g_app.message_composer_scene.viewport)) !=

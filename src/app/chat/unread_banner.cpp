@@ -318,7 +318,7 @@ bool application_unread_banner_window_event(const WindowEvent& event) noexcept {
 
 bool application_unread_banner_escape() noexcept {
     UnreadBannerInput in{};
-    if (!input(&in) || application_attachment_input().label.bytes)
+    if (!input(&in) || application_attachment_row())
         return false;
     const auto plan = unread_banner_escape_plan(in);
     if (!plan.any())
