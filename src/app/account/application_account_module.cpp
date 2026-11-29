@@ -880,7 +880,7 @@ void application_account_attach_if_present() noexcept {
     if (early.instance) {
         const bool ui_ready = application_initialize_account_ui(g_app);
         MAICORD_PERF_MARK("account_ui_initialized");
-        if (!ui_ready || !rebuild_account_text_cache()) {
+        if (!ui_ready) {
             application_release_account_ui(g_app);
             log_u64(LogLevel::error, "account", "ui_runtime_allocation_bytes", sizeof(AccountUiRuntime));
             application_account_prestart_cancel();
@@ -889,7 +889,6 @@ void application_account_attach_if_present() noexcept {
                 log_write(LogLevel::error, "ui", "login_view_restore_failed");
             return;
         }
-        MAICORD_PERF_MARK("account_text_cache");
         g_app.account.instance = early.instance;
         early.instance = nullptr;
         application_plugins_account_scope_invalidated();
@@ -926,7 +925,7 @@ void application_account_attach_if_present() noexcept {
 
     if (!application_account_module_load())
         return;
-    if (!application_initialize_account_ui(g_app) || !rebuild_account_text_cache()) {
+    if (!application_initialize_account_ui(g_app)) {
         application_release_account_ui(g_app);
         log_u64(LogLevel::error, "account", "ui_runtime_allocation_bytes", sizeof(AccountUiRuntime));
         application_account_module_release();
