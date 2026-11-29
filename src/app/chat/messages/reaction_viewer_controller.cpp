@@ -64,7 +64,7 @@ ReactionViewerControllerResult retry_or_fail(ReactionViewerController* controlle
 
 } // namespace
 
-bool reaction_viewer_controller_initialize(ReactionViewerController* controller, ReactionViewer* viewer,
+void reaction_viewer_controller_initialize(ReactionViewerController* controller, ReactionViewer* viewer,
                                            Slice<ReactionUser> page_users) noexcept {
     reset_value<ReactionViewerController>(controller);
     controller->viewer = viewer;
@@ -72,7 +72,6 @@ bool reaction_viewer_controller_initialize(ReactionViewerController* controller,
     controller->page_user_capacity = page_users.count;
     controller->epoch = 1;
     controller->initialized = true;
-    return true;
 }
 
 ReactionViewerControllerResult reaction_viewer_controller_open(ReactionViewerController* controller,

@@ -2531,12 +2531,10 @@ void test_reaction_users_and_viewer() noexcept {
 
     ReactionUser controller_page_users[kReactionUsersMaximumPage]{};
     ReactionViewerController controller{};
-    const bool controller_ready = reaction_viewer_controller_initialize(
-        &controller, &viewer, Slice<ReactionUser>{controller_page_users, kReactionUsersMaximumPage});
-    const ReactionViewerControllerResult controller_opened =
-        controller_ready ? reaction_viewer_controller_open(&controller, 5, 7, 11, rich_store, rich,
-                                                           UiRect{0.0f, 0.0f, 1600.0f, 900.0f})
-                         : ReactionViewerControllerResult{};
+    reaction_viewer_controller_initialize(&controller, &viewer,
+                                          Slice<ReactionUser>{controller_page_users, kReactionUsersMaximumPage});
+    const ReactionViewerControllerResult controller_opened = reaction_viewer_controller_open(
+        &controller, 5, 7, 11, rich_store, rich, UiRect{0.0f, 0.0f, 1600.0f, 900.0f});
     ReactionViewerQuery query{};
     const bool query_ready =
         controller_opened.ok() && reaction_viewer_controller_prepare_request(&controller, 10, &query);

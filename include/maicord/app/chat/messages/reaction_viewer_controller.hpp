@@ -62,7 +62,7 @@ struct ReactionViewerController {
     bool initialized;
 };
 
-bool reaction_viewer_controller_initialize(
+void reaction_viewer_controller_initialize(
     ReactionViewerController* controller, ReactionViewer* viewer,
     Slice<ReactionUser> page_users) noexcept;
 ReactionViewerControllerResult reaction_viewer_controller_open(

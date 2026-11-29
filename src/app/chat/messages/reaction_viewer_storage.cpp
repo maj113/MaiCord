@@ -31,14 +31,13 @@ bool reaction_viewer_storage_materialize(ReactionViewerStorage* storage, Reactio
             viewer,
             Slice<ReactionViewerUser>{stable_storage_data<ReactionViewerUser>(storage->users),
                                       kReactionViewerUserCapacity},
-            Slice<char>{stable_storage_data<char>(storage->text), kReactionViewerTextCapacity}) ||
-        !reaction_viewer_controller_initialize(
-            controller, viewer,
-            Slice<ReactionUser>{stable_storage_data<ReactionUser>(storage->page_users),
-                                kReactionUsersMaximumPage})) {
+            Slice<char>{stable_storage_data<char>(storage->text), kReactionViewerTextCapacity})) {
         reaction_viewer_storage_release(storage, viewer, controller);
         return false;
     }
+    reaction_viewer_controller_initialize(
+        controller, viewer,
+        Slice<ReactionUser>{stable_storage_data<ReactionUser>(storage->page_users), kReactionUsersMaximumPage});
     storage->ready = true;
     return true;
 }
