@@ -71,7 +71,6 @@ usage() {
 }
 
 repository="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-source_directory="${MAICORD_LINUX_SOURCE:-}"
 build_directory="${MAICORD_LINUX_BUILD:-$HOME/mc-build}"
 jobs="$(nproc)"
 timeout_scale=1
@@ -125,11 +124,8 @@ elif [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
         9p|v9fs|drvfs|fuseblk|fuse|fuse.*|cifs|smb*|nfs*|virtiofs|vboxsf|ncpfs) sync=1 ;;
     esac
 fi
-if [ "$sync" = 1 ]; then
-    source_directory="${source_directory:-$HOME/mc}"
-else
-    source_directory="$repository"
-fi
+source_directory="$repository"
+[ "$sync" = 0 ] || source_directory="${MAICORD_LINUX_SOURCE:-$HOME/mc}"
 
 # The toolchain: --llvm-bin or MAICORD_LLVM_BIN, else the pinned release (fetched on first use), first on PATH so a
 # runner's own clang (ubuntu-24.04 ships 18) never wins.
@@ -242,8 +238,7 @@ cmake -S "$source_directory" -B "$build_directory" -G Ninja \
 # The client (or, without it, the source rules it links after: tools/check_source_rules.py) and the executables of the
 # selected tests (maicord-tests.txt: name, shard, labels, target and "client" for a test that uses the client,
 # tab-separated). A run of named tests links the client only when one of them uses it.
-link_client=1
-[ "$skip_client" = 0 ] || link_client=0
+link_client=$((1 - skip_client))
 targets=()
 filtered=0
 [ "${#test_names[@]}" = 0 ] && [ -z "$test_shard" ] && [ "${#excluded_names[@]}" = 0 ] || filtered=1
