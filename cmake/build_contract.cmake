@@ -299,8 +299,10 @@ if(MAICORD_LINUX)
         "$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MAICORD_TEST_CODEGEN>>>>:${MAICORD_WHOLE_PROGRAM_OPTION}>"
         "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>"
         "$<$<COMPILE_LANGUAGE:CXX>:${maicord_warning_exceptions}>")
-    # clang 24 reports #embed in C++ under -Wc++26-extensions (clang 23 under -Wc23-extensions, which the targets that
-    # #embed turn off themselves); the Windows sources that #embed silence it around the directive.
+    # #embed (the Linux resources, tables and fixtures) is a C23 extension to clang 23's C++ and a C++26 one to clang
+    # 24's; clang 23 does not know the second group, so it is checked (the Windows sources that #embed silence it
+    # around the directive).
+    target_compile_options(maicord_compile_contract INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-Wno-c23-extensions>")
     include(CheckCXXCompilerFlag)
     check_cxx_compiler_flag(-Wno-c++26-extensions MAICORD_CXX_NO_CXX26_EXTENSIONS_WARNING)
     if(MAICORD_CXX_NO_CXX26_EXTENSIONS_WARNING)

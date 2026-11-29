@@ -5,7 +5,7 @@
 # path (see libraries.cmake).
 
 if(MAICORD_LINUX)
-    set(maicord_generated_include_options "-I${CMAKE_CURRENT_BINARY_DIR}/generated;-Wno-c23-extensions")
+    set(maicord_generated_include_options "-I${CMAKE_CURRENT_BINARY_DIR}/generated")
 else()
     # fxc comes from the Windows SDK's bin directory on PATH (tools/build.ps1).
     find_program(MAICORD_FXC_EXECUTABLE fxc REQUIRED)

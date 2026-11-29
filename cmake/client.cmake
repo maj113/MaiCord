@@ -34,7 +34,6 @@ if(MAICORD_LINUX)
             maicord_notification_pcm maicord_media_core maicord_media_codec maicord_compression
             maicord_crypto maicord_net maicord_core
         INCLUDES src/app "${MAICORD_GENERATED_DIRECTORY}")
-    target_compile_options(MaiCord PRIVATE -Wno-c23-extensions)
     target_link_options(MaiCord PRIVATE "LINKER:-Map=${maicord_client_map}")
     if(NOT MAICORD_SIZE_REPORT)
         target_link_options(MaiCord PRIVATE LINKER:--strip-all)

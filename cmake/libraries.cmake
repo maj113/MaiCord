@@ -17,10 +17,6 @@ maicord_library(maicord_core
     linux:src/os/linux/directory.cpp linux:src/os/linux/ordinal.cpp linux:src/os/linux/local_time.cpp
     linux:src/os/linux/date_format.cpp linux:src/os/linux/process.cpp linux:src/os/linux/text.cpp
     linux:src/platform/time/tzif.cpp src/core/hash.cpp src/core/stable_storage_reserve.cpp)
-if(MAICORD_LINUX)
-    # The Linux resources are #embedded (src/core/linux/resource.cpp): clang 23 reports them as a C23 extension.
-    target_compile_options(maicord_core PRIVATE -Wno-c23-extensions)
-endif()
 
 maicord_library(maicord_compression src/media/compression/deflate.cpp src/media/compression/zstd.cpp
     src/media/compression/inflated_block.cpp LIBS maicord_core)
@@ -181,10 +177,6 @@ maicord_library(maicord_unicode
     src/text/unicode/bidi_tailored.cpp src/text/unicode/unicode.cpp src/text/unicode/canonical.cpp src/text/unicode/grapheme.cpp src/text/unicode/bidi.cpp
     # unicode.cpp and thai_lexical.cpp inflate their tables.
     LIBS maicord_core maicord_compression)
-if(MAICORD_LINUX)
-    # The tables are #embedded (a C23 extension to clang's C++).
-    target_compile_options(maicord_unicode PRIVATE -Wno-c23-extensions)
-endif()
 
 maicord_library(maicord_font
     src/text/scripts/arabic_shape_run.cpp src/text/scripts/arabic_marks.cpp src/text/scripts/arabic_plan.cpp
@@ -319,9 +311,6 @@ maicord_library(maicord_ui
         linux:maicord_theme
     INCLUDES linux:src "${MAICORD_GENERATED_DIRECTORY}"
     DEPENDS maicord_emoji_catalog_data maicord_icon_pack_data)
-if(MAICORD_LINUX)
-    target_compile_options(maicord_ui PRIVATE -Wno-c23-extensions)
-endif()
 
 maicord_library(maicord_edit_history src/model/chat/edit_history.cpp
     LIBS maicord_core windows:maicord_platform linux:maicord_crypto)

@@ -118,10 +118,9 @@ function(maicord_test target)
     else()
         maicord_test_start(program)
         if(MAICORD_LINUX)
-            # The shared tests make a few Win32 file and console calls (tests/support/win32_test_compat.hpp) and #embed
-            # their fixtures.
+            # The shared tests make a few Win32 file and console calls (tests/support/win32_test_compat.hpp).
             maicord_program(${target} ${program}
-                OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp" -Wno-c23-extensions)
+                OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp")
         else()
             maicord_program(${target} ${program})
         endif()
@@ -264,7 +263,7 @@ function(maicord_finish_test_bundles)
             string(REPLACE "{L\"" "{\"" table "${table}")
             configure_file("${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_bundle_linux.cpp.in" "${dispatcher}" @ONLY)
             maicord_program(${bundle} ${program}
-                OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp" -Wno-c23-extensions)
+                OPTIONS -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/win32_test_compat.hpp")
             continue()
         endif()
         file(CONFIGURE OUTPUT "${dispatcher}" CONTENT [=[
