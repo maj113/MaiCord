@@ -120,9 +120,8 @@ bool gateway_client_event_guild_banner(const GatewayClientEvent& event, ConstSli
     return true; // append_icon decodes the hash whole: UTF-8
 }
 
-bool gateway_client_event_next_guild_channel(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                             u32* cursor, u32* index, GatewayClientStateMutation* channel,
-                                             Utf8View* name, ConstSlice<u8>* overwrite_payload) noexcept {
+bool gateway_client_event_next_guild_channel(const GatewayClientEvent& event, ConstSlice<u8> payload, u32* cursor,
+                                             u32* index, GatewayClientGuildChannelRecord* record) noexcept {
     if (event.kind != GatewayClientEventKind::dispatch ||
         event.dispatch_kind != GatewayClientDispatchKind::guild_create ||
         event.dispatch_payload_bytes != payload.count || event.state.name_bytes > payload.count ||
@@ -132,22 +131,23 @@ bool gateway_client_event_next_guild_channel(const GatewayClientEvent& event, Co
     if (*index == 0 && *cursor == 0 && !guild_channels_begin(event, payload, cursor)) {
         return false;
     }
-    if (*cursor < event.state.name_bytes || !read_record(payload, *cursor, channel)) {
+    auto& channel = record->channel;
+    if (*cursor < event.state.name_bytes || !read_record(payload, *cursor, &channel)) {
         return false;
     }
-    *cursor += sizeof(*channel);
-    if ((channel->content_policy & ~1u) || (channel->content_policy && !channel->content_policy_known) ||
-        channel->name_bytes > payload.count - *cursor) {
+    *cursor += sizeof(channel);
+    if ((channel.content_policy & ~1u) || (channel.content_policy && !channel.content_policy_known) ||
+        channel.name_bytes > payload.count - *cursor) {
         return false;
     }
-    *name = Utf8View{reinterpret_cast<const char*>(payload.data + *cursor), channel->name_bytes}; // append_name
-    *cursor += channel->name_bytes;
+    record->name = Utf8View{reinterpret_cast<const char*>(payload.data + *cursor), channel.name_bytes}; // append_name
+    *cursor += channel.name_bytes;
     const u64 overwrite_bytes =
-        static_cast<u64>(channel->overwrite_count) * sizeof(GatewayClientPermissionOverwriteMutation);
+        static_cast<u64>(channel.overwrite_count) * sizeof(GatewayClientPermissionOverwriteMutation);
     if (overwrite_bytes > payload.count - *cursor) {
         return false;
     }
-    *overwrite_payload = ConstSlice<u8>{payload.data + *cursor, static_cast<u32>(overwrite_bytes)};
+    record->overwrites = ConstSlice<u8>{payload.data + *cursor, static_cast<u32>(overwrite_bytes)};
     *cursor += static_cast<u32>(overwrite_bytes);
     ++*index;
     return true;
@@ -193,12 +193,9 @@ static bool gateway_client_event_guild_emojis_begin(const GatewayClientEvent& ev
     }
     u32 cursor = 0;
     u32 index = 0;
+    GatewayClientGuildChannelRecord record;
     while (index < event.state.record_count) {
-        GatewayClientStateMutation channel{};
-        Utf8View name{};
-        ConstSlice<u8> overwrites{};
-        if (!gateway_client_event_next_guild_channel(event, payload, &cursor, &index, &channel, &name,
-                                                     &overwrites)) {
+        if (!gateway_client_event_next_guild_channel(event, payload, &cursor, &index, &record)) {
             return false;
         }
     }
@@ -210,8 +207,7 @@ static bool gateway_client_event_guild_emojis_begin(const GatewayClientEvent& ev
 }
 
 bool gateway_client_event_next_guild_emoji(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                           u32* cursor, u32* index, GatewayClientEmojiMutation* emoji,
-                                           ConstSlice<u8>* role_payload, Utf8View* name) noexcept {
+                                           u32* cursor, u32* index, GatewayClientGuildEmojiRecord* record) noexcept {
     if (event.kind != GatewayClientEventKind::dispatch || event.dispatch_payload_bytes != payload.count ||
         !event.state.emojis_known || *index >= event.state.emoji_count ||
         (event.dispatch_kind != GatewayClientDispatchKind::guild_create &&
@@ -222,24 +218,24 @@ bool gateway_client_event_next_guild_emoji(const GatewayClientEvent& event, Cons
     if (*index == 0 && *cursor == 0 && !gateway_client_event_guild_emojis_begin(event, payload, cursor)) {
         return false;
     }
-    if (*cursor > payload.count || sizeof(*emoji) > payload.count - *cursor) {
+    if (*cursor > payload.count || sizeof(record->emoji) > payload.count - *cursor) {
         return false;
     }
-    copy_bytes(emoji, payload.data + *cursor, sizeof(*emoji));
-    *cursor += sizeof(*emoji);
-    const u64 role_bytes = static_cast<u64>(emoji->role_count) * 8;
+    copy_bytes(&record->emoji, payload.data + *cursor, sizeof(record->emoji));
+    *cursor += sizeof(record->emoji);
+    const u64 role_bytes = static_cast<u64>(record->emoji.role_count) * 8;
     // visit_emoji (state_dispatch_records.cpp) writes a nonzero id and a name that gateway_state_emoji_name_valid
     // accepts.
     if (role_bytes > payload.count - *cursor) {
         return false;
     }
-    *role_payload = ConstSlice<u8>{payload.data + *cursor, static_cast<u32>(role_bytes)};
+    record->roles = ConstSlice<u8>{payload.data + *cursor, static_cast<u32>(role_bytes)};
     *cursor += static_cast<u32>(role_bytes);
-    if (emoji->name_bytes > payload.count - *cursor) {
+    if (record->emoji.name_bytes > payload.count - *cursor) {
         return false;
     }
-    *name = Utf8View{reinterpret_cast<const char*>(payload.data + *cursor), emoji->name_bytes};
-    *cursor += emoji->name_bytes;
+    record->name = Utf8View{reinterpret_cast<const char*>(payload.data + *cursor), record->emoji.name_bytes};
+    *cursor += record->emoji.name_bytes;
     ++*index;
     return true;
 }

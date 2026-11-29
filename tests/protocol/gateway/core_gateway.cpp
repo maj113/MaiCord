@@ -788,11 +788,10 @@ void test_chat_state() noexcept {
         Slice<u64>{bulk_ids, kGatewayBulkDeleteMaximumIds}, 1, &event, &payload, gateway_test_message_scratch());
     u32 cursor = 0;
     u32 channel_index = 0;
-    GatewayClientStateMutation first_channel{};
-    Utf8View first_channel_name{};
-    ConstSlice<u8> first_overwrites{};
-    const bool first_unpacked = gateway_client_event_next_guild_channel(
-        event, payload, &cursor, &channel_index, &first_channel, &first_channel_name, &first_overwrites);
+    GatewayClientGuildChannelRecord first_record;
+    const auto& [first_channel, first_channel_name, first_overwrites] = first_record;
+    const bool first_unpacked =
+        gateway_client_event_next_guild_channel(event, payload, &cursor, &channel_index, &first_record);
     Utf8View routed_guild_icon{};
     const bool guild_icon_unpacked = gateway_client_event_guild_icon(event, payload, &routed_guild_icon);
     const ChatStateApplyResult guild_applied =
@@ -801,11 +800,10 @@ void test_chat_state() noexcept {
     const RoleRecord* enhanced_role = chat_state_store_find_role(store, 100, 300);
     u32 emoji_cursor = 0;
     u32 emoji_index = 0;
-    GatewayClientEmojiMutation first_emoji{};
-    ConstSlice<u8> first_emoji_roles{};
-    Utf8View first_emoji_name{};
-    const bool first_emoji_unpacked = gateway_client_event_next_guild_emoji(
-        event, payload, &emoji_cursor, &emoji_index, &first_emoji, &first_emoji_roles, &first_emoji_name);
+    GatewayClientGuildEmojiRecord first_emoji_record;
+    const auto& [first_emoji, first_emoji_roles, first_emoji_name] = first_emoji_record;
+    const bool first_emoji_unpacked =
+        gateway_client_event_next_guild_emoji(event, payload, &emoji_cursor, &emoji_index, &first_emoji_record);
     const CustomEmojiRecord* party_emoji = chat_state_store_find_emoji(store, 500);
     const CustomEmojiRecord* restricted_emoji = chat_state_store_find_emoji(store, 501);
     const CustomEmojiRecord* disabled_emoji = chat_state_store_find_emoji(store, 502);
@@ -1370,14 +1368,12 @@ void test_channel_permissions() noexcept {
     bool packet_channels = true;
     u32 packet_overwrites = 0;
     while (permission_body_valid && packet_channel_index < permission_body_event.state.record_count) {
-        GatewayClientStateMutation packet_channel{};
-        Utf8View packet_name{};
-        ConstSlice<u8> packet_overwrite_payload{};
-        packet_channels = gateway_client_event_next_guild_channel(
-                              permission_body_event, permission_body, &packet_cursor, &packet_channel_index, &packet_channel,
-                              &packet_name, &packet_overwrite_payload) &&
+        GatewayClientGuildChannelRecord packet_record;
+        packet_channels = gateway_client_event_next_guild_channel(permission_body_event, permission_body,
+                                                                  &packet_cursor, &packet_channel_index,
+                                                                  &packet_record) &&
                           packet_channels;
-        packet_overwrites += packet_channel.overwrite_count;
+        packet_overwrites += packet_record.channel.overwrite_count;
     }
     const bool packet_role_read =
         guild_role_read(permission_body_event, permission_body, 0, &packet_role, &packet_role_name);

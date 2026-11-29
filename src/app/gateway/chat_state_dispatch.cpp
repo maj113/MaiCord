@@ -303,15 +303,14 @@ bool guild_emojis_payload(
     CustomEmojiInput* emojis, u32* count) noexcept {
     u32 cursor = begin;
     u32 index = 0;
+    GatewayClientGuildEmojiRecord record;
     while (index < event.state.emoji_count) {
-        GatewayClientEmojiMutation emoji{};
-        ConstSlice<u8> roles{};
-        Utf8View name{};
-        if (!gateway_client_event_next_guild_emoji(event, payload, &cursor, &index, &emoji, &roles, &name)) {
+        if (!gateway_client_event_next_guild_emoji(event, payload, &cursor, &index, &record)) {
             return false;
         }
         // The wire flag bits are the store's.
-        emojis[index - 1] = CustomEmojiInput{emoji.id, name, roles, emoji.role_count, emoji.flags, 0};
+        const auto& emoji = record.emoji;
+        emojis[index - 1] = CustomEmojiInput{emoji.id, record.name, record.roles, emoji.role_count, emoji.flags, 0};
     }
     if (cursor != payload.count) {
         return false;
@@ -781,14 +780,12 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                 u64 largest_prior_id = 0;
                 auto& channel_ids = *::new (static_cast<void*>(&guild_scratch.transient.channel_ids)) GuildChannelIdScratch;
                 bool ids_increasing = true;
+                GatewayClientGuildChannelRecord record;
+                const auto& channel = record.channel;
                 for (; index < event.state.record_count;) {
-                    GatewayClientStateMutation channel{};
-                    Utf8View channel_name{};
-                    ConstSlice<u8> overwrites{};
                     // visit_channel (state_dispatch_records.cpp) reads GUILD_CREATE channels tolerantly: it skips a
                     // channel of another guild and gives every channel that is no thread the overwrite field.
-                    if (!gateway_client_event_next_guild_channel(event, payload, &cursor, &index, &channel,
-                                                                 &channel_name, &overwrites) ||
+                    if (!gateway_client_event_next_guild_channel(event, payload, &cursor, &index, &record) ||
                         !validate_channel_state(channel) ||
                         (!(channel.fields & gateway_client_state_field_permission_overwrites) && channel.overwrite_count != 0)) {
                         return apply_error(ChatStateApplyError::invalid_payload);
@@ -805,10 +802,11 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                         channel_ids.values[index - 1] = channel.id;
                     } else if (channel.id <= largest_prior_id) {
                         u32 prior_cursor = channels_begin, prior_index = 0;
+                        GatewayClientGuildChannelRecord prior;
                         while (prior_index + 1 < index) {
-                            GatewayClientStateMutation prior{}; Utf8View prior_name{}; ConstSlice<u8> prior_overwrites{};
                             if (!gateway_client_event_next_guild_channel(event, payload, &prior_cursor, &prior_index,
-                                &prior, &prior_name, &prior_overwrites) || prior.id == channel.id)
+                                                                         &prior) ||
+                                prior.channel.id == channel.id)
                                 return apply_error(ChatStateApplyError::invalid_payload);
                         }
                     }

@@ -409,12 +409,10 @@ void oversized_record(void (*check)(bool, const char*) noexcept) noexcept {
     const auto popped =
         gateway_client_pop_event_payload(&client, &popped_event, {oversized_output, sizeof(oversized_output)});
     u32 cursor = 0, position = 0, channels = 0;
-    GatewayClientStateMutation channel{};
-    Utf8View name{};
-    ConstSlice<u8> overwrites{};
+    GatewayClientGuildChannelRecord record;
     while (popped.ok() && gateway_client_event_next_guild_channel(popped_event, {oversized_output, popped.payload_bytes},
-                                                                   &cursor, &position, &channel, &name, &overwrites))
-        channels += channel.overwrite_count == fixture::kOverwrites;
+                                                                   &cursor, &position, &record))
+        channels += record.channel.overwrite_count == fixture::kOverwrites;
     MEMORY_BASIC_INFORMATION region{};
     check(popped.ok() && popped.payload_bytes == record_bytes && popped_event.state.id == guild &&
               channels == fixture::kChannels && !runtime.large_record_lease && !runtime.large_record.committed &&

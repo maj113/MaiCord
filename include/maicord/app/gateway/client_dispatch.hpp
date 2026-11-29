@@ -273,9 +273,14 @@ static_assert(sizeof(GatewayGuildDetails) == 168);
 bool gateway_client_event_guild_details(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                         GatewayGuildDetails* details, Utf8View* description,
                                         Utf8View* vanity_url_code, ConstSlice<u8>* feature_names) noexcept;
-bool gateway_client_event_next_guild_channel(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                             u32* cursor, u32* index, GatewayClientStateMutation* channel,
-                                             Utf8View* name, ConstSlice<u8>* overwrite_payload) noexcept;
+// A GUILD_CREATE channel record; the walk starts at zero *cursor and *index and moves both past each record.
+struct GatewayClientGuildChannelRecord {
+    GatewayClientStateMutation channel;
+    Utf8View name;
+    ConstSlice<u8> overwrites;
+};
+bool gateway_client_event_next_guild_channel(const GatewayClientEvent& event, ConstSlice<u8> payload, u32* cursor,
+                                             u32* index, GatewayClientGuildChannelRecord* record) noexcept;
 // Transient offsets into a typed packet; no role/name copies.
 // Used output must not overlap event/payload. A failed scan may leave a partial
 // output prefix; only a successful table may be used with guild_role_at.
@@ -284,9 +289,14 @@ bool gateway_client_event_guild_role_offsets(const GatewayClientEvent& event, Co
 // offset must come from a successful guild_role_offsets for this same packet, which checked the record's bounds.
 void gateway_client_event_guild_role_at(ConstSlice<u8> payload, u32 offset, GatewayClientRoleMutation* role,
                                         Utf8View* name) noexcept;
+// One emoji record of a guild event's emoji block and its roles and name, walked as the channels are.
+struct GatewayClientGuildEmojiRecord {
+    GatewayClientEmojiMutation emoji;
+    ConstSlice<u8> roles;
+    Utf8View name;
+};
 bool gateway_client_event_next_guild_emoji(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                           u32* cursor, u32* index, GatewayClientEmojiMutation* emoji,
-                                           ConstSlice<u8>* role_payload, Utf8View* name) noexcept;
+                                           u32* cursor, u32* index, GatewayClientGuildEmojiRecord* record) noexcept;
 bool gateway_client_event_channel_overwrites(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                              ConstSlice<u8>* overwrite_payload) noexcept;
 bool gateway_client_permission_overwrite_at(ConstSlice<u8> overwrite_payload, u32 overwrite_count,

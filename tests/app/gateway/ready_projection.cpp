@@ -240,8 +240,9 @@ void indexed_channel_records(void (*check)(bool, const char*) noexcept) noexcept
         u32 cursor = 0, index = 0, overwrites = 0;
         bool exact = scan.ok() && read.ok() && routed.ok() && event.state.record_count == 2 && event.state.overwrite_count == 400;
         for (u32 channel = 0; exact && channel < 2; ++channel) {
-            GatewayClientStateMutation mutation{}; Utf8View name{}; ConstSlice<u8> permissions{};
-            exact = gateway_client_event_next_guild_channel(event, copied, &cursor, &index, &mutation, &name, &permissions) &&
+            GatewayClientGuildChannelRecord record;
+            const auto& [mutation, name, permissions] = record;
+            exact = gateway_client_event_next_guild_channel(event, copied, &cursor, &index, &record) &&
                 mutation.id == channel + 20 && mutation.guild_id == 8 && mutation.overwrite_count == 200 &&
                 name.bytes == 4 && bytes_equal(name.data, "tail", 4);
             for (u32 i = 0; exact && i < mutation.overwrite_count; ++i) {
@@ -520,18 +521,19 @@ void tolerant_guild_records(void (*check)(bool, const char*) noexcept) noexcept 
     const auto routed = gateway_client_route_dispatch(envelope, {records, 16384}, 64, {payload, sizeof(payload)}, {}, 1,
         &event, &copied, gateway_test_message_scratch());
     u32 cursor = 0, index = 0;
-    GatewayClientStateMutation first{}, second{}; Utf8View name{}; ConstSlice<u8> permissions{}, none{};
+    GatewayClientGuildChannelRecord record;
+    const auto& [channel, name, permissions] = record;
     GatewayClientPermissionOverwriteMutation role{}, member{};
     const bool exact = routed.ok() && event.state.record_count == 2 && event.state.overwrite_count == 2 &&
         !event.state.emojis_known &&
-        gateway_client_event_next_guild_channel(event, copied, &cursor, &index, &first, &name, &permissions) &&
-        first.id == 30 && first.overwrite_count == 2 && !(first.fields & gateway_client_state_field_position) &&
+        gateway_client_event_next_guild_channel(event, copied, &cursor, &index, &record) &&
+        channel.id == 30 && channel.overwrite_count == 2 && !(channel.fields & gateway_client_state_field_position) &&
         gateway_client_permission_overwrite_at(permissions, 2, 0, &role) && role.id == 8 && role.deny == 2048 &&
         gateway_client_permission_overwrite_at(permissions, 2, 1, &member) && member.id == 10 && member.type == 1 &&
         !member.allow && !member.deny &&
-        gateway_client_event_next_guild_channel(event, copied, &cursor, &index, &second, &name, &none) &&
-        second.id == 32 && !second.thread_self_joined_known &&
-        (second.fields & gateway_client_state_field_permission_overwrites) && !second.overwrite_count;
+        gateway_client_event_next_guild_channel(event, copied, &cursor, &index, &record) &&
+        channel.id == 32 && !channel.thread_self_joined_known &&
+        (channel.fields & gateway_client_state_field_permission_overwrites) && !channel.overwrite_count;
     check(exact, "unknown enum levels, odd feature entries and bad channel or overwrite records are skipped individually");
     GatewayClientEvent placeholder{};
     check(gateway_client_route_guild_placeholder({utf8_literal(R"({"id":"77","name":5})"), 0, JsonValueKind::object},
