@@ -153,11 +153,6 @@ __declspec(noinline) Utf8View compose(UiStoreBuilder& b, const char* pattern, co
     const Utf8View* const args[]{&x, &y};
     return compose_pieces(b, pattern, args);
 }
-__declspec(noinline) Utf8View compose(UiStoreBuilder& b, const char* pattern, const Utf8View& x, const Utf8View& y,
-                                      const Utf8View& z) noexcept {
-    const Utf8View* const args[]{&x, &y, &z};
-    return compose_pieces(b, pattern, args);
-}
 
 UiStoreNode& subtle(Ctx& c, const Utf8View& value, u16 flags) noexcept {
     return c.b.text(value, UiStoreType::small, UiStoreInk::subtle, flags);

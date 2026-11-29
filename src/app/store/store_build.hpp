@@ -27,7 +27,6 @@ Utf8View byline(UiStoreBuilder&, const StoreItem&, bool listed = false) noexcept
 // between the marks count too); nest a compose for more.
 Utf8View compose(UiStoreBuilder&, const char* pattern, const Utf8View& a) noexcept;
 Utf8View compose(UiStoreBuilder&, const char* pattern, const Utf8View& a, const Utf8View& b) noexcept;
-Utf8View compose(UiStoreBuilder&, const char* pattern, const Utf8View& a, const Utf8View& b, const Utf8View& c) noexcept;
 
 // Leaves.
 UiStoreNode& subtle(Ctx&, const Utf8View& value, u16 flags = 0) noexcept;
