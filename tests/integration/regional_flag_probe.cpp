@@ -206,6 +206,8 @@ bool regional_flag_ui_probe(D3D11Renderer& renderer,PopupScene& scene,
     // later flag rows extend below y=128. The same shared program/shader owner
     // must bake every tile into the actual 128x512 caller texture identically.
     renderer_unbind_media_atlas(&renderer);release.bound=false;
+    clear_bytes(entries,sizeof entries);clear_bytes(buckets,sizeof buckets);
+    clear_bytes(allocations_storage,sizeof allocations_storage);clear_bytes(rows,sizeof rows);
     if (atlas.entry_count || renderer.media_gpu.surface ||
         !media_atlas_initialize(&atlas,128,512,1,{entries,8},{buckets,16},{allocations_storage,8},{rows,8}) ||
         !renderer_bind_media_atlas(&renderer,&atlas)) return fail(__LINE__);

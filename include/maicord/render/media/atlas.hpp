@@ -108,14 +108,13 @@ struct MediaAtlasResult {
     }
 };
 
-// zeroed: every array is freshly committed zero pages and is left untouched.
-// The atlas is then a fixed one of `height` rows (tests);
-// media_atlas_configure_surface makes it one of the client's virtual surfaces.
+// Every array is freshly committed zero pages (kSlotIndexEmpty is zero) and is left untouched. The atlas is then
+// a fixed one of `height` rows; media_atlas_configure_surface makes it one of the client's virtual surfaces.
 bool media_atlas_initialize(MediaAtlas* atlas, u16 width, u16 height,
                             u16 padding, Slice<MediaAtlasEntry> entries,
                             Slice<u32> buckets,
                             Slice<GlyphAtlasEntry> allocations,
-                            Slice<GlyphAtlasRow> rows, bool zeroed = false) noexcept;
+                            Slice<GlyphAtlasRow> rows) noexcept;
 // Right after initialization, on an atlas initialized at the surface's width:
 // its pages, the backend's commit unit, its budget and (identity) the pools.
 bool media_atlas_configure_surface(MediaAtlas* atlas, MediaAtlasSurface surface) noexcept;

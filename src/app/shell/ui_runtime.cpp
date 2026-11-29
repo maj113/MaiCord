@@ -435,7 +435,7 @@ bool application_initialize_account_ui(Application& application) noexcept {
             Slice<MediaAtlasEntry>{runtime->media_atlas_entries, kMediaAtlasEntryCapacity},
             Slice<u32>{runtime->media_atlas_buckets, kMediaAtlasEntryCapacity * 2},
             Slice<GlyphAtlasEntry>{runtime->media_atlas_allocations, kMediaAtlasEntryCapacity},
-            Slice<GlyphAtlasRow>{runtime->media_atlas_rows, kMediaAtlasRowCapacity}, true) ||
+            Slice<GlyphAtlasRow>{runtime->media_atlas_rows, kMediaAtlasRowCapacity}) ||
         !media_atlas_configure_surface(&runtime->media_atlas, MediaAtlasSurface::identity) ||
         !media_atlas_initialize(
             &runtime->preview_media_atlas, kPreviewMediaAtlasExtent, kPreviewMediaAtlasPageRows, kMediaAtlasPadding,
@@ -443,7 +443,7 @@ bool application_initialize_account_ui(Application& application) noexcept {
             Slice<u32>{runtime->preview_media_atlas_buckets, kPreviewMediaAtlasEntryCapacity * 2},
             Slice<GlyphAtlasEntry>{runtime->preview_media_atlas_allocations,
                                    kPreviewMediaAtlasEntryCapacity},
-            Slice<GlyphAtlasRow>{runtime->preview_media_atlas_rows, kPreviewMediaAtlasRowCapacity}, true) ||
+            Slice<GlyphAtlasRow>{runtime->preview_media_atlas_rows, kPreviewMediaAtlasRowCapacity}) ||
         !media_atlas_configure_surface(&runtime->preview_media_atlas, MediaAtlasSurface::preview) ||
         !message_view_runtime_bind_rich_store(&application.message_view, &runtime->message_rich_store)
              .ok() ||

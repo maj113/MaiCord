@@ -195,6 +195,8 @@ bool resident_matches(D3D11Renderer& r, MediaAtlas* atlas, const GpuPagedTexture
 bool bind_production_atlases(D3D11Renderer& r) noexcept {
     renderer_unbind_media_atlas(&r);
     auto& f = *g_memory;
+    // The record arrays (primary_entries to preview_rows) as zero pages again: an earlier bind used them.
+    clear_bytes(f.primary_entries, static_cast<u32>(f.pixels - reinterpret_cast<u8*>(f.primary_entries)));
     animation_frame_cache_gpu_release(&r.animation_gpu);
     animation_frame_cache_gpu_release(&r.preview_animation_gpu);
     return animation_frame_cache_gpu_initialize(&r.animation_gpu) &&

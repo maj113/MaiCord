@@ -1032,6 +1032,8 @@ bool probe_media_gallery(bool favorites) noexcept {
     // It retains the prior category/GIF identities plus30 sticker records;
     // ordinary codec fixtures still initialize32 entries in256x256 pixels.
     constexpr u16 gallery_preview_extent = 512;
+    clear_bytes(g_probe.preview_media_entries, // to the end of preview_media_rows: zero pages again
+                static_cast<u32>(g_probe.png_encoded - reinterpret_cast<u8*>(g_probe.preview_media_entries)));
     if (renderer.preview_media_atlas != &g_probe.preview_media_atlas ||
         renderer.media_gpu.preview_surface || g_probe.preview_media_atlas.entry_count ||
         !media_atlas_initialize(&g_probe.preview_media_atlas, gallery_preview_extent,

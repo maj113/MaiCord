@@ -104,13 +104,13 @@ bool media_atlas_initialize(MediaAtlas* atlas, u16 width, u16 height,
                             u16 padding, Slice<MediaAtlasEntry> entries,
                             Slice<u32> buckets,
                             Slice<GlyphAtlasEntry> allocations,
-                            Slice<GlyphAtlasRow> rows, bool zeroed) noexcept {
+                            Slice<GlyphAtlasRow> rows) noexcept {
     if (!atlas || !entries.data || entries.count == 0 ||
         entries.count > 65'535 || !buckets.data ||
         buckets.count < entries.count * 2u ||
         allocations.count != entries.count ||
         !glyph_atlas_initialize(&atlas->allocations, width, height, padding,
-                                allocations, rows, zeroed)) {
+                                allocations, rows, true)) {
         return false;
     }
     atlas->entries = entries.data;
@@ -123,14 +123,6 @@ bool media_atlas_initialize(MediaAtlas* atlas, u16 width, u16 height,
     atlas->stale_entries = 0;
     atlas->next_allocation_key = 0;
     atlas->disposal_backup_used_ms = 0;
-    if (zeroed)
-        return true; // kSlotIndexEmpty is zero
-    for (u32 index = 0; index < entries.count; ++index) {
-        reset_value<MediaAtlasEntry>(&entries[index]);
-    }
-    for (u32 index = 0; index < buckets.count; ++index) {
-        buckets[index] = kSlotIndexEmpty;
-    }
     return true;
 }
 
