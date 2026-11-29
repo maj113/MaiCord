@@ -625,7 +625,7 @@ struct D3D11Renderer {
     u8 settings_backdrop_media_domain[kRendererMediaQuadCapacity];
     // Frozen: the backdrop holds the sign-in screen settings opened over, so
     // it is never redrawn from the (signed-out, empty) shell.
-    bool settings_backdrop_valid, settings_backdrop_failed, settings_backdrop_frozen;
+    bool settings_backdrop_valid, settings_backdrop_frozen;
     // Layer transform currently bound while drawing; scissors follow it.
     float draw_layer_scale, draw_layer_origin_x, draw_layer_origin_y, draw_layer_shift_x, draw_layer_shift_y;
     // Entrance and exit poses by RendererLayerSurface, identity (scale 1) when settled.
@@ -699,7 +699,7 @@ struct D3D11Renderer {
 };
 static_assert(offsetof(D3D11Renderer, dpi) < 128);
 #if defined(_WIN32)
-static_assert(sizeof(D3D11Renderer) == 127872);
+static_assert(sizeof(D3D11Renderer) == 127856);
 #endif
 
 // Starts hardware device and draw-pipeline creation on a worker at process

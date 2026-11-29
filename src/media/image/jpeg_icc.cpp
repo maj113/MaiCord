@@ -497,7 +497,6 @@ IccParseOutcome parse_icc_mft(const IccScatter& scatter, const IccTag& tag, u8 e
         lut.grid_points[channel] = grid_points;
     }
     lut.input_channels = input_channels;
-    lut.output_channels = output_channels;
     lut.precision_bytes = precision_bytes;
     workspace->profile.transform_kind = JpegIccTransformKind::lut;
     set_xyz_to_linear_srgb(workspace->profile.to_linear_srgb);
@@ -541,8 +540,7 @@ IccParseOutcome parse_icc_profile(const IccScatter& scatter, const JpegImage& im
             return IccParseOutcome::malformed;
         }
     }
-    const u8 major = version;
-    if ((major != 2 && major != 4) ||
+    if ((version != 2 && version != 4) ||
         (profile_class != kIccSignatureInput && profile_class != kIccSignatureDisplay &&
          profile_class != kIccSignatureOutput)) {
         return IccParseOutcome::unsupported;
@@ -551,20 +549,17 @@ IccParseOutcome parse_icc_profile(const IccScatter& scatter, const JpegImage& im
     u8 input_channels = 0;
     if (color_space == kIccSignatureGray) {
         input_channels = 1;
-        workspace->profile.data_color_space = JpegIccDataColorSpace::gray;
         if (image.component_count != 1 || image.color_transform != JpegColorTransform::grayscale) {
             return IccParseOutcome::unsupported;
         }
     } else if (color_space == kIccSignatureRgb) {
         input_channels = 3;
-        workspace->profile.data_color_space = JpegIccDataColorSpace::rgb;
         if (image.component_count != 3 || (image.color_transform != JpegColorTransform::rgb &&
                                            image.color_transform != JpegColorTransform::ycbcr)) {
             return IccParseOutcome::unsupported;
         }
     } else if (color_space == kIccSignatureCmyk) {
         input_channels = 4;
-        workspace->profile.data_color_space = JpegIccDataColorSpace::cmyk;
         if (image.component_count != 4 || (image.color_transform != JpegColorTransform::cmyk &&
                                            image.color_transform != JpegColorTransform::ycck)) {
             return IccParseOutcome::unsupported;
@@ -614,7 +609,6 @@ IccParseOutcome parse_icc_profile(const IccScatter& scatter, const JpegImage& im
         }
     }
 
-    workspace->profile.major_version = major;
     const IccTag* a2b = find_icc_tag(tags, tag_count, kIccTagA2b0);
     if (!a2b) {
         a2b = find_icc_tag(tags, tag_count, kIccTagA2b1);

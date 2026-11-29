@@ -72,12 +72,6 @@ enum class JpegIccPcs : u8 {
     lab,
 };
 
-enum class JpegIccDataColorSpace : u8 {
-    gray,
-    rgb,
-    cmyk,
-};
-
 struct JpegIccCurve {
     // ICC parametric curves are normalized to the skcms-compatible form:
     // x < d ? c*x+f : (a*x+b)^g+e. Table offsets are u16 indices.
@@ -101,7 +95,6 @@ struct JpegIccLut {
     u32 clut_entry_count;
     u8 grid_points[kJpegIccInputChannelMaximum];
     u8 input_channels;
-    u8 output_channels;
     // One for mft1 and two for mft2. This also selects the specified
     // modern versus legacy normalized PCSLAB encoding.
     u8 precision_bytes;
@@ -119,10 +112,8 @@ struct JpegIccProfile {
     u32 entry_count;
     u16 chunk_count;
     JpegIccDisposition disposition;
-    u8 major_version;
     JpegIccTransformKind transform_kind;
     JpegIccPcs pcs;
-    JpegIccDataColorSpace data_color_space;
     u8 reserved;
 };
 

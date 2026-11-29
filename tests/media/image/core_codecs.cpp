@@ -187,11 +187,10 @@ void test_jpeg_baseline() noexcept {
     const JpegDecodeResult icc_decoded = decode(icc_encoded);
     const JpegIccProfile* icc_profile = profile();
     expect(icc_decoded.ok() && icc_profile && icc_profile->disposition == JpegIccDisposition::applied &&
-               icc_profile->major_version == 4 && icc_profile->chunk_count == 2 &&
+               icc_profile->chunk_count == 2 &&
                icc_profile->profile_bytes == 384 && icc_profile->entry_count == 0 &&
                icc_profile->transform_kind == JpegIccTransformKind::matrix_trc &&
                icc_profile->pcs == JpegIccPcs::xyz &&
-               icc_profile->data_color_space == JpegIccDataColorSpace::rgb &&
                icc_profile->curves[0].kind == JpegIccCurveKind::parametric &&
                icc_profile->curves[1].kind == JpegIccCurveKind::parametric &&
                icc_profile->curves[2].kind == JpegIccCurveKind::parametric &&
@@ -216,7 +215,7 @@ void test_jpeg_baseline() noexcept {
     const JpegDecodeResult icc_table_decoded = decode(icc_encoded);
     icc_profile = profile();
     expect(icc_table_decoded.ok() && icc_profile &&
-               icc_profile->disposition == JpegIccDisposition::applied && icc_profile->major_version == 2 &&
+               icc_profile->disposition == JpegIccDisposition::applied &&
                icc_profile->profile_bytes == 696 && icc_profile->entry_count == 195 &&
                icc_profile->curves[0].kind == JpegIccCurveKind::table &&
                icc_profile->curves[0].table_offset == 0 && icc_profile->curves[0].table_count == 65 &&
@@ -274,9 +273,8 @@ void test_jpeg_baseline() noexcept {
     expect(icc_mft2_rgb.ok() && icc_profile && icc_profile->disposition == JpegIccDisposition::applied &&
                icc_profile->transform_kind == JpegIccTransformKind::lut &&
                icc_profile->pcs == JpegIccPcs::lab &&
-               icc_profile->data_color_space == JpegIccDataColorSpace::rgb &&
                icc_profile->profile_bytes == 268 && icc_profile->entry_count == 36 &&
-               icc_profile->lut.input_channels == 3 && icc_profile->lut.output_channels == 3 &&
+               icc_profile->lut.input_channels == 3 &&
                icc_profile->lut.precision_bytes == 2 && icc_profile->lut.grid_points[0] == 2 &&
                icc_profile->lut.grid_points[1] == 2 && icc_profile->lut.grid_points[2] == 2 &&
                icc_profile->lut.input_curves[0].table_offset == 0 &&
@@ -291,7 +289,7 @@ void test_jpeg_baseline() noexcept {
     const JpegDecodeResult icc_mft1_rgb = decode(icc_lut_encoded);
     icc_profile = profile();
     expect(icc_mft1_rgb.ok() && icc_profile && icc_profile->disposition == JpegIccDisposition::applied &&
-               icc_profile->major_version == 2 && icc_profile->profile_bytes == 1'752 &&
+               icc_profile->profile_bytes == 1'752 &&
                icc_profile->entry_count == 1'560 && icc_profile->lut.precision_bytes == 1 &&
                icc_profile->lut.input_curves[0].table_count == 256 && icc_profile->lut.clut_offset == 768 &&
                icc_profile->lut.clut_entry_count == 24 &&
@@ -303,7 +301,6 @@ void test_jpeg_baseline() noexcept {
     const JpegDecodeResult icc_mft2_cmyk = decode(icc_lut_encoded);
     icc_profile = profile();
     expect(icc_mft2_cmyk.ok() && icc_profile && icc_profile->disposition == JpegIccDisposition::applied &&
-               icc_profile->data_color_space == JpegIccDataColorSpace::cmyk &&
                icc_image.color_transform == JpegColorTransform::cmyk && icc_profile->profile_bytes == 320 &&
                icc_profile->entry_count == 62 && icc_profile->lut.input_channels == 4 &&
                icc_profile->lut.grid_points[3] == 2 && icc_profile->lut.clut_offset == 8 &&
@@ -343,7 +340,6 @@ void test_jpeg_baseline() noexcept {
                icc_profile->disposition == JpegIccDisposition::applied &&
                icc_profile->transform_kind == JpegIccTransformKind::gray_trc &&
                icc_profile->pcs == JpegIccPcs::lab &&
-               icc_profile->data_color_space == JpegIccDataColorSpace::gray &&
                icc_profile->profile_bytes == 160 && icc_profile->entry_count == 0 &&
                icc_profile->curves[0].kind == JpegIccCurveKind::parametric &&
                icc_profile->curves[0].g == 1.0f,

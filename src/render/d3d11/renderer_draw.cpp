@@ -953,7 +953,6 @@ bool renderer_refresh_settings_backdrop(D3D11Renderer* renderer, const Theme& th
         renderer->settings_backdrop_valid = true;
         ++renderer->settings_backdrop_renders;
     }
-    renderer->settings_backdrop_failed = !drawn;
     // The modal's text and paint rebuild over the shell's and present whole.
     renderer->retained_presentation.valid = false;
     presentation_damage_invalidate_full(&renderer->presentation_damage);

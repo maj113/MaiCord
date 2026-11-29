@@ -2865,7 +2865,7 @@ bool probe_settings_entrance(UiSettingsPresentation presentation, u32 stage) noe
     MediaAtlasHandle media{};
     u8 domain = 0;
     u8 previous[kPoints][4]{}, first[kPoints][4]{};
-    u32 mismatches = 0, brighter = 0, invalid = 0, worst = 0, failed = 0;
+    u32 mismatches = 0, brighter = 0, invalid = 0, worst = 0;
     for (u32 step = 0; step <= kSteps; ++step) {
         u8 reused[kPoints][4]{}, redrawn[kPoints][4]{}, converged[kPoints][4]{}, rebuilt[kPoints][4]{};
         renderer_set_settings_modal_progress(&renderer, static_cast<float>(step) / kSteps);
@@ -2891,7 +2891,6 @@ bool probe_settings_entrance(UiSettingsPresentation presentation, u32 stage) noe
         if (!render(rebuilt))
             return false;
         invalid += renderer.settings_backdrop_valid || (!dialog && step == kSteps) ? 0u : 1u;
-        failed += renderer.settings_backdrop_failed ? 1u : 0u;
         const u32 frame_worst =
             maximum(distance(reused, redrawn, kPoints),
                     maximum(distance(reused, converged, kPoints), distance(reused, rebuilt, kPoints)));
@@ -2963,7 +2962,6 @@ bool probe_settings_entrance(UiSettingsPresentation presentation, u32 stage) noe
     log_u64(LogLevel::info, "probe", "settings_entrance_worst_channel_delta", worst);
     log_u64(LogLevel::info, "probe", "settings_entrance_brighter_steps", brighter);
     log_u64(LogLevel::info, "probe", "settings_entrance_invalid_backdrop_steps", invalid);
-    log_u64(LogLevel::info, "probe", "settings_entrance_failed_backdrop_steps", failed);
     log_u64(LogLevel::info, "probe", "settings_entrance_opened_on_shell", opened_on_shell);
     log_u64(LogLevel::info, "probe", "settings_entrance_first_vs_shell", distance(first, shell, kPoints));
     log_u64(LogLevel::info, "probe", "settings_entrance_scrim_deepened", deepened);
@@ -2972,7 +2970,7 @@ bool probe_settings_entrance(UiSettingsPresentation presentation, u32 stage) noe
     log_u64(LogLevel::info, "probe", "settings_entrance_backdrop_media_survivors", survivors);
     log_u64(LogLevel::info, "probe", "settings_entrance_whole_atlas_reset", reset);
     log_u64(LogLevel::info, "probe", "settings_entrance_unpinned_atlas_reset", unpinned_reset);
-    if (mismatches || brighter || invalid || failed || !opened_on_shell || !deepened || !resident || !paced)
+    if (mismatches || brighter || invalid || !opened_on_shell || !deepened || !resident || !paced)
         return false;
     log_write(LogLevel::info, "probe", "settings_entrance_frames_consistent_passed");
     return true;

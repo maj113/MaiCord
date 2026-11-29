@@ -39,7 +39,6 @@ inline constexpr Enum kMaxTextureSize = 0x0D33;
 inline constexpr Enum kMaxUniformBlockSize = 0x8A30;
 inline constexpr Enum kMaxComputeWorkGroupInvocations = 0x90EB;
 inline constexpr Enum kMaxComputeSharedMemorySize = 0x8262;
-inline constexpr Enum kMaxComputeShaderStorageBlocks = 0x90DB;
 inline constexpr Enum kScissorTest = 0x0C11;
 inline constexpr Enum kBlend = 0x0BE2;
 inline constexpr Enum kCullFace = 0x0B44;

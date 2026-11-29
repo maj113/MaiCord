@@ -163,7 +163,6 @@ void renderer_bind_settings_scene(D3D11Renderer* renderer, const UiSettingsScene
         // A newly opened dialog draws the live shell beneath it on its first
         // frame; one opened over the sign-in screen keeps that frozen image.
         renderer_release_settings_backdrop(renderer);
-        renderer->settings_backdrop_failed = false;
     }
     renderer->settings_scene = scene;
     if (scene && scene->active) {

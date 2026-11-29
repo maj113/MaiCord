@@ -596,7 +596,7 @@ u64 layout_signature(const D3D11Renderer& renderer) noexcept {
     const u8* resume = reinterpret_cast<const u8*>(&renderer.draw_layer_scale);
     const u8* end = reinterpret_cast<const u8*>(&renderer.interaction_text_action_bar_revision);
     static_assert(offsetof(D3D11Renderer, settings_backdrop) > offsetof(D3D11Renderer, media_overlay_paint_first_batch) &&
-                  offsetof(D3D11Renderer, draw_layer_scale) > offsetof(D3D11Renderer, settings_backdrop_failed) &&
+                  offsetof(D3D11Renderer, draw_layer_scale) > offsetof(D3D11Renderer, settings_backdrop_frozen) &&
                   offsetof(D3D11Renderer, interaction_text_action_bar_revision) > offsetof(D3D11Renderer, draw_layer_scale));
     u64 hash = hash64_words(kHash64Seed, first, static_cast<u32>(backdrop - first));
     hash = hash64_words(hash, resume, static_cast<u32>(end - resume));

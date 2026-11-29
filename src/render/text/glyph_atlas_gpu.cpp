@@ -205,7 +205,7 @@ bool GlyphRasterBatch::finish() noexcept {
     gpu_set_uavs(context,0,1,&uav);
     gpu_set_srvs(context,GpuStage::compute,0,1,&view);
     gpu_set_shader(context,static_cast<GpuComputeShader*>(nullptr));
-    ++gpu->dispatch_count;gpu->raster_count+=count;gpu->dispatched_commands+=cursor;
+    ++gpu->dispatch_count;gpu->raster_count+=count;
     for(u32 i=0;i<count;++i)gpu->dispatched_pixels+=static_cast<u64>(jobs[i][1]&65535)*(jobs[i][1]>>16);
     count=cursor=groups_x=groups_y=0;return true;
 }

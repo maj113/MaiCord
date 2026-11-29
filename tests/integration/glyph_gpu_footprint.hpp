@@ -8,8 +8,7 @@
 namespace maicord {
 // Sizes of the descriptor payloads, not the driver's allocation size or actual memory use.
 struct D3D11GlyphGpuFootprint {
-    u64 texture_bytes,buffer_bytes,mono_pixels,mono_commands;
-    u32 mono_dispatches; // Raster jobs, not batched Dispatch calls.
+    u64 texture_bytes,buffer_bytes;
 };
 inline bool d3d11_glyph_text_gpu_footprint(const D3D11GlyphTextOwner& owner, D3D11GlyphGpuFootprint* output) noexcept {
     if (!output)
@@ -38,9 +37,6 @@ inline bool d3d11_glyph_text_gpu_footprint(const D3D11GlyphTextOwner& owner, D3D
     else if (!texture(owner.gpu.texture, DXGI_FORMAT_R8_UNORM, 1))
         return false;
     buffer(owner.gpu.command_buffer);
-    output->mono_pixels = owner.gpu.dispatched_pixels;
-    output->mono_commands = owner.gpu.dispatched_commands;
-    output->mono_dispatches = owner.gpu.raster_count;
     if (owner.color) {
         const auto& g = owner.color->gpu;
         output->texture_bytes += gpu_paged_texture_bytes(g.surface);

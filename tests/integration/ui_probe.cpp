@@ -1449,7 +1449,7 @@ bool initialize_fixture(bool focused_text = false) noexcept {
         probe_upload_jpeg(ConstSlice<u8>{g_probe.png_encoded, icc_fixture.encoded_bytes}, 127, &icc_image,
                           &icc_decoded);
     if (!icc_decoded.ok() || !jpeg_icc_applied(icc_image) ||
-        icc_image.tables->icc->profile.data_color_space != JpegIccDataColorSpace::cmyk ||
+        icc_image.tables->icc->profile.lut.input_channels != 4 ||
         icc_image.tables->icc->profile.entry_count != 62 || !icc_lut_cmyk_uploaded.ok() ||
         !jpeg_atlas_differs_from_reference(
             icc_lut_cmyk_uploaded.allocation, 16, 16,

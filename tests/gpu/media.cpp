@@ -106,7 +106,6 @@ void run() noexcept {
     test_write_text("device: ");
     test_write_line(gpu_device_description(device));
     check(gpu_caps(device).max_compute_invocations >= 64, "the compute group fits an 8 x 8 tile");
-    check(gpu_caps(device).max_compute_storage_buffers >= 3, "a decode dispatch binds its storage buffers");
 
     GpuComputeShader *png = nullptr, *vp8 = nullptr, *jpeg_idct = nullptr, *jpeg_atlas = nullptr;
     check(gpu_ok(gpu_compute_shader_create(device, ShaderId::png_compute, &png)) &&

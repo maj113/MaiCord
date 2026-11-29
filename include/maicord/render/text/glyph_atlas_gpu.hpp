@@ -20,7 +20,6 @@ struct GlyphAtlasGpu {
     // Culls every raster's commands by tile (glyph_atlas.hlsl).
     GpuComputeShader* raster_shader;
     u64 dispatched_pixels;
-    u64 dispatched_commands;
     u32 raster_count;
     u32 dispatch_count;
     u16 command_capacity; // Configured maximum.
@@ -28,7 +27,7 @@ struct GlyphAtlasGpu {
     u16 width;
     u16 height;
 };
-static_assert(sizeof(GlyphAtlasGpu)==88);
+static_assert(sizeof(GlyphAtlasGpu)==80);
 
 enum class GlyphAtlasGpuError : u8 {
     none,
