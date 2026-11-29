@@ -376,25 +376,24 @@ compare_byte_at:
     ret
 memcmp ENDP
 
-; Probe every intervening stack page before a large compiler-generated frame.
-; Entry: RAX = requested frame size. Exit: RAX and all GPRs preserved; flags are
-; clobbered. The caller performs the actual RSP subtraction after this returns.
+; Touches each stack page of a frame the compiler is about to allocate, from the top down, so the stack's guard page
+; commits them in order. Entry: RAX = the frame's size. Every register but the flags is preserved (LLVM's contract:
+; X86FrameLowering::emitStackProbeCall); the caller then subtracts RAX from RSP itself.
 PUBLIC __chkstk
 __chkstk PROC
     push rcx
-    push rax
-    lea rcx, [rsp+24]
-probe_page:
-    cmp rax, 1000h
-    jb probe_tail
-    sub rcx, 1000h
-    test BYTE PTR [rcx], 0
-    sub rax, 1000h
-    jmp probe_page
-probe_tail:
+    lea rcx, [rsp+16]
     sub rcx, rax
+    sub rax, 1000h
+    jbe probe_last
+probe_page:
+    test BYTE PTR [rcx+rax], 0
+    sub rax, 1000h
+    ja probe_page
+probe_last:
     test BYTE PTR [rcx], 0
-    pop rax
+    lea rax, [rsp+16]
+    sub rax, rcx
     pop rcx
     ret
 __chkstk ENDP
