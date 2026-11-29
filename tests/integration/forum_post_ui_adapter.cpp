@@ -164,7 +164,7 @@ void forum_post_ui_adapter_end() noexcept {
         return;
     auto* value = forum_adapter;
     call(+[](void*) noexcept {
-        application_forum_form_close(false, false);
+        application_forum_form_close();
         application_thread_browser_close();
         return true;
     });

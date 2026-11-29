@@ -562,8 +562,8 @@ void application_forum_form_close(const ApplicationForumPostTicket& ticket) noex
     if (owner && owner->ticket == ticket)
         dispose(false, true, false);
 }
-void application_forum_form_close(bool restore, bool rebuild) noexcept {
-    dispose(restore, rebuild, true);
+void application_forum_form_close() noexcept {
+    dispose(true, true, true);
 }
 void application_forum_form_release() noexcept {
     dispose(false, false, false);

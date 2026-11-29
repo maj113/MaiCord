@@ -7,7 +7,7 @@
 namespace maicord::app_detail {
 inline constexpr u32 kApplicationForumTitleBytes = 400, kApplicationForumTitleScalars = 100;
 inline constexpr u32 kApplicationForumBodyBytes = 8000, kApplicationForumBodyScalars = 2000;
-void application_forum_form_close(bool restore_focus = true, bool redraw = true) noexcept;
+void application_forum_form_close() noexcept;
 void application_forum_form_release() noexcept;
 bool application_forum_form_active() noexcept;
 bool application_forum_form_suspend_child(const ApplicationForumPostTicket&) noexcept;
