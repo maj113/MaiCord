@@ -123,8 +123,6 @@ struct ProfilePeer {
     u64 id;
     ProfileString<128> name;
     ProfileString<34> icon;
-    // A mutual server's member nickname (mutual_guilds[].nick); empty for friends.
-    ProfileString<128> nick;
 };
 // The profile's game widgets (Userdoccers, Widgets: game widget objects), the
 // tiles on a profile's Board. Other widget types are left out.
@@ -199,6 +197,7 @@ struct UserProfile {
     ProfileBadge badges[24];
     ProfileConnection connections[16];
     ProfilePeer mutual_guilds[100], mutual_friends[100];
+    ProfileString<128> mutual_guild_nicks[100]; // the member nickname in each mutual server (mutual_guilds[].nick)
     u32 mutual_friend_count;
     u16 role_count, badge_count, connection_count, mutual_guild_count, mutual_friends_count;
     // The legacy "#1234" discriminator bots keep; zero for unique usernames.

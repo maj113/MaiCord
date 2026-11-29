@@ -1745,7 +1745,7 @@ void test_profile_modal_layout(Check check) noexcept {
     // A mutual server's second line is the member's nickname there.
     profile.mutual_guild_count = 1;
     profile.mutual_guilds[0].id = 9;
-    set_text(&profile.mutual_guilds[0].nick, utf8_literal("Nick There"));
+    set_text(&profile.mutual_guild_nicks[0], utf8_literal("Nick There"));
     ok = profile_scene_layout(&s, s.viewport, true);
     check(ok && has(utf8_literal("Nick There")), "profile modal: a mutual server shows the nickname there");
     // The Board, first of the tabs: a favorite game (comment, shown tags) and two of three games in rotation.

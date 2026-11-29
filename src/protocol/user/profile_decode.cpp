@@ -161,8 +161,8 @@ bool badge_item(void* opaque, u32, JsonValue v) noexcept {
 struct PeerContext {
     const JsonIndexedDocument* doc;
     ProfilePeer* peers;
+    ProfileString<128>* nicks; // mutual_guild_nicks; null for the mutual friends
     u16* count;
-    bool friends;
 };
 bool peer_item(void* opaque, u32 i, JsonValue v) noexcept {
     auto& c = *static_cast<PeerContext*>(opaque);
@@ -172,14 +172,14 @@ bool peer_item(void* opaque, u32 i, JsonValue v) noexcept {
     auto& b = c.peers[*c.count];
     if (!object(*c.doc, v, f) || !number(f[0].value, &b.id) || !b.id)
         return false;
-    JsonValue name = c.friends ? f[4].value : f[2].value;
+    JsonValue name = c.nicks ? f[2].value : f[4].value;
     if (!filled(name))
-        name = c.friends ? f[3].value : JsonValue{};
+        name = c.nicks ? JsonValue{} : f[3].value;
     // An oversized name or icon drops that field (it reads empty), not the profile.
     string(name, &b.name);
-    string(c.friends ? f[5].value : f[6].value, &b.icon);
-    if (!c.friends)
-        string(f[1].value, &b.nick);
+    string(c.nicks ? f[6].value : f[5].value, &b.icon);
+    if (c.nicks)
+        string(f[1].value, &c.nicks[*c.count]);
     ++*c.count;
     return true;
 }
@@ -609,8 +609,8 @@ bool user_profile_decode(Utf8View json, Slice<u32> scratch, u64 expected, u64 gu
         return false;
     if (filled(f[5].value) && !json_visit_indexed_array(doc, f[5].value, 64, connection_item, &context).ok())
         return false;
-    PeerContext guilds{&doc, p->mutual_guilds, &p->mutual_guild_count, false},
-        friends{&doc, p->mutual_friends, &p->mutual_friends_count, true};
+    PeerContext guilds{&doc, p->mutual_guilds, p->mutual_guild_nicks, &p->mutual_guild_count},
+        friends{&doc, p->mutual_friends, nullptr, &p->mutual_friends_count};
     if (filled(f[6].value) && !json_visit_indexed_array(doc, f[6].value, 64, peer_item, &guilds).ok())
         return false;
     if (filled(f[7].value) && !json_visit_indexed_array(doc, f[7].value, 64, peer_item, &friends).ok())

@@ -719,7 +719,8 @@ void tab_panel(ProfileScene* s, const UiRect& panel, float bottom_pad, const u8*
             // A friend's activity line; a server's line is their nickname there.
             const auto* status =
                 friends && s->users ? user_appearance_find_activity(s->users->appearance, peer.id) : nullptr;
-            const Utf8View second = status ? status->activity.view() : friends ? Utf8View{} : peer.nick.view();
+            const Utf8View second =
+                status ? status->activity.view() : friends ? Utf8View{} : p.mutual_guild_nicks[i].view();
             const float name_top = second.bytes ? y + 6 : y + 14;
             if (name.bytes)
                 caption(s, container->widget, {54, name_top, width - 4, name_top + 20}, name, kMd);
