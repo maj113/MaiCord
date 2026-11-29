@@ -127,9 +127,9 @@ static Utf8View g_theme_tiles[kInstalledThemeTiles + 1];
 // Accessibility's preview sample: your name, the official preview's role colour (#dd80f4) at the user-colour
 // saturation and Role Colors' style, and the display choices it follows. Projected with its row; the row's
 // selected_choice carries a digest so a change repaints the page.
-UiSettingsPreview g_accessibility_preview{};
-char g_preview_author[kUserDisplayNameMaximumBytes], g_preview_time[48];
-UiSettingsAvatarMedia g_preview_avatars[4];
+static UiSettingsPreview g_accessibility_preview;
+static char g_preview_author[kUserDisplayNameMaximumBytes], g_preview_time[48];
+static UiSettingsAvatarMedia g_preview_avatars[4];
 u32 project_accessibility_preview() noexcept {
     auto& s = g_accessibility_preview;
     const auto& p = g_app.preferences;
