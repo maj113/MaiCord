@@ -9,13 +9,13 @@ namespace maicord {
 namespace {
 bool packed_bounds_cases() noexcept {
     const auto check=[](const float* points,u32 count) noexcept {
-        GlyphOutline expected{},actual{};
-        for(u32 i=0;i<count*2;++i){const float x=points[i*2],y=points[i*2+1];
-            if(!expected.has_bounds){expected.minimum_x=expected.maximum_x=x;expected.minimum_y=expected.maximum_y=y;expected.has_bounds=true;}
-            else {expected.minimum_x=minimum(expected.minimum_x,x);expected.minimum_y=minimum(expected.minimum_y,y);
-                expected.maximum_x=maximum(expected.maximum_x,x);expected.maximum_y=maximum(expected.maximum_y,y);}}
+        if(!count)return true;
+        float expected[4]{points[0],points[1],points[0],points[1]},actual[4];
+        for(u32 i=1;i<count*2;++i){const float x=points[i*2],y=points[i*2+1];
+            expected[0]=minimum(expected[0],x);expected[1]=minimum(expected[1],y);
+            expected[2]=maximum(expected[2],x);expected[3]=maximum(expected[3],y);}
         colr_detail::segment_bounds(points,count,actual);
-        return expected.has_bounds==actual.has_bounds&&bytes_equal(&expected.minimum_x,&actual.minimum_x,16);
+        return bytes_equal(expected,actual,16);
     };
     float values[128]{};u32 random=0x29334891;
     const u32 edge[]{0,0x80000000u,1,0x80000001u,0x007fffffu,0x807fffffu,0x7f800000u,0xff800000u,0x7fc00001u,0xffc00001u,0x7f800001u,0xff800001u,0x3f800000u,0xbf800000u};

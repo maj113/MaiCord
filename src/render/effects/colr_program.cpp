@@ -209,7 +209,6 @@ __declspec(noinline) bool build_mask(Builder& b, u32 glyph, const ColrMatrix& m)
     job->segments = static_cast<u32>(b.p->storage.offset);
     Point current{}, start{};
     bool filled = false;
-    GlyphOutline bounds{};
     {
         SegmentWriter writer{b.p->storage,b.p->storage.base+b.p->storage.offset,
             b.p->storage.base+b.p->storage.committed-sizeof(Segment),b.scale};
@@ -246,18 +245,14 @@ __declspec(noinline) bool build_mask(Builder& b, u32 glyph, const ColrMatrix& m)
     }
     job->segment_count = static_cast<u32>((b.p->storage.offset - job->segments) / sizeof(Segment));
     const auto* segments = reinterpret_cast<const Segment*>(b.p->storage.base + job->segments);
-    colr_detail::segment_bounds(segments, job->segment_count, bounds);
-    if (!bounds.has_bounds)
+    if (!job->segment_count)
         return true;
-    job->bounds[0] = bounds.minimum_x;
-    job->bounds[1] = bounds.minimum_y;
-    job->bounds[2] = bounds.maximum_x;
-    job->bounds[3] = bounds.maximum_y;
-    bounds_point(b.p->bounds, {bounds.minimum_x, bounds.minimum_y});
-    bounds_point(b.p->bounds, {bounds.maximum_x, bounds.maximum_y});
+    colr_detail::segment_bounds(segments, job->segment_count, job->bounds);
+    const float x0 = job->bounds[0], y0 = job->bounds[1], x1 = job->bounds[2], y1 = job->bounds[3];
+    bounds_point(b.p->bounds, {x0, y0});
+    bounds_point(b.p->bounds, {x1, y1});
     GlyphRasterBounds rect{};
-    if (!glyph_raster_bounds(bounds.minimum_x, bounds.minimum_y, bounds.maximum_x, bounds.maximum_y,
-                             b.scale, &rect))
+    if (!glyph_raster_bounds(x0, y0, x1, y1, b.scale, &rect))
         return false;
     job->left = rect.left;
     job->top = rect.top;
