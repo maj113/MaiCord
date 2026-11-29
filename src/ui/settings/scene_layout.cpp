@@ -116,11 +116,6 @@ bool chips(const UiSettingsPageContent& content, u32 index) noexcept {
            !list_item(content, index);
 }
 } // namespace
-// Action rows with a meter level show it as a progress bar (thousandths).
-bool progress(const UiSettingsPageContent& content, u32 index) noexcept {
-    return content.controls[index].kind == UiSettingsControlKind::action && content.meters &&
-           content.meters[index] != kUiSettingsNoMeter && !list_item(content, index);
-}
 float button_label_width(UiTextMeasureCache* measure, const Utf8View& label) noexcept {
     return ui_kit_text_width(measure, label, kUiKitTextLabelBold);
 }
@@ -813,7 +808,7 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         const float desc_top = c.label.bytes ? r.label.bottom + m.label_gap : content_top;
         r.description = {text_left, desc_top, text_left + text_width, content_top + text_height};
     }
-    // chips() and progress(): list rows returned above.
+    // chips() and an action row's meter (a progress bar, thousandths): list rows returned above.
     if (c.kind == UiSettingsControlKind::action && c.choices.data && c.choices.count && c.choices.count <= 16) {
         const float height = ui_admin_chips_height(
             t, ui_admin_chip_rows(t, c.choices, (look.flags & ui_settings_presentation_accent) != 0, text_width));

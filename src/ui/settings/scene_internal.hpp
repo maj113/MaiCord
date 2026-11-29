@@ -145,7 +145,6 @@ bool avatar_media_ready(const UiSettingsAvatarMedia& media) noexcept;
 UiRect avatar_rect(const UiSettingsMetrics& m, const UiSettingsPageContent& content, u32 index, const UiRect& lead) noexcept;
 const UiSettingsListItem* list_item(const UiSettingsPageContent& content, u32 index) noexcept;
 bool list_style(const UiSettingsPageContent& content, u32 index, UiSettingsListStyle style) noexcept;
-bool progress(const UiSettingsPageContent& content, u32 index) noexcept;
 bool progress_fill(const UiSettingsPageContent& content, u32 index) noexcept;
 float button_label_width(UiTextMeasureCache* measure, const Utf8View& label) noexcept;
 // A status card's action leads with a 16 DIP refresh glyph unless it is running (spinner) or fills as a progress
