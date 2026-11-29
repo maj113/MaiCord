@@ -37,6 +37,9 @@ constexpr int kSocketStream = 1;
 constexpr int kSocketAddressInet = 2;
 constexpr int kLevelSocket = 1;
 constexpr int kOptionReceiveTimeout = 20;
+// The statuses of misuse and of a short output (Schannel's values, src/platform/net/tls_client_shared.inc).
+constexpr i32 kStatusInvalidArgument = static_cast<i32>(0x80090308u);
+constexpr i32 kStatusBufferTooSmall = static_cast<i32>(0x80090321u);
 
 u32 g_failures = 0;
 
@@ -141,17 +144,15 @@ void drop(Connection& connection, u32 bytes) noexcept {
 
 // The handshake exchange of src/app/update/https.cpp: feed the queue, send what the step produced, receive when it
 // asks for more.
-bool handshake(Connection& connection, const wchar_t* name, TlsError* error, i32* status) noexcept {
+bool handshake(Connection& connection, const wchar_t* name, i32* status) noexcept {
     const TlsResult initialized = tls_client_initialize(&connection.tls, name);
     if (!initialized.ok()) {
-        *error = initialized.error;
         *status = initialized.native_status;
         return false;
     }
     for (;;) {
         const TlsHandshakeStep step = tls_client_handshake(&connection.tls, {g_queue, connection.queued}, {g_token, kTokenCapacity});
-        if (!step.ok() || step.state == TlsHandshakeState::failed) {
-            *error = step.error;
+        if (!step.ok()) {
             *status = step.native_status;
             return false;
         }
@@ -176,12 +177,10 @@ bool send_request(Connection& connection, ConstSlice<ConstSlice<u8>> spans) noex
 }
 
 // Says why a read failed (a failing case is otherwise only a label).
-void explain(const char* what, TlsError error, i32 status) noexcept {
+void explain(const char* what, i32 status) noexcept {
     test_write_text("  ");
     test_write_text(what);
-    test_write_text(": error ");
-    test_write_u64(static_cast<u32>(error));
-    test_write_text(", status 0x");
+    test_write_text(": status 0x");
     const char digits[] = "0123456789abcdef";
     char hex[9];
     for (u32 i = 0; i != 8; ++i)
@@ -198,8 +197,8 @@ bool read_response(Connection& connection, u32* bytes, bool* closed_cleanly) noe
     for (;;) {
         while (connection.queued) {
             const TlsDecryptResult decrypted = tls_client_decrypt(&connection.tls, {g_queue, connection.queued});
-            if (!decrypted.ok() || decrypted.state == TlsDecryptState::failed || decrypted.state == TlsDecryptState::renegotiate) {
-                explain("decrypt", decrypted.error, decrypted.native_status);
+            if (!decrypted.ok()) {
+                explain("decrypt", decrypted.native_status);
                 return false;
             }
             if (decrypted.state == TlsDecryptState::need_receive)
@@ -217,7 +216,7 @@ bool read_response(Connection& connection, u32* bytes, bool* closed_cleanly) noe
         const long received = receive_more(connection);
         if (received <= 0) {
             if (received < 0)
-                explain("receive", TlsError::none, static_cast<i32>(received));
+                explain("receive", static_cast<i32>(received));
             return false;
         }
     }
@@ -235,7 +234,7 @@ bool contains(const u8* data, u32 count, const char* text) noexcept {
 // The cases.
 
 void bootstrap_cases() noexcept {
-    check(tls_client_initialize(&g_connection.tls, L"").error == TlsError::invalid_argument,
+    check(tls_client_initialize(&g_connection.tls, L"").native_status == kStatusInvalidArgument,
           "tls_client_initialize rejects an empty name");
 
     // A first step whose ClientHello does not fit the output fails, and writes nothing past the output.
@@ -243,7 +242,7 @@ void bootstrap_cases() noexcept {
     memset(g_token, 0xa5, sizeof(g_token));
     const bool small_ready = tls_client_initialize(&small, L"discord.com").ok();
     const TlsHandshakeStep refused = tls_client_handshake(&small, {}, {g_token, 16});
-    check(small_ready && refused.state == TlsHandshakeState::failed && refused.error == TlsError::output_too_small &&
+    check(small_ready && refused.state == TlsHandshakeState::failed && refused.native_status == kStatusBufferTooSmall &&
               refused.produced == 0 && g_token[16] == 0xa5,
           "a ClientHello larger than the output is refused");
     tls_client_release(&small);
@@ -344,16 +343,16 @@ void bootstrap_cases() noexcept {
     // A name that is not ASCII, or too long, is refused at the first step.
     TlsClient bad{};
     check(tls_client_initialize(&bad, L"caf\x00e9.example").ok() &&
-              tls_client_handshake(&bad, {}, {g_token, kTokenCapacity}).error == TlsError::invalid_argument,
+              tls_client_handshake(&bad, {}, {g_token, kTokenCapacity}).native_status == kStatusInvalidArgument,
           "a non-ASCII name is refused");
     tls_client_release(&bad);
 }
 
-bool open_session(Connection& connection, u16 port, const wchar_t* name, TlsError* error, i32* status) noexcept {
+bool open_session(Connection& connection, u16 port, const wchar_t* name, i32* status) noexcept {
     reset_value<Connection>(&connection);
     connection.fd = connect_loopback(port);
     check(connection.fd >= 0, "connect to the loopback server");
-    return connection.fd >= 0 && handshake(connection, name, error, status);
+    return connection.fd >= 0 && handshake(connection, name, status);
 }
 
 void close_session(Connection& connection) noexcept {
@@ -364,13 +363,12 @@ void close_session(Connection& connection) noexcept {
 }
 
 void connect_case(u16 port, const wchar_t* name, const char* protocol) noexcept {
-    TlsError error = TlsError::none;
     i32 status = 0;
     Connection& connection = g_connection;
-    const bool opened = open_session(connection, port, name, &error, &status);
+    const bool opened = open_session(connection, port, name, &status);
     check(opened, "the handshake with the loopback server succeeds");
     if (!opened) {
-        explain("handshake", error, status);
+        explain("handshake", status);
         close_session(connection);
         return;
     }
@@ -399,13 +397,13 @@ void connect_case(u16 port, const wchar_t* name, const char* protocol) noexcept 
     // Argument checks of a live client.
     u32 produced = 99;
     const u8 byte[]{'x'};
-    check(tls_client_encrypt(&connection.tls, {byte, 1}, {g_record, 1 + 13 + 529 - 1}, &produced).error ==
-                  TlsError::output_too_small &&
+    check(tls_client_encrypt(&connection.tls, {byte, 1}, {g_record, 1 + 13 + 529 - 1}, &produced).native_status ==
+                  kStatusBufferTooSmall &&
               produced == 0,
           "encrypting into a short output is refused");
     static u8 oversized[16385];
-    check(tls_client_encrypt(&connection.tls, {oversized, 16385}, {g_record, kRecordCapacity}, &produced).error ==
-              TlsError::invalid_argument,
+    check(tls_client_encrypt(&connection.tls, {oversized, 16385}, {g_record, kRecordCapacity}, &produced).native_status ==
+              kStatusInvalidArgument,
           "a plaintext of more than a record is refused");
 
     // The request goes out in two spans and one record. They are staged in the record buffer, and no part of that
@@ -426,20 +424,19 @@ void connect_case(u16 port, const wchar_t* name, const char* protocol) noexcept 
 
     // Malformed and partial input to a finished session.
     u8 garbage[16]{0, 0, 0, 0, 0};
-    check(tls_client_decrypt(&connection.tls, {garbage, 16}).error == TlsError::decrypt &&
+    check(tls_client_decrypt(&connection.tls, {garbage, 16}).state == TlsDecryptState::failed &&
               tls_client_decrypt(&connection.tls, {garbage, 3}).state == TlsDecryptState::need_receive,
           "malformed input fails and a partial header waits");
     close_session(connection);
 }
 
 void download_case(u16 port, const wchar_t* name, u32 expected_bytes) noexcept {
-    TlsError error = TlsError::none;
     i32 status = 0;
     Connection& connection = g_connection;
-    const bool opened = open_session(connection, port, name, &error, &status);
+    const bool opened = open_session(connection, port, name, &status);
     check(opened, "the handshake for the download succeeds");
     if (!opened) {
-        explain("handshake", error, status);
+        explain("handshake", status);
         close_session(connection);
         return;
     }
@@ -484,9 +481,8 @@ bool read_until(Connection& connection, const char* text, u32* bytes) noexcept {
     for (;;) {
         while (connection.queued) {
             const TlsDecryptResult decrypted = tls_client_decrypt(&connection.tls, {g_queue, connection.queued});
-            if (!decrypted.ok() || decrypted.state == TlsDecryptState::failed ||
-                decrypted.state == TlsDecryptState::peer_closed || decrypted.state == TlsDecryptState::renegotiate) {
-                explain("decrypt", decrypted.error, decrypted.native_status);
+            if (!decrypted.ok() || decrypted.state == TlsDecryptState::peer_closed) {
+                explain("decrypt", decrypted.native_status);
                 return false;
             }
             if (decrypted.state == TlsDecryptState::need_receive)
@@ -501,7 +497,7 @@ bool read_until(Connection& connection, const char* text, u32* bytes) noexcept {
         }
         const long received = receive_more(connection);
         if (received <= 0) {
-            explain(received == 0 ? "end of stream" : "receive", TlsError::none, static_cast<i32>(connection.queued));
+            explain(received == 0 ? "end of stream" : "receive", static_cast<i32>(connection.queued));
             return false;
         }
     }
@@ -514,13 +510,12 @@ bool read_until(Connection& connection, const char* text, u32* bytes) noexcept {
 //   the client's second line leaves as that record followed by the 24-byte record of its 2 bytes, and the server
 //   can read the line only if the keys changed on both sides as they must.
 void rekey_case(u16 port, const wchar_t* name) noexcept {
-    TlsError error = TlsError::none;
     i32 status = 0;
     Connection& connection = g_connection;
-    const bool opened = open_session(connection, port, name, &error, &status);
+    const bool opened = open_session(connection, port, name, &status);
     check(opened, "the handshake for the key update case succeeds");
     if (!opened) {
-        explain("handshake", error, status);
+        explain("handshake", status);
         close_session(connection);
         return;
     }
@@ -550,13 +545,12 @@ void rekey_case(u16 port, const wchar_t* name) noexcept {
 // that belongs to no encrypt call, so it must wait in the control queue and leave in front of the next record.
 // Nothing is sent back: the server abandons the session when it receives the refusal.
 void control_case(u16 port, const wchar_t* name) noexcept {
-    TlsError error = TlsError::none;
     i32 status = 0;
     Connection& connection = g_connection;
-    const bool opened = open_session(connection, port, name, &error, &status);
+    const bool opened = open_session(connection, port, name, &status);
     check(opened, "the handshake for the control record case succeeds");
     if (!opened) {
-        explain("handshake", error, status);
+        explain("handshake", status);
         close_session(connection);
         return;
     }
@@ -569,7 +563,7 @@ void control_case(u16 port, const wchar_t* name) noexcept {
         if (connection.queued) {
             const TlsDecryptResult decrypted = tls_client_decrypt(&connection.tls, {g_queue, connection.queued});
             if (!decrypted.ok() || decrypted.state != TlsDecryptState::plaintext || !decrypted.consumed) {
-                explain("decrypt", decrypted.error, decrypted.native_status);
+                explain("decrypt", decrypted.native_status);
                 break;
             }
             drop(connection, decrypted.consumed);
@@ -628,7 +622,7 @@ bool send_lines(Connection& connection, u32 first_line, u32 extra) noexcept {
     u32 produced = 0;
     const TlsResult encrypted = tls_client_encrypt_spans(&connection.tls, {spans, 3}, {g_record, capacity}, &produced);
     if (!encrypted.ok())
-        explain("encrypt", encrypted.error, encrypted.native_status);
+        explain("encrypt", encrypted.native_status);
     return encrypted.ok() && produced > sizeof(text) && produced <= capacity && send_all(connection.fd, g_record, produced);
 }
 
@@ -639,13 +633,12 @@ bool send_lines(Connection& connection, u32 first_line, u32 extra) noexcept {
 // The script sends the key update request and the line "go" after the first batch, compares the lines the server
 // printed, and ends the session. The session must stay open until then.
 void records_case(u16 port, const wchar_t* name, const char* variant) noexcept {
-    TlsError error = TlsError::none;
     i32 status = 0;
     Connection& connection = g_connection;
-    const bool opened = open_session(connection, port, name, &error, &status);
+    const bool opened = open_session(connection, port, name, &status);
     check(opened, "the handshake for the records case succeeds");
     if (!opened) {
-        explain("handshake", error, status);
+        explain("handshake", status);
         close_session(connection);
         return;
     }
@@ -686,19 +679,13 @@ void records_case(u16 port, const wchar_t* name, const char* variant) noexcept {
 
 // The handshake must fail; the bits of its native status that `mask` selects must be those of `expected_status`.
 void reject_case(u16 port, const wchar_t* name, u32 expected_status, u32 mask) noexcept {
-    TlsError error = TlsError::none;
     i32 status = 0;
     Connection& connection = g_connection;
-    const bool opened = open_session(connection, port, name, &error, &status);
-    const bool expected = !opened && error == TlsError::handshake && (static_cast<u32>(status) & mask) == expected_status;
+    const bool opened = open_session(connection, port, name, &status);
+    const bool expected = !opened && (static_cast<u32>(status) & mask) == expected_status;
     check(expected, "the handshake fails with the expected status");
-    if (!expected) {
-        test_write_text("  error ");
-        test_write_u64(static_cast<u32>(error));
-        test_write_text(" status ");
-        test_write_u64(static_cast<u32>(status));
-        test_write_text("\n");
-    }
+    if (!expected)
+        explain("handshake", status);
     check(!connection.tls.handshake_complete, "a failed handshake is not complete");
     close_session(connection);
 }

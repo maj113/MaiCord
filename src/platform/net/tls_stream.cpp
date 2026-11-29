@@ -298,7 +298,7 @@ TlsStreamEvent finish_completed_read(TlsStream* stream, bool peer_closed) noexce
         if (peer_closed) return failure(stream, TlsStreamError::unexpected_data);
         const auto decrypted = tls_client_decrypt(&stream->tls,
             {const_cast<u8*>(readable.data), readable.count});
-        if (!decrypted.ok() || decrypted.state == TlsDecryptState::renegotiate)
+        if (!decrypted.ok())
             return failure(stream, TlsStreamError::tls, 0, decrypted.native_status);
         if (decrypted.state == TlsDecryptState::need_receive) {
             // A coalesced prefix may be a fragmented authenticated shutdown.
@@ -326,7 +326,7 @@ TlsStreamEvent drive_read(TlsStream* stream) noexcept {
         }
         const TlsDecryptResult decrypted =
             tls_client_decrypt(&stream->tls, Slice<u8>{const_cast<u8*>(readable.data), readable.count});
-        if (!decrypted.ok() || decrypted.state == TlsDecryptState::renegotiate) {
+        if (!decrypted.ok()) {
             return failure(stream, TlsStreamError::tls, 0, decrypted.native_status);
         }
         if (decrypted.state == TlsDecryptState::need_receive) {

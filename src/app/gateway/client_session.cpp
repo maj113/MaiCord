@@ -563,8 +563,7 @@ PlaintextDrive process_encrypted_input(GatewayClient* client, GatewayClientRunti
         const ConstSlice<u8> readable = byte_queue_readable(runtime->encrypted_input);
         const TlsDecryptResult decrypted =
             tls_client_decrypt(&runtime->tls, Slice<u8>{const_cast<u8*>(readable.data), readable.count});
-        if (!decrypted.ok() || decrypted.state == TlsDecryptState::peer_closed ||
-            decrypted.state == TlsDecryptState::renegotiate) {
+        if (!decrypted.ok() || decrypted.state == TlsDecryptState::peer_closed) {
             return fail_plaintext(runtime, GatewayClientFailureStage::tls_decrypt);
         }
         if (decrypted.state == TlsDecryptState::need_receive) {

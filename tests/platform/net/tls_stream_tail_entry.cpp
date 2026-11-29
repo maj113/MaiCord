@@ -7,21 +7,20 @@
 // Schannel-result boundary fixtures. No certificate exception, live TLS, or
 // alternate decrypt callback exists in the shipping implementation.
 namespace maicord {
-TlsResult tls_client_initialize(TlsClient*, const wchar_t*) noexcept { return {SEC_E_INVALID_TOKEN, TlsError::invalid_argument}; }
+TlsResult tls_client_initialize(TlsClient*, const wchar_t*) noexcept { return {SEC_E_INVALID_TOKEN}; }
 void tls_client_release(TlsClient*) noexcept {}
 TlsHandshakeStep tls_client_handshake(TlsClient*, ConstSlice<u8>, Slice<u8>) noexcept {
-    return {0, 0, SEC_E_INVALID_TOKEN, TlsError::handshake, TlsHandshakeState::failed};
+    return {0, 0, SEC_E_INVALID_TOKEN, TlsHandshakeState::failed};
 }
-TlsResult tls_client_encrypt_spans(TlsClient*, ConstSlice<ConstSlice<u8>>, Slice<u8>, u32*) noexcept { return {SEC_E_INVALID_TOKEN, TlsError::encrypt}; }
+TlsResult tls_client_encrypt_spans(TlsClient*, ConstSlice<ConstSlice<u8>>, Slice<u8>, u32*) noexcept { return {SEC_E_INVALID_TOKEN}; }
 TlsDecryptResult tls_client_decrypt(TlsClient*, Slice<u8> bytes) noexcept {
-    if (bytes.count < 2) return {{}, 0, SEC_E_INCOMPLETE_MESSAGE, TlsError::none, TlsDecryptState::need_receive};
+    if (bytes.count < 2) return {{}, 0, SEC_E_INCOMPLETE_MESSAGE, TlsDecryptState::need_receive};
     switch (bytes[0]) {
-    case 'A': return {{bytes.data + 1, 1}, 2, SEC_E_OK, TlsError::none, TlsDecryptState::plaintext};
-    case 'E': return {{}, 2, SEC_E_OK, TlsError::none, TlsDecryptState::plaintext};
-    case 'C': return {{}, 2, SEC_I_CONTEXT_EXPIRED, TlsError::none, TlsDecryptState::peer_closed};
-    case 'Z': return {{}, 0, SEC_E_OK, TlsError::none, TlsDecryptState::plaintext};
-    case 'R': return {{}, 2, SEC_I_RENEGOTIATE, TlsError::none, TlsDecryptState::renegotiate};
-    default: return {{}, 2, SEC_E_MESSAGE_ALTERED, TlsError::decrypt, TlsDecryptState::failed};
+    case 'A': return {{bytes.data + 1, 1}, 2, SEC_E_OK, TlsDecryptState::plaintext};
+    case 'E': return {{}, 2, SEC_E_OK, TlsDecryptState::plaintext};
+    case 'C': return {{}, 2, SEC_I_CONTEXT_EXPIRED, TlsDecryptState::peer_closed};
+    case 'Z': return {{}, 0, SEC_E_OK, TlsDecryptState::plaintext};
+    default: return {{}, 2, SEC_E_MESSAGE_ALTERED, TlsDecryptState::failed};
     }
 }
 namespace {
@@ -124,7 +123,7 @@ bool fragmented(bool pause, bool eof) noexcept {
     return ok;
 }
 void tests() noexcept {
-    const u8 close[2]{'C', 0}, empty[2]{'E', 0}, extra[2]{'A', 'X'}, bad[2]{'F', 0}, zero[2]{'Z', 0}, renegotiate[2]{'R', 0};
+    const u8 close[2]{'C', 0}, empty[2]{'E', 0}, extra[2]{'A', 'X'}, bad[2]{'F', 0}, zero[2]{'Z', 0};
     const u8 empty_close[4]{'E', 0, 'C', 0}, after_close[4]{'C', 0, 'A', 'X'};
     for (u32 mode = 0; mode < 2; ++mode) {
         const bool pause = mode != 0;
@@ -134,7 +133,6 @@ void tests() noexcept {
         check(coalesced({extra, 2}, pause, !pause, TlsStreamError::unexpected_data), "completed response rejects extra authenticated application bytes");
         check(coalesced({bad, 2}, pause, !pause, TlsStreamError::tls), "completed response refuses altered or malformed TLS tail");
         check(coalesced({zero, 2}, pause, !pause, TlsStreamError::tls), "completed response refuses a nonprogressing decrypt result");
-        check(coalesced({renegotiate, 2}, pause, !pause, TlsStreamError::tls), "completed response preserves unsupported renegotiation refusal");
         check(coalesced({after_close, 4}, pause, !pause, TlsStreamError::unexpected_data), "completed response rejects bytes after authenticated shutdown");
         check(fragmented(pause, false), pause ? "paused completion receives fragmented close_notify and finishes once" : "immediate zero-body completion receives fragmented close_notify and finishes once");
         check(fragmented(pause, true), "peer EOF during an incomplete encrypted control tail fails without repeated owner completion");

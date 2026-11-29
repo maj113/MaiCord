@@ -5,30 +5,18 @@
 
 namespace maicord {
 
-enum class TlsError : u8 {
-    none,
-    invalid_argument,
-    package_query,
-    credential_acquire,
-    output_too_small,
-    handshake,
-    stream_sizes,
-    encrypt,
-    decrypt,
-};
+// The status of a step that succeeded, and the one of a step that needs more input and is not a failure. Every
+// failure has a nonzero status (diagnostics only: Schannel's SECURITY_STATUS, or the Linux client's codes).
+inline constexpr i32 kTlsStatusOk = 0;
+inline constexpr i32 kTlsStatusIncomplete = static_cast<i32>(0x80090318u);
 
 struct TlsResult {
     i32 native_status;
-    TlsError error;
 
     constexpr bool ok() const noexcept {
-        return error == TlsError::none;
+        return native_status == kTlsStatusOk;
     }
 };
-
-// The status of a step that succeeded, and the one of a step that needs more input and is not a failure.
-inline constexpr i32 kTlsStatusOk = 0;
-inline constexpr i32 kTlsStatusIncomplete = static_cast<i32>(0x80090318u);
 
 // Record sizes of the established connection: a plaintext of at most cbMaximumMessage bytes is sent as one
 // record of at most cbHeader + plaintext + cbTrailer bytes.
@@ -66,19 +54,18 @@ struct TlsHandshakeStep {
     u32 consumed;
     u32 produced;
     i32 native_status;
-    TlsError error;
     TlsHandshakeState state;
 
     constexpr bool ok() const noexcept {
-        return error == TlsError::none;
+        return state != TlsHandshakeState::failed;
     }
 };
 
+// failed includes a renegotiation request (TLS 1.2), which ends the connection.
 enum class TlsDecryptState : u8 {
     plaintext,
     need_receive,
     peer_closed,
-    renegotiate,
     failed,
 };
 
@@ -86,11 +73,10 @@ struct TlsDecryptResult {
     Slice<u8> plaintext;
     u32 consumed;
     i32 native_status;
-    TlsError error;
     TlsDecryptState state;
 
     constexpr bool ok() const noexcept {
-        return error == TlsError::none;
+        return state != TlsDecryptState::failed;
     }
 };
 

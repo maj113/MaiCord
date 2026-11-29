@@ -8,16 +8,12 @@ namespace {
 constexpr i32 kStatusInvalidArgument = static_cast<i32>(0x80090308u);
 constexpr i32 kStatusBufferTooSmall = static_cast<i32>(0x80090321u);
 
-TlsResult result(TlsError error, i32 status) noexcept {
-    return TlsResult{status, error};
+TlsHandshakeStep handshake_failure(i32 status) noexcept {
+    return TlsHandshakeStep{0, 0, status, TlsHandshakeState::failed};
 }
 
-TlsHandshakeStep handshake_failure(TlsError error, i32 status) noexcept {
-    return TlsHandshakeStep{0, 0, status, error, TlsHandshakeState::failed};
-}
-
-TlsDecryptResult decrypt_failure(TlsError error, u32 consumed, i32 status) noexcept {
-    return TlsDecryptResult{{nullptr, 0}, consumed, status, error, TlsDecryptState::failed};
+TlsDecryptResult decrypt_failure(u32 consumed, i32 status) noexcept {
+    return TlsDecryptResult{{nullptr, 0}, consumed, status, TlsDecryptState::failed};
 }
 
 // Each has one caller below and is inlined into it, so an entry point is one function as before the split.
@@ -32,7 +28,7 @@ __forceinline TlsDecryptResult decrypt_record(TlsClient* client, Slice<u8> encry
 
 TlsResult tls_client_initialize(TlsClient* client, const wchar_t* server_name) noexcept {
     if (!server_name[0]) {
-        return result(TlsError::invalid_argument, kStatusInvalidArgument);
+        return TlsResult{kStatusInvalidArgument};
     }
     reset_value<TlsClient>(client);
     client->server_name = server_name;
@@ -41,12 +37,12 @@ TlsResult tls_client_initialize(TlsClient* client, const wchar_t* server_name) n
 
 TlsHandshakeStep tls_client_handshake(TlsClient* client, ConstSlice<u8> incoming, Slice<u8> outgoing) noexcept {
     // The TLS stream and the Gateway give their client member, their readable queue and their handshake buffer. Each
-    // step refuses a token larger than that buffer (output_too_small).
+    // step refuses a token larger than that buffer (kStatusBufferTooSmall).
     if (!client->credentials_valid || client->handshake_complete) {
-        return handshake_failure(TlsError::invalid_argument, kStatusInvalidArgument);
+        return handshake_failure(kStatusInvalidArgument);
     }
     if (client->context_valid && incoming.count == 0) {
-        return TlsHandshakeStep{0, 0, kTlsStatusIncomplete, TlsError::none, TlsHandshakeState::need_receive};
+        return TlsHandshakeStep{0, 0, kTlsStatusIncomplete, TlsHandshakeState::need_receive};
     }
     return handshake_step(client, incoming, outgoing);
 }
@@ -57,18 +53,18 @@ TlsResult tls_client_encrypt_spans(TlsClient* client, ConstSlice<ConstSlice<u8>>
     // in spans with data.
     *produced = 0;
     if (!client->handshake_complete) {
-        return result(TlsError::invalid_argument, kStatusInvalidArgument);
+        return TlsResult{kStatusInvalidArgument};
     }
     // At most 2^32-1 spans of at most 2^32-1 bytes each: the u64 sum cannot wrap.
     u64 plaintext_bytes = 0;
     for (u32 span = 0; span < plaintext.count; ++span)
         plaintext_bytes += plaintext[span].count;
     if (plaintext_bytes > client->stream_sizes.cbMaximumMessage) {
-        return result(TlsError::invalid_argument, kStatusInvalidArgument);
+        return TlsResult{kStatusInvalidArgument};
     }
     const u64 required = static_cast<u64>(client->stream_sizes.cbHeader) + plaintext_bytes + client->stream_sizes.cbTrailer;
     if (required > output.count) {
-        return result(TlsError::output_too_small, kStatusBufferTooSmall);
+        return TlsResult{kStatusBufferTooSmall};
     }
     return encrypt_record(client, plaintext, static_cast<u32>(plaintext_bytes), output, produced);
 }
@@ -76,7 +72,7 @@ TlsResult tls_client_encrypt_spans(TlsClient* client, ConstSlice<ConstSlice<u8>>
 TlsDecryptResult tls_client_decrypt(TlsClient* client, Slice<u8> encrypted) noexcept {
     // Every reader gives its client member and the nonempty readable part of its encrypted queue.
     if (!client->handshake_complete) {
-        return decrypt_failure(TlsError::invalid_argument, 0, kStatusInvalidArgument);
+        return decrypt_failure(0, kStatusInvalidArgument);
     }
     return decrypt_record(client, encrypted);
 }

@@ -1254,7 +1254,7 @@ void test_tls_client_bootstrap() noexcept {
     g_tls_token[16] = 0xA5;
     const bool small_ready = tls_client_initialize(&small, L"discord.com").ok();
     const TlsHandshakeStep refused = tls_client_handshake(&small, ConstSlice<u8>{nullptr, 0}, Slice<u8>{g_tls_token, 16});
-    expect(small_ready && refused.state == TlsHandshakeState::failed && refused.error == TlsError::output_too_small &&
+    expect(small_ready && refused.state == TlsHandshakeState::failed && refused.native_status == SEC_E_BUFFER_TOO_SMALL &&
                refused.produced == 0 && g_tls_token[16] == 0xA5,
            "tls_client_refuses_a_token_larger_than_the_output");
     tls_client_release(&small);
@@ -1298,7 +1298,7 @@ void test_tls_client_bootstrap() noexcept {
     bool cleared = true;
     for (u32 i = 0; i < sizeof(secret); ++i)
         cleared = cleared && g_tls_token[5 + i] == 0;
-    expect(failed_encrypt.error == TlsError::encrypt && encrypted_bytes == 0 && cleared && g_tls_token[4] == 0xA5,
+    expect(!failed_encrypt.ok() && encrypted_bytes == 0 && cleared && g_tls_token[4] == 0xA5,
            "tls_encrypt_failure_clears_the_plaintext_copy");
     if (hello_started) {
         const u8 malformed[]{0, 0, 0, 0, 0};
