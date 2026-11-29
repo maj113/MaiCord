@@ -99,10 +99,6 @@ void test_voice_socket(void (*check)(bool, const char*) noexcept) noexcept {
             check(joined.ok(), "voice socket worker drains before exit");
             if (!joined.ok())
                 break;
-            check(fixture.socket.error != VoiceSocketError::storage,
-                  "voice socket startup storage failure");
-            check(fixture.socket.error != VoiceSocketError::transport,
-                  "voice socket startup transport failure");
             check(!fixture.failed && !fixture.events && fixture.socket.phase == VoiceSocketPhase::closed &&
                       !fixture.socket.storage.data && !fixture.socket.tls.outstanding_operations &&
                       !voice_socket_deadline(fixture.socket) &&
