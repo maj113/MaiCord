@@ -69,10 +69,15 @@ fixture through the session into a sound server.
 ## AAC (`src/media/audio`, `src/platform/decode/linux/aac_decoder.cpp`)
 
 AAC is behind `include/maicord/platform/decode/aac_decoder.hpp`: Media Foundation on Windows (unchanged), on Linux the in-house
-AAC-LC decoder `src/media/audio/aac.cpp` (no libm, no allocation: the caller gives it memory) with the adapter in
-`platform/decode/linux/aac_decoder.cpp`. Mono and stereo, section and scalefactor data, Huffman codebooks, pulses, M/S, intensity
-stereo, PNS, TNS, sine and KBD windows, long and short blocks. HE-AAC (SBR, PS) is refused at `aac_decoder_initialize`: every
-streaming source the client resolves (DASH, HLS, embeds) is `mp4a.40.2`, and only a user-uploaded MP4 can carry HE-AAC.
-`src/media/audio/aac_tables.inc` holds the standard's tables, made from libavcodec's (the Huffman symbols packed as bit
-fields), and `tests/fixtures/aac` holds libavcodec's encodes and decodes. `maicord_aac` compares the decoder with
-libavcodec within half a PCM16 step, feeds the MP4 and ADTS paths, builds a pulse frame by hand and corrupts frames.
+decoder `src/media/audio/aac.cpp` (no libm, no allocation: the caller gives it memory) with the adapter in
+`platform/decode/linux/aac_decoder.cpp`. AAC-LC: mono and stereo, section and scalefactor data, Huffman codebooks, pulses, M/S,
+intensity stereo, PNS, TNS, sine and KBD windows, long and short blocks. HE-AAC: spectral band replication in its
+high-quality (complex QMF) form (`aac_sbr.cpp`) and the baseline parametric stereo tool of the HE-AAC v2 profile
+(`aac_ps.cpp`: 20 stereo bands, IPD/OPD skipped), signalled explicitly or implicitly: `aac_configuration_decode` treats a plain
+AAC-LC configuration at 24 kHz or less as HE-AAC at twice the rate and a mono HE-AAC core as stereo, as the standard
+specifies, so such a stream without SBR data plays its core upsampled. One DCT-IV (an FFT of half its points between two
+rotations) serves the IMDCT and both QMF banks. `src/media/audio/aac_tables.inc` and `aac_sbr_tables.inc` hold the standard's
+tables, made from libavcodec's; the rest is computed when a decoder opens. `tests/fixtures/aac` holds libavcodec's AAC-LC and
+the FDK encoder's HE-AAC encodes with libavcodec's decodes (`tools/generate_aac_fixtures.py`). `maicord_aac` compares the
+decoder with libavcodec (AAC-LC within half a PCM16 step, HE-AAC within a 95 dB PSNR floor), feeds the MP4 and ADTS paths,
+builds a pulse frame by hand and corrupts frames.

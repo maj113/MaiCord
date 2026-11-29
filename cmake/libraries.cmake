@@ -68,11 +68,13 @@ else()
         "$<$<COMPILE_LANGUAGE:C>:/W4;/WX;/Zl;/GS-;/O2;/Ob1;/arch:AVX2;-mno-avx2;-mno-fma;/clang:-ffp-contract=off;/Gy;/Gw;/GF;/Brepro;-Wno-missing-braces>")
 endif()
 
-# The in-house AAC-LC decoder (src/media/audio/aac.cpp, with the Huffman codebooks and band tables of aac_tables.inc,
-# checked in) and, on Linux, the decoder interface of include/maicord/platform/decode/aac_decoder.hpp over it (Windows
-# decodes through Media Foundation, src/platform/decode/aac_decoder.cpp, and links the decoder only in tests).
+# The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, with SBR in aac_sbr.cpp and parametric stereo in
+# aac_ps.cpp; the standard's tables in aac_tables.inc and aac_sbr_tables.inc, checked in) and, on Linux, the decoder
+# interface of include/maicord/platform/decode/aac_decoder.hpp over it (Windows decodes through Media Foundation,
+# src/platform/decode/aac_decoder.cpp, and links the decoder only in tests).
 maicord_library(maicord_aac_decoder
-    src/media/audio/aac.cpp linux:src/platform/decode/linux/aac_decoder.cpp
+    src/media/audio/aac.cpp src/media/audio/aac_sbr.cpp src/media/audio/aac_ps.cpp
+    linux:src/platform/decode/linux/aac_decoder.cpp
     LIBS maicord_core)
 
 # The Go Live encoder (include/maicord/platform/encode/gpu_stream_encoder.hpp): hardware Media Foundation transforms

@@ -51,9 +51,9 @@ struct AacDecoder {
     i32 native_status;
     bool initialized, draining, ended;
 };
-// Pure metadata init: copies only <=16 ASC bytes. AAC-LC or signaled
-// SBR/PS, output mono/stereo and 1024/2048 PCM frames. No PCE/core dependency or
-// 960-frame mode. Rate/channels are post-SBR/PS output, not native input values.
+// Pure metadata init: copies only <=16 ASC bytes. AAC-LC, or SBR/PS signalled
+// explicitly or implicitly (aac_configuration_decode), output mono/stereo and 1024/2048 PCM frames.
+// No PCE/core dependency or 960-frame mode. Rate/channels are post-SBR/PS output, not native input values.
 // No COM/MF/allocation/device/thread.
 inline bool aac_decoder_configuration_valid(ConstSlice<u8> asc, u32 rate, u32 channels) noexcept {
     AacConfiguration configuration{};

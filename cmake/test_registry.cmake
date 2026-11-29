@@ -189,10 +189,10 @@ if(MAICORD_LINUX)
         set_tests_properties(${maicord_pulse_stall_tests} PROPERTIES DISABLED TRUE)
     endif()
 endif()
-# The in-house AAC-LC decoder (src/media/audio/aac.cpp) against fixtures from libavcodec's encoder and decoder
-# (tools/generate_aac_fixtures.py): conformance to the reference decoder within half a PCM16 step, pulse data against
-# the standard's IMDCT and corrupted frames; on Linux also the decoder interface over it (the MP4 and ADTS paths and the
-# lifecycle rules).
+# The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, SBR, PS) against fixtures from libavcodec's and the FDK
+# encoders and libavcodec's decoder (tools/generate_aac_fixtures.py): AAC-LC within half a PCM16 step, HE-AAC v1 and v2
+# (explicit and implicit signalling) within a PSNR floor of 95 dB, pulse data against the standard's IMDCT, and corrupted
+# frames; on Linux also the decoder interface over it (the MP4 and ADTS paths and the lifecycle rules).
 maicord_test(MaiCordAacTests ENTRY maicord_aac_entry
     SOURCES tests/platform/decode/aac.cpp
     LIBS maicord_aac_decoder maicord_media_codec maicord_core kernel32

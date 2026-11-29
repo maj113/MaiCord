@@ -3,8 +3,9 @@
 #include "maicord/core/base.hpp"
 
 namespace maicord {
-// Bitstreams and reference samples from tools/generate_aac_fixtures.py: libavcodec's native AAC encoder over
-// synthetic signals, libavcodec's native AAC decoder as the oracle. Layout in the generator's header.
+// Bitstreams and reference samples from tools/generate_aac_fixtures.py: libavcodec's native AAC encoder (AAC-LC) and
+// the FDK encoder (HE-AAC, HE-AAC v2) over synthetic signals, libavcodec's native AAC decoder as the oracle. Layout in
+// the generator's header.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc++26-extensions"
 inline constexpr u8 kAacStereo44[]{
@@ -30,6 +31,18 @@ inline constexpr u8 kAacStereo44Loud[]{
 };
 inline constexpr u8 kAacMono22[]{
 #embed "aac_mono22_32k.bin"
+};
+inline constexpr u8 kAacHeStereo44[]{
+#embed "aac_he_stereo44_48k.bin"
+};
+inline constexpr u8 kAacHeStereo48Implicit[]{
+#embed "aac_he_stereo48_32k_implicit.bin"
+};
+inline constexpr u8 kAacPsStereo44[]{
+#embed "aac_ps_stereo44_24k.bin"
+};
+inline constexpr u8 kAacPsStereo32Implicit[]{
+#embed "aac_ps_stereo32_16k_implicit.bin"
 };
 // The packets of kAacStereo44 muxed by libavformat, and as an ADTS stream.
 inline constexpr u8 kAacStereo44Mp4[]{

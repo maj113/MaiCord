@@ -1,8 +1,8 @@
-// AAC-LC decoder: see include/maicord/media/audio/aac.hpp. The frame is read in the order of ISO/IEC 14496-3 4.4:
+// AAC decoder: see include/maicord/media/audio/aac.hpp. The frame is read in the order of ISO/IEC 14496-3 4.4:
 // elements (SCE, CPE, DSE, FIL, END), each channel as global gain, section data, scalefactors, pulse data, TNS data and
-// Huffman-coded spectral data; then inverse quantization with noise substitution, M/S, intensity stereo, TNS, and the
-// IMDCT with window selection and overlap-add. The numbers (codebooks, band layouts, TNS band limits) are in
-// aac_tables.inc (the tables of ISO/IEC 14496-3, checked in).
+// Huffman-coded spectral data, and the SBR data of a fill element (aac_sbr.cpp); then inverse quantization with noise
+// substitution, M/S, intensity stereo, TNS, the IMDCT with window selection and overlap-add, and SBR and PS. The
+// numbers (codebooks, band layouts, TNS band limits) are in aac_tables.inc (the tables of ISO/IEC 14496-3, checked in).
 // Nothing in the decoder state changes before the whole frame has parsed: the parse writes only the frame's own data,
 // and the signal processing after it cannot fail.
 #include "aac_internal.hpp"
@@ -128,7 +128,7 @@ __declspec(noinline) MAICORD_HASWELL_FMA void radix4(float* re, float* im, u32 p
         }
 }
 
-// The last radix-2 pass of 512 points: the halves combine with the twiddles w.
+// The last radix-2 pass of 32 and 512 points: the halves combine with the twiddles w.
 MAICORD_HASWELL_FMA void radix2(float* re, float* im, u32 half, const float* wr, const float* wi) noexcept {
 #pragma clang fp contract(off)
     for (u32 j = 0; j < half; j += 8) {
@@ -142,16 +142,17 @@ MAICORD_HASWELL_FMA void radix2(float* re, float* im, u32 half, const float* wr,
 }
 
 // The first pass reads points q + k quarter (k < 4) and writes their four outputs to the block of four whose index is
-// q's digits reversed: the radices of the later passes, from the last, are (4, 4) for 64 points and (2, 4, 4, 4) for
-// 512. For q = 8 a + lane, that block is kFirstBlocks[lane] plus 2 a (64 points) or 4 (a % 4) + a / 4 (512 points).
-constexpr u8 kFirstBlocks[2][8]{{0, 4, 8, 12, 1, 5, 9, 13}, {0, 64, 16, 80, 32, 96, 48, 112}};
+// q's digits reversed: the radices of the later passes, from the last, are (2, 4) for 32 points, (4, 4) for 64 and
+// (2, 4, 4, 4) for 512. For q = 8 a + lane, that block is kFirstBlocks[lane] plus 0 (32 points), 2 a (64 points) or
+// 4 (a % 4) + a / 4 (512 points).
+constexpr u8 kFirstBlocks[3][8]{{0, 4, 1, 5, 2, 6, 3, 7}, {0, 4, 8, 12, 1, 5, 9, 13}, {0, 64, 16, 80, 32, 96, 48, 112}};
 
 } // namespace
 
 MAICORD_HASWELL_FMA void dct4(Transform& t, const float* in, float* out, u32 size) noexcept {
 #pragma clang fp contract(off)
-    const u32 points = size / 2, quarter = points / 4, kind = size == kLines;
-    const float* const pre_re = t.rotations + (kind ? 0 : 2 * kLines);
+    const u32 points = size / 2, quarter = points / 4, kind = size == kLines ? 2 : size == kShortLines;
+    const float* const pre_re = t.rotations + (kind == 2 ? 0 : kind == 1 ? 2 * kLines : 2 * (kLines + kShortLines));
     const float* const pre_im = pre_re + points;
     const float* const post_re = pre_im + points;
     const float* const post_im = post_re + points;
@@ -172,7 +173,7 @@ MAICORD_HASWELL_FMA void dct4(Transform& t, const float* in, float* out, u32 siz
                  dif13_im = z[1].im - z[3].im;
         const F8 parts[2][4]{{sum02_re + sum13_re, dif02_re + dif13_im, sum02_re - sum13_re, dif02_re - dif13_im},
                              {sum02_im + sum13_im, dif02_im - dif13_re, sum02_im - sum13_im, dif02_im + dif13_re}};
-        const u32 a = q / 8, base = 4 * (kind ? 4 * (a & 3) + a / 4 : 2 * a);
+        const u32 a = q / 8, base = 4 * (kind == 2 ? 4 * (a & 3) + a / 4 : 2 * a);
         float* const block[2]{re + base, im + base};
         for (u32 part = 0; part < 2; ++part) {
             const F8* const o = parts[part];
@@ -192,10 +193,14 @@ MAICORD_HASWELL_FMA void dct4(Transform& t, const float* in, float* out, u32 siz
         }
     }
     radix4<F4>(re, im, points, 4, t.four);
-    radix4<F8>(re, im, points, 16, t.four + 24);
-    if (kind) {
-        radix4<F8>(re, im, points, 64, t.four + 120);
-        radix2(re, im, kLines / 4, t.two[0], t.two[1]);
+    if (kind == 0) {
+        radix2(re, im, 16, t.two32[0], t.two32[1]);
+    } else {
+        radix4<F8>(re, im, points, 16, t.four + 24);
+        if (kind == 2) {
+            radix4<F8>(re, im, points, 64, t.four + 120);
+            radix2(re, im, kLines / 4, t.two[0], t.two[1]);
+        }
     }
     // Rotated back, point j is outputs 2 j (real part) and size - 1 - 2 j (minus the imaginary part): a block of eight
     // points from the front and the mirrored block from the back give the sixteen outputs at each end.
@@ -216,9 +221,9 @@ namespace {
 // The rotations of one size and the FFT twiddles, once per decoder.
 void build_transform(Transform& t) noexcept {
     float* rotation = t.rotations;
-    for (u32 size = kLines; size >= kShortLines; size /= kLines / kShortLines) {
+    for (u32 size = kLines; size >= 64; size = size == kLines ? kShortLines : size / 2) {
         const u32 points = size / 2;
-        const double scale = 1.0 / (static_cast<double>(size) * 32768.0);
+        const double scale = size == 64 ? 1.0 : 1.0 / (static_cast<double>(size) * 32768.0);
         for (u32 n = 0; n < points; ++n) {
             double c, s;
             cos_sin(-kPi * (4.0 * n + 1.0) / (4.0 * size), &c, &s);
@@ -243,6 +248,11 @@ void build_transform(Transform& t) noexcept {
         cos_sin(-kPi * j / (kLines / 4), &c, &s);
         t.two[0][j] = static_cast<float>(c);
         t.two[1][j] = static_cast<float>(s);
+        if (j < 16) {
+            cos_sin(-kPi * j / 16, &c, &s);
+            t.two32[0][j] = static_cast<float>(c);
+            t.two32[1][j] = static_cast<float>(s);
+        }
     }
 }
 
@@ -316,6 +326,20 @@ __forceinline u32 huffman(const Aac& d, u32 book, Bits& b) noexcept {
 }
 
 } // namespace
+
+// Binary search for the last codeword starting at or below the next 20 bits.
+i32 prefix_decode(const u32* code, u32 count, Bits& b) noexcept {
+    const u32 w = static_cast<u32>(b.peek() >> 44);
+    u32 low = 0;
+    while (count > 1) {
+        const u32 half = count / 2;
+        if (code[low + half] >> 12 <= w)
+            low += half;
+        count -= half;
+    }
+    b.advance((code[low] >> 7) & 31);
+    return static_cast<i32>(code[low] & 127);
+}
 
 namespace {
 
@@ -809,14 +833,15 @@ MAICORD_HASWELL void emit(const float* left, const float* right, u32 count, u32 
 namespace maicord {
 using namespace aac;
 
-usize aac_state_bytes(const AacConfiguration&) noexcept {
-    return sizeof(Aac);
+usize aac_state_bytes(const AacConfiguration& configuration) noexcept {
+    return configuration.sbr ? sizeof(Aac) : __builtin_offsetof(Aac, output);
 }
 
 Aac* aac_initialize(void* memory, const AacConfiguration& configuration) noexcept {
     auto* d = static_cast<Aac*>(memory);
-    clear_bytes(d, sizeof(Aac));
+    clear_bytes(d, static_cast<u32>(aac_state_bytes(configuration)));
     d->channels = configuration.channels;
+    d->core_channels = configuration.core_channels;
     for (u32 i = 0; i < 13; ++i)
         if (kSampleRates[i] == configuration.core_sample_rate)
             d->rate_index = i;
@@ -837,6 +862,9 @@ Aac* aac_initialize(void* memory, const AacConfiguration& configuration) noexcep
     build_books(*d);
     // clear_bytes above cleared the overlap and the window shapes.
     d->random_state = kNoiseSeed;
+    d->sbr = configuration.sbr;
+    if (d->sbr)
+        sbr_initialize(d->sbr_state, configuration.sample_rate);
     return d;
 }
 
@@ -844,6 +872,8 @@ void aac_reset(Aac* d) noexcept {
     clear_bytes(d->overlap, sizeof(d->overlap));
     clear_bytes(d->shape, sizeof(d->shape));
     d->random_state = kNoiseSeed;
+    if (d->sbr)
+        sbr_reset(d->sbr_state);
 }
 
 AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
@@ -851,6 +881,8 @@ AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
         return AacError::invalid_input;
     Bits b{frame.data, frame.count, frame.count * 8, 0, false};
     d->staged_random = d->random_state;
+    if (d->sbr)
+        d->sbr_state.present = false;
     u32 decoded = 0;
     for (bool done = false; !done;) {
         const u32 element = b.get(3);
@@ -859,14 +891,14 @@ AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
         AacError error = AacError::none;
         switch (element) {
         case kSingle:
-            if (decoded + 1 > d->channels)
+            if (decoded + 1 > d->core_channels)
                 return AacError::invalid_stream;
             b.get(4);
             if ((error = read_channel(*d, b, d->channel[decoded], false)) == AacError::none)
                 ++decoded;
             break;
         case kPair:
-            if (decoded + 2 > d->channels)
+            if (decoded + 2 > d->core_channels)
                 return AacError::invalid_stream;
             b.get(4);
             if ((error = read_pair(*d, b)) == AacError::none)
@@ -887,7 +919,14 @@ AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
             u32 count = b.get(4);
             if (count == 15)
                 count += b.get(8) - 1;
-            b.advance(count * 8);
+            // An SBR payload (extension types 13, and 14 with a CRC) follows its channel element.
+            const u32 type = count && !b.error ? static_cast<u32>(b.peek() >> 60) : 0;
+            if (d->sbr && decoded && (type == 13 || type == 14)) {
+                b.get(4);
+                error = sbr_parse(d->sbr_state, b, count * 8 - 4, type == 14, d->core_channels);
+            } else {
+                b.advance(count * 8);
+            }
             break;
         }
         case kEnd:
@@ -901,18 +940,23 @@ AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
         if (b.error)
             return AacError::truncated;
     }
-    if (decoded != d->channels)
+    if (decoded != d->core_channels)
         return AacError::invalid_stream;
     for (u32 ch = 0; ch < decoded; ++ch) {
         apply_tns(d->channel[ch]);
         synthesize(*d, ch, d->channel[ch]);
     }
+    if (d->sbr)
+        sbr_apply(*d, d->output);
     d->random_state = d->staged_random;
     return AacError::none;
 }
 
 void aac_output(const Aac* d, float* pcm) noexcept {
-    emit(d->pcm[0], d->pcm[1], kLines, d->channels, pcm);
+    if (d->sbr)
+        emit(d->output[0], d->output[1], 2 * kLines, d->channels, pcm);
+    else
+        emit(d->pcm[0], d->pcm[1], kLines, d->channels, pcm);
 }
 
 } // namespace maicord

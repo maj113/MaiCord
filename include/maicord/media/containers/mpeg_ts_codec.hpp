@@ -5,12 +5,15 @@ namespace maicord {
 struct MpegTsAacFrame {
     ConstSlice<u8> payload{};
     u32 bytes{}, sample_rate{};
+    u16 frames_per_packet{};
     u8 configuration[2]{}, channels{};
 };
 // One complete single-block AAC-LC ADTS frame at the front of input. No copy;
 // bytes includes its header. Caller walks every frame in each PES, preserving
-// its timestamp and the 1024-sample rational clock. CRC/multiple-block/PCE and
-// unsupported profiles are explicit; implicit SBR is not inferred from a header.
+// its timestamp and the rational clock of frames_per_packet output samples.
+// CRC/multiple-block/PCE and unsupported profiles are explicit. The rate,
+// channels and frames per packet are the decoder's output for the header's
+// plain AAC-LC configuration, which below 25 kHz is implicit HE-AAC.
 MpegTsError mpeg_ts_aac_frame(ConstSlice<u8>, MpegTsAacFrame*) noexcept;
 struct PackedAudioSegment { ConstSlice<u8> payload{}; u64 timestamp{}; };
 // HLS packed AAC: bounded ID3v2.3/v2.4 PRIV timestamp followed by ADTS.

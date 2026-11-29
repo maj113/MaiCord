@@ -30,10 +30,18 @@ void test_aac_decoder(void (*check)(bool, const char*) noexcept) noexcept {
               configuration.channels == 2 && configuration.frames_per_packet == 2048 && configuration.sbr &&
               !configuration.ps && aac_decoder_configuration_valid({he44, 4}, 44100, 2) &&
               aac_decoder_configuration_valid({sync_he44, 5}, 44100, 2) &&
-              aac_decoder_configuration_valid({he48mono, 4}, 48000, 1) &&
-              aac_decoder_configuration_valid({ps44, 4}, 44100, 2),
-          "AAC metadata: actual explicit SBR and sync SBR preserve core clock while exact PCM rate and2048 "
-          "packet frames double");
+              aac_decoder_configuration_valid({he48mono, 4}, 48000, 2),
+          "AAC metadata: explicit SBR and sync SBR preserve the core clock while the PCM rate and packet frames "
+          "double; a mono SBR core may carry PS and decodes to stereo");
+    const u8 mono22[]{0x13, 0x88}, stereo24[]{0x13, 0x10}, absent22[]{0x13, 0x88, 0x56, 0xe5, 0}, mono32[]{0x12, 0x88};
+    check(aac_configuration_decode({mono22, 2}, &configuration) && configuration.sbr && configuration.ps &&
+              configuration.core_sample_rate == 22050 && configuration.sample_rate == 44100 &&
+              configuration.channels == 2 && configuration.frames_per_packet == 2048 &&
+              aac_decoder_configuration_valid({stereo24, 2}, 48000, 2) &&
+              aac_decoder_configuration_valid({absent22, 5}, 22050, 1) &&
+              aac_decoder_configuration_valid({mono32, 2}, 32000, 1),
+          "AAC metadata: plain AAC-LC at 24 kHz or less is implicit HE-AAC at twice the rate, a mono one stereo; "
+          "signalled-absent SBR and higher rates stay AAC-LC");
     check(aac_configuration_decode({ps44, 4}, &configuration) && configuration.core_channels == 1 &&
               configuration.channels == 2 && configuration.ps &&
               !aac_decoder_configuration_valid({ps44, 4}, 44100, 1) &&

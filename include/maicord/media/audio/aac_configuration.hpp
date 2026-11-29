@@ -3,16 +3,19 @@
 
 namespace maicord {
 struct AacConfiguration {
-    u32 core_sample_rate{}, sample_rate{};
-    u16 frames_per_packet{};
-    u8 core_channels{}, channels{};
-    bool sbr{}, ps{};
+    u32 core_sample_rate, sample_rate;
+    u16 frames_per_packet;
+    u8 core_channels, channels;
+    bool sbr, ps; // ps: a mono core decodes to stereo, from parametric stereo when the stream carries it
 };
 static_assert(sizeof(AacConfiguration) == 16);
 
-// Bounded explicit AAC-LC/SBR/PS metadata. No inference from compressed audio,
-// no 960-frame mode, PCE, core dependency or unknown nonzero extension bits.
-// Output uses the post-SBR/PS PCM domain. Failure leaves output unchanged.
+// The AudioSpecificConfig of AAC-LC with SBR and PS signalled explicitly (object types 5 and 29, or the 0x2b7 and
+// 0x548 sync extensions) or implicitly (ISO/IEC 14496-3 1.6.5): a plain AAC-LC configuration at a core rate of 24 kHz or
+// less may carry SBR in its frames, so its output is at twice the rate, and a mono SBR stream may carry PS, so its
+// output is stereo (a stream without them gives the upsampled core, in both channels). No 960-frame mode, PCE, core
+// dependency or unknown nonzero extension bits. Output uses the post-SBR/PS PCM domain. Failure leaves output
+// unchanged.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 __declspec(noinline) inline bool aac_configuration_decode(ConstSlice<u8> source,
                                                           AacConfiguration* output) noexcept {
@@ -56,6 +59,7 @@ __declspec(noinline) inline bool aac_configuration_decode(ConstSlice<u8> source,
     next.channels = next.core_channels;
     next.sample_rate = next.core_sample_rate;
     const bool explicit_extension = object == 5 || object == 29;
+    bool sbr_known = explicit_extension, ps_known = object == 29;
     if (explicit_extension) {
         next.sbr = true;
         next.ps = object == 29;
@@ -74,6 +78,7 @@ __declspec(noinline) inline bool aac_configuration_decode(ConstSlice<u8> source,
             if (!bits.take(5, &extension) || extension != 5 || !bits.take(1, &present))
                 return false;
             next.sbr = present != 0;
+            sbr_known = true;
             if (next.sbr && !bits.frequency(&next.sample_rate))
                 return false;
         } else
@@ -88,6 +93,7 @@ __declspec(noinline) inline bool aac_configuration_decode(ConstSlice<u8> source,
             if (!bits.take(1, &present))
                 return false;
             next.ps = next.ps || present != 0;
+            ps_known = true;
         } else
             bits.at = saved;
     }
@@ -96,6 +102,12 @@ __declspec(noinline) inline bool aac_configuration_decode(ConstSlice<u8> source,
         if (!bits.take(1, &trailing) || trailing)
             return false;
     }
+    if (!sbr_known && next.core_sample_rate <= 24000) {
+        next.sbr = true;
+        next.sample_rate = next.core_sample_rate * 2;
+    }
+    if (next.sbr && next.core_channels == 1 && !ps_known)
+        next.ps = true;
     static constexpr u32 rates[]{48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000};
     bool supported = false;
     for (const auto rate : rates)

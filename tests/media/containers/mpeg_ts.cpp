@@ -172,6 +172,12 @@ void codecs() noexcept {
         frame.payload.count==3 && frame.payload.data==encoded+7 && frame.sample_rate==48000 && frame.channels==2 &&
         frame.configuration[0]==17 && frame.configuration[1]==144,
         "ADTS frame borrows raw AAC and derives native stereo48k ASC");
+    const u8 low_rate[]{255,241,92,64,1,95,252,11,22,33};
+    MpegTsAacFrame implicit{};
+    check(mpeg_ts_aac_frame({low_rate,sizeof(low_rate)},&implicit)==E::none && implicit.configuration[0]==19 &&
+        implicit.configuration[1]==136 && implicit.sample_rate==44100 && implicit.channels==2 &&
+        implicit.frames_per_packet==2048 && frame.frames_per_packet==1024,
+        "a mono 22.05 kHz ADTS frame is implicit HE-AAC: 44.1 kHz stereo output of 2048 frames per packet");
     check(mpeg_ts_aac_frame({encoded+frame.bytes,static_cast<u32>(sizeof(encoded)-frame.bytes)},&frame)==E::none && frame.bytes==8 &&
         frame.payload.count==1 && frame.payload.data[0]==44, "multiple ADTS frames in one PES are split at their declared lengths");
     const auto saved=frame; u8 invalid[sizeof(encoded)];

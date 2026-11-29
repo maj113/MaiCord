@@ -1,11 +1,14 @@
-// The in-house AAC-LC decoder (src/media/audio/aac.cpp) and, on Linux, the decoder interface over it
+// The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, SBR, PS) and, on Linux, the decoder interface over it
 // (src/platform/decode/linux/aac_decoder.cpp).
 //
-//   conformance   each fixture of tools/generate_aac_fixtures.py (libavcodec's `aac` encoder at several bitrates, mono
-//                 and stereo, 22.05, 44.1 and 48 kHz, short blocks, M/S, intensity stereo, noise substitution, TNS,
-//                 escape codes) compared with libavcodec's own decoder: largest error at most 0.55 of a PCM16 step and
-//                 mean square error at most 0.1 steps squared (rounding to 16 bits alone gives 1/12), which is a PSNR
-//                 of about 100 dB at full scale
+//   conformance   each fixture of tools/generate_aac_fixtures.py compared with libavcodec's decoder, rounded to 16 bits
+//                 (rounding alone gives a mean square error of 1/12 step squared). AAC-LC (libavcodec's `aac`
+//                 encoder at several bitrates, mono and stereo, 44.1 and 48 kHz, short blocks, M/S, intensity stereo,
+//                 noise substitution, TNS, escape codes): largest error at most 0.55 of a PCM16 step and mean square
+//                 error at most 0.1 steps squared, a PSNR of about 100 dB at full scale. A 22.05 kHz AAC-LC stream
+//                 with a plain configuration is implicit HE-AAC: its core upsampled through the QMF banks, held to the
+//                 same bound. HE-AAC v1 and v2 (the FDK encoder, explicit and implicit signalling): largest error at
+//                 most 4 steps and mean square error at most 0.3 steps squared, a PSNR floor of 95 dB
 //   interface     on Linux, the fixtures through the decoder interface with their timestamps, through the MP4 demuxer
 //                 and through ADTS framing, and the interface's metadata, drain, flush and error rules
 //   pulse data    a frame built here, with a pulse, against the IMDCT written out as the standard's formula
@@ -47,6 +50,7 @@ constexpr u32 kMaximumFrames = 8;
 struct Fixture {
     const char* name;
     u32 rate, channels, asc_bytes, frames, samples; // samples: per channel and frame
+    bool high_efficiency;
     AacConfiguration configuration;
     const u8* asc;
     const u8* frame[kMaximumFrames];
@@ -54,11 +58,12 @@ struct Fixture {
     const u8* oracle; // frames * samples * channels little endian int16
 };
 
-bool parse(const char* name, const u8* data, usize bytes, Fixture* out) noexcept {
+bool parse(const char* name, const u8* data, usize bytes, bool high_efficiency, Fixture* out) noexcept {
     if (bytes < 20 || load32(data) != 0x4341414du)
         return false;
     *out = {};
     out->name = name;
+    out->high_efficiency = high_efficiency;
     out->rate = load32(data + 4);
     out->channels = load32(data + 8);
     out->asc_bytes = load32(data + 12);
@@ -105,8 +110,9 @@ void compare(const Fixture& f, u32 frame, const float* pcm, Difference* diff) no
     }
 }
 
-bool within_bounds(const Fixture&, const Difference& d) noexcept {
-    return d.count && d.maximum <= 0.55f && d.square_sum / d.count <= 0.1;
+bool within_bounds(const Fixture& f, const Difference& d) noexcept {
+    return d.count && d.maximum <= (f.high_efficiency ? 4.0f : 0.55f) &&
+           d.square_sum / d.count <= (f.high_efficiency ? 0.3 : 0.1);
 }
 
 // A decoder for `configuration` on fresh pages; null on failure.
@@ -116,9 +122,9 @@ Aac* open(const AacConfiguration& configuration, usize* bytes) noexcept {
     return memory ? aac_initialize(memory, configuration) : nullptr;
 }
 
-alignas(64) float g_pcm[2 * 1024];
+alignas(64) float g_pcm[2 * 2048 + 64];
 
-Fixture g_fixtures[8];
+Fixture g_fixtures[12];
 u32 g_fixture_count;
 
 void load_fixtures() noexcept {
@@ -126,19 +132,24 @@ void load_fixtures() noexcept {
         const char* name;
         const u8* data;
         usize bytes;
+        bool high_efficiency;
     };
     const Entry entries[]{
-        {"stereo44_128k", kAacStereo44, sizeof(kAacStereo44)},
-        {"mono44_64k", kAacMono44, sizeof(kAacMono44)},
-        {"stereo48_64k", kAacStereo48, sizeof(kAacStereo48)},
-        {"mono48_24k_noise", kAacMono48Noise, sizeof(kAacMono48Noise)},
-        {"stereo44_128k_transient", kAacStereo44Transient, sizeof(kAacStereo44Transient)},
-        {"stereo44_40k_joint", kAacStereo44Joint, sizeof(kAacStereo44Joint)},
-        {"stereo44_256k_loud", kAacStereo44Loud, sizeof(kAacStereo44Loud)},
-        {"mono22_32k", kAacMono22, sizeof(kAacMono22)},
+        {"stereo44_128k", kAacStereo44, sizeof(kAacStereo44), false},
+        {"mono44_64k", kAacMono44, sizeof(kAacMono44), false},
+        {"stereo48_64k", kAacStereo48, sizeof(kAacStereo48), false},
+        {"mono48_24k_noise", kAacMono48Noise, sizeof(kAacMono48Noise), false},
+        {"stereo44_128k_transient", kAacStereo44Transient, sizeof(kAacStereo44Transient), false},
+        {"stereo44_40k_joint", kAacStereo44Joint, sizeof(kAacStereo44Joint), false},
+        {"stereo44_256k_loud", kAacStereo44Loud, sizeof(kAacStereo44Loud), false},
+        {"mono22_32k", kAacMono22, sizeof(kAacMono22), false},
+        {"he_stereo44_48k", kAacHeStereo44, sizeof(kAacHeStereo44), true},
+        {"he_stereo48_32k_implicit", kAacHeStereo48Implicit, sizeof(kAacHeStereo48Implicit), true},
+        {"ps_stereo44_24k", kAacPsStereo44, sizeof(kAacPsStereo44), true},
+        {"ps_stereo32_16k_implicit", kAacPsStereo32Implicit, sizeof(kAacPsStereo32Implicit), true},
     };
     for (const auto& entry : entries) {
-        if (parse(entry.name, entry.data, entry.bytes, &g_fixtures[g_fixture_count]))
+        if (parse(entry.name, entry.data, entry.bytes, entry.high_efficiency, &g_fixtures[g_fixture_count]))
             ++g_fixture_count;
         else
             check(false, "AAC fixture: the file parses");
@@ -167,7 +178,7 @@ void conformance() noexcept {
             label[used++] = *p;
         for (const char* p = f.name; *p && used + 40 < sizeof(label); ++p)
             label[used++] = *p;
-        for (const char* p = " within half a PCM16 step of the reference"; *p; ++p)
+        for (const char* p = " within its bound of the reference"; *p; ++p)
             label[used++] = *p;
         label[used] = 0;
         check(ok && within_bounds(f, diff), label);
@@ -277,10 +288,10 @@ void lifecycle() noexcept {
           "AAC lifecycle: an empty packet and a read with no input are refused");
     check(aac_decoder_drain(&decoder).ok() && aac_decoder_flush(&decoder).ok() && aac_decoder_release(&decoder).ok(),
           "AAC lifecycle: drain, flush and release without a packet");
-    check(aac_decoder_initialize(&decoder, {he44, 4}, 44100, 2).error == AacDecodeError::unsupported &&
+    check(aac_decoder_initialize(&decoder, {he44, 4}, 44100, 2).ok() && aac_decoder_release(&decoder).ok() &&
               aac_decoder_initialize(&decoder, {stereo44, 2}, 48000, 2).error == AacDecodeError::invalid_input &&
               aac_decoder_initialize(&decoder, {mono48, 2}, 48000, 1).ok() && aac_decoder_release(&decoder).ok(),
-          "AAC lifecycle: HE-AAC is unsupported, a rate that does not match the config is invalid");
+          "AAC lifecycle: HE-AAC initializes, a rate that does not match the config is invalid");
 
     // Submit and read one real frame: need_output until the block is read, the packet's timestamp comes back,
     // and a flush starts over.
@@ -508,6 +519,8 @@ void robustness() noexcept {
                 } else {
                     ++rejected;
                 }
+                if (round & 1) // a clean frame between mutations keeps SBR and PS headers in play
+                    aac_decode(decoder, {f.frame[i], f.size[i]});
             }
         pages_release(decoder, bytes);
     }
@@ -526,7 +539,7 @@ void robustness() noexcept {
             g_scratch[k] = static_cast<u8>(random());
         if (aac_decode(decoder, {g_scratch, length}) == AacError::none) {
             aac_output(decoder, g_pcm);
-            noise_bad += !finite_bounded(g_pcm, 2 * 1024);
+            noise_bad += !finite_bounded(g_pcm, 2048);
         }
     }
     u8 zeros[64]{};

@@ -1,9 +1,8 @@
-// The AAC decoder interface (include/maicord/platform/decode/aac_decoder.hpp) on Linux: the in-house AAC-LC decoder
-// (src/media/audio/aac.cpp) behind the calls the Media Foundation transform answers on Windows. One frame goes in per
-// submit and its 1024 interleaved float samples come out of the next read, stamped with the packet's timestamp; the
-// decoder has no delay of its own beyond the MDCT overlap, which the container's edit list accounts for as it does for
-// the Windows decoder. HE-AAC (SBR, PS) is refused at initialization: its core stream is not the PCM the container's
-// configuration promises.
+// The AAC decoder interface (include/maicord/platform/decode/aac_decoder.hpp) on Linux: the in-house decoder
+// (src/media/audio/aac.cpp: AAC-LC, SBR and PS) behind the calls the Media Foundation transform answers on Windows. One
+// frame goes in per submit and its frames_per_packet interleaved float samples come out of the next read, stamped with
+// the packet's timestamp; the decoder has no delay of its own beyond its filter banks', which the container's edit list
+// accounts for as it does for the Windows decoder.
 #include "maicord/platform/decode/aac_decoder.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/virtual_memory.hpp"
@@ -47,11 +46,6 @@ Aac* decoder_of(State* state) noexcept {
 AacDecodeResult aac_decoder_initialize(AacDecoder* owner, ConstSlice<u8> asc, u32 rate, u32 channels) noexcept {
     if (!aac_decoder_configuration_valid(asc, rate, channels))
         return {Error::invalid_input};
-    AacConfiguration configuration{};
-    aac_configuration_decode(asc, &configuration);
-    // SBR and PS need their own decoder; the AAC-LC core alone would give half-bandwidth audio at the wrong rate.
-    if (configuration.sbr || configuration.ps)
-        return {Error::unsupported};
     reset_value(owner);
     copy_bytes(owner->asc, asc.data, asc.count);
     owner->asc_bytes = asc.count;

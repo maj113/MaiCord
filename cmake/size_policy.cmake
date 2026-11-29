@@ -476,7 +476,7 @@ if(MAICORD_LINUX)
         EXCLUDE "^src/core/(json_reader|json_scan|utf)\\.cpp$" "^src/core/linux/(runtime|start)\\.cpp$"
             "^src/os/linux/(thread|wait|srwlock)\\.cpp$" "^src/platform/crypto/"
             "^src/media/image/(jpeg|webp|lossy_webp|animated_webp|vp8|apng|png\\.cpp|png_common|png_stream)"
-            "^src/media/audio/aac\\.cpp$" "^src/media/audio/(opus/|opus_(de|en)coder\\.cpp$)"
+            "^src/media/audio/aac(_sbr|_ps)?\\.cpp$" "^src/media/audio/(opus/|opus_(de|en)coder\\.cpp$)"
             "^src/protocol/(encoding|gateway/etf|messages/history|gateway/message_)"
             "^src/app/voice/(mixer|transmit|playback|receive|jitter_buffer|packet_crypto|udp_media|send)"
             "^src/text/(shaping|scripts|layout|opentype|unicode)/" "^src/ui/text/" "^src/ui/chat/messages/markdown"

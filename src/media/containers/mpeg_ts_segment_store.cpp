@@ -88,7 +88,7 @@ E configuration(Mp4SegmentStore& s,const MpegTsProgram& program,const MpegTsPes&
         if(error!=MpegTsError::none) return converted(error);
         copy_bytes(audio,frame.configuration,2); config={audio,2};
         track.channels=frame.channels; track.sample_rate=track.timescale=frame.sample_rate;
-        track.frames_per_packet=1024; track.defaults.duration=1024;
+        track.frames_per_packet=frame.frames_per_packet; track.defaults.duration=frame.frames_per_packet;
     } else {
         const auto error=mpeg_ts_avc_configuration(pes.payload,&avc);
         if(error!=MpegTsError::none) return converted(error);
