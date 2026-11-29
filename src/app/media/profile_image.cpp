@@ -21,7 +21,6 @@ namespace {
 // One VirtualAlloc block, released on scope exit unless taken.
 struct Block {
     u8* data = nullptr;
-    u64 bytes = 0;
     Block() noexcept = default;
     Block(const Block&) = delete;
     Block& operator=(const Block&) = delete;
@@ -32,21 +31,17 @@ struct Block {
         reset();
         if (!size || size > 0x7FFF'FFFFull)
             return nullptr;
-        data = static_cast<u8*>(
-            commit_pages(static_cast<SIZE_T>(size)));
-        bytes = data ? size : 0;
+        data = static_cast<u8*>(commit_pages(static_cast<SIZE_T>(size)));
         return data;
     }
     void reset() noexcept {
         if (data)
             pages_release(data);
         data = nullptr;
-        bytes = 0;
     }
     u8* take() noexcept {
         u8* d = data;
         data = nullptr;
-        bytes = 0;
         return d;
     }
 };
@@ -948,11 +943,12 @@ ProfileImageError crop_gif(ConstSlice<u8> s, const ImageCropOutput& crop, GuildI
     const u64 canvas = static_cast<u64>(image.canvas_width) * image.canvas_height;
     Block scratch, encoded;
     u8* indices = scratch.allocate(canvas + static_cast<u64>(cw) * ch);
-    u8* out = encoded.allocate(minimum<u64>(bound, kProfileImageGifOutputMaximumBytes));
+    const u32 capacity = static_cast<u32>(minimum<u64>(bound, kProfileImageGifOutputMaximumBytes));
+    u8* out = encoded.allocate(capacity);
     if (!indices || !out)
         return ProfileImageError::memory;
     u8* rotated = indices + canvas;
-    Writer w{out, static_cast<u32>(encoded.bytes), 0, false};
+    Writer w{out, capacity, 0, false};
     w.bytes(reinterpret_cast<const u8*>("GIF89a"), 6);
     w.le16(width);
     w.le16(height);
@@ -1037,8 +1033,7 @@ ProfileImageError crop_gif(ConstSlice<u8> s, const ImageCropOutput& crop, GuildI
     w.byte(0x3B);
     if (w.overflow)
         return ProfileImageError::too_large;
-    *output = {encoded.data, static_cast<u32>(encoded.bytes), w.at};
-    encoded.take();
+    *output = {encoded.take(), capacity, w.at};
     *bytes = w.at;
     *out_width = width;
     *out_height = height;
