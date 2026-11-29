@@ -309,7 +309,7 @@ namespace {
 void compose_preview() noexcept {
     auto& p = *owner;
     auto& v = p.preview_profile;
-    v = p.base_profile;
+    copy_bytes(&v, p.base_profile, sizeof(p.base_profile));
     const auto d = current_draft();
     const bool guild = p.tab == ProfileEditorTab::guild;
     v.user_id = p.self_user_id;

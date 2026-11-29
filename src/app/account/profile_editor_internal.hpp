@@ -110,9 +110,11 @@ struct Owner : SettingsModal {
     ProfileEditorTab tab;
     u64 guild_id;
     u16 guild_generation;
-    // Saved values and the full profile of each tab (the preview's base).
+    // Saved values, the loaded profile with the draft applied (the preview's) and the loaded profile's fixed fields
+    // (all a draft changes; the preview's lists stay as loaded).
     ProfileEditSaved saved;
-    UserProfile base_profile, preview_profile;
+    UserProfile preview_profile;
+    alignas(UserProfile) u8 base_profile[offsetof(UserProfile, roles)];
     ProfileEditorDraft draft;
     ProfileEditorBase base;
     ProfileCollectibleRef base_collectibles[kProfileEditCollectibleMaximum];

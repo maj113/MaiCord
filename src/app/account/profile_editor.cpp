@@ -3,6 +3,7 @@
 #include "application_account_logout.hpp"
 #include "../chat/composer/attachments.hpp"
 #include "../guild/channel_overview.hpp"
+#include "../chat/messages/history_decode.hpp"
 #include "profile.hpp"
 #include "../settings/settings.hpp"
 #include "../shell/overlay_input.hpp"
@@ -96,11 +97,13 @@ void load_profile(const Utf8View& body) noexcept {
     const u64 guild = p.tab == ProfileEditorTab::guild ? p.guild_id : 0;
     const Slice<u32> structurals = json_scratch();
     if (!profile_edit_decode_profile(body, structurals, p.self_user_id, guild, &p.saved) ||
-        !user_profile_decode(body, structurals, p.self_user_id, guild, &p.base_profile)) {
+        !application_profile_decode_into(g_app.account_ui->profile_decode, body, p.self_user_id, guild,
+                                         p.preview_profile)) {
         p.load_failed = true;
         return;
     }
     p.loaded = true;
+    copy_bytes(p.base_profile, &p.preview_profile, sizeof(p.base_profile));
     p.load_failed = false;
     discard();
     // The saved effect's layers come from its product.

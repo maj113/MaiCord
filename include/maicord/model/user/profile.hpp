@@ -191,6 +191,10 @@ struct UserProfile {
     ProfileString<40> joined_at;
     u32 theme_colors[2], guild_theme_colors[2], accent_color;
     u64 effect_sku_id, guild_effect_sku_id;
+    // has_accent: user_profile.accent_color is set (0 is black). A member profile's accent is not used.
+    // guild_theme_reset: the member profile lists theme colours with a null ([null, null]), which hides the
+    // user's theme in that server. Every field above roles is a fixed one; the lists and their counts follow.
+    bool has_theme, has_guild_theme, guild_theme_reset, has_accent, private_profile;
     // guild_member.roles; guilds allow 250 roles.
     u64 roles[256];
     // User badges, then the guild member's (guild_badges).
@@ -211,10 +215,6 @@ struct UserProfile {
     ProfileWidgetGame widget_games[kProfileWidgetGameMaximum];
     u8 widget_count, widget_game_count;
     u8 premium_type;
-    // has_accent: user_profile.accent_color is set (0 is black). A member profile's accent is not used.
-    // guild_theme_reset: the member profile lists theme colours with a null ([null, null]), which hides the
-    // user's theme in that server.
-    bool has_theme, has_guild_theme, guild_theme_reset, has_accent, private_profile;
 };
 // Clears the scalars, strings and counts, not the array slots: readers stop at the counts, and writers write each
 // slot below its count whole, so the unwritten array pages stay untouched.
