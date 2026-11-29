@@ -237,7 +237,7 @@ void set_color(ApplicationTextForm* form, ColorPickerHsv hsv) noexcept {
     form->color_writing = false;
     refresh(form);
 }
-void pick_settled(void*) noexcept {
+void pick_settled() noexcept {
     application_request_frame();
 }
 void end_pick(ApplicationTextForm* form) noexcept {
@@ -249,7 +249,7 @@ void end_pick(ApplicationTextForm* form) noexcept {
 void toggle_pick(ApplicationTextForm* form) noexcept {
     if (form->color_picking) {
         end_pick(form);
-    } else if (screen_color_pick_start(pick_settled, nullptr)) {
+    } else if (screen_color_pick_start(pick_settled)) {
         form->color_picking = true;
         form->error = false;
 #if defined(_WIN32)

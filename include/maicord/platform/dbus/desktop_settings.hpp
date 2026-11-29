@@ -49,8 +49,8 @@ void desktop_settings_defaults(DesktopSettings* settings) noexcept;
 
 // Called after a read or a SettingChanged with the DesktopSettingsArea bits that changed (UI thread, inside
 // session_bus_process).
-using DesktopSettingsHandler = void (*)(void* context, u32 areas) noexcept;
-void desktop_settings_set_handler(DesktopSettingsHandler handler, void* context) noexcept;
+using DesktopSettingsHandler = void (*)(u32 areas) noexcept;
+void desktop_settings_set_handler(DesktopSettingsHandler handler) noexcept;
 
 // Opens the session bus when needed, subscribes to SettingChanged and reads everything; idempotent. False without a bus.
 bool desktop_settings_start() noexcept;

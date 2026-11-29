@@ -20,7 +20,7 @@ enum class ScreenColorState : u8 {
     failed,    // the desktop cannot pick colours
 };
 
-bool screen_color_pick_start(void (*settled)(void* context) noexcept, void* context) noexcept;
+bool screen_color_pick_start(void (*settled)() noexcept) noexcept;
 // The state; `rgb` (0xRRGGBB) once picked.
 ScreenColorState screen_color_pick_state(u32* rgb) noexcept;
 // Ends the pick (a pending one without a colour) and returns to idle.

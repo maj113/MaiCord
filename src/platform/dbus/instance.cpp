@@ -28,7 +28,6 @@ struct Instance {
     char name[160];
     char path[200];
     InstanceHandler handler;
-    void* context;
     bool pending;
     LaunchRequest pending_request;
     int listen_fd;
@@ -61,7 +60,7 @@ void hex16(u64 value, char* out) noexcept {
 // A request, delivered now or kept until a handler is set.
 void deliver(const LaunchRequest& request) noexcept {
     if (g.handler) {
-        g.handler(g.context, request);
+        g.handler(request);
         return;
     }
     g.pending = true;
@@ -128,7 +127,7 @@ bool application_call(void*, Connection* c, const Message& call) noexcept {
 }
 
 void export_application(Connection* c) noexcept {
-    connection_export_object(c, g.path, application_call, nullptr);
+    connection_export_object(c, g.path, application_call);
 }
 
 // The bus backend: take the name again after a reconnect.
@@ -393,13 +392,12 @@ InstanceResult instance_acquire(const InstanceConfig& config, const LaunchReques
     return InstanceResult::unguarded;
 }
 
-void instance_set_handler(InstanceHandler handler, void* context) noexcept {
+void instance_set_handler(InstanceHandler handler) noexcept {
     g.handler = handler;
-    g.context = context;
     if (handler && g.pending) {
         g.pending = false;
         const LaunchRequest request = g.pending_request;
-        handler(context, request);
+        handler(request);
     }
 }
 

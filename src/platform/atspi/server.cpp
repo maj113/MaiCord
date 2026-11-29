@@ -73,7 +73,7 @@ void on_embed(void*, Status status, const Message* reply) noexcept {
 }
 
 // The registry is (again) on the bus: hand it the application's root.
-void on_registry(void*, const char*, bool owned) noexcept {
+void on_registry(bool owned) noexcept {
     Server& s = g_server;
     if (!s.bus)
         return;
@@ -101,7 +101,7 @@ void connect_bus(const char* address) noexcept {
     s.bus = bus;
     c_string_copy(s.endpoint.bus_name, sizeof(s.endpoint.bus_name), connection_unique_name(bus));
     connection_set_method_handler(bus, on_call, nullptr);
-    connection_watch_name(bus, kRegistryName, on_registry, nullptr);
+    connection_watch_name(bus, kRegistryName, on_registry);
     log_write(LogLevel::trace, "atspi", "connected to the accessibility bus");
 }
 
@@ -171,7 +171,7 @@ void on_status_changed(void*, const Message&) noexcept {
     request_status();
 }
 
-void on_bus_name(void*, const char*, bool owned) noexcept {
+void on_bus_name(bool owned) noexcept {
     if (owned)
         request_status();
     else
@@ -184,7 +184,7 @@ void on_session(Connection* session) noexcept {
         return;
     s.session = session;
     s.address_pending = false;
-    s.name_watch = connection_watch_name(session, kStatusName, on_bus_name, nullptr);
+    s.name_watch = connection_watch_name(session, kStatusName, on_bus_name);
     const SignalMatch match{kStatusName, kStatusPath, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                             kStatusInterface};
     s.status_subscription = connection_subscribe(session, match, on_status_changed, nullptr);

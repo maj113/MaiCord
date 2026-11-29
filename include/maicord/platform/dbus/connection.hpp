@@ -98,7 +98,7 @@ using MethodHandler = bool (*)(void* context, Connection* connection, const Mess
 void connection_set_method_handler(Connection* connection, MethodHandler handler, void* context) noexcept;
 // Exports an object: calls whose path is exactly `path` go to `handler` (at most 16 objects); a handler that returns
 // false falls through to the connection's default handler, then to UnknownMethod.
-bool connection_export_object(Connection* connection, const char* path, MethodHandler handler, void* context) noexcept;
+bool connection_export_object(Connection* connection, const char* path, MethodHandler handler) noexcept;
 void connection_unexport_object(Connection* connection, const char* path) noexcept;
 
 bool connection_reply(Connection* connection, const Message& call, const Builder* body) noexcept;

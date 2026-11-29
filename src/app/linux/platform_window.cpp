@@ -15,7 +15,7 @@ namespace {
 
 // The compositor's frame callback is the frame clock: the surface asks for one before every swap and the window
 // reports it here. The renderer (and so its surface) is made and remade after the window, hence the checks.
-void frame_done(void*, u32) noexcept {
+void frame_done(u32) noexcept {
     if (g_app.renderer_ready && gpu_surface_valid(&g_app.renderer.graphics.surface))
         gpu_surface_frame_callback(&g_app.renderer.graphics.surface);
 }
@@ -42,7 +42,7 @@ bool application_platform_window_create(Window* out, const char** failure) noexc
         return false;
     }
     // The renderer presents through its own EGL surface on the window's wl_surface; the window only keeps its geometry.
-    window_set_frame_listener(*out, frame_done, nullptr);
+    window_set_frame_listener(*out, frame_done);
     gpu_surface_set_frame_request(frame_request, nullptr);
     // The compositor's input idle time is what "away" means for the presence (the same ten minutes Windows' last input
     // gives). Without ext-idle-notify (GNOME's Mutter has none) the system idle time stays unknown and the status never idles.

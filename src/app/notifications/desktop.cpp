@@ -225,7 +225,7 @@ void reveal_activated(const char* token) noexcept {
 }
 // The notification-area item (platform/dbus/tray.hpp) reports inside the session bus processing, on the UI thread: the
 // host draws the menu itself and sends the chosen command.
-void on_tray(void*, const dbus::TrayEvent& event) noexcept {
+void on_tray(const dbus::TrayEvent& event) noexcept {
     switch (event.kind) {
     case dbus::TrayEventKind::activate: {
         // A second Activate within the double-click time is the second click of a double click: the first acted.
@@ -252,7 +252,7 @@ void on_tray(void*, const dbus::TrayEvent& event) noexcept {
     }
 }
 // A launch another process handed over (a link, or just "show yourself").
-void on_launch(void*, const dbus::LaunchRequest& request) noexcept {
+void on_launch(const dbus::LaunchRequest& request) noexcept {
     // The second launch brings the compositor's activation token (XDG_ACTIVATION_TOKEN).
     reveal_activated(request.activation_token);
     wchar_t url[kDesktopUrlCapacity];
@@ -265,7 +265,7 @@ void tick_tray(u64 now_ms) noexcept {
     if (!g_desktop.tray_started) {
         if (now_ms < g_desktop.tray_retry_ms)
             return;
-        g_desktop.tray_started = dbus::tray_start(on_tray, nullptr);
+        g_desktop.tray_started = dbus::tray_start(on_tray);
         if (!g_desktop.tray_started) {
             g_desktop.tray_retry_ms = now_ms + 5'000;
             return;
@@ -446,7 +446,7 @@ void application_desktop_window_created() noexcept {
         g_desktop.published = desktop_instance_publish(g_desktop.window_name, win32_hwnd(g_app.window));
 #else
     // Requests that arrived before the window existed are delivered now.
-    dbus::instance_set_handler(on_launch, nullptr);
+    dbus::instance_set_handler(on_launch);
 #endif
 }
 

@@ -101,8 +101,8 @@ u32 window_display_count() noexcept;
 // wants the next frame); it rides the next commit, which the GPU backend's buffer swap makes. False while the window is
 // hidden: the caller must not present, because no buffer may reach the unmapped surface. True on Windows.
 bool window_frame_callback_request(Window window) noexcept;
-using FrameListener = void (*)(void* context, u32 time_ms) noexcept;
-void window_set_frame_listener(Window window, FrameListener listener, void* context) noexcept;
+using FrameListener = void (*)(u32 time_ms) noexcept;
+void window_set_frame_listener(Window window, FrameListener listener) noexcept;
 // Any thread.
 void window_wake(Window window) noexcept;
 // Hands an event to the window's sink as the backend would, synchronously and marked ev_synthetic: accessibility

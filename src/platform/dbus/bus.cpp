@@ -16,7 +16,6 @@ struct Watch {
     u32 subscription;
     u32 serial;  // tells a reply for a dropped watch from one for the slot's next user
     NameWatchHandler handler;
-    void* context;
     char name[128];
 };
 
@@ -44,7 +43,7 @@ void on_owner_changed(void* context, const Message& signal) noexcept {
     if (!reader_string(&r, &name, nullptr) || !reader_string(&r, &old_owner, nullptr) ||
         !reader_string(&r, &new_owner, nullptr))
         return;
-    watch->handler(watch->context, watch->name, new_owner[0] != 0);
+    watch->handler(new_owner[0] != 0);
 }
 
 void on_owner_reply(void* context, Status status, const Message*) noexcept {
@@ -53,7 +52,7 @@ void on_owner_reply(void* context, Status status, const Message*) noexcept {
         return;
     if (status != Status::ok && status != Status::error_reply)
         return;  // a timeout or a lost connection says nothing about the name
-    watch->handler(watch->context, watch->name, status == Status::ok);
+    watch->handler(status == Status::ok);
 }
 
 // The position of the property `name` of `interface` in the object's list, or ~0u when it has none such.
@@ -91,7 +90,7 @@ bool listen(PortalRequest* request) noexcept {
 
 } // namespace
 
-u32 connection_watch_name(Connection* c, const char* name, NameWatchHandler handler, void* context) noexcept {
+u32 connection_watch_name(Connection* c, const char* name, NameWatchHandler handler) noexcept {
     const u32 length = c_string_length(name);
     if (length >= sizeof(Watch::name))
         return 0;
@@ -103,7 +102,6 @@ u32 connection_watch_name(Connection* c, const char* name, NameWatchHandler hand
         watch.used = true;
         watch.serial = ++g_watch_serial & 0xFFFFFF;
         watch.handler = handler;
-        watch.context = context;
         copy_bytes(watch.name, name, length + 1);
         const usize token = (static_cast<usize>(watch.serial) << 8) | (i + 1);
         const SignalMatch match{kBusName, kBusPath, kBusName, "NameOwnerChanged", watch.name};

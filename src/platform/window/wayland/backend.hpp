@@ -217,7 +217,6 @@ struct WindowState {
     wp_fractional_scale_v1* fractional;
     wl_callback* frame_callback;
     FrameListener frame_listener;
-    void* frame_listener_context;
 
     bool configured;
     bool visible;

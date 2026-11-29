@@ -76,7 +76,6 @@ struct Subscription {
 struct Route {
     bool used;
     MethodHandler handler;
-    void* context;
     char path[160];
 };
 
@@ -382,7 +381,7 @@ void dispatch_call(Connection* c, const Message& message) noexcept {
     }
     for (const Route& route : c->routes) {
         if (route.used && c_string_equal(route.path, message.path)) {
-            if (route.handler(route.context, c, message))
+            if (route.handler(nullptr, c, message))
                 return;
             break;
         }
@@ -926,7 +925,7 @@ void connection_unsubscribe(Connection* c, u32 id) noexcept {
     builder_release(&body);
 }
 
-bool connection_export_object(Connection* c, const char* path, MethodHandler handler, void* context) noexcept {
+bool connection_export_object(Connection* c, const char* path, MethodHandler handler) noexcept {
     const u32 length = c_string_length(path);
     if (length >= sizeof(Route::path))
         return false;
@@ -934,7 +933,6 @@ bool connection_export_object(Connection* c, const char* path, MethodHandler han
     for (Route& route : c->routes) {
         if (route.used && c_string_equal(route.path, path)) {
             route.handler = handler;
-            route.context = context;
             return true;
         }
         if (!route.used && !free_route)
@@ -944,7 +942,6 @@ bool connection_export_object(Connection* c, const char* path, MethodHandler han
         return false;
     free_route->used = true;
     free_route->handler = handler;
-    free_route->context = context;
     copy_bytes(free_route->path, path, length + 1);
     return true;
 }

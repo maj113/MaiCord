@@ -43,7 +43,7 @@ void expect_line(const char* prefix, const char* expected, const char* label) no
 u32 g_setting_events;
 u32 g_setting_areas;
 
-void on_settings(void*, u32 areas) noexcept {
+void on_settings(u32 areas) noexcept {
     ++g_setting_events;
     g_setting_areas |= areas;
 }
@@ -89,7 +89,7 @@ void set_setting_string(const char* ns, const char* key, const char* value) noex
 }
 
 void test_settings() noexcept {
-    desktop_settings_set_handler(on_settings, nullptr);
+    desktop_settings_set_handler(on_settings);
     check(desktop_settings_start(), "the settings client starts on the session bus");
     check(desktop_settings_wait_loaded(4000), "the portal's ReadAll answers");
     check(g_setting_events >= 1 && (g_setting_areas & desktop_all_areas) == desktop_all_areas, "the first load reports every area");

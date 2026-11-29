@@ -20,7 +20,6 @@ struct State {
     bool read_finished;  // the first ReadAll was answered or failed
     bool portal_scheme_seen;
     DesktopSettingsHandler handler;
-    void* handler_context;
 };
 
 State g;
@@ -258,7 +257,7 @@ void publish(const DesktopSettings& next) noexcept {
 
 void announce(u32 areas) noexcept {
     if (areas && g.handler)
-        g.handler(g.handler_context, areas);
+        g.handler(areas);
 }
 
 // SettingChanged(s namespace, s key, v value)
@@ -346,9 +345,8 @@ void desktop_settings_defaults(DesktopSettings* settings) noexcept {
     settings->cursor_blink_ms = 1200;
 }
 
-void desktop_settings_set_handler(DesktopSettingsHandler handler, void* context) noexcept {
+void desktop_settings_set_handler(DesktopSettingsHandler handler) noexcept {
     g.handler = handler;
-    g.handler_context = context;
 }
 
 bool desktop_settings_start() noexcept {

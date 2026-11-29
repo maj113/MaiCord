@@ -47,8 +47,8 @@ InstanceResult instance_acquire(const InstanceConfig& config, const LaunchReques
 
 // Called for each request that reaches the primary: a forwarded launch, or Activate/Open from a launcher. Requests that
 // arrive before a handler is set wait (the last one is kept).
-using InstanceHandler = void (*)(void* context, const LaunchRequest& request) noexcept;
-void instance_set_handler(InstanceHandler handler, void* context) noexcept;
+using InstanceHandler = void (*)(const LaunchRequest& request) noexcept;
+void instance_set_handler(InstanceHandler handler) noexcept;
 
 // The socket backend's waitable (null on the bus backend, where the session bus waitable covers it) and its processing.
 Waitable instance_waitable() noexcept;

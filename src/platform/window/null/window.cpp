@@ -325,7 +325,7 @@ bool window_frame_callback_request(Window) noexcept {
     return true;
 }
 
-void window_set_frame_listener(Window, FrameListener, void*) noexcept {}
+void window_set_frame_listener(Window, FrameListener) noexcept {}
 
 void window_wake(Window) noexcept {}
 

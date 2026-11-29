@@ -15,10 +15,10 @@ inline bool connection_release_name(Connection* connection, const char* name, u3
 }
 
 // Called with the name's owner state: once after the watch starts (the answer to GetNameOwner) and on each change.
-using NameWatchHandler = void (*)(void* context, const char* name, bool owned) noexcept;
+using NameWatchHandler = void (*)(bool owned) noexcept;
 // Watches who owns `name` (NameOwnerChanged filtered on it). Returns an id for connection_unwatch_name, 0 when the table
 // (8 watches) is full. The first call of the handler comes from the connection's processing, never from this call.
-u32 connection_watch_name(Connection* connection, const char* name, NameWatchHandler handler, void* context) noexcept;
+u32 connection_watch_name(Connection* connection, const char* name, NameWatchHandler handler) noexcept;
 void connection_unwatch_name(Connection* connection, u32 id) noexcept;
 
 // Properties and introspection -----------------------------------------------------------------------------------------

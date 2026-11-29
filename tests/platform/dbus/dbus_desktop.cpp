@@ -39,7 +39,7 @@ struct TrayRecord {
 TrayRecord g_tray_events[16];
 u32 g_tray_event_count;
 
-void on_tray(void*, const TrayEvent& event) noexcept {
+void on_tray(const TrayEvent& event) noexcept {
     if (g_tray_event_count >= 16)
         return;
     TrayRecord& record = g_tray_events[g_tray_event_count++];
@@ -194,7 +194,7 @@ const char* layout_of(const char* line, u32* revision) noexcept {
 
 void test_tray() noexcept {
     clear_log();
-    check(tray_start(on_tray, nullptr), "the tray item starts on the bus");
+    check(tray_start(on_tray), "the tray item starts on the bus");
     tray_update(tray_state(kMenu, 4, "3 unread"));
     settle(300);
     check(!tray_available(), "without a watcher nothing is registered, and nothing fails");
@@ -364,7 +364,7 @@ void test_tray() noexcept {
 }
 
 void test_tray_bare() noexcept {
-    check(tray_start(on_tray, nullptr), "the tray starts on a bus with no watcher");
+    check(tray_start(on_tray), "the tray starts on a bus with no watcher");
     tray_update(tray_state(kMenu, 4, "x"));
     settle(300);
     check(!tray_available(), "no watcher: unavailable, silently");
@@ -536,7 +536,7 @@ void test_file_uris() noexcept {
 }
 
 bool g_picked;
-void pick_settled(void*) noexcept {
+void pick_settled() noexcept {
     g_picked = true;
 }
 bool pick_done() noexcept {
@@ -546,7 +546,7 @@ bool pick_done() noexcept {
 void test_screen_color(bool bare) noexcept {
     g_picked = false;
     u32 rgb = 0;
-    check(screen_color_pick_start(pick_settled, nullptr) &&
+    check(screen_color_pick_start(pick_settled) &&
               screen_color_pick_state(&rgb) == ScreenColorState::picking,
           "the eyedropper asks the Screenshot portal");
     if (bare)
@@ -688,7 +688,7 @@ void test_launcher_entry() noexcept {
 LaunchRequest g_requests[8];
 u32 g_request_count;
 
-void on_launch(void*, const LaunchRequest& request) noexcept {
+void on_launch(const LaunchRequest& request) noexcept {
     if (g_request_count < 8)
         g_requests[g_request_count++] = request;
 }
@@ -789,7 +789,7 @@ void test_instance_bus() noexcept {
     invoke_end(&b);
     check(result_is("early", "ok "), "Open is answered");
     g_request_count = 0;
-    instance_set_handler(on_launch, nullptr);
+    instance_set_handler(on_launch);
     check(g_request_count == 1 && g_requests[0].url_present && text_equal(g_requests[0].url, "discord://-/invite/early") &&
               text_equal(g_requests[0].activation_token, "token-early"),
           "the early request is delivered when the handler is set, with its activation token");
@@ -859,7 +859,7 @@ void test_instance_socket() noexcept {
     check(instance_acquire(config, none, 2000) == InstanceResult::primary, "the first process binds the socket");
     check(instance_waitable() != nullptr, "the socket has a waitable");
     g_request_count = 0;
-    instance_set_handler(on_launch, nullptr);
+    instance_set_handler(on_launch);
 
     const char* const arguments[] = {process_startup().argv[0], "--secondary", key, "discord://-/invite/socket", nullptr};
     g_child = spawn_self(arguments);
@@ -942,10 +942,10 @@ void test_instance_socket() noexcept {
     instance_release();
     check(instance_waitable() == nullptr, "released: no waitable");
     check(instance_acquire(config, none, 2000) == InstanceResult::primary, "the name is free again");
-    instance_set_handler(nullptr, nullptr);
+    instance_set_handler(nullptr);
     g_request_count = 0;
     check(exchange(good, sizeof(good)) == 'K' && g_request_count == 0, "with no handler the request waits");
-    instance_set_handler(on_launch, nullptr);
+    instance_set_handler(on_launch);
     check(g_request_count == 1 && text_equal(g_requests[0].url, "abc"), "and is delivered when the handler is set");
     instance_release();
 }

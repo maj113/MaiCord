@@ -35,7 +35,7 @@ void check(bool valid, const char* label) noexcept {
 
 void sink(void*, const WindowEvent&, WindowEventResult*) noexcept {}
 
-void frame_listener(void*, u32) noexcept {
+void frame_listener(u32) noexcept {
     ++g_frame_callbacks;
     if (g_surface.impl)
         gpu_surface_frame_callback(&g_surface);
@@ -180,7 +180,7 @@ void run() noexcept {
     u32 width = surface_info.width_px, height = surface_info.height_px;
     u32 presented = 0, failed_presents = 0, resizes = 0;
     if (g_failures == 0) {
-        window_set_frame_listener(g_window, frame_listener, nullptr);
+        window_set_frame_listener(g_window, frame_listener);
         const Waitable clock = gpu_frame_clock_waitable(&g_surface);
         const u64 start = clock_monotonic_milliseconds();
         float previous_x = -1.0f;

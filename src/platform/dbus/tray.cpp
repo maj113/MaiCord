@@ -32,7 +32,6 @@ struct Tray {
     bool registered;
     bool hook_added;
     TrayHandler handler;
-    void* context;
     u32 watch;
     char service[96];
     char title[64];
@@ -115,7 +114,7 @@ void emit_event(TrayEventKind kind, i32 x, i32 y, u32 command) noexcept {
     event.y = y;
     event.command = command;
     event.activation_token = g.activation_token;
-    g.handler(g.context, event);
+    g.handler(event);
     g.activation_token[0] = 0;
 }
 
@@ -515,7 +514,7 @@ void register_item(Connection* c) noexcept {
     builder_release(&body);
 }
 
-void on_watcher(void*, const char*, bool owned) noexcept {
+void on_watcher(bool owned) noexcept {
     Connection* c = session_bus();
     if (!c || !g.started)
         return;
@@ -533,9 +532,9 @@ void on_session(Connection* c) noexcept {
         log_write(LogLevel::trace, "tray", "the item's bus name could not be taken");
         return;
     }
-    connection_export_object(c, kItemPath, item_call, nullptr);
-    connection_export_object(c, kMenuPath, menu_call, nullptr);
-    g.watch = connection_watch_name(c, kWatcherName, on_watcher, nullptr);
+    connection_export_object(c, kItemPath, item_call);
+    connection_export_object(c, kMenuPath, menu_call);
+    g.watch = connection_watch_name(c, kWatcherName, on_watcher);
 }
 
 // Whether the item keeps `icon`: pixels and a size up to 64 x 64.
@@ -578,12 +577,11 @@ bool same_menu(const TrayState& state) noexcept {
 
 } // namespace
 
-bool tray_start(TrayHandler handler, void* context) noexcept {
+bool tray_start(TrayHandler handler) noexcept {
     if (g.started)
         return true;
     g.started = true;
     g.handler = handler;
-    g.context = context;
     // org.kde.StatusNotifierItem-<pid>-<n>: the name hosts expect (the watcher is told it).
     const char prefix[] = "org.kde.StatusNotifierItem-";
     copy_bytes(g.service, prefix, sizeof(prefix) - 1);

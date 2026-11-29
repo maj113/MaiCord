@@ -138,7 +138,7 @@ void sink(void*, const WindowEvent& event, WindowEventResult* result) noexcept {
     }
 }
 
-void frame_listener(void*, u32) noexcept {
+void frame_listener(u32) noexcept {
     ++g_listener_calls;
 }
 
@@ -455,7 +455,7 @@ void test_window_up() noexcept {
     settle(50);
     check(!g_quit, "a window icon is accepted");
 
-    window_set_frame_listener(g_window, frame_listener, nullptr);
+    window_set_frame_listener(g_window, frame_listener);
     request_frame();
     const u32 before = g_frame_callbacks;
     check(pump_until([&] { return g_frame_callbacks > before; }, 5000), "a frame callback arrives");

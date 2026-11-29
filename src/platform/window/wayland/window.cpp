@@ -219,7 +219,7 @@ void finish_reveal() noexcept {
     window.remapping = false;
     window.hidden = false;
     if (window.frame_listener)
-        window.frame_listener(window.frame_listener_context, now_ms32());
+        window.frame_listener(now_ms32());
 }
 
 // The configure sequence: the toplevel events describe the new state, the xdg_surface event completes it. Apply
@@ -301,7 +301,7 @@ void on_frame_done(void*, wl_callback* callback, u32 time) noexcept {
     g.window.frame_callback = nullptr;
     ring_add(EventType::frame_done, time);
     if (g.window.frame_listener)
-        g.window.frame_listener(g.window.frame_listener_context, time);
+        g.window.frame_listener(time);
 }
 
 const wl_callback_listener kFrameListener = {on_frame_done};
@@ -725,7 +725,7 @@ const WindowCaps& window_caps() noexcept {
 }
 
 // The portal's settings changed (or were first read): the app reads PlatformSettings again for these areas.
-static void on_desktop_settings(void*, u32 areas) noexcept {
+static void on_desktop_settings(u32 areas) noexcept {
     if (!g.window_exists)
         return;
     ring_add(EventType::settings_changed, now_ms32()).settings.areas = areas;
@@ -777,7 +777,7 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, void* context,
     post_queue_init(&g.post);
     __atomic_store_n(&g.post_ready, 1u, __ATOMIC_RELEASE);
     // The desktop's settings come over the session bus while the compositor handshake runs.
-    dbus::desktop_settings_set_handler(on_desktop_settings, nullptr);
+    dbus::desktop_settings_set_handler(on_desktop_settings);
     dbus::desktop_settings_start();
     data_attach();
     text_attach();
@@ -852,7 +852,7 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, void* context,
 void window_destroy(Window window) noexcept {
     if (!is_window(window))
         return;
-    dbus::desktop_settings_set_handler(nullptr, nullptr);
+    dbus::desktop_settings_set_handler(nullptr);
     destroy_window_objects();
     disconnect();
 }
@@ -1000,11 +1000,10 @@ bool window_frame_callback_request(Window window) noexcept {
     return true;
 }
 
-void window_set_frame_listener(Window window, FrameListener listener, void* context) noexcept {
+void window_set_frame_listener(Window window, FrameListener listener) noexcept {
     if (!is_window(window))
         return;
     g.window.frame_listener = listener;
-    g.window.frame_listener_context = context;
 }
 
 void window_fatal_message(Utf8View title, Utf8View text) noexcept {

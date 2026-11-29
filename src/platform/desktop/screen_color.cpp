@@ -17,8 +17,7 @@ namespace {
 struct Pick {
     ScreenColorState state;
     u32 rgb;
-    void (*settled)(void* context) noexcept;
-    void* context;
+    void (*settled)() noexcept;
 #if defined(_WIN32)
     HHOOK hook;
     WPARAM swallow; // the button release that belongs to the swallowed press
@@ -33,7 +32,7 @@ void settle(ScreenColorState state, u32 rgb = 0) noexcept {
     g_pick.rgb = rgb;
     if (const auto settled = g_pick.settled) {
         g_pick.settled = nullptr;
-        settled(g_pick.context);
+        settled();
     }
 }
 
@@ -125,7 +124,7 @@ void on_reply(void* context, dbus::Status status, const dbus::Message* reply) no
 
 } // namespace
 
-bool screen_color_pick_start(void (*settled)(void* context) noexcept, void* context) noexcept {
+bool screen_color_pick_start(void (*settled)() noexcept) noexcept {
     screen_color_pick_end();
 #if defined(_WIN32)
     g_pick.hook = SetWindowsHookExW(WH_MOUSE_LL, hook, module_instance(), 0);
@@ -153,7 +152,6 @@ bool screen_color_pick_start(void (*settled)(void* context) noexcept, void* cont
 #endif
     g_pick.state = ScreenColorState::picking;
     g_pick.settled = settled;
-    g_pick.context = context;
     return true;
 }
 
@@ -176,7 +174,6 @@ void screen_color_pick_end() noexcept {
 #endif
     g_pick.state = ScreenColorState::idle;
     g_pick.settled = nullptr;
-    g_pick.context = nullptr;
 }
 
 } // namespace maicord
