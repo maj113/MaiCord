@@ -232,7 +232,7 @@ void gateway_mailbox_signal_space(GatewayClientMailbox* mailbox, HANDLE space) n
 }
 bool gateway_mailbox_publish(GatewayClientMailbox* mailbox, HANDLE space, HANDLE cancel, HANDLE notification,
     u64 deadline_ms, const GatewayClientEvent& event, ConstSlice<u8> payload, bool* deferred) noexcept {
-    if (!mailbox || !space || !cancel || !notification || !byte_range_valid(payload) || payload.count > kGatewayClientDispatchPayloadCapacity)
+    if (!space || !cancel || !notification || !byte_range_valid(payload) || payload.count > kGatewayClientDispatchPayloadCapacity)
         return false;
     const auto room = [&]() noexcept {
         const u32 write = spsc_mailbox_load_u32(&mailbox->write_sequence), read = spsc_mailbox_load_u32(&mailbox->read_sequence);
@@ -269,7 +269,7 @@ bool gateway_mailbox_wait_lease(GatewayClientMailbox* mailbox, HANDLE space, HAN
 bool gateway_mailbox_publish_external(GatewayClientMailbox* mailbox, HANDLE space, HANDLE cancel,
     HANDLE notification, u64 deadline_ms, const GatewayClientEvent& event, u32 payload_bytes,
     volatile LONG* lease, bool* deferred) noexcept {
-    if (!mailbox || !space || !cancel || !notification || !lease || !payload_bytes ||
+    if (!space || !cancel || !notification || !payload_bytes ||
         payload_bytes > kGatewayClientGuildRecordCapacity || read_acquire(lease))
         return false;
     const auto room = [&]() noexcept {

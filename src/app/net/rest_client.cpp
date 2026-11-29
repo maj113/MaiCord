@@ -216,7 +216,7 @@ RestClientSubmitResult rest_client_submit_large(RestClient* client,
 
 RestClientSubmitResult rest_client_submit_large_owned(
     RestClient* client, const RestClientRequest& request, u8** body_owner) noexcept {
-    if (!body_owner || !*body_owner || *body_owner != request.body.data || !request.body.count)
+    if (!*body_owner || *body_owner != request.body.data || !request.body.count)
         return {RestClientSubmitError::invalid_input};
     return submit_request(client, request, 0, true, body_owner);
 }

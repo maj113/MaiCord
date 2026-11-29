@@ -916,8 +916,6 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
 void gateway_client_route_failure_event(const GatewayEnvelope& envelope,
                                         const GatewayClientDispatchRouteResult& routed, u64 now_ms,
                                         GatewayClientEvent* event) noexcept {
-    if (!event)
-        return;
     event->kind = GatewayClientEventKind::dispatch;
     event->sequence = envelope.sequence;
     event->has_sequence = envelope.has_sequence;
