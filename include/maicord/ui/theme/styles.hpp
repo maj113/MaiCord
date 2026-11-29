@@ -84,7 +84,7 @@ enum class UiThemeTokenError : u8 {
     depth
 };
 struct UiThemeTokenResult {
-    UiThemeTokenError error;
+    UiThemeTokenError error{};
     UiThemeToken token{UiThemeToken::count};
     bool ok() const noexcept {
         return error == UiThemeTokenError::none;
@@ -272,7 +272,7 @@ float ui_theme_text_size(const UiThemeTypography&, float em, u32 style_flags) no
 // Icon tokens in UiIconRole order: normal, muted, accent, danger, success,
 // warning, on_accent. Packed 0xRRGGBBAA; zero keeps the palette-derived colour.
 struct UiThemeIcons {
-    u32 colors[7];
+    u32 colors[7]{};
     float weight{1};
 };
 // Settings surface tokens. Colours are packed 0xRRGGBBAA and zero derives the
@@ -309,20 +309,20 @@ struct UiThemeSettings {
 inline constexpr UiThemeMetrics kUiThemeMetricsDefault{};
 inline constexpr UiThemeSettings kUiThemeSettingsDefault{};
 struct UiResolvedThemeStyles {
-    UiThemeTypography typography;
-    UiThemeMetrics metrics;
-    u32 revision, typography_revision, geometry_revision, paint_revision;
-    bool ready;
-    UiThemeIcons icons;
-    UiThemeSettings settings;
+    UiThemeTypography typography{};
+    UiThemeMetrics metrics{};
+    u32 revision{}, typography_revision{}, geometry_revision{}, paint_revision{};
+    bool ready{};
+    UiThemeIcons icons{};
+    UiThemeSettings settings{};
 };
 enum class UiThemeStylesError : u8 {
     none,
     invalid_input
 };
 struct UiThemeStylesResult {
-    UiThemeStylesError error;
-    u32 changes;
+    UiThemeStylesError error{};
+    u32 changes{};
     bool ok() const noexcept {
         return error == UiThemeStylesError::none;
     }
