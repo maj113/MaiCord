@@ -27,9 +27,9 @@ bool contains_bytes(const char* text, u32 bytes, const char* needle) noexcept {
 void test_segmented(Check check, const UiSettingsThemeTokens& t) noexcept {
     PaintStream paint{};
     const float labels[]{40, 60};
-    const float item = ui_segmented_item_width(t, labels, 2);
+    const float item = ui_segmented_item_width(labels, 2);
     const float width = ui_segmented_width(t, item, 2);
-    check(near(item, 88) && near(width, 184) && near(ui_segmented_item_width(t, labels, 0), 72),
+    check(near(item, 88) && near(width, 184) && near(ui_segmented_item_width(labels, 0), 72),
           "segmented: items are as wide as the widest label plus padding, at least 72; the track adds its padding");
     const UiRect track{100, 50, 100 + width, 90};
     const auto first = ui_segmented_option(t, track, 2, 0), second = ui_segmented_option(t, track, 2, 1);

@@ -39,7 +39,7 @@ inline constexpr float kUiKitChipHeight = 24, kUiKitChipGap = 8;
 
 // SegmentedControl: equal measured items in a bordered track, control_height high.
 inline constexpr u32 kUiSegmentedMaximum = 5;
-float ui_segmented_item_width(const UiSettingsLayoutTokens&, const float* label_widths, u32 count) noexcept;
+float ui_segmented_item_width(const float* label_widths, u32 count) noexcept;
 float ui_segmented_width(const UiSettingsLayoutTokens&, float item_width, u32 count) noexcept;
 UiRect ui_segmented_option(const UiSettingsLayoutTokens&, const UiRect& track, u32 count, u32 index) noexcept;
 // The plate of an option: its rectangle with the neighbouring plates a track padding away (outer edges unchanged).

@@ -70,7 +70,7 @@ float ui_kit_styled_text_height(UiTextMeasureCache* cache, const Utf8View& text,
     return cache && ui_text_measure_cache_measure(cache, request, &value).ok() ? value.size.height : -1.f;
 }
 
-float ui_segmented_item_width(const UiSettingsLayoutTokens&, const float* label_widths, u32 count) noexcept {
+float ui_segmented_item_width(const float* label_widths, u32 count) noexcept {
     float widest = 0;
     for (u32 i = 0; i < count; ++i)
         widest = maximum(widest, label_widths[i]);

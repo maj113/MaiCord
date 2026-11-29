@@ -342,7 +342,7 @@ float segmented_width(const UiSettingsLayoutTokens& t, const UiSettingsControl& 
     const u32 count = minimum<u32>(c.choices.count, kUiSegmentedMaximum);
     for (u32 i = 0; i < count; ++i)
         widths[i] = ui_kit_text_width(measure, c.choices[i], kUiKitTextLabelBold);
-    return ui_segmented_width(t, ui_segmented_item_width(t, widths, count), count);
+    return ui_segmented_width(t, ui_segmented_item_width(widths, count), count);
 }
 // Shifts every rectangle of a row down (centring a short row in its minimum height).
 void shift_rows(RowLayout* r, float dy) noexcept {
