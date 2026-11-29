@@ -36,8 +36,18 @@ MlsStatus private_key(KdfSha256Workspace& kdf, const MlsTreeKemPrivate& state, u
 bool have_private_key(const MlsTreeKemPrivate& state, u32 node) noexcept {
     return node == state.leaf_index * 2 || path_slot(state.path_nodes, state.path_count, node) >= 0;
 }
-// Records the slot in `fresh` so verify_state can skip the re-derivation.
-MlsStatus set_path_secret(MlsTreeKemPrivate& state, u32 node, const u8* secret, u32* fresh) noexcept {
+// Stores the secret of a path node once it matches the node's public key, and
+// records the slot in `fresh` so verify_state can skip the re-derivation.
+MlsStatus take_path_secret(KdfSha256Workspace& kdf, MlsTreeKemPrivate& state, const MlsTreeIndex& index,
+                           u32 node, const u8* secret, u32* fresh) noexcept {
+    MlsTreeNode tree_node{};
+    auto status = mls_tree_index_node(index, node, &tree_node);
+    if (status == MlsStatus::ok && (!tree_node.present || tree_node.type != kMlsNodeParent))
+        status = MlsStatus::malformed;
+    if (status == MlsStatus::ok)
+        status = verify_path_key(kdf, secret, tree_node.parent.public_key);
+    if (status != MlsStatus::ok)
+        return status;
     i32 slot = path_slot(state.path_nodes, state.path_count, node);
     if (slot < 0) {
         if (state.path_count >= kMaxPrivateNodes)
@@ -209,16 +219,13 @@ MlsStatus mls_treekem_joiner_init(KdfSha256Workspace& kdf, MlsTreeKemPrivate* st
                        node.type == kMlsNodeLeaf ? node.leaf.encryption_key : node.parent.public_key,
                        kMlsPointBytes);
         }
-        u8 secret[kMlsHashBytes], next[kMlsHashBytes];
-        MlsWipe secret_wipe{secret, sizeof(secret)}, next_wipe{next, sizeof(next)};
+        u8 secret[kMlsHashBytes];
+        MlsWipe secret_wipe{secret, sizeof(secret)};
         copy_bytes(secret, path_secret, kMlsHashBytes);
         for (u32 i = 0; i != count; ++i) {
-            if (i && present[i]) {
-                if (const auto status = mls_derive_secret(kdf, secret, "path", next);
-                    status != MlsStatus::ok)
+            if (i && present[i])
+                if (const auto status = mls_derive_secret(kdf, secret, "path", secret); status != MlsStatus::ok)
                     return status;
-                copy_bytes(secret, next, kMlsHashBytes);
-            }
             if (!i || present[i]) {
                 if (candidate.path_count >= kMaxPrivateNodes)
                     return MlsStatus::malformed;
@@ -282,8 +289,8 @@ MlsStatus mls_treekem_update_prepare(KdfSha256Workspace& kdf, MlsTreeKemPrivate*
         return status;
     // RFC 9420 7.4: leaf from DeriveSecret(leaf_secret, "node"); each path
     // secret is DeriveSecret(previous, "path").
-    u8 secret[kMlsHashBytes], derived[kMlsHashBytes];
-    MlsWipe secret_wipe{secret, sizeof(secret)}, derived_wipe{derived, sizeof(derived)};
+    u8 secret[kMlsHashBytes];
+    MlsWipe secret_wipe{secret, sizeof(secret)};
     copy_bytes(secret, leaf_secret, kMlsHashBytes);
     P256Key leaf_key{};
     status = mls_node_key(kdf, secret, &leaf_key, candidate.leaf_public);
@@ -292,9 +299,8 @@ MlsStatus mls_treekem_update_prepare(KdfSha256Workspace& kdf, MlsTreeKemPrivate*
         status = MlsStatus::crypto_failure;
     u8 keys[kMlsTreeMaxDepth][kMlsPointBytes], hashes[kMlsTreeMaxDepth][kMlsHashBytes];
     for (u32 i = 0; status == MlsStatus::ok && i != filtered_count; ++i) {
-        status = mls_derive_secret(kdf, secret, "path", derived);
+        status = mls_derive_secret(kdf, secret, "path", secret);
         if (status == MlsStatus::ok) {
-            copy_bytes(secret, derived, kMlsHashBytes);
             candidate.path_nodes[i] = filtered[i];
             copy_bytes(candidate.path_secrets[i], secret, kMlsHashBytes);
             status = mls_node_key(kdf, secret, nullptr, keys[i]);
@@ -573,8 +579,8 @@ MlsStatus mls_treekem_decap(KdfSha256Workspace& kdf, MlsTreeKemPrivate* next,
         if (!has)
             return MlsStatus::malformed;
     }
-    u8 path_secret[kMlsHashBytes], derived[kMlsHashBytes];
-    MlsWipe secret_wipe{path_secret, sizeof(path_secret)}, derived_wipe{derived, sizeof(derived)};
+    u8 path_secret[kMlsHashBytes];
+    MlsWipe secret_wipe{path_secret, sizeof(path_secret)};
     P256Key key{};
     status = private_key(kdf, candidate, decrypt_node, &key);
     if (status == MlsStatus::ok) {
@@ -589,13 +595,7 @@ MlsStatus mls_treekem_decap(KdfSha256Workspace& kdf, MlsTreeKemPrivate* next,
     p256_release(&key);
     u32 fresh = 0;
     if (status == MlsStatus::ok)
-        status = set_path_secret(candidate, overlap, path_secret, &fresh);
-    if (status == MlsStatus::ok)
-        status = mls_tree_index_node(index, overlap, &node);
-    if (status == MlsStatus::ok && (!node.present || node.type != kMlsNodeParent))
-        status = MlsStatus::malformed;
-    if (status == MlsStatus::ok)
-        status = verify_path_key(kdf, path_secret, node.parent.public_key);
+        status = take_path_secret(kdf, candidate, index, overlap, path_secret, &fresh);
     if (status == MlsStatus::ok)
         status = mls_tree_copath(overlap, merged.leaf_count, {copath, kMlsTreeMaxDepth}, &copath_count);
     current_node = overlap;
@@ -606,17 +606,9 @@ MlsStatus mls_treekem_decap(KdfSha256Workspace& kdf, MlsTreeKemPrivate* next,
         current_node = parent;
         if (status != MlsStatus::ok || !resolution_count)
             continue;
-        status = mls_derive_secret(kdf, path_secret, "path", derived);
-        if (status == MlsStatus::ok) {
-            copy_bytes(path_secret, derived, kMlsHashBytes);
-            status = set_path_secret(candidate, parent, path_secret, &fresh);
-        }
+        status = mls_derive_secret(kdf, path_secret, "path", path_secret);
         if (status == MlsStatus::ok)
-            status = mls_tree_index_node(index, parent, &node);
-        if (status == MlsStatus::ok && (!node.present || node.type != kMlsNodeParent))
-            status = MlsStatus::malformed;
-        if (status == MlsStatus::ok)
-            status = verify_path_key(kdf, path_secret, node.parent.public_key);
+            status = take_path_secret(kdf, candidate, index, parent, path_secret, &fresh);
     }
     if (status == MlsStatus::ok)
         status = mls_derive_secret(kdf, path_secret, "path", candidate.update_secret);
