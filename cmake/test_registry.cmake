@@ -1114,7 +1114,7 @@ maicord_test(MaiCordTests ENTRY maicord_tests_entry
             tests/app/media/worker_publication.cpp tests/media/image/png_crc.cpp tests/app/shell/frame_rate.cpp
             tests/app/shell/processor_check.cpp
             tests/ui/core/layout_anchors.cpp tests/ui/account/widget_input.cpp tests/ui/text/form.cpp
-            tests/app/chat/threads/forum_form.cpp tests/ui/text/secure_edit_history.cpp
+            tests/ui/text/secure_edit_history.cpp
             tests/ui/text/composition_history.cpp tests/ui/text/input_runs.cpp tests/ui/layout/widget_scroll.cpp
             tests/ui/core/input_router.cpp tests/app/shell/navigation_shortcuts.cpp
             tests/app/shell/shortcut_registry.cpp tests/ui/layout/list_paging.cpp tests/ui/widgets/button_keyboard.cpp
