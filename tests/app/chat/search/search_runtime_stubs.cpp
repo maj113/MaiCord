@@ -27,9 +27,6 @@ bool renderer_rebuild_content_text(D3D11Renderer*, const Theme&) noexcept {
     ++search_runtime_test::overlay_repaints;
     return true;
 }
-TextSystem renderer_text_system(D3D11Renderer*, UiTextFace) noexcept {
-    return {};
-}
 bool text_edit_layout_hit_test(const TextEditLayoutOwner&, float, float, u32* position) noexcept {
     if (!position) {
         return false;

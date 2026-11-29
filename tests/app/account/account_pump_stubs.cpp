@@ -29,9 +29,6 @@ bool application_effects_motion_allowed() noexcept {
 bool application_effects_preview_running() noexcept {
     return false;
 }
-u32 application_effects_interval_ms() noexcept {
-    return 42;
-}
 u64 application_effects_transition_wake() noexcept {
     return 0;
 }
@@ -538,9 +535,6 @@ u64 application_message_components_next_wake() noexcept {
 u64 application_invite_cards_next_wake() noexcept {
     return 0;
 }
-const StageInstanceStore* application_stage_instances() noexcept {
-    return nullptr;
-}
 u64 application_inbox_next_wake() noexcept {
     return 0;
 }
@@ -600,9 +594,6 @@ u64 application_message_interaction_next_wake(u64) noexcept {
 }
 Utf8View application_composer_status_notice() noexcept {
     return {};
-}
-bool application_composer_status_notice_is_error() noexcept {
-    return false;
 }
 u64 application_text_form_next_wake() noexcept {
     return form_wake;

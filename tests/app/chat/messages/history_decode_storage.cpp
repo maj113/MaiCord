@@ -909,7 +909,6 @@ ApplicationEmojiUse application_emoji_preferences_scan(Utf8View) noexcept {
 }
 void application_emoji_preferences_track_message(const ApplicationEmojiUse&) noexcept {
 }
-UiSearchScene* application_search_scene() noexcept { return nullptr; }
 bool application_search_source_ticket(u32, ApplicationSearchSourceTicket*) noexcept { return false; }
 bool application_search_source_resolve(const ApplicationSearchSourceTicket&, bool,
                                      ApplicationSearchSourceView*) noexcept { return false; }
