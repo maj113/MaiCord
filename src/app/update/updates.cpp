@@ -55,7 +55,7 @@ struct Worker {
 };
 Worker* g_worker;
 ApplicationUpdatesView g_view;
-ApplicationUpdatesText g_text[4];
+ApplicationUpdatesText g_text[3];
 // The page's What's new rows; allocated while the Updates page is shown.
 ApplicationUpdatesChangelogRows* g_rows;
 u64 g_seen_revision;
@@ -312,7 +312,7 @@ inline void set_chip_tone(UiSettingsControlPresentation* presentation, u32 chip,
 }
 // The status card: one state, one action.
 void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdatesText* text, UiSettingsControl* control,
-    UiSettingsControlPresentation* presentation, u16* meter) noexcept {
+    UiSettingsControlPresentation* presentation) noexcept {
     TextBank title{text->label, sizeof(text->label), 0};
     TextBank meta{text->description, sizeof(text->description), 0};
     TextBank caption{text->detail, sizeof(text->detail), 0};
@@ -342,7 +342,6 @@ void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdates
         lead = true;
         control->action_label = checking ? utf8_literal("Checking…") : utf8_literal("Check now");
         control->enabled = !checking; control->checked = checking;
-        if (checking && meter) *meter = kUiSettingsIndeterminateMeter;
         break;
     }
     case State::downloading: {
@@ -353,7 +352,6 @@ void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdates
         if (v.total) {
             action.add(" "); action.number(minimum<u64>(100, v.received * 100 / v.total)); action.add("%");
             add_size(meta, v.received); meta.add(" of "); add_size(meta, v.total);
-            if (meter) *meter = static_cast<u16>(minimum<u64>(1000, v.received * 1000 / v.total));
         } else {
             meta.add("Starting…");
         }
@@ -366,7 +364,6 @@ void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdates
         title.add("Verifying the update…");
         meta.add("MaiCord "); add_build(meta, offer);
         control->action_label = utf8_literal("Verifying…"); control->enabled = false; control->checked = true;
-        if (meter) *meter = 1000;
         break;
     case State::ready:
     case State::restarting: {
@@ -451,12 +448,11 @@ void flip_entry_bit(u64 (&bits)[2], u32 entry) noexcept { if (entry < 128) bits[
 } // namespace
 
 bool application_updates_project_view(const ApplicationUpdatesView& v, u64 now, SettingBinding binding, ApplicationUpdatesText* text,
-    UiSettingsControl* control, UiSettingsControlPresentation* presentation, u16* meter) noexcept {
-    if (meter) *meter = kUiSettingsNoMeter;
+    UiSettingsControl* control, UiSettingsControlPresentation* presentation) noexcept {
     const bool disabled = v.state == State::disabled;
     switch (binding) {
     case SettingBinding::update_status:
-        project_status(v, now, text, control, presentation, meter);
+        project_status(v, now, text, control, presentation);
         return true;
     case SettingBinding::update_channel:
     case SettingBinding::update_interval:
@@ -466,6 +462,14 @@ bool application_updates_project_view(const ApplicationUpdatesView& v, u64 now, 
         return !disabled;
     default:
         return false;
+    }
+}
+u16 application_updates_view_meter(const ApplicationUpdatesView& v) noexcept {
+    switch (v.state) {
+    case State::checking: return kUiSettingsIndeterminateMeter;
+    case State::downloading: return v.total ? static_cast<u16>(minimum<u64>(1000, v.received * 1000 / v.total)) : kUiSettingsNoMeter;
+    case State::installing: return 1000;
+    default: return kUiSettingsNoMeter;
     }
 }
 
@@ -802,13 +806,7 @@ u32 application_updates_settings_list(Slice<UiSettingsControl> controls, Slice<U
     const auto* rows = page_rows();
     return rows ? application_updates_changelog_project(*rows, controls, presentation) : 0;
 }
-u16 application_updates_meter() noexcept {
-    UiSettingsControl control{};
-    UiSettingsControlPresentation presentation{};
-    u16 meter = kUiSettingsNoMeter;
-    application_updates_project_view(g_view, now_unix(), SettingBinding::update_status, &g_text[3], &control, &presentation, &meter);
-    return meter;
-}
+u16 application_updates_meter() noexcept { return application_updates_view_meter(g_view); }
 void application_updates_visible(bool visible) noexcept {
     if (visible || !g_rows) return;
     pages_release(g_rows);

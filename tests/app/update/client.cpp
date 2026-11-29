@@ -423,8 +423,8 @@ void test_status_card() noexcept {
     v.channel = UpdateChannel::stable;
     ApplicationUpdatesText text{}; UiSettingsControl c{}; UiSettingsControlPresentation p{}; u16 meter = 0;
     const auto row = [&](SettingBinding b) noexcept {
-        c = {}; p = {}; meter = 0;
-        return application_updates_project_view(v, now, b, &text, &c, &p, &meter);
+        c = {}; p = {}; meter = application_updates_view_meter(v);
+        return application_updates_project_view(v, now, b, &text, &c, &p);
     };
     const auto icon = [&](UiIcon i) noexcept { return p.icon_plus_one == static_cast<u8>(i) + 1; };
     v.state = ApplicationUpdateState::disabled;

@@ -205,8 +205,8 @@ u32 project_updates(UpdatesState state, UiSettingsControl* out, UiSettingsContro
         looks[count] = {};
         looks[count].variant = static_cast<UiSettingsVariant>(n.variant);
         looks[count].default_choice = kUiSettingsNoDefault;
-        meters[count] = kUiSettingsNoMeter;
         const auto binding = static_cast<SettingBinding>(n.binding());
+        meters[count] = binding == SettingBinding::update_status ? app_detail::application_updates_view_meter(v) : kUiSettingsNoMeter;
         if (binding == SettingBinding::update_changelog) {
             if (!app_detail::application_updates_changelog_heading(u.rows, &c))
                 continue;
@@ -220,8 +220,8 @@ u32 project_updates(UpdatesState state, UiSettingsControl* out, UiSettingsContro
                 ++count;
             continue;
         }
-        if (binding == SettingBinding::none || app_detail::application_updates_project_view(v, now, binding, &u.text[i % 8], &c,
-                                                                                            &looks[count], &meters[count]))
+        if (binding == SettingBinding::none ||
+            app_detail::application_updates_project_view(v, now, binding, &u.text[i % 8], &c, &looks[count]))
             ++count;
     }
     // Rows the changelog added have no meter.

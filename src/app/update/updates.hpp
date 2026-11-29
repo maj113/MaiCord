@@ -46,15 +46,16 @@ struct ApplicationUpdatesView {
 };
 
 // Settings rows for one view. Text lives in the caller's scratch until the
-// next projection. Returns false when the row is hidden. meter receives the
-// row's progress in thousandths, kUiSettingsIndeterminateMeter, or
-// kUiSettingsNoMeter. now_unix dates "Last checked".
+// next projection. Returns false when the row is hidden. now_unix dates
+// "Last checked".
 struct ApplicationUpdatesText {
     char label[96], description[256], detail[96], chip_text[96];
     Utf8View chips[4];
 };
 bool application_updates_project_view(const ApplicationUpdatesView&, u64 now_unix, SettingBinding, ApplicationUpdatesText*,
-    UiSettingsControl*, UiSettingsControlPresentation*, u16* meter = nullptr) noexcept;
+    UiSettingsControl*, UiSettingsControlPresentation*) noexcept;
+// The status card's progress in thousandths, kUiSettingsIndeterminateMeter, or kUiSettingsNoMeter.
+u16 application_updates_view_meter(const ApplicationUpdatesView&) noexcept;
 
 // The "What's new" rows that follow the updates.changelog heading. A stable
 // changelog lists one disclosure row per release (the newest relevant one open
