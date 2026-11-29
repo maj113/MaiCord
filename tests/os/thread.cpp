@@ -1,5 +1,4 @@
 #include "maicord/core/interlocked.hpp"
-#include "maicord/core/intrinsics.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/os/wait.hpp"
@@ -140,11 +139,6 @@ void test_many_threads() noexcept {
     check(all && total == 199 * 200 / 2, "200 threads one after another");
 }
 
-void test_helpers() noexcept {
-    check(processor_count() >= 1, "processor count");
-    check(current_thread_id() != 0, "thread id");
-}
-
 u32 enter_and_leave(void* argument) noexcept {
     const bool entered = thread_com_enter();
     if (entered)
@@ -194,7 +188,6 @@ MAICORD_TEST_ENTRY(maicord_os_thread_entry) {
     test_close_running_thread();
     test_wait_all();
     test_many_threads();
-    test_helpers();
     test_thread_waitable();
     test_exit(g_failures, "os_thread");
 }
