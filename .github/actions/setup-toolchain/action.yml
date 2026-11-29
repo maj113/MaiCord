@@ -75,4 +75,4 @@ runs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.os == 'Windows' && format('{0}/llvm-pe', runner.temp) || '~/.cache/maicord-toolchain' }}
-        key: llvm-pe-${{ runner.os }}-${{ hashFiles('tools/llvm_toolchain.json') }}
+        key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
