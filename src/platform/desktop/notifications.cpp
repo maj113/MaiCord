@@ -148,7 +148,7 @@ HRESULT document(Server* s,Toast& toast,Object** out) noexcept {
     release(io);release(instance);return h;
 }
 // A toast's tag is its message and its group its channel, so a channel's toasts go in one call.
-HRESULT show_once(Server* s,const DesktopNotificationPayload& p,Toast& text,bool* attempted) noexcept {
+HRESULT show_once(Server* s,const DesktopNotificationPayload& p,Toast& text) noexcept {
     wchar_t tag_text[17],group_text[17];desktop_notification_hex_id(p.target.message_id,{tag_text,17});desktop_notification_hex_id(p.target.channel_id,{group_text,17});
     StringReference tag(tag_text,16),group(group_text,16);Object* dom=nullptr;Object* item=nullptr;Object* identity=nullptr;
     HRESULT h=transport(s);
@@ -156,7 +156,7 @@ HRESULT show_once(Server* s,const DesktopNotificationPayload& p,Toast& text,bool
     if(SUCCEEDED(h))h=call(s->factory,toast::kCreateToast,dom,&item);
     if(SUCCEEDED(h))h=query(item,toast::kIidToastNotification2,&identity);
     if(SUCCEEDED(h))h=call(identity,toast::kToastPutTag,tag.get());if(SUCCEEDED(h))h=call(identity,toast::kToastPutGroup,group.get());
-    if(SUCCEEDED(h)){*attempted=true;h=call(s->notifier,toast::kNotifierShow,item);}
+    if(SUCCEEDED(h))h=call(s->notifier,toast::kNotifierShow,item);
     release(identity);release(item);release(dom);return h;
 }
 // Removes one message's toast, a channel's toasts (message 0) or every toast of the app (channel 0).
@@ -227,16 +227,15 @@ DesktopNotificationShowState desktop_notification_show_state(DesktopNotification
 }
 DesktopNotificationShowResult desktop_notifications_show_once(DesktopNotifications* n,const DesktopNotificationPayload& p) noexcept {
     auto* s=owner(n);
-    if(!ui_owner(s))return {DesktopNotificationShowState::failed,failed(DesktopNotificationError::closed,CO_E_NOTINITIALIZED),false};
+    if(!ui_owner(s))return {DesktopNotificationShowState::failed,failed(DesktopNotificationError::closed,CO_E_NOTINITIALIZED)};
     ScratchPages<Toast> toast;
-    if(!toast.data)return {DesktopNotificationShowState::failed,failed(DesktopNotificationError::memory,E_OUTOFMEMORY),false};
+    if(!toast.data)return {DesktopNotificationShowState::failed,failed(DesktopNotificationError::memory,E_OUTOFMEMORY)};
     auto result=desktop_notification_xml(p,&toast.data->xml);
-    if(!result.ok())return {DesktopNotificationShowState::failed,result,false};
-    bool attempted=false;
-    const HRESULT h=show_once(s,p,*toast.data,&attempted);
+    if(!result.ok())return {DesktopNotificationShowState::failed,result};
+    const HRESULT h=show_once(s,p,*toast.data);
     if(disconnected(h))drop_transport(s);
     result=(FAILED(h)||disconnected(h))?failed(DesktopNotificationError::transport,h):DesktopNotificationResult{};
-    return {desktop_notification_show_state(result),result,attempted};
+    return {desktop_notification_show_state(result),result};
 }
 DesktopNotificationResult desktop_notifications_remove_message(DesktopNotifications* n,DesktopNotificationActivation a) noexcept {
     if(!a.profile_id||!a.channel_id||!a.message_id)return failed(DesktopNotificationError::invalid_input,E_INVALIDARG);

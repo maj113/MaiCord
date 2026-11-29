@@ -130,7 +130,6 @@ void test_system_methods() noexcept {
     const CaptureSupport support = capture_support();
     check(support.screens && support.windows && !support.system_picker,
           "Windows: screens and windows through MaiCord's own picker");
-    check(support.cursor_control == (build >= 19041), "Windows: the cursor can be left out from 2004 (build 19041)");
     check(stream_audio_method() == (build >= 19041 ? StreamAudioMethod::process_loopback
                                                    : StreamAudioMethod::unavailable_windows_version),
           "Windows: process loopback from 2004 (build 19041), no sound sharing before (it would carry the call)");

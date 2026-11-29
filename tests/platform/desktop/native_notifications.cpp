@@ -161,8 +161,7 @@ void test_native_notifications(void (*check)(bool,const char*) noexcept) noexcep
         "toast classifier never retries invalid payload, closed apartment, or denied identity");
     DesktopNotifications unopened{};
     const auto closed_show=desktop_notifications_show_once(&unopened,{});
-    check(closed_show.state==ShowState::failed && !closed_show.result.ok() && !closed_show.native_show_attempted,
-        "toast closed owner records zero actual Show calls without native execution");
+    check(closed_show.state==ShowState::failed && !closed_show.result.ok(),"toast on a closed owner fails");
     DesktopNotificationActivation target{0x123456789abcdef0,0xfedcba9876543210,~u64{0}},parsed{};
     wchar_t args[61]{};u32 units{};
     check(desktop_notification_activation_format(target,{args,61},&units)&&units==60&&
@@ -210,8 +209,8 @@ void test_native_notifications(void (*check)(bool,const char*) noexcept) noexcep
     const bool initialized=desktop_notifications_initialize(&owner,config).ok();check(initialized,"toast nonemitting raw COM owner initializes");if(!initialized)return;
     auto rejected=p;rejected.body={control,1};
     const auto invalid_show=desktop_notifications_show_once(&owner,rejected);
-    check(invalid_show.state==ShowState::failed && invalid_show.result.error==DesktopNotificationError::invalid_input &&
-        !invalid_show.native_show_attempted,"toast invalid XML returns before any transport or actual Show attempt");
+    check(invalid_show.state==ShowState::failed && invalid_show.result.error==DesktopNotificationError::invalid_input,
+        "toast invalid XML is refused");
     test_toast_groups(&owner,p,check);
     IClassFactory* factory=nullptr;INotificationActivationCallback* callback=nullptr;
     const bool constructed=desktop_notifications_factory(&owner,reinterpret_cast<void**>(&factory)).ok()&&

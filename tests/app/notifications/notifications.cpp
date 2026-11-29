@@ -1088,8 +1088,8 @@ DesktopNotificationShowResult desktop_notifications_show_once(DesktopNotificatio
     const DesktopNotificationShowState state = fixture.show_state;
     notification_application_probe::capture(payload);
     if (state == DesktopNotificationShowState::submitted)
-        return {state, {}, true};
-    return {state, {DesktopNotificationError::transport, 1}, true};
+        return {state, {}};
+    return {state, {DesktopNotificationError::transport, 1}};
 }
 DesktopNotificationResult desktop_notifications_remove_message(DesktopNotifications*,
                                                                DesktopNotificationActivation target) noexcept {

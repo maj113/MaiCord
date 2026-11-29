@@ -34,7 +34,6 @@ enum class DesktopNotificationShowState : u8 { submitted, failed, retry_required
 struct DesktopNotificationShowResult {
     DesktopNotificationShowState state{DesktopNotificationShowState::failed};
     DesktopNotificationResult result{DesktopNotificationError::closed,0};
-    bool native_show_attempted{};
 };
 // Pure conversion: rejects invalid UTF-8/XML controls and overflow.
 // Policy must redact spoilers/NUL and select eligible messages before this call.
@@ -50,8 +49,7 @@ DesktopNotificationShowState desktop_notification_show_state(DesktopNotification
 // Makes zero or one IToastNotifier::Show call, including on every failure path.
 // A recoverable disconnect drops the cached broker/snapshot refs and returns retry;
 // the caller revalidates the copied intent on a later loop turn (at most 2 attempts).
-// native_show_attempted distinguishes earlier XML/init/transport failures from
-// the synchronous Show call. Submitted does not prove a displayed banner.
+// Submitted does not prove a displayed banner.
 DesktopNotificationShowResult desktop_notifications_show_once(DesktopNotifications*, const DesktopNotificationPayload&) noexcept;
 DesktopNotificationResult desktop_notifications_remove_message(DesktopNotifications*, DesktopNotificationActivation) noexcept;
 // Windows groups a toast by its channel: one call withdraws the channel's toasts.

@@ -197,7 +197,6 @@ DesktopNotificationShowResult desktop_notifications_show_once(DesktopNotificatio
     request.default_action = true;
     request.silent = payload.silent;
     request.cookie = toast->cookie;
-    shown.native_show_attempted = true;
     if (!dbus::notification_show(request)) {
         reset_value(toast);
         shown.result = {DesktopNotificationError::transport, 0};

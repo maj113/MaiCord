@@ -34,8 +34,7 @@ DesktopNotificationPayload payload(Utf8View title, Utf8View body) noexcept {
 void test_lifecycle() noexcept {
     DesktopNotifications notifications{};
     const auto early = desktop_notifications_show_once(&notifications, payload(utf8_literal("t"), utf8_literal("b")));
-    check(early.state == DesktopNotificationShowState::failed && !early.native_show_attempted,
-          "a toast before initialize fails without a send");
+    check(early.state == DesktopNotificationShowState::failed, "a toast before initialize fails");
 
     DesktopNotificationConfig config{};
     config.app_id = {kAppId, sizeof(kAppId) / sizeof(wchar_t) - 1};
@@ -68,13 +67,11 @@ void test_show() noexcept {
     check(desktop_notifications_initialize(&notifications, config).ok(), "initialize for the show cases");
 
     const auto empty = desktop_notifications_show_once(&notifications, payload({}, utf8_literal("body")));
-    check(empty.state == DesktopNotificationShowState::failed && empty.result.error == DesktopNotificationError::invalid_input &&
-              !empty.native_show_attempted,
-          "an empty title is refused before any send");
+    check(empty.state == DesktopNotificationShowState::failed && empty.result.error == DesktopNotificationError::invalid_input,
+          "an empty title is refused");
     const char with_nul[] = {'a', 0, 'b'};
     const auto nul = desktop_notifications_show_once(&notifications, payload({with_nul, 3}, utf8_literal("body")));
-    check(nul.result.error == DesktopNotificationError::invalid_input && !nul.native_show_attempted,
-          "a NUL in the title is refused");
+    check(nul.result.error == DesktopNotificationError::invalid_input, "a NUL in the title is refused");
     const char invalid[] = {'\xC3', '('};
     const auto bad = desktop_notifications_show_once(&notifications, payload({invalid, 2}, utf8_literal("body")));
     check(bad.result.error == DesktopNotificationError::invalid_input, "invalid UTF-8 is refused");
@@ -82,17 +79,15 @@ void test_show() noexcept {
     for (char& c : big)
         c = 'x';
     const auto too_big_title = desktop_notifications_show_once(&notifications, payload({big, 2000}, utf8_literal("b")));
-    check(too_big_title.result.error == DesktopNotificationError::capacity && !too_big_title.native_show_attempted,
-          "a title over the limit is refused");
+    check(too_big_title.result.error == DesktopNotificationError::capacity, "a title over the limit is refused");
     const auto too_big_body = desktop_notifications_show_once(&notifications, payload(utf8_literal("t"), {big, 8000}));
     check(too_big_body.result.error == DesktopNotificationError::capacity, "a body over the limit is refused");
 
     DesktopNotificationPayload valid = payload(utf8_literal("Alice"), utf8_literal("hello"));
     valid.avatar_file_uri = utf8_literal("file:///tmp/maicord%20avatar.png");
     const auto sent = desktop_notifications_show_once(&notifications, valid);
-    check(sent.native_show_attempted && sent.state == DesktopNotificationShowState::failed &&
-              sent.result.error == DesktopNotificationError::transport,
-          "without a session bus a valid toast reaches the send and fails there");
+    check(sent.state == DesktopNotificationShowState::failed && sent.result.error == DesktopNotificationError::transport,
+          "without a session bus a valid toast fails at the send");
     check(desktop_notification_show_state(sent.result) == DesktopNotificationShowState::failed &&
               desktop_notification_show_state({}) == DesktopNotificationShowState::submitted,
           "the result classification");
@@ -239,8 +234,7 @@ void test_mock() noexcept {
     message.silent = true;
     take_log();
     const auto shown = desktop_notifications_show_once(&notifications, message);
-    check(shown.native_show_attempted && shown.state == DesktopNotificationShowState::submitted && shown.result.ok(),
-          "the toast is submitted");
+    check(shown.state == DesktopNotificationShowState::submitted && shown.result.ok(), "the toast is submitted");
     const char* notify = wait_for_line("Notify s:", 4000);
     check(notify != nullptr, "the daemon received it");
     if (notify) {

@@ -285,7 +285,7 @@ CaptureSupport capture_support() noexcept {
     static i32 cached = -1;
     if (cached < 0)
         cached = pipewire::api() && dbus::portal_interface_version(kScreenCast, 500) ? 1 : 0;
-    return {cached == 1, cached == 1, true, cached == 1};
+    return {cached == 1, cached == 1, true};
 }
 
 u32 capture_sources(Slice<CaptureSource>) noexcept {

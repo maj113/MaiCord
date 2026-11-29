@@ -671,7 +671,7 @@ BOOL CALLBACK visit_window(HWND window, LPARAM parameter) {
 } // namespace
 
 CaptureSupport capture_support() noexcept {
-    return {true, true, false, os_build() >= kBuildCursorControl};
+    return {true, true, false};
 }
 
 u32 capture_sources(Slice<CaptureSource> output) noexcept {

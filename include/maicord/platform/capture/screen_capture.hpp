@@ -41,7 +41,6 @@ struct CaptureSource {
 struct CaptureSupport {
     bool screens, windows;
     bool system_picker; // the system shows its own picker (Linux portal): start with a null source
-    bool cursor_control; // the cursor can be left out of the pixels
 };
 CaptureSupport capture_support() noexcept;
 
@@ -98,7 +97,7 @@ struct CaptureOptions {
     CaptureSource source;  // ignored with a system picker
     u8 kinds;              // system picker: 1 << CaptureSourceKind it may offer
     u32 max_fps;           // frames closer together than 1/max_fps are dropped (0: every frame)
-    bool cursor;           // ask for the cursor in the pixels (always there where cursor_control is false)
+    bool cursor;           // ask for the cursor in the pixels (Windows before 2004 always has it)
 };
 
 struct ScreenCapture;
