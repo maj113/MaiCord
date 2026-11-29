@@ -335,9 +335,6 @@ struct RestRatePause {
 inline constexpr u64 kRestDefaultRetryAfterMs = 5000;
 RestRatePause rest_rate_pause(const RestHeadResult& head, const RateLimitBodyResult* body, u64 now_ms) noexcept;
 
-using RestResponseState = HttpResponseDecoderState;
-using RestResponseError = HttpResponseDecoderError;
-
 struct RestResponse {
     HttpResponseDecoder http;
     RestHeadResult parsed_head;
@@ -346,9 +343,6 @@ struct RestResponse {
     CookieJar* cookies;
     CookieRequest cookie_request;
 };
-
-using RestResponseStep = HttpResponseDecoderStep;
-
 void rest_response_initialize(RestResponse* response, Slice<u8> input_storage,
                               Slice<u8> body_output,
                               RestMethod request_method = RestMethod::get) noexcept;
@@ -356,7 +350,7 @@ void rest_response_initialize(RestResponse* response, Slice<u8> input_storage,
 // Feeds decrypted HTTP bytes. One-byte fragmentation, interim 1xx heads,
 // content-length and chunked bodies are supported. until-close bodies complete
 // only when peer_closed is true and make the connection non-reusable.
-RestResponseStep rest_response_feed(RestResponse* response, ConstSlice<u8> input,
-                                    bool peer_closed = false) noexcept;
+HttpResponseDecoderStep rest_response_feed(RestResponse* response, ConstSlice<u8> input,
+                                           bool peer_closed = false) noexcept;
 
 } // namespace maicord

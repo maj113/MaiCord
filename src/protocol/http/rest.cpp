@@ -713,8 +713,8 @@ void rest_response_initialize(RestResponse* response, Slice<u8> input_storage, S
                                      rest_response_head_parser, response);
 }
 
-RestResponseStep rest_response_feed(RestResponse* response, ConstSlice<u8> input,
-                                    bool peer_closed) noexcept {
+HttpResponseDecoderStep rest_response_feed(RestResponse* response, ConstSlice<u8> input,
+                                           bool peer_closed) noexcept {
     return http_response_decoder_feed(&response->http, input, peer_closed);
 }
 

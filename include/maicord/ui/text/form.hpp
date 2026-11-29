@@ -147,12 +147,11 @@ struct TextFormScene {
     bool active;
 };
 
-using TextFormCompositionMark = TextCompositionMark;
 struct TextFormEditGeometry {
     UiRect text_rectangle;
     ConstSlice<UiRect> selections;
     UiRect caret;
-    ConstSlice<TextFormCompositionMark> composition;
+    ConstSlice<TextCompositionMark> composition;
 };
 
 bool text_form_bind_measure_revision(TextFormScene*, u16) noexcept;

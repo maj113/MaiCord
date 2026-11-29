@@ -196,7 +196,7 @@ RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Rendere
                     .bytes(&geometry.caret, sizeof(UiRect))
                     .bytes(geometry.selections.data, geometry.selections.count * sizeof(UiRect))
                     .bytes(geometry.composition.data,
-                           geometry.composition.count * sizeof(TextFormCompositionMark));
+                           geometry.composition.count * sizeof(TextCompositionMark));
             }
     }
     const u32 shown = d3d11_renderer_frame_surfaces(renderer);

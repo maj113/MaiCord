@@ -106,12 +106,11 @@ enum class RestClientSubmitError : u8 {
     memory,
 };
 
-constexpr RestClientError rest_client_response_error(
-    RestResponseError error) noexcept {
+constexpr RestClientError rest_client_response_error(HttpResponseDecoderError error) noexcept {
     // A clean TLS close_notify can still truncate an HTTP response (including
     // an idle keep-alive socket closed before the next request). It is a
     // transport failure, not a malformed response to be permanently rejected.
-    return error == RestResponseError::unexpected_close ? RestClientError::receive
+    return error == HttpResponseDecoderError::unexpected_close ? RestClientError::receive
                                                                : RestClientError::response;
 }
 

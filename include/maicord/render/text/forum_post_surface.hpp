@@ -9,7 +9,7 @@ struct ForumPostSurface {
     TextEditLayoutOwner layouts[2];
     TextEditMetric metrics[2][kTextEditSelectionCapacity];
     UiRect selections[2][kTextEditSelectionCapacity];
-    TextFormCompositionMark composition[2][kTextCompositionSpanCapacity];
+    TextCompositionMark composition[2][kTextCompositionSpanCapacity];
     TextFormEditGeometry geometry[2];
     bool composition_complete[2];
 };

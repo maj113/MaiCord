@@ -92,7 +92,7 @@ struct RestClientRuntime {
     NetworkSignal rate_signal;
     RestClient* owner;
     RestResponse response;
-    RestResponseStep response_step;
+    HttpResponseDecoderStep response_step;
     RestEndpointGate* endpoint_gate;
     RestEndpointLease endpoint_lease;
     RestTransaction transaction;

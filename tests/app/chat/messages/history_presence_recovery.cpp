@@ -503,9 +503,9 @@ void test_history_presence_recovery(void (*check)(bool, const char*) noexcept) n
     u8 http_head[kRestMaximumHeaderBytes]{}; u8 http_body[128]{}; RestResponse http{};
     rest_response_initialize(&http, {http_head, kRestMaximumHeaderBytes}, {http_body, 128});
     const auto eof = rest_response_feed(&http, {}, true);
-    check(eof.error == RestResponseError::unexpected_close &&
+    check(eof.error == HttpResponseDecoderError::unexpected_close &&
         rest_client_response_error(eof.error) == RestClientError::receive &&
-        rest_client_response_error(RestResponseError::body_capacity) == RestClientError::response,
+        rest_client_response_error(HttpResponseDecoderError::body_capacity) == RestClientError::response,
         "history_idle_tls_eof_is_retryable_but_capacity_failure_is_not");
 
     GuildMemberRecord members[4]{}; u32 member_order[4]{};

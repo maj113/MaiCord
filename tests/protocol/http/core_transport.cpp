@@ -718,14 +718,14 @@ void test_rest() noexcept {
                                  Slice<u8>{response_body, static_cast<u32>(sizeof(response_body))});
         response.cookies = &rest_cookies;
         response.cookie_request = {utf8_literal("discord.com"), utf8_literal("/api/v9/users/@me"), true};
-        const RestResponseStep fed = rest_response_feed(
+        const auto fed = rest_response_feed(
             &response, byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
                                     "set-cookie: _cfuvid=session; HttpOnly; SameSite=None; Secure; Path=/; "
                                     "Domain=discord.com\r\n\r\n{}"));
         static u8 cookie_output[kCookieHeaderMaximumBytes];
         const u32 cookie_bytes = cookie_jar_header(&rest_cookies, response.cookie_request, clock_unix_milliseconds(),
                                                    Slice<u8>{cookie_output, sizeof(cookie_output)});
-        expect(fed.ok() && fed.state == RestResponseState::complete &&
+        expect(fed.ok() && fed.state == HttpResponseDecoderState::complete &&
                    bytes_equal(ConstSlice<u8>{cookie_output, cookie_bytes}, byte_literal("_cfuvid=session")),
                "rest_response_stores_cookies");
         reset_value(&rest_cookies);
@@ -853,11 +853,10 @@ void test_rest() noexcept {
                      "X-RateLimit-Limit: 5\r\nX-RateLimit-Remaining: 4\r\n\r\nhello");
     bool fixed_complete = true;
     for (u32 index = 0; index < fixed_response.count; ++index) {
-        const RestResponseStep step =
-            rest_response_feed(&response, ConstSlice<u8>{fixed_response.data + index, 1});
+        const auto step = rest_response_feed(&response, ConstSlice<u8>{fixed_response.data + index, 1});
         fixed_complete = fixed_complete && step.ok();
     }
-    expect(fixed_complete && response.http.state == RestResponseState::complete &&
+    expect(fixed_complete && response.http.state == HttpResponseDecoderState::complete &&
                response.http.body_bytes == 5 &&
                bytes_equal(ConstSlice<u8>{response_body, 5}, byte_literal("hello")) &&
                response.http.informational_responses == 1 && response.http.connection_reusable &&
@@ -891,28 +890,28 @@ void test_rest() noexcept {
     rest_response_initialize(&response, Slice<u8>{response_input, kRestMaximumHeaderBytes},
                              Slice<u8>{response_body, 4});
     expect(rest_response_feed(&response, byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")).error ==
-               RestResponseError::body_capacity,
+               HttpResponseDecoderError::body_capacity,
            "rest_content_length_capacity");
 
     rest_response_initialize(&response, Slice<u8>{response_input, kRestMaximumHeaderBytes},
                              Slice<u8>{response_body, 64});
     expect(rest_response_feed(&response, byte_literal("HTTP/1.0 200 OK\r\n\r\nclose-body")).state ==
-                   RestResponseState::body &&
+                   HttpResponseDecoderState::body &&
                rest_response_feed(&response, ConstSlice<u8>{nullptr, 0}, true).state ==
-                   RestResponseState::complete &&
+                   HttpResponseDecoderState::complete &&
                response.http.body_bytes == 10 && !response.http.connection_reusable,
            "rest_until_close_completion");
 
     rest_response_initialize(&response, Slice<u8>{response_input, kRestMaximumHeaderBytes},
                              Slice<u8>{response_body, 64});
     expect(rest_response_feed(&response, byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhi"), true).error ==
-               RestResponseError::unexpected_close,
+               HttpResponseDecoderError::unexpected_close,
            "rest_early_close_rejected");
 
     rest_response_initialize(&response, Slice<u8>{response_input, kRestMaximumHeaderBytes},
                              Slice<u8>{response_body, 0}, RestMethod::head);
     expect(rest_response_feed(&response, byte_literal("HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n")).state ==
-               RestResponseState::complete,
+               HttpResponseDecoderState::complete,
            "rest_head_response_has_no_body");
 
     // A 429 or 503 holds its path for Retry-After, else the body's retry_after, else 5 s (header first, as

@@ -3,7 +3,7 @@
 
 namespace maicord {
 bool text_form_field_update(TextEditLayoutOwner* owner, TextEditMetric* metrics, UiRect* selections,
-                            TextFormCompositionMark* composition, TextFormEditGeometry* geometry,
+                            TextCompositionMark* composition, TextFormEditGeometry* geometry,
                             bool* composition_complete, const TextSystem& text, UiRect rectangle, Utf8View value,
                             u64 signature, u32 anchor_utf16, u32 caret_utf16,
                             ConstSlice<TextCompositionSpan> spans, bool single_line) noexcept {

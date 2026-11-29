@@ -842,12 +842,12 @@ TlsStreamReadAction response_plaintext_received(void* opaque, ConstSlice<u8> pla
     }
     runtime->response_step = rest_response_feed(&runtime->response, plaintext, peer_closed);
     if (!runtime->response_step.ok() ||
-        (runtime->response_step.state == RestResponseState::complete &&
+        (runtime->response_step.state == HttpResponseDecoderState::complete &&
          runtime->response_step.extra_bytes != 0)) {
         runtime->response_callback_failed = true;
         return TlsStreamReadAction::reject;
     }
-    if (runtime->response_step.state == RestResponseState::complete) {
+    if (runtime->response_step.state == HttpResponseDecoderState::complete) {
         return TlsStreamReadAction::complete;
     }
     if (peer_closed) {
@@ -962,7 +962,7 @@ TlsStreamEvent begin_request_send(RestClient* client, RestClientRuntime* runtime
     }
     rest_transaction_begin_send(&runtime->transaction, head_bytes + runtime->command.body_bytes);
     runtime->response_callback_failed = false;
-    reset_value<RestResponseStep>(&runtime->response_step);
+    reset_value(&runtime->response_step);
     increment_single_writer(&client->requests); // worker thread only
     publish_worker_phase(client, runtime, RestClientPhase::sending);
     ConstSlice<u8> spans[2]{ConstSlice<u8>{runtime->request_head, head_bytes}, {}};
