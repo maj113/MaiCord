@@ -278,8 +278,6 @@ bool starts_with_ignore_case(const Utf8View& text, const Utf8View& prefix) noexc
 bool fuzzy_ignore_case(Utf8View needle, Utf8View text) noexcept {
     if (needle.bytes > text.bytes)
         return false;
-    if (needle.bytes == text.bytes)
-        return ascii_equal_ignore_case(needle, text);
     u32 at = 0;
     for (u32 n = 0; n < needle.bytes; ++n) {
         while (at < text.bytes && ascii_lower(text.data[at]) != ascii_lower(needle.data[n]))
