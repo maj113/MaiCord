@@ -623,9 +623,9 @@ bool d3d11_glyph_text_append_solid(const TextDecoration& decoration, float origi
 #pragma float_control(pop)
 
 // Why the last d3d11_glyph_text_append returned false (0: it did not): the rebuild's failure log names it.
-u32 g_append_failure;
+static u32 g_append_failure;
 // Out of line: the failure sites of an append then end in one shared call, not each in a store of its own.
-__declspec(noinline) bool append_fail(u32 cause) noexcept {
+static __declspec(noinline) bool append_fail(u32 cause) noexcept {
     g_append_failure = cause;
     return false;
 }
