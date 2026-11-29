@@ -3,6 +3,7 @@
 #include "maicord/core/ascii.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/text/unicode/unicode.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 
 namespace maicord {
 using namespace markdown_detail;
@@ -622,18 +623,9 @@ constexpr u32 kLinkLookalikes[] = {
     0x01D78070, 0x01D78E70, 0x01D7BA70, 0x01D7C870};
 
 char link_lookalike(u32 cp) noexcept {
-    u32 low = 0, high = sizeof(kLinkLookalikes) / sizeof(kLinkLookalikes[0]);
-    while (low < high) {
-        const u32 middle = (low + high) / 2;
-        const u32 key = kLinkLookalikes[middle] >> 8;
-        if (key == cp)
-            return static_cast<char>(kLinkLookalikes[middle] & 0xFF);
-        if (key < cp)
-            low = middle + 1;
-        else
-            high = middle;
-    }
-    return 0;
+    constexpr u32 count = sizeof(kLinkLookalikes) / sizeof(kLinkLookalikes[0]);
+    const u32 at = sorted_lower_bound(count, [&](u32 i) noexcept { return kLinkLookalikes[i] >> 8 < cp; });
+    return at < count && kLinkLookalikes[at] >> 8 == cp ? static_cast<char>(kLinkLookalikes[at] & 0xFF) : 0;
 }
 
 // Text in which a link rule finds a link: an http(s) URL or a "<url>".

@@ -10,6 +10,7 @@
 #include "maicord/model/voice/state_store.hpp"
 #include "maicord/ui/chat/private_channel_rows.hpp"
 #include "maicord/ui/guild/channel_controls.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 
 // Not machine-outlined: the outliner put a call into the loop over all channels (15 % of a rebuild).
 #pragma clang attribute push([[clang::no_outline]], apply_to = function)
@@ -41,17 +42,10 @@ bool key_less(const ChannelSortKey& left, const ChannelSortKey& right) noexcept 
 }
 
 u16 search_slot(const ChatStateStore& state, u64 channel_id) noexcept {
-    u32 low = 0;
-    u32 high = state.channel_count;
-    while (low < high) {
-        const u32 middle = low + (high - low) / 2;
-        if (state.channels[state.channel_order[middle]].id < channel_id)
-            low = middle + 1;
-        else
-            high = middle;
-    }
-    return low < state.channel_count && state.channels[state.channel_order[low]].id == channel_id
-               ? state.channel_order[low]
+    const u32 at = sorted_lower_bound(state.channel_count, [&](u32 i) noexcept {
+        return state.channels[state.channel_order[i]].id < channel_id; });
+    return at < state.channel_count && state.channels[state.channel_order[at]].id == channel_id
+               ? state.channel_order[at]
                : static_cast<u16>(0xFFFF);
 }
 // The slots of the last channels that one rebuild searched. The channels of a server share a few parents, so

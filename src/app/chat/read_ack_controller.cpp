@@ -2,6 +2,7 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/stable_storage.hpp"
 #include "maicord/core/deadline.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 
 namespace maicord {
 namespace {
@@ -17,18 +18,11 @@ bool same_target(const ReadAckIntent& a, const ReadAckIntent& b) noexcept {
         a.mention_count_known == b.mention_count_known && a.mention_count == b.mention_count;
 }
 u32 lower_bound(const ReadAckController& controller, u64 channel_id) noexcept {
-    u32 first = 0, last = controller.count;
-    while (first < last) {
-        const u32 middle = first + (last - first) / 2;
-        if (controller.pending[middle].channel_id < channel_id) first = middle + 1;
-        else last = middle;
-    }
-    return first;
+    return sorted_lower_bound(controller.count,
+        [&](u32 at) noexcept { return controller.pending[at].channel_id < channel_id; });
 }
 void erase(ReadAckController* controller, u32 position) noexcept {
-    for (u32 index = position + 1; index < controller->count; ++index)
-        controller->pending[index - 1] = controller->pending[index];
-    --controller->count;
+    sorted_erase_gap(controller->pending.data, controller->count--, position);
 }
 void clear_inflight(ReadAckController* controller) noexcept {
     reset_value(&controller->inflight); controller->request_id = 0;
@@ -73,8 +67,7 @@ bool read_ack_controller_queue(ReadAckController* controller,
         if (required > controller->pending.count || (required > controller->backed_count &&
             (!controller->bank || !stable_storage_reserve(controller->bank, required)))) return false;
         controller->backed_count = maximum(controller->backed_count, required);
-        for (u32 index = controller->count; index > position; --index)
-            controller->pending[index] = controller->pending[index - 1];
+        sorted_insert_gap(controller->pending.data, controller->count, position);
         controller->pending[position] = queued; ++controller->count;
     }
     if (supersede) controller->inflight_superseded = true;

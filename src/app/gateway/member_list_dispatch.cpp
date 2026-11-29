@@ -13,6 +13,7 @@
 #include "maicord/core/heap_sort.hpp"
 #include "../../protocol/encoding/json_field_lists.hpp"
 #include "maicord/protocol/gateway/commands.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 
 namespace maicord {
 namespace {
@@ -41,12 +42,7 @@ bool summary_ids_unique(ConstSlice<u8> payload, u32 groups) noexcept {
         for (u32 i = 1; i < count; ++i) if (keys[i - 1] == keys[i]) return false;
         for (u32 prior = 0; prior < first; ++prior) {
             const u64 id = byte_load_le64(payload.data + begin + prior * stride);
-            u32 low = 0, high = count;
-            while (low < high) {
-                const u32 middle = low + (high - low) / 2;
-                if (keys[middle] < id) low = middle + 1;
-                else high = middle;
-            }
+            const u32 low = sorted_lower_bound(count, [&](u32 at) noexcept { return keys[at] < id; });
             if (low < count && keys[low] == id) return false;
         }
     }

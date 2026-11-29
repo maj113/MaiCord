@@ -298,16 +298,11 @@ bool relocate_string(void* opaque, MessageRichString* value) noexcept {
 // The store writes every order entry, and each names an occupied slot below record_extent, so a probe reads
 // just the id and needs no bounds or occupancy test.
 SearchResult find_record(const MessageRichStore& store, u64 message_id, u32 low, u32 high) noexcept {
-    while (low < high) {
-        const u32 middle = low + (high - low) / 2;
-        if (store.records[store.order[middle]].message_id < message_id)
-            low = middle + 1;
-        else
-            high = middle;
-    }
-    if (low < store.count && store.records[store.order[low]].message_id == message_id)
-        return SearchResult{low, store.order[low], true};
-    return SearchResult{low, 0, false};
+    const u32 at = sorted_lower_bound(high, [&](u32 i) noexcept {
+        return store.records[store.order[i]].message_id < message_id; }, low);
+    if (at < store.count && store.records[store.order[at]].message_id == message_id)
+        return SearchResult{at, store.order[at], true};
+    return SearchResult{at, 0, false};
 }
 
 // First unoccupied slot at or after `from` (wrapping), other than `skip`; 0xFFFF when none.

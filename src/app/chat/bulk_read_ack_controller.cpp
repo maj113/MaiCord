@@ -2,6 +2,7 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/stable_storage.hpp"
 #include "maicord/core/deadline.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 
 namespace maicord {
 namespace {
@@ -20,24 +21,14 @@ bool intent_valid(const BulkReadAckIntent& e) noexcept {
     return e.channel_id && e.message_id && e.action_serial && e.scope_serial && e.attempts <= 3;
 }
 u32 position(const BulkReadAckController& c, u64 id) noexcept {
-    u32 first{}, last = c.count;
-    while (first < last) {
-        const u32 middle = first + (last - first) / 2;
-        if (c.pending[middle].channel_id < id)
-            first = middle + 1;
-        else
-            last = middle;
-    }
-    return first;
+    return sorted_lower_bound(c.count, [&](u32 at) noexcept { return c.pending[at].channel_id < id; });
 }
 bool same(const BulkReadAckIntent& a, const BulkReadAckIntent& b) noexcept {
     return a.channel_id == b.channel_id && a.message_id == b.message_id &&
            a.action_serial == b.action_serial && a.scope_serial == b.scope_serial;
 }
 void erase(BulkReadAckController& c, u32 at) noexcept {
-    for (u32 i = at + 1; i < c.count; ++i)
-        c.pending[i - 1] = c.pending[i];
-    --c.count;
+    sorted_erase_gap(c.pending.data, c.count--, at);
 }
 } // namespace
 void bulk_read_ack_initialize(BulkReadAckController* c, Slice<BulkReadAckIntent> pending,
@@ -82,11 +73,8 @@ bool bulk_read_ack_queue(BulkReadAckController* c, ConstSlice<BulkReadAckIntent>
         return false;
     for (u32 i = 0; i < entries.count; ++i) {
         const u32 at = position(*c, entries[i].channel_id);
-        if (at == c->count || c->pending[at].channel_id != entries[i].channel_id) {
-            for (u32 j = c->count; j > at; --j)
-                c->pending[j] = c->pending[j - 1];
-            ++c->count;
-        }
+        if (at == c->count || c->pending[at].channel_id != entries[i].channel_id)
+            sorted_insert_gap(c->pending.data, c->count++, at);
         c->pending[at] = entries[i];
     }
     if (entries.count) {

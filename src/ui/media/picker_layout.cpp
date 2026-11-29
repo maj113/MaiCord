@@ -5,6 +5,7 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/ui/text/emoji_catalog.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 
 namespace maicord {
 namespace ui_media_picker_detail {
@@ -430,14 +431,8 @@ bool cell(UiMediaPickerScene& scene, u32 index, const UiRect& rectangle, const U
     auto& item = out.item;
     // Prior cells are source-index ordered and were admitted under this source revision and kind; borrows
     // remain valid only within the unchanged source/revision checked by safe_rebuild.
-    u32 lo = 0, hi = prior_count;
-    while (lo < hi) {
-        const u32 mid = lo + (hi - lo) / 2;
-        if (prior[mid].source_index < index)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
+    const u32 lo =
+        sorted_lower_bound(prior_count, [&](u32 i) noexcept { return prior[i].source_index < index; });
     const UiMediaPickerItemKind expected = scene.kind == UiMediaPickerKind::gif ? UiMediaPickerItemKind::gif
                                            : scene.kind == UiMediaPickerKind::sticker
                                                ? UiMediaPickerItemKind::sticker
@@ -478,15 +473,9 @@ bool project_items(UiMediaPickerScene& scene, u32 first, u32 count, float top,
 bool project_tiles(UiMediaPickerScene& scene, float top, const UiMediaPickerCell* prior,
                    u32 prior_count) noexcept {
     const float from = scene.body.top - top - scene.tile_tallest;
-    u32 lo = 0, hi = scene.tile_count;
-    while (lo < hi) {
-        const u32 mid = lo + (hi - lo) / 2;
-        if (scene.tiles[mid].top < from)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    for (u32 i = lo; i < scene.tile_count && top + scene.tiles[i].top < scene.body.bottom; ++i) {
+    const u32 first =
+        sorted_lower_bound(scene.tile_count, [&](u32 i) noexcept { return scene.tiles[i].top < from; });
+    for (u32 i = first; i < scene.tile_count && top + scene.tiles[i].top < scene.body.bottom; ++i) {
         const auto& tile = scene.tiles[i];
         const float left = scene.grid_left + tile.column * scene.column_pitch;
         if (!cell(scene, i, {left, top + tile.top, left + scene.cell_width, top + tile.top + tile.height}, prior,

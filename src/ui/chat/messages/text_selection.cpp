@@ -6,6 +6,7 @@
 #include "maicord/ui/chat/messages/scene.hpp"
 #include "maicord/ui/chat/messages/text_presentation.hpp"
 #include "maicord/ui/text/pointer_selection.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 
 namespace maicord {
 
@@ -91,15 +92,7 @@ MessageTextSelectionMessage* recorded_messages(const MessageTextSelectionText& t
 // Where `id` is or would be in the recorded messages.
 u32 recorded_position(const MessageTextSelectionText& text, u64 id) noexcept {
     const MessageTextSelectionMessage* messages = recorded_messages(text);
-    u32 low = 0, high = text.count;
-    while (low < high) {
-        const u32 middle = low + (high - low) / 2;
-        if (messages[middle].message_id < id)
-            low = middle + 1;
-        else
-            high = middle;
-    }
-    return low;
+    return sorted_lower_bound(text.count, [&](u32 i) noexcept { return messages[i].message_id < id; });
 }
 
 const MessageTextSelectionMessage* recorded_message(const MessageTextSelectionText& text, u64 id,
