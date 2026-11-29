@@ -8,7 +8,6 @@
 // fonts-noto-cjk, fonts-noto-color-emoji) and run when MAICORD_TEST_FONT_SET=ubuntu says so; the rest hold anywhere.
 #include "maicord/core/arena.hpp"
 #include "maicord/core/byte_order.hpp"
-#include "maicord/core/time.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/os/text.hpp"
 #include "maicord/platform/font/default_fonts.hpp"
@@ -470,13 +469,6 @@ bool run(bool scan) noexcept {
                   absent.slot && fallen_back && f.catalogs.builds == builds && f.catalogs.failures == counted + 1,
               "unreadable_family_is_cached");
         native_font_instance_release(native_font_session_instances(f.session), absent);
-        // The time of one query, for the log only: the tests assert counts, never times.
-        const u64 start = clock_now_microseconds();
-        for (u32 i = 0; i < 1000; ++i)
-            if (native_text_catalog_select_query(&f.catalogs, unreadable, f.session, &f.scratch, &absent, &source, &picked,
-                                                 &simulated, &chosen_scope, &fallen_back))
-                native_font_instance_release(native_font_session_instances(f.session), absent);
-        test_write_metric("  unreadable family query, nanoseconds=", clock_now_microseconds() - start);
     }
     NativeTextFontQuery invalid = missing;
     invalid.properties.weight = 0;
