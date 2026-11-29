@@ -645,6 +645,108 @@ static bool route_message_reaction(const RestClientResponse& response, Utf8View,
     return application_message_reaction_response(response);
 }
 
+// The pump's own owners: a failed take gives them a body without data (a taken body lies in its output).
+static bool take_failed() noexcept {
+    log_write(LogLevel::error, "rest", "message_history_take_failed");
+    return false;
+}
+static bool route_attachment_upload(const RestClientResponse& response, Utf8View body) noexcept {
+    return body.data ? application_attachment_accept_url(response, body)
+                     : (application_attachment_fail_url(), refresh_message_composer_ui());
+}
+static bool route_private_conversation(const RestClientResponse& response, Utf8View body) noexcept {
+    return body.data ? accept_private_conversation(response, body)
+                     : (fail_private_conversation(), take_failed());
+}
+static bool route_media_url(const RestClientResponse& response, Utf8View body, u64 now_ms) noexcept {
+    const u32 slot = g_app.media_urls.pending_slot;
+    media_url_complete(&g_app.media_urls, response, body, now_ms, clock_unix_milliseconds() / 1000);
+    if (!body.data)
+        return true;
+    // One record per bounded REST attempt, never the URL/signature or body.
+    if (slot != 0 && slot <= 32) {
+        const auto state = g_app.media_urls.entries[slot - 1].state;
+        log_write(state == MediaUrlState::failed ? LogLevel::warning : LogLevel::info, "media",
+                  state == MediaUrlState::ready    ? "attachment_url_refreshed"
+                  : state == MediaUrlState::queued ? "attachment_url_refresh_deferred"
+                                                   : "attachment_url_refresh_failed");
+        if (state != MediaUrlState::ready)
+            log_u64(LogLevel::warning, "media", "attachment_url_refresh_status", response.status_code);
+    }
+    message_media_controller_defer_scan(&g_app.message_media);
+    return true;
+}
+static bool route_typing(const RestClientResponse& response, Utf8View body) noexcept {
+    if (!body.data) {
+        log_write(LogLevel::warning, "typing", "response_take_failed");
+    } else if (!response.transport_ok()) {
+        log_u64(LogLevel::warning, "typing", "transport_error", static_cast<u64>(response.error));
+    } else if (response.status_code != 200 && response.status_code != 204) {
+        log_u64(LogLevel::warning, "typing", "http_status", response.status_code);
+    } else if (response.status_code == 200) {
+        // The official client adopts the server's remaining cooldowns from this response.
+        MessageTypingCooldowns cooldowns{};
+        if (decode_message_typing_cooldowns(body, {g_app.account_ui->message_history_object_structurals,
+                                                   kMessageHistoryObjectStructuralCount}, &cooldowns))
+            application_composer_slowmode_cooldown(typing_request_channel_id, cooldowns.message_send_ms,
+                                                   cooldowns.thread_create_ms);
+    }
+    return true;
+}
+static bool route_message_send(const RestClientResponse& response, Utf8View body) noexcept {
+    if (body.data)
+        return accept_message_send_response(response, body);
+    MessageComposerController& controller = g_app.account_ui->message_composer_controller;
+    if (controller.inflight_nonce != 0)
+        message_composer_controller_submit_failed(&controller, controller.inflight_nonce,
+                                                  clock_monotonic_milliseconds());
+    refresh_account_text(true);
+    return take_failed();
+}
+static bool route_message_delete(const RestClientResponse& response, Utf8View body) noexcept {
+    return body.data ? accept_message_delete_response(response) : (reset_message_delete(), take_failed());
+}
+static bool route_message_edit(const RestClientResponse& response, Utf8View body) noexcept {
+    return body.data ? accept_message_edit_response(response)
+                     : (end_message_edit_request(), refresh_message_composer_ui(), take_failed());
+}
+static bool route_reaction_users(const RestClientResponse& response, Utf8View body) noexcept {
+    if (!body.data) {
+        const ReactionViewerControllerResult failed = reaction_viewer_controller_submit_failed(
+            &g_app.reaction_viewer_controller, clock_monotonic_milliseconds());
+        log_u64(LogLevel::warning, "reaction_viewer", "response_take_error",
+                static_cast<u64>(failed.error));
+        refresh_account_text(true);
+        return take_failed();
+    }
+    const ReactionViewerControllerResult accepted = reaction_viewer_controller_accept_response(
+        &g_app.reaction_viewer_controller, response,
+        ConstSlice<u8>{reinterpret_cast<const u8*>(body.data), body.bytes},
+        Slice<u32>{g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount});
+    if (!accepted.ok()) {
+        const ReactionViewerController& controller = g_app.reaction_viewer_controller;
+        const u64 failed[] = {static_cast<u64>(accepted.error), controller.last_http_status,
+                              static_cast<u64>(controller.last_transport_error),
+                              static_cast<u64>(controller.last_decode_error),
+                              controller.last_decode_offset};
+        LogEvent("response_failed")
+            .fields("error\0http_status\0transport_error\0decode_error\0decode_error_offset", failed)
+            .write(LogLevel::warning, "reaction_viewer");
+    } else if (accepted.stale) {
+        log_write(LogLevel::info, "reaction_viewer", "stale_response_discarded");
+    }
+    return refresh_account_text(true) && (!g_app.window || application_request_frame());
+}
+static bool route_reaction_tooltip(const RestClientResponse& response, Utf8View body) noexcept {
+    if (!body.data)
+        return application_reaction_tooltip_failed(), take_failed();
+    // The tooltip shows the names at its next synchronize.
+    application_reaction_tooltip_response(
+        response, ConstSlice<u8>{reinterpret_cast<const u8*>(body.data), body.bytes},
+        Slice<u32>{g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount});
+    return !g_app.window || application_request_frame();
+}
+
 static constexpr ResponseRoute kResponseRoutes[] = {
     {MessageHistoryRequestOwner::channel_prefetch, application_channel_prefetch_response},
     {MessageHistoryRequestOwner::forum_post, application_forum_post_response},
@@ -681,6 +783,15 @@ static constexpr ResponseRoute kResponseRoutes[] = {
     {MessageHistoryRequestOwner::game_lookup, application_game_lookup_response, true},
     {MessageHistoryRequestOwner::test_mode, application_test_mode_response, true},
     {MessageHistoryRequestOwner::message_reaction, route_message_reaction},
+    {MessageHistoryRequestOwner::attachment_upload, route_attachment_upload},
+    {MessageHistoryRequestOwner::private_conversation, route_private_conversation},
+    {MessageHistoryRequestOwner::media_url_refresh, route_media_url},
+    {MessageHistoryRequestOwner::typing, route_typing},
+    {MessageHistoryRequestOwner::message_send, route_message_send},
+    {MessageHistoryRequestOwner::message_delete, route_message_delete},
+    {MessageHistoryRequestOwner::message_edit, route_message_edit},
+    {MessageHistoryRequestOwner::reaction_users, route_reaction_users},
+    {MessageHistoryRequestOwner::reaction_tooltip, route_reaction_tooltip},
 };
 
 static const ResponseRoute* find_response_route(MessageHistoryRequestOwner owner) noexcept {
@@ -800,42 +911,7 @@ static bool pump_message_history_main(bool admit) noexcept {
                     response.error = RestClientError::response;
                     return handler->consume(response, {}, now_ms) || handler->lenient;
                 }
-                if (owner == MessageHistoryRequestOwner::private_conversation) {
-                    fail_private_conversation();
-                } else if (owner == MessageHistoryRequestOwner::media_url_refresh) {
-                    response.error = RestClientError::response;
-                    media_url_complete(&g_app.media_urls, response, {}, now_ms,
-                                       clock_unix_milliseconds() / 1000);
-                    return true;
-                }
-                if (owner == MessageHistoryRequestOwner::attachment_upload) {
-                    application_attachment_fail_url();
-                    return refresh_message_composer_ui();
-                }
-                if (owner == MessageHistoryRequestOwner::typing) {
-                    log_write(LogLevel::warning, "typing", "response_take_failed");
-                    return true;
-                } else if (owner == MessageHistoryRequestOwner::message_send) {
-                    MessageComposerController& controller = g_app.account_ui->message_composer_controller;
-                    if (controller.inflight_nonce != 0) {
-                        message_composer_controller_submit_failed(&controller, controller.inflight_nonce,
-                                                                  clock_monotonic_milliseconds());
-                    }
-                    refresh_account_text(true);
-                } else if (owner == MessageHistoryRequestOwner::message_delete) {
-                    reset_message_delete();
-                } else if (owner == MessageHistoryRequestOwner::message_edit) {
-                    end_message_edit_request();
-                    refresh_message_composer_ui();
-                } else if (owner == MessageHistoryRequestOwner::reaction_users) {
-                    const ReactionViewerControllerResult failed = reaction_viewer_controller_submit_failed(
-                        &g_app.reaction_viewer_controller, clock_monotonic_milliseconds());
-                    log_u64(LogLevel::warning, "reaction_viewer", "response_take_error",
-                            static_cast<u64>(failed.error));
-                    refresh_account_text(true);
-                } else if (owner == MessageHistoryRequestOwner::reaction_tooltip) {
-                    application_reaction_tooltip_failed();
-                } else if (owner == MessageHistoryRequestOwner::message_jump) {
+                if (owner == MessageHistoryRequestOwner::message_jump) {
                     response.error = RestClientError::response;
                     fail_message_jump(response, MessageHistoryRestError::transport);
                 } else if (owner == MessageHistoryRequestOwner::catchup &&
@@ -849,8 +925,7 @@ static bool pump_message_history_main(bool admit) noexcept {
                 } else if (owner == MessageHistoryRequestOwner::reply_refresh) {
                     give_up_reply_refresh();
                 }
-                log_write(LogLevel::error, "rest", "message_history_take_failed");
-                return false;
+                return take_failed();
             }
             if (response.diagnostics.completions != 0) {
                 const u64 values[] = {response.request_id, response.diagnostics.route_id,
@@ -869,83 +944,6 @@ static bool pump_message_history_main(bool admit) noexcept {
             const Utf8View taken_body{reinterpret_cast<const char*>(body_output.data), taken.body_bytes};
             if (const ResponseRoute* handler = find_response_route(owner)) {
                 if (!handler->consume(response, taken_body, now_ms))
-                    return false;
-            } else if (owner == MessageHistoryRequestOwner::attachment_upload) {
-                if (!application_attachment_accept_url(response, taken_body))
-                    return false;
-            } else if (owner == MessageHistoryRequestOwner::private_conversation) {
-                if (!accept_private_conversation(response, taken_body))
-                    return false;
-            } else if (owner == MessageHistoryRequestOwner::media_url_refresh) {
-                const u32 slot = g_app.media_urls.pending_slot;
-                media_url_complete(&g_app.media_urls, response, taken_body, now_ms,
-                                   clock_unix_milliseconds() / 1000);
-                // One record per bounded REST attempt, never the URL/signature or body.
-                if (slot != 0 && slot <= 32) {
-                    const auto state = g_app.media_urls.entries[slot - 1].state;
-                    log_write(state == MediaUrlState::failed ? LogLevel::warning : LogLevel::info, "media",
-                              state == MediaUrlState::ready    ? "attachment_url_refreshed"
-                              : state == MediaUrlState::queued ? "attachment_url_refresh_deferred"
-                                                               : "attachment_url_refresh_failed");
-                    if (state != MediaUrlState::ready)
-                        log_u64(LogLevel::warning, "media", "attachment_url_refresh_status",
-                                response.status_code);
-                }
-                message_media_controller_defer_scan(&g_app.message_media);
-            } else if (owner == MessageHistoryRequestOwner::typing) {
-                if (!response.transport_ok()) {
-                    log_u64(LogLevel::warning, "typing", "transport_error",
-                            static_cast<u64>(response.error));
-                } else if (response.status_code != 200 && response.status_code != 204) {
-                    log_u64(LogLevel::warning, "typing", "http_status", response.status_code);
-                } else if (response.status_code == 200) {
-                    // The official client adopts the server's remaining cooldowns from this response.
-                    MessageTypingCooldowns cooldowns{};
-                    if (decode_message_typing_cooldowns(taken_body,
-                                                        {g_app.account_ui->message_history_object_structurals,
-                                                         kMessageHistoryObjectStructuralCount},
-                                                        &cooldowns))
-                        application_composer_slowmode_cooldown(typing_request_channel_id, cooldowns.message_send_ms,
-                                                               cooldowns.thread_create_ms);
-                }
-            } else if (owner == MessageHistoryRequestOwner::message_send) {
-                if (!accept_message_send_response(response, taken_body))
-                    return false;
-            } else if (owner == MessageHistoryRequestOwner::message_delete) {
-                if (!accept_message_delete_response(response)) {
-                    return false;
-                }
-            } else if (owner == MessageHistoryRequestOwner::message_edit) {
-                if (!accept_message_edit_response(response)) {
-                    return false;
-                }
-            } else if (owner == MessageHistoryRequestOwner::reaction_users) {
-                const ReactionViewerControllerResult accepted = reaction_viewer_controller_accept_response(
-                    &g_app.reaction_viewer_controller, response,
-                    ConstSlice<u8>{body_output.data, response.body_bytes},
-                    Slice<u32>{g_app.account_ui->message_history_page_structurals,
-                               kMessageHistoryPageStructuralCount});
-                if (!accepted.ok()) {
-                    const ReactionViewerController& controller = g_app.reaction_viewer_controller;
-                    const u64 failed[] = {static_cast<u64>(accepted.error), controller.last_http_status,
-                                          static_cast<u64>(controller.last_transport_error),
-                                          static_cast<u64>(controller.last_decode_error),
-                                          controller.last_decode_offset};
-                    LogEvent("response_failed")
-                        .fields("error\0http_status\0transport_error\0decode_error\0decode_error_offset", failed)
-                        .write(LogLevel::warning, "reaction_viewer");
-                } else if (accepted.stale) {
-                    log_write(LogLevel::info, "reaction_viewer", "stale_response_discarded");
-                }
-                if (!refresh_account_text(true) || (g_app.window && !application_request_frame())) {
-                    return false;
-                }
-            } else if (owner == MessageHistoryRequestOwner::reaction_tooltip) {
-                // The tooltip shows the names at its next synchronize.
-                application_reaction_tooltip_response(
-                    response, ConstSlice<u8>{body_output.data, response.body_bytes},
-                    Slice<u32>{g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount});
-                if (g_app.window && !application_request_frame())
                     return false;
             } else {
                 const u64 history_channel =
