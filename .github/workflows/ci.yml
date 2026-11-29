@@ -65,8 +65,8 @@ jobs:
       - uses: ./.github/actions/setup-toolchain
 
       # A commit after the last stable tag builds as X.Y.Z-dev.N, the preview
-      # channel's version; without an identity cmake/client.cmake builds the
-      # project version with the updater disabled.
+      # channel's version; without an identity cmake/update_config.cmake builds
+      # the project version with the updater disabled.
       - name: Build identity
         id: identity
         shell: powershell
@@ -455,25 +455,19 @@ jobs:
             Write-Host "::notice::HEAD is the $tag release; release.yml publishes it."
           }
 
-      - name: Fetch the client binaries
+      - name: Package and sign the preview build
         if: steps.release.outputs.skip != 'true'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ needs.client.outputs.artifact }}
-        run: |
-          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $env:ARTIFACT --dir "$env:RUNNER_TEMP\client"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Package and sign the preview build
-        if: steps.release.outputs.skip != 'true'
-        shell: powershell
-        env:
           MAICORD_UPDATE_SIGNING_KEY: ${{ secrets.MAICORD_UPDATE_SIGNING_KEY }}
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
           if (!$env:MAICORD_UPDATE_SIGNING_KEY -or !$env:PUBLIC_KEY) { throw 'The signing key secret or the public key variable is missing.' }
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $env:ARTIFACT --dir "$env:RUNNER_TEMP\client"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tools/release/maicord_release.py preview --binaries "$env:RUNNER_TEMP\client" `
             --output-dir "$env:RUNNER_TEMP\preview" --repository . --expect-version $env:VERSION --public-key $env:PUBLIC_KEY
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -482,25 +476,19 @@ jobs:
       # The Linux tarball of the same master build (the linux-client job, when MAICORD_LINUX_RELEASES is 'true') is signed into the
       # Linux preview feed beside the Windows files. The Linux client job gates nothing: without its tarball the Linux feed
       # stays where it is.
-      - name: Fetch the Linux tarball
+      - name: Sign the Linux preview build
         if: steps.release.outputs.skip != 'true' && vars.MAICORD_LINUX_RELEASES == 'true' && needs.linux-client.outputs.preview != ''
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ needs.linux-client.outputs.preview }}
-        run: |
-          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $env:ARTIFACT --dir "$env:RUNNER_TEMP\linux"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Sign the Linux preview build
-        if: steps.release.outputs.skip != 'true' && vars.MAICORD_LINUX_RELEASES == 'true' && needs.linux-client.outputs.preview != ''
-        shell: powershell
-        env:
           MAICORD_UPDATE_SIGNING_KEY: ${{ secrets.MAICORD_UPDATE_SIGNING_KEY }}
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
           if (!$env:MAICORD_UPDATE_SIGNING_KEY -or !$env:PUBLIC_KEY) { throw 'The signing key secret or the public key variable is missing.' }
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $env:ARTIFACT --dir "$env:RUNNER_TEMP\linux"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tarball = Get-ChildItem "$env:RUNNER_TEMP\linux" -Filter 'maicord-*-linux-x86_64.tar.gz' | Select-Object -First 1
           if (!$tarball) { throw 'The Linux job published no tarball.' }
           python -B tools/release/maicord_release.py linux --preview --tarball $tarball.FullName `
