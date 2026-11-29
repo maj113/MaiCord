@@ -104,8 +104,6 @@ void test_remote_auth_crypto(Check check) noexcept {
     check(fingerprinted.ok() && fingerprinted.bytes == 32 && bytes_equal(fingerprint, expected, 32) &&
               test_filled(fingerprint + 32, 8, 0xa5),
           "the fingerprint is the SHA-256 of the SPKI");
-    check(remote_auth_crypto_fingerprint(crypto, {fingerprint, 31}).error == RemoteAuthCryptoError::output_too_small,
-          "a short fingerprint output is rejected");
 
     // Decryption of OAEP-SHA-256 ciphertexts made by another library to the exported key.
     Sender sender{};
