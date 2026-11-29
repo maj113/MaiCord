@@ -4,7 +4,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_types.hpp"
 
-// Events, waitable timers and waits (D17): one `Waitable` type for everything a thread can wait for, with the
+// Events, waitable timers and waits: one `Waitable` type for everything a thread can wait for, with the
 // Win32 semantics the shared code already relies on.
 //
 //   * An auto-reset waitable is consumed by the wait that returns it; a manual-reset one stays set until reset.

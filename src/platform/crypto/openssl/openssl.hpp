@@ -2,7 +2,7 @@
 
 #include "maicord/core/base.hpp"
 
-// The system OpenSSL, loaded with dlopen (D6). A Linux image never links libssl or libcrypto: the first call that
+// The system OpenSSL, loaded with dlopen. A Linux image never links libssl or libcrypto: the first call that
 // needs them opens "libcrypto.so.<N>" (and "libssl.so.<N>" for TLS) with N = 4, then 3 (OpenSSL 4.x, then
 // 3.x), resolves every function of the tables below at once and keeps the libraries for the life of the process.
 // The second library starts at the N of the first one.

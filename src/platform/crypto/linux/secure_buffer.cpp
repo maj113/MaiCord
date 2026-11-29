@@ -2,7 +2,7 @@
 //
 // Storage: private anonymous pages, excluded from core dumps (MADV_DONTDUMP) and from a forked child
 // (MADV_WIPEONFORK), locked with mlock. RLIMIT_MEMLOCK is 8 MiB on current kernels and as little as 64 KiB on old
-// ones, so a refused mlock does not fail the buffer (D19): `locked` means "secure storage ready", the failure is
+// ones, so a refused mlock does not fail the buffer: `locked` means "secure storage ready", the failure is
 // logged once and the pages keep the other two protections. The Windows working-set recovery and its named budget
 // mutex have no counterpart here: nothing else shares an mlock quota with this process.
 //

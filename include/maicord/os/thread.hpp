@@ -3,7 +3,7 @@
 #include "maicord/core/base.hpp"
 #include "maicord/os/wait.hpp"
 
-// Threads, sleeping and processor count (D17), with the Win32 semantics the shared code uses: a thread is
+// Threads, sleeping and processor count, with the Win32 semantics the shared code uses: a thread is
 // started with a stack reservation, joined by waiting for it with a timeout, and its handle closed whether or not
 // it has finished (closing a running thread leaves it running).
 //

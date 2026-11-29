@@ -2,7 +2,7 @@
 
 #include "maicord/core/base.hpp"
 
-// Conversion between the UTF-16 wide strings of shared code (paths, Win32-shaped text) and UTF-8 (D16): the
+// Conversion between the UTF-16 wide strings of shared code (paths, Win32-shaped text) and UTF-8: the
 // WideCharToMultiByte / MultiByteToWideChar calls on Windows (inline forwarders, maicord/os/windows/text.inl), the
 // same rules in code on Linux (src/os/linux/text.cpp).
 

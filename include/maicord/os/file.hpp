@@ -6,10 +6,10 @@
 #include "maicord/core/win32_types.hpp"
 #include "maicord/os/wait.hpp"
 
-// Files, directories and file mappings (D17): open, read, write, atomic replace, identity, enumeration,
+// Files, directories and file mappings: open, read, write, atomic replace, identity, enumeration,
 // directory watch and mapped views, with the Win32 semantics the shared code relies on.
 //
-//   * Paths are UTF-16 `wchar_t` strings with either separator (D16). Windows hands them to the system as they
+//   * Paths are UTF-16 `wchar_t` strings with either separator. Windows hands them to the system as they
 //     are; Linux converts them to UTF-8 and '/' at the call (a file name that holds a backslash cannot be named).
 //   * A failed call returns false (file_open: INVALID_HANDLE_VALUE) and leaves the Win32 error number in
 //     thread_last_error(); Linux maps errno onto the numbers shared code compares (maicord/os/linux/error.hpp).

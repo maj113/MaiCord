@@ -1,4 +1,4 @@
-// wl_keyboard and libxkbcommon to WindowEvents: the keymap, key codes (the Windows virtual-key numbering, D14),
+// wl_keyboard and libxkbcommon to WindowEvents: the keymap, key codes (the Windows virtual-key numbering),
 // characters with compose, client-side repeat (its deadline bounds window_wait), held-key tracking and focus.
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"

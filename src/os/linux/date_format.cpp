@@ -1,5 +1,5 @@
 // The Linux body of format_date and format_time (include/maicord/os/date_format.hpp): the Windows picture syntax,
-// English names (D19), the hour cycle from the locale environment.
+// English names, the hour cycle from the locale environment.
 #include "maicord/os/date_format.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/core/name_list.hpp"

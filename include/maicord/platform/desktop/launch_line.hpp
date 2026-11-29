@@ -5,7 +5,7 @@
 // The command line of a Linux launch in the form desktop_launch_parse reads (platform/desktop/integration.hpp, the
 // quoting CommandLineToArgvW undoes: the Windows client is handed that line by the system). The program name is quoted
 // without escapes; every other argument is quoted when it holds a space, a tab, a quote or nothing, with backslashes
-// before a quote doubled. Arguments are UTF-8, as the kernel hands them over; the line is UTF-16 (D16).
+// before a quote doubled. Arguments are UTF-8, as the kernel hands them over; the line is UTF-16.
 
 namespace maicord {
 

@@ -11,7 +11,7 @@
 // picture syntax: d dd ddd dddd, M MM MMM MMMM, y yy yyyy and the quoted 'text' of dates; h hh H HH m mm s ss t tt of
 // times.
 //
-// Linux v1 is English (D19): English month and day names, month/day/year order for the default short date, and the
+// Linux v1 is English: English month and day names, month/day/year order for the default short date, and the
 // hour cycle from LC_ALL, LC_TIME or LANG: 12 hours for the C locale, English without a territory or in the United
 // States, Canada, Australia, New Zealand, the Philippines, India, Pakistan and Singapore, and Arabic, Bengali, Hindi,
 // Korean and Urdu; 24 hours otherwise. Names for other languages need a data table the port does not have; `locale`

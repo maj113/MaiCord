@@ -9,7 +9,7 @@
 #include "maicord/os/linux/srwlock.hpp"
 #include "maicord/os/linux/types.hpp"
 
-// What maicord/core/win32_kernel.hpp provides to portable code on Linux (D17): the value vocabulary that keeps its
+// What maicord/core/win32_kernel.hpp provides to portable code on Linux: the value vocabulary that keeps its
 // Win32 spelling (Interlocked*, SRW locks, WAIT_* and INFINITE, HANDLE and its invalid value, SecureZeroMemory,
 // the memory-fill macros). Operations that mean different things on the two systems (events, files, threads, time)
 // are in maicord/os instead, under neutral names. Nothing here calls the kernel.

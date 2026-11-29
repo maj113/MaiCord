@@ -7,7 +7,7 @@ namespace maicord::dbus {
 namespace {
 
 constexpr char kScheme[] = "application://";
-// The application's desktop file (packaging/linux), which the dock matches the entry to.
+// The application's desktop file (assets/desktop/applications), which the dock matches the entry to.
 constexpr char kDesktopUri[] = "application://io.github.maj113.MaiCord.desktop";
 constexpr char kPathBase[] = "/com/canonical/unity/launcherentry/";
 

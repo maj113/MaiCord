@@ -4,7 +4,7 @@
 // thread, as on Windows, and published the same way; the clipboard's files and image are copied out of the capture
 // when it is taken, because the caller releases the capture at once.
 //
-// Paths are UTF-16 as everywhere in shared code (D16), absolute and rooted at '/'; a file name that holds a backslash
+// Paths are UTF-16 as everywhere in shared code, absolute and rooted at '/'; a file name that holds a backslash
 // is refused (the file layer reads a backslash as a separator).
 #include "maicord/platform/desktop/file_picker.hpp"
 #include "maicord/core/arena.hpp"

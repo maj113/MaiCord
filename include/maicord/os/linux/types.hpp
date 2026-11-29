@@ -1,6 +1,6 @@
 #pragma once
 
-// The Win32 value vocabulary on Linux (D17): the scalar types, handles and small records that shared code names
+// The Win32 value vocabulary on Linux: the scalar types, handles and small records that shared code names
 // through maicord/core/win32_types.hpp, with the widths they have on Windows (LONG and DWORD are 32 bits wide
 // although long is 64 here). Only value types live here; the calls that act on them are in
 // maicord/os/linux/kernel.hpp, and the operations with an operating-system meaning (events, files, threads) have

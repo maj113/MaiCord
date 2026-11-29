@@ -6,7 +6,7 @@
 // Push-to-talk and other chords that fire while the window is in the background, through the
 // org.freedesktop.portal.GlobalShortcuts portal (KDE Plasma, GNOME 48 and later, Hyprland): CreateSession, BindShortcuts
 // and the Activated and Deactivated signals. Where the portal is missing nothing is bound, silently, and the
-// app keeps the focused-window key state of platform/window/global_keys.hpp (D19). The window backend feeds an activated
+// app keeps the focused-window key state of platform/window/global_keys.hpp. The window backend feeds an activated
 // shortcut into that key state (window_wayland_global_shortcut in platform/window/wayland.hpp).
 //
 // UI thread; events arrive inside the session bus processing (session.hpp).

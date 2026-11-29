@@ -142,7 +142,7 @@ void storage_cases() noexcept {
     secure_buffer_release(&moved);
 }
 
-// A refused mlock must not fail the buffer (D19). Running as root or with CAP_IPC_LOCK the limit is not enforced, and
+// A refused mlock must not fail the buffer. Running as root or with CAP_IPC_LOCK the limit is not enforced, and
 // the case then only proves the buffer still works.
 void unlocked_case() noexcept {
     u64 original[2]{};

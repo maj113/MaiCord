@@ -2,7 +2,7 @@
 
 #include "maicord/os/linux/types.hpp"
 
-// The Interlocked* family on Linux (D17), with the Windows contract: every operation is a full barrier, and each
+// The Interlocked* family on Linux, with the Windows contract: every operation is a full barrier, and each
 // returns what the Windows function does (the initial value, except Increment, Decrement and InterlockedAdd64,
 // which return the new one). Windows takes these from compiler intrinsics (win32_kernel.hpp); here they are
 // clang's __atomic builtins, which on x86-64 are the same lock-prefixed instructions.

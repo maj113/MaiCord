@@ -3,7 +3,7 @@
 #include "maicord/core/base.hpp"
 #include "maicord/os/linux/types.hpp"
 
-// Slim reader/writer locks on Linux (D17): AcquireSRWLock{Exclusive,Shared} and
+// Slim reader/writer locks on Linux: AcquireSRWLock{Exclusive,Shared} and
 // ReleaseSRWLock{Exclusive,Shared} over a futex, with the Windows contract: zero-initialized is unlocked, locks
 // are not recursive, a thread that waits for the lock sleeps in the kernel, and a waiting writer keeps new
 // readers out. The 8 bytes of an SRWLOCK hold two words:

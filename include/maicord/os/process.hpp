@@ -2,7 +2,7 @@
 
 #include "maicord/core/base.hpp"
 
-// Starting another program (D17): the Win32 call on Windows (an inline forwarder, maicord/os/windows/process.inl),
+// Starting another program: the Win32 call on Windows (an inline forwarder, maicord/os/windows/process.inl),
 // posix_spawn through the already loaded libc on Linux (src/os/linux/process.cpp).
 
 namespace maicord {

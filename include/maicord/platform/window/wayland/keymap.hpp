@@ -3,7 +3,7 @@
 #include "maicord/platform/window/key.hpp"
 
 // The pure part of the Wayland keyboard (Linux): xkb keysyms and evdev codes to the portable key::* codes (the
-// Windows virtual-key numbering, D14), and the filter that decides which characters reach the app. No libxkbcommon
+// Windows virtual-key numbering), and the filter that decides which characters reach the app. No libxkbcommon
 // and no connection are involved, so the rules are testable with plain numbers (tests/platform/window/wayland_input.cpp).
 
 namespace maicord::wayland {

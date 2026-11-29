@@ -1,6 +1,6 @@
 // platform/desktop/notification_identity.hpp on Linux: a program's notification identity is its desktop file (the
-// desktop-entry hint of each notification names it, packaging/linux installs it), so there is nothing to enroll or
-// repair and nothing in a registry to protect from another owner: a valid configuration is always "ours".
+// desktop-entry hint of each notification names it, assets/desktop/applications holds it), so there is nothing to
+// enroll or repair and nothing in a registry to protect from another owner: a valid configuration is always "ours".
 #include "maicord/platform/desktop/notification_identity.hpp"
 
 namespace maicord {
