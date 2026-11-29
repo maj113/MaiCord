@@ -276,8 +276,8 @@ MAICORD_HASWELL __forceinline void convert_pixels(JpegColorTransform transform, 
 }
 
 // Each component's sample for pixel x is the plane sample at (x * h / max_h, y * v / max_v). The frame admits
-// sampling factors 1 and 2 only, so each component has full or half width. A pixel gets four component bytes:
-// past the image's components it repeats the first one, which no transform reads.
+// sampling factors 1 and 2 only, so each component has full or half width and height: a shift. A pixel gets four
+// component bytes: past the image's components it repeats the first one, which no transform reads.
 MAICORD_HASWELL bool convert_planes(const JpegImage& image, const JpegThumbnailLayout& layout, const u8* planes,
                                     u8* row, JpegThumbnailRowSink sink, void* context) noexcept {
     const u32 max_h = image.maximum_horizontal_sampling, max_v = image.maximum_vertical_sampling;
@@ -289,7 +289,7 @@ MAICORD_HASWELL bool convert_planes(const JpegImage& image, const JpegThumbnailL
         for (u32 c = 0; c < kJpegComponentMaximum; ++c) {
             const u32 index = c < image.component_count ? c : 0u;
             const JpegComponent& component = image.components[index];
-            const u32 py = y * component.vertical_sampling / max_v;
+            const u32 py = y >> (component.vertical_sampling == max_v ? 0 : 1);
             sources[c] = planes + layout.plane_offsets[index] + static_cast<usize>(py) * layout.plane_pitches[index];
             shifts[c] = component.horizontal_sampling == max_h ? 0 : 1;
         }
