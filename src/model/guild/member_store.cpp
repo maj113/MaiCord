@@ -207,8 +207,6 @@ bool role_ids_equal(const GuildMemberStore& store, const GuildMemberRecord& reco
 
 void store_nickname(GuildMemberRecord& record, Utf8View nickname) noexcept {
     copy_bytes(record.nickname, nickname.data, nickname.bytes);
-    for (u32 index = nickname.bytes; index < kGuildMemberNicknameMaximumBytes; ++index)
-        record.nickname[index] = 0;
     record.nickname_bytes = static_cast<u16>(nickname.bytes);
 }
 
