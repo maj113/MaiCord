@@ -132,17 +132,11 @@ bool synchronize_autocomplete() noexcept {
         preferences = {true, g_app.account.status.profile_id};
         application_emoji_preferences_load();
     }
-    bool commands_handled = false;
-    if (!application_commands_sync(&commands_handled)) return false;
-    if (commands_handled) {
-        g_sticker_query.active = false;
-        cancel_composer_member_query();
-        return true;
-    }
-    bool games_handled = false;
-    if (!application_game_search_sync(&games_handled))
+    // A slash command or a game search owns the draft's suggestions.
+    bool handled = false;
+    if (!application_commands_sync(&handled) || (!handled && !application_game_search_sync(&handled)))
         return false;
-    if (games_handled) {
+    if (handled) {
         g_sticker_query.active = false;
         cancel_composer_member_query();
         return true;
