@@ -329,11 +329,11 @@ endif()
 # a vectored handler) and debuggers walk crash-dump stacks by heuristics. The
 # in-process stack walkers (the perf probe's sampler and allocation sites)
 # configure with MAICORD_UNWIND_TABLES. MAICORD_UNWIND_OPTIONS are the compile
-# options.
+# options (-fno-asynchronous-unwind-tables also implies -fno-unwind-tables).
 option(MAICORD_UNWIND_TABLES "Emit unwind tables for in-process stack walkers" OFF)
 set(MAICORD_UNWIND_OPTIONS)
 if(NOT MAICORD_UNWIND_TABLES)
-    set(MAICORD_UNWIND_OPTIONS ${maicord_clang}-fno-asynchronous-unwind-tables ${maicord_clang}-fno-unwind-tables)
+    set(MAICORD_UNWIND_OPTIONS ${maicord_clang}-fno-asynchronous-unwind-tables)
     # The machine outliner (see MAICORD_SIZE_OPTION) emits no unwind data for
     # the functions it creates, so stack walkers get none.
     if(MAICORD_LINUX)

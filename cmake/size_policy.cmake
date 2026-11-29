@@ -425,8 +425,9 @@ endif()
 # -Oz on the whole of src/app/gateway made the READY producer 10% slower, so only the handlers named below.
 # The Windows build never defines or calls any of this.
 if(MAICORD_LINUX)
-    # maicord_source_options(OPTIONS <option>... [INCLUDE <regex>...] [EXCLUDE <regex>...]): appends the options to
-    # every src/*.cpp that no list above compiled for size or balance, when it matches INCLUDE (any, without it) and not EXCLUDE.
+    # maicord_source_options(OPTIONS <option>... [INCLUDE <regex>...] [EXCLUDE <regex>...]): appends the options a source
+    # does not have yet to every src/*.cpp that no list above compiled for size or balance, when it matches INCLUDE (any,
+    # without it) and not EXCLUDE.
     function(maicord_source_options)
         cmake_parse_arguments(ARG "" "" "OPTIONS;INCLUDE;EXCLUDE" ${ARGN})
         get_property(targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
@@ -459,7 +460,9 @@ if(MAICORD_LINUX)
                     endif()
                 endforeach()
                 if(selected)
-                    set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${ARG_OPTIONS})
+                    set(added ${ARG_OPTIONS})
+                    list(REMOVE_ITEM added ${options})
+                    set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS ${added})
                 endif()
             endforeach()
         endforeach()

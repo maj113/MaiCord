@@ -379,7 +379,7 @@ function(maicord_plugin target)
         # No libc: LLVM 24 turns a string-length loop into a strlen call (an import the loader refuses) unless told not
         # to, as the compile contract does. CMake adds -fPIC itself (a SHARED library), ld.lld -z noexecstack.
         target_compile_options(${target} PRIVATE -nostdinc -fvisibility=hidden -fno-stack-protector
-            -fcf-protection=none -fno-asynchronous-unwind-tables -fno-unwind-tables -O2 -Wall -Wextra -Werror
+            -fcf-protection=none -fno-asynchronous-unwind-tables -O2 -Wall -Wextra -Werror
             -Wno-missing-field-initializers -ffunction-sections -fdata-sections -fno-builtin-strlen -fno-builtin-wcslen
             $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions> $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
             $<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>)
