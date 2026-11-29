@@ -61,11 +61,11 @@ bool allowed_user(QuickSwitcherSources sources, u64 id) noexcept {
     return relation && relation->type == RelationshipType::friend_ && !relation->ignored && !relation->spam &&
         user_store_find(*sources.users, id);
 }
-u32 field_score(const Utf8View& query, const Utf8View& field) noexcept {
+u32 field_score(const Utf8View& query, const FriendSearchQuery& folded, const Utf8View& field) noexcept {
     if (!field.bytes) return 0;
     if (ascii_equal_ignore_case(query, field)) return 1000;
     if (query.bytes <= field.bytes && ascii_equal_ignore_case(query, {field.data, query.bytes})) return 850;
-    const auto match = friend_search(query, {}, {}, field);
+    const auto match = friend_search_folded(folded, {}, {}, field);
     if (match.ok() && match.matched) return 650;
     // ASCII subsequences keep abbreviations useful; Unicode uses the shared full lowercase matcher.
     u32 position = 0, gaps = 0;
@@ -77,7 +77,8 @@ u32 field_score(const Utf8View& query, const Utf8View& field) noexcept {
     }
     return 300 - minimum(gaps, 100u);
 }
-u32 match_score(const Utf8View& query, const Utf8View& label, const Utf8View& detail, const Utf8View& alternate, u64 id) noexcept {
+u32 match_score(const Utf8View& query, const FriendSearchQuery& folded, const Utf8View& label, const Utf8View& detail,
+    const Utf8View& alternate, u64 id) noexcept {
     if (!query.bytes) return 100;
     u64 numeric = 0; bool digits = true;
     for (u32 i = 0; i < query.bytes; ++i) {
@@ -86,23 +87,23 @@ u32 match_score(const Utf8View& query, const Utf8View& label, const Utf8View& de
         numeric = numeric * 10 + c - '0';
     }
     if (digits && numeric == id) return 1200;
-    u32 score = maximum(field_score(query, label), field_score(query, alternate));
-    // Space-delimited terms may span channel and server/recipient fields.
-    if (!score) {
-        u32 position = 0, total = 0, terms = 0;
-        while (position < query.bytes) {
-            while (position < query.bytes && ascii_is_space(query.data[position])) ++position;
-            const u32 first = position;
-            while (position < query.bytes && !ascii_is_space(query.data[position])) ++position;
-            if (first == position) break;
-            const Utf8View term{query.data + first, position - first};
-            const u32 part = maximum(maximum(field_score(term, label), field_score(term, alternate)), field_score(term, detail));
-            if (!part) return 0;
-            total += part; ++terms;
-        }
-        if (terms > 1) score = total / terms;
+    const u32 score = maximum(field_score(query, folded, label), field_score(query, folded, alternate));
+    // Terms may span channel and server/recipient fields. A one-term query (no space at its ends) scored zero above.
+    u32 position = 0, total = 0, terms = 0;
+    FriendSearchQuery folded_term;
+    while (!score && position < query.bytes) {
+        while (position < query.bytes && ascii_is_space(query.data[position])) ++position;
+        const u32 first = position;
+        while (position < query.bytes && !ascii_is_space(query.data[position])) ++position;
+        if (first == position || (!first && position == query.bytes)) break;
+        const Utf8View term{query.data + first, position - first};
+        friend_search_query(term, &folded_term);
+        const u32 part = maximum(maximum(field_score(term, folded_term, label), field_score(term, folded_term, alternate)),
+            field_score(term, folded_term, detail));
+        if (!part) return 0;
+        total += part; ++terms;
     }
-    return score;
+    return score ? score : terms > 1 ? total / terms : 0;
 }
 u64 peer(QuickSwitcherSources sources, const ChannelRecord& c) noexcept {
     if (c.type != 1 || !sources.state->private_channels) return 0;
@@ -113,30 +114,29 @@ u64 peer(QuickSwitcherSources sources, const ChannelRecord& c) noexcept {
     for (u32 i = 0; i < recipients.count; ++i) if (recipients[i] != sources.state->self_user_id) return recipients[i];
     return 0;
 }
-void channel_row(QuickSwitcherSources sources, const ChannelRecord& c, QuickSwitcherRow* row, Utf8View* alternate) noexcept {
+// A target and the texts it matches on, cut to the row's 128 bytes; an unnamed group DM's label is in `group`.
+struct Candidate { QuickSwitcherTarget target; Utf8View label, detail, alternate, avatar; };
+Utf8View row_text(const Utf8View& text) noexcept { return {text.data, utf8_truncated_length(text, sizeof(QuickSwitcherRow::label))}; }
+Candidate channel_candidate(QuickSwitcherSources sources, const ChannelRecord& c, char (&group)[sizeof(QuickSwitcherRow::label)]) noexcept {
     const auto& state = *sources.state;
-    row->target = {c.id, c.guild_id, c.id, peer(sources, c), c.generation,
+    Candidate v{{c.id, c.guild_id, c.id, peer(sources, c), c.generation,
         c.type == 1 ? QuickSwitcherKind::private_channel : c.type == 3 ? QuickSwitcherKind::group_private
-        : c.type == 2 ? QuickSwitcherKind::voice_channel : QuickSwitcherKind::text_channel};
-    auto name = chat_state_store_channel_name(state, c);
+        : c.type == 2 ? QuickSwitcherKind::voice_channel : QuickSwitcherKind::text_channel},
+        chat_state_store_channel_name(state, c), {}, {}, {}};
     if (c.guild_id) {
-        const auto* guild = chat_state_store_find_guild(state, c.guild_id);
-        utf8_assign(row->detail, row->detail_bytes, chat_state_store_guild_name(state, *guild));
+        v.detail = chat_state_store_guild_name(state, *chat_state_store_find_guild(state, c.guild_id));
     } else {
-        utf8_assign(row->detail, row->detail_bytes, c.type == 1 ? utf8_literal("Direct message") : utf8_literal("Group message"));
-        const auto* user = sources.users ? user_store_find(*sources.users, row->target.user_id) : nullptr;
-        if (user) {
-            *alternate = user_store_username(*sources.users, *user);
-            const auto avatar = user_store_avatar_hash(*user);
-            utf8_assign(row->avatar_hash, row->avatar_hash_bytes, avatar);
-        }
-        if (!name.bytes && c.type == 1 && user) {
+        v.detail = c.type == 1 ? utf8_literal("Direct message") : utf8_literal("Group message");
+        const auto* user = sources.users ? user_store_find(*sources.users, v.target.user_id) : nullptr;
+        if (user) { v.alternate = user_store_username(*sources.users, *user); v.avatar = user_store_avatar_hash(*user); }
+        if (!v.label.bytes && c.type == 1 && user) {
             const auto nickname = state.private_channels ? private_channel_store_nickname(*state.private_channels, c.id, user->id) : Utf8View{};
-            name = nickname.bytes ? nickname : user_store_name(*sources.users, *user);
+            v.label = nickname.bytes ? nickname : user_store_name(*sources.users, *user);
         }
-        if (!name.bytes && c.type == 3 && state.private_channels) {
+        if (!v.label.bytes && c.type == 3 && state.private_channels) {
             const auto* priv = private_channel_store_find(*state.private_channels, c.id);
             if (priv) {
+                u32 bytes = 0;
                 const auto recipients = private_channel_store_recipients(*state.private_channels, *priv);
                 for (u32 i = 0; i < recipients.count; ++i) {
                     if (recipients[i] == state.self_user_id) continue;
@@ -144,19 +144,21 @@ void channel_row(QuickSwitcherSources sources, const ChannelRecord& c, QuickSwit
                     const auto nickname = private_channel_store_nickname(*state.private_channels, c.id, recipients[i]);
                     const auto display = nickname.bytes ? nickname : member ? user_store_name(*sources.users, *member) : Utf8View{};
                     if (!display.bytes) continue;
-                    if (row->label_bytes && row->label_bytes + 2 < sizeof(row->label)) {
-                        row->label[row->label_bytes++] = ','; row->label[row->label_bytes++] = ' ';
+                    if (bytes && bytes + 2 < sizeof(group)) {
+                        group[bytes++] = ','; group[bytes++] = ' ';
                     }
-                    row->label_bytes += static_cast<u16>(utf8_copy_truncated(row->label + row->label_bytes, sizeof(row->label) - row->label_bytes, display));
-                    if (row->label_bytes == sizeof(row->label)) break;
+                    bytes += utf8_copy_truncated(group + bytes, sizeof(group) - bytes, display);
+                    if (bytes == sizeof(group)) break;
                 }
-                utf8_assign(row->avatar_hash, row->avatar_hash_bytes, Utf8View{priv->icon, priv->icon_bytes});
+                v.label = {group, bytes};
+                v.avatar = {priv->icon, priv->icon_bytes};
             }
         }
     }
-    if (name.bytes) utf8_assign(row->label, row->label_bytes, name);
-    if (!row->label_bytes) utf8_assign(row->label, row->label_bytes, c.guild_id ? utf8_literal("Channel") :
-        c.type == 3 ? utf8_literal("Group message") : utf8_literal("Direct message"));
+    if (!v.label.bytes) v.label = c.guild_id ? utf8_literal("Channel") :
+        c.type == 3 ? utf8_literal("Group message") : utf8_literal("Direct message");
+    v.label = row_text(v.label); v.detail = row_text(v.detail);
+    return v;
 }
 bool better(const QuickSwitcherRow& a, const QuickSwitcherRow& b) noexcept {
     if (a.score != b.score) return a.score > b.score;
@@ -165,7 +167,7 @@ bool better(const QuickSwitcherRow& a, const QuickSwitcherRow& b) noexcept {
     if (a.target.id != b.target.id) return a.target.id < b.target.id;
     return static_cast<u8>(a.target.kind) < static_cast<u8>(b.target.kind);
 }
-// Rows are caller scratch: insert and consider may change score and target.
+// The row is caller scratch: insert may change its score and target.
 void insert(QuickSwitcherController* c, QuickSwitcherRow& row, u32 limit) noexcept {
     for (u32 i = 0; i < c->count; ++i) {
         if (c->rows[i].target.id == row.target.id ||
@@ -204,14 +206,17 @@ void insert(QuickSwitcherController* c, QuickSwitcherRow& row, u32 limit) noexce
     copy_bytes(&c->rows[position + 1], &c->rows[position], (c->count - 1 - position) * static_cast<u32>(sizeof(row)));
     copy_value(&c->rows[position], row);
 }
-void consider(QuickSwitcherController* c, QuickSwitcherRow& row, const Utf8View& query,
-              const Utf8View& alternate, u32 limit) noexcept {
-    row.score = match_score(query, {row.label, row.label_bytes}, {row.detail, row.detail_bytes}, alternate, row.target.id);
-    if (!row.score) return;
-    for (u32 i = 0; i < c->recent_count; ++i) if (row.target.channel_id == c->recent_channels[i]) {
-        row.score += 40 - i; row.recent = true; break;
-    }
-    insert(c, row, limit);
+void admit(QuickSwitcherController* c, const Candidate& v, u32 score, bool recent, u32 limit) noexcept {
+    QuickSwitcherRow row; row.target = v.target; row.score = score; row.recent = recent;
+    utf8_assign(row.label, row.label_bytes, v.label); utf8_assign(row.detail, row.detail_bytes, v.detail);
+    utf8_assign(row.avatar_hash, row.avatar_hash_bytes, v.avatar); insert(c, row, limit);
+}
+void consider(QuickSwitcherController* c, const Candidate& v, const Utf8View& query, const FriendSearchQuery& folded,
+              u32 limit) noexcept {
+    const u32 score = match_score(query, folded, v.label, v.detail, v.alternate, v.target.id);
+    if (!score) return;
+    u32 i = 0; while (i < c->recent_count && v.target.channel_id != c->recent_channels[i]) ++i;
+    admit(c, v, i < c->recent_count ? score + 40 - i : score, i < c->recent_count, limit);
 }
 bool target_current(QuickSwitcherSources sources, const QuickSwitcherTarget& target) noexcept {
     if (target.kind == QuickSwitcherKind::user) {
@@ -310,13 +315,14 @@ bool quick_switcher_synchronize(QuickSwitcherController* c, QuickSwitcherScope s
         while (first < last && ascii_is_space(query.data[first])) ++first;
     } else prefix = 0;
     const Utf8View match{query.data ? query.data + first : nullptr, last - first};
+    FriendSearchQuery folded; friend_search_query(match, &folded);
     const auto& state = *sources.state;
+    char group[sizeof(QuickSwitcherRow::label)];
     if (mode == QuickSwitcherMode::navigation && !prefix && !match.bytes && c->recent_count) {
         for (u32 i = 0; i < c->recent_count; ++i) {
             const auto* channel = chat_state_store_find_channel(state, c->recent_channels[i]);
             if (!channel || channel->id == state.selected_channel_id || !selectable(state, *channel)) continue;
-            QuickSwitcherRow row{}; Utf8View alternate{}; channel_row(sources, *channel, &row, &alternate);
-            row.score = 1000 - i; row.recent = true; insert(c, row, 7);
+            admit(c, channel_candidate(sources, *channel, group), 1000 - i, true, 7);
         }
         if (c->count) return true;
     }
@@ -333,20 +339,16 @@ bool quick_switcher_synchronize(QuickSwitcherController* c, QuickSwitcherScope s
                 (channel.id == state.selected_channel_id || !selectable(state, channel)))) continue;
             if (prefix == '#' && !channel.guild_id) continue;
             if (prefix == '@' && channel.guild_id) continue;
-            QuickSwitcherRow row{}; Utf8View alternate{}; channel_row(sources, channel, &row, &alternate);
-            consider(c, row, match, alternate, limit);
+            consider(c, channel_candidate(sources, channel, group), match, folded, limit);
         }
     }
     if (mode == QuickSwitcherMode::navigation && (prefix == '*' || (!prefix && match.bytes))) {
         for (u32 i = 0; i < state.guild_count; ++i) {
             const auto& guild = state.guilds[state.guild_order[i]];
             if (!guild.occupied || guild.unavailable || guild.id == state.selected_guild_id) continue;
-            QuickSwitcherRow row{};
-            row.target = {guild.id, guild.id, 0, 0, guild.generation, QuickSwitcherKind::guild};
-            utf8_assign(row.label, row.label_bytes, chat_state_store_guild_name(state, guild));
-            utf8_assign(row.detail, row.detail_bytes, utf8_literal("Server"));
-            utf8_assign(row.avatar_hash, row.avatar_hash_bytes, chat_state_store_guild_icon_hash(guild));
-            consider(c, row, match, {}, limit);
+            consider(c, {{guild.id, guild.id, 0, 0, guild.generation, QuickSwitcherKind::guild},
+                row_text(chat_state_store_guild_name(state, guild)), utf8_literal("Server"), {},
+                chat_state_store_guild_icon_hash(guild)}, match, folded, limit);
         }
     }
     if ((friends || (mode == QuickSwitcherMode::navigation && (prefix == '@' || (!prefix && match.bytes)))) &&
@@ -355,13 +357,11 @@ bool quick_switcher_synchronize(QuickSwitcherController* c, QuickSwitcherScope s
             const auto& relation = sources.relationships->records[i];
             if (!allowed_user(sources, relation.user_id)) continue;
             const auto* user = user_store_find(*sources.users, relation.user_id);
-            QuickSwitcherRow row{};
-            row.target = {user->id, 0, 0, user->id, user->generation, QuickSwitcherKind::user};
-            utf8_assign(row.label, row.label_bytes, relationship_display_name(relation, *sources.users));
-            utf8_assign(row.detail, row.detail_bytes,
-                friends ? user_store_username(*sources.users, *user) : utf8_literal("Friend"));
-            utf8_assign(row.avatar_hash, row.avatar_hash_bytes, user_store_avatar_hash(*user));
-            consider(c, row, match, user_store_username(*sources.users, *user), limit);
+            const auto username = user_store_username(*sources.users, *user);
+            consider(c, {{user->id, 0, 0, user->id, user->generation, QuickSwitcherKind::user},
+                row_text(relationship_display_name(relation, *sources.users)),
+                friends ? row_text(username) : utf8_literal("Friend"), username, user_store_avatar_hash(*user)},
+                match, folded, limit);
         }
         if (!friends) resolve_cached_friend_routes(c, sources);
     }
