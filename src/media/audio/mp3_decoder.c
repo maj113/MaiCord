@@ -586,35 +586,44 @@ __attribute__((minsize)) static uint32_t escape(uint64_t c, uint32_t used, uint3
 
 // Big value pairs from table (root bits) into p up to stop, from bit *at of
 // data; returns where they ended, before stop when the granule's bits (to
-// end) ran out. c keeps the bits from pos on, reloaded when fewer than a
-// pair's most remain.
+// end) ran out. c is the window: the bits from pos on, 56 or more after a
+// fill, which ORs in the 8 bytes at next below the bits the window has (F.
+// Giesen, "Reading bits in far too many ways", 2018) and serves a pair with
+// linbits (47 bits at most) or two without (21 each). A leaf's shift count
+// is a byte load of its own (the entry's high byte), so from one pair to the
+// next there are the index shift, that load and the shift.
 static float* big_values(const uint8_t* data, uint32_t* at, uint32_t end, const int16_t* table,
                          uint32_t root, uint32_t linbits, float* p, const float* stop) {
-    uint64_t c = 0;
-    uint32_t pos = *at, refill = 0;
-    const uint32_t need = linbits ? 47 : 21; // A pair's most bits: codeword, signs and linbits.
-    for (; p < stop && pos <= end; p += 2) {
-        if (pos >= refill) {
-            c = peek(data, pos);
-            refill = pos + 65 - (pos & 7) - need;
+    uint32_t pos = *at;
+    uint64_t c = peek(data, pos);
+    const uint8_t* next = data + (pos >> 3) + 7; // The window counts as 56 bits less pos & 7.
+    for (uint32_t pair = 0; p < stop && pos <= end; p += 2, ++pair) {
+        if (linbits || !(pair & 1)) {
+            const uint32_t count = (uint32_t)(next - data) * 8 - pos;
+            uint64_t v;
+            memcpy(&v, next, 8);
+            c |= __builtin_bswap64(v) >> count;
+            next += (63 - count) >> 3;
         }
-        int32_t e = table[c >> (64 - root)];
-        uint32_t used = 0, bits = root;
-        while (e < 0) {
-            used += bits;
-            bits = (uint32_t)-e & 15;
-            e = table[((uint32_t)-e >> 4) + (uint32_t)(c << used >> (64 - bits))];
+        const uint8_t* entry = (const uint8_t*)(table + (c >> (64 - root)));
+        uint64_t t = c;
+        for (uint32_t bits = root; entry[1] & 0x80;) { // A subtable (a negative entry): on past this level's index.
+            const uint32_t sub = (uint32_t)-*(const int16_t*)entry;
+            t <<= bits;
+            pos += bits;
+            bits = sub & 15;
+            entry = (const uint8_t*)(table + (sub >> 4) + (t >> (64 - bits)));
         }
-        used += (uint32_t)e >> 8; // The codeword and its sign bits.
-        const uint32_t vx = ((uint32_t)e >> 4) & 15, vy = (uint32_t)e & 15;
+        const uint32_t vx = entry[0] >> 4, vy = entry[0] & 15;
+        uint32_t used = entry[1]; // The rest of the codeword and its sign bits.
         if (linbits && (vx == 15 || vy == 15)) {
-            used = escape(c, used, vx, vy, linbits, p);
+            used = escape(t, used, vx, vy, linbits, p);
         } else { // The signs end the codeword: y's last, x's before it.
-            const uint32_t signs = (uint32_t)(c >> (64 - used)), nx = vx != 0, ny = vy != 0;
+            const uint32_t signs = (uint32_t)(t >> (-used & 63)), nx = vx != 0, ny = vy != 0;
             p[0] = with_sign(kPow43[vx], signs >> ny & nx);
             p[1] = with_sign(kPow43[vy], signs & ny);
         }
-        c <<= used;
+        c = t << used;
         pos += used;
     }
     *at = pos;
