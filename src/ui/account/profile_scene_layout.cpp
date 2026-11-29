@@ -42,6 +42,33 @@ template <u32 N> bool append_date(ProfileString<N>* out, u64 unix_seconds) noexc
     return formatted.ok && append(out, {text, formatted.bytes});
 }
 } // namespace
+// The card's end: its body scrolled to the clamped offset, then every part's geometry.
+bool finish(ProfileScene* s, const UiRect& viewport) noexcept {
+    s->scroll = maximum(0.f, minimum(s->scroll, maximum(0.f, s->content_height - ui_rect_height(s->scroll_viewport))));
+    scroll_container(s, s->body, s->scroll);
+    ++s->revision;
+    // A part that could not be added drops alone: the parts that were added
+    // still get their geometry, so a failed layout never leaves the card's
+    // nodes empty. The failure is still reported.
+    if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok())
+        return false;
+    if (labels(s).failed)
+        return false;
+    if (s->note_editing && s->note_field.generation) {
+        // The note field takes the edit view: geometry follows its laid-out row.
+        const auto* node = ui_widget_manager_layout_node(s->widgets, s->note_field);
+        if (!node)
+            return false;
+        s->message_field = s->note_field;
+        s->edit_rectangle = node->rectangle;
+        s->edit_content = ui_rect_inset(s->edit_rectangle, {10, 2, 10, 2});
+        s->message_placeholder.bytes = 0;
+        append(&s->message_placeholder, "Click to add a note");
+        if (s->edit.focused)
+            ui_widget_manager_focus(&s->widgets, s->note_field);
+    }
+    return true;
+}
 u64 activity_now(ProfileScene& s) noexcept {
     const u64 tick = labels(&s).tick_ms;
     return tick ? tick : clock_unix_milliseconds();
@@ -165,8 +192,6 @@ bool layout_popout(ProfileScene* s, const UiRect& viewport) noexcept {
     place(s, s->body, {0, body_top, W, maximum(body_top + 1, body_bottom)});
     s->scroll_viewport = absolute({0, body_top, W, body_bottom});
     s->content_height = body_content;
-    s->scroll = minimum(s->scroll, maximum(0.f, s->content_height - ui_rect_height(s->scroll_viewport)));
-    scroll_container(s, s->body, s->scroll);
     if (s->edit.active && !s->note_editing && s->message_field.generation) {
         s->edit_rectangle = absolute({x0, footer_top, x0 + content, footer_top + footer_height});
         s->edit_content = ui_rect_inset(s->edit_rectangle, {12, 2, 12 + 32, 2});
@@ -802,11 +827,7 @@ bool layout_modal(ProfileScene* s, const UiRect& viewport) noexcept {
         s->scroll_to_note = false;
         s->scroll = s->note_offset - 8;
     }
-    s->scroll = maximum(0.f, minimum(s->scroll, maximum(0.f, s->content_height - ui_rect_height(s->scroll_viewport))));
-    scroll_container(s, s->body, s->scroll);
     // Right: the tab panel beside the card (gutter 32).
-    reset_value(&s->secondary_viewport);
-    s->secondary_height = 0;
     const UiRect panel_rect{card.right + 32, pad, mw - (pad - 16), mh};
     if (ui_rect_width(panel_rect) > 120)
         tab_panel(s, panel_rect, wide ? 16.f : 32.f, order, cards);
@@ -913,9 +934,7 @@ bool layout_panel(ProfileScene* s, const UiRect& viewport) noexcept {
     header_to_screen(s, slot.left, slot.top);
     s->scroll_viewport = absolute({0, header_bottom, W, footer_top});
     s->content_height = body_content;
-    s->scroll = minimum(s->scroll, maximum(0.f, s->content_height - ui_rect_height(s->scroll_viewport)));
     s->preview_height = H;
-    scroll_container(s, s->body, s->scroll);
     return finish(s, viewport);
 }
 } // namespace profile_scene_detail

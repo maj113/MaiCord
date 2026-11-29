@@ -43,15 +43,15 @@ struct Storage {
     UiLayoutNode nodes[kWidgets];
     ProfilePart parts[capacity];
     // Owned labels; other parts borrow profile text.
-    ProfileString<64> mutual_text[2], tab_text[2], roles_more, member_since[2], friends_since;
+    ProfileString<64> mutual_text[2], tab_text[2], member_since[2], friends_since;
     // An empty tab's heading ("Name doesn't have any activity to share here").
     ProfileString<192> empty_heading;
     // The Board's game tag rows' "+N".
     ProfileString<8> tags_more[kProfileWidgetGameMaximum];
     // The username line: a bot's "name#1234".
     ProfileString<136> username_tag;
-    // The badge box's "+N" (badges past the first six); the game collection's "+N".
-    ProfileString<8> badges_more, games_more;
+    // The badge box's "+N" (badges past the first six); the game collection's "+N"; the roles' "+N".
+    ProfileString<8> badges_more, games_more, roles_more;
     // The panel's command chips: "/name".
     ProfileString<132> command_label[kProfileCommandMaximum];
     ConnectionLabels connection[kConnectionMaximum];

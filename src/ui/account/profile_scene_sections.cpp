@@ -84,9 +84,8 @@ void prepare_biography(ProfileScene* s, const Utf8View& source) noexcept {
     signature = hash64_bytes(signature, s->bio_revealed, s->bio_revealed_count * sizeof(u32));
     if (s->bio_signature == signature)
         return;
-    // The parser's workspace lives in the card's storage, not on the stack.
+    // The parser's workspace lives in the card's storage, not on the stack; the parser writes it before it reads.
     auto& work = labels(s).bio_work;
-    reset_value(&work);
     MessageMarkdownOptions options{};
     options.context = s;
     options.profile_bio = true;
@@ -393,10 +392,7 @@ float roles(ProfileScene* s, UiWidgetHandle owner, float left, float top, float 
     const u32 room = capacity > s->part_count + 64 ? (capacity - s->part_count - 64) / 3 : 0;
     const bool collapse = clamp && s->roles_expanded && count <= room;
     const auto set_more = [&](u32 hidden_count) noexcept {
-        more_text.bytes = 0;
-        append(&more_text, "+");
-        append_number(&more_text, hidden_count);
-        more_width = maximum(24.f, text_width(s, more_text.view(), width, kXs) + 16);
+        more_width = maximum(24.f, text_width(s, plus_count(&more_text, hidden_count), width, kXs) + 16);
     };
     if (count > room && (!clamp || s->roles_expanded)) {
         visible = room;
@@ -906,31 +902,6 @@ UiWidgetHandle text_field(ProfileScene* s, const ProfilePart* part) noexcept {
 bool can_message(const ProfileScene& s) noexcept {
     return !self(s) && s.relation != 4;
 }
-bool finish(ProfileScene* s, const UiRect& viewport) noexcept {
-    ++s->revision;
-    // A part that could not be added drops alone: the parts that were added
-    // still get their geometry, so a failed layout never leaves the card's
-    // nodes empty. The failure is still reported.
-    if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok())
-        return false;
-    if (labels(s).failed)
-        return false;
-    if (s->note_editing && s->note_field.generation) {
-        // The note field takes the edit view: geometry follows its laid-out row.
-        const auto* node = ui_widget_manager_layout_node(s->widgets, s->note_field);
-        if (!node)
-            return false;
-        s->message_field = s->note_field;
-        s->edit_rectangle = node->rectangle;
-        s->edit_content = ui_rect_inset(s->edit_rectangle, {10, 2, 10, 2});
-        s->message_placeholder.bytes = 0;
-        append(&s->message_placeholder, "Click to add a note");
-        if (s->edit.focused)
-            ui_widget_manager_focus(&s->widgets, s->note_field);
-    }
-    return true;
-}
-
 // The header rectangles from card coordinates to screen coordinates.
 void header_to_screen(ProfileScene* s, float dx, float dy) noexcept {
     UiRect* const rects[]{&s->banner, &s->avatar, &s->decoration, &s->status};

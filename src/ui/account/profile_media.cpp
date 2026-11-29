@@ -128,8 +128,8 @@ MediaAssetKey profile_key(const ProfileString<384>& url, MediaAttachmentFormat f
     return key;
 }
 // A picked image placed so its crop mask covers target (profile editor
-// preview): the whole turned image at the target's scale.
-bool pending_media(const ProfilePendingImage& image, const UiRect& target, const UiRect& mask, float radius, const UiRect& clip,
+// preview): the whole turned image at the target's scale. The rectangles are copies: callers pass out's own.
+bool pending_media(const ProfilePendingImage& image, UiRect target, UiRect mask, float radius, UiRect clip,
                    ProfileMedia* out) noexcept {
     const auto crop = image_crop_mask_rect(image.crop);
     const float mask_width = crop.right - crop.left;
@@ -137,7 +137,7 @@ bool pending_media(const ProfilePendingImage& image, const UiRect& target, const
         return false;
     const auto whole = image_crop_image_rect(image.crop);
     const float k = ui_rect_width(target) / mask_width;
-    ProfileMedia result{};
+    ProfileMedia& result = start(out);
     result.domain = 1;
     result.key = image.key;
     result.rotation = image.crop.rotation;
@@ -146,7 +146,6 @@ bool pending_media(const ProfilePendingImage& image, const UiRect& target, const
     result.mask = mask;
     result.mask_radius = radius;
     result.clip = clip;
-    copy_value(out, result);
     return true;
 }
 } // namespace

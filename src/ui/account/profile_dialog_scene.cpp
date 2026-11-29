@@ -285,7 +285,8 @@ bool ui_profile_dialog_update(UiProfileDialogScene* s, const UiProfileDialogCont
         s->grid_scroll = 0;
     } else
         ui_widget_manager_reset(&s->widgets);
-    copy_value(&s->content, content);
+    if (&content != &s->content) // a scroll lays out the scene's own content again
+        copy_value(&s->content, content);
     s->viewport = viewport;
     s->part_count = 0;
     auto style = ui_layout_fill_style(ui_layout_node_visible | ui_layout_node_allow_overlap);
@@ -360,10 +361,7 @@ bool ui_profile_dialog_scroll(UiProfileDialogScene* s, float delta) noexcept {
     if (next == s->grid_scroll)
         return true;
     s->grid_scroll = next;
-    // A copy: the update replaces s->content from it.
-    UiProfileDialogContent content;
-    copy_value(&content, s->content);
-    return ui_profile_dialog_update(s, content, s->viewport);
+    return ui_profile_dialog_update(s, s->content, s->viewport);
 }
 
 bool ui_profile_dialog_next_media(const UiProfileDialogScene& s, u32* cursor, ProfileMedia* out) noexcept {
