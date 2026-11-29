@@ -223,23 +223,29 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         copy_bytes(f.icc[0], p.icc, 34);
     }
     SbrChannel& left = s.channel[0];
-    // The bands above the SBR range carry nothing: their filter memories start empty.
+    // The bands above the SBR range carry nothing: their filter memories start empty. They stay empty; only in the
+    // frame where the range shrinks and in the next one (its first slots still carry the old range) is there work.
     const u32 first_silent = top + 7;
-    for (u32 row = 0; row < 14; ++row)
+    p.shrunk = top < p.top ? 2 : p.shrunk;
+    p.top = static_cast<u8>(top);
+    for (u32 row = 0; p.shrunk && row < 14; ++row)
         for (u32 k = first_silent; k < kHybridBands; ++k)
             p.s_re[row][k] = p.s_im[row][k] = 0;
-    for (u32 m = 0; m < 3; ++m)
+    for (u32 m = 0; p.shrunk && m < 3; ++m)
         for (u32 row = 0; row < 5; ++row)
             for (u32 k = first_silent; k < kAllpassBands; ++k)
                 p.allpass_re[m][row][k] = p.allpass_im[m][row][k] = 0;
+    p.shrunk -= p.shrunk != 0;
     // Hybrid analysis (8.6.4.3): QMF bands 0..2 of slots n - 6 .. n + 6 through the 13-tap filters, the others as
-    // they are, into row 14 + n.
+    // they are, into row 14 + n. The six slots after the frame's are X_low's (bands 0..2 lie below kx).
     float in_re[3][44], in_im[3][44];
     for (u32 band = 0; band < 3; ++band) {
         for (u32 j = 0; j < 6; ++j)
             in_re[band][j] = p.history_re[j][band], in_im[band][j] = p.history_im[j][band];
-        for (u32 j = 0; j < 38; ++j)
-            in_re[band][6 + j] = left.x_re[j][band], in_im[band][6 + j] = left.x_im[j][band];
+        for (u32 j = 0; j < 38; ++j) {
+            in_re[band][6 + j] = j < kSlots ? left.x_re[j][band] : left.low_re[j + 2][band];
+            in_im[band][6 + j] = j < kSlots ? left.x_im[j][band] : left.low_im[j + 2][band];
+        }
         for (u32 j = 0; j < 6; ++j)
             p.history_re[j][band] = left.x_re[26 + j][band], p.history_im[j][band] = left.x_im[26 + j][band];
     }
@@ -336,9 +342,12 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         }
         for (u32 k = 0; k < kAllpassRow; ++k)
             d_re[k] = transient[k] * re[k], d_im[k] = transient[k] * im[k];
-        for (u32 k = kAllpassBands; k < kHybridBands; ++k) {
-            const u32 row = k < 42 ? n : 13 + n;
-            d_re[k] = transient[k] * p.s_re[row][k], d_im[k] = transient[k] * p.s_im[row][k];
+        // Bands 30..41 from 14 slots before, bands 42..70 from one slot before: two and four vectors of eight.
+        static constexpr u8 kDelayed[6] = {30, 34, 42, 50, 58, 63};
+        for (u32 i = 0; i < 6; ++i) {
+            const u32 k = kDelayed[i], row = i < 2 ? n : 13 + n;
+            store8(d_re + k, load8(transient + k) * load8(p.s_re[row] + k));
+            store8(d_im + k, load8(transient + k) * load8(p.s_im[row] + k));
         }
     }
     // Mixing (8.6.4.6): per envelope, the matrices of its parameters, reached by linear steps from the previous ones.

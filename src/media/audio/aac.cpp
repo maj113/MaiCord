@@ -22,14 +22,9 @@ constexpr u32 kSampleRates[13] = {96000, 88200, 64000, 48000, 44100, 32000, 2400
 
 // I0(x) by its power series.
 double bessel_i0(double x) noexcept {
-    const double q = x * x * 0.25;
     double term = 1.0, sum = 1.0;
-    for (u32 k = 1; k < 80; ++k) {
-        term *= q / (static_cast<double>(k) * k);
-        sum += term;
-        if (term < sum * 1e-18)
-            break;
-    }
+    for (u32 k = 1; k < 60; ++k)
+        sum += term *= x * x * 0.25 / (static_cast<double>(k) * k);
     return sum;
 }
 
@@ -37,32 +32,16 @@ double bessel_i0(double x) noexcept {
 
 // ---- Mathematics without a library: the tables are built once per decoder, in double precision -------------------
 
+// By their power series, after the whole turns are taken off: within half a turn 14 terms reach double precision.
 __attribute__((minsize)) void cos_sin(double angle, double* cosine, double* sine) noexcept {
-    const double scaled = angle * (2.0 / kPi);
-    const i32 quadrant = static_cast<i32>(scaled + (scaled >= 0 ? 0.5 : -0.5));
-    const double r = angle - quadrant * (kPi / 2.0);
-    const double r2 = r * r;
-    double c = 1.0, s = r, term_c = 1.0, term_s = r;
-    for (u32 k = 1; k <= 8; ++k) {
-        term_c *= -r2 / ((2.0 * k - 1.0) * (2.0 * k));
-        term_s *= -r2 / ((2.0 * k) * (2.0 * k + 1.0));
-        c += term_c;
-        s += term_s;
+    const double turns = angle / (2.0 * kPi);
+    const double x = angle - 2.0 * kPi * static_cast<double>(static_cast<i64>(turns + (turns >= 0 ? 0.5 : -0.5)));
+    double c = 1.0, s = x, term_c = 1.0, term_s = x;
+    for (u32 k = 1; k <= 14; ++k) {
+        c += term_c *= -x * x / ((2.0 * k - 1.0) * (2.0 * k));
+        s += term_s *= -x * x / ((2.0 * k) * (2.0 * k + 1.0));
     }
-    switch (quadrant & 3) {
-    case 0:
-        *cosine = c, *sine = s;
-        break;
-    case 1:
-        *cosine = -s, *sine = c;
-        break;
-    case 2:
-        *cosine = -c, *sine = -s;
-        break;
-    default:
-        *cosine = s, *sine = -c;
-        break;
-    }
+    *cosine = c, *sine = s;
 }
 
 float power_quarters(i32 quarters) noexcept {
@@ -70,6 +49,18 @@ float power_quarters(i32 quarters) noexcept {
     i32 whole = quarters >> 2;
     whole = whole < -126 ? -126 : whole > 126 ? 126 : whole;
     return __builtin_bit_cast(float, static_cast<u32>(whole + 127) << 23) * fraction[quarters & 3];
+}
+
+// q^(4/3) as q times its cube root: Newton from a seed that divides the distance of q's bits from those of 1.0 by
+// three (the bit pattern read as a logarithm). Four steps give the float of the exact cube root. For the table of
+// the small values, and for larger escapes and pulses (rare).
+__declspec(noinline) __attribute__((minsize)) float power43(u32 q) noexcept {
+    constexpr u64 one = 0x3ff0000000000000ull;
+    const double x = q;
+    double cube_root = __builtin_bit_cast(double, one + (__builtin_bit_cast(u64, x) - one) / 3);
+    for (u32 i = 0; i < 4; ++i)
+        cube_root = (2 * cube_root + x / (cube_root * cube_root)) / 3;
+    return q ? static_cast<float>(x * cube_root) : 0.0f;
 }
 
 // ---- The transform ------------------------------------------------------------------------------------------------
@@ -104,8 +95,8 @@ MAICORD_HASWELL_FMA __forceinline Complex<V> rotate(const float* re, const float
 // A radix-4 pass: in each block of 4 m points, the transforms of m points at s m (s < 4), rotated by the twiddles w
 // of s, combine into one transform of 4 m points. Not inlined: one copy serves the passes over 16 and 64 points.
 template <typename V>
-__declspec(noinline) MAICORD_HASWELL_FMA void radix4(float* re, float* im, u32 points, u32 m,
-                                                     const float* w) noexcept {
+__declspec(noinline) MAICORD_HASWELL_FMA __attribute__((sysv_abi)) void radix4(float* re, float* im, u32 points, u32 m,
+                                                                               const float* w) noexcept {
 #pragma clang fp contract(off)
     for (u32 p = 0; p < points; p += 4 * m)
         for (u32 j = 0; j < m; j += sizeof(V) / sizeof(float)) {
@@ -129,7 +120,8 @@ __declspec(noinline) MAICORD_HASWELL_FMA void radix4(float* re, float* im, u32 p
 }
 
 // The last radix-2 pass of 32 and 512 points: the halves combine with the twiddles w.
-MAICORD_HASWELL_FMA void radix2(float* re, float* im, u32 half, const float* wr, const float* wi) noexcept {
+MAICORD_HASWELL_FMA __attribute__((sysv_abi)) void radix2(float* re, float* im, u32 half, const float* wr,
+                                                          const float* wi) noexcept {
 #pragma clang fp contract(off)
     for (u32 j = 0; j < half; j += 8) {
         const Complex<F8> b = rotate<F8>(re + half + j, im + half + j, wr + j, wi + j);
@@ -149,7 +141,7 @@ constexpr u8 kFirstBlocks[3][8]{{0, 4, 1, 5, 2, 6, 3, 7}, {0, 4, 8, 12, 1, 5, 9,
 
 } // namespace
 
-MAICORD_HASWELL_FMA void dct4(Transform& t, const float* in, float* out, u32 size) noexcept {
+MAICORD_HASWELL_FMA __attribute__((sysv_abi)) void dct4(Transform& t, const float* in, float* out, u32 size) noexcept {
 #pragma clang fp contract(off)
     const u32 points = size / 2, quarter = points / 4, kind = size == kLines ? 2 : size == kShortLines;
     const float* const pre_re = t.rotations + (kind == 2 ? 0 : kind == 1 ? 2 * kLines : 2 * (kLines + kShortLines));
@@ -220,87 +212,72 @@ namespace {
 
 // The tables are built once per decoder: these builders take the smallest code.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
-// The rotations of one size and the FFT twiddles, once per decoder.
+// `count` points of the unit circle from the angle `first` in steps of `step`, times `scale`: cosines and sines.
+void circle(float* cosines, float* sines, u32 count, double first, double step, double scale = 1.0) noexcept {
+    for (u32 n = 0; n < count; ++n) {
+        double c, s;
+        cos_sin(first + step * n, &c, &s);
+        cosines[n] = static_cast<float>(c * scale), sines[n] = static_cast<float>(s * scale);
+    }
+}
+
+// The rotations of each size and the FFT twiddles.
 void build_transform(Transform& t) noexcept {
     float* rotation = t.rotations;
     for (u32 size = kLines; size >= 64; size = size == kLines ? kShortLines : size / 2) {
         const u32 points = size / 2;
-        const double scale = size == 64 ? 1.0 : 1.0 / (static_cast<double>(size) * 32768.0);
-        for (u32 n = 0; n < points; ++n) {
-            double c, s;
-            cos_sin(-kPi * (4.0 * n + 1.0) / (4.0 * size), &c, &s);
-            rotation[n] = static_cast<float>(c);
-            rotation[points + n] = static_cast<float>(s);
-            cos_sin(-kPi * n / size, &c, &s);
-            rotation[2 * points + n] = static_cast<float>(c * scale);
-            rotation[3 * points + n] = static_cast<float>(s * scale);
-        }
+        const double scale = size == 64 ? 1.0 : 1.0 / (size * 32768.0);
+        circle(rotation, rotation + points, points, -kPi / (4.0 * size), -kPi / size);
+        circle(rotation + size, rotation + size + points, points, 0, -kPi / size, scale);
         rotation += 2 * size;
     }
     for (u32 m = 4; m <= 64; m *= 4)
-        for (u32 s = 1; s <= 3; ++s)
-            for (u32 j = 0; j < m; ++j) {
-                double c, si;
-                cos_sin(-kPi * s * j / (2.0 * m), &c, &si);
-                t.four[2 * (m - 4) + (s - 1) * 2 * m + j] = static_cast<float>(c);
-                t.four[2 * (m - 4) + (s - 1) * 2 * m + m + j] = static_cast<float>(si);
-            }
-    for (u32 j = 0; j < kLines / 4; ++j) {
-        double c, s;
-        cos_sin(-kPi * j / (kLines / 4), &c, &s);
-        t.two[0][j] = static_cast<float>(c);
-        t.two[1][j] = static_cast<float>(s);
-        if (j < 16) {
-            cos_sin(-kPi * j / 16, &c, &s);
-            t.two32[0][j] = static_cast<float>(c);
-            t.two32[1][j] = static_cast<float>(s);
+        for (u32 s = 1; s <= 3; ++s) {
+            float* const twiddle = t.four + 2 * (m - 4) + (s - 1) * 2 * m;
+            circle(twiddle, twiddle + m, m, 0, -kPi * s / (2.0 * m));
         }
-    }
+    circle(t.two[0], t.two[1], kLines / 4, 0, -kPi / (kLines / 4));
+    circle(t.two32[0], t.two32[1], 16, 0, -kPi / 16);
 }
 
+// The rises of the long and the short window: sine, and Kaiser-Bessel-derived with alpha 4 and 6.
 void build_windows(Aac& d) noexcept {
-    for (u32 n = 0; n < kLines; ++n) {
-        double c, s;
-        cos_sin(kPi * (n + 0.5) / (2.0 * kLines), &c, &s);
-        d.rise_long[0][n] = static_cast<float>(s);
-    }
-    for (u32 n = 0; n < kShortLines; ++n) {
-        double c, s;
-        cos_sin(kPi * (n + 0.5) / (2.0 * kShortLines), &c, &s);
-        d.rise_short[0][n] = static_cast<float>(s);
-    }
-    // Kaiser-Bessel-derived: alpha 4 for the long and 6 for the short window.
     for (u32 kind = 0; kind < 2; ++kind) {
         const u32 n = kind == 0 ? kLines : kShortLines;
-        const double alpha = kind == 0 ? 4.0 : 6.0;
-        float* rise = kind == 0 ? d.rise_long[1] : d.rise_short[1];
-        double total = 0;
-        for (u32 j = 0; j <= n; ++j) {
+        float* const rise = kind == 0 ? d.rise_long[0] : d.rise_short[0]; // then the derived one, n floats on
+        circle(d.windows, rise, n, kPi / (4.0 * n), kPi / (2.0 * n)); // the cosines: not used
+        const auto term = [&](u32 j) noexcept {
             const double x = 2.0 * j / n - 1.0;
-            total += bessel_i0(kPi * alpha * __builtin_elementwise_sqrt(1.0 - x * x));
-        }
-        double sum = 0;
-        for (u32 j = 0; j < n; ++j) {
-            const double x = 2.0 * j / n - 1.0;
-            sum += bessel_i0(kPi * alpha * __builtin_elementwise_sqrt(1.0 - x * x));
-            rise[j] = static_cast<float>(__builtin_elementwise_sqrt(sum / total));
-        }
+            return bessel_i0(kPi * (kind == 0 ? 4.0 : 6.0) * __builtin_elementwise_sqrt(1.0 - x * x));
+        };
+        double total = 0, sum = 0;
+        for (u32 j = 0; j <= n; ++j)
+            total += term(j);
+        for (u32 j = 0; j < n; ++j)
+            rise[n + j] = static_cast<float>(__builtin_elementwise_sqrt((sum += term(j)) / total));
     }
-    // The left half of a stop window (the right half of a start window, read backwards).
-    for (u32 shape = 0; shape < 2; ++shape)
-        for (u32 n = 0; n < kLines; ++n)
-            d.rise_stop[shape][n] = n < 448 ? 0.0f : n < 576 ? d.rise_short[shape][n - 448] : 1.0f;
 }
 
 // ---- Entropy-coded data ------------------------------------------------------------------------------------------
+
+// A symbol's row in symbol_power and symbol_signs: a quadruple (the first 324 symbols) has two rows, a pair one.
+u32 symbol_row(u32 index) noexcept {
+    return index < 324 ? 2 * index : index + 324;
+}
+// A codeword's entry: its symbol's row (for the scalefactor book, 11, its index) << 5 | the bits to pass, which
+// are the codeword's `length` and a sign bit per marked value (symbol_signs, built before).
+u32 symbol_entry(const Aac& d, u32 book, u32 index, u32 length) noexcept {
+    const u32 row = book == 11 ? index : symbol_row(index);
+    return row << 5 | (length + (book == 11 ? 0 : static_cast<u32>(__builtin_popcount(d.symbol_signs[row] & 15))));
+}
 
 // Canonical decoding (A. Moffat and A. Turpin, "On the implementation of minimum redundancy prefix codes", IEEE
 // Trans. Commun. 45(10), 1997). The codebooks are canonical and complete (aac_tables.inc): the codewords of one length
 // are consecutive, the first follows the last of the shorter lengths, and any 19 bits start with a codeword. With the
 // next 19 bits as the number w, the codewords of length l + 1 end below limit[l] (their end extended to 19 bits):
 // the codeword's length is one more than the count of limits at or below w, and it is the first l + 1 bits of w.
-// A codeword of kCodeBits bits or fewer has its answer in a table at the stream's next kCodeBits bits, with the
-// count of sign bits after it (symbol_signs, built before): one load from the bits to the next symbol's bits.
+// A codeword of kCodeBits bits or fewer has its entry in a table at the stream's next kCodeBits bits: one load
+// from the bits to the next symbol's bits.
 void build_books(Aac& d) noexcept {
     for (u32 book = 0; book < 12; ++book) {
         Canonical& c = d.books[book];
@@ -308,10 +285,9 @@ void build_books(Aac& d) noexcept {
         for (u32 l = 0; l < 19; ++l) {
             const i32 count = kAacCodeCounts[book][l];
             for (i32 s = 0; l < kCodeBits && s < count; ++s) {
-                const u32 index = static_cast<u32>(rank + s), shift = kCodeBits - 1 - l;
-                const u32 signs = book < 11 ? static_cast<u32>(__builtin_popcount(d.symbol_signs[index] & 15)) : 0;
+                const u32 entry = symbol_entry(d, book, static_cast<u32>(rank + s), l + 1), shift = kCodeBits - 1 - l;
                 for (u32 at = static_cast<u32>(first + s) << shift; at < static_cast<u32>(first + s + 1) << shift; ++at)
-                    d.codewords[book][at] = static_cast<u16>(index << 5 | (l + 1 + signs));
+                    d.codewords[book][at] = static_cast<u16>(entry);
             }
             c.limit[l] = (first + count) << (18 - l);
             c.offset[l] = rank - first;
@@ -321,25 +297,26 @@ void build_books(Aac& d) noexcept {
     }
 }
 
-// Per spectral symbol (the index huffman() gives), what read_band needs: its four values as q^(4/3) with the sign of a
-// signed book (a book of pairs: two and zeros), and which values a sign bit follows (bits 0..3) or are book 11's
-// escape, 16 (bits 4, 5). Per such set of sign bits and the stream's next four bits, the sign bit of each value's
-// float, in its top byte.
+// Per spectral symbol what read_band needs, at the symbol's row: its values as q^(4/3) with the sign of a signed
+// book, and which values a sign bit follows (bits 0..3) or are book 11's escape, 16 (bits 4, 5). Per such set of
+// sign bits and the stream's next four bits, the sign bit of each value's float, in its top byte.
 void build_symbols(Aac& d) noexcept {
+    float* const power = d.power43;
+    for (u32 q = 0; q < kPowerEntries; ++q)
+        power[q] = power43(q);
     for (u32 book = 0; book < 11; ++book) {
         const u32 values = book < 4 ? 4 : 2, bits = book < 4 ? 2 : book == 10 ? 5 : 4;
         const i32 offset = book < 2 ? -1 : book == 4 || book == 5 ? -4 : 0;
         const u32 first = kAacSymbolBase[book], count = book == 10 ? 289 : kAacSymbolBase[book + 1] - first;
         for (u32 s = 0; s < count; ++s) {
-            const u32 raw = book == 10 ? kAacSymbols16[s] : kAacSymbols8[first + s];
+            const u32 raw = book == 10 ? kAacSymbols16[s] : kAacSymbols8[first + s], row = symbol_row(first + s);
             u32 signs = 0;
             for (u32 i = 0; i < values; ++i) {
                 const i32 value = static_cast<i32>((raw >> bits * (values - 1 - i)) & ((1u << bits) - 1)) + offset;
-                const float power = d.power43[value < 0 ? -value : value];
-                d.symbol_power[first + s][i] = value < 0 ? -power : power;
+                d.symbol_power[row + i / 2][i % 2] = value < 0 ? -power[-value] : power[value];
                 signs |= (!offset && value ? 1u : 0u) << i | (value == 16 ? 16u : 0u) << i;
             }
-            d.symbol_signs[first + s] = static_cast<u8>(signs);
+            d.symbol_signs[row] = static_cast<u8>(signs);
         }
     }
     // The sign bits are the last of the bits passed: the first of them highest.
@@ -360,17 +337,15 @@ u8 band_offsets(const u8* rows, const u8* widths, u32 row, u16* offsets) noexcep
 }
 #pragma clang attribute pop
 
-// The next codeword of `book` (0..10 spectral, 11 the scalefactors) in the window `w`, as symbol index (in the
-// book's symbols of aac_tables.inc) << 5 | bits to pass: the codeword, at most 19 bits, and its symbol's sign bits.
+// The next codeword of `book` (0..10 spectral, 11 the scalefactors) in the window `w`, as symbol_entry() gives it;
+// the codeword has at most 19 bits.
 __declspec(noinline) __attribute__((minsize)) u32 long_codeword(const Aac& d, u32 book, u64 w) noexcept {
     const Canonical& c = d.books[book];
     const i32 next = static_cast<i32>(w >> 45);
     u32 l = kCodeBits;
     while (next >= c.limit[l]) // ends: the last limit is 2^19
         ++l;
-    const u32 index = static_cast<u32>(c.offset[l] + (next >> (18 - l)));
-    return index << 5 |
-           (l + 1 + (book < 11 ? static_cast<u32>(__builtin_popcount(d.symbol_signs[index] & 15)) : 0));
+    return symbol_entry(d, book, static_cast<u32>(c.offset[l] + (next >> (18 - l))), l + 1);
 }
 __forceinline u32 codeword(const Aac& d, u32 book, u64 w) noexcept {
     const u32 entry = d.codewords[book][w >> (64 - kCodeBits)];
@@ -397,7 +372,7 @@ void Bits::seek(u32 position) noexcept {
 // Binary search for the last codeword starting at or below the next 20 bits.
 i32 prefix_decode(const u32* code, u32 count, Bits& b) noexcept {
     b.fill();
-    const u32 w = static_cast<u32>(b.peek() >> 44);
+    const u32 w = static_cast<u32>(b.window >> 44);
     u32 low = 0;
     while (count > 1) {
         const u32 half = count / 2;
@@ -418,32 +393,24 @@ AacError parse_ics_info(const Aac& d, Bits& b, Ics& ics) noexcept {
     b.get(1);
     ics.sequence = static_cast<u8>(b.get(2));
     ics.shape = static_cast<u8>(b.get(1));
-    if (ics.sequence == kEightShort) {
-        ics.max_sfb = static_cast<u8>(b.get(4));
-        const u32 grouping = b.get(7);
-        ics.groups = 1;
-        ics.group_length[0] = 1;
-        for (u32 i = 0; i < 7; ++i) {
-            if ((grouping >> (6 - i)) & 1u)
-                ++ics.group_length[ics.groups - 1];
-            else
-                ics.group_length[ics.groups++] = 1;
-        }
-        ics.windows = 8;
-        ics.num_swb = d.short_count;
-        ics.bands = d.short_bands;
-        ics.tns_max_bands = kAacTnsMaxBandsShort[d.rate_index];
-    } else {
-        ics.max_sfb = static_cast<u8>(b.get(6));
-        if (b.get(1))
-            return AacError::unsupported; // predictor data: AAC Main, not LC
-        ics.groups = 1;
-        ics.group_length[0] = 1;
-        ics.windows = 1;
-        ics.num_swb = d.long_count;
-        ics.bands = d.long_bands;
-        ics.tns_max_bands = kAacTnsMaxBandsLong[d.rate_index];
+    const bool is_short = ics.sequence == kEightShort;
+    ics.max_sfb = static_cast<u8>(b.get(is_short ? 4 : 6));
+    // A short block's seven grouping bits: a one keeps the next window in the group. A long block's one bit announces
+    // predictor data: AAC Main, not LC.
+    const u32 grouping = b.get(is_short ? 7 : 1);
+    if (!is_short && grouping)
+        return AacError::unsupported;
+    ics.groups = 1, ics.group_length[0] = 1;
+    for (u32 i = 0; is_short && i < 7; ++i) {
+        if ((grouping >> (6 - i)) & 1u)
+            ++ics.group_length[ics.groups - 1];
+        else
+            ics.group_length[ics.groups++] = 1;
     }
+    ics.windows = is_short ? 8 : 1;
+    ics.num_swb = is_short ? d.short_count : d.long_count;
+    ics.bands = is_short ? d.short_bands : d.long_bands;
+    ics.tns_max_bands = (is_short ? kAacTnsMaxBandsShort : kAacTnsMaxBandsLong)[d.rate_index];
     if (b.error())
         return AacError::truncated;
     return ics.max_sfb > ics.num_swb ? AacError::invalid_stream : AacError::none;
@@ -496,7 +463,7 @@ AacError parse_scalefactors(const Aac& d, Bits& b, Channel& c, u32 global_gain) 
                 first_noise = false;
             } else {
                 b.fill();
-                const u32 entry = codeword(d, kScalefactorBook, b.peek());
+                const u32 entry = codeword(d, kScalefactorBook, b.window);
                 b.advance(entry & 31);
                 delta = static_cast<i32>(kAacSymbols8[entry >> 5]) - 60;
             }
@@ -571,21 +538,6 @@ AacError parse_tns(Bits& b, Channel& c) noexcept {
 
 #pragma clang attribute pop
 
-// q^(4/3) as q times its cube root: Newton from a seed that divides the distance of q's bits from those of 1.0 by
-// three (the bit pattern read as a logarithm). Four steps give the float of the exact cube root.
-__attribute__((minsize)) float power43_of(u32 q) noexcept {
-    constexpr u64 one = 0x3ff0000000000000ull;
-    const double x = q;
-    double cube_root = __builtin_bit_cast(double, one + (__builtin_bit_cast(u64, x) - one) / 3);
-    for (u32 i = 0; i < 4; ++i)
-        cube_root = (2 * cube_root + x / (cube_root * cube_root)) / 3;
-    return static_cast<float>(x * cube_root);
-}
-// The same for a quantized value from the bitstream: the table, or the computation above the table.
-__declspec(noinline) __attribute__((minsize)) float power43(const Aac& d, u32 q) noexcept {
-    return q < kPowerEntries ? d.power43[q] : power43_of(minimum<u32>(q, 8191));
-}
-
 // The escapes of a symbol of book 11, at the values of `pair` that `signs` marks (each a signed 16^(4/3) gain): n - 4
 // ones, a zero and n bits (n at most 12) are a magnitude. Rare: out of line, with the reader passed and returned by
 // value. Clears `valid` for a malformed escape.
@@ -594,7 +546,7 @@ __declspec(noinline) __attribute__((minsize)) Bits read_escapes(Bits b, const Aa
     for (u32 i = 0; i < 2; ++i)
         if (signs & (0x10u << i)) {
             b.fill();
-            const u64 escape = b.peek();
+            const u64 escape = b.window;
             const u32 ones = static_cast<u32>(__builtin_clzll(~escape | 1));
             if (ones > 8) {
                 valid = false;
@@ -602,17 +554,18 @@ __declspec(noinline) __attribute__((minsize)) Bits read_escapes(Bits b, const Aa
             }
             b.advance(2 * ones + 5);
             const u32 magnitude = (1u << (ones + 4)) + static_cast<u32>(escape << (ones + 1) >> (60 - ones));
-            const float power = power43(d, magnitude) * gain;
+            const float power = (magnitude < kPowerEntries ? d.power43[magnitude] : power43(magnitude)) * gain;
             pair[i] = pair[i] < 0 ? -power : power;
         }
     return b;
 }
 
 // One band of spectral values of `book`, inverse-quantized and scaled by `gain`, into out[0 .. width); a book of pairs
-// also zeroes the two floats after the band. Per symbol (four values, or two): the codeword, a sign bit per nonzero
+// also writes the two floats after the band. Per symbol (four values, or two): the codeword, a sign bit per nonzero
 // value of an unsigned book, then the escapes of book 11 (the values 16). False on a malformed escape. The values
 // come from the symbol's table row at once; the reader works on a copy, which stays in registers, and from one
-// symbol's bits to the next's there is one table load: the codeword's entry holds the bits to pass.
+// symbol's bits to the next's there is one table load: the codeword's entry holds the bits to pass. A fill serves
+// two symbols (at most 23 bits each).
 bool read_band(const Aac& d, Bits& bits, u32 book, float gain, float* out, u32 width) noexcept {
     typedef u8 Bytes __attribute__((__vector_size__(4)));
     const u32 step = book <= 4 ? 4 : 2;
@@ -620,8 +573,9 @@ bool read_band(const Aac& d, Bits& bits, u32 book, float gain, float* out, u32 w
     bool valid = true;
     Bits b = bits;
     for (u32 k = 0; k < width; k += step) {
-        b.fill();
-        const u64 w = b.peek();
+        if (!(k & step))
+            b.fill();
+        const u64 w = b.window;
         const u32 entry = codeword(d, book - 1, w), index = entry >> 5, passed = entry & 31;
         b.advance(passed);
         const u32 signs = d.symbol_signs[index];
@@ -636,15 +590,15 @@ bool read_band(const Aac& d, Bits& bits, u32 book, float gain, float* out, u32 w
     return valid && !b.error();
 }
 
-__forceinline float random_next(u32& state) noexcept {
-    state = state * 1664525u + 1013904223u;
-    return static_cast<float>(static_cast<i32>(state));
-}
+// The noise generator x' = kStep x + kAdd (libavcodec's), four values a step: the factors of one to four steps.
+constexpr u32 kStep = 1664525u, kAdd = 1013904223u, kStep2 = kStep * kStep, kStep3 = kStep2 * kStep;
+constexpr U4 kSteps = {kStep, kStep2, kStep3, kStep3 * kStep};
+constexpr U4 kAdds = {kAdd, kAdd * (kStep + 1), kAdd * (kStep2 + kStep + 1), kAdd * (kStep3 + kStep2 + kStep + 1)};
 
 // The pulses of a long window: a pulse adds to a positive quantized value, and subtracts from a negative value and
 // from zero (ISO/IEC 14496-3 4.6.3.3). The quantized value q comes back from its coefficient, q^(4/3) gain, exactly:
 // the values of q^(4/3) lie far apart for the float's precision.
-__declspec(noinline) __attribute__((minsize)) void apply_pulses(const Aac& d, Channel& c) noexcept {
+__declspec(noinline) __attribute__((minsize)) void apply_pulses(Channel& c) noexcept {
     for (u32 i = 0; i < c.pulse_count; ++i) {
         u32 sfb = 0;
         while (c.ics.bands[sfb + 1] <= c.pulse_position[i])
@@ -657,7 +611,7 @@ __declspec(noinline) __attribute__((minsize)) void apply_pulses(const Aac& d, Ch
         const i32 q = static_cast<i32>(root(scaled * root(scaled)) + 0.5f);
         const bool up = q > 0 && value > 0;
         const i32 pulsed = (up ? q : -q) + (up ? c.pulse_amplitude[i] : -c.pulse_amplitude[i]);
-        const float power = power43(d, static_cast<u32>(pulsed < 0 ? -pulsed : pulsed)) * gain;
+        const float power = power43(static_cast<u32>(pulsed < 0 ? -pulsed : pulsed)) * gain;
         value = pulsed < 0 ? -power : power;
     }
 }
@@ -677,13 +631,17 @@ AacError read_spectrum(Aac& d, Bits& b, Channel& c, u32& random) noexcept {
             const float gain = power_quarters(c.value[index] - (book == kNoiseBook ? 0 : 100));
             for (u32 w = 0; w < ics.group_length[g]; ++w) {
                 float* out = c.coefficient + (window + w) * kShortLines * (ics.windows > 1) + start;
-                if (book == kNoiseBook) {
-                    float energy = 0;
-                    for (u32 k = 0; k < width; ++k) {
-                        out[k] = random_next(random);
-                        energy += out[k] * out[k];
+                if (book == kNoiseBook) { // noise of the band's energy: the sum of its squares in four lanes
+                    U4 state = random * kSteps + kAdds;
+                    F4 energy = splat4(0.0f);
+                    for (u32 k = 0; k < width; k += 4) {
+                        const F4 noise = __builtin_convertvector(static_cast<I4>(state), F4);
+                        store4(out + k, noise);
+                        energy += noise * noise;
+                        random = state[3];
+                        state = state * kSteps[3] + kAdds[3];
                     }
-                    const F4 scale = splat4(energy > 0 ? gain / root(energy) : 0.0f);
+                    const F4 scale = splat4(sum4(energy) > 0 ? gain / root(sum4(energy)) : 0.0f);
                     for (u32 k = 0; k < width; k += 4)
                         store4(out + k, load4(out + k) * scale);
                 } else {
@@ -699,7 +657,7 @@ AacError read_spectrum(Aac& d, Bits& b, Channel& c, u32& random) noexcept {
         window += ics.group_length[g];
     }
     if (c.pulse_count)
-        apply_pulses(d, c);
+        apply_pulses(c);
     return AacError::none;
 }
 
@@ -750,7 +708,7 @@ __attribute__((minsize)) void apply_tns(Channel& c) noexcept {
             if (!order)
                 continue;
             // The reflection coefficients as the coefficients of the all-pole filter (the step-up recursion). These
-            // loops stay plain: 12 taps at most, and the filter's time is the chain of its subtractions.
+            // loops stay plain: 12 taps at most.
             float lpc[13] = {1.0f}, next[13];
             for (u32 m = 1; m <= order; ++m) {
                 const float k = c.tns_coefficient[w][f][m - 1];
@@ -765,16 +723,19 @@ __attribute__((minsize)) void apply_tns(Channel& c) noexcept {
             const u32 start_line = ics.bands[minimum(bottom, limit)], end_line = ics.bands[minimum(top, limit)];
             if (end_line <= start_line)
                 continue;
-            // Upward from the first line, or downward from the last: each line less the filter of the lines before.
+            // Upward from the first line, or downward from the last: each line less the filter of the lines before,
+            // from the oldest to the newest, so only the last step waits for the line before (kept in a register).
             const i32 stride = c.tns_direction[w][f] ? -1 : 1;
             float* at = c.coefficient + w * kShortLines + (stride > 0 ? start_line : end_line - 1);
+            float last = 0;
             for (u32 m = 0; m < end_line - start_line; ++m, at += stride) {
                 float value = *at;
-                const float* past = at;
+                u32 i = minimum(m, order);
+                const float* past = at - stride * static_cast<i32>(i);
 #pragma clang loop vectorize(disable) unroll(disable)
-                for (u32 i = 1; i <= minimum(m, order); ++i)
-                    value -= *(past -= stride) * lpc[i];
-                *at = value;
+                for (; i > 1; --i, past += stride)
+                    value -= *past * lpc[i];
+                *at = last = value - last * lpc[1];
             }
         }
     }
@@ -806,10 +767,22 @@ __attribute__((minsize)) void synthesize(Aac& d, u32 ch, const Channel& c) noexc
     const u32 previous = d.shape[ch], current = ics.shape;
     if (ics.sequence != kEightShort) {
         dct4(d.transform, c.coefficient, d.spectrum, kLines);
-        // The left half: the previous frame's shape, or (after a short block) zeros, the short rise and ones. The
-        // right half: this frame's shape, or (before a short block) ones, the short fall and zeros.
-        const float* rise = ics.sequence == kLongStop ? d.rise_stop[previous] : d.rise_long[previous];
-        const float* fall = ics.sequence == kLongStart ? d.rise_stop[current] : d.rise_long[current];
+        // The left half: the previous frame's shape; the right half: this frame's. Next to a short block (a stop or
+        // a start window) that half is zeros, the short rise and ones instead: d.rise_edge, made for the shape in use.
+        const float* rise = d.rise_long[previous];
+        const float* fall = d.rise_long[current];
+        if (ics.sequence != kOnlyLong) {
+            const bool stop = ics.sequence == kLongStop;
+            const u32 shape = stop ? previous : current;
+            if (d.edge_shape != shape + 1) {
+                d.edge_shape = static_cast<u8>(shape + 1);
+                clear_bytes(d.rise_edge, 448 * sizeof(float));
+                copy_bytes(d.rise_edge + 448, d.rise_short[shape], sizeof(d.rise_short[0]));
+                for (u32 n = 576; n < kLines; n += 8)
+                    store8(d.rise_edge + n, splat8(1.0f));
+            }
+            (stop ? rise : fall) = d.rise_edge;
+        }
         unfold(d.spectrum, kLines, d.overlap[ch], rise, fall, d.pcm[ch], d.overlap[ch], false);
     } else {
         float* z = d.windows;
@@ -926,8 +899,6 @@ __attribute__((minsize)) Aac* aac_initialize(void* memory, const AacConfiguratio
     for (u32 i = 0; i < 13; ++i)
         if (kSampleRates[i] == configuration.core_sample_rate)
             d->rate_index = i;
-    for (u32 q = 1; q < kPowerEntries; ++q)
-        d->power43[q] = power43_of(q);
     build_windows(*d);
     build_transform(d->transform);
     build_symbols(*d);
@@ -954,11 +925,11 @@ void aac_reset(Aac* d) noexcept {
 __attribute__((minsize)) AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
     if (frame.count > 8192)
         return AacError::invalid_input;
-    // The reader's copy of the frame, with zeros after it.
-    copy_bytes(d->frame, frame.data, frame.count);
-    clear_bytes(d->frame + frame.count, 16);
-    Bits b;
-    b.open(d->frame, frame.count);
+    // The reader's copy of the frame, with zeros after it, in the bytes of the output: the filter bank writes it later.
+    u8* const copy = reinterpret_cast<u8*>(d->pcm);
+    copy_bytes(copy, frame.data, frame.count);
+    clear_bytes(copy + frame.count, 16);
+    Bits b{copy, copy, copy + frame.count, 0, 0};
     d->staged_random = d->random_state;
     if (d->sbr)
         d->sbr_state.present = false;
@@ -998,7 +969,7 @@ __attribute__((minsize)) AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexc
                 count += b.get(8) - 1;
             // An SBR payload (extension types 13, and 14 with a CRC) follows its channel element.
             b.fill();
-            const u32 type = count && !b.error() ? static_cast<u32>(b.peek() >> 60) : 0;
+            const u32 type = count && !b.error() ? static_cast<u32>(b.window >> 60) : 0;
             if (d->sbr && decoded && (type == 13 || type == 14)) {
                 b.get(4);
                 error = sbr_parse(d->sbr_state, b, count * 8 - 4, type == 14, d->core_channels);

@@ -309,8 +309,7 @@ AacError read_grid(Bits& b, SbrFrame& f, u8 amp_res) noexcept {
     f.frame_class = static_cast<u8>(b.get(2));
     u32 envelopes, pointer = 0;
     u8* t = f.borders;
-    switch (f.frame_class) {
-    case kFixFix: {
+    if (f.frame_class == kFixFix) {
         envelopes = 1u << b.get(2);
         if (envelopes > 4)
             return AacError::invalid_stream;
@@ -324,35 +323,10 @@ AacError read_grid(Bits& b, SbrFrame& f, u8 amp_res) noexcept {
         const u8 resolution = static_cast<u8>(b.get(1));
         for (u32 e = 0; e < envelopes; ++e)
             f.resolution[e] = resolution;
-        break;
-    }
-    case kFixVar: {
-        const u32 end = 16 + b.get(2), relative = b.get(2);
-        envelopes = relative + 1;
-        t[0] = 0;
-        t[envelopes] = static_cast<u8>(end);
-        for (u32 e = relative; e > 0; --e)
-            t[e] = static_cast<u8>(t[e + 1] - 2 * b.get(2) - 2);
-        pointer = b.get(kPointerBits[envelopes]);
-        for (u32 e = 0; e < envelopes; ++e)
-            f.resolution[envelopes - 1 - e] = static_cast<u8>(b.get(1));
-        break;
-    }
-    case kVarFix: {
-        t[0] = static_cast<u8>(b.get(2));
-        const u32 relative = b.get(2);
-        envelopes = relative + 1;
-        for (u32 e = 0; e < relative; ++e)
-            t[e + 1] = static_cast<u8>(t[e] + 2 * b.get(2) + 2);
-        t[envelopes] = 16;
-        pointer = b.get(kPointerBits[envelopes]);
-        for (u32 e = 0; e < envelopes; ++e)
-            f.resolution[e] = static_cast<u8>(b.get(1));
-        break;
-    }
-    default: {
-        t[0] = static_cast<u8>(b.get(2));
-        const u32 end = 16 + b.get(2), lead = b.get(2), trail = b.get(2);
+    } else { // a variable first border (classes 2, 3) or last border (1, 3), with relative borders after or before it
+        const bool first = f.frame_class & 2, last = f.frame_class & 1;
+        t[0] = static_cast<u8>(first ? b.get(2) : 0);
+        const u32 end = 16 + (last ? b.get(2) : 0), lead = first ? b.get(2) : 0, trail = last ? b.get(2) : 0;
         envelopes = lead + trail + 1;
         if (envelopes > kMaximumEnvelopes)
             return AacError::invalid_stream;
@@ -362,10 +336,8 @@ AacError read_grid(Bits& b, SbrFrame& f, u8 amp_res) noexcept {
         for (u32 e = envelopes - 1; e > lead; --e)
             t[e] = static_cast<u8>(t[e + 1] - 2 * b.get(2) - 2);
         pointer = b.get(kPointerBits[envelopes]);
-        for (u32 e = 0; e < envelopes; ++e)
-            f.resolution[e] = static_cast<u8>(b.get(1));
-        break;
-    }
+        for (u32 e = 0; e < envelopes; ++e) // class 1 lists the resolutions from the last envelope
+            f.resolution[f.frame_class == kFixVar ? envelopes - 1 - e : e] = static_cast<u8>(b.get(1));
     }
     if (pointer > envelopes + 1)
         return AacError::invalid_stream;
@@ -477,19 +449,12 @@ AacError read_data(Sbr& s, const SbrTables& t, Bits& b, u32 channels, u8 amp_res
     for (u32 ch = 0; ch < channels; ++ch)
         for (u32 i = 0; i < t.n_noise; ++i)
             f[ch].invf[i] = s.coupling && ch ? f[0].invf[i] : static_cast<u8>(b.get(2));
-    if (s.coupling) {
-        if ((error = read_envelope(s, t, b, f[0], c[0], false)) != AacError::none ||
-            (error = read_noise(s, t, b, f[0], c[0], false)) != AacError::none ||
-            (error = read_envelope(s, t, b, f[1], c[1], true)) != AacError::none ||
-            (error = read_noise(s, t, b, f[1], c[1], true)) != AacError::none)
+    // Envelopes then noise floors of each channel; a coupled pair: both of the first channel, then the balance's.
+    for (u32 step = 0; step < 2 * channels; ++step) {
+        const u32 ch = s.coupling ? step / 2 : step % channels, noise = s.coupling ? step % 2 : step / channels;
+        error = (noise ? read_noise : read_envelope)(s, t, b, f[ch], c[ch], s.coupling && ch);
+        if (error != AacError::none)
             return error;
-    } else {
-        for (u32 ch = 0; ch < channels; ++ch)
-            if ((error = read_envelope(s, t, b, f[ch], c[ch], false)) != AacError::none)
-                return error;
-        for (u32 ch = 0; ch < channels; ++ch)
-            if ((error = read_noise(s, t, b, f[ch], c[ch], false)) != AacError::none)
-                return error;
     }
     for (u32 ch = 0; ch < channels; ++ch) {
         f[ch].harmonic_flag = static_cast<u8>(b.get(1));
@@ -564,15 +529,13 @@ void sbr_initialize(Sbr& s, u32 rate) noexcept {
     s.rate = rate;
     // The analysis window c(2 n) and the synthesis window c(n), with the banks' scales: the core's output is in units
     // of 1/32768 and the analysis doubles; the synthesis divides by 64.
-    float prototype[640];
-    for (u32 n = 0; n <= 320; ++n)
-        prototype[n] = kQmfPrototype[n];
-    for (u32 n = 321; n < 640; ++n)
-        prototype[n] = (n == 384 || n == 512 ? -1.0f : 1.0f) * kQmfPrototype[640 - n];
-    for (u32 n = 0; n < 320; ++n)
-        s.analysis_window[n] = prototype[2 * n] * 65536.0f;
-    for (u32 n = 0; n < 640; ++n)
-        s.synthesis_window[n] = prototype[n] * (1.0f / (64.0f * 32768.0f));
+    const auto c = [](u32 n) noexcept {
+        return n <= 320 ? kQmfPrototype[n] : (n == 384 || n == 512 ? -1.0f : 1.0f) * kQmfPrototype[640 - n];
+    };
+    for (u32 n = 0; n < 640; ++n) {
+        s.analysis_window[n / 2] = c(n & ~1u) * 65536.0f;
+        s.synthesis_window[n] = c(n) * (1.0f / (64.0f * 32768.0f));
+    }
     // The noise, with its start again after its end: a slot reads up to kHighBands values in a row from any index.
     for (u32 i = 0; i < 512 + kHighBands; ++i) {
         s.noise_re[i] = kSbrNoise[2 * (i & 511)] * (1.0f / 32767.0f);
@@ -607,19 +570,7 @@ void sbr_reset(Sbr& s) noexcept {
     }
     clear_bytes(s.ps_frame.iid, sizeof(s.ps_frame.iid));
     Ps& p = s.ps;
-    p.started = false;
-    p.enable_iid = p.enable_icc = 0;
-    clear_bytes(p.iid, sizeof(p.iid));
-    clear_bytes(p.icc, sizeof(p.icc));
-    clear_bytes(p.peak, sizeof(p.peak));
-    clear_bytes(p.power, sizeof(p.power));
-    clear_bytes(p.peak_difference, sizeof(p.peak_difference));
-    clear_bytes(p.history_re, sizeof(p.history_re));
-    clear_bytes(p.history_im, sizeof(p.history_im));
-    clear_bytes(p.s_re, sizeof(p.s_re));
-    clear_bytes(p.s_im, sizeof(p.s_im));
-    clear_bytes(p.allpass_re, sizeof(p.allpass_re));
-    clear_bytes(p.allpass_im, sizeof(p.allpass_im));
+    clear_bytes(&p, __builtin_offsetof(Ps, matrices)); // all but its tables
     // The identity mix: left and right equal to the mono signal (iid 0, icc 1).
     for (u32 b = 0; b < kPsBands; ++b)
         for (u32 i = 0; i < 4; ++i)
@@ -631,16 +582,18 @@ void sbr_reset(Sbr& s) noexcept {
 
 namespace {
 
-// 32 slots of the core's 1024 samples into X_low rows 8..39 (4.6.18.4.1).
+// 32 slots of the core's 1024 samples into X_low rows 8..39 (4.6.18.4.1). A slot reads the 320 samples up to its
+// end: the first nine reach into the previous frame, so they read c.input, its last 288 samples and this frame's
+// first 288.
 void analysis(Aac& d, Sbr& s, SbrChannel& c, const float* pcm) noexcept {
     copy_bytes(c.low_re, c.low_re[32], 8 * sizeof(c.low_re[0]));
     copy_bytes(c.low_im, c.low_im[32], 8 * sizeof(c.low_im[0]));
-    copy_bytes(c.input + 288, pcm, kLines * sizeof(float));
+    copy_bytes(c.input + 288, pcm, 288 * sizeof(float));
     float* const u = s.work[0];
     float* const w = s.work[1];
     float* const y = s.work[2];
     for (u32 l = 0; l < kSlots; ++l) {
-        const float* x = c.input + 32 * l + 319; // x(n) of the standard is x[-n]
+        const float* x = (l < 9 ? c.input + 288 : pcm) + 32 * l + 31; // x(n) of the standard is x[-n]
         for (u32 n = 0; n < 64; n += 8) {
             F8 sum = splat8(0.0f);
             for (u32 i = 0; i < 5; ++i)
@@ -654,12 +607,12 @@ void analysis(Aac& d, Sbr& s, SbrChannel& c, const float* pcm) noexcept {
         }
         w[63] = u[32];
         dct4(d.transform, w, y, 64);
-        for (u32 k = 0; k < 32; ++k) {
-            c.low_re[8 + l][k] = y[k];
-            c.low_im[8 + l][k] = -y[63 - k];
+        for (u32 k = 0; k < 32; k += 8) {
+            store8(c.low_re[8 + l] + k, load8(y + k));
+            store8(c.low_im[8 + l] + k, -reverse8(load8(y + 56 - k)));
         }
     }
-    copy_bytes(c.input, c.input + kLines, 288 * sizeof(float));
+    copy_bytes(c.input, pcm + kLines - 288, 288 * sizeof(float));
 }
 
 // 32 slots of X into 2048 samples (4.6.18.4.2).
@@ -813,7 +766,7 @@ __declspec(noinline) __attribute__((minsize)) void envelope_gains(Sbr& s, SbrCha
 // c.high rows 2 t_E(0) .. 2 t_E(L_E) - 1, band kx at column 8. `energies` and `noises` are the dequantized values per
 // table band. Every loop over bands runs whole vectors of a constant count: all 32 low bands, all kHighBands high
 // ones. The bands past the header's k0 and M hold values nobody reads.
-void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)[kHighBands],
+__attribute__((minsize)) void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)[kHighBands],
                const float (*noises)[5]) noexcept {
     const SbrTables& t = s.tables;
     const SbrHeader& h = s.header;
@@ -989,8 +942,9 @@ __attribute__((minsize)) void sbr_apply(Aac& d, float (*out)[2 * kLines]) noexce
         SbrChannel& c = s.channel[ch];
         analysis(d, s, c, d.pcm[ch]);
         // Rows 32..37 of the previous frame's high band are rows 0..5; high_band() writes the frame's rows. Then X per
-        // row: the low band, X_low delayed by 2 slots, below `split`; the high band up to `top`; zeros above. A row of
-        // the previous frame's last envelope has that frame's bands. As masks of the band index: whole vectors.
+        // row (the 32 that the synthesis reads): the low band, X_low delayed by 2 slots, below `split`; the high band
+        // up to `top`; zeros above. A row of the previous frame's last envelope has that frame's bands. As masks of
+        // the band index: whole vectors.
         copy_bytes(c.high_re, c.high_re[32], 6 * sizeof(c.high_re[0]));
         copy_bytes(c.high_im, c.high_im[32], 6 * sizeof(c.high_im[0]));
         const u32 carried = 2 * c.end > 32 ? 2 * c.end - 32 : 0;
@@ -1009,7 +963,7 @@ __attribute__((minsize)) void sbr_apply(Aac& d, float (*out)[2 * kLines]) noexce
             c.end = 16;
         }
         typedef u32 Mask __attribute__((__vector_size__(32), __aligned__(4), __may_alias__));
-        for (u32 row = 0; row < 38; ++row) {
+        for (u32 row = 0; row < kSlots; ++row) {
             const bool generated = row >= first && row < last, old = !generated && row < carried;
             const u32 from = old ? s.kx_previous : kx;
             const F8 split = splat8(static_cast<float>(from));

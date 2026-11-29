@@ -14,15 +14,15 @@ constexpr u32 kLines = 1024;
 constexpr u32 kShortLines = 128;
 constexpr u32 kShortWindows = 8;
 constexpr u32 kMaximumBands = 120; // 8 groups of at most 15 short bands, or 51 long ones
-constexpr u32 kPowerEntries = 1024; // of the q^(4/3) table; larger values (to 8191, rare) are computed
+constexpr u32 kPowerEntries = 256; // of the q^(4/3) table; larger values (to 8191, rare) are computed
 constexpr u32 kSlots = 32;         // QMF time slots of a frame
 constexpr u32 kBands = 64;         // QMF bands of the synthesis bank (32 in the analysis bank)
 constexpr double kPi = 3.14159265358979323846;
 
 // The frame's bits through a 64-bit window: the unread bits lie at its top, `count` of them accounted for. The frame
-// has 16 zero bytes after its end (the decoder reads its own copy, Aac::frame): fill() tops the window up to 56 bits
-// or more from the 8 bytes at `next` without a test for the end, a reader fills once and then peeks and advances up
-// to 32 bits, and a read past the end gives zeros and shows as error(). (The bit buffer that reloads whole bytes
+// has 16 zero bytes after its end (the decoder reads its own copy): fill() tops the window up to 56 bits or more from
+// the 8 bytes at `next` without a test for the end, a reader fills once and then reads `window` and advances up to
+// 32 bits, and a read past the end gives zeros and shows as error(). (The bit buffer that reloads whole bytes
 // without a branch on the bit count: F. Giesen, "Reading bits in far too many ways", 2018, the look-ahead window.)
 struct Bits {
     const u8* data;
@@ -31,9 +31,6 @@ struct Bits {
     u64 window;
     u32 count;
 
-    void open(const u8* bytes, u32 size) noexcept {
-        data = next = bytes, end = bytes + size, window = 0, count = 0;
-    }
     __forceinline void fill() noexcept {
         u64 word;
         __builtin_memcpy(&word, next, 8);
@@ -41,9 +38,6 @@ struct Bits {
         next += (63 - count) >> 3;
         count |= 56;
         next = next > end + 8 ? end + 8 : next; // inside the zeros: then position() stays past total()
-    }
-    __forceinline u64 peek() const noexcept {
-        return window;
     }
     __forceinline void advance(u32 n) noexcept { // n <= 32, after a fill
         window <<= n;
@@ -98,7 +92,10 @@ struct Transform {
     float two[2][kLines / 4];
     float two32[2][16];
 };
-void dct4(Transform& t, const float* in, float* out, u32 size) noexcept;
+// With the System V calling convention on Windows too: a Windows function saves the vector registers xmm6..15 that
+// it uses, here 20 moves in each of the 192 transforms of an HE-AAC frame; a System V callee saves none, and the
+// callers keep nothing in them across the call (HE-AAC and HE-AAC v2 2.6% faster).
+__attribute__((sysv_abi)) void dct4(Transform& t, const float* in, float* out, u32 size) noexcept;
 
 struct Ics {
     u8 sequence, shape, max_sfb, groups, windows, num_swb, tns_max_bands;
@@ -161,12 +158,12 @@ struct SbrChannel {
     u32 noise_index, sine_index;
     float chirp[5];
     alignas(64) float gains[4][2][kHighBands]; // the gains and noise levels of the last 4 slots, for the smoothing
-    alignas(64) float input[288 + aac::kLines]; // the analysis bank's history and frame
+    alignas(64) float input[288 + 288]; // the analysis bank's history, and the frame's start after it
     // X_low: 8 slots of history and the frame's 32, and a row of slack: the patches' whole vectors read past its bands.
     alignas(64) float low_re[40 + 1][32], low_im[40 + 1][32];
     // The high band, 6 slots carried over: band kx at column 8, 8 floats of slack at each end for whole vectors.
     alignas(64) float high_re[38][8 + kHighBands + 8], high_im[38][8 + kHighBands + 8];
-    alignas(64) float x_re[38][kBands], x_im[38][kBands]; // X of the frame, the synthesis bank's input
+    alignas(64) float x_re[kSlots][kBands], x_im[kSlots][kBands]; // X of the frame, the synthesis bank's input
     alignas(64) float synthesis[1152 + 32 * 128];
 };
 
@@ -187,6 +184,7 @@ struct PsFrame {
 struct Ps {
     bool started;
     u8 enable_iid, iid_quant, iid_bands, enable_icc, icc_bands, enable_extension;
+    u8 top, shrunk; // the last frame's kx + M; frames left that clear the memories above a range that shrank
     i8 iid[34], icc[34]; // the last envelope's, for the next frame's time deltas
     float mix[4][kPsBands]; // the last envelope's mixing matrix
     float peak[kPsBands], power[kPsBands], peak_difference[kPsBands];
@@ -252,29 +250,30 @@ struct Aac {
     u32 channels, core_channels, rate_index; // the output's channels, the core's, the core's frequency index
     bool sbr;
     u32 random_state, staged_random;
-    u8 shape[2];
+    u8 shape[2], edge_shape; // the last frame's window shapes; the shape of rise_edge plus 1, 0 for none
     aac::Channel channel[2];
     u8 mid_side[aac::kMaximumBands];
-    u8 frame[8192 + 16]; // the frame being decoded, and zeros after it (Bits)
     // The filter bank's arrays start on cache lines.
     alignas(64) float overlap[2][aac::kLines];
-    alignas(64) float pcm[2][aac::kLines];      // the core's output of the frame
+    // The core's output of the frame. Before that, its bytes hold the frame being decoded and zeros after it (Bits).
+    alignas(64) float pcm[2][aac::kLines + 8];
     alignas(64) float windows[2 * aac::kLines]; // the eight short windows of a frame, overlapped
     alignas(64) float spectrum[aac::kLines];    // a DCT-IV's output
     aac::Transform transform;
     // Tables.
-    // Per book and the stream's next kCodeBits bits: symbol index << 5 | bits to pass (the codeword and the sign
+    // Per book and the stream's next kCodeBits bits: symbol row << 5 | bits to pass (the codeword and the sign
     // bits of its values), zero where the codeword is longer; then the books for those.
     alignas(64) u16 codewords[12][1 << aac::kCodeBits];
     aac::Canonical books[12];
-    alignas(64) float power43[aac::kPowerEntries];
-    // Per spectral symbol and per set of sign bits (build_symbols).
-    alignas(16) float symbol_power[952 + 289][4];
-    u8 symbol_signs[952 + 289];
+    float power43[aac::kPowerEntries];
+    // Per spectral symbol and per set of sign bits (build_symbols). A pair has one row of two values, a quadruple
+    // (the first 324 symbols) two rows; read_band loads two rows, so one more follows.
+    alignas(16) float symbol_power[2 * 324 + 917 + 1][2];
+    u8 symbol_signs[2 * 324 + 917];
     u8 sign_lanes[256][4];
     alignas(64) float rise_long[2][aac::kLines]; // [0] sine, [1] Kaiser-Bessel-derived
-    alignas(64) float rise_stop[2][aac::kLines]; // zeros, the short rise, ones: the left half of a stop window
     alignas(64) float rise_short[2][aac::kShortLines];
+    alignas(64) float rise_edge[aac::kLines]; // zeros, a short rise, ones: the left half of a stop window
     u16 long_bands[52], short_bands[16]; // the scalefactor band offsets at the core's frequency, count + 1 each
     u8 long_count, short_count;
     // SBR and PS, last: an AAC-LC decoder's memory ends before them. On a cache line, as the filter banks' rows are.

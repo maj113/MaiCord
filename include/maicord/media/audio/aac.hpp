@@ -34,7 +34,8 @@ Aac* aac_initialize(void* memory, const AacConfiguration& configuration) noexcep
 // this one were missing.
 AacError aac_decode(Aac* decoder, ConstSlice<u8> frame) noexcept;
 
-// The last decoded frame: configuration.frames_per_packet * configuration.channels interleaved samples scaled to
+// The frame of the last aac_decode, when that call returned none (a rejected frame leaves no output: its bytes used
+// the output's memory): configuration.frames_per_packet * configuration.channels interleaved samples scaled to
 // [-1, 1] (a full-scale PCM16 sample is 1/32768; the sum of loud channels may exceed 1), always finite.
 void aac_output(const Aac* decoder, float* pcm) noexcept;
 
