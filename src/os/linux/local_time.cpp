@@ -248,16 +248,10 @@ constexpr u16 weekday_of(i64 days) noexcept {
 
 } // namespace
 
-i32 local_utc_offset(i64 unix_seconds, bool* daylight) noexcept {
+i32 local_utc_offset(i64 unix_seconds) noexcept {
     TzifOffset offset{};
-    bool found;
-    {
-        Guard guard;
-        found = tzif_offset_at(zone_locked().zone, unix_seconds, &offset);
-    }
-    if (daylight)
-        *daylight = found && offset.daylight;
-    return found ? offset.utc_offset : 0;
+    Guard guard;
+    return tzif_offset_at(zone_locked().zone, unix_seconds, &offset) ? offset.utc_offset : 0;
 }
 
 bool local_time_from_unix(i64 unix_seconds, CalendarTime* output, i32* utc_offset) noexcept {

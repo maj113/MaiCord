@@ -18,9 +18,8 @@
 
 namespace maicord {
 
-// Seconds east of UTC the zone has at the UTC instant; *daylight tells whether it is daylight saving time. Zero (UTC)
-// for an instant outside the years 1 to 9999.
-i32 local_utc_offset(i64 unix_seconds, bool* daylight = nullptr) noexcept;
+// Seconds east of UTC the zone has at the UTC instant. Zero (UTC) for an instant outside the years 1 to 9999.
+i32 local_utc_offset(i64 unix_seconds) noexcept;
 
 // The local reading at a UTC instant (SystemTimeToTzSpecificLocalTime); *utc_offset, when given, is the offset used.
 // False for an instant outside the years 1 to 9999. On Windows these three (this one, local_time_to_unix and

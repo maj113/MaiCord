@@ -44,9 +44,8 @@ CalendarTime reading(u16 year, u16 month, u16 day, u16 hour, u16 minute, u16 sec
     return time;
 }
 
-void offset_is(i64 at, i32 offset, bool daylight, const char* name) noexcept {
-    bool got_daylight = false;
-    check(local_utc_offset(at, &got_daylight) == offset && got_daylight == daylight, name);
+void offset_is(i64 at, i32 offset, const char* name) noexcept {
+    check(local_utc_offset(at) == offset, name);
 }
 
 void local_is(i64 at, u16 year, u16 month, u16 day, u16 weekday, u16 hour, u16 minute, const char* name) noexcept {
@@ -81,15 +80,15 @@ void no_name() noexcept {
 // Europe/Berlin: +1 in winter, +2 in summer, changes at 01:00 UTC on the last Sundays of March and October.
 void berlin() noexcept {
     name_is("Europe/Berlin");
-    offset_is(utc(2024, 1, 15, 12), 3600, false, "berlin_winter");
-    offset_is(utc(2024, 7, 1, 12), 7200, true, "berlin_summer");
-    offset_is(utc(2024, 3, 31, 0, 59, 59), 3600, false, "berlin_before_spring");
-    offset_is(utc(2024, 3, 31, 1), 7200, true, "berlin_spring");
-    offset_is(utc(2024, 10, 27, 0, 59, 59), 7200, true, "berlin_before_autumn");
-    offset_is(utc(2024, 10, 27, 1), 3600, false, "berlin_autumn");
+    offset_is(utc(2024, 1, 15, 12), 3600, "berlin_winter");
+    offset_is(utc(2024, 7, 1, 12), 7200, "berlin_summer");
+    offset_is(utc(2024, 3, 31, 0, 59, 59), 3600, "berlin_before_spring");
+    offset_is(utc(2024, 3, 31, 1), 7200, "berlin_spring");
+    offset_is(utc(2024, 10, 27, 0, 59, 59), 7200, "berlin_before_autumn");
+    offset_is(utc(2024, 10, 27, 1), 3600, "berlin_autumn");
     // Beyond the file's table: the footer's rule.
-    offset_is(utc(2050, 7, 1, 12), 7200, true, "berlin_2050_summer");
-    offset_is(utc(2050, 1, 1, 12), 3600, false, "berlin_2050_winter");
+    offset_is(utc(2050, 7, 1, 12), 7200, "berlin_2050_summer");
+    offset_is(utc(2050, 1, 1, 12), 3600, "berlin_2050_winter");
     local_is(utc(2024, 7, 1, 12), 2024, 7, 1, 1, 14, 0, "berlin_local_summer");
     local_is(utc(2024, 12, 31, 23, 30), 2025, 1, 1, 3, 0, 30, "berlin_local_new_year");
     local_is(0, 1970, 1, 1, 4, 1, 0, "berlin_local_epoch");
@@ -100,12 +99,12 @@ void berlin() noexcept {
 }
 
 void new_york() noexcept {
-    offset_is(utc(2024, 1, 15, 12), -18000, false, "new_york_winter");
-    offset_is(utc(2024, 7, 1, 12), -14400, true, "new_york_summer");
-    offset_is(utc(2024, 3, 10, 6, 59, 59), -18000, false, "new_york_before_spring");
-    offset_is(utc(2024, 3, 10, 7), -14400, true, "new_york_spring");
-    offset_is(utc(2024, 11, 3, 5, 59, 59), -14400, true, "new_york_before_autumn");
-    offset_is(utc(2024, 11, 3, 6), -18000, false, "new_york_autumn");
+    offset_is(utc(2024, 1, 15, 12), -18000, "new_york_winter");
+    offset_is(utc(2024, 7, 1, 12), -14400, "new_york_summer");
+    offset_is(utc(2024, 3, 10, 6, 59, 59), -18000, "new_york_before_spring");
+    offset_is(utc(2024, 3, 10, 7), -14400, "new_york_spring");
+    offset_is(utc(2024, 11, 3, 5, 59, 59), -14400, "new_york_before_autumn");
+    offset_is(utc(2024, 11, 3, 6), -18000, "new_york_autumn");
     local_is(utc(2024, 7, 1, 12), 2024, 7, 1, 1, 8, 0, "new_york_local");
     local_is(utc(2024, 1, 1, 3), 2023, 12, 31, 0, 22, 0, "new_york_local_previous_day");
     unix_is(reading(2024, 3, 10, 2, 30), utc(2024, 3, 10, 7, 30), "new_york_gap_reading");
@@ -114,22 +113,22 @@ void new_york() noexcept {
 
 void kolkata() noexcept {
     name_is("Asia/Kolkata");
-    offset_is(utc(2024, 1, 15, 12), 19800, false, "kolkata_winter");
-    offset_is(utc(2024, 7, 1, 12), 19800, false, "kolkata_summer");
+    offset_is(utc(2024, 1, 15, 12), 19800, "kolkata_winter");
+    offset_is(utc(2024, 7, 1, 12), 19800, "kolkata_summer");
     local_is(utc(2024, 7, 1, 12), 2024, 7, 1, 1, 17, 30, "kolkata_local");
 }
 
 // Lord Howe Island: UTC+10:30, and +11:00 in daylight time (a half hour step) from October to April.
 void lord_howe() noexcept {
     name_is("Australia/Lord_Howe");
-    offset_is(utc(2024, 7, 1, 12), 37800, false, "lord_howe_winter");
-    offset_is(utc(2024, 1, 15, 12), 39600, true, "lord_howe_summer");
+    offset_is(utc(2024, 7, 1, 12), 37800, "lord_howe_winter");
+    offset_is(utc(2024, 1, 15, 12), 39600, "lord_howe_summer");
     local_is(utc(2024, 7, 1, 12), 2024, 7, 1, 1, 22, 30, "lord_howe_local_winter");
     local_is(utc(2024, 1, 15, 12), 2024, 1, 15, 1, 23, 0, "lord_howe_local_summer");
 }
 
 void utc_zone() noexcept {
-    offset_is(utc(2024, 7, 1, 12), 0, false, "utc_summer");
+    offset_is(utc(2024, 7, 1, 12), 0, "utc_summer");
     local_is(utc(2024, 7, 1, 12), 2024, 7, 1, 1, 12, 0, "utc_local");
     unix_is(reading(2024, 7, 1, 12, 0), utc(2024, 7, 1, 12), "utc_reading");
 }
