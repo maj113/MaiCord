@@ -962,13 +962,12 @@ void test_gateway() noexcept {
                                             R"("pending":true,"flags":8})"));
     check(pending.ok() && event.dispatch_kind == GatewayClientDispatchKind::guild_member_update &&
               (event.state.guild_settings_known & guild_settings_self_member) &&
-              event.state.self_member == (guild_self_member_pending | guild_self_member_onboarding_started),
-          "gateway: own member updates carry pending and onboarding flags");
+              event.state.self_member == guild_self_member_pending,
+          "gateway: own member updates carry the pending flag");
     const auto accepted = route(utf8_literal("GUILD_MEMBER_UPDATE"),
                                 utf8_literal(R"({"guild_id":"10","user":{"id":"7","username":"me"},"roles":[],)"
                                              R"("pending":false,"flags":10})"));
-    check(accepted.ok() && event.state.self_member == (guild_self_member_onboarding_started |
-                                                        guild_self_member_onboarding_completed),
+    check(accepted.ok() && event.state.self_member == guild_self_member_onboarding_completed,
           "gateway: accepting the rules clears pending");
     const auto guild_create = route(
         utf8_literal("GUILD_CREATE"),

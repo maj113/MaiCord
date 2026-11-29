@@ -1574,11 +1574,9 @@ void test_activity_and_actions() noexcept {
     const u32 administrator = channel_actions(0, ~0ull, true);
     expect(
         unresolved == 0 && hidden == 0 && (send_denied & channel_action_add_reactions) != 0 &&
-            (send_denied & (channel_action_send_messages | channel_action_embed_links |
-                            channel_action_attach_files | channel_action_mention_everyone |
-                            channel_action_send_voice_messages)) == 0 &&
+            (send_denied & (channel_action_send_messages | channel_action_attach_files |
+                            channel_action_mention_everyone | channel_action_send_voice_messages)) == 0 &&
             (send_allowed & channel_action_send_messages) != 0 &&
-            (send_allowed & channel_action_embed_links) != 0 &&
             (send_allowed & channel_action_attach_files) != 0 &&
             (send_allowed & channel_action_mention_everyone) != 0 &&
             (send_allowed & channel_action_send_voice_messages) != 0,
@@ -1586,10 +1584,8 @@ void test_activity_and_actions() noexcept {
     expect((thread_parent_send & channel_action_send_messages) == 0 &&
                (thread_send & channel_action_send_messages) != 0,
            "channel_actions_thread_send_permission");
-    expect((voice_denied & (channel_action_connect | channel_action_speak |
-                            channel_action_stream | channel_action_move_members)) == 0 &&
+    expect((voice_denied & (channel_action_connect | channel_action_stream | channel_action_move_members)) == 0 &&
                (voice_allowed & channel_action_connect) != 0 &&
-               (voice_allowed & channel_action_speak) != 0 &&
                (voice_allowed & channel_action_stream) != 0 &&
                (voice_allowed & channel_action_move_members) != 0,
            "channel_actions_voice_connect_implicit_gate");

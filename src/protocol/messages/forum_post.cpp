@@ -195,10 +195,8 @@ bool parent_field(void* opaque, JsonString name, JsonValue value) noexcept {
             }
         } else {
             valid &= protocol_detail::thread_archive_duration(scalar);
-            if (valid) {
+            if (valid)
                 parse.value.default_auto_archive_duration = static_cast<u16>(scalar);
-                parse.value.fields |= forum_parent_default_archive_duration;
-            }
         }
     } else if (bit == 8) {
         JsonString text{};

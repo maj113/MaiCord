@@ -119,8 +119,6 @@ void member_state_from_flags(GatewayClientStateMutation* m) noexcept {
                                                guild_settings_self_quarantine);
     if (m->flags & 2u)
         m->self_member |= guild_self_member_onboarding_completed;
-    if (m->flags & 8u)
-        m->self_member |= guild_self_member_onboarding_started;
     if (guild_member_flags_quarantined(m->flags))
         m->self_member |= guild_self_member_quarantined;
 }

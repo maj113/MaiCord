@@ -25,20 +25,17 @@ enum ChannelAction : u32 {
     channel_action_read_history = 1u << 1,
     channel_action_send_messages = 1u << 2,
     channel_action_add_reactions = 1u << 3,
-    channel_action_embed_links = 1u << 4,
-    channel_action_attach_files = 1u << 5,
-    channel_action_mention_everyone = 1u << 6,
-    channel_action_manage_messages = 1u << 7,
-    channel_action_manage_channel = 1u << 8,
-    channel_action_manage_threads = 1u << 9,
-    channel_action_create_public_threads = 1u << 10,
-    channel_action_create_private_threads = 1u << 11,
-    channel_action_connect = 1u << 12,
-    channel_action_speak = 1u << 13,
-    channel_action_stream = 1u << 14,
-    channel_action_move_members = 1u << 15,
-    channel_action_send_voice_messages = 1u << 16,
-    channel_action_pin_messages = 1u << 17,
+    channel_action_attach_files = 1u << 4,
+    channel_action_mention_everyone = 1u << 5,
+    channel_action_manage_messages = 1u << 6,
+    channel_action_manage_channel = 1u << 7,
+    channel_action_manage_threads = 1u << 8,
+    channel_action_create_public_threads = 1u << 9,
+    channel_action_connect = 1u << 10,
+    channel_action_stream = 1u << 11,
+    channel_action_move_members = 1u << 12,
+    channel_action_send_voice_messages = 1u << 13,
+    channel_action_pin_messages = 1u << 14,
 };
 
 enum class GuildMutationKind : u8 {
@@ -68,11 +65,10 @@ enum GuildSettingsField : u16 {
 enum GuildSelfMember : u8 {
     guild_self_member_pending = 1u << 0,
     guild_self_member_onboarding_completed = 1u << 1,
-    guild_self_member_onboarding_started = 1u << 2,
     // Previewing (lurking): a live GUILD_CREATE without a join time and
     // without the current member. A later member update replaces it.
-    guild_self_member_lurking = 1u << 3,
-    guild_self_member_quarantined = 1u << 4,
+    guild_self_member_lurking = 1u << 2,
+    guild_self_member_quarantined = 1u << 3,
 };
 // Active AutoMod name and guild-tag quarantine flags. The retired bio flag
 // does not quarantine a member.

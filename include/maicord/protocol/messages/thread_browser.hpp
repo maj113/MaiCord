@@ -68,14 +68,12 @@ inline constexpr u32 kThreadBrowserPostTextMaximumBytes = kThreadBrowserPostPrev
 inline constexpr u32 kThreadBrowserPinnedFlag = 1u << 1;
 enum class ThreadBrowserMediaType : u8 { none, png, jpeg, webp, gif };
 enum ThreadBrowserPostField : u16 {
-    thread_browser_post_tags = 1,
-    thread_browser_post_message_count = 2,
-    thread_browser_post_owner = 4,
-    thread_browser_post_flags = 8,
-    thread_browser_post_created = 16,
-    thread_browser_post_starter = 32,
-    thread_browser_post_author = 64,
-    thread_browser_post_media = 128,
+    thread_browser_post_message_count = 1,
+    thread_browser_post_flags = 2,
+    thread_browser_post_created = 4,
+    thread_browser_post_starter = 8,
+    thread_browser_post_author = 16,
+    thread_browser_post_media = 32,
 };
 // Text is owned by the caller's bank: [preview][author name][avatar hash][media URL]
 // starting at text_offset. The preview is the starter content with whitespace

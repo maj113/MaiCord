@@ -93,7 +93,6 @@ bool thread_field(void* opaque, JsonString name, JsonValue value) noexcept {
     else if (bit == 256) {
         valid = value.kind == JsonValueKind::array &&
             read_ok(page, json_visit_indexed_array(page.document, value, 32, applied_tag, &thread));
-        thread.post.fields |= thread_browser_post_tags;
         if (!valid) return page.error != ThreadBrowserError::none ? false
             : reject(page, ThreadBrowserError::field);
     } else if (bit == 512 || bit == 1024 || bit == 4096) {
@@ -107,10 +106,7 @@ bool thread_field(void* opaque, JsonString name, JsonValue value) noexcept {
             thread.post.flags = static_cast<u32>(number);
             thread.post.fields |= thread_browser_post_flags;
         }
-    } else if (bit == 2048) {
-        valid = json_value_to_snowflake(value, &thread.post.owner_id);
-        thread.post.fields |= thread_browser_post_owner;
-    }
+    } else if (bit == 2048) valid = json_value_to_snowflake(value, &thread.post.owner_id);
     else if (bit == 32 || bit == 128) {
         valid = value.kind == JsonValueKind::object;
         if (bit == 32) thread.metadata = value;

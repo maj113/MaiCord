@@ -197,8 +197,8 @@ u32 channel_actions(u8 type, u64 permissions, bool resolved) noexcept {
         return resolved
                    ? channel_action_view | channel_action_read_history |
                          channel_action_send_messages | channel_action_add_reactions |
-                         channel_action_embed_links | channel_action_attach_files |
-                         channel_action_send_voice_messages | channel_action_pin_messages
+                         channel_action_attach_files | channel_action_send_voice_messages |
+                         channel_action_pin_messages
                    : 0;
     }
     if (!resolved || (permissions & kPermissionViewChannel) == 0) {
@@ -215,9 +215,6 @@ u32 channel_actions(u8 type, u64 permissions, bool resolved) noexcept {
                                               : (permissions & kPermissionSendMessages) != 0;
     if (send) {
         actions |= channel_action_send_messages;
-        if ((permissions & kPermissionEmbedLinks) != 0) {
-            actions |= channel_action_embed_links;
-        }
         if ((permissions & kPermissionAttachFiles) != 0) {
             actions |= channel_action_attach_files;
         }
@@ -246,14 +243,8 @@ u32 channel_actions(u8 type, u64 permissions, bool resolved) noexcept {
     if ((permissions & kPermissionCreatePublicThreads) != 0) {
         actions |= channel_action_create_public_threads;
     }
-    if ((permissions & kPermissionCreatePrivateThreads) != 0) {
-        actions |= channel_action_create_private_threads;
-    }
     if ((permissions & kPermissionConnect) != 0) {
         actions |= channel_action_connect;
-        if ((permissions & kPermissionSpeak) != 0) {
-            actions |= channel_action_speak;
-        }
         if ((permissions & kPermissionStream) != 0) {
             actions |= channel_action_stream;
         }
@@ -299,14 +290,12 @@ u32 chat_state_store_thread_actions(const ChatStateStore& store,
         return 0;
     u32 actions =
         channel_actions(channel.type, channel.effective_permissions, channel.permissions_resolved);
-    constexpr u32 send_actions = channel_action_send_messages | channel_action_embed_links |
-                                 channel_action_attach_files |
-                                 channel_action_mention_everyone |
-                                 channel_action_send_voice_messages;
+    constexpr u32 send_actions = channel_action_send_messages | channel_action_attach_files |
+                                 channel_action_mention_everyone | channel_action_send_voice_messages;
     if (channel.thread_archived_known && channel.thread_archived) {
         actions &=
             ~(send_actions | channel_action_add_reactions | channel_action_pin_messages |
-              channel_action_create_public_threads | channel_action_create_private_threads);
+              channel_action_create_public_threads);
     } else if (channel.thread_locked_known && channel.thread_locked &&
                (channel.effective_permissions & kPermissionManageThreads) == 0) {
         actions &= ~send_actions;

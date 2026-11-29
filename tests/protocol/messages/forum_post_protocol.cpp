@@ -446,7 +446,7 @@ void run() noexcept {
         return forum_parent_decode(text, get, {scratch, 16384}, &parent);
     };
     check(decode_parent(parent_json).ok() && parent.id == 10 && parent.guild_id == 40 &&
-              parent.type == 15 && parent.flags == 16 && parent.fields == 7 &&
+              parent.type == 15 && parent.flags == 16 && parent.fields == 3 &&
               parent.default_auto_archive_duration == 1440 && parent.tag_count == 2 &&
               parent.tags[0].id == 100 && !parent.tags[0].moderated && parent.tags[1].moderated &&
               utf8_equal(forum_tag_name_view(parent.tags[0]), utf8_literal("Help")),

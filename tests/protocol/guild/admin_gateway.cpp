@@ -245,8 +245,7 @@ void test_member_quarantine() noexcept {
                             utf8_literal(R"({"guild_id":"100","user":{"id":"7","username":"me"},"roles":[],"flags":138})"));
     check(self.ok() && event.dispatch_kind == GatewayClientDispatchKind::guild_member_update &&
               (event.state.guild_settings_known & guild_settings_self_quarantine) &&
-              event.state.self_member == (guild_self_member_quarantined | guild_self_member_onboarding_started |
-                                          guild_self_member_onboarding_completed),
+              event.state.self_member == (guild_self_member_quarantined | guild_self_member_onboarding_completed),
           "gateway quarantine: own name quarantine preserves onboarding flags");
     check(route(utf8_literal("GUILD_MEMBER_UPDATE"),
                 utf8_literal(R"({"guild_id":"100","user":{"id":"7","username":"me"},"roles":[],"flags":1024})"))

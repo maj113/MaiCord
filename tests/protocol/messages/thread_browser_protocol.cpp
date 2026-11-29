@@ -56,14 +56,14 @@ void run_posts(Fixture& fixture, ThreadBrowserRequest archived) noexcept {
         posts.posts[0].create_timestamp_ms == 1725021296000ull &&
         posts.posts[0].author_id == 77 && posts.posts[0].media_id == 601 && posts.posts[0].media_width == 640 &&
         posts.posts[0].media_height == 480 && posts.posts[0].media_type == ThreadBrowserMediaType::png &&
-        posts.posts[0].fields == 255 &&
+        posts.posts[0].fields == 63 &&
         utf8_equal(thread_browser_post_preview(posts.page, 0), utf8_literal("Hello world \xC3\xA9")) &&
         utf8_equal(thread_browser_post_author_name(posts.page, 0), utf8_literal("Rob \xE2\x9C\xA8")) &&
         utf8_equal(thread_browser_post_avatar_hash(posts.page, 0), utf8_literal("a_0123abcd")) &&
         utf8_equal(thread_browser_post_media_url(posts.page, 0),
             utf8_literal("https://cdn.discordapp.com/attachments/20/601/cat.png?ex=1")),
         "thread browser posts: exact tags counts owner pinned flag creation starter preview author and first image");
-    check(posts.posts[1].thread_id == 21 && posts.posts[1].fields == thread_browser_post_tags &&
+    check(posts.posts[1].thread_id == 21 && posts.posts[1].fields == 0 &&
         !posts.posts[1].tag_count && !posts.posts[1].create_timestamp_ms && !posts.posts[1].owner_id &&
         thread_browser_post_preview(posts.page, 1).empty() &&
         thread_browser_post_media_url(posts.page, 1).empty(),

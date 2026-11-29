@@ -65,12 +65,11 @@ struct ForumTagSnapshot {
 enum ForumParentField : u8 {
     forum_parent_flags = 1,
     forum_parent_tags = 2,
-    forum_parent_default_archive_duration = 4,
     // Post list defaults: sort 0 latest activity / 1 creation date; layout
     // 0 not set / 1 list / 2 gallery; tag setting 0 match_some / 1 match_all.
-    forum_parent_default_sort_order = 8,
-    forum_parent_default_forum_layout = 16,
-    forum_parent_default_tag_setting = 32,
+    forum_parent_default_sort_order = 4,
+    forum_parent_default_forum_layout = 8,
+    forum_parent_default_tag_setting = 16,
 };
 // Absent flags/tag inventory stay unknown and cannot authorize creation.
 // An absent default auto-archive duration falls back to 4320 minutes.
