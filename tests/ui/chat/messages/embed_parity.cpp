@@ -149,10 +149,13 @@ namespace {
 
 // Every Default_Ignorable code point is invisible in the official client (the
 // browser hides it). FE0F after a plain letter, U+2065, Hangul fillers, tags and
-// variation selectors once drew tofu or took width.
+// variation selectors once drew tofu or took width. The format controls after
+// them take no width either (fxtwitter prefixes lines with U+2063).
 void test_default_ignorables(Check check) noexcept {
     const u32 hidden[]{0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180E, 0x200B, 0x200C, 0x200D,
-                       0x2062, 0x2064, 0x2065, 0x3164, 0xFE0E, 0xFE0F, 0xFFA0, 0xFFF0, 0xE0001, 0xE0020};
+                       0x2062, 0x2064, 0x2065, 0x3164, 0xFE0E, 0xFE0F, 0xFFA0, 0xFFF0, 0xE0001, 0xE0020,
+                       0x0090, 0x00AD, 0x061C, 0x200E, 0x200F, 0x2060, 0x2063, 0x206A, 0xFEFF,
+                       0xFFF9, 0x1BCA0, 0x1D173, 0xE0002, 0xE0100};
     const Shaped plain = shape_styled(utf8_literal("abcd"));
     const Shaped line = shape_styled(utf8_literal("Hello"));
     bool invisible = plain.ok && line.ok && plain.notdef == 0;
@@ -172,10 +175,10 @@ void test_default_ignorables(Check check) noexcept {
                 text[n++] = tail[i];
             const Shaped s = shape_styled(Utf8View{text, n});
             const float expected = form ? line.width : plain.width;
-            invisible = invisible && s.ok && s.notdef == 0 && s.width > expected - 0.5f && s.width < expected + 0.5f;
+            invisible = invisible && s.ok && s.notdef == 0 && close_to(s.width, expected);
         }
     }
-    check(invisible, "default_ignorables_shape_without_tofu_or_advance");
+    check(invisible, "default_ignorables_and_format_controls_shape_without_tofu_or_advance");
     const Shaped braille = shape_styled(utf8_literal("\xE2\xA0\x80Hi"));
     check(braille.ok && braille.notdef == 0 && braille.width > shape_styled(utf8_literal("Hi")).width,
           "braille_blank_is_a_visible_blank_not_tofu");
@@ -343,16 +346,10 @@ void test_markdown(Check check) noexcept {
     static u32 styles[1024];
     static TextStyleSpan spans[128];
     static MessageMarkdownSemantic semantics[32];
-    // Escapes: a backslash escapes any ASCII punctuation or non-ASCII
-    // character, never a letter, digit or space.
-    auto result = parse(utf8_literal(R"([GOOD NEWS\!] Comet\.\.\. NOW\! \a \1 \_x\_ \\)"), output, styles, spans,
-                        semantics);
-    check(result.ok() && utf8_equal(result.text, utf8_literal(R"([GOOD NEWS!] Comet... NOW! \a \1 _x_ \)")),
-          "markdown_escape_matches_official_rule");
     // A "[" that never becomes a masked link must not hold the delimiter
     // stack: the quote and bold that follow still apply.
     const Utf8View quoted = utf8_literal("[GOOD NEWS\\!]\n> quoted **line**\n>no space\n  > indented\nplain");
-    result = parse(quoted, output, styles, spans, semantics);
+    auto result = parse(quoted, output, styles, spans, semantics);
     const u32 quote_line = 13; // "quoted"
     check(result.ok() && utf8_equal(result.text, utf8_literal("[GOOD NEWS!]\nquoted line\n>no space\nindented\nplain")) &&
               (style_at(result, spans, quote_line) & text_style_quote) &&

@@ -748,33 +748,6 @@ void test_native_text_never_fails(Check check) noexcept {
     check(hebrew.ok && hebrew.notdef == 0 && hebrew.width > shape_styled(utf8_literal("abc"), {}).width,
           "native_unmatched_bracket_in_rtl_text_keeps_its_letters");
 
-    // Invisible format controls take no width natively, mid-line and at a
-    // line start (fxtwitter prefixes lines with U+2063).
-    const u32 hidden[]{0x0090, 0x00AD, 0x061C, 0x200E, 0x200F, 0x2060, 0x2063, 0x206A, 0xFEFF,
-                       0xFFF9, 0x1BCA0, 0x1D173, 0xE0002, 0xE0100};
-    const float plain = shape_styled(utf8_literal("abcd"), {}).width;
-    const float line = shape_styled(utf8_literal("Hello"), {}).width;
-    bool invisible = plain > 0 && line > 0;
-    for (u32 cp : hidden) {
-        for (u32 form = 0; form < 2; ++form) {
-            char text[32]{};
-            u32 n = 0;
-            if (!form) {
-                text[n++] = 'a';
-                text[n++] = 'b';
-            }
-            n += encode(cp, text + n);
-            n += encode(cp, text + n);
-            const char* tail = form ? "Hello" : "cd";
-            for (u32 i = 0; tail[i]; ++i)
-                text[n++] = tail[i];
-            const Shaped s = shape_styled({text, n}, {});
-            const float expected = form ? line : plain;
-            invisible = invisible && s.ok && s.notdef == 0 && close_to(s.width, expected);
-        }
-    }
-    check(invisible, "native_invisible_format_controls_take_no_width");
-
     // A failing cluster is narrowed to itself, whatever the item's length: a
     // Cyrillic fxtwitter quote (lines led by U+FE00 U+FE00, emoji, CJK, escaped
     // markdown) stays real glyphs, plain and with an unshapable scalar
