@@ -126,19 +126,6 @@ bool start_receive(TlsStream* stream) noexcept {
     return true;
 }
 
-// Callers give the nonempty bytes they produced, after the last send's completion cleared send_data.
-bool start_send(TlsStream* stream, ConstSlice<u8> bytes, SendPurpose purpose) noexcept {
-    if (!network_connection_send(&stream->connection, bytes).ok()) {
-        return false;
-    }
-    stream->send_data = bytes.data;
-    stream->send_bytes = bytes.count;
-    stream->send_offset = 0;
-    stream->handshake_send = purpose == SendPurpose::handshake;
-    ++stream->outstanding_operations;
-    return true;
-}
-
 bool continue_send(TlsStream* stream) noexcept {
     const ConstSlice<u8> remaining{stream->send_data + stream->send_offset,
                                    stream->send_bytes - stream->send_offset};
@@ -147,6 +134,16 @@ bool continue_send(TlsStream* stream) noexcept {
     }
     ++stream->outstanding_operations;
     return true;
+}
+
+// Callers give the nonempty bytes they produced, after the last send's completion cleared send_data. A send that
+// fails here fails the stream, which then reads no send member until begin_connect resets them.
+bool start_send(TlsStream* stream, ConstSlice<u8> bytes, SendPurpose purpose) noexcept {
+    stream->send_data = bytes.data;
+    stream->send_bytes = bytes.count;
+    stream->send_offset = 0;
+    stream->handshake_send = purpose == SendPurpose::handshake;
+    return continue_send(stream);
 }
 
 bool start_connect_candidate(TlsStream* stream, NetworkLoop* loop) noexcept {

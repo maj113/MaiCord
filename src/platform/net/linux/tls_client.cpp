@@ -319,20 +319,20 @@ bool is_ip_literal(const char* host) noexcept {
     return dots == 3 && digits >= 4;
 }
 
-// Creates the SSL of a client: BIOs, connect state, server name, host or address verification and ALPN.
-TlsError create_connection(const openssl::Ssl& library, void* context, TlsClient* client, i32* status) noexcept {
+// Creates the SSL of a client from g_context: BIOs, connect state, server name, host or address verification and
+// ALPN.
+TlsResult create_connection(const openssl::Ssl& library, TlsClient* client) noexcept {
     char host[kHostCapacity];
     if (!narrow_host(client->server_name, host)) {
-        *status = kStatusInvalidArgument;
-        return TlsError::invalid_argument;
+        return result(TlsError::invalid_argument, kStatusInvalidArgument);
     }
-    void* ssl = library.SSL_new(context);
+    void* ssl = library.SSL_new(g_context);
     void* bio = ssl ? library.crypto.BIO_new(g_bio_method) : nullptr;
     if (!bio) {
-        *status = openssl::error_status(library.crypto);
+        const TlsResult failed = result(TlsError::handshake, openssl::error_status(library.crypto));
         if (ssl)
             library.SSL_free(ssl);
-        return TlsError::handshake;
+        return failed;
     }
     // A read with no record lent returns -1. These flags make OpenSSL ask for more input then, not report an error.
     library.crypto.BIO_set_flags(bio, openssl::kBioFlagsRead | openssl::kBioFlagsShouldRetry);
@@ -352,14 +352,14 @@ TlsError create_connection(const openssl::Ssl& library, void* context, TlsClient
     if (good)
         good = library.SSL_set_alpn_protos(ssl, kHttp11, sizeof(kHttp11)) == 0;
     if (!good) {
-        *status = openssl::error_status(library.crypto);
+        const TlsResult failed = result(TlsError::handshake, openssl::error_status(library.crypto));
         library.SSL_free(ssl);
-        return TlsError::handshake;
+        return failed;
     }
     client->native.ssl = ssl;
     client->native.bio = bio;
     client->context_valid = true;
-    return TlsError::none;
+    return result(TlsError::none, kTlsStatusOk);
 }
 
 // A client with credentials passed start_client: the library is loaded and g_context is set, both for good.
@@ -367,10 +367,9 @@ TlsHandshakeStep handshake_step(TlsClient* client, ConstSlice<u8> incoming, Slic
     const openssl::Ssl* library = openssl::ssl();
     const bool first = !client->context_valid;
     if (first) {
-        i32 status = 0;
-        const TlsError created = create_connection(*library, g_context, client, &status);
-        if (created != TlsError::none) {
-            return handshake_failure(created, status);
+        const TlsResult created = create_connection(*library, client);
+        if (!created.ok()) {
+            return handshake_failure(created.error, created.native_status);
         }
     }
     void* ssl = client->native.ssl;
