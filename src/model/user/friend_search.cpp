@@ -544,12 +544,6 @@ FriendSearchResult friend_search_folded(const FriendSearchQuery& query, const Ut
     }
     return {FriendSearchError::none, matched};
 }
-FriendSearchResult friend_search(const Utf8View& query, const Utf8View& username,
-    const Utf8View& nickname, const Utf8View& display_name) noexcept {
-    FriendSearchQuery folded;
-    friend_search_query(query, &folded);
-    return friend_search_folded(folded, username, nickname, display_name);
-}
 // A name the fold accepts and that holds only ASCII bytes.
 static bool ascii_name(Utf8View name) noexcept {
     if (!readable(name)) return false;

@@ -9,21 +9,17 @@ struct FriendSearchResult {
     bool matched;
     constexpr bool ok() const noexcept { return error == FriendSearchError::none; }
 };
-// Substring match of the query against each of username, nickname and display
-// name, after full Unicode 17 default lowercase (locale independent; no
-// normalization or trimming). Every input must be valid UTF-8 of at most 128
-// bytes; missing fields are empty. An empty query matches every valid input;
-// malformed fields still report error.
-FriendSearchResult friend_search(const Utf8View& query, const Utf8View& username,
-    const Utf8View& nickname, const Utf8View& display_name) noexcept;
-// A query folded once for friend_search over many names. `valid` is false for a query that friend_search
-// reports as invalid_query.
+// A query folded once for a search over many names: full Unicode 17 default lowercase (locale independent; no
+// normalization or trimming). `valid` is false for malformed UTF-8 or more than 128 bytes.
 struct FriendSearchQuery {
     u32 scalars[kFriendSearchMaximumBytes];
     u32 count;
     bool valid;
 };
 bool friend_search_query(const Utf8View& query, FriendSearchQuery* output) noexcept;
+// Substring match of the folded query against each of username, nickname and display name after the same
+// lowercase. Every name must be valid UTF-8 of at most 128 bytes; missing fields are empty. An empty query matches
+// every valid input; malformed fields still report error, an invalid query reports invalid_query.
 FriendSearchResult friend_search_folded(const FriendSearchQuery& query, const Utf8View& username,
     const Utf8View& nickname, const Utf8View& display_name) noexcept;
 struct FriendCompareResult {

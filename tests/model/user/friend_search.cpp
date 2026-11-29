@@ -2,8 +2,13 @@
 
 namespace maicord {
 namespace {
+FriendSearchResult search(Utf8View query, Utf8View username, Utf8View nickname, Utf8View display) noexcept {
+    FriendSearchQuery folded;
+    friend_search_query(query, &folded);
+    return friend_search_folded(folded, username, nickname, display);
+}
 bool matches(Utf8View query, Utf8View username, Utf8View nickname = {}, Utf8View display = {}) noexcept {
-    const auto result = friend_search(query, username, nickname, display);
+    const auto result = search(query, username, nickname, display);
     return result.ok() && result.matched;
 }
 bool ordered(Utf8View left, Utf8View right, i32 expected) noexcept {
@@ -48,19 +53,19 @@ void test_friend_search(void (*check)(bool, const char*) noexcept) noexcept {
         "friend search: accents remain significant and full lowercase does not add normalization or case-folding sharp-S expansion");
     char maximum[129];for (auto& byte : maximum) byte = 'A';
     check(matches({maximum, 128}, {maximum, 128}) &&
-        friend_search({maximum, 129}, {}, {}, {}).error == FriendSearchError::invalid_query &&
-        friend_search({}, {maximum, 129}, {}, {}).error == FriendSearchError::invalid_name,
+        search({maximum, 129}, {}, {}, {}).error == FriendSearchError::invalid_query &&
+        search({}, {maximum, 129}, {}, {}).error == FriendSearchError::invalid_name,
         "friend search: 128-byte query/name bounds are inclusive and oversized input fails before decoding");
     char dotted[128];for (u32 i = 0; i < 128; i += 2) {dotted[i] = static_cast<char>(0xC4);dotted[i + 1] = static_cast<char>(0xB0);}
     check(matches({dotted, sizeof(dotted)}, {dotted, sizeof(dotted)}),
         "friend search: maximum bounded dotted-I input expands safely without allocation or scalar-capacity overflow");
     const char invalid[]{static_cast<char>(0xC0), static_cast<char>(0xAF)};
     const char surrogate[]{static_cast<char>(0xED), static_cast<char>(0xA0), static_cast<char>(0x80)};
-    check(friend_search({invalid, 2}, {}, {}, {}).error == FriendSearchError::invalid_query &&
-        friend_search({surrogate, 3}, {}, {}, {}).error == FriendSearchError::invalid_query &&
-        friend_search({nullptr, 1}, {}, {}, {}).error == FriendSearchError::invalid_query &&
-        friend_search({}, {invalid, 2}, {}, {}).error == FriendSearchError::invalid_name &&
-        friend_search(utf8_literal("match"), utf8_literal("match"), {invalid, 2}, {}).error == FriendSearchError::invalid_name,
+    check(search({invalid, 2}, {}, {}, {}).error == FriendSearchError::invalid_query &&
+        search({surrogate, 3}, {}, {}, {}).error == FriendSearchError::invalid_query &&
+        search({nullptr, 1}, {}, {}, {}).error == FriendSearchError::invalid_query &&
+        search({}, {invalid, 2}, {}, {}).error == FriendSearchError::invalid_name &&
+        search(utf8_literal("match"), utf8_literal("match"), {invalid, 2}, {}).error == FriendSearchError::invalid_name,
         "friend search: malformed UTF-8, surrogate and missing-pointer errors remain explicit even for empty query or an earlier matched field");
     const auto tie = friend_name_compare(utf8_literal("ALICE"), utf8_literal("alice"));
     check(tie.ok() && !tie.order && ordered({}, utf8_literal("a"), -1) &&
@@ -86,13 +91,5 @@ void test_friend_search(void (*check)(bool, const char*) noexcept) noexcept {
         friend_name_compare({tail, 4}, utf8_literal("\xC3\xA9" "a")).error == FriendSearchError::invalid_name &&
         friend_name_compare({tail, 3}, utf8_literal("\xC3\xA9" "a")).order == 1,
         "friend name order: bytes that are not UTF-8 after the first difference still fail the comparison");
-    FriendSearchQuery folded{};
-    check(friend_search_query(utf8_literal("\xCE\x9F\xCE\xA3"), &folded) &&
-        friend_search_folded(folded, utf8_literal("x\xCE\xBF\xCF\x82"), {}, {}).matched &&
-        !friend_search_folded(folded, utf8_literal("\xCE\xBF\xCF\x83" "a"), {}, {}).matched &&
-        friend_search_folded(folded, {}, {invalid, 2}, {}).error == FriendSearchError::invalid_name &&
-        !friend_search_query({invalid, 2}, &folded) &&
-        friend_search_folded(folded, utf8_literal("any"), {}, {}).error == FriendSearchError::invalid_query,
-        "friend search: a query folded once matches as friend_search does and keeps its invalid_query error");
 }
 }

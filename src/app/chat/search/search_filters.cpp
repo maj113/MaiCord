@@ -264,12 +264,12 @@ void choice_add(SearchFilterChoices& b, u64 id, u8 rank, const Utf8View& label, 
     b.ranks[position] = rank;
     b.source.rows = {b.rows, count};
 }
-bool choice_match(const Utf8View& prefix, const Utf8View& name, const Utf8View& alias,
+bool choice_match(const FriendSearchQuery& prefix, const Utf8View& name, const Utf8View& alias,
                   const Utf8View& value) noexcept {
-    const auto result = friend_search(prefix, name, alias, value);
+    const auto result = friend_search_folded(prefix, name, alias, value);
     return result.ok() && result.matched;
 }
-void choice_user(ApplicationSearch& s, SearchFilterChoices& b, u64 id, u8 rank,
+void choice_user(ApplicationSearch& s, SearchFilterChoices& b, const FriendSearchQuery& prefix, u64 id, u8 rank,
                  const UserStore& users, Utf8View nickname = {}) noexcept {
     ++b.scans;
     if (!choice_user_allowed(id))
@@ -282,7 +282,6 @@ void choice_user(ApplicationSearch& s, SearchFilterChoices& b, u64 id, u8 rank,
     const bool self = id == s.account_id;
     if (self && !label.bytes)
         label = utf8_literal("You");
-    const auto prefix = without_prefix(b.filter.prefix(), '@');
     const auto value = self ? utf8_literal("@me") : Utf8View{digits, bytes};
     // A server nickname, the profile's display name or the username matches,
     // as in the official client's people search.
@@ -379,20 +378,22 @@ bool choices_synchronize(ApplicationSearch& s) noexcept {
         : kind == UiSearchFilterKind::file_name ? utf8_literal("Type part of a file name.")
                                                 : utf8_literal("Press Enter or Tab to insert.");
     bool requested_members = false;
+    // The typed value without its marker, folded once for all candidates. has: and authorType: accept "-" to exclude;
+    // from: and mentions: values may start with '@', in: with '#' and fileType: with '.' (by UiSearchFilterKind).
+    auto typed = b.filter.prefix();
+    const bool negated = typed.bytes && typed.data[0] == '-' &&
+                         (kind == UiSearchFilterKind::has || kind == UiSearchFilterKind::author_type);
+    const char marker = negated ? '-' : "\0@#@\0\0\0.\0\0"[static_cast<u8>(kind)];
+    if (marker)
+        typed = without_prefix(typed, marker);
+    FriendSearchQuery folded;
+    friend_search_query(typed, &folded);
     if (kind == UiSearchFilterKind::has || kind == UiSearchFilterKind::pinned ||
         kind == UiSearchFilterKind::author_type || kind == UiSearchFilterKind::file_type) {
-        auto prefix = filter.prefix();
-        // has: and authorType: accept "-" to exclude a value.
-        const bool negated = prefix.bytes && prefix.data[0] == '-' &&
-                             (kind == UiSearchFilterKind::has || kind == UiSearchFilterKind::author_type);
-        if (negated)
-            prefix = without_prefix(prefix, '-');
-        if (kind == UiSearchFilterKind::file_type)
-            prefix = without_prefix(prefix, '.');
         UiSearchFilterChoiceView row;
         for (u32 i = 0; ui_search_filter_fixed_choice(kind, i, &row); ++i) {
             ++b.scans;
-            if (!choice_match(prefix, row.label, {}, row.value))
+            if (!choice_match(folded, row.label, {}, row.value))
                 continue;
             char value[24];
             u32 bytes = 0;
@@ -407,7 +408,6 @@ bool choices_synchronize(ApplicationSearch& s) noexcept {
     } else if (kind == UiSearchFilterKind::link_from || kind == UiSearchFilterKind::file_name) {
         // Free text: the hint explains the expected value.
     } else if (filter.kind == UiSearchFilterKind::in) {
-        const auto prefix = without_prefix(filter.prefix(), '#');
         const auto& state = g_app.account_ui->chat_state;
         // choice_channel takes only channels of the scope's server, so only its channel list is read.
         const ChannelRecord* listed = nullptr;
@@ -423,7 +423,7 @@ bool choices_synchronize(ApplicationSearch& s) noexcept {
             const auto label = chat_state_store_channel_name(state, c);
             char digits[24];
             const auto n = decimal_write(digits, c.id);
-            if (choice_match(prefix, label, {}, {digits, n}))
+            if (choice_match(folded, label, {}, {digits, n}))
                 choice_add(b, c.id, c.id == g_app.account_ui->active_channel_id ? 0 : 1, label,
                            utf8_literal("Channel"), {digits, n});
         }
@@ -431,14 +431,14 @@ bool choices_synchronize(ApplicationSearch& s) noexcept {
                                                                      g_app.account_ui->active_channel_id);
                active && choice_channel(s, *active)) {
         const auto& ui = *g_app.account_ui;
-        choice_user(s, b, s.account_id, 0, ui.user_store);
+        choice_user(s, b, folded, s.account_id, 0, ui.user_store);
         if (s.scope == MessageSearchScope::channel && ui.chat_state.private_channels) {
             const auto& private_store = *ui.chat_state.private_channels;
             const auto* record = private_channel_store_find(private_store, s.scope_id);
             if (record) {
                 const auto recipients = private_channel_store_recipients(private_store, *record);
                 for (u32 i = 0; i < recipients.count; ++i)
-                    choice_user(s, b, recipients[i], 1, ui.user_store);
+                    choice_user(s, b, folded, recipients[i], 1, ui.user_store);
             }
         }
         const auto& store = g_app.message_view.store;
@@ -449,27 +449,26 @@ bool choices_synchronize(ApplicationSearch& s) noexcept {
             const auto& message = store.records[store.order[i - 1]];
             const auto* c = chat_state_store_find_channel(ui.chat_state, message.channel_id);
             if (c && choice_channel(s, *c) && message.delivery == MessageDeliveryState::authoritative)
-                choice_user(s, b, message.author_id, 2, ui.user_store);
+                choice_user(s, b, folded, message.author_id, 2, ui.user_store);
         }
         if (s.bank)
             for (u32 i = 0; i < s.bank->page.message_count; ++i) {
                 const ChannelRecord* channel;
                 if (!row_unavailable(s, i, &channel) && !row_access_check(s, i, channel))
-                    choice_user(s, b, s.bank->messages[i].message.author_id, 3, s.bank->users);
+                    choice_user(s, b, folded, s.bank->messages[i].message.author_id, 3, s.bank->users);
             }
         // Server members: the cached ones, and for a typed name the same gateway
         // member search the composer's '@' runs; its results rebuild this list.
         const u64 member_guild = s.scope == MessageSearchScope::guild ? s.scope_id : active->guild_id;
         if (member_guild) {
-            const auto query = without_prefix(b.filter.prefix(), '@');
-            if (query.bytes) {
-                application_member_query_note(member_guild, active->id, query);
+            if (typed.bytes) {
+                application_member_query_note(member_guild, active->id, typed);
                 requested_members = s.member_query_active = true;
             }
             for (u32 i = 0; i < ui.guild_member_store.count; ++i) {
                 const auto& member = ui.guild_member_store.records[ui.guild_member_store.order[i]];
                 if (member.occupied && member.guild_id == member_guild)
-                    choice_user(s, b, member.user_id, 4, ui.user_store,
+                    choice_user(s, b, folded, member.user_id, 4, ui.user_store,
                                 {member.nickname, member.nickname_bytes});
             }
         }
