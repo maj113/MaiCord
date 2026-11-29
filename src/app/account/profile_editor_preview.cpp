@@ -81,7 +81,7 @@ ProfileEditorGate gate() noexcept {
     return profile_editor_gate(owner->tab, owner->loaded ? owner->saved.premium_type : state().self_premium_type,
                                can_change_nickname());
 }
-ProfileEditorGate shown_gate() noexcept {
+static ProfileEditorGate shown_gate() noexcept {
     if (!owner->trying)
         return gate();
     return profile_editor_gate(owner->tab, kProfileEditorNitroPremiumType, can_change_nickname());

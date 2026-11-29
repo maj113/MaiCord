@@ -384,8 +384,9 @@ ClientThemeStorageResult client_theme_storage_save_file(
     pages_release(record);
     return result;
 }
-ClientThemeStorageResult client_theme_storage_user_path(const Slice<wchar_t>& output,
-                                                        bool create_directory) noexcept {
+// Resolve %LOCALAPPDATA%\MaiCord\themes.bin; directory creation only when requested.
+static ClientThemeStorageResult client_theme_storage_user_path(const Slice<wchar_t>& output,
+                                                               bool create_directory = false) noexcept {
     // Leaves path_valid()'s four spare units.
     const DataPathResult built =
         data_path(output.data, kClientThemeIoMaximumPathUnits - 4, L"themes.bin", create_directory);

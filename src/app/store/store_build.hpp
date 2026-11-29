@@ -12,13 +12,7 @@ struct Ctx {
     const StoreLayoutInput& in;
 };
 
-Utf8View kind_plural(CatalogKind) noexcept;   // "plugins"
-Utf8View kind_title(CatalogKind) noexcept;    // "Plugins"
-Utf8View kind_noun(CatalogKind) noexcept;     // "plugin"
-UiIcon kind_icon(CatalogKind) noexcept;
 UiIcon category_icon(const StoreItem&) noexcept;
-Utf8View risk_label(u8 risk) noexcept;
-UiStoreTone risk_tone(u8 risk) noexcept;
 Utf8View cost_label(u8 cost) noexcept;
 Utf8View base_label(u32 base) noexcept;       // "Dark"; a base past the last reads as the first
 // The index-th of a packed list of names (core/name_list.hpp); out of line, so a call site is one call.
@@ -40,14 +34,10 @@ UiStoreNode& subtle(Ctx&, const Utf8View& value, u16 flags = 0) noexcept;
 UiStoreNode& subtle(Ctx&, const char* value, u16 flags = 0) noexcept;
 void card_open(Ctx&, UiStoreFill fill = UiStoreFill::subtle) noexcept;
 UiStoreNode& hairline_row(Ctx&, bool last, float pad_x = 16, float pad_y = 12) noexcept;
-// A column of text lines (gap 2, takes the row's free space).
-UiStoreNode& text_column(Ctx&) noexcept;
 
 // Screens.
 void build_header(Ctx&) noexcept;
 void build_tabs(Ctx&) noexcept;
-void build_empty(Ctx&, UiIcon icon, const Utf8View& title, const Utf8View& body) noexcept;
-void build_skeleton(Ctx&) noexcept;
 void build_browse(Ctx&) noexcept;
 void build_installed(Ctx&) noexcept;
 void build_updates(Ctx&) noexcept;
@@ -65,6 +55,5 @@ void access_eyebrow(Ctx&, u8 risk, float pad_y) noexcept; // the dot and "LOW AC
 void host_chips(Ctx&, const StorePermission&, ConstSlice<Utf8View> hosts) noexcept; // a `network` permission's hosts
 void fact(Ctx&, const char* label, const Utf8View& value, u32 action = 0, u8 dot = 0) noexcept;
 void notice_card(Ctx&, UiIcon icon, const Utf8View& title, const Utf8View& body, UiStoreFill fill, UiStoreInk ink) noexcept;
-void permission_group(Ctx&, u8 risk, const StorePermission* rows, u32 count, ConstSlice<Utf8View> hosts) noexcept;
 
 } // namespace maicord::app_detail::store_build

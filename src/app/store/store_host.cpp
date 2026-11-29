@@ -829,7 +829,8 @@ bool store_preview_blob(u32 slot, bool loop, CatalogBlob* out) noexcept {
     return true;
 }
 
-bool application_store_kind(u64 page_id, CatalogKind* kind) noexcept {
+// A SettingsPanel page id that is a store page.
+static bool application_store_kind(u64 page_id, CatalogKind* kind) noexcept {
     if (page_id == static_cast<u64>(SettingsPanel::plugins) + 1)
         *kind = CatalogKind::plugin;
     else if (page_id == static_cast<u64>(SettingsPanel::themes) + 1)

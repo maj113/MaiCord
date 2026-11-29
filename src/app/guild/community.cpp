@@ -511,7 +511,8 @@ bool previewing(const GuildRecord& g) noexcept {
 
 } // namespace
 
-bool application_guild_community_composer_gated() noexcept {
+// The selected server holds the composer until its rules are accepted.
+static bool application_guild_community_composer_gated() noexcept {
     const auto* g = composer_guild();
     return g && (rules_gated(*g) || previewing(*g));
 }

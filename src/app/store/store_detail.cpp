@@ -185,7 +185,7 @@ void host_chips(Ctx& c, const StorePermission& p, ConstSlice<Utf8View> hosts) no
     c.b.close();
 }
 
-void permission_group(Ctx& c, u8 risk, const StorePermission* rows, u32 count, ConstSlice<Utf8View> hosts) noexcept {
+static void permission_group(Ctx& c, u8 risk, const StorePermission* rows, u32 count, ConstSlice<Utf8View> hosts) noexcept {
     u32 shown = 0;
     for (u32 i = 0; i < count; ++i)
         shown += rows[i].risk == risk ? 1 : 0;

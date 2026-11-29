@@ -174,7 +174,6 @@ struct Frecency {
 
 extern Frecency* frecency;
 Frecency* ensure_frecency() noexcept;
-bool frecency_current() noexcept;
 void frecency_track(const ApplicationCommand& command, u64 guild) noexcept;
 bool frecency_read(u32 confirmed) noexcept;
 void frecency_schedule() noexcept;

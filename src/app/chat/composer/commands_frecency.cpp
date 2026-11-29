@@ -62,7 +62,7 @@ Frecency* ensure_frecency() noexcept {
         frecency_store_read(*frecency);
     return frecency;
 }
-bool frecency_current() noexcept {
+static bool frecency_current() noexcept {
     return frecency && frecency_read(0) && frecency->loaded && application_frecency_settings_current();
 }
 

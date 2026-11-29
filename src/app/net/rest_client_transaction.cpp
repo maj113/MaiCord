@@ -130,7 +130,7 @@ bool endpoint_gate_release(RestEndpointGate* gate, RestEndpointLease* lease, u64
 
 // Called with the shared lock held. IOCP signals coalesce. Only a peer that waits for admission gets one, so an
 // idle peer stays asleep through the other lane's completions.
-void rate_changed(RestClientRuntime* runtime) noexcept {
+static void rate_changed(RestClientRuntime* runtime) noexcept {
     auto* shared = runtime->owner->shared;
     if (!shared)
         return;

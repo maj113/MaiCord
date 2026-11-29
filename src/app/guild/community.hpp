@@ -24,8 +24,6 @@ const ScheduledEventStore* application_guild_community_events() noexcept;
 // Host projection for the channel list's events row.
 void application_guild_community_navigation(NavigationView*) noexcept;
 
-// The selected server holds the composer until its rules are accepted.
-bool application_guild_community_composer_gated() noexcept;
 // Composer placeholder while gated; empty otherwise.
 Utf8View application_guild_community_composer_notice() noexcept;
 // A press in a gated composer opens the rules instead; true when consumed.

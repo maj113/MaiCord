@@ -334,7 +334,6 @@ struct SettingValue {
 };
 bool settings_store_read(const ClientPreferences&, SettingBinding, SettingValue*) noexcept;
 bool settings_store_write(ClientPreferences*, SettingBinding, SettingValue) noexcept;
-ClientTheme settings_theme_choice(SettingBinding palette, u32 choice) noexcept;
 // The preview of one theme swatch under these preferences: a gradient theme's
 // own stops (Custom: the user's), or a flat theme's surface as one repeated
 // stop, which the swatch paints solid.

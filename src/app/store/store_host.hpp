@@ -15,8 +15,6 @@ struct UiStoreScene;
 
 namespace maicord::app_detail {
 
-// A SettingsPanel page id that is a store page.
-bool application_store_kind(u64 page_id, CatalogKind* kind) noexcept;
 // The selected settings page is (or stopped being) a store page.
 void application_store_visible(bool visible, CatalogKind kind) noexcept;
 // Frame step after the settings scene is updated: lays the page out in its host rectangle and publishes it to

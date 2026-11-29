@@ -1467,7 +1467,8 @@ ClientThemeDocument client_theme_document_defaults(ClientThemeBase base) noexcep
     document.name_bytes = name.bytes;
     return document;
 }
-void client_theme_mix(Theme* to, const Theme& from, float amount) noexcept {
+// Every colour of *to (core and semantic) moved from `from` by 1 - amount: amount 0 is `from`, 1 is *to.
+static void client_theme_mix(Theme* to, const Theme& from, float amount) noexcept {
     // The core palette and the semantic tier are consecutive colours at the start of a Theme.
     static_assert(offsetof(Theme, tokens) == static_cast<usize>(UiThemeColor::count) * sizeof(Color) &&
                   offsetof(Theme, scale) == offsetof(Theme, tokens) + sizeof(UiThemeTokens) &&

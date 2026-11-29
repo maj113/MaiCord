@@ -179,7 +179,6 @@ bool editable() noexcept;
 using Editors = SettingsEditors<&owner, editable>;
 // What the account may save, and what the page lets it edit (Try It Out adds the Nitro fields).
 ProfileEditorGate gate() noexcept;
-ProfileEditorGate shown_gate() noexcept;
 char* editor_buffer(u32 index) noexcept;
 u32 editor_capacity(u32 index) noexcept;
 void load_editor(u32 index, const Utf8View& text) noexcept;
@@ -208,7 +207,6 @@ void describe(Picked& picked) noexcept;
 void poll_picker() noexcept;
 bool color_valid(TextFormOwnerKey key) noexcept;
 bool guard() noexcept;
-void select_guild(u32 index) noexcept;
 void choose_option(u32 action) noexcept;
 void collect_guilds() noexcept;
 void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcept;

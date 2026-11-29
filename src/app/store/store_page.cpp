@@ -27,16 +27,16 @@ constexpr char kMonths[] = "Jan\0Feb\0Mar\0Apr\0May\0Jun\0Jul\0Aug\0Sep\0Oct\0No
 
 } // namespace
 
-Utf8View kind_plural(CatalogKind k) noexcept {
+static Utf8View kind_plural(CatalogKind k) noexcept {
     return name_at("plugins\0themes\0effects\0", static_cast<u32>(k));
 }
-Utf8View kind_title(CatalogKind k) noexcept {
+static Utf8View kind_title(CatalogKind k) noexcept {
     return name_at("Plugins\0Themes\0Effects\0", static_cast<u32>(k));
 }
-Utf8View kind_noun(CatalogKind k) noexcept {
+static Utf8View kind_noun(CatalogKind k) noexcept {
     return name_at("plugin\0theme\0effect\0", static_cast<u32>(k));
 }
-UiIcon kind_icon(CatalogKind k) noexcept {
+static UiIcon kind_icon(CatalogKind k) noexcept {
     return k == CatalogKind::plugin ? UiIcon::puzzle : k == CatalogKind::theme ? UiIcon::palette : UiIcon::sparkles;
 }
 UiIcon category_icon(const StoreItem& item) noexcept {
@@ -59,7 +59,7 @@ UiIcon category_icon(const StoreItem& item) noexcept {
     }
     return UiIcon::puzzle;
 }
-Utf8View risk_label(u8 risk) noexcept {
+static Utf8View risk_label(u8 risk) noexcept {
     return name_at("Low access\0Medium access\0High access\0", risk < 2 ? risk : 2);
 }
 __declspec(noinline) Utf8View name_at(const char* names, u32 index) noexcept {
@@ -68,7 +68,7 @@ __declspec(noinline) Utf8View name_at(const char* names, u32 index) noexcept {
 Utf8View base_label(u32 base) noexcept {
     return name_at("Dark\0Light\0AMOLED\0", base < 3 ? base : 0);
 }
-UiStoreTone risk_tone(u8 risk) noexcept {
+static UiStoreTone risk_tone(u8 risk) noexcept {
     return risk >= 2 ? UiStoreTone::risk_high : risk == 1 ? UiStoreTone::risk_medium : UiStoreTone::risk_low;
 }
 Utf8View cost_label(u8 cost) noexcept {
@@ -168,7 +168,8 @@ UiStoreNode& subtle(Ctx& c, const char* value, u16 flags) noexcept {
 void card_open(Ctx& c, UiStoreFill fill) noexcept {
     c.b.open(UiStoreKind::card).fill = static_cast<u8>(fill);
 }
-__declspec(noinline) UiStoreNode& text_column(Ctx& c) noexcept {
+// A column of text lines (gap 2, takes the row's free space).
+static __declspec(noinline) UiStoreNode& text_column(Ctx& c) noexcept {
     auto& n = c.b.open(UiStoreKind::column);
     n.gap = 2;
     n.flags = ui_store_flex;
@@ -218,7 +219,7 @@ void notice_card(Ctx& c, UiIcon icon, const Utf8View& title, const Utf8View& bod
     c.b.close();
 }
 
-void build_empty(Ctx& c, UiIcon icon, const Utf8View& title, const Utf8View& body) noexcept {
+static void build_empty(Ctx& c, UiIcon icon, const Utf8View& title, const Utf8View& body) noexcept {
     auto& col = c.b.open(UiStoreKind::column);
     col.pad_y = 72;
     auto& disc = c.b.leaf(UiStoreKind::disc);
@@ -243,7 +244,7 @@ namespace {
 void build_toolbar(Ctx& c, const Utf8View& placeholder) noexcept;
 } // namespace
 
-void build_skeleton(Ctx& c) noexcept {
+static void build_skeleton(Ctx& c) noexcept {
     const auto kind = c.st.kind;
     build_toolbar(c, compose(c.b, "Search {}", kind_plural(kind)));
     c.b.spacer(0, 12);

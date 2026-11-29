@@ -599,7 +599,7 @@ const UiSettingsSchemaNode* settings_catalog_binding(SettingBinding binding,
     return nullptr;
 }
 
-ClientTheme settings_theme_choice(SettingBinding palette, u32 choice) noexcept {
+static ClientTheme settings_theme_choice(SettingBinding palette, u32 choice) noexcept {
     if (palette == SettingBinding::theme_base && choice < 3)
         return base_theme_values[choice];
     if (palette == SettingBinding::theme_color && choice < 5)

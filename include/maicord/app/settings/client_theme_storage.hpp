@@ -66,9 +66,6 @@ ClientThemeStorageResult client_theme_storage_load_file(const wchar_t*,
                                                         ClientThemeStorageSnapshot*) noexcept;
 ClientThemeStorageResult client_theme_storage_save_file(const wchar_t*,
                                                         const ClientThemeStorageSnapshot&) noexcept;
-// Resolve %LOCALAPPDATA%\MaiCord\themes.bin; directory creation only when requested.
-ClientThemeStorageResult client_theme_storage_user_path(const Slice<wchar_t>&,
-                                                        bool create_directory = false) noexcept;
 
 // Installed themes: every *.json document in %LOCALAPPDATA%\MaiCord\themes.
 // Invalid, oversized or unreadable files are skipped and counted.

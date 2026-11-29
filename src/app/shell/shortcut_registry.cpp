@@ -275,7 +275,7 @@ ShortcutChord shortcut_chord_from_keyboard(u32 key) noexcept {
     return {key <= 0xff ? static_cast<u8>(key) : u8{0}, modifiers};
 }
 
-const ShortcutDefinition* shortcut_definition(ShortcutAction action) noexcept {
+static const ShortcutDefinition* shortcut_definition(ShortcutAction action) noexcept {
     // The table follows action order from the first action (definitions_valid).
     const u32 index = static_cast<u32>(action) - 1u;
     return index < kDefinitionCount ? &kDefinitions[index] : nullptr;

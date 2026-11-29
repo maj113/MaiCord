@@ -110,7 +110,6 @@ struct ShortcutDefinition {
     ShortcutChord chords[2]; // Second is an optional alternate.
 };
 
-const ShortcutDefinition* shortcut_definition(ShortcutAction) noexcept;
 // Actions bound to the chord that apply in the context, most specific first.
 // The caller runs them in order until one handles the key.
 u32 shortcut_resolve(ShortcutContext, ShortcutChord, Slice<ShortcutAction> output) noexcept;

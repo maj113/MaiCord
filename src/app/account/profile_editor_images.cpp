@@ -388,7 +388,7 @@ void select_tab(ProfileEditorTab tab) noexcept {
 } // namespace
 namespace profile_editor_detail {
 
-void select_guild(u32 index) noexcept {
+static void select_guild(u32 index) noexcept {
     auto& p = *owner;
     if (index >= p.guild_choice_count || p.guild_ids[index] == p.guild_id || !guard())
         return;
