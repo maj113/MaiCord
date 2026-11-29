@@ -537,18 +537,35 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
             if (!paint_stream_pop_clip(&renderer->paint_stream))
                 return layout_step_failed(__LINE__);
         }
+        // Each row's avatar, then its quoted author's (none in the compact display) over their placeholders.
+        const MessageRichStore* rich_store = message_scene->timeline->rich_store;
         for (u32 index = 0; index < message_scene->count; ++index) {
             const MessageSceneRowWidget& row = message_scene->rows[index];
-            if (!message_scene_avatar_visible(*message_scene, row) ||
-                renderer->media_quad_count >= kRendererMediaQuadCapacity) {
-                continue;
-            }
-            const MessageRecord* message =
-                message_store_resolve(*message_scene->timeline->store, row.message);
-            const UiLayoutNode* avatar = message_scene_layout_node(*message_scene, row.avatar);
-            if (message && avatar &&
+            const MessageRecord* message = message_store_resolve(*message_scene->timeline->store, row.message);
+            const UiLayoutNode* avatar =
+                message && message_scene_avatar_visible(*message_scene, row)
+                    ? message_scene_layout_node(*message_scene, row.avatar)
+                    : nullptr;
+            if (avatar && renderer->media_quad_count < kRendererMediaQuadCapacity &&
                 !queue_user_avatar(renderer, message->author_id, avatar->rectangle, message_scene->viewport,
                                    theme.avatar_placeholder))
+                return layout_step_failed(__LINE__);
+            const MessageRichRecord* rich = message && rich_store && !message_scene->display.compact
+                                                ? message_rich_store_find(*rich_store, message->id)
+                                                : nullptr;
+            if (!rich || rich->message_revision != message->revision || !message_rich_has_header(*rich) ||
+                (rich->reference.state == GatewayMessageReferenceState::available &&
+                 message_rich_reply_leading(rich->reference) != MessageReplyLeading::avatar) ||
+                renderer->media_quad_count >= kRendererMediaQuadCapacity)
+                continue;
+            const UiLayoutNode* body = message_scene_layout_node(*message_scene, row.body);
+            const UiLayoutNode* reply = message_scene_layout_node(*message_scene, row.reply);
+            if (!body || !reply)
+                continue;
+            const UiRect reference_avatar{body->content_rectangle.left, reply->rectangle.top + 1.0f,
+                                          body->content_rectangle.left + 16.0f, reply->rectangle.top + 17.0f};
+            if (!queue_user_avatar(renderer, message_rich_header_user(*rich), reference_avatar,
+                                   message_scene->viewport, theme.avatar_placeholder))
                 return layout_step_failed(__LINE__);
         }
         // A DM's channel-beginning header shows the recipient's avatar.
@@ -559,32 +576,6 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
             if (ui_rect_has_area(intro.icon) && ui_rect_has_area(clip) &&
                 !queue_user_avatar(renderer, message_scene->intro.user_id, intro.icon, clip,
                                    theme.avatar_placeholder))
-                return layout_step_failed(__LINE__);
-        }
-        // A compact row shows no reference avatar: the loop skips the record lookups of every row.
-        for (u32 index = 0; !message_scene->display.compact && index < message_scene->count; ++index) {
-            if (renderer->media_quad_count >= kRendererMediaQuadCapacity) {
-                break;
-            }
-            const MessageSceneRowWidget& row = message_scene->rows[index];
-            const MessageRecord* message =
-                message_store_resolve(*message_scene->timeline->store, row.message);
-            const MessageRichStore* rich_store = message_scene->timeline->rich_store;
-            const MessageRichRecord* rich =
-                message && rich_store ? message_rich_store_find(*rich_store, message->id) : nullptr;
-            const UiLayoutNode* body = message_scene_layout_node(*message_scene, row.body);
-            const UiLayoutNode* reply = message_scene_layout_node(*message_scene, row.reply);
-            if (!rich || rich->message_revision != message->revision ||
-                !message_rich_has_header(*rich) ||
-                (rich->reference.state == GatewayMessageReferenceState::available &&
-                 message_rich_reply_leading(rich->reference) != MessageReplyLeading::avatar) ||
-                !body || !reply)
-                continue;
-            const UiRect reference_avatar{body->content_rectangle.left, reply->rectangle.top + 1.0f,
-                                          body->content_rectangle.left + 16.0f,
-                                          reply->rectangle.top + 17.0f};
-            if (!queue_user_avatar(renderer, message_rich_header_user(*rich), reference_avatar,
-                                   message_scene->viewport, theme.avatar_placeholder))
                 return layout_step_failed(__LINE__);
         }
     }
