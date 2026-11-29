@@ -191,7 +191,7 @@ int state_tests() noexcept {
     write_hevc_sps(&w.out, &w.bits, kSmall);
     write_hevc_pps(&w.out, &w.bits, kSmallPps);
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kTrailR, 1, 0);
-    if (decode(w.view(), 10).action != HevcStreamAction::request_keyframe || g_state.dropped != 1)
+    if (decode(w.view(), 10).action != HevcStreamAction::request_keyframe || !g_state.waiting)
         return 620;
     // IDR then P pictures: presented at once (no reordering), surfaces sized
     // to the DPB plus the presented and held slices.
@@ -268,8 +268,7 @@ int state_tests() noexcept {
         return 630;
     w.clear();
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kRaslN, 255, 0);
-    const u32 requests_before = g_state.dropped;
-    if (decode(w.view(), 401).action != HevcStreamAction::skip || g_state.dropped != requests_before)
+    if (decode(w.view(), 401).action != HevcStreamAction::skip)
         return 631;
     w.clear();
     write_picture(&w.out, &w.bits, kSmall, kSmallPps, kTrailR, 1, 0);

@@ -81,12 +81,11 @@ struct HevcStreamState {
     u8 max_buffering, reorder;
     u8 surfaces; // Allocated by the GPU layer; 0 before the first IRAP.
     bool active, waiting, skip_rasl, drain, unsupported;
-    u32 decoded, dropped, damaged, gaps;
+    u32 decoded, damaged, gaps;
 };
-// Waits for an IRAP without forgetting parameter sets.
+// Waits for an IRAP without forgetting parameter sets. Also the response to damaged or rejected input while
+// decoding: the picture is dropped.
 void hevc_stream_reset(HevcStreamState* state) noexcept;
-// Damaged or rejected input while decoding: drop it and wait for an IRAP.
-void hevc_stream_lost(HevcStreamState* state) noexcept;
 
 enum class HevcStreamAction : u8 {
     decode,           // Drain outputs, reinitialize if asked, submit, then commit.

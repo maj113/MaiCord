@@ -257,11 +257,6 @@ void hevc_stream_reset(HevcStreamState* state) noexcept {
     state->skip_rasl = false;
 }
 
-void hevc_stream_lost(HevcStreamState* state) noexcept {
-    hevc_stream_reset(state);
-    ++state->dropped;
-}
-
 HevcStreamAction hevc_stream_prepare(HevcStreamState* state, const HevcStreamPicture& picture,
                                      HevcStreamDecode* decode) noexcept {
     const HevcPictureHeader& header = picture.header;
@@ -273,7 +268,7 @@ HevcStreamAction hevc_stream_prepare(HevcStreamState* state, const HevcStreamPic
     if (header.irap) {
         if (!stream_supported(sps)) {
             state->unsupported = true;
-            hevc_stream_lost(state);
+            hevc_stream_reset(state);
             return HevcStreamAction::unsupported;
         }
         next.surfaces_needed = static_cast<u8>(sps.max_buffering + kVideoStreamPresentationSurfaces);
@@ -283,10 +278,8 @@ HevcStreamAction hevc_stream_prepare(HevcStreamState* state, const HevcStreamPic
         // IDR and BLA always restart; a CRA restarts when decoding begins there.
         next.restart = header.idr || type <= 18 || state->waiting || !state->active || next.reinitialize;
     } else {
-        if (state->waiting || !state->active) {
-            ++state->dropped;
+        if (state->waiting || !state->active)
             return HevcStreamAction::request_keyframe;
-        }
         if (type == 8 || type == 9) {
             if (state->skip_rasl)
                 return HevcStreamAction::skip;
@@ -294,7 +287,7 @@ HevcStreamAction hevc_stream_prepare(HevcStreamState* state, const HevcStreamPic
             state->skip_rasl = false; // Trailing pictures follow every leading one.
         if (sps.coded_width != state->coded_width || sps.coded_height != state->coded_height ||
             sps.max_buffering > state->max_buffering) {
-            hevc_stream_lost(state);
+            hevc_stream_reset(state);
             return HevcStreamAction::request_keyframe;
         }
         next.surfaces_needed = state->surfaces;
@@ -324,7 +317,7 @@ HevcStreamAction hevc_stream_prepare(HevcStreamState* state, const HevcStreamPic
             ++state->damaged;
         else
             ++state->gaps;
-        hevc_stream_lost(state);
+        hevc_stream_reset(state);
         return HevcStreamAction::request_keyframe;
     }
     if (next.restart && state->output.count) {

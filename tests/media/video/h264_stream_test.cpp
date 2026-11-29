@@ -228,7 +228,7 @@ void run(Run* r, ConstSlice<u8> bytes, u32 rtp) noexcept {
         if (scanned == H264ScanStatus::end) return;
         if (scanned == H264ScanStatus::damaged) {
             ++r->requests;
-            if (state->active && !state->waiting) h264_stream_lost(state);
+            if (state->active && !state->waiting) h264_stream_reset(state);
             continue;
         }
         H264StreamDecode decode{};
