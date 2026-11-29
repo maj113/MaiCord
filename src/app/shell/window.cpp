@@ -75,7 +75,7 @@ bool application_create_main_window() noexcept {
     g_app.window = created;
     application_platform_desktop_fonts();
     // Creation-time messages saw only a partly built window: take the state it ended with.
-    application_window_observe_position(created, window_state(created));
+    application_window_observe_position(created, window_state(created) | state_geometry);
     g_window_state.dpi = window_metrics(created).dpi;
     // The renderer splits its first swap chain between caption and content.
     application_caption_synchronize();
