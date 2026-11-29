@@ -4,8 +4,8 @@
 #include "maicord/text/unicode/unicode.hpp"
 #include "script_work.hpp"
 // The Khmer, Myanmar and Universal Shaping Engine shapers of HarfBuzz (hb-ot-shaper-khmer, -myanmar, -use) over
-// one run: HarfBuzz's text preparation, syllables from the shaper's grammar (tools/syllable_machines.py), dotted
-// circles, the shaper's reordering and masks, GSUB with the per-syllable steps inside each syllable, GPOS.
+// one run: HarfBuzz's text preparation, syllables from the shaper's grammar (*_machine.inc), dotted circles, the
+// shaper's reordering and masks, GSUB with the per-syllable steps inside each syllable, GPOS.
 namespace maicord {
 namespace {
 #include "../unicode/generated/syllabic_categories.inc"

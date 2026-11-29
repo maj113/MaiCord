@@ -1,4 +1,4 @@
-// Unicode 17.0.0 canonical decompositions (one step) and primary compositions; tools/unicode/canonical_data.py.
+// Unicode 17.0.0 canonical decompositions (one step) and primary compositions (generator removed in 5d2c32982).
 // Unicode-derived data: Unicode License v3. Copyright (c) 1991-2025 Unicode, Inc. See assets/licenses/Unicode-3.0.txt.
 // By code point, second 0 for a singleton. No Hangul syllables or CJK compatibility ideographs.
 // The BMP code points: each decomposes inside the BMP, to the pair at its index (first << 16 | second).

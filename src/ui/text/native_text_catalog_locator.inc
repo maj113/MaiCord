@@ -29,7 +29,7 @@ struct LocatorIdle {
     NativeTextCatalogs* owner;
     ~LocatorIdle() noexcept {if(owner&&owner->locator)system_font_locator_idle(owner->locator);}
 };
-// The CJK order of the fallback table for the user's language (tools/font_reference/linux_fallback.py):
+// The CJK order of the fallback table for the user's language (generated/linux_fallback_data.inc):
 // 0 unspecified, 1 ja, 2 ko, 3 zh-cn, 4 zh-tw, 5 zh-hk.
 u32 fallback_locale_for_language() noexcept {
     char language[16];const u32 length=system_font_language(language);

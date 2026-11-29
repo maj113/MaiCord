@@ -1,5 +1,5 @@
 // en-US system fallback policy observed through the public DirectWrite
-// fallback API; method in tools/font_reference/system_fallback_data.py.
+// fallback API; method in tools/font_reference/system_fallback_data.py (removed in 5d2c32982).
 // Solver input model SHA-256: 746e410e22f71ba6d68b961dd5165e60341cd519d8e8dfbed24851417ce59e17
 constexpr u32 system_fallback_firsts[]{
     0x0,0x530,0x590,0x600,0x700,0x750,0x7c0,0x800,0x860,0x870,
