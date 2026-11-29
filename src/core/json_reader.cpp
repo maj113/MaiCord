@@ -36,12 +36,8 @@ bool fail(IndexedReader* reader, JsonReadError error, u32 offset) noexcept {
     return false;
 }
 
-__forceinline bool is_whitespace(char value) noexcept {
-    return value == ' ' || value == '\t' || value == '\n' || value == '\r';
-}
-
 __forceinline void skip_whitespace(IndexedReader* reader) noexcept {
-    while (reader->offset < reader->input.bytes && is_whitespace(reader->input.data[reader->offset])) {
+    while (reader->offset < reader->input.bytes && ascii_is_space(reader->input.data[reader->offset])) {
         ++reader->offset;
     }
 }
@@ -322,7 +318,7 @@ u32 number_end(const char* data, u32 offset, u32 bytes) noexcept {
 }
 
 __forceinline bool is_value_end(char value) noexcept {
-    return is_whitespace(value) || value == ',' || value == ']' || value == '}';
+    return ascii_is_space(value) || value == ',' || value == ']' || value == '}';
 }
 
 constexpr u32 word(char a, char b, char c, char d) noexcept {
@@ -408,7 +404,7 @@ MAICORD_HASWELL bool skip_composite(IndexedReader* reader, u32 depth, char open)
     u32 level = 0;
     u32 opened[64];
     const auto blanks = [&]() noexcept {
-        while (offset < bytes && is_whitespace(data[offset])) ++offset;
+        while (offset < bytes && ascii_is_space(data[offset])) ++offset;
     };
     // The indexed byte `expected` at the position.
     const auto structural = [&](char expected, JsonReadError error) __attribute__((always_inline)) noexcept {
@@ -617,7 +613,7 @@ static void visit_trusted(IndexedReader* reader, bool object, AnyVisitor visitor
             index += 3;
             offset = colon + 1;
         }
-        while (offset < bytes && is_whitespace(data[offset])) ++offset;
+        while (offset < bytes && ascii_is_space(data[offset])) ++offset;
         if (offset >= bytes) return stop(JsonReadError::expected_value, offset);
         // A nested visit of this member's value starts its index search here.
         if (hint) *hint = base + index;
@@ -668,7 +664,7 @@ static void visit_trusted(IndexedReader* reader, bool object, AnyVisitor visitor
                 const u32 next = offsets[index];
                 if (next >= begin && next < end) end = next;
             }
-            while (end > begin && is_whitespace(data[end - 1])) --end;
+            while (end > begin && ascii_is_space(data[end - 1])) --end;
             offset = end;
             kind = first == 't' || first == 'f' ? JsonValueKind::boolean
                    : first == 'n'               ? JsonValueKind::null_value
@@ -684,13 +680,13 @@ static void visit_trusted(IndexedReader* reader, bool object, AnyVisitor visitor
                 return stop(JsonReadError::visitor_rejected, value.source_offset);
             ++count;
         }
-        while (offset < bytes && is_whitespace(data[offset])) ++offset;
+        while (offset < bytes && ascii_is_space(data[offset])) ++offset;
         if (offset < bytes && data[offset] == close) break;
         if (offset >= bytes || data[offset] != ',') return stop(JsonReadError::expected_comma_or_end, offset);
         if (index >= total || offsets[index] != offset) return stop(JsonReadError::structural_index_mismatch, offset);
         ++index;
         ++offset;
-        while (offset < bytes && is_whitespace(data[offset])) ++offset;
+        while (offset < bytes && ascii_is_space(data[offset])) ++offset;
     }
     reader->offset = offset;
     reader->structural_index = index;
