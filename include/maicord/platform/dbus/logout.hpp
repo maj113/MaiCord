@@ -1,7 +1,5 @@
 #pragma once
 
-#include "maicord/core/base.hpp"
-
 // Whether the desktop is logging out, for the close of the main window (UI thread, on the session bus).
 //
 // KDE Plasma logs out in two steps. Its session manager, ksmserver, starts the logout. Then KWin closes every window

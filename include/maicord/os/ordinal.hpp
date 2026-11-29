@@ -1,6 +1,5 @@
 #pragma once
 
-#include "maicord/core/base.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
 // Ordinal (code unit by code unit, no locale) comparison of UTF-16 strings, as the Windows call spells it:

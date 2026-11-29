@@ -2,7 +2,6 @@
 
 #include "maicord/core/base.hpp"
 #include "maicord/os/wait.hpp"
-#include "maicord/platform/dbus/connection.hpp"
 
 // Single instance and protocol links, the Linux twin of the Windows named mutex and WM_COPYDATA in
 // platform/desktop/integration.hpp: the first process owns the profile; a later ordinary launch hands its request (a

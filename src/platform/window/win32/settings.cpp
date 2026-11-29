@@ -4,7 +4,6 @@
 
 #include "maicord/core/time.hpp"
 #include "maicord/core/utf.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_user.hpp"
 #include "maicord/sys/registry.hpp"
 

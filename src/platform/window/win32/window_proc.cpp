@@ -6,7 +6,6 @@
 #include "internal.hpp"
 #include "maicord/core/module.hpp"
 #include "maicord/core/utf.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_user.hpp"
 
 // user32.dll's GetDpiForMonitorInternal, which no SDK header declares (import library: window/win32/user32.def).
