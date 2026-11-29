@@ -370,7 +370,7 @@ void picture_session(void (*check)(bool, const char*) noexcept, const AccountVid
     check(off.admitted && off.completed && play.admitted && play.completed && s.picture_off &&
               s.status.observed_command == 2 && s.playback_epoch == 2 && !s.seeking && !s.status.buffering,
           "picture off: play starts on the clock alone without a decoder seek or a picture to wait for");
-    Sleep(30);
+    s.qpc_anchor -= s.qpc_frequency * 3 / 100; // The clock ran 30 ms.
     const auto served = account_video_session_service(&s);
     const i64 hidden_position = s.status.position_100ns;
     check(!served.frame_ready && !served.needs_service && s.status.error == AccountVideoError::none &&
@@ -394,7 +394,7 @@ void picture_session(void (*check)(bool, const char*) noexcept, const AccountVid
           "picture off: off cancels a pending picture seek; replayed serials and unknown commands are refused");
     const auto near_end = account_video_session_control(&s, id, 6, AccountVideoCommand::seek,
                                                         s.status.duration_100ns - 100000);
-    Sleep(30);
+    s.qpc_anchor -= s.qpc_frequency * 3 / 100; // The clock ran past the end.
     const auto ending = account_video_session_service(&s);
     check(near_end.completed && !ending.frame_ready && s.status.ended && !s.desired_play &&
               s.status.error == AccountVideoError::none && s.picture_off,
@@ -435,32 +435,16 @@ void test_account_video_session(void (*check)(bool, const char*) noexcept) noexc
     check(account_video_audio_observation(audio, 2).ended,
           "selected video EOF: native stopped and fully consumed PCM completes the movie audio");
     AccountVideoIdentity id{11, 22, 33, 44, 0, 5, 0};
-    check(account_video_identity_equal(id, id),
-          "selected video identity: fully resolved revision-zero source is a valid exact identity");
-    auto other = id;
-    other.session_epoch = 45;
-    check(!account_video_identity_equal(id, other),
-          "selected video identity: settings/message reuse cannot reuse another session epoch");
-    other = id;
-    other.content_identity = 34;
-    check(!account_video_identity_equal(id, other),
-          "selected video identity: changed encoded content cannot reuse an old control");
-    other = id;
-    other.cache_generation = 6;
-    check(!account_video_identity_equal(id, other),
-          "selected video identity: cache replacement invalidates old frame acknowledgement");
-    other = id;
-    other.message_revision = 1;
-    check(!account_video_identity_equal(id, other),
-          "selected video identity: source message revision is part of admission");
-    other = id;
-    other.account_serial = 12;
-    check(!account_video_identity_equal(id, other),
-          "selected video identity: account change invalidates controls even for equal message bytes");
-    other = id;
-    other.reserved = 1;
-    check(!account_video_identity_equal(id, other) && !account_video_identity_equal({}, {}),
-          "selected video identity: unresolved and reserved-field identities cannot admit commands");
+    // Each differs from id in one field: account, message, content, session epoch, revision, cache, reserved.
+    const AccountVideoIdentity changed[]{{12, 22, 33, 44, 0, 5, 0}, {11, 23, 33, 44, 0, 5, 0}, {11, 22, 34, 44, 0, 5, 0},
+                                         {11, 22, 33, 45, 0, 5, 0}, {11, 22, 33, 44, 1, 5, 0}, {11, 22, 33, 44, 0, 6, 0},
+                                         {11, 22, 33, 44, 0, 5, 1}};
+    bool identity_exact = account_video_identity_equal(id, id) && !account_video_identity_equal({}, {});
+    for (const auto& changed_identity : changed)
+        identity_exact = identity_exact && !account_video_identity_equal(id, changed_identity);
+    check(identity_exact, "selected video identity: a control admits only the exact resolved source; any changed "
+                          "field or an unresolved identity is another source");
+    const AccountVideoIdentity& other = changed[6];
     check(account_video_frame_due(-400000, 800000, 0) == AccountVideoFrameDue::ready &&
               account_video_frame_due(-400000, 400000, 0) == AccountVideoFrameDue::expired,
           "selected video timing: negative preroll picture overlapping movie start is visible, one ending "
