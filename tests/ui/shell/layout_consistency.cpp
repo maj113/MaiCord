@@ -41,7 +41,6 @@ struct World {
     PaintStream paint;
     LayoutConsistencyReport report;
     LayoutConsistencyPadding padding;
-    u32 scenes;
 };
 World g;
 
@@ -53,7 +52,6 @@ void finish(const char* scene, const UiLayoutEngine* layout = nullptr) noexcept 
     if (layout)
         layout_consistency_record_layout(*layout, scene, &g.padding);
     check(!g.paint.rejected && g.paint.clip_depth == 1, scene);
-    ++g.scenes;
 }
 
 void media_viewer() noexcept {
@@ -601,10 +599,6 @@ void run() noexcept {
     profile_popout();
     layout_consistency_check_padding(g.padding, &g.report);
     layout_consistency_print(g.report);
-    test_write_metric("layout consistency scenes: ", g.scenes);
-    test_write_metric("radius violations: ", g.report.radius);
-    test_write_metric("clip violations: ", g.report.clip);
-    test_write_metric("padding outliers: ", g.report.padding);
     check(g.report.radius == 0, "nested rounded rectangles are concentric within 0.5 DIP");
     check(g.report.clip == 0, "rounded highlights stay inside their clips");
     check(g.report.padding == 0, "each component type keeps one padding");
