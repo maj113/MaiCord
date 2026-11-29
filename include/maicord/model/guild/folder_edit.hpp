@@ -51,5 +51,7 @@ GuildFolderEditError guild_folders_edit(GuildFolderSettings* settings, u64 folde
 u32 guild_folders_find_folder(const GuildFolderSettings& settings, u64 folder_id) noexcept;
 // A nonzero 31-bit folder id unused by settings, derived from seed.
 u64 guild_folders_new_id(const GuildFolderSettings& settings, u64 seed) noexcept;
+// Copies the counts and the used prefix of each array: readers stop at the counts.
+void guild_folders_copy(GuildFolderSettings* to, const GuildFolderSettings& from) noexcept;
 
 } // namespace maicord

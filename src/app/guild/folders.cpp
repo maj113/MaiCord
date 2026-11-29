@@ -73,17 +73,6 @@ ApplicationGuildFolders* owner() noexcept {
     }
     return g_folders;
 }
-// Copies only the populated prefix of each array: an absent or small layout
-// never touches the rest of either settings block.
-void copy_settings(GuildFolderSettings& to, const GuildFolderSettings& from) noexcept {
-    copy_bytes(to.folders, from.folders, from.folder_count * static_cast<u32>(sizeof(from.folders[0])));
-    copy_bytes(to.guild_ids, from.guild_ids, from.guild_id_count * static_cast<u32>(sizeof(from.guild_ids[0])));
-    copy_bytes(to.positions, from.positions, from.position_count * static_cast<u32>(sizeof(from.positions[0])));
-    to.folder_count = from.folder_count;
-    to.guild_id_count = from.guild_id_count;
-    to.position_count = from.position_count;
-    to.present = from.present;
-}
 void bind(ApplicationGuildFolders& folders) noexcept {
     auto& view = g_app.account_ui->navigation_view;
     view.guild_folders = folders.settings.present ? &folders.settings : nullptr;
@@ -108,7 +97,7 @@ bool editable_layout(ApplicationGuildFolders& folders) noexcept {
                                    g_app.account_ui->chat_state, &folders.settings) == GuildFolderEditError::none;
 }
 void restore_server(ApplicationGuildFolders& folders) noexcept {
-    copy_settings(folders.settings, folders.server);
+    guild_folders_copy(&folders.settings, folders.server);
     folders.edited = false;
     invalidate(folders);
 }
@@ -116,7 +105,7 @@ void restore_server(ApplicationGuildFolders& folders) noexcept {
 GuildFolderEditError commit_edit(ApplicationGuildFolders& folders, GuildFolderEditError result) noexcept {
     if (result != GuildFolderEditError::none) {
         if (!folders.edited)
-            copy_settings(folders.settings, folders.server);
+            guild_folders_copy(&folders.settings, folders.server);
         return result;
     }
     // The settings store copies the encoded layout.
@@ -175,7 +164,7 @@ void application_guild_folders_gateway(const GatewayClientEvent& event, ConstSli
     // An edit still on its way keeps showing; its echo or failure settles it.
     if (folders->edited)
         return;
-    copy_settings(folders->settings, folders->server);
+    guild_folders_copy(&folders->settings, folders->server);
     invalidate(*folders);
 }
 
@@ -314,7 +303,7 @@ void application_guild_folders_saved(bool saved) noexcept {
         return;
     }
     // The sent layout is current until the server's USER_SETTINGS_PROTO_UPDATE echo replaces it.
-    copy_settings(folders->server, folders->settings);
+    guild_folders_copy(&folders->server, folders->settings);
     folders->edited = false;
 }
 
@@ -334,7 +323,7 @@ bool application_guild_folders_restore(ConstSlice<u8> group, ConstSlice<u64> exp
     if (!folders || (group.count && guild_folders_decode(group, &folders->server) != GuildFoldersError::none))
         return false;
     folders->server.present = group.count != 0;
-    copy_settings(folders->settings, folders->server);
+    guild_folders_copy(&folders->settings, folders->server);
     folders->expanded_count = minimum<u32>(expanded.count, kGuildFoldersMaximumFolders);
     copy_bytes(folders->expanded, expanded.data, folders->expanded_count * static_cast<u32>(sizeof(u64)));
     invalidate(*folders);

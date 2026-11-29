@@ -49,9 +49,8 @@ bool load(const GuildFolderSettings& settings, Tree* tree) noexcept {
     return true;
 }
 
-// Compact settings in display order; empty folders vanish.
+// Compact settings in display order; empty folders vanish. `output` is fresh (zero) scratch.
 E store(const Tree& tree, GuildFolderSettings* output) noexcept {
-    reset_value(output);
     for (u32 n = 0; n < tree.count; ++n) {
         const auto& slot = tree.slots[tree.order[n]];
         if (!slot.count)
@@ -192,6 +191,16 @@ u64 guild_folders_new_id(const GuildFolderSettings& settings, u64 seed) noexcept
     return 0;
 }
 
+void guild_folders_copy(GuildFolderSettings* to, const GuildFolderSettings& from) noexcept {
+    copy_bytes(to->folders, from.folders, from.folder_count * static_cast<u32>(sizeof(from.folders[0])));
+    copy_bytes(to->guild_ids, from.guild_ids, from.guild_id_count * static_cast<u32>(sizeof(from.guild_ids[0])));
+    copy_bytes(to->positions, from.positions, from.position_count * static_cast<u32>(sizeof(from.positions[0])));
+    to->folder_count = from.folder_count;
+    to->guild_id_count = from.guild_id_count;
+    to->position_count = from.position_count;
+    to->present = from.present;
+}
+
 GuildFolderEditError guild_folders_canonical(const GuildFolderSettings* current, const ChatStateStore& state,
                                              GuildFolderSettings* output) noexcept {
     // Editing scratch is far larger than a comfortable stack frame.
@@ -228,7 +237,7 @@ GuildFolderEditError guild_folders_canonical(const GuildFolderSettings* current,
         copy_bytes(built.positions, current->positions, built.position_count * static_cast<u32>(sizeof(u64)));
     }
     built.present = true;
-    copy_bytes(output, &built, sizeof(built));
+    guild_folders_copy(output, built);
     return E::none;
 }
 
@@ -309,7 +318,7 @@ GuildFolderEditError guild_folders_move(GuildFolderSettings* settings, GuildFold
         return stored;
     if (same_layout(built, *settings))
         return E::unchanged;
-    copy_bytes(settings, &built, sizeof(built));
+    guild_folders_copy(settings, built);
     return E::none;
 }
 
