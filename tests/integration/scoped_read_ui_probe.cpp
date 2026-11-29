@@ -1339,7 +1339,7 @@ bool scoped_read_ui_probe() noexcept {
     } cleanup{window, SUCCEEDED(apartment)};
     probe_window::show(window);
     SetFocus(window);
-    application_window_observe_position(win32_window(window));
+    application_window_observe_position(win32_window(window), window_state(win32_window(window)));
     g_window_state.keyboard_focus = GetFocus() == window;
     if (!SCOPED_READ_REQUIRE(SUCCEEDED(apartment) &&
                                  renderer_initialize(&g_app.renderer, probe_window_surface(window)),

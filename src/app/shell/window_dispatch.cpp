@@ -110,9 +110,9 @@ inline void observe_window_state(const WindowEvent& event) noexcept {
         application_effects_note_input();
         break;
     case EventType::state_changed:
-        // Creation-time events see a window not yet handed back to the application.
+        // Creation-time events see a window not yet handed back to the application. The event carries the show state.
         if (g_app.window)
-            application_window_observe_position(g_app.window);
+            application_window_observe_position(g_app.window, event.window_state.state);
         break;
     case EventType::activation_changed:
         application_window_observe_activation(event.focus.gained, clock_monotonic_milliseconds());

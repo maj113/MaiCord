@@ -24,10 +24,9 @@ struct ApplicationWindowState {
 };
 inline ApplicationWindowState g_window_state{};
 
-// Reads the show state and client size a position change (show, hide,
-// minimize, restore, resize) left.
-inline void application_window_observe_position(Window window) noexcept {
-    const u32 state = window_state(window);
+// Reads the show state `state` (StateFlag bits, as window_state or a state_changed event reports them) and the client
+// size a position change (show, hide, minimize, restore, resize) left.
+inline void application_window_observe_position(Window window, u32 state) noexcept {
     g_window_state.minimized = (state & state_minimized) != 0;
     g_window_state.visible = (state & state_visible) != 0;
     const WindowMetrics client = window_metrics(window);

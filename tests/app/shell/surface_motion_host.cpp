@@ -32,7 +32,7 @@ void retire_all() noexcept {
 // position messages; this fixture window has none, so it reports them itself.
 void show(HWND window, int command) noexcept {
     ShowWindow(window, command);
-    application_window_observe_position(win32_window(window));
+    application_window_observe_position(win32_window(window), window_state(win32_window(window)));
 }
 
 // The profile owner's real close, run once its exit finishes.

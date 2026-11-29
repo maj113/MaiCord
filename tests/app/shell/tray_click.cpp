@@ -13,7 +13,7 @@ MAICORD_TEST_ENTRY(maicord_tray_click_entry) {
 
     const Window window = window_test::open();
     window_show(window, ShowMode::show);
-    application_window_observe_position(window);
+    application_window_observe_position(window, window_state(window));
     application_window_observe_activation(true, 1'000);
     check(application_window_tray_click(true, 61'000) == DesktopTrayClick::hide,
           "the shown, active window hides to the tray");
@@ -28,7 +28,7 @@ MAICORD_TEST_ENTRY(maicord_tray_click_entry) {
           "a shown window behind other windows comes to the front");
 
     window_show(window, ShowMode::hide);
-    application_window_observe_position(window);
+    application_window_observe_position(window, window_state(window));
     check(application_window_tray_click(true, 70'120) == DesktopTrayClick::reveal, "a hidden window shows");
     window_test::close();
 

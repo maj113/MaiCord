@@ -1593,7 +1593,7 @@ bool composer_ui_probe() noexcept {
     } cleanup{window};
     probe_window::show(window);
     SetFocus(window);
-    application_window_observe_position(win32_window(window));
+    application_window_observe_position(win32_window(window), window_state(win32_window(window)));
     g_window_state.keyboard_focus = GetFocus() == window;
     if (!require(GetFocus() == window, 100, "focus") ||
         !require(renderer_initialize(&g_app.renderer, probe_window_surface(window)), 100, "renderer_initialize") ||
