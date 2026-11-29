@@ -153,17 +153,12 @@ bool handle_composer_click(const WindowEvent& event) noexcept {
         if (focus_changed) {
             ++g_app.message_composer.revision;
         }
-        if (selection == MessageComposerResult::changed && !g_app.message_edit.editor_active) {
-            const MessageComposerControllerResult committed =
-                message_composer_controller_commit_draft(&g_app.account_ui->message_composer_controller);
-            if (!committed.ok()) {
-                return false;
-            }
-        }
-        reset_message_composer_caret_timing(true);
-        if (!refresh_message_composer_ui()) {
+        // A changed selection commits the draft as every edit does.
+        if (selection != MessageComposerResult::changed)
+            reset_message_composer_caret_timing(true);
+        if (selection == MessageComposerResult::changed ? !composer_apply_result(selection)
+                                                        : !refresh_message_composer_ui())
             return false;
-        }
         if (composing ||
             !ui_widget_manager_capture(&g_app.message_composer_scene.widgets, g_app.message_composer_scene.edit))
             return true;
