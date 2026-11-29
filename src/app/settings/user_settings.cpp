@@ -81,13 +81,9 @@ constexpr u8 kVisibilityValues[]{3, 2, 1};    // all servers, small servers, fri
 // default_guilds_activity_restricted_v2: OFF 1 (share everywhere), ON_FOR_LARGE_GUILDS 2, ON 3.
 constexpr u8 kActivityServerValues[]{1, 2, 3};
 
-struct Bank {
-    UserSettingsStore store;
-    u8 partial[kUserSettingsPartialMaximumBytes];
-    u8 response[kUserSettingsProtoArenaBytes];
-};
 struct Owner {
-    Bank* bank;
+    // The PATCH body and the response arena use AccountUiRuntime::settings_proto for one call each.
+    UserSettingsStore* store;
     u64 profile_id, self_user_id, request_id, retry_at_ms, applied_revision;
     Utf8View status;
     u8 attempts;
@@ -108,7 +104,7 @@ MessageSceneDisplay scene_display(bool compact, bool compact_avatars) noexcept {
 }
 
 UserSettingsStore* store() noexcept {
-    return g_owner.bank ? &g_owner.bank->store : nullptr;
+    return g_owner.store;
 }
 bool loaded() noexcept {
     return store() && store()->loaded;
@@ -129,14 +125,14 @@ bool content_confirmation_open(TextFormOwnerKey key, Utf8View) noexcept {
     return application_link_open(utf8_literal("https://discord.com/settings/account-status"), true);
 }
 void release_bank() noexcept {
-    owner_release(g_owner.bank);
+    owner_release(g_owner.store);
 }
 __forceinline bool ensure_bank() noexcept {
-    if (g_owner.bank)
+    if (g_owner.store)
         return true;
-    if (!owner_ensure(g_owner.bank))
+    if (!owner_ensure(g_owner.store))
         return false;
-    user_settings_store_reset(&g_owner.bank->store);
+    user_settings_store_reset(g_owner.store);
     return true;
 }
 // Discards everything owned by a previous profile or user.
@@ -353,8 +349,8 @@ bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept {
     }
     u32 required = 0;
     bool pinned = false;
-    const u32 bytes =
-        user_settings_store_begin(s, {g_owner.bank->partial, kUserSettingsPartialMaximumBytes}, &required, &pinned);
+    u8* const partial = g_app.account_ui->settings_proto;
+    const u32 bytes = user_settings_store_begin(s, {partial, kUserSettingsPartialMaximumBytes}, &required, &pinned);
     if (!bytes) {
         // Unserializable (oversized) groups: drop the edits rather than loop.
         clear_bytes(s->dirty, sizeof(s->dirty));
@@ -368,11 +364,11 @@ bool application_user_settings_submit(u64 request_id, u64 now_ms) noexcept {
         return false;
     }
     request.operation = AccountSettingsOperation::settings_patch;
-    request.payload = {g_owner.bank->partial, bytes};
+    request.payload = {partial, bytes};
     request.required_data_version = required;
     request.required_data_version_present = pinned;
     const auto admitted = account_module_account_settings(g_app.account.instance, &request, request_id);
-    secure_clear_bytes(g_owner.bank->partial, bytes);
+    secure_clear_bytes(partial, bytes);
     if (!admitted.ok()) {
         // Busy lanes retry the same edits shortly; nothing is rolled back.
         user_settings_store_complete(s, UserSettingsOutcome::rate_limited, {}, now_ms + 500);
@@ -393,10 +389,11 @@ bool application_user_settings_response(const RestClientResponse& response, Utf8
     const u64 now_ms = clock_monotonic_milliseconds();
     const bool ok = response.succeeded();
     UserSettingsResponse decoded{};
+    u8* const arena = g_app.account_ui->settings_proto;
     if (ok)
         decoded = user_settings_proto_decode_response(body, kUserSettingsStoredGroups,
-                                                      {g_owner.bank->response, kUserSettingsProtoArenaBytes});
-    const ConstSlice<u8> extracted{g_owner.bank->response, decoded.extracted.ok() ? decoded.extracted.bytes : 0};
+                                                      {arena, kUserSettingsProtoArenaBytes});
+    const ConstSlice<u8> extracted{arena, decoded.extracted.ok() ? decoded.extracted.bytes : 0};
     if (g_owner.fetching) {
         g_owner.fetching = false;
         if (decoded.extracted.ok() && decoded.settings_present && user_settings_store_apply(s, extracted, false)) {

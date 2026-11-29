@@ -24,8 +24,6 @@ struct ApplicationGuildFolders {
     GuildFolderSettings settings;
     // Last layout the server confirmed (READY or USER_SETTINGS_PROTO_UPDATE).
     GuildFolderSettings server;
-    // The encoded layout that goes to the settings store.
-    u8 group[kUserSettingsPartialMaximumBytes];
     u64 expanded[kGuildFoldersMaximumFolders];
     u32 expanded_count;
     const AccountUiRuntime* ui;
@@ -46,7 +44,7 @@ ApplicationGuildFolders* owner() noexcept {
         return nullptr;
     if (!g_folders) {
         // Fresh pages are zero; clearing them would make the whole owner
-        // (two layouts and the edit buffer) resident before any folder exists.
+        // (two layouts) resident before any folder exists.
         g_folders = static_cast<ApplicationGuildFolders*>(
             commit_pages(sizeof(ApplicationGuildFolders)));
         if (!g_folders)
@@ -121,9 +119,11 @@ GuildFolderEditError commit_edit(ApplicationGuildFolders& folders, GuildFolderEd
             copy_settings(folders.settings, folders.server);
         return result;
     }
-    const u32 bytes = guild_folders_encode(folders.settings, {folders.group, sizeof(folders.group)});
+    // The settings store copies the encoded layout.
+    u8* const group = g_app.account_ui->settings_proto;
+    const u32 bytes = guild_folders_encode(folders.settings, {group, kUserSettingsPartialMaximumBytes});
     if ((!bytes && folders.settings.folder_count + folders.settings.position_count) ||
-        !application_user_settings_replace_group(kGuildFoldersSettingsField, {folders.group, bytes})) {
+        !application_user_settings_replace_group(kGuildFoldersSettingsField, {group, bytes})) {
         log_write(LogLevel::warning, "guild_folders", "encode_failed");
         restore_server(folders);
         return GuildFolderEditError::capacity;
