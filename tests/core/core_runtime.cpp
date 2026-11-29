@@ -166,45 +166,20 @@ void test_spsc_queue() noexcept {
     expect(wrapped && spsc_queue_size(queue) == 0, "spsc_queue_sequence_wrap");
 }
 
+// The payload bytes at every ring offset and length, the descriptor sequence wrap and external records:
+// tests/model/chat/engineering_regressions.cpp. Here: both capacity refusals and the record order.
 void test_spsc_mailbox() noexcept {
     SpscMailbox<u32, 4, 8> mailbox{};
-    const u8 first_payload[] = {1, 2, 3, 4, 5};
-    const u8 second_payload[] = {6, 7, 8};
-    expect(spsc_mailbox_push(&mailbox, 10, ConstSlice<u8>{first_payload, 5}).ok() &&
-               spsc_mailbox_push(&mailbox, 20, ConstSlice<u8>{second_payload, 3}).ok(),
-           "spsc_mailbox_fill_payload");
-    const u8 overflow_payload[] = {9};
-    expect(spsc_mailbox_push(&mailbox, 30, ConstSlice<u8>{overflow_payload, 1}).error ==
-               SpscMailboxError::payload_capacity,
-           "spsc_mailbox_payload_backpressure");
-
+    const u8 payload[] = {1, 2, 3, 4, 5};
     u32 value = 0;
     u8 copied[8]{};
-    const SpscMailboxResult popped = spsc_mailbox_pop(&mailbox, &value, Slice<u8>{copied, 8});
-    bool first_equal = popped.ok() && popped.payload_bytes == 5 && value == 10;
-    for (u32 index = 0; index < 5; ++index) {
-        first_equal = first_equal && copied[index] == first_payload[index];
-    }
-    expect(first_equal, "spsc_mailbox_pop_copy");
-
-    const u8 wrapped_payload[] = {9, 10, 11, 12};
-    expect(spsc_mailbox_push(&mailbox, 30, ConstSlice<u8>{wrapped_payload, 4}).ok(),
-           "spsc_mailbox_wrapped_push");
-    const SpscMailboxResult discarded = spsc_mailbox_pop(&mailbox, &value, Slice<u8>{copied, 8});
-    for (u32 index = 0; index < 8; ++index) {
-        copied[index] = 0;
-    }
-    const SpscMailboxResult wrapped = spsc_mailbox_pop(&mailbox, &value, Slice<u8>{copied, 8});
-    bool wrapped_equal = discarded.ok() && discarded.payload_bytes == 3 && value == 30 && wrapped.ok() &&
-                         wrapped.payload_bytes == 4;
-    for (u32 index = 0; index < 4; ++index) {
-        wrapped_equal = wrapped_equal && copied[index] == wrapped_payload[index];
-    }
-    // Every payload byte is back: the ring accepts a record of its full capacity.
-    expect(wrapped_equal && spsc_mailbox_push(&mailbox, 40, ConstSlice<u8>{copied, 8}).ok() &&
-               spsc_mailbox_pop(&mailbox, &value, Slice<u8>{copied, 8}).payload_bytes == 8 && value == 40 &&
-               spsc_mailbox_pop(&mailbox, &value, Slice<u8>{copied, 8}).error == SpscMailboxError::empty,
-           "spsc_mailbox_wrap_and_discard");
+    expect(spsc_mailbox_push(&mailbox, 10, ConstSlice<u8>{payload, 5}).ok() &&
+               spsc_mailbox_push(&mailbox, 20, ConstSlice<u8>{payload, 3}).ok() &&
+               spsc_mailbox_push(&mailbox, 30, ConstSlice<u8>{payload, 1}).error ==
+                   SpscMailboxError::payload_capacity &&
+               spsc_mailbox_pop(&mailbox, &value, Slice<u8>{copied, 8}).payload_bytes == 5 && value == 10 &&
+               spsc_mailbox_pop(&mailbox, &value, Slice<u8>{copied, 8}).payload_bytes == 3 && value == 20,
+           "spsc_mailbox_payload_backpressure");
 
     bool descriptor_full = true;
     for (u32 index = 0; index < 4; ++index) {
