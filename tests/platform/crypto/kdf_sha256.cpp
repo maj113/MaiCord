@@ -2,9 +2,10 @@
 #include "maicord/core/memory.hpp"
 #include "../../support/test_output.hpp"
 
-// SHA-256, HMAC-SHA-256 and HKDF-SHA-256 against the published vectors (FIPS 180-4 examples, RFC 4231, RFC 5869) and
-// the refusal of a workspace that was never initialized. Values that no RFC lists (the empty-key HMAC, a 16-byte
-// pseudorandom key, the longest expansion) come from Python's hashlib and hmac.
+// SHA-256, HMAC-SHA-256 and HKDF-SHA-256 against the published vectors (FIPS 180-4 examples, RFC 4231, RFC 5869; an
+// expansion is one block, so the RFC 5869 outputs are compared over their first 32 or 12 bytes) and the refusal of a
+// workspace that was never initialized. Values that no RFC lists (the empty-key HMAC, a 16-byte pseudorandom key) come
+// from Python's hashlib and hmac.
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
@@ -95,7 +96,7 @@ void hmac_vectors(Check check, KdfSha256Workspace& workspace) noexcept {
 }
 
 void hkdf_vectors(Check check, KdfSha256Workspace& workspace) noexcept {
-    u8 ikm[80], salt[80], info[80], prk[32], okm[255 * 32];
+    u8 ikm[80], salt[80], info[80], prk[32], okm[32];
     // RFC 5869 A.1.
     memset(ikm, 0x0b, 22);
     for (u32 i = 0; i != 13; ++i)
@@ -106,10 +107,10 @@ void hkdf_vectors(Check check, KdfSha256Workspace& workspace) noexcept {
     check(hkdf_sha256_extract(workspace, {salt, 13}, {ikm, 22}, {prk, 32}).ok() &&
               equals_hex(prk, "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5"),
           "HKDF RFC 5869 A.1 extract");
-    check(hkdf_sha256_expand(workspace, {prk, 32}, {info_parts, 1}, {okm, 42}).ok() &&
-              equals_hex(okm, "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"),
+    check(hkdf_sha256_expand(workspace, {prk, 32}, {info_parts, 1}, {okm, 32}).ok() &&
+              equals_hex(okm, "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf"),
           "HKDF RFC 5869 A.1 expand");
-    // A.2: 80-byte inputs and a 82-byte output, the info in two segments.
+    // A.2: 80-byte inputs, the info in two segments.
     u8 long_salt[80], long_info[80];
     for (u32 i = 0; i != 80; ++i) {
         ikm[i] = static_cast<u8>(i);
@@ -120,35 +121,25 @@ void hkdf_vectors(Check check, KdfSha256Workspace& workspace) noexcept {
     check(hkdf_sha256_extract(workspace, {long_salt, 80}, {ikm, 80}, {prk, 32}).ok() &&
               equals_hex(prk, "06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244"),
           "HKDF RFC 5869 A.2 extract");
-    check(hkdf_sha256_expand(workspace, {prk, 32}, {long_info_parts, 2}, {okm, 82}).ok() &&
-              equals_hex(okm, "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09"
-                              "da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87"),
+    check(hkdf_sha256_expand(workspace, {prk, 32}, {long_info_parts, 2}, {okm, 32}).ok() &&
+              equals_hex(okm, "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c"),
           "HKDF RFC 5869 A.2 expand");
     // A.3: empty salt and info.
     memset(ikm, 0x0b, 22);
     check(hkdf_sha256_extract(workspace, {}, {ikm, 22}, {prk, 32}).ok() &&
               equals_hex(prk, "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04"),
           "HKDF RFC 5869 A.3 extract with an empty salt");
-    check(hkdf_sha256_expand(workspace, {prk, 32}, {}, {okm, 42}).ok() &&
-              equals_hex(okm, "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"),
-          "HKDF RFC 5869 A.3 expand with no info");
+    const auto short_output = hkdf_sha256_expand(workspace, {prk, 32}, {}, {okm, 12});
+    check(short_output.ok() && short_output.bytes == 12 && equals_hex(okm, "8da4e775a563c18f715f802a"),
+          "HKDF RFC 5869 A.3 expand with no info, to a 12-byte nonce");
     // A 16-byte pseudorandom key is accepted (the DAVE ratchet seed).
     u8 short_prk[16];
     for (u32 i = 0; i != 16; ++i)
         short_prk[i] = static_cast<u8>(i);
     const ConstSlice<u8> word[]{text("info")};
-    check(hkdf_sha256_expand(workspace, {short_prk, 16}, {word, 1}, {okm, 48}).ok() &&
-              equals_hex(okm, "80fead2937e205140e296c7af7d6ebaecc6f0e7f105ce1d370eeefc9676e855145da215d495b0edf0f89b8e6b98232d8"),
+    check(hkdf_sha256_expand(workspace, {short_prk, 16}, {word, 1}, {okm, 32}).ok() &&
+              equals_hex(okm, "80fead2937e205140e296c7af7d6ebaecc6f0e7f105ce1d370eeefc9676e8551"),
           "HKDF expands a 16-byte key");
-    // The longest output, 255 blocks.
-    for (u32 i = 0; i != 32; ++i)
-        prk[i] = static_cast<u8>(i);
-    const ConstSlice<u8> x[]{text("x")};
-    const auto longest = hkdf_sha256_expand(workspace, {prk, 32}, {x, 1}, {okm, sizeof(okm)});
-    check(longest.ok() && longest.bytes == sizeof(okm) &&
-              equals_hex(okm, "ef108b0fc1288bc0f8038607515b1cd648deb5014f8de180e9f1813f258bdd6e") &&
-              equals_hex(okm + sizeof(okm) - 32, "108c2f9b6be2f67fccbc845d5c9783cc78e04eb47691830d2eec2b7229ba2954"),
-          "HKDF expands 255 blocks");
 }
 
 } // namespace

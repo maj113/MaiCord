@@ -46,9 +46,9 @@ inline KdfResult hkdf_sha256_extract(KdfSha256Workspace& workspace, ConstSlice<u
                                      ConstSlice<u8> input_key_material, Slice<u8> output) noexcept {
     return hmac_sha256_prefixed(workspace, salt, {}, {&input_key_material, 1}, output);
 }
-// Output.count is the requested length, from 1 through 255*32 bytes, with a nonempty PRK. MLS's initial DAVE
-// ratchet seed is 16 bytes, so this implements the Expand operation for that key length too; the caller decides
-// where key material comes from.
+// Output.count is the requested length, from 1 through 32 bytes (one block: the MLS, HPKE and DAVE callers ask for 12,
+// 16 or 32), with a nonempty PRK. MLS's initial DAVE ratchet seed is 16 bytes, so this implements the Expand
+// operation for that key length too; the caller decides where key material comes from.
 KdfResult hkdf_sha256_expand(KdfSha256Workspace& workspace, ConstSlice<u8> prk,
                              ConstSlice<ConstSlice<u8>> info, Slice<u8> output) noexcept;
 } // namespace maicord

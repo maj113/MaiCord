@@ -1,6 +1,7 @@
-// Generated independently by tools/dave_key_derivation_oracle.py (removed in 5d2c32982).
-constexpr char hkdf_matrix_digest[] = "8c621dfe846eae485464f96b2b4ad2ece074ea47b6756bfa869ca241e8311b08";
-constexpr char mls_label_digest[] = "509f62f66af981718a344edaba1e0bafa4ff0d3807d2a594c819aad43673333d";
+// Generated independently by tools/dave_key_derivation_oracle.py (removed in 5d2c32982); the two matrix digests over
+// one-block outputs by a Python hashlib/hmac reference that also reproduces the earlier multi-block digests.
+constexpr char hkdf_matrix_digest[] = "45f596194fc3a5217a450e121a5415d327ee69d4fe5a40f934f89fb2c64d7639";
+constexpr char mls_label_digest[] = "9e623824c028775fa55a2d9da181cc63440e1cc7981ec246b6a207e7f2027417";
 constexpr char dave_chain_digest[] = "8c5ef10904e55243c4c5b5dc118ebe9442f55304fff8d27f11c03549e37cebb6";
 constexpr char dave_derived_wire[] = "030e196658b417980c32f466e1c1f6d05e0134cfdfeaf50056cefd584b8af560e2deec0d031ffa928c215b13942e7c13e5852b3e9f321d6fd92ecf075f642d86fd002c84f922c66a2a0003140410fafa";
 struct DaveStepVector { u32 generation; const char* key; const char* next; };

@@ -30,7 +30,7 @@ void hashing(Check check, KdfSha256Workspace& workspace) noexcept {
           "SHA-256 abc known answer is distinct from HMAC");
 }
 void matrix(Check check, KdfSha256Workspace& workspace) noexcept {
-    u8 secret[32], labels[100], context[1025], output[8176];
+    u8 secret[32], labels[100], context[1025], output[48];
     for (u32 i = 0; i != 32; ++i)
         secret[i] = static_cast<u8>(i);
     for (u32 i = 0; i != 100; ++i)
@@ -39,7 +39,7 @@ void matrix(Check check, KdfSha256Workspace& workspace) noexcept {
         context[i] = static_cast<u8>(i * 13 + 5);
     constexpr u32 label_sizes[]{0, 1, 23, 24, 55, 56, 100};
     constexpr u32 context_sizes[]{0, 1, 8, 55, 56, 63, 64, 65, 1025};
-    constexpr u32 sizes[]{0, 1, 16, 31, 32, 33, 65, 8160};
+    constexpr u32 sizes[]{0, 1, 16, 31, 32};
     void* hash = nullptr;
     check(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0) >= 0,
           "MLS export matrix independent aggregation");
@@ -60,7 +60,7 @@ void matrix(Check check, KdfSha256Workspace& workspace) noexcept {
     u8 actual[32], expected[32];
     test_unhex(exporter_matrix_digest, expected);
     check(BCryptFinishHash(hash, actual, 32, 0) >= 0 && bytes_equal(actual, expected, 32),
-          "MLS exporter 504 cases match independent OpenSSL results");
+          "MLS exporter 315 cases match independent results");
     BCryptDestroyHash(hash);
 }
 void receive(Check check, KdfSha256Workspace& workspace) noexcept {
@@ -136,7 +136,7 @@ void failures(Check check, KdfSha256Workspace& workspace) noexcept {
 void guards(Check check, KdfSha256Workspace& workspace) noexcept {
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
-    const u32 usable = ((8160 + info.dwPageSize - 1) / info.dwPageSize) * info.dwPageSize;
+    const u32 usable = ((1025 + info.dwPageSize - 1) / info.dwPageSize) * info.dwPageSize;
     auto* input_pages = static_cast<u8*>(
         VirtualAlloc(nullptr, usable + info.dwPageSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     auto* output_pages = static_cast<u8*>(
@@ -147,9 +147,9 @@ void guards(Check check, KdfSha256Workspace& workspace) noexcept {
                        VirtualProtect(output_pages + usable, info.dwPageSize, PAGE_NOACCESS, &previous);
     check(ready, "MLS exporter guard pages");
     if (ready) {
-        u8 secret[32]{}, expected[8160];
+        u8 secret[32]{}, expected[32];
         constexpr u32 lengths[]{0, 1, 55, 56, 63, 64, 65, 1025};
-        constexpr u32 sizes[]{16, 32, 33, 65, 8160};
+        constexpr u32 sizes[]{16, 32};
         for (u32 length : lengths) {
             auto* input = input_pages + usable - length;
             for (u32 i = 0; i != length; ++i)

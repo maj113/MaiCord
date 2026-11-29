@@ -4,7 +4,7 @@
 namespace maicord {
 // RFC 9420 section 8.5 for SHA-256. exporter_secret must be 32 bytes from the
 // verified MLS epoch key schedule. Output.count is the exact requested length,
-// 0..8160. Label/context are raw bytes, not prehashed or null-terminated strings.
+// 0..32 (one hash block). Label/context are raw bytes, not prehashed or null-terminated strings.
 // Invalid input leaves output unchanged; native failure wipes attempted output.
 // Output cannot overlap inputs, workspace owner or its allocation. Temporary
 // derived secrets are erased; no per-call allocation or retained exporter cache.

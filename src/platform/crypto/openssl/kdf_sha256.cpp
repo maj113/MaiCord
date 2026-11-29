@@ -54,7 +54,8 @@ struct Hash {
 
 KdfResult calculate(KdfSha256Workspace& workspace, ConstSlice<u8> key, ConstSlice<ConstSlice<u8>> parts,
                     Slice<u8> output, bool expand, bool keyed, ConstSlice<u8> prefix) noexcept {
-    // As on Windows: only a workspace whose initialization failed is refused. An initialized one loaded the library.
+    // As on Windows: only a workspace whose initialization failed is refused (an initialized one loaded the library),
+    // and an expansion is one block.
     if (!workspace.storage.data)
         return result(KdfError::not_initialized);
     const u32 wanted = expand ? output.count : 32;
@@ -62,26 +63,14 @@ KdfResult calculate(KdfSha256Workspace& workspace, ConstSlice<u8> key, ConstSlic
     const State& state = *reinterpret_cast<const State*>(workspace.storage.data);
     Hash hash{*library, state, keyed, key};
     u8 block[32]{};
-    u32 done = 0;
-    bool good = true;
-    for (u32 index = 1; good && done != wanted; ++index) {
-        good = hash.begin();
-        if (good && expand && done)
-            good = hash.feed({block, 32});
-        if (good && prefix.count)
-            good = hash.feed(prefix);
-        for (u32 part = 0; good && part != parts.count; ++part)
-            good = hash.feed(parts.data[part]);
-        const u8 counter = static_cast<u8>(index);
-        if (good && expand)
-            good = hash.feed({&counter, 1});
-        good = good && hash.finish(block);
-        if (!good)
-            break;
-        const u32 bytes = minimum(32u, wanted - done);
-        copy_bytes(output.data + done, block, bytes);
-        done += bytes;
-    }
+    bool good = hash.begin() && hash.feed(prefix);
+    for (u32 part = 0; good && part != parts.count; ++part)
+        good = hash.feed(parts.data[part]);
+    // T(1) = HMAC(PRK, info | 0x01), RFC 5869 section 2.3.
+    static constexpr u8 first = 1;
+    good = good && (!expand || hash.feed({&first, 1})) && hash.finish(block);
+    if (good)
+        copy_bytes(output.data, block, wanted);
     const i32 status = good ? 0 : openssl::error_status(*library);
     hash.forget();
     secure_clear_bytes(block, sizeof(block));
