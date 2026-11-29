@@ -107,10 +107,10 @@ inline bool start_capture(VoiceSend& send) noexcept {
 }
 bool connection_ready(void* context) noexcept {
     const auto& connection = *static_cast<VoiceConnection*>(context);
-    return voice_connection_dave_ready(connection) && !connection.dave_recovering;
+    return dave_session_can_encrypt(connection.dave_session) && !connection.dave_recovering;
 }
 DaveSealResult connection_seal(void* context, ConstSlice<u8> opus, Slice<u8> output) noexcept {
-    return voice_connection_dave_encrypt(static_cast<VoiceConnection*>(context), opus, output);
+    return dave_session_encrypt(&static_cast<VoiceConnection*>(context)->dave_session, opus, output);
 }
 VoiceUdpMediaSend connection_send(void* context, ConstSlice<u8> packet) noexcept {
     auto* connection = static_cast<VoiceConnection*>(context);

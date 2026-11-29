@@ -737,7 +737,8 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
               dave_session_execute_transition(&bob->session, 5, 100) == MlsStatus::ok,
           "the joining member processes our Welcome");
     drain(*c);
-    check(json(R"({"op":22,"seq":7,"d":{"transition_id":5}})") && voice_connection_dave_ready(*c) &&
+    check(json(R"({"op":22,"seq":7,"d":{"transition_id":5}})") &&
+              dave_session_can_encrypt(c->dave_session) &&
               !c->dave_recovering && c->dave_session.group.active.context.epoch == 1 &&
               bytes_equal(c->dave_session.group.active.epoch.exporter_secret,
                           bob->session.group.active.epoch.exporter_secret, 32),
@@ -745,7 +746,7 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
     u8 opus[40]{}, sealed[128], opened[128], work[128];
     for (u32 i = 0; i != sizeof(opus); ++i)
         opus[i] = static_cast<u8>(i + 1);
-    auto frame = voice_connection_dave_encrypt(c, {opus, 40}, {sealed, sizeof(sealed)});
+    auto frame = dave_session_encrypt(&c->dave_session, {opus, 40}, {sealed, sizeof(sealed)});
     auto result = dave_session_decrypt(&bob->session, 1111, {sealed, frame.bytes}, 101, {work, sizeof(work)},
                                        {opened, sizeof(opened)});
     check(frame.ok() && frame.bytes > 40 && result.ok() && result.bytes == 40 && bytes_equal(opened, opus, 40),
@@ -767,7 +768,7 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
               json(R"({"op":22,"seq":10,"d":{"transition_id":"x"}})") &&
               binary(VoiceDaveOpcode::mls_welcome, {payload, 2}) &&
               json(R"({"op":22,"seq":11,"d":{"transition_id":77}})") && healthy() && !c->dave_outbox_count &&
-              voice_connection_dave_ready(*c),
+              dave_session_can_encrypt(c->dave_session),
           "client-direction, malformed, truncated and unprepared DAVE messages are ignored");
 
     // A bot without DAVE joins: the gateway asks for a downgrade, which is
@@ -813,7 +814,7 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
     check(json(R"({"op":22,"seq":18,"d":{"transition_id":7}})") &&
               dave_session_can_encrypt(c->dave_session),
           "the new group executes with the member");
-    frame = voice_connection_dave_encrypt(c, {opus, 40}, {sealed, sizeof(sealed)});
+    frame = dave_session_encrypt(&c->dave_session, {opus, 40}, {sealed, sizeof(sealed)});
     result = dave_session_decrypt(&bob->session, 1111, {sealed, frame.bytes}, 1001, {work, sizeof(work)},
                                   {opened, sizeof(opened)});
     const auto plain_again = dave_session_decrypt(&c->dave_session, 2222, {opus, 40}, 1002,
@@ -1097,7 +1098,8 @@ void reference_interop(Check check, KdfSha256Workspace& kdf) noexcept {
         opus[i] = static_cast<u8>(i * 13 + 5);
     bool forward = true;
     for (u32 i = 0; forward && i != 3; ++i) {
-        const auto frame = voice_connection_dave_encrypt(c, {opus, sizeof(opus)}, {sealed, sizeof(sealed)});
+        const auto frame =
+            dave_session_encrypt(&c->dave_session, {opus, sizeof(opus)}, {sealed, sizeof(sealed)});
         forward = frame.ok() && reference.open(bot_view_of_us, {sealed, frame.bytes}, opened) == sizeof(opus) &&
                   bytes_equal(opened, opus, sizeof(opus));
     }

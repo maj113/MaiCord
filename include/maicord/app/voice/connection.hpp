@@ -178,11 +178,9 @@ u8 voice_connection_video_payload_type(const VoiceConnection& connection, VoiceV
 // input (quality above 100, zero/duplicate SSRC, too many entries) changes nothing.
 void voice_connection_set_sink_wants(VoiceConnection* connection, u8 any_quality,
                                      ConstSlice<VoiceSinkWant> wants) noexcept;
-// DAVE media hooks for the audio pipelines. Decrypt takes the transport-opened
-// payload of a currently mapped RTP packet (its source user selects the
-// sender keys); only a successful result may be decoded. Encrypt seals one
-// Opus packet before RTP/transport encryption. Both pass through only while
-// the negotiated DAVE protocol version is zero.
+// DAVE decrypt hooks (senders seal with dave_session_encrypt*). Decrypt takes the transport-opened payload
+// of a currently mapped RTP packet (its source user selects the sender keys); only a successful result may
+// be decoded. Unmarked frames pass only within the session's passthrough window.
 DaveMediaResult voice_connection_dave_decrypt(VoiceConnection* connection,
                                               const VoiceReceivedPacket& packet, ConstSlice<u8> frame,
                                               Slice<u8> scratch, Slice<u8> output, u64 now_ms) noexcept;
@@ -192,15 +190,6 @@ DaveMediaResult voice_connection_dave_decrypt(VoiceConnection* connection,
 DaveMediaResult voice_connection_dave_decrypt_frame(VoiceConnection* connection, u64 user_id, u32 ssrc,
                                                     ConstSlice<u8> frame, Slice<u8> scratch, Slice<u8> output,
                                                     u64 now_ms) noexcept;
-DaveSealResult voice_connection_dave_encrypt(VoiceConnection* connection, ConstSlice<u8> opus,
-                                             Slice<u8> output) noexcept;
-// One encoded video frame (dave_session_encrypt_video); prepared and scratch
-// as large as frame.count + frame.count / 4 + 4, output 255 bytes more.
-DaveSealResult voice_connection_dave_encrypt_video(VoiceConnection* connection, DaveVideoCodec codec,
-                                                   ConstSlice<u8> frame, Slice<u8> prepared, Slice<u8> scratch,
-                                                   Slice<u8> output) noexcept;
-// True once DAVE (or negotiated passthrough) permits sending media.
-bool voice_connection_dave_ready(const VoiceConnection& connection) noexcept;
 // Gateway event handler of the voice socket (exposed for scripted tests).
 bool voice_connection_event(VoiceConnection* connection, const VoiceSessionEvent& event) noexcept;
 // DAVE signaling steps run from the socket callback: they update the call's

@@ -355,16 +355,4 @@ bool voice_connection_dave_flush(VoiceConnection* connection, u64 now_ms) noexce
     }
     return true;
 }
-DaveSealResult voice_connection_dave_encrypt(VoiceConnection* connection, ConstSlice<u8> opus,
-                                             Slice<u8> output) noexcept {
-    return dave_session_encrypt(&connection->dave_session, opus, output);
-}
-DaveSealResult voice_connection_dave_encrypt_video(VoiceConnection* connection, DaveVideoCodec codec,
-                                                   ConstSlice<u8> frame, Slice<u8> prepared, Slice<u8> scratch,
-                                                   Slice<u8> output) noexcept {
-    return dave_session_encrypt_video(&connection->dave_session, codec, frame, prepared, scratch, output);
-}
-bool voice_connection_dave_ready(const VoiceConnection& connection) noexcept {
-    return dave_session_can_encrypt(connection.dave_session);
-}
 } // namespace maicord

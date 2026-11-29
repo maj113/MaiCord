@@ -372,10 +372,12 @@ void dave_cases(Check check) noexcept {
     stage->dave_optional = true;
     stage->media.dave_protocol_version = 0;
     check(voice_connection_dave_description(stage) && stage->dave_session.initialized &&
-              !stage->dave_session.protocol_version && !stage->dave_outbox_count && voice_connection_dave_ready(*stage),
+              !stage->dave_session.protocol_version && !stage->dave_outbox_count &&
+              dave_session_can_encrypt(stage->dave_session),
           "stage DAVE: a stage may negotiate version 0 and sends media at once (no key package)");
     u8 opus[24]{1, 2, 3}, sealed[96], work[96], opened[96];
-    const auto frame = voice_connection_dave_encrypt(stage, {opus, sizeof(opus)}, {sealed, sizeof(sealed)});
+    const auto frame =
+        dave_session_encrypt(&stage->dave_session, {opus, sizeof(opus)}, {sealed, sizeof(sealed)});
     check(frame.ok() && frame.bytes == sizeof(opus) && bytes_equal(sealed, opus, sizeof(opus)),
           "stage DAVE: passthrough sends the Opus frame unchanged");
     u32 json_scratch[64];
@@ -395,11 +397,11 @@ void dave_cases(Check check) noexcept {
     // An announced upgrade from version 0: libdave keeps accepting unencrypted
     // frames for the transition expiry, then refuses them.
     check(json(stage, VoiceDaveOpcode::prepare_epoch, utf8_literal(R"({"epoch":1,"protocol_version":1})")) &&
-              stage->dave_outbox_count == 1 && voice_connection_dave_ready(*stage) &&
+              stage->dave_outbox_count == 1 && dave_session_can_encrypt(stage->dave_session) &&
               json(stage, VoiceDaveOpcode::prepare_transition,
                    utf8_literal(R"({"transition_id":9,"protocol_version":1})")) &&
               json(stage, VoiceDaveOpcode::execute_transition, utf8_literal(R"({"transition_id":9})")) &&
-              !voice_connection_dave_ready(*stage),
+              !dave_session_can_encrypt(stage->dave_session),
           "stage DAVE: an upgrade to version 1 executes and stops passthrough sending");
     const auto during = dave_session_decrypt(&stage->dave_session, 5, {opus, sizeof(opus)}, 101, {work, 96},
                                              {opened, 96});
@@ -415,7 +417,7 @@ void dave_cases(Check check) noexcept {
     voice->dave_reconnect_requested = false;
     voice->media.dave_protocol_version = 1;
     check(voice_connection_dave_description(voice) && voice->dave_session.protocol_version == 1 &&
-              voice->dave_outbox_count == 1 && !voice_connection_dave_ready(*voice) &&
+              voice->dave_outbox_count == 1 && !dave_session_can_encrypt(voice->dave_session) &&
               json(voice, VoiceDaveOpcode::prepare_transition,
                    utf8_literal(R"({"transition_id":5,"protocol_version":0})")) &&
               voice->dave_close_code == kVoiceCloseDaveDowngradeRefused && voice->dave_outbox_count == 1,

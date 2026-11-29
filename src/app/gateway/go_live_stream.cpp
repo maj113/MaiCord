@@ -320,9 +320,9 @@ void drain_video(GatewayGoLive& live, u64 now_ms) noexcept {
             live.keyframes.wanted = true;
         }
         if (send) {
-            const auto sealed = voice_connection_dave_encrypt_video(
-                &live.connection, static_cast<DaveVideoCodec>(slot.codec), unit, {live.seal, kStageBytes},
-                {live.seal + kStageBytes, kStageBytes}, output);
+            const auto sealed = dave_session_encrypt_video(
+                &live.connection.dave_session, static_cast<DaveVideoCodec>(slot.codec), unit,
+                {live.seal, kStageBytes}, {live.seal + kStageBytes, kStageBytes}, output);
             if (sealed.ok() && go_live_sender_frame(&live.sender, sealed.bytes,
                                                     slot.rtp_timestamp + live.video_timestamp_offset, slot.keyframe)) {
                 if (slot.keyframe) {
@@ -360,8 +360,8 @@ void drain_audio(GatewayGoLive& live) noexcept {
         if (live.paused || !live.dave_ready || !live.sounding)
             continue;
         u8 sealed[kOpusEncoderMaximumPacketBytes + 64];
-        const auto result =
-            voice_connection_dave_encrypt(&live.connection, {packet.data, packet.bytes}, {sealed, sizeof(sealed)});
+        const auto result = dave_session_encrypt(&live.connection.dave_session, {packet.data, packet.bytes},
+                                                 {sealed, sizeof(sealed)});
         if (result.ok())
             go_live_sender_audio(&live.sender, {sealed, result.bytes},
                                  live.audio_timestamp_base + packet.frame * kOpusEncoderFrameSamples);
@@ -369,7 +369,8 @@ void drain_audio(GatewayGoLive& live) noexcept {
 }
 void live_media(GatewayGoLive& live, u64 now_ms) noexcept {
     const u64 now_us = microseconds();
-    const bool ready = voice_connection_dave_ready(live.connection) && !live.connection.dave_recovering;
+    const bool ready =
+        dave_session_can_encrypt(live.connection.dave_session) && !live.connection.dave_recovering;
     if (ready && !live.dave_ready)
         live.awaiting_keyframe = live.keyframes.wanted = true; // Viewers decrypt from here on.
     live.dave_ready = ready;
