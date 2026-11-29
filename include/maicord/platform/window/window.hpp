@@ -55,7 +55,6 @@ void window_request_close(Window window) noexcept;
 // Asynchronous where the compositor decides: the outcome arrives as state_changed.
 bool window_set_fullscreen(Window window, bool fullscreen) noexcept;
 void window_show_system_menu(Window window, float x, float y) noexcept;
-void window_set_min_size(Window window, u32 width_px, u32 height_px) noexcept;
 void window_request_attention(Window window, Attention attention) noexcept;
 void window_set_drop_target(Window window, bool accept_files) noexcept;
 // Keeps the window out of screen captures and recordings (Streamer Mode). False where the system cannot (Wayland: the
@@ -97,12 +96,6 @@ WindowMetrics window_metrics(Window window) noexcept;
 // The displays the system has (Wayland: the outputs the compositor announced), for diagnostics; 0 when unknown.
 u32 window_display_count() noexcept;
 
-// Presentation. Wayland: queues one frame callback on the surface (answered through the frame listener when the compositor
-// wants the next frame); it rides the next commit, which the GPU backend's buffer swap makes. False while the window is
-// hidden: the caller must not present, because no buffer may reach the unmapped surface. True on Windows.
-bool window_frame_callback_request(Window window) noexcept;
-using FrameListener = void (*)(u32 time_ms) noexcept;
-void window_set_frame_listener(Window window, FrameListener listener) noexcept;
 // Any thread.
 void window_wake(Window window) noexcept;
 // Hands an event to the window's sink as the backend would, synchronously and marked ev_synthetic: accessibility

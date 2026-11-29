@@ -7,6 +7,7 @@
 
 #include "maicord/os/wait.hpp"
 #include "maicord/platform/window/event.hpp"
+#include "maicord/platform/window/wayland.hpp"
 #include "maicord/platform/window/wayland/click.hpp"
 #include "maicord/platform/window/wayland/post_queue.hpp"
 #include "maicord/platform/window/wayland/repeat.hpp"

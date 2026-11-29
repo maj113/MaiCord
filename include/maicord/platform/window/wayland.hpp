@@ -15,6 +15,16 @@ namespace maicord {
 // the creation of the window.
 void* window_wayland_connect() noexcept;
 
+// The minimum client size, which the compositor enforces on resizes (Windows answers WM_GETMINMAXINFO instead).
+void window_set_min_size(Window window, u32 width_px, u32 height_px) noexcept;
+
+// Presentation: queues one frame callback on the surface (answered through the frame listener when the compositor
+// wants the next frame); it rides the next commit, which the GPU backend's buffer swap makes. False while the window is
+// hidden: the caller must not present, because no buffer may reach the unmapped surface.
+bool window_frame_callback_request(Window window) noexcept;
+using FrameListener = void (*)(u32 time_ms) noexcept;
+void window_set_frame_listener(Window window, FrameListener listener) noexcept;
+
 // Activation (xdg-activation-v1). window_request_attention(Attention::flash) asks the compositor to focus the window,
 // or mark it urgent when focus stealing is refused; it needs a recent input event for the token.
 // Focuses the window with a token someone else made: the XDG_ACTIVATION_TOKEN of a second launch or the activation-token

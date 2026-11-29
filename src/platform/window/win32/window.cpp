@@ -176,8 +176,6 @@ void window_show_system_menu(Window window, float, float) noexcept {
     PostMessageW(win32_hwnd(window), WM_SYSCOMMAND, SC_KEYMENU, key::space);
 }
 
-void window_set_min_size(Window, u32, u32) noexcept {}
-
 void window_request_attention(Window window, Attention attention) noexcept {
     const bool start = attention == Attention::flash;
     FLASHWINFO info{sizeof(info), win32_hwnd(window),
@@ -339,12 +337,6 @@ bool window_frame_inset(Window window, u32* pixels) noexcept {
     *pixels = frame > 0 && frame < 8 ? static_cast<u32>(frame) : 0;
     return true;
 }
-
-bool window_frame_callback_request(Window) noexcept {
-    return true;
-}
-
-void window_set_frame_listener(Window, FrameListener) noexcept {}
 
 void window_wake(Window window) noexcept {
     PostMessageW(win32_hwnd(window), WM_NULL, 0, 0);
