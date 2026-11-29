@@ -170,7 +170,6 @@
 #define SEM_FAILCRITICALERRORS 0x0001
 #define SEM_NOGPFAULTERRORBOX 0x0002
 #define SEM_NOOPENFILEERRORBOX 0x8000
-#define HANDLE_FLAG_PROTECT_FROM_CLOSE 0x00000002
 #define MOVEFILE_REPLACE_EXISTING 0x00000001
 #define MOVEFILE_WRITE_THROUGH 0x00000008
 
@@ -442,7 +441,6 @@ extern "C" __declspec(dllimport) BOOL WINAPI DuplicateHandle(HANDLE hSourceProce
     HANDLE hTargetProcessHandle, LPHANDLE lpTargetHandle, DWORD dwDesiredAccess, BOOL bInheritHandle,
     DWORD dwOptions);
 extern "C" __declspec(dllimport) BOOL WINAPI GetHandleInformation(HANDLE hObject, LPDWORD lpdwFlags);
-extern "C" __declspec(dllimport) BOOL WINAPI SetHandleInformation(HANDLE hObject, DWORD dwMask, DWORD dwFlags);
 
 // <errhandlingapi.h>
 extern "C" __declspec(dllimport) DWORD WINAPI GetLastError();
