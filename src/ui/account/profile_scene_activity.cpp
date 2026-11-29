@@ -1,5 +1,4 @@
 #include "profile_scene_internal.hpp"
-#include "maicord/core/decimal.hpp"
 #include "maicord/model/chat/chat_state.hpp"
 #include "maicord/model/user/store.hpp"
 #include "maicord/model/voice/state_store.hpp"
@@ -271,16 +270,8 @@ float voice_card(ProfileScene* s, UiWidgetHandle owner, float left, float top, f
         const UiRect r{x0 + slot.left, y + slot.top, x0 + slot.left + slot.size, y + slot.top + slot.size};
         blank(s, owner, r, ProfileAction::none, ProfileLook::avatar_plate)->source = kVoiceSource;
         if (more && i == more_slot) {
-            char digits[8];
-            auto& label = l.voice_more;
-            label.bytes = 0;
-            if (more > 99)
-                append(&label, ">99");
-            else {
-                append(&label, "+");
-                append(&label, {digits, decimal_write(digits, more)});
-            }
-            caption(s, owner, r, label.view(), kXs | text_style_bold, ProfileTone::strong)->centered = true;
+            const Utf8View label = more > 99 ? utf8_literal(">99") : plus_count(&l.voice_more, more);
+            caption(s, owner, r, label, kXs | text_style_bold, ProfileTone::strong)->centered = true;
             continue;
         }
         const auto& state = states[i];
