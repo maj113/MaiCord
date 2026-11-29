@@ -389,9 +389,11 @@ inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& mea
             forum_post_ui_adapter_cancellations() == cancels &&
             application_forum_post_view().ticket.publication_revision == publication &&
             application_forum_post_view().revision == view_revision;
+        if (passed)
+            return true;
         const char* const scope = media_probe ? "forum_media_warm" : "forum_post_warm";
         const auto report = [scope](const char* name, u64 value) noexcept {
-            log_u64(LogLevel::info, scope, name, value);
+            log_u64(LogLevel::error, scope, name, value);
         };
         report("sample", sample);
         if (media_probe) {
@@ -415,24 +417,8 @@ inline bool forum_post_ui_probe(D3D11Renderer& external, UiTextMeasureCache& mea
         report("form_measure_delta", after_costs.measure_calls - before_costs.measure_calls);
         report("transport_submit_delta", forum_post_ui_adapter_submissions() - submits);
         report("painted_frame_delta", external.painted_frames - painted);
-        report("form_bytes", before_costs.form_bytes);
-        report("form_committed_bytes", before_costs.form_committed_bytes);
-        report("scene_committed_bytes", before_costs.scene_committed_bytes);
-        for (u32 field = 0; field < 2; ++field) {
-            report(field ? "body_edit_committed_bytes" : "title_edit_committed_bytes",
-                   before_costs.edit_committed_bytes[field]);
-            report(field ? "body_history_owner_committed_bytes" : "title_history_owner_committed_bytes",
-                   before_costs.history_owner_committed_bytes[field]);
-            report(field ? "body_history_owner_bytes" : "title_history_owner_bytes",
-                   before_costs.history[field].owner_bytes);
-            report(field ? "body_history_payload_bytes" : "title_history_payload_bytes",
-                   before_costs.history[field].payload_bytes);
-        }
-        report("request_bytes", sizeof(ForumPostRequest));
-        report("metadata_snapshot_bytes", sizeof(ForumParentSnapshot));
-        report("post_snapshot_bytes", sizeof(ForumPostSnapshot));
-        report("passed", passed);
-        return passed;
+        report("stable_costs", stable_costs);
+        return false;
     };
     const auto fade = [&](bool media) noexcept {
         auto* scene = forum_post_ui_adapter_scene();
