@@ -11,7 +11,8 @@ namespace maicord::app_detail {
 
 // Gateway mailbox observer: READY, stage instance snapshots, guild deletes.
 void application_stage_gateway(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept;
-const StageInstanceStore& application_stage_instances() noexcept;
+// Null until the client first sees a live stage.
+const StageInstanceStore* application_stage_instances() noexcept;
 bool application_stage_channel(u64 channel_id) noexcept;
 // Speakers are the call view's tiles; everyone else is the audience.
 bool application_stage_speaker(u32 voice_flags) noexcept;

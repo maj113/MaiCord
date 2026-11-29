@@ -69,8 +69,9 @@ void run() noexcept {
     check(application_go_live_next_wake() == 0, "go live: an idle account asks for no wake");
     // The picker's thumbnail thread: no timer while it runs. Its end makes the wake due, and the next pump collects.
     ui.job = commit_pages<ThumbnailJob>();
-    check(ui.job != nullptr, "go live: the thumbnail job allocates");
-    if (ui.job) {
+    dialog = commit_pages<GoLiveDialog>(); // An open dialog has its storage, as open_modal commits it.
+    check(ui.job && dialog, "go live: the thumbnail job and the dialog allocate");
+    if (ui.job && dialog) {
         ui.open = true;
         u8 running = 0;
         ui.worker = reinterpret_cast<Thread*>(&running);

@@ -75,6 +75,15 @@ struct ThumbnailJob {
     u8 pixels[kUiGoLiveMaximumSources][kThumbnailBytes];
 };
 
+// The dialog's scene and sources: committed when the dialog first opens, then kept for the process.
+struct GoLiveDialog {
+    UiGoLiveScene scene;
+    UiGoLiveContent content;
+    CaptureSource capture[kUiGoLiveMaximumSources];
+    u32 capture_count;
+    UiGoLiveSource sources[kUiGoLiveMaximumSources];
+    GoLiveThumbnails thumbnails;
+};
 struct GoLiveUi {
     GoLiveSnapshot snapshot;
     u64 polled_ms;
@@ -84,12 +93,6 @@ struct GoLiveUi {
     u32 held_key, revision;
     UiGoLiveTab tab;
     UiGoLiveSystemKind kind;
-    UiGoLiveScene scene;
-    UiGoLiveContent content;
-    CaptureSource capture[kUiGoLiveMaximumSources];
-    u32 capture_count;
-    UiGoLiveSource sources[kUiGoLiveMaximumSources];
-    GoLiveThumbnails thumbnails;
     Thread* worker;
     ThumbnailJob* job;
     u64 next_refresh_ms;
@@ -101,6 +104,7 @@ struct GoLiveUi {
     char labels[3][64];
 };
 GoLiveUi ui{};
+GoLiveDialog* dialog; // Not null while ui.open.
 
 u64 now_ms() noexcept {
     return clock_monotonic_milliseconds();
@@ -232,25 +236,25 @@ inline bool tab_has(const CaptureSource& s) noexcept {
 }
 void project_sources() noexcept {
     u32 count = 0;
-    for (u32 i = 0; i < ui.capture_count; ++i) {
-        const auto& c = ui.capture[i];
+    for (u32 i = 0; i < dialog->capture_count; ++i) {
+        const auto& c = dialog->capture[i];
         if (!tab_has(c))
             continue;
-        const auto* t = go_live_thumbnail_find(ui.thumbnails, c.handle);
-        ui.sources[count++] = {c.handle, {c.name, c.name_bytes}, t ? t->key : MediaAssetKey{},
-                               t ? t->width : u16{}, t ? t->height : u16{}, c.kind == CaptureSourceKind::screen};
+        const auto* t = go_live_thumbnail_find(dialog->thumbnails, c.handle);
+        dialog->sources[count++] = {c.handle, {c.name, c.name_bytes}, t ? t->key : MediaAssetKey{},
+                                   t ? t->width : u16{}, t ? t->height : u16{}, c.kind == CaptureSourceKind::screen};
     }
-    ui.content.sources = {ui.sources, count};
+    dialog->content.sources = {dialog->sources, count};
 }
 // Lists the sources and starts a thumbnail pass for the shown tab (one at a time, off the UI thread).
 void refresh_sources(u64 now) noexcept {
     ui.next_refresh_ms = now + kThumbnailRefreshMs;
-    ui.capture_count = capture_sources({ui.capture, kUiGoLiveMaximumSources});
+    dialog->capture_count = capture_sources({dialog->capture, kUiGoLiveMaximumSources});
     // Thumbnails of sources that left the list go.
     u64 listed[kUiGoLiveMaximumSources];
-    for (u32 i = 0; i < ui.capture_count; ++i)
-        listed[i] = ui.capture[i].handle;
-    go_live_thumbnails_prune(&ui.thumbnails, listed, ui.capture_count);
+    for (u32 i = 0; i < dialog->capture_count; ++i)
+        listed[i] = dialog->capture[i].handle;
+    go_live_thumbnails_prune(&dialog->thumbnails, listed, dialog->capture_count);
     project_sources();
     ++ui.revision;
     if (ui.worker || !g_app.renderer.graphics.device || !g_app.window || application_window_minimized())
@@ -263,9 +267,9 @@ void refresh_sources(u64 now) noexcept {
     ui.job->window = g_app.window;
     ui.job->done = 0;
     ui.job->count = 0;
-    for (u32 i = 0; i < ui.capture_count; ++i)
-        if (tab_has(ui.capture[i]))
-            ui.job->sources[ui.job->count++] = ui.capture[i];
+    for (u32 i = 0; i < dialog->capture_count; ++i)
+        if (tab_has(dialog->capture[i]))
+            ui.job->sources[ui.job->count++] = dialog->capture[i];
     if (ui.job->count)
         ui.worker = thread_start(worker_main, ui.job, 64 * 1024, nullptr);
 }
@@ -281,8 +285,8 @@ void collect_thumbnails() noexcept {
         return;
     for (u32 i = 0; i < ui.job->count; ++i)
         if (ui.job->ok[i])
-            go_live_thumbnail_publish(&ui.thumbnails, ui.job->sources[i].handle, ui.job->width[i], ui.job->height[i],
-                                      ui.job->pixels[i]);
+            go_live_thumbnail_publish(&dialog->thumbnails, ui.job->sources[i].handle, ui.job->width[i],
+                                      ui.job->height[i], ui.job->pixels[i]);
     project_sources();
     project_content();
     application_go_live_modal_synchronize();
@@ -298,7 +302,8 @@ void stop_worker() noexcept {
         pages_release(ui.job, sizeof(ThumbnailJob));
         ui.job = nullptr;
     }
-    go_live_thumbnails_release(&ui.thumbnails);
+    if (dialog)
+        go_live_thumbnails_release(&dialog->thumbnails);
 }
 
 // Why this computer cannot stream, or {} when it can.
@@ -313,7 +318,7 @@ Utf8View unavailable_reason() noexcept {
 }
 void project_content() noexcept {
     project_summary();
-    auto& c = ui.content;
+    auto& c = dialog->content;
     const Utf8View reason = unavailable_reason();
     const auto support = capture_support();
     c.mode = reason.bytes            ? UiGoLiveMode::unavailable
@@ -459,6 +464,8 @@ void set_notice(const Utf8View& message) noexcept {
     ui.notice_bytes = t.add(message).bytes;
 }
 void open_modal(bool change_source) noexcept {
+    if (!dialog && !(dialog = commit_pages<GoLiveDialog>()))
+        return;
     if (g_app.popup_scene.active)
         dismiss_popup();
     ui.open = true;
@@ -467,7 +474,7 @@ void open_modal(bool change_source) noexcept {
     ui.tab = UiGoLiveTab::applications;
     ui.kind = UiGoLiveSystemKind::screen;
     ui.notice_bytes = 0;
-    ui.scene.scroll = 0;
+    dialog->scene.scroll = 0;
     ui.next_refresh_ms = 0;
     project_content();
     application_go_live_modal_synchronize();
@@ -608,9 +615,9 @@ void activate_target(const UiGoLiveTarget& target) noexcept {
         }
         break;
     case UiGoLiveAction::source:
-        for (u32 i = 0; i < ui.capture_count; ++i)
-            if (ui.capture[i].handle == target.id) {
-                start(&ui.capture[i]);
+        for (u32 i = 0; i < dialog->capture_count; ++i)
+            if (dialog->capture[i].handle == target.id) {
+                start(&dialog->capture[i]);
                 break;
             }
         break;
@@ -623,7 +630,7 @@ void activate_target(const UiGoLiveTarget& target) noexcept {
             start(nullptr);
         break;
     case UiGoLiveAction::options:
-        open_options(ui.scene.options_rectangle);
+        open_options(dialog->scene.options_rectangle);
         break;
     case UiGoLiveAction::nitro:
         desktop_open_target(g_app.window, L"https://discord.com/nitro");
@@ -797,9 +804,9 @@ void application_go_live_modal_close() noexcept {
         close_menu();
     ui.open = false;
     ui.busy = false;
-    ui.scene.active = false;
+    dialog->scene.active = false;
     stop_worker();
-    if (g_app.context_focus == &ui.scene.widgets)
+    if (g_app.context_focus == &dialog->scene.widgets)
         g_app.context_focus = nullptr;
     g_app.renderer.go_live_scene = nullptr;
     application_repaint();
@@ -815,14 +822,14 @@ bool application_go_live_modal_synchronize() noexcept {
         application_go_live_modal_close();
         return true;
     }
-    if (!ui_go_live_scene_update(&ui.scene, ui.content, application_viewport_dips())) {
+    if (!ui_go_live_scene_update(&dialog->scene, dialog->content, application_viewport_dips())) {
         application_go_live_modal_close();
         return true;
     }
     // The scene holds the latest keys now: the pictures they replaced can go.
-    go_live_thumbnails_synchronized(&ui.thumbnails);
-    g_app.renderer.go_live_scene = &ui.scene;
-    g_app.context_focus = &ui.scene.widgets;
+    go_live_thumbnails_synchronized(&dialog->thumbnails);
+    g_app.renderer.go_live_scene = &dialog->scene;
+    g_app.context_focus = &dialog->scene.widgets;
     return true;
 }
 
@@ -852,16 +859,16 @@ bool application_go_live_modal_input(UiInputKind kind, u32 code, bool repeated) 
             application_go_live_modal_close();
         }
         return true;
-    case key::tab: moved = ui_go_live_scene_focus_next(&ui.scene, application_shift_down()); break;
-    case key::left: moved = ui_go_live_scene_focus_arrow(&ui.scene, -1, 0); break;
-    case key::right: moved = ui_go_live_scene_focus_arrow(&ui.scene, 1, 0); break;
-    case key::up: moved = ui_go_live_scene_focus_arrow(&ui.scene, 0, -1); break;
-    case key::down: moved = ui_go_live_scene_focus_arrow(&ui.scene, 0, 1); break;
+    case key::tab: moved = ui_go_live_scene_focus_next(&dialog->scene, application_shift_down()); break;
+    case key::left: moved = ui_go_live_scene_focus_arrow(&dialog->scene, -1, 0); break;
+    case key::right: moved = ui_go_live_scene_focus_arrow(&dialog->scene, 1, 0); break;
+    case key::up: moved = ui_go_live_scene_focus_arrow(&dialog->scene, 0, -1); break;
+    case key::down: moved = ui_go_live_scene_focus_arrow(&dialog->scene, 0, 1); break;
     case key::enter:
     case key::space:
         if (!repeated) {
             ui.held_key = code;
-            activate_target(ui_go_live_scene_target(ui.scene, ui.scene.widgets.focused));
+            activate_target(ui_go_live_scene_target(dialog->scene, dialog->scene.widgets.focused));
         }
         return true;
     default: return true;
@@ -874,7 +881,7 @@ bool application_go_live_modal_input(UiInputKind kind, u32 code, bool repeated) 
 }
 
 bool application_go_live_modal_window_event(const WindowEvent& event) noexcept {
-    if (!ui.open || !ui.scene.active)
+    if (!ui.open || !dialog->scene.active)
         return false;
     // Its options menu sits over it and takes the pointer while open; a press outside the menu closes it.
     if (g_app.popup_scene.active && g_app.popup_scene.owner_id == kMenuOwner) {
@@ -887,13 +894,13 @@ bool application_go_live_modal_window_event(const WindowEvent& event) noexcept {
         return input_pointer(event) || event.type == EventType::cursor_query || event.type == EventType::context_menu;
     }
     if (input_vertical_wheel(event)) {
-        if (ui_go_live_scene_scroll(&ui.scene, -input_wheel_notches(event) * 80))
+        if (ui_go_live_scene_scroll(&dialog->scene, -input_wheel_notches(event) * 80))
             application_repaint();
         return true;
     }
     if (event.type == EventType::pointer_move) {
         bool changed = false;
-        ui_go_live_scene_set_hover(&ui.scene, client_dip_x(event), client_dip_y(event), &changed);
+        ui_go_live_scene_set_hover(&dialog->scene, client_dip_x(event), client_dip_y(event), &changed);
         if (changed)
             application_repaint();
         return true;
@@ -902,16 +909,17 @@ bool application_go_live_modal_window_event(const WindowEvent& event) noexcept {
         UiPoint point{};
         if (!client_cursor_dip(event, &point))
             return false;
-        const auto target = ui_go_live_scene_hit_test(ui.scene, point.x, point.y);
+        const auto target = ui_go_live_scene_hit_test(dialog->scene, point.x, point.y);
         application_set_cursor(ui_action_cursor(target.action != UiGoLiveAction::none &&
-                                                ui_rect_contains(ui.scene.panel, point.x, point.y)));
+                                                ui_rect_contains(dialog->scene.panel, point.x, point.y)));
         return true;
     }
     if (input_down(event)) {
-        const auto target = ui_go_live_scene_hit_test(ui.scene, client_dip_x(event), client_dip_y(event));
+        const auto target = ui_go_live_scene_hit_test(dialog->scene, client_dip_x(event), client_dip_y(event));
         if (target.action != UiGoLiveAction::none && target.action != UiGoLiveAction::close)
-            ui_widget_manager_focus(&ui.scene.widgets, ui_widget_manager_hit_test(ui.scene.widgets, client_dip_x(event),
-                                                                                  client_dip_y(event)));
+            ui_widget_manager_focus(&dialog->scene.widgets,
+                                    ui_widget_manager_hit_test(dialog->scene.widgets, client_dip_x(event),
+                                                               client_dip_y(event)));
         activate_target(target);
         return true;
     }
@@ -934,7 +942,7 @@ void application_go_live_pump() noexcept {
     if (!ui.open)
         return;
     collect_thumbnails();
-    if (ui.content.mode == UiGoLiveMode::picker && now >= ui.next_refresh_ms) {
+    if (dialog->content.mode == UiGoLiveMode::picker && now >= ui.next_refresh_ms) {
         refresh_sources(now);
         project_content();
         application_repaint();
@@ -949,7 +957,7 @@ u64 application_go_live_next_wake() noexcept {
     // The thumbnail thread wakes the loop when it ends: the wake is due only then, and the pump of that turn collects.
     if (ui.open && ui.worker)
         earliest(read_acquire(&ui.job->done) ? 1 : 0);
-    else if (ui.open && ui.content.mode == UiGoLiveMode::picker)
+    else if (ui.open && dialog->content.mode == UiGoLiveMode::picker)
         earliest(ui.next_refresh_ms ? ui.next_refresh_ms : 1);
     return wake;
 }
@@ -957,7 +965,8 @@ u64 application_go_live_next_wake() noexcept {
 void application_go_live_release() noexcept {
     application_go_live_modal_close();
     stop_worker();
-    ui_go_live_scene_release(&ui.scene);
+    if (dialog)
+        ui_go_live_scene_release(&dialog->scene);
     ui.snapshot_valid = false;
     ui.menu = Menu::none;
 }

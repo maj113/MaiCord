@@ -1,6 +1,7 @@
 #include "../shell/overlay_input.hpp"
 #include "stream.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/scratch_pages.hpp"
 #include "../account/account_presentation.hpp"
 #include "call.hpp"
 #include "../chat/composer/composer.hpp"
@@ -34,8 +35,14 @@ constexpr u64 kEndedLingerMs = 8'000;
 constexpr u32 kMenuFullscreen = 0x7a10'0001, kMenuStop = 0x7a10'0002;
 constexpr u16 kVolumeSteps = kGatewayStreamVolumeMaximum + 1; // 0..200 %.
 
+// The preview pictures that call tiles and the hover card want, and the scratch of their DETAILS answers.
+struct StreamPreviews {
+    StreamPreviewCache cache;
+    u32 scratch[512];
+    char url[kGatewayStreamPreviewMaximumUrlBytes];
+};
 struct StreamUi {
-    StreamPreviewCache previews;
+    StreamPreviews* previews; // Committed at the first wanted preview, then kept for the process.
     GatewayClientStreamSnapshot snapshot;
     u32 revision; // The publication count of `snapshot`.
     StreamWatchView view;
@@ -53,8 +60,6 @@ struct StreamUi {
     char menu_label[48];
     u32 menu_label_bytes;
     u32 volume;
-    u32 preview_scratch[512];
-    char preview_url[kGatewayStreamPreviewMaximumUrlBytes];
 };
 // Zero-filled in the PE (.bss), as in call.cpp: the card entrance
 // is reset with its scope before it ticks, so its stored style is unread.
@@ -241,7 +246,9 @@ u64 application_stream_tile(u64 owner_id) noexcept {
 MediaAssetKey application_stream_preview(const GatewayStreamKey& key, bool* loading) noexcept {
     if (loading)
         *loading = false;
-    const auto* entry = stream_preview_want(&stream.previews, key, now_ms());
+    if (!stream.previews && !(stream.previews = commit_pages<StreamPreviews>()))
+        return {};
+    const auto* entry = stream_preview_want(&stream.previews->cache, key, now_ms());
     if (!entry)
         return {};
     if (loading)
@@ -517,46 +524,47 @@ UiStreamCardScene* application_stream_card_spinner_scene() noexcept {
 
 bool application_stream_preview_pending(u64 now) noexcept {
     return g_app.account.instance &&
-           stream_preview_next_due(stream.previews, now) != nullptr;
+           stream.previews && stream_preview_next_due(stream.previews->cache, now) != nullptr;
 }
 
 bool application_stream_preview_submit(u64 request_id, u64 now) noexcept {
-    const auto* due = stream_preview_next_due(stream.previews, now);
+    const auto* due = stream.previews ? stream_preview_next_due(stream.previews->cache, now) : nullptr;
     auto& host = g_app.account;
     if (!due || !host.instance)
         return false;
     const GatewayStreamKey key = due->key;
     const auto submitted = account_module_stream_preview(host.instance, &key, request_id);
     if (submitted.ok())
-        return stream_preview_submitted(&stream.previews, key, request_id, now);
+        return stream_preview_submitted(&stream.previews->cache, key, request_id, now);
     if (submitted.error == RestClientSubmitError::busy)
-        stream_preview_deferred(&stream.previews, key, now + 250);
+        stream_preview_deferred(&stream.previews->cache, key, now + 250);
     else {
         // Refused outright: back off like a failed fetch.
-        stream_preview_submitted(&stream.previews, key, request_id, now);
-        stream_preview_complete(&stream.previews, request_id, 0, {}, 0, now);
+        stream_preview_submitted(&stream.previews->cache, key, request_id, now);
+        stream_preview_complete(&stream.previews->cache, request_id, 0, {}, 0, now);
     }
     return false;
 }
 
 bool application_stream_preview_response(const RestClientResponse& response, Utf8View body) noexcept {
+    // An answer follows a submit, which needs the previews.
+    auto& p = *stream.previews;
     u32 bytes = 0;
     if (response.error == RestClientError::none && response.status_code == 200 && body.bytes)
-        bytes = gateway_stream_preview_url(body, {stream.preview_scratch, 512},
-                                           {stream.preview_url, sizeof(stream.preview_url)});
+        bytes = gateway_stream_preview_url(body, {p.scratch, 512}, {p.url, sizeof(p.url)});
     const u16 status = response.error == RestClientError::none
                            ? (bytes || response.status_code != 200 ? response.status_code : u16{0})
                            : u16{0};
-    const auto* entry = stream_preview_complete(&stream.previews, response.request_id, status,
-                                                {stream.preview_url, bytes}, response.retry_at_ms, now_ms());
-    clear_bytes(stream.preview_url, sizeof(stream.preview_url));
+    const auto* entry = stream_preview_complete(&p.cache, response.request_id, status, {p.url, bytes},
+                                                response.retry_at_ms, now_ms());
+    clear_bytes(p.url, sizeof(p.url));
     if (entry)
         application_repaint();
     return true;
 }
 
 u64 application_stream_preview_next_wake() noexcept {
-    return stream_preview_next_wake(stream.previews, now_ms());
+    return stream.previews ? stream_preview_next_wake(stream.previews->cache, now_ms()) : 0;
 }
 
 bool application_stream_preview_key_current(const MediaAssetKey& key) noexcept {
@@ -577,7 +585,9 @@ bool application_stream_preview_key_current(const MediaAssetKey& key) noexcept {
 
 u32 application_stream_preview_media(StreamPreviewMedia* output, u32 capacity) noexcept {
     u32 count = 0;
-    for (const auto& entry : stream.previews.entries) {
+    if (!stream.previews)
+        return 0;
+    for (const auto& entry : stream.previews->cache.entries) {
         if (count == capacity || !stream_preview_ready(entry))
             continue;
         const MediaAssetKey key = stream_preview_media_key(entry);
@@ -590,7 +600,8 @@ u32 application_stream_preview_media(StreamPreviewMedia* output, u32 capacity) n
 void application_stream_release() noexcept {
     close_card();
     release_press();
-    stream_preview_clear(&stream.previews);
+    if (stream.previews)
+        stream_preview_clear(&stream.previews->cache);
     reset_value(&stream.snapshot);
     stream.revision = 0; // The next pump copies the snapshot again.
     reset_value(&stream.view);

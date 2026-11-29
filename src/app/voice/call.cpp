@@ -1,5 +1,6 @@
 #include "call.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/deadline.hpp"
 #include "maicord/core/time.hpp"
 #include "../shell/overlay_input.hpp"
@@ -60,10 +61,12 @@ struct CallView {
     float search_width;
     CallViewLifecycle lifecycle;
 };
-// Zero-filled in the PE (.bss): the morph's nonzero default style would put
-// this whole ~39 KB view into initialized .data. A morph is reset with its
-// scope before it can tick, so its stored style is never read before that.
-CallView view{.scene = {.morph = {.style = {0, UiMotionCurve::linear}}}};
+// Committed when the view first opens or a call first runs, then kept for the process. Zero pages: a morph is
+// reset with its scope before it can tick, so its stored style is never read before that.
+CallView* view;
+bool ensure_view() noexcept {
+    return view || (view = commit_pages<CallView>()) != nullptr;
+}
 
 inline bool modal_open() noexcept {
     return g_app.login.visible || g_app.popup_scene.active || g_app.text_form || g_app.reaction_viewer.active ||
@@ -72,26 +75,26 @@ inline bool modal_open() noexcept {
            application_friends_requests_active() || application_settings_active();
 }
 bool scene_visible() noexcept {
-    return view.open && view.scene.active && g_app.renderer.call_scene == &view.scene && !g_app.login.visible &&
-           !application_settings_active();
+    return view && view->open && view->scene.active && g_app.renderer.call_scene == &view->scene &&
+           !g_app.login.visible && !application_settings_active();
 }
 void set_window_fullscreen(bool on) noexcept {
-    if (on != view.window_fullscreen && application_window_set_fullscreen(on))
-        view.window_fullscreen = on;
+    if (on != view->window_fullscreen && application_window_set_fullscreen(on))
+        view->window_fullscreen = on;
 }
 void set_fullscreen(bool on) noexcept {
-    if (view.fullscreen == on)
+    if (view->fullscreen == on)
         return;
-    view.fullscreen = on;
+    view->fullscreen = on;
     set_window_fullscreen(on);
     application_repaint();
 }
 void release_pointer() noexcept {
-    view.pressed = UiCallControl::none;
-    view.pressed_user = 0;
-    ui_call_scene_set_pressed(&view.scene, UiCallControl::none);
-    if (view.captured) {
-        view.captured = false;
+    view->pressed = UiCallControl::none;
+    view->pressed_user = 0;
+    ui_call_scene_set_pressed(&view->scene, UiCallControl::none);
+    if (view->captured) {
+        view->captured = false;
         application_release_capture();
     }
 }
@@ -101,20 +104,20 @@ inline Utf8View call_title(u64 channel_id) noexcept {
     if (!channel)
         return utf8_literal("Voice call");
     if (channel_is_private(channel->type)) {
-        const Utf8View title = private_channel_title(ui.chat_state, &ui.user_store, *channel, {view.title, sizeof(view.title)});
+        const Utf8View title = private_channel_title(ui.chat_state, &ui.user_store, *channel, {view->title, sizeof(view->title)});
         return title.bytes ? title : utf8_literal("Call");
     }
     return chat_state_store_channel_name(ui.chat_state, *channel);
 }
 inline const GatewayVoiceVideoUser* video_user(u64 user_id) noexcept {
-    for (u32 i = 0; view.snapshot_valid && i < view.snapshot.count; ++i)
-        if (view.snapshot.users[i].user_id == user_id && view.snapshot.users[i].ssrc)
-            return &view.snapshot.users[i];
+    for (u32 i = 0; view->snapshot_valid && i < view->snapshot.count; ++i)
+        if (view->snapshot.users[i].user_id == user_id && view->snapshot.users[i].ssrc)
+            return &view->snapshot.users[i];
     return nullptr;
 }
 // The decoded picture size of a tile whose stream still carries `ssrc`, or that its video cannot be decoded here.
 void attach_picture(UiCallParticipant& p, u32 ssrc) noexcept {
-    const auto* picture = call_video_presenter_find(view.video, p.user_id);
+    const auto* picture = call_video_presenter_find(view->video, p.user_id);
     if (!picture || picture->ssrc != ssrc)
         return;
     if (picture->ready) {
@@ -129,7 +132,7 @@ void add_participant(u32* count, u64 user_id, u32 flags, bool self) noexcept {
     auto& ui = *g_app.account_ui;
     const auto* user = user_store_find(ui.user_store, user_id);
     // A server call names members by their nickname, as the sidebar does.
-    const auto* channel = chat_state_store_find_channel(ui.chat_state, view.channel_id);
+    const auto* channel = chat_state_store_find_channel(ui.chat_state, view->channel_id);
     const auto* member =
         channel && channel->guild_id ? guild_member_store_find(ui.guild_member_store, channel->guild_id, user_id)
                                      : nullptr;
@@ -149,7 +152,7 @@ void add_participant(u32* count, u64 user_id, u32 flags, bool self) noexcept {
         p.video_ssrc = video->ssrc;
         attach_picture(p, video->ssrc);
     }
-    view.participants[(*count)++] = p;
+    view->participants[(*count)++] = p;
 }
 inline UiCallStream tile_stream(StreamWatchState state) noexcept {
     switch (state) {
@@ -190,7 +193,7 @@ u32 project_streams(u64 channel_id) noexcept {
             own.video_ssrc = kGoLivePreviewSsrc;
             attach_picture(own, kGoLivePreviewSsrc);
         }
-        view.participants[count++] = own;
+        view->participants[count++] = own;
     }
     const auto& watched = application_stream_view();
     u64 watched_owner = 0;
@@ -221,7 +224,7 @@ u32 project_streams(u64 channel_id) noexcept {
         }
         if (p.stream != UiCallStream::ended && !(p.video_width && p.video_height))
             p.preview = application_stream_preview(watched.key);
-        view.participants[count++] = p;
+        view->participants[count++] = p;
     }
     for (u32 i = 0; i < states.count && count < kUiCallMaximumTiles / 2; ++i) {
         const auto* state = &states[i];
@@ -232,7 +235,7 @@ u32 project_streams(u64 channel_id) noexcept {
         p.name = user_name(state->user_id);
         p.stream = UiCallStream::available;
         p.preview = application_stream_preview(gateway_stream_key_for(state->guild_id, channel_id, state->user_id));
-        view.participants[count++] = p;
+        view->participants[count++] = p;
     }
     return count;
 }
@@ -266,7 +269,7 @@ inline u32 project_participants(u64 channel_id) noexcept {
         if (count == kUiCallMaximumTiles)
             --count;
         for (u32 i = count; i > streams; --i)
-            view.participants[i] = view.participants[i - 1];
+            view->participants[i] = view->participants[i - 1];
         u32 at = streams;
         add_participant(&at, self, flags, true);
         ++count;
@@ -275,13 +278,13 @@ inline u32 project_participants(u64 channel_id) noexcept {
 }
 UiRect call_viewport() noexcept {
     const UiRect window = application_viewport_dips();
-    if (view.fullscreen)
+    if (view->fullscreen)
         return window;
     const UiRect content = ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::content);
     // With the chat beside it, the call takes the reserved left share and the
     // shell's content column (title, messages, composer) shows the chat.
-    if (view.split_width > 0 && ui_rect_has_area(content))
-        return {content.left - view.split_width, window.top, content.left, window.bottom};
+    if (view->split_width > 0 && ui_rect_has_area(content))
+        return {content.left - view->split_width, window.top, content.left, window.bottom};
     return {ui_rect_has_area(content) ? content.left : window.left, window.top, window.right, window.bottom};
 }
 // The channel's text chat can sit beside the call: a guild voice or stage
@@ -294,8 +297,8 @@ bool chat_available(u64 channel_id) noexcept {
            (channel->actions & read) == read && !(channel->flags & kChannelObfuscatedFlag);
 }
 bool chat_showing() noexcept {
-    return view.chat_open && g_app.account_ui && g_app.account_ui->active_channel_id == view.channel_id &&
-           g_app.account_ui->chat_state.selected_channel_id == view.channel_id;
+    return view->chat_open && g_app.account_ui && g_app.account_ui->active_channel_id == view->channel_id &&
+           g_app.account_ui->chat_state.selected_channel_id == view->channel_id;
 }
 void relayout() noexcept {
     synchronize_shell_layout();
@@ -303,17 +306,17 @@ void relayout() noexcept {
 }
 void set_chat(bool open) noexcept {
     if (open) {
-        if (!chat_available(view.channel_id))
+        if (!chat_available(view->channel_id))
             return;
         // Selecting the voice channel's chat is navigation the view absorbs.
-        view.intent_pending = true;
-        if (!application_navigate_known_message(view.channel_id, 0))
+        view->intent_pending = true;
+        if (!application_navigate_known_message(view->channel_id, 0))
             return;
-        view.intent_pending = true;
+        view->intent_pending = true;
     }
-    if (view.chat_open == open)
+    if (view->chat_open == open)
         return;
-    view.chat_open = open;
+    view->chat_open = open;
     relayout();
 }
 // A 1440p stream (or a 2560-wide source) is presented at its own size: its picture fits a preview atlas page.
@@ -323,37 +326,39 @@ static_assert(kCallVideoMaximumExtent + 2u * kMediaAtlasPadding <= kPreviewMedia
 CallVideoPumpResult synchronize_video(bool poll) noexcept {
     auto& host = g_app.account;
     const auto* s = application_voice_call();
-    if (!host.instance || !s) {
-        view.snapshot_valid = false;
-        call_video_presenter_reset(&view.video);
+    if (!host.instance || !s || !ensure_view()) {
+        if (!view)
+            return {};
+        view->snapshot_valid = false;
+        call_video_presenter_reset(&view->video);
         return {};
     }
     GatewayClientVoiceVideoSnapshot snapshot{};
     if (!account_module_voice_video_snapshot(host.instance, &snapshot))
         return {};
-    if (!view.snapshot_valid || snapshot.generation != view.video_generation) {
+    if (!view->snapshot_valid || snapshot.generation != view->video_generation) {
         // A new voice connection starts with fresh sink wants.
-        call_video_presenter_reset(&view.video);
-        view.video_generation = snapshot.generation;
+        call_video_presenter_reset(&view->video);
+        view->video_generation = snapshot.generation;
     }
     // A camera added or removed (op 12/13) changes the tiles even when no
     // picture was ready to report a change.
     CallVideoTarget before[kGatewayVoiceVideoUsers], after[kGatewayVoiceVideoUsers];
-    const bool roster = !view.snapshot_valid ||
-                        call_video_roster_changed({before, camera_targets(view.snapshot, before)},
+    const bool roster = !view->snapshot_valid ||
+                        call_video_roster_changed({before, camera_targets(view->snapshot, before)},
                                                   {after, camera_targets(snapshot, after)});
-    copy_value(&view.snapshot, snapshot);
-    view.snapshot_valid = true;
+    copy_value(&view->snapshot, snapshot);
+    view->snapshot_valid = true;
     // A window in the tray shows no tile, like a minimized one: no camera or stream picture is wanted.
-    const bool shown = scene_visible() && view.channel_id == s->channel_id && g_app.window && application_window_shown();
+    const bool shown = scene_visible() && view->channel_id == s->channel_id && g_app.window && application_window_shown();
     const float pixel_scale = static_cast<float>(g_app.renderer.dpi ? g_app.renderer.dpi : 96u) / 96.f;
     CallVideoTarget targets[kGatewayVoiceVideoUsers + 2];
     u32 count = 0;
     const auto add_target = [&](u64 user_id, u32 ssrc) noexcept {
         CallVideoTarget target{user_id, ssrc, 0, false};
-        for (u32 t = 0; shown && t < view.scene.tile_count; ++t) {
-            const auto& tile = view.scene.tiles[t];
-            if (tile.user_id != user_id || !ui_call_scene_tile_visible(view.scene, t))
+        for (u32 t = 0; shown && t < view->scene.tile_count; ++t) {
+            const auto& tile = view->scene.tiles[t];
+            if (tile.user_id != user_id || !ui_call_scene_tile_visible(view->scene, t))
                 continue;
             target.visible = true;
             target.tile_pixels = static_cast<u32>(
@@ -419,7 +424,7 @@ CallVideoPumpResult synchronize_video(bool poll) noexcept {
         return g_app.renderer.preview_media_atlas &&
                media_atlas_peek(g_app.renderer.preview_media_atlas, media_asset_call_video(user_id, ssrc)).ok();
     };
-    auto result = call_video_presenter_pump(&view.video, callbacks, {targets, count}, poll && shown);
+    auto result = call_video_presenter_pump(&view->video, callbacks, {targets, count}, poll && shown);
     result.changed = result.changed || roster;
     return result;
 }
@@ -428,7 +433,7 @@ u64 channel_guild(u64 channel_id) noexcept {
     return channel ? channel->guild_id : 0;
 }
 void toggle_focus(u64 user_id) noexcept {
-    view.focus_user = view.focus_user == user_id ? 0 : user_id;
+    view->focus_user = view->focus_user == user_id ? 0 : user_id;
     application_repaint();
 }
 void activate(UiCallControl control, u64 user_id) noexcept {
@@ -447,17 +452,17 @@ void activate(UiCallControl control, u64 user_id) noexcept {
         application_call_close();
         break;
     case UiCallControl::fullscreen:
-        set_fullscreen(!view.fullscreen);
+        set_fullscreen(!view->fullscreen);
         break;
     case UiCallControl::chat:
         release_pointer();
         set_chat(!chat_showing());
         break;
     case UiCallControl::tile_fullscreen:
-        if (view.fullscreen && view.focus_user == user_id)
+        if (view->fullscreen && view->focus_user == user_id)
             set_fullscreen(false);
         else {
-            view.focus_user = user_id;
+            view->focus_user = user_id;
             set_fullscreen(true);
         }
         break;
@@ -465,7 +470,7 @@ void activate(UiCallControl control, u64 user_id) noexcept {
         // Switching from another stream asks nothing, as in the official client.
         const u64 owner = gateway_stream_video_owner(user_id);
         const auto* state = owner ? voice_state_store_find(g_app.account_ui->voice_states,
-                                                           channel_guild(view.channel_id), owner)
+                                                           channel_guild(view->channel_id), owner)
                                   : nullptr;
         if (state && voice_state_live(*state))
             application_stream_watch(gateway_stream_key_for(state->guild_id, state->channel_id, owner));
@@ -480,27 +485,27 @@ void activate(UiCallControl control, u64 user_id) noexcept {
         [[fallthrough]];
     case UiCallControl::stream_dismiss:
         application_stream_stop();
-        if (view.focus_user == user_id)
-            view.focus_user = 0;
+        if (view->focus_user == user_id)
+            view->focus_user = 0;
         break;
     case UiCallControl::stream_viewers:
         release_pointer();
-        application_go_live_viewers_open(ui_call_scene_tile_control(view.scene, user_id, control));
+        application_go_live_viewers_open(ui_call_scene_tile_control(view->scene, user_id, control));
         break;
     case UiCallControl::screen_share:
         release_pointer();
-        application_go_live_button(view.scene.controls[static_cast<u32>(UiCallControl::screen_share)]);
+        application_go_live_button(view->scene.controls[static_cast<u32>(UiCallControl::screen_share)]);
         break;
     case UiCallControl::stream_volume:
         release_pointer();
-        application_stream_menu_open(user_id, ui_call_scene_tile_control(view.scene, user_id, control),
-                                     view.fullscreen && view.focus_user == user_id);
+        application_stream_menu_open(user_id, ui_call_scene_tile_control(view->scene, user_id, control),
+                                     view->fullscreen && view->focus_user == user_id);
         break;
     case UiCallControl::stage_start:
     case UiCallControl::stage_topic:
     case UiCallControl::stage_end:
         release_pointer(); // These open a form.
-        application_stage_activate(view.channel_id, control, user_id);
+        application_stage_activate(view->channel_id, control, user_id);
         break;
     case UiCallControl::stage_hand:
     case UiCallControl::stage_become:
@@ -509,12 +514,12 @@ void activate(UiCallControl control, u64 user_id) noexcept {
     case UiCallControl::stage_decline:
     case UiCallControl::stage_invite:
     case UiCallControl::stage_move:
-        application_stage_activate(view.channel_id, control, user_id);
+        application_stage_activate(view->channel_id, control, user_id);
         break;
     case UiCallControl::soundboard:
         release_pointer();
-        application_soundboard_toggle(view.channel_id,
-                                      view.scene.controls[static_cast<u32>(UiCallControl::soundboard)]);
+        application_soundboard_toggle(view->channel_id,
+                                      view->scene.controls[static_cast<u32>(UiCallControl::soundboard)]);
         break;
     default:
         break; // Camera sending is not part of MaiCord.
@@ -522,7 +527,7 @@ void activate(UiCallControl control, u64 user_id) noexcept {
     application_repaint();
 }
 bool clear_hover() noexcept {
-    if (!ui_call_scene_set_hover(&view.scene, -1e7f, -1e7f))
+    if (!ui_call_scene_set_hover(&view->scene, -1e7f, -1e7f))
         return false;
     application_repaint();
     return true;
@@ -545,7 +550,7 @@ inline bool editing_key(u32 key) noexcept {
 } // namespace
 
 bool application_call_open(u64 channel_id, u64 focus_user) noexcept {
-    if (!g_app.account_ui || g_app.login.visible)
+    if (!g_app.account_ui || g_app.login.visible || !ensure_view())
         return false;
     if (!channel_id)
         if (const auto* s = application_voice_call())
@@ -560,32 +565,32 @@ bool application_call_open(u64 channel_id, u64 focus_user) noexcept {
     if (application_thread_browser_active())
         application_thread_browser_close();
     application_content_page_close();
-    if (!view.open || view.channel_id != channel_id) {
-        view.opened_ms = clock_monotonic_milliseconds();
-        reset_value(&view.lifecycle);
+    if (!view->open || view->channel_id != channel_id) {
+        view->opened_ms = clock_monotonic_milliseconds();
+        reset_value(&view->lifecycle);
     }
-    view.open = true;
-    view.channel_id = channel_id;
-    view.focus_user = focus_user;
-    view.intent_revision = g_app.account_ui->chat_state.navigation_intent_revision;
-    view.intent_pending = true;
+    view->open = true;
+    view->channel_id = channel_id;
+    view->focus_user = focus_user;
+    view->intent_revision = g_app.account_ui->chat_state.navigation_intent_revision;
+    view->intent_pending = true;
     application_repaint();
     return true;
 }
 
 void application_call_close() noexcept {
-    if (!view.open && !view.window_fullscreen)
+    if (!view || (!view->open && !view->window_fullscreen))
         return;
     release_pointer();
     set_fullscreen(false);
     set_window_fullscreen(false);
-    view.open = false;
-    view.focus_user = 0;
-    const bool split = view.split_width > 0;
-    view.chat_open = false;
-    view.split_width = 0;
-    ui_call_scene_release(&view.scene);
-    if (g_app.renderer.call_scene == &view.scene)
+    view->open = false;
+    view->focus_user = 0;
+    const bool split = view->split_width > 0;
+    view->chat_open = false;
+    view->split_width = 0;
+    ui_call_scene_release(&view->scene);
+    if (g_app.renderer.call_scene == &view->scene)
         g_app.renderer.call_scene = nullptr;
     if (split)
         relayout();
@@ -597,17 +602,19 @@ bool application_call_visible() noexcept {
 }
 
 bool application_call_synchronize() noexcept {
-    if (!view.open) {
-        if (g_app.renderer.call_scene == &view.scene)
+    if (!view)
+        return true;
+    if (!view->open) {
+        if (g_app.renderer.call_scene == &view->scene)
             g_app.renderer.call_scene = nullptr;
         return true;
     }
-    if (g_app.account_ui && view.intent_pending) {
-        view.intent_pending = false;
-        view.intent_revision = g_app.account_ui->chat_state.navigation_intent_revision;
+    if (g_app.account_ui && view->intent_pending) {
+        view->intent_pending = false;
+        view->intent_revision = g_app.account_ui->chat_state.navigation_intent_revision;
     }
     if (!g_app.account_ui || g_app.login.visible ||
-        g_app.account_ui->chat_state.navigation_intent_revision != view.intent_revision ||
+        g_app.account_ui->chat_state.navigation_intent_revision != view->intent_revision ||
         application_search_active() || application_pinned_messages_active() ||
         application_thread_browser_read_blocked()) {
         application_call_close();
@@ -620,67 +627,67 @@ bool application_call_synchronize() noexcept {
     // the view; a join still in flight keeps it for the grace period.
     const bool failed =
         call && (s->error != GatewayVoiceError::none || s->connection_error != VoiceConnectionError::none);
-    switch (call_view_lifecycle_step(&view.lifecycle, view.channel_id, call ? s->channel_id : 0, failed,
-                                     now - view.opened_ms)) {
+    switch (call_view_lifecycle_step(&view->lifecycle, view->channel_id, call ? s->channel_id : 0, failed,
+                                     now - view->opened_ms)) {
     case CallViewStep::close:
         application_call_close();
         return true;
     case CallViewStep::follow:
-        view.channel_id = s->channel_id; // Moved by the server: follow the call.
+        view->channel_id = s->channel_id; // Moved by the server: follow the call.
         break;
     case CallViewStep::keep:
         break;
     }
-    if (call && !view.snapshot_valid)
+    if (call && !view->snapshot_valid)
         synchronize_video(false);
-    const u32 count = project_participants(view.channel_id);
-    const bool joined = call && s->channel_id == view.channel_id;
+    const u32 count = project_participants(view->channel_id);
+    const bool joined = call && s->channel_id == view->channel_id;
     const auto& preferences = application_voice_preferences();
     UiCallContent content{};
-    content.title = call_title(view.channel_id);
-    content.participants = {view.participants, count};
-    content.focus_user = view.focus_user;
+    content.title = call_title(view->channel_id);
+    content.participants = {view->participants, count};
+    content.focus_user = view->focus_user;
     content.gap = application_theme().scale.space_4;
-    content.fullscreen = view.fullscreen;
+    content.fullscreen = view->fullscreen;
     content.connected = joined && s->socket_phase == VoiceSocketPhase::open && s->udp_phase == VoiceUdpPhase::ready;
     content.self_mute = preferences.self_mute;
     content.self_deaf = preferences.self_deaf;
     content.server_mute = joined && (s->flags & gateway_voice_mute);
     content.server_deaf = joined && (s->flags & gateway_voice_deaf);
-    content.stage = application_stage_content(view.channel_id);
-    content.chat_available = chat_available(view.channel_id);
-    if (view.chat_open && (!content.chat_available || !chat_showing())) {
+    content.stage = application_stage_content(view->channel_id);
+    content.chat_available = chat_available(view->channel_id);
+    if (view->chat_open && (!content.chat_available || !chat_showing())) {
         // The chat moved elsewhere or lost access: the call takes the column back.
-        view.chat_open = false;
+        view->chat_open = false;
         relayout();
     }
-    content.chat_open = view.chat_open;
-    content.soundboard_available = joined && !content.stage.active && application_soundboard_available(view.channel_id);
+    content.chat_open = view->chat_open;
+    content.soundboard_available = joined && !content.stage.active && application_soundboard_available(view->channel_id);
     content.soundboard_open = content.soundboard_available && application_soundboard_picker_open();
     // Streaming goes to the call you are in; another channel's view offers it nothing.
-    content.share = joined ? application_go_live_share(view.channel_id) : UiCallShare::not_allowed;
+    content.share = joined ? application_go_live_share(view->channel_id) : UiCallShare::not_allowed;
     // The search pass (earlier this frame) placed its field in the header.
-    content.search_width = g_app.renderer.search_scene ? view.search_width : 0;
-    const u32 revision = view.scene.revision;
-    if (!ui_call_scene_update(&view.scene, content, call_viewport(), now, application_reduced_motion())) {
+    content.search_width = g_app.renderer.search_scene ? view->search_width : 0;
+    const u32 revision = view->scene.revision;
+    if (!ui_call_scene_update(&view->scene, content, call_viewport(), now, application_reduced_motion())) {
         // Too small to lay out (a tiny window): leave the content visible.
-        if (g_app.renderer.call_scene == &view.scene) {
+        if (g_app.renderer.call_scene == &view->scene) {
             g_app.renderer.call_scene = nullptr;
             application_repaint();
         }
         return true;
     }
     // A focus on someone who left falls back to the grid.
-    if (view.focus_user && !view.scene.focus_user)
-        view.focus_user = 0;
-    if (g_app.renderer.call_scene != &view.scene || revision != view.scene.revision) {
-        g_app.renderer.call_scene = &view.scene;
+    if (view->focus_user && !view->scene.focus_user)
+        view->focus_user = 0;
+    if (g_app.renderer.call_scene != &view->scene || revision != view->scene.revision) {
+        g_app.renderer.call_scene = &view->scene;
         g_app.renderer.retained_presentation.valid = false;
     }
     // Newly visible cameras start the frame poll on the next wake.
-    for (u32 i = 0; !view.next_poll_ms && i < count; ++i)
-        if (view.participants[i].video_ssrc)
-            view.next_poll_ms = now + 1;
+    for (u32 i = 0; !view->next_poll_ms && i < count; ++i)
+        if (view->participants[i].video_ssrc)
+            view->next_poll_ms = now + 1;
     return true;
 }
 
@@ -692,11 +699,12 @@ HANDLE video_notification() noexcept {
 } // namespace
 
 HANDLE application_call_video_notification() noexcept {
-    return view.next_poll_ms ? video_notification() : nullptr;
+    return view && view->next_poll_ms ? video_notification() : nullptr;
 }
 
 void application_call_video_signaled() noexcept {
-    view.next_poll_ms = call_video_poll_signaled(view.next_poll_ms, clock_monotonic_milliseconds());
+    if (view)
+        view->next_poll_ms = call_video_poll_signaled(view->next_poll_ms, clock_monotonic_milliseconds());
 }
 
 bool application_call_pump(bool* repaint_requested) noexcept {
@@ -707,11 +715,13 @@ bool application_call_pump(bool* repaint_requested) noexcept {
     const u64 now = clock_monotonic_milliseconds();
     // Poll when due (or unscheduled); earlier pumps only reconcile wants, so
     // a busy frame loop never postpones the next poll.
-    const bool poll = call_video_poll_due(view.next_poll_ms, now);
+    const bool poll = call_video_poll_due(view ? view->next_poll_ms : 0, now);
     const auto result = synchronize_video(poll);
+    if (!view)
+        return true;
     const bool signaled = video_notification() != nullptr;
-    view.next_poll_ms = call_video_poll_after(view.next_poll_ms, now, poll, result, signaled);
-    const u64 morph = scene_visible() ? ui_call_scene_next_wake(view.scene, application_reduced_motion()) : 0;
+    view->next_poll_ms = call_video_poll_after(view->next_poll_ms, now, poll, result, signaled);
+    const u64 morph = scene_visible() ? ui_call_scene_next_wake(view->scene, application_reduced_motion()) : 0;
     if (result.presented || result.changed || (morph && now >= morph)) {
         *repaint_requested = true;
         if (result.changed)
@@ -726,30 +736,36 @@ void application_call_voice_pump() noexcept {
     application_stream_pump();
     application_private_header_pump();
     const auto result = synchronize_video(false);
-    if (result.visible && !view.next_poll_ms)
-        view.next_poll_ms = clock_monotonic_milliseconds() + call_video_poll_interval(video_notification() != nullptr);
+    if (!view)
+        return;
+    if (result.visible && !view->next_poll_ms)
+        view->next_poll_ms = clock_monotonic_milliseconds() + call_video_poll_interval(video_notification() != nullptr);
     if (result.changed)
         application_repaint();
 }
 
 u64 application_call_next_wake() noexcept {
     // A join that never shows up closes the view when its grace runs out.
-    u64 wake = earliest_deadline(view.next_poll_ms,
-                                 view.open ? call_view_lifecycle_deadline(view.lifecycle, view.opened_ms) : 0);
+    if (!view)
+        return earliest_deadline(application_stream_next_wake(), application_private_header_next_wake());
+    u64 wake = earliest_deadline(view->next_poll_ms,
+                                 view->open ? call_view_lifecycle_deadline(view->lifecycle, view->opened_ms) : 0);
     wake = earliest_deadline(wake, application_stream_next_wake());
     wake = earliest_deadline(wake, application_private_header_next_wake());
     if (scene_visible())
-        wake = earliest_deadline(wake, ui_call_scene_next_wake(view.scene, application_reduced_motion()));
+        wake = earliest_deadline(wake, ui_call_scene_next_wake(view->scene, application_reduced_motion()));
     return wake;
 }
 
 bool application_call_window_event(const WindowEvent& event) noexcept {
+    if (!view)
+        return false;
     if (event.type == EventType::capture_lost || event.type == EventType::cancel_input || input_focus_lost(event)) {
-        if (view.captured && (event.type != EventType::capture_lost || event.focus.other != g_app.window)) {
-            view.captured = false;
-            view.pressed = UiCallControl::none;
-            view.pressed_user = 0;
-            if (ui_call_scene_set_pressed(&view.scene, UiCallControl::none))
+        if (view->captured && (event.type != EventType::capture_lost || event.focus.other != g_app.window)) {
+            view->captured = false;
+            view->pressed = UiCallControl::none;
+            view->pressed_user = 0;
+            if (ui_call_scene_set_pressed(&view->scene, UiCallControl::none))
                 application_repaint();
         }
         return false;
@@ -765,24 +781,24 @@ bool application_call_window_event(const WindowEvent& event) noexcept {
             clear_hover();
         return false;
     }
-    auto& scene = view.scene;
+    auto& scene = view->scene;
     if (input_plain_key(event)) {
         const u32 key = event.key.key;
         const bool down = event.type == EventType::key_down;
         if (key == key::escape && down && !application_control_down() && !application_shift_down() &&
             !application_alt_down()) {
-            if (view.fullscreen) {
+            if (view->fullscreen) {
                 set_fullscreen(false);
                 return true;
             }
-            if (view.focus_user) {
-                toggle_focus(view.focus_user);
+            if (view->focus_user) {
+                toggle_focus(view->focus_user);
                 return true;
             }
             return false;
         }
         // Beside the chat, keys belong to the composer.
-        if (!editing_key(key) || view.split_width > 0)
+        if (!editing_key(key) || view->split_width > 0)
             return false;
         // Voice keybinds keep working on keys the hidden composer would take.
         application_custom_keybind_input(down ? UiInputKind::key_down : UiInputKind::key_up, key,
@@ -790,12 +806,12 @@ bool application_call_window_event(const WindowEvent& event) noexcept {
         return true;
     }
     if (event.type == EventType::character && (event.flags & ev_system) == 0)
-        return view.split_width <= 0;
+        return view->split_width <= 0;
     if (event.type == EventType::pointer_move) {
         const float x = client_dip_x(event), y = client_dip_y(event);
         if (ui_call_scene_set_hover(&scene, x, y))
             application_repaint();
-        return view.captured || ui_call_scene_contains(scene, x, y);
+        return view->captured || ui_call_scene_contains(scene, x, y);
     }
     if (event.type == EventType::cursor_query) {
         UiPoint point{};
@@ -819,21 +835,21 @@ bool application_call_window_event(const WindowEvent& event) noexcept {
         }
         if (hit.control != UiCallControl::none && !ui_call_control_enabled(scene, hit.control))
             return true;
-        view.pressed = hit.control;
-        view.pressed_user = hit.user_id;
+        view->pressed = hit.control;
+        view->pressed_user = hit.user_id;
         if (hit.control != UiCallControl::none || hit.user_id) {
             ui_call_scene_set_pressed(&scene, hit.control);
             window_capture_pointer(g_app.window);
-            view.captured = true;
+            view->captured = true;
             application_repaint();
         }
         return true;
     }
     if (input_release(event)) {
         const float x = client_dip_x(event), y = client_dip_y(event);
-        const bool pressed = view.pressed != UiCallControl::none || view.pressed_user;
-        const auto control = view.pressed;
-        const u64 user = view.pressed_user;
+        const bool pressed = view->pressed != UiCallControl::none || view->pressed_user;
+        const auto control = view->pressed;
+        const u64 user = view->pressed_user;
         release_pointer();
         if (!pressed)
             return ui_call_scene_contains(scene, x, y);
@@ -867,7 +883,7 @@ bool application_call_window_event(const WindowEvent& event) noexcept {
         const auto hit = ui_call_scene_hit_test(scene, point.x, point.y);
         if (hit.user_id && gateway_stream_video_user_tagged(hit.user_id))
             application_stream_menu_open(hit.user_id, {point.x, point.y, point.x + 1, point.y + 1},
-                                         view.fullscreen && view.focus_user == hit.user_id);
+                                         view->fullscreen && view->focus_user == hit.user_id);
         return true;
     }
     return false;
@@ -875,44 +891,50 @@ bool application_call_window_event(const WindowEvent& event) noexcept {
 
 bool application_call_header_search(float width, UiRect* field) noexcept {
     reset_value(field);
-    view.search_width = 0;
-    // Beside its chat (split) the call leaves the title bar to the chat column.
-    if (!view.open || !g_app.account_ui || g_app.login.visible || application_settings_active() ||
-        view.split_width > 0)
+    if (!view)
         return false;
-    if (view.fullscreen)
+    view->search_width = 0;
+    // Beside its chat (split) the call leaves the title bar to the chat column.
+    if (!view->open || !g_app.account_ui || g_app.login.visible || application_settings_active() ||
+        view->split_width > 0)
+        return false;
+    if (view->fullscreen)
         return true; // Covered: no search field over a fullscreen call.
     const UiRect viewport = call_viewport();
     *field = ui_call_header_layout({viewport.left, viewport.top, viewport.right, viewport.top + kUiCallHeaderHeight},
-                                   chat_available(view.channel_id), width)
+                                   chat_available(view->channel_id), width)
                  .search;
     if (ui_rect_has_area(*field))
-        view.search_width = width;
+        view->search_width = width;
     return true;
 }
 
 float application_call_chat_split(float available) noexcept {
     // The chat column keeps a readable width; the call keeps room for tiles.
     constexpr float kChatMinimum = 340, kChatMaximum = 520, kCallMinimum = 360;
+    if (!view)
+        return 0;
     float split = 0;
-    if (view.open && view.chat_open && !view.fullscreen && available > 0) {
+    if (view->open && view->chat_open && !view->fullscreen && available > 0) {
         const float chat = minimum(maximum(available * .4f, kChatMinimum), kChatMaximum);
         if (available - chat >= kCallMinimum)
             split = available - chat;
     }
-    view.split_width = split;
+    view->split_width = split;
     return split;
 }
 
 void application_call_toggle_tile_fullscreen(u64 tile_id) noexcept {
-    if (view.open && tile_id)
+    if (view && view->open && tile_id)
         activate(UiCallControl::tile_fullscreen, tile_id);
 }
 
 void application_call_release() noexcept {
     application_call_close();
-    call_video_presenter_reset(&view.video);
-    view.snapshot_valid = false;
-    view.next_poll_ms = 0;
+    if (!view)
+        return;
+    call_video_presenter_reset(&view->video);
+    view->snapshot_valid = false;
+    view->next_poll_ms = 0;
 }
 } // namespace maicord::app_detail

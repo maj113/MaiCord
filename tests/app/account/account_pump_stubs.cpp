@@ -540,9 +540,8 @@ u64 application_message_components_next_wake() noexcept {
 u64 application_invite_cards_next_wake() noexcept {
     return 0;
 }
-const StageInstanceStore& application_stage_instances() noexcept {
-    static StageInstanceStore empty;
-    return empty;
+const StageInstanceStore* application_stage_instances() noexcept {
+    return nullptr;
 }
 u64 application_inbox_next_wake() noexcept {
     return 0;

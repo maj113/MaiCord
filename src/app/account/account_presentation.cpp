@@ -93,7 +93,8 @@ bool synchronize_navigation_view() noexcept {
     AccountUiRuntime& ui = *g_app.account_ui;
     ui.navigation_view.voice_states = &ui.voice_states;
     ui.navigation_view.private_rows = application_private_channel_rows();
-    ui.navigation_view.stage_instances = &application_stage_instances();
+    const StageInstanceStore* stages = application_stage_instances();
+    ui.navigation_view.stage_instances = stages;
     ui.navigation_view.voice_extras = &application_voice_channels_extras();
     application_guild_community_navigation(&ui.navigation_view);
     application_guild_hub_navigation(&ui.navigation_view);
@@ -127,7 +128,7 @@ bool synchronize_navigation_view() noexcept {
         ++ui.navigation_view.requests_revision;
     }
     const bool voice_current = ui.navigation_view.source_voice_revision == ui.voice_states.revision &&
-                               ui.navigation_view.source_stage_revision == application_stage_instances().revision &&
+                               ui.navigation_view.source_stage_revision == (stages ? stages->revision : 0u) &&
                                ui.navigation_view.source_extras_revision ==
                                    application_voice_channels_extras().revision;
     if (ui.navigation_view.source_guild_mutations == ui.chat_state.guild_mutations &&
