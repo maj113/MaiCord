@@ -22,6 +22,10 @@ struct MlsKeyPackage {
     u64 user_id;
     u8 reference[kMlsHashBytes];
 };
+// MLS 1.0 / ciphersuite 2 KeyPackage against the DAVE profile (mls_leaf_check_dave,
+// mls_key_package_extensions_dave), distinct init and leaf keys, then the three
+// points and both labeled signatures, and the KeyPackageRef. user_id comes from
+// the credential; the caller matches it to the users it recognizes.
 // verify=false is only for exact bytes already authenticated by a proposal
 // reference; it still enforces structure and recomputes the reference.
 MlsStatus mls_key_package_parse(KdfSha256Workspace& kdf, ConstSlice<u8> input, bool verify,

@@ -1,7 +1,7 @@
 #include "maicord/protocol/voice/mls_objects.hpp"
 #include "maicord/protocol/voice/mls_reader.hpp"
 #include "maicord/protocol/voice/mls_encoding.hpp"
-#include "maicord/app/voice/mls/key_package.hpp"
+#include "maicord/app/voice/mls/group.hpp"
 #include "../../support/mls_fixture_digest.hpp"
 #include "../../support/test_output.hpp"
 
@@ -249,6 +249,12 @@ void lengths(Check check) noexcept {
 // The signed vectors' Basic credential (tools/mls_objects_oracle.py, removed in 5d2c32982), which the DAVE profile
 // requires.
 constexpr u64 kSignedUser = 0x0102030405060708;
+// The client's KeyPackage check over a whole input.
+MlsStatus parse(KdfSha256Workspace& workspace, ConstSlice<u8> input, MlsKeyPackage* package) noexcept {
+    u32 consumed = 0;
+    const auto status = mls_key_package_parse(workspace, input, true, package, &consumed);
+    return status == MlsStatus::ok && consumed != input.count ? MlsStatus::malformed : status;
+}
 void crypto(Check check, u8* buffer) noexcept {
     KdfSha256Workspace workspace{};
     check(kdf_sha256_initialize(&workspace).ok(), "MLS package crypto workspace");
@@ -258,54 +264,40 @@ void crypto(Check check, u8* buffer) noexcept {
         const u32 n = test_unhex(v.package, buffer);
         u8 ref[32];
         test_unhex(v.reference, ref);
-        MlsSignedKeyPackage output{};
-        check(mls_key_package_check_dave(workspace, {buffer, n}, kSignedUser, &output).ok() &&
-                  bytes_equal(output.reference, ref, 32),
+        MlsKeyPackage output{}, rejected{};
+        check(parse(workspace, {buffer, n}, &output) == MlsStatus::ok && bytes_equal(output.reference, ref, 32) &&
+                  output.user_id == kSignedUser,
               "Independent signed KeyPackage verifies both signatures and reference, including unknown "
               "extensions");
-        check(output.view.leaf.credential.identity.count == 8 && output.view.leaf.not_before == 0 &&
-                  output.view.leaf.not_after == ~u64{0},
-              "Signed wire view preserves identity/lifetime for later policy validation");
-        MlsSignedKeyPackage unchanged;
-        memset(&unchanged, 0xa5, sizeof(unchanged));
         for (u32 i = 0; i != n; ++i) {
             buffer[i] ^= 1;
-            const auto result = mls_key_package_check_dave(workspace, {buffer, n}, kSignedUser, &unchanged);
-            check(!result.ok() && !result.bytes && filled(&unchanged, sizeof(unchanged)),
-                  "MLS rejects every single-byte signed package tamper atomically");
+            check(parse(workspace, {buffer, n}, &rejected) != MlsStatus::ok,
+                  "MLS rejects every single-byte signed package tamper");
             buffer[i] ^= 1;
         }
         const u32 capacity = workspace.storage.capacity;
         workspace.storage.capacity = 1;
-        check(mls_key_package_check_dave(workspace, {buffer, n}, kSignedUser, &unchanged).error ==
-                      MlsPackageCryptoError::hash_failure &&
-                  filled(&unchanged, sizeof(unchanged)),
-              "MLS package hash provider failure preserves candidate");
+        check(parse(workspace, {buffer, n}, &rejected) == MlsStatus::crypto_failure,
+              "MLS package hash provider failure");
         workspace.storage.capacity = capacity;
-        check(mls_key_package_check_dave(workspace, {buffer, n}, kSignedUser, &output).ok(),
-              "MLS package retry after provider failure");
-        const ConstSlice<u8> points[]{output.view.init_key, output.view.leaf.encryption_key,
-                                      output.view.leaf.signature_key};
-        for (auto point : points) {
+        check(parse(workspace, {buffer, n}, &output) == MlsStatus::ok, "MLS package retry after provider failure");
+        const u8* points[]{output.init_key, output.leaf_encryption_key, output.signature_key};
+        for (const u8* point : points) {
             u8 saved_point[65];
-            copy_bytes(saved_point, point.data, 65);
-            auto* target = buffer + (point.data - buffer);
+            auto* target = buffer + (point - buffer);
+            copy_bytes(saved_point, target, 65);
             memset(target + 1, 0, 64);
-            check(mls_key_package_check_dave(workspace, {buffer, n}, kSignedUser, &unchanged).error ==
-                          MlsPackageCryptoError::key_failure &&
-                      filled(&unchanged, sizeof(unchanged)),
-                  "MLS validates each curve point before signature work");
+            check(parse(workspace, {buffer, n}, &rejected) == MlsStatus::crypto_failure,
+                  "MLS validates each curve point");
             copy_bytes(target, saved_point, 65);
         }
         // Distinct valid init/leaf keys are checked before signatures; copying
         // the leaf key into init must not be accepted despite both being valid.
-        const u32 offset = static_cast<u32>(output.view.init_key.data - buffer);
+        const u32 offset = static_cast<u32>(output.init_key - buffer);
         u8 saved[65];
         copy_bytes(saved, buffer + offset, 65);
-        copy_bytes(buffer + offset, output.view.leaf.encryption_key.data, 65);
-        check(mls_key_package_check_dave(workspace, {buffer, n}, kSignedUser, &unchanged).error ==
-                  MlsPackageCryptoError::key_reuse,
-              "MLS rejects init/leaf key reuse");
+        copy_bytes(buffer + offset, output.leaf_encryption_key, 65);
+        check(parse(workspace, {buffer, n}, &rejected) == MlsStatus::malformed, "MLS rejects init/leaf key reuse");
         copy_bytes(buffer + offset, saved, 65);
     }
     check(filled(workspace.storage.data, workspace.storage.capacity, 0),
@@ -332,16 +324,16 @@ void guards(Check check, u8* buffer) noexcept {
     auto* view = reinterpret_cast<MlsKeyPackageView*>(end - sizeof(MlsKeyPackageView));
     check(mls_key_package_decode({input, n}, view).ok() && view->serialized.data == input,
           "MLS exact input and view output guard");
-    KdfSha256Workspace workspace{};
-    check(kdf_sha256_initialize(&workspace).ok(), "MLS crypto guard workspace");
-    auto* signed_view = reinterpret_cast<MlsSignedKeyPackage*>(end - sizeof(MlsSignedKeyPackage));
-    check(mls_key_package_check_dave(workspace, {input, n}, kSignedUser, signed_view).ok(),
-          "MLS exact signed candidate guard");
-    const auto encode_view = signed_view->view;
+    const auto encode_view = *view;
     const u32 tbs_bytes = encode_view.tbs.count;
     const auto encoded = mls_encode_tbs(encode_view, {end - tbs_bytes, tbs_bytes});
     check(encoded.ok() && encoded.bytes == tbs_bytes && bytes_equal(end - tbs_bytes, input, tbs_bytes),
           "MLS signed package TBS exact output guard and read-only source");
+    KdfSha256Workspace workspace{};
+    check(kdf_sha256_initialize(&workspace).ok(), "MLS crypto guard workspace");
+    check(parse(workspace, {input, n}, reinterpret_cast<MlsKeyPackage*>(end - sizeof(MlsKeyPackage))) ==
+              MlsStatus::ok,
+          "MLS exact signed candidate guard");
     kdf_sha256_release(&workspace);
     // Every encoded prefix length ends at a guard, rather than merely shortening
     // a readable allocation. Even the one-byte header case must not over-read.

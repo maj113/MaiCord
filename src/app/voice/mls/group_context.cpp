@@ -55,24 +55,27 @@ MlsStatus mls_key_package_parse(KdfSha256Workspace& kdf, ConstSlice<u8> input, b
         view.signature.count < 8 || view.signature.count > kMlsSignatureMaximum ||
         leaf.signature.count < 8 || leaf.signature.count > kMlsSignatureMaximum ||
         mls_equal(view.init_key.data, leaf.encryption_key.data, kMlsPointBytes) ||
-        mls_leaf_check_dave(leaf, &candidate.user_id) != MlsPackageCryptoError::none)
+        !mls_leaf_check_dave(leaf, &candidate.user_id) || !mls_key_package_extensions_dave(view))
         return MlsStatus::malformed;
     if (verify) {
-        // The DAVE profile plus both signatures; recognition of the user is the
-        // proposal layer's authenticated-context check.
-        MlsSignedKeyPackage signed_package{};
-        const auto checked =
-            mls_key_package_check_dave(kdf, view.serialized, candidate.user_id, &signed_package);
-        if (!checked.ok())
-            return checked.error == MlsPackageCryptoError::invalid_signature ||
-                           checked.error == MlsPackageCryptoError::key_failure ||
-                           checked.error == MlsPackageCryptoError::hash_failure
-                       ? MlsStatus::crypto_failure
-                       : MlsStatus::malformed;
-        copy_bytes(candidate.reference, signed_package.reference, kMlsHashBytes);
-    } else if (!mls_reference_hash(kdf, text_bytes("MLS 1.0 KeyPackage Reference"), view.serialized,
-                                   {candidate.reference, kMlsHashBytes})
-                    .ok())
+        // All three points, then both signatures. Recognition of the user is
+        // the proposal layer's authenticated-context check.
+        P256Key init{}, encryption{}, signing{};
+        const bool valid =
+            p256_import_public(&init, P256Kind::ecdh, view.init_key).ok() &&
+            p256_import_public(&encryption, P256Kind::ecdh, leaf.encryption_key).ok() &&
+            p256_import_public(&signing, P256Kind::ecdsa, leaf.signature_key).ok() &&
+            mls_verify_with_label(kdf, signing, text_bytes("LeafNodeTBS"), leaf.tbs, {}, leaf.signature).ok() &&
+            mls_verify_with_label(kdf, signing, text_bytes("KeyPackageTBS"), view.tbs, {}, view.signature).ok();
+        p256_release(&init);
+        p256_release(&encryption);
+        p256_release(&signing);
+        if (!valid)
+            return MlsStatus::crypto_failure;
+    }
+    if (!mls_reference_hash(kdf, text_bytes("MLS 1.0 KeyPackage Reference"), view.serialized,
+                            {candidate.reference, kMlsHashBytes})
+             .ok())
         return MlsStatus::crypto_failure;
     candidate.init_key = view.init_key.data;
     candidate.leaf_node = leaf.serialized;

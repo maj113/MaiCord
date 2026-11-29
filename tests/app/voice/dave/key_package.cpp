@@ -1,4 +1,5 @@
 #include "maicord/app/voice/dave/key_package.hpp"
+#include "maicord/app/voice/mls/group.hpp"
 #include "maicord/core/memory.hpp"
 #include "../../../support/test_output.hpp"
 #include "maicord/core/win32_kernel.hpp"
@@ -42,8 +43,11 @@ void guards(Check check, KdfSha256Workspace& workspace, ConstSlice<u8> scalar) n
           "DAVE immutable signing owner and exact output guard");
     check(dave_key_package_create(workspace, *signing, 123, package).ok(),
           "DAVE signed package with guarded output and immutable signing owner");
-    MlsSignedKeyPackage verified{};
-    check(mls_key_package_check_dave(workspace, {package->wire, package->bytes}, 123, &verified).ok(),
+    MlsKeyPackage verified{};
+    u32 consumed = 0;
+    check(mls_key_package_parse(workspace, {package->wire, package->bytes}, true, &verified, &consumed) ==
+                  MlsStatus::ok &&
+              consumed == package->bytes && verified.user_id == 123,
           "DAVE guarded signed output verifies");
     dave_key_package_release(package);
     check(zero(package, sizeof(*package)), "DAVE guarded release erases exactly owner");
@@ -70,29 +74,34 @@ void test_dave_key_package(Check check) noexcept {
               "DAVE signed package creation");
         if (!created.ok())
             break;
-        MlsSignedKeyPackage checked{};
-        const auto verified =
-            mls_key_package_check_dave(workspace, {output.wire, output.bytes}, user, &checked);
-        check(verified.ok() && bytes_equal(checked.reference, output.reference, 32),
+        MlsKeyPackage checked{};
+        MlsKeyPackageView view{};
+        u32 consumed = 0;
+        const bool verified =
+            mls_key_package_parse(workspace, {output.wire, output.bytes}, true, &checked, &consumed) ==
+                MlsStatus::ok &&
+            consumed == output.bytes && checked.user_id == user &&
+            mls_key_package_decode({output.wire, output.bytes}, &view).ok();
+        check(verified && bytes_equal(checked.reference, output.reference, 32),
               "DAVE native package verifies both signatures and complete reference");
-        if (!verified.ok()) {
+        if (!verified) {
             dave_key_package_release(&output);
             break;
         }
-        const auto& leaf = checked.view.leaf;
+        const auto& leaf = view.leaf;
         check(leaf.credential.type == 1 && leaf.credential.identity.count == 8 && leaf.not_before == 0 &&
-                  leaf.not_after == ~u64{0} && !leaf.extensions.count && !checked.view.extensions.count,
+                  leaf.not_after == ~u64{0} && !leaf.extensions.count && !view.extensions.count,
               "DAVE mandated credential and lifetime profile");
         u64 actual_user = 0;
         for (u32 i = 0; i != leaf.credential.identity.count; ++i)
             actual_user = (actual_user << 8) | leaf.credential.identity[i];
         check(actual_user == user, "DAVE identity is full big-endian user ID");
-        check(!bytes_equal(previous_init, checked.view.init_key.data, 65) &&
+        check(!bytes_equal(previous_init, view.init_key.data, 65) &&
                   !bytes_equal(previous_leaf, leaf.encryption_key.data, 65),
               "DAVE package replacement generates fresh init and leaf points");
-        copy_bytes(previous_init, checked.view.init_key.data, 65);
+        copy_bytes(previous_init, view.init_key.data, 65);
         copy_bytes(previous_leaf, leaf.encryption_key.data, 65);
-        retained_key(check, output.init_key, checked.view.init_key);
+        retained_key(check, output.init_key, view.init_key);
         retained_key(check, output.leaf_key, leaf.encryption_key);
         dave_key_package_release(&output);
         check(zero(&output, sizeof(output)), "DAVE package release erases full owner and bytes");

@@ -45,7 +45,7 @@ MlsStatus mls_leaf_parse(KdfSha256Workspace* kdf, ConstSlice<u8> input, u8 expec
     MlsLeafNode candidate{};
     if (view.encryption_key.count != kMlsPointBytes || view.encryption_key[0] != 4 ||
         view.signature_key.count != kMlsPointBytes || view.signature_key[0] != 4 ||
-        mls_leaf_check_dave(view, &candidate.user_id) != MlsPackageCryptoError::none ||
+        !mls_leaf_check_dave(view, &candidate.user_id) ||
         (expected_source && static_cast<u8>(view.source) != expected_source) ||
         (view.source == MlsLeafSource::commit && view.parent_hash.count &&
          view.parent_hash.count != kMlsHashBytes) ||

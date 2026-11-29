@@ -1,22 +1,9 @@
 #include "maicord/app/voice/mls/key_package.hpp"
-#include "maicord/core/memory.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/protocol/voice/mls_reader.hpp"
-#include "../../shell/byte_views.hpp"
 
 namespace maicord {
 namespace {
-MlsPackageCryptoResult signature(MlsSignatureResult result) noexcept {
-    return {0,
-            result.native_status,
-            {},
-            result.ok()                                       ? MlsPackageCryptoError::none
-            : result.error == MlsSignatureError::hash_failure ? MlsPackageCryptoError::hash_failure
-            : result.error == MlsSignatureError::invalid_signature ||
-                    result.error == MlsSignatureError::malformed_signature
-                ? MlsPackageCryptoError::invalid_signature
-                : MlsPackageCryptoError::key_failure};
-}
 bool includes(ConstSlice<u8> values, u16 value) noexcept {
     for (u32 i = 0; i < values.count; i += 2)
         if (byte_load_be16(values.data + i) == value)
@@ -66,86 +53,19 @@ __declspec(noinline) bool extensions_valid(ConstSlice<u8> data, ConstSlice<u8> c
     }
     return true;
 }
-inline MlsPackageCryptoError dave_profile(const MlsKeyPackageView& view, u64 expected_user_id) noexcept {
-    u64 user_id = 0;
-    const auto leaf = mls_leaf_check_dave(view.leaf, &user_id);
-    if (leaf != MlsPackageCryptoError::none)
-        return leaf;
-    if (user_id != expected_user_id)
-        return MlsPackageCryptoError::identity_mismatch;
-    if (view.extensions.count &&
-        !extensions_valid(view.extensions, view.leaf.capabilities.extensions, false))
-        return MlsPackageCryptoError::invalid_extensions;
-    return MlsPackageCryptoError::none;
-}
-MlsPackageCryptoResult check_package(KdfSha256Workspace& workspace, ConstSlice<u8> input,
-                                     MlsSignedKeyPackage* output, u64 expected_user_id) noexcept {
-    MlsSignedKeyPackage candidate{};
-    const auto wire = mls_key_package_decode(input, &candidate.view);
-    if (!wire.ok())
-        return {0, 0, wire, MlsPackageCryptoError::decode_failure};
-    auto& view = candidate.view;
-    if (view.version != 1 || view.cipher_suite != 2)
-        return {0, 0, {}, MlsPackageCryptoError::unsupported_suite};
-    if (view.leaf.source != MlsLeafSource::key_package)
-        return {0, 0, {}, MlsPackageCryptoError::invalid_leaf_source};
-    const auto profile = dave_profile(view, expected_user_id);
-    if (profile != MlsPackageCryptoError::none)
-        return {0, 0, {}, profile};
-    if (view.init_key.count == view.leaf.encryption_key.count &&
-        bytes_equal(view.init_key.data, view.leaf.encryption_key.data, view.init_key.count))
-        return {0, 0, {}, MlsPackageCryptoError::key_reuse};
-    P256Key init{}, leaf{}, signing{};
-    auto imported = p256_import_public(&init, P256Kind::ecdh, view.init_key);
-    if (imported.ok())
-        imported = p256_import_public(&leaf, P256Kind::ecdh, view.leaf.encryption_key);
-    if (imported.ok())
-        imported = p256_import_public(&signing, P256Kind::ecdsa, view.leaf.signature_key);
-    MlsPackageCryptoResult result{};
-    if (!imported.ok())
-        result = {0, imported.native_status, {}, MlsPackageCryptoError::key_failure};
-    else
-        result = signature(mls_verify_with_label(workspace, signing, text_bytes("LeafNodeTBS"),
-                                                 view.leaf.tbs, {}, view.leaf.signature));
-    if (result.ok())
-        result = signature(mls_verify_with_label(workspace, signing, text_bytes("KeyPackageTBS"), view.tbs,
-                                                 {}, view.signature));
-    if (result.ok()) {
-        const auto hashed = mls_reference_hash(workspace, text_bytes("MLS 1.0 KeyPackage Reference"), input,
-                                               {candidate.reference, 32});
-        if (!hashed.ok())
-            result = {0, hashed.native_status, {}, MlsPackageCryptoError::hash_failure};
-    }
-    p256_release(&init);
-    p256_release(&leaf);
-    p256_release(&signing);
-    if (result.ok()) {
-        copy_value(output, candidate);
-        result.bytes = input.count;
-        result.wire = wire;
-    }
-    return result;
-}
 } // namespace
-MlsPackageCryptoError mls_leaf_check_dave(const MlsLeafView& leaf, u64* user_id) noexcept {
-    if (leaf.credential.type != 1 || leaf.credential.identity.count != 8)
-        return MlsPackageCryptoError::invalid_credential;
-    const u64 identity = byte_load_be64(leaf.credential.identity.data);
+bool mls_leaf_check_dave(const MlsLeafView& leaf, u64* user_id) noexcept {
     const auto& caps = leaf.capabilities;
-    if (!includes(caps.versions, 1) || !includes(caps.cipher_suites, 2) || !includes(caps.credentials, 1) ||
-        lists_defaults(caps.extensions, 5) || lists_defaults(caps.proposals, 7))
-        return MlsPackageCryptoError::invalid_capabilities;
-    if (leaf.extensions.count && !extensions_valid(leaf.extensions, caps.extensions, true))
-        return MlsPackageCryptoError::invalid_extensions;
-    if (user_id)
-        *user_id = identity;
-    return MlsPackageCryptoError::none;
+    if (leaf.credential.type != 1 || leaf.credential.identity.count != 8 || !includes(caps.versions, 1) ||
+        !includes(caps.cipher_suites, 2) || !includes(caps.credentials, 1) || lists_defaults(caps.extensions, 5) ||
+        lists_defaults(caps.proposals, 7) ||
+        (leaf.extensions.count && !extensions_valid(leaf.extensions, caps.extensions, true)))
+        return false;
+    *user_id = byte_load_be64(leaf.credential.identity.data);
+    return true;
 }
-MlsPackageCryptoResult mls_key_package_check_dave(KdfSha256Workspace& workspace, ConstSlice<u8> input,
-                                                  u64 expected_user_id,
-                                                  MlsSignedKeyPackage* output) noexcept {
-    if (!expected_user_id)
-        return {0, 0, {}, MlsPackageCryptoError::invalid_input};
-    return check_package(workspace, input, output, expected_user_id);
+bool mls_key_package_extensions_dave(const MlsKeyPackageView& package) noexcept {
+    return !package.extensions.count ||
+           extensions_valid(package.extensions, package.leaf.capabilities.extensions, false);
 }
 } // namespace maicord

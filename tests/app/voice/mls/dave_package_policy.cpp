@@ -1,4 +1,4 @@
-#include "maicord/app/voice/mls/key_package.hpp"
+#include "maicord/app/voice/mls/group.hpp"
 #include "../../../support/test_output.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
@@ -6,8 +6,9 @@ namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 #include "../../../data/dave_package_policy_vectors.hpp"
-bool filled(const void* value, u32 count) noexcept {
-    return test_filled(static_cast<const u8*>(value), count, 0xa5);
+MlsStatus parse(KdfSha256Workspace& workspace, ConstSlice<u8> input, MlsKeyPackage* package,
+                u32* consumed) noexcept {
+    return mls_key_package_parse(workspace, input, true, package, consumed);
 }
 void guard(Check check, KdfSha256Workspace& workspace, ConstSlice<u8> input) noexcept {
     Win32SystemInfo system{};
@@ -20,20 +21,17 @@ void guard(Check check, KdfSha256Workspace& workspace, ConstSlice<u8> input) noe
         return;
     auto* source = memory + page - input.count;
     copy_bytes(source, input.data, input.count);
-    auto* output = reinterpret_cast<MlsSignedKeyPackage*>(memory + page * 3 - sizeof(MlsSignedKeyPackage));
+    auto* output = reinterpret_cast<MlsKeyPackage*>(memory + page * 3 - sizeof(MlsKeyPackage));
     DWORD old = 0;
     check(VirtualProtect(memory, page, PAGE_READONLY, &old) &&
               VirtualProtect(memory + page, page, PAGE_NOACCESS, &old) &&
               VirtualProtect(memory + page * 3, page, PAGE_NOACCESS, &old),
           "DAVE profile immutable input and exact output guards");
-    check(mls_key_package_check_dave(workspace, {source, input.count}, 42, output).ok() &&
-              output->view.serialized.data == source,
+    u32 consumed = 0;
+    check(parse(workspace, {source, input.count}, output, &consumed) == MlsStatus::ok &&
+              consumed == input.count && output->leaf_node.data > source &&
+              output->leaf_node.data < source + input.count,
           "DAVE profile/crypto checks preserve borrowed input at guard boundaries");
-    memset(output, 0xa5, sizeof(*output));
-    check(mls_key_package_check_dave(workspace, {source, input.count}, 43, output).error ==
-                  MlsPackageCryptoError::identity_mismatch &&
-              filled(output, sizeof(*output)),
-          "DAVE guarded mismatch preserves full output");
     VirtualFree(memory, 0, MEM_RELEASE);
 }
 } // namespace
@@ -48,51 +46,37 @@ void test_dave_package_policy(Check check) noexcept {
     }
     // Every fixture is validly signed (tools/dave_package_policy_vectors.py, removed in 5d2c32982, verified each
     // signature), so a rejection is the profile's; tests/protocol/voice/mls_objects.cpp checks the reference against an
-    // independent hash.
+    // independent hash. The signed credential is user 42; the proposal layer matches it to the recognized users.
     for (const auto& fixture : dave_policy_vectors) {
         const u32 count = test_unhex(fixture.wire, buffer);
-        MlsSignedKeyPackage checked;
-        memset(&checked, 0xa5, sizeof(checked));
-        const auto result = mls_key_package_check_dave(workspace, {buffer, count}, 42, &checked);
-        check(result.error == fixture.error, fixture.name);
-        if (fixture.error == MlsPackageCryptoError::none) {
-            check(result.ok() && result.bytes == count && checked.view.serialized.data == buffer,
-                  "DAVE accepted profile retains exact signed wire");
+        MlsKeyPackage package{};
+        u32 consumed = 0;
+        const auto status = parse(workspace, {buffer, count}, &package, &consumed);
+        check(fixture.outcome == DavePolicyOutcome::refused
+                  ? status == MlsStatus::malformed
+                  : status == MlsStatus::ok && consumed == count &&
+                        (package.user_id == 42) == (fixture.outcome == DavePolicyOutcome::accepted),
+              fixture.name);
+        if (fixture.outcome == DavePolicyOutcome::accepted) {
             buffer[count - 1] ^= 1;
-            memset(&checked, 0xa5, sizeof(checked));
-            check(mls_key_package_check_dave(workspace, {buffer, count}, 42, &checked).error ==
-                          MlsPackageCryptoError::invalid_signature &&
-                      filled(&checked, sizeof(checked)),
+            check(parse(workspace, {buffer, count}, &package, &consumed) == MlsStatus::crypto_failure,
                   "A valid DAVE profile never bypasses signature verification");
             buffer[count - 1] ^= 1;
-        } else {
-            check(!result.bytes && filled(&checked, sizeof(checked)),
-                  "DAVE rejected profile preserves previous output");
+        } else if (fixture.outcome == DavePolicyOutcome::refused) {
             const u32 capacity = workspace.storage.capacity;
-            workspace.storage.capacity = 1; // A crypto operation would fail with hash_failure.
-            const auto early = mls_key_package_check_dave(workspace, {buffer, count}, 42, &checked);
-            workspace.storage.capacity = capacity;
-            check(early.error == fixture.error && !early.native_status && filled(&checked, sizeof(checked)),
+            workspace.storage.capacity = 1; // A crypto operation would fail with crypto_failure.
+            check(parse(workspace, {buffer, count}, &package, &consumed) == MlsStatus::malformed,
                   "DAVE profile rejection precedes crypto provider work");
+            workspace.storage.capacity = capacity;
         }
     }
     const u32 count = test_unhex(dave_policy_vectors[0].wire, buffer);
-    MlsSignedKeyPackage unchanged;
-    memset(&unchanged, 0xa5, sizeof(unchanged));
-    check(mls_key_package_check_dave(workspace, {buffer, count}, 0, &unchanged).error ==
-                  MlsPackageCryptoError::invalid_input &&
-              filled(&unchanged, sizeof(unchanged)),
-          "DAVE refuses a package without an expected identity");
-    check(mls_key_package_check_dave(workspace, {buffer, count}, 43, &unchanged).error ==
-                  MlsPackageCryptoError::identity_mismatch &&
-              filled(&unchanged, sizeof(unchanged)),
-          "DAVE expected identity is external, not inferred from the signed credential");
+    MlsKeyPackage package{};
+    u32 consumed = 0;
     const u32 capacity = workspace.storage.capacity;
     workspace.storage.capacity = 1;
-    check(mls_key_package_check_dave(workspace, {buffer, count}, 42, &unchanged).error ==
-                  MlsPackageCryptoError::hash_failure &&
-              filled(&unchanged, sizeof(unchanged)),
-          "DAVE accepted profile still propagates provider failure atomically");
+    check(parse(workspace, {buffer, count}, &package, &consumed) == MlsStatus::crypto_failure,
+          "DAVE accepted profile still propagates provider failure");
     workspace.storage.capacity = capacity;
     guard(check, workspace, {buffer, count});
     VirtualFree(buffer, 0, MEM_RELEASE);
