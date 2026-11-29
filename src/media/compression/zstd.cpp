@@ -317,20 +317,20 @@ bool huffman_weights(const u8* source, u32 size, u8* weights, u32* count, u32* c
     BackBits r;
     if (!back_init(&r, source + 1 + used, header - used))
         return false;
-    u32 states[2];
-    states[0] = static_cast<u32>(back_read(&r, log));
-    states[1] = static_cast<u32>(back_read(&r, log));
+    // The two states take turns: `state` decodes the next weight.
+    u32 state = static_cast<u32>(back_read(&r, log)), other = static_cast<u32>(back_read(&r, log));
     u32 n = 0;
-    for (u32 which = 0;; which ^= 1) {
+    for (;;) {
         if (n > 253)
             return false;
-        const ZstdFseEntry entry = table[states[which]];
+        const ZstdFseEntry entry = table[state];
         weights[n++] = entry.symbol;
-        states[which] = entry.baseline + static_cast<u32>(back_read(&r, entry.bits));
+        const u32 next = entry.baseline + static_cast<u32>(back_read(&r, entry.bits));
         if (r.bits < 0) {
-            weights[n++] = table[states[which ^ 1]].symbol;
+            weights[n++] = table[other].symbol;
             break;
         }
+        state = other, other = next;
     }
     *count = n;
     *consumed = 1 + header;
@@ -343,8 +343,8 @@ bool build_huffman(ZstdStreamDecoder* d, u8* weights, u32 count) noexcept {
     for (u32 i = 0; i < count; ++i) {
         if (weights[i] > kHuffmanMaximumBits)
             return false;
-        total += weights[i] ? 1u << (weights[i] - 1) : 0;
-        ++ranks[weights[i]];
+        if (weights[i]) // runs of symbols without a code would chain their counts through ranks[0] in memory
+            ++ranks[weights[i]], total += 1u << (weights[i] - 1);
     }
     if (!total || count > 255)
         return false;
