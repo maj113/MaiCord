@@ -56,7 +56,6 @@ u32 read_rounds(void* argument) noexcept {
 
 void test_contention() noexcept {
     Shared shared{};
-    InitializeSRWLock(&shared.lock);
     Thread* threads[kWriters + kReaders]{};
     bool started = true;
     for (u32 index = 0; index < kWriters + kReaders; ++index) {
@@ -103,7 +102,6 @@ u32 acquire_once(void* argument) noexcept {
 // never make one.
 void run_gate(bool hold_exclusive, bool ask_exclusive, bool expect_blocked, const char* label) noexcept {
     Gate gate{};
-    InitializeSRWLock(&gate.lock);
     gate.exclusive = ask_exclusive;
     gate.finished = event_create(false, false);
     if (hold_exclusive) {

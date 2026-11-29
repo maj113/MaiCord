@@ -3,7 +3,7 @@
 #include "maicord/core/base.hpp"
 #include "maicord/os/linux/types.hpp"
 
-// Slim reader/writer locks on Linux (D17): InitializeSRWLock, AcquireSRWLock{Exclusive,Shared} and
+// Slim reader/writer locks on Linux (D17): AcquireSRWLock{Exclusive,Shared} and
 // ReleaseSRWLock{Exclusive,Shared} over a futex, with the Windows contract: zero-initialized is unlocked, locks
 // are not recursive, a thread that waits for the lock sleeps in the kernel, and a waiting writer keeps new
 // readers out. The 8 bytes of an SRWLOCK hold two words:
@@ -33,12 +33,6 @@ void srw_acquire_shared_slow(SrwWords* lock) noexcept;
 void srw_wake_sleepers(SrwWords* lock) noexcept;
 
 } // namespace maicord
-
-inline void InitializeSRWLock(PSRWLOCK lock) noexcept {
-    auto* words = reinterpret_cast<maicord::SrwWords*>(lock);
-    __atomic_store_n(&words->state, 0u, __ATOMIC_RELAXED);
-    __atomic_store_n(&words->writers, 0u, __ATOMIC_RELAXED);
-}
 
 inline void AcquireSRWLockExclusive(PSRWLOCK lock) noexcept {
     auto* words = reinterpret_cast<maicord::SrwWords*>(lock);
