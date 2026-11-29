@@ -131,24 +131,16 @@ RemoteAuthDecodeResult parse(const Utf8View& body, const Slice<u32>& structural_
     return failure(RemoteAuthError::none);
 }
 
-RemoteAuthWriteResult write_literal(Utf8View literal, Slice<char> output) noexcept {
-    if (output.count < literal.bytes) {
-        return RemoteAuthWriteResult{literal.bytes, RemoteAuthWriteError::output_too_small};
-    }
-    copy_bytes(output.data, literal.data, literal.bytes);
-    return RemoteAuthWriteResult{literal.bytes, RemoteAuthWriteError::none};
-}
-
 RemoteAuthWriteResult write_safe_field(const Utf8View& prefix, const Utf8View& value,
                                        const Utf8View& suffix, const Slice<char>& output) noexcept {
-    // Every caller validates its value to a few hundred bytes first.
+    // Every caller gives a nonempty prefix and validates its value to a few hundred bytes first.
     const u32 required = prefix.bytes + value.bytes + suffix.bytes;
-    if (required > output.count || (required != 0 && !output.data)) {
+    if (required > output.count || !output.data) {
         return RemoteAuthWriteResult{required, RemoteAuthWriteError::output_too_small};
     }
     copy_bytes(output.data, prefix.data, prefix.bytes);
-    copy_bytes(output.data ? output.data + prefix.bytes : nullptr, value.data, value.bytes);
-    copy_bytes(output.data ? output.data + prefix.bytes + value.bytes : nullptr, suffix.data, suffix.bytes);
+    copy_bytes(output.data + prefix.bytes, value.data, value.bytes);
+    copy_bytes(output.data + prefix.bytes + value.bytes, suffix.data, suffix.bytes);
     return RemoteAuthWriteResult{required, RemoteAuthWriteError::none};
 }
 
@@ -277,7 +269,7 @@ RemoteAuthWriteResult remote_auth_write_nonce_proof(Utf8View nonce, Slice<char> 
 }
 
 RemoteAuthWriteResult remote_auth_write_heartbeat(Slice<char> output) noexcept {
-    return write_literal(utf8_literal("{\"op\":\"heartbeat\"}"), output);
+    return write_safe_field(utf8_literal("{\"op\":\"heartbeat\"}"), Utf8View{}, Utf8View{}, output);
 }
 
 RemoteAuthWriteResult remote_auth_write_ticket_request(Utf8View ticket, Slice<char> output) noexcept {
