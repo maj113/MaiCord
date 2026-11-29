@@ -6,18 +6,14 @@ namespace maicord {
 bool user_store_apply_gateway_snapshots(UserStore* store, ConstSlice<u8> payload, u32 count) noexcept {
     if (count > payload.count / sizeof(GatewayClientUserMutation)) return false;
     u32 cursor = 0;
-    for (u32 i = 0; i < count; ++i) {
-        GatewayClientUserMutation user{};
-        Utf8View name{}, avatar{};
-        if (!gateway_client_user_record(payload, &cursor, &user, &name, &avatar) || ((user.flags || user.appearance_bytes) && !store)) return false;
-    }
+    GatewayClientUserRecord record;
+    const auto& [user, name, avatar, username, appearance] = record;
+    for (u32 i = 0; i < count; ++i)
+        if (!gateway_client_user_record(payload, &cursor, &record) || ((user.flags || user.appearance_bytes) && !store)) return false;
     if (cursor != payload.count) return false;
     cursor = 0;
     for (u32 i = 0; i < count; ++i) {
-        GatewayClientUserMutation user{};
-        Utf8View name{}, avatar{}, username{};
-        ConstSlice<u8> appearance{};
-        if (!gateway_client_user_record(payload, &cursor, &user, &name, &avatar, &username, &appearance)) return false;
+        if (!gateway_client_user_record(payload, &cursor, &record)) return false;
         if (appearance.count) {
             UserAppearance decoded;
             if (!user_appearance_read(appearance, user.id, 0, &decoded) || !user_appearance_upsert(&store->appearance, decoded)) return false;

@@ -61,8 +61,8 @@ bool publish(void* opaque, const GatewayClientEvent& event, ConstSlice<u8> bytes
     if (event.dispatch_kind == GatewayClientDispatchKind::user_snapshot) {
         u32 cursor = 0;
         for (u32 i = 0; i < event.state.record_count; ++i) {
-            GatewayClientUserMutation mutation{}; Utf8View name{}, avatar{};
-            probe.valid = gateway_client_user_record(bytes, &cursor, &mutation, &name, &avatar) && probe.valid;
+            GatewayClientUserRecord record; const auto& mutation = record.user;
+            probe.valid = gateway_client_user_record(bytes, &cursor, &record) && probe.valid;
             if (mutation.id == 1) probe.self_content = mutation;
             ++probe.users;
         }
@@ -584,10 +584,10 @@ void channel_nickname_projection(void (*check)(bool, const char*) noexcept) noex
     };
     const auto text = utf8_literal(R"({"id":"20","type":3,"nicks":[{"id":"2","nick":"Fr\u00e9nd"},{"id":"3","nick":""}]})");
     u32 cursor = 0;
-    GatewayClientUserMutation nickname{};
-    Utf8View name{}, avatar{};
+    GatewayClientUserRecord record;
+    const auto& [nickname, name, avatar, username, appearance] = record;
     check(route(text).ok() && event.state.private_nicknames_known && event.state.record_count == 1 &&
-        gateway_client_user_record(output, &cursor, &nickname, &name, &avatar) && nickname.id == 2 &&
+        gateway_client_user_record(output, &cursor, &record) && nickname.id == 2 &&
         utf8_equal(name, utf8_literal("Frénd")) && !avatar.bytes && cursor == output.count,
         "REST channel normalization converts wire nick objects to the existing nickname payload");
     check(route(utf8_literal(R"({"id":"20","type":3})")).ok() && !event.state.private_nicknames_known &&

@@ -653,11 +653,11 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
     void* const scratch = scratch_bytes ? _alloca(scratch_bytes) : nullptr;
     if (recipient_event) {
         u32 cursor = 0;
-        GatewayClientUserMutation user{};
-        Utf8View display{}, avatar{};
+        GatewayClientUserRecord record;
+        const auto& user = record.user;
         // gateway_route_recipient (private_dispatch.cpp) requires channel_id, a nonzero snowflake, writes the nick whole
         // decoded, at most 128 bytes, and sets the name field with it.
-        if (!gateway_client_user_record(payload, &cursor, &user, &display, &avatar) ||
+        if (!gateway_client_user_record(payload, &cursor, &record) ||
             event.state.name_bytes != payload.count - cursor)
             return apply_error(ChatStateApplyError::invalid_payload);
         const Utf8View nickname{reinterpret_cast<const char*>(payload.data + cursor), event.state.name_bytes};
@@ -1116,22 +1116,19 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                 (event.state.fields & gateway_client_state_field_icon) != 0};
             u32 cursor = name.bytes + event.state.icon_bytes;
             const u32 user_offset = cursor;
+            GatewayClientUserRecord record;
             for (u32 i = 0; i < event.state.recipient_count; ++i) {
-                GatewayClientUserMutation user{};
-                Utf8View display{}, avatar{};
-                if (!gateway_client_user_record(payload, &cursor, &user, &display, &avatar))
+                if (!gateway_client_user_record(payload, &cursor, &record))
                     return apply_error(ChatStateApplyError::invalid_payload);
-                recipients[i] = user.id;
+                recipients[i] = record.user.id;
             }
             const u32 user_end = cursor;
             if ((!event.state.private_nicknames_known && event.state.record_count) || event.state.record_count > kPrivateRecipientMaximum)
                 return apply_error(ChatStateApplyError::invalid_payload);
             for (u32 i = 0; i < event.state.record_count; ++i) {
-                GatewayClientUserMutation nick{};
-                Utf8View name_value{}, avatar_value{};
-                if (!gateway_client_user_record(payload, &cursor, &nick, &name_value, &avatar_value) || nick.flags != 1)
+                if (!gateway_client_user_record(payload, &cursor, &record) || record.user.flags != 1)
                     return apply_error(ChatStateApplyError::invalid_payload);
-                private_nicks[i] = {nick.id, name_value};
+                private_nicks[i] = {record.user.id, record.name};
             }
             // Optional trailer: request/safety flags, then the warning id.
             const u8 private_flags = cursor < payload.count ? payload.data[cursor++] : 0;

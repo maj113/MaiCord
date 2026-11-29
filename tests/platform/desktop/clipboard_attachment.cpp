@@ -520,8 +520,8 @@ void test_clipboard_attachment(void (*check)(bool, const char*) noexcept) noexce
     check(gateway_client_route_dispatch(envelope, {structural, 512}, 64, {payload_storage, 1024}, {}, 123, &event, &event_payload).ok() &&
         event.dispatch_kind == GatewayClientDispatchKind::user_snapshot && event.state.record_count == 1,
         "gateway subscription changes reach the account user snapshot path");
-    GatewayClientUserMutation user{}; Utf8View display{}, avatar{}; u32 cursor = 0;
-    check(gateway_client_user_record(event_payload, &cursor, &user, &display, &avatar) && user.premium_type == 2 && (user.flags & 4),
+    GatewayClientUserRecord record; const auto& user = record.user; u32 cursor = 0;
+    check(gateway_client_user_record(event_payload, &cursor, &record) && user.premium_type == 2 && (user.flags & 4),
         "user snapshot preserves the premium tier separately from identity data");
     envelope.event_name = {utf8_literal("STATE_UPDATE"), false};
     envelope.data.source = utf8_literal("{\"apex_experiments\":{\"assignments\":{\"1\":{\"123\":{\"assignments\":[[587404649,1,0]]}}}}}");

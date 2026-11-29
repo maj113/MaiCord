@@ -146,21 +146,19 @@ GatewayClientDispatchRouteResult gateway_append_user(const JsonIndexedDocument& 
 // most 128 bytes, and an avatar hash of at most 34 hex bytes that asset_hash_hex_valid accepted. visit (above) decides
 // the other flags and content fields: each value only with the flag of its field, premium_type <= 255 and
 // age_verification_status <= 4; append_nickname writes them as zero.
-bool gateway_client_user_record(ConstSlice<u8> payload, u32* cursor,
-    GatewayClientUserMutation* user, Utf8View* name, Utf8View* avatar, Utf8View* username, ConstSlice<u8>* appearance) noexcept {
-    if (*cursor > payload.count || sizeof(*user) > payload.count - *cursor) return false;
-    copy_bytes(user, payload.data + *cursor, sizeof(*user));
-    const u32 first = *cursor + sizeof(*user);
-    const u32 bytes = static_cast<u32>(user->name_bytes) + user->avatar_bytes + user->username_bytes + user->appearance_bytes;
+bool gateway_client_user_record(ConstSlice<u8> payload, u32* cursor, GatewayClientUserRecord* record) noexcept {
+    auto& user = record->user;
+    if (*cursor > payload.count || sizeof(user) > payload.count - *cursor) return false;
+    copy_bytes(&user, payload.data + *cursor, sizeof(user));
+    const u32 first = *cursor + sizeof(user);
+    const u32 bytes = static_cast<u32>(user.name_bytes) + user.avatar_bytes + user.username_bytes + user.appearance_bytes;
     if (bytes > payload.count - first) return false;
-    *name = {reinterpret_cast<const char*>(payload.data + first), user->name_bytes};
-    *avatar = {name->data + user->name_bytes, user->avatar_bytes};
-    const Utf8View login_name{avatar->data + avatar->bytes, user->username_bytes};
-    if (username) *username = login_name;
+    record->name = {reinterpret_cast<const char*>(payload.data + first), user.name_bytes};
+    record->avatar = {record->name.data + user.name_bytes, user.avatar_bytes};
+    record->username = {record->avatar.data + user.avatar_bytes, user.username_bytes};
     // gateway_append_user writes the appearance with user_appearance_write from a user_appearance_decode output
     // (colors <= 0xFFFFFF, texts whole decoded into their arrays), which user_appearance_read accepts.
-    const ConstSlice<u8> extra{reinterpret_cast<const u8*>(login_name.data + login_name.bytes), user->appearance_bytes};
-    if (appearance) *appearance = extra;
+    record->appearance = {reinterpret_cast<const u8*>(record->username.data + user.username_bytes), user.appearance_bytes};
     *cursor = first + bytes;
     return true;
 }

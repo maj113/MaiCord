@@ -124,10 +124,10 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
             if (event.state.upload_policy_known)
                 pump->state->upload_policy = event.state.upload_policy;
             u32 cursor = 0;
+            GatewayClientUserRecord record;
+            const auto& user = record.user;
             for (u32 i = 0; i < event.state.record_count; ++i) {
-                GatewayClientUserMutation user{};
-                Utf8View name{}, avatar{};
-                if (gateway_client_user_record(payload, &cursor, &user, &name, &avatar) &&
+                if (gateway_client_user_record(payload, &cursor, &record) &&
                     user.id == pump->state->self_user_id) {
                     current_user_observed = true;
                     if (user.flags & 4)

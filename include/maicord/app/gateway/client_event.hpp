@@ -393,9 +393,13 @@ struct GatewayClientUserMutation {
     u16 reserved;
 };
 static_assert(sizeof(GatewayClientUserMutation) == 24);
-bool gateway_client_user_record(ConstSlice<u8> payload, u32* cursor, GatewayClientUserMutation* user,
-                                Utf8View* name, Utf8View* avatar, Utf8View* username = nullptr,
-                                ConstSlice<u8>* appearance = nullptr) noexcept;
+// One user record of a payload and the texts and appearance behind it.
+struct GatewayClientUserRecord {
+    GatewayClientUserMutation user;
+    Utf8View name, avatar, username;
+    ConstSlice<u8> appearance;
+};
+bool gateway_client_user_record(ConstSlice<u8> payload, u32* cursor, GatewayClientUserRecord* record) noexcept;
 // Scans every linked row without retaining it. Invalid arrays leave output unchanged.
 bool gateway_client_linked_parent(const JsonIndexedDocument& document, JsonValue value,
     u32 maximum_depth, bool* parent_managed) noexcept;

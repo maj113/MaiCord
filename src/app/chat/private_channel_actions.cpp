@@ -61,10 +61,9 @@ bool apply_channel(PrivateChannelActionController* c, ChatStateStore* state, Use
             return false;
         u32 cursor = event.state.name_bytes + event.state.icon_bytes, found = 0;
         for (u32 i = 0; i < event.state.recipient_count; ++i) {
-            GatewayClientUserMutation user{};
-            Utf8View name{}, avatar{};
-            if (!gateway_client_user_record(payload, &cursor, &user, &name, &avatar)) return false;
-            for (u32 j = 0; j < request.recipient_count; ++j) found += request.recipients[j] == user.id;
+            GatewayClientUserRecord record;
+            if (!gateway_client_user_record(payload, &cursor, &record)) return false;
+            for (u32 j = 0; j < request.recipient_count; ++j) found += request.recipients[j] == record.user.id;
         }
         if (found != request.recipient_count) return false;
     }

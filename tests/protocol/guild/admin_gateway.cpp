@@ -701,9 +701,9 @@ void test_user_mfa() noexcept {
     const auto user = route(utf8_literal("USER_UPDATE"),
                             utf8_literal(R"({"id":"7","username":"me","mfa_enabled":true,"premium_type":0})"));
     u32 cursor = 0;
-    GatewayClientUserMutation record{};
-    Utf8View name{}, avatar{};
-    check(user.ok() && gateway_client_user_record(payload, &cursor, &record, &name, &avatar) && (record.flags & 8) &&
+    GatewayClientUserRecord user_record;
+    const auto& record = user_record.user;
+    check(user.ok() && gateway_client_user_record(payload, &cursor, &user_record) && (record.flags & 8) &&
               (record.flags & 16),
           "gateway admin: the account's two-factor state is carried with the user record");
     check(!route(utf8_literal("USER_UPDATE"), utf8_literal(R"({"id":"7","username":"me","mfa_enabled":1})")).ok() &&
@@ -724,7 +724,7 @@ void test_user_mfa() noexcept {
     for (u32 i = 0; i < 8; ++i) {
         const auto routed = route(utf8_literal("USER_UPDATE"), content_users[i]);
         cursor = 0;
-        check(routed.ok() && gateway_client_user_record(payload, &cursor, &record, &name, &avatar) &&
+        check(routed.ok() && gateway_client_user_record(payload, &cursor, &user_record) &&
             record.flags == expected_flags[i] && record.age_verification_status == expected_ages[i] &&
             record.content_fields == (i == 7 ? 0 : 1) && !record.reserved,
             "gateway admin: nullable account eligibility and bounded age proof preserve absent versus explicit authority");
@@ -743,7 +743,7 @@ void test_user_mfa() noexcept {
         utf8_literal(R"({"id":"7","linked_users":[{"link_status":2,"link_type":2},{"link_status":2,"link_type":1}]})")};
     for (u32 i = 0; i < 3; ++i) {
         const auto routed = route(utf8_literal("USER_UPDATE"), linked_users[i]); cursor = 0;
-        check(routed.ok() && gateway_client_user_record(payload, &cursor, &record, &name, &avatar) &&
+        check(routed.ok() && gateway_client_user_record(payload, &cursor, &user_record) &&
             record.content_fields == (i == 2 ? 6 : 2),
             "gateway admin: only active linked parents restrict settings, including a parent after unrelated rows");
     }

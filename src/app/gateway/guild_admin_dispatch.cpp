@@ -127,13 +127,12 @@ void gateway_client_event_guild_membership(const GatewayClientEvent& event, Cons
                                            u64* user_id, Utf8View* name) noexcept {
     // gateway_client_route_guild_admin_dispatch wrote one user record (gateway_append_user) for a nonzero guild.
     u32 cursor = 0;
-    GatewayClientUserMutation user{};
-    Utf8View display{}, avatar{}, username{};
-    gateway_client_user_record(payload, &cursor, &user, &display, &avatar, &username);
+    GatewayClientUserRecord record{};
+    gateway_client_user_record(payload, &cursor, &record);
     *guild_id = event.member_list.guild_id;
-    *user_id = user.id;
+    *user_id = record.user.id;
     if (name)
-        *name = display.bytes ? display : username;
+        *name = record.name.bytes ? record.name : record.username;
 }
 
 bool gateway_client_publish_guild_stickers(JsonValue stickers, u64 guild_id, Slice<u32> scratch, Slice<char> payload,

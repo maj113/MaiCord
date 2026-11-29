@@ -68,11 +68,10 @@ bool drain(u32 expected, bool rich_record) noexcept {
             event.timestamp_ms != 10 || event.dispatch_payload_bytes != popped.payload_bytes) return false;
         u32 cursor = 0;
         for (u32 i = 0; i < event.state.record_count; ++i) {
-            GatewayClientUserMutation user{};
-            Utf8View name{}, avatar{}, username{};
-            ConstSlice<u8> appearance{};
-            if (!gateway_client_user_record({output, popped.payload_bytes}, &cursor, &user,
-                    &name, &avatar, &username, &appearance) || user.id != 123) return false;
+            GatewayClientUserRecord record;
+            const auto& [user, name, avatar, username, appearance] = record;
+            if (!gateway_client_user_record({output, popped.payload_bytes}, &cursor, &record) || user.id != 123)
+                return false;
             if (rich_record) {
                 UserAppearance decoded{};
                 if (name.bytes != 128 || username.bytes != 128 || avatar.bytes != 32 ||
@@ -1310,11 +1309,12 @@ void test_gateway_ready_users(void (*check)(bool, const char*) noexcept) noexcep
           "user output capacity failure is atomic");
     writer = {{bytes, sizeof(bytes)}, 0};
     result = gateway_append_user({}, {utf8_literal("\"123\""), 0, JsonValueKind::string}, 64, &writer, true);
-    GatewayClientUserMutation id_only{};
-    Utf8View name{}, avatar{}, username{}; ConstSlice<u8> appearance{}; u32 cursor = 0;
-    check(result.ok() && gateway_client_user_record({reinterpret_cast<const u8*>(bytes), writer.used},
-          &cursor, &id_only, &name, &avatar, &username, &appearance) && id_only.id == 123 &&
-          !name.bytes && !username.bytes && !appearance.count && cursor == writer.used,
+    GatewayClientUserRecord record;
+    const auto& [id_only, name, avatar, username, appearance] = record;
+    u32 cursor = 0;
+    check(result.ok() && gateway_client_user_record({reinterpret_cast<const u8*>(bytes), writer.used}, &cursor,
+                                                    &record) &&
+              id_only.id == 123 && !name.bytes && !username.bytes && !appearance.count && cursor == writer.used,
           "id-only users do not read unused appearance storage");
     worker_projection(check);
     private_call_roster(check);
