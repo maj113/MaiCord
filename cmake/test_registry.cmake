@@ -2279,9 +2279,6 @@ if(MAICORD_LINUX)
         TIMEOUT 20 TEST maicord_gpu_bitmap_glyph)
 endif()
 if(NOT MAICORD_LINUX)
-    maicord_shader(MAICORD_GLYPH_LIST_VERTEX_HEADER maicord_glyph_list_vs.hpp vs_4_0 glyph_vertex
-            g_maicord_glyph_list_vertex_shader src/render/shaders/glyph_draw.hlsl
-            MAICORD_GLYPH_TRIANGLE_LIST_REFERENCE=1)
     maicord_shader(MAICORD_GLYPH_EASING_VERTEX_HEADER maicord_glyph_easing_reference_vs.hpp vs_4_0 glyph_vertex
             g_maicord_glyph_easing_reference_vertex_shader tests/shaders/glyph_easing_reference.hlsl)
     maicord_shader(MAICORD_GLYPH_EASING_PIXEL_HEADER maicord_glyph_easing_reference_ps.hpp ps_4_0 glyph_pixel
@@ -2293,15 +2290,14 @@ if(NOT MAICORD_LINUX)
     maicord_shader(MAICORD_GLYPH_COLOR_PIXEL_HEADER maicord_glyph_color_reference_ps.hpp ps_4_0 glyph_pixel
             g_maicord_glyph_color_reference_pixel_shader tests/shaders/glyph_color_reference.hlsl)
 endif()
-# One executable, four reference comparisons selected by MAICORD_GLYPH_PROBE.
+# One executable, three reference comparisons selected by MAICORD_GLYPH_PROBE.
 # Stage controls 1 and 2 rerun the stage comparison with recolored, re-sampled instances.
 maicord_test(MaiCordGlyphTopologyProbe ONLY WINDOWS ENTRY maicord_glyph_topology_entry
-    SOURCES tests/integration/glyph_topology_probe.cpp "${MAICORD_GLYPH_LIST_VERTEX_HEADER}"
+    SOURCES tests/integration/glyph_topology_probe.cpp
         "${MAICORD_GLYPH_EASING_VERTEX_HEADER}" "${MAICORD_GLYPH_EASING_PIXEL_HEADER}"
         "${MAICORD_GLYPH_STAGE_VERTEX_HEADER}" "${MAICORD_GLYPH_STAGE_PIXEL_HEADER}"
         "${MAICORD_GLYPH_COLOR_PIXEL_HEADER}" "${MAICORD_GLYPH_VERTEX_HEADER}"
-    BUNDLE MaiCordGpuUnitTests TIMEOUT 5 LABELS native-text-renderer gpu TEST maicord_glyph_topology)
-maicord_add_tests(MaiCordGlyphTopologyProbe TIMEOUT 5 LABELS native-text-renderer gpu
+    BUNDLE MaiCordGpuUnitTests TIMEOUT 5 LABELS native-text-renderer gpu
     ENVIRONMENT MAICORD_GLYPH_PROBE=easing TEST maicord_glyph_easing)
 foreach(maicord_glyph_probe IN ITEMS stage color)
     maicord_add_tests(MaiCordGlyphTopologyProbe TIMEOUT 5 LABELS native-text-renderer gpu

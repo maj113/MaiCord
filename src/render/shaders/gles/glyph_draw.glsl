@@ -1,4 +1,4 @@
-// twin: src/render/shaders/glyph_draw.hlsl 7324d92f9002c955
+// twin: src/render/shaders/glyph_draw.hlsl eebc4590c2f6ed7f
 // Text quads and text effects: glyph_vertex (STAGE_VS) and glyph_pixel (STAGE_PS). The atlases are paged surfaces
 // (see media_draw.glsl): each draw binds the page its quads sample, and their v is in that page's rows.
 

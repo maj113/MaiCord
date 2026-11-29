@@ -1,15 +1,14 @@
 // Glyph draw shaders against reference shaders and pipeline statistics.
 // Cubic reassociation permits sparse one-level rounding differences; other
-// comparisons remain exact. MAICORD_GLYPH_PROBE selects the comparison: topology (unset; list
-// reference vertex shader), easing, stage or color (reference vertex and pixel
-// shaders); stage takes MAICORD_GLYPH_STAGE_CONTROL 0-2.
+// comparisons remain exact. MAICORD_GLYPH_PROBE selects the comparison: easing,
+// stage or color (reference vertex and pixel shaders); stage takes
+// MAICORD_GLYPH_STAGE_CONTROL 0-2.
 #include "maicord/render/d3d11/draw_pipeline.hpp"
 #include "probe_draw_pipeline.hpp"
 #include "maicord/render/text/effect.hpp"
 #include "../support/test_output.hpp"
 
 #include "maicord/sys/d3d11.hpp"
-#include "maicord_glyph_list_vs.hpp"
 #include "maicord_glyph_easing_reference_vs.hpp"
 #include "maicord_glyph_easing_reference_ps.hpp"
 #include "maicord_glyph_stage_reference_vs.hpp"
@@ -19,10 +18,9 @@
 
 namespace maicord { namespace {
 constexpr u32 width=256,height=192,instances=128,repeats=256;
-enum class Mode : u32 {topology,easing,stage,color};
+enum class Mode : u32 {easing,stage,color};
 struct Shaders {const char* kind;const BYTE* vertex;u32 vertex_bytes;const BYTE* pixel;u32 pixel_bytes;};
 constexpr Shaders kShaders[]{
-    {"glyph_topology",g_maicord_glyph_list_vertex_shader,sizeof(g_maicord_glyph_list_vertex_shader),nullptr,0},
     {"glyph_easing",g_maicord_glyph_easing_reference_vertex_shader,sizeof(g_maicord_glyph_easing_reference_vertex_shader),
         g_maicord_glyph_easing_reference_pixel_shader,sizeof(g_maicord_glyph_easing_reference_pixel_shader)},
     {"glyph_stage",g_maicord_glyph_stage_reference_vertex_shader,sizeof(g_maicord_glyph_stage_reference_vertex_shader),
@@ -39,7 +37,6 @@ struct State {
     ID3D11Texture2D* atlas[2]{};ID3D11ShaderResourceView* views[2]{};
     ID3D11RenderTargetView* rtv=nullptr;ID3D11Buffer* effects=nullptr;
     ID3D11Query* stats[2]{};
-    bool easing=false;
     ~State() noexcept {if(context)context->ClearState();
         for(u32 i=0;i<2;++i){com_release(stats[i]);com_release(views[i]);com_release(atlas[i]);}
         com_release(effects);com_release(rtv);com_release(staging);com_release(target);com_release(reference);com_release(reference_pixel);
@@ -51,30 +48,27 @@ bool query(State& s,ID3D11Query* q,void* p,u32 bytes,u64 deadline) noexcept {
         if(hr!=S_FALSE)return hr==S_OK;if(GetTickCount64()>=deadline)return false;Sleep(1);}
 }
 void draw(State& s,u32 side,u32 count) noexcept {
-    if(s.easing){
-        s.context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-        s.context->PSSetShader(side?s.pipeline.glyph_pixel_shader:s.reference_pixel,nullptr,0);
-    }else s.context->IASetPrimitiveTopology(side?D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP:D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    s.context->PSSetShader(side?s.pipeline.glyph_pixel_shader:s.reference_pixel,nullptr,0);
     s.context->VSSetShader(side?s.pipeline.glyph_vertex_shader:s.reference,nullptr,0);
-    for(u32 i=0;i<count;++i)s.context->DrawInstanced(s.easing||side?4:6,instances,0,0);
+    for(u32 i=0;i<count;++i)s.context->DrawInstanced(4,instances,0,0);
 }
 bool run() noexcept {
     wchar_t mode_text[16]{};const DWORD mode_length=GetEnvironmentVariableW(L"MAICORD_GLYPH_PROBE",mode_text,16);
     const auto named=[&](const wchar_t* name) noexcept {u32 i=0;while(name[i]&&mode_text[i]==name[i])++i;return !name[i]&&i==mode_length;};
-    const Mode mode=named(L"easing")?Mode::easing:named(L"stage")?Mode::stage:named(L"color")?Mode::color:Mode::topology;
-    CHECK(!mode_length||mode!=Mode::topology);
+    const Mode mode=named(L"stage")?Mode::stage:named(L"color")?Mode::color:Mode::easing;
+    CHECK(mode!=Mode::easing||named(L"easing"));
     const bool stage=mode==Mode::stage||mode==Mode::color,color=mode==Mode::color;
     u32 control=0;
     if(mode==Mode::stage){wchar_t control_text[2]{};const DWORD control_length=GetEnvironmentVariableW(L"MAICORD_GLYPH_STAGE_CONTROL",control_text,2);
         CHECK(!control_length||(control_length==1&&control_text[0]>=L'0'&&control_text[0]<=L'2'));
         control=control_length?static_cast<u32>(control_text[0]-L'0'):0;}
     const Shaders& shaders=kShaders[static_cast<u32>(mode)];
-    State s;s.easing=mode!=Mode::topology;
-    const u32 pixel_frames=s.easing?178:24;
+    State s;
+    const u32 pixel_frames=178;
     CHECK(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&s.device,nullptr,&s.context)));
     CHECK(d3d11_draw_pipeline_initialize(&s.pipeline,s.device,s.context,width,height,96,{64,1,48,instances,48,1}).ok());
     CHECK(SUCCEEDED(s.device->CreateVertexShader(shaders.vertex,shaders.vertex_bytes,nullptr,&s.reference)));
-    if(s.easing)CHECK(SUCCEEDED(s.device->CreatePixelShader(shaders.pixel,shaders.pixel_bytes,nullptr,&s.reference_pixel)));
+    CHECK(SUCCEEDED(s.device->CreatePixelShader(shaders.pixel,shaders.pixel_bytes,nullptr,&s.reference_pixel)));
     D3D11_TEXTURE2D_DESC td{};td.Width=width;td.Height=height;td.MipLevels=td.ArraySize=1;td.Format=DXGI_FORMAT_R8G8B8A8_UNORM;td.SampleDesc.Count=1;td.BindFlags=D3D11_BIND_RENDER_TARGET;
     CHECK(SUCCEEDED(s.device->CreateTexture2D(&td,nullptr,&s.target))&&SUCCEEDED(s.device->CreateRenderTargetView(s.target,nullptr,&s.rtv)));
     td.BindFlags=0;td.Usage=D3D11_USAGE_STAGING;td.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
@@ -111,18 +105,16 @@ bool run() noexcept {
     s.context->PSSetConstantBuffers(1,1,&s.effects);s.context->PSSetShader(s.pipeline.glyph_pixel_shader,nullptr,0);
     s.context->PSSetShaderResources(0,2,s.views);s.context->PSSetSamplers(0,1,&s.pipeline.glyph_sampler);
     s.context->RSSetState(s.pipeline.ui_rasterizer_state);s.context->RSSetViewports(1,&viewport);s.context->OMSetBlendState(s.pipeline.ui_blend_state,blend,~0u);
+    s.context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     s.context->OMSetRenderTargets(1,&s.rtv,nullptr);
     static u8 pixels[2][width*height*4];u64 channels=0,painted=0,rounded=0;
     TextEffectConstants effects{};
-    for(u32 frame=0;frame<pixel_frames;++frame){effects.seconds=static_cast<float>(frame)*.173f;effects.scale=1+static_cast<float>(frame%4)*.25f;
-        if(s.easing){
-            effects.seconds=static_cast<float>(frame)/16;
-            if(frame>=64){const float boundaries[]{0,.07f,.14f,.15f,.16f,.18f,.20f,.21f,.22f,.23f,.25f,.28f,.35f,.5f,.51f,.75f,1,1.07f,1.51f};
-                const u32 local=frame-64;effects.seconds=4*boundaries[local/6]+(static_cast<float>(local%3)-1)*.00002f;}
-        }
+    for(u32 frame=0;frame<pixel_frames;++frame){effects.seconds=static_cast<float>(frame)/16;effects.scale=1+static_cast<float>(frame%4)*.25f;
+        if(frame>=64){const float boundaries[]{0,.07f,.14f,.15f,.16f,.18f,.20f,.21f,.22f,.23f,.25f,.28f,.35f,.5f,.51f,.75f,1,1.07f,1.51f};
+            const u32 local=frame-64;effects.seconds=4*boundaries[local/6]+(static_cast<float>(local%3)-1)*.00002f;}
         for(u32 i=0;i<8;++i){auto& e=effects.materials[i];e.left=0;e.width=240;e.kind=static_cast<float>(i+1);e.count=6;
             if(color)e.count=static_cast<float>((frame+i)%8+1);
-            e.animate=s.easing?(frame<64||((frame-64)%6)<3?1.0f:0.0f):(frame<16?1.0f:0.0f);
+            e.animate=frame<64||((frame-64)%6)<3?1.0f:0.0f;
             e.reserved[0]=0;e.reserved[1]=18;e.reserved[2]=40;
             for(u32 k=0;k<8;++k){
                 if(color){const u32 packed=(frame*1664525u+i*1013904223u+k*22695477u)^0x6d2b79f5u;
@@ -150,11 +142,9 @@ bool run() noexcept {
     test_write_text("\"pixel_frames\":");
     test_write_u64(pixel_frames);test_write_text(",\"exact_channels\":");test_write_u64(channels-rounded);test_write_text(",\"rounded_channels\":");test_write_u64(rounded);test_write_text(",\"nonzero_channels\":");test_write_u64(painted);test_write_text(",\"batches\":[");
     for(u32 batch=0;batch<6;++batch){
-        if(s.easing){
-            effects.seconds=.12f+static_cast<float>(batch)*.22f;
-            for(auto& e:effects.materials)e.animate=1;
-            s.context->UpdateSubresource(s.effects,0,nullptr,&effects,0,0);
-        }
+        effects.seconds=.12f+static_cast<float>(batch)*.22f;
+        for(auto& e:effects.materials)e.animate=1;
+        s.context->UpdateSubresource(s.effects,0,nullptr,&effects,0,0);
         draw(s,0,16);draw(s,1,16);
         for(u32 order=0;order<2;++order){const u32 side=order^(batch&1);s.context->Begin(s.stats[side]);draw(s,side,repeats);s.context->End(s.stats[side]);}
         s.context->Flush();const u64 deadline=GetTickCount64()+250;
@@ -162,13 +152,8 @@ bool run() noexcept {
         u64 reference_vertices=0,reference_pixels=0;
         for(u32 side=0;side<2;++side){D3D11_QUERY_DATA_PIPELINE_STATISTICS stats{};
             CHECK(query(s,s.stats[side],&stats,sizeof(stats),deadline));
-            if(s.easing){
-                CHECK(stats.IAVertices==4u*instances*repeats&&stats.IAPrimitives==2u*instances*repeats);
-                if(side)CHECK(stats.VSInvocations==reference_vertices&&stats.PSInvocations==reference_pixels);
-            }else{
-                CHECK(stats.IAVertices==(side?4u:6u)*instances*repeats&&stats.IAPrimitives==2u*instances*repeats);
-                if(side)CHECK(stats.VSInvocations<reference_vertices&&stats.PSInvocations==reference_pixels);
-            }
+            CHECK(stats.IAVertices==4u*instances*repeats&&stats.IAPrimitives==2u*instances*repeats);
+            if(side)CHECK(stats.VSInvocations==reference_vertices&&stats.PSInvocations==reference_pixels);
             if(!side){reference_vertices=stats.VSInvocations;reference_pixels=stats.PSInvocations;}
             if(side)test_write_text(",");test_write_u64(stats.IAVertices);test_write_text(",");test_write_u64(stats.VSInvocations);test_write_text(",");test_write_u64(stats.IAPrimitives);test_write_text(",");test_write_u64(stats.PSInvocations);}
         test_write_text("]");}

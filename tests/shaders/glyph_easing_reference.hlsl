@@ -27,22 +27,11 @@ struct GlyphVertexOutput {
     nointerpolation uint color_glyph : TEXCOORD3;
 };
 
-#if defined(MAICORD_GLYPH_TRIANGLE_LIST_REFERENCE)
-static const float2 kGlyphCorners[6] = {
-    float2(0.0f, 0.0f),
-    float2(1.0f, 0.0f),
-    float2(0.0f, 1.0f),
-    float2(0.0f, 1.0f),
-    float2(1.0f, 0.0f),
-    float2(1.0f, 1.0f),
-};
-#else
 // One instanced strip preserves both triangles without shading shared corners twice.
 static const float2 kGlyphCorners[4] = {
     float2(0.0f, 0.0f), float2(1.0f, 0.0f),
     float2(0.0f, 1.0f), float2(1.0f, 1.0f),
 };
-#endif
 
 // Independent front/extrusion transforms share a four-second clock and rest
 // after the first half-cycle. Geometry remains retained across all frames.

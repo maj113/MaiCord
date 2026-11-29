@@ -43,17 +43,6 @@ struct GlyphVertexOutput {
     nointerpolation float3 glyph_parameters : TEXCOORD2;
 };
 
-#if defined(MAICORD_GLYPH_TRIANGLE_LIST_REFERENCE)
-static const float2 kGlyphCorners[6] = {
-    float2(0.0f, 0.0f),
-    float2(1.0f, 0.0f),
-    float2(0.0f, 1.0f),
-    float2(0.0f, 1.0f),
-    float2(1.0f, 0.0f),
-    float2(1.0f, 1.0f),
-};
-#endif
-
 // Cubic-bezier easing through control points (p.x,p.y) and (p.z,p.w); Newton
 // iterations solve the curve parameter for t; Horner form reduces each step.
 // Three steps solve both curves below to float precision (2.7e-7).
@@ -100,12 +89,8 @@ float3 neon_move(float cycle) {
 }
 GlyphVertexOutput glyph_vertex(GlyphVertexInput input, uint vertex_id : SV_VertexID) {
     GlyphVertexOutput output;
-#if defined(MAICORD_GLYPH_TRIANGLE_LIST_REFERENCE)
-    const float2 corner = kGlyphCorners[vertex_id];
-#else
-    // Four-corner triangle strip; the list variant above repeats the shared corners.
+    // Four-corner triangle strip.
     const float2 corner = float2(vertex_id & 1u, vertex_id >> 1);
-#endif
     float4 rectangle=input.rectangle, uv=input.texture_rectangle;
     const bool color_glyph=uv.x>=2;
     if(color_glyph)uv.xz-=2;
