@@ -25,13 +25,19 @@ struct LayerBatchRange {
     // Optional uniform scale about a DIP origin, then a DIP shift; nested opacities multiply.
     float scale = 1, origin_x = 0, origin_y = 0, shift_x = 0, shift_y = 0;
 };
-// A surface's batch range under its opacity and its entrance/exit pose.
-LayerBatchRange surface_range(const D3D11Renderer& renderer, RendererLayerSurface surface, u32 first, u32 end,
-                              float opacity, bool current) noexcept {
+// A surface's opacity and its entrance/exit pose, for any of its batch ranges (span gives it one).
+LayerBatchRange surface_pose(const D3D11Renderer& renderer, RendererLayerSurface surface, float opacity,
+                             bool current) noexcept {
     if (!current)
-        return {first, end, opacity};
+        return {0, 0, opacity};
     const RendererLayerTransform& t = renderer.layer_transform[static_cast<u32>(surface)];
-    return {first, end, opacity, t.scale, t.origin_x, t.origin_y, t.shift_x, t.shift_y};
+    return {0, 0, opacity, t.scale, t.origin_x, t.origin_y, t.shift_x, t.shift_y};
+}
+// The layer `pose` over the batches [first, end).
+LayerBatchRange span(LayerBatchRange pose, u32 first, u32 end) noexcept {
+    pose.first = first;
+    pose.end = end;
+    return pose;
 }
 
 // Binds one layer transform unless it is already bound.
@@ -1342,32 +1348,23 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
     // Each surface's ranges carry its opacity and its entrance/exit pose (scale popouts grow from their anchor edge,
     // popouts slide toward it, the profile modal scales about its centre).
     const bool editor_current = (shown & d3d11_surface_theme_editor) != 0;
-    const auto popup = [&, renderer](u32 first, u32 end) noexcept {
-        return surface_range(*renderer, RendererLayerSurface::popup, first, end, popup_opacity, popup_current);
-    };
-    const auto profile = [&, renderer](u32 first, u32 end) noexcept {
-        return surface_range(*renderer, RendererLayerSurface::profile, first, end, profile_opacity, profile_current);
-    };
-    const auto gallery = [&, renderer](u32 first, u32 end) noexcept {
-        return surface_range(*renderer, RendererLayerSurface::gallery, first, end, gallery_opacity, gallery_current);
-    };
-    const auto choice = [&, renderer](u32 first, u32 end) noexcept {
-        return surface_range(*renderer, RendererLayerSurface::settings_choice, first, end, choice_opacity,
-                             choice_current);
-    };
-    const auto editor = [&, renderer](u32 first, u32 end) noexcept {
-        return surface_range(*renderer, RendererLayerSurface::theme_editor, first, end, editor_opacity,
-                             editor_current);
-    };
-    const auto forum = [&, renderer](u32 first, u32 end) noexcept {
-        return surface_range(*renderer, RendererLayerSurface::forum_form, first, end, forum_opacity, forum_current);
-    };
-    // The first and end batch of a text-inline media layer.
-    const auto first_of = [renderer](RendererInlineMediaLayer layer) noexcept {
-        return renderer->inline_media_layer_first[static_cast<u32>(layer)];
-    };
-    const auto end_of = [renderer](RendererInlineMediaLayer layer) noexcept {
-        return renderer->inline_media_layer_end[static_cast<u32>(layer)];
+    const LayerBatchRange popup =
+        surface_pose(*renderer, RendererLayerSurface::popup, popup_opacity, popup_current);
+    const LayerBatchRange profile =
+        surface_pose(*renderer, RendererLayerSurface::profile, profile_opacity, profile_current);
+    const LayerBatchRange gallery =
+        surface_pose(*renderer, RendererLayerSurface::gallery, gallery_opacity, gallery_current);
+    const LayerBatchRange choice =
+        surface_pose(*renderer, RendererLayerSurface::settings_choice, choice_opacity, choice_current);
+    const LayerBatchRange editor =
+        surface_pose(*renderer, RendererLayerSurface::theme_editor, editor_opacity, editor_current);
+    const LayerBatchRange forum =
+        surface_pose(*renderer, RendererLayerSurface::forum_form, forum_opacity, forum_current);
+    const LayerBatchRange modal{0, 0, modal_opacity, modal_scale, modal_x, modal_y};
+    // A text-inline media layer's batches under `pose`.
+    const auto inline_span = [renderer](const LayerBatchRange& pose, RendererInlineMediaLayer layer) noexcept {
+        const u32 i = static_cast<u32>(layer);
+        return span(pose, renderer->inline_media_layer_first[i], renderer->inline_media_layer_end[i]);
     };
     // The tooltip (the form layer's only content while it shows) pops in: opacity and scale about its centre.
     const float tooltip_remaining =
@@ -1378,54 +1375,52 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
                                         1 - (1 - kUiMotionTooltipScale) * tooltip_remaining,
                                         (tooltip_rect.left + tooltip_rect.right) * .5f,
                                         (tooltip_rect.top + tooltip_rect.bottom) * .5f};
-    const auto tooltip = [&](u32 first, u32 end) noexcept {
-        LayerBatchRange range = tooltip_layer;
-        range.first = tooltip_entering ? first : end;
-        range.end = end;
+    // A tooltip range draws nothing until the tooltip enters.
+    const auto tooltip = [&](LayerBatchRange range) noexcept {
+        if (!tooltip_entering)
+            range.first = range.end;
         return range;
     };
     LayerBatchRange paint_layers[10]{
         {0, modal_paint_first, modal_progress},
-        {modal_paint_first, modal_paint_end, modal_opacity, modal_scale, modal_x, modal_y},
-        profile(renderer->profile_paint_first_batch, renderer->profile_paint_end_batch),
-        gallery(gallery_paint_first, gallery_paint_end),
-        popup(renderer->popup_paint_first_batch, renderer->popup_paint_end_batch),
-        choice(renderer->settings_choice_paint_first_batch, renderer->settings_choice_paint_end_batch),
-        editor(renderer->theme_editor_paint_first_batch, renderer->theme_editor_paint_end_batch),
-        popup(renderer->quick_switcher_status_first_batch, renderer->quick_switcher_status_end_batch),
-        forum(forum_current ? form_paint : paint_batch_count,
-              forum_current ? renderer->forum_paint_end_batch : paint_batch_count),
-        tooltip(form_paint, paint_batch_count)};
+        span(modal, modal_paint_first, modal_paint_end),
+        span(profile, renderer->profile_paint_first_batch, renderer->profile_paint_end_batch),
+        span(gallery, gallery_paint_first, gallery_paint_end),
+        span(popup, renderer->popup_paint_first_batch, renderer->popup_paint_end_batch),
+        span(choice, renderer->settings_choice_paint_first_batch, renderer->settings_choice_paint_end_batch),
+        span(editor, renderer->theme_editor_paint_first_batch, renderer->theme_editor_paint_end_batch),
+        span(popup, renderer->quick_switcher_status_first_batch, renderer->quick_switcher_status_end_batch),
+        span(forum, forum_current ? form_paint : paint_batch_count,
+             forum_current ? renderer->forum_paint_end_batch : paint_batch_count),
+        tooltip(span(tooltip_layer, form_paint, paint_batch_count))};
     LayerBatchRange text_layers[8]{
-        {0, modal_text_end, modal_opacity, modal_scale, modal_x, modal_y},
-        profile(renderer->profile_text_first_batch, renderer->profile_text_end_batch),
-        gallery(gallery_text_first, gallery_text_end),
-        popup(renderer->popup_text_first_batch, renderer->popup_text_end_batch),
-        choice(renderer->settings_choice_text_first_batch, renderer->settings_choice_text_end_batch),
-        editor(renderer->theme_editor_text_first_batch, renderer->theme_editor_text_end_batch),
-        forum(forum_current ? form_text : visible_text_end,
-              forum_current ? renderer->forum_text_end_batch : visible_text_end),
-        tooltip(form_text, visible_text_end)};
+        span(modal, 0, modal_text_end),
+        span(profile, renderer->profile_text_first_batch, renderer->profile_text_end_batch),
+        span(gallery, gallery_text_first, gallery_text_end),
+        span(popup, renderer->popup_text_first_batch, renderer->popup_text_end_batch),
+        span(choice, renderer->settings_choice_text_first_batch, renderer->settings_choice_text_end_batch),
+        span(editor, renderer->theme_editor_text_first_batch, renderer->theme_editor_text_end_batch),
+        span(forum, forum_current ? form_text : visible_text_end,
+             forum_current ? renderer->forum_text_end_batch : visible_text_end),
+        tooltip(span(tooltip_layer, form_text, visible_text_end))};
     LayerBatchRange media_layers[14]{
         // Settings media move and fade with the modal: avatars, host page pictures, the choice popup's and the
         // dialogs' media, and the inline media of their text.
-        {renderer->settings_page_media_first_batch, modal_media_end, modal_opacity, modal_scale, modal_x, modal_y},
-        {first_of(RendererInlineMediaLayer::settings_page), end_of(RendererInlineMediaLayer::settings_page),
-         modal_opacity, modal_scale, modal_x, modal_y},
-        {first_of(RendererInlineMediaLayer::settings_choice), end_of(RendererInlineMediaLayer::settings_choice),
-         modal_opacity, modal_scale, modal_x, modal_y},
-        profile(renderer->profile_media_first_batch, renderer->profile_media_end_batch),
-        profile(first_of(RendererInlineMediaLayer::profile), end_of(RendererInlineMediaLayer::profile)),
-        gallery(gallery_media_first, gallery_media_end),
-        popup(renderer->popup_scene_media_first_batch, renderer->popup_scene_media_end_batch),
-        choice(renderer->settings_choice_media_first_batch, renderer->settings_choice_media_end_batch),
-        gallery(first_of(RendererInlineMediaLayer::gallery), end_of(RendererInlineMediaLayer::gallery)),
-        popup(first_of(RendererInlineMediaLayer::popup), end_of(RendererInlineMediaLayer::popup)),
-        choice(first_of(RendererInlineMediaLayer::settings_choice), end_of(RendererInlineMediaLayer::settings_choice)),
-        editor(first_of(RendererInlineMediaLayer::theme_editor), end_of(RendererInlineMediaLayer::theme_editor)),
-        forum(first_of(RendererInlineMediaLayer::forum), end_of(RendererInlineMediaLayer::forum)),
+        span(modal, renderer->settings_page_media_first_batch, modal_media_end),
+        inline_span(modal, RendererInlineMediaLayer::settings_page),
+        inline_span(modal, RendererInlineMediaLayer::settings_choice),
+        span(profile, renderer->profile_media_first_batch, renderer->profile_media_end_batch),
+        inline_span(profile, RendererInlineMediaLayer::profile),
+        span(gallery, gallery_media_first, gallery_media_end),
+        span(popup, renderer->popup_scene_media_first_batch, renderer->popup_scene_media_end_batch),
+        span(choice, renderer->settings_choice_media_first_batch, renderer->settings_choice_media_end_batch),
+        inline_span(gallery, RendererInlineMediaLayer::gallery),
+        inline_span(popup, RendererInlineMediaLayer::popup),
+        inline_span(choice, RendererInlineMediaLayer::settings_choice),
+        inline_span(editor, RendererInlineMediaLayer::theme_editor),
+        inline_span(forum, RendererInlineMediaLayer::forum),
         // The form layer's media under a shown tooltip are its emoji: they pop in with the box.
-        tooltip(first_of(RendererInlineMediaLayer::form), end_of(RendererInlineMediaLayer::form))};
+        tooltip(inline_span(tooltip_layer, RendererInlineMediaLayer::form))};
     const u32 paint_moving = moving_layers(paint_layers, 10), text_moving = moving_layers(text_layers, 8),
               media_moving = moving_layers(media_layers, 14);
     float current_opacity = 1;
