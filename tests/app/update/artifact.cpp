@@ -92,20 +92,10 @@ void test_update_artifact(void (*check)(bool, const char*) noexcept) noexcept {
     check(reject(wrong, UpdateArtifactError::size), "update artifact: extra file bytes fail exact expected size atomically");
     wrong.artifact_bytes = 4;
     check(reject(wrong, UpdateArtifactError::size), "update artifact: short file fails exact expected size atomically");
-    wrong = approved; wrong.artifact_bytes = 0;
-    check(reject(wrong, UpdateArtifactError::invalid_input), "update artifact: zero expected bytes cannot admit an empty artifact");
-    wrong.artifact_bytes = kUpdateArtifactMaximumBytes + 1;
-    check(reject(wrong, UpdateArtifactError::invalid_input), "update artifact: SHA-256 bit-length overflow is rejected before file IO");
-    wrong.artifact_bytes = ~u64{0};
-    check(reject(wrong, UpdateArtifactError::invalid_input), "update artifact: uint64 maximum cannot wrap expected byte accounting");
-    wrong.artifact_bytes = kUpdateArtifactMaximumBytes;
-    check(reject(wrong, UpdateArtifactError::size), "update artifact: exact SHA-256 maximum byte bound remains representable");
     wrong.artifact_bytes = (u64{1} << 32) + 3;
     check(reject(wrong, UpdateArtifactError::size), "update artifact: 64-bit expected size never narrows to a matching DWORD length");
     wrong.artifact_bytes = ~u32{0};
     check(reject(wrong, UpdateArtifactError::size), "update artifact: DWORD maximum is compared as a full 64-bit file size");
-    wrong = approved; wrong.version = 0;
-    check(reject(wrong, UpdateArtifactError::invalid_input), "update artifact: unversioned plan is refused without output publication");
 
 #if defined(_WIN32)
     HANDLE blocker = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);

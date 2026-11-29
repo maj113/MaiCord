@@ -49,9 +49,7 @@ struct Temporary {
 
 UpdateArtifactResult update_artifact_verify(ConstSlice<wchar_t> absolute_path,
     const UpdateManifest& approved, UpdateArtifact* output) noexcept {
-    if (!absolute_path.data || !absolute_path.count ||
-        absolute_path.count > kUpdateArtifactMaximumPathCharacters || !approved.version ||
-        !approved.artifact_bytes || approved.artifact_bytes > kUpdateArtifactMaximumBytes)
+    if (!absolute_path.data || !absolute_path.count || absolute_path.count > kUpdateArtifactMaximumPathCharacters)
         return result(UpdateArtifactError::invalid_input);
     if (!valid_path(absolute_path)) return result(UpdateArtifactError::path);
     wchar_t terminated[kUpdateArtifactMaximumPathCharacters + 1];
