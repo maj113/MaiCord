@@ -61,7 +61,7 @@ while [ "$#" -gt 0 ]; do
         --dbus) dbus=1; shift ;;
         --bar) bar=1; shift ;;
         --audio) audio=1; shift ;;
-        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) steps+=("$1"); shift ;;
     esac
 done

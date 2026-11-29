@@ -40,7 +40,7 @@ while [ "$#" -gt 0 ]; do
         --scale) scale="$2"; shift 2 ;;
         --integer) export MAICORD_WAYLAND_NO_FRACTIONAL=1; integer=1; shift ;;
         --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
