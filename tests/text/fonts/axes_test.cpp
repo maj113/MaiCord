@@ -40,18 +40,16 @@ bool metadata() noexcept {
     return font_axes_table_open({fvar,16},&axes)==SfntStatus::ok && axes.axis_count==0;
 }
 bool normalization() noexcept {
-    fixture();FontAxes axes{};AxisSegmentMap maps[2]{};FontAxisMappings mappings{};double output[2]{};i16 conditions[2]{};
+    fixture();FontAxes axes{};AxisSegmentMap maps[2]{};FontAxisMappings mappings{};double output[2]{};
     if(font_axes_table_open({fvar,88},&axes)!=SfntStatus::ok || font_axis_mappings_table_open({avar,48},2,{maps,2},&mappings)!=SfntStatus::ok)return false;
     const FontAxisSetting settings[]{{weight,250},{width,150}};
-    if(font_axis_coordinates(axes,mappings,{settings,2},{output,2},{conditions,2})!=SfntStatus::ok || output[0]!=-21845.0/65536 || output[1]!=.5 || conditions[0]!=-5461 || conditions[1]!=8192)return false;
+    if(font_axis_coordinates(axes,mappings,{settings,2},{output,2})!=SfntStatus::ok || output[0]!=-21845.0/65536 || output[1]!=.5)return false;
     const FontAxisSetting positive[]{{weight,650},{width,1000000},{weight,525}};
     if(font_axis_coordinates(axes,mappings,{positive,3},{output,2})!=SfntStatus::ok || output[0]!=.5 || output[1]!=1)return false;
-    const FontAxisSetting avar_round[]{{weight,325},{width,150}};
-    if(font_axis_coordinates(axes,mappings,{avar_round,2},{output,2},{},FontAxisPrecision::full)!=SfntStatus::ok || output[0]!=-10922.0/65536)return false;
     if(font_axis_coordinates(axes,mappings,{}, {output,2})!=SfntStatus::ok || output[0]!=0 || output[1]!=0)return false;
     const FontAxisSetting negative[]{{weight,-1.e200},{sfnt_tag('T','E','S','T'),10}};
     if(font_axis_coordinates(axes,mappings,{negative,2},{output,2})!=SfntStatus::ok || output[0]!=-1 || output[1]!=0)return false;
-    if(font_axis_coordinates(axes,mappings,{settings,2},{output,2},{conditions,2},FontAxisPrecision::fixed16,1)!=SfntStatus::resource_limit ||
+    if(font_axis_coordinates(axes,mappings,{settings,2},{output,2},1)!=SfntStatus::resource_limit ||
        font_axis_coordinates(axes,mappings,{}, {output,1})!=SfntStatus::output_too_small)return false;
     // A missing required zero anchor disables just that axis's avar map.
     pair(18,0,1);
@@ -62,7 +60,7 @@ bool normalization() noexcept {
     // Half-way coordinate conversion must round toward positive infinity.
     fixture();axis(24,weight,-1,0,1);font_axes_table_open({fvar,88},&axes);
     const FontAxisSetting half[]{{weight,-.5/65536}};
-    if(font_axis_coordinates(axes,{}, {half,1},{output,2},{conditions,2})!=SfntStatus::ok || output[0]!=0)return false;
+    if(font_axis_coordinates(axes,{}, {half,1},{output,2})!=SfntStatus::ok || output[0]!=0)return false;
     u64 bits=0x7ff8000000000001ull;double nan=0;copy_bytes(&nan,&bits,8);const FontAxisSetting invalid[]{{weight,nan}};
     return font_axis_coordinates(axes,{}, {invalid,1},{output,2})==SfntStatus::invalid_input;
 }

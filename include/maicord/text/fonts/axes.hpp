@@ -18,11 +18,6 @@ struct FontNamedInstance {
 struct AxisSegmentMap { ConstSlice<u8> pairs; bool enabled; };
 struct FontAxisMappings { ConstSlice<AxisSegmentMap> axes; };
 struct FontAxisSetting { u32 tag; double value; };
-// Fixed16 rounds user coordinates to 16.16 and supplies a separate F2DOT14
-// condition coordinate for GSUB/GPOS and GETVARIATION. Full keeps the user
-// coordinate's double precision (the quantized COLR path).
-enum class FontAxisPrecision : u8 { fixed16, full };
-
 SfntStatus font_axes_table_open(ConstSlice<u8> table,FontAxes* output,u32 work_limit=1000000) noexcept;
 SfntStatus font_axes_open(const SfntFace& face,FontAxes* output,u32 work_limit=1000000) noexcept;
 SfntStatus font_axis(const FontAxes& axes,u32 index,FontAxis* output) noexcept;
@@ -34,9 +29,9 @@ SfntStatus font_axis_mappings_table_open(ConstSlice<u8> table,u16 axis_count,Sli
 SfntStatus font_axis_mappings_open(const SfntFace& face,u16 axis_count,Slice<AxisSegmentMap> storage,
                                   FontAxisMappings* output,u32 work_limit=1000000,u32* work_used=nullptr) noexcept;
 // Unknown tags are ignored, missing tags use defaults, repeated tags use their
-// last setting. Output storage is only valid on success. Conditions may be empty.
+// last setting. User coordinates are rounded to 16.16 first. Output storage is
+// only valid on success.
 SfntStatus font_axis_coordinates(const FontAxes& axes,const FontAxisMappings& mappings,
                                  ConstSlice<FontAxisSetting> settings,Slice<double> normalized,
-                                 Slice<i16> conditions={},FontAxisPrecision precision=FontAxisPrecision::fixed16,
                                  u32 work_limit=1000000,u32* work_used=nullptr) noexcept;
 } // namespace maicord

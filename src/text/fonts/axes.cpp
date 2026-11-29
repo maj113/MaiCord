@@ -112,12 +112,10 @@ double remap(const AxisSegmentMap& map,double value) noexcept {
 }
 }
 SfntStatus font_axis_coordinates(const FontAxes& axes,const FontAxisMappings& mappings,
-                                 ConstSlice<FontAxisSetting> settings,Slice<double> normalized,Slice<i16> conditions,
-                                 FontAxisPrecision precision,u32 work,u32* used) noexcept {
+                                 ConstSlice<FontAxisSetting> settings,Slice<double> normalized,u32 work,u32* used) noexcept {
     WorkReport report{work,work,used};
     if(mappings.axes.count && mappings.axes.count!=axes.axis_count)return SfntStatus::invalid_input;
-    if(normalized.count<axes.axis_count || (conditions.count && conditions.count<axes.axis_count))
-        return SfntStatus::output_too_small;
+    if(normalized.count<axes.axis_count)return SfntStatus::output_too_small;
     for(u32 i=0;i<settings.count;++i) {
         if(!spend(work))return SfntStatus::resource_limit;
         const double value=settings[i].value;
@@ -129,14 +127,13 @@ SfntStatus font_axis_coordinates(const FontAxes& axes,const FontAxisMappings& ma
         for(u32 j=0;j<settings.count;++j){if(!spend(work))return SfntStatus::resource_limit;if(settings[j].tag==a.tag)user=settings[j].value;}
         const double low=a.minimum/65536.0,normal=a.normal/65536.0,high=a.maximum/65536.0;
         if(user<low)user=low;if(user>high)user=high;
-        if(precision==FontAxisPrecision::fixed16)user=quantized(user);
+        user=quantized(user);
         double value=user<normal?(user-normal)/(normal-low):user>normal?(user-normal)/(high-normal):0;
         // Normalized coordinates are quantized before avar mapping.
         value=quantized(value);
         if(mappings.axes.count)value=remap(mappings.axes[i],value);
         value=quantized(value);if(value < -1)value=-1;if(value>1)value=1;
         normalized[i]=value;
-        if(conditions.count)conditions[i]=static_cast<i16>(round_value(value*16384.0));
     }
     return SfntStatus::ok;
 }

@@ -28,7 +28,7 @@ __attribute__((minsize)) NativeFontResult native_font_instance_acquire(NativeFon
     const auto& geometry=face->geometry;const u32 axes=geometry.axes.axis_count;u32 child=0;
     if(instructions && geometry.kind!=FontGeometryKind::truetype)return result(NativeFontError::font,SfntStatus::unsupported);
     FontAxisMappings mappings{};auto status=font_axis_mappings_open(geometry.face,static_cast<u16>(axes),scratch.maps,&mappings,work,&child);work-=child;
-    if(status==SfntStatus::ok){status=font_axis_coordinates(geometry.axes,mappings,settings,scratch.coordinates,{},FontAxisPrecision::fixed16,work,&child);work-=child;}
+    if(status==SfntStatus::ok){status=font_axis_coordinates(geometry.axes,mappings,settings,scratch.coordinates,work,&child);work-=child;}
     if(status!=SfntStatus::ok)return result(NativeFontError::font,status);
     u32 free_slot=store->slots.count;
     for(u32 i=0;i<store->slots.count;++i){

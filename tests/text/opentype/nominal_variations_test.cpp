@@ -25,8 +25,10 @@ bool run_corpus() noexcept {
         for(u32 c=0;c<count;++c){u32 weight=0,independent=0,n=0,wanted_record=0,simple=0;u32 text[2],wanted[2],wanted_position[6],layout_glyph[2],layout_position[6];
             if(!r.word(&weight)||!r.word(&independent)||!r.word(&n)||!r.word(&wanted_record)||!r.word(&simple)||n<1||n>2||independent>1||simple>1)return false;
             for(u32 i=0;i<n;++i)if(!r.word(text+i))return false;for(u32 i=0;i<n;++i)if(!r.word(wanted+i))return false;for(u32 i=0;i<n*3;++i)if(!r.word(wanted_position+i))return false;for(u32 i=0;i<n;++i)if(!r.word(layout_glyph+i))return false;for(u32 i=0;i<n*3;++i)if(!r.word(layout_position+i))return false;
-            const FontAxisSetting setting{sfnt_tag('w','g','h','t'),static_cast<double>(weight)};double normalized=0;i16 condition=0;
-            if(font_axis_coordinates(axes,mappings,{&setting,1},{&normalized,1},{&condition,1})!=SfntStatus::ok)return fail(f,c,4);
+            const FontAxisSetting setting{sfnt_tag('w','g','h','t'),static_cast<double>(weight)};double normalized=0;
+            if(font_axis_coordinates(axes,mappings,{&setting,1},{&normalized,1})!=SfntStatus::ok)return fail(f,c,4);
+            // The F2DOT14 condition coordinate, rounded as the run plan rounds it.
+            const double scaled=normalized*16384;const i16 condition=static_cast<i16>(scaled+(scaled<0?-.5:.5));
             SfntFeatureSubstitutions selected{};u32 record=0,used=0;if(sfnt_layout_variation_select(layout,{&condition,1},&selected,&record,1000000,&used)!=SfntStatus::ok || record!=wanted_record)return fail(f,c,5);
             const u32 full=used;for(u32 budget=0;budget<=full;++budget){SfntFeatureSubstitutions checked{};u32 value=0;const auto s=sfnt_layout_variation_select(layout,{&condition,1},&checked,&value,budget,&used);++budget_checks;if(s!=(budget<full?SfntStatus::resource_limit:SfntStatus::ok) || used>budget || (s==SfntStatus::ok && value!=wanted_record))return fail(f,c,6);}
             u16 plan_ids[2];SfntLookupPlanResult plan{};if(sfnt_latin_lookup_plan(layout,selected,independent!=0,{scratch,4},{plan_ids,2},&plan)!=SfntStatus::ok)return fail(f,c,7);
