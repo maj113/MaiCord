@@ -125,8 +125,6 @@ bool settings_titles(D3D11Renderer& renderer, UiTextMeasureCache& cache, bool (*
             name[19 - digit] = static_cast<wchar_t>('0' + value % 10);
         if (!capture(name))
             return fail(30 + i);
-        for (u32 glyph = 0; glyph < counts[i & 1]; ++glyph)
-            log_u64(LogLevel::info, "probe", "resize_text_settings_glyph_x", static_cast<u64>(lefts[i & 1][glyph] + .5f));
         // Each width against the one before it (a pixel narrower or wider):
         // the same spacing, from the same atlas tiles with no new raster.
         if (step && !same_spacing(lefts[(i - 1) & 1], counts[(i - 1) & 1], lefts[i & 1], counts[i & 1], width))
@@ -191,10 +189,6 @@ u32 caption_ink(D3D11Renderer& renderer, u32 caption, float scale, bool* ink) no
     }
     while (count && !ink[count - 1])
         --count;
-    // Each inked run's first column on screen: the title's letter positions.
-    for (u32 x = 0; x < count; ++x)
-        if (ink[x] && (!x || !ink[x - 1]))
-            log_u64(LogLevel::info, "probe", "resize_text_caption_ink_x", static_cast<u64>(start) + x);
     return count;
 }
 
@@ -338,18 +332,13 @@ bool word_gap_error(D3D11Renderer& renderer, Utf8View word, u32 flags, float ori
 
 // Common UI words in the kit's text styles. Every gap between adjacent glyphs
 // must stay within half a pixel of the font's advances; whole-pixel glyphs
-// missed by up to a pixel (the "Da rk" of the Appearance swatch label).
+// missed by up to a pixel (the "Da rk" of the Appearance swatch label). Besides
+// "Dark", the words are those with the largest gap error at some DPI and style.
 constexpr Utf8View kGapWords[]{
-    utf8_literal("Dark"), utf8_literal("Light"), utf8_literal("AMOLED"), utf8_literal("Aurora"),
-    utf8_literal("Sunset"), utf8_literal("Ocean"), utf8_literal("Custom"), utf8_literal("Appearance"),
-    utf8_literal("Settings"), utf8_literal("Profiles"), utf8_literal("Account"), utf8_literal("Notifications"),
-    utf8_literal("Accessibility"), utf8_literal("Keybinds"), utf8_literal("Language"), utf8_literal("Developer"),
-    utf8_literal("Messages"), utf8_literal("Search"), utf8_literal("Friends"), utf8_literal("Online"),
-    utf8_literal("Members"), utf8_literal("Voice"), utf8_literal("Video"), utf8_literal("Browse"),
-    utf8_literal("Customize"), utf8_literal("Theme"), utf8_literal("background"), utf8_literal("Privacy"),
-    utf8_literal("Permissions"), utf8_literal("Devices"), utf8_literal("System"), utf8_literal("general"),
-    utf8_literal("Reply"), utf8_literal("Edit"), utf8_literal("Delete"), utf8_literal("Today"),
-    utf8_literal("Yesterday"), utf8_literal("everyone"), utf8_literal("Nitro"), utf8_literal("Update")};
+    utf8_literal("Dark"), utf8_literal("Profiles"), utf8_literal("Account"), utf8_literal("Notifications"),
+    utf8_literal("Accessibility"), utf8_literal("Keybinds"), utf8_literal("Friends"), utf8_literal("Voice"),
+    utf8_literal("Privacy"), utf8_literal("Permissions"), utf8_literal("general"), utf8_literal("Yesterday"),
+    utf8_literal("everyone")};
 constexpr u32 kGapStyles[]{kUiKitTextSmall, kUiKitTextLabel, kUiKitTextBody, kUiKitTextSmallBold, kUiKitTextBodyBold};
 constexpr u32 kGapWordCount = sizeof(kGapWords) / sizeof(kGapWords[0]);
 constexpr u32 kGapStyleCount = sizeof(kGapStyles) / sizeof(kGapStyles[0]);
