@@ -6,7 +6,6 @@ namespace maicord {
 
 enum class Base64Error : u8 {
     none,
-    invalid_input,
     invalid_length,
     invalid_character,
     invalid_padding,

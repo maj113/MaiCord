@@ -118,7 +118,7 @@ void invite() noexcept {
         header_bytes > prefix.bytes + 2
             ? base64_decode({reinterpret_cast<char*>(header) + prefix.bytes, header_bytes - prefix.bytes - 2},
                             {reinterpret_cast<u8*>(json), sizeof(json)})
-            : Base64Result{0, 0, Base64Error::invalid_input};
+            : Base64Result{0, 0, Base64Error::invalid_length};
     check(header_bytes && rest_extra_headers_valid({header, header_bytes}) && decoded.ok() &&
               utf8_equal({json, decoded.bytes},
                          utf8_literal("{\"location\":\"Desktop Invite Modal\",\"location_guild_id\":\"55\","

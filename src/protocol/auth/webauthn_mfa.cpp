@@ -13,7 +13,7 @@ constexpr Utf8View kWebAuthnRpId = utf8_literal("discord.com");
 WebAuthnMfaResult failure(WebAuthnMfaError error, u32 offset = 0,
                           JsonScanError scan_error = JsonScanError::none,
                           JsonReadError read_error = JsonReadError::none,
-                          Base64UrlError base64_error = Base64UrlError::none, u32 bytes = 0) noexcept {
+                          Base64Error base64_error = Base64Error::none, u32 bytes = 0) noexcept {
     return WebAuthnMfaResult{bytes, offset, error, scan_error, read_error, base64_error};
 }
 
@@ -247,11 +247,11 @@ WebAuthnMfaResult decode_binary(const JsonString& string, Slice<u8> output, u32*
     if (!decode_string(string, Slice<char>{encoded, static_cast<u32>(sizeof(encoded))}, &encoded_bytes)) {
         return failure(WebAuthnMfaError::value_too_large, string.source_offset);
     }
-    const Base64UrlResult decoded = base64url_decode(Utf8View{encoded, encoded_bytes}, output);
+    const Base64Result decoded = base64url_decode(Utf8View{encoded, encoded_bytes}, output);
     secure_clear_bytes(encoded, sizeof(encoded));
     if (!decoded.ok() || decoded.bytes == 0) {
-        return failure(decoded.error == Base64UrlError::output_too_small ? WebAuthnMfaError::value_too_large
-                                                                         : WebAuthnMfaError::base64,
+        return failure(decoded.error == Base64Error::output_too_small ? WebAuthnMfaError::value_too_large
+                                                                      : WebAuthnMfaError::base64,
                        string.source_offset + decoded.error_offset, JsonScanError::none, JsonReadError::none,
                        decoded.error);
     }
@@ -342,11 +342,11 @@ WebAuthnMfaResult write_client_data(const u8* challenge, u32 challenge_bytes, co
     const u32 required = static_cast<u32>(required64);
     if (required > output.count) {
         return failure(WebAuthnMfaError::output_too_small, 0, JsonScanError::none, JsonReadError::none,
-                       Base64UrlError::none, required);
+                       Base64Error::none, required);
     }
     u32 offset = 0;
     write_literal(output, &offset, prefix);
-    const Base64UrlResult encoded =
+    const Base64Result encoded =
         base64url_encode(ConstSlice<u8>{challenge, challenge_bytes},
                          Slice<char>{reinterpret_cast<char*>(output.data + offset), output.count - offset});
     if (!encoded.ok()) {
@@ -355,7 +355,7 @@ WebAuthnMfaResult write_client_data(const u8* challenge, u32 challenge_bytes, co
     }
     offset += encoded.bytes;
     write_literal(output, &offset, suffix);
-    return failure(WebAuthnMfaError::none, 0, JsonScanError::none, JsonReadError::none, Base64UrlError::none, offset);
+    return failure(WebAuthnMfaError::none, 0, JsonScanError::none, JsonReadError::none, Base64Error::none, offset);
 }
 
 // Writes the credential JSON twice (counting, then for real): only a writing emitter stores.
@@ -452,14 +452,14 @@ WebAuthnMfaResult write_credential(const char* body, const CredentialValues& val
         emit_template(&emitter, kCredentialTail, values);
         if (emitter.write) {
             return failure(WebAuthnMfaError::none, 0, JsonScanError::none, JsonReadError::none,
-                           Base64UrlError::none, static_cast<u32>(emitter.at));
+                           Base64Error::none, static_cast<u32>(emitter.at));
         }
         if (emitter.at > 0xFFFFFFFFull) {
             return failure(WebAuthnMfaError::value_too_large);
         }
         if (emitter.at > output.count) {
             return failure(WebAuthnMfaError::output_too_small, 0, JsonScanError::none, JsonReadError::none,
-                           Base64UrlError::none, static_cast<u32>(emitter.at));
+                           Base64Error::none, static_cast<u32>(emitter.at));
         }
         emitter = Emitter{output.data, 0, true};
     }
@@ -746,7 +746,7 @@ WebAuthnMfaResult webauthn_mfa_write_attestation_object(const WebAuthnMfaAttesta
                          data.count;
     if (required > output.count) {
         return failure(WebAuthnMfaError::output_too_small, 0, JsonScanError::none, JsonReadError::none,
-                       Base64UrlError::none, required);
+                       Base64Error::none, required);
     }
     u32 offset = 0;
     const auto put = [&](u8 byte) noexcept { output.data[offset++] = byte; };
@@ -780,7 +780,7 @@ WebAuthnMfaResult webauthn_mfa_write_attestation_object(const WebAuthnMfaAttesta
     }
     copy_bytes(output.data + offset, data.data, data.count);
     offset += data.count;
-    return failure(WebAuthnMfaError::none, 0, JsonScanError::none, JsonReadError::none, Base64UrlError::none, offset);
+    return failure(WebAuthnMfaError::none, 0, JsonScanError::none, JsonReadError::none, Base64Error::none, offset);
 }
 
 namespace {

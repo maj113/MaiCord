@@ -108,8 +108,8 @@ maicord_library(maicord_notification_pcm src/media/audio/notification_pcm.cpp
 
 maicord_library(maicord_protocol
     src/protocol/messages/poll.cpp src/protocol/gateway/message_poll.cpp src/protocol/auth/browser_sign_in.cpp
-    src/protocol/auth/captcha_bridge_page.cpp src/protocol/encoding/base64.cpp src/protocol/encoding/base64_codec.cpp
-    src/protocol/encoding/base64url.cpp src/protocol/media/cdn_url.cpp src/protocol/media/attachment_refresh.cpp
+    src/protocol/auth/captcha_bridge_page.cpp src/protocol/encoding/base64_codec.cpp
+    src/protocol/media/cdn_url.cpp src/protocol/media/attachment_refresh.cpp
     src/protocol/media/attachment_upload.cpp src/protocol/media/upload_allowance.cpp src/protocol/http/https_upload.cpp
     src/protocol/media/cdn_http.cpp src/protocol/http/rest.cpp src/protocol/encoding/json_ids.cpp
     src/protocol/http/rest_route.cpp src/protocol/gateway/commands.cpp src/protocol/gateway/endpoint.cpp

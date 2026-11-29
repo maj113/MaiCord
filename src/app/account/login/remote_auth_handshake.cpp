@@ -67,11 +67,11 @@ RemoteAuthHandshakeResult remote_auth_handshake_initialize(RemoteAuthHandshake* 
     u8 fingerprint[kRemoteAuthSha256Bytes];
     const RemoteAuthCryptoResult fingerprinted = remote_auth_crypto_fingerprint(
         handshake->crypto, Slice<u8>{fingerprint, static_cast<u32>(sizeof(fingerprint))});
-    const Base64UrlResult encoded =
+    const Base64Result encoded =
         fingerprinted.ok()
             ? base64url_encode(ConstSlice<u8>{fingerprint, static_cast<u32>(sizeof(fingerprint))},
                                Slice<char>{handshake->fingerprint, kRemoteAuthFingerprintEncodedBytes})
-            : Base64UrlResult{};
+            : Base64Result{};
     secure_clear_bytes(fingerprint, sizeof(fingerprint));
     if (!fingerprinted.ok() || !encoded.ok() || encoded.bytes != kRemoteAuthFingerprintEncodedBytes) {
         const RemoteAuthCryptoError crypto_error = fingerprinted.error;
@@ -189,7 +189,7 @@ RemoteAuthHandshakeResult remote_auth_handshake_handle(RemoteAuthHandshake* hand
                                                                   : RemoteAuthHandshakeError::crypto,
                                    0, RemoteAuthError::none, decrypted.error);
         }
-        const Base64UrlResult encoded =
+        const Base64Result encoded =
             base64url_encode(ConstSlice<u8>{nonce, decrypted.bytes},
                              Slice<char>{encoded_nonce, static_cast<u32>(sizeof(encoded_nonce))});
         secure_clear_bytes(nonce, sizeof(nonce));

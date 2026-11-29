@@ -1,7 +1,10 @@
-#include "base64_codec.hpp"
+#include "maicord/protocol/encoding/base64.hpp"
+#include "maicord/protocol/encoding/base64url.hpp"
 
 namespace maicord {
 namespace {
+
+enum class Base64CodecAlphabet : u8 { standard, url };
 
 inline constexpr char kStandardAlphabet[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -31,13 +34,10 @@ constexpr DigitTable make_digit_table() noexcept {
 }
 constexpr DigitTable kDigits = make_digit_table();
 
-} // namespace
-
+// padded: decode requires '=' padding, or accepts it only in canonical form when false; encode emits it, or omits
+// it when false.
 Base64Result base64_codec_decode(Utf8View input, Slice<u8> output, Base64CodecAlphabet alphabet,
                                  bool padded) noexcept {
-    if ((!input.data && input.bytes != 0) || (!output.data && output.count != 0)) {
-        return failure(Base64Error::invalid_input);
-    }
     if (padded && (input.bytes & 3u) != 0) {
         return failure(Base64Error::invalid_length, input.bytes);
     }
@@ -108,17 +108,9 @@ Base64Result base64_codec_decode(Utf8View input, Slice<u8> output, Base64CodecAl
 
 Base64Result base64_codec_encode(ConstSlice<u8> input, Slice<char> output, Base64CodecAlphabet alphabet,
                                  bool padded) noexcept {
-    if ((!input.data && input.count != 0) || (!output.data && output.count != 0)) {
-        return failure(Base64Error::invalid_input);
-    }
     const u32 remainder = input.count % 3u;
-    const u64 required64 =
-        padded ? (static_cast<u64>(input.count) + 2u) / 3u * 4u
-               : static_cast<u64>(input.count / 3u) * 4u + (remainder == 0 ? 0u : remainder + 1u);
-    if (required64 > 0xFFFFFFFFull) {
-        return failure(Base64Error::invalid_length);
-    }
-    const u32 required = static_cast<u32>(required64);
+    const u32 required =
+        padded ? (input.count + 2u) / 3u * 4u : input.count / 3u * 4u + (remainder ? remainder + 1u : 0u);
     if (required > output.count) {
         return failure(Base64Error::output_too_small, 0, required);
     }
@@ -153,6 +145,21 @@ Base64Result base64_codec_encode(ConstSlice<u8> input, Slice<char> output, Base6
         }
     }
     return Base64Result{destination, 0, Base64Error::none};
+}
+
+} // namespace
+
+Base64Result base64_decode(const Utf8View& input, const Slice<u8>& output) noexcept {
+    return base64_codec_decode(input, output, Base64CodecAlphabet::standard, true);
+}
+Base64Result base64_encode(const ConstSlice<u8>& input, const Slice<char>& output) noexcept {
+    return base64_codec_encode(input, output, Base64CodecAlphabet::standard, true);
+}
+Base64Result base64url_decode(const Utf8View& input, const Slice<u8>& output) noexcept {
+    return base64_codec_decode(input, output, Base64CodecAlphabet::url, false);
+}
+Base64Result base64url_encode(const ConstSlice<u8>& input, const Slice<char>& output) noexcept {
+    return base64_codec_encode(input, output, Base64CodecAlphabet::url, false);
 }
 
 } // namespace maicord

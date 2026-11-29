@@ -855,12 +855,12 @@ void test_creation_ceremony() noexcept {
     const WebAuthnMfaResult encoded_object = webauthn_mfa_write_attestation_object(
         WebAuthnMfaAttestationObjectView{utf8_literal("none"), {}, {authenticator, 75}}, Slice<u8>{object, sizeof(object)});
     char object_text[512];
-    const Base64UrlResult object_base64 =
+    const Base64Result object_base64 =
         base64url_encode(ConstSlice<u8>{object, encoded_object.bytes}, Slice<char>{object_text, sizeof(object_text)});
     u8 client_data[256];
     const WebAuthnMfaResult client = webauthn_mfa_write_creation_client_data(g_creation, Slice<u8>{client_data, 256});
     char client_text[512];
-    const Base64UrlResult client_base64 =
+    const Base64Result client_base64 =
         base64url_encode(ConstSlice<u8>{client_data, client.bytes}, Slice<char>{client_text, sizeof(client_text)});
     object_text[object_base64.bytes] = 0;
     client_text[client_base64.bytes] = 0;
@@ -886,7 +886,7 @@ void test_creation_ceremony() noexcept {
     const WebAuthnMfaResult direct_object = webauthn_mfa_write_attestation_object(
         WebAuthnMfaAttestationObjectView{utf8_literal("packed"), {kStatement, sizeof(kStatement)}, {authenticator, 75}},
         Slice<u8>{object, sizeof(object)});
-    const Base64UrlResult direct_base64 =
+    const Base64Result direct_base64 =
         base64url_encode(ConstSlice<u8>{object, direct_object.bytes}, Slice<char>{object_text, sizeof(object_text)});
     object_text[direct_base64.bytes] = 0;
     check(direct.ok() && direct_object.ok() && direct_base64.ok() && contains(json, credential.bytes, object_text),

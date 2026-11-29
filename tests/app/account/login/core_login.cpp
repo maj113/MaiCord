@@ -2394,7 +2394,7 @@ void test_user_auth_protocol() noexcept {
 void test_webauthn_protocol() noexcept {
     u8 binary[16]{};
     char encoded[32]{};
-    Base64UrlResult base64 =
+    Base64Result base64 =
         base64url_decode(utf8_literal("SGVsbG8="), Slice<u8>{binary, static_cast<u32>(sizeof(binary))});
     expect(base64.ok() && base64.bytes == 5 && binary[0] == 'H' && binary[4] == 'o',
            "base64url_padded_decode");
@@ -2407,17 +2407,17 @@ void test_webauthn_protocol() noexcept {
            "base64url_canonical_encode");
 
     guard_fill(binary, sizeof(binary));
-    const Base64UrlResult invalid_alphabet =
+    const Base64Result invalid_alphabet =
         base64url_decode(utf8_literal("+/8A"), Slice<u8>{binary, static_cast<u32>(sizeof(binary))});
-    const Base64UrlResult invalid_padding =
+    const Base64Result invalid_padding =
         base64url_decode(utf8_literal("SG=VsbG8"), Slice<u8>{binary, static_cast<u32>(sizeof(binary))});
-    const Base64UrlResult noncanonical =
+    const Base64Result noncanonical =
         base64url_decode(utf8_literal("AB"), Slice<u8>{binary, static_cast<u32>(sizeof(binary))});
-    const Base64UrlResult short_output = base64url_decode(utf8_literal("SGVsbG8"), Slice<u8>{binary, 4});
-    const bool atomic = invalid_alphabet.error == Base64UrlError::invalid_character &&
-                        invalid_padding.error == Base64UrlError::invalid_padding &&
-                        noncanonical.error == Base64UrlError::non_canonical &&
-                        short_output.error == Base64UrlError::output_too_small && short_output.bytes == 5 &&
+    const Base64Result short_output = base64url_decode(utf8_literal("SGVsbG8"), Slice<u8>{binary, 4});
+    const bool atomic = invalid_alphabet.error == Base64Error::invalid_character &&
+                        invalid_padding.error == Base64Error::invalid_padding &&
+                        noncanonical.error == Base64Error::non_canonical &&
+                        short_output.error == Base64Error::output_too_small && short_output.bytes == 5 &&
                         guard_intact(binary, sizeof(binary));
     expect(atomic, "base64url_rejects_noncanonical_atomically");
 

@@ -217,7 +217,7 @@ u32 settings_json(ConstSlice<u8> proto, char* out) noexcept {
 Base64Result decode_sent(Utf8View json, u8* storage, u32 capacity) noexcept {
     constexpr u32 prefix = 13; // {"settings":"
     return json.bytes > prefix + 2 ? base64_decode({json.data + prefix, json.bytes - prefix - 2}, {storage, capacity})
-                                   : Base64Result{0, 0, Base64Error::invalid_input};
+                                   : Base64Result{0, 0, Base64Error::invalid_length};
 }
 
 char replaced_token[64];

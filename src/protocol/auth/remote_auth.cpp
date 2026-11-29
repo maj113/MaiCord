@@ -210,8 +210,8 @@ RemoteAuthDecodeResult remote_auth_decode_server_packet(Utf8View body, Slice<u32
         if ((context.fields & field_fingerprint) == 0) {
             return failure(RemoteAuthError::missing_field);
         }
-        const Base64UrlResult checked = base64url_decode(context.fingerprint.encoded, Slice<u8>{nullptr, 0});
-        if (checked.error != Base64UrlError::output_too_small || checked.bytes != kRemoteAuthFingerprintBytes) {
+        const Base64Result checked = base64url_decode(context.fingerprint.encoded, Slice<u8>{nullptr, 0});
+        if (checked.error != Base64Error::output_too_small || checked.bytes != kRemoteAuthFingerprintBytes) {
             return failure(RemoteAuthError::invalid_field, context.fingerprint.source_offset);
         }
         packet_text = context.fingerprint;
@@ -267,8 +267,8 @@ RemoteAuthWriteResult remote_auth_write_init(Utf8View encoded_public_key, Slice<
 }
 
 RemoteAuthWriteResult remote_auth_write_nonce_proof(Utf8View nonce, Slice<char> output) noexcept {
-    const Base64UrlResult checked = base64url_decode(nonce, Slice<u8>{nullptr, 0});
-    if (checked.error != Base64UrlError::output_too_small || checked.bytes == 0 ||
+    const Base64Result checked = base64url_decode(nonce, Slice<u8>{nullptr, 0});
+    if (checked.error != Base64Error::output_too_small || checked.bytes == 0 ||
         checked.bytes > kRemoteAuthMaximumNonceBytes) {
         return RemoteAuthWriteResult{0, RemoteAuthWriteError::invalid_input};
     }
@@ -288,8 +288,8 @@ RemoteAuthWriteResult remote_auth_write_ticket_request(Utf8View ticket, Slice<ch
 }
 
 RemoteAuthWriteResult remote_auth_write_qr_url(Utf8View fingerprint, Slice<char> output) noexcept {
-    const Base64UrlResult checked = base64url_decode(fingerprint, Slice<u8>{nullptr, 0});
-    if (checked.error != Base64UrlError::output_too_small || checked.bytes != kRemoteAuthFingerprintBytes) {
+    const Base64Result checked = base64url_decode(fingerprint, Slice<u8>{nullptr, 0});
+    if (checked.error != Base64Error::output_too_small || checked.bytes != kRemoteAuthFingerprintBytes) {
         return RemoteAuthWriteResult{0, RemoteAuthWriteError::invalid_input};
     }
     return write_safe_field(utf8_literal("https://discord.com/ra/"), fingerprint, Utf8View{}, output);
