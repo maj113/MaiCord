@@ -57,20 +57,24 @@ SigningKey g_key;
 u64 g_now = 1760400000;
 u64 clock() noexcept { return g_now; }
 
-// Host stubs.
+} // namespace maicord::catalog_service_tests
+// Host stubs: the catalog_host_* functions the client defines in catalog_app.cpp.
+namespace maicord::app_detail {
 bool g_developer;
 u32 g_toasts, g_library_changes, g_removed, g_deactivated;
-bool developer_mode() noexcept { return g_developer; }
+bool catalog_host_developer_mode() noexcept { return g_developer; }
 Utf8View g_last_toast; // the service's toasts are literals
-void toast(Utf8View text, bool) noexcept {
+void catalog_host_toast(Utf8View text, bool) noexcept {
     ++g_toasts;
     g_last_toast = text;
 }
-bool validate_package(CatalogKind kind, ConstSlice<u8> bytes, Utf8View) noexcept {
+bool catalog_host_validate_package(CatalogKind kind, ConstSlice<u8> bytes, Utf8View) noexcept {
     return kind != CatalogKind::plugin && bytes.count && bytes.data[0] == '{';
 }
-void library_changed() noexcept { ++g_library_changes; }
-void package_removed(CatalogKind, Utf8View, bool keep) noexcept { ++(keep ? g_deactivated : g_removed); }
+void catalog_host_library_changed() noexcept { ++g_library_changes; }
+void catalog_host_package_removed(CatalogKind, Utf8View, bool keep) noexcept { ++(keep ? g_deactivated : g_removed); }
+} // namespace maicord::app_detail
+namespace maicord::catalog_service_tests {
 
 void blob(Blob& b, const char* folder, const char* extension) noexcept {
     g_key.digest({b.data, b.bytes}, b.sha256);
@@ -287,7 +291,6 @@ bool initialize(const wchar_t* base) noexcept {
     options.keys = {keys, 1};
     options.transport = plugin_fake::transport(g->server);
     options.clock_unix = clock;
-    options.host = {developer_mode, toast, validate_package, library_changed, package_removed};
     return application_catalog_initialize(options);
 }
 

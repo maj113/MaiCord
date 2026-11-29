@@ -67,7 +67,6 @@ struct AssetSlot {
     bool used, ready, failed;
 };
 struct Service {
-    CatalogServiceHost host;
     wchar_t base[480];
     u32 base_characters;
     char repository[kUpdateRepositoryMaximumBytes];
@@ -118,7 +117,7 @@ ConstSlice<wchar_t> base() noexcept { return {g->base, g->base_characters}; }
 bool configured() noexcept { return g->key_count != 0 && g->repository_bytes != 0; }
 void bump() noexcept { ++g->view.revision; }
 Utf8View slug_of(const Operation& op) noexcept { return {op.slug, op.slug_bytes}; }
-void toast(CatalogError error) noexcept { g->host.toast(application_catalog_error_text(error), true); }
+void toast(CatalogError error) noexcept { catalog_host_toast(application_catalog_error_text(error), true); }
 
 bool save_state() noexcept {
     const auto saved = catalog_state_save(g->state_path, g->state_path_characters, g->state);
@@ -141,8 +140,7 @@ u64 entry_code(const CatalogStateEntry& e) noexcept {
 bool ensure_worker() noexcept {
     if (g->worker) return true;
     const u8* keys[2]{g->keys[0], g->keys[1]};
-    CatalogWorkerOptions options{base(), {g->repository, g->repository_bytes}, {keys, g->key_count}, g->transport,
-                                 g->clock_unix, g->host.validate_package, g->host.library_changed};
+    CatalogWorkerOptions options{base(), {g->repository, g->repository_bytes}, {keys, g->key_count}, g->transport, g->clock_unix};
     g->worker = catalog_worker_start(options);
     return g->worker;
 }
@@ -318,13 +316,13 @@ void apply_revocations() noexcept {
             disable(e);
             e.flags &= static_cast<u16>(~kCatalogEntryEnabled);
         } else
-            g->host.package_removed(e.kind, catalog_entry_slug(e), true);
+            catalog_host_package_removed(e.kind, catalog_entry_slug(e), true);
         e.flags |= malicious ? kCatalogEntryRevoked : kCatalogEntryBroken;
         changed = true;
         UpdateLog(kLog, "revoked").field("kind", static_cast<u8>(e.kind)).field("severity", static_cast<u8>(severity)).write(LogLevel::warning);
-        g->host.toast(malicious ? utf8_literal("MaiCord turned off an item that was found harmful.")
-                                : utf8_literal("MaiCord turned off an item that stopped working. Update it to turn it back on."),
-                      true);
+        catalog_host_toast(malicious ? utf8_literal("MaiCord turned off an item that was found harmful.")
+                                     : utf8_literal("MaiCord turned off an item that stopped working. Update it to turn it back on."),
+                           true);
     }
     if (changed) save_state();
 }
@@ -365,8 +363,6 @@ void begin(CatalogAction action, CatalogKind kind, const Utf8View& slug) noexcep
     bump();
 }
 // Developer Mode: the dev folder.
-bool developer() noexcept { return g->host.developer_mode(); }
-
 void dev_line(DevLineKind kind, const Utf8View& text) noexcept {
     application_dev_console_add(kind, {g->op.dev_name, g->op.dev_name_bytes}, text);
 }
@@ -701,7 +697,7 @@ constexpr u32 kNoDevFile = 0xFFFFFFFFu;
 // allowed before then swaps without a question, and its state carries over), else kNoDevFile.
 bool sideload_file(const wchar_t* path, u32 characters, u32 file) noexcept {
     begin(CatalogAction::sideload, CatalogKind::plugin, {});
-    if (!developer()) return finish(CatalogError::developer_mode);
+    if (!catalog_host_developer_mode()) return finish(CatalogError::developer_mode);
     if (file != kNoDevFile) {
         g->op.reload = true;
         g->op.dev_file = static_cast<u8>(file);
@@ -812,7 +808,7 @@ __declspec(noinline) void dev_next() noexcept {
 }
 
 void dev_poll() noexcept {
-    const bool on = g->restored && developer();
+    const bool on = g->restored && catalog_host_developer_mode();
     application_dev_console_enable(on);
     if (!on) {
         dev_watch_close(&g->dev_watch);
@@ -827,7 +823,7 @@ void dev_poll() noexcept {
         g->dev_scan = true;
     }
     if (dev_watch_settled(&g->dev_watch, now)) g->dev_scan = true;
-    if (dev_watch_settled(&g->effect_watch, now)) g->host.library_changed();
+    if (dev_watch_settled(&g->effect_watch, now)) catalog_host_library_changed();
     if (g->dev_scan && g->dev_watch.handle) {
         dev_scan(g->dev_force);
         g->dev_scan = g->dev_force = false;
@@ -1050,7 +1046,7 @@ bool application_catalog_remove(CatalogKind kind, const Utf8View& slug, bool del
         }
         return finish(CatalogError::none);
     }
-    g->host.package_removed(kind, slug, false);
+    catalog_host_package_removed(kind, slug, false);
     catalog_state_remove(g->state, e);
     return finish(save_state() ? CatalogError::none : CatalogError::storage);
 }
@@ -1063,7 +1059,7 @@ bool application_catalog_set_enabled(CatalogKind kind, const Utf8View& slug, boo
         begin(CatalogAction::enable, kind, slug);
         return finish(CatalogError::revoked);
     }
-    if (on && (e->flags & kCatalogEntrySideloaded) && !developer()) {
+    if (on && (e->flags & kCatalogEntrySideloaded) && !catalog_host_developer_mode()) {
         begin(CatalogAction::enable, kind, slug);
         return finish(CatalogError::developer_mode);
     }
@@ -1110,7 +1106,7 @@ HANDLE application_catalog_dev_notification(u32 folder) noexcept {
 }
 
 bool application_catalog_dev_reload() noexcept {
-    if (!g || !g->restored || !developer()) return false;
+    if (!g || !g->restored || !catalog_host_developer_mode()) return false;
     g->dev_scan = g->dev_force = true;
     return true;
 }
@@ -1250,7 +1246,6 @@ bool application_catalog_initialize(const CatalogServiceOptions& options) noexce
         return false;
     auto* s = commit_pages<Service>();
     if (!s) return false;
-    s->host = options.host;
     copy_bytes(s->base, options.base.data, options.base.count * 2);
     s->base_characters = options.base.count;
     if (options.keys.count && options.repository.bytes && update_repository_valid(options.repository)) {
@@ -1274,7 +1269,7 @@ void application_catalog_restore() noexcept {
     g->view.state = &g->state;
     g->view.checked_unix = g->view.fetched_unix = g->state.checked_unix;
     delete_unreferenced_plugins();
-    const bool developer_on = developer();
+    const bool developer_on = catalog_host_developer_mode();
     for (u32 i = 0; i < g->state.count; ++i) {
         CatalogStateEntry& e = g->state.entries[i];
         if (e.kind != CatalogKind::plugin || !(e.flags & kCatalogEntryEnabled) || ((e.flags & kCatalogEntrySideloaded) && !developer_on))
@@ -1337,7 +1332,7 @@ void application_catalog_poll() noexcept {
         while (const u64 owner = plugin_runtime_poll(&r, clock_monotonic_milliseconds())) {
             if (CatalogStateEntry* e = catalog_state_find_owner(g->state, owner)) e->flags |= kCatalogEntryOverran;
             UpdateLog(kLog, "plugin_overran").hex("owner", owner).write(LogLevel::warning);
-            g->host.toast(utf8_literal("MaiCord turned off a plugin that kept running too long."), true);
+            catalog_host_toast(utf8_literal("MaiCord turned off a plugin that kept running too long."), true);
             save_state();
         }
         // Host switches changed on the plugin's settings page.

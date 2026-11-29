@@ -34,14 +34,18 @@ struct FixtureState {
     u32 starts, started_as, calls;
 };
 
-// Host stubs.
+} // namespace maicord::plugin_dev_tests
+// Host stubs: the catalog_host_* functions the client defines in catalog_app.cpp.
+namespace maicord::app_detail {
 bool g_developer;
 u32 g_toasts, g_library_changes;
-bool developer_mode() noexcept { return g_developer; }
-void toast(Utf8View, bool) noexcept { ++g_toasts; }
-bool validate_package(CatalogKind, ConstSlice<u8>, Utf8View) noexcept { return true; }
-void library_changed() noexcept { ++g_library_changes; }
-void package_removed(CatalogKind, Utf8View, bool) noexcept {}
+bool catalog_host_developer_mode() noexcept { return g_developer; }
+void catalog_host_toast(Utf8View, bool) noexcept { ++g_toasts; }
+bool catalog_host_validate_package(CatalogKind, ConstSlice<u8>, Utf8View) noexcept { return true; }
+void catalog_host_library_changed() noexcept { ++g_library_changes; }
+void catalog_host_package_removed(CatalogKind, Utf8View, bool) noexcept {}
+} // namespace maicord::app_detail
+namespace maicord::plugin_dev_tests {
 
 McfxWorkspace g_workspace;
 
@@ -178,7 +182,6 @@ void native(wchar_t* path) noexcept {
 bool initialize(const wchar_t* base) noexcept {
     CatalogServiceOptions options{};
     options.base = {base, static_cast<u32>(wide_length(base, MAX_PATH))};
-    options.host = {developer_mode, toast, validate_package, library_changed, package_removed};
     return application_catalog_initialize(options);
 }
 

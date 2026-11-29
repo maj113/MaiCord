@@ -42,15 +42,13 @@ struct CatalogJobResult {
     u64 retry_at_unix;   // check: a rate limit's retry time
 };
 
-// The service's own options (application_catalog_initialize checked them), its host's two functions included.
+// The service's own options (application_catalog_initialize checked them).
 struct CatalogWorkerOptions {
     ConstSlice<wchar_t> base;
     Utf8View repository;
     ConstSlice<const u8*> keys;
     UpdateTransport transport;
     u64 (*clock_unix)() noexcept;
-    bool (*validate_package)(CatalogKind, ConstSlice<u8>, Utf8View) noexcept;
-    void (*library_changed)() noexcept;
 };
 bool catalog_worker_start(const CatalogWorkerOptions&) noexcept;
 // Cancels the request in flight and joins the thread; results not taken are freed.

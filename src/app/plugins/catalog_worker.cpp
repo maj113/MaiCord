@@ -32,8 +32,6 @@ struct Worker {
     u32 key_count;
     UpdateTransport transport;
     u64 (*clock_unix)() noexcept;
-    bool (*validate_package)(CatalogKind, ConstSlice<u8>, Utf8View) noexcept;
-    void (*library_changed)() noexcept;
     HANDLE thread, notify;
     SrwLock lock;
     // Guarded by lock. The thread runs only while it has jobs: it clears running as it ends, and submit sets it
@@ -339,7 +337,7 @@ void download(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
     r.error = fetch(w, net, {relative, relative_bytes}, job.blob.bytes, job.blob.bytes, &bytes, &count);
     if (r.error != CatalogError::none) return;
     if (!crypto.matches({bytes, count}, job.blob.sha256)) r.error = CatalogError::digest;
-    else if (job.item_kind != CatalogKind::plugin && !w.validate_package(job.item_kind, {bytes, count}, slug))
+    else if (job.item_kind != CatalogKind::plugin && !catalog_host_validate_package(job.item_kind, {bytes, count}, slug))
         r.error = CatalogError::package;
     else if (!write_file(path, {bytes, count})) r.error = CatalogError::storage;
     release(bytes);
@@ -347,7 +345,7 @@ void download(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
         .field("error", static_cast<u8>(r.error)).write(r.error == CatalogError::none ? LogLevel::info : LogLevel::warning);
     if (r.error != CatalogError::none || job.item_kind == CatalogKind::plugin) return;
     if (job.item_kind == CatalogKind::effect) package_prune(w.base, slug, job.blob.sha256);
-    w.library_changed();
+    catalog_host_library_changed();
 }
 
 inline void trim_assets(const Worker& w) noexcept {
@@ -526,8 +524,6 @@ bool catalog_worker_start(const CatalogWorkerOptions& options) noexcept {
     for (u32 i = 0; i < options.keys.count; ++i) copy_bytes(w->keys[w->key_count++], options.keys[i], 65);
     w->transport = options.transport;
     w->clock_unix = options.clock_unix;
-    w->validate_package = options.validate_package;
-    w->library_changed = options.library_changed;
     // No thread runs until the first job (catalog_worker_submit).
     w->notify = event_create(false, false);
     if (!w->notify) {

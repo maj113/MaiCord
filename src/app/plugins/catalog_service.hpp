@@ -100,7 +100,7 @@ bool application_catalog_sideload(ConstSlice<wchar_t> dll_path) noexcept;
 // state_layout is unchanged (MC_CTX_RELOADED) and its settings and store always. What happens, and the
 // plugins' log lines and budget strikes, goes to the Developer console (dev_console.hpp).
 // The effects dev folder (effects\\dev, or %MAICORD_EFFECT_DEV%) is watched too: a settled change calls
-// CatalogServiceHost::library_changed, so the effect library scans again and keeps the selection and knob values.
+// catalog_host_library_changed, so the effect library scans again and keeps the selection and knob values.
 // The two change notifications (0: plugins, 1: effects) join the UI wait set; null outside Developer Mode.
 HANDLE application_catalog_dev_notification(u32 folder) noexcept;
 // Scans the dev folder now and loads every DLL in it again ("Reload" on the Developer page).
@@ -137,24 +137,21 @@ void application_catalog_asset_release(CatalogAsset*) noexcept;
 bool application_catalog_record_unreviewed(CatalogKind, const Utf8View& slug, const u8 (&sha256)[32], const Utf8View& version) noexcept;
 bool application_catalog_forget(CatalogKind, const Utf8View& slug) noexcept;
 
-// What the service needs from the rest of the client, every function set. Tests supply their own.
-struct CatalogServiceHost {
-    bool (*developer_mode)() noexcept;
-    void (*toast)(Utf8View text, bool failure) noexcept;
-    // Worker thread: checks a downloaded theme or effect before it is written (slug: the catalog's).
-    bool (*validate_package)(CatalogKind, ConstSlice<u8> bytes, Utf8View slug) noexcept;
-    // Any thread: theme or effect files changed on disk.
-    void (*library_changed)() noexcept;
-    // A theme or effect was revoked (keep: switch it off) or removed (delete its file and switch it off).
-    void (*package_removed)(CatalogKind, Utf8View slug, bool keep_file) noexcept;
-};
+// What the service needs from the rest of the client: catalog_app.cpp defines these, a test of the service its own.
+bool catalog_host_developer_mode() noexcept;
+void catalog_host_toast(Utf8View text, bool failure) noexcept;
+// Worker thread: checks a downloaded theme or effect before it is written (slug: the catalog's).
+bool catalog_host_validate_package(CatalogKind, ConstSlice<u8> bytes, Utf8View slug) noexcept;
+// Any thread: theme or effect files changed on disk.
+void catalog_host_library_changed() noexcept;
+// A theme or effect was revoked (keep: switch it off) or removed (delete its file and switch it off).
+void catalog_host_package_removed(CatalogKind, Utf8View slug, bool keep_file) noexcept;
 struct CatalogServiceOptions {
     ConstSlice<wchar_t> base;            // %LOCALAPPDATA%\MaiCord, no trailing separator
     Utf8View repository;                 // "<owner>/<repo>": the catalog lives at https://<owner>.github.io/<repo>/
     ConstSlice<const u8*> keys;          // the compiled 65-byte public keys; empty: not configured
     UpdateTransport transport;           // null get: the HTTPS stack
     u64 (*clock_unix)() noexcept;        // null: the system clock
-    CatalogServiceHost host;
 };
 // Allocates nothing until something is installed or the store is opened.
 bool application_catalog_initialize(const CatalogServiceOptions&) noexcept;
