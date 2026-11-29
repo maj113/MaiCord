@@ -19,8 +19,7 @@ void fail(MessageSearchController* controller, MessageSearchFailure failure) noe
 
 bool message_search_begin(MessageSearchController* controller, u64 account_id,
                           const MessageSearchQuery& query) noexcept {
-    if (!account_id || controller->token.generation == ~u64{0} ||
-        !message_search_query_valid(query)) {
+    if (!account_id || !message_search_query_valid(query)) {
         return false;
     }
     const u64 generation = controller->token.generation + 1;
@@ -113,8 +112,7 @@ bool message_search_complete(MessageSearchController* controller, const MessageS
 
 bool message_search_page(MessageSearchController* controller, u32 offset) noexcept {
     if (controller->state != MessageSearchState::ready ||
-        offset > kMessageSearchMaximumOffset || (offset && offset >= controller->total_results) ||
-        controller->token.generation == ~u64{0}) {
+        offset > kMessageSearchMaximumOffset || (offset && offset >= controller->total_results)) {
         return false;
     }
     ++controller->token.generation;

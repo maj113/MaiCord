@@ -78,8 +78,6 @@ MediaAudioResult command(MediaAudio* owner, u32 kind, float volume = 0) noexcept
     MediaAudioResult result{};
     if (r->stopping || r->status.worker_exited)
         result = fail(Error::stopped);
-    else if (kind == 1 && r->command_serial == ~u64{0})
-        result = fail(Error::timeline);
     else {
         if (kind == 1) {
             ++r->command_serial;

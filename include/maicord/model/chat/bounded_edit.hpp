@@ -16,8 +16,8 @@ struct BoundedEdit {
 };
 // Bind again after a borrowed-buffer refresh, keeping the same wrapper. Each
 // successful bind advances the binding counter, even when host/document
-// identity is unchanged; zero limits/identities and counter overflow are
-// rejected. Empty drafts are valid; final field validation is the caller's.
+// identity is unchanged; zero limits and identities are rejected. Empty
+// drafts are valid; final field validation is the caller's.
 // Existing text must be valid UTF-8 without NUL and within maximum_codepoints;
 // the stricter insertion policy never rewrites existing characters.
 bool bounded_edit_bind(BoundedEdit*, MessageComposer*, u32 maximum_codepoints,

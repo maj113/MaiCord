@@ -118,13 +118,6 @@ void test_bounded_edit(void (*check)(bool, const char*) noexcept) noexcept {
         "bounded edit: callback reentry cannot authorize its successor under old target identity");
     check(!bounded_edit_bind(&edit, &model, 0, false, 30) && edit.identity == 21,
         "bounded edit: invalid binding leaves prior descriptor unchanged");
-    BoundedEdit exhausted{};
-    check(bounded_edit_bind(&exhausted, &model, 3, false, 31),
-        "bounded edit: overflow fixture initializes valid ordinary binding");
-    exhausted.binding_identity=~u64{0};
-    check(!bounded_edit_bind(&exhausted, &model, 3, false, 32) &&
-        exhausted.binding_identity==~u64{0} && exhausted.identity==31,
-        "bounded edit: exhausted native binding ticket rejects replacement without wrapping or mutation");
     message_composer_release(&model);
 
     char topic_storage[4096]{};

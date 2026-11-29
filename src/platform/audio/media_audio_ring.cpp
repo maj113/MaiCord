@@ -47,7 +47,6 @@ MediaAudioResult media_audio_ring_write(MediaAudioRing* r,u64 epoch,ConstSlice<f
         (reinterpret_cast<usize>(pcm.data)&3))return fail(Error::invalid_input);
     if(epoch!=r->epoch)return fail(Error::stale_epoch);if(r->ended)return fail(Error::stopped);
     const u32 frames=pcm.count/r->channels;if(frames>media_audio_ring_free(*r))return fail(Error::capacity);
-    if(r->written>~u64{0}-frames)return fail(Error::timeline);
     if(!all_finite(pcm.data,pcm.count))return fail(Error::invalid_input);
     // The ring wraps at its sample count, a whole number of frames: at most two contiguous copies.
     const u32 start=static_cast<u32>(r->written%(r->samples.count/r->channels))*r->channels,first=minimum(pcm.count,r->samples.count-start);

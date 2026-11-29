@@ -104,7 +104,6 @@ constexpr TextInputOperations operations{ready, revision, length, selection, sel
 bool bounded_edit_bind(BoundedEdit* edit, MessageComposer* model, u32 maximum_codepoints,
                        bool multiline, u64 identity, BoundedEditReady ready_callback,
                        void* context) noexcept {
-    if (!edit || !model || edit->binding_identity == ~u64{0}) return false;
     const BoundedEdit candidate{model, identity, model->document_identity, edit->binding_identity + 1,
                                 maximum_codepoints, multiline,
                                 ready_callback, context};
