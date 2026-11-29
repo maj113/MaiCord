@@ -410,15 +410,18 @@ bool update_media_quad_source(D3D11Renderer* renderer, const MediaAtlasResult& a
     return true;
 }
 
+// A frame starts with no media pinned; each quad it keeps pins its picture again.
+void begin_media_visibility(D3D11Renderer* renderer) noexcept {
+    if (renderer->media_atlas)
+        media_atlas_begin_visibility(renderer->media_atlas);
+    if (renderer->preview_media_atlas)
+        media_atlas_begin_visibility(renderer->preview_media_atlas);
+    animation_frame_cache_gpu_begin_visibility(&renderer->animation_gpu);
+}
+
 bool refresh_media_quad_sources(D3D11Renderer* renderer, bool* changed) noexcept {
     *changed = false;
-    if (renderer->media_atlas) {
-        media_atlas_begin_visibility(renderer->media_atlas);
-    }
-    if (renderer->preview_media_atlas) {
-        media_atlas_begin_visibility(renderer->preview_media_atlas);
-    }
-    animation_frame_cache_gpu_begin_visibility(&renderer->animation_gpu);
+    begin_media_visibility(renderer);
     renderer_pin_settings_backdrop_media(renderer);
     if (renderer->media_quad_count == 0) {
         ++renderer->media_source_refreshes;
@@ -1120,13 +1123,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         static_cast<float>(renderer->width) * 96.0f / static_cast<float>(maximum<u32>(renderer->dpi, 1));
     const float height_dip =
         static_cast<float>(renderer->height) * 96.0f / static_cast<float>(maximum<u32>(renderer->dpi, 1));
-    if (renderer->media_atlas) {
-        media_atlas_begin_visibility(renderer->media_atlas);
-    }
-    if (renderer->preview_media_atlas) {
-        media_atlas_begin_visibility(renderer->preview_media_atlas);
-    }
-    animation_frame_cache_gpu_begin_visibility(&renderer->animation_gpu);
+    begin_media_visibility(renderer);
     renderer->paint_stream.filter_scrollbars = true;
     renderer->paint_stream.scrollbar_hot = renderer->scrollbar_hot;
     const u32 shown = d3d11_renderer_frame_surfaces(*renderer);
