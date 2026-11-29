@@ -1,8 +1,9 @@
 // The TZif reader (src/platform/time/tzif.cpp) against real zones: zic's slim and fat output for 14 zones (no DST, 30 and
 // 45 minute zones, +14:00, a 30 minute DST step, southern and negative DST, a date line jump, tables that end and
 // footers that carry on) and what Python's zoneinfo says about the same bytes at every transition and at spread
-// instants (tools/tzif_fixtures.py); plus version 1 data, files without a footer, POSIX rule strings computed by hand,
-// the zone name helpers, and truncated and bit-flipped files. Pure: the same test runs on Windows and Linux.
+// instants (tools/tzif_fixtures.py, removed in 5d2c32982); plus version 1 data, files without a footer, POSIX rule
+// strings computed by hand, the zone name helpers, and truncated and bit-flipped files. Pure: the same test runs on
+// Windows and Linux.
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/platform/time/tzif.hpp"

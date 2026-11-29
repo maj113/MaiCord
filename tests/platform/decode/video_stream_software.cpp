@@ -3,8 +3,8 @@
 // (the renderer's), read back, and compared with the reference decoder's pictures converted on the CPU with the same
 // integer formula.
 //
-//   conformance   every H.264 and AV1 fixture of tools/generate_video_fixtures.py: every picture converted by the GPU
-//                 matches the reference, the display format (crop, matrix) is the stream's
+//   conformance   every H.264 and AV1 fixture of tools/generate_video_fixtures.py (removed in 5d2c32982): every
+//                 picture converted by the GPU matches the reference, the display format (crop, matrix) is the stream's
 //   threaded      the same through a decode thread: the thread retains and releases frame handles, the test thread
 //                 realizes and converts them
 //   hold          a held slot is not overwritten while newer pictures decode, and still converts to its picture

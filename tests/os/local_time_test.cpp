@@ -1,7 +1,7 @@
 // The user's time zone on Linux (os/local_time.hpp, host_iana_timezone): the zone a process finds from $TZ and the
 // zoneinfo directories, and the conversions on it. The registry runs this executable once per zone with $TZ and
-// $TZDIR (tests/fixtures/zoneinfo, written by tools/tzif_fixtures.py) set: a name, a path, a POSIX rule, an empty $TZ
-// and a name that does not exist.
+// $TZDIR (tests/fixtures/zoneinfo, written by tools/tzif_fixtures.py, removed in 5d2c32982) set: a name, a path, a
+// POSIX rule, an empty $TZ and a name that does not exist.
 // argv[1]: berlin | new_york | rule | kolkata | lord_howe | utc | missing | system (whatever the host has)
 #include "maicord/core/time.hpp"
 #include "maicord/os/local_time.hpp"

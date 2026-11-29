@@ -1,13 +1,13 @@
 // The VA-API parameter and slice builders (src/platform/decode/vaapi/va_*.cpp), pure functions of what the in-house
 // parsers and reference trackers decide, checked without a GPU: libva is never loaded here.
 //
-// Every picture of the encoder fixtures (tools/generate_video_fixtures.py: x264 Baseline, Main with B pictures and
-// weighted prediction, High with slices and cropping; x265 Main with B pictures; libaom with tiles) goes through the
-// same stream state machines the decoder uses. For each one the VA picture parameters are compared field by field
-// with what the DXVA builders of the Windows build (src/platform/decode/*_dxva_parameters.*) produce for the same
-// picture: the two APIs describe the same bitstream, so every shared field must agree (the encodings differ where
-// the APIs do: scaling lists in raster order, packed CDEF strengths). The slice parameters have no DXVA twin (DXVA
-// short slices leave them to the driver); their reference lists, weights, offsets and flags are checked against
+// Every picture of the encoder fixtures (tools/generate_video_fixtures.py, removed in 5d2c32982: x264 Baseline, Main
+// with B pictures and weighted prediction, High with slices and cropping; x265 Main with B pictures; libaom with tiles)
+// goes through the same stream state machines the decoder uses. For each one the VA picture parameters are compared
+// field by field with what the DXVA builders of the Windows build (src/platform/decode/*_dxva_parameters.*) produce for
+// the same picture: the two APIs describe the same bitstream, so every shared field must agree (the encodings differ
+// where the APIs do: scaling lists in raster order, packed CDEF strengths). The slice parameters have no DXVA twin
+// (DXVA short slices leave them to the driver); their reference lists, weights, offsets and flags are checked against
 // values derived here, apart from the builders, from the parsers' own results.
 //
 // Real hardware validation of the same buffers is pending: VA-API needs a GPU, and WSL has no usable one.

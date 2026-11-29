@@ -1,6 +1,6 @@
 // The software tier of live video (src/platform/decode/software): libopenh264 for H.264 and libdav1d for AV1 behind
 // SoftwareDecoder, against the pictures libavcodec's own decoders produce from the same streams
-// (tools/generate_video_fixtures.py).
+// (tools/generate_video_fixtures.py, removed in 5d2c32982).
 //
 //   conformance   every H.264 and AV1 fixture (Baseline, Main with weighted prediction, High with cropping and
 //                 slices; AV1 with inter prediction and two tile columns) decoded unit by unit: the

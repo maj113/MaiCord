@@ -66,7 +66,7 @@ void draft_vector(Check check) noexcept {
 
 void matrix(Check check) noexcept {
     // Every ciphertext and tag is checked against the libsodium oracle digest.
-    // Regenerate independently with tools/xchacha_oracle.py, never MaiCord code.
+    // The digests came from tools/xchacha_oracle.py (removed in 5d2c32982), never from MaiCord code.
     constexpr u32 sizes[]{0,   1,   2,    7,    15,   16,   17,   31,    32,    33,
                           63,  64,  65,   127,  128,  129,  255,  256,   257,   511,
                           512, 513, 1200, 1400, 4095, 4096, 4097, 16383, 16384, 16385};

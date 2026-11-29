@@ -69,7 +69,7 @@ void known_answers(Check check) noexcept {
 }
 
 void matrix(Check check) noexcept {
-    // Independent cryptography/OpenSSL oracle; regenerate with tools/aes_gcm_oracle.py.
+    // Independent cryptography/OpenSSL oracle (tools/aes_gcm_oracle.py, removed in 5d2c32982).
     // Hash every ciphertext and tag to keep the fixture compact, with no AES oracle
     // dependency in the native executable. CNG SHA-256 is only the comparison sink.
     constexpr u32 sizes[]{0,   1,   2,    7,    15,   16,   17,   31,    32,    33,

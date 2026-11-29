@@ -6,13 +6,13 @@
 
 // The Lottie compiler's output on a corpus of documents against what Direct2D's geometry made of the same files.
 //
-// Every document of tests/render/effects/corpus (made by tools/generate_lottie_corpus.py: the kinds of artwork the
-// stickers in use have, drawn from seeded curves) is compiled at a few frames. Each compiled program holds one mask
-// per painted shape: the outline as line segments in the document's unit square. A mask is digested as its area,
-// outline length and bounds and its coverage on a 32 x 32 grid (rasterized on a finer one), and the digests of a frame
-// are compared with the ones in tests/render/effects/golden/lottie_program.bin, within what the compiler's flattening
-// tolerance allows. Both systems compile with the in-house geometry (src/render/effects/vector_geometry.cpp); the file
-// is what the compiler made when it ran on Direct2D.
+// Every document of tests/render/effects/corpus (made by tools/generate_lottie_corpus.py, removed in 5d2c32982: the
+// kinds of artwork the stickers in use have, drawn from seeded curves) is compiled at a few frames. Each compiled
+// program holds one mask per painted shape: the outline as line segments in the document's unit square. A mask is
+// digested as its area, outline length and bounds and its coverage on a 32 x 32 grid (rasterized on a finer one), and
+// the digests of a frame are compared with the ones in tests/render/effects/golden/lottie_program.bin, within what the
+// compiler's flattening tolerance allows. Both systems compile with the in-house geometry
+// (src/render/effects/vector_geometry.cpp); the file is what the compiler made when it ran on Direct2D.
 //
 // MAICORD_LOTTIE_PROGRAM_CAPTURE=<file> writes the digests of this build instead (renewing the file with them makes
 // them the reference). To compare a directory of real files without shipping them, list their paths one per line in a

@@ -1,7 +1,7 @@
 // The Linux movie decoder (platform/decode/mp4_decoder.hpp: mp4_decoder.cpp over h264_file_decoder.cpp) on the GPU API,
 // with the software tier forced (MAICORD_VAAPI=off), against what libavformat and libavcodec decode from the same
-// movies (tools/generate_mp4_fixtures.py): the in-house demuxer, the reference tracker and output queue, libopenh264 and
-// the GLES conversion together.
+// movies (tools/generate_mp4_fixtures.py, removed in 5d2c32982): the in-house demuxer, the reference tracker and output
+// queue, libopenh264 and the GLES conversion together.
 //
 //   pictures   every picture of each movie (B pictures with a delayed output, a pyramid, a cropped extent) in
 //              presentation order with the container's presentation time and duration, converted on the GPU and read
