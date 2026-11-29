@@ -82,8 +82,6 @@ struct AccountVideoService {
     u64 playback_epoch, frame_serial;
     u32 next_service_delay_ms{kInfiniteWaitMilliseconds};
     bool frame_ready, needs_service, interrupted;
-    // A progressive source has not delivered the next sample; wake on its arrival.
-    bool data_pending;
 };
 enum class AccountVideoFrameDue : u8 {
     invalid,

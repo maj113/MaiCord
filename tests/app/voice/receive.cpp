@@ -146,11 +146,13 @@ struct Loopback {
     VoicePlayback reference;
     DaveSession dave;
     i16 heard[3840], expected[3840];
+    u32 dispatched;
 };
 bool dispatch(void* context, ConstSlice<u8> bytes, const VoicePacketResult& result) noexcept {
     auto& value = *static_cast<Loopback*>(context);
     voice_receive_packet(&value.receive, received({bytes.data, result.bytes}), bytes, passthrough, &value.dave,
                          1'000'000 + u64{result.layout.sequence} * 20'000);
+    ++value.dispatched;
     return true;
 }
 bool pump(Loopback& value, bool (*done)(const Loopback&) noexcept) noexcept {
@@ -225,7 +227,7 @@ void test_loopback(Check check) noexcept {
         voice_playback_push(&value.reference, kSsrc, kUser, 1, sequence, sequence * 960u, {opus, opus_bytes},
                             1'000'000 + u64{sequence} * 20'000);
     }
-    ok = ok && pump(value, [](const Loopback& v) noexcept { return v.media.received_packets >= kPackets; });
+    ok = ok && pump(value, [](const Loopback& v) noexcept { return v.dispatched >= kPackets; });
     check(ok && !value.media.rejected_packets,
           "Voice receive loopback: every sealed RTP packet is opened, stripped and queued");
     for (u32 at = 0; at < 1920; at += 480) {

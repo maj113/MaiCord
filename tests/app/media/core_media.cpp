@@ -624,8 +624,7 @@ void test_cdn_client_contract() noexcept {
            "cdn_client_stable_policy_view");
 
     CdnClient idle{};
-    const CdnClientResult started =
-        cdn_client_start(&idle, kCdnClientMinimumResponseBytes);
+    const CdnClientResult started = cdn_client_start(&idle, 4 * 1024);
     expect(started.ok() && idle.runtime && idle.worker.thread, "cdn_client_idle_start");
     if (idle.worker.thread) {
         const CdnClientResult stopped = cdn_client_stop(&idle, 5'000);
@@ -3125,7 +3124,7 @@ void test_message_media_controller() noexcept {
     const bool controller_ready =
         message_media_controller_initialize(&controller, Slice<MessageMediaVisibleRow>{visible_rows, 2},
                                             Slice<MessageMediaAssetMark>{asset_marks, 16});
-    // Revisits replay each message's parsed inline emoji (counted as parses).
+    // Revisits replay each message's parsed inline emoji.
     static MessageMediaEmojiMemoBank emoji_memo{};
     controller.emoji_memo = &emoji_memo;
     MessageMediaTestCapture capture{};
@@ -3157,8 +3156,7 @@ void test_message_media_controller() noexcept {
                                            true) &&
                message_media_test_captured(capture, media_asset_custom_emoji(111, false), false) &&
                message_media_test_captured(capture, media_asset_custom_emoji(222, true), true) &&
-               message_media_test_captured(capture, media_asset_sticker(333, 1), false) &&
-               emoji_memo.parses == 2,
+               message_media_test_captured(capture, media_asset_sticker(333, 1), false),
            "message_media_controller_single_snapshot_and_asset_dedupe");
 
     // A virtualized row may be taller than the viewport. Its off-screen rich
@@ -3227,7 +3225,7 @@ void test_message_media_controller() noexcept {
     expect(resident.ok() && second_collect.ok() && second_decorated.ok() &&
                second_decorated.candidates == 5 && capture.count == 5 &&
                !message_media_test_captured(capture, media_asset_custom_emoji(111, false), false) &&
-               second_collect.visited == 2 && second_collect.candidates == 2 && emoji_memo.parses == 2,
+               second_collect.visited == 2 && second_collect.candidates == 2,
            "message_media_controller_resident_filter_and_epoch_reuse");
 
     // The official client animates an author avatar only while its message group (or the

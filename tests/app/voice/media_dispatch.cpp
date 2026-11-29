@@ -160,7 +160,7 @@ void test_voice_media_dispatch(Check check) noexcept {
                   connection.media_receive == capture && connection.media_context == &saved,
               "failed media attachment cannot replace the active consumer/context");
         check(deliver(connection, setup, loop, remote, peer, false, 10) && saved.calls == 0 &&
-                  connection.unannounced_rtp_packets == 1 && connection.media_io.received_packets == 1,
+                  connection.unannounced_rtp_packets == 1,
               "authenticated unannounced RTP is counted and dropped without creating a member");
         check(deliver(connection, setup, loop, remote, peer, false, 12, false, 0x0102) && saved.calls == 0 &&
                   connection.unannounced_rtp_packets == 2 && connection.transport_feedback.packets == 1 &&

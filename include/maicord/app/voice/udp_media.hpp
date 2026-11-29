@@ -33,7 +33,7 @@ struct VoiceUdpMedia {
     Slice<u8> receive_buffer, send_buffer;
     VoiceUdpMediaReceive receive;
     void* context;
-    u64 generation, received_packets, rejected_packets, sent_packets;
+    u64 generation, rejected_packets;
     u32 socket_generation, send_bytes, native_error;
     u32 receive_slots, slot_bytes; // receive_buffer is split into equal per-read slots.
     VoiceUdpMediaError error;

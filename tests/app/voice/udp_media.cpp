@@ -57,11 +57,11 @@ bool drain(VoiceUdpMedia& media, VoiceUdpDiscovery& discovery, NetworkLoop& loop
     }
     return true;
 }
-bool until(VoiceUdpMedia& media, VoiceUdpDiscovery& discovery, NetworkLoop& loop, u64 receives, u64 sends,
-           u64 rejected) noexcept {
+// Waits for the consumer to see `receives` packets, for no send to be pending and for `rejected` drops.
+bool until(VoiceUdpMedia& media, VoiceUdpDiscovery& discovery, NetworkLoop& loop, const Consumer& consumer,
+           u32 receives, u64 rejected) noexcept {
     const auto deadline = GetTickCount64() + 5000;
-    while (media.received_packets < receives || media.sent_packets < sends ||
-           media.rejected_packets < rejected) {
+    while (consumer.calls < receives || media.send_bytes || media.rejected_packets < rejected) {
         if (!media.discovery || media.stopping || GetTickCount64() >= deadline)
             return false;
         const auto next = network_loop_poll(&loop, 100);
@@ -197,7 +197,7 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
                              client_bytes) == static_cast<i32>(wire_bytes),
                       "UDP media independent inbound fixture sent");
                 ++ordinal;
-                ok = until(media, discovery, loop, ordinal, ordinal, 0);
+                ok = until(media, discovery, loop, consumer, ordinal, 0);
                 check(ok && consumer.calls == ordinal && zero(rx, wire_bytes) &&
                           discovery.socket.receive_pending && !discovery.socket.send_pending,
                       "UDP media dispatches then erases the used receive buffer and rearms without a timer");
@@ -212,17 +212,14 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
                 test_unhex(mode == voice_transport_aes256_gcm_rtpsize ? vector.aes : vector.xchacha, expected);
             consumer.expected = {plain, test_unhex(vector.plain, plain)};
             consumer.counter = vector.counter;
-            const u64 previous = media.received_packets;
+            const u32 previous = consumer.calls;
             for (u32 i = 0; i != 8; ++i)
                 sendto(peer, reinterpret_cast<const char*>(expected), wire_bytes, 0,
                        reinterpret_cast<const sockaddr*>(&client), client_bytes);
-            ok = until(media, discovery, loop, previous + 8, media.sent_packets, media.rejected_packets);
+            ok = until(media, discovery, loop, consumer, previous + 8, media.rejected_packets);
             check(ok && discovery.socket.receive_pending && discovery.socket.extra_receive_pending == 3 &&
                       zero(rx, 256),
                   "UDP media drains a datagram burst through concurrent receive slots");
-            // Later checks pair receive and send counts; the burst had no sends.
-            media.received_packets -= 8;
-            consumer.calls -= 8;
         }
         if (ok) {
             const auto& vector = packet_vectors[0];
@@ -239,7 +236,7 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
             clear_bytes(wire, sizeof(wire));
             sendto(peer, reinterpret_cast<const char*>(wire), sizeof(wire), 0,
                    reinterpret_cast<const sockaddr*>(&client), client_bytes);
-            check(until(media, discovery, loop, previous, previous, 4) && consumer.calls == previous &&
+            check(until(media, discovery, loop, consumer, previous, 4) && consumer.calls == previous &&
                       media.error == VoiceUdpMediaError::none && discovery.socket.receive_pending,
                   "UDP media drops auth failures, empty, malformed and truncated packets without stopping");
             expected[wire_bytes - 5] ^= 1;
@@ -247,7 +244,7 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
             sendto(peer, reinterpret_cast<const char*>(expected), wire_bytes, 0,
                    reinterpret_cast<const sockaddr*>(&client), client_bytes);
             // Other posted slots retire through their canceled completions.
-            check(until(media, discovery, loop, previous + 1, previous, 4) &&
+            check(until(media, discovery, loop, consumer, previous + 1, 4) &&
                       (slots == 1 || drain(media, discovery, loop)) && consumer.calls == previous + 1 &&
                       voice_udp_media_drained(media) && zero(rx, 256) &&
                       voice_udp_drained(discovery),

@@ -130,10 +130,8 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
     }
     if (s->published)
         return out;
-    if (!s->desired_play && !s->seeking) {
-        out.data_pending = data_pending(*s);
+    if (!s->desired_play && !s->seeking)
         return out;
-    }
     if (s->picture_seek) {
         // Picture on: only the decoder seeks to the clock; audio keeps its epoch and ring.
         s->picture_seek = false;
@@ -264,7 +262,6 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
     refresh(*s);
     if (s->video_eof && s->desired_play && !s->status.has_audio && !s->status.ended)
         out.next_service_delay_ms = delay(s->status.duration_100ns - s->status.position_100ns);
-    out.data_pending = data_pending(*s);
     return out;
 }
 bool account_video_session_acknowledge(AccountVideoSession* s, const AccountVideoIdentity& id, u64 epoch,

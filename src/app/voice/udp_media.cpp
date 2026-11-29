@@ -126,7 +126,6 @@ void voice_udp_media_completion(VoiceUdpMedia* media, const NetworkCompletion& c
             return;
         }
         media->send_bytes = 0;
-        ++media->sent_packets;
         return;
     }
     const u32 slot = completion.datagram_slot;
@@ -152,7 +151,6 @@ void voice_udp_media_completion(VoiceUdpMedia* media, const NetworkCompletion& c
         voice_packet_open(*media->crypto, media->generation, {buffer.data, completion.transferred}, buffer);
     bool keep = true;
     if (packet.ok()) {
-        ++media->received_packets;
         media->dispatching = true;
         keep = media->receive(media->context, {buffer.data, packet.bytes}, packet);
         media->dispatching = false;

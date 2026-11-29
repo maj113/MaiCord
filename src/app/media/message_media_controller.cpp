@@ -284,8 +284,6 @@ bool visit_inline_emojis(const MessageMediaControllerCallbacks& callbacks, Utf8V
         memo_overflow = memo_overflow || recorded >= kMessageMediaEmojiMemoItems;
         ++recorded;
     };
-    if (memo)
-        saturating_increment(controller->emoji_memo->parses);
     u32 flag_cursor = 0;
     RegionalFlagRange flag{};
     while (regional_flag_next(content, &flag_cursor, &flag)) {

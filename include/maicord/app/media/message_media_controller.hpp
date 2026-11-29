@@ -93,7 +93,6 @@ struct MessageMediaEmojiMemo {
 };
 struct MessageMediaEmojiMemoBank {
     MessageMediaEmojiMemo slots[kMessageMediaEmojiMemoSlots];
-    u32 parses; // Texts parsed (memo misses).
 };
 
 struct MessageMediaController {

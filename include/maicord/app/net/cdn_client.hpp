@@ -5,7 +5,6 @@
 
 namespace maicord {
 
-inline constexpr u32 kCdnClientMinimumResponseBytes = 4 * 1024;
 inline constexpr u32 kCdnClientDefaultTimeoutMs = 30 * 1000;
 inline constexpr u32 kCdnClientMaximumRedirects = 3;
 
