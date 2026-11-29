@@ -1277,6 +1277,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
 
     // Shell media (server icons, conversation, voice, account and member
     // avatars) belongs to the shell segment; the block is left unindented.
+    PaintStream& paint = renderer->paint_stream;
     if (!segment_replayed) {
     if (renderer->guild_rail_scene->active && renderer->chat_state &&
         renderer->media_atlas && renderer->media_gpu.texture_view) {
@@ -1601,37 +1602,17 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             }
         }
     }
-
-    if (segment_key)
-        shell_segment_capture(renderer, segment_key, shell);
-    } // !segment_replayed
-
-    if (!build_timeline_media(renderer, scratch, shown, theme, messages_visible, content_hidden))
-        return false;
-    if (friends_active &&
-        !ui_friends_scene_presence_paint(*renderer->friends_scene, theme, &renderer->paint_stream))
-        return layout_step_failed(__LINE__);
-    if (!content_hidden && renderer->thread_header &&
-        !ui_thread_header_paint(*renderer->thread_header, theme, &renderer->paint_stream))
-        return layout_step_failed(__LINE__);
-    if (!content_hidden && !shell_presentation_build_member_status_overlay(
-                               renderer->member_list_scene, theme, &renderer->paint_stream)) {
-        return layout_step_failed(__LINE__);
-    }
-    // Rail mention badges and their cutout ring sit above the server icons.
-    if (!shell_presentation_build_guild_rail_overlay(*renderer->ui_scene, renderer->guild_rail_scene, theme,
-                                                     &renderer->paint_stream))
-        return layout_step_failed(__LINE__);
-    // The account panel's status sits above its avatar.
-    if (!shell_presentation_build_account_status_overlay(*renderer->ui_scene, renderer->navigation_view, theme,
-                                                         &renderer->paint_stream))
-        return layout_step_failed(__LINE__);
-    // The server banner's header scrim, glass edge and dropdown sit above its picture.
-    if (!shell_presentation_build_guild_banner_overlay(*renderer->ui_scene, renderer->navigation_view,
-                                                       renderer->shell_navigation_scene, theme,
-                                                       &renderer->paint_stream,
-                                                       ShellTextMeasure{renderer->chat_state,
-                                                                        renderer->message_measure_cache}))
+    // The overlays over that media (rail badges, statuses, the banner's header, conversation marks) belong to the
+    // segment too, in batches of their own that move above the timeline below.
+    shell.overlay_first = paint_stream_seal(&paint);
+    if ((!content_hidden &&
+         !shell_presentation_build_member_status_overlay(renderer->member_list_scene, theme, &paint)) ||
+        !shell_presentation_build_guild_rail_overlay(*renderer->ui_scene, renderer->guild_rail_scene, theme, &paint) ||
+        !shell_presentation_build_account_status_overlay(*renderer->ui_scene, renderer->navigation_view, theme,
+                                                         &paint) ||
+        !shell_presentation_build_guild_banner_overlay(*renderer->ui_scene, renderer->navigation_view,
+                                                       renderer->shell_navigation_scene, theme, &paint,
+                                                       {renderer->chat_state, renderer->message_measure_cache}))
         return layout_step_failed(__LINE__);
     if (renderer->navigation_view && renderer->navigation_view->private_rows) {
         const auto& rows = *renderer->navigation_view->private_rows;
@@ -1641,14 +1622,32 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         if ((navigation && !ui_private_rows_overlay_paint(*renderer->shell_navigation_scene,
                                                           ui_rect_intersection(navigation->rectangle,
                                                                                renderer->shell_navigation_scene->viewport),
-                                                          rows, selected, theme, &renderer->paint_stream)) ||
+                                                          rows, selected, theme, &paint)) ||
             (renderer->ui_scene->view == UiShellView::private_channels &&
-             !ui_private_header_overlay_paint(*renderer->ui_scene, rows, selected, theme, &renderer->paint_stream)) ||
+             !ui_private_header_overlay_paint(*renderer->ui_scene, rows, selected, theme, &paint)) ||
             (!content_hidden && renderer->member_list_scene && rows.state &&
-             !ui_private_member_owner_paint(*renderer->member_list_scene, *rows.state, theme,
-                                            &renderer->paint_stream)))
+             !ui_private_member_owner_paint(*renderer->member_list_scene, *rows.state, theme, &paint)))
             return layout_step_failed(__LINE__);
     }
+
+    if (segment_key)
+        shell_segment_capture(renderer, segment_key, shell);
+    } // !segment_replayed
+    const u32 overlays = paint.batch_count - shell.overlay_first;
+    CopyMemory(scratch->shell_overlays, paint.batches + shell.overlay_first, overlays * sizeof(PaintBatch));
+    paint.batch_count = paint.sealed_batches = shell.overlay_first;
+
+    if (!build_timeline_media(renderer, scratch, shown, theme, messages_visible, content_hidden))
+        return false;
+    if (friends_active &&
+        !ui_friends_scene_presence_paint(*renderer->friends_scene, theme, &renderer->paint_stream))
+        return layout_step_failed(__LINE__);
+    if ((!content_hidden && renderer->thread_header &&
+         !ui_thread_header_paint(*renderer->thread_header, theme, &renderer->paint_stream)) ||
+        paint.batch_count + overlays > kMaxPaintBatches)
+        return layout_step_failed(__LINE__);
+    CopyMemory(paint.batches + paint.batch_count, scratch->shell_overlays, overlays * sizeof(PaintBatch));
+    paint.batch_count += overlays;
 
     const auto* focus_owner = d3d11_renderer_visible_focus_owner(*renderer, shown);
     if (focus_owner && !friends_requests_active &&

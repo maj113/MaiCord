@@ -30,6 +30,7 @@ struct LayoutScratch {
     MessageComposerChipGeometry composer_chips[kMessageComposerChipGeometryCapacity];
     UiRect login_selections[kTextEditSelectionCapacity];
     LoginCompositionGeometry login_composition[kRendererLoginCompositionCapacity];
+    PaintBatch shell_overlays[kMaxPaintBatches];
 };
 
 // What a media quad adds to its rectangle and clip; plain callers share kPlainMediaQuad.

@@ -263,9 +263,7 @@ void shell_segment_capture(D3D11Renderer* renderer, u64 key, const ShellPresenta
             d3d11_renderer_shell_segment_release(&segment);
         return;
     }
-    segment.message_view = regions.message_view;
-    segment.member_sidebar = regions.member_sidebar;
-    segment.member_sidebar_visible = regions.member_sidebar_visible;
+    segment.regions = regions;
     segment.scrollbar_tracks = renderer->paint_stream.scrollbar_tracks;
     segment.key = key;
     segment.valid = true;
@@ -323,8 +321,7 @@ bool shell_segment_replay(D3D11Renderer* renderer, u64 key, float width_dip, flo
                                       &renderer->media_draw.binding_data[i], &changed))
             return abandon();
     }
-    *regions = ShellPresentationRegions{segment.message_view, segment.member_sidebar,
-                                        segment.member_sidebar_visible};
+    *regions = segment.regions;
     saturating_increment(segment.replays);
     return true;
 }

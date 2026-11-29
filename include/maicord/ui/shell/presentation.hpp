@@ -44,6 +44,7 @@ struct ShellPresentationRegions {
     UiRect message_view;
     UiRect member_sidebar;
     bool member_sidebar_visible;
+    u16 overlay_first; // the paint batch where the overlays over the shell's media start (the renderer's)
 };
 UiRect caret_pixel_rectangle(const UiRect& caret, const UiRect& clip, u32 dpi) noexcept;
 // The reply bar's mention switch (no button box): tinted @ icon and divider.

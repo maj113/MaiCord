@@ -23,6 +23,7 @@
 #include "maicord/ui/text/edit_field.hpp"
 #include "maicord/ui/account/login_view.hpp"
 #include "maicord/ui/core/paint.hpp"
+#include "maicord/ui/shell/presentation.hpp"
 #include "maicord/ui/widgets/qr_code.hpp"
 #include "maicord/ui/chat/messages/typing_indicator.hpp"
 #include "maicord/ui/core/widget_manager.hpp"
@@ -257,19 +258,18 @@ struct RendererPaintDiff {
 };
 
 // The paint and media build_layout emits before the message timeline (the
-// chrome, server rail, channel and member lists and their avatars), kept
+// chrome, server rail, channel and member lists, their avatars and the overlays over those), kept
 // with the key it was built under: the presentation stamp's shell hash and
 // the composer's selection and caret. A rebuild driven by a stamp change in
 // the timeline alone (a scroll, new history) replays it instead of building it
 // again; an invalidated stamp (an unhashed input moved) builds it afresh.
 struct RendererShellSegment {
     RendererFrameCopy frame;
-    UiRect message_view, member_sidebar;
+    ShellPresentationRegions regions;
     // The tracks of the bars the segment painted (the channel and member lists).
     UiScrollbarTracks scrollbar_tracks;
     u64 key;
     u32 builds, replays;
-    bool member_sidebar_visible;
     bool valid;
 };
 
