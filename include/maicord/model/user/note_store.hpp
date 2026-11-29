@@ -4,7 +4,7 @@
 namespace maicord {
 // Notes about other users, as the profile card shows them. Typing edits a
 // local draft; the draft is saved once typing pauses (or the field loses
-// focus), one request at a time per user. A save in flight never loses a
+// focus), one request at a time. A save in flight never loses a
 // newer draft, and Gateway updates never overwrite unsaved typing.
 inline constexpr u32 kUserNoteCacheCapacity = 32;
 inline constexpr u64 kUserNoteSaveDelayMs = 800;
@@ -18,17 +18,17 @@ struct UserNoteEntry {
     u64 user_id;
     u64 due_ms;    // next save of a dirty draft; zero when not scheduled
     u32 last_used;
-    u16 bytes, draft_bytes, sent_bytes;
+    u16 bytes, draft_bytes;
     UserNoteState state;
     u8 attempts;
     bool dirty, saving, load_pending, save_failed;
     char text[kUserNoteMaximumBytes];  // last known server value
     char draft[kUserNoteMaximumBytes]; // what the field shows while dirty
-    char sent[kUserNoteMaximumBytes];  // the draft a save in flight carries
 };
 struct UserNoteStore {
     UserNoteEntry entries[kUserNoteCacheCapacity];
-    u32 count, clock, revision;
+    u32 count, clock, revision, sent_bytes;
+    char sent[kUserNoteMaximumBytes]; // the draft the save in flight carries
 };
 struct UserNoteNext {
     u64 user_id;
@@ -48,7 +48,7 @@ void user_note_flush(UserNoteStore*, u64 user_id, u64 now_ms) noexcept;
 // The next request: due saves first, then loads. due_ms is the earliest future
 // deadline when nothing is ready (work none).
 UserNoteNext user_note_next(const UserNoteStore&, u64 now_ms) noexcept;
-// Copies the draft into the in-flight slot; output borrows it until finished.
+// Copies the draft into the store's one in-flight slot (one request at a time); output borrows it until finished.
 bool user_note_save_begin(UserNoteStore*, u64 user_id, Utf8View* output) noexcept;
 void user_note_save_finished(UserNoteStore*, u64 user_id, bool ok, u64 now_ms) noexcept;
 void user_note_load_begin(UserNoteStore*, u64 user_id) noexcept;

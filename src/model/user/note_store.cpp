@@ -119,12 +119,12 @@ bool user_note_save_begin(UserNoteStore* store, u64 user_id, Utf8View* output) n
     auto* e = find(store, user_id);
     if (!e || !e->dirty || e->saving)
         return false;
-    copy_bytes(e->sent, e->draft, e->draft_bytes);
-    e->sent_bytes = e->draft_bytes;
+    copy_bytes(store->sent, e->draft, e->draft_bytes);
+    store->sent_bytes = e->draft_bytes;
     e->saving = true;
     e->due_ms = 0;
     ++e->attempts;
-    *output = {e->sent, e->sent_bytes};
+    *output = {store->sent, store->sent_bytes};
     return true;
 }
 
@@ -134,10 +134,10 @@ void user_note_save_finished(UserNoteStore* store, u64 user_id, bool ok, u64 now
         return;
     e->saving = false;
     ++store->revision;
-    const bool newer_draft = !same(e->draft, e->draft_bytes, e->sent, e->sent_bytes);
+    const bool newer_draft = !same(e->draft, e->draft_bytes, store->sent, store->sent_bytes);
     if (ok) {
-        copy_bytes(e->text, e->sent, e->sent_bytes);
-        e->bytes = e->sent_bytes;
+        copy_bytes(e->text, store->sent, store->sent_bytes);
+        e->bytes = static_cast<u16>(store->sent_bytes);
         e->state = UserNoteState::loaded;
         e->load_pending = false;
         e->attempts = 0;
