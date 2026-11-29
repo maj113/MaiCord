@@ -3,9 +3,9 @@ cbuffer UiFrame : register(b0) {
     float2 coordinate_translation;
     float group_opacity;
     // The global backdrop gradient's position along its axis for a point in
-    // this pass's DIPs: saturate(dot(point, xy) + z). The axis is the palette
-    // direction scaled by the backdrop surface (window caption and content)
-    // that the gradient spans.
+    // this pass's DIPs: dot(point, xy) + z, clamped to [0, 1]. The axis is the
+    // palette direction scaled by the backdrop surface (window caption and
+    // content) that the gradient spans.
 #if defined(__spirv__)
     // std140 aligns a float3 to 16 bytes, but the host packs it HLSL-style at offset 20: the reference layout
     // tools/check_cbuffer_layout.py compares the GLSL twin's block with (no compiler reads this branch).
@@ -40,8 +40,8 @@ struct VertexOutput {
     // premultiplied; every other kind keeps straight colour (see ui_vertex).
     nointerpolation float4 fill : COLOR0;
     nointerpolation float4 border : COLOR1;
-    // xy: offset from the rectangle centre, zw: position in DIPs.
-    float4 local_and_dip : TEXCOORD0;
+    // xy: offset from the rectangle centre; z: the backdrop gradient's position, unclamped (linear in the pixel).
+    float3 local_and_backdrop : TEXCOORD0;
     nointerpolation float4 parameters : TEXCOORD1;
     nointerpolation float2 half_size : TEXCOORD2;
 };
@@ -73,7 +73,7 @@ VertexOutput ui_vertex(VertexInput input, uint vertex_id : SV_VertexID) {
         sincos(input.border.a, s, c);
         local = float2(c * local.x + s * local.y, c * local.y - s * local.x);
     }
-    output.local_and_dip = float4(local, position);
+    output.local_and_backdrop = float3(local, dot(position, backdrop_gradient_axis.xy) + backdrop_gradient_axis.z);
     output.parameters = input.parameters;
     output.half_size = half_size;
     // An ordinary rectangle's pixel reads no parameters.zw: they take the distances it subtracts, the radius and the
@@ -90,19 +90,14 @@ float background_hash(float2 pixel) {
     return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
 }
 
-// One gradient lookup: position in [0, 1] along the axis, already clamped.
-float3 background_gradient(float position) {
+// The global gradient spans the whole backdrop surface, so it continues from
+// the window caption into the content. One lookup at a position along its axis.
+float3 backdrop_gradient(float position) {
     if (background_controls.z <= 1.0f)
         return background_colors[0].rgb;
-    const float selected = position * (background_controls.z - 1.0f);
+    const float selected = saturate(position) * (background_controls.z - 1.0f);
     const uint first = min((uint)selected, (uint)background_controls.z - 2u);
     return lerp(background_colors[first].rgb, background_colors[first + 1u].rgb, selected - first);
-}
-
-// The global gradient spans the whole backdrop surface, so it continues from
-// the window caption into the content.
-float3 backdrop_gradient(float2 dip_position) {
-    return background_gradient(saturate(dot(dip_position, backdrop_gradient_axis.xy) + backdrop_gradient_axis.z));
 }
 
 float3 background_dither(float3 color, float2 pixel_position) {
@@ -124,8 +119,8 @@ float4 surface_pixel(float4 fill, float4 border, float signed_distance, float bo
 }
 
 float4 ui_pixel(VertexOutput input) : SV_Target0 {
-    const float2 local = input.local_and_dip.xy;
-    const float2 dip_position = input.local_and_dip.zw;
+    const float2 local = input.local_and_backdrop.xy;
+    const float backdrop = input.local_and_backdrop.z;
     const float2 half_size = input.half_size;
     // A non-negative y is an ordinary rounded rectangle's border width: most
     // of every frame's pixels skip the special kinds (negative y) below.
@@ -144,7 +139,7 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
     // Kinds are ordered by the pixels they cover: the canvas shapes nothing,
     // and the surfaces before it share the rounded rectangle below.
     if (input.parameters.y == -3.0f) {
-        return float4(background_dither(backdrop_gradient(dip_position), input.position.xy) * input.fill.a,
+        return float4(background_dither(backdrop_gradient(backdrop), input.position.xy) * input.fill.a,
                       input.fill.a);
     }
     // The rounded rectangle every remaining kind but the icon, line and edge
@@ -160,7 +155,7 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         float3 fill = input.fill.rgb;
         if (panel || background_controls.z >= 1.0f) {
             const float3 mode_color = light ? float3(1, 1, 1) : float3(0, 0, 0);
-            fill = lerp(mode_color, backdrop_gradient(dip_position), saturate(input.parameters.w));
+            fill = lerp(mode_color, backdrop_gradient(backdrop), saturate(input.parameters.w));
         }
         fill = background_dither(fill, input.position.xy);
         float3 border = input.border.rgb;

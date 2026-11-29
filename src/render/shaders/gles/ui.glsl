@@ -1,10 +1,11 @@
-// twin: src/render/shaders/ui.hlsl eff6f7c5204d3f5b
+// twin: src/render/shaders/ui.hlsl 0e9a37c1036a1d63
 // Rectangles, borders, gradients, lines and icons of the UI pass: ui_vertex (STAGE_VS) and ui_pixel (STAGE_PS).
 
-// xy: offset from the rectangle centre, zw: position in DIPs; parameters: x radius, y kind, zw per kind.
+// xy: offset from the rectangle centre, z: the backdrop gradient's position (unclamped); parameters: x radius, y kind,
+// zw per kind.
 layout(location = 0) flat V2F vec4 v_fill;
 layout(location = 1) flat V2F vec4 v_border;
-layout(location = 2) V2F vec4 v_local_dip;
+layout(location = 2) V2F vec3 v_local_backdrop;
 layout(location = 3) flat V2F vec4 v_params;
 layout(location = 4) flat V2F vec2 v_half;
 
@@ -15,6 +16,7 @@ layout(std140, binding = 0) uniform UiFrameVs {
     vec2 coordinate_scale;
     vec2 coordinate_translation;
     float group_opacity;
+    float backdrop_axis_x, backdrop_axis_y, backdrop_axis_z;
 } frame;
 
 layout(location = 0) in vec4 rect;
@@ -42,7 +44,7 @@ void main() {
         float s = sin(border.a), c = cos(border.a);
         local = vec2(c * local.x + s * local.y, c * local.y - s * local.x);
     }
-    v_local_dip = vec4(local, position);
+    v_local_backdrop = vec3(local, dot(position, vec2(frame.backdrop_axis_x, frame.backdrop_axis_y)) + frame.backdrop_axis_z);
     v_params = params;
     v_half = half_size;
     // An ordinary rectangle's pixel reads no params.zw: they take the radius and the radius less the border width,
@@ -78,17 +80,13 @@ float background_hash(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
-// One gradient lookup: position in [0, 1] along the axis, already clamped.
-vec3 background_gradient(float position) {
+// The global gradient spans the whole backdrop surface. One lookup at a position along its axis.
+vec3 backdrop_gradient(float position) {
     if (background_controls.z <= 1.0)
         return background_colors[0].rgb;
-    float selected = position * (background_controls.z - 1.0);
+    float selected = clamp(position, 0.0, 1.0) * (background_controls.z - 1.0);
     uint first = min(uint(selected), uint(background_controls.z) - 2u);
     return mix(background_colors[first].rgb, background_colors[first + 1u].rgb, selected - float(first));
-}
-
-vec3 backdrop_gradient(vec2 dip_position) {
-    return background_gradient(clamp(dot(dip_position, vec2(frame.backdrop_axis_x, frame.backdrop_axis_y)) + frame.backdrop_axis_z, 0.0, 1.0));
 }
 
 // Fixed screen-space noise of at most half an output byte.
@@ -108,8 +106,8 @@ vec4 surface_pixel(vec4 fill, vec4 border, float dist, float border_width, float
 }
 
 vec4 shade() {
-    vec2 local = v_local_dip.xy;
-    vec2 dip = v_local_dip.zw;
+    vec2 local = v_local_backdrop.xy;
+    float backdrop = v_local_backdrop.z;
     vec2 half_size = v_half;
     float kind = v_params.y;
     // A non-negative kind is an ordinary rounded rectangle's border width.
@@ -122,7 +120,7 @@ vec4 shade() {
         return v_fill * coverage.y + v_border * (coverage.x - coverage.y);
     }
     if (kind == -3.0)
-        return vec4(background_dither(backdrop_gradient(dip), gl_FragCoord.xy) * v_fill.a, v_fill.a);
+        return vec4(background_dither(backdrop_gradient(backdrop), gl_FragCoord.xy) * v_fill.a, v_fill.a);
     // The rounded rectangle every remaining kind but the icon, line and edge strip shapes itself with.
     float radius = min(v_params.x, min(half_size.x, half_size.y));
     float dist = rounded_distance(local, half_size, radius);
@@ -132,7 +130,7 @@ vec4 shade() {
         bool light = background_colors[1].w > 0.5;
         vec3 fill = v_fill.rgb;
         if (panel || background_controls.z >= 1.0)
-            fill = mix(light ? vec3(1.0) : vec3(0.0), backdrop_gradient(dip), clamp(v_params.w, 0.0, 1.0));
+            fill = mix(light ? vec3(1.0) : vec3(0.0), backdrop_gradient(backdrop), clamp(v_params.w, 0.0, 1.0));
         fill = background_dither(fill, gl_FragCoord.xy);
         vec3 border = v_border.rgb;
         if (panel && v_params.z < 0.0)
