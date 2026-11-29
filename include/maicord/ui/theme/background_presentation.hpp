@@ -40,8 +40,9 @@ enum class UiBackgroundTier : u8 {
     highest,
     app_frame = higher
 };
+// Every background is a valid gradient or has no colours (client_theme_projection, client_theme_document_valid).
 inline bool ui_background_active(const Theme& theme) noexcept {
-    return background_theme_valid(theme.background);
+    return theme.background.color_count != 0;
 }
 // Tier opacities keep raw stop saturation. Intensity varies the
 // black/white canvas layer instead of rescaling the color stops. Only for a
@@ -60,7 +61,7 @@ inline float ui_background_tier_opacity(const Theme& theme, UiBackgroundTier tie
     return row[2] * (row[0] + row[1] * multiplier);
 }
 inline bool ui_background_palette(const Theme& theme, Color* colors) noexcept {
-    if (!colors || !ui_background_active(theme))
+    if (!ui_background_active(theme))
         return false;
     for (u32 i = 0; i < theme.background.color_count; ++i) {
         colors[i] = color_from_rgb24(theme.background.colors[i]);

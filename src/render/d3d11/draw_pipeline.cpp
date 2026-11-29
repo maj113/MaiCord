@@ -356,8 +356,7 @@ bool d3d11_draw_pipeline_update_background(D3D11DrawPipelineOwner* owner, GpuDev
         background_theme_equal(owner->background_source, background))
         return true;
     Color colors[5]{};
-    if (ui_background_active(theme) && !ui_background_palette(theme, colors))
-        return false;
+    ui_background_palette(theme, colors);
     D3D11BackgroundConstants next{};
     // The shader's single-colour test needs the raw 0 and 1; more than five
     // stops never fit the palette.
