@@ -166,9 +166,7 @@ TlsStreamReadAction response(void* context, ConstSlice<u8> bytes, bool peer_clos
 }
 void commit(HttpsFileDownload* owner, Runtime* r) noexcept {
     phase(owner, HttpsFileDownloadPhase::committing);
-    if (r->response.body_bytes != r->expected_bytes) { drain(owner, r, HttpsFileDownloadError::size_mismatch); return; }
-    if (cancelled(owner)) { drain(owner, r, HttpsFileDownloadError::cancelled, ERROR_OPERATION_ABORTED); return; }
-    if (clock_monotonic_milliseconds() >= r->deadline) { drain(owner, r, HttpsFileDownloadError::timeout, WAIT_TIMEOUT); return; }
+    // staged_file_commit checks the size (in the file too), the cancellation and the deadline itself.
     const auto committed = staged_file_commit(&r->staged, r->response.body_bytes, &owner->cancelled, r->deadline);
     HttpsFileDownloadError error = HttpsFileDownloadError::none;
     switch (committed.error) {
