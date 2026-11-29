@@ -1,5 +1,6 @@
 #pragma once
 
+#include "maicord/core/hash.hpp"
 #include "maicord/media/core/asset_key.hpp"
 
 namespace maicord {
@@ -59,18 +60,10 @@ constexpr MediaAttachmentFormat media_asset_attachment_format(MediaAssetKey key)
     return static_cast<MediaAttachmentFormat>((key.variant & kMediaAttachmentFormatMask) | extension);
 }
 
-constexpr u64 media_asset_hash_mix(u64 value) noexcept {
-    value ^= value >> 30;
-    value *= 0xBF58476D1CE4E5B9ull;
-    value ^= value >> 27;
-    value *= 0x94D049BB133111EBull;
-    return value ^ (value >> 31);
-}
-
 constexpr u64 media_asset_hash(const MediaAssetKey& key) noexcept {
     const u64 tail = static_cast<u64>(key.variant) | (static_cast<u64>(key.flags) << 32) |
                      (static_cast<u64>(key.kind) << 48);
-    return media_asset_hash_mix(key.id ^ media_asset_hash_mix(tail));
+    return hash64_pair(key.id, tail);
 }
 
 constexpr bool media_asset_key_valid(const MediaAssetKey& key) noexcept {

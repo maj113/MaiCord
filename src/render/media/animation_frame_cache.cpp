@@ -22,14 +22,9 @@ bool key_equal(const AnimationFrameCacheKey& left,
 
 u64 key_hash(const AnimationFrameCacheKey& key) noexcept {
     if (key.content_identity != 0)
-        return media_asset_hash_mix(key.content_identity ^ media_asset_hash_mix(key.frame_index));
-    const u64 asset_tail = static_cast<u64>(key.asset.variant) |
-                           (static_cast<u64>(key.asset.flags) << 32) |
-                           (static_cast<u64>(key.asset.kind) << 48);
-    const u64 frame_tail = static_cast<u64>(key.frame_index) |
-                           (static_cast<u64>(key.source_generation) << 32);
-    return media_asset_hash_mix(key.asset.id ^ media_asset_hash_mix(asset_tail) ^
-                                media_asset_hash_mix(frame_tail));
+        return hash64_pair(key.content_identity, key.frame_index);
+    return hash64_pair(media_asset_hash(key.asset),
+                       static_cast<u64>(key.frame_index) | (static_cast<u64>(key.source_generation) << 32));
 }
 
 AnimationFrameCacheResult failure(AnimationFrameCacheError error) noexcept {

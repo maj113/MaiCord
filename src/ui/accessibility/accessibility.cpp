@@ -47,14 +47,6 @@ constexpr bool has_role(u32 mask, UiAccessRole role) noexcept {
     return (mask & ui_access_role_bit(role)) != 0;
 }
 
-u64 bucket_hash(u64 key) noexcept {
-    key ^= key >> 33;
-    key *= 0xFF51AFD7ED558CCDull;
-    key ^= key >> 33;
-    key *= 0xC4CEB9FE1A85EC53ull;
-    return key ^ (key >> 33);
-}
-
 bool utf8_continuation(char byte) noexcept {
     return (static_cast<u8>(byte) & 0xC0u) == 0x80u;
 }
@@ -667,7 +659,7 @@ bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
         tree->key_index[index] = kUiAccessNone;
     for (u32 index = 0; index < kept; ++index) {
         for (u32 attempt = 0; attempt < 4; ++attempt) {
-            u32 bucket = static_cast<u32>(bucket_hash(nodes[index].key)) & tree->key_mask;
+            u32 bucket = static_cast<u32>(hash64_pair(nodes[index].key, 0)) & tree->key_mask;
             bool duplicate = false;
             while (tree->key_index[bucket] != kUiAccessNone) {
                 if (nodes[tree->key_index[bucket]].key == nodes[index].key) {
@@ -692,7 +684,7 @@ bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
 u32 ui_access_find(const UiAccessTree& tree, u64 key) noexcept {
     if (!tree.finished)
         return kUiAccessNone;
-    u32 bucket = static_cast<u32>(bucket_hash(key)) & tree.key_mask;
+    u32 bucket = static_cast<u32>(hash64_pair(key, 0)) & tree.key_mask;
     for (u32 probe = 0; probe <= tree.key_mask; ++probe) {
         const u32 index = tree.key_index[bucket];
         if (index == kUiAccessNone)

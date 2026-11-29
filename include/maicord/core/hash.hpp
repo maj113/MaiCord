@@ -46,13 +46,19 @@ __declspec(noinline) inline u64 hash64_counted_bytes(u64 hash, const void* sourc
 }
 
 // The 128-bit product of a and b folded to 64 bits, with both factors XORed in: a zero factor keeps the other.
-__forceinline u64 hash64_fold(u64 a, u64 b) noexcept {
+__forceinline constexpr u64 hash64_fold(u64 a, u64 b) noexcept {
     const unsigned __int128 product = static_cast<unsigned __int128>(a) * b;
     return a ^ b ^ static_cast<u64>(product) ^ static_cast<u64>(product >> 64);
 }
 
 // The secrets of rapidhash: odd, with balanced bits. Pi's words mixed the low bits of 16-byte keys worse.
 inline constexpr u64 kHash64Secret[3]{0x2D358DCCAA6C78A5ull, 0x8BB84B93962EACC9ull, 0x4B33A62ED433D4A3ull};
+
+// A key of two words (an id and its packed small fields) for a hash table: one folded product, so every bit of
+// both words reaches the low bits a table masks (two 64-bit finalizers before).
+__forceinline constexpr u64 hash64_pair(u64 a, u64 b) noexcept {
+    return hash64_fold(a ^ kHash64Secret[0], b ^ kHash64Secret[1]);
+}
 
 // The three chains of hash64_words from 49 bytes, out of line: the registers they need are saved only for such a
 // key. Returns the joined chains and the 1-48 bytes left.
