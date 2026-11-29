@@ -43,7 +43,6 @@ inline bool initialize_owned_storage(MessageComposerScene* scene) noexcept {
     if (!arena_initialize(&scene->owned_storage, kMessageComposerSceneStorageBytes, 0, 4 * 1024, ArenaTag::ui)) {
         return false;
     }
-    scene->owns_storage = true;
     // The new arena already supplies zero-filled presentation and widget storage.
     auto* storage = arena_allocate<MessageComposerPresentationStorage>(&scene->owned_storage);
     if (!storage) {
@@ -1463,9 +1462,7 @@ u32 message_composer_scene_focused_plugin_slot(const MessageComposerScene& scene
 void message_composer_scene_release(MessageComposerScene* scene) noexcept {
     if (scene->model && scene->model->atomic_spans.data == scene->atomic_spans)
         reset_value(&scene->model->atomic_spans);
-    if (scene->owns_storage) {
-        arena_release(&scene->owned_storage);
-    }
+    arena_release(&scene->owned_storage);
     reset_value<MessageComposerScene>(scene);
 }
 

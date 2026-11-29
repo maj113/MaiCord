@@ -260,7 +260,6 @@ struct MessageComposerScene {
     bool can_attach;
     bool caret_visible;
     bool active;
-    bool owns_storage;
     bool mention_reply_author;
     bool reply_mention_visible;
     bool retained_content;
