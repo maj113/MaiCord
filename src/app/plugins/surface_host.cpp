@@ -412,11 +412,10 @@ bool plugin_host_read_permissions(u64 guild_id, u64 channel_id, u64 user_id, u64
         return true;
     }
     const auto* member = guild_member_store_find(ui->guild_member_store, guild_id, user_id);
-    if (!member || !member->roles_known || !member->role_ids_complete) return false;
-    if (member->role_count > kGuildMemberRoleIdCapacity) return false;
+    if (!member || !guild_member_store_role_ids_known(*member)) return false;
     PermissionMember who{};
     who.user_id = user_id;
-    who.role_ids = {member->role_ids, member->role_count};
+    who.role_ids = guild_member_store_role_ids(ui->guild_member_store, *member);
     who.communication_disabled_until = member->communication_disabled_known ? member->communication_disabled_until : 0;
     *bits = chat_state_store_member_permissions(ui->chat_state, guild_id, channel_id, who,
                                                 {clock_unix_milliseconds() / 1000u, false});

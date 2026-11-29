@@ -282,6 +282,7 @@ void test_application_plugin_reads(void (*check)(bool,const char*) noexcept) noe
     struct Reads {
         GuildRecord guilds[1]; ChannelRecord channels[4]; u16 guild_order[1], channel_order[4]; u8 names[512];
         PrivateChannelStore private_channels; PrivateChannelRecord private_records[3]; u64 recipients[6];
+        RoleRecord roles[20]; PermissionOverwriteRecord overwrite; u64 member_roles[20];
     };
     static Reads r{};
     if (g_app.account_ui) { check(false, "plugin reads: no account is open"); return; }
@@ -316,6 +317,20 @@ void test_application_plugin_reads(void (*check)(bool,const char*) noexcept) noe
     mc_guild guild{};
     check(plugin_surfaces_detail::read_guild(7,&guild)==MC_OK && guild.emoji_count==0 && guild.boost_count==0,
         "plugin reads: a server's overview counts what the cache holds");
+    // User 600 holds 20 roles; only the last grants Administrator.
+    bool roles=chat_state_store_bind_permissions(&chat,{r.roles,20},{&r.overwrite,1}) &&
+        guild_member_store_initialize(&ui.guild_member_store,{ui.guild_member_record_storage,kGuildMemberCapacity},
+            {ui.guild_member_order_storage,kGuildMemberCapacity},true);
+    for (u32 i=0;roles && i<20;++i) {
+        r.member_roles[i]=1000+i;
+        roles=chat_state_store_upsert_role(&chat,{1000+i,7,i==19?kPermissionAdministrator:0,{},i+1});
+    }
+    u64 bits=0;
+    check(roles && guild_member_store_upsert(&ui.guild_member_store,chat,7,600,{},{r.member_roles,20},true,
+            GuildMemberStatus::online).ok() &&
+        plugin_surfaces_detail::read_permissions(7,0,600,&bits)==MC_OK && (bits & kPermissionAdministrator),
+        "plugin reads: a member's permissions read every role past 16");
+    guild_member_store_release(&ui.guild_member_store);
     voice_state_store_release(&ui.voice_states);
     VirtualFree(g_app.account_ui,0,MEM_RELEASE);g_app.account_ui=nullptr;
 }

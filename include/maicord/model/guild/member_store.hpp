@@ -9,13 +9,13 @@ struct ChatStateStore;
 struct RoleRecord;
 
 inline constexpr u32 kGuildMemberNicknameMaximumBytes = 128;
-// Assigned role IDs retained inline. A member with more keeps the whole list
-// in the store's role overflow (guild_member_store_enable_role_overflow).
-inline constexpr u32 kGuildMemberRoleIdCapacity = 16;
+// Assigned role IDs held in the record; a longer list lives in the store's role bank. Six make the record four
+// cache lines: the sweeps over every record run slower at the strides of 208 to 224 bytes.
+inline constexpr u32 kGuildMemberRoleIdCapacity = 6;
 // Guilds allow 250 roles; a member's list never holds @everyone.
 inline constexpr u32 kGuildMemberRoleMaximum = 256;
-// Overflow compaction sorts at most this many member records.
-inline constexpr u32 kGuildMemberRoleOverflowMembers = 1'024;
+// A store holds at most this many records: role bank compaction sorts them.
+inline constexpr u32 kGuildMemberRoleBankMembers = 1'024;
 
 enum class GuildMemberStatus : u8 {
     unknown,
@@ -45,27 +45,24 @@ struct GuildMemberRecord {
     u16 generation;
     u16 role_count;
     u16 nickname_bytes;
-    // Every assigned role is retained (inline, or in the overflow past 16).
-    bool role_ids_complete;
     bool communication_disabled_known;
     // Unix seconds; zero when not timed out.
     u32 communication_disabled_until;
-    // Overflow offset + 1 of the role_count IDs; zero when inline.
-    u32 role_overflow;
-    // The first assigned roles; the overflow span holds the whole list.
+    // Role bank offset + 1 of a list past kGuildMemberRoleIdCapacity; zero when the record holds the list (or when
+    // the store holds none: a list past kGuildMemberRoleMaximum).
+    u32 role_span;
     u64 role_ids[kGuildMemberRoleIdCapacity];
     char nickname[kGuildMemberNicknameMaximumBytes];
 };
 
-// Contiguous role lists of members past the inline capacity, reserved on
-// first use and committed in pages. Released spans are reused at the tail or
-// by compaction, which also returns pages.
-struct GuildMemberRoleOverflow {
+// The role lists past kGuildMemberRoleIdCapacity, contiguous, reserved on first use and committed in pages. Released
+// spans are reused at the tail or by compaction, which also returns pages. The limit holds every member at
+// kGuildMemberRoleMaximum.
+struct GuildMemberRoleBank {
     StableStorage storage;
-    u32 limit; // reserved IDs; zero disables overflow
+    u32 limit; // reserved IDs
     u32 used;
     u32 wasted;
-    u32 compactions;
 };
 
 inline constexpr u32 kMemberListMaximumScopes = 8;
@@ -134,7 +131,7 @@ struct GuildMemberStore {
     // Advances whenever every member's visible pin is cleared (fills padding).
     u32 user_pin_epoch;
     MemberListPinnedRange visible;
-    GuildMemberRoleOverflow role_overflow;
+    GuildMemberRoleBank role_bank;
     MemberListPositionTable positions;
     // Every occupied slot lies below this high-water mark, so scans stop here
     // and never touch (or fault in) the unused tail of a zeroed record array.
@@ -163,16 +160,13 @@ struct GuildMemberStoreResult {
     }
 };
 
-// `zeroed` is for a zero-filled (freshly committed) store and arrays: it leaves their contents unchanged, so record
-// pages are touched only as slots fill.
+// At most kGuildMemberRoleBankMembers records. `zeroed` is for a zero-filled (freshly committed) store and arrays: it
+// leaves their contents unchanged, so record pages are touched only as slots fill. The role bank reserves its address
+// space when the first member with roles arrives; guild_member_store_release returns it.
 bool guild_member_store_initialize(GuildMemberStore* store,
                                            Slice<GuildMemberRecord> records,
                                            Slice<u32> order, bool zeroed = false) noexcept;
-// Keeps complete role lists past the inline 16 for up to `members_with_maximum`
-// members holding every role; address space is reserved on first use. Without
-// it such members keep their display data but not their role IDs.
-bool guild_member_store_enable_role_overflow(GuildMemberStore* store, u32 members_with_maximum) noexcept;
-// Releases the role overflow; the records stay.
+// Releases the role bank; the records stay, and the lists the bank held become unknown.
 void guild_member_store_release(GuildMemberStore* store) noexcept;
 // Fresh READY withdraws Gateway list positions but keeps cached guild
 // identities, profile data, resolved roles and presence. RESUMED keeps list

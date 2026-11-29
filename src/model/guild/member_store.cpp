@@ -98,83 +98,80 @@ u32 least_recent_slot(const GuildMemberStore& store) noexcept {
     return result_pinned ? store.capacity : result;
 }
 
-// Role overflow: each heavy member's whole list, contiguous, bump-allocated;
+// Role bank: each member's whole list, contiguous, bump-allocated;
 // released spans are reclaimed at the tail or by compaction.
-u64* overflow_data(const GuildMemberStore& store) noexcept {
-    return const_cast<u64*>(stable_storage_data<u64>(store.role_overflow.storage));
+u64* bank_data(const GuildMemberStore& store) noexcept {
+    return const_cast<u64*>(stable_storage_data<u64>(store.role_bank.storage));
 }
-void overflow_shrink(GuildMemberStore* store) noexcept {
-    auto& o = store->role_overflow;
+void bank_shrink(GuildMemberStore* store) noexcept {
+    auto& o = store->role_bank;
     if (!o.storage.arena.base)
         return;
     if (o.wasted >= o.used)
         o.used = o.wasted = 0;
     stable_storage_shrink(&o.storage, o.used);
 }
-void overflow_release(GuildMemberStore* store, GuildMemberRecord& record) noexcept {
-    if (!record.role_overflow)
+void bank_release(GuildMemberStore* store, GuildMemberRecord& record) noexcept {
+    if (!record.role_span)
         return;
-    auto& o = store->role_overflow;
-    const u32 offset = record.role_overflow - 1;
-    record.role_overflow = 0;
+    auto& o = store->role_bank;
+    const u32 offset = record.role_span - 1;
+    record.role_span = 0;
     if (offset + record.role_count == o.used)
         o.used = offset;
     else
         o.wasted += record.role_count;
     if (o.wasted >= o.used)
-        overflow_shrink(store);
+        bank_shrink(store);
 }
 // Slides live spans down in offset order and returns the freed pages.
-void overflow_compact(GuildMemberStore* store) noexcept {
-    auto& o = store->role_overflow;
-    // Overflow needs a store of at most kGuildMemberRoleOverflowMembers slots.
-    u16 slots[kGuildMemberRoleOverflowMembers];
+void bank_compact(GuildMemberStore* store) noexcept {
+    auto& o = store->role_bank;
+    u16 slots[kGuildMemberRoleBankMembers];
     u32 count = 0;
     for (u32 slot = 0; slot < store->slot_extent; ++slot)
-        if (store->records[slot].occupied && store->records[slot].role_overflow)
+        if (store->records[slot].occupied && store->records[slot].role_span)
             slots[count++] = static_cast<u16>(slot);
     const GuildMemberRecord* records = store->records;
     heap_sort_shared(slots, count, [records](u16 left, u16 right) noexcept {
-        return records[left].role_overflow < records[right].role_overflow;
+        return records[left].role_span < records[right].role_span;
     });
-    u64* data = overflow_data(*store);
+    u64* data = bank_data(*store);
     u32 cursor = 0;
     for (u32 i = 0; i < count; ++i) {
         auto& record = store->records[slots[i]];
-        const u32 offset = record.role_overflow - 1;
+        const u32 offset = record.role_span - 1;
         if (offset != cursor)
             copy_bytes(data + cursor, data + offset, record.role_count * 8u);
-        record.role_overflow = cursor + 1;
+        record.role_span = cursor + 1;
         cursor += record.role_count;
     }
     o.used = cursor;
     o.wasted = 0;
-    saturating_increment(o.compactions);
     stable_storage_shrink(&o.storage, o.used);
 }
-// A span of `count` ids, or null when overflow is off or full.
-u64* overflow_take(GuildMemberStore* store, u32 count, u32* offset) noexcept {
-    auto& o = store->role_overflow;
-    if (!o.limit || count > o.limit)
-        return nullptr;
+// A span of `count` ids, or null when the system refuses the pages.
+u64* bank_take(GuildMemberStore* store, u32 count, u32* offset) noexcept {
+    auto& o = store->role_bank;
     if (!o.storage.arena.base &&
         !stable_storage_initialize(&o.storage, o.limit, 0, sizeof(u64), alignof(u64)))
         return nullptr;
-    // Reuse released spans before committing more pages.
-    if (o.used + count > o.storage.capacity && (o.wasted >= count || o.used + count > o.limit))
-        overflow_compact(store);
+    // Released spans are reclaimed once they outweigh the live ones, so each compaction moves at most as many ids as
+    // were released since the last one.
+    if (2 * o.wasted > o.used || o.used + count > o.limit)
+        bank_compact(store);
     if (o.used + count > o.limit || !stable_storage_reserve(&o.storage, o.used + count))
         return nullptr;
     *offset = o.used;
     o.used += count;
-    return overflow_data(*store) + *offset;
+    return bank_data(*store) + *offset;
 }
 
 // `slot` must hold an occupied record; the order array lists every occupied record.
 void erase_slot(GuildMemberStore* store, u32 slot) noexcept {
     bool found = false;
     const u32 order_index = find_order(*store, store->records[slot].guild_id, store->records[slot].user_id, &found);
-    overflow_release(store, store->records[slot]);
+    bank_release(store, store->records[slot]);
     const u16 generation = next_generation(store->records[slot].generation);
     reset_value<GuildMemberRecord>(&store->records[slot]);
     store->records[slot].generation = generation;
@@ -193,15 +190,15 @@ void resolve_roles(const ChatStateStore& state, u64 guild_id, ConstSlice<u64> ro
     *group_position = display.hoist ? display.hoist->position : 0;
 }
 
-// An incomplete record compares its inline prefix, so an unchanged list does
-// not churn revisions while the overflow is off or full.
+// A list the store does not hold (past kGuildMemberRoleMaximum) compares its prefix in the record, so an unchanged
+// list does not churn revisions.
 bool role_ids_equal(const GuildMemberStore& store, const GuildMemberRecord& record,
                     ConstSlice<u64> role_ids) noexcept {
     if (record.role_count != minimum<u32>(role_ids.count, kGuildMemberRoleMaximum))
         return false;
-    const u64* held = record.role_overflow ? overflow_data(store) + (record.role_overflow - 1) : record.role_ids;
+    const u64* held = record.role_span ? bank_data(store) + (record.role_span - 1) : record.role_ids;
     const u32 compared =
-        record.role_ids_complete ? record.role_count : minimum(role_ids.count, kGuildMemberRoleIdCapacity);
+        record.role_span ? record.role_count : minimum<u32>(record.role_count, kGuildMemberRoleIdCapacity);
     for (u32 index = 0; index < compared; ++index)
         if (held[index] != role_ids[index])
             return false;
@@ -218,9 +215,9 @@ void store_nickname(GuildMemberRecord& record, Utf8View nickname) noexcept {
 void store_roles(GuildMemberStore* store, GuildMemberRecord& record, ConstSlice<u64> role_ids, u64 color_role_id,
                  u32 role_color) noexcept {
     const u32 count = minimum<u32>(role_ids.count, kGuildMemberRoleMaximum);
-    // A list of the same length past 16 rewrites its span in place.
-    if (record.role_overflow && record.role_count != count)
-        overflow_release(store, record);
+    // A list of the same length past the record's rewrites its span in place.
+    if (record.role_count != count || role_ids.count > kGuildMemberRoleMaximum)
+        bank_release(store, record);
     record.color_role_id = color_role_id;
     record.role_color = role_color;
     record.role_count = static_cast<u16>(count);
@@ -228,16 +225,14 @@ void store_roles(GuildMemberStore* store, GuildMemberRecord& record, ConstSlice<
     const u32 retained = minimum(count, kGuildMemberRoleIdCapacity);
     for (u32 index = 0; index < kGuildMemberRoleIdCapacity; ++index)
         record.role_ids[index] = index < retained ? role_ids[index] : 0;
-    record.role_ids_complete = role_ids.count <= kGuildMemberRoleIdCapacity;
-    if (role_ids.count <= kGuildMemberRoleIdCapacity || role_ids.count > kGuildMemberRoleMaximum)
+    if (count <= kGuildMemberRoleIdCapacity || role_ids.count > kGuildMemberRoleMaximum)
         return;
-    u32 offset = record.role_overflow ? record.role_overflow - 1 : 0;
-    u64* span = record.role_overflow ? overflow_data(*store) + offset : overflow_take(store, count, &offset);
+    u32 offset = record.role_span ? record.role_span - 1 : 0;
+    u64* span = record.role_span ? bank_data(*store) + offset : bank_take(store, count, &offset);
     if (!span)
         return;
     copy_bytes(span, role_ids.data, count * 8u);
-    record.role_overflow = offset + 1;
-    record.role_ids_complete = true;
+    record.role_span = offset + 1;
 }
 
 // Per-list positions (MemberListPositionTable). Scope slots index store.lists.
@@ -496,6 +491,7 @@ bool guild_member_store_initialize(GuildMemberStore* store,
     store->records = records.data;
     store->order = order.data;
     store->capacity = records.count;
+    store->role_bank.limit = records.count * kGuildMemberRoleMaximum;
     if (zeroed)
         return true;
     store->slot_extent = records.count;
@@ -506,24 +502,11 @@ bool guild_member_store_initialize(GuildMemberStore* store,
     return true;
 }
 
-bool guild_member_store_enable_role_overflow(GuildMemberStore* store, u32 members_with_maximum) noexcept {
-    if (store->capacity > kGuildMemberRoleOverflowMembers || !members_with_maximum ||
-        members_with_maximum > store->capacity || store->role_overflow.storage.arena.base)
-        return false;
-    store->role_overflow.limit = members_with_maximum * kGuildMemberRoleMaximum;
-    return true;
-}
-
 void guild_member_store_release(GuildMemberStore* store) noexcept {
-    for (u32 slot = 0; store->records && slot < store->slot_extent; ++slot) {
-        auto& record = store->records[slot];
-        if (record.role_overflow) {
-            record.role_overflow = 0;
-            record.role_ids_complete = false;
-        }
-    }
-    stable_storage_release(&store->role_overflow.storage);
-    reset_value(&store->role_overflow);
+    for (u32 slot = 0; store->records && slot < store->slot_extent; ++slot)
+        store->records[slot].role_span = 0;
+    stable_storage_release(&store->role_bank.storage);
+    store->role_bank.used = store->role_bank.wasted = 0;
 }
 
 void guild_member_store_reset_lists(GuildMemberStore* store) noexcept {
@@ -563,7 +546,7 @@ void guild_member_store_retire_role_authority(GuildMemberStore* store) noexcept 
         auto& member = store->records[i];
         if (!member.occupied || !member.roles_known)
             continue;
-        overflow_release(store, member);
+        bank_release(store, member);
         member.roles_known = false;
         member.role_count = 0;
         member.role_color = 0;
@@ -778,15 +761,15 @@ bool guild_member_store_set_status(GuildMemberStore* store, u64 guild_id, u64 us
 }
 
 bool guild_member_store_role_ids_known(const GuildMemberRecord& record) noexcept {
-    return record.occupied && record.roles_known && record.role_ids_complete &&
-           (record.role_count <= kGuildMemberRoleIdCapacity || record.role_overflow);
+    return record.occupied && record.roles_known &&
+           (record.role_count <= kGuildMemberRoleIdCapacity || record.role_span);
 }
 
 ConstSlice<u64> guild_member_store_role_ids(const GuildMemberStore& store, const GuildMemberRecord& record) noexcept {
     if (!guild_member_store_role_ids_known(record))
         return {};
-    return record.role_overflow ? ConstSlice<u64>{overflow_data(store) + (record.role_overflow - 1), record.role_count}
-                                : ConstSlice<u64>{record.role_ids, record.role_count};
+    return record.role_span ? ConstSlice<u64>{bank_data(store) + (record.role_span - 1), record.role_count}
+                            : ConstSlice<u64>{record.role_ids, record.role_count};
 }
 
 bool guild_member_store_set_timeout(GuildMemberStore* store, u64 guild_id, u64 user_id,
@@ -1202,7 +1185,7 @@ bool guild_member_store_shift_list(GuildMemberStore* store, u64 guild_id, u64 li
     return true;
 }
 
-static_assert(sizeof(GuildMemberRecord) == 336 && offsetof(GuildMemberRecord, roles_known) < 64);
+static_assert(sizeof(GuildMemberRecord) == 256 && offsetof(GuildMemberRecord, roles_known) < 64);
 static_assert(sizeof(MemberListPositionTable) == kMemberListPositionCapacity * 13 + 8);
 
 } // namespace maicord

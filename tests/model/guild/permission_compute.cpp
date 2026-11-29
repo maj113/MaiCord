@@ -282,12 +282,12 @@ void test_moderation() noexcept {
     state.self_mfa = SelfMfaState::enabled;
     chat_state_store_recompute_guild_permissions(&state, kGuild);
     const u64 self_roles[] = {kRoleModerator}, low[] = {kRoleLow}, high[] = {kRoleHigh}, admin[] = {kRoleAdmin};
-    u64 many[kGuildMemberRoleIdCapacity + 1]{};
-    for (u32 i = 0; i <= kGuildMemberRoleIdCapacity; ++i)
+    u64 many[kGuildMemberRoleMaximum + 1]{};
+    for (u32 i = 0; i <= kGuildMemberRoleMaximum; ++i)
         many[i] = kRoleLow;
     check(add_member(kSelf, {self_roles, 1}) && add_member(20, {low, 1}) && add_member(21, {high, 1}) &&
               add_member(22, {admin, 1}) && add_member(23, {}, 5'000) && add_member(kOwner, {}) &&
-              add_member(24, {many, kGuildMemberRoleIdCapacity + 1}),
+              add_member(24, {many, kGuildMemberRoleMaximum + 1}),
           "moderation: members cached");
     const auto* truncated = guild_member_store_find(model.members, kGuild, 24);
     check(truncated && !guild_member_store_role_ids_known(*truncated) &&
@@ -358,7 +358,7 @@ void test_moderation() noexcept {
 
     check(build_model(kSelf), "moderation: owner fixture builds");
     chat_state_store_recompute_guild_permissions(&model.state, kGuild);
-    check(add_member(21, {high, 1}) && add_member(24, {many, kGuildMemberRoleIdCapacity + 1}),
+    check(add_member(21, {high, 1}) && add_member(24, {many, kGuildMemberRoleMaximum + 1}),
           "moderation: owner members cached");
     const auto owner_view = moderation_capabilities(model.state, model.members, kGuild, 21, 1'000);
     const auto owner_unknown = moderation_capabilities(model.state, model.members, kGuild, 24, 1'000);

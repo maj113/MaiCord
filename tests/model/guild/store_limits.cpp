@@ -1,5 +1,5 @@
 // Discord-sized limits of the member, voice and message stores: complete role
-// lists past the inline 16, every guild's voice states, and member roles in
+// lists in the member store's role bank, every guild's voice states, and member roles in
 // messages. Counts and committed bytes, never times.
 #include "maicord/core/memory.hpp"
 #include "../../support/model_store_fixtures.hpp"
@@ -66,19 +66,20 @@ bool upsert(u64 user, ConstSlice<u64> roles) noexcept {
 
 void member_roles() noexcept {
     auto& f = fixture;
-    check(f.initialize() && guild_member_store_enable_role_overflow(&f.members, 64) &&
-              !guild_member_store_enable_role_overflow(&f.members, 65),
-          "member roles: fixture and overflow bound");
+    check(f.initialize(), "member roles: fixture");
     u64 ids[kGuildMemberRoleMaximum + 1];
     for (u32 i = 0; i <= kGuildMemberRoleMaximum; ++i)
         ids[i] = role_id(i % kRoles);
     bool typical = true;
     for (u32 m = 0; m < 32; ++m)
-        typical = upsert(100 + m, {ids + m % 4, 10}) && typical;
-    check(typical && !f.members.role_overflow.storage.arena.base,
-          "member roles: up to 16 roles stay inline and reserve no overflow");
+        typical = upsert(100 + m, {ids + m % 4, kGuildMemberRoleIdCapacity}) && typical;
+    const auto* first = guild_member_store_find(f.members, kGuild, 101);
+    check(typical && !f.members.role_bank.storage.arena.base && first &&
+              guild_member_store_role_ids(f.members, *first).count == kGuildMemberRoleIdCapacity &&
+              guild_member_store_role_ids(f.members, *first)[0] == role_id(1),
+          "member roles: a typical list stays in the record and reserves no bank");
 
-    // The administrator role (index 200) sits far past the inline 16.
+    // The administrator role (index 200) sits far past the record's roles.
     check(upsert(200, {ids, 220}), "member roles: 220 roles admitted");
     const auto* heavy = guild_member_store_find(f.members, kGuild, 200);
     const auto roles = heavy ? guild_member_store_role_ids(f.members, *heavy) : ConstSlice<u64>{};
@@ -99,9 +100,12 @@ void member_roles() noexcept {
               !guild_member_store_role_ids_known(*guild_member_store_find(f.members, kGuild, 202)) &&
               !guild_member_store_role_ids(f.members, *guild_member_store_find(f.members, kGuild, 202)).count,
           "member roles: 250 roles are kept; past 256 they are unknown, never truncated");
+    const u32 revision = f.members.revision;
+    check(upsert(202, {ids, kGuildMemberRoleMaximum + 1}) && f.members.revision == revision,
+          "member roles: an unchanged list past 256 publishes no revision");
     check(upsert(201, {ids, 3}) &&
               guild_member_store_role_ids(f.members, *guild_member_store_find(f.members, kGuild, 201)).count == 3,
-          "member roles: a list shrinks back to inline roles");
+          "member roles: a list shrinks");
 
     // Heavy churn: spans released mid-arena are compacted, not grown into.
     bool churn = true;
@@ -110,38 +114,23 @@ void member_roles() noexcept {
             churn = upsert(300 + m, {ids + round % 8, 120 + (round + m) % 2 * 10});
     u32 live = 0;
     for (u32 slot = 0; slot < f.members.capacity; ++slot)
-        if (f.records[slot].occupied && f.records[slot].role_overflow)
+        if (f.records[slot].occupied && f.records[slot].role_span)
             live += f.records[slot].role_count;
-    const auto& overflow = f.members.role_overflow;
+    const auto& bank = f.members.role_bank;
     check(churn &&
-              overflow.storage.arena.committed <= (u64{live} * 2u + 512u) * 8u,
+              bank.storage.arena.committed <= (u64{live} * 2u + 512u) * 8u,
           "member roles: churn compacts released spans and keeps the commit near the live lists");
     bool removed = true;
     for (u32 slot = 0; slot < f.members.capacity; ++slot)
-        if (f.records[slot].occupied && f.records[slot].role_overflow)
+        if (f.records[slot].occupied && f.records[slot].role_span)
             removed = guild_member_store_remove(&f.members, kGuild, f.records[slot].user_id) && removed;
-    check(removed && !overflow.storage.arena.committed,
-          "member roles: removing every heavy member returns the overflow pages");
+    check(removed && !bank.storage.arena.committed,
+          "member roles: removing every member with roles returns the bank pages");
     check(upsert(200, {ids, 120}), "member roles: heavy member re-admitted");
     guild_member_store_release(&f.members);
-    check(!f.members.role_overflow.storage.arena.base &&
+    check(!f.members.role_bank.storage.arena.base &&
               !guild_member_store_role_ids_known(*guild_member_store_find(f.members, kGuild, 200)),
-          "member roles: release drops the overflow and leaves heavy lists unknown");
-
-    // Without overflow (the search store) heavy lists stay unknown and stable.
-    GuildMemberRecord records[4]{};
-    u32 order[4]{};
-    GuildMemberStore plain{};
-    const bool plain_ok = guild_member_store_initialize(&plain, {records, 4}, {order, 4}) &&
-                          guild_member_store_upsert(&plain, f.state, kGuild, 9, {}, {ids, 40}, true,
-                                                    GuildMemberStatus::online)
-                              .ok();
-    const u32 revision = plain.revision;
-    check(plain_ok && !guild_member_store_role_ids_known(records[0]) && records[0].role_count == 40 &&
-              guild_member_store_upsert(&plain, f.state, kGuild, 9, {}, {ids, 40}, true, GuildMemberStatus::online)
-                  .ok() &&
-              plain.revision == revision,
-          "member roles: without overflow an unchanged heavy list publishes no revision");
+          "member roles: release drops the bank and leaves the lists unknown");
 }
 
 void message_roles() noexcept {

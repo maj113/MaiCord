@@ -134,6 +134,7 @@ void bank_release(SearchBank* bank) noexcept {
     message_poll_store_release(&bank->staged_polls);
     stable_storage_release(&bank->content_storage);
     user_store_release(&bank->users);
+    guild_member_store_release(&bank->members);
     if (bank->rich_text.data)
         pages_release(bank->rich_text.data);
     pages_release(bank);
