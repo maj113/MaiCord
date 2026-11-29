@@ -10,7 +10,7 @@ stream (`src/gpu/gles/shader_pack.cpp` inflates it). No shader compiler runs in 
 
 ## Keeping a twin in step
 
-The first line of a twin is `// twin: src/render/shaders/<x>.hlsl <16 hex digits>`, the SHA-256 of the HLSL (line ends as LF).
+The first line of a twin is `// twin: src/render/shaders/<x>.hlsl <16 hex digits>`, the start of the SHA-256 of the HLSL (line ends as LF).
 `tools/check_shader_twins.py` fails (every build, through `tools/check_source_rules.py`) when the HLSL no longer has that hash, naming
 the twin. To change a shader:
 

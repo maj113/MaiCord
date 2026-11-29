@@ -154,8 +154,8 @@ maicord_test(MaiCordFooTests ENTRY maicord_foo_tests_entry
   `LINUX` the arguments belong to that system until the next `WINDOWS`, `LINUX` or `BOTH` (or the test properties); the
   Windows import libraries (`kernel32`, `user32`, ...) in `LIBS` are dropped on Linux.
 - Tests link non-LTO copies of the shipping libraries: list a library in `LIBS`, never in `DEPENDS`, which would build the
-  shipping one too. On Windows `tests/` sources compile at `-O1` (code from `src/` stays `/O2`; Linux compiles both at
-  `-O2`).
+  shipping one too. On Windows `tests/` sources compile at `-O1` but for the pixel-heavy ones `cmake/tests.cmake` lists (code
+  from `src/` stays `/O2`; Linux compiles both at `-O2`).
 - Small tests share an executable with `BUNDLE <name>`, which needs no `LIBS`: `maicord_test_bundle()` at the top of
   `test_registry.cmake` declares the executable's libraries and include directories (add what a new member needs there). Each
   case runs its own entry symbol (`MAICORD_TEST_ENTRY`), so a bundled test must not define symbols another member or library
@@ -192,7 +192,7 @@ cmake/, config/    build modules; application manifest and resource scripts
 tools/             build scripts, PE and ELF audits, QA scripts, perf harness, release scripts, the maicord-plugin tool
 packaging/         Linux packages, AppImage, installer and repositories
 third_party/       Lucide icons, Wayland protocol XML
-assets/            fonts, icons, flags, sounds, the example theme and license notices
+assets/            fonts, icons, flags, sounds, the Linux desktop files, the example theme and license notices
 ```
 
 ### Per-system seams

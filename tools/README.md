@@ -86,7 +86,7 @@ verification code `424242`. The server answers only what the client reads: an un
 | Variable | Effect |
 | --- | --- |
 | `MAICORD_FAKE_WORLD=DIR` | A fuller made-up world in place of the QA guild (`fake_discord_world.py`); `MAICORD_FAKE_WORLD_NOW=MS` pins its clock |
-| `MAICORD_FAKE_MENTION_AFTER=N` | A mention of the account (`test_discord_wayland.sh --mention-after`) |
+| `MAICORD_FAKE_MENTION_AFTER=N` | A mention of the account N seconds after sign-in (`test_discord_wayland.sh` passes it as the server's `--mention-after`) |
 | `MAICORD_FAKE_EXTRA_MESSAGES=FILE` | More seeded messages (format in `test_discord_wayland.sh`'s header) |
 | `MAICORD_FAKE_GUILD_FEATURES=A,B` | The guild's features (`GUILD_TAGS` by default) |
 | `MAICORD_FAKE_AUTOMATION_EXTERNAL=1` | Another moderator changes the webhook, integration, command permission and AutoMod lists |
