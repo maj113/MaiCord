@@ -121,6 +121,43 @@ void test_cdn_response_storage(void (*check)(bool, const char*) noexcept) noexce
     retire_idle_transport(runtime, 500 + kTlsStreamIdleReuseMs);
     check(kept && !runtime->transport_ready,
           "cdn_idle_connection_is_retired_before_the_edge_closes_it");
+    {
+        // A request on a reused keep-alive connection that the edge had closed (a reset or an EOF before any answer
+        // byte, or a failed write) goes once more on a new connection; never after an answer byte, nor when the
+        // connection was new. The test has no network loop, so the new connection fails at its start: a resent
+        // request reports that failure (request) and not the closed connection's error.
+        constexpr u8 answer_byte[]{'H'};
+        const struct {
+            bool reused, eof, answered;
+            CdnClientError error;
+            bool resent;
+        } cases[]{{true, false, false, CdnClientError::receive, true},
+                  {true, true, false, CdnClientError::response, true},
+                  {true, false, false, CdnClientError::send, true},
+                  {true, false, true, CdnClientError::receive, false},
+                  {false, false, false, CdnClientError::receive, false}};
+        bool resends = client.response_event != nullptr;
+        for (const auto& test : cases) {
+            runtime->command.host = CdnHost::cdn;
+            runtime->command.image_type = CdnImageType::png;
+            runtime->resendable = test.reused;
+            client.request_state = request_state_active;
+            http_response_decoder_initialize(&runtime->response, {runtime->response_input, kResponseInputBytes},
+                                             {runtime->response_head, kCdnMaximumResponseHeaderBytes},
+                                             {runtime->response_body, 1024}, kCdnMaximumResponseHeaderBytes,
+                                             kCdnMaximumResponseFields);
+            if (test.eof)
+                response_plaintext(runtime, {}, true);
+            if (test.answered)
+                response_plaintext(runtime, {answer_byte, 1}, false);
+            begin_drain(&client, runtime, test.error, CdnHttpError::none, 0);
+            finish_drain(&client, runtime);
+            resends = resends && client.request_state == request_state_ready &&
+                      runtime->completed.error == (test.resent ? CdnClientError::request : test.error);
+            recycle_request(&client, runtime);
+        }
+        check(resends, "cdn_request_on_a_closed_keep_alive_connection_is_sent_once_more_before_any_answer_byte");
+    }
     if (client.response_event)
         CloseHandle(client.response_event);
     VirtualFree(runtime, 0, MEM_RELEASE);

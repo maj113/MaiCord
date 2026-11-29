@@ -72,6 +72,8 @@ struct CdnClientRuntime {
     u8 redirects;
     bool transport_initialized;
     bool transport_ready;
+    // The request went on a reused keep-alive connection and no byte of its answer has arrived yet.
+    bool resendable;
     bool response_callback_failed;
     bool draining;
     bool stopping;
@@ -292,24 +294,6 @@ void begin_drain(CdnClient* client, CdnClientRuntime* runtime, CdnClientError er
     secure_clear_bytes(runtime->request_head, kRequestHeadBytes);
 }
 
-NetworkWorkerStep finish_drain(CdnClient* client, CdnClientRuntime* runtime) noexcept {
-    if (!transport_drained(runtime)) {
-        return NetworkWorkerStep{INFINITE, false};
-    }
-    if (runtime->stopping) {
-        return NetworkWorkerStep{INFINITE, true};
-    }
-    const CdnClientError error = runtime->pending_error;
-    const CdnHttpError http_error = runtime->pending_http_error;
-    const u32 native_error = runtime->pending_native_error;
-    runtime->pending_error = CdnClientError::none;
-    runtime->pending_http_error = CdnHttpError::none;
-    runtime->pending_native_error = 0;
-    runtime->draining = false;
-    publish_request_error(client, runtime, error, http_error, native_error);
-    return NetworkWorkerStep{INFINITE, false};
-}
-
 // The TLS stream commits the request head once, record by record: the counts sum to request_bytes.
 void request_committed(void* opaque, ConstSlice<u8> committed) noexcept {
     auto* runtime = static_cast<CdnClientRuntime*>(opaque);
@@ -319,6 +303,8 @@ void request_committed(void* opaque, ConstSlice<u8> committed) noexcept {
 
 TlsStreamReadAction response_plaintext(void* opaque, ConstSlice<u8> plaintext, bool peer_closed) noexcept {
     auto* runtime = static_cast<CdnClientRuntime*>(opaque);
+    if (plaintext.count)
+        runtime->resendable = false;
     // Reserve the maximum once; commit only the pages this response can write.
     // Include staged framing bytes. No realloc/copy and no full-body commitment per
     // mostly-idle avatar worker. Growth is rounded to 64 KiB, outside render work.
@@ -459,7 +445,6 @@ TlsStreamEvent begin_http_send(CdnClient* client, CdnClientRuntime* runtime) noe
                                      kCdnMaximumResponseHeaderBytes, kCdnMaximumResponseFields);
     runtime->request_bytes = written.bytes;
     runtime->committed_bytes = 0;
-    runtime->response_callback_failed = false;
     reset_value<HttpResponseDecoderStep>(&runtime->response_step);
     reset_value<CdnResponseResult>(&runtime->policy);
     publish_phase(client, CdnClientPhase::sending);
@@ -470,6 +455,7 @@ TlsStreamEvent begin_http_send(CdnClient* client, CdnClientRuntime* runtime) noe
 
 TlsStreamEvent begin_exchange(CdnClient* client, CdnClientRuntime* runtime,
                               NetworkLoop* loop) noexcept {
+    runtime->response_callback_failed = false;
     bool same_provider = true;
     if (embed_stream_host(runtime->command.host)) {
         EmbedStreamLocation location{};
@@ -481,8 +467,10 @@ TlsStreamEvent begin_exchange(CdnClient* client, CdnClientRuntime* runtime,
     }
     if (same_provider && runtime->transport_ready && runtime->transport_host == runtime->command.host &&
         runtime->transport.state == TlsStreamState::ready) {
+        runtime->resendable = true;
         return begin_http_send(client, runtime);
     }
+    runtime->resendable = false;
     if (!initialize_transport(runtime, runtime->command.host)) {
         return TlsStreamEvent{0, TlsStreamEventKind::failed, TlsStreamError::invalid_input};
     }
@@ -614,6 +602,35 @@ void cancel_request(CdnClient* client, CdnClientRuntime* runtime) noexcept {
     }
     begin_drain(client, runtime, CdnClientError::cancelled, CdnHttpError::none,
                 ERROR_OPERATION_ABORTED);
+}
+
+NetworkWorkerStep finish_drain(CdnClient* client, CdnClientRuntime* runtime) noexcept {
+    if (!transport_drained(runtime)) {
+        return NetworkWorkerStep{INFINITE, false};
+    }
+    if (runtime->stopping) {
+        return NetworkWorkerStep{INFINITE, true};
+    }
+    const CdnClientError error = runtime->pending_error;
+    const CdnHttpError http_error = runtime->pending_http_error;
+    const u32 native_error = runtime->pending_native_error;
+    runtime->pending_error = CdnClientError::none;
+    runtime->pending_http_error = CdnHttpError::none;
+    runtime->pending_native_error = 0;
+    runtime->draining = false;
+    // A request on a reused keep-alive connection that failed before any byte of its answer: the edge had closed
+    // the idle connection. It goes once more, at once, on a new connection (as REST requests do), keeping its
+    // deadline. The new connection is not a reused one, so a request goes again only once.
+    if (runtime->resendable &&
+        (error == CdnClientError::send || error == CdnClientError::receive || error == CdnClientError::response) &&
+        read_acquire(&client->request_state) == request_state_active) {
+        NetworkLoop* const loop = &client->worker.loop;
+        const u64 now_ms = clock_monotonic_milliseconds();
+        drive_transport_event(client, runtime, loop, begin_exchange(client, runtime, loop), now_ms);
+        return runtime->draining ? finish_drain(client, runtime) : NetworkWorkerStep{next_wait(runtime, now_ms), false};
+    }
+    publish_request_error(client, runtime, error, http_error, native_error);
+    return NetworkWorkerStep{INFINITE, false};
 }
 
 NetworkWorkerStep handle_completion(CdnClient* client, CdnClientRuntime* runtime,
