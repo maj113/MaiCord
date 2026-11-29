@@ -627,12 +627,8 @@ bool draw_paint_batches(D3D11Renderer* renderer, DrawSubmissionState* submission
     DrawRun run{};
     for (u32 index = first_batch; index < end_batch; ++index) {
         const PaintBatch& batch = renderer->paint_stream.batches[index];
-        if (batch.first_quad > renderer->paint_stream.count ||
-            batch.quad_count > renderer->paint_stream.count - batch.first_quad)
-            return false;
-        if (batch.quad_count == 0 || batch.clip_index >= renderer->paint_stream.clip_count) {
+        if (batch.quad_count == 0)
             continue;
-        }
         const PaintClip& clip = renderer->paint_stream.clips[batch.clip_index];
         // A scrim over the whole content opens its batch (it follows the
         // overlay's clip); the window caption dims with it.
