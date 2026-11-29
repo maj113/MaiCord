@@ -97,10 +97,10 @@ bool resolve(ColrNativeSource& s,ColrSourceFrame& frame,const ColrPaint& raw,Col
         if(raw.format==0){frame.first_layer=raw.first_layer;out->kind=ColrPaintKind::layers;frame.child_count=raw.child[0];p.layers.childCount=frame.child_count;return true;}
         out->kind=ColrPaintKind::solid_glyph;p.solidGlyph.glyphIndex=raw.glyph;return color(s,raw.palette,1,&p.solidGlyph.color.value);
     }
-    ColrPaintValues values;const double* v=raw.values;
+    double values[6];const double* v=raw.values;
     if(raw.variable) {
-        const auto status=colr_resolve_paint_values(*s.variation,raw,&values);
-        if(status!=SfntStatus::ok)return failed(s,status);v=values.values;
+        const auto status=colr_resolve_paint_values(*s.variation,raw,values);
+        if(status!=SfntStatus::ok)return failed(s,status);v=values;
     }
     const u32 format=raw.variable?raw.format-1:raw.format;
     if(format==1){frame.first_layer=raw.first_layer;out->kind=ColrPaintKind::layers;p.layers.childCount=frame.child_count=raw.layer_count;return true;}
@@ -138,8 +138,8 @@ bool resolve(ColrNativeSource& s,ColrSourceFrame& frame,const ColrPaint& raw,Col
         }
         if(child_format==3) {
             ColrPaint child;auto status=colr_paint_read(*s.font,raw.child[0],&child);if(status!=SfntStatus::ok)return failed(s,status);
-            status=colr_resolve_paint_values(*s.variation,child,&values);if(status!=SfntStatus::ok)return failed(s,status);
-            out->kind=ColrPaintKind::solid_glyph;p.solidGlyph.glyphIndex=raw.glyph;return color(s,child.palette,values.values[0],&p.solidGlyph.color.value);
+            status=colr_resolve_paint_values(*s.variation,child,values);if(status!=SfntStatus::ok)return failed(s,status);
+            out->kind=ColrPaintKind::solid_glyph;p.solidGlyph.glyphIndex=raw.glyph;return color(s,child.palette,values[0],&p.solidGlyph.color.value);
         }
         out->kind=ColrPaintKind::glyph;p.glyph.glyphIndex=raw.glyph;frame.child[0]=raw.child[0];frame.child_count=1;return true;
     }
@@ -148,7 +148,7 @@ bool resolve(ColrNativeSource& s,ColrSourceFrame& frame,const ColrPaint& raw,Col
         if(raw.variable && format==18) {
             // Windows reader quirk in nonuniform VarScaleAroundCenter:
             // both center deltas modify X; Y retains its unvaried coordinate.
-            values.values[2]+=values.values[3]-raw.values[3];values.values[3]=raw.values[3];
+            values[2]+=values[3]-raw.values[3];values[3]=raw.values[3];
         }
         out->kind=ColrPaintKind::transform;p.transform=transform(s,format,v);frame.child[0]=raw.child[0];frame.child_count=1;return true;
     }

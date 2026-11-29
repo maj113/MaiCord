@@ -133,8 +133,8 @@ bool resolver() noexcept {
         if(sfnt_open({font_bytes,sizeof(font_bytes)},0,&face)!=SfntStatus::ok || colr_open(face,&font)!=SfntStatus::ok ||
            colr_variation_data_open(font,&data)!=SfntStatus::ok ||
            colr_variation_instance_prepare(data,{coordinates,2},{scalars,16},&instance)!=SfntStatus::ok)return false;
-        ColrPaint paint{};ColrPaintValues values{};
-        if(colr_paint_read(font,96,&paint)!=SfntStatus::ok || colr_resolve_paint_values(instance,paint,&values)!=SfntStatus::ok || values.values[0]!=65)return false;
+        ColrPaint paint{};double values[6]{};
+        if(colr_paint_read(font,96,&paint)!=SfntStatus::ok || colr_resolve_paint_values(instance,paint,values)!=SfntStatus::ok || values[0]!=65)return false;
         ColrColorLine line{};ColrResolvedColorStop stops[3];
         if(colr_color_line(font,paint,&line)!=SfntStatus::ok || colr_resolve_color_stops(font,instance,line,{stops,3})!=SfntStatus::ok ||
            stops[0].original_index!=(tied?1u:2u) || stops[1].original_index!=(tied?2u:1u) || stops[2].original_index!=0)return false;
@@ -143,21 +143,21 @@ bool resolver() noexcept {
             ColrClip clip{-10.5,20.25,30.5,40.75,100,true,true},resolved{};
             if(colr_resolve_clip(instance,clip,&resolved)!=SfntStatus::ok || resolved.minimum_x!=54 || resolved.minimum_y!=85 ||
                resolved.maximum_x!=96 || resolved.maximum_y!=106 || resolved.variable)return false;
-            ColrVariationInstance fractional_instance{};const double fractional[]{.125,.5};ColrPaintValues adjusted{};
+            ColrVariationInstance fractional_instance{};const double fractional[]{.125,.5};double adjusted[6]{};
             if(colr_variation_instance_prepare(data,{fractional,2},{scalars,16},&fractional_instance)!=SfntStatus::ok ||
-               colr_resolve_paint_values(fractional_instance,paint,&adjusted)!=SfntStatus::ok || adjusted.values[0]!=16)return false;
+               colr_resolve_paint_values(fractional_instance,paint,adjusted)!=SfntStatus::ok || adjusted[0]!=16)return false;
             ColrClip empty{10,10,0,0,0xffffffff,true,true};
             if(colr_resolve_clip(fractional_instance,empty,&resolved)!=SfntStatus::ok || resolved.present || resolved.maximum_x)return false;
             ColrPaint opacity{};opacity.format=3;opacity.variable=true;opacity.value_count=1;opacity.values[0]=1;
-            if(colr_resolve_paint_values(fractional_instance,opacity,&adjusted)!=SfntStatus::ok || adjusted.values[0]<=1)return false;
+            if(colr_resolve_paint_values(fractional_instance,opacity,adjusted)!=SfntStatus::ok || adjusted[0]<=1)return false;
             // Restore the first instance after reusing its scalar storage.
             if(colr_variation_instance_prepare(data,{coordinates,2},{scalars,16},&instance)!=SfntStatus::ok)return false;
         }
         // Per-field indices wrap as uint32: a base of 0xffffffff reads the last map entry (row 0) for field 0.
         paint.variation_index=0xffffffff;
-        if(colr_resolve_paint_values(instance,paint,&values)!=SfntStatus::ok || values.values[0]!=65)return false;
+        if(colr_resolve_paint_values(instance,paint,values)!=SfntStatus::ok || values[0]!=65)return false;
         paint.variation_index=0xfffffffe;ColrVariationInstance absent{};
-        if(colr_resolve_paint_values(absent,paint,&values)!=SfntStatus::ok || values.values[0]!=0)return false;
+        if(colr_resolve_paint_values(absent,paint,values)!=SfntStatus::ok || values[0]!=0)return false;
     }
     return true;
 }

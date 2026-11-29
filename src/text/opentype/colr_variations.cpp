@@ -46,27 +46,20 @@ __attribute__((minsize)) SfntStatus colr_variation_instance_prepare(const ColrVa
     if(status!=SfntStatus::ok)return status;
     result.map=data.map;result.present=true;*output=result;return SfntStatus::ok;
 }
-SfntStatus colr_resolve_paint_values(const ColrVariationInstance& instance,const ColrPaint& paint,ColrPaintValues* output) noexcept {
-    reset_value(output);
-    if(!paint.format || paint.format>32 || paint.value_count>6)return SfntStatus::invalid_input;
-    ColrPaintValues result{};result.count=paint.value_count;
+SfntStatus colr_resolve_paint_values(const ColrVariationInstance& instance,const ColrPaint& paint,double* values) noexcept {
     VariationDeltaBlock block;
-    const u32 base=paint.variable?paint.format-1:paint.format;
+    const u32 base=paint.format-1;
     u32 fractional=0;
     if(base==2)fractional=1;
     else if(base==8)fractional=12;
     else if(base>=16 && base<=30) {
         static constexpr u8 masks[]{3,3,1,1,1,1,3,3};fractional=masks[(base-16)/2];
     }
-    // A static paint keeps its values: read_paint makes them from integers, so none is -0 and adding a zero delta
-    // would not change it.
-    for(u32 i=0;i<result.count;++i) {
-        result.values[i]=paint.values[i];
-        if(!paint.variable)continue;
+    for(u32 i=0;i<paint.value_count;++i) {
         double delta=0;const auto status=adjustment(instance,block,paint.variation_index,i,&delta);if(status!=SfntStatus::ok)return status;
-        result.values[i]+=delta/(base==12?65536.0:(fractional&(1u<<i))?16384.0:1.0);
+        values[i]=paint.values[i]+delta/(base==12?65536.0:(fractional&(1u<<i))?16384.0:1.0);
     }
-    *output=result;return SfntStatus::ok;
+    return SfntStatus::ok;
 }
 SfntStatus colr_resolve_clip(const ColrVariationInstance& instance,const ColrClip& clip,ColrClip* output) noexcept {
     reset_value(output);
