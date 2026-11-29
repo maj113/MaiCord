@@ -246,7 +246,8 @@ void test_theme_file(void (*check)(bool, const char*) noexcept) noexcept {
                 Theme theme = client_theme_document_at(document, minute, month, day);
                 ui_theme_resolve_emphasis(&theme);
                 const auto& t = theme.tokens;
-                ok = !ui_theme_contrast_warnings(theme, nullptr, 0);
+                UiThemeContrastWarning warning;
+                ok = !ui_theme_contrast_warning(theme, &warning);
                 const Color* const surfaces[]{&theme.base_lowest, &theme.base_lower, &theme.base_low, &theme.surface,
                                               &theme.surface_high};
                 for (const Color* surface : surfaces)

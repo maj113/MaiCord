@@ -218,7 +218,7 @@ __forceinline void document_failure(CustomThemeOwner& o, u32 offset) noexcept {
 // Contrast is advisory: the theme still previews and applies.
 void ready_status(CustomThemeOwner& o, Utf8View prefix) noexcept {
     UiThemeContrastWarning warning{};
-    if (!ui_theme_contrast_warnings(o.candidate.custom.theme, &warning, 1)) {
+    if (!ui_theme_contrast_warning(o.candidate.custom.theme, &warning)) {
         o.status = prefix;
         return;
     }

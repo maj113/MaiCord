@@ -130,9 +130,9 @@ struct UiThemeContrastWarning {
     UiThemeToken foreground, background;
     float ratio, minimum;
 };
-// Advisory checks of key text/background pairs; never blocks a theme.
-// Returns the total failing pair count, writing up to capacity entries.
-u32 ui_theme_contrast_warnings(const Theme&, UiThemeContrastWarning*, u32 capacity) noexcept;
+// Advisory checks of key text/background pairs; never blocks a theme. Writes
+// the first failing pair and returns true, or returns false when all pass.
+bool ui_theme_contrast_warning(const Theme&, UiThemeContrastWarning* warning) noexcept;
 // Accent treatment from a gradient. The emphasis hue is the most chromatic
 // background stop; fill lightness is searched until text.on_accent (or the
 // better opaque endpoint) reaches 4.5:1, outline until it reaches 3:1 over the

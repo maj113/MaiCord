@@ -443,7 +443,7 @@ float ui_theme_contrast_ratio(const Color& foreground, const Color& background) 
     const double x = background_color_luminance(composed), y = background_color_luminance(background);
     return static_cast<float>((maximum(x, y) + .05) / (minimum(x, y) + .05));
 }
-u32 ui_theme_contrast_warnings(const Theme& theme, UiThemeContrastWarning* output, u32 capacity) noexcept {
+bool ui_theme_contrast_warning(const Theme& theme, UiThemeContrastWarning* warning) noexcept {
     // WCAG AA: 4.5:1 for body text; 3:1 for secondary/large text and accents.
     static constexpr UiThemeContrastWarning pairs[]{
         {UiThemeToken::text_normal, UiThemeToken::background_primary, 0, 4.5f},
@@ -457,17 +457,15 @@ u32 ui_theme_contrast_warnings(const Theme& theme, UiThemeContrastWarning* outpu
         {UiThemeToken::emphasis_text, UiThemeToken::emphasis_fill, 0, 3},
         {UiThemeToken::emphasis_outline, UiThemeToken::background_floating, 0, 3},
     };
-    u32 count{};
     for (auto pair : pairs) {
         pair.ratio = ui_theme_contrast_ratio(*ui_theme_token_get(theme, pair.foreground),
                                              *ui_theme_token_get(theme, pair.background));
         if (pair.ratio >= pair.minimum)
             continue;
-        if (output && count < capacity)
-            output[count] = pair;
-        ++count;
+        *warning = pair;
+        return true;
     }
-    return count;
+    return false;
 }
 namespace {
 bool readable_over(const Color& foreground, const Color& first, const Color& second, float minimum_ratio) noexcept {

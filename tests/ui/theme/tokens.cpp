@@ -288,14 +288,13 @@ void test_theme_tokens(void (*check)(bool, const char*) noexcept) noexcept {
               "theme catalog: installed *.json themes are parsed and sorted, corrupt files skipped, folders and "
               "other files ignored, and a missing folder is an empty catalog");
     }
-    UiThemeContrastWarning warnings[4]{};
-    const bool clean = ui_theme_contrast_warnings(kDefaultTheme, warnings, 4) == 0 &&
-                       ui_theme_contrast_warnings(kLightTheme, warnings, 4) == 0 &&
-                       ui_theme_contrast_warnings(amoled, warnings, 4) == 0;
+    UiThemeContrastWarning warning{};
+    const bool clean = !ui_theme_contrast_warning(kDefaultTheme, &warning) &&
+                       !ui_theme_contrast_warning(kLightTheme, &warning) && !ui_theme_contrast_warning(amoled, &warning);
     const auto low = parse(utf8_literal("{\"version\":\"2.0\",\"colors\":{\"text_primary\":\"#2a2a2e\"}}"), &output);
-    const u32 count = ui_theme_contrast_warnings(output.theme, warnings, 1);
-    check(clean && low.ok() && count >= 3 && warnings[0].foreground == UiThemeToken::text_normal &&
-              warnings[0].ratio < warnings[0].minimum && ui_theme_contrast_ratio({1, 1, 1, 1}, {0, 0, 0, 1}) > 20.9f,
+    check(clean && low.ok() && ui_theme_contrast_warning(output.theme, &warning) &&
+              warning.foreground == UiThemeToken::text_normal && warning.ratio < warning.minimum &&
+              ui_theme_contrast_ratio({1, 1, 1, 1}, {0, 0, 0, 1}) > 20.9f,
           "theme tokens: WCAG contrast warnings are advisory, empty for built-ins and report low-contrast pairs");
 }
 } // namespace maicord
