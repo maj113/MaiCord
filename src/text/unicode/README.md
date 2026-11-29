@@ -72,11 +72,12 @@ segmenter.
 ## Bidirectional ordering
 
 `bidi.hpp` provides a P1 paragraph-boundary helper and L1 line levels
-([UAX #9 revision 51](https://www.unicode.org/reports/tr9/tr9-51.html)). P2-I2 paragraph resolution is
-`bidi_resolve_tailored` in `detail/bidi_internal.hpp`: it resolves bracket pairs by their surroundings, as the
-platform text stack lays out message text, not by N0. `tests/support/bidi_conformance.hpp` runs the same core with N0. Visual
-reordering (L2), shaping, combining-glyph handling, glyph mirroring, line breaking and newline or caret
-policy are outside it; source text is never changed. Inputs are valid scalars with their classes, one paragraph at a time.
+([UAX #9 revision 51](https://www.unicode.org/reports/tr9/tr9-51.html)). X1-I2 paragraph resolution is
+`bidi_resolve_tailored` in `detail/bidi_internal.hpp`, for left-to-right paragraphs only (message text): it resolves
+bracket pairs by their surroundings, as the platform text stack lays out message text, not by N0, and processes
+isolate controls as BN. Visual reordering (L2), shaping, combining-glyph handling, glyph mirroring, line breaking and
+newline or caret policy are outside it; source text is never changed. Inputs are valid scalars with their classes, one
+paragraph at a time.
 
 - Each input needs a 16-byte working cell and one u32 scratch index. Explicit
   levels use a fixed stack and bracket matching holds at most 61 open brackets; no heap
@@ -84,12 +85,9 @@ policy are outside it; source text is never changed. Inputs are valid scalars wi
 - Line levels keep the paragraph's resolved levels and need one byte per input position.
 - `level == 255` marks X9 removal from visual order; it does not allow deleting
   join controls from the shaping input.
-- `auto_rtl` is a higher-level paragraph fallback; FSI keeps its normative LTR
-  fallback when its contents have no eligible strong character.
 
-`MaiCordBidiTests` runs the unit, stress and invariant checks. The official
-`BidiTest.txt` and `BidiCharacterTest.txt` suites are not compiled into the
-repository, so CTest alone does not establish conformance.
+`MaiCordBidiTests` runs the unit, stress and invariant checks and compares captured Windows levels. The resolver
+follows the platform text stack, not the official `BidiTest.txt` and `BidiCharacterTest.txt` suites.
 
 ## Line-break opportunities
 

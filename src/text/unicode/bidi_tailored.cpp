@@ -51,9 +51,6 @@ void terminator_context(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order) noex
     }
 }
 }
-u8 bidi_resolve_tailored(Slice<UnicodeBidiCell> cells,UnicodeParagraphDirection direction,u32* scratch) noexcept {
-    return bidi_resolve_with_brackets(cells,direction,scratch,bidi_tailored_brackets,true);
-}
 void bidi_tailored_brackets(Slice<UnicodeBidiCell> cells,ConstSlice<u32> order,
                                     B sos,B eos,B embedding_direction) noexcept {
     struct Open {u32 paired,position;};Open stack[61];u32 depth=0;
