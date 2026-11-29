@@ -189,7 +189,7 @@ void test_recorder() noexcept {
     OggOpusDemuxer demux{};
     check(ogg_opus_demux_initialize(&demux, stream, {scratch, sizeof(scratch)}) == OggOpusError::none &&
               demux.channels == 1 && demux.pre_skip == r.pre_skip && demux.total_frames == 144000 &&
-              demux.input_sample_rate == 48000 && demux.packet_count == r.frames,
+              demux.packet_count == r.frames,
           "recorder: demuxer reads OpusHead/OpusTags and the span");
     // Decoding the stream reproduces speech then silence.
     static OpusDecoder decoder;

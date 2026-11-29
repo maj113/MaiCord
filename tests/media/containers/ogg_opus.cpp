@@ -101,8 +101,8 @@ void test_ogg_opus(void (*check)(bool, const char*) noexcept) noexcept {
         return ogg_opus_demux_initialize(out ? out : &d, {f.bytes, f.count}, {scratch, sizeof(scratch)});
     };
     check(initialize(fixture) == OggOpusError::none && d.ready && d.channels == 2 && d.pre_skip == 312 &&
-              d.output_gain_q8 == -256 && d.input_sample_rate == 44100 && d.total_frames == 7268 &&
-              d.decoded_frames == 7680 && d.packet_count == 8 && !d.granule_origin,
+              d.output_gain_q8 == -256 && d.total_frames == 7268 && d.decoded_frames == 7680 && d.packet_count == 8 &&
+              !d.granule_origin,
           "ogg_opus_48k_metadata_preskip_gain_end_trim");
     if (!d.ready)
         return;
@@ -118,23 +118,19 @@ void test_ogg_opus(void (*check)(bool, const char*) noexcept) noexcept {
     }
     check(retained == d.total_frames && ogg_opus_demux_next(&d, {}).error == OggOpusError::end_of_stream,
           "ogg_opus_retained_duration_and_eof");
-    OggOpusSeekPoint point{};
-    check(ogg_opus_demux_seek(&d, 5000, &point, {scratch, sizeof(scratch)}) == OggOpusError::none &&
-              point.packet_index == 1 && point.decoded_first_frame == 960 && point.target_frame == 5000 &&
-              point.discard_frames == 4352 && d.cursor.packet_index == 1,
-          "ogg_opus_seek_full_80ms_preroll_and_exact_discard");
+    check(ogg_opus_demux_seek(&d, 5000, {scratch, sizeof(scratch)}) == OggOpusError::none &&
+              d.cursor.packet_index == 1 && d.cursor.decoded_frame == 960,
+          "ogg_opus_seek_full_80ms_preroll");
     const auto cursor = d.cursor;
-    point.target_frame = 99;
-    check(ogg_opus_demux_seek(&d, 4000, &point, {}, always_cancelled) == OggOpusError::cancelled &&
-              bytes_equal(&cursor, &d.cursor, sizeof(cursor)) && point.target_frame == 99,
+    check(ogg_opus_demux_seek(&d, 4000, {}, always_cancelled) == OggOpusError::cancelled &&
+              bytes_equal(&cursor, &d.cursor, sizeof(cursor)),
           "ogg_opus_seek_cancel_is_transactional");
-    check(ogg_opus_demux_seek(&d, d.total_frames + 1, &point, {}) == OggOpusError::invalid_input &&
-              bytes_equal(&cursor, &d.cursor, sizeof(cursor)) && point.target_frame == 99,
+    check(ogg_opus_demux_seek(&d, d.total_frames + 1, {}) == OggOpusError::invalid_input &&
+              bytes_equal(&cursor, &d.cursor, sizeof(cursor)),
           "ogg_opus_seek_range_is_transactional");
-    check(ogg_opus_demux_seek(&d, 1, &point, {}) == OggOpusError::none && !point.packet_index &&
-              point.discard_frames == 313,
+    check(ogg_opus_demux_seek(&d, 1, {}) == OggOpusError::none && !d.cursor.packet_index && !d.cursor.decoded_frame,
           "ogg_opus_seek_near_start_uses_preskip");
-    check(ogg_opus_demux_seek(&d, d.total_frames, &point, {}) == OggOpusError::none,
+    check(ogg_opus_demux_seek(&d, d.total_frames, {}) == OggOpusError::none,
           "ogg_opus_seek_endpoint_is_admitted");
     ogg_opus_demux_reset(&d);
     check(!d.cursor.packet_index && !d.cursor.decoded_frame, "ogg_opus_reset_original_cursor");
@@ -297,9 +293,8 @@ void test_ogg_opus(void (*check)(bool, const char*) noexcept) noexcept {
                   ogg_opus_demux_next(&d, {}).error == OggOpusError::end_of_stream,
               "ogg_opus_dense_exact_packets_durations_end_trim_and_eof");
         check(exact_geometry, "ogg_opus_dense_current_page_geometry_reused_and_replaced");
-        check(ogg_opus_demux_seek(&d, 100000, &point, {}) == OggOpusError::none &&
-                  point.packet_index == 133 && point.decoded_first_frame == 96000 &&
-                  point.discard_frames == 4000 && d.cursor.page_offset == dense.pages[2] &&
+        check(ogg_opus_demux_seek(&d, 100000, {}) == OggOpusError::none && d.cursor.packet_index == 133 &&
+                  d.cursor.decoded_frame == 96000 && d.cursor.page_offset == dense.pages[2] &&
                   d.cursor.page_body == dense.pages[2] + 282 && d.cursor.page_end == dense.pages[3],
               "ogg_opus_dense_seek_first_page_exact_preroll_cached_geometry");
         auto invalid_cache = d;
@@ -314,19 +309,15 @@ void test_ogg_opus(void (*check)(bool, const char*) noexcept) noexcept {
         check(ogg_opus_demux_next(&invalid_cache, {}).error == OggOpusError::malformed &&
                   bytes_equal(&invalid_cache.cursor, &invalid_end_before, sizeof(invalid_end_before)),
               "ogg_opus_cached_page_end_outside_source_is_transactional");
-        check(ogg_opus_demux_seek(&d, 260000, &point, {}) == OggOpusError::none &&
-                  point.packet_index == 355 && point.decoded_first_frame == 255840 &&
-                  point.discard_frames == 4160 && d.cursor.page_offset == dense.pages[3] &&
+        check(ogg_opus_demux_seek(&d, 260000, {}) == OggOpusError::none && d.cursor.packet_index == 355 &&
+                  d.cursor.decoded_frame == 255840 && d.cursor.page_offset == dense.pages[3] &&
                   d.cursor.page_body == dense.pages[3] + 282 && d.cursor.page_end == dense.count,
               "ogg_opus_dense_seek_second_page_exact_preroll_cached_geometry");
         const auto dense_cursor = d.cursor;
-        const auto dense_point = point;
         CancelAfterPackets cancellation{300};
-        check(ogg_opus_demux_seek(&d, 350000, &point, {}, cancel_after_packets, &cancellation) ==
-                      OggOpusError::cancelled &&
-                  !cancellation.remaining && bytes_equal(&d.cursor, &dense_cursor, sizeof(dense_cursor)) &&
-                  bytes_equal(&point, &dense_point, sizeof(dense_point)),
-              "ogg_opus_dense_seek_cancel_after_page_transition_preserves_cached_cursor_and_output");
+        check(ogg_opus_demux_seek(&d, 350000, {}, cancel_after_packets, &cancellation) == OggOpusError::cancelled &&
+                  !cancellation.remaining && bytes_equal(&d.cursor, &dense_cursor, sizeof(dense_cursor)),
+              "ogg_opus_dense_seek_cancel_after_page_transition_preserves_cached_cursor");
         const auto seek_packet = ogg_opus_demux_next(&d, {});
         check(seek_packet.ok() && seek_packet.packet_index == 355 && seek_packet.duration_frames == 480 &&
                   seek_packet.bytes.data == dense.bytes + dense.pages[3] + 282 + 100,

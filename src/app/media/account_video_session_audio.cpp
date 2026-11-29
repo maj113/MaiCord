@@ -196,9 +196,8 @@ bool opus_window(AccountVideoSession& s, OpusWorkspace& w) noexcept {
     if (!frame_count(s.seek_target, kOggOpusSampleRate, &frame))
         return false;
     frame = minimum(frame, w.demux.total_frames);
-    OggOpusSeekPoint point{};
-    const auto sought = ogg_opus_demux_seek(&w.demux, frame, &point, {w.packet, sizeof(w.packet)},
-                                            s.source_cancelled, s.source_cancel_context);
+    const auto sought = ogg_opus_demux_seek(&w.demux, frame, {w.packet, sizeof(w.packet)}, s.source_cancelled,
+                                            s.source_cancel_context);
     if (sought != OggOpusError::none) {
         terminal(s, AccountVideoError::demux, static_cast<u32>(sought));
         return false;
@@ -207,7 +206,7 @@ bool opus_window(AccountVideoSession& s, OpusWorkspace& w) noexcept {
         return false;
     w.first_frame = w.demux.pre_skip + frame;
     w.end_frame = w.demux.pre_skip + w.demux.total_frames;
-    w.source_frames = point.decoded_first_frame;
+    w.source_frames = w.demux.cursor.decoded_frame;
     w.wanted_frames = w.demux.total_frames - frame;
     w.queued_frames = w.pending_frames = w.pending_offset = 0;
     w.decoded_end = !w.wanted_frames;

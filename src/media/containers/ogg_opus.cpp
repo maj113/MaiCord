@@ -142,7 +142,6 @@ OggOpusError head(ConstSlice<u8> bytes, OggOpusDemuxer* d) noexcept {
         return OggOpusError::malformed;
     d->channels = bytes[9];
     d->pre_skip = byte_load_le16(bytes.data + 10);
-    d->input_sample_rate = byte_load_le32(bytes.data + 12);
     const u16 gain = byte_load_le16(bytes.data + 16);
     d->output_gain_q8 =
         static_cast<i16>(gain < 32768 ? static_cast<i32>(gain) : static_cast<i32>(gain) - 65536);
@@ -399,14 +398,13 @@ void ogg_opus_demux_reset(OggOpusDemuxer* d) noexcept {
         d->cursor.page_offset = d->first_audio_offset;
     }
 }
-OggOpusError ogg_opus_demux_seek(OggOpusDemuxer* d, u64 target, OggOpusSeekPoint* out, Slice<u8> scratch,
-                                 OggOpusCancelled cancelled, void* context) noexcept {
+OggOpusError ogg_opus_demux_seek(OggOpusDemuxer* d, u64 target, Slice<u8> scratch, OggOpusCancelled cancelled,
+                                 void* context) noexcept {
     if (!d->ready || target > d->total_frames)
         return OggOpusError::invalid_input;
     auto candidate = *d;
     ogg_opus_demux_reset(&candidate);
-    const u64 raw_target = u64{d->pre_skip} + target;
-    const u64 wanted = target < kOggOpusSeekPrerollFrames ? 0 : raw_target - kOggOpusSeekPrerollFrames;
+    const u64 wanted = target < kOggOpusSeekPrerollFrames ? 0 : u64{d->pre_skip} + target - kOggOpusSeekPrerollFrames;
     auto selected = candidate.cursor;
     while (candidate.cursor.packet_index < candidate.packet_count) {
         if (cancelled && cancelled(context))
@@ -421,10 +419,7 @@ OggOpusError ogg_opus_demux_seek(OggOpusDemuxer* d, u64 target, OggOpusSeekPoint
         if (candidate.cursor.decoded_frame > wanted)
             break;
     }
-    const OggOpusSeekPoint result{selected.decoded_frame, target, raw_target - selected.decoded_frame,
-                                  selected.packet_index};
     d->cursor = selected;
-    *out = result;
     return OggOpusError::none;
 }
 } // namespace maicord

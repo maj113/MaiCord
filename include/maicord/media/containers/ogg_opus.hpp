@@ -28,7 +28,7 @@ struct OggOpusDemuxer {
     ConstSlice<u8> encoded;
     OggOpusCursor cursor;
     u64 granule_origin, decoded_frames, total_frames;
-    u32 serial, first_audio_offset, packet_count, input_sample_rate;
+    u32 serial, first_audio_offset, packet_count;
     u16 pre_skip;
     i16 output_gain_q8;
     u8 channels;
@@ -43,10 +43,6 @@ struct OggOpusPacket {
         return error == OggOpusError::none;
     }
 };
-struct OggOpusSeekPoint {
-    u64 decoded_first_frame, target_frame, discard_frames;
-    u32 packet_index;
-};
 // RFC 3533 page checksum over a complete page; its checksum field counts as zero.
 u32 ogg_page_checksum(ConstSlice<u8> page) noexcept;
 // One complete immutable, borrowed family-0 mono/stereo stream, at most 64 MiB.
@@ -59,14 +55,15 @@ OggOpusError ogg_opus_demux_initialize(OggOpusDemuxer* out, ConstSlice<u8> encod
                                        void* context = nullptr) noexcept;
 // Decode the complete packet, then retain [trim_front,duration-trim_back).
 // Contiguous bytes borrow encoded. Continued bytes borrow scratch until reuse.
-// Apply output_gain_q8 once in addition to user volume. input_sample_rate is
-// metadata, never the output clock. Times use frames per channel at 48 kHz.
+// Apply output_gain_q8 once in addition to user volume. Times use frames per
+// channel at 48 kHz.
 OggOpusPacket ogg_opus_demux_next(OggOpusDemuxer*, Slice<u8> scratch) noexcept;
 void ogg_opus_demux_reset(OggOpusDemuxer*) noexcept;
 // Relative audible-frame target in [0,total_frames], not absolute granules.
-// Select a packet at/before target minus 80 ms, or stream start with pre-skip.
+// Select a packet at/before target minus 80 ms, or stream start with pre-skip:
+// the cursor moves to it, and cursor.decoded_frame is its first decoded frame.
 // Caller resets its decoder and discards decoded samples through the target.
-// No decoder delay is inferred. Failure preserves cursor and seek-point output.
-OggOpusError ogg_opus_demux_seek(OggOpusDemuxer*, u64 target_frame, OggOpusSeekPoint*, Slice<u8> scratch,
+// No decoder delay is inferred. Failure preserves the cursor.
+OggOpusError ogg_opus_demux_seek(OggOpusDemuxer*, u64 target_frame, Slice<u8> scratch,
                                  OggOpusCancelled cancelled = nullptr, void* context = nullptr) noexcept;
 } // namespace maicord
