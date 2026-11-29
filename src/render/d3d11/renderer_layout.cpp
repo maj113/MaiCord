@@ -1606,7 +1606,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         shell_segment_capture(renderer, segment_key, shell);
     } // !segment_replayed
 
-    if (!build_timeline_media(renderer, shown, theme, message_scene, messages_visible, content_hidden))
+    if (!build_timeline_media(renderer, scratch, shown, theme, messages_visible, content_hidden))
         return false;
     if (friends_active &&
         !ui_friends_scene_presence_paint(*renderer->friends_scene, theme, &renderer->paint_stream))
@@ -1689,7 +1689,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         return layout_step_failed(__LINE__);
     const u32 pins_paint_end = renderer->paint_stream.count;
     const u32 search_paint_first = renderer->paint_stream.count;
-    if (!build_search_media(renderer, shown, theme))
+    if (!build_search_media(renderer, scratch, shown, theme))
         return false;
     if (friends_requests_active) {
         const UnfilteredPaint scope(&renderer->paint_stream);

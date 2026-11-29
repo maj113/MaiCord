@@ -478,11 +478,9 @@ bool queue_text_emoji(D3D11Renderer* renderer, bool search) noexcept {
 }
 
 // Command storage belongs to this surface; producers initialize every consumed record.
-bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme, const MessageScene* message_scene,
+bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 shown, const Theme& theme,
                           bool messages_visible, bool content_hidden) noexcept {
-    LayoutScratch* const scratch = layout_scratch(renderer);
-    if (!scratch)
-        return layout_step_failed(__LINE__);
+    const MessageScene* message_scene = renderer->message_scene;
     MessageMediaCommandStream message_media_stream{{scratch->media_commands, kRendererMessageMediaCommandCapacity}};
     if (messages_visible &&
         !message_presentation_build(*renderer->message_scene, theme, &renderer->paint_stream, &message_media_stream,
@@ -752,10 +750,7 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
     return true;
 }
 
-bool build_search_media(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept {
-    LayoutScratch* const scratch = layout_scratch(renderer);
-    if (!scratch)
-        return layout_step_failed(__LINE__);
+bool build_search_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 shown, const Theme& theme) noexcept {
     MessageMediaCommandStream search_media_stream{{scratch->media_commands, kRendererMessageMediaCommandCapacity}};
     if (shown & d3d11_surface_search) {
         const UnfilteredPaint scope(&renderer->paint_stream);

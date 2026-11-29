@@ -54,7 +54,6 @@ struct UnfilteredPaint {
 
 // Defined in renderer_layout.cpp and renderer_layout_media.cpp.
 bool layout_step_failed(u32 line) noexcept;
-LayoutScratch* layout_scratch(D3D11Renderer* renderer) noexcept;
 MediaAssetKey emoji_key(const MessageTextSemantic& semantic) noexcept;
 UiRect emoji_cell(const TextHitRegion& region, bool flag) noexcept;
 UiRect fit_in(const UiRect& tile, u32 width, u32 height, bool cover) noexcept;
@@ -98,9 +97,9 @@ u64 shell_segment_key(const RendererPresentationStamp& stamp, const MessageCompo
 void shell_segment_capture(D3D11Renderer* renderer, u64 key, const ShellPresentationRegions& regions) noexcept;
 bool shell_segment_replay(D3D11Renderer* renderer, u64 key, float width_dip, float height_dip,
                           ShellPresentationRegions* regions) noexcept;
-bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme, const MessageScene* message_scene,
+bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 shown, const Theme& theme,
                           bool messages_visible, bool content_hidden) noexcept;
-bool build_search_media(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept;
+bool build_search_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 shown, const Theme& theme) noexcept;
 bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept;
 
 } // namespace maicord::renderer_layout_detail
