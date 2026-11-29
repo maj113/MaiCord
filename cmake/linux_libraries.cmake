@@ -72,8 +72,7 @@ maicord_library(maicord_net
 #
 # Tests that only clear, copy and read back link the first; anything that draws or dispatches needs both. The pack is
 # made from the GLSL in src/render/shaders/gles by python alone: no shader compiler runs in the build (the
-# toolchain of tools/linux_shader_toolchain.json, DXC and SPIRV-Cross, is for plugin effects only). The second library
-# stays out of the default build: the tests that link it build it.
+# toolchain of tools/linux_shader_toolchain.json, DXC and SPIRV-Cross, is for plugin effects only).
 
 maicord_library(maicord_gpu_gles
     src/gpu/gles/loader.cpp src/gpu/gles/device.cpp src/gpu/gles/resources.cpp src/gpu/gles/draw.cpp
@@ -83,9 +82,6 @@ maicord_library(maicord_gpu_gles
 maicord_library(maicord_gpu_gles_shaders src/gpu/gles/shader_pack.cpp
     LIBS maicord_gpu_gles maicord_compression maicord_core INCLUDES src "${MAICORD_GENERATED_DIRECTORY}")
 set_source_files_properties(src/gpu/gles/shader_pack.cpp PROPERTIES OBJECT_DEPENDS "${MAICORD_GLES_SHADER_PACK}")
-set_target_properties(maicord_gpu_gles_shaders PROPERTIES EXCLUDE_FROM_ALL TRUE)
-# The pack is #embed'ed (a C23 extension to clang's C++).
-target_compile_options(maicord_gpu_gles_shaders PRIVATE -Wno-c23-extensions)
 
 # The effect host: the pass-graph executor and inputs of .mcfx background effects (the code Windows runs, over the GPU
 # API) and the package parser. The default theme the executor takes its palette from is maicord_theme's (below).
@@ -93,7 +89,6 @@ maicord_library(maicord_effect_host
     src/render/d3d11/effect_renderer.cpp src/render/d3d11/effect_inputs.cpp src/app/packages/mcfx.cpp
     src/app/packages/link.cpp
     LIBS maicord_gpu_gles maicord_media_codec maicord_theme maicord_core INCLUDES src)
-target_compile_options(maicord_effect_host PRIVATE -Wno-c23-extensions)
 
 # The default theme (src/ui/theme/theme.cpp), which the effect host takes its palette from; the Windows build compiles it
 # into maicord_ui.
@@ -182,9 +177,9 @@ maicord_library(maicord_app_packages
     src/app/packages/link.cpp src/app/packages/mcfx.cpp src/app/packages/install.cpp
     LIBS maicord_app_net maicord_crypto maicord_core INCLUDES src/app)
 
-# The official catalog's index reader (src/app/plugins): the signed index's verifier and schema, for the test that takes
-# a catalog's effects through list, download, parse and install (tests/app/plugins/catalog_effects.cpp). The client
-# compiles the same file with the rest of src/app.
+# The official catalog's index reader (src/app/plugins): the signed index's verifier and schema. The client links it
+# through maicord_app_client; the test that takes a catalog's effects through list, download, parse and install
+# (tests/app/plugins/catalog_effects.cpp) links it without the application.
 maicord_library(maicord_app_catalog_index
     src/app/plugins/catalog_index.cpp
     LIBS maicord_crypto maicord_core INCLUDES src/app)
@@ -223,7 +218,6 @@ maicord_library(maicord_video_decode
     LIBS maicord_video_vaapi maicord_video_software maicord_gpu_gles maicord_media_codec maicord_core INCLUDES src)
 maicord_library(maicord_gpu_gles_video src/gpu/gles/video_frame.cpp
     LIBS maicord_gpu_gles_shaders maicord_gpu_gles maicord_core INCLUDES src)
-set_target_properties(maicord_gpu_gles_video PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # The application proper on Linux: every unit of src/app that the transport, updater and package libraries above do
 # not already hold, as one library (cmake/client.cmake lists them for Windows). The shell (src/app/shell) belongs to
@@ -260,7 +254,6 @@ maicord_library(maicord_app_client ${MAICORD_APP_CLIENT_SOURCES}
         maicord_protocol maicord_media_core maicord_media_codec maicord_compression maicord_crypto
         maicord_desktop_system maicord_dbus maicord_atspi maicord_capture maicord_video_encode
     INCLUDES src/app "${MAICORD_GENERATED_DIRECTORY}")
-target_compile_options(maicord_app_client PRIVATE -Wno-c23-extensions)
 
 # The secure text field: the edit model, its history and target, and the Linux text store (the Windows one is the
 # message-driven store in secure_text_store.cpp).
