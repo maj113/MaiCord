@@ -202,10 +202,10 @@ bool row_changed(const GuildViewRow& left, const GuildViewRow& right) noexcept {
 }
 
 bool row_changed(const ChannelViewRow& left, const ChannelViewRow& right) noexcept {
-    return left.id != right.id || left.parent_id != right.parent_id || left.position != right.position ||
-           left.revision != right.revision || left.generation != right.generation ||
-           left.actions != right.actions || left.mention_count != right.mention_count ||
-           left.type != right.type || left.depth != right.depth || left.selected != right.selected ||
+    return left.id != right.id || left.parent_id != right.parent_id || left.revision != right.revision ||
+           left.generation != right.generation || left.actions != right.actions ||
+           left.mention_count != right.mention_count || left.type != right.type || left.depth != right.depth ||
+           left.selected != right.selected ||
            left.selectable != right.selectable || left.unread != right.unread || left.collapsed != right.collapsed ||
            left.voice_count != right.voice_count || left.muted != right.muted ||
            left.stage_live != right.stage_live || left.voice_subtitle != right.voice_subtitle ||
@@ -642,7 +642,6 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         const ChannelViewRow row{
             channel.id,
             channel.parent_id,
-            channel_is_thread(channel.type) ? 0u : channel.position,
             channel.revision,
             channel.actions,
             channel.mention_count,

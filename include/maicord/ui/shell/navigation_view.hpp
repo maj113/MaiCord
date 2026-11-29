@@ -78,7 +78,6 @@ enum ChannelRowControl : u8 {
 struct ChannelViewRow {
     u64 id;
     u64 parent_id;
-    u32 position;
     u32 revision;
     u32 actions;
     u32 mention_count;

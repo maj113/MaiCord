@@ -418,7 +418,6 @@ void shell() noexcept {
         ok = chat_state_store_upsert_channel(&f.state, input).ok();
         f.channel_rows[index] = {};
         f.channel_rows[index].id = input.id;
-        f.channel_rows[index].position = index;
         f.channel_rows[index].selectable = true;
         f.channel_rows[index].unread = index == 5;
         f.channel_rows[index].mention_count = index < 5 ? mentions[index] : 0;

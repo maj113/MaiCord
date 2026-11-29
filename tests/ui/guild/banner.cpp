@@ -312,7 +312,6 @@ bool initialize() noexcept {
             return false;
         f.channel_rows[index] = {};
         f.channel_rows[index].id = input.id;
-        f.channel_rows[index].position = index;
         f.channel_rows[index].selectable = true;
     }
     return true;

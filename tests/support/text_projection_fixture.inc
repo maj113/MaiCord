@@ -57,7 +57,7 @@ bool initialize() noexcept {
         input.name = utf8_literal("Channel label"); input.name_known = true;
         if (!chat_state_store_upsert_channel(&f.state, input).ok()) return false;
         f.channel_rows[index] = {}; f.channel_rows[index].id = input.id;
-        f.channel_rows[index].position = index; f.channel_rows[index].selectable = true;
+        f.channel_rows[index].selectable = true;
         f.channel_rows[index].mention_count = 1000;
         f.guild_rows[index] = {}; f.guild_rows[index].id = 7 + index;
         f.guild_rows[index].mention_count = 142;
