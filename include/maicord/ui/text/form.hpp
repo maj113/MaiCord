@@ -127,8 +127,8 @@ struct TextFormContent {
 
 struct UiResolvedThemeStyles;
 struct TextFormScene {
-    const UiResolvedThemeStyles* theme_styles{};
-    u32 theme_geometry_revision{};
+    const UiResolvedThemeStyles* theme_styles;
+    u32 theme_geometry_revision;
     u16 measure_revision{1};
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;

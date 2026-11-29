@@ -113,8 +113,8 @@ enum class ClientThemeIoOperation : u8 {
 struct ClientThemeIoCompletion {
     ClientThemeStorageSnapshot snapshot;
     ClientThemeStorageResult result;
-    u64 generation{};
-    ClientThemeIoOperation operation{};
+    u64 generation;
+    ClientThemeIoOperation operation;
 };
 struct ClientThemeIo;
 // Lazy thread owner. Null storage_path selects user-global themes.bin. Creation

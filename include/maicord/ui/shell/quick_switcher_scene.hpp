@@ -16,32 +16,32 @@ enum class UiQuickSwitcherKind : u8 { text_channel, private_channel, group_priva
 enum class UiQuickSwitcherPhase : u8 { empty, ready, no_matches, unavailable };
 enum class UiQuickSwitcherAction : u8 { none, edit, activate, close, confirm };
 struct UiQuickSwitcherRow {
-    u64 key{}, guild_id{}, channel_id{}, user_id{};
-    UiQuickSwitcherKind kind{};
-    Utf8View label{}, detail{}, metadata{}, avatar_hash{};
+    u64 key, guild_id, channel_id, user_id;
+    UiQuickSwitcherKind kind;
+    Utf8View label, detail, metadata, avatar_hash;
     bool enabled{true};
     // People and DMs: the peer's status on the avatar, unknown for none;
     // mobile draws the phone status (online on mobile only).
-    UiPresence presence{};
-    bool mobile{};
+    UiPresence presence;
+    bool mobile;
 };
 // The rows of one revision have distinct keys.
 struct UiQuickSwitcherSource {
-    void* context{};
-    u32 count{}, revision{};
-    bool (*resolve)(void*, u32, UiQuickSwitcherRow*) noexcept{};
-    bool (*current)(void*) noexcept{};
+    void* context;
+    u32 count, revision;
+    bool (*resolve)(void*, u32, UiQuickSwitcherRow*) noexcept;
+    bool (*current)(void*) noexcept;
 };
 struct UiQuickSwitcherContent {
-    UiEditView edit{};
-    Utf8View heading{}, hint{}, status{};
-    u32 revision{};
-    UiQuickSwitcherPhase phase{};
+    UiEditView edit;
+    Utf8View heading, hint, status;
+    u32 revision;
+    UiQuickSwitcherPhase phase;
     // People picker: rows toggle a checkbox for keys in checked, and the
     // footer carries the action button instead of keyboard hints.
-    bool picker{}, can_confirm{};
-    Utf8View action{};
-    ConstSlice<u64> checked{};
+    bool picker, can_confirm;
+    Utf8View action;
+    ConstSlice<u64> checked;
 };
 struct UiQuickSwitcherTarget {
     UiQuickSwitcherAction action;
@@ -53,17 +53,17 @@ enum class UiQuickSwitcherMove : u8 { next, previous, first, last, page_next, pa
 struct UiQuickSwitcherScene {
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;
-    const UiQuickSwitcherSource* source{};
-    const UiQuickSwitcherContent* content{};
-    UiQuickSwitcherRow* accepted{};
-    UiRect viewport{}, panel{}, field{}, text{}, body{}, footer{}, hint{}, confirm_rectangle{};
-    UiWidgetHandle root{}, edit{}, close{}, body_owner{}, confirm{}, rows[kUiQuickSwitcherVisibleRows]{};
-    UiRect row_rectangles[kUiQuickSwitcherVisibleRows]{};
-    UiQuickSwitcherRow visible[kUiQuickSwitcherVisibleRows]{};
-    u32 first{}, count{}, accepted_count{}, selected{~0u};
-    u32 source_revision{}, content_revision{}, revision{};
-    float scroll_dips{};
-    bool active{};
+    const UiQuickSwitcherSource* source;
+    const UiQuickSwitcherContent* content;
+    UiQuickSwitcherRow* accepted;
+    UiRect viewport, panel, field, text, body, footer, hint, confirm_rectangle;
+    UiWidgetHandle root, edit, close, body_owner, confirm, rows[kUiQuickSwitcherVisibleRows];
+    UiRect row_rectangles[kUiQuickSwitcherVisibleRows];
+    UiQuickSwitcherRow visible[kUiQuickSwitcherVisibleRows];
+    u32 first, count, accepted_count, selected{~0u};
+    u32 source_revision, content_revision, revision;
+    float scroll_dips;
+    bool active;
 };
 // Borrowed descriptors/strings remain valid under revision + current fences.
 // Native editor handles stay stable while query results are republished.

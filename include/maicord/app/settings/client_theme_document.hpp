@@ -85,25 +85,25 @@ constexpr ClientThemePhaseMix client_theme_phase_at(u32 minute_of_day) noexcept 
     return {phase, (phase + 1u) & 3u, x * x * (3 - 2 * x)};
 }
 struct ClientThemeDocument {
-    Theme theme{};
-    UiThemeTypography typography{};
-    UiThemeMetrics metrics{};
-    char name[kClientThemeNameMaximumBytes + 1]{};
-    u32 name_bytes{};
+    Theme theme;
+    UiThemeTypography typography;
+    UiThemeMetrics metrics;
+    char name[kClientThemeNameMaximumBytes + 1];
+    u32 name_bytes;
     ClientThemeBase base{ClientThemeBase::dark};
     // Component tier: zero colours keep their semantic-derived defaults.
-    UiThemeIcons icons{};
-    UiThemeSettings settings{};
-    ClientThemeEffect effect{};
-    ClientThemeVariants variants{};
+    UiThemeIcons icons;
+    UiThemeSettings settings;
+    ClientThemeEffect effect;
+    ClientThemeVariants variants;
 };
 inline bool client_theme_document_scheduled(const ClientThemeDocument& document) noexcept {
     return (document.variants.bases[0] | document.variants.bases[1] | document.variants.bases[2] |
             document.variants.bases[3]) != 0;
 }
 struct ClientThemeDocumentResult {
-    ClientThemeDocumentError error{};
-    u32 error_offset{}, unsupported_fields{};
+    ClientThemeDocumentError error;
+    u32 error_offset, unsupported_fields;
     bool ok() const noexcept {
         return error == ClientThemeDocumentError::none;
     }

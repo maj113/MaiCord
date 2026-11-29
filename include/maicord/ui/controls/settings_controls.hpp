@@ -10,11 +10,11 @@ struct UiSettingsLayoutTokens;
 // Stateless settings controls: geometry, paint and hit-testing over resolved
 // tokens. Callers own state, animation clocks and text emission.
 struct UiControlState {
-    bool enabled{true}, hovered{}, pressed{}, focused{};
+    bool enabled{true}, hovered, pressed, focused;
     // While `fading`, `hover` is a hover colour fade's amount in [0, 1] (UiMotionHover); otherwise the colours
     // follow `hovered`. A zero-filled state follows `hovered`.
-    bool fading{};
-    float hover{};
+    bool fading;
+    float hover;
 };
 // How far a control's colours have eased to their hover value.
 constexpr float ui_control_hover(const UiControlState& state) noexcept {

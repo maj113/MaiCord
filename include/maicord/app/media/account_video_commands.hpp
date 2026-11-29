@@ -4,8 +4,8 @@
 namespace maicord {
 // Caller serializes access and validates command identity/serial before push.
 struct AccountVideoCommandQueue {
-    AccountVideoControl commands[8]{};
-    u8 head{},count{};
+    AccountVideoControl commands[8];
+    u8 head,count;
 };
 
 inline bool account_video_commands_push(AccountVideoCommandQueue& queue,const AccountVideoControl& command) noexcept {

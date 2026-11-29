@@ -115,14 +115,14 @@ struct UiSearchSource {
     bool (*resolve)(void*, u32, UiSearchRow*) noexcept;
     // Optional host guard that invalidates results on profile/account/search scope changes.
     // Offline sources omit it. It must not mutate or resolve any result rows.
-    bool (*current)(void*) noexcept = nullptr;
+    bool (*current)(void*) noexcept;
     // Optional view of the accepted result bank. The store keeps canonical lookup order;
     // rich_order maps Search display indices to bank handles. Full outer/
     // snapshot data are independent of the open conversation. The host keeps
     // this timeline/order valid under revision/current.
-    MessageTimeline* rich_timeline = nullptr;
-    ConstSlice<MessageHandle> rich_order{};
-    const MessageScenePollBinding* polls{};
+    MessageTimeline* rich_timeline;
+    ConstSlice<MessageHandle> rich_order;
+    const MessageScenePollBinding* polls;
 };
 struct UiSearchContent {
     UiEditView edit;
@@ -154,12 +154,12 @@ struct UiSearchContent {
 struct UiSearchScene {
     MessageMediaPolicy media_policy;
     bool media_policy_dirty;
-    const UiResolvedThemeStyles* theme_styles{};
-    const UiSearchFilterChoiceSource* choice_source{};
-    const UiSearchFilterChoiceView* choice_rows{};
-    u32 choice_source_revision{}, choice_geometry_revision{};
-    u16 choice_first{}, choice_count{}, choice_total{}, choice_selected{kUiSearchFilterNoSelection};
-    bool choice_details{};
+    const UiResolvedThemeStyles* theme_styles;
+    const UiSearchFilterChoiceSource* choice_source;
+    const UiSearchFilterChoiceView* choice_rows;
+    u32 choice_source_revision, choice_geometry_revision;
+    u16 choice_first, choice_count, choice_total, choice_selected{kUiSearchFilterNoSelection};
+    bool choice_details;
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;
     const UiSearchSource* source;
@@ -188,8 +188,8 @@ struct UiSearchScene {
     u16 content_layout;
     u8 count_bytes;
     bool active, overlay;
-    Arena rich_projection_storage{};
-    UiSearchRichProjection* rich_projection = nullptr;
+    Arena rich_projection_storage;
+    UiSearchRichProjection* rich_projection;
 };
 bool ui_search_scene_bind_theme_styles(UiSearchScene*, const UiResolvedThemeStyles*) noexcept;
 bool ui_search_scene_set_media_policy(UiSearchScene*, const MessageMediaPolicy&) noexcept;

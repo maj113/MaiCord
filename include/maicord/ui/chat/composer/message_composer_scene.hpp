@@ -77,18 +77,18 @@ struct MessageComposerProjectionContext {
     const ChatStateStore* state;
     u64 guild_id;
     // Replaces the "Message #channel" placeholder while non-empty.
-    Utf8View placeholder_override{};
-    MessageComposerCommand command{};
+    Utf8View placeholder_override;
+    MessageComposerCommand command;
     // The selected command's typed options, in source order, drawn as option chips.
-    u32 option_chip_count{};
-    MessageComposerOptionChip option_chips[25]{};
+    u32 option_chip_count;
+    MessageComposerOptionChip option_chips[25];
     // The option bar over the editor while a command is selected:
     // the active option's name and description (its failed check instead when
     // error), else "/command" and its description. Empty name: no bar.
-    Utf8View command_bar_name{}, command_bar_detail{};
-    bool command_bar_error{};
+    Utf8View command_bar_name, command_bar_detail;
+    bool command_bar_error;
     // Game mention names (<@$id>); null shows every game as unknown.
-    const GameStore* games{};
+    const GameStore* games;
 };
 
 struct MessageComposerProjectionSpan {
@@ -148,17 +148,17 @@ struct MessageComposerPresentationInput {
     bool geometry_active;
     bool caret_visible;
     ConstSlice<TextCompositionMark> composition;
-    ConstSlice<MessageComposerChipGeometry> chips{};
+    ConstSlice<MessageComposerChipGeometry> chips;
 };
 
 struct MessageComposerAttachmentInput {
     Utf8View label;
     bool ready;
     bool can_attach;
-    bool retained_content{};
+    bool retained_content;
     // Tiles replace the one-line label with the upload strip. The label stays
     // the send-admission summary; tile strings are copied by the update.
-    ConstSlice<UiComposerAttachmentTile> tiles{};
+    ConstSlice<UiComposerAttachmentTile> tiles;
 };
 
 // Height class of the attachment row: none, the 28 DIP label, or the strip.

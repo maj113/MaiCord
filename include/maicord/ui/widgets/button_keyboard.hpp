@@ -12,8 +12,8 @@ static_assert(UiButtonKeyboard{}.pressed.manager == nullptr && UiButtonKeyboard{
               UiButtonKeyboard{}.pressed.handle.generation == 0);
 struct UiButtonKeyResult {
     UiWidgetHandle target = ui_widget_invalid_handle();
-    bool handled = false;
-    bool activate = false;
+    bool handled;
+    bool activate;
 };
 
 // Enter activates once on initial down; Space arms an exact focus generation

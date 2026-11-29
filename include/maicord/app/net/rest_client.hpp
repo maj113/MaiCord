@@ -139,7 +139,7 @@ struct RestClientRequest {
     ConstSlice<u8> multipart_boundary;
     // With an empty audit_reason, still sends the header with no value (the
     // official client's "" reason). Refused on GET like any reason.
-    bool send_empty_audit_reason = false;
+    bool send_empty_audit_reason;
 };
 
 // All pointed-to values must already reside in locked SecureBuffers. The

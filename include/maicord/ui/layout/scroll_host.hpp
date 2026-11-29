@@ -40,7 +40,7 @@ struct UiScrollEntry {
 inline constexpr u32 kUiScrollHostCapacity = 16;
 struct UiScrollHost {
     UiScrollEntry entries[kUiScrollHostCapacity];
-    bool immediate = false;
+    bool immediate;
 };
 enum class UiScrollDispatch : u8 {
     unhandled,

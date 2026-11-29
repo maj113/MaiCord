@@ -42,39 +42,39 @@ struct UiInboxRow {
     Utf8View avatar_hash;
 };
 struct UiInboxSource {
-    void* context{};
-    u32 count{}, revision{};
-    bool (*resolve)(void*, u32, UiInboxRow*) noexcept{};
-    bool (*current)(void*) noexcept{};
+    void* context;
+    u32 count, revision;
+    bool (*resolve)(void*, u32, UiInboxRow*) noexcept;
+    bool (*current)(void*) noexcept;
 };
 struct UiInboxContent {
-    Utf8View status{};
-    u32 revision{};
-    UiInboxTab tab{};
-    UiInboxPhase phase{};
+    Utf8View status;
+    u32 revision;
+    UiInboxTab tab;
+    UiInboxPhase phase;
     // Mentions filters; this_server is offered only inside a server.
-    bool this_server{}, this_server_available{}, everyone{true}, roles{true};
-    bool has_more{}, loading_more{};
+    bool this_server, this_server_available, everyone{true}, roles{true};
+    bool has_more, loading_more;
 };
 enum class UiInboxFocusMove : u8 { next, previous, first, last };
 struct UiInboxScene {
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;
-    const UiInboxSource* source{};
-    const UiInboxContent* content{};
-    UiRect viewport{}, panel{}, header{}, filters{}, body{}, footer{};
-    UiWidgetHandle root{}, body_owner{}, close{}, tabs[2]{}, chips[3]{}, more{};
-    UiWidgetHandle rows[kUiInboxVisibleRows]{}, actions[kUiInboxVisibleRows]{};
-    UiInboxRow visible[kUiInboxVisibleRows]{};
-    UiRect row_rectangles[kUiInboxVisibleRows]{};
-    UiInboxTarget targets[kUiInboxWidgetCapacity]{}, focused{};
-    float offsets[kUiInboxMaximumRows + 1]{};
-    float scroll_dips{};
-    u32 first{}, count{}, measured_count{}, source_revision{}, content_revision{}, revision{};
-    UiInboxTab tab{};
-    bool active{};
+    const UiInboxSource* source;
+    const UiInboxContent* content;
+    UiRect viewport, panel, header, filters, body, footer;
+    UiWidgetHandle root, body_owner, close, tabs[2], chips[3], more;
+    UiWidgetHandle rows[kUiInboxVisibleRows], actions[kUiInboxVisibleRows];
+    UiInboxRow visible[kUiInboxVisibleRows];
+    UiRect row_rectangles[kUiInboxVisibleRows];
+    UiInboxTarget targets[kUiInboxWidgetCapacity], focused;
+    float offsets[kUiInboxMaximumRows + 1];
+    float scroll_dips;
+    u32 first, count, measured_count, source_revision, content_revision, revision;
+    UiInboxTab tab;
+    bool active;
     // Host-sampled UiSpinnerClock phase; part of the popout's paint stamp.
-    u8 spinner_phase{};
+    u8 spinner_phase;
 };
 // Viewport is the content area below the header; the panel hangs from its
 // top right edge.

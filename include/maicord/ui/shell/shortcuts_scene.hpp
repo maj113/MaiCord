@@ -31,14 +31,14 @@ enum class UiShortcutsTarget : u8 {
 struct UiShortcutsScene {
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;
-    const UiShortcutsContent* content{};
-    UiRect viewport{}, panel{}, search{}, body{}, close_rectangle{};
+    const UiShortcutsContent* content;
+    UiRect viewport, panel, search, body, close_rectangle;
     // Row rectangles relative to the unscrolled body origin.
-    UiRect rows[kUiShortcutsMaximumRows]{};
-    UiWidgetHandle root{}, close{};
-    float scroll{}, content_height{};
-    u32 row_count{}, columns{}, content_revision{}, revision{};
-    bool active{};
+    UiRect rows[kUiShortcutsMaximumRows];
+    UiWidgetHandle root, close;
+    float scroll, content_height;
+    u32 row_count, columns, content_revision, revision;
+    bool active;
 };
 __declspec(noinline) bool ui_shortcuts_scene_update(UiShortcutsScene*, const UiShortcutsContent*,
                                                     UiRect viewport) noexcept;

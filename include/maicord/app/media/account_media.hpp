@@ -92,8 +92,8 @@ struct AccountMediaRequestResult {
     AttachmentQueryError attachment_query_error;
     AccountMediaVideoFailure video_failure;
     // Metadata is available even if the selected collection track fails.
-    u16 collection_count{}, collection_track{};
-    bool collection_more{};
+    u16 collection_count, collection_track;
+    bool collection_more;
 
     constexpr bool ok() const noexcept {
         return error == AccountMediaError::none;
@@ -210,7 +210,7 @@ struct AccountMediaRequestOptions {
     u8 list_formats;
     u8 reserved;
     // Zero uses the widget's starting track; otherwise a one-based collection index.
-    u16 collection_track{};
+    u16 collection_track;
 };
 struct AccountMediaAttachmentRequest {
     Utf8View signed_url;
@@ -414,10 +414,10 @@ bool account_media_video_matches(const AccountMedia* media, const MediaAssetKey&
 // Only a ready collection source publishes a count / one-based selected track.
 struct AccountMediaCollectionState { u16 count{}, track{}; bool more{}; };
 struct AccountMediaCollectionTitleRequest {
-    MediaAssetKey key{};
-    u32 source_revision{};
-    u16 track{};
-    bool fetch{};
+    MediaAssetKey key;
+    u32 source_revision;
+    u16 track;
+    bool fetch;
 };
 // UI thread, only while the owning lane is idle, published or selected. The
 // queue and IDs are immutable in these phases; cache updates stay on UI.

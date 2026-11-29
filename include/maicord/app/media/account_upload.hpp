@@ -7,7 +7,7 @@ struct AccountUploadRequest {
     ConstSlice<wchar_t> path;
     FileSnapshot source;
     UploadSource content;
-    HttpsUploadContentType content_type{};
+    HttpsUploadContentType content_type;
 };
 struct AccountUploadResult {
     HttpsFileUploadResult transfer;

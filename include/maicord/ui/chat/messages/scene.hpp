@@ -25,13 +25,13 @@ struct UiResolvedThemeStyles;
 // Borrowed from the host's lazy poll owner. No storage is acquired for ordinary
 // messages; Search and timeline retain their own local message authority.
 struct MessageScenePollBinding {
-    const MessagePollStore* store{};
-    UiTextMeasureCache* measure{};
-    u64 now_ms{};
-    u16 backend_revision{};
-    bool can_vote{}, can_view_voters{};
-    bool (*project_state)(void*, u64 message_id, Slice<UiPollAnswer>, UiPollState*) noexcept = nullptr;
-    void* context{};
+    const MessagePollStore* store;
+    UiTextMeasureCache* measure;
+    u64 now_ms;
+    u16 backend_revision;
+    bool can_vote, can_view_voters;
+    bool (*project_state)(void*, u64 message_id, Slice<UiPollAnswer>, UiPollState*) noexcept;
+    void* context;
 };
 
 // Peak jump-highlight tint over the accent token.

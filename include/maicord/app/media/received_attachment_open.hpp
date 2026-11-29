@@ -3,16 +3,16 @@
 
 namespace maicord {
 struct ReceivedAttachmentOpenIdentity {
-    u64 account_scope{}, channel_id{}, message_id{}, attachment_id{};
-    u32 message_revision{};
+    u64 account_scope, channel_id, message_id, attachment_id;
+    u32 message_revision;
     // Forwarded CDN owner; zero keeps the enclosing channel's ordinary path.
-    u64 source_channel_id{};
+    u64 source_channel_id;
 };
 struct ReceivedAttachmentOpen {
-    ReceivedAttachmentOpenIdentity identity{};
-    u64 source_fingerprint{};
-    bool pending{};
-    bool force_refresh{};
+    ReceivedAttachmentOpenIdentity identity;
+    u64 source_fingerprint;
+    bool pending;
+    bool force_refresh;
 };
 static_assert(sizeof(ReceivedAttachmentOpen) <= 64);
 enum class ReceivedAttachmentOpenResult : u8 { none, pending, ready, invalid, stale, failed };

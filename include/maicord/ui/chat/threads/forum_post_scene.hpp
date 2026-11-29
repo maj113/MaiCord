@@ -61,10 +61,10 @@ struct ForumPostContent {
     ConstSlice<ForumPostTagView> tags;
     ConstSlice<UiAttachmentDraftView> attachments;
     Utf8View add_files, attachment_status;
-    UiAttachmentDraftStyle attachment_style{};
+    UiAttachmentDraftStyle attachment_style;
     bool can_add_files;
     bool editable, can_accept, focus_visible, uncertain, risk_acknowledged;
-    ForumPostStyle style{};
+    ForumPostStyle style;
     u16 measure_revision{1};
 };
 struct ForumPostTarget {

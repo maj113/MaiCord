@@ -14,9 +14,9 @@ namespace account_video_session_detail {
 struct AudioQueue;
 }
 struct AccountVideoIdentity {
-    u64 account_serial{}, message_id{}, content_identity{}, session_epoch{};
-    u32 message_revision{};
-    u16 cache_generation{}, reserved{};
+    u64 account_serial, message_id, content_identity, session_epoch;
+    u32 message_revision;
+    u16 cache_generation, reserved;
 };
 enum class AccountVideoError : u8 {
     none,
@@ -54,36 +54,36 @@ enum class AccountPlaybackKind : u8 {
     wave_pcm
 };
 struct AccountVideoResult {
-    AccountVideoError error{};
-    u32 native_error{};
-    bool admitted{}, completed{};
+    AccountVideoError error;
+    u32 native_error;
+    bool admitted, completed;
     bool ok() const noexcept {
         return error == AccountVideoError::none;
     }
 };
 struct AccountVideoStatus {
-    AccountVideoIdentity identity{};
-    u64 desired_command{}, observed_command{}, playback_epoch{}, frame_serial{};
-    u64 rejected_command{};
-    u32 rejected_native_error{};
-    AccountVideoError rejected_error{};
-    i64 position_100ns{}, duration_100ns{};
-    u32 native_error{};
-    AccountVideoError error{};
-    float desired_volume{1}, applied_volume{};
-    bool has_audio{}, playing{}, paused{true}, seeking{}, buffering{}, ended{}, muted{}, volume_valid{},
-        frame_pending{}, clock_valid{}, release_pending{};
-    AccountPlaybackKind kind{};
-    bool live{}; // Uses tail padding; existing status fields keep their offsets.
+    AccountVideoIdentity identity;
+    u64 desired_command, observed_command, playback_epoch, frame_serial;
+    u64 rejected_command;
+    u32 rejected_native_error;
+    AccountVideoError rejected_error;
+    i64 position_100ns, duration_100ns;
+    u32 native_error;
+    AccountVideoError error;
+    float desired_volume{1}, applied_volume;
+    bool has_audio, playing, paused{true}, seeking, buffering, ended, muted, volume_valid,
+        frame_pending, clock_valid, release_pending;
+    AccountPlaybackKind kind;
+    bool live; // Uses tail padding; existing status fields keep their offsets.
 };
 static_assert(sizeof(AccountVideoStatus) == 136);
 struct AccountVideoService {
-    Mp4DecodedFrame frame{};
-    u64 playback_epoch{}, frame_serial{};
+    Mp4DecodedFrame frame;
+    u64 playback_epoch, frame_serial;
     u32 next_service_delay_ms{kInfiniteWaitMilliseconds};
-    bool frame_ready{}, needs_service{}, interrupted{};
+    bool frame_ready, needs_service, interrupted;
     // A progressive source has not delivered the next sample; wake on its arrival.
-    bool data_pending{};
+    bool data_pending;
 };
 enum class AccountVideoFrameDue : u8 {
     invalid,
@@ -120,33 +120,33 @@ bool account_video_qpc_position(i64 origin_100ns, u64 anchor, u64 now, u64 frequ
 // account/message/cache identity before queueing and after the status/frame
 // copy; this object rejects mismatched command/ack IDs.
 struct AccountVideoSession {
-    Mp4Decoder* video{};
+    Mp4Decoder* video;
     // Lazy: the audio transport and the decoder state of the session's codec.
-    account_video_session_detail::AudioQueue* workspace{};
-    HANDLE lane_event{};
-    Mp4AudioDemuxer audio_metadata{};
-    AccountVideoStatus status{};
-    Mp4DecodedFrame held_frame{};
-    u64 qpc_frequency{}, qpc_anchor{}, frame_counter{}, playback_epoch{1};
-    i64 qpc_origin{}, seek_target{};
-    u32 thread_id{};
-    bool initialized{}, desired_play{}, held{}, published{}, video_eof{}, video_seek_ready{}, seeking{},
-        audio_eof{};
-    AccountVideoCommand command_kind{};
-    bool video_started{}, audio_epoch_ready{};
-    const EncodedAudioMetadata* encoded_metadata{};
-    Mp4FragmentAudio* fragmented_audio{};
+    account_video_session_detail::AudioQueue* workspace;
+    HANDLE lane_event;
+    Mp4AudioDemuxer audio_metadata;
+    AccountVideoStatus status;
+    Mp4DecodedFrame held_frame;
+    u64 qpc_frequency, qpc_anchor, frame_counter, playback_epoch{1};
+    i64 qpc_origin, seek_target;
+    u32 thread_id;
+    bool initialized, desired_play, held, published, video_eof, video_seek_ready, seeking,
+        audio_eof;
+    AccountVideoCommand command_kind;
+    bool video_started, audio_epoch_ready;
+    const EncodedAudioMetadata* encoded_metadata;
+    Mp4FragmentAudio* fragmented_audio;
     // Progressive MP4: a track waits for bytes (the clock holds), or a seek
     // waits for its IDR payload before the decoder cursor moves.
-    bool video_pending{}, audio_pending{}, seek_pending{}, seek_start_pending{};
-    i64 pending_seek_us{};
+    bool video_pending, audio_pending, seek_pending, seek_start_pending;
+    i64 pending_seek_us;
     // Optional worker-stop check for demux seek scans. Context is
     // borrowed until joined release; command/service cancellation stays separate.
-    OggOpusCancelled source_cancelled{};
-    void* source_cancel_context{};
+    OggOpusCancelled source_cancelled;
+    void* source_cancel_context;
     // Picture off skips the decode loop. Picture on sets picture_seek: service seeks the decoder
     // alone to the clock (while paused, as a seek that lands one picture without touching audio).
-    bool picture_off{}, picture_seek{};
+    bool picture_off, picture_seek;
     // The provider's loudness gain for this source, at most 1. The owner sets it after initialization and before
     // the first play command. The audio transport multiplies each sample by it.
     float source_gain{1};

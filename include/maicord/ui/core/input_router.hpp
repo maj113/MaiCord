@@ -11,7 +11,7 @@ struct UiInputEvent {
     // Platform key code or text code unit. The router does not interpret it;
     // the platform/application handler owns translation and text assembly.
     u32 code;
-    bool repeated = false;
+    bool repeated;
 };
 
 using UiInputMask = u32;

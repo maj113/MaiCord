@@ -220,12 +220,12 @@ struct UiMediaPickerSection {
     u32 first, count;
     Utf8View label;
     bool expanded;
-    UiMediaPickerSectionVisual visual{};
-    u64 guild_id{};
-    u32 icon_variant{};
-    bool icon_animated{};
-    u64 asset_id{};
-    u16 asset_flags{};
+    UiMediaPickerSectionVisual visual;
+    u64 guild_id;
+    u32 icon_variant;
+    bool icon_animated;
+    u64 asset_id;
+    u16 asset_flags;
 };
 struct UiMediaPickerSource {
     void* context;
@@ -359,14 +359,14 @@ struct UiMediaPickerScene {
     // Inline results: the GIF strip's paging arrows (shown only while the
     // strip can scroll that way), the heading's bold query span, and the
     // shared loading spinner's phase while the first results load.
-    UiWidgetHandle page_widgets[2]{};
-    TextStyleSpan heading_span{};
-    u8 spinner_phase{};
+    UiWidgetHandle page_widgets[2];
+    TextStyleSpan heading_span;
+    u8 spinner_phase;
     // An arrow's page animation (page_duration_ms nonzero while it runs) for
     // the result set it started on.
-    float page_from{}, page_to{};
-    u64 page_started_ms{};
-    u32 page_duration_ms{}, page_source_revision{};
+    float page_from, page_to;
+    u64 page_started_ms;
+    u32 page_duration_ms, page_source_revision;
 };
 // Placement shrinks into the available viewport. Fixed storage commits only on
 // first use and remains bounded independently of the source item count.

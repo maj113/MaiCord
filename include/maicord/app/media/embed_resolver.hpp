@@ -25,8 +25,8 @@ struct EmbedResolver {
     YoutubeBootstrap bootstrap;
     ReservedBytes response, structurals;
     u32 response_bytes;
-    char music_version[32]{};
-    u8 music_version_bytes{};
+    char music_version[32];
+    u8 music_version_bytes;
     // Every format of the last YouTube list, for the worker's log. Its count is 0 after another provider's resolve.
     EmbedOffer offer;
 };

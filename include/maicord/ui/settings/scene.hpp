@@ -413,10 +413,10 @@ struct UiSettingsNavEntry {
     UiPageKey page;
     u64 action;
     // Pinned entries sit in the sidebar's foot under a hairline and do not scroll with the others.
-    bool pinned = false;
-    u16 badge = 0;
+    bool pinned;
+    u16 badge;
     // A page entry also shows selected while this page (one of its subpages) is the one shown.
-    UiPageKey subpage{};
+    UiPageKey subpage;
 };
 inline constexpr u32 kUiSettingsNavigationMaximum = 48;
 
@@ -457,9 +457,9 @@ struct UiSettingsSegmentMotion {
 struct UiResolvedThemeStyles;
 struct UiSettingsScene {
     // The host's text cache; null keeps the per-character estimate.
-    UiTextMeasureCache* measure{};
-    const UiResolvedThemeStyles* theme_styles{};
-    u32 theme_geometry_revision{}, projected_theme_geometry_revision{};
+    UiTextMeasureCache* measure;
+    const UiResolvedThemeStyles* theme_styles;
+    u32 theme_geometry_revision, projected_theme_geometry_revision;
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;
     UiPageRegistry* registry;
@@ -479,44 +479,44 @@ struct UiSettingsScene {
     bool active, focus_visible;
     // A widget could not be added during the last build.
     bool build_failed;
-    UiSettingsPaletteSource palette{};
+    UiSettingsPaletteSource palette;
     u32 palette_hovered_index = ~u32{0};
-    UiSettingsPresentation presentation{};
-    bool reduced_motion{};
+    UiSettingsPresentation presentation;
+    bool reduced_motion;
     // Unsaved-changes bar motion in padding: shake offset in 1/16 DIP and
     // alert tint in 1/255; the drop marker sits below its row when set.
-    i16 footer_shift_q{};
-    u8 footer_alert_q{};
-    bool drop_after{};
-    UiWidgetHandle search_field{};
-    ConstSlice<UiSettingsNavEntry> navigation{};
-    u32 navigation_revision{}, projected_navigation_revision{};
-    UiSettingsEditor search{};
-    UiSettingsModalLayout layout{};
-    u64 flash_control{}, clock_ms{};
-    float flash{};
-    UiSettingsAnimation animation{};
-    UiSettingsSegmentMotion segment{};
+    i16 footer_shift_q;
+    u8 footer_alert_q;
+    bool drop_after;
+    UiWidgetHandle search_field;
+    ConstSlice<UiSettingsNavEntry> navigation;
+    u32 navigation_revision, projected_navigation_revision;
+    UiSettingsEditor search;
+    UiSettingsModalLayout layout;
+    u64 flash_control, clock_ms;
+    float flash;
+    UiSettingsAnimation animation;
+    UiSettingsSegmentMotion segment;
     // Button hover colour fades (kUiMotionHover), keyed by widget handle; ticked with the scene clock.
-    UiMotionHover hover_motion{};
+    UiMotionHover hover_motion;
     // Counts activations of an inactive scene; retained across release.
-    u64 opens{};
+    u64 opens;
     // Paint-only changes (toggle motion, flash) that need no text or layout.
-    u32 motion_revision{};
+    u32 motion_revision;
     // Drag feedback by control index + 1 (zero is none): the dragged row is
     // tinted and a line marks the drop edge.
-    u16 drag_row{}, drop_row{};
+    u16 drag_row, drop_row;
     // The shared loading spinner's phase (host frame clock; paint only).
-    u8 spinner_phase{};
+    u8 spinner_phase;
     // Control index the focus last sat on: where it lands when that control is removed.
-    u32 focus_row{};
+    u32 focus_row;
     // The first control whose row is materialized as a widget.
-    u32 rows_first{};
+    u32 rows_first;
     // Retained markdown blocks of the page's markdown rows (allocated on first use); freed when the scene releases.
-    mutable UiMarkdownBank* markdown{};
+    mutable UiMarkdownBank* markdown;
     // The modal sidebar's last lines, under its pinned rows (the build and system, as the official client's version
     // info): borrowed, at most kUiSettingsNavigationNoteLines '\n'-separated lines.
-    Utf8View navigation_note{};
+    Utf8View navigation_note;
 };
 inline constexpr u32 kUiSettingsNavigationNoteLines = 3;
 void ui_settings_scene_set_navigation_note(UiSettingsScene*, Utf8View note) noexcept;

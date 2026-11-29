@@ -51,8 +51,8 @@ struct PluginDraft {
     u64 message_id; // pre_edit: the message being edited
     u64 reply_to;   // pre_send: the replied-to message, or 0
     Utf8View text;
-    u32 flags = 0;  // pre_send: MC_DRAFT_SILENT, MC_DRAFT_SUPPRESS_EMBEDS, MC_DRAFT_REPLY_PING
-    u64 reply_author_id = 0; // pre_send: the author of reply_to, or 0 when unknown
+    u32 flags;  // pre_send: MC_DRAFT_SILENT, MC_DRAFT_SUPPRESS_EMBEDS, MC_DRAFT_REPLY_PING
+    u64 reply_author_id; // pre_send: the author of reply_to, or 0 when unknown
 };
 
 enum class PluginDraftVerdict : u8 { keep, replace, cancel, confirm };
@@ -65,7 +65,7 @@ struct PluginDraftResult {
     // cancel: the plugin that stopped the draft; confirm: the plugin that asks.
     u64 owner_id;
     // pre_send: the flags after every plugin ran (the input flags when none changed them).
-    u32 flags = 0;
+    u32 flags;
     // confirm: what to ask the user, valid until the next dispatch of any hook.
     Utf8View question;
 };

@@ -12,17 +12,17 @@ enum class UiDownloadPhase : u8 { queued, preparing, downloading, committing, sa
 enum class UiDownloadMode : u8 { receipts, confirmation };
 enum class UiDownloadAction : u8 { none, close, previous, next, cancel, retry, reveal, dismiss, confirm, cancel_confirmation };
 struct UiDownloadRow {
-    u64 id{};
-    Utf8View filename{}, source{}, status{};
-    u64 bytes{}, total{};
-    UiDownloadPhase phase{};
-    bool indeterminate{}, cancel{}, retry{}, reveal{}, dismiss{};
+    u64 id;
+    Utf8View filename, source, status;
+    u64 bytes, total;
+    UiDownloadPhase phase;
+    bool indeterminate, cancel, retry, reveal, dismiss;
 };
 struct UiDownloadSource {
-    void* context{};
-    u32 count{}, revision{};
-    bool (*resolve)(void*, u32, UiDownloadRow*) noexcept{};
-    bool (*current)(void*) noexcept{};
+    void* context;
+    u32 count, revision;
+    bool (*resolve)(void*, u32, UiDownloadRow*) noexcept;
+    bool (*current)(void*) noexcept;
 };
 struct UiDownloadContent {
     Utf8View heading, status, filename, warning;
@@ -39,21 +39,21 @@ struct UiDownloadScene {
     static constexpr bool kZeroDefault = true; // Every member defaults to zero: reset_value clears bytes.
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;
-    const UiDownloadSource* source{};
-    const UiDownloadContent* content{};
-    UiDownloadRow* accepted{};
-    UiRect viewport{}, panel{}, hint{}, body{}, footer{}, warning{}, confirmation_filename{},
-        confirm_rectangle{}, cancel_rectangle{}, previous_rectangle{}, next_rectangle{};
-    UiWidgetHandle root{}, close{}, previous{}, next{}, confirm{}, cancel{},
-        primary[kUiDownloadVisibleRows]{}, secondary[kUiDownloadVisibleRows]{};
-    UiRect cards[kUiDownloadVisibleRows]{}, primary_rectangles[kUiDownloadVisibleRows]{},
-        secondary_rectangles[kUiDownloadVisibleRows]{};
-    char progress[kUiDownloadVisibleRows][96]{}, page_label[32]{};
-    u8 progress_bytes[kUiDownloadVisibleRows]{}, page_label_bytes{};
-    u32 first{}, count{}, accepted_count{}, page{}, page_size{}, source_revision{}, content_revision{}, revision{};
-    u64 confirmation_id{};
-    UiDownloadMode mode{};
-    bool active{};
+    const UiDownloadSource* source;
+    const UiDownloadContent* content;
+    UiDownloadRow* accepted;
+    UiRect viewport, panel, hint, body, footer, warning, confirmation_filename,
+        confirm_rectangle, cancel_rectangle, previous_rectangle, next_rectangle;
+    UiWidgetHandle root, close, previous, next, confirm, cancel,
+        primary[kUiDownloadVisibleRows], secondary[kUiDownloadVisibleRows];
+    UiRect cards[kUiDownloadVisibleRows], primary_rectangles[kUiDownloadVisibleRows],
+        secondary_rectangles[kUiDownloadVisibleRows];
+    char progress[kUiDownloadVisibleRows][96], page_label[32];
+    u8 progress_bytes[kUiDownloadVisibleRows], page_label_bytes;
+    u32 first, count, accepted_count, page, page_size, source_revision, content_revision, revision;
+    u64 confirmation_id;
+    UiDownloadMode mode;
+    bool active;
 };
 // The source owns stable strings under revision/current authority fences.
 // Closing only hides this surface. Transfer admission, cancellation, retry,

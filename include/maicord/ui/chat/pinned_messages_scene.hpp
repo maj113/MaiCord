@@ -23,55 +23,55 @@ constexpr bool ui_pinned_messages_target_equal(UiPinnedMessagesTarget a, UiPinne
     return a.action == b.action && a.channel_id == b.channel_id && a.message_id == b.message_id;
 }
 struct UiPinnedMessagesRow {
-    u64 channel_id{}, message_id{}, author_id{};
-    Utf8View author{}, timestamp{}, body{}, detail{}, avatar_hash{};
+    u64 channel_id, message_id, author_id;
+    Utf8View author, timestamp, body, detail, avatar_hash;
     // Owner-prepared excerpt height: zero uses 48 DIP, otherwise [24,144].
     // Measure once when publishing a page, not on pointer or paint events.
-    float body_height{};
-    bool can_unpin{}, unpin_pending{};
+    float body_height;
+    bool can_unpin, unpin_pending;
     // Retained stale previews may remain readable while their replacement loads.
     // The host disables navigation until that page is authoritative again.
     bool jump_enabled{true};
     // Where the body's "(edited)" label starts (after its space); it takes the small muted type. Zero: none.
-    u16 edited_offset{};
+    u16 edited_offset;
 };
 struct UiPinnedMessagesSource {
-    void* context{};
-    u32 count{}, revision{};
-    bool (*resolve)(void*, u32, UiPinnedMessagesRow*) noexcept{};
-    bool (*current)(void*) noexcept{};
+    void* context;
+    u32 count, revision;
+    bool (*resolve)(void*, u32, UiPinnedMessagesRow*) noexcept;
+    bool (*current)(void*) noexcept;
 };
 struct UiPinnedMessagesContent {
-    Utf8View channel{}, status{};
-    u64 channel_id{};
-    u32 revision{};
-    UiPinnedMessagesPhase phase{};
-    bool has_previous{}, has_next{}, loading_more{}, mutation_failed{};
-    u32 page_index{};
+    Utf8View channel, status;
+    u64 channel_id;
+    u32 revision;
+    UiPinnedMessagesPhase phase;
+    bool has_previous, has_next, loading_more, mutation_failed;
+    u32 page_index;
 };
 enum class UiPinnedMessagesFocusMove : u8 { next, previous, first, last, page_previous, page_next };
 struct UiPinnedMessagesScene {
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;
-    const UiPinnedMessagesSource* source{};
-    const UiPinnedMessagesContent* content{};
-    UiRect viewport{}, panel{}, header{}, body{}, footer{}, status_rectangle{};
-    UiWidgetHandle root{}, body_owner{}, close{}, refresh{}, previous{}, next{}, retry{};
-    UiWidgetHandle rows[kUiPinnedMessagesVisibleRows]{}, unpin[kUiPinnedMessagesVisibleRows]{};
-    UiPinnedMessagesRow visible[kUiPinnedMessagesVisibleRows]{};
-    TextStyleSpan body_styles[kUiPinnedMessagesVisibleRows]{};
-    UiRect cards[kUiPinnedMessagesVisibleRows]{};
-    UiPinnedMessagesTarget targets[kUiPinnedMessagesWidgetCapacity]{}, focused{};
-    float offsets[kUiPinnedMessagesPageCapacity + 1]{};
-    float scroll_dips{};
-    u64 channel_id{}, page_first_message_id{};
-    u32 page_index{};
-    u32 first{}, count{}, source_revision{}, content_revision{}, measured_count{}, revision{};
-    bool active{}, overlay{};
-    char page_text[24]{};
-    u8 page_bytes{};
+    const UiPinnedMessagesSource* source;
+    const UiPinnedMessagesContent* content;
+    UiRect viewport, panel, header, body, footer, status_rectangle;
+    UiWidgetHandle root, body_owner, close, refresh, previous, next, retry;
+    UiWidgetHandle rows[kUiPinnedMessagesVisibleRows], unpin[kUiPinnedMessagesVisibleRows];
+    UiPinnedMessagesRow visible[kUiPinnedMessagesVisibleRows];
+    TextStyleSpan body_styles[kUiPinnedMessagesVisibleRows];
+    UiRect cards[kUiPinnedMessagesVisibleRows];
+    UiPinnedMessagesTarget targets[kUiPinnedMessagesWidgetCapacity], focused;
+    float offsets[kUiPinnedMessagesPageCapacity + 1];
+    float scroll_dips;
+    u64 channel_id, page_first_message_id;
+    u32 page_index;
+    u32 first, count, source_revision, content_revision, measured_count, revision;
+    bool active, overlay;
+    char page_text[24];
+    u8 page_bytes;
     // Host-sampled UiSpinnerClock phase; part of the panel's paint stamp.
-    u8 spinner_phase{};
+    u8 spinner_phase;
 };
 // Viewport is the available message/content area below the shell header.
 // Source and content descriptors remain borrowed under revision/current fences.

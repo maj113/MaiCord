@@ -4,8 +4,8 @@
 
 namespace maicord {
 struct ChannelOverviewScope {
-    u64 account_scope{}, profile_id{}, self_user_id{}, guild_id{}, channel_id{};
-    u16 channel_generation{};
+    u64 account_scope, profile_id, self_user_id, guild_id, channel_id;
+    u16 channel_generation;
 };
 enum class ChannelOverviewPhase : u8 {
     empty,
@@ -38,28 +38,28 @@ enum class ChannelOverviewCompletionKind : u8 {
     cancelled
 };
 struct ChannelOverviewCompletion {
-    ChannelOverviewCompletionKind kind{};
-    u64 retry_at_ms{};
+    ChannelOverviewCompletionKind kind;
+    u64 retry_at_ms;
 };
 struct ChannelOverviewRequest {
-    ChannelOverviewScope scope{};
-    ChannelOverviewPatch patch{}; // Borrows the locked draft until the request is accepted.
-    ChannelOverviewOperation operation{};
-    bool ready{};
+    ChannelOverviewScope scope;
+    ChannelOverviewPatch patch; // Borrows the locked draft until the request is accepted.
+    ChannelOverviewOperation operation;
+    bool ready;
 };
 // Two copied banks only. Saving locks edits, so no third bank is needed.
 // Cancelled responses must be taken before the controller can be rebound.
 struct ChannelOverviewController {
     static constexpr bool kZeroDefault = true; // Every member defaults to zero: reset_value clears bytes.
-    ChannelOverviewSnapshot baseline{}, draft{};
-    ChannelOverviewScope scope{};
-    u64 revision{}, remote_revision{}, request_id{}, submitted_remote_revision{}, retry_at_ms{};
-    ChannelOverviewOperation operation{};
-    ChannelOverviewPhase phase{};
-    ChannelOverviewFailure failure{};
-    u8 dirty_fields{}, rate_attempts{}, conflict_fields{};
-    bool active{}, available{}, can_manage{}, authoritative{}, has_baseline{}, queued{},
-        permission_denied{};
+    ChannelOverviewSnapshot baseline, draft;
+    ChannelOverviewScope scope;
+    u64 revision, remote_revision, request_id, submitted_remote_revision, retry_at_ms;
+    ChannelOverviewOperation operation;
+    ChannelOverviewPhase phase;
+    ChannelOverviewFailure failure;
+    u8 dirty_fields, rate_attempts, conflict_fields;
+    bool active, available, can_manage, authoritative, has_baseline, queued,
+        permission_denied;
 };
 bool channel_overview_scope_equal(ChannelOverviewScope, ChannelOverviewScope) noexcept;
 // Opens with no request out, online and with the right to manage the channel (the caller checks all three).

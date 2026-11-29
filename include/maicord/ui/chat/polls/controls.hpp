@@ -171,16 +171,16 @@ static inline bool ui_poll_owner_current(UiWidgetReference owner) noexcept {
     return widget && (widget->flags & ui_widget_enabled) && !(widget->flags & ui_widget_block_input);
 }
 struct UiPollScene {
-    UiPollProjection projection{};
-    UiPollStyle style{};
-    UiWidgetReference owner{};
-    UiRect clip{};
-    UiPollTarget focus{}, hover{}, capture{};
-    UiPollSourceSurface surface{};
-    bool keyboard_focus{}, active{};
+    UiPollProjection projection;
+    UiPollStyle style;
+    UiWidgetReference owner;
+    UiRect clip;
+    UiPollTarget focus, hover, capture;
+    UiPollSourceSurface surface;
+    bool keyboard_focus, active;
     // Signature of the text output, set when the projection or the hover changes: the per-frame
     // ui_poll_scene_text_revision reads it and does not emit the text again.
-    u64 text_signature{};
+    u64 text_signature;
 };
 struct UiPollSceneResult {
     UiPollAction action;
@@ -246,17 +246,17 @@ struct UiPollVotersGeometry {
     bool columns;
 };
 struct UiPollVotersScene {
-    UiPollVotersState state{};
-    UiPollVotersStyle style{};
-    UiPollVotersGeometry geometry{};
-    UiWidgetReference owner{};
-    UiPollVotersTarget focus{}, hover{}, capture{};
-    Color surface{}, foreground{}, secondary{}, accent{}, accent_foreground{}, error{};
-    char page_text[24]{};
-    u8 page_bytes{};
-    float scroll{};
-    u32 first{}, visible{};
-    bool keyboard_focus{}, active{};
+    UiPollVotersState state;
+    UiPollVotersStyle style;
+    UiPollVotersGeometry geometry;
+    UiWidgetReference owner;
+    UiPollVotersTarget focus, hover, capture;
+    Color surface, foreground, secondary, accent, accent_foreground, error;
+    char page_text[24];
+    u8 page_bytes;
+    float scroll;
+    u32 first, visible;
+    bool keyboard_focus, active;
 };
 struct UiPollVotersAction {
     u64 owner, generation, revision;

@@ -10,7 +10,7 @@ struct UpdatePreparationRequest {
     ConstSlice<wchar_t> artifact_path;
     Utf8View document;
     ConstSlice<u8> signature;
-    bool allow_first_use = false;
+    bool allow_first_use;
 };
 // Zero initialize, caller-owned and noncopyable by contract. A failed preparation
 // may still hold the acceptance lock or verified artifact. Release explicitly;

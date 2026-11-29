@@ -9,10 +9,10 @@ inline constexpr u32 kUiTransitionFrameMs = 16;
 
 // Borrowed host time, no timer or allocation. The value is always normalized.
 struct UiOpacityTransition {
-    u64 started_ms{};
-    float value{}, from{}, target{};
-    u32 duration_ms{};
-    bool active{};
+    u64 started_ms;
+    float value, from, target;
+    u32 duration_ms;
+    bool active;
 };
 
 void ui_opacity_transition_reset(UiOpacityTransition*, float value = 0) noexcept;
@@ -119,11 +119,11 @@ struct UiMotionScope {
 // A copied, normalized paint parameter. Hosts can map it to opacity, color or
 // translation without reflow. No timers, allocation or references to theme data.
 struct UiMotionTransition {
-    UiMotionScope scope{};
-    u64 started_ms{}, sampled_ms{};
-    float value{}, from{}, target{};
+    UiMotionScope scope;
+    u64 started_ms, sampled_ms;
+    float value, from, target;
     UiMotionStyle style{0, UiMotionCurve::linear};
-    bool active{};
+    bool active;
 };
 
 void ui_motion_transition_reset(UiMotionTransition*, const UiMotionScope&, float value = 0) noexcept;

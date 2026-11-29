@@ -150,13 +150,13 @@ enum class UiAudioPointerEvent : u8 {
     cancel
 };
 struct UiAudioScene {
-    UiAudioControlsProjection projection{};
-    UiAudioControlsStyle style{};
-    UiRect clip{};
-    UiWidgetReference owner{};
-    UiAudioControl focus{}, hover{}, capture{};
-    UiAudioSourceSurface surface{};
-    bool keyboard_focus{}, active{};
+    UiAudioControlsProjection projection;
+    UiAudioControlsStyle style;
+    UiRect clip;
+    UiWidgetReference owner;
+    UiAudioControl focus, hover, capture;
+    UiAudioSourceSurface surface;
+    bool keyboard_focus, active;
 };
 struct UiAudioSceneResult {
     UiAudioAction action;

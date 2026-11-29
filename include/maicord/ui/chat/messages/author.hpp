@@ -23,8 +23,8 @@ struct MessageAuthorLayout {
 };
 
 struct MessageProfileHit {
-    u64 user_id{};
-    UiRect anchor{};
+    u64 user_id;
+    UiRect anchor;
 };
 
 // One header geometry for text, badge paint and its server icon.

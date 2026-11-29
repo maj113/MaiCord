@@ -120,8 +120,8 @@ struct NativeTextContext;
 // Borrowed policy owned by a prepared renderer typography snapshot. Native
 // contexts hold the code-font declaration (native_text_context_set_code_format).
 struct TextSystemTypography {
-    UiThemeTypography value{};
-    bool code_fixed_weight{};
+    UiThemeTypography value;
+    bool code_fixed_weight;
 };
 struct TextSystem {
     NativeFontSession* native_fonts;

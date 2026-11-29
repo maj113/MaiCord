@@ -6,19 +6,19 @@
 
 namespace maicord {
 struct SegmentedVideoFetch {
-    Mp4SegmentStore store{};
-    DashTrack track{};
+    Mp4SegmentStore store;
+    DashTrack track;
     // Owned HLS text follows this owner. Live playback reuses one bounded
     // buffer, replacing it only after validating the complete new snapshot.
-    HlsMediaPlaylist playlist{};
-    HlsMediaSegment current{};
-    char folder[1024]{}, text[544]{};
-    u64 serial{};
-    u32 folder_bytes{}, number{};
-    bool initialization{}, synchronized{};
-    Utf8View manifest{};
-    u64 sequence_base{}, refresh_at{}, requested_at{};
-    bool refreshing{}, youtube{}, vimeo{}, soundcloud{};
+    HlsMediaPlaylist playlist;
+    HlsMediaSegment current;
+    char folder[1024], text[544];
+    u64 serial;
+    u32 folder_bytes, number;
+    bool initialization, synchronized;
+    Utf8View manifest;
+    u64 sequence_base, refresh_at, requested_at;
+    bool refreshing, youtube, vimeo, soundcloud;
 };
 static_assert(sizeof(SegmentedVideoFetch) <= 3072);
 ProgressiveVideoNext segmented_video_next(ProgressiveVideoFetch*, bool read_ahead, u64 now_seconds) noexcept;

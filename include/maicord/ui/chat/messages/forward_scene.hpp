@@ -33,20 +33,20 @@ struct UiMessageForwardTarget {
 struct UiMessageForwardScene {
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;
-    const UiMessageForwardSource* source{};
-    const UiMessageForwardContent* content{};
-    UiMessageForwardRow* accepted{};
-    UiRect viewport{}, panel{}, preview{}, field{}, text{}, body{}, hint{}, receipts{},
-        caption_field{}, caption_text{}, footer{}, send_rectangle{}, cancel_rectangle{};
-    UiWidgetHandle root{}, edit{}, caption{}, close{}, send{}, cancel{}, body_owner{},
-        rows[kUiMessageForwardVisibleRows]{}, targets[kUiMessageForwardMaximumTargets]{};
-    UiRect row_rectangles[kUiMessageForwardVisibleRows]{}, target_rectangles[kUiMessageForwardMaximumTargets]{};
-    UiMessageForwardRow visible[kUiMessageForwardVisibleRows]{};
-    u32 first{}, count{}, accepted_count{}, selected{~0u}, source_revision{}, content_revision{}, revision{};
-    float scroll_dips{};
-    char send_label[32]{}, selection_label[48]{};
-    u8 send_label_bytes{}, selection_label_bytes{};
-    bool active{}, compact{}, receipts_visible{};
+    const UiMessageForwardSource* source;
+    const UiMessageForwardContent* content;
+    UiMessageForwardRow* accepted;
+    UiRect viewport, panel, preview, field, text, body, hint, receipts,
+        caption_field, caption_text, footer, send_rectangle, cancel_rectangle;
+    UiWidgetHandle root, edit, caption, close, send, cancel, body_owner,
+        rows[kUiMessageForwardVisibleRows], targets[kUiMessageForwardMaximumTargets];
+    UiRect row_rectangles[kUiMessageForwardVisibleRows], target_rectangles[kUiMessageForwardMaximumTargets];
+    UiMessageForwardRow visible[kUiMessageForwardVisibleRows];
+    u32 first, count, accepted_count, selected{~0u}, source_revision, content_revision, revision;
+    float scroll_dips;
+    char send_label[32], selection_label[48];
+    u8 send_label_bytes, selection_label_bytes;
+    bool active, compact, receipts_visible;
 };
 // Strings and descriptors are borrowed under revision + current authority fences.
 // Selection, sending and retry eligibility belong to the host workflow, not this scene.
