@@ -141,13 +141,10 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
         event.wheel.x = static_cast<float>(point.x);
         event.wheel.y = static_cast<float>(point.y);
         const auto delta = static_cast<i32>(static_cast<short>(HIWORD(wparam)));
-        if (message == WM_MOUSEWHEEL) {
+        if (message == WM_MOUSEWHEEL)
             event.wheel.dy120 = delta;
-            event.wheel.dy_px = static_cast<float>(delta);
-        } else {
+        else
             event.wheel.dx120 = delta;
-            event.wheel.dx_px = static_cast<float>(delta);
-        }
         break;
     }
     case WM_CAPTURECHANGED:
@@ -194,7 +191,6 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
     case WM_SYSKEYUP:
         event.type = message == WM_KEYDOWN || message == WM_SYSKEYDOWN ? EventType::key_down : EventType::key_up;
         event.key.key = static_cast<u32>(wparam);
-        event.key.scancode = (static_cast<u32>(lparam >> 16) & 0xFF) | ((lparam & (1ll << 24)) ? 0x100u : 0u);
         event.modifiers = keyboard_modifiers();
         if (message == WM_SYSKEYDOWN || message == WM_SYSKEYUP)
             event.flags |= ev_system;

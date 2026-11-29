@@ -85,13 +85,12 @@ u8 event_flags(Key key, u8 mods) noexcept {
     return system ? ev_system : 0;
 }
 
-void push_key(EventType type, Key key, u32 evdev, u32 time, u8 extra_flags) noexcept {
+void push_key(EventType type, Key key, u32 time, u8 extra_flags) noexcept {
     KeyboardState& keyboard = g.keyboard;
     WindowEvent& event = ring_add(type, time);
     event.modifiers = keyboard.modifiers;
     event.flags = static_cast<u8>(event_flags(key, keyboard.modifiers) | extra_flags);
     event.key.key = key;
-    event.key.scancode = evdev;
 }
 
 void push_character(u32 code_point, u32 time, u8 flags) noexcept {
@@ -269,7 +268,7 @@ void on_leave(void*, wl_keyboard*, u32 serial, wl_surface*) noexcept {
         if (!key)
             continue;
         set_down(evdev, key, false);
-        push_key(EventType::key_up, key, evdev, time, ev_synthetic);
+        push_key(EventType::key_up, key, time, ev_synthetic);
     }
     global_keys_clear();
     keyboard.focused = false;
@@ -288,7 +287,7 @@ void on_key(void*, wl_keyboard*, u32 serial, u32 time, u32 evdev, u32 state_valu
             return;
         set_down(evdev, key, false);
         key_repeat_release(&keyboard.repeat, evdev);
-        push_key(EventType::key_up, key, evdev, time, 0);
+        push_key(EventType::key_up, key, time, 0);
         return;
     }
     if (keyboard.down_key[evdev])
@@ -297,7 +296,7 @@ void on_key(void*, wl_keyboard*, u32 serial, u32 time, u32 evdev, u32 state_valu
     const Key key = map_key(evdev, &active);
     if (key != key::none) {
         set_down(evdev, key, true, active == keysym::iso_level3_shift);
-        push_key(EventType::key_down, key, evdev, time, 0);
+        push_key(EventType::key_down, key, time, 0);
     }
     bool plain = true;
     const u32 code_point = press_text(evdev, active, &plain);
@@ -396,7 +395,7 @@ void keyboard_poll_repeat(u64 now_ms) noexcept {
     // The repeat is a new press as the app sees it, with the key and text the layout gives now.
     const Key key = keyboard.down_key[evdev];
     const u32 time = now_ms32();
-    push_key(EventType::key_down, key, evdev, time, ev_repeat);
+    push_key(EventType::key_down, key, time, ev_repeat);
     const u32 code_point = xkb_api()->state_key_get_utf32(keyboard.state, evdev + kEvdevToXkb);
     if (code_point != 0 && !(keyboard.modifiers & mod_super))
         push_character(code_point, time, static_cast<u8>(event_flags(key, keyboard.modifiers) | ev_repeat));

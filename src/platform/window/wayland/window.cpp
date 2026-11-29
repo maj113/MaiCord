@@ -829,7 +829,6 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, void* context,
         if (g.fractional_manager) {
             window.fractional = wp_fractional_scale_manager_v1_get_fractional_scale(g.fractional_manager, window.surface);
             wp_fractional_scale_v1_add_listener(window.fractional, &kFractionalListener, nullptr);
-            g.caps.fractional_scale = true;
         }
     }
     // Before the initial commit, so the first configure is already the maximized one: no frame at the floating size.

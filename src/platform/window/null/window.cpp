@@ -16,7 +16,6 @@ struct WindowObjectStorage {
 constexpr WindowCaps kCaps{
     true,   // csd
     true,   // native_caption_buttons
-    false,  // fractional_scale
     true,   // window_menu
     true,   // maximize
     true,   // minimize

@@ -127,11 +127,9 @@ struct WindowEvent {
         struct {
             float x, y;
             i32 dx120, dy120;  // 120 = one notch
-            float dx_px, dy_px;
         } wheel;
         struct {
             u32 key;  // a Key
-            u32 scancode;
         } key;
         struct {
             u32 unit;

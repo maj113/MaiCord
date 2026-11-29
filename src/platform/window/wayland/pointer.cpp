@@ -105,13 +105,10 @@ void flush_axis() noexcept {
         dx120 = whole_notches(dx_units, &pointer.remainder_x);
         dy120 = whole_notches(dy_units, &pointer.remainder_y);
     }
-    const float scale = pixel_scale();
-    const float dx_px = dx_units * scale;
-    const float dy_px = dy_units * scale;
     pointer.axis_px_x = pointer.axis_px_y = 0;
     pointer.axis_value120_x = pointer.axis_value120_y = 0;
     pointer.axis_discrete_x = pointer.axis_discrete_y = 0;
-    if (dx120 == 0 && dy120 == 0 && dx_px == 0 && dy_px == 0)
+    if (dx120 == 0 && dy120 == 0 && dx_units == 0 && dy_units == 0)
         return;
     WindowEvent& event = ring_add(EventType::wheel, pointer.axis_time);
     event.modifiers = g.keyboard.modifiers;
@@ -119,8 +116,6 @@ void flush_axis() noexcept {
     event.wheel.y = pointer.y;
     event.wheel.dx120 = dx120;
     event.wheel.dy120 = dy120;
-    event.wheel.dx_px = dx_px;
-    event.wheel.dy_px = dy_px;
 }
 
 ClickPolicy click_policy() noexcept {

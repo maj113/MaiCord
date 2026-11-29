@@ -17,7 +17,6 @@ using Window = WindowObject*;
 struct WindowCaps {
     bool csd;                     // the app draws the frame
     bool native_caption_buttons;  // caption buttons need non-client hit-test answers (snap layouts)
-    bool fractional_scale;
     bool window_menu;             // window_show_system_menu works
     bool maximize, minimize, fullscreen;
 };

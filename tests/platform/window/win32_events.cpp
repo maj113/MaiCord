@@ -116,9 +116,9 @@ void translations(HWND window) noexcept {
     // Keys: the message names the key, the repeat bit the auto-repeat, SYS the system bit; modifiers are a snapshot.
     set_keys(true, false, true);
     e = translate(window, WM_KEYDOWN, key::enter, 0x00000001 | (0x1Cu << 16) | (1u << 30));
-    check(e.type == EventType::key_down && e.key.key == key::enter && e.key.scancode == 0x1C && (e.flags & ev_repeat) != 0 &&
+    check(e.type == EventType::key_down && e.key.key == key::enter && (e.flags & ev_repeat) != 0 &&
               (e.flags & ev_system) == 0 && e.modifiers == (mod_ctrl | mod_shift),
-          "translate: WM_KEYDOWN is key_down with scan code, the repeat flag and the ctrl+shift snapshot");
+          "translate: WM_KEYDOWN is key_down with the repeat flag and the ctrl+shift snapshot");
     e = translate(window, WM_KEYDOWN, key::enter, 0x00000001);
     check((e.flags & ev_repeat) == 0, "translate: a first press is not a repeat");
     e = translate(window, WM_KEYUP, key::enter, 0xC0000001u | (1u << 30));
@@ -134,8 +134,6 @@ void translations(HWND window) noexcept {
     e = translate(window, WM_SYSKEYUP, key::f4, 0xC0000001u);
     check(e.type == EventType::key_up && (e.flags & ev_system) != 0, "translate: WM_SYSKEYUP is a system key_up");
     set_keys(false, false, false);
-    e = translate(window, WM_KEYDOWN, key::menu, 1 | (0x5Du << 16) | (1u << 24));
-    check(e.key.scancode == (0x5Du | 0x100u), "translate: the extended bit lifts the scan code by 0x100");
 
     // Characters: UTF-16 units; the system flag follows WM_SYSCHAR; WM_UNICHAR only for a BMP scalar.
     e = translate(window, WM_CHAR, 0x00E9);

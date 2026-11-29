@@ -816,8 +816,6 @@ void dump_log() noexcept {
         case EventType::key_up:
             test_write_text(" key=");
             test_write_u64(e.key.key);
-            test_write_text(" scancode=");
-            test_write_u64(e.key.scancode);
             break;
         case EventType::character:
             test_write_text(" unit=");
@@ -1051,7 +1049,7 @@ void test_pointer() noexcept {
     expect("the pointer leaves", EventType::pointer_leave, [](const Record&) { return true; });
     check(!window_pointer_position(g_window, &x, &y), "the pointer is outside afterwards");
 
-    // The wheel: a notch is 120, down is negative as on Windows; continuous scrolling carries pixels as well.
+    // The wheel: a notch is 120, down is negative as on Windows; continuous scrolling counts notches too.
     mark();
     pointer_to(100, 80);
     expect("the pointer comes back", EventType::pointer_move, [](const Record& r) { return near_point(r, 100, 80); });
@@ -1070,8 +1068,7 @@ void test_pointer() noexcept {
     inject::pointer_scroll(&g_injector, false, 30);
     expect("continuous scroll down", EventType::wheel, [](const Record& r) {
         // (wlroots reports a virtual pointer's finger source as a wheel one: the source is not asserted.)
-        return r.event.wheel.dy120 == -240 && r.event.wheel.dx120 == 0 &&
-               absolute(r.event.wheel.dy_px + 30.0f * static_cast<float>(window_metrics(g_window).dpi) / 96.0f) < 0.5f;
+        return r.event.wheel.dy120 == -240 && r.event.wheel.dx120 == 0;
     });
 }
 
@@ -1171,7 +1168,6 @@ void test_keyboard() noexcept {
     check(first != kNone && g_log[first].key_held && g_log[first].global_held && window_key_down('A') &&
               global_key_down('A'),
           "a pressed key reads as down in the window and in the global keys");
-    check(first != kNone && g_log[first].event.key.scancode == 30, "the scancode is the evdev code");
     inject::keyboard_key(&g_injector, 30, false);
     expect("its release", EventType::key_up, [](const Record& r) { return r.event.key.key == 'A'; });
     settle(50);
