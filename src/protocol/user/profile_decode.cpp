@@ -6,6 +6,7 @@
 #include "maicord/core/utf.hpp"
 #include "maicord/core/name_list.hpp"
 #include "../encoding/json_fields.hpp"
+#include <stddef.h>
 
 // Not machine-outlined: the appearance and activity decoders run for each PRESENCE_UPDATE and each member list item
 // (5 % of a presence route).
@@ -244,14 +245,13 @@ bool connection_item(void* opaque, u32 i, JsonValue v) noexcept {
         return true;
     FieldSet<"type", "id", "name", "verified", "metadata"> f;
     auto& b = c.profile->connections[c.profile->connection_count];
+    reset_value(&b);
     if (!object(*c.doc, v, f))
         return false;
     const ProfileConnectionKind kind = string(f[0].value, &b.type) ? profile_connection_kind(b.type.view())
                                                                    : ProfileConnectionKind::unknown;
-    if (kind == ProfileConnectionKind::unknown || !string(f[2].value, &b.name) || !boolean(f[3].value, &b.verified)) {
-        reset_value(&b);
+    if (kind == ProfileConnectionKind::unknown || !string(f[2].value, &b.name) || !boolean(f[3].value, &b.verified))
         return true;
-    }
     // An ID that does not fit only costs the link (it reads empty).
     string(f[1].value, &b.id);
     // Metadata is loosely typed: a field that does not read is left out.
@@ -567,7 +567,19 @@ bool user_profile_decode(Utf8View json, Slice<u32> scratch, u64 expected, u64 gu
                             UserProfile* p) noexcept {
     if (!expected)
         return false;
-    reset_value(p);
+    // Every array slot below its count is written whole (connections and widgets clear theirs), so only the
+    // scalars, strings and counts are cleared, and the unwritten array pages stay untouched. A field put between
+    // these arrays fails the assertion instead of keeping a stale value.
+#define MAICORD_FOLLOWS(a, b) (offsetof(UserProfile, b) == offsetof(UserProfile, a) + sizeof(UserProfile::a))
+    static_assert(MAICORD_FOLLOWS(roles, badges) && MAICORD_FOLLOWS(badges, connections) &&
+                  MAICORD_FOLLOWS(connections, mutual_guilds) && MAICORD_FOLLOWS(mutual_guilds, mutual_friends) &&
+                  MAICORD_FOLLOWS(mutual_friends, mutual_guild_nicks) &&
+                  MAICORD_FOLLOWS(mutual_guild_nicks, mutual_friend_count) && MAICORD_FOLLOWS(widgets, widget_games) &&
+                  MAICORD_FOLLOWS(widget_games, widget_count));
+#undef MAICORD_FOLLOWS
+    clear_bytes(p, offsetof(UserProfile, roles));
+    clear_bytes(&p->mutual_friend_count, offsetof(UserProfile, widgets) - offsetof(UserProfile, mutual_friend_count));
+    clear_bytes(&p->widget_count, sizeof(UserProfile) - offsetof(UserProfile, widget_count));
     const auto scan = json_scan_structurals_avx1(json, scratch);
     if (!scan.ok())
         return false;

@@ -535,6 +535,8 @@ void run() noexcept {
           "profile runtime: permission revoked after clicking blocks the role request before transport");
     guild.base_permissions = kPermissionManageRoles;
     p.scene.phase = ProfilePhase::ready;
+    // A capped snapshot: the roles past the decoded ones are unknown (zero) ids.
+    clear_bytes(p.data.roles + p.data.role_count, (128 - p.data.role_count) * sizeof(u64));
     p.data.role_count = 128;
     profile_scene_layout(&p.scene, p.scene.viewport, true);
     check(
