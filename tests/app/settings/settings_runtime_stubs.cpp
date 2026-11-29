@@ -382,9 +382,6 @@ void application_friends_close_requests() noexcept {
 bool application_friends_show() noexcept {
     return false;
 }
-bool application_friends_show_requests() noexcept {
-    return false;
-}
 bool application_private_channel_picker(u64) noexcept {
     return false;
 }

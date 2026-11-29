@@ -222,9 +222,6 @@ bool editable() noexcept {
 bool busy() noexcept {
     return invite_copy_test::request_busy;
 }
-bool connected() noexcept {
-    return true;
-}
 void queue(Op, u64) noexcept {
 }
 bool request_read(bool&, bool&, Op) noexcept {
@@ -234,12 +231,6 @@ void retry_read(bool&, bool&, Op) noexcept {
 }
 TextFormOwnerKey form_key(u64, u64) noexcept {
     return {};
-}
-bool form_valid(TextFormOwnerKey) noexcept {
-    return true;
-}
-bool form_save(TextFormOwnerKey, Utf8View) noexcept {
-    return true;
 }
 } // namespace server_settings
 } // namespace maicord::app_detail

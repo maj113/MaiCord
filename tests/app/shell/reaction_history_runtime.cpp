@@ -1086,9 +1086,6 @@ void application_message_reaction_synchronize() noexcept {}
 bool application_commands_tick(u64) noexcept {
     return true;
 }
-bool application_commands_pending(u64) noexcept {
-    return false;
-}
 bool application_commands_submit(u64) noexcept {
     return reaction_history_test::details_admit(6, 0, MessageHistoryRequestOwner::commands);
 }
@@ -1248,9 +1245,6 @@ ApplicationEmojiUse application_emoji_preferences_scan(Utf8View) noexcept {
 }
 void application_emoji_preferences_track_message(const ApplicationEmojiUse&) noexcept {
 }
-u64 application_channel_overview_next_wake() noexcept {
-    return 0;
-}
 bool application_channel_overview_submit(u64) noexcept {
     return reaction_history_test::details_admit(4, 0, MessageHistoryRequestOwner::channel_overview);
 }
@@ -1359,9 +1353,6 @@ bool synchronize_navigation_view() noexcept {
 }
 void reset_message_delete() noexcept {
     g_app.message_delete = {};
-}
-void reset_message_edit() noexcept {
-    g_app.message_edit.phase = MessageEditRequestPhase::idle;
 }
 void end_message_edit_request() noexcept {
     g_app.message_edit.phase = MessageEditRequestPhase::idle;
