@@ -422,14 +422,12 @@ bool wide_less(const wchar_t* a, u32 an, const wchar_t* b, u32 bn) noexcept {
 }
 } // namespace
 ClientThemeStorageResult client_theme_catalog_directory(Slice<wchar_t> output) noexcept {
-    wchar_t storage[kClientThemeIoMaximumPathUnits]{};
+    wchar_t storage[kClientThemeIoMaximumPathUnits];
     auto result = client_theme_storage_user_path({storage, kClientThemeIoMaximumPathUnits});
     if (!result.ok())
         return result;
-    wchar_t directory[kClientThemeIoMaximumPathUnits]{};
-    if (!catalog_directory_beside(storage, directory))
+    if (!catalog_directory_beside(storage, output.data))
         return failure(ClientThemeStorageError::path, ERROR_BAD_PATHNAME);
-    copy_bytes(output.data, directory, sizeof(directory));
     return {};
 }
 bool client_theme_catalog_path(const wchar_t* directory, const ClientThemeCatalogEntry& entry,
@@ -445,7 +443,7 @@ bool client_theme_catalog_path(const wchar_t* directory, const ClientThemeCatalo
     return path_valid({output.data, *units});
 }
 ClientThemeStorageResult client_theme_catalog_remove(const ClientThemeCatalogEntry& entry) noexcept {
-    wchar_t directory[kClientThemeIoMaximumPathUnits]{}, path[kClientThemeIoMaximumPathUnits]{};
+    wchar_t directory[kClientThemeIoMaximumPathUnits], path[kClientThemeIoMaximumPathUnits];
     u32 units = 0;
     auto result = client_theme_catalog_directory({directory, kClientThemeIoMaximumPathUnits});
     if (!result.ok())
@@ -488,7 +486,7 @@ ClientThemeStorageResult client_theme_catalog_scan(const wchar_t* directory, Cli
             ClientThemeCatalogEntry entry{};
             while (entry.file_units < kClientThemeCatalogFileUnits && data.name[entry.file_units])
                 ++entry.file_units;
-            wchar_t path[kClientThemeIoMaximumPathUnits]{};
+            wchar_t path[kClientThemeIoMaximumPathUnits];
             u32 units = 0;
             if (entry.file_units >= kClientThemeCatalogFileUnits || catalog.count == kClientThemeCatalogCapacity) {
                 ++catalog.skipped;
@@ -598,8 +596,8 @@ u32 io_work(void* opaque) noexcept {
         ClientThemeIoCompletion completed{};
         completed.generation = request.generation;
         completed.operation = request.operation;
-        wchar_t path[kClientThemeIoMaximumPathUnits]{};
-        wchar_t directory[kClientThemeIoMaximumPathUnits]{};
+        wchar_t path[kClientThemeIoMaximumPathUnits];
+        wchar_t directory[kClientThemeIoMaximumPathUnits];
         const bool import = request.operation == ClientThemeIoOperation::import_document;
         if (!import || request.install) {
             if (io->explicit_path)
