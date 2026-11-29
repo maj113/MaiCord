@@ -76,7 +76,6 @@ bool visit_frecency(void* context, Utf8View key, const FrecencyItem& item) noexc
         ++p.remote_count[visit.kind];
     }
     auto& target = p.remote[visit.kind][slot];
-    reset_value(&target);
     target.emoji = emoji;
     target.total_uses = item.total_uses;
     target.recent_count = minimum<u8>(item.recent_count, static_cast<u8>(kReactionPreferenceRecentUseCapacity));
@@ -202,7 +201,6 @@ u32 write(Slice<u8> output) noexcept {
                 if (!bytes)
                     continue;
                 auto& entry = p->entries[kind][counts[kind]];
-                reset_value(&entry);
                 entry.key = {p->entry_keys[kind][counts[kind]], bytes};
                 entry.updated = use_pending(*preferences, kind, usage.emoji);
                 entry.item.total_uses = usage.total_uses;
