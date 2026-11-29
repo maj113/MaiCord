@@ -307,17 +307,14 @@ void run() noexcept {
                                                        forwarded_record->revision, forwarded_event)
                                   .ok(),
           "Forward runtime retained snapshot is admitted into the rich store");
-    check(application_message_forward_open(501) && application_message_forward_active(),
-          "Forward runtime empty outer snapshot source opens");
-    check(utf8_equal({q->controller.source.preview, q->controller.source.preview_bytes},
-                     utf8_literal("Forwarded message\n> Authorless retained child")),
-          "Forward runtime empty outer snapshot preview retains authorless child text");
-    check(q->controller.source.reference.message_id == 501 &&
+    check(application_message_forward_open(501) && application_message_forward_active() &&
+              utf8_equal({q->controller.source.preview, q->controller.source.preview_bytes},
+                         utf8_literal("Forwarded message\n> Authorless retained child")) &&
+              q->controller.source.reference.message_id == 501 &&
               q->controller.source.reference.channel_id == 101 &&
-              q->controller.source.reference.guild_id == 10,
-          "Forward runtime snapshot preview preserves the outer origin reference");
-    check(utf8_equal({q->controller.source.author, q->controller.source.author_bytes}, utf8_literal("Alice")),
-          "Forward runtime snapshot preview preserves the outer author");
+              q->controller.source.reference.guild_id == 10 &&
+              utf8_equal({q->controller.source.author, q->controller.source.author_bytes}, utf8_literal("Alice")),
+          "Forward runtime empty outer snapshot opens with the authorless child text, the outer origin and author");
     const auto snapshot_document = application_message_forward_edit_target();
     check(message_store_delete(&g_app.message_view.store, 501) &&
               message_store_upsert(&g_app.message_view.store,
