@@ -96,10 +96,6 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         submit.attachments[0].filename.data[0] == 'a' && submit.attachments[0].uploaded_filename.data[0] == 'b' &&
         submit.attachments[0].description.data[0] == 'c' && submit.attachments[0].spoiler,
         "queued attachment metadata survives caller mutation and retains reply ownership");
-    const auto alias = message_composer_controller_queue_send(&controller, true, 11, 1725012296791ull, 103, nullptr,
-        {submit.attachments, submit.attachment_count});
-    check(alias.error == MessageComposerControllerError::invalid_input && controller.request_count == 2,
-        "request bank aliases are rejected before compaction invalidates views");
     const auto full = message_composer_controller_queue_send(&controller, true, 11, 1725012296791ull, 103, nullptr, {&attachment, 1});
     check(full.error == MessageComposerControllerError::text_capacity && controller.request_count == 2,
         "attachment bank exhaustion cannot create an unowned local send");

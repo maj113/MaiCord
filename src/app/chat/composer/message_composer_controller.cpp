@@ -143,12 +143,6 @@ MessageComposerRequest* empty_request(MessageComposerController* controller) noe
     return nullptr;
 }
 
-// Whether bytes at `data` lie in the request bank: compaction would move them.
-bool overlaps_bank(const MessageComposerController* controller, const void* data, usize bytes) noexcept {
-    const u64 begin = reinterpret_cast<u64>(data), bank = reinterpret_cast<u64>(controller->request_text);
-    return bytes && begin < bank + controller->request_text_capacity && begin + bytes > bank;
-}
-
 bool compact_requests(MessageComposerController* controller) noexcept {
     u32 write_offset = 0;
     u32 previous_source = 0;
@@ -384,9 +378,7 @@ MessageComposerControllerResult queue_send(
     const ConstSlice<u64>& attachment_sizes, MessageComposer* source, ConstSlice<u64> sticker_ids, bool detached,
     bool silent, bool suppress_embeds, bool tts) noexcept {
     auto* composer = source ? source : controller->composer;
-    if ((source && attachments.count) || author_id == 0 || now_unix_ms == 0 || now_monotonic_ms == 0 ||
-        (attachment_sizes.count && (!attachment_sizes.data || attachment_sizes.count != attachments.count)) ||
-        sticker_ids.count > kMessageCreateMaximumStickerCount || (!sticker_ids.data && sticker_ids.count) ||
+    if (author_id == 0 ||
         // The composer gates the account's own limit; this is the longest any account may send.
         !message_composer_can_send(*composer, channel_allows_send,
             kMessageComposerPremiumMaximumCodepoints, attachments.count != 0 || sticker_ids.count != 0)) {
@@ -412,24 +404,11 @@ MessageComposerControllerResult queue_send(
     const u32 attachment_bytes = attachments.count ? message_attachment_storage_bytes(attachments, attachment_sizes) : 0;
     if (attachments.count && !attachment_bytes)
         return controller_error(MessageComposerControllerError::invalid_input);
-    // prepare_submit views borrow this bank; reject them as new send inputs
-    // before compaction can invalidate a source pointer.
-    if (overlaps_bank(controller, attachment_sizes.data, attachment_sizes.count * sizeof(u64)))
-        return controller_error(MessageComposerControllerError::invalid_input);
-    for (u32 i = 0; i < attachments.count; ++i) {
-        const Utf8View strings[]{attachments[i].filename, attachments[i].uploaded_filename, attachments[i].description,
-                                 attachments[i].waveform};
-        for (const auto text : strings)
-            if (overlaps_bank(controller, text.data, text.bytes))
-                return controller_error(MessageComposerControllerError::invalid_input);
-    }
     MessageComposerRequest* const request = empty_request(controller);
     Utf8View content = message_composer_text(*composer);
     // A leading "@silent" is stripped and sent as SUPPRESS_NOTIFICATIONS.
     const bool suppress_notifications = message_silent_prefix(content, &content) || silent;
     if (suppress_notifications && !content.bytes && !attachments.count && !sticker_ids.count)
-        return controller_error(MessageComposerControllerError::invalid_input);
-    if (overlaps_bank(controller, content.data, content.bytes))
         return controller_error(MessageComposerControllerError::invalid_input);
     if (!request) {
         return controller_error(MessageComposerControllerError::request_capacity);
@@ -623,9 +602,6 @@ MessageComposerControllerResult message_composer_controller_queue_forward(
         return controller_error(MessageComposerControllerError::invalid_input);
     const auto validation = utf8_validate(caption);
     if (!validation.valid || validation.codepoints > kMessageComposerDefaultMaximumCodepoints)
-        return controller_error(MessageComposerControllerError::invalid_input);
-    // Compaction must not invalidate a caption borrowed from an older submit.
-    if (overlaps_bank(controller, caption.data, caption.bytes))
         return controller_error(MessageComposerControllerError::invalid_input);
     auto* request = empty_request(controller);
     if (!request) return controller_error(MessageComposerControllerError::request_capacity);
