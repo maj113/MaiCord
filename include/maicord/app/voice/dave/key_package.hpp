@@ -8,7 +8,6 @@ namespace maicord {
 inline constexpr u32 dave_key_package_capacity = 394;
 enum class DavePackageError : u8 {
     none,
-    invalid_input,
     key_failure,
     key_reuse,
     encode_failure,
@@ -16,8 +15,6 @@ enum class DavePackageError : u8 {
     hash_failure
 };
 struct DavePackageResult {
-    u32 bytes;
-    i32 native_status;
     DavePackageError error;
     constexpr bool ok() const noexcept {
         return error == DavePackageError::none;

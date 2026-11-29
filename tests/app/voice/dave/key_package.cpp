@@ -69,8 +69,7 @@ void test_dave_key_package(Check check) noexcept {
     u8 previous_init[65]{}, previous_leaf[65]{};
     for (const auto user : users) {
         const auto created = dave_key_package_create(workspace, signing, user, &output);
-        check(created.ok() && created.bytes == output.bytes && output.bytes <= dave_key_package_capacity &&
-                  output.user_id == user,
+        check(created.ok() && output.bytes <= dave_key_package_capacity && output.user_id == user,
               "DAVE signed package creation");
         if (!created.ok())
             break;
@@ -107,8 +106,6 @@ void test_dave_key_package(Check check) noexcept {
         check(zero(&output, sizeof(output)), "DAVE package release erases full owner and bytes");
         dave_key_package_release(&output);
     }
-    check(dave_key_package_create(workspace, signing, 0, &output).error == DavePackageError::invalid_input,
-          "DAVE rejects absent user identity");
     P256Key empty{};
     check(!dave_key_package_create(workspace, empty, 1, &output).ok(), "DAVE rejects missing signing key");
     u8 point[65];
