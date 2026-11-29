@@ -66,12 +66,13 @@ refuses a file. `tests/fixtures/webm` holds a file from ffmpeg with libopus and 
 (Windows) covers the fetch: seek, URL refresh and the fallback. `maicord_video_playback_audio` (opt-in, see above) plays the
 fixture through the session into a sound server.
 
-## AAC (`src/media/audio`, `src/platform/decode/aac_decoder.cpp`), on both systems
+## AAC (`src/media/audio`), on both systems
 
-AAC is behind `include/maicord/platform/decode/aac_decoder.hpp`: the in-house decoder `src/media/audio/aac.cpp` (no libm, no
-allocation: the caller gives it memory) with the adapter in `platform/decode/aac_decoder.cpp`, on both systems. AAC-LC: mono and stereo, section and scalefactor data, Huffman codebooks, pulses, M/S,
-intensity stereo, PNS, TNS, sine and KBD windows, long and short blocks. HE-AAC: spectral band replication in its
-high-quality (complex QMF) form (`aac_sbr.cpp`) and the baseline parametric stereo tool of the HE-AAC v2 profile
+Playback (`src/app/media/account_video_session_audio.cpp`) calls the in-house decoder `src/media/audio/aac.cpp` directly
+(no libm, no allocation: the decoder lives in the playback workspace's pages): one packet in, its PCM out. AAC-LC: mono
+and stereo, section and scalefactor data, Huffman codebooks, pulses, M/S, intensity stereo, PNS, TNS, sine and KBD
+windows, long and short blocks. HE-AAC: spectral band replication in its high-quality (complex QMF) form (`aac_sbr.cpp`)
+and the baseline parametric stereo tool of the HE-AAC v2 profile
 (`aac_ps.cpp`: 20 stereo bands, IPD/OPD skipped), signalled explicitly or implicitly: `aac_configuration_decode` treats a plain
 AAC-LC configuration at 24 kHz or less as HE-AAC at twice the rate and a mono HE-AAC core as stereo, as the standard
 specifies, so such a stream without SBR data plays its core upsampled. One DCT-IV (an FFT of half its points between two

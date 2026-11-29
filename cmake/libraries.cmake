@@ -69,11 +69,9 @@ else()
 endif()
 
 # The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, with SBR in aac_sbr.cpp and parametric stereo in
-# aac_ps.cpp; the standard's tables in aac_tables.inc and aac_sbr_tables.inc, checked in) and the decoder interface of
-# include/maicord/platform/decode/aac_decoder.hpp over it (src/platform/decode/aac_decoder.cpp).
+# aac_ps.cpp; the standard's tables in aac_tables.inc and aac_sbr_tables.inc, checked in). Playback calls it directly.
 maicord_library(maicord_aac_decoder
     src/media/audio/aac.cpp src/media/audio/aac_sbr.cpp src/media/audio/aac_ps.cpp
-    src/platform/decode/aac_decoder.cpp
     LIBS maicord_core)
 # SBR and parametric stereo keep their loops rolled: unrolled they took 35 KB more code and were slower (dev DLL, best
 # of 21 runs: HE-AAC 2% and HE-AAC v2 8% faster rolled, with the one unroll that aac_ps.cpp asks for).

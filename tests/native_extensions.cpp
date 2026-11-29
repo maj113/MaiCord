@@ -160,7 +160,6 @@ namespace maicord {
     X(test_account_video_commands) \
     X(test_account_media_video_dispatch) \
     X(test_local_draft_preview) \
-    X(test_aac_decoder) \
     X(test_media_audio) \
     X(test_browser_sign_in) \
     X(test_browser_sign_in_receiver) \

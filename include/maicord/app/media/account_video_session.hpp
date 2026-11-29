@@ -97,16 +97,6 @@ AccountVideoAudioObservation account_video_audio_observation(const MediaAudioSta
 // A copied target frame requires acknowledgement. A future picture or video
 // EOF has no copy to acknowledge and can make the audio seek ready directly.
 bool account_video_audio_should_play(bool desired_play, bool seeking, bool video_seek_ready) noexcept;
-// Native MFT may derive a block stamp by adding separately floored preceding
-// stamp and PCM duration. Accept that decomposition, at most one tick
-// below floor-of-sum; never substitute a timestamp or accumulate native drift.
-bool account_video_audio_timestamp_matches(i64 native_timestamp, i64 exact_timestamp,
-                                           i64 preceding_exact_timestamp, u32 preceding_frames,
-                                           u32 sample_rate) noexcept;
-// Native may round a fractional source time up or down. Both bounds must be
-// supplied by the demuxer's original rational mapping, not a guessed offset.
-bool account_video_audio_timestamp_within_bounds(i64 native_timestamp,
-                                                 const Mp4AudioFrameTimeBounds&) noexcept;
 AccountVideoFrameDue account_video_frame_due(i64 pts_100ns, u64 duration_100ns,
                                              i64 position_100ns) noexcept;
 bool account_video_qpc_position(i64 origin_100ns, u64 anchor, u64 now, u64 frequency,

@@ -21,11 +21,12 @@
 #include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 #include "../../support/yuv_reference.hpp"
+#include "maicord/core/virtual_memory.hpp"
 #include "maicord/gpu/api.hpp"
+#include "maicord/media/audio/aac.hpp"
 #include "maicord/media/containers/mp4_audio_demux.hpp"
 #include "maicord/media/containers/mp4_fragment_source.hpp"
 #include "maicord/media/core/progressive_source.hpp"
-#include "maicord/platform/decode/aac_decoder.hpp"
 #include "maicord/platform/decode/mp4_decoder.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
 #include "maicord/sys/linux/process.hpp"
@@ -42,7 +43,7 @@ void check(bool valid, const char* label) noexcept {
 
 constexpr u32 kMaximumWidth = 64, kMaximumHeight = 48;
 u8 g_rgba[kMaximumWidth * kMaximumHeight * 4];
-float g_pcm[kAacDecoderMaximumOutputBytes / sizeof(float)];
+float g_pcm[kAacMaximumFrames * 2];
 
 struct Player {
     GpuDevice* device;
@@ -235,18 +236,23 @@ void audio(const char* name, const u8* movie, usize movie_bytes, const Mp4Refere
     Mp4AudioSampleWindow window{};
     check(mp4_audio_demux_sample_window(g_audio, 0, &window) && window.end_source_frame > window.first_source_frame,
           "audio: the edit-list window");
-    AacDecoder decoder{};
-    bool ok = aac_decoder_initialize(&decoder, mp4_audio_demux_asc(g_audio), g_audio.sample_rate, g_audio.channels).ok();
+    AacConfiguration configuration{};
+    const bool admitted = aac_configuration_decode(mp4_audio_demux_asc(g_audio), &configuration) &&
+                          configuration.sample_rate == g_audio.sample_rate &&
+                          configuration.channels == g_audio.channels && configuration.frames_per_packet == 1024;
+    const usize bytes = aac_state_bytes(configuration);
+    void* memory = admitted ? pages_allocate(bytes) : nullptr;
+    Aac* decoder = memory ? aac_initialize(memory, configuration) : nullptr;
+    bool ok = decoder != nullptr;
     u64 frame_index = 0;
     u32 compared = 0, largest = 0;
     for (;;) {
         const auto unit = mp4_audio_demux_next(&g_audio);
         if (!unit.ok())
             break;
-        ok = ok && aac_decoder_submit(&decoder, unit.bytes, unit.presentation_time_us_signed * 10, 1).ok();
-        const auto block = ok ? aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}) : AacDecodedBlock{};
-        ok = ok && block.ok() && block.frames == 1024;
-        for (u32 s = 0; ok && s < block.frames; ++s) {
+        ok = ok && aac_decode(decoder, unit.bytes, g_pcm) == AacError::none;
+        const u32 frames = ok ? 1024 : 0;
+        for (u32 s = 0; s < frames; ++s) {
             const u64 position = frame_index + s;
             if (position < window.first_source_frame || position >= window.end_source_frame)
                 continue;
@@ -263,9 +269,10 @@ void audio(const char* name, const u8* movie, usize movie_bytes, const Mp4Refere
             }
             ++compared;
         }
-        frame_index += block.frames;
+        frame_index += frames;
     }
-    aac_decoder_release(&decoder);
+    if (memory)
+        pages_release(memory, bytes);
     test_write_metric("audio ok ", ok);
     test_write_metric("audio frames decoded ", frame_index);
     test_write_metric("audio window first ", window.first_source_frame);

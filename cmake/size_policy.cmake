@@ -221,7 +221,7 @@ maicord_compact_sources(
         src/platform/window/win32/pump.cpp src/platform/window/win32/settings.cpp src/platform/window/win32/icon.cpp
         src/platform/window/win32/create_icon.cpp src/platform/window/win32/drop.cpp src/platform/window/win32/keys.cpp
         src/platform/audio/speech.cpp src/platform/net/datagram.cpp src/platform/net/tls_stream.cpp
-        src/platform/decode/aac_decoder.cpp src/platform/decode/av1_dxva_parameters.cpp
+        src/platform/decode/av1_dxva_parameters.cpp
         src/platform/decode/av1_gpu_stream.cpp src/platform/decode/gpu_stream_decoder.cpp src/platform/decode/gpu_stream_dxva.cpp
         src/platform/decode/h264_gpu_decoder.cpp src/platform/decode/h264_gpu_stream_decoder.cpp
         src/platform/decode/hevc_gpu_decoder.cpp src/platform/decode/hevc_gpu_stream_decoder.cpp
@@ -299,7 +299,6 @@ if(MAICORD_LINUX)
             src/platform/crypto/openssl/hash_stream.cpp src/platform/crypto/openssl/p256.cpp
             src/platform/crypto/openssl/remote_auth_crypto.cpp
             src/platform/net/linux/tls_client.cpp
-            src/platform/decode/aac_decoder.cpp
             src/text/fonts/linux/handle_stat.cpp
             # The Windows build holds these in maicord_ui (and so compacts them); Linux's maicord_theme and
             # maicord_text_system hold them next to sources that stay -O2.

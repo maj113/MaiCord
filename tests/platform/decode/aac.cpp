@@ -1,6 +1,7 @@
-// The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, SBR, PS) and the decoder interface over it
-// (src/platform/decode/aac_decoder.cpp).
+// The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, SBR, PS), which playback calls directly.
 //
+//   configuration the audio specific configs playback admits: AAC-LC, explicit and implicit SBR and PS, the output
+//                 rate and channels against the container's, and the refused ones
 //   conformance   each fixture of tools/generate_aac_fixtures.py compared with libavcodec's decoder, rounded to 16 bits
 //                 (rounding alone gives a mean square error of 1/12 step squared). AAC-LC (libavcodec's `aac`
 //                 encoder at several bitrates, mono and stereo, 44.1 and 48 kHz, short blocks, M/S, intensity stereo,
@@ -9,8 +10,7 @@
 //                 with a plain configuration is implicit HE-AAC: its core upsampled through the QMF banks, held to the
 //                 same bound. HE-AAC v1 and v2 (the FDK encoder, explicit and implicit signalling): largest error at
 //                 most 4 steps and mean square error at most 0.3 steps squared, a PSNR floor of 95 dB
-//   interface     the fixtures through the decoder interface with their timestamps, through the MP4 demuxer
-//                 and through ADTS framing, and the interface's metadata, drain, flush and error rules
+//   containers    the fixture's packets through the MP4 demuxer and through ADTS framing
 //   pulse data    a frame built here, with a pulse, against the IMDCT written out as the standard's formula
 //   robustness    corrupted and truncated frames: no crash, an error value or finite output, and a decoder that
 //                 recovers: the frame after a rejected one decodes exactly as if it had been dropped
@@ -21,7 +21,6 @@
 #include "maicord/media/audio/aac.hpp"
 #include "maicord/media/containers/mp4_audio_demux.hpp"
 #include "maicord/media/containers/mpeg_ts_codec.hpp"
-#include "maicord/platform/decode/aac_decoder.hpp"
 
 namespace maicord {
 
@@ -162,11 +161,9 @@ void conformance() noexcept {
         Difference diff{};
         bool ok = decoder != nullptr;
         for (u32 i = 0; i < f.frames && ok; ++i) {
-            ok = aac_decode(decoder, {f.frame[i], f.size[i]}) == AacError::none;
-            if (ok) {
-                aac_output(decoder, g_pcm);
+            ok = aac_decode(decoder, {f.frame[i], f.size[i]}, g_pcm) == AacError::none;
+            if (ok)
                 compare(f, i, g_pcm, &diff);
-            }
         }
         if (decoder)
             pages_release(decoder, bytes);
@@ -185,42 +182,66 @@ void conformance() noexcept {
     }
 }
 
-// ---- The decoder interface ---------------------------------------------------------------------------------------
+// ---- Configuration -------------------------------------------------------------------------------------------------
 
-// A fixture decoded through the decoder interface, with its timestamps.
-bool decode_through_interface(const Fixture& f, Difference* diff) noexcept {
-    AacDecoder decoder{};
-    if (!aac_decoder_initialize(&decoder, {f.asc, f.asc_bytes}, f.rate, f.channels).ok())
-        return false;
-    bool ok = true;
-    const u64 duration = u64{f.samples} * 10'000'000 / f.rate;
-    for (u32 i = 0; i < f.frames && ok; ++i) {
-        const i64 pts = static_cast<i64>(i * duration);
-        ok = aac_decoder_submit(&decoder, {f.frame[i], f.size[i]}, pts, duration).ok();
-        const auto block = ok ? aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)})
-                              : AacDecodedBlock{};
-        ok = ok && block.ok() && block.frames == f.samples && block.bytes == f.samples * f.channels * 4 &&
-             block.timestamp_valid && block.presentation_time_100ns == pts;
-        if (ok)
-            compare(f, i, g_pcm, diff);
-    }
-    ok = ok && aac_decoder_drain(&decoder).ok() &&
-         aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}).error ==
-             AacDecodeError::end_of_stream &&
-         aac_decoder_release(&decoder).ok() && !decoder.runtime;
-    return ok;
+// What playback admits: a configuration the decoder covers whose output is the container's rate and channels.
+bool admitted(ConstSlice<u8> asc, u32 rate, u32 channels) noexcept {
+    AacConfiguration configuration{};
+    return aac_configuration_decode(asc, &configuration) && configuration.sample_rate == rate &&
+           configuration.channels == channels;
 }
+
+void configurations() noexcept {
+    const u8 stereo44[]{0x12, 0x10}, mono48[]{0x11, 0x88}, absent_sbr[]{0x12, 0x10, 0x56, 0xe5, 0};
+    check(admitted({stereo44, 2}, 44100, 2) && admitted({mono48, 2}, 48000, 1) && admitted({absent_sbr, 5}, 44100, 2),
+          "AAC configuration: exact LC rates/channels and explicit absent-SBR extension admitted");
+    const u8 he44[]{0x2b, 0x92, 0x08, 0}, he48mono[]{0x2b, 0x09, 0x88, 0}, ps44[]{0xeb, 0x8a, 0x08, 0};
+    const u8 sync_he44[]{0x13, 0x90, 0x56, 0xe5, 0xa0};
+    AacConfiguration c{};
+    check(aac_configuration_decode({he44, 4}, &c) && c.core_sample_rate == 22050 && c.sample_rate == 44100 &&
+              c.core_channels == 2 && c.channels == 2 && c.frames_per_packet == 2048 && c.sbr && !c.ps &&
+              admitted({he44, 4}, 44100, 2) && admitted({sync_he44, 5}, 44100, 2) &&
+              admitted({he48mono, 4}, 48000, 2),
+          "AAC configuration: explicit SBR and sync SBR preserve the core clock while the PCM rate and packet frames "
+          "double; a mono SBR core may carry PS and decodes to stereo");
+    const u8 mono22[]{0x13, 0x88}, stereo24[]{0x13, 0x10}, absent22[]{0x13, 0x88, 0x56, 0xe5, 0}, mono32[]{0x12, 0x88};
+    check(aac_configuration_decode({mono22, 2}, &c) && c.sbr && c.ps && c.core_sample_rate == 22050 &&
+              c.sample_rate == 44100 && c.channels == 2 && c.frames_per_packet == 2048 &&
+              admitted({stereo24, 2}, 48000, 2) && admitted({absent22, 5}, 22050, 1) && admitted({mono32, 2}, 32000, 1),
+          "AAC configuration: plain AAC-LC at 24 kHz or less is implicit HE-AAC at twice the rate, a mono one stereo; "
+          "signalled-absent SBR and higher rates stay AAC-LC");
+    check(aac_configuration_decode({ps44, 4}, &c) && c.core_channels == 1 && c.channels == 2 && c.ps &&
+              !admitted({ps44, 4}, 44100, 1) && !admitted({he44, 4}, 22050, 2),
+          "AAC configuration: explicit PS has a mono core and stereo output, and the core's rate and channels are "
+          "not the output's");
+    const auto saved = c;
+    const u8 he64[]{0x2a, 0x91, 0x08, 0}, single_rate_sbr[]{0x2b, 0x93, 0x88, 0};
+    check(!aac_configuration_decode({he44, 3}, &c) && !aac_configuration_decode({he64, 4}, &c) &&
+              !aac_configuration_decode({single_rate_sbr, 4}, &c) && bytes_equal(&saved, &c, sizeof(c)),
+          "AAC configuration: truncated SBR, unsupported PCM rate and undeclared frame ratio refuse atomically");
+    u8 bad[]{0x12, 0x10};
+    check(!admitted({stereo44, 2}, 48000, 2) && !admitted({stereo44, 2}, 44100, 1) &&
+              !admitted({stereo44, 1}, 44100, 2) && !admitted({}, 44100, 2),
+          "AAC configuration: mismatched rate/channel and truncated config reject");
+    bad[1] = 0x14;
+    check(!admitted({bad, 2}, 44100, 2), "AAC configuration: 960-frame mode is not disguised as supported 1024 LC");
+    bad[1] = 0x12;
+    check(!admitted({bad, 2}, 44100, 2), "AAC configuration: core-coder dependency rejects");
+    bad[1] = 0x11;
+    check(!admitted({bad, 2}, 44100, 2), "AAC configuration: extensionFlag rejects");
+    bad[0] = 0x2a;
+    bad[1] = 0x10;
+    check(!admitted({bad, 2}, 44100, 2), "AAC configuration: truncated explicit HE-AAC rejects");
+    const u8 present_sbr[]{0x12, 0x10, 0x56, 0xe5, 0x80};
+    check(!admitted({present_sbr, 5}, 44100, 2),
+          "AAC configuration: out-of-domain SBR extension refuses rather than changing output rate silently");
+}
+
+// ---- Containers ----------------------------------------------------------------------------------------------------
 
 Mp4AudioDemuxer g_demuxer;
 
-void interface_paths() noexcept {
-    bool ok = true;
-    for (u32 index = 0; index < g_fixture_count; ++index) {
-        Difference diff{};
-        ok = ok && decode_through_interface(g_fixtures[index], &diff) && within_bounds(g_fixtures[index], diff);
-    }
-    check(ok, "AAC interface: every fixture decodes through the interface to its reference, with its timestamps");
-
+void containers() noexcept {
     const Fixture& f = g_fixtures[0];
     Difference diff{};
     check(Mp4DemuxError::none == mp4_audio_demux_initialize(&g_demuxer, {kAacStereo44Mp4, sizeof(kAacStereo44Mp4)}) &&
@@ -229,97 +250,46 @@ void interface_paths() noexcept {
     const auto asc = mp4_audio_demux_asc(g_demuxer);
     check(asc.count == f.asc_bytes && bytes_equal(asc.data, f.asc, asc.count),
           "AAC MP4: the demuxed audio specific config is the encoder's");
-    AacDecoder decoder{};
+    usize bytes = 0;
+    Aac* decoder = open(f.configuration, &bytes);
+    bool ok = decoder != nullptr;
     u32 frames = 0;
-    ok = aac_decoder_initialize(&decoder, asc, g_demuxer.sample_rate, g_demuxer.channels).ok();
     for (;; ++frames) {
         const auto unit = mp4_audio_demux_next(&g_demuxer);
         if (!unit.ok())
             break;
         ok = ok && frames < f.frames && unit.bytes.count == f.size[frames] &&
              bytes_equal(unit.bytes.data, f.frame[frames], unit.bytes.count) &&
-             aac_decoder_submit(&decoder, unit.bytes, unit.presentation_time_us_signed * 10, 1).ok();
-        const auto block = aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)});
-        ok = ok && block.ok();
+             aac_decode(decoder, unit.bytes, g_pcm) == AacError::none;
         if (ok)
             compare(f, frames, g_pcm, &diff);
     }
-    aac_decoder_release(&decoder);
     check(ok && frames == f.frames && within_bounds(f, diff),
           "AAC MP4: every packet the demuxer yields decodes to the reference");
 
     // ADTS: frame after frame, the way HLS packed audio and transport streams carry it.
     Difference adts_diff{};
     u32 at = 0, adts_frames = 0;
-    bool adts_ok = true;
-    AacDecoder adts_decoder{};
+    bool adts_ok = decoder != nullptr;
+    if (decoder)
+        aac_reset(decoder);
     while (at < sizeof(kAacStereo44Adts) && adts_ok) {
         MpegTsAacFrame frame{};
         adts_ok = mpeg_ts_aac_frame({kAacStereo44Adts + at, static_cast<u32>(sizeof(kAacStereo44Adts)) - at}, &frame) ==
                       MpegTsError::none &&
                   adts_frames < f.frames && frame.payload.count == f.size[adts_frames] &&
-                  bytes_equal(frame.payload.data, f.frame[adts_frames], frame.payload.count);
-        if (adts_ok && !adts_decoder.initialized)
-            adts_ok = bytes_equal(frame.configuration, f.asc, 2) &&
-                      aac_decoder_initialize(&adts_decoder, {frame.configuration, 2}, frame.sample_rate, frame.channels).ok();
-        adts_ok = adts_ok && aac_decoder_submit(&adts_decoder, frame.payload, adts_frames * 232199, 232199).ok();
-        const auto block = adts_ok ? aac_decoder_read(&adts_decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)})
-                                   : AacDecodedBlock{};
-        adts_ok = adts_ok && block.ok();
+                  bytes_equal(frame.payload.data, f.frame[adts_frames], frame.payload.count) &&
+                  bytes_equal(frame.configuration, f.asc, 2) && frame.sample_rate == f.rate &&
+                  frame.channels == f.channels && aac_decode(decoder, frame.payload, g_pcm) == AacError::none;
         if (adts_ok)
             compare(f, adts_frames, g_pcm, &adts_diff);
         at += frame.bytes;
         ++adts_frames;
     }
-    aac_decoder_release(&adts_decoder);
+    if (decoder)
+        pages_release(decoder, bytes);
     check(adts_ok && adts_frames == f.frames && within_bounds(f, adts_diff),
           "AAC ADTS: every frame of the stream decodes to the reference");
-}
-
-void lifecycle() noexcept {
-    const u8 stereo44[]{0x12, 0x10}, mono48[]{0x11, 0x88}, he44[]{0x2b, 0x92, 0x08, 0};
-    AacDecoder decoder{};
-    check(aac_decoder_initialize(&decoder, {stereo44, 2}, 44100, 2).ok() &&
-              aac_decoder_submit(&decoder, {}, 0, 1024).error == AacDecodeError::invalid_input &&
-              aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}).error == AacDecodeError::need_input,
-          "AAC lifecycle: an empty packet and a read with no input are refused");
-    check(aac_decoder_drain(&decoder).ok() && aac_decoder_flush(&decoder).ok() && aac_decoder_release(&decoder).ok(),
-          "AAC lifecycle: drain, flush and release without a packet");
-    check(aac_decoder_initialize(&decoder, {he44, 4}, 44100, 2).ok() && aac_decoder_release(&decoder).ok() &&
-              aac_decoder_initialize(&decoder, {stereo44, 2}, 48000, 2).error == AacDecodeError::invalid_input &&
-              aac_decoder_initialize(&decoder, {mono48, 2}, 48000, 1).ok() && aac_decoder_release(&decoder).ok(),
-          "AAC lifecycle: HE-AAC initializes, a rate that does not match the config is invalid");
-
-    // Submit and read one real frame: need_output until the block is read, the packet's timestamp comes back,
-    // and a flush starts over.
-    const Fixture& f = g_fixtures[1];
-    check(aac_decoder_initialize(&decoder, {f.asc, f.asc_bytes}, f.rate, f.channels).ok(),
-          "AAC lifecycle: a fixture's configuration initializes");
-    check(aac_decoder_submit(&decoder, {f.frame[0], f.size[0]}, -5000, 1000).ok() &&
-              aac_decoder_submit(&decoder, {f.frame[1], f.size[1]}, 0, 1000).error == AacDecodeError::need_output,
-          "AAC lifecycle: a second packet waits for the first block to be read");
-    const auto block = aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)});
-    check(block.ok() && block.presentation_time_100ns == -5000 && block.timestamp_valid && block.frames == 1024 &&
-              aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}).error ==
-                  AacDecodeError::need_input,
-          "AAC lifecycle: the block carries the packet's signed timestamp and is read once");
-    check(aac_decoder_submit(&decoder, {f.frame[1], f.size[1]}, 10, 1000).ok() && aac_decoder_flush(&decoder).ok() &&
-              aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}).error ==
-                  AacDecodeError::need_input,
-          "AAC lifecycle: flush drops the undelivered block");
-    check(aac_decoder_submit(&decoder, {f.frame[0], f.size[0]}, 0, 1000).ok() && aac_decoder_drain(&decoder).ok() &&
-              aac_decoder_submit(&decoder, {f.frame[1], f.size[1]}, 1, 1000).error == AacDecodeError::end_of_stream &&
-              aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}).ok() &&
-              aac_decoder_read(&decoder, {reinterpret_cast<u8*>(g_pcm), sizeof(g_pcm)}).error ==
-                  AacDecodeError::end_of_stream && aac_decoder_release(&decoder).ok(),
-          "AAC lifecycle: drain delivers the block in flight, then ends the stream");
-    u8 bad[]{0x12, 0x10};
-    decoder = {};
-    check(aac_decoder_initialize(&decoder, {f.asc, f.asc_bytes}, f.rate, f.channels).ok() &&
-              aac_decoder_submit(&decoder, {bad, 2}, 0, 1000).error == AacDecodeError::input &&
-              decoder.native_status != 0 &&
-              aac_decoder_submit(&decoder, {f.frame[0], f.size[0]}, 0, 1000).ok() && aac_decoder_release(&decoder).ok(),
-          "AAC lifecycle: a packet the decoder rejects is an input error and the next packet still decodes");
 }
 
 // ---- Pulse data against the IMDCT of the standard ------------------------------------------------------------------
@@ -407,10 +377,9 @@ void pulse_data() noexcept {
     AacConfiguration configuration{};
     usize bytes = 0;
     Aac* decoder = aac_configuration_decode({mono44, 2}, &configuration) ? open(configuration, &bytes) : nullptr;
-    check(decoder && aac_decode(decoder, {w.data, w.bytes()}) == AacError::none,
+    check(decoder && aac_decode(decoder, {w.data, w.bytes()}, g_pcm) == AacError::none,
           "AAC pulse data: the frame with a pulse decodes");
     if (decoder) {
-        aac_output(decoder, g_pcm);
         constexpr double kPi = 3.14159265358979323846;
         // 5^(4/3): 5 * cbrt(5)
         const double magnitude = 5.0 * 1.7099759466766968 * power_of_two(2.5);
@@ -460,12 +429,10 @@ void robustness() noexcept {
         bool ok = decoder != nullptr, rejected = false;
         for (u32 i = 0; i < f.frames && ok; ++i) {
             if (i == 2)
-                rejected = aac_decode(decoder, {f.frame[i], f.size[i] / 2}) != AacError::none;
-            ok = aac_decode(decoder, {f.frame[i], f.size[i]}) == AacError::none;
-            if (ok) {
-                aac_output(decoder, g_pcm);
+                rejected = aac_decode(decoder, {f.frame[i], f.size[i] / 2}, g_pcm) != AacError::none;
+            ok = aac_decode(decoder, {f.frame[i], f.size[i]}, g_pcm) == AacError::none;
+            if (ok)
                 compare(f, i, g_pcm, &diff);
-            }
         }
         recovered = recovered && ok && rejected && within_bounds(f, diff);
         if (decoder)
@@ -506,17 +473,16 @@ void robustness() noexcept {
                         g_scratch[k] = static_cast<u8>(random());
                     break;
                 }
-                const AacError error = aac_decode(decoder, {g_scratch, size});
+                const AacError error = aac_decode(decoder, {g_scratch, size}, g_pcm);
                 ++runs;
                 if (error == AacError::none) {
                     ++decoded;
-                    aac_output(decoder, g_pcm);
                     bad_output += !finite_bounded(g_pcm, f.samples * f.channels);
                 } else {
                     ++rejected;
                 }
                 if (round & 1) // a clean frame between mutations keeps SBR and PS headers in play
-                    aac_decode(decoder, {f.frame[i], f.size[i]});
+                    aac_decode(decoder, {f.frame[i], f.size[i]}, g_pcm);
             }
         pages_release(decoder, bytes);
     }
@@ -533,14 +499,12 @@ void robustness() noexcept {
     for (u32 length = 1; decoder && length <= 700; ++length) {
         for (u32 k = 0; k < length; ++k)
             g_scratch[k] = static_cast<u8>(random());
-        if (aac_decode(decoder, {g_scratch, length}) == AacError::none) {
-            aac_output(decoder, g_pcm);
+        if (aac_decode(decoder, {g_scratch, length}, g_pcm) == AacError::none)
             noise_bad += !finite_bounded(g_pcm, 2048);
-        }
     }
     u8 zeros[64]{};
-    check(decoder && !noise_bad && aac_decode(decoder, {zeros, 64}) != AacError::none &&
-              aac_decode(decoder, {g_scratch, 9000}) == AacError::invalid_input,
+    check(decoder && !noise_bad && aac_decode(decoder, {zeros, 64}, g_pcm) != AacError::none &&
+              aac_decode(decoder, {g_scratch, 9000}, g_pcm) == AacError::invalid_input,
           "AAC robustness: noise of every length, a zero frame and an oversized frame");
     if (decoder)
         pages_release(decoder, bytes);
@@ -552,8 +516,8 @@ void robustness() noexcept {
 MAICORD_TEST_ENTRY(maicord_aac_entry) {
     maicord::load_fixtures();
     maicord::conformance();
-    maicord::interface_paths();
-    maicord::lifecycle();
+    maicord::configurations();
+    maicord::containers();
     maicord::pulse_data();
     maicord::robustness();
     maicord::test_exit(maicord::g_failures, "maicord_aac");

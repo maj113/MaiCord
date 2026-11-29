@@ -1,7 +1,7 @@
 #pragma once
 // Shared by account_video_session.cpp and its parts (account_video_session_*.cpp); private to them.
 #include "maicord/app/media/account_video_session.hpp"
-#include "maicord/platform/decode/aac_decoder.hpp"
+#include "maicord/media/audio/aac.hpp"
 #include "maicord/platform/audio/media_audio.hpp"
 #include "maicord/media/audio/opus_decoder.hpp"
 #include "maicord/media/audio/encoded_audio.hpp"
@@ -13,13 +13,11 @@ using namespace account_video_session_detail;
 namespace account_video_session_detail {
 
 constexpr i64 kLimit = 0x7fffffffffffffffll;
-// The decoder of a source whose packets are Opus, in the place of the AAC decoder. One packet goes in and its frames
-// come out, as from the AAC decoder. It lives behind the Workspace, in the same pages.
+// The decoder of a source whose packets are Opus, in the place of the AAC decoder: a packet goes in and its frames come
+// out. It lives behind the Workspace, in the same pages.
 struct OpusPackets {
     OpusDecoder decoder;
-    i16 pcm16[kAacDecoderMaximumOutputBytes / 4];
-    i64 time;
-    bool pending;
+    i16 pcm16[kAacMaximumFrames * 2];
 };
 // What every workspace starts with: the ring the transport plays from, the transport, and the PCM the session
 // queued and still holds. The session reaches them the same way for every codec.
@@ -31,19 +29,19 @@ struct AudioQueue {
     bool decoded_end{}, sealed{}, requested_play{};
 };
 struct Workspace : AudioQueue {
-    float pcm[kAacDecoderMaximumOutputBytes / 4];
+    float pcm[kAacMaximumFrames * 2];
     Mp4AudioDemuxer demux{};
     Mp4AudioSampleWindow window{};
     Mp4AudioTimeline timeline{};
     u32 packet_index{}, packet_count{}, channels{}, frames_per_packet{};
-    AacDecoder decoder{};
     u64 silence_frames{};
-    u32 input_retries{}, preceding_frames{};
-    bool reading{}, draining{}, seek_pending{};
-    // Null for an AAC source.
+    bool seek_pending{};
+    // The packets' decoder, behind the Workspace in the same pages: one of the two, the other null.
+    Aac* aac{};
     OpusPackets* opus{};
 };
-inline constexpr usize kWorkspaceOpusOffset = (sizeof(Workspace) + 63) & ~usize{63};
+inline constexpr usize kWorkspaceDecoderOffset = (sizeof(Workspace) + 63) & ~usize{63};
+static_assert(kAacStateAlignment <= 64);
 
 struct OpusWorkspace : AudioQueue {
     float pcm[kOpusDecoderMaximumFrames * 2];

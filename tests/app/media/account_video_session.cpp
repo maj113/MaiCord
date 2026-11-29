@@ -404,46 +404,6 @@ void picture_session(void (*check)(bool, const char*) noexcept, const AccountVid
 }
 } // namespace
 void test_account_video_session(void (*check)(bool, const char*) noexcept) noexcept {
-    const Mp4AudioFrameTimeBounds final_lc{97291609, 97291610};
-    check(account_video_audio_timestamp_within_bounds(97291609, final_lc) &&
-              account_video_audio_timestamp_within_bounds(97291610, final_lc) &&
-              !account_video_audio_timestamp_within_bounds(97291608, final_lc) &&
-              !account_video_audio_timestamp_within_bounds(97291611, final_lc),
-          "selected video AAC drain: native final block may floor or ceil its exact fractional source "
-          "time, not drift");
-    check(account_video_audio_timestamp_within_bounds(0, {0, 0}) &&
-              !account_video_audio_timestamp_within_bounds(-1, {0, 0}) &&
-              !account_video_audio_timestamp_within_bounds(1, {0, 0}) &&
-              account_video_audio_timestamp_within_bounds(-213333, {-213334, -213333}) &&
-              !account_video_audio_timestamp_within_bounds(2, {0, 2}) &&
-              !account_video_audio_timestamp_within_bounds(0, {1, 0}) &&
-              !account_video_audio_timestamp_within_bounds(
-                  0, {0x7fffffffffffffffll, (-0x7fffffffffffffffll - 1)}),
-          "selected video AAC bounds: signed fractional rounding is bounded; integer-exact and invalid "
-          "bounds refuse offsets");
-    check(account_video_audio_timestamp_matches(19839999, 19840000, 19626666, 1024, 48000),
-          "selected video AAC timestamp: final native stamp equals preceding exact mapped stamp plus "
-          "floored 1024-frame duration");
-    check(account_video_audio_timestamp_matches(-1, 0, -213334, 1024, 48000),
-          "selected video AAC timestamp: signed preroll uses the same proved floor-of-parts bound");
-    check(account_video_audio_timestamp_matches(5108389, 5108390, 4643990, 2048, 44100) &&
-              account_video_audio_timestamp_matches(-1, 0, -464400, 2048, 44100) &&
-              !account_video_audio_timestamp_matches(5108388, 5108390, 4643990, 2048, 44100) &&
-              !account_video_audio_timestamp_matches(5108391, 5108390, 4643990, 2048, 44100),
-          "selected video HE-AAC timestamp: doubled PCM frame clock retains exact one-unit decomposition "
-          "without relaxing drift");
-    check(!account_video_audio_timestamp_matches(19839998, 19840000, 19626666, 1024, 48000) &&
-              !account_video_audio_timestamp_matches(19840001, 19840000, 19626666, 1024, 48000) &&
-              !account_video_audio_timestamp_matches(1199999, 1200000, 1000000, 960, 48000) &&
-              !account_video_audio_timestamp_matches(-1, 0, 0, 0, 48000),
-          "selected video AAC timestamp: drift, future stamps, exact-duration offsets and first-block "
-          "guessed priming remain refused");
-    check(!account_video_audio_timestamp_matches(1, 2, 0x7fffffffffffffffll, 1024, 48000) &&
-              !account_video_audio_timestamp_matches(1, 2, 0, 1024, 0) &&
-              !account_video_audio_timestamp_matches(1, 2, 0, 4097, 48000) &&
-              account_video_audio_timestamp_matches(0, 0, 0, 0, 48000),
-          "selected video AAC timestamp: overflow and invalid decomposition refuse; exact native timestamp "
-          "needs no invented predecessor");
     check(!account_video_audio_should_play(true, true, false) &&
               account_video_audio_should_play(true, true, true),
           "selected video wake: future-frame or EOF readiness starts paused full-ring audio without a "

@@ -922,7 +922,7 @@ void aac_reset(Aac* d) noexcept {
 }
 
 // The frame's elements and the calls of its stages, once a frame: compiled for size.
-__attribute__((minsize)) AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
+__attribute__((minsize)) AacError aac_decode(Aac* d, ConstSlice<u8> frame, float* pcm) noexcept {
     if (frame.count > 8192)
         return AacError::invalid_input;
     // The reader's copy of the frame, with zeros after it, in the bytes of the output: the filter bank writes it later.
@@ -995,17 +995,14 @@ __attribute__((minsize)) AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexc
         apply_tns(d->channel[ch]);
         synthesize(*d, ch, d->channel[ch]);
     }
-    if (d->sbr)
+    if (d->sbr) {
         sbr_apply(*d, d->output);
+        emit(d->output[0], d->output[1], 2 * kLines, d->channels, pcm);
+    } else {
+        emit(d->pcm[0], d->pcm[1], kLines, d->channels, pcm);
+    }
     d->random_state = d->staged_random;
     return AacError::none;
-}
-
-void aac_output(const Aac* d, float* pcm) noexcept {
-    if (d->sbr)
-        emit(d->output[0], d->output[1], 2 * kLines, d->channels, pcm);
-    else
-        emit(d->pcm[0], d->pcm[1], kLines, d->channels, pcm);
 }
 
 } // namespace maicord

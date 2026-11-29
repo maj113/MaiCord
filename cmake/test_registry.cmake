@@ -191,8 +191,8 @@ if(MAICORD_LINUX)
 endif()
 # The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, SBR, PS) against fixtures from libavcodec's and the FDK
 # encoders and libavcodec's decoder (tools/generate_aac_fixtures.py): AAC-LC within half a PCM16 step, HE-AAC v1 and v2
-# (explicit and implicit signalling) within a PSNR floor of 95 dB, pulse data against the standard's IMDCT, and corrupted
-# frames; and the decoder interface over it (the MP4 and ADTS paths and the lifecycle rules).
+# (explicit and implicit signalling) within a PSNR floor of 95 dB, the configurations playback admits, the MP4 and ADTS
+# paths, pulse data against the standard's IMDCT, and corrupted frames.
 maicord_test(MaiCordAacTests ENTRY maicord_aac_entry
     SOURCES tests/platform/decode/aac.cpp
     LIBS maicord_aac_decoder maicord_media_codec maicord_core kernel32
@@ -536,7 +536,7 @@ maicord_test(MaiCordNativeExtensionTests ONLY WINDOWS ENTRY maicord_native_exten
         tests/ui/chat/search/filter_context.cpp tests/app/chat/search/recent.cpp tests/app/chat/link_trust.cpp tests/ui/media/picker.cpp
         tests/protocol/media/media_catalog.cpp tests/protocol/messages/create.cpp tests/app/chat/composer/message_composer_controller.cpp
         tests/app/media/video_request.cpp tests/ui/core/widget_builder.cpp tests/platform/desktop/staged_file.cpp tests/ui/widgets/menu_row.cpp
-        tests/ui/widgets/icon_pack.cpp tests/platform/decode/aac_decoder.cpp tests/platform/audio/media_audio.cpp tests/protocol/auth/browser_sign_in.cpp
+        tests/ui/widgets/icon_pack.cpp tests/platform/audio/media_audio.cpp tests/protocol/auth/browser_sign_in.cpp
         tests/app/account/login/browser_sign_in_receiver.cpp tests/app/account/login/browser_login_ui.cpp tests/protocol/gateway/self_status.cpp
         tests/platform/desktop/integration.cpp
     LIBS maicord_core maicord_platform maicord_app_core maicord_ui maicord_client_preferences

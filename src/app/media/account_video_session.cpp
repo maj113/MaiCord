@@ -299,12 +299,6 @@ AccountVideoResult account_video_session_release(AccountVideoSession* s, u32 tim
         const auto audio = media_audio_release(owner, timeout);
         if (!audio.ok())
             return result(AccountVideoError::release, audio.native_error, true);
-        if (s->status.kind != AccountPlaybackKind::mp3 && !standalone(*s)) {
-            auto& w = *static_cast<Workspace*>(s->workspace);
-            const auto decoder = w.opus ? AacDecodeResult{} : aac_decoder_release(&w.decoder);
-            if (!decoder.ok())
-                return result(AccountVideoError::release, static_cast<u32>(decoder.native_status), true);
-        }
         if (!pages_release(s->workspace))
             return result(AccountVideoError::release, thread_last_error(), true);
     }
