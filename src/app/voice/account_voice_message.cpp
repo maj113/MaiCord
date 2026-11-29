@@ -70,7 +70,7 @@ void fail(AccountVoiceMessage* v, VoiceMessageFailure failure, u32 native_error 
 void sink(void* context, ConstSlice<i16> mono, u64) noexcept {
     auto* v = static_cast<AccountVoiceMessage*>(context);
     AcquireSRWLockExclusive(v->lock.native());
-    if (v->state == VoiceMessageState::recording && v->recorder.block)
+    if (v->state == VoiceMessageState::recording)
         voice_message_recorder_push(&v->recorder, mono);
     ReleaseSRWLockExclusive(v->lock.native());
 }
@@ -78,10 +78,9 @@ bool start(AccountVoiceMessage* v) noexcept {
     if (v->state == VoiceMessageState::recording || v->state == VoiceMessageState::finished)
         return false;
     discard(v);
-    const auto begun = voice_message_recorder_begin(&v->recorder, ++v->serial ^ static_cast<u32>(clock_monotonic_milliseconds()),
-                                                    v->input_gain_percent);
-    if (begun != VoiceMessageRecorderError::none) {
-        fail(v, begun == VoiceMessageRecorderError::memory ? VoiceMessageFailure::memory : VoiceMessageFailure::encoder);
+    if (!voice_message_recorder_begin(&v->recorder, ++v->serial ^ static_cast<u32>(clock_monotonic_milliseconds()),
+                                      v->input_gain_percent)) {
+        fail(v, VoiceMessageFailure::memory);
         return true;
     }
     v->state = VoiceMessageState::recording;
@@ -95,7 +94,7 @@ bool finish(AccountVoiceMessage* v) noexcept {
         return false;
     stop_capture(v); // Joins the capture thread: no sink runs after this.
     AcquireSRWLockExclusive(v->lock.native());
-    const bool finished = voice_message_recorder_finish(&v->recorder) == VoiceMessageRecorderError::none;
+    const bool finished = voice_message_recorder_finish(&v->recorder);
     bool preview = false;
     if (finished) {
         v->state = VoiceMessageState::finished;

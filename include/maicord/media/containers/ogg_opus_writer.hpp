@@ -9,18 +9,15 @@ namespace maicord {
 // longer fits it, or by finish, which marks it end-of-stream.
 inline constexpr u32 kOggOpusWriterPagePackets = 50; // One second of 20 ms packets.
 inline constexpr u32 kOggOpusWriterPageHeaderBytes = 27;
-inline constexpr u32 kOggOpusWriterMaximumPacketBytes = 1275;
-enum class OggOpusWriterError : u8 { none, invalid_input, invalid_state, capacity };
+inline constexpr u32 kOggOpusWriterMaximumVendorBytes = 238; // OpusTags fits one lacing value.
 struct OggOpusWriter {
     Slice<u8> output;
     u32 used;        // Committed pages.
     u32 staged;      // Body bytes of the open page, kept after its widest header.
     u32 serial, sequence;
     u64 granule;     // 48 kHz samples through the last staged packet.
-    u64 committed_granule;
     u8 lacing[255];
     u8 lacing_count, page_packets;
-    bool started, finished;
 };
 // Header pages need this plus the vendor string.
 inline constexpr u32 kOggOpusWriterHeaderPagesBytes = 2 * (kOggOpusWriterPageHeaderBytes + 1) + 19 + 16;
@@ -32,22 +29,24 @@ constexpr u64 ogg_opus_writer_capacity(u32 packets, u32 packet_bytes, u32 vendor
     return kOggOpusWriterHeaderPagesBytes + vendor_bytes + pages * (kOggOpusWriterPageHeaderBytes + 255) +
            u64{packets} * (packet_bytes + lacing);
 }
-// Writes both header pages. pre_skip is the encoder lookahead at 48 kHz.
-OggOpusWriterError ogg_opus_writer_begin(OggOpusWriter*, Slice<u8> output, u32 serial, u16 pre_skip,
-                                         u32 input_sample_rate, Utf8View vendor) noexcept;
-// One complete packet decoding to `samples` 48 kHz samples. Capacity failure
-// leaves the writer unchanged, so finish still closes a valid stream.
-OggOpusWriterError ogg_opus_writer_packet(OggOpusWriter*, ConstSlice<u8> packet, u32 samples) noexcept;
-// Commits the open page as end-of-stream. final_granule is pre_skip plus the
-// audible samples; it trims at most the final page's samples.
-OggOpusWriterError ogg_opus_writer_finish(OggOpusWriter*, u64 final_granule) noexcept;
+// Writes both header pages into output, which ogg_opus_writer_capacity sized. pre_skip is the encoder lookahead at
+// 48 kHz; vendor has at most kOggOpusWriterMaximumVendorBytes.
+void ogg_opus_writer_begin(OggOpusWriter*, Slice<u8> output, u32 serial, u16 pre_skip, u32 input_sample_rate,
+                           Utf8View vendor) noexcept;
+// One complete packet of 1..1275 bytes decoding to `samples` 48 kHz samples. False when it does not fit; the
+// writer is then unchanged, so finish still closes a valid stream.
+bool ogg_opus_writer_packet(OggOpusWriter*, ConstSlice<u8> packet, u32 samples) noexcept;
+// Commits the open page (at least one packet) as end-of-stream. final_granule is pre_skip plus the audible
+// samples; it trims at most the final page's samples.
+void ogg_opus_writer_finish(OggOpusWriter*, u64 final_granule) noexcept;
 // Bytes still available for packet bodies, keeping room to commit the open
 // page and stage one more.
 inline u32 ogg_opus_writer_free(const OggOpusWriter& w) noexcept {
     const u64 used = u64{w.used} + w.staged + w.lacing_count + 2 * (kOggOpusWriterPageHeaderBytes + 255);
     return used < w.output.count ? static_cast<u32>(w.output.count - used) : 0;
 }
+// The stream once finish ran.
 inline ConstSlice<u8> ogg_opus_writer_stream(const OggOpusWriter& writer) noexcept {
-    return writer.finished ? ConstSlice<u8>{writer.output.data, writer.used} : ConstSlice<u8>{};
+    return {writer.output.data, writer.used};
 }
 } // namespace maicord

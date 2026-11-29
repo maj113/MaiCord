@@ -47,7 +47,6 @@ constexpr u32 voice_message_duration_ms(u64 samples) noexcept {
 // Encoder, framing, live levels and the Ogg stream of one recording, in one
 // fixed block sized for the maximum duration. Single producer: push and
 // finish never run concurrently (the module holds its lock).
-enum class VoiceMessageRecorderError : u8 { none, invalid_state, memory, encoder, capacity };
 struct VoiceMessageRecorder {
     static constexpr bool kZeroDefault = true; // Every member defaults to zero: reset_value clears bytes.
     OpusEncoder* encoder; // At the start of the block.
@@ -66,16 +65,16 @@ struct VoiceMessageRecorder {
     u32 level_peak;     // Loudest frame of the live level in progress.
     bool limit_reached;
     bool finished;
-    VoiceMessageRecorderError error;
 };
 // Reserves and commits the block, starts the encoder (32 kbit/s, no FEC) and
 // writes the Ogg headers. gain_percent follows the input volume (0..200).
-VoiceMessageRecorderError voice_message_recorder_begin(VoiceMessageRecorder*, u32 serial, u32 gain_percent) noexcept;
+// False when the block cannot be committed.
+bool voice_message_recorder_begin(VoiceMessageRecorder*, u32 serial, u32 gain_percent) noexcept;
 // Captured 48 kHz mono PCM. Stops accepting at the maximum duration and sets
-// limit_reached; later input is ignored without error.
-VoiceMessageRecorderError voice_message_recorder_push(VoiceMessageRecorder*, ConstSlice<i16> mono) noexcept;
-// Pads the encoder delay, then closes the stream. Needs at least one frame.
-VoiceMessageRecorderError voice_message_recorder_finish(VoiceMessageRecorder*) noexcept;
+// limit_reached; later input is ignored.
+void voice_message_recorder_push(VoiceMessageRecorder*, ConstSlice<i16> mono) noexcept;
+// Pads the encoder delay, then closes the stream. False when no frame was recorded.
+bool voice_message_recorder_finish(VoiceMessageRecorder*) noexcept;
 inline u32 voice_message_recorder_duration_ms(const VoiceMessageRecorder& r) noexcept {
     return voice_message_duration_ms(r.samples);
 }
@@ -97,7 +96,7 @@ struct VoiceMessageCommand {
 };
 static_assert(sizeof(VoiceMessageCommand) == 24);
 enum class VoiceMessageState : u8 { idle, recording, finished, failed };
-enum class VoiceMessageFailure : u8 { none, memory, encoder, microphone, microphone_access };
+enum class VoiceMessageFailure : u8 { none, memory, microphone, microphone_access };
 struct VoiceMessageStatus {
     VoiceMessageState state;
     VoiceMessageFailure failure;

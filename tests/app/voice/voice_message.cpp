@@ -87,9 +87,7 @@ PageWalk walk(ConstSlice<u8> stream) noexcept {
 void test_writer() noexcept {
     static u8 buffer[64 * 1024];
     OggOpusWriter w{};
-    check(ogg_opus_writer_begin(&w, {buffer, sizeof(buffer)}, 0x1234, 312, 48000, utf8_literal("MaiCord")) ==
-              OggOpusWriterError::none,
-          "writer: begin");
+    ogg_opus_writer_begin(&w, {buffer, sizeof(buffer)}, 0x1234, 312, 48000, utf8_literal("MaiCord"));
     // OpusHead: magic, version 1, mono, pre-skip, rate, gain 0, family 0.
     check(bytes_equal(buffer, "OggS", 4) && buffer[5] == 2 && le64(buffer + 6) == 0 && buffer[26] == 1 &&
               buffer[27] == 19 && bytes_equal(buffer + 28, "OpusHead", 8) && buffer[36] == 1 && buffer[37] == 1 &&
@@ -106,13 +104,11 @@ void test_writer() noexcept {
         packet[i] = static_cast<u8>(i * 7);
     bool ok = true;
     for (u32 i = 0; i < 120; ++i)
-        ok = ok && ogg_opus_writer_packet(&w, {packet, i == 60 ? 300u : 80u}, 960) == OggOpusWriterError::none;
-    check(ok && !ogg_opus_writer_stream(w).count, "writer: packets stage until finish");
+        ok = ok && ogg_opus_writer_packet(&w, {packet, i == 60 ? 300u : 80u}, 960);
+    check(ok, "writer: packets");
     // Final granule trims the last packet: pre-skip + audible samples.
     const u64 final_granule = 312 + 119 * 960 + 500;
-    check(ogg_opus_writer_finish(&w, 120 * 960 + 1) == OggOpusWriterError::invalid_input &&
-              ogg_opus_writer_finish(&w, final_granule) == OggOpusWriterError::none,
-          "writer: finish bounds the final granule");
+    ogg_opus_writer_finish(&w, final_granule);
     const auto stream = ogg_opus_writer_stream(w);
     const auto walked = walk(stream);
     check(walked.pages == 5 && walked.packets == 120 && walked.bos_pages == 1 && walked.eos_pages == 1 &&
@@ -132,25 +128,17 @@ void test_writer() noexcept {
     }
     check(granules[2] == 50 * 960 && granules[3] == 100 * 960 && granules[4] == final_granule,
           "writer: page granules count completed packets");
-    check(ogg_opus_writer_packet(&w, {packet, 80}, 960) == OggOpusWriterError::invalid_state,
-          "writer: finished stream rejects packets");
 
     // Capacity: a refused packet leaves a stream that still closes cleanly.
     static u8 little[600];
     OggOpusWriter s{};
-    check(ogg_opus_writer_begin(&s, {little, sizeof(little)}, 7, 312, 48000, utf8_literal("MaiCord")) ==
-              OggOpusWriterError::none,
-          "writer: little begin");
+    ogg_opus_writer_begin(&s, {little, sizeof(little)}, 7, 312, 48000, utf8_literal("MaiCord"));
     u32 accepted = 0;
-    while (ogg_opus_writer_packet(&s, {packet, 80}, 960) == OggOpusWriterError::none)
+    while (ogg_opus_writer_packet(&s, {packet, 80}, 960))
         ++accepted;
-    check(accepted >= 2 && ogg_opus_writer_finish(&s, 312 + accepted * 960 - 960 + 1) == OggOpusWriterError::none &&
-              walk(ogg_opus_writer_stream(s)).eos_pages == 1 && !walk(ogg_opus_writer_stream(s)).bad_crc,
+    ogg_opus_writer_finish(&s, 312 + accepted * 960 - 960 + 1);
+    check(accepted >= 2 && walk(ogg_opus_writer_stream(s)).eos_pages == 1 && !walk(ogg_opus_writer_stream(s)).bad_crc,
           "writer: capacity failure keeps a valid stream");
-    OggOpusWriter empty{};
-    check(ogg_opus_writer_begin(&empty, {little, sizeof(little)}, 7, 312, 48000, {}) == OggOpusWriterError::none &&
-              ogg_opus_writer_finish(&empty, 312) == OggOpusWriterError::invalid_state,
-          "writer: a stream needs one packet");
 }
 
 // Synthetic microphone: two vowels at a time, then near silence.
@@ -164,7 +152,7 @@ struct Synthetic {
 
 void test_recorder() noexcept {
     static VoiceMessageRecorder r;
-    check(voice_message_recorder_begin(&r, 99, 100) == VoiceMessageRecorderError::none && r.pre_skip > 0 &&
+    check(voice_message_recorder_begin(&r, 99, 100) && r.pre_skip > 0 &&
               r.pre_skip < kVoiceMessageFrameSamples,
           "recorder: begin");
     Synthetic source{};
@@ -175,8 +163,7 @@ void test_recorder() noexcept {
     while (pushed < 144000) {
         const u32 count = minimum(441u, 144000 - pushed);
         source.fill(chunk, count, pushed >= 120000);
-        check(voice_message_recorder_push(&r, {chunk, count}) == VoiceMessageRecorderError::none,
-              "recorder: push");
+        voice_message_recorder_push(&r, {chunk, count});
         pushed += count;
     }
     check(voice_message_recorder_duration_ms(r) == 3000 && r.live_count == 30, "recorder: duration and live levels");
@@ -186,7 +173,7 @@ void test_recorder() noexcept {
     for (u32 i = 0; i < 25 && i < level_count; ++i)
         loudest = levels[i] > loudest ? levels[i] : loudest;
     check(level_count == 30 && loudest > 100 && levels[29] == 0, "recorder: live levels track speech and silence");
-    check(voice_message_recorder_finish(&r) == VoiceMessageRecorderError::none, "recorder: finish");
+    check(voice_message_recorder_finish(&r), "recorder: finish");
     const auto stream = voice_message_recorder_stream(r);
     const auto walked = walk(stream);
     check(stream.count && walked.bos_pages == 1 && walked.eos_pages == 1 && !walked.bad_crc &&
@@ -231,12 +218,8 @@ void test_recorder() noexcept {
         peak = waveform[i] > peak ? waveform[i] : peak;
     check(peak > 100 && waveform[250] == 0, "recorder: waveform follows the recording");
     voice_message_recorder_release(&r);
-    check(!r.block && voice_message_recorder_finish(&r) == VoiceMessageRecorderError::invalid_state,
-          "recorder: release");
     // Gain 0 records silence; an empty recording cannot finish.
-    check(voice_message_recorder_begin(&r, 1, 0) == VoiceMessageRecorderError::none &&
-              voice_message_recorder_finish(&r) == VoiceMessageRecorderError::invalid_state,
-          "recorder: empty recording");
+    check(voice_message_recorder_begin(&r, 1, 0) && !voice_message_recorder_finish(&r), "recorder: empty recording");
     voice_message_recorder_release(&r);
 }
 
