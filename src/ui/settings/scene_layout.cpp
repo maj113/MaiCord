@@ -926,10 +926,7 @@ void visit_nav(const UiSettingsScene& scene, UiVisitRef<const NavRow&> visit) no
     if (scene.presentation == UiSettingsPresentation::dialog)
         return;
     if (!scene.navigation.count) {
-        if (!visit(NavRow{UiSettingsNavKind::header, false, false, UiIcon::count,
-                          scene.content.navigation_label.bytes ? scene.content.navigation_label
-                                                               : utf8_literal("Settings"),
-                          {}, 0}))
+        if (!visit(NavRow{UiSettingsNavKind::header, false, false, UiIcon::count, utf8_literal("Settings"), {}, 0}))
             return;
         for (u32 i = 0; i < scene.registry->count; ++i) {
             const auto& page = scene.registry->storage[i];
@@ -1202,7 +1199,7 @@ bool valid_text(const Utf8View& text) noexcept {
 }
 bool valid_content(const UiSettingsPageContent& content) noexcept {
     if (content.format != kUiSettingsPageFormat || !content.title.bytes || !valid_text(content.title) ||
-        !valid_text(content.description) || !valid_text(content.navigation_label) ||
+        !valid_text(content.description) ||
         content.controls.count > 8192 || (content.controls.count && !content.controls.data))
         return false;
     for (u32 i = 0; i < content.controls.count; ++i) {

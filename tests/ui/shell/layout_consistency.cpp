@@ -520,7 +520,6 @@ void server_settings() noexcept {
     static UiSettingsFooter footer{{}, utf8_literal("Save changes"), utf8_literal("Reset"), true, true, false, false};
     static UiSettingsPageContent content{utf8_literal("Overview"), {}, {controls, 6}, 1, kUiSettingsPageFormat, nullptr,
                                          &footer};
-    content.navigation_label = utf8_literal("#native-room");
     ui_page_registry_initialize(&registry, {&page, 1});
     bool ok = ui_page_registry_register(&registry, {{9, 1}, utf8_literal("Overview"), &content}).ok() &&
               ui_settings_scene_update(&scene, &registry, {0, 0, 1280, 900}) && begin(1280, 900) &&

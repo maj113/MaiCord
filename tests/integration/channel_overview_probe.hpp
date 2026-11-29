@@ -155,7 +155,6 @@ inline bool channel_overview_ui_probe(D3D11Renderer& renderer, UiTextMeasureCach
                                   kUiSettingsPageFormat,
                                   &style,
                                   &footer};
-    content.navigation_label = utf8_literal("#native-garden");
     const UiPageKey key{0xc071, 1};
     const UiSettingsTarget name_target{UiSettingsTargetKind::control, key, 1};
     const UiSettingsTarget topic_target{UiSettingsTargetKind::control, key, 2};

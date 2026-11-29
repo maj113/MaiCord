@@ -530,7 +530,6 @@ void test_layer_scene(Check check) noexcept {
     UiSettingsFooter footer{{}, utf8_literal("Save changes"), utf8_literal("Reset"), true, true, false, false};
     UiSettingsPageContent content{utf8_literal("Overview"), {}, {controls, 4}, 1, kUiSettingsPageFormat, nullptr,
                                   &footer};
-    content.navigation_label = utf8_literal("#native-room");
     const UiPageKey key{9, 1};
     const UiRect viewport{0, 0, 1280, 900};
     ui_page_registry_initialize(&registry, {&page, 1});
@@ -591,10 +590,6 @@ void test_layer_scene(Check check) noexcept {
               !ui_settings_scene_activation(scene, {UiSettingsTargetKind::save, key, 0}, false, &activation) &&
               !ui_settings_scene_editor_hit(scene, center(name_geometry.clip).x, center(name_geometry.clip).y, &hit),
           "settings layer: saving disables the footer and revoked editors");
-    content.navigation_label = {"\xc0", 1};
-    ++content.revision;
-    check(!ui_settings_scene_update(&scene, &registry, viewport), "settings layer: invalid UTF-8 headings are rejected");
-    content.navigation_label = utf8_literal("#renamed");
     footer.saving = false;
     controls[0].enabled = true;
     static UiSettingsControl deep[8192]{};

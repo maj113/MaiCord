@@ -284,9 +284,6 @@ struct UiSettingsPageContent {
     // shared default. Absence retains existing settings page geometry.
     const UiSettingsStyle* style = nullptr;
     const UiSettingsFooter* footer = nullptr;
-    // Optional borrowed heading for the navigation column. Empty keeps the
-    // original user-settings heading; publish replacements through revision.
-    Utf8View navigation_label{};
     // Null, or one entry per control.
     const UiSettingsControlPresentation* presentation = nullptr;
     // Null, or one live level per control in slider steps: a slider with a
