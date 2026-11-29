@@ -277,8 +277,8 @@ bool ui_settings_scene_animate_toggle(UiSettingsScene* scene, const UiSettingsTa
 bool ui_settings_scene_tick(UiSettingsScene* scene, u64 now_ms, bool reduced_motion) noexcept {
     scene->reduced_motion = reduced_motion;
     bool animating = false;
-    const SceneTokens t(*scene);
-    const u32 duration = reduced_motion ? t.duration.switch_reduced_ms : t.duration.switch_ms;
+    const auto& timing = ui_theme_settings(scene->theme_styles);
+    const u32 duration = reduced_motion ? timing.switch_reduced_ms : timing.switch_ms;
     if (scene->animation.started_ms) {
         if (now_ms >= scene->animation.started_ms + duration + kUiTransitionFrameMs)
             reset_value(&scene->animation);
