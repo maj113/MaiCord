@@ -611,7 +611,9 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
                 p->resize_fixed_edge, UiSplitterEdge::left, x - p->resize_pointer_offset, limits);
             if (input_release(event))
                 revoke_capture(*p);
-            repaint(true);
+            // The frame lays the picker out at the newest width (application_media_picker_synchronize), once however
+            // many moves arrive before it.
+            application_request_frame();
             return true;
         }
     }

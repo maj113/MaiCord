@@ -806,7 +806,8 @@ void run() noexcept {
     check(application_media_picker_window_event(window_test::pointer_down(window_test::x_of(pointer(p.scene.panel.left, resize_y)), window_test::y_of(pointer(p.scene.panel.left, resize_y)))) &&
               p.resizing && window_pointer_captured(g_app.window) &&
               application_media_picker_window_event(window_test::pointer_move(window_test::x_of(pointer(fixed_edge - initial_width - 64, resize_y)), window_test::y_of(pointer(fixed_edge - initial_width - 64, resize_y)), window_test::button_bit(PointerButton::left))) &&
-              ui_rect_width(p.scene.panel) == initial_width + 64 && p.scene.panel.right == fixed_edge &&
+              application_media_picker_synchronize() && ui_rect_width(p.scene.panel) == initial_width + 64 &&
+              p.scene.panel.right == fixed_edge &&
               p.generation == resize_generation && !p.edit.bytes && preference_saves == 0 &&
               application_media_picker_window_event(window_test::pointer_up(window_test::x_of(pointer(fixed_edge - initial_width - 64, resize_y)), window_test::y_of(pointer(fixed_edge - initial_width - 64, resize_y)), PointerButton::left)) &&
               !p.resizing && !window_pointer_captured(g_app.window) && preference_saves == 1 &&
@@ -819,12 +820,13 @@ void run() noexcept {
           "picker runtime: expression drawer width survives close and reopen");
     check(application_media_picker_window_event(window_test::pointer_down(window_test::x_of(pointer(p.scene.panel.left, resize_y)), window_test::y_of(pointer(p.scene.panel.left, resize_y)))) &&
               application_media_picker_window_event(window_test::pointer_move(window_test::x_of(pointer(fixed_edge + 200, resize_y)), window_test::y_of(pointer(fixed_edge + 200, resize_y)), window_test::button_bit(PointerButton::left))) &&
-              ui_rect_width(p.scene.panel) == initial_width &&
+              application_media_picker_synchronize() && ui_rect_width(p.scene.panel) == initial_width &&
               !application_media_picker_window_event(window_test::cancel_input()) &&
               !p.resizing && !window_pointer_captured(g_app.window),
           "picker runtime: resize clamps to the minimum and native cancel releases capture");
     check(application_media_picker_window_event(window_test::pointer_down(window_test::x_of(pointer(p.scene.panel.left, resize_y)), window_test::y_of(pointer(p.scene.panel.left, resize_y)))) &&
               application_media_picker_window_event(window_test::pointer_move(window_test::x_of(pointer(-1000, resize_y)), window_test::y_of(pointer(-1000, resize_y)), window_test::button_bit(PointerButton::left))) &&
+              application_media_picker_synchronize() &&
               p.scene.panel.left == p.scene.viewport.left + p.scene.style.metrics.viewport_inset &&
               !application_media_picker_window_event(window_test::capture_lost()) && !p.resizing,
           "picker runtime: outward resize clamps to viewport and lost capture ends the drag");
