@@ -9,11 +9,12 @@
 // User-bound protection: there is no DPAPI. A blob is sealed with XChaCha20-Poly1305 under a 32-byte master key. The
 // key lives in the freedesktop Secret Service (GNOME Keyring, KWallet, KeePassXC) when one is running and unlocked
 // (attributes application=maicord, purpose=master-key); an earlier 0600 key file is moved into it and deleted. Without a
-// usable Secret Service (none running, a locked keyring that would need a prompt, MAICORD_SECRET_SERVICE=off) the key is
-// kept in a file of the data directory with mode 0600 (written once, atomically, next to the secrets it protects), and
-// the first use logs that. The file protects against another user and against a backup or a copied data directory that
-// leaves the key file behind, and nothing else: unlike DPAPI the key is not bound to a login session, so any process of
-// the same user can read it. Blob layout:
+// usable Secret Service (none running, a locked keyring that holds no key yet and would need a prompt,
+// MAICORD_SECRET_SERVICE=off) the key is kept in a file of the data directory with mode 0600 (written once, atomically,
+// next to the secrets it protects), and the first use logs that. A locked keyring that holds the key gets no file in its
+// place: protect and unprotect fail until it is unlocked. The file protects against another user and against a backup
+// or a copied data directory that leaves the key file behind, and nothing else: unlike DPAPI the key is not bound to a
+// login session, so any process of the same user can read it. Blob layout:
 //     0x01 | nonce (24) | ciphertext (the plaintext's length) | tag (16)
 // with the version byte followed by the caller's `entropy` as the authenticated data, so a blob opens only for the
 // entropy it was sealed with, as with DPAPI.
@@ -233,7 +234,7 @@ bool service_enabled() noexcept {
 enum class ServiceKey : u8 {
     used,     // `key` holds the master key from the Secret Service
     none,     // the service cannot be used: the key file is the store
-    missing,  // the service is there and has no key, and opening a blob cannot make one
+    missing,  // the service has no key that this call can use, and the key file must not stand in for it
 };
 
 void note_service(const char* message) noexcept {
@@ -259,10 +260,18 @@ ServiceKey service_master_key(u8 (&key)[32], u32* native_error, bool create) noe
         log_u64(LogLevel::warning, "secure_buffer", "the Secret Service's master key has an unexpected size", length);
         return ServiceKey::none;
     }
+    // A locked keyring reports the key's item as locked: the key exists. A key file would seal blobs under another key,
+    // and a later start with the keyring open uses the keyring's key, so those blobs would not open.
+    if (looked == dbus::SecretStatus::locked) {
+        secure_clear_bytes(key, 32);
+        note_service("the Secret Service is locked: user-bound secrets wait until it is unlocked");
+        *native_error = static_cast<u32>(kErrorAccess);
+        return ServiceKey::missing;
+    }
     if (looked != dbus::SecretStatus::not_found) {
         secure_clear_bytes(key, 32);
         if (looked != dbus::SecretStatus::unavailable)
-            note_service("the Secret Service cannot be used (locked or failing): the key file is used");
+            note_service("the Secret Service cannot be used (failing): the key file is used");
         return ServiceKey::none;
     }
 

@@ -8,8 +8,11 @@
 //
 //   - opening a blob with no key anywhere fails and makes no key in either store;
 //   - the first protect creates the key in the service, not in a file; later calls fetch it from there;
-//   - a locked keyring falls back to the key file; a key file is moved into the service on the next call that finds the
-//     service holding no key, and the same key bytes arrive there (the mock logs them), so older blobs still open;
+//   - a locked keyring with no key falls back to the key file; a key file is moved into the service on the next call
+//     that finds the service holding no key, and the same key bytes arrive there (the mock logs them), so older blobs
+//     still open;
+//   - a locked keyring that holds the key seals and opens nothing and makes no key file: a blob sealed under a file
+//     key would not open once the keyring unlocks and its key is used again;
 //   - on a bus without a Secret Service the key file is used as before.
 //
 // Without MAICORD_DBUS_TEST_BUS naming the bus (mock, or bare with --bare) the test skips (77).
@@ -156,6 +159,15 @@ void test_mock() noexcept {
     check(later_bytes != 0 && !key_file_exists() && opens_to(later, later_bytes, "later secret") &&
               opens_to(filed, filed_bytes, "filed secret"),
           "afterwards the service is the only key store");
+
+    // The keyring locks while it holds the key.
+    set_mode("secret-locked", true);
+    u8 held[kBlobMax];
+    const u32 held_bytes = seal("held secret", held);
+    check(held_bytes == 0 && !key_file_exists(), "a locked keyring that holds the key seals nothing and makes no key file");
+    check(!opens_to(later, later_bytes, "later secret") && !key_file_exists(), "and opens nothing while it is locked");
+    set_mode("secret-locked", false);
+    check(opens_to(later, later_bytes, "later secret"), "after the unlock its key opens the blobs again");
 
     // A service that refuses to create the key: the file takes over.
     control("Reset", nullptr);
