@@ -27,7 +27,7 @@ struct UpdateHttpsTransport {
     u32 native; // first native failure code of the request in progress
     wchar_t host[kUpdateHostNameCapacity + 1];
     u8 encrypted[kUpdateHttpsBufferBytes];
-    u8 token[kUpdateHttpsBufferBytes];
+    u8 token[32 * 1024]; // a TLS token: at most cbMaxToken (24 KiB)
     u8 record[kUpdateHttpsRecordBytes];
     u8 plain[kUpdateHttpsBufferBytes];
 };
