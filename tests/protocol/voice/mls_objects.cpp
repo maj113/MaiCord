@@ -246,7 +246,8 @@ void lengths(Check check) noexcept {
               filled(&output, sizeof(output)),
           "MLS nested extension errors preserve absolute wire offset");
 }
-// The signed vectors' Basic credential (tools/mls_objects_oracle.py), which the DAVE profile requires.
+// The signed vectors' Basic credential (tools/mls_objects_oracle.py, removed in 5d2c32982), which the DAVE profile
+// requires.
 constexpr u64 kSignedUser = 0x0102030405060708;
 void crypto(Check check, u8* buffer) noexcept {
     KdfSha256Workspace workspace{};
