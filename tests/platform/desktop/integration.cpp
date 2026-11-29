@@ -105,25 +105,22 @@ void test_tray(Check check) noexcept {
 
     TrayModel model{};
     TrayInput idle{};
-    auto plan = tray_plan(&model, idle, true);
-    check(plan.add && !plan.update && !plan.remove && model.shown && plan.state == TrayIconState::normal,
+    auto plan = tray_plan(&model, idle);
+    check(plan.add && !plan.update && model.shown && plan.state == TrayIconState::normal,
           "tray plan: first available tick adds the icon");
-    plan = tray_plan(&model, idle, true);
-    check(!plan.add && !plan.update && !plan.remove, "tray plan: unchanged input is idle");
+    plan = tray_plan(&model, idle);
+    check(!plan.add && !plan.update, "tray plan: unchanged input is idle");
     TrayInput mentions{};
     mentions.mentions = 3;
     mentions.unread = true;
-    plan = tray_plan(&model, mentions, true);
+    plan = tray_plan(&model, mentions);
     check(plan.update && plan.state == TrayIconState::unread && plan.badge == 3, "tray plan: mentions update the badge");
     mentions.mentions = 0;
-    plan = tray_plan(&model, mentions, true);
+    plan = tray_plan(&model, mentions);
     check(plan.update && plan.badge == kTaskbarBadgeDot, "tray plan: unread without mentions is a dot");
     reset_value(&model); // TaskbarCreated
-    plan = tray_plan(&model, mentions, true);
+    plan = tray_plan(&model, mentions);
     check(plan.add, "tray plan: a shell restart adds the icon again");
-    plan = tray_plan(&model, mentions, false);
-    check(plan.remove && !model.shown && !tray_plan(&model, mentions, false).remove,
-          "tray plan: an unavailable tray removes once");
 
     TrayMenuItem items[kTrayMenuItems];
     TrayInput voice{};

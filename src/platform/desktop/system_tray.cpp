@@ -124,13 +124,8 @@ TrayIconState tray_icon_state(const TrayInput& input) noexcept {
     return input.unread || input.mentions ? TrayIconState::unread : TrayIconState::normal;
 }
 
-TrayPlan tray_plan(TrayModel* model, const TrayInput& input, bool available) noexcept {
+TrayPlan tray_plan(TrayModel* model, const TrayInput& input) noexcept {
     TrayPlan plan{};
-    if (!available) {
-        plan.remove = model->shown;
-        reset_value(model);
-        return plan;
-    }
     plan.state = tray_icon_state(input);
     plan.badge = plan.state == TrayIconState::unread ? taskbar_attention_badge(input.mentions, true, true) : 0;
     plan.add = !model->shown;
@@ -248,12 +243,6 @@ bool system_tray_apply(SystemTray* tray, const TrayPlan& plan, const TrayIconPal
     data.cbSize = sizeof(data);
     data.hWnd = tray->window;
     data.uID = kTrayId;
-    if (plan.remove) {
-        if (tray->added)
-            Shell_NotifyIconW(NIM_DELETE, &data);
-        tray->added = false;
-        return true;
-    }
     if (!plan.add && !plan.update && tray->added && palette_equal(palette, tray->palette))
         return true;
     const int metric = GetSystemMetricsForDpi(SM_CXSMICON, dpi ? dpi : 96);

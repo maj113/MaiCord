@@ -123,7 +123,7 @@ void tick_tray(u64 now_ms) noexcept {
     const auto input = tray_input();
     const auto colors = application_tray_palette();
     update_window_icons(colors);
-    const auto plan = tray_plan(&g_desktop.tray.model, input, true);
+    const auto plan = tray_plan(&g_desktop.tray.model, input);
     if (!plan.add && !plan.update && same_palette(colors, g_desktop.tray.palette))
         return;
     // The tooltip names the icon state (and for unread, whether it has mentions: the count badge against the dot),
@@ -278,7 +278,7 @@ void tick_tray(u64 now_ms) noexcept {
         same_palette(colors, g_desktop.tray_palette))
         return;
     TrayModel model{};
-    const TrayPlan plan = tray_plan(&model, input, true);
+    const TrayPlan plan = tray_plan(&model, input);
     // The sizes the item keeps (dbus::kTrayMaximumPixmaps of them): hosts scale from the nearest.
     constexpr u32 kSizes[] = {16, 24, 32, 48};
     static_assert(sizeof(kSizes) / sizeof(kSizes[0]) == dbus::kTrayMaximumPixmaps);
