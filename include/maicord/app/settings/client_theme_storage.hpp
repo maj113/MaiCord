@@ -93,7 +93,7 @@ struct ClientThemeCatalog {
 };
 ClientThemeStorageResult client_theme_catalog_directory(Slice<wchar_t>) noexcept;
 // Blocking worker/test boundary. Entries are sorted by file name; a missing
-// directory is an empty catalog. Output is replaced only on success.
+// directory is an empty catalog. A failure leaves the output undefined.
 ClientThemeStorageResult client_theme_catalog_scan(const wchar_t* directory, ClientThemeCatalog*) noexcept;
 // Full path of an entry inside directory; false when it does not fit.
 bool client_theme_catalog_path(const wchar_t* directory, const ClientThemeCatalogEntry&,

@@ -463,15 +463,11 @@ ClientThemeStorageResult client_theme_catalog_scan(const wchar_t* directory, Cli
     if (!path_length(directory, &length) ||
         length + 8 + kClientThemeCatalogFileUnits >= kClientThemeIoMaximumPathUnits)
         return failure(ClientThemeStorageError::invalid_input);
-    struct ScanWorkspace {
-        Workspace files;
-        ClientThemeCatalog catalog;
-    };
-    auto* memory = commit_pages<ScanWorkspace>();
-    if (!memory)
+    Workspace* const workspace = commit_pages<Workspace>();
+    if (!workspace)
         return failure(ClientThemeStorageError::memory, ERROR_NOT_ENOUGH_MEMORY);
-    Workspace* const workspace = &memory->files;
-    auto& catalog = memory->catalog;
+    auto& catalog = *output;
+    catalog.count = catalog.skipped = 0;
     DirIter scan{};
     DirEntry data{};
     ClientThemeStorageResult result{};
@@ -548,9 +544,7 @@ ClientThemeStorageResult client_theme_catalog_scan(const wchar_t* directory, Cli
         if (error != ERROR_NO_MORE_FILES)
             result = failure(ClientThemeStorageError::read, error);
     }
-    if (result.ok())
-        copy_bytes(output, &catalog, sizeof(catalog));
-    pages_release(memory);
+    pages_release(workspace);
     return result;
 }
 
