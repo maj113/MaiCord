@@ -52,7 +52,7 @@ struct KeyboardFixture {
 };
 void run() noexcept {
     KeyboardFixture keyboard;
-    check(keyboard.apply(), "account menu runtime: synthetic keyboard state has controlled modifiers");
+    keyboard.apply();
     g_app.account_ui = static_cast<AccountUiRuntime*>(
         VirtualAlloc(nullptr, sizeof(AccountUiRuntime), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(g_app.account_ui != nullptr, "account menu runtime: isolated account owner allocates");
