@@ -78,7 +78,7 @@ bool save_snapshot(AccountModuleRuntime* runtime, const GatewayUserSessionSnapsh
         stored.has_resume = false;
         reset_value(&stored.resume);
     }
-    const AccountSessionStoreResult saved =
+    const AccountFileResult saved =
         account_user_session_store_save(runtime->session_path, stored, heartbeat, &runtime->cookies);
     runtime->session_native_error = saved.native_error;
     if (!saved.ok()) {
@@ -198,7 +198,7 @@ AccountModuleStartResult account_module_start(const wchar_t* profile_path, const
     }
 
     AccountProfile profile{};
-    const AccountProfileResult loaded = account_profile_load(profile_path, &profile);
+    const AccountFileResult loaded = account_profile_load(profile_path, &profile);
     if (!loaded.ok()) {
         discard_runtime(runtime);
         result.error = AccountModuleError::profile;
@@ -209,7 +209,7 @@ AccountModuleStartResult account_module_start(const wchar_t* profile_path, const
 
     GatewayUserSessionSnapshot restored;
     ClientHeartbeatSession restored_heartbeat{};
-    const AccountSessionStoreResult session = account_user_session_store_load(
+    const AccountFileResult session = account_user_session_store_load(
         session_path, profile.metadata.profile_id, &restored, &restored_heartbeat, &runtime->cookies);
     runtime->session_native_error = session.native_error;
     result.session_error = static_cast<u8>(session.error);

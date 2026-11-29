@@ -1,11 +1,8 @@
-#include "maicord/core/win32_process.hpp"
 #include "maicord/app/account/account_session_store.hpp"
 #include "maicord/core/hash.hpp"
 #include "maicord/app/account/client_session_metadata.hpp"
-#include "maicord/app/net/file_persistence.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/time.hpp"
 
 
@@ -14,7 +11,6 @@ namespace {
 
 inline constexpr u8 kMagic[8] = {'M', 'A', 'I', 'C', 'U', 'S', 'E', 'S'};
 inline constexpr u32 kHeaderBytes = 40;
-inline constexpr u32 kEntropyBytes = 32;
 inline constexpr u32 kPayloadHeaderBytes = 40;
 inline constexpr u32 kFlagResume = 1u << 0;
 inline constexpr u32 kFlagHeartbeat = 1u << 1;
@@ -27,13 +23,8 @@ inline constexpr u32 kPayloadCapacity = kPayloadHeaderBytes + kGatewaySessionIdC
                                         kGatewayResumeUrlCapacity - 1 + kHeartbeatBytes + 4 +
                                         kCookieJarPersistentMaximumBytes;
 
-AccountSessionStoreResult success(u32 bytes = 0) noexcept {
-    return AccountSessionStoreResult{bytes, 0, AccountSessionStoreError::none};
-}
-
-AccountSessionStoreResult failure(AccountSessionStoreError error, u32 native_error = 0,
-                                  u32 bytes = 0) noexcept {
-    return AccountSessionStoreResult{bytes, native_error, error};
+AccountFileResult failure(AccountFileError error) noexcept {
+    return AccountFileResult{0, 0, error};
 }
 
 bool snapshot_valid(const GatewayUserSessionSnapshot& snapshot) noexcept {
@@ -42,7 +33,7 @@ bool snapshot_valid(const GatewayUserSessionSnapshot& snapshot) noexcept {
 }
 
 // The caller's buffer is zeroed: bytes 24..32 stay zero.
-void make_entropy(u64 profile_id, u32 flags, u32 version, u8* output) noexcept {
+void make_entropy(u64 profile_id, u32 flags, u32 version, u8 (&output)[kAccountFileEntropyBytes]) noexcept {
     copy_bytes(output, kMagic, sizeof(kMagic));
     byte_store_le32(output + 8, version);
     byte_store_le32(output + 12, flags);
@@ -150,145 +141,75 @@ bool decode(const SecureBuffer& payload, u64 expected_profile_id, u32 expected_f
                                         clock_unix_milliseconds());
 }
 
-void write_header(u8* output, u32 total_bytes, u32 protected_bytes, u32 flags, u64 profile_id) noexcept {
-    copy_bytes(output, kMagic, sizeof(kMagic));
-    byte_store_le32(output + 8, kUserAccountSessionStoreVersion);
-    byte_store_le32(output + 12, kHeaderBytes);
-    byte_store_le32(output + 16, total_bytes);
-    byte_store_le32(output + 20, protected_bytes);
-    byte_store_le64(output + 24, profile_id);
-    byte_store_le32(output + 32, flags);
-    byte_store_le32(output + 36, 0);
-}
+struct HeaderCheck {
+    u64 profile_id;
+    u32 flags, version;
+};
 
-// The file holds at least a header: the read admits no shorter one.
-bool parse_header(ConstSlice<u8> file, u64 expected_profile_id, u32* flags, u32* protected_bytes) noexcept {
-    for (u32 index = 0; index < sizeof(kMagic); ++index) {
-        if (file[index] != kMagic[index]) {
-            return false;
-        }
-    }
-    *protected_bytes = byte_load_le32(file.data + 20);
-    *flags = byte_load_le32(file.data + 32);
-    return byte_load_le32(file.data + 12) == kHeaderBytes && byte_load_le32(file.data + 16) == file.count &&
-           *protected_bytes != 0 && *protected_bytes == file.count - kHeaderBytes &&
-           byte_load_le64(file.data + 24) == expected_profile_id && (*flags & ~kKnownFlags) == 0 &&
-           byte_load_le32(file.data + 36) == 0;
+// Version 2 (0.2.0 to 0.4.0) is still read: a saved account untouched since then keeps that file. The profile id is
+// at 24, the flags at 32, and 36..40 is zero.
+AccountFileError check_header(ConstSlice<u8> file, void* context, u8 (&entropy)[kAccountFileEntropyBytes]) noexcept {
+    auto* header = static_cast<HeaderCheck*>(context);
+    header->version = byte_load_le32(file.data + 8);
+    if (header->version < 2 || header->version > kUserAccountSessionStoreVersion)
+        return AccountFileError::version;
+    header->flags = byte_load_le32(file.data + 32);
+    if (!bytes_equal(file.data, kMagic, sizeof(kMagic)) || byte_load_le64(file.data + 24) != header->profile_id ||
+        (header->flags & ~kKnownFlags) != 0 || byte_load_le32(file.data + 36) != 0)
+        return AccountFileError::format;
+    make_entropy(header->profile_id, header->flags, header->version, entropy);
+    return AccountFileError::none;
 }
 
 } // namespace
 
-AccountSessionStoreResult account_user_session_store_save(
+AccountFileResult account_user_session_store_save(
     const wchar_t* path, const GatewayUserSessionSnapshot& snapshot,
     const ClientHeartbeatSession* heartbeat, CookieJar* cookies) noexcept {
-    const u32 characters =
-        wide_length(path, kAccountProfileMaximumPathCharacters);
-    if (characters == 0 || characters + 4 >= kAccountProfileMaximumPathCharacters || !snapshot_valid(snapshot)) {
-        return failure(AccountSessionStoreError::invalid_input);
-    }
+    if (!snapshot_valid(snapshot))
+        return failure(AccountFileError::invalid_input);
     SecureBuffer payload{};
     u32 flags = 0;
     if (!encode(snapshot, heartbeat, cookies, &payload, &flags)) {
         secure_buffer_release(&payload);
-        return failure(AccountSessionStoreError::memory);
+        return failure(AccountFileError::memory);
     }
-    u8 entropy[kEntropyBytes]{};
+    u8 entropy[kAccountFileEntropyBytes]{};
     make_entropy(snapshot.profile_id, flags, kUserAccountSessionStoreVersion, entropy);
-    u8* file_bytes = nullptr;
-    u32 allocation_bytes = 0;
-    const SecureBufferResult protected_result = secure_buffer_protect_user_bound_block(
-        payload, ConstSlice<u8>{entropy, sizeof(entropy)}, kHeaderBytes, kAccountSessionStoreMaximumFileBytes,
-        &file_bytes, &allocation_bytes);
-    secure_clear_bytes(entropy, sizeof(entropy));
+    u8 header[kHeaderBytes]{};
+    copy_bytes(header, kMagic, sizeof(kMagic));
+    byte_store_le32(header + 8, kUserAccountSessionStoreVersion);
+    byte_store_le32(header + 12, kHeaderBytes);
+    byte_store_le64(header + 24, snapshot.profile_id);
+    byte_store_le32(header + 32, flags);
+    const AccountFileResult saved = account_file_save(path, ConstSlice<u8>{header, kHeaderBytes}, payload, entropy,
+                                                      kAccountSessionStoreMaximumFileBytes);
     secure_buffer_release(&payload);
-    if (!protected_result.ok()) {
-        return protected_result.error == SecureBufferError::allocation_failed
-                   ? failure(AccountSessionStoreError::memory, protected_result.native_error)
-                   : failure(AccountSessionStoreError::protect, protected_result.native_error,
-                             protected_result.bytes);
-    }
-    const u32 file_size = kHeaderBytes + protected_result.bytes;
-    write_header(file_bytes, file_size, protected_result.bytes, flags, snapshot.profile_id);
-
-    const FilePersistenceWriteResult stored = file_persistence_write_atomic(
-        path, characters, ConstSlice<u8>{file_bytes, file_size});
-    file_persistence_secure_release(file_bytes, allocation_bytes);
-    if (!stored.ok()) {
-        const AccountSessionStoreError error =
-            stored.error == FilePersistenceWriteError::open ? AccountSessionStoreError::open
-            : stored.error == FilePersistenceWriteError::write ? AccountSessionStoreError::write
-            : stored.error == FilePersistenceWriteError::flush ? AccountSessionStoreError::flush
-                                                               : AccountSessionStoreError::commit;
-        return failure(error, stored.native_error);
-    }
-    return success(file_size);
+    return saved;
 }
 
-AccountSessionStoreResult account_user_session_store_load(const wchar_t* path, u64 expected_profile_id,
-                                                          GatewayUserSessionSnapshot* snapshot,
-                                                          ClientHeartbeatSession* heartbeat,
-                                                          CookieJar* cookies) noexcept {
-    const u32 characters =
-        wide_length(path, kAccountProfileMaximumPathCharacters);
-    if (characters == 0 || characters >= kAccountProfileMaximumPathCharacters || expected_profile_id == 0) {
-        return failure(AccountSessionStoreError::invalid_input);
-    }
-    auto* file_bytes = static_cast<u8*>(
-        commit_pages(kAccountSessionStoreMaximumFileBytes));
-    if (!file_bytes)
-        return failure(AccountSessionStoreError::memory, thread_last_error());
-    const FileReadResult read =
-        file_persistence_read_file(path, {file_bytes, kAccountSessionStoreMaximumFileBytes}, kHeaderBytes);
-    if (!read.ok()) {
-        file_persistence_secure_release(file_bytes, kAccountSessionStoreMaximumFileBytes);
-        return failure(read.error == FileReadError::size   ? AccountSessionStoreError::size
-                       : read.error == FileReadError::read ? AccountSessionStoreError::read
-                                                           : AccountSessionStoreError::open,
-                       read.native_error);
-    }
-    const u32 file_size = read.bytes;
-    const u32 version = byte_load_le32(file_bytes + 8);
-    // Version 2 (0.2.0 to 0.4.0) is still read: a saved account untouched since then keeps that file.
-    if (version < 2 || version > kUserAccountSessionStoreVersion) {
-        file_persistence_secure_release(file_bytes, file_size);
-        return failure(AccountSessionStoreError::version);
-    }
-    u32 flags = 0;
-    u32 protected_bytes = 0;
-    if (!parse_header(ConstSlice<u8>{file_bytes, file_size}, expected_profile_id, &flags,
-                      &protected_bytes)) {
-        file_persistence_secure_release(file_bytes, file_size);
-        return failure(AccountSessionStoreError::format);
-    }
+AccountFileResult account_user_session_store_load(const wchar_t* path, u64 expected_profile_id,
+                                                  GatewayUserSessionSnapshot* snapshot,
+                                                  ClientHeartbeatSession* heartbeat, CookieJar* cookies) noexcept {
+    if (expected_profile_id == 0)
+        return failure(AccountFileError::invalid_input);
+    HeaderCheck header{expected_profile_id, 0, 0};
     SecureBuffer payload{};
-    const SecureBufferResult initialized = secure_buffer_initialize(&payload, kPayloadCapacity);
-    if (!initialized.ok()) {
-        file_persistence_secure_release(file_bytes, file_size);
-        return failure(AccountSessionStoreError::memory, initialized.native_error);
-    }
-    u8 entropy[kEntropyBytes]{};
-    make_entropy(expected_profile_id, flags, version, entropy);
-    const SecureBufferResult unprotected =
-        secure_buffer_unprotect_user_bound(ConstSlice<u8>{file_bytes + kHeaderBytes, protected_bytes},
-                                           ConstSlice<u8>{entropy, sizeof(entropy)}, &payload);
-    secure_clear_bytes(entropy, sizeof(entropy));
-    file_persistence_secure_release(file_bytes, file_size);
-    if (!unprotected.ok()) {
-        const u32 error = unprotected.native_error;
-        secure_buffer_release(&payload);
-        return failure(AccountSessionStoreError::unprotect, error);
-    }
+    AccountFileResult loaded = account_file_load(path, kHeaderBytes, kAccountSessionStoreMaximumFileBytes,
+                                                 kPayloadCapacity, check_header, &header, &payload);
+    if (!loaded.ok())
+        return loaded;
     GatewayUserSessionSnapshot decoded{};
     ClientHeartbeatSession restored{};
-    const bool valid = decode(payload, expected_profile_id, flags, version, &decoded, &restored, cookies);
+    const bool valid =
+        decode(payload, expected_profile_id, header.flags, header.version, &decoded, &restored, cookies);
     secure_buffer_release(&payload);
-    if (!valid) {
-        return failure(AccountSessionStoreError::format);
-    }
+    if (!valid)
+        return failure(AccountFileError::format);
     *snapshot = decoded;
     if (heartbeat)
         *heartbeat = restored;
-    return success(file_size);
+    return loaded;
 }
 
 namespace {

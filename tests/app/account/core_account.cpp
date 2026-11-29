@@ -546,10 +546,10 @@ void test_account_profile() noexcept {
     }
 
     const AccountProfileMetadata metadata{0x1122334455667788ull};
-    const AccountProfileResult saved = account_profile_save(path, metadata, token);
+    const AccountFileResult saved = account_profile_save(path, metadata, token);
     AccountProfile loaded{};
-    const AccountProfileResult restored =
-        saved.ok() ? account_profile_load(path, &loaded) : AccountProfileResult{};
+    const AccountFileResult restored =
+        saved.ok() ? account_profile_load(path, &loaded) : AccountFileResult{};
     bool equal = restored.ok() && loaded.metadata.profile_id == metadata.profile_id &&
                  loaded.credential.locked && loaded.credential.bytes == sizeof(token_bytes);
     for (u32 index = 0; equal && index < sizeof(token_bytes); ++index) {
@@ -594,8 +594,8 @@ void test_account_profile() noexcept {
            "account_profile_promotion_failed_commit_retains_one_shot_credential");
     const AccountProfilePromotionResult retried = account_profile_promotion_commit(&promotion, path);
     AccountProfile promoted{};
-    const AccountProfileResult promoted_loaded =
-        retried.ok() ? account_profile_load(path, &promoted) : AccountProfileResult{};
+    const AccountFileResult promoted_loaded =
+        retried.ok() ? account_profile_load(path, &promoted) : AccountFileResult{};
     bool promoted_equal = promoted_loaded.ok() && promoted.metadata.profile_id == 0x8877665544332211ull &&
                           promoted.credential.bytes == sizeof(token_bytes);
     for (u32 index = 0; promoted_equal && index < sizeof(token_bytes); ++index) {
@@ -614,7 +614,7 @@ void test_account_profile() noexcept {
            "account_profile_promotion_release_is_terminal_and_empty");
 
     expect(account_profile_save(path, AccountProfileMetadata{0}, token).error ==
-                   AccountProfileError::invalid_input &&
+                   AccountFileError::invalid_input &&
                token.data && token.bytes == sizeof(token_bytes),
            "account_profile_invalid_metadata_preserves_secret");
 
@@ -636,9 +636,9 @@ void test_account_profile() noexcept {
         CloseHandle(file);
     }
     AccountProfile rejected{};
-    const AccountProfileResult rejected_metadata =
-        tampered ? account_profile_load(path, &rejected) : AccountProfileResult{};
-    expect(tampered && rejected_metadata.error == AccountProfileError::unprotect &&
+    const AccountFileResult rejected_metadata =
+        tampered ? account_profile_load(path, &rejected) : AccountFileResult{};
+    expect(tampered && rejected_metadata.error == AccountFileError::unprotect &&
                !rejected.credential.data,
            "account_profile_reject_bound_profile_tamper");
 
@@ -655,9 +655,9 @@ void test_account_profile() noexcept {
                           FlushFileBuffers(file);
         CloseHandle(file);
     }
-    const AccountProfileResult rejected_version =
-        version_written ? account_profile_load(path, &rejected) : AccountProfileResult{};
-    expect(version_written && rejected_version.error == AccountProfileError::version,
+    const AccountFileResult rejected_version =
+        version_written ? account_profile_load(path, &rejected) : AccountFileResult{};
+    expect(version_written && rejected_version.error == AccountFileError::version,
            "account_profile_reject_future_version");
 
     account_profile_release(&rejected);
@@ -686,11 +686,11 @@ void test_account_session_store() noexcept {
     snapshot.resume.valid = true;
     snapshot.has_resume = true;
 
-    const AccountSessionStoreResult saved = account_user_session_store_save(path, snapshot);
+    const AccountFileResult saved = account_user_session_store_save(path, snapshot);
     GatewayUserSessionSnapshot restored{};
-    const AccountSessionStoreResult loaded =
+    const AccountFileResult loaded =
         saved.ok() ? account_user_session_store_load(path, snapshot.profile_id, &restored)
-                   : AccountSessionStoreResult{};
+                   : AccountFileResult{};
     expect(saved.ok() && saved.bytes >= 40 && saved.bytes <= kAccountSessionStoreMaximumFileBytes &&
                loaded.ok() && restored.has_resume && restored.profile_id == snapshot.profile_id &&
                restored.self_user_id == snapshot.self_user_id &&
@@ -701,9 +701,9 @@ void test_account_session_store() noexcept {
            "account_user_session_store_resume_round_trip");
 
     GatewayUserSessionSnapshot unchanged = restored;
-    const AccountSessionStoreResult wrong_profile =
+    const AccountFileResult wrong_profile =
         account_user_session_store_load(path, snapshot.profile_id + 1, &unchanged);
-    expect(wrong_profile.error == AccountSessionStoreError::format &&
+    expect(wrong_profile.error == AccountFileError::format &&
                unchanged.profile_id == restored.profile_id &&
                unchanged.resume.sequence == restored.resume.sequence,
            "account_user_session_store_profile_binding");
@@ -713,7 +713,7 @@ void test_account_session_store() noexcept {
     expect(account_user_session_store_save(path, empty).ok(),
            "account_user_session_store_empty_resume_save");
     GatewayUserSessionSnapshot empty_loaded{};
-    const AccountSessionStoreResult empty_result =
+    const AccountFileResult empty_result =
         account_user_session_store_load(path, empty.profile_id, &empty_loaded);
     expect(empty_result.ok() && !empty_loaded.has_resume && !empty_loaded.resume.valid &&
                empty_loaded.profile_id == empty.profile_id,
@@ -739,10 +739,10 @@ void test_account_session_store() noexcept {
         CloseHandle(file);
     }
     GatewayUserSessionSnapshot rejected{};
-    const AccountSessionStoreResult rejected_tamper =
+    const AccountFileResult rejected_tamper =
         tampered ? account_user_session_store_load(path, snapshot.profile_id, &rejected)
-                 : AccountSessionStoreResult{};
-    expect(tampered && rejected_tamper.error == AccountSessionStoreError::unprotect &&
+                 : AccountFileResult{};
+    expect(tampered && rejected_tamper.error == AccountFileError::unprotect &&
                rejected.profile_id == 0,
            "account_user_session_store_reject_bound_header_tamper");
     DeleteFileW(path);

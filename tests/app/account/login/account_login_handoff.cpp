@@ -136,7 +136,7 @@ BrowserSignInReceiverStatus browser_login_stop(BrowserLogin* owner, u32) noexcep
     }
     return owner->status;
 }
-AccountProfileResult account_profile_save(const wchar_t* path, const AccountProfileMetadata& metadata,
+AccountFileResult account_profile_save(const wchar_t* path, const AccountProfileMetadata& metadata,
     const SecureBuffer& credential) noexcept {
     using namespace login_handoff_test;
     ++fixture.saves;
@@ -145,7 +145,7 @@ AccountProfileResult account_profile_save(const wchar_t* path, const AccountProf
         bytes_equal(credential.data, expected.data, expected.bytes),
         "login handoff: shipping promotion commits exactly the protected synthetic credential");
     return {credential.bytes, fixture.fail_save ? ERROR_ACCESS_DENIED : 0u,
-        fixture.fail_save ? AccountProfileError::commit : AccountProfileError::none};
+        fixture.fail_save ? AccountFileError::commit : AccountFileError::none};
 }
 void account_profile_release(AccountProfile* profile) noexcept {
     if (profile) { secure_buffer_release(&profile->credential); *profile = {}; }

@@ -67,23 +67,23 @@ void test_account_session_identity(void (*check)(bool, const char*) noexcept) no
           "v2 protected session round-trips a full-width user ID separately from the profile key");
     GatewayUserSessionSnapshot unchanged = restored;
     check(account_user_session_store_load(path, profile_id + 1, &unchanged).error ==
-                  AccountSessionStoreError::format &&
+                  AccountFileError::format &&
               unchanged.self_user_id == restored.self_user_id &&
               unchanged.profile_id == restored.profile_id,
           "identity-bearing session retains cross-profile rejection and output atomicity");
     check(rewrite_version(path, 2) &&
               account_user_session_store_load(path, profile_id, &unchanged).error ==
-                  AccountSessionStoreError::unprotect &&
+                  AccountFileError::unprotect &&
               unchanged.self_user_id == restored.self_user_id,
           "changing a v4 header to v2 cannot bypass the version-bound DPAPI protection");
     check(rewrite_version(path, 1) &&
               account_user_session_store_load(path, profile_id, &unchanged).error ==
-                  AccountSessionStoreError::version &&
+                  AccountFileError::version &&
               unchanged.self_user_id == restored.self_user_id,
           "v1 sessions, which no release wrote, fail without publishing an identity");
     check(rewrite_version(path, 99) &&
               account_user_session_store_load(path, profile_id, &unchanged).error ==
-                  AccountSessionStoreError::version &&
+                  AccountFileError::version &&
               unchanged.self_user_id == restored.self_user_id,
           "future session formats fail without publishing an identity");
     check(account_user_session_store_save(path, current).ok(), "restore v2 fixture after tamper checks");

@@ -45,7 +45,7 @@ AccountProfilePromotionResult account_profile_promotion_commit(AccountProfilePro
                                                                const wchar_t* path) noexcept {
     if (promotion->state.phase != AccountProfilePromotionPhase::staged || !valid_source(promotion->profile))
         return failure(promotion->state.phase, AccountProfilePromotionError::invalid_input, ERROR_INVALID_PARAMETER);
-    const AccountProfileResult saved =
+    const AccountFileResult saved =
         account_profile_save(path, promotion->profile.metadata, promotion->profile.credential);
     if (!saved.ok()) {
         promotion->state =

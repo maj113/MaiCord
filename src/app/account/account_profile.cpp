@@ -11,18 +11,9 @@ namespace {
 
 inline constexpr u8 kProfileMagic[8] = {'M', 'A', 'I', 'C', 'U', 'S', 'E', 'R'};
 inline constexpr u32 kProfileHeaderBytes = 48;
-inline constexpr u32 kProfileEntropyBytes = 32;
 
-AccountProfileResult success(u32 bytes = 0) noexcept {
-    return AccountProfileResult{bytes, 0, AccountProfileError::none};
-}
-
-AccountProfileResult failure(AccountProfileError error, u32 native_error = 0, u32 bytes = 0) noexcept {
-    return AccountProfileResult{bytes, native_error, error};
-}
-
-bool valid_metadata(const AccountProfileMetadata& metadata) noexcept {
-    return metadata.profile_id != 0;
+AccountFileResult failure(AccountFileError error, u32 native_error = 0, u32 bytes = 0) noexcept {
+    return AccountFileResult{bytes, native_error, error};
 }
 
 bool valid_credential(const SecureBuffer& credential) noexcept {
@@ -38,150 +29,129 @@ bool valid_credential(const SecureBuffer& credential) noexcept {
     return true;
 }
 
-// The caller's buffer is zeroed: only the magic, version and profile id are stored.
-void make_entropy(const AccountProfileMetadata& metadata, u8* entropy) noexcept {
+// The caller's array is zeroed: only the magic, version and profile id are stored.
+void make_entropy(u64 profile_id, u8 (&entropy)[kAccountFileEntropyBytes]) noexcept {
     copy_bytes(entropy, kProfileMagic, sizeof(kProfileMagic));
     byte_store_le32(entropy + 8, kAccountProfileVersion);
-    byte_store_le64(entropy + 24, metadata.profile_id);
+    byte_store_le64(entropy + 24, profile_id);
 }
 
-void write_header(u8* output, u32 total_bytes, u32 protected_bytes,
-                  const AccountProfileMetadata& metadata) noexcept {
-    for (u32 index = 0; index < 8; ++index) {
-        output[index] = kProfileMagic[index];
-    }
-    byte_store_le32(output + 8, kAccountProfileVersion);
-    byte_store_le32(output + 12, kProfileHeaderBytes);
-    byte_store_le32(output + 16, total_bytes);
-    byte_store_le32(output + 20, protected_bytes);
-    byte_store_le32(output + 24, 0);
-    byte_store_le32(output + 28, 0);
-    byte_store_le64(output + 32, metadata.profile_id);
-    byte_store_le64(output + 40, 0);
-}
-
-// The file holds at least a header: the read admits no shorter one.
-bool parse_header(ConstSlice<u8> file, AccountProfileMetadata* metadata, u32* protected_bytes) noexcept {
-    for (u32 index = 0; index < 8; ++index) {
-        if (file[index] != kProfileMagic[index]) {
-            return false;
-        }
-    }
-    if (byte_load_le32(file.data + 12) != kProfileHeaderBytes ||
-        byte_load_le32(file.data + 16) != file.count || byte_load_le32(file.data + 24) != 0 ||
-        byte_load_le32(file.data + 28) != 0 || byte_load_le64(file.data + 40) != 0) {
-        return false;
-    }
-    const u32 payload_bytes = byte_load_le32(file.data + 20);
-    if (payload_bytes == 0 || payload_bytes != file.count - kProfileHeaderBytes) {
-        return false;
-    }
-    AccountProfileMetadata parsed{};
-    parsed.profile_id = byte_load_le64(file.data + 32);
-    if (!valid_metadata(parsed)) {
-        return false;
-    }
-    *metadata = parsed;
-    *protected_bytes = payload_bytes;
-    return true;
+// Bytes 24..32 and 40..48 are zero; the profile id is at 32. The context receives the metadata.
+AccountFileError check_header(ConstSlice<u8> file, void* context, u8 (&entropy)[kAccountFileEntropyBytes]) noexcept {
+    if (byte_load_le32(file.data + 8) != kAccountProfileVersion)
+        return AccountFileError::version;
+    const u64 profile_id = byte_load_le64(file.data + 32);
+    if (!bytes_equal(file.data, kProfileMagic, sizeof(kProfileMagic)) || byte_load_le64(file.data + 24) != 0 ||
+        byte_load_le64(file.data + 40) != 0 || profile_id == 0)
+        return AccountFileError::format;
+    static_cast<AccountProfileMetadata*>(context)->profile_id = profile_id;
+    make_entropy(profile_id, entropy);
+    return AccountFileError::none;
 }
 
 } // namespace
 
-AccountProfileResult account_profile_save(const wchar_t* path, const AccountProfileMetadata& metadata,
-                                          const SecureBuffer& credential) noexcept {
-    const u32 characters =
-        wide_length(path, kAccountProfileMaximumPathCharacters);
-    if (characters == 0 || characters + 4 >= kAccountProfileMaximumPathCharacters ||
-        !valid_metadata(metadata) || !valid_credential(credential)) {
-        return failure(AccountProfileError::invalid_input, ERROR_INVALID_PARAMETER);
-    }
-
-    u8 entropy[kProfileEntropyBytes]{};
-    make_entropy(metadata, entropy);
+AccountFileResult account_file_save(const wchar_t* path, ConstSlice<u8> header, const SecureBuffer& plaintext,
+                                    const u8 (&entropy)[kAccountFileEntropyBytes], u32 maximum_bytes) noexcept {
+    const u32 characters = wide_length(path, kAccountProfileMaximumPathCharacters);
+    if (characters == 0 || characters + 4 >= kAccountProfileMaximumPathCharacters)
+        return failure(AccountFileError::invalid_input, ERROR_INVALID_PARAMETER);
     u8* file_bytes = nullptr;
     u32 allocation_bytes = 0;
-    const SecureBufferResult protected_result = secure_buffer_protect_user_bound_block(
-        credential, ConstSlice<u8>{entropy, kProfileEntropyBytes}, kProfileHeaderBytes,
-        kAccountProfileMaximumFileBytes, &file_bytes, &allocation_bytes);
-    secure_clear_bytes(entropy, sizeof(entropy));
-    if (!protected_result.ok()) {
-        return protected_result.error == SecureBufferError::allocation_failed
-                   ? failure(AccountProfileError::memory, protected_result.native_error)
-                   : failure(AccountProfileError::protect, protected_result.native_error,
-                             protected_result.bytes);
+    const SecureBufferResult sealed = secure_buffer_protect_user_bound_block(
+        plaintext, ConstSlice<u8>{entropy, kAccountFileEntropyBytes}, header.count, maximum_bytes, &file_bytes,
+        &allocation_bytes);
+    if (!sealed.ok()) {
+        return sealed.error == SecureBufferError::allocation_failed
+                   ? failure(AccountFileError::memory, sealed.native_error)
+                   : failure(AccountFileError::protect, sealed.native_error, sealed.bytes);
     }
-    const u32 file_size = kProfileHeaderBytes + protected_result.bytes;
-    write_header(file_bytes, file_size, protected_result.bytes, metadata);
-
-    const FilePersistenceWriteResult stored = file_persistence_write_atomic(
-        path, characters, ConstSlice<u8>{file_bytes, file_size});
+    const u32 file_size = header.count + sealed.bytes;
+    copy_bytes(file_bytes, header.data, header.count);
+    byte_store_le32(file_bytes + 16, file_size);
+    byte_store_le32(file_bytes + 20, sealed.bytes);
+    const FilePersistenceWriteResult stored =
+        file_persistence_write_atomic(path, characters, ConstSlice<u8>{file_bytes, file_size});
     file_persistence_secure_release(file_bytes, allocation_bytes);
     if (!stored.ok()) {
-        const AccountProfileError error =
-            stored.error == FilePersistenceWriteError::open ? AccountProfileError::open
-            : stored.error == FilePersistenceWriteError::write ? AccountProfileError::write
-            : stored.error == FilePersistenceWriteError::flush ? AccountProfileError::flush
-                                                               : AccountProfileError::commit;
+        const AccountFileError error = stored.error == FilePersistenceWriteError::open    ? AccountFileError::open
+                                       : stored.error == FilePersistenceWriteError::write ? AccountFileError::write
+                                       : stored.error == FilePersistenceWriteError::flush ? AccountFileError::flush
+                                                                                          : AccountFileError::commit;
         return failure(error, stored.native_error);
     }
-    return success(file_size);
+    return failure(AccountFileError::none, 0, file_size);
 }
 
-AccountProfileResult account_profile_load(const wchar_t* path, AccountProfile* profile) noexcept {
-    const u32 characters =
-        wide_length(path, kAccountProfileMaximumPathCharacters);
-    if (characters == 0 || characters >= kAccountProfileMaximumPathCharacters) {
-        return failure(AccountProfileError::invalid_input, ERROR_INVALID_PARAMETER);
-    }
-    auto* file_bytes = static_cast<u8*>(
-        commit_pages(kAccountProfileMaximumFileBytes));
+AccountFileResult account_file_load(const wchar_t* path, u32 header_bytes, u32 maximum_bytes, u32 capacity,
+                                    AccountFileCheck check, void* context, SecureBuffer* plaintext) noexcept {
+    const u32 characters = wide_length(path, kAccountProfileMaximumPathCharacters);
+    if (characters == 0 || characters >= kAccountProfileMaximumPathCharacters)
+        return failure(AccountFileError::invalid_input, ERROR_INVALID_PARAMETER);
+    auto* file_bytes = static_cast<u8*>(commit_pages(maximum_bytes));
     if (!file_bytes)
-        return failure(AccountProfileError::memory, thread_last_error());
-    const FileReadResult read =
-        file_persistence_read_file(path, {file_bytes, kAccountProfileMaximumFileBytes}, kProfileHeaderBytes);
+        return failure(AccountFileError::memory, thread_last_error());
+    const FileReadResult read = file_persistence_read_file(path, {file_bytes, maximum_bytes}, header_bytes);
     if (!read.ok()) {
-        file_persistence_secure_release(file_bytes, kAccountProfileMaximumFileBytes);
-        return failure(read.error == FileReadError::size   ? AccountProfileError::size
-                       : read.error == FileReadError::read ? AccountProfileError::read
-                                                           : AccountProfileError::open,
+        file_persistence_secure_release(file_bytes, maximum_bytes);
+        return failure(read.error == FileReadError::size   ? AccountFileError::size
+                       : read.error == FileReadError::read ? AccountFileError::read
+                                                           : AccountFileError::open,
                        read.native_error);
     }
-    const u32 file_size = read.bytes;
-    if (byte_load_le32(file_bytes + 8) != kAccountProfileVersion) {
-        file_persistence_secure_release(file_bytes, file_size);
-        return failure(AccountProfileError::version);
+    u8 entropy[kAccountFileEntropyBytes]{};
+    AccountFileError error = check(ConstSlice<u8>{file_bytes, read.bytes}, context, entropy);
+    const u32 sealed_bytes = byte_load_le32(file_bytes + 20);
+    if (error == AccountFileError::none &&
+        (byte_load_le32(file_bytes + 12) != header_bytes || byte_load_le32(file_bytes + 16) != read.bytes ||
+         sealed_bytes == 0 || sealed_bytes != read.bytes - header_bytes))
+        error = AccountFileError::format;
+    AccountFileResult result = failure(error, 0, error == AccountFileError::none ? read.bytes : 0);
+    if (error == AccountFileError::none) {
+        const SecureBufferResult initialized = secure_buffer_initialize(plaintext, capacity);
+        const SecureBufferResult opened =
+            initialized.ok() ? secure_buffer_unprotect_user_bound(ConstSlice<u8>{file_bytes + header_bytes, sealed_bytes},
+                                                                  ConstSlice<u8>{entropy, sizeof(entropy)}, plaintext)
+                             : initialized;
+        if (!opened.ok()) {
+            secure_buffer_release(plaintext);
+            result = failure(initialized.ok() ? AccountFileError::unprotect : AccountFileError::memory,
+                             opened.native_error);
+        }
     }
+    file_persistence_secure_release(file_bytes, read.bytes);
+    return result;
+}
+
+AccountFileResult account_profile_save(const wchar_t* path, const AccountProfileMetadata& metadata,
+                                       const SecureBuffer& credential) noexcept {
+    if (metadata.profile_id == 0 || !valid_credential(credential))
+        return failure(AccountFileError::invalid_input, ERROR_INVALID_PARAMETER);
+    u8 entropy[kAccountFileEntropyBytes]{};
+    make_entropy(metadata.profile_id, entropy);
+    u8 header[kProfileHeaderBytes]{};
+    copy_bytes(header, kProfileMagic, sizeof(kProfileMagic));
+    byte_store_le32(header + 8, kAccountProfileVersion);
+    byte_store_le32(header + 12, kProfileHeaderBytes);
+    byte_store_le64(header + 32, metadata.profile_id);
+    return account_file_save(path, ConstSlice<u8>{header, kProfileHeaderBytes}, credential, entropy,
+                             kAccountProfileMaximumFileBytes);
+}
+
+AccountFileResult account_profile_load(const wchar_t* path, AccountProfile* profile) noexcept {
     AccountProfileMetadata metadata{};
-    u32 protected_bytes = 0;
-    if (!parse_header(ConstSlice<u8>{file_bytes, file_size}, &metadata, &protected_bytes)) {
-        file_persistence_secure_release(file_bytes, file_size);
-        return failure(AccountProfileError::format);
-    }
     SecureBuffer credential{};
-    const SecureBufferResult initialized =
-        secure_buffer_initialize(&credential, kAccountProfileMaximumCredentialBytes);
-    if (!initialized.ok()) {
-        file_persistence_secure_release(file_bytes, file_size);
-        return failure(AccountProfileError::memory, initialized.native_error);
-    }
-    u8 entropy[kProfileEntropyBytes]{};
-    make_entropy(metadata, entropy);
-    const SecureBufferResult unprotected = secure_buffer_unprotect_user_bound(
-        ConstSlice<u8>{file_bytes + kProfileHeaderBytes, protected_bytes},
-        ConstSlice<u8>{entropy, kProfileEntropyBytes}, &credential);
-    secure_clear_bytes(entropy, sizeof(entropy));
-    file_persistence_secure_release(file_bytes, file_size);
-    if (!unprotected.ok() || !valid_credential(credential)) {
-        const u32 error = unprotected.native_error;
+    AccountFileResult loaded = account_file_load(path, kProfileHeaderBytes, kAccountProfileMaximumFileBytes,
+                                                 kAccountProfileMaximumCredentialBytes, check_header, &metadata,
+                                                 &credential);
+    if (!loaded.ok())
+        return loaded;
+    if (!valid_credential(credential)) {
         secure_buffer_release(&credential);
-        return failure(AccountProfileError::unprotect, error);
+        return failure(AccountFileError::unprotect);
     }
-    AccountProfile loaded{};
-    loaded.credential = credential;
-    loaded.metadata = metadata;
-    *profile = loaded;
-    return success(file_size);
+    *profile = AccountProfile{credential, metadata};
+    return loaded;
 }
 
 void account_profile_release(AccountProfile* profile) noexcept {
