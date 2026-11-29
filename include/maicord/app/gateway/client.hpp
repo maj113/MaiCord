@@ -76,11 +76,11 @@ struct GatewayUserSessionSnapshot {
 // Normal-user path. A successful start consumes the complete normal_user
 // profile and binds the WebSocket to the v9 ETF zstd-stream endpoint policy;
 // commands go out as ETF.
-// Invalid or failed synchronous startup leaves the profile unchanged.
+// Invalid or failed synchronous startup leaves the profile unchanged. A null endpoint is Discord's (tests give a
+// loopback one).
 GatewayClientResult gateway_client_start_user(GatewayClient* client, AccountProfile* profile,
                                               const GatewayUserClientConfiguration* configuration,
-                                              const GatewayEndpoint* gateway_endpoint,
-                                              const GatewayUserSessionSnapshot* session) noexcept;
+                                              const GatewayEndpoint* gateway_endpoint) noexcept;
 // Process-wide: this launch signed in interactively, so no identify of it is the
 // fast-connect one (the desktop page fast-connects only when it loads with a stored token).
 void gateway_user_launch_signed_in() noexcept;

@@ -87,45 +87,6 @@ void test_account_session_identity(void (*check)(bool, const char*) noexcept) no
               unchanged.self_user_id == restored.self_user_id,
           "future session formats fail without publishing an identity");
     check(account_user_session_store_save(path, current).ok(), "restore v2 fixture after tamper checks");
-
-    // Exercise the actual account worker startup/snapshot/teardown path. Both
-    // initial and resume endpoints are loopback; no service request is made.
-    const GatewayUserClientConfiguration configuration{
-        GatewayUserProperties{utf8_literal("Windows"), utf8_literal("Discord Client"),
-                              utf8_literal("stable"), utf8_literal("1.0.9256"), utf8_literal("10.0.19045"),
-                              utf8_literal("x64"), utf8_literal("x64"), utf8_literal("en-US"),
-                              utf8_literal("00112233-4455-6677-8899-aabbccddeeff"),
-                              utf8_literal("Agent/1.0 (Windows; native)"), utf8_literal("42.9.0"),
-                              utf8_literal("19045"), 603738},
-        0, GatewayUserStatus::online, false, false};
-    GatewayEndpoint endpoint{};
-    const bool endpoint_ready =
-        gateway_endpoint_parse_with_policy(utf8_literal("wss://127.0.0.1:1"),
-                                           GatewayEndpointPolicy::user_v9_etf_zstd_stream,
-                                           &endpoint) == GatewayEndpointError::none;
-    for (u32 i = 0; i < 2; ++i) {
-        const auto& saved = i == 0 ? restored : legacy;
-        AccountProfile profile{};
-        profile.metadata.profile_id = profile_id;
-        const u8 token[] = {'t', 'e', 's', 't'};
-        const bool credential = secure_buffer_initialize(&profile.credential, 16).ok() &&
-                                secure_buffer_assign(&profile.credential, {token, sizeof(token)}).ok();
-        GatewayClient client{};
-        if (credential && endpoint_ready)
-            gateway_client_start_user(&client, &profile, &configuration, &endpoint, &saved);
-        const bool started = client.runtime && client.worker.thread && !profile.credential.data;
-        GatewayUserSessionSnapshot captured{};
-        check(started && gateway_client_snapshot_user_session(&client, &captured) && captured.has_resume &&
-                  captured.self_user_id == saved.self_user_id && captured.profile_id == profile_id &&
-                  captured.resume.sequence == saved.resume.sequence,
-              "worker restores the session and matching identity before dispatch or READY");
-        AccountProfile returned{};
-        if (client.runtime || client.worker.thread)
-            gateway_client_stop_return_user_profile(&client, 5000, &returned);
-        check(!client.runtime && !client.worker.thread, "restored worker teardown drains its operations");
-        account_profile_release(&returned);
-        account_profile_release(&profile);
-    }
     GatewayUserSessionSnapshot empty{};
     empty.profile_id = profile_id;
     check(account_user_session_store_save(path, empty).ok() &&

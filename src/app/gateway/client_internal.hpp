@@ -545,8 +545,7 @@ struct ReadyScanSource {
 GatewayClientResult start_client(GatewayClient* client, SecureBuffer* credential,
                                  const AccountProfileMetadata* user_metadata,
                                  const GatewayUserClientConfiguration* user_configuration,
-                                 const GatewayEndpoint* gateway_endpoint,
-                                 const GatewayResumeState* resume_state, u64 resume_user_id) noexcept;
+                                 const GatewayEndpoint* gateway_endpoint) noexcept;
 
 } // namespace client_detail
 } // namespace maicord

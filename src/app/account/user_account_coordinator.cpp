@@ -107,7 +107,7 @@ UserAccountCoordinatorResult user_account_coordinator_start(UserAccountCoordinat
 
     coordinator->metadata = profile->metadata;
     const GatewayClientResult gateway_started =
-        gateway_client_start_user(&coordinator->gateway, profile, configuration, nullptr, nullptr);
+        gateway_client_start_user(&coordinator->gateway, profile, configuration, nullptr);
     if (!gateway_started.ok()) {
         cleanup_failed_start(coordinator, &rest_credential);
         UserAccountCoordinatorResult result{};
@@ -196,7 +196,7 @@ UserAccountCoordinatorResult user_account_coordinator_restart_gateway(
     // The previous session's resume state described a model this worker no
     // longer serves; a restart is always a fresh IDENTIFY.
     const GatewayClientResult started =
-        gateway_client_start_user(&coordinator->gateway, &profile, configuration, nullptr, nullptr);
+        gateway_client_start_user(&coordinator->gateway, &profile, configuration, nullptr);
     account_profile_release(&profile);
     if (!started.ok() || !coordinator->gateway.runtime) {
         coordinator->state.gateway_error = started.error;

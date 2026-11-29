@@ -813,7 +813,7 @@ void test_gateway_client_contract() noexcept {
     const u8 invalid_token[] = {0xFF};
     secure_buffer_assign(&profile.credential, ConstSlice<u8>{invalid_token, sizeof(invalid_token)});
     const GatewayClientResult invalid_token_result =
-        gateway_client_start_user(&client, &profile, &configuration, &endpoint, nullptr);
+        gateway_client_start_user(&client, &profile, &configuration, &endpoint);
     expect(invalid_token_result.error == GatewayClientError::invalid_input && profile.credential.data &&
                !client.runtime && !client.worker.thread,
            "gateway_client_reject_invalid_user_token_without_transfer");
@@ -821,18 +821,10 @@ void test_gateway_client_contract() noexcept {
     const u8 valid_token[] = {'t', 'e', 's', 't'};
     secure_buffer_assign(&profile.credential, ConstSlice<u8>{valid_token, sizeof(valid_token)});
     const GatewayClientResult invalid_configuration_result =
-        gateway_client_start_user(&client, &profile, &invalid_configuration, &endpoint, nullptr);
+        gateway_client_start_user(&client, &profile, &invalid_configuration, &endpoint);
     expect(invalid_configuration_result.error == GatewayClientError::invalid_input &&
                profile.credential.data && !client.runtime,
            "gateway_client_reject_user_configuration_without_transfer");
-
-    GatewayUserSessionSnapshot mismatched_session{};
-    mismatched_session.profile_id = profile.metadata.profile_id + 1;
-    const GatewayClientResult mismatched_session_result =
-        gateway_client_start_user(&client, &profile, &configuration, &endpoint, &mismatched_session);
-    expect(mismatched_session_result.error == GatewayClientError::invalid_input &&
-               profile.credential.data && !client.runtime,
-           "gateway_client_reject_cross_profile_session_without_transfer");
 
     AccountProfile expanded_profile{};
     expanded_profile.metadata = AccountProfileMetadata{9};
@@ -845,7 +837,7 @@ void test_gateway_client_contract() noexcept {
             .ok();
     const GatewayClientResult expanded_result =
         expanded_ready
-            ? gateway_client_start_user(&client, &expanded_profile, &configuration, &endpoint, nullptr)
+            ? gateway_client_start_user(&client, &expanded_profile, &configuration, &endpoint)
             : GatewayClientResult{};
     expect(expanded_ready && expanded_result.error == GatewayClientError::invalid_input &&
                expanded_profile.credential.data &&
@@ -855,7 +847,7 @@ void test_gateway_client_contract() noexcept {
     SecureZeroMemory(expanded_token, sizeof(expanded_token));
 
     const GatewayClientResult started =
-        gateway_client_start_user(&client, &profile, &configuration, &endpoint, nullptr);
+        gateway_client_start_user(&client, &profile, &configuration, &endpoint);
     const bool owner_started = client.worker.thread && client.runtime && !profile.credential.data;
     GatewayUserSessionSnapshot snapshot{};
     const bool snapshot_ok = owner_started && gateway_client_snapshot_user_session(&client, &snapshot) &&

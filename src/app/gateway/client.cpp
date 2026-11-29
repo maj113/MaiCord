@@ -17,18 +17,10 @@ bool gateway_user_client_configuration_validate(
 
 GatewayClientResult gateway_client_start_user(GatewayClient* client, AccountProfile* profile,
                                               const GatewayUserClientConfiguration* configuration,
-                                              const GatewayEndpoint* gateway_endpoint,
-                                              const GatewayUserSessionSnapshot* session) noexcept {
-    if (!profile || (session && (session->profile_id != profile->metadata.profile_id ||
-                                 (session->has_resume && !gateway_resume_validate(session->resume)) ||
-                                 (!session->has_resume && session->resume.valid)))) {
-        return invalid_input_result();
-    }
+                                              const GatewayEndpoint* gateway_endpoint) noexcept {
     const AccountProfileMetadata metadata = profile->metadata;
-    const GatewayClientResult started = start_client(
-        client, &profile->credential, &metadata, configuration, gateway_endpoint,
-        session && session->has_resume ? &session->resume : nullptr,
-        session && session->has_resume ? session->self_user_id : 0);
+    const GatewayClientResult started =
+        start_client(client, &profile->credential, &metadata, configuration, gateway_endpoint);
     if (!profile->credential.data) {
         reset_value<AccountProfile>(profile);
     }
