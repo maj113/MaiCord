@@ -12,31 +12,27 @@ KdfResult expand(KdfSha256Workspace& workspace, const ConstSlice<u8>& secret, co
 }
 KdfResult finish(KdfSha256Workspace& workspace, MlsEpochSecrets& next, ConstSlice<u8> psk,
                  ConstSlice<u8> confirmed, ConstSlice<u8> context) noexcept {
-    u8 member[32];
+    u8 member[32], epoch[32];
     auto result = hkdf_sha256_extract(workspace, {next.joiner_secret, 32}, psk, {member, 32});
     if (result.ok())
         result = expand(workspace, {member, 32}, text_bytes("welcome"), {}, next.welcome_secret);
     if (result.ok())
-        result = expand(workspace, {member, 32}, text_bytes("epoch"), context, next.epoch_secret);
+        result = expand(workspace, {member, 32}, text_bytes("epoch"), context, epoch);
     secure_clear_bytes(member, sizeof(member));
     struct Label {
         ConstSlice<u8> text;
         u8* output;
     };
-    const Label labels[]{{text_bytes("sender data"), next.sender_data_secret},
-                         {text_bytes("encryption"), next.encryption_secret},
-                         {text_bytes("exporter"), next.exporter_secret},
-                         {text_bytes("authentication"), next.epoch_authenticator},
-                         {text_bytes("external"), next.external_secret},
+    const Label labels[]{{text_bytes("exporter"), next.exporter_secret},
                          {text_bytes("confirm"), next.confirmation_key},
                          {text_bytes("membership"), next.membership_key},
-                         {text_bytes("resumption"), next.resumption_psk},
                          {text_bytes("init"), next.init_secret}};
     for (const auto& label : labels) {
         if (!result.ok())
             break;
-        result = expand(workspace, {next.epoch_secret, 32}, label.text, {}, label.output);
+        result = expand(workspace, {epoch, 32}, label.text, {}, label.output);
     }
+    secure_clear_bytes(epoch, sizeof(epoch));
     if (result.ok())
         result = hmac_sha256(workspace, {next.confirmation_key, 32}, {&confirmed, 1},
                              {next.confirmation_tag, 32});

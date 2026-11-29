@@ -4,10 +4,11 @@
 namespace maicord {
 // Candidate SHA-256 epoch material, not proof of an authenticated MLS state.
 // Keep these values in caller-owned locked storage and erase them when done.
+// Only the outputs DAVE reads: no PrivateMessage (sender data, encryption),
+// external commits, resumption PSKs or epoch authenticator.
 struct MlsEpochSecrets {
-    u8 joiner_secret[32], epoch_secret[32], sender_data_secret[32], encryption_secret[32];
-    u8 exporter_secret[32], epoch_authenticator[32], external_secret[32], confirmation_key[32];
-    u8 membership_key[32], resumption_psk[32], init_secret[32], welcome_secret[32], confirmation_tag[32];
+    u8 joiner_secret[32], exporter_secret[32], confirmation_key[32], membership_key[32];
+    u8 init_secret[32], welcome_secret[32], confirmation_tag[32];
 };
 void mls_epoch_clear(MlsEpochSecrets* epoch) noexcept;
 // All secrets/PSK inputs are exactly 32 bytes; no-PSK means 32 zero bytes.

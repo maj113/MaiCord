@@ -1,6 +1,5 @@
 #include "maicord/app/voice/mls/key_schedule.hpp"
 #include "maicord/app/voice/mls/exporter.hpp"
-#include "maicord/app/voice/mls/hpke_derivation.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/sys/crypto.hpp"
 #include "../../../support/test_output.hpp"
@@ -21,7 +20,7 @@ void published(Check check, KdfSha256Workspace& workspace) noexcept {
         test_unhex(vector.confirmed, confirmed);
         const u32 context_size = test_unhex(vector.context, context);
         check(test_unhex(vector.expected, reinterpret_cast<u8*>(&expected)) == sizeof(expected),
-              "MLS schedule fixture contains every candidate secret/tag");
+              "MLS schedule fixture contains every kept candidate secret/tag");
         if (!first)
             check(bytes_equal(init, current.init_secret, 32),
                   "MLS published epoch init chains from predecessor");
@@ -48,14 +47,6 @@ void published(Check check, KdfSha256Workspace& workspace) noexcept {
               "MLS key schedule's exporter agrees with published working-group exporter output");
         check(mls_equal(current.confirmation_tag, expected.confirmation_tag, kMlsHashBytes),
               "MLS complete confirmation tag matches");
-        P256Key external{};
-        u8 external_point[65], expected_point[65];
-        test_unhex(vector.external_pub, expected_point);
-        check(hpke_derive_key_pair(workspace, {current.external_secret, 32}, &external).ok() &&
-                  p256_export_public(external, {external_point, 65}).ok() &&
-                  bytes_equal(external_point, expected_point, 65),
-              "MLS chained epoch schedule derives published external HPKE public key");
-        p256_release(&external);
         for (u32 bit = 0; bit != 256; ++bit) {
             expected.confirmation_tag[bit / 8] ^= static_cast<u8>(1u << (bit % 8));
             check(!mls_equal(current.confirmation_tag, expected.confirmation_tag, kMlsHashBytes),
