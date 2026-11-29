@@ -493,7 +493,6 @@ bool colr_program_build(ColrPaintProgram* p, const ColrPaintSource& source,
         p->bounds.maximum_y = bounds.bottom;
         p->bounds.has_bounds = true;
     }
-    p->bounds.count = 1;
     return true;
 }
 
