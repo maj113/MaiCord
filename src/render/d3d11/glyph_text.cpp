@@ -1,4 +1,3 @@
-#include "../text/glyph_effect_ordinals.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/gpu/api.hpp"
@@ -19,8 +18,14 @@
 #endif
 
 #include "maicord/ui/chat/messages/markdown.hpp"
+// The file compiles for speed for d3d11_glyph_text_append's glyph loop; set-up, release, trim, decorations and
+// glyph effects compile for size.
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
+#include "../text/glyph_effect_ordinals.hpp"
+#pragma clang attribute pop
 
 namespace maicord {
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 GpuSrv* d3d11_glyph_text_color_view(const D3D11GlyphTextOwner& owner) noexcept {
     return owner.color ? owner.color->gpu.view : nullptr;
 }
@@ -52,6 +57,7 @@ bool d3d11_glyph_text_rasterize_program(D3D11GlyphTextOwner* owner, GpuContext* 
                                        pixels_per_unit, target_width, target_height,
                                        padding, target);
 }
+#pragma clang attribute pop
 namespace {
 constexpr u16 color_face_flag = 2;
 #if !defined(_WIN32)
@@ -93,13 +99,13 @@ inline u32 trimmed_bucket(u64 key) noexcept {
 
 // The owner header has a fixed size budget, so storage-resident state is
 // reached through the storage block that owns atlas_origins.
-GlyphTextStorage* text_storage(D3D11GlyphTextOwner* owner) noexcept {
+inline GlyphTextStorage* text_storage(D3D11GlyphTextOwner* owner) noexcept {
     return reinterpret_cast<GlyphTextStorage*>(reinterpret_cast<u8*>(owner->atlas_origins) -
                                                offsetof(GlyphTextStorage, atlas_origins));
 }
 
 // Lookups run only on an initialized owner, whose storage holds the index until the release.
-GlyphAtlasIndex* atlas_index(D3D11GlyphTextOwner* owner) noexcept {
+inline GlyphAtlasIndex* atlas_index(D3D11GlyphTextOwner* owner) noexcept {
     return &text_storage(owner)->atlas_index;
 }
 
@@ -112,6 +118,7 @@ inline AtlasTexel atlas_texel(const D3D11GlyphTextOwner& owner) noexcept {
     return {1.0f / owner.allocator.width, 1.0f / owner.allocator.height};
 }
 
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // Backs (or returns) the mono and colour surfaces' rows to match the allocator's pages.
 bool sync_surfaces(D3D11GlyphTextOwner* owner, GpuContext* context) noexcept {
     bool ok = true;
@@ -201,6 +208,7 @@ D3D11GlyphTextInitializeResult initialize_result(D3D11GlyphTextInitializeError e
                                                  GpuStatus native_error = kGpuOk) noexcept {
     return D3D11GlyphTextInitializeResult{native_error, error};
 }
+#pragma clang attribute pop
 
 // Renderer font IDs are stable and retain one native run reference each.
 u16 retain_run_font(D3D11GlyphTextOwner* owner, const ShapedText& text, const TextRun& run) noexcept {
@@ -300,6 +308,7 @@ Color text_style_color(const Theme* theme, const Color& base, u32 flags,
     return base;
 }
 
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 Color text_decoration_color(const Theme* theme, const Color& base,
                             const TextDecoration& decoration) noexcept {
     if (!theme) {
@@ -336,41 +345,18 @@ bool resolve_role_color(const D3D11GlyphTextAppendRequest& request, const Messag
                                       color);
 }
 
-bool role_color_for_run(const D3D11GlyphTextAppendRequest& request, const TextRun& run,
-                        Color* color) noexcept {
-    if ((run.style_flags & text_style_mention) == 0) {
-        return false;
-    }
-    const u32 run_end = run.text_position + run.text_length;
-    for (u32 index = 0; index < request.semantics.count; ++index) {
-        const MessageMarkdownSemantic& semantic = request.semantics[index];
-        if ((semantic.kind != MessageMarkdownSemanticKind::role_mention &&
-             semantic.kind != MessageMarkdownSemanticKind::user_mention) ||
-            semantic.byte_count == 0) {
-            continue;
-        }
-        u32 first = 0;
-        u32 last = 0;
-        if (!utf8_utf16_position_for_byte_offset(request.source, semantic.byte_offset, &first) ||
-            !utf8_utf16_position_for_byte_offset(request.source, semantic.byte_offset + semantic.byte_count,
-                                                 &last) ||
-            first >= run_end || last <= run.text_position) {
-            continue;
-        }
-        return resolve_role_color(request, semantic, color);
-    }
-    return false;
-}
-
-// The role mention semantic the mention run belongs to; null for other runs.
-const MessageMarkdownSemantic* role_mention_for_run(const D3D11GlyphTextAppendRequest& request,
-                                                    const TextRun& run) noexcept {
+// The first mention semantic overlapping mention run `run` (null for other runs): a role mention with its role, or
+// with `users` any role or user mention.
+const MessageMarkdownSemantic* mention_for_run(const D3D11GlyphTextAppendRequest& request, const TextRun& run,
+                                               bool users) noexcept {
     if ((run.style_flags & text_style_mention) == 0)
         return nullptr;
     const u32 run_end = run.text_position + run.text_length;
     for (u32 index = 0; index < request.semantics.count; ++index) {
         const MessageMarkdownSemantic& semantic = request.semantics[index];
-        if (semantic.kind != MessageMarkdownSemanticKind::role_mention || semantic.byte_count == 0 || !semantic.target)
+        if (semantic.byte_count == 0 || !(semantic.kind == MessageMarkdownSemanticKind::role_mention
+                                              ? users || semantic.target
+                                              : users && semantic.kind == MessageMarkdownSemanticKind::user_mention))
             continue;
         u32 first = 0, last = 0;
         if (utf8_utf16_position_for_byte_offset(request.source, semantic.byte_offset, &first) &&
@@ -423,8 +409,10 @@ void mention_pill(const D3D11GlyphTextAppendRequest& request, TextDecoration* de
         return;
     }
 }
+#pragma clang attribute pop
 
 #if !defined(_WIN32)
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 enum class BitmapGlyph : u8 { ready, absent, retry, failed };
 
 // The scratch of one bitmap glyph: the decode, the scaled tile and the padded copy of the upload.
@@ -483,6 +471,7 @@ BitmapGlyph build_bitmap_glyph(D3D11GlyphTextOwner* owner, GpuContext* context,
     }
     return BitmapGlyph::ready;
 }
+#pragma clang attribute pop
 #endif
 // `origin_x`/`origin_y` are the block's origin on whole device pixels.
 bool append_color_glyph_run(D3D11GlyphTextOwner* owner, GpuContext* context,
@@ -523,9 +512,9 @@ bool append_color_glyph_run(D3D11GlyphTextOwner* owner, GpuContext* context,
 #endif
             const u32 identity = (static_cast<u32>(face_id) << 16) | glyph.index;
             auto& hint = color.foreground_hints[(glyph.index ^ (face_id * 31u)) & 255u];
-            const u64 base_key = key;
+            const u64 colored = hash64_words(key, &text_color, sizeof(text_color)) | (1ull << 63);
             if ((hint & 0x7fffffffu) == identity && (hint & 0x80000000u)) {
-                key = hash64_words(base_key, &text_color, sizeof(text_color)) | (1ull << 63);
+                key = colored;
                 allocation = glyph_atlas_find_indexed(&owner->allocator, atlas_index(owner), key);
             }
             if (!allocation.ok()) {
@@ -536,7 +525,7 @@ bool append_color_glyph_run(D3D11GlyphTextOwner* owner, GpuContext* context,
                     return false;
                 hint = identity | (uses_foreground ? 0x80000000u : 0);
                 if (uses_foreground) {
-                    key = hash64_words(base_key, &text_color, sizeof(text_color)) | (1ull << 63);
+                    key = colored;
                     allocation = glyph_atlas_find_indexed(&owner->allocator, atlas_index(owner), key);
                 }
             }
@@ -553,7 +542,9 @@ bool append_color_glyph_run(D3D11GlyphTextOwner* owner, GpuContext* context,
             if (!glyph_raster_bounds(extent.minimum_x, extent.minimum_y, extent.maximum_x, extent.maximum_y,
                                      pixels_per_em, &bounds))
                 return false;
-            if (!colr_paint_attach_surface(&color.gpu, gpu_context_device(context), owner->allocator))
+            // The surface is set up once: its creation stays out of this loop.
+            GpuDevice* const device = gpu_context_device(context);
+            [[clang::noinline]] if (!colr_paint_attach_surface(&color.gpu, device, owner->allocator))
                 return false;
             allocation = allocate_glyph(owner, context, key, bounds.width, bounds.height);
             if (!allocation.ok())
@@ -597,6 +588,7 @@ bool append_color_glyph_run(D3D11GlyphTextOwner* owner, GpuContext* context,
     return true;
 }
 
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // Empty hit-test rectangles are valid after trimming. Keep their validation off
 // the visible-quad path; integer bits preserve NaN checks under /fp:fast.
 __declspec(noinline) bool finite_decoration_bounds(const TextDecoration& decoration) noexcept {
@@ -644,6 +636,7 @@ __declspec(noinline) bool append_fail(u32 cause) noexcept {
 u32 d3d11_glyph_text_append_failure() noexcept {
     return g_append_failure;
 }
+#pragma clang attribute pop
 
 // Caller-owned glyph buffers lend their reserved storage to effect preparation.
 // No geometry or cluster-map field changes, and no submitted quad keeps a tag.
@@ -758,14 +751,14 @@ bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
         Color foreground =
             text_style_color(request.theme, request.color, run.style_flags, request.inline_role_color);
         Color role_color{};
-        if (role_color_for_run(request, run, &role_color)) {
+        if (const auto* mention = mention_for_run(request, run, true);
+            mention && resolve_role_color(request, *mention, &role_color))
             foreground = role_color;
-        }
         // An enhanced role gradient: the inline role-coloured run takes the command's, a role mention resolves its
         // own at its first glyph (where the gradient starts).
         u32 role_effect = (run.style_flags & text_style_inline_role_color) ? request.inline_role_effect : 0u;
         const MessageMarkdownSemantic* role_mention =
-            role_effect || !request.resolve_role_effect ? nullptr : role_mention_for_run(request, run);
+            role_effect || !request.resolve_role_effect ? nullptr : mention_for_run(request, run, false);
         if (retained_font_face_is_color(owner, face_id)) {
             // A hidden spoiler shows only its cover. Its plain glyphs take the cover's colour; a colour glyph paints
             // its own, so it is left out until the spoiler is revealed.
@@ -953,6 +946,7 @@ bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
     return true;
 }
 
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 bool d3d11_glyph_text_rebuild_title(D3D11GlyphTextOwner* owner, GpuContext* context, u32 dpi,
                                     bool reset_atlas) noexcept {
     if (!context || !owner->gpu.surface || !owner->title.glyphs) {
@@ -969,25 +963,13 @@ bool d3d11_glyph_text_rebuild_title(D3D11GlyphTextOwner* owner, GpuContext* cont
     }
     owner->title_quad_count = 0;
     bool invalidated = false;
-    const D3D11GlyphTextAppendRequest request{
-        &owner->title,
-        owner->title_quads,
-        &owner->title_quad_count,
-        &invalidated,
-        {},
-        {},
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        kDefaultTheme.text_primary,
-        0.0f,
-        0.0f,
-        0,
-        0,
-        kRendererGlyphCapacity,
-        dpi,
-    };
+    const D3D11GlyphTextAppendRequest request{.text = &owner->title,
+                                              .output = owner->title_quads,
+                                              .count = &owner->title_quad_count,
+                                              .atlas_invalidated = &invalidated,
+                                              .color = kDefaultTheme.text_primary,
+                                              .capacity = kRendererGlyphCapacity,
+                                              .dpi = dpi};
     return d3d11_glyph_text_append(owner, context, request) && !invalidated && owner->title_quad_count != 0;
 }
 
@@ -1168,5 +1150,6 @@ void d3d11_glyph_text_release(D3D11GlyphTextOwner* owner) noexcept {
     arena_release(&owner->storage);
     reset_value<D3D11GlyphTextOwner>(owner);
 }
+#pragma clang attribute pop
 
 } // namespace maicord
