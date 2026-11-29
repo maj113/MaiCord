@@ -36,14 +36,13 @@ UiRect ui_select_text_rect(const UiSettingsLayoutTokens& tokens, const UiRect& f
     return {field.left + tokens.metric.field_padding, field.top, field.right - ui_rect_height(field), field.bottom};
 }
 
-bool ui_select_paint(PaintStream* paint, const UiSettingsTokens& tokens, const UiRect& field, bool open,
-                     UiControlState state, bool error) noexcept {
-    if (!ui_input_shell_paint(paint, tokens, field,
-                              {state.enabled, state.hovered, state.pressed, state.focused || open}, error))
+bool ui_select_paint(PaintStream* paint, const UiSettingsTokens& tokens, const UiRect& field, UiControlState state,
+                     bool error) noexcept {
+    if (!ui_input_shell_paint(paint, tokens, field, state, error))
         return false;
     const float icon = tokens.metric.nav_icon + 2, cell = ui_rect_height(field);
     const float cx = field.right - cell * .5f, cy = (field.top + field.bottom) * .5f;
-    return ui_icon_paint(paint, open ? UiIcon::chevron_up : UiIcon::chevron_down,
+    return ui_icon_paint(paint, UiIcon::chevron_down,
                          {cx - icon * .5f, cy - icon * .5f, cx + icon * .5f, cy + icon * .5f},
                          ui_settings_color_alpha(tokens.color.text_strong, state.enabled ? 1.f : tokens.disabled_alpha));
 }

@@ -67,14 +67,12 @@ bool ui_slider_meter_paint(PaintStream*, const UiSettingsTokens&, const UiSlider
 bool ui_slider_paint(PaintStream*, const UiSettingsTokens&, const UiSliderGeometry&, u32 count,
                      u32 default_index, UiControlState) noexcept;
 
-// Input shell shared by select, text field and search. Focus (or an open
-// select) draws a 2 DIP outline over the border: brand, or critical while the
-// field shows an error.
+// Input shell shared by select, text field and search. Focus draws a 2 DIP
+// outline over the border: brand, or critical while the field shows an error.
 bool ui_input_shell_paint(PaintStream*, const UiSettingsTokens&, const UiRect&, UiControlState,
                           bool error = false) noexcept;
 UiRect ui_select_text_rect(const UiSettingsLayoutTokens&, const UiRect& field) noexcept;
-bool ui_select_paint(PaintStream*, const UiSettingsTokens&, const UiRect& field, bool open, UiControlState,
-                     bool error = false) noexcept;
+bool ui_select_paint(PaintStream*, const UiSettingsTokens&, const UiRect& field, UiControlState, bool error) noexcept;
 
 enum class UiSettingsButtonVariant : u8 {
     secondary,

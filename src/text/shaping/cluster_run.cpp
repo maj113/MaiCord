@@ -53,7 +53,7 @@ SfntStatus native_cluster_run(NativeClusterScript script,const NativeRunPlanStor
     reset_value(result);
     const auto* parent=native_run_plan_get(store,prepared.run,prepared.independent_letters);if(!parent||!prepared.cmap)return SfntStatus::invalid_input;
     if(prepared.fallback)return SfntStatus::unsupported_sequence;
-    const auto begun=script_run_begin(text,storage,limits,spacing,nullptr);if(begun!=SfntStatus::ok)return begun;
+    const auto begun=script_run_begin(text,storage,limits,spacing);if(begun!=SfntStatus::ok)return begun;
     SfntShapePlan plan;native_profile_shape_plan(plan,*parent,prepared.positioning_program,{},prepared.positioning());
     plan.substitution_manual=prepared.substitution_manual&&parent->substitutions?
         ConstSlice<u64>{prepared.substitution_manual,(2u*parent->substitutions->lookups.count+63u)/64u}:ConstSlice<u64>{};

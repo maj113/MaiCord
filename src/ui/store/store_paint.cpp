@@ -481,7 +481,7 @@ void paint_node(UiPaint& p, const Pass& k, const UiStoreNode& n, const UiRect& r
         break;
     }
     case UiStoreKind::dropdown:
-        p.use<ui_select_paint>(t, r, false, state, false);
+        p.use<ui_select_paint>(t, r, state, false);
         break;
     case UiStoreKind::segment:
         if (n.flags & ui_store_selected)

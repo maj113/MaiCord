@@ -369,7 +369,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                                 message_rich_store_string(*rich_store, rich->interaction.command_name),
                                 message_interaction_chip(record->type))
                       : reference_available
-                          ? retain_reply_summary(presentation, &reply_context, label, reference_content, true,
+                          ? retain_reply_summary(presentation, &reply_context, label, reference_content,
                                                  rich->reference.content_flags, rich->reference.message_type,
                                                  poll_question, rich->reference.quote_flags,
                                                  scene.display.reply_timestamps

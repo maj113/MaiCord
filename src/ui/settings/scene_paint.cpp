@@ -618,7 +618,7 @@ bool paint_row(const UiSettingsScene& scene, const Theme& theme, const UiSetting
             p.button(t, r.control, button_variant(look.variant), state);
         break;
     case UiSettingsControlKind::choice:
-        p.use<ui_select_paint>(t, r.control, false, control_state, field_error(scene.content, index, look.variant));
+        p.use<ui_select_paint>(t, r.control, control_state, field_error(scene.content, index, look.variant));
         break;
     case UiSettingsControlKind::edit:
     case UiSettingsControlKind::multiline: {

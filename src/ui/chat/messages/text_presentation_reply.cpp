@@ -613,7 +613,7 @@ u32 reply_preview_source(Utf8View content, char* output, u32 capacity) noexcept 
 } // namespace
 __declspec(noinline) RetainedReplySummary
 retain_reply_summary(MessageTextPresentation* presentation, BuildContext* context, Utf8View author,
-                     Utf8View content, bool available, u8 content_flags, u8 message_type,
+                     Utf8View content, u8 content_flags, u8 message_type,
                      Utf8View poll_question, u8 quote_flags, u64 sent_unix_seconds) noexcept {
 
     // The reply preview: the referenced text through the inline reply rules
@@ -643,7 +643,7 @@ retain_reply_summary(MessageTextPresentation* presentation, BuildContext* contex
     Utf8View placeholder{};
     MessageMarkdownResult parsed{};
     bool parsed_markdown = false;
-    if (available && message_type == kMessageTypePinned) {
+    if (message_type == kMessageTypePinned) {
         placeholder = utf8_literal("Message pinned.");
     } else if (poll) {
         display_content = content;
@@ -667,7 +667,7 @@ retain_reply_summary(MessageTextPresentation* presentation, BuildContext* contex
             display_content = Utf8View{source, source_bytes};
         }
     }
-    if (available && !placeholder.bytes && !display_content.bytes) {
+    if (!placeholder.bytes && !display_content.bytes) {
         if (poll_question.bytes)
             display_content = poll_question;
         else if (content_flags & gateway_reference_stickers)

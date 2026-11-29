@@ -175,7 +175,7 @@ bool commit_last_command(MessageTextPresentation* presentation, UiTextFlowLayout
 // which every row enters.
 __declspec(noinline) RetainedReplySummary
 retain_reply_summary(MessageTextPresentation* presentation, BuildContext* context, Utf8View author,
-                     Utf8View content, bool available, u8 content_flags, u8 message_type,
+                     Utf8View content, u8 content_flags, u8 message_type,
                      Utf8View poll_question, u8 quote_flags, u64 sent_unix_seconds) noexcept;
 RetainedReplySummary retain_reply_placeholder(MessageTextPresentation* presentation, Utf8View text) noexcept;
 RetainedReplySummary retain_reply_plain(MessageTextPresentation* presentation, const MessageSystemText& system) noexcept;
