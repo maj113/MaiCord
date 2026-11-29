@@ -96,8 +96,8 @@ struct RuleReader {
     }
 
     // An abbreviation: three or more letters, or any characters but '>' between '<' and '>'.
-    bool name(char (&output)[8]) noexcept {
-        u32 count = 0;
+    bool name() noexcept {
+        const u32 begin = at;
         if (peek() == '<') {
             ++at;
             while (at < length && text[at] != '>') {
@@ -105,25 +105,15 @@ struct RuleReader {
                 if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '+' ||
                       c == '-'))
                     return false;
-                if (count < 7)
-                    output[count] = c;
-                ++count;
             }
             if (at >= length)
                 return false;
             ++at;
-        } else {
-            while (at < length && ((text[at] >= 'A' && text[at] <= 'Z') || (text[at] >= 'a' && text[at] <= 'z'))) {
-                if (count < 7)
-                    output[count] = text[at];
-                ++count;
-                ++at;
-            }
+            return at - begin >= 5; // '<', three characters, '>'
         }
-        if (count < 3)
-            return false;
-        output[count < 7 ? count : 7] = 0;
-        return true;
+        while (at < length && ((text[at] >= 'A' && text[at] <= 'Z') || (text[at] >= 'a' && text[at] <= 'z')))
+            ++at;
+        return at - begin >= 3;
     }
 
     bool day(TzifRuleDay* rule) noexcept {
@@ -182,17 +172,8 @@ i64 rule_days(const TzifRuleDay& rule, i64 year) noexcept {
     return first + day - 1;
 }
 
-void copy_name(const char (&name)[8], TzifOffset* output) noexcept {
-    u8 length = 0;
-    while (length < 7 && name[length])
-        ++length;
-    for (u8 i = 0; i < length; ++i)
-        output->abbreviation[i] = name[i];
-    output->abbreviation[length] = 0;
-}
-
 // The caller (tzif_offset_at) has checked that the instant is within the years the reader answers for.
-bool rule_offset(const TzifRule& rule, i64 unix_seconds, TzifOffset* output) noexcept {
+bool rule_offset(const TzifRule& rule, i64 unix_seconds, i32* utc_offset) noexcept {
     bool daylight = false;
     if (rule.has_daylight) {
         const i64 year = civil_date_from_days(floor_days(unix_seconds + rule.standard_offset)).year;
@@ -201,9 +182,7 @@ bool rule_offset(const TzifRule& rule, i64 unix_seconds, TzifOffset* output) noe
         daylight = start < end ? (unix_seconds >= start && unix_seconds < end)
                                : !(unix_seconds >= end && unix_seconds < start);
     }
-    output->utc_offset = daylight ? rule.daylight_offset : rule.standard_offset;
-    output->daylight = daylight;
-    copy_name(daylight ? rule.daylight_name : rule.standard_name, output);
+    *utc_offset = daylight ? rule.daylight_offset : rule.standard_offset;
     return true;
 }
 
@@ -212,16 +191,10 @@ i64 time_at(const TzifZone& zone, u32 index) noexcept {
                                 : static_cast<i32>(byte_load_be32(zone.times + index * 4));
 }
 
-bool type_offset(const TzifZone& zone, u32 type, TzifOffset* output) noexcept {
+bool type_offset(const TzifZone& zone, u32 type, i32* utc_offset) noexcept {
     if (type >= zone.type_count)
         return false;
-    const u8* record = zone.types + type * 6;
-    output->utc_offset = static_cast<i32>(byte_load_be32(record));
-    output->daylight = record[4] != 0;
-    u32 at = record[5], length = 0;
-    while (at < zone.char_count && zone.chars[at] != 0 && length < 7)
-        output->abbreviation[length++] = static_cast<char>(zone.chars[at++]);
-    output->abbreviation[length] = 0;
+    *utc_offset = static_cast<i32>(byte_load_be32(zone.types + type * 6));
     return true;
 }
 
@@ -261,11 +234,9 @@ TzifStatus tzif_open(ConstSlice<u8> data, TzifZone* zone) noexcept {
     zone->time_bytes = time_bytes;
     zone->time_count = header.times;
     zone->type_count = header.types;
-    zone->char_count = header.chars;
     zone->times = p;
     zone->indices = p + header.times * time_bytes;
     zone->types = zone->indices + header.times;
-    zone->chars = zone->types + header.types * 6;
     for (u32 i = 0; i < header.times; ++i) {
         if (zone->indices[i] >= header.types || (i != 0 && time_at(*zone, i) <= time_at(*zone, i - 1)))
             return TzifStatus::bad_data;
@@ -302,13 +273,13 @@ bool tzif_parse_rule(const char* text, u32 length, TzifRule* rule) noexcept {
     *rule = {};
     RuleReader reader{text, length, 0};
     i32 seconds = 0;
-    if (!reader.name(rule->standard_name) || !reader.clock(24, &seconds))
+    if (!reader.name() || !reader.clock(24, &seconds))
         return false;
     rule->standard_offset = -seconds;
     rule->daylight_offset = rule->standard_offset;
     if (reader.done())
         return true;
-    if (!reader.name(rule->daylight_name))
+    if (!reader.name())
         return false;
     rule->has_daylight = true;
     rule->daylight_offset = rule->standard_offset + 3600;
@@ -339,7 +310,7 @@ void tzif_zone_from_rule(const TzifRule& rule, TzifZone* zone) noexcept {
     zone->rule = rule;
 }
 
-bool tzif_offset_at(const TzifZone& zone, i64 unix_seconds, TzifOffset* output) noexcept {
+bool tzif_offset_at(const TzifZone& zone, i64 unix_seconds, i32* output) noexcept {
     const i64 days = floor_days(unix_seconds);
     if (days < kMinimumDays || days > kMaximumDays)
         return false;
@@ -367,14 +338,14 @@ bool tzif_offset_at(const TzifZone& zone, i64 unix_seconds, TzifOffset* output) 
 bool tzif_local_to_utc(const TzifZone& zone, i64 local_seconds, i64* unix_seconds) noexcept {
     // The offsets in force a day either side bracket the one the reading belongs to: no zone changes twice in two days
     // by more than a day, and a transition inside the day maps to one of the two.
-    TzifOffset before{}, after{};
+    i32 before = 0, after = 0;
     if (!tzif_offset_at(zone, local_seconds - kDay, &before) || !tzif_offset_at(zone, local_seconds + kDay, &after))
         return false;
-    const i64 first = local_seconds - before.utc_offset;
-    const i64 second = local_seconds - after.utc_offset;
-    TzifOffset at{};
-    const bool first_ok = tzif_offset_at(zone, first, &at) && at.utc_offset == before.utc_offset;
-    const bool second_ok = tzif_offset_at(zone, second, &at) && at.utc_offset == after.utc_offset;
+    const i64 first = local_seconds - before;
+    const i64 second = local_seconds - after;
+    i32 at = 0;
+    const bool first_ok = tzif_offset_at(zone, first, &at) && at == before;
+    const bool second_ok = tzif_offset_at(zone, second, &at) && at == after;
     if (first_ok && second_ok)
         *unix_seconds = first < second ? first : second;
     else if (second_ok)

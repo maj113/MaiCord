@@ -249,21 +249,21 @@ constexpr u16 weekday_of(i64 days) noexcept {
 } // namespace
 
 i32 local_utc_offset(i64 unix_seconds) noexcept {
-    TzifOffset offset{};
+    i32 offset = 0;
     Guard guard;
-    return tzif_offset_at(zone_locked().zone, unix_seconds, &offset) ? offset.utc_offset : 0;
+    return tzif_offset_at(zone_locked().zone, unix_seconds, &offset) ? offset : 0;
 }
 
 bool local_time_from_unix(i64 unix_seconds, CalendarTime* output, i32* utc_offset) noexcept {
     if (!output)
         return false;
-    TzifOffset offset{};
+    i32 offset = 0;
     {
         Guard guard;
         if (!tzif_offset_at(zone_locked().zone, unix_seconds, &offset))
             return false;
     }
-    const i64 local = unix_seconds + offset.utc_offset;
+    const i64 local = unix_seconds + offset;
     const i64 days = local / 86400 - (local % 86400 < 0 ? 1 : 0);
     const i64 seconds = local - days * 86400;
     const CivilDate date = civil_date_from_days(days);
@@ -276,7 +276,7 @@ bool local_time_from_unix(i64 unix_seconds, CalendarTime* output, i32* utc_offse
     output->wSecond = static_cast<u16>(seconds % 60);
     output->wMilliseconds = 0;
     if (utc_offset)
-        *utc_offset = offset.utc_offset;
+        *utc_offset = offset;
     return true;
 }
 

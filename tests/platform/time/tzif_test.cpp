@@ -120,11 +120,9 @@ void compare_oracle(const Entry& entry, const TzifZone& zone, i64 from, i64 to, 
             if (!mine || t < from || t > to)
                 continue;
             const i32 offset = static_cast<i32>(le32(p + 8));
-            const u32 flags = le32(p + 12);
-            TzifOffset got{};
+            i32 got = 0;
             ++*compared;
-            const bool same = tzif_offset_at(zone, t, &got) && got.utc_offset == offset &&
-                              (!(flags & 2) || got.daylight == ((flags & 1) != 0));
+            const bool same = tzif_offset_at(zone, t, &got) && got == offset;
             ++g_checks;
             if (!same) {
                 ++g_failures;
@@ -203,78 +201,77 @@ void test_version_1_and_no_footer() noexcept {
             copy[i] = entry->data[i];
         check(tzif_open({copy, v2}, &zone) == TzifStatus::ok && zone.time_bytes == 8 && !zone.has_rule,
               "no_footer_opens");
-        TzifOffset last{}, far{};
+        i32 last = 0, far = 0;
         check(tzif_offset_at(zone, utc(2037, 12, 31), &last) && tzif_offset_at(zone, utc(2090, 7, 1), &far) &&
-                  far.utc_offset == last.utc_offset && far.daylight == last.daylight,
+                  far == last,
               "no_footer_keeps_the_last_type");
     }
 }
 
-bool rule_is(const char* text, i64 at, i32 offset, bool daylight, const char* abbreviation = nullptr) noexcept {
+bool rule_is(const char* text, i64 at, i32 offset) noexcept {
     TzifRule rule{};
-    TzifOffset got{};
+    i32 got = 0;
     if (!tzif_parse_rule(text, c_string_length(text), &rule))
         return false;
     TzifZone zone{};
     tzif_zone_from_rule(rule, &zone);
-    return tzif_offset_at(zone, at, &got) && got.utc_offset == offset && got.daylight == daylight &&
-           (!abbreviation || names_equal(got.abbreviation, abbreviation));
+    return tzif_offset_at(zone, at, &got) && got == offset;
 }
 
 void test_rules() noexcept {
     // The United States rule, with and without the written rules.
     static constexpr const char* us_rules[] = {"EST5EDT,M3.2.0,M11.1.0", "EST5EDT"};
     for (const char* text : us_rules) {
-        check(rule_is(text, utc(2024, 3, 10, 6, 59, 59), -18000, false, "EST"), "us_before_start");
-        check(rule_is(text, utc(2024, 3, 10, 7), -14400, true, "EDT"), "us_start");
-        check(rule_is(text, utc(2024, 11, 3, 5, 59, 59), -14400, true, "EDT"), "us_before_end");
-        check(rule_is(text, utc(2024, 11, 3, 6), -18000, false, "EST"), "us_end");
-        check(rule_is(text, utc(2024, 7, 4, 12), -14400, true), "us_summer");
-        check(rule_is(text, utc(2024, 1, 4, 12), -18000, false), "us_winter");
+        check(rule_is(text, utc(2024, 3, 10, 6, 59, 59), -18000), "us_before_start");
+        check(rule_is(text, utc(2024, 3, 10, 7), -14400), "us_start");
+        check(rule_is(text, utc(2024, 11, 3, 5, 59, 59), -14400), "us_before_end");
+        check(rule_is(text, utc(2024, 11, 3, 6), -18000), "us_end");
+        check(rule_is(text, utc(2024, 7, 4, 12), -14400), "us_summer");
+        check(rule_is(text, utc(2024, 1, 4, 12), -18000), "us_winter");
     }
     // The European rule, a transition at 03:00 summer time.
     const char* europe = "CET-1CEST,M3.5.0,M10.5.0/3";
-    check(rule_is(europe, utc(2024, 3, 31, 0, 59, 59), 3600, false, "CET"), "eu_before_start");
-    check(rule_is(europe, utc(2024, 3, 31, 1), 7200, true, "CEST"), "eu_start");
-    check(rule_is(europe, utc(2024, 10, 27, 0, 59, 59), 7200, true), "eu_before_end");
-    check(rule_is(europe, utc(2024, 10, 27, 1), 3600, false), "eu_end");
+    check(rule_is(europe, utc(2024, 3, 31, 0, 59, 59), 3600), "eu_before_start");
+    check(rule_is(europe, utc(2024, 3, 31, 1), 7200), "eu_start");
+    check(rule_is(europe, utc(2024, 10, 27, 0, 59, 59), 7200), "eu_before_end");
+    check(rule_is(europe, utc(2024, 10, 27, 1), 3600), "eu_end");
     // Southern hemisphere: daylight time across the new year.
     const char* australia = "AEST-10AEDT,M10.1.0,M4.1.0/3";
-    check(rule_is(australia, utc(2024, 10, 5, 15, 59, 59), 36000, false), "au_before_start");
-    check(rule_is(australia, utc(2024, 10, 5, 16), 39600, true), "au_start");
-    check(rule_is(australia, utc(2024, 1, 15, 0), 39600, true), "au_january");
-    check(rule_is(australia, utc(2024, 4, 6, 15, 59, 59), 39600, true), "au_before_end");
-    check(rule_is(australia, utc(2024, 4, 6, 16), 36000, false), "au_end");
+    check(rule_is(australia, utc(2024, 10, 5, 15, 59, 59), 36000), "au_before_start");
+    check(rule_is(australia, utc(2024, 10, 5, 16), 39600), "au_start");
+    check(rule_is(australia, utc(2024, 1, 15, 0), 39600), "au_january");
+    check(rule_is(australia, utc(2024, 4, 6, 15, 59, 59), 39600), "au_before_end");
+    check(rule_is(australia, utc(2024, 4, 6, 16), 36000), "au_end");
     // No daylight time; quoted names; a half hour.
-    check(rule_is("<+0330>-3:30", utc(2024, 7, 1), 12600, false, "+0330"), "quoted_name_half_hour");
-    check(rule_is("UTC0", utc(2024, 7, 1), 0, false, "UTC"), "utc");
-    check(rule_is("<-03>3", utc(2024, 7, 1), -10800, false, "-03"), "quoted_negative");
+    check(rule_is("<+0330>-3:30", utc(2024, 7, 1), 12600), "quoted_name_half_hour");
+    check(rule_is("UTC0", utc(2024, 7, 1), 0), "utc");
+    check(rule_is("<-03>3", utc(2024, 7, 1), -10800), "quoted_negative");
     // Negative daylight offset (Ireland): IST is the standard time and GMT the "daylight" one.
     const char* ireland = "IST-1GMT0,M10.5.0,M3.5.0/1";
-    check(rule_is(ireland, utc(2024, 3, 31, 0, 59, 59), 0, true), "ie_gmt_before_end");
-    check(rule_is(ireland, utc(2024, 3, 31, 1), 3600, false), "ie_summer");
-    check(rule_is(ireland, utc(2024, 10, 27, 0, 59, 59), 3600, false), "ie_before_start");
-    check(rule_is(ireland, utc(2024, 10, 27, 1), 0, true), "ie_winter");
+    check(rule_is(ireland, utc(2024, 3, 31, 0, 59, 59), 0), "ie_gmt_before_end");
+    check(rule_is(ireland, utc(2024, 3, 31, 1), 3600), "ie_summer");
+    check(rule_is(ireland, utc(2024, 10, 27, 0, 59, 59), 3600), "ie_before_start");
+    check(rule_is(ireland, utc(2024, 10, 27, 1), 0), "ie_winter");
     // Times of day past a day or below zero.
     const char* nuuk = "<-02>2<-01>,M3.5.0/-1,M10.5.0/0";
-    check(rule_is(nuuk, utc(2024, 3, 31, 0, 59, 59), -7200, false), "nuuk_before_start");
-    check(rule_is(nuuk, utc(2024, 3, 31, 1), -3600, true), "nuuk_start");
-    check(rule_is(nuuk, utc(2024, 10, 27, 0, 59, 59), -3600, true), "nuuk_before_end");
-    check(rule_is(nuuk, utc(2024, 10, 27, 1), -7200, false), "nuuk_end");
+    check(rule_is(nuuk, utc(2024, 3, 31, 0, 59, 59), -7200), "nuuk_before_start");
+    check(rule_is(nuuk, utc(2024, 3, 31, 1), -3600), "nuuk_start");
+    check(rule_is(nuuk, utc(2024, 10, 27, 0, 59, 59), -3600), "nuuk_before_end");
+    check(rule_is(nuuk, utc(2024, 10, 27, 1), -7200), "nuuk_end");
     // Day numbers: J never counts February 29, a plain number does. Rule at 00:00 on a zone at UTC+0 (+1 summer).
     static constexpr i64 years[] = {2023, 2024};
     for (const i64 year : years) {
         const i64 march_first = utc(year, 3, 1);
-        check(rule_is("AAA0BBB,J60/0,J300/0", march_first - 1, 0, false), "j60_before");
-        check(rule_is("AAA0BBB,J60/0,J300/0", march_first, 3600, true), "j60_is_march_first");
+        check(rule_is("AAA0BBB,J60/0,J300/0", march_first - 1, 0), "j60_before");
+        check(rule_is("AAA0BBB,J60/0,J300/0", march_first, 3600), "j60_is_march_first");
     }
-    check(rule_is("AAA0BBB,59/0,300/0", utc(2024, 2, 29) - 1, 0, false), "n59_leap_before");
-    check(rule_is("AAA0BBB,59/0,300/0", utc(2024, 2, 29), 3600, true), "n59_leap_is_february_29");
-    check(rule_is("AAA0BBB,59/0,300/0", utc(2023, 3, 1) - 1, 0, false), "n59_common_before");
-    check(rule_is("AAA0BBB,59/0,300/0", utc(2023, 3, 1), 3600, true), "n59_common_is_march_first");
+    check(rule_is("AAA0BBB,59/0,300/0", utc(2024, 2, 29) - 1, 0), "n59_leap_before");
+    check(rule_is("AAA0BBB,59/0,300/0", utc(2024, 2, 29), 3600), "n59_leap_is_february_29");
+    check(rule_is("AAA0BBB,59/0,300/0", utc(2023, 3, 1) - 1, 0), "n59_common_before");
+    check(rule_is("AAA0BBB,59/0,300/0", utc(2023, 3, 1), 3600), "n59_common_is_march_first");
     // Day 300 of a common year is October 28; the end is at 00:00 summer time, an hour before in UTC.
-    check(rule_is("AAA0BBB,59/0,300/0", utc(2023, 10, 28) - 3600 - 1, 3600, true), "n300_before_end");
-    check(rule_is("AAA0BBB,59/0,300/0", utc(2023, 10, 28) - 3600, 0, false), "n300_end");
+    check(rule_is("AAA0BBB,59/0,300/0", utc(2023, 10, 28) - 3600 - 1, 3600), "n300_before_end");
+    check(rule_is("AAA0BBB,59/0,300/0", utc(2023, 10, 28) - 3600, 0), "n300_end");
 
     // Rules that are not valid.
     static constexpr const char* invalid[] = {"", "EST", "AB5", "EST5EDT,", "EST5EDT,M13.1.0,M11.1.0",
@@ -314,7 +311,7 @@ void test_local_readings() noexcept {
 void test_range_and_names() noexcept {
     TzifRule rule{};
     TzifZone zone{};
-    TzifOffset offset{};
+    i32 offset = 0;
     check(tzif_parse_rule("UTC0", 4, &rule), "utc_rule");
     tzif_zone_from_rule(rule, &zone);
     check(!tzif_offset_at(zone, -62135596801ll, &offset), "before_year_1_is_refused");
@@ -385,7 +382,7 @@ void test_damaged_files() noexcept {
             TzifZone zone{};
             if (tzif_open({copy, entry->size}, &zone) != TzifStatus::ok)
                 continue;
-            TzifOffset offset{};
+            i32 offset = 0;
             i64 got = 0;
             static constexpr i64 probes[] = {utc(1890, 1, 1), utc(1970, 1, 1), utc(2024, 7, 1), utc(2090, 12, 31)};
             for (const i64 t : probes) {

@@ -34,10 +34,8 @@ struct TzifRuleDay {
     i32 seconds;    // time of day, seconds after local midnight; may be negative or exceed a day (RFC 9636's range)
 };
 
-// A POSIX TZ string: "EST5EDT,M3.2.0,M11.1.0", "<+0330>-3:30", "UTC0".
+// A POSIX TZ string: "EST5EDT,M3.2.0,M11.1.0", "<+0330>-3:30", "UTC0". The names are checked, not kept.
 struct TzifRule {
-    char standard_name[8];
-    char daylight_name[8];
     i32 standard_offset; // seconds east of UTC (the string's sign is the opposite)
     i32 daylight_offset; // seconds east of UTC; equals the standard offset without daylight time
     bool has_daylight;
@@ -45,22 +43,13 @@ struct TzifRule {
     TzifRuleDay end;     // daylight time ends, in daylight time
 };
 
-// What a zone says about one instant.
-struct TzifOffset {
-    i32 utc_offset; // seconds east of UTC
-    bool daylight;
-    char abbreviation[8]; // NUL-terminated, longer names cut
-};
-
 // An opened zone: views into the caller's bytes, which must outlive it.
 struct TzifZone {
     const u8* times;   // time_count transition times, big endian, time_bytes each
     const u8* indices; // time_count type indices
     const u8* types;   // type_count records of 6 bytes: offset (i32), is_dst, abbreviation index
-    const u8* chars;   // abbreviation characters
     u32 time_count;
     u32 type_count;
-    u32 char_count;
     u32 time_bytes;    // 4 (version 1 data) or 8
     bool has_rule;     // a footer (or a rule given to tzif_zone_from_rule)
     TzifRule rule;
@@ -76,8 +65,9 @@ bool tzif_parse_rule(const char* text, u32 length, TzifRule* rule) noexcept;
 // A zone that is only a rule ($TZ="EST5EDT,M3.2.0,M11.1.0").
 void tzif_zone_from_rule(const TzifRule& rule, TzifZone* zone) noexcept;
 
-// The offset at a UTC instant. False for an instant outside the years 1 to 9999 and for a zone with no types.
-bool tzif_offset_at(const TzifZone& zone, i64 unix_seconds, TzifOffset* output) noexcept;
+// The offset (seconds east of UTC) at a UTC instant. False for an instant outside the years 1 to 9999 and for a zone
+// with no types.
+bool tzif_offset_at(const TzifZone& zone, i64 unix_seconds, i32* utc_offset) noexcept;
 
 // The UTC instant of a local reading. A reading that happens twice (the clocks went back) is the first, before the
 // change; one that never happens (the clocks went forward) is read with the offset before the change, so it lands
