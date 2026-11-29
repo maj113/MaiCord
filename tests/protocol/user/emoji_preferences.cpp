@@ -330,7 +330,7 @@ void test_protocol(Check check) noexcept {
     patch.identity = identity;
     patch.write_frecency = true;
     const auto written = emoji_preferences_write(patch, {scratch, sizeof(scratch)});
-    check(written.ok() && written.favorite_count == 2 && written.bytes <= sizeof(scratch),
+    check(written.ok() && written.bytes <= sizeof(scratch),
           "emoji preferences: the groups fit the output");
     // Re-decode the written proto to prove what is (and is not) sent.
     EmojiPreferencesSnapshot sent{};
@@ -442,7 +442,7 @@ void test_interop(Check check) noexcept {
         written.ok() && emoji_preferences_decode({scratch, written.bytes}, &sent) == EmojiPreferencesError::none;
     Wire appended = favorites;
     appended.string(1, utf8_literal("grinning"));
-    check(decoded && own_keys && sent_ok && written.favorite_count == 5 && same_bytes(sent.favorites, appended) &&
+    check(decoded && own_keys && sent_ok && same_bytes(sent.favorites, appended) &&
               same_bytes(sent.frecency, frecency) && same_bytes(sent.reaction_frecency, reaction),
           "emoji preferences: untouched foreign keys re-encode byte for byte; an add only appends");
 
@@ -474,7 +474,7 @@ void test_interop(Check check) noexcept {
     single.string(1, utf8_literal("grinning"));
     single.message(2, item.view());
     updated.message(1, single.view());
-    check(sent_ok && written.favorite_count == 3 && same_bytes(sent.favorites, kept) &&
+    check(sent_ok && same_bytes(sent.favorites, kept) &&
               same_bytes(sent.frecency, updated) && same_bytes(sent.reaction_frecency, reaction),
           "emoji preferences: updates keep observed keys, evictions drop, removals match by emoji");
 }

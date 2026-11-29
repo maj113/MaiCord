@@ -169,9 +169,9 @@ bool observed_has(ConstSlice<u8> group, const Identities& ids, u64 id, Utf8View 
     return found;
 }
 
-// Returns the resulting favorite count; ~0u when an add exceeds the limit.
-u32 write_favorites(ProtoWriter& out, ConstSlice<u8> group, ConstSlice<EmojiFavoriteEdit> edits,
-                    const Identities& ids) noexcept {
+// False when an add exceeds the limit.
+bool write_favorites(ProtoWriter& out, ConstSlice<u8> group, ConstSlice<EmojiFavoriteEdit> edits,
+                     const Identities& ids) noexcept {
     u32 count = 0, ordinal = 0;
     Reader r{group.data, 0, group.count};
     while (r.at < r.end) {
@@ -201,11 +201,11 @@ u32 write_favorites(ProtoWriter& out, ConstSlice<u8> group, ConstSlice<EmojiFavo
         if (!favorite || earlier || observed_has(group, ids, ids.edits[i], edits[i].key))
             continue;
         if (count == kEmojiPreferencesMaximumFavorites)
-            return ~0u;
+            return false;
         out.string(1, edits[i].key);
         ++count;
     }
-    return count;
+    return true;
 }
 
 constexpr u32 kNoEntry = ~0u;
@@ -319,7 +319,7 @@ EmojiPreferencesError emoji_preferences_visit_frecency(ConstSlice<u8> group, Emo
 }
 
 EmojiPreferencesWriteResult emoji_preferences_write(const EmojiPreferencesPatch& patch, Slice<u8> output) noexcept {
-    const auto fail = [](E error) noexcept { return EmojiPreferencesWriteResult{0, 0, error}; };
+    const auto fail = [](E error) noexcept { return EmojiPreferencesWriteResult{0, error}; };
     const ConstSlice<u8> groups[]{patch.observed_favorites, patch.observed_frecency,
                                   patch.observed_reaction_frecency};
     for (const auto observed : groups)
@@ -349,13 +349,11 @@ EmojiPreferencesWriteResult emoji_preferences_write(const EmojiPreferencesPatch&
         for (u32 i = 0; i < patch.reaction_frecency.count; ++i)
             ids.entries[1][i] = ids.of(patch.reaction_frecency[i].key);
     }
-    u32 favorite_count = 0;
     bool full = false;
     const auto body = [&](ProtoWriter& out) noexcept {
         if (patch.favorite_edits.count)
             frecency_group_write(out, kFavorites, [&](ProtoWriter& inner) noexcept {
-                favorite_count = write_favorites(inner, patch.observed_favorites, patch.favorite_edits, ids);
-                full |= favorite_count == ~0u;
+                full |= !write_favorites(inner, patch.observed_favorites, patch.favorite_edits, ids);
             });
         if (patch.write_frecency) {
             frecency_group_write(out, kFrecency, [&](ProtoWriter& inner) noexcept {
@@ -377,6 +375,6 @@ EmojiPreferencesWriteResult emoji_preferences_write(const EmojiPreferencesPatch&
         ProtoWriter proto{output, 0, true};
         body(proto);
     }
-    return {counted.at, patch.favorite_edits.count ? favorite_count : 0, E::none};
+    return {counted.at, E::none};
 }
 } // namespace maicord

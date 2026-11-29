@@ -72,7 +72,7 @@ struct EmojiPreferencesPatch {
     bool write_frecency;
 };
 struct EmojiPreferencesWriteResult {
-    u32 bytes, favorite_count;
+    u32 bytes;
     EmojiPreferencesError error;
     constexpr bool ok() const noexcept {
         return error == EmojiPreferencesError::none;
