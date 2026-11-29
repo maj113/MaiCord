@@ -123,8 +123,8 @@ stdenv.mkDerivation (finalAttrs: {
     ln -s $out/lib/maicord/MaiCord $out/bin/maicord
 
     # The desktop entry (discord:// and maicord:// links), the icons and the AppStream metadata.
+    cp -r $cmakeDir/assets/desktop $out/share
     mkdir -p $out/share/metainfo
-    cp -r packaging/applications packaging/icons $out/share/
     substitute $cmakeDir/packaging/metainfo/io.github.maj113.MaiCord.metainfo.xml.in \
       $out/share/metainfo/io.github.maj113.MaiCord.metainfo.xml --replace-fail '@RELEASES@' ""
 
