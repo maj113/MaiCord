@@ -2,7 +2,7 @@
 ; BMI1; tools/check_processor_entry.py proves that nothing calls it before). Every vector instruction is VEX-encoded
 ; and every 256-bit path ends with vzeroupper, so each entry returns with the upper halves of the YMM registers as
 ; it found them and a caller needs no vzeroupper before the call. The size dispatch falls through to the sizes the
-; client uses most (tools/perf probe: most copies are 0 to 32 bytes, most fills 8 to 16).
+; client uses most (tools/perf probe: most copies are 0 to 32 bytes, most fills 8 to 16, most compares 33).
 
 OPTION CASEMAP:NONE
 
@@ -272,37 +272,51 @@ set_last:
     ret
 memset ENDP
 
-; LLVM merges chains of equality comparisons into memcmp calls and keeps some
-; of them as calls when optimizing for size.
+; LLVM merges chains of equality comparisons into memcmp calls and keeps some of them as calls when optimizing for
+; size (the client's most frequent: 33 bytes).
 PUBLIC memcmp
 memcmp PROC
     sub rdx, rcx
     cmp r8, 8
     jb compare_short
-    lea r9, [rcx+r8-8]
-compare_words:
     mov rax, QWORD PTR [rcx]
     xor rax, QWORD PTR [rcx+rdx]
-    jnz compare_differs
+    jnz compare_word_differs
+    cmp r8, 16
+    jae compare_above_15
+    ; 8 to 15 bytes: the last word overlaps the first.
+    lea rcx, [rcx+r8-8]
+    mov rax, QWORD PTR [rcx]
+    xor rax, QWORD PTR [rcx+rdx]
+    jnz compare_word_differs
+    ret
+compare_above_15:
     add rcx, 8
-    cmp rcx, r9
-    jb compare_words
-    ; The last word overlaps bytes already found equal.
-    mov rcx, r9
     mov rax, QWORD PTR [rcx]
     xor rax, QWORD PTR [rcx+rdx]
-    jnz compare_differs
+    jnz compare_word_differs
+    cmp r8, 32
+    jae compare_long
+    ; 16 to 31 bytes: the words at count - 16 and count - 8, overlapping the first two.
+    lea rcx, [rcx+r8-24]
+    mov rax, QWORD PTR [rcx]
+    xor rax, QWORD PTR [rcx+rdx]
+    jnz compare_word_differs
+    add rcx, 8
+    mov rax, QWORD PTR [rcx]
+    xor rax, QWORD PTR [rcx+rdx]
+    jnz compare_word_differs
     ret
 compare_short:
     cmp r8, 4
     jb compare_tail
     mov eax, DWORD PTR [rcx]
     xor eax, DWORD PTR [rcx+rdx]
-    jnz compare_differs
+    jnz compare_word_differs
     lea rcx, [rcx+r8-4]
     mov eax, DWORD PTR [rcx]
     xor eax, DWORD PTR [rcx+rdx]
-    jnz compare_differs
+    jnz compare_word_differs
     ret
 compare_tail:
     test r8, r8
@@ -319,10 +333,42 @@ compare_equal:
     xor eax, eax
 compare_done:
     ret
-compare_differs:
+    ; 32 bytes or more, the first 16 equal: the third word, then blocks of 16, the last one overlapping the one
+    ; before it.
+compare_long:
+    add rcx, 8
+    mov rax, QWORD PTR [rcx]
+    xor rax, QWORD PTR [rcx+rdx]
+    jnz compare_word_differs
+    lea r9, [rcx+r8-32]
+    add rcx, 8
+    cmp rcx, r9
+    jae compare_last_block
+compare_block:
+    vmovdqu xmm0, XMMWORD PTR [rcx]
+    vpcmpeqb xmm0, xmm0, XMMWORD PTR [rcx+rdx]
+    vpmovmskb eax, xmm0
+    xor eax, 0FFFFh
+    jnz compare_block_differs
+    add rcx, 16
+    cmp rcx, r9
+    jb compare_block
+compare_last_block:
+    mov rcx, r9
+    vmovdqu xmm0, XMMWORD PTR [rcx]
+    vpcmpeqb xmm0, xmm0, XMMWORD PTR [rcx+rdx]
+    vpmovmskb eax, xmm0
+    xor eax, 0FFFFh
+    jnz compare_block_differs
+    ret
+compare_block_differs:
+    tzcnt eax, eax
+    jmp compare_byte_at
+compare_word_differs:
     ; The lowest set bit of the XOR is in the first differing byte.
-    bsf rax, rax
+    tzcnt rax, rax
     shr eax, 3
+compare_byte_at:
     add rcx, rax
     movzx eax, BYTE PTR [rcx]
     movzx ecx, BYTE PTR [rcx+rdx]
