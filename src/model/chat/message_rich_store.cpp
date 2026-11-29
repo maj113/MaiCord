@@ -14,10 +14,6 @@ template <typename... Strings> bool visit_all(StringVisitor visitor, void* conte
     return (visitor(context, values) && ...);
 }
 
-bool walk_embed_media_strings(MessageRichEmbedMedia* media, StringVisitor visitor, void* context) noexcept {
-    return visit_all(visitor, context, &media->url, &media->proxy_url, &media->content_type, &media->description);
-}
-
 // Item arrays live in fixed-size side blocks: per array kind, a small class and a class holding the
 // protocol maximum. Blocks recycle through a per-class free list; nothing moves, so item pointers
 // stay valid until their record's array is replaced. Kinds follow the record's member order.
@@ -59,39 +55,6 @@ void set_block(MessageRichRecord* record, u32 kind, void* block) noexcept {
 }
 u32 count_of(const MessageRichRecord& record, u32 kind) noexcept {
     return (&record.reaction_count)[kind];
-}
-
-// The strings of one array item, in storage order; `item` points at an item of `kind`.
-bool walk_item(u32 kind, void* item, StringVisitor visitor, void* context) noexcept {
-    switch (kind) {
-    case kind_reaction:
-        return visitor(context, &static_cast<MessageRichReaction*>(item)->name);
-    case kind_attachment: {
-        auto* value = static_cast<MessageRichAttachment*>(item);
-        return visit_all(visitor, context, &value->filename, &value->title, &value->description,
-                         &value->content_type, &value->url, &value->waveform);
-    }
-    case kind_embed: {
-        auto* value = static_cast<MessageRichEmbed*>(item);
-        return visit_all(visitor, context, &value->title, &value->description, &value->url, &value->author_name,
-                         &value->footer_text, &value->author_url, &value->author_icon, &value->footer_icon,
-                         &value->provider_name, &value->provider_url) &&
-               walk_embed_media_strings(&value->image, visitor, context) &&
-               walk_embed_media_strings(&value->thumbnail, visitor, context) &&
-               walk_embed_media_strings(&value->video, visitor, context);
-    }
-    case kind_field: {
-        auto* value = static_cast<MessageRichEmbedField*>(item);
-        return visit_all(visitor, context, &value->name, &value->value);
-    }
-    case kind_sticker:
-        return visitor(context, &static_cast<MessageRichSticker*>(item)->name);
-    default: {
-        auto* value = static_cast<MessageRichComponent*>(item);
-        return visit_all(visitor, context, &value->label, &value->content, &value->custom_id, &value->url,
-                         &value->emoji_name);
-    }
-    }
 }
 
 // The strings outside the item arrays: interaction, thread, target, snapshot or reference.

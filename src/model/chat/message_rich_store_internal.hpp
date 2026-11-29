@@ -21,6 +21,43 @@ inline constexpr u32 kItemBytes[kMessageRichSideKinds] = {
     sizeof(MessageRichReaction), sizeof(MessageRichAttachment), sizeof(MessageRichEmbed),
     sizeof(MessageRichEmbedField), sizeof(MessageRichSticker), sizeof(MessageRichComponent)};
 
+// The offsets of the strings of each item kind, in storage order, one kind after the other: kind k's run starts at
+// kItemStringsFirst[k].
+#define MAICORD_RICH_STRING(Type, member) static_cast<u8>(__builtin_offsetof(Type, member))
+#define MAICORD_RICH_MEDIA(slot)                                                                                    \
+    MAICORD_RICH_STRING(MessageRichEmbed, slot.url), MAICORD_RICH_STRING(MessageRichEmbed, slot.proxy_url),         \
+        MAICORD_RICH_STRING(MessageRichEmbed, slot.content_type), MAICORD_RICH_STRING(MessageRichEmbed, slot.description)
+inline constexpr u8 kItemStrings[] = {
+    MAICORD_RICH_STRING(MessageRichReaction, name),
+    MAICORD_RICH_STRING(MessageRichAttachment, filename), MAICORD_RICH_STRING(MessageRichAttachment, title),
+    MAICORD_RICH_STRING(MessageRichAttachment, description), MAICORD_RICH_STRING(MessageRichAttachment, content_type),
+    MAICORD_RICH_STRING(MessageRichAttachment, url), MAICORD_RICH_STRING(MessageRichAttachment, waveform),
+    MAICORD_RICH_STRING(MessageRichEmbed, title), MAICORD_RICH_STRING(MessageRichEmbed, description),
+    MAICORD_RICH_STRING(MessageRichEmbed, url), MAICORD_RICH_STRING(MessageRichEmbed, author_name),
+    MAICORD_RICH_STRING(MessageRichEmbed, footer_text), MAICORD_RICH_STRING(MessageRichEmbed, author_url),
+    MAICORD_RICH_STRING(MessageRichEmbed, author_icon), MAICORD_RICH_STRING(MessageRichEmbed, footer_icon),
+    MAICORD_RICH_STRING(MessageRichEmbed, provider_name), MAICORD_RICH_STRING(MessageRichEmbed, provider_url),
+    MAICORD_RICH_MEDIA(image), MAICORD_RICH_MEDIA(thumbnail), MAICORD_RICH_MEDIA(video),
+    MAICORD_RICH_STRING(MessageRichEmbedField, name), MAICORD_RICH_STRING(MessageRichEmbedField, value),
+    MAICORD_RICH_STRING(MessageRichSticker, name),
+    MAICORD_RICH_STRING(MessageRichComponent, label), MAICORD_RICH_STRING(MessageRichComponent, content),
+    MAICORD_RICH_STRING(MessageRichComponent, custom_id), MAICORD_RICH_STRING(MessageRichComponent, url),
+    MAICORD_RICH_STRING(MessageRichComponent, emoji_name)};
+#undef MAICORD_RICH_MEDIA
+#undef MAICORD_RICH_STRING
+inline constexpr u8 kItemStringsFirst[kMessageRichSideKinds + 1] = {0, 1, 7, 29, 31, 32, sizeof(kItemStrings)};
+static_assert(sizeof(MessageRichEmbed) <= 256 && sizeof(kItemStrings) == 37);
+
+// The strings of one array item, in storage order; `item` points at an item of `kind`. Inline: its callers loop
+// over the items of one kind.
+__forceinline bool walk_item(u32 kind, void* item, StringVisitor visitor, void* context) noexcept {
+    const u8* const end = kItemStrings + kItemStringsFirst[kind + 1];
+    for (const u8* offset = kItemStrings + kItemStringsFirst[kind]; offset != end; ++offset)
+        if (!visitor(context, reinterpret_cast<MessageRichString*>(static_cast<u8*>(item) + *offset)))
+            return false;
+    return true;
+}
+
 struct SearchResult {
     u32 order_index;
     u16 slot;
@@ -30,7 +67,6 @@ struct SearchResult {
 void* block_of(const MessageRichRecord& record, u32 kind) noexcept;
 void set_block(MessageRichRecord* record, u32 kind, void* block) noexcept;
 u32 count_of(const MessageRichRecord& record, u32 kind) noexcept;
-bool walk_item(u32 kind, void* item, StringVisitor visitor, void* context) noexcept;
 bool walk_head_strings(MessageRichRecord* record, u32 fields, StringVisitor visitor, void* context) noexcept;
 bool walk_strings(MessageRichRecord* record, u32 fields, StringVisitor visitor, void* context) noexcept;
 void* fit_block(MessageRichSide* side, u32 kind, void* current, u32 count, bool* fresh) noexcept;
