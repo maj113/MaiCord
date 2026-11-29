@@ -72,11 +72,10 @@ bool colr_paint_upload_pixels(ColrPaintGpu* gpu, GpuContext* context, const Glyp
                               const u32* pixels, Arena* scratch, ColrPaintBatch* batch=nullptr) noexcept;
 #endif
 void colr_paint_gpu_release(ColrPaintGpu* gpu) noexcept;
-// Bakes immediately into a caller-provided RGBA UAV; the program, shader and
-// upload buffers are shared with color text. The renderer's owned target remains unchanged.
-bool colr_paint_rasterize_target(ColrPaintGpu* gpu, GpuContext* context,
-    const ColrPaintProgram& program, const GlyphRasterBounds& bounds,
-    const GlyphAtlasAllocation& allocation, float pixels_per_unit,
-    u16 target_width, u16 target_height, u16 padding, GpuUav* target) noexcept;
+// Bakes immediately into a caller-provided RGBA UAV (not null): the square tile `allocation`, allocation.width pixels
+// on a side from the outline origin. The program, shader and upload buffers are shared with color text.
+bool colr_paint_rasterize_target(ColrPaintGpu* gpu, GpuContext* context, const ColrPaintProgram& program,
+    const GlyphAtlasAllocation& allocation, float pixels_per_unit, u16 target_width, u16 target_height, u16 padding,
+    GpuUav* target) noexcept;
 
 } // namespace maicord

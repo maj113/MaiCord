@@ -277,12 +277,11 @@ bool colr_paint_upload_pixels(ColrPaintGpu* g, GpuContext* context, const GlyphA
 #endif
 // Target bakes and release run once per image: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
-bool colr_paint_rasterize_target(ColrPaintGpu* g, GpuContext* context,
-    const ColrPaintProgram& p, const GlyphRasterBounds& bounds,
-    const GlyphAtlasAllocation& allocation, float scale,
-    u16 target_width, u16 target_height, u16 padding, GpuUav* target) noexcept {
-    if (!target || p.storage.offset > 8 * 1024 * 1024)
-        return false;
+bool colr_paint_rasterize_target(ColrPaintGpu* g, GpuContext* context, const ColrPaintProgram& p,
+    const GlyphAtlasAllocation& allocation, float scale, u16 target_width, u16 target_height, u16 padding,
+    GpuUav* target) noexcept {
+    const u16 extent = allocation.width;
+    const GlyphRasterBounds bounds{0, 0, extent, extent, extent, extent};
     return rasterize_colr(g,context,p,bounds,allocation,scale,target_width,target_height,padding,nullptr,target);
 }
 bool colr_paint_attach_surface(ColrPaintGpu* g, GpuDevice* device, const GlyphAtlasAllocator& atlas) noexcept {

@@ -52,11 +52,8 @@ bool d3d11_glyph_text_rasterize_program(D3D11GlyphTextOwner* owner, GpuContext* 
         owner->color_batch->reset();
     if (!color_owner(owner))
         return false;
-    const u16 extent = allocation.width;
-    const GlyphRasterBounds bounds{0, 0, extent, extent, extent, extent};
-    return colr_paint_rasterize_target(&owner->color->gpu, context, program, bounds, allocation,
-                                       pixels_per_unit, target_width, target_height,
-                                       padding, target);
+    return colr_paint_rasterize_target(&owner->color->gpu, context, program, allocation, pixels_per_unit,
+                                       target_width, target_height, padding, target);
 }
 #pragma clang attribute pop
 namespace {
