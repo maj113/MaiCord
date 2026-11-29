@@ -151,7 +151,7 @@ void guild_access_form_read(const GuildVerificationForm* form, GuildAccessForm* 
     }
 }
 
-bool guild_access_form_equal(const GuildAccessForm& a, const GuildAccessForm& b) noexcept {
+static bool guild_access_form_equal(const GuildAccessForm& a, const GuildAccessForm& b) noexcept {
     if (a.question_count != b.question_count || a.terms_position != b.terms_position ||
         !text_equal(a.terms_label, b.terms_label) || !rules_equal(a, b))
         return false;

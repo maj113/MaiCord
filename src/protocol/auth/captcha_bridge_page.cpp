@@ -203,13 +203,14 @@ void write_body(Writer& out, const CaptchaBridgePage& page, const ProviderSource
     }
 }
 
-} // namespace
-
 bool captcha_bridge_hex_valid(Utf8View value, u32 bytes) noexcept {
     if (!value.data || value.bytes != bytes) return false;
     for (u32 i = 0; i < bytes; ++i) if (!ascii_is_lower_hex_digit(value.data[i])) return false;
     return true;
 }
+
+} // namespace
+
 bool captcha_bridge_sitekey_valid(Utf8View sitekey) noexcept {
     if (!sitekey.bytes || sitekey.bytes > kCaptchaBridgeMaximumSitekeyBytes) return false;
     for (u32 i = 0; i < sitekey.bytes; ++i) {

@@ -54,7 +54,6 @@ bool captcha_bridge_sitekey_valid(Utf8View sitekey) noexcept;
 bool captcha_bridge_rqdata_valid(Utf8View rqdata) noexcept;
 bool captcha_bridge_user_flow_valid(const Utf8View& user_flow) noexcept;
 bool captcha_bridge_token_valid(Utf8View token) noexcept;
-bool captcha_bridge_hex_valid(Utf8View value, u32 bytes) noexcept;
 
 // Strict HTTP/1.1: exactly one framed request, no pipelining, no chunking,
 // no Expect/Cookie/Authorization, no duplicate framing or security headers.

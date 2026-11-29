@@ -62,7 +62,6 @@ inline Utf8View guild_access_choice(const GuildAccessQuestion& question, u32 ind
 }
 // The read form, or none (no form set yet).
 void guild_access_form_read(const GuildVerificationForm* form, GuildAccessForm* output) noexcept;
-bool guild_access_form_equal(const GuildAccessForm& a, const GuildAccessForm& b) noexcept;
 // The fields the form holds, the TERMS one counted when it has rules.
 u32 guild_access_field_count(const GuildAccessForm& form) noexcept;
 // Rules: add, replace or remove one; texts must be one line of 1-300 characters.
