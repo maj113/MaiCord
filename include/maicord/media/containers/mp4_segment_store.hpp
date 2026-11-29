@@ -29,7 +29,7 @@ struct Mp4SegmentStore {
     bool (*locate)(void*, u64, u32*) noexcept{};
     u64 available_end{}, available_presentation_end{};
     u32 first_available{}, received_count{}; // Highest accepted ordinal plus one; final duration is known only after its body arrives.
-    bool live{}, ended{}, refresh_pending{}, transport{};
+    bool live{}, ended{}, transport{};
 };
 static_assert(sizeof(Mp4SegmentStore) <= 1024);
 // Copies the initialization (not empty, at most 1 MiB, outside the store: the caller's download) once. Segment

@@ -46,7 +46,7 @@ const Mp4SegmentSlot* mp4_segment_store_find(const Mp4SegmentStore& s, u32 numbe
 Mp4DemuxError mp4_segment_store_request(Mp4SegmentStore* s, u32 number) noexcept {
     if (!s || !s->initialization.base) return E::invalid_input;
     if (number >= s->count) {
-        if (number == s->count && s->live && !s->ended) { s->refresh_pending = true; return E::data_pending; }
+        if (number == s->count && s->live && !s->ended) return E::data_pending;
         return E::invalid_input;
     }
     if (mp4_segment_store_find(*s, number)) return E::none;
@@ -91,7 +91,6 @@ bool mp4_segment_store_retain(Mp4SegmentStore* s, u32 number) noexcept {
 void mp4_segment_store_cancel(Mp4SegmentStore* s) noexcept {
     if (!s) return;
     s->seek_active = false;
-    s->refresh_pending = false;
     if (!s->pending) return;
     s->pending = false; advance(s->request_serial);
 }
@@ -100,7 +99,7 @@ Mp4DemuxError mp4_segment_store_extend(Mp4SegmentStore* s, u32 first, u32 count,
     if (first < s->first_available || count < s->count || first > s->count ||
         (s->ended && (!ended || first != s->first_available || count != s->count))) return E::malformed;
     if (first != s->first_available || count != s->count || ended != s->ended) advance(s->generation);
-    s->first_available = first; s->count = count; s->ended = ended; s->refresh_pending = false;
+    s->first_available = first; s->count = count; s->ended = ended;
     return E::none;
 }
 void mp4_segment_store_release(Mp4SegmentStore* s) noexcept {

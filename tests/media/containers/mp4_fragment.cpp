@@ -352,7 +352,7 @@ void live_segment_tests() noexcept {
     Mp4FragmentPacket packet{};
     for (u32 i = 0; i < 5; ++i) check(mp4_fragment_source_peek(&source, &packet) == E::none &&
         packet.segment == 0 && packet.sample.index == i && mp4_fragment_source_commit(&source), "live first file consumes each packet once");
-    check(mp4_fragment_source_peek(&source, &packet) == E::data_pending && store.pending && store.demand == 1 && !store.refresh_pending,
+    check(mp4_fragment_source_peek(&source, &packet) == E::data_pending && store.pending && store.demand == 1,
         "an advertised live file requests media rather than another playlist");
     const auto gapped = stored_segment(1, 1); const auto generation = store.generation;
     check(mp4_segment_store_accept(&store, 1, gapped.view()) == E::malformed && store.generation == generation &&
@@ -361,10 +361,10 @@ void live_segment_tests() noexcept {
     for (u32 i = 0; i < 5; ++i) check(mp4_fragment_source_peek(&source, &packet) == E::none &&
         packet.segment == 1 && packet.sample.index == i && mp4_fragment_source_commit(&source), "live second file preserves its stable ordinal");
     const auto serial = store.request_serial;
-    check(mp4_fragment_source_peek(&source, &packet) == E::data_pending && store.refresh_pending && !store.pending &&
+    check(mp4_fragment_source_peek(&source, &packet) == E::data_pending && !store.pending &&
         !source.ended && source.index.duration == 1000 && mp4_fragment_source_peek(&source, &packet) == E::data_pending &&
-        store.request_serial == serial, "the live edge requests one refresh without ending or fabricating a media request");
-    check(mp4_segment_store_extend(&store, 1, 3, false) == E::none && !store.refresh_pending &&
+        store.request_serial == serial, "the live edge waits for a playlist refresh without ending or fabricating a media request");
+    check(mp4_segment_store_extend(&store, 1, 3, false) == E::none &&
         mp4_segment_store_find(store, 1) && store.received_count == 2 &&
         mp4_fragment_source_peek(&source, &packet) == E::data_pending && store.demand == 2 && feed() && store.received_count == 3,
         "a validated sliding window extends existing playback while retaining its active bytes");
@@ -419,7 +419,7 @@ void live_audio_tests() noexcept {
                 packet.first_source_frame == u64{file * 3 + sample} * 1024 && mp4_fragment_audio_commit(&audio),
                 "live AAC timeline growth preserves accepted packet positions and exact frame numbers");
         if (file == 2) break;
-        check(mp4_fragment_audio_peek(&audio, &packet) == E::data_pending && store.refresh_pending && !source.ended &&
+        check(mp4_fragment_audio_peek(&audio, &packet) == E::data_pending && !store.pending && !source.ended &&
             mp4_segment_store_extend(&store, file, file + 2, false) == E::none &&
             mp4_fragment_audio_peek(&audio, &packet) == E::data_pending && store.demand == file + 1,
             "live AAC waits through refresh and media delivery without treating a temporary edge as final audio");

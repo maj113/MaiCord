@@ -34,7 +34,7 @@ struct WebmOpus {
     u32 packet_count, packet_index;
     // Nanoseconds in one timestamp unit.
     u32 scale;
-    u16 frames_per_packet, pre_skip;
+    u16 frames_per_packet;
     i16 output_gain_q8;
     u8 channels, track;
 };

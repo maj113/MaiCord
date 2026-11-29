@@ -334,7 +334,6 @@ Mp4DemuxError webm_opus_initialize(WebmOpus* output, ConstSlice<u8> encoded, Mp4
     const u64 decoded = u64{w.packet_count} * frames, padding = frames_in(discard);
     if (pre_skip > 0xffff || padding > decoded || pre_skip >= decoded - padding)
         return E::unsupported;
-    w.pre_skip = static_cast<u16>(pre_skip);
     w.timeline = {decoded, 0, pre_skip, 0, decoded - padding - pre_skip, 48000, 48000, 48000, 48000};
     *output = w;
     return E::none;

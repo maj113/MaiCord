@@ -68,7 +68,7 @@ bool reads_all(ConstSlice<u8> file, Mp4SourceAvailability availability = {}) noe
 void packets() noexcept {
     WebmOpus w{};
     check(webm_present(kFile) && !webm_present({kFile.data + 1, 8}) && !webm_present({kFile.data, 3}) &&
-              webm_opus_initialize(&w, kFile) == E::none && w.channels == 2 && w.pre_skip == kDelay &&
+              webm_opus_initialize(&w, kFile) == E::none && w.channels == 2 && w.timeline.media_start_ticks == kDelay &&
               w.frames_per_packet == kFrames && w.packet_count == kPackets && w.scale == 1'000'000 && w.track == 1 &&
               w.output_gain_q8 == 0 && w.cues && w.cues_end > w.cues && w.clusters > w.cues_end &&
               w.clusters_end == sizeof(kWebmOpusStereo),
