@@ -149,7 +149,6 @@ bool activate(ApplicationMessageForward& q, UiMessageForwardTarget target) noexc
         else message_forward_confirm(&q.controller, scope(), sources(), &g_app.account_ui->message_composer_controller,
                 clock_unix_milliseconds(), clock_monotonic_milliseconds());
         if (q.controller.committed) q.focused = q.edit.focused = q.caption.focused = false;
-        if (g_app.window) window_wake(g_app.window);
         break;
     default: break;
     }

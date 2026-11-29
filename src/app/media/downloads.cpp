@@ -635,8 +635,6 @@ bool begin_source(const DownloadSource& source) noexcept {
     if (source.risky && !q->warning_id)
         q->warning_id = j.id;
     changed(*q);
-    if (g_app.window)
-        window_wake(g_app.window);
     // Like the official client, saving goes straight to the save dialog; only
     // a risky file type first asks for confirmation in the panel.
     return !source.risky || application_downloads_open();

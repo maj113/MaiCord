@@ -823,7 +823,6 @@ bool queue(RelationshipOperation operation, u64 id = 0, Utf8View username = {}, 
     friends->stranger_confirmation = false;
     friends->status = operation == RelationshipOperation::list ? utf8_literal("Loading friends…") : utf8_literal("Sending request…");
     project(*friends, true);repaint();
-    if (g_app.window) window_wake(g_app.window);
     return true;
 }
 // Add Friend's result line under the username field: "Success! ..." or why it failed.

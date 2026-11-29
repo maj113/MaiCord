@@ -53,9 +53,6 @@ bool scope_current() noexcept {
     return account && profile && self && g_app.account_ui && g_app.account.instance;
 }
 ChatStateStore& state() noexcept { return g_app.account_ui->chat_state; }
-void wake() noexcept {
-    if (g_app.window) window_wake(g_app.window);
-}
 Utf8View title(u64 channel_id, const Slice<char>& storage) noexcept {
     const auto* channel = chat_state_store_find_channel(state(), channel_id);
     return channel ? private_channel_title(state(), &g_app.account_ui->user_store, *channel, storage) : Utf8View{};
@@ -64,17 +61,12 @@ bool form_valid(TextFormOwnerKey key) noexcept {
     return scope_current() && key.scope == g_app.account.status.profile_id && key.collection == g_private.form_serial &&
            private_channel_is_group(state(), key.item);
 }
-// Wakes the lane when a request was queued.
-bool started(bool queued) noexcept {
-    if (queued) wake();
-    return queued;
-}
 bool rename_save(TextFormOwnerKey key, Utf8View name) noexcept {
-    return form_valid(key) && started(private_channel_begin_rename(&g_private.controller, state(), key.item, name));
+    return form_valid(key) && private_channel_begin_rename(&g_private.controller, state(), key.item, name);
 }
 bool leave_save(TextFormOwnerKey key, Utf8View) noexcept {
     if (!form_valid(key) ||
-        !started(private_channel_begin_leave(&g_private.controller, state(), key.item, g_private.form_silent)))
+        !private_channel_begin_leave(&g_private.controller, state(), key.item, g_private.form_silent))
         return false;
     application_plugins_own_removal(PluginOwnRemoval::channel, key.item);
     return true;
@@ -157,10 +149,8 @@ bool application_private_channel_response(const RestClientResponse& response, Ut
         }
         return application_private_channel_present_error();
     }
-    if (g_private.controller.phase == PrivateChannelActionPhase::queued) {
-        wake();
+    if (g_private.controller.phase == PrivateChannelActionPhase::queued)
         return true;
-    }
     if (kind == PrivateChannelActionKind::create || kind == PrivateChannelActionKind::leave ||
         kind == PrivateChannelActionKind::ignore_request || kind == PrivateChannelActionKind::accept_request ||
         selected != ui.chat_state.selected_channel_id) {
@@ -175,10 +165,10 @@ bool application_private_channel_response(const RestClientResponse& response, Ut
 bool application_private_channel_create(ConstSlice<u64> users) noexcept {
     if (!scope_current() || !users.count) return false;
     if (users.count == 1) return queue_private_conversation(PrivateConversationOperation::open, users[0]);
-    return started(private_channel_begin_create(&g_private.controller, state(), users));
+    return private_channel_begin_create(&g_private.controller, state(), users);
 }
 bool application_private_channel_add(u64 channel_id, ConstSlice<u64> users) noexcept {
-    return scope_current() && started(private_channel_begin_add(&g_private.controller, state(), channel_id, users));
+    return scope_current() && private_channel_begin_add(&g_private.controller, state(), channel_id, users);
 }
 bool application_private_channel_call(u64 channel_id) noexcept {
     if (!scope_current() || !private_channel_member_count(state(), channel_id)) return false;
@@ -296,7 +286,7 @@ bool application_private_channel_menu_action(u32 action, u64 owner_id, bool shif
             return true;
         }
         if (action == popup_action_private_call_decline) {
-            *applied = started(private_channel_begin_ring(&g_private.controller, state(), call, true));
+            *applied = private_channel_begin_ring(&g_private.controller, state(), call, true);
         } else
             *applied = application_voice_join(0, call) && application_navigate_known_message(call, 0);
         return true;
@@ -308,8 +298,8 @@ bool application_private_channel_menu_action(u32 action, u64 owner_id, bool shif
         return true;
     }
     if (action == popup_action_private_remove_member && g_app.popup_owner_kind == PopupOwnerKind::member) {
-        *applied = scope_current() && started(private_channel_begin_remove(&g_private.controller, state(),
-                                                                           state().selected_channel_id, owner_id));
+        *applied = scope_current() && private_channel_begin_remove(&g_private.controller, state(),
+                                                                   state().selected_channel_id, owner_id);
         return true;
     }
     if (channel_owner &&
@@ -359,13 +349,13 @@ bool application_private_channel_row_close(u64 channel_id, float x, float y) noe
     return false;
 }
 bool application_private_channel_accept_request(u64 channel_id) noexcept {
-    return scope_current() && started(private_channel_begin_accept_request(&g_private.controller, state(), channel_id));
+    return scope_current() && private_channel_begin_accept_request(&g_private.controller, state(), channel_id);
 }
 bool application_private_channel_ignore_request(u64 channel_id) noexcept {
-    return scope_current() && started(private_channel_begin_ignore_request(&g_private.controller, state(), channel_id));
+    return scope_current() && private_channel_begin_ignore_request(&g_private.controller, state(), channel_id);
 }
 bool application_private_channel_dismiss_safety(u64 channel_id) noexcept {
-    return scope_current() && started(private_channel_begin_dismiss_safety(&g_private.controller, state(), channel_id));
+    return scope_current() && private_channel_begin_dismiss_safety(&g_private.controller, state(), channel_id);
 }
 void application_private_channel_navigation(NavigationView* view) noexcept {
     if (!g_app.account_ui)

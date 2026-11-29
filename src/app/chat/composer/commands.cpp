@@ -1063,8 +1063,6 @@ bool application_commands_context_invoke(u8 type, u64 command_id, u64 target_id)
     frecency_track(*found, c.guild);
     queue_command(found->application_id, echo_author(found->application_id, app), found->name,
                   message_type_context_command);
-    if (g_app.window)
-        window_wake(g_app.window);
     return true;
 }
 bool application_commands_retry(u64 message_id) noexcept {
@@ -1089,8 +1087,6 @@ bool application_commands_retry(u64 message_id) noexcept {
     copy_bytes(name, echo->name, name_bytes);
     echo_remove(*echo);
     queue_command(application, author, {name, name_bytes}, type);
-    if (g_app.window)
-        window_wake(g_app.window);
     return true;
 }
 void application_commands_interaction(GatewayClientDispatchKind kind, const MessageInteractionEvent& event) noexcept {

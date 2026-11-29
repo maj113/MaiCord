@@ -133,9 +133,6 @@ bool queue_message_delete(u64 message_id) noexcept {
     delete_source = message_mutation_source_capture(found.handle, *record);
     application_message_mutation_notice_begin(ApplicationMessageMutationKind::erase, record->channel_id,
                                               record->id);
-    if (g_app.window) {
-        window_wake(g_app.window);
-    }
     return true;
 }
 bool application_message_delete_pending_available() noexcept {

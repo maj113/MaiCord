@@ -31,9 +31,7 @@ bool queue_private_conversation(PrivateConversationOperation operation, u64 id) 
             return chat_state_store_select_channel(&ui.chat_state, cached).ok() && private_navigation_changed();
         }
     }
-    if (!private_conversation_begin(&ui.private_conversation, ui.chat_state, operation, id)) return false;
-    if (g_app.window) window_wake(g_app.window);
-    return true;
+    return private_conversation_begin(&ui.private_conversation, ui.chat_state, operation, id);
 }
 void fail_private_conversation() noexcept {
     if (!g_app.account_ui) return;

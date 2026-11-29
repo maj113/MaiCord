@@ -125,10 +125,6 @@ UserNoteStore* notes() noexcept {
             commit_pages(sizeof(UserNoteStore)));
     return s->notes;
 }
-void wake() noexcept {
-    if (g_app.window)
-        window_wake(g_app.window);
-}
 u32 format_id(u64 value, char* out) noexcept {
     return message_context_format_snowflake(value, {out, 20});
 }
@@ -276,7 +272,6 @@ bool note_form_save(TextFormOwnerKey key, Utf8View text) noexcept {
     if (!store || !user_note_edit(store, key.item, text, now))
         return false;
     user_note_flush(store, key.item, now);
-    wake();
     return true;
 }
 bool open_note_form(u64 user_id) noexcept {
@@ -318,7 +313,6 @@ bool begin_note(u64 user_id) noexcept {
     if (entry && entry->state == UserNoteState::loaded)
         return open_note_form(user_id);
     g_state->note_form_user = user_id;
-    wake();
     return true;
 }
 
@@ -336,7 +330,6 @@ bool begin_invite(u64 guild_id) noexcept {
     }
     if (s.sent_count < kInviteSentMemory)
         s.sent_guilds[s.sent_count++] = guild_id;
-    wake();
     return true;
 }
 // Sends the invite link in the DM through the ordinary send queue.
@@ -424,7 +417,6 @@ bool application_user_menu_open(u64 user_id, UiRect anchor, u64 guild_id, UserMe
     if (auto* store = notes()) {
         user_note_request(store, user_id);
         facts.has_note = user_note_text(*store, user_id).bytes != 0;
-        wake();
     }
     u64 scratch[kUserContextGuildItems];
     facts.can_invite = !self && collect_invite_guilds(guild, scratch, 1) != 0;
@@ -511,7 +503,6 @@ u32 application_user_actions_private_channel_items(u64 channel_id, Slice<PopupIt
     if (auto* store = notes()) {
         user_note_request(store, user);
         facts.has_note = user_note_text(*store, user).bytes != 0;
-        wake();
     }
     u64 scratch[1];
     facts.can_invite = collect_invite_guilds(0, scratch, 1) != 0;
@@ -580,7 +571,6 @@ bool application_user_menu_activate(u32 action) noexcept {
         s.role_queued = true;
         s.role_override_id = ids[at];
         s.role_override_add = s.role_add;
-        wake();
         return open_roles() || true;
     }
     if (action >= static_cast<u32>(A::app_first)) {
@@ -716,7 +706,6 @@ bool application_user_actions_message_activate(u64 message_id, u32 action) noexc
         s.flags_message = record->id;
         s.flags_value = record->flags | kMessageFlagSuppressEmbeds;
         s.flags_queued = true;
-        wake();
         return true;
     case MessageContextAction::speak_message: {
         dismiss_popup();
@@ -772,24 +761,17 @@ Utf8View application_user_note(u64 user_id, bool* loading) noexcept {
         return {};
     const auto* entry = user_note_find(*store, user_id);
     *loading = entry && (entry->state == UserNoteState::empty || entry->state == UserNoteState::loading);
-    if (entry && entry->load_pending)
-        wake();
     return user_note_text(*store, user_id);
 }
 
 bool application_user_note_edit(u64 user_id, Utf8View text) noexcept {
     auto* store = available() ? notes() : nullptr;
-    const bool edited = store && user_note_edit(store, user_id, text, clock_monotonic_milliseconds());
-    if (edited)
-        wake();
-    return edited;
+    return store && user_note_edit(store, user_id, text, clock_monotonic_milliseconds());
 }
 
 void application_user_note_flush(u64 user_id) noexcept {
-    if (auto* store = g_state ? g_state->notes : nullptr) {
+    if (auto* store = g_state ? g_state->notes : nullptr)
         user_note_flush(store, user_id, clock_monotonic_milliseconds());
-        wake();
-    }
 }
 bool application_user_note_failed(u64 user_id) noexcept {
     const auto* store = g_state ? g_state->notes : nullptr;
@@ -1025,7 +1007,6 @@ bool application_user_actions_response(const RestClientResponse& response, Utf8V
     default:
         break;
     }
-    wake();
     return true;
 }
 

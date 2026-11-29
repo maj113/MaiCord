@@ -434,8 +434,6 @@ bool queue_manual(ApplicationReadState& o, ReadActionSource source) noexcept {
     application_message_mutation_notice_begin(ApplicationMessageMutationKind::mark_unread,
                                               source.channel_id, source.message_id);
     refresh_message_composer_ui();
-    if (g_app.window)
-        window_wake(g_app.window);
     return synchronize_navigation_view();
 }
 } // namespace
@@ -572,8 +570,6 @@ bool application_read_state_mark(u64 channel_id, bool immediate) noexcept {
     if (!read_state_mark_local(&state, channel_id, desired.message_id, desired.last_viewed,
                                        desired.flags))
         return false;
-    if (g_app.window)
-        window_wake(g_app.window);
     return synchronize_navigation_view();
 }
 bool application_read_state_message_unread_available(u64 message_id) noexcept {
