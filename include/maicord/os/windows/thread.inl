@@ -64,10 +64,9 @@ __forceinline void thread_sleep(u32 milliseconds) noexcept {
     Sleep(milliseconds);
 }
 
+// KUSER_SHARED_DATA.ActiveProcessorCount (0x7FFE03C0, ntddk.h C_ASSERT), which ntdll's thread pool reads.
 __forceinline u32 processor_count() noexcept {
-    Win32SystemInfo info{};
-    GetSystemInfo(info.native());
-    return info.dwNumberOfProcessors;
+    return *reinterpret_cast<const volatile u32*>(0x7FFE03C0ull);
 }
 
 } // namespace maicord
