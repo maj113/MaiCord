@@ -4,7 +4,6 @@
 #include "maicord/model/guild/detail_store.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "../../protocol/encoding/json_field_lists.hpp"
-#include "maicord/protocol/gateway/message_events.hpp"
 #include "maicord/app/gateway/client_dispatch.hpp"
 
 namespace maicord {
@@ -105,45 +104,6 @@ bool visit_feature(void* opaque, u32, JsonValue value) noexcept {
     return true;
 }
 
-bool incident_time(JsonValue value, u64* milliseconds) noexcept {
-    JsonString stamp{};
-    *milliseconds = 0;
-    return is_null(value) || (json_value_as_string(value, &stamp) && parse_iso_timestamp(stamp, milliseconds));
-}
-
-// Malformed incident values read as no incident.
-bool visit_incident(void* opaque, JsonString name, JsonValue value) noexcept {
-    auto& d = *static_cast<GatewayGuildDetails*>(opaque);
-    u64 stamp = 0;
-    switch (member_index<"invites_disabled_until", "dms_disabled_until", "raid_detected_at", "dm_spam_detected_at",
-                         "lockdown_duration_hours">(name)) {
-    case 0:
-        if (incident_time(value, &stamp))
-            d.invites_disabled_until_ms = stamp;
-        break;
-    case 1:
-        if (incident_time(value, &stamp))
-            d.dms_disabled_until_ms = stamp;
-        break;
-    case 2:
-        if (incident_time(value, &stamp))
-            d.raid_detected_at_ms = stamp;
-        break;
-    case 3:
-        if (incident_time(value, &stamp))
-            d.dm_spam_detected_at_ms = stamp;
-        break;
-    case 4: {
-        u64 hours = 0;
-        if (!is_null(value) && json_value_to_u64(value, &hours))
-            d.lockdown_duration_hours = static_cast<u8>(hours > 255 ? 255 : hours);
-        break;
-    }
-    default: break;
-    }
-    return true;
-}
-
 // The hub's gate. `experiments` is {evaluation_id, assignments: [[hashed_name, variant_id, flags, ...]]}.
 // guild_space_settings is {enabled, publish_status} or null.
 struct SpaceGate {
@@ -237,10 +197,6 @@ void gateway_guild_detail_visit(GatewayGuildDetailValues* d, u32 index, JsonValu
         valid = is_null(value) || value.kind == JsonValueKind::string;
         d->vanity_url_code = value;
         break;
-    case guild_detail_incidents:
-        valid = is_null(value) || value.kind == JsonValueKind::object;
-        d->incidents_data = value;
-        break;
     case guild_detail_splash:
     case guild_detail_discovery_splash:
         valid = is_null(value) || value.kind == JsonValueKind::string;
@@ -283,8 +239,6 @@ void gateway_guild_detail_merge(GatewayGuildDetailValues* to, const GatewayGuild
         to->description = from.description;
     if (take & guild_detail_vanity)
         to->vanity_url_code = from.vanity_url_code;
-    if (take & guild_detail_incidents)
-        to->incidents_data = from.incidents_data;
     if (take & guild_detail_splash)
         to->splash = from.splash;
     if (take & guild_detail_discovery_splash)
@@ -386,14 +340,6 @@ bool gateway_guild_details_append(const GatewayGuildDetailValues& v, JsonValue f
     if (put == Put::ok) {
         header.known |= guild_detail_vanity;
         header.vanity_bytes = static_cast<u8>(text);
-    }
-
-    if ((v.seen & guild_detail_incidents) && v.incidents_data.kind == JsonValueKind::object) {
-        if (!json_visit_indexed_object(document, v.incidents_data, maximum_depth, visit_incident, &header).ok()) {
-            header.invites_disabled_until_ms = header.dms_disabled_until_ms = 0;
-            header.raid_detected_at_ms = header.dm_spam_detected_at_ms = 0;
-            header.lockdown_duration_hours = 0;
-        }
     }
 
     const u32 names_mark = writer->used;

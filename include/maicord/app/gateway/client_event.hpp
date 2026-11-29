@@ -714,7 +714,6 @@ enum GatewayClientRoleFlag : u8 {
     gateway_client_role_managed = 1u << 1,
     gateway_client_role_mentionable = 1u << 2,
     gateway_client_role_has_icon = 1u << 3,
-    gateway_client_role_in_prompt = 1u << 4,
     // tags.guild_connections is present: a linked role.
     gateway_client_role_linked = 1u << 5,
 };

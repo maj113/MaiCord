@@ -237,11 +237,6 @@ struct GatewayGuildDetails {
     u64 rules_channel_id;
     u64 public_updates_channel_id;
     u64 safety_alerts_channel_id;
-    // incidents_data, Unix milliseconds; zero when absent or null.
-    u64 invites_disabled_until_ms;
-    u64 dms_disabled_until_ms;
-    u64 raid_detected_at_ms;
-    u64 dm_spam_detected_at_ms;
     u32 system_channel_flags;
     u32 premium_subscription_count;
     u32 member_count;
@@ -251,8 +246,6 @@ struct GatewayGuildDetails {
     u16 feature_count;
     u8 vanity_bytes;
     u8 premium_tier;
-    // incidents_data lockdown_duration_hours, saturated to 255.
-    u8 lockdown_duration_hours;
     bool premium_progress_bar_enabled;
     // The invite splash hash; empty for none.
     u8 splash_bytes;
@@ -268,7 +261,7 @@ struct GatewayGuildDetails {
     // The Server Hub's gate (GuildSpaceBit).
     u8 space;
 };
-static_assert(sizeof(GatewayGuildDetails) == 168);
+static_assert(sizeof(GatewayGuildDetails) == 136);
 // False when the event carries no details record or it is malformed.
 bool gateway_client_event_guild_details(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                         GatewayGuildDetails* details, Utf8View* description,

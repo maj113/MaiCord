@@ -62,12 +62,10 @@ namespace state_dispatch_detail {
 u8 role_flags(const StateObjectContext& object) noexcept {
     const bool icon = ((object.mutation.fields & gateway_client_state_field_icon) && object.icon.encoded.bytes) ||
                       object.unicode_emoji_present;
-    const bool in_prompt = (object.mutation.fields & gateway_client_state_field_flags) && (object.mutation.flags & 1u);
     return static_cast<u8>((object.mutation.hoist ? gateway_client_role_hoist : 0u) |
                            (object.mutation.managed ? gateway_client_role_managed : 0u) |
                            (object.mutation.role_flags & gateway_client_role_mentionable) |
                            (icon ? gateway_client_role_has_icon : 0u) |
-                           (in_prompt ? gateway_client_role_in_prompt : 0u) |
                            (object.role_linked ? gateway_client_role_linked : 0u));
 }
 

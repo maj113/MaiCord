@@ -346,10 +346,9 @@ void test_guild_settings() noexcept {
     GatewayClientRoleMutation role{};
     Utf8View name{};
     check(guild_role_read(event, payload, 1, &role, &name) && role.id == 30 &&
-              role.flags == (gateway_client_role_mentionable | gateway_client_role_has_icon |
-                             gateway_client_role_in_prompt) &&
+              role.flags == (gateway_client_role_mentionable | gateway_client_role_has_icon) &&
               guild_role_read(event, payload, 2, &role, &name) && role.id == 31 && !role.flags,
-          "gateway admin: role arrays carry mentionable, icon presence and prompt flags");
+          "gateway admin: role arrays carry mentionable and icon presence flags");
 
     auto& s = detail_state;
     const bool created = detail_fixture();
@@ -557,8 +556,7 @@ void test_guild_details() noexcept {
               d.known == guild_detail_all && d.premium_tier == 2 && d.premium_subscription_count == 14 &&
               d.system_channel_flags == 2176 && d.rules_channel_id == 501 && !d.public_updates_channel_id &&
               d.safety_alerts_channel_id == 502 && d.premium_progress_bar_enabled && d.member_count == 42 &&
-              d.invites_disabled_until_ms == 1'791'331'200'000ull && !d.dms_disabled_until_ms &&
-              d.lockdown_duration_hours == 2 && utf8_equal(description, utf8_literal("A lab \xC3\xA9")) &&
+              utf8_equal(description, utf8_literal("A lab \xC3\xA9")) &&
               utf8_equal(vanity, utf8_literal("lab")) && d.feature_count == 4 &&
               utf8_equal({d.splash, d.splash_bytes}, utf8_literal("0123456789abcdef0123456789abcdef")) &&
               names_equal(names, kRun, sizeof(kRun) - 1) &&

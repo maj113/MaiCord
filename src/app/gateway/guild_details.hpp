@@ -11,7 +11,6 @@ namespace maicord {
 struct GatewayGuildDetailValues {
     JsonValue description;
     JsonValue vanity_url_code;
-    JsonValue incidents_data;
     JsonValue splash;
     JsonValue preferred_locale;
     JsonValue discovery_splash;
