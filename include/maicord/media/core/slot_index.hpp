@@ -10,10 +10,10 @@ inline constexpr u32 kSlotIndexEmpty = 0;
 inline constexpr u32 kSlotIndexTombstone = 0xFFFFFFFFu;
 inline constexpr u32 kSlotIndexNone = 0xFFFFFFFFu;
 
-// Bucket tables are powers of two in practice: mask instead of dividing on every probe.
+// Powers of two mask the hash. Other counts map its high 32 bits by a multiply and shift (Lemire): no division.
 constexpr u32 slot_index_wrap(u64 value, u32 capacity) noexcept {
     return (capacity & (capacity - 1)) == 0 ? static_cast<u32>(value) & (capacity - 1)
-                                            : static_cast<u32>(value % capacity);
+                                            : static_cast<u32>((value >> 32) * capacity >> 32);
 }
 
 // The bucket whose slot satisfies match(slot), or kSlotIndexNone.
