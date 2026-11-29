@@ -14,34 +14,30 @@ u64 status_value(MlsStatus status) noexcept {
 u64 active_epoch(const DaveSession& session) noexcept {
     return session.group.initialized ? session.group.active.context.epoch : 0;
 }
-bool enqueue(VoiceConnection& connection, bool binary, u8 opcode, const ConstSlice<u8>& payload) noexcept {
-    if (connection.dave_outbox_count == kVoiceDaveOutbox || !payload.count) {
-        voice_log(kError, "dave_outbox_rejected", "opcode", binary ? opcode : 0, "queued",
-                  connection.dave_outbox_count);
+// A binary message (opcode nonzero) is the opcode byte, then the payload; JSON (opcode 0) is the payload.
+bool enqueue(VoiceConnection& connection, u8 opcode, const ConstSlice<u8>& payload) noexcept {
+    if (connection.dave_outbox_count == kVoiceDaveOutbox) {
+        voice_log(kError, "dave_outbox_rejected", "opcode", opcode, "queued", connection.dave_outbox_count);
         return false;
     }
     const u32 index = (connection.dave_outbox_head + connection.dave_outbox_count) % kVoiceDaveOutbox;
     auto& buffer = connection.dave_outbox[index];
-    const u32 bytes = payload.count + (binary ? 1 : 0);
+    const u32 prefix = opcode ? 1 : 0;
+    const u32 bytes = payload.count + prefix;
     if (!secure_buffer_initialize(&buffer, bytes).ok()) {
         voice_log(kError, "dave_outbox_storage", "bytes", bytes);
         return false;
     }
-    if (binary) {
-        if (!voice_gateway_write_binary(opcode, payload, {buffer.data, buffer.capacity}).ok()) {
-            secure_buffer_release(&buffer);
-            return false;
-        }
-    } else
-        copy_bytes(buffer.data, payload.data, payload.count);
+    buffer.data[0] = opcode;
+    copy_bytes(buffer.data + prefix, payload.data, payload.count);
     buffer.bytes = bytes;
-    connection.dave_outbox_binary[index] = binary;
+    connection.dave_outbox_binary[index] = prefix != 0;
     ++connection.dave_outbox_count;
     return true;
 }
 bool enqueue_transition(VoiceConnection& connection, VoiceDaveOpcode opcode, u16 transition_id) noexcept {
     u8 text[40];
-    return enqueue(connection, false, 0, {text, voice_dave_write_transition(opcode, transition_id, text)});
+    return enqueue(connection, 0, {text, voice_dave_write_transition(opcode, transition_id, text)});
 }
 // DAVE accepts only members the voice gateway announced (opcode 11) plus us.
 u32 recognized_users(const VoiceConnection& connection, u64* users) noexcept {
@@ -72,7 +68,7 @@ bool send_key_package(VoiceConnection& connection) noexcept {
         voice_log(kError, "dave_key_package_failed", "status", status_value(status));
         return false;
     }
-    if (!enqueue(connection, true, static_cast<u8>(VoiceDaveOpcode::mls_key_package), package))
+    if (!enqueue(connection, static_cast<u8>(VoiceDaveOpcode::mls_key_package), package))
         return false;
     voice_log(kInfo, "dave_key_package_sent", "group_state",
               static_cast<u64>(connection.dave_session.group_state));
@@ -235,7 +231,7 @@ __declspec(noinline) bool proposals_message(VoiceConnection& connection, ConstSl
     }
     voice_log(kInfo, "dave_commit_welcome_sent", "commit_bytes", commit_bytes, "welcome_bytes",
               output.count - commit_bytes, "recognized", recognized.count);
-    return enqueue(connection, true, static_cast<u8>(VoiceDaveOpcode::mls_commit_welcome), output);
+    return enqueue(connection, static_cast<u8>(VoiceDaveOpcode::mls_commit_welcome), output);
 }
 __declspec(noinline) bool welcome_message(VoiceConnection& connection, u16 transition_id,
                                           ConstSlice<u8> message, u64 now_ms) noexcept {

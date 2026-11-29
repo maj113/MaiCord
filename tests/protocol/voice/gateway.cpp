@@ -145,17 +145,6 @@ void test_voice_gateway(void (*check)(bool, const char*) noexcept) noexcept {
     for (u32 i = 0; i < 3; ++i)
         check(!voice_gateway_decode_binary({server_binary, i}, &binary) && binary.sequence == 0x1234,
               "truncated binary header does not alter the prior event");
-    u8 send[] = {1, 2, 3, 0xCC, 0xCC};
-    check(voice_gateway_write_binary(26, {send, 3}, {send, 4}).ok() && send[0] == 26 && send[1] == 1 &&
-              send[2] == 2 && send[3] == 3 && send[4] == 0xCC,
-          "client binary payload can gain its opcode prefix in place without a sequence header");
-    for (u32 i = 0; i < 4; ++i) {
-        u8 output[4] = {9, 9, 9, 9};
-        check(voice_gateway_write_binary(26, {server_binary + 3, 3}, {output, i}).error ==
-                      GatewayCommandError::output_too_small &&
-                  output[0] == 9 && output[3] == 9,
-              "short binary output has no partial writes");
-    }
 
     VoiceGatewayIdentify identify{{10, 20, utf8_literal("session"), utf8_literal("token")}, 30, 1, false};
     wire_case(

@@ -29,9 +29,6 @@ struct VoiceGatewayBinary {
 };
 // Server binary frames: big-endian uint16 sequence, uint8 opcode, payload.
 bool voice_gateway_decode_binary(ConstSlice<u8> input, VoiceGatewayBinary* output) noexcept;
-// Client binary frames have only an opcode prefix, with no sequence header.
-GatewayCommandWriteResult voice_gateway_write_binary(u8 opcode, ConstSlice<u8> payload,
-                                                     Slice<u8> output) noexcept;
 
 struct VoiceGatewaySession {
     u64 server_id, channel_id;

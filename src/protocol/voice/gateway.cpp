@@ -143,15 +143,6 @@ GatewayEventDecodeResult voice_gateway_decode_heartbeat_ack(JsonValue data, Slic
     *nonce = value.nonce;
     return {};
 }
-GatewayCommandWriteResult voice_gateway_write_binary(u8 opcode, ConstSlice<u8> payload,
-                                                     Slice<u8> output) noexcept {
-    const u32 required = payload.count + 1;
-    if (output.count < required)
-        return {required, GatewayCommandError::output_too_small};
-    copy_bytes(output.data + 1, payload.data, payload.count);
-    output[0] = opcode;
-    return {required, GatewayCommandError::none};
-}
 GatewayCommandWriteResult voice_gateway_write_identify(const VoiceGatewayIdentify& identify,
                                                        Slice<u8> output) noexcept {
     EncodedString id{}, token{};
