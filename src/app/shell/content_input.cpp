@@ -1251,7 +1251,7 @@ bool handle_content_hover(const WindowEvent& event) noexcept {
         return true;
     }
     if (message_text_presentation_set_hover(&g_app.account_ui->message_text, hit)) {
-        if (!refresh_account_text(true))
+        if (!refresh_account_scroll())
             return false;
         application_request_frame();
     }

@@ -669,6 +669,7 @@ bool synchronize_shell_layout() noexcept {
 bool refresh_account_text(bool) noexcept {
     return content_navigation_test::text_ok;
 }
+bool refresh_account_scroll(bool) noexcept { return content_navigation_test::text_ok; }
 bool application_stop_account() noexcept {
     ++content_navigation_test::stops;
     g_app.account.instance = nullptr;

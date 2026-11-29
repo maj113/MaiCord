@@ -231,9 +231,9 @@ bool refresh_account_text(bool force) noexcept {
     return refresh_shell_text(force);
 }
 
-// A message-viewport move with every account source current needs only the
-// message scene, its text projection and renderer text. Shell scenes, typing
-// expiry, composer height and member projections keep unchanged inputs.
+// A change of the message pane alone (a viewport move, a text hover) with every account source current needs only
+// the message scene, its text projection and renderer text. Shell scenes, typing expiry, composer height and member
+// projections keep unchanged inputs.
 bool refresh_account_scroll(bool scroll_moving) noexcept {
     if (!g_app.account_ui || !g_app.message_scene.active || application_settings_active() ||
         application_friends_active())

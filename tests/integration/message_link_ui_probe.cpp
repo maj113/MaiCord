@@ -868,6 +868,7 @@ bool refresh_message_composer_ui() noexcept {
 bool refresh_account_text(bool) noexcept {
     return refresh_message_composer_ui();
 }
+bool refresh_account_scroll(bool) noexcept { return refresh_message_composer_ui(); }
 bool synchronize_navigation_view() noexcept {
     return navigation_view_rebuild(&g_app.account_ui->navigation_view,
                                            g_app.account_ui->chat_state)
