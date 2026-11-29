@@ -25,12 +25,11 @@ struct HttpsFileDownloadRequest {
     bool destination_exists, overwrite_authorized;
 };
 struct HttpsFileDownloadResult {
-    u64 committed_bytes, file_bytes, elapsed_us;
+    u64 committed_bytes, file_bytes;
     u32 native_error;
     u16 status_code;
     HttpsFileDownloadError error;
     HttpsFileDownloadPhase phase;
-    u32 cleanup_native_error;
     bool cleanup_pending;
     bool ok() const noexcept { return phase == HttpsFileDownloadPhase::complete && error == HttpsFileDownloadError::none; }
 };
@@ -56,7 +55,6 @@ bool https_file_download_cancel(HttpsFileDownload* download) noexcept;
 // Nonblocking with timeout==0. False retains all buffers/handles, including
 // cancelled file/TLS operations, until a later successful reap.
 bool https_file_download_release(HttpsFileDownload* download, u32 timeout_ms = 0) noexcept;
-u32 https_file_download_runtime_bytes() noexcept;
 struct HttpResponseStream;
 // True once the response is complete and every byte of the expected length
 // has been written: the transfer no longer depends on the connection, so a

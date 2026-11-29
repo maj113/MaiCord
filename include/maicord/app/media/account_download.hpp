@@ -11,5 +11,5 @@ struct AccountDownloadResult {
     // status/cancel/release even when submit_error is nonzero.
     bool released;
 };
-static_assert(sizeof(AccountDownloadResult) == 56);
+static_assert(sizeof(AccountDownloadResult) == 48);
 } // namespace maicord

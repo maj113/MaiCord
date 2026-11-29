@@ -28,8 +28,6 @@ struct Runtime {
     AttachmentDownloadResponsePolicy policy;
     HttpsFileDownloadResult result;
     SrwLock result_lock;
-    Clock clock;
-    i64 started;
     u64 deadline, expected_bytes, notify_at;
     FileSnapshot destination;
     // The record that the TLS stream decrypted in place. The stream reads no more input while the
@@ -107,12 +105,9 @@ NetworkWorkerStep finish(HttpsFileDownload* owner, Runtime* r) noexcept {
         const auto discarded = staged_file_discard(&r->staged);
         const u32 cleanup = discarded.ok() ? 0 : discarded.native_error;
         AcquireSRWLockExclusive(r->result_lock.native());
-        const bool cleanup_changed = r->result.cleanup_pending != r->staged.stage_owned ||
-            r->result.cleanup_native_error != cleanup;
+        const bool cleanup_changed = r->result.cleanup_pending != r->staged.stage_owned;
         r->result.cleanup_pending = r->staged.stage_owned;
-        r->result.cleanup_native_error = cleanup;
         if (!r->published) {
-            r->result.elapsed_us = clock_microseconds(r->clock, r->started, clock_now());
             r->result.file_bytes = known_bytes(r);
             r->result.committed_bytes = static_cast<u64>(ReadAcquire64(&owner->committed_bytes));
             r->result.phase = HttpsFileDownloadPhase::complete;
@@ -233,12 +228,10 @@ NetworkWorkerStep worker(void* context, NetworkLoop* loop, const NetworkWorkerEv
     auto* owner = static_cast<HttpsFileDownload*>(context);
     auto* r = static_cast<Runtime*>(owner->runtime);
     if (event.kind == NetworkWorkerEventKind::startup_failed) {
-        r->clock = clock_initialize(); r->started = clock_now();
         drain(owner, r, HttpsFileDownloadError::worker, static_cast<u32>(event.poll.completion.native_error));
         finish(owner, r); return {INFINITE, true};
     }
     if (event.kind == NetworkWorkerEventKind::started) {
-        r->clock = clock_initialize(); r->started = clock_now();
         if (cancelled(owner)) drain(owner, r, HttpsFileDownloadError::cancelled, ERROR_OPERATION_ABORTED);
         else {
             const auto opened = create_stage(loop, r);
@@ -313,7 +306,6 @@ inline bool valid_path(ConstSlice<wchar_t> path) noexcept {
     return path[path.count - 1] != L'\\' && path[path.count - 1] != L'/';
 }
 }
-u32 https_file_download_runtime_bytes() noexcept { return static_cast<u32>((sizeof(Runtime) + 4095) & ~4095ull); }
 bool https_file_download_body_settled(const HttpResponseStream& response, u64 expected_bytes) noexcept {
     return response.state == HttpResponseStreamState::complete && !response.pending.count &&
            response.body_bytes == expected_bytes;
@@ -328,7 +320,7 @@ HttpsFileDownloadError https_file_download_start(HttpsFileDownload* owner, const
          (!request.overwrite_authorized || !request.destination.identity.index)))
         return HttpsFileDownloadError::invalid_input;
     reset_value(owner);
-    owner->runtime = commit_pages(https_file_download_runtime_bytes());
+    owner->runtime = commit_pages(sizeof(Runtime));
     if (!owner->runtime) return HttpsFileDownloadError::memory;
     auto* r = static_cast<Runtime*>(owner->runtime);
     // Embed media has no attachment identity: its media-proxy URL is fetched as is.

@@ -31,7 +31,7 @@ bool await_local_failure(HttpsFileDownload* download) noexcept {
     const auto result = https_file_download_status(download);
     return done == WAIT_OBJECT_0 && result.phase == HttpsFileDownloadPhase::complete &&
         result.error == HttpsFileDownloadError::destination_changed && !result.committed_bytes &&
-        !result.cleanup_pending && !result.cleanup_native_error;
+        !result.cleanup_pending;
 }
 bool seed(const wchar_t* path, FileSnapshot* snapshot) noexcept {
     const HANDLE file = file_open(path, {FileAccess::read_write, FileCreate::create_always, 0, kFileTemporary});
@@ -97,8 +97,6 @@ void test_https_file_download(void (*check)(bool, const char*) noexcept) noexcep
     request.url = utf8_literal("https://cdn.discordapp.com/attachments/77/42/file.bin?ex=ffffffff&is=1&hm=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     request.source_channel_id = 77; request.attachment_id = 42;
     request.path = {path, units}; request.expected_bytes = 0; request.timeout_ms = 5000;
-    check(https_file_download_runtime_bytes() < 768 * 1024,
-        "download uses a fixed bounded runtime independent of attachment size");
     request.destination_exists = true; request.destination = selected;
     check(https_file_download_start(&owner, request) == HttpsFileDownloadError::invalid_input && !owner.runtime,
         "download refuses an existing destination without explicit overwrite authorization");
@@ -112,7 +110,8 @@ void test_https_file_download(void (*check)(bool, const char*) noexcept) noexcep
 #if defined(_WIN32)
         // The release wipes the bytes the transfer wrote, not the whole runtime: most of it was never touched. Windows
         // may map zero pages in 64 KiB clusters around a first touch, hence the bounds of a quarter and 16 faults.
-        const u32 pages = https_file_download_runtime_bytes() / 4096;
+        MEMORY_BASIC_INFORMATION runtime{};
+        const u32 pages = VirtualQuery(owner.runtime, &runtime, sizeof(runtime)) ? static_cast<u32>(runtime.RegionSize / 4096) : 0;
         check(resident_pages(owner.runtime, pages) < pages / 4, "a finished download keeps its unwritten pages out of memory");
         const u32 faults = page_faults();
 #endif
