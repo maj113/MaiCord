@@ -42,7 +42,7 @@ SfntClusterMap sfnt_cluster_map_frame(u64* storage,u32 text_count) noexcept {
 }
 SfntStatus sfnt_cluster_map_open(u32 text_count,ConstSlice<u32> starts,Slice<u64> storage,SfntClusterMap* output,u64 work) noexcept {
     reset_value(output);SfntClusterMap result=sfnt_cluster_map_frame(storage.data,text_count);const u32 words=result.storage.count;
-    if((starts.count && !starts.data) || (storage.count && (!storage.data || (reinterpret_cast<usize>(storage.data)&7))))return SfntStatus::invalid_input;
+    if(storage.count && (reinterpret_cast<usize>(storage.data)&7))return SfntStatus::invalid_input;
     if(words>storage.count)return SfntStatus::output_too_small;
     if(static_cast<u64>(words)*3+starts.count>work)return SfntStatus::resource_limit;
     for(u32 i=0;i<starts.count;++i)if(starts.data[i]>=text_count || (i?starts.data[i]<=starts.data[i-1]:starts.data[i]!=0))return SfntStatus::invalid_input;

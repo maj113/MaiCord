@@ -56,7 +56,7 @@ struct Builder {
 static_assert(scalar_word(0)==0xffffffff00000000ull&&scalar_word(1)==0x7fffffffffffffffull);
 bool nominal_scalar_is_simple(u32 scalar) noexcept {return scalar<65536 && ((scalar_word(scalar/64)>>(scalar%64))&1)!=0;}
 SfntStatus sfnt_nominal_sources(const SfntCmap& cmap,Slice<u64> bitmap,u64* used,u64 work) noexcept {
-    u64 ignored=0;if(!used)used=&ignored;*used=0;if(!cmap.base.data || !cmap.glyph_count || (bitmap.count && !bitmap.data))return SfntStatus::invalid_input;
+    u64 ignored=0;if(!used)used=&ignored;*used=0;if(!cmap.base.data || !cmap.glyph_count)return SfntStatus::invalid_input;
     Builder builder{cmap,bitmap,work};const auto s=builder.run();*used=work-builder.work;return s;
 }
 }

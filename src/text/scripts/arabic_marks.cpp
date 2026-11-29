@@ -21,7 +21,6 @@ bool modifier(u32 scalar) noexcept {
 }
 bool sfnt_arabic_combining_mark(u32 scalar) noexcept {return bucket(scalar)<11;}
 SfntStatus sfnt_arabic_mark_order(ConstSlice<u32> scalars,Slice<u32> order,u64 work) noexcept {
-    if((scalars.count && !scalars.data) || (order.count && !order.data))return SfntStatus::invalid_input;
     if(order.count<scalars.count)return SfntStatus::output_too_small;
     if(static_cast<u64>(scalars.count)*16u>work)return SfntStatus::resource_limit;
     for(u32 i=0;i<scalars.count;++i)order[i]=i;

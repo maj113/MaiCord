@@ -87,7 +87,7 @@ SfntStatus colr_resolve_clip(const ColrVariationInstance& instance,const ColrCli
 }
 SfntStatus colr_resolve_color_stops(const ColrFont& font,const ColrVariationInstance& instance,
                                    const ColrColorLine& line,Slice<ColrResolvedColorStop> output) noexcept {
-    if(output.count<line.count || (line.count && !output.data))return SfntStatus::output_too_small;
+    if(output.count<line.count)return SfntStatus::output_too_small;
     VariationDeltaBlock block;bool ordered=true;
     for(u32 i=0;i<line.count;++i) {
         ColrColorStop stop{};auto status=colr_color_stop(font,line,i,&stop);if(status!=SfntStatus::ok)return status;

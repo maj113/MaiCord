@@ -96,8 +96,8 @@ SfntStatus item_variation_store_open(ConstSlice<u8> table,u32 at,ItemVariationSt
 __attribute__((minsize)) SfntStatus variation_instance_prepare(const ItemVariationStore& store,ConstSlice<double> coordinates,
                                      Slice<double> storage,VariationInstance* output,u32 work,VariationCoordinatePrecision precision) noexcept {
     reset_value(output);
-    if(!store.table.data || coordinates.count!=store.axis_count || (coordinates.count && !coordinates.data))return SfntStatus::invalid_input;
-    if(storage.count<store.region_count || (store.region_count && !storage.data))return SfntStatus::output_too_small;
+    if(!store.table.data || coordinates.count!=store.axis_count)return SfntStatus::invalid_input;
+    if(storage.count<store.region_count)return SfntStatus::output_too_small;
     for(u32 i=0;i<coordinates.count;++i)if(!(coordinates[i]>=-1 && coordinates[i]<=1))return SfntStatus::invalid_input;
     for(u32 region=0;region<store.region_count;++region) {
         if(!work)return SfntStatus::resource_limit;--work;

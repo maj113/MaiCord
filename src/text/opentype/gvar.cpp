@@ -172,8 +172,8 @@ __attribute__((minsize)) SfntStatus sfnt_gvar_open(ConstSlice<u8> table,u16 axes
 }
 __attribute__((minsize)) SfntStatus sfnt_gvar_instance_prepare(const SfntGvar& font,ConstSlice<double> coordinates,Slice<double> storage,SfntGvarInstance* output,u32 work,u32* used) noexcept {
     WorkReport report{work,work,used};if(!output)return SfntStatus::invalid_input;reset_value(output);
-    if(!font.table.data || coordinates.count!=font.axis_count || (coordinates.count && !coordinates.data))return SfntStatus::invalid_input;
-    if(storage.count<font.shared_count || (font.shared_count && !storage.data))return SfntStatus::output_too_small;
+    if(!font.table.data || coordinates.count!=font.axis_count)return SfntStatus::invalid_input;
+    if(storage.count<font.shared_count)return SfntStatus::output_too_small;
     if(!spend(work,coordinates.count))return SfntStatus::resource_limit;for(u32 i=0;i<coordinates.count;++i)if(!(coordinates[i]>=-1 && coordinates[i]<=1))return SfntStatus::invalid_input;
     for(u32 i=0;i<font.shared_count;++i){if(!spend(work))return SfntStatus::resource_limit;const auto s=region({font.shared_tuples.data+i*font.axis_count*2,static_cast<u32>(font.axis_count)*2},{},{},coordinates,storage.data+i,work);if(s!=SfntStatus::ok)return s;}
     *output={font,coordinates,{storage.data,font.shared_count}};return SfntStatus::ok;

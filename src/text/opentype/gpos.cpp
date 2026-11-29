@@ -15,7 +15,7 @@ SfntStatus device(ConstSlice<u8> parent,u16 offset,u32 minimum,SfntDevice* outpu
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 SfntStatus value_valid(ConstSlice<u8> parent,u32 offset,u16 format,u32 minimum,u32* work) noexcept {
     const u16 size=sfnt_position_value_size(format);if(size==0xffff)return SfntStatus::unsupported;
-    if((parent.count && !parent.data) || minimum>parent.count)return SfntStatus::invalid_input;if(!span(parent,offset,size))return SfntStatus::truncated;
+    if(minimum>parent.count)return SfntStatus::invalid_input;if(!span(parent,offset,size))return SfntStatus::truncated;
     if(!spend(work))return SfntStatus::resource_limit;
     u32 at=offset;for(u32 i=0;i<8;++i)if(format&(1u<<i)){if(i>=4){SfntDevice d{};auto s=device(parent,r16(parent,at),minimum,&d,work);if(s!=SfntStatus::ok)return s;}at+=2;}
     return SfntStatus::ok;

@@ -93,7 +93,7 @@ SfntStatus sfnt_trailing_spacing(Slice<SfntPlacement> placements,
     return SfntStatus::ok;
 }
 SfntStatus sfnt_position_execute_lookup(const SfntGposLookup& lookup,const SfntGdef& gdef,SfntGlyphView glyphs,Slice<SfntPosition> positions,u32 start,u32 end,bool rtl,const SfntPositionInstance& instance,SfntPositionExecution* result,u64 work,u32 match_limit,SfntPositionApplication application,const SfntLookupBounds* bounds) noexcept {
-    reset_value(result);if(!sfnt_glyph_view_valid(glyphs) || start>end || end>sfnt_glyph_count(glyphs) || positions.count<sfnt_glyph_count(glyphs) || (positions.count && !positions.data) || static_cast<u8>(instance.arithmetic)>1)return SfntStatus::invalid_input;
+    reset_value(result);if(!sfnt_glyph_view_valid(glyphs) || start>end || end>sfnt_glyph_count(glyphs) || positions.count<sfnt_glyph_count(glyphs) || static_cast<u8>(instance.arithmetic)>1)return SfntStatus::invalid_input;
     if(static_cast<u8>(application)>1)return SfntStatus::invalid_input;const bool selected=application==SfntPositionApplication::selected;
     // Every charge spends work: the operations are the work used, published on each return.
     struct Report {SfntPositionExecution& result;u64 initial;const u64& left;~Report() noexcept {result.operations=initial-left;}} report{*result,work,work};
@@ -120,8 +120,8 @@ SfntStatus sfnt_position_execute_lookup(const SfntGposLookup& lookup,const SfntG
 // A zero-advance glyph keeps its offset: HarfBuzz zeroes mark advances without moving any glyph
 // (zero_mark_widths_by_gdef when GPOS is present).
 SfntStatus sfnt_position_finalize(ConstSlice<SfntPosition> positions,ConstSlice<u8> flags,float em,u16 upem,Slice<SfntPlacement> output,u64 work,bool retain_zero_positioning) noexcept {
-    u32 bits=0;copy_bytes(&bits,&em,4);if(!bits || bits>=0x7f800000u || !upem || positions.count!=flags.count || (positions.count && (!positions.data || !flags.data)))return SfntStatus::invalid_input;
-    if(output.count<positions.count)return SfntStatus::output_too_small;if(positions.count && !output.data)return SfntStatus::invalid_input;if(positions.count>work)return SfntStatus::resource_limit;
+    u32 bits=0;copy_bytes(&bits,&em,4);if(!bits || bits>=0x7f800000u || !upem || positions.count!=flags.count)return SfntStatus::invalid_input;
+    if(output.count<positions.count)return SfntStatus::output_too_small;if(positions.count>work)return SfntStatus::resource_limit;
     const __m128 scale=_mm_div_ss(_mm_set_ss(em),_mm_set_ss(static_cast<float>(upem)));
     for(u32 i=0;i<positions.count;++i){const auto& p=positions.data[i];const u8 f=flags.data[i];if((f&~3u) || (!i && !(f&sfnt_position_cluster_start)) || !valid(p))return SfntStatus::invalid_input;
         const bool zero=(f&sfnt_position_zero_advance)!=0&&!retain_zero_positioning;

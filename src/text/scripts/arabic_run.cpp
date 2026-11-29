@@ -12,9 +12,7 @@ SfntStatus native_arabic_run(const NativeArabicPlanStore& store,NativeArabicPlan
     Utf8View text,bool independent,bool rtl,float em,const SfntShapeStorage& storage,SfntShapeRunResult* result,SfntShapeLimits limits,ArabicJoiningContext context,bool paragraph_start) noexcept {
     reset_value(result);
     const auto plan=native_arabic_plan_get(store,handle,independent);
-    if(!plan.shape || !plan.cmap || (text.bytes && !text.data) || !(em>0) || em>65536 ||
-       (storage.components.count && !storage.components.data) || (storage.positions.count && !storage.positions.data) ||
-       (storage.targets.count && !storage.targets.data))return SfntStatus::invalid_input;
+    if(!plan.shape || !plan.cmap || !(em>0) || em>65536)return SfntStatus::invalid_input;
     if(text.bytes>limits.stage_work)return SfntStatus::resource_limit;
     // A left-to-right run of numbers keeps its direction (hb_ensure_native_direction); it has nothing to join.
     const bool reversed=!rtl&&reverses(text);

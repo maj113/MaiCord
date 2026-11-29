@@ -34,7 +34,6 @@ SfntStatus sfnt_arabic_shape_run(const SfntShapePlan& plan,const SfntCmap& cmap,
     if(scalars.count!=input.count)return SfntStatus::invalid_input;
     auto status=sfnt_arabic_mark_order(scalars,storage.character_glyphs,limits.stage_work);
     if(status!=SfntStatus::ok)return status;
-    if((input.count && !input.data) || (boundaries.count && !boundaries.data))return SfntStatus::invalid_input;
     if(units>limits.stage_work || static_cast<u64>(input.count)+boundaries.count>limits.stage_work)return SfntStatus::resource_limit;
     for(u32 i=0;i<input.count;++i)if(input[i].source>=units || (i && input[i].source<input[i-1].source))return SfntStatus::invalid_input;
     for(u32 i=0;i<boundaries.count;++i)if(boundaries[i]>=units || (!i && boundaries[i]) || (i && boundaries[i]<=boundaries[i-1]))return SfntStatus::invalid_input;

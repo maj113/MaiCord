@@ -28,8 +28,8 @@ bool boundaries() noexcept {
     ok=ok && sfnt_nominal_participation_add(layout,65535,{bitmap,1024},{scratch,2},&result)==SfntStatus::malformed;
     ok=ok && sfnt_nominal_participation_add(layout,65536,{bitmap,1023},{scratch,2},&result)==SfntStatus::output_too_small;
     ok=ok && sfnt_nominal_participation_add(layout,0,{bitmap,1024},{scratch,2},&result)==SfntStatus::invalid_input && sfnt_nominal_participation_add(layout,65537,{bitmap,1024},{scratch,2},&result)==SfntStatus::invalid_input;
-    ok=ok && sfnt_nominal_participation_add({},10,{bitmap,1024},{scratch,2},&result)==SfntStatus::invalid_input && sfnt_nominal_participation_add(layout,10,{nullptr,1},{scratch,2},&result)==SfntStatus::invalid_input && sfnt_nominal_participation_add(layout,10,{bitmap,1024},{nullptr,1},&result)==SfntStatus::invalid_input;
-    const u64 no_sources=0;ok=ok && sfnt_nominal_participation_add(layout,65536,{bitmap,1024},{scratch,2},&result,1000000,{&no_sources,1})==SfntStatus::output_too_small && sfnt_nominal_participation_add(layout,65536,{bitmap,1024},{scratch,2},&result,1000000,{nullptr,1024})==SfntStatus::invalid_input;
+    ok=ok && sfnt_nominal_participation_add({},10,{bitmap,1024},{scratch,2},&result)==SfntStatus::invalid_input;
+    const u64 no_sources=0;ok=ok && sfnt_nominal_participation_add(layout,65536,{bitmap,1024},{scratch,2},&result,1000000,{&no_sources,1})==SfntStatus::output_too_small;
     // A version-1.1 table retains base participation. The nominal gate does not
     // read feature replacements; the full-shaping plan selects them separately.
     u8 variable[80]{};copy_bytes(variable,raw,10);put(variable,2,1);for(u32 field=4;field<10;field+=2)put(variable,field,static_cast<u16>(byte_load_be16(raw+field)+4));byte_store_be32(variable+10,76);copy_bytes(variable+14,raw+10,62);put(variable,76,1);

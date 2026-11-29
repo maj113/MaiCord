@@ -115,9 +115,9 @@ SfntStatus font_axis_coordinates(const FontAxes& axes,const FontAxisMappings& ma
                                  ConstSlice<FontAxisSetting> settings,Slice<double> normalized,Slice<i16> conditions,
                                  FontAxisPrecision precision,u32 work,u32* used) noexcept {
     WorkReport report{work,work,used};
-    if((settings.count && !settings.data) || (mappings.axes.count && (mappings.axes.count!=axes.axis_count || !mappings.axes.data)))return SfntStatus::invalid_input;
-    if(normalized.count<axes.axis_count || (axes.axis_count && !normalized.data) ||
-       (conditions.count && (conditions.count<axes.axis_count || !conditions.data)))return SfntStatus::output_too_small;
+    if(mappings.axes.count && mappings.axes.count!=axes.axis_count)return SfntStatus::invalid_input;
+    if(normalized.count<axes.axis_count || (conditions.count && conditions.count<axes.axis_count))
+        return SfntStatus::output_too_small;
     for(u32 i=0;i<settings.count;++i) {
         if(!spend(work))return SfntStatus::resource_limit;
         const double value=settings[i].value;

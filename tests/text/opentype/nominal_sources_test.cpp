@@ -61,7 +61,7 @@ bool units() noexcept {
         for(u64 budget=0;budget<=full;++budget){const auto status=sfnt_nominal_sources(cmap,{bits,4},&used,budget);++budget_checks;
             if(status!=(budget<full?SfntStatus::resource_limit:SfntStatus::glyph_out_of_range)||used>budget||bits[4]!=0x123456789abcdef0ull)return false;}
     }
-    u64 word=0,used=1;if(sfnt_nominal_sources({}, {&word,1},&used)!=SfntStatus::invalid_input || used)return false;SfntFace face{};SfntCmap cmap{};if(sfnt_open({file,sizeof(file)},0,&face)!=SfntStatus::ok || sfnt_cmap_open(face,&cmap)!=SfntStatus::ok || sfnt_nominal_sources(cmap,{nullptr,1})!=SfntStatus::invalid_input)return false;
+    u64 word=0,used=1;if(sfnt_nominal_sources({}, {&word,1},&used)!=SfntStatus::invalid_input || used)return false;
     return true;
 }
 int run() noexcept {
