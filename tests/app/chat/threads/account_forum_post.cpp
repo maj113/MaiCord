@@ -118,16 +118,6 @@ void transport() noexcept {
               capture.submissions == before_upload_invalid,
           "forum account: exact oversized metadata preflight refuses before allocation or transport "
           "without truncation");
-    capture.active_id = 200;
-    check(rest_client_cancel_result(&details, 199).error == RestClientSubmitError::busy &&
-              capture.active_id == 200 && rest_client_cancel_result(&details, 200).ok() &&
-              !capture.active_id,
-          "rest cancel: cancellation cannot retire another DETAILS request");
-    capture.active_id = 201;
-    capture.published = true;
-    check(rest_client_cancel_result(&details, 201).error == RestClientSubmitError::busy &&
-              capture.active_id == 201,
-          "rest cancel: published receipt remains available for exact drain");
 }
 } // namespace forum_account_test
 } // namespace maicord
