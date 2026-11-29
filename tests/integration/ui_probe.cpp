@@ -3034,10 +3034,9 @@ int run_probe() noexcept {
             !ui_scene_node(g_probe.shell_scene, UiSemantic::private_add) ||
             !ui_scene_node(g_probe.shell_scene, UiSemantic::private_call) ||
             !ui_scene_node(g_probe.shell_scene, UiSemantic::private_create) ||
-            !utf8_equal(members, utf8_literal("4 Members")) ||
-            ui_private_row_status(private_rows, 9998) != UiPrivateRowStatus::online)
+            !utf8_equal(members, utf8_literal("4 Members")))
             return 15;
-        log_write(LogLevel::info, "probe", "group_conversation_icon_members_presence_and_actions_passed");
+        log_write(LogLevel::info, "probe", "group_conversation_icon_members_and_actions_passed");
         // An unread conversation: pinned in the rail with the peer's avatar and
         // its count, counted on its conversation row, and Home's request badge.
         {

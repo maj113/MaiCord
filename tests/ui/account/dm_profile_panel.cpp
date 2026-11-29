@@ -403,30 +403,17 @@ void header_cases() noexcept {
           "DM header: group DMs and unmeasured names show none");
     // A stranger (a bot) reports through the guild presences an open DM
     // subscribes to: the user record's platforms carry the status.
-    check(ui_private_row_status(source, 9996) == UiPrivateRowStatus::offline &&
-              ui_user_presence(source, 124) == UiPresence::offline,
+    check(ui_user_presence(source, 124) == UiPresence::offline,
           "DM presence: a stranger without a presence shows offline");
     auto& users = g_app.account_ui->user_store;
     const bool set = user_store_set_client_status(&users, 124,
                                                   client_status_with(0, ClientPlatform::web, ClientPlatformStatus::online));
-    check(set && ui_private_row_status(source, 9996) == UiPrivateRowStatus::online &&
-              ui_user_presence(source, 124) == UiPresence::online,
-          "DM presence: a stranger's guild presence (web) shows online in the DM row");
+    check(set && ui_user_presence(source, 124) == UiPresence::online,
+          "DM presence: a stranger's guild presence (web) shows online");
     user_store_set_client_status(&users, 124,
                                  client_status_with(client_status_with(0, ClientPlatform::web, ClientPlatformStatus::idle),
                                                     ClientPlatform::desktop, ClientPlatformStatus::dnd));
-    check(ui_user_presence(source, 124) == UiPresence::busy && ui_private_row_status(source, 9997) == UiPrivateRowStatus::none,
-          "DM presence: do not disturb on any platform wins; an unknown group shows none");
-    // A group is online (only online) while any other member is online.
-    auto& state = g_app.account_ui->chat_state;
-    const u64 crew[] = {99, 124};
-    const bool group = chat_state_store_upsert_channel(&state, {9995, 0, 0, utf8_literal("Duo"), 0, 0, 3}).ok() &&
-                       private_channel_store_replace(state.private_channels, {9995, 0, {crew, 2}, {}, true, false, false});
-    check(group && ui_private_row_status(source, 9995) == UiPrivateRowStatus::none,
-          "DM presence: a group whose members are busy or idle shows no status");
-    user_store_set_client_status(&users, 124, client_status_with(0, ClientPlatform::web, ClientPlatformStatus::online));
-    check(ui_private_row_status(source, 9995) == UiPrivateRowStatus::online,
-          "DM presence: a group with an online member shows online");
+    check(ui_user_presence(source, 124) == UiPresence::busy, "DM presence: do not disturb on any platform wins");
     check(user_store_clear_client_status(&users) && ui_user_presence(source, 124) == UiPresence::offline &&
               !user_store_clear_client_status(&users),
           "DM presence: a fresh session clears every platform status once");

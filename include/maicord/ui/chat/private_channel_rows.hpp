@@ -22,7 +22,6 @@ struct UiPrivateRowSource {
     // The popup scene: a conversation whose context menu is open keeps its nameplate (none: no menus).
     const PopupScene* menu;
 };
-enum class UiPrivateRowStatus : u8 { none, online, idle, dnd, offline };
 enum class UiActivityGlyph : u8;
 // Conversation rows of 38, 42 or 48 DIPs (UI Density) with 32-DIP avatars.
 inline float ui_private_row_height() noexcept {
@@ -34,9 +33,6 @@ enum class UiPresence : u8;
 // A user's presence as DMs show it: a friend's relationship presence, else
 // the last presence any scope reported (offline without one).
 UiPresence ui_user_presence(const UiPrivateRowSource& source, u64 user) noexcept;
-// The one-to-one peer's presence (ui_user_presence); a group is online while
-// any other member is online, else none.
-UiPrivateRowStatus ui_private_row_status(const UiPrivateRowSource& source, u64 channel_id) noexcept;
 // "Typing…" while someone else types, "N members" for groups, and an online
 // peer's activity line, whose glyph (none otherwise) leads it.
 Utf8View ui_private_row_subtitle(const UiPrivateRowSource& source, u64 channel_id, const Slice<char>& storage,

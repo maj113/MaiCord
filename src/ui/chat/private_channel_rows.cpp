@@ -60,6 +60,7 @@ float row_text_right(const ShellNavigationScene& scene, u32 index, const UiRect&
     UiPluginSlotBadge plugin{};
     return shell_navigation_plugin_badge(scene, index, &plugin) ? plugin.badge.rectangle.left - 6.0f : content.right;
 }
+enum class UiPrivateRowStatus : u8 { none, online, idle, dnd, offline };
 } // namespace
 
 // Row statuses and presences share their numbering; the sources share offline..dnd as 0..3.
@@ -148,9 +149,6 @@ Utf8View row_subtitle(const UiPrivateRowSource& source, const PrivateRow& row, c
     return {storage.data, digit_count + suffix.bytes};
 }
 } // namespace
-UiPrivateRowStatus ui_private_row_status(const UiPrivateRowSource& source, u64 channel_id) noexcept {
-    return row_status(source, find_row(source.state, channel_id));
-}
 Utf8View ui_private_row_subtitle(const UiPrivateRowSource& source, u64 channel_id, const Slice<char>& storage,
                                  UiActivityGlyph* glyph) noexcept {
     return row_subtitle(source, find_row(source.state, channel_id), storage, glyph);
