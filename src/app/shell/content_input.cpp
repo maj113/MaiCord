@@ -336,7 +336,6 @@ bool activate_content_attachment(const MessageTextHit& hit, bool copy) noexcept 
     Utf8View name{};
     if (!message_markdown_attachment_link(source, &name))
         return true;
-    reset_value(&content_attachment);
     content_attachment = {hit, application_account_scope(), hash64_bytes(kHash64Seed, source.data, source.bytes),
                           false, copy};
     return resolve_content_attachment(source);
