@@ -17,7 +17,6 @@
 #include "maicord/protocol/gateway/session.hpp"
 #include "maicord/protocol/auth/remote_auth.hpp"
 #include "maicord/ui/chat/composer/message_composer_scene.hpp"
-#include "maicord/ui/guild/member_list_scene.hpp"
 #include "maicord/ui/plugins/slot_surfaces.hpp"
 #include "maicord/ui/chat/messages/reaction_picker.hpp"
 #include "maicord/ui/shell/presentation.hpp"

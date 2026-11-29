@@ -11,7 +11,6 @@
 #include "maicord/platform/net/tls_stream.hpp"
 #include "maicord/protocol/http/websocket_frame.hpp"
 #include "maicord/protocol/http/websocket_handshake.hpp"
-#include "maicord/core/intrinsics.hpp"
 #include "maicord/core/time.hpp"
 #if defined(_WIN32)
 #include "maicord/sys/winsock.hpp"

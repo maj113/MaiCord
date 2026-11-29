@@ -1,5 +1,4 @@
 #include "maicord/protocol/messages/poll.hpp"
-#include "maicord/app/chat/polls/account_message_poll.hpp"
 
 namespace maicord {
 void test_message_poll_actions(void (*check)(bool,const char*) noexcept) noexcept {

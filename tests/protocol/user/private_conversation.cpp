@@ -6,7 +6,6 @@
 #include "maicord/model/user/private_channel_store.hpp"
 #include "maicord/model/chat/chat_state.hpp"
 #include "maicord/protocol/user/private_conversation.hpp"
-#include "maicord/protocol/user/relationships.hpp"
 #include "../../support/test_user_bank.hpp"
 
 namespace maicord {
