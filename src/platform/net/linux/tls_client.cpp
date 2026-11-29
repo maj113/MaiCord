@@ -553,10 +553,12 @@ TlsResult tls_client_encrypt_spans(TlsClient* client, ConstSlice<ConstSlice<u8>>
         transfer.output_bytes += transfer.spill_bytes;
         heap_free(transfer.spill);
     }
-    // A staged plaintext copy (a request may carry the account token) must not stay in the caller's record buffer
-    // when no record comes out.
-    if (transfer.staged && (transfer.overflow || written != static_cast<int>(total)))
-        secure_clear_bytes(output.data + output.count - total, total);
+    // The staged plaintext copy (a request may carry the account token) must not stay in the caller's record buffer:
+    // erase the part of it that no record overwrote, whether records came out or not.
+    if (transfer.staged) {
+        const u32 from = maximum(control + transfer.output_bytes, output.count - total);
+        secure_clear_bytes(output.data + from, output.count - from);
+    }
     if (transfer.overflow) {
         return result(TlsError::output_too_small, kStatusBufferTooSmall);
     }

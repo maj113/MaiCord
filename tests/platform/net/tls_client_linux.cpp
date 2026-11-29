@@ -399,12 +399,15 @@ void connect_case(u16 port, const wchar_t* name, const char* protocol) noexcept 
               TlsError::invalid_argument,
           "a plaintext of more than a record is refused");
 
-    // The request goes out in two spans and one record.
+    // The request goes out in two spans and one record. They are staged in the record buffer, and no part of that
+    // plaintext copy (a request can carry the account token) stays there after the record is made.
     const char first[] = "GET / HTTP/1.0\r\nHost: localhost\r\n";
     const char second[] = "Connection: close\r\n\r\n";
     const ConstSlice<u8> spans[]{{reinterpret_cast<const u8*>(first), sizeof(first) - 1},
                                  {reinterpret_cast<const u8*>(second), sizeof(second) - 1}};
     check(send_request(connection, {spans, 2}), "the request is encrypted and sent");
+    check(!contains(g_record, kRecordCapacity, "Host: localhost") && !contains(g_record, kRecordCapacity, "close\r\n"),
+          "no staged plaintext stays in the record buffer");
     u32 bytes = 0;
     bool closed = false;
     check(read_response(connection, &bytes, &closed), "the response is decrypted up to the close_notify");
