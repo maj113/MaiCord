@@ -383,7 +383,7 @@ bool same_export(const ExportIdentity& a, const ExportIdentity& b) noexcept {
 
 const Driver* driver(GpuDevice* gpu) noexcept {
     for (;;) {
-        switch (InterlockedCompareExchange(&g_state, 0, 0)) {
+        switch (ReadAcquire(&g_state)) {
         case 2:
             return &g_driver;
         case 3:

@@ -226,8 +226,8 @@ bool voice_audio_capture_running(const VoiceAudioCapture& capture) noexcept {
 VoiceAudioCaptureStatus voice_audio_capture_status(const VoiceAudioCapture& capture) noexcept {
     VoiceAudioCaptureStatus status{};
     if (const auto* r = static_cast<const Runtime*>(capture.runtime)) {
-        status.state = static_cast<VoiceCaptureState>(InterlockedCompareExchange(const_cast<volatile LONG*>(&r->state), 0, 0));
-        status.native_error = static_cast<u32>(InterlockedCompareExchange(const_cast<volatile LONG*>(&r->native_error), 0, 0));
+        status.state = static_cast<VoiceCaptureState>(ReadAcquire(&r->state));
+        status.native_error = static_cast<u32>(ReadAcquire(&r->native_error));
     }
     return status;
 }

@@ -75,7 +75,7 @@ void unlock() noexcept {
 // Resolves the extension entry points once; false when the device cannot import dma-bufs.
 bool resolve_images(GpuDevice& device) noexcept {
     for (;;) {
-        switch (InterlockedCompareExchange(&g_api_state, 0, 0)) {
+        switch (ReadAcquire(&g_api_state)) {
         case 2:
             return g_images.target_texture && g_images.create;
         case 1:

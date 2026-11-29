@@ -134,7 +134,7 @@ u32 render_audio(Runtime& r, Transport& t, Engine& e, u32 rate) noexcept {
         return pulse::kErrorPulse;
     const u64 submitted = submitted_of(r.mixer, rate), consumed = consumed_of(r.mixer, rate);
     u64 played = consumed;
-    if (pulse::drain_finished(e.drain_requested, InterlockedCompareExchange(&e.track.drained, 0, 0) != 0,
+    if (pulse::drain_finished(e.drain_requested, ReadAcquire(&e.track.drained) != 0,
                               e.drain_deadline_ms, clock_monotonic_milliseconds())) {
         // The drain is over: every frame submitted before it was requested has been heard.
         played = e.drain_target;

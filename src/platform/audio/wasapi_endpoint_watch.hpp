@@ -52,7 +52,7 @@ struct AudioEndpointNotify final : IMMNotificationClient {
         return static_cast<ULONG>(count);
     }
     void signal(LONG flags) noexcept {
-        if (!InterlockedCompareExchange(&active, 0, 0))
+        if (!ReadAcquire(&active))
             return;
         InterlockedOr(&dirty, flags);
         SetEvent(event);

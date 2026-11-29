@@ -48,7 +48,7 @@ void set_state(Ceremony& c, WebAuthnCeremonyState state) noexcept {
 }
 
 WebAuthnCeremonyState state_of(Ceremony& c) noexcept {
-    return static_cast<WebAuthnCeremonyState>(InterlockedCompareExchange(&c.state, 0, 0));
+    return static_cast<WebAuthnCeremonyState>(ReadAcquire(&c.state));
 }
 
 void lock_device(Ceremony& c) noexcept {
@@ -61,7 +61,7 @@ void unlock_device(Ceremony& c) noexcept {
 }
 
 bool cancelled(void* context) noexcept {
-    return InterlockedCompareExchange(&static_cast<Ceremony*>(context)->cancel, 0, 0) != 0;
+    return ReadAcquire(&static_cast<Ceremony*>(context)->cancel) != 0;
 }
 
 void on_device(void* context, fido2::Device* device) noexcept {
@@ -83,7 +83,7 @@ bool on_pin(void* context, bool wrong, i32 retries, char* pin, u32 capacity) noe
     for (;;) {
         if (cancelled(&c))
             return false;
-        if (InterlockedCompareExchange(&c.pin_given, 0, 0) != 0) {
+        if (ReadAcquire(&c.pin_given) != 0) {
             u32 length = 0;
             while (c.pin[length] && length + 1 < capacity) {
                 pin[length] = c.pin[length];

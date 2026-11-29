@@ -66,7 +66,7 @@ __declspec(noinline) HRESULT run_on_window_thread(UiaProviderHost* host, WindowC
     SendMessageTimeoutW(host->window, host->call_message, kCallSignature, 0, SMTO_NORMAL, kCallTimeoutMs, &ignored);
     if (InterlockedCompareExchangePointer(const_cast<void**>(&host->pending_call), nullptr, &call) != &call) {
         // The window thread took the call; wait for it to finish.
-        while (!InterlockedCompareExchange(&call.done, 0, 0))
+        while (!ReadAcquire(&call.done))
             SwitchToThread();
     } else {
         call.result = kTimeout;

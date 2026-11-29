@@ -91,7 +91,7 @@ struct Server final : IClassFactory, INotificationActivationCallback {
     }
     HRESULT STDMETHODCALLTYPE LockServer(BOOL hold) override {
         if(hold){InterlockedIncrement(&server_locks);AddRef();return S_OK;}
-        LONG n=InterlockedCompareExchange(&server_locks,0,0);
+        LONG n=ReadAcquire(&server_locks);
         while(n>0){const LONG observed=InterlockedCompareExchange(&server_locks,n-1,n);if(observed==n){Release();return S_OK;}n=observed;}
         return E_UNEXPECTED;
     }

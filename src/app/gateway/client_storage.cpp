@@ -303,11 +303,11 @@ void client_session_ready(GatewayClientRuntime* runtime) noexcept {
     }
 }
 
-// True once the worker is certain to wake for `signal`: it was already pending or the post took.
+// True once the worker is certain to wake for `signal`: it was already pending or the post took. The caller's lock
+// orders its request before the first load, the post's compare-exchange before the second.
 bool wake_worker(GatewayClient* client, NetworkSignal* signal) noexcept {
-    return InterlockedCompareExchange(&signal->pending, 0, 0) != 0 ||
-           network_signal_post(&client->worker.loop, signal, 1).ok() ||
-           InterlockedCompareExchange(&signal->pending, 0, 0) != 0;
+    return read_acquire(&signal->pending) != 0 || network_signal_post(&client->worker.loop, signal, 1).ok() ||
+           read_acquire(&signal->pending) != 0;
 }
 
 // Wakes the worker for a changed subscription-lock state and tells the consumer.
@@ -714,7 +714,7 @@ namespace {
 void wake_voice_worker(void* context) noexcept {
     auto* client = static_cast<GatewayClient*>(context);
     auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
-    if (runtime && !InterlockedCompareExchange(&runtime->voice_send_signal.pending, 0, 0))
+    if (runtime) // A pending signal fails the post's compare-exchange: the wake it stands for is still to come.
         network_signal_post(&client->worker.loop, &runtime->voice_send_signal, 1);
 }
 // Decoder keyframe requests: tagged SSRCs belong to the watched stream.

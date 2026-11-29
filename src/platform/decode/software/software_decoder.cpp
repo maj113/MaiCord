@@ -85,7 +85,7 @@ void quiet_log(void*, const char*, void*) noexcept {}
 
 template <typename Api, typename Loader> const Api* library_api(Library<Api>& slot, Loader load) noexcept {
     for (;;) {
-        switch (InterlockedCompareExchange(&slot.state, 0, 0)) {
+        switch (ReadAcquire(&slot.state)) {
         case 2:
             return &slot.api;
         case 3:

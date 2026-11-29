@@ -16,7 +16,7 @@ SharedLibrary g_library;
 Api g_api;
 
 LONG load_state() noexcept {
-    return InterlockedCompareExchange(&g_state, 0, 0);
+    return ReadAcquire(&g_state);
 }
 
 void log_unavailable(const char* what) noexcept {
@@ -182,10 +182,10 @@ bool session_open(Session* session, Waitable event, const char* client_name, Aud
     }
     const u64 deadline = clock_monotonic_milliseconds() + timeout_ms;
     const u32 waited = wait_for(event, stop, deadline, [&]() noexcept {
-        const LONG state = InterlockedCompareExchange(&session->context_state, 0, 0);
+        const LONG state = ReadAcquire(&session->context_state);
         return state == kContextReady || state == kContextFailed || state == kContextTerminated;
     });
-    const LONG state = InterlockedCompareExchange(&session->context_state, 0, 0);
+    const LONG state = ReadAcquire(&session->context_state);
     if (waited || state != kContextReady) {
         u32 error = waited;
         if (!error) {
@@ -291,10 +291,10 @@ bool track_open_record(Session* session, Track* track, const TrackConfig& config
 bool track_wait_ready(Track* track, Waitable stop, u32 timeout_ms, u32* native_error) noexcept {
     const u64 deadline = clock_monotonic_milliseconds() + timeout_ms;
     const u32 waited = wait_for(track->session->event, stop, deadline, [&]() noexcept {
-        const LONG state = InterlockedCompareExchange(&track->state, 0, 0);
+        const LONG state = ReadAcquire(&track->state);
         return state == kStreamReady || state == kStreamFailed || state == kStreamTerminated;
     });
-    if (!waited && InterlockedCompareExchange(&track->state, 0, 0) == kStreamReady)
+    if (!waited && ReadAcquire(&track->state) == kStreamReady)
         return true;
     u32 error = waited;
     if (!error) {
@@ -484,7 +484,7 @@ bool device_list(Session* session, AudioFlow flow, Waitable stop, u32 timeout_ms
     }
     if (!operation)
         return false;
-    if (wait_for(session->event, stop, deadline, [&]() noexcept { return InterlockedCompareExchange(&list.stage, 0, 0) >= 1; }))
+    if (wait_for(session->event, stop, deadline, [&]() noexcept { return ReadAcquire(&list.stage) >= 1; }))
         return finish(false);
     finish(true);
     {
@@ -497,7 +497,7 @@ bool device_list(Session* session, AudioFlow flow, Waitable stop, u32 timeout_ms
         return false;
     // The visitor runs on the mainloop thread, so it needs no lock of its own; the wait ends after the last entry.
     const bool listed = wait_for(session->event, stop, deadline, [&]() noexcept {
-                            return InterlockedCompareExchange(&list.stage, 0, 0) >= 2;
+                            return ReadAcquire(&list.stage) >= 2;
                         }) == 0;
     return finish(listed);
 }

@@ -58,9 +58,8 @@ struct Engine {
 };
 // Whether the drain asked for at the end of the ring is over: confirmed, or past its grace period.
 bool drain_over(const Engine& e) noexcept {
-    return pulse::drain_finished(e.drain_requested,
-                                 InterlockedCompareExchange(const_cast<volatile LONG*>(&e.track.drained), 0, 0) != 0,
-                                 e.drain_deadline_ms, clock_monotonic_milliseconds());
+    return pulse::drain_finished(e.drain_requested, ReadAcquire(&e.track.drained) != 0, e.drain_deadline_ms,
+                                 clock_monotonic_milliseconds());
 }
 } // namespace
 
