@@ -191,7 +191,6 @@ maicord_library(maicord_font
     src/text/shaping/shape_run.cpp src/text/shaping/run_plan.cpp src/text/fonts/names.cpp src/text/fonts/match.cpp
     src/text/fonts/candidates.cpp src/text/fonts/family.cpp windows:src/text/fonts/catalog.cpp
     windows:src/text/fonts/handle_stat.cpp src/text/fonts/catalog_coverage.cpp src/text/fonts/fallback_range.cpp
-    src/text/fonts/fallback_route.cpp src/text/fonts/fallback_map.cpp
     src/text/fonts/run.cpp src/text/scripts/arabic_run_plan.cpp src/text/scripts/arabic_run.cpp
     src/text/scripts/arabic_paragraph.cpp src/text/opentype/gsub_execute.cpp src/text/opentype/glyph_buffer.cpp src/text/opentype/context.cpp
     src/text/opentype/gsub.cpp src/text/opentype/layout_directory.cpp src/text/opentype/lookup_plan.cpp src/text/opentype/nominal_participation.cpp

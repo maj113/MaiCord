@@ -11,12 +11,17 @@ constexpr u32 fallback_candidate_mask=0x1fffffu;
 struct BaseCoverage {const NativeFontFace* font;u32 candidate;};
 struct RoutingTargets {const FamilyOrder* values[fallback_route_limit];};
 static_assert(sizeof(BaseCoverage)<=sizeof(RoutingTargets));
+// The fallback walkers' source (text/fonts/fallback_range.hpp): they call these members by name.
 struct SystemMapping {
-    NativeTextCatalogs* owner;Arena* scratch;NativeFontProperties properties;const FamilyOrder* base;
-    u32 route=native_fallback_missing;bool bound=false;
+    NativeTextCatalogs* owner;Arena* scratch;NativeFontProperties properties;const FamilyOrder* family;
+    u32 interval=native_fallback_missing;bool bound=false;
     // The base-family phase and routed-target phase never overlap. The latter
-    // starts its trivial union member in system_route.
+    // starts its trivial union member in route.
     union {BaseCoverage coverage{};RoutingTargets targets;};
+    SfntStatus base(u32 cp,u32* output) noexcept;
+    SfntStatus route(u32 cp,u32* output) noexcept;
+    SfntStatus fallback(u32 cp,u32* output) noexcept;
+    SfntStatus cover(u32 font,u32 cp,bool* output) noexcept;
 };
 static_assert(sizeof(SystemMapping)==40+sizeof(RoutingTargets));
 SfntStatus system_coverage(SystemMapping& m,const NativeFontCatalog& catalog,u32 token,u32 cp,bool* output,u32 scope) noexcept {
@@ -72,26 +77,26 @@ SfntStatus system_family(SystemMapping& m,const FamilyOrder& family,u32 cp,u32* 
         }
     }return SfntStatus::ok;
 }
-SfntStatus system_base(void* context,u32 cp,u32* output) noexcept {
-    auto& m=*static_cast<SystemMapping*>(context);return system_family(m,*m.base,cp,output);
+SfntStatus SystemMapping::base(u32 cp,u32* output) noexcept {
+    return system_family(*this,*family,cp,output);
 }
-SfntStatus system_route(void* context,u32 cp,u32* output) noexcept {
-    auto& m=*static_cast<SystemMapping*>(context);*output=native_fallback_cascade_find(fallback_policy(*m.owner),cp);
-    if(!m.bound){m.targets={};m.route=*output;m.bound=true;}return SfntStatus::ok;
+SfntStatus SystemMapping::route(u32 cp,u32* output) noexcept {
+    *output=native_fallback_cascade_find(fallback_policy(*owner),cp);
+    if(!bound){targets={};interval=*output;bound=true;}return SfntStatus::ok;
 }
-// The routed walker calls system_route before it asks for a font, so the mapping is bound. The route is never missing:
+// The routed walker calls route before it asks for a font, so the mapping is bound. The route is never missing:
 // a fallback table starts at scalar 0.
-SfntStatus system_font(void* context,u32 cp,u32* output) noexcept {
-    auto& m=*static_cast<SystemMapping*>(context);*output=native_fallback_missing;
+SfntStatus SystemMapping::fallback(u32 cp,u32* output) noexcept {
+    auto& m=*this;*output=native_fallback_missing;
 #if defined(_WIN32)
-    const u16 list=system_fallback_policy.lists[m.route];const u32 offset=native_fallback_list_offset(list);
+    const u16 list=system_fallback_policy.lists[m.interval];const u32 offset=native_fallback_list_offset(list);
     for(u32 i=0;i<native_fallback_list_count(list);++i){auto*& family=m.targets.values[i];if(!family){const char* name=system_fallback_names+system_fallback_policy.tokens[offset+i];u16 wide[64];u32 length=0;
             for(;name[length];++length)wide[length]=static_cast<u8>(name[length]);
             if(!family_order(*m.owner,{0,{wide,length},m.properties},*m.scratch,&family))return SfntStatus::invalid_input;}
         const auto status=system_family(m,*family,cp,output);if(status!=SfntStatus::ok||*output!=native_fallback_missing)return status;
     }return SfntStatus::ok;
 #else
-    const auto* route=route_families(*m.owner,m.route);if(!route)return SfntStatus::invalid_input;
+    const auto* route=route_families(*m.owner,m.interval);if(!route)return SfntStatus::invalid_input;
     for(u32 i=0;i<route->count;++i){auto*& family=m.targets.values[i];
         if(!family&&!family_order(*m.owner,{0,route->names[i],m.properties},*m.scratch,&family))return SfntStatus::invalid_input;
         const auto status=system_family(m,*family,cp,output);if(status!=SfntStatus::ok||*output!=native_fallback_missing)return status;
@@ -99,10 +104,10 @@ SfntStatus system_font(void* context,u32 cp,u32* output) noexcept {
 #endif
 }
 // Tokens come from system_family in this same query, so their scope and candidate exist.
-SfntStatus system_cover(void* context,u32 font,u32 cp,bool* output) noexcept {
-    auto& m=*static_cast<SystemMapping*>(context);const u32 scope=font>>21;
-    u32 candidate=font&fallback_candidate_mask;const auto* catalog=candidate_catalog(*m.owner,scope,&candidate);
-    return system_coverage(m,*catalog,font,cp,output,scope);
+SfntStatus SystemMapping::cover(u32 font,u32 cp,bool* output) noexcept {
+    const u32 scope=font>>21;
+    u32 candidate=font&fallback_candidate_mask;const auto* catalog=candidate_catalog(*owner,scope,&candidate);
+    return system_coverage(*this,*catalog,font,cp,output,scope);
 }
 }
 bool native_text_catalog_range(NativeTextCatalogs* owner,const NativeTextFontQuery& query,NativeFontSession* session,Arena* scratch,Utf8View text,NativeTextFontRange* output) noexcept {
@@ -125,10 +130,10 @@ bool native_text_catalog_range(NativeTextCatalogs* owner,const NativeTextFontQue
             if(!covered)break;}
         if(prefix&&(prefix==text.bytes||static_cast<u8>(text.data[prefix])<128)){whole=true;range={{primary_token(*family),native_fallback_missing},prefix,prefix};}
         else if(prefix)skip=prefix-1;}
-    if(!whole){if(native_font_fallback_map({text.data+skip,text.bytes-skip},system_base,system_route,system_font,system_cover,&mapping,&range)!=SfntStatus::ok)return false;
+    if(!whole){if(native_font_fallback_map({text.data+skip,text.bytes-skip},mapping,&range)!=SfntStatus::ok)return false;
         range.bytes+=skip;range.units+=skip;}
     NativeTextFontRange result{{native_fallback_missing,{},0},range.bytes,range.units,native_fallback_missing};
-    // The token comes from system_family, as in system_cover, so its catalog exists.
+    // The token comes from system_family, as in SystemMapping::cover, so its catalog exists.
     if(range.choice.font!=native_fallback_missing){const u32 scope=range.choice.font>>21,global=range.choice.font&fallback_candidate_mask;u32 candidate=global;const auto& catalog=*candidate_catalog(*owner,scope,&candidate);
         const auto match=native_font_match_one(catalog.properties[candidate],props);
         result.match={global,match.properties,match.simulations};result.scope=scope;

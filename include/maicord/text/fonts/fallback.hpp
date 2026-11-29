@@ -11,10 +11,6 @@ constexpr u32 native_fallback_list_offset(u16 list) noexcept {return list>>5u;}
 constexpr u32 native_fallback_list_count(u16 list) noexcept {return list&31u;}
 struct NativeFallbackCascade {ConstSlice<u32> firsts;ConstSlice<u16> lists;ConstSlice<u16> tokens;u32 token_count;};
 constexpr u32 native_fallback_missing=0xffffffffu;
-// Callback sets covered on success. An unavailable family is successful false;
-// malformed font data, IO and capacity failures must remain errors, not misses.
-// The callback manages any lazily loaded font mapping/cache. No callback output is kept.
-using NativeFallbackCoverage=SfntStatus(*)(void* context,u32 token,u32 scalar,bool* covered) noexcept;
 // Validate once (the generated policies do it at compile time), then keep the input arrays alive and unchanged.
 // firsts and lists hold one entry for each range. Nonempty ranges start at zero and increase strictly
 // through Unicode scalar space; each extends to the next first (or 0x110000). List storage may be shared/overlapping.
