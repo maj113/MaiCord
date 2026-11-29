@@ -35,7 +35,7 @@ struct Fixture {
 } fixture{};
 // The client's window procedure, as far as Settings goes: pointer events try Settings first and count what falls
 // through; cancellations reach it and the lost capture is counted.
-void window_sink(void*, const WindowEvent& event, WindowEventResult* result) noexcept {
+void window_sink(const WindowEvent& event, WindowEventResult* result) noexcept {
     if (input_pointer_step(event) != PointerStep::none || event.type == EventType::pointer_leave) {
         if (application_settings_window_event(event)) {
             result->handled = true;

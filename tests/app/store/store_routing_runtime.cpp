@@ -53,7 +53,7 @@ struct Fixture {
 StoreModel model{};
 
 // The client's order for the settings modal: Settings (and through it the store) first, anything left falls through.
-void window_sink(void*, const WindowEvent& event, WindowEventResult* result) noexcept {
+void window_sink(const WindowEvent& event, WindowEventResult* result) noexcept {
     if (input_pointer(event) || event.type == EventType::pointer_leave || event.type == EventType::capture_lost ||
         event.type == EventType::cancel_input || input_focus_lost(event)) {
         if (application_settings_window_event(event)) {

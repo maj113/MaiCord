@@ -403,7 +403,7 @@ void window_pixel_size(u32* width, u32* height) noexcept {
 
 void sink_call(const WindowEvent& event, WindowEventResult* result) noexcept {
     if (g.window.sink)
-        g.window.sink(g.window.sink_context, event, result);
+        g.window.sink(event, result);
 }
 
 void set_min_size_px(u32 width_px, u32 height_px) noexcept {
@@ -768,7 +768,7 @@ void* window_wayland_connect() noexcept {
     return connect_display() ? g.display : nullptr;
 }
 
-bool window_create(const WindowCreateInfo& info, WindowSink sink, void* context, Window* out) noexcept {
+bool window_create(const WindowCreateInfo& info, WindowSink sink, Window* out) noexcept {
     if (g.window_exists || !out || info.client_width_dips == 0 || info.client_height_dips == 0)
         return false;
     if (!connect_display())
@@ -784,7 +784,6 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, void* context,
 
     WindowState& window = g.window;
     window.sink = sink;
-    window.sink_context = context;
     window.visible = info.visible;
     // The compositor places the window: a saved placement gives its floating size and whether it is maximized.
     const WindowPlacement* placement =

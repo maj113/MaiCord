@@ -28,7 +28,7 @@ Seen g_seen;
 Window g_window;
 bool g_handle;
 
-void sink(void*, const WindowEvent& event, WindowEventResult* result) noexcept {
+void sink(const WindowEvent& event, WindowEventResult* result) noexcept {
     ++g_seen.events;
     g_seen.last = event.type;
     if (event.type == EventType::capture_lost) {
@@ -116,7 +116,7 @@ MAICORD_TEST_ENTRY(maicord_window_null_entry) {
     null_window_reset();
     g_seen = {};
     g_window = {};
-    check(window_create({}, sink, nullptr, &g_window) && g_window && null_window_probe().created,
+    check(window_create({}, sink, &g_window) && g_window && null_window_probe().created,
           "null window: the headless window opens");
     if (g_window) {
         capture();

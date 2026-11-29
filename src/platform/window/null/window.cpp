@@ -23,7 +23,6 @@ constexpr WindowCaps kCaps{
 
 struct Null {
     WindowSink sink;
-    void* context;
     NullWindowProbe probe;
     u64 keys_down[4];  // bit k of word k / 64: Key k is down
     u64 toggles[4];
@@ -52,7 +51,7 @@ void report_capture_lost(NativeWindow now_owner) noexcept {
     event.type = EventType::capture_lost;
     event.focus.other = now_owner;
     WindowEventResult result{};
-    g.sink(g.context, event, &result);
+    g.sink(event, &result);
 }
 
 } // namespace
@@ -98,11 +97,10 @@ const WindowCaps& window_caps() noexcept {
     return kCaps;
 }
 
-bool window_create(const WindowCreateInfo&, WindowSink sink, void* context, Window* out) noexcept {
+bool window_create(const WindowCreateInfo&, WindowSink sink, Window* out) noexcept {
     if (!out || g.probe.created)
         return false;
     g.sink = sink;
-    g.context = context;
     g.probe.created = true;
     g.metrics = {1280, 800, 120, 96};
     *out = reinterpret_cast<Window>(&g_object);
@@ -337,7 +335,7 @@ bool window_inject(Window, const WindowEvent& event, WindowEventResult* result) 
     WindowEvent synthetic = event;
     synthetic.flags |= ev_synthetic;
     WindowEventResult local{};
-    g.sink(g.context, synthetic, result ? result : &local);
+    g.sink(synthetic, result ? result : &local);
     return true;
 }
 
@@ -351,7 +349,7 @@ bool window_post(const Waker& waker, u64 a, u64 b) noexcept {
     event.wake.a = a;
     event.wake.b = b;
     WindowEventResult result{};
-    g.sink(g.context, event, &result);
+    g.sink(event, &result);
     return true;
 }
 

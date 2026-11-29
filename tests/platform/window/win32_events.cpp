@@ -254,7 +254,7 @@ bool shell(void*, HWND, UINT message, WPARAM, LPARAM, LRESULT* result) noexcept 
     return false;
 }
 
-void sink(void*, const WindowEvent& event, WindowEventResult* result) noexcept {
+void sink(const WindowEvent& event, WindowEventResult* result) noexcept {
     note('k', event.type, 0u);
     g_last_sink_event = event;
     if (event.type == EventType::cursor_query) {
@@ -284,8 +284,8 @@ void procedure() noexcept {
     g_caption = false;
     const char* reason = "";
     Window window{};
-    check(win32_window_create({utf8_literal("MaiCord window events"), {}, 400, 300, false}, {0, false}, sink, nullptr,
-                              &window, &reason),
+    check(win32_window_create({utf8_literal("MaiCord window events"), {}, 400, 300, false}, {0, false}, sink, &window,
+                              &reason),
           "proc: the backend creates the main window");
     if (!window)
         return;
@@ -423,7 +423,7 @@ HWND create_placed(const WindowPlacement& placement) noexcept {
     Window window{};
     const char* reason = "";
     if (!win32_window_create({utf8_literal("MaiCord window placement"), {}, 400, 300, false, &placement}, {0, false},
-                             sink, nullptr, &window, &reason))
+                             sink, &window, &reason))
         return nullptr;
     return win32_hwnd(window);
 }
@@ -638,7 +638,7 @@ constexpr u32 kCostCaption = 32;
 
 Window g_cost_window;
 
-void cost_sink(void*, const WindowEvent& event, WindowEventResult* result) noexcept {
+void cost_sink(const WindowEvent& event, WindowEventResult* result) noexcept {
     if (!g_cost_window)
         return;
     switch (event.type) {
@@ -695,7 +695,7 @@ void costs() noexcept {
     const char* reason = "";
     Window window{};
     check(win32_window_create({utf8_literal("MaiCord window costs"), {}, 400, 300, false},
-                              {0, false}, cost_sink, nullptr, &window, &reason),
+                              {0, false}, cost_sink, &window, &reason),
           "costs: the backend creates a captioned main window");
     if (!window)
         return;

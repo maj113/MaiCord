@@ -33,7 +33,7 @@ void check(bool valid, const char* label) noexcept {
     test_check(&g_failures, valid, label);
 }
 
-void sink(void*, const WindowEvent&, WindowEventResult*) noexcept {}
+void sink(const WindowEvent&, WindowEventResult*) noexcept {}
 
 void frame_listener(u32) noexcept {
     ++g_frame_callbacks;
@@ -144,7 +144,7 @@ void run() noexcept {
     info.client_width_dips = kClientWidthDips;
     info.client_height_dips = kClientHeightDips;
     info.visible = true;
-    if (!window_create(info, sink, nullptr, &g_window)) {
+    if (!window_create(info, sink, &g_window)) {
         skip("the window cannot be created (no usable compositor)");
     }
     const WindowPumpHooks hooks{};

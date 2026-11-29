@@ -41,7 +41,7 @@ struct WindowCreateInfo {
     const WindowPlacement* placement;
 };
 
-bool window_create(const WindowCreateInfo& info, WindowSink sink, void* context, Window* out) noexcept;
+bool window_create(const WindowCreateInfo& info, WindowSink sink, Window* out) noexcept;
 void window_destroy(Window window) noexcept;
 NativeWindow window_surface_native(Window window) noexcept;
 void window_show(Window window, ShowMode mode) noexcept;

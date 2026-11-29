@@ -725,7 +725,7 @@ bool application_input_blocked() noexcept {
     return application_account_logout_blocked() || application_account_logout_host_owned();
 }
 
-void application_window_event(void*, const WindowEvent& event, WindowEventResult* result) noexcept {
+void application_window_event(const WindowEvent& event, WindowEventResult* result) noexcept {
     observe_window_state(event);
     // Every close, also one to the tray or one that waits for downloads, saves the placement: the window is still
     // where the user left it. A handler of the chain may take the event, so the save comes first.

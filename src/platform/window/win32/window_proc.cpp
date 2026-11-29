@@ -21,7 +21,6 @@ namespace {
 
 struct Backend {
     WindowSink sink;
-    void* context;
     // A TME_LEAVE request is outstanding; WM_MOUSELEAVE spends it.
     bool leave_armed;
     // The window and point of the cursor query being dispatched (dispatch_cursor); null between queries.
@@ -96,7 +95,7 @@ bool request_pointer_leave(HWND window, DWORD flags) noexcept {
 
 void deliver(const WindowEvent& event, WindowEventResult* result) noexcept {
     WindowEventResult local{};
-    g.sink(g.context, event, result ? result : &local);
+    g.sink(event, result ? result : &local);
 }
 
 void deliver_provisional_resize(HWND window, const RECT& client) noexcept {
@@ -162,7 +161,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         g.cursor_x = event.pointer.x;
         g.cursor_y = event.pointer.y;
     }
-    g.sink(g.context, event, &answer);
+    g.sink(event, &answer);
     if (cursor_query)
         g.cursor_window = nullptr;
     switch (event.type) {
@@ -201,12 +200,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
 
 } // namespace win32_detail
 
-bool win32_window_create(const WindowCreateInfo& info, const Win32WindowOptions& options, WindowSink sink,
-                         void* context, Window* out, const char** reason) noexcept {
+bool win32_window_create(const WindowCreateInfo& info, const Win32WindowOptions& options, WindowSink sink, Window* out,
+                         const char** reason) noexcept {
     static constexpr wchar_t kClassName[] = L"MaiCordMainWindow";
     g = {};
     g.sink = sink;
-    g.context = context;
     const HINSTANCE instance = module_instance();
     WNDCLASSEXW window_class{};
     window_class.cbSize = sizeof(window_class);

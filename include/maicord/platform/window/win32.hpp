@@ -87,8 +87,8 @@ struct Win32WindowOptions {
 // sent while the window is being created reach the sink too, before `*out` is set. False when the class or the
 // window cannot be created; `*reason` then names the step that failed ("register_class_failed",
 // "adjust_initial_bounds_failed", "create_window_failed") for the caller's log.
-bool win32_window_create(const WindowCreateInfo& info, const Win32WindowOptions& options, WindowSink sink,
-                         void* context, Window* out, const char** reason) noexcept;
+bool win32_window_create(const WindowCreateInfo& info, const Win32WindowOptions& options, WindowSink sink, Window* out,
+                         const char** reason) noexcept;
 
 // Translates one message into the event it stands for and returns true when the message is modeled
 // (event->type != none). Reads GetKeyState, a press's or release's message time and the cursor and window position

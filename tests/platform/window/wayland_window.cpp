@@ -96,7 +96,7 @@ Key key_of_button(u8 button) noexcept {
     }
 }
 
-void sink(void*, const WindowEvent& event, WindowEventResult* result) noexcept {
+void sink(const WindowEvent& event, WindowEventResult* result) noexcept {
     Record* record = g_count < kRecordCapacity ? &g_log[g_count++] : nullptr;
     switch (event.type) {
     case EventType::pointer_down:
@@ -418,7 +418,7 @@ bool create_window(const WindowPlacement* placement = nullptr) noexcept {
     info.client_height_dips = kClientHeight;
     info.visible = true;
     info.placement = placement;
-    if (!window_create(info, sink, nullptr, &g_window))
+    if (!window_create(info, sink, &g_window))
         return false;
     painter_close();
     g_painter.color = 0x1E1F22;

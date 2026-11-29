@@ -33,7 +33,7 @@ bool application_platform_window_create(Window* out, const char** failure) noexc
 #endif
     // The window keeps the system frame's outer size; the caption moves into the client (WM_NCCALCSIZE).
     if (!win32_window_create({utf8_literal("MaiCord"), {}, 1280, 800, false, placement}, {extended_style, true},
-                             application_window_event, nullptr, out, failure))
+                             application_window_event, out, failure))
         return false;
     application_activity_watch_presence(win32_hwnd(*out));
     return true;

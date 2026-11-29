@@ -23,7 +23,7 @@ struct Observed {
 inline Observed g_observed{};
 inline Window g_window{};
 
-inline void sink(void*, const WindowEvent& event, WindowEventResult*) noexcept {
+inline void sink(const WindowEvent& event, WindowEventResult*) noexcept {
     ++g_observed.events;
     g_observed.last = event.type;
     if (event.type == EventType::capture_lost) {
@@ -36,11 +36,11 @@ inline void sink(void*, const WindowEvent& event, WindowEventResult*) noexcept {
 // Opens the headless window: key, pointer and capture state start empty. The handlers under test see it through
 // g_app.window (assign it) and the service. `routing` replaces the counting sink for tests that route events the
 // way the client's window procedure does.
-inline Window open(WindowSink routing = sink, void* context = nullptr) noexcept {
+inline Window open(WindowSink routing = sink) noexcept {
     null_window_reset();
     g_observed = {};
     g_window = {};
-    window_create({}, routing, context, &g_window);
+    window_create({}, routing, &g_window);
     return g_window;
 }
 

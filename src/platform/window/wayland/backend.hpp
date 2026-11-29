@@ -205,7 +205,6 @@ struct ExtrasState {
 
 struct WindowState {
     WindowSink sink;
-    void* sink_context;
     char app_id[128];  // the desktop entry's name: what activation tokens and the compositor identify the window by
     char title[512];   // what the toplevel was last given: a reveal after a hide sends it again
 

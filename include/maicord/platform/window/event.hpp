@@ -173,6 +173,6 @@ struct WindowEventResult {
     u32 width_px, height_px;
 };
 
-using WindowSink = void (*)(void* context, const WindowEvent& event, WindowEventResult* result) noexcept;
+using WindowSink = void (*)(const WindowEvent& event, WindowEventResult* result) noexcept;
 
 } // namespace maicord
