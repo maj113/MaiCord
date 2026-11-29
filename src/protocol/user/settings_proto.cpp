@@ -428,7 +428,7 @@ bool envelope_member(void* opaque, JsonString name, JsonValue value) noexcept {
 UserSettingsResponse user_settings_proto_decode_response(const Utf8View& body, u32 mask, const Slice<u8>& output,
                                                          u32 group_limit) noexcept {
     UserSettingsResponse result{{0, 0, E::input}, false, false};
-    if (!body.data || !body.bytes)
+    if (!body.bytes)
         return result;
     u32 indexes[64];
     const auto scanned = json_scan_structurals_avx1(body, {indexes, 64});

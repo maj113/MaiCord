@@ -45,7 +45,7 @@ const char* method_literal(RestMethod method) noexcept {
 }
 
 bool valid_token(ConstSlice<u8> token) noexcept {
-    if (!token.data || token.count == 0)
+    if (token.count == 0)
         return false;
     for (u32 index = 0; index < token.count; ++index)
         if (token[index] < 0x21 || token[index] > 0x7E)
@@ -54,7 +54,7 @@ bool valid_token(ConstSlice<u8> token) noexcept {
 }
 
 bool parse_decimal_milliseconds(ConstSlice<u8> value, u64* output) noexcept {
-    if (!value.data || value.count == 0)
+    if (value.count == 0)
         return false;
     const auto digit_at = [&](u32 at) noexcept { return at < value.count && value[at] >= '0' && value[at] <= '9'; };
     u32 offset = 0;
@@ -217,7 +217,7 @@ RestRatePause rest_rate_pause(const RestHeadResult& head, const RateLimitBodyRes
 }
 
 bool rest_target_valid(ConstSlice<u8> target) noexcept {
-    if (!target.data || target.count == 0 || target[0] != '/' || (target.count > 1 && target[1] == '/'))
+    if (target.count == 0 || target[0] != '/' || (target.count > 1 && target[1] == '/'))
         return false;
     for (u32 index = 0; index < target.count; ++index)
         if (target[index] < 0x21 || target[index] > 0x7E || target[index] == '#')
@@ -227,7 +227,7 @@ bool rest_target_valid(ConstSlice<u8> target) noexcept {
 
 bool rest_user_headers_valid(const RestUserRequestHeaders& headers) noexcept {
     const ConstSlice<u8> value = headers.super_properties;
-    if (!value.data || value.count == 0 || value.count > kRestUserSuperPropertiesMaximumBytes ||
+    if (value.count == 0 || value.count > kRestUserSuperPropertiesMaximumBytes ||
         (value.count & 3u) != 0)
         return false;
     u32 padding = 0;
@@ -472,7 +472,7 @@ u8 rest_retry_budget(RestMethod method, ConstSlice<u8> target) noexcept {
 }
 
 bool rest_multipart_boundary_valid(const ConstSlice<u8>& boundary) noexcept {
-    if (!boundary.data || !boundary.count || boundary.count > kRestMultipartBoundaryMaximumBytes)
+    if (!boundary.count || boundary.count > kRestMultipartBoundaryMaximumBytes)
         return false;
     for (u32 i = 0; i < boundary.count; ++i) {
         const u8 c = boundary[i];
@@ -633,7 +633,7 @@ RestHeadResult parse_rest_response_head(ConstSlice<u8> input, u32 maximum_header
 }
 
 RestBodyKind rest_classify_body(ConstSlice<u8> body) noexcept {
-    if (!body.data || body.count == 0)
+    if (body.count == 0)
         return RestBodyKind::empty;
     if (body.count >= 2 && body[0] == 0x1F && body[1] == 0x8B)
         return RestBodyKind::gzip;
@@ -659,7 +659,7 @@ RestBodyKind rest_classify_body(ConstSlice<u8> body) noexcept {
 
 static RateLimitBodyResult decode_retry_body(const Utf8View& body, const Slice<u32>& structural_scratch,
                                              u32 maximum_depth, bool retry_only) noexcept {
-    if (!body.data || body.bytes == 0 || !structural_scratch.data || structural_scratch.count == 0 || maximum_depth == 0)
+    if (body.bytes == 0 || !structural_scratch.data || structural_scratch.count == 0 || maximum_depth == 0)
         return RateLimitBodyResult{0, RateLimitBodyError::invalid_input, false};
     const JsonScanResult scan = json_scan_structurals_avx1(body, structural_scratch);
     if (!scan.ok())

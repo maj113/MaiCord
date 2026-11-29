@@ -31,7 +31,7 @@ bool append_timestamp(ProtocolWriter* w, u64 unix_ms) noexcept {
 } // namespace
 
 bool stage_topic_valid(Utf8View topic) noexcept {
-    if (!topic.data || !topic.bytes || topic.bytes > kStageTopicMaximumBytes)
+    if (!topic.bytes || topic.bytes > kStageTopicMaximumBytes)
         return false;
     const auto validation = utf8_validate(topic);
     if (!validation.valid || validation.codepoints > kStageTopicMaximumCodepoints)

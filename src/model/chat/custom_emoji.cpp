@@ -16,7 +16,7 @@ namespace {
 
 // ASCII letters, digits and '_' only, so no UTF-8 check is needed.
 inline bool valid_emoji_name(Utf8View name) noexcept {
-    if (!name.data || name.bytes == 0 || name.bytes > kCustomEmojiNameMaximumBytes) {
+    if (name.bytes == 0 || name.bytes > kCustomEmojiNameMaximumBytes) {
         return false;
     }
     for (u32 index = 0; index < name.bytes; ++index) {

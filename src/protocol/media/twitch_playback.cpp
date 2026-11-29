@@ -10,7 +10,7 @@ bool twitch_vod_id(const Utf8View& id) noexcept {
     return id.data && snowflake_parse(id, &value);
 }
 bool twitch_channel_id(Utf8View id) noexcept {
-    if (!id.data || !id.bytes || id.bytes > 25) return false;
+    if (!id.bytes || id.bytes > 25) return false;
     for (u32 i = 0; i < id.bytes; ++i) if (!ascii_is_alnum(id.data[i]) && id.data[i] != '_') return false;
     return true;
 }

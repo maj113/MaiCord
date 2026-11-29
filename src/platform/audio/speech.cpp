@@ -30,7 +30,7 @@ static bool speech_available(Speech* speech) noexcept {
 }
 
 bool speech_speak(Speech* speech, Utf8View text, i32 rate) noexcept {
-    if (!text.data || !text.bytes || !speech_available(speech))
+    if (!text.bytes || !speech_available(speech))
         return false;
     rate = rate < -10 ? -10 : rate > 10 ? 10 : rate;
     if (rate != speech->rate) {

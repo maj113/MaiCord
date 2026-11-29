@@ -309,7 +309,7 @@ void local_time_now(CalendarTime* output) noexcept {
 }
 
 u32 local_zone_name(Slice<char> output) noexcept {
-    if (!output.data || output.count == 0)
+    if (output.count == 0)
         return 0;
     output[0] = 0;
     Guard guard;

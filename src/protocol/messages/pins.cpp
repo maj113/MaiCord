@@ -207,7 +207,7 @@ MessagePinsDecodeResult decode_message_pins_page(Utf8View body, const MessagePin
     rich.scratch.poll = {}; // Pinned polls are not decoded.
     // The one caller (pinned_messages.cpp) passes the query of a request that write_message_pins_target accepted,
     // the account's decode scratch (every rich pool and the mention pool have storage) and its own item bank.
-    if (!body.data || !body.bytes) return {{}, 0, MessagePinsDecodeError::invalid_input};
+    if (!body.bytes) return {{}, 0, MessagePinsDecodeError::invalid_input};
     const auto scan = json_scan_structurals_avx1(body, page_structurals);
     if (!scan.ok()) return {{}, scan.error_offset, MessagePinsDecodeError::scan_failed,
                             GatewayEventDecodeError::none, scan.error};

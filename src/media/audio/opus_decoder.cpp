@@ -94,7 +94,7 @@ u32 parse_size(const u8* data, u32 available, u32* size) noexcept {
     return 2;
 }
 __attribute__((minsize)) bool parse_packet(ConstSlice<u8> packet, Packet* out) noexcept {
-    if (!packet.data || !packet.count)
+    if (!packet.count)
         return false;
     const u8* data = packet.data;
     const u32 toc = *data++;
@@ -521,7 +521,7 @@ __attribute__((minsize)) u32 opus_decode_lost(OpusDecoder* decoder, ConstSlice<u
     if (!frames || frames > kOpusDecoderMaximumFrames || frames % kFrame2_5)
         return 0;
     FrameScratch scratch;
-    if (!next.data || !next.count)
+    if (!next.count)
         return conceal(st, scratch, pcm.data, frames) ? frames : 0;
     Packet parsed;
     if (!parse_packet(next, &parsed))

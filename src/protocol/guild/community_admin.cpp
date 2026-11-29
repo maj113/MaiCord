@@ -20,7 +20,7 @@ using protocol_detail::kLenientCodes;
 
 // The indexed document of a reply; template replies carry whole servers.
 bool scan(Utf8View body, Slice<u32> scratch, JsonIndexedDocument* document) noexcept {
-    if (!body.data || !body.bytes || body.bytes > kGuildTemplateMaximumResponseBytes || !scratch.data ||
+    if (!body.bytes || body.bytes > kGuildTemplateMaximumResponseBytes || !scratch.data ||
         !scratch.count)
         return false;
     const auto scanned = json_scan_structurals_avx1(body, scratch);

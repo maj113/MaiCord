@@ -19,7 +19,7 @@ H264Error h264_gpu_configuration_from_demux(const Mp4Demuxer& input, H264GpuPict
 }
 H264Error h264_gpu_configuration_from_unit(const Mp4AccessUnit& unit, ConstSlice<u8> avcc,
     u8 length_bytes, u32 width, u32 height, H264GpuPicture* out) noexcept {
-    if (!unit.bytes.data || !unit.bytes.count || !avcc.data || !avcc.count)
+    if (!unit.bytes.count || !avcc.data || !avcc.count)
         return H264Error::invalid_input;
     H264GpuPicture picture{};
     picture.unit = unit;

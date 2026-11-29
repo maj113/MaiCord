@@ -89,7 +89,7 @@ inline u32 elements(ConstSlice<u8> payload, Element* list, u32 capacity) noexcep
 
 RtpDepacketize rtp_av1_push(RtpVideoAssembly* assembly, ConstSlice<u8> payload) noexcept {
     auto& a = *assembly;
-    if (!payload.data || !payload.count) {
+    if (!payload.count) {
         drop_fragment(a);
         return reject(a, RtpDepacketize::damaged);
     }

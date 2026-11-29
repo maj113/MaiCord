@@ -28,7 +28,7 @@ bool has_wss_scheme(const char* value, u32 bytes) noexcept {
 
 GatewayResumeCaptureError gateway_resume_capture(GatewayResumeState* state, const GatewayReady& ready,
                                                  u64 sequence) noexcept {
-    if (!ready.session_id.encoded.data || ready.session_id.encoded.bytes == 0 ||
+    if (ready.session_id.encoded.bytes == 0 ||
         !ready.resume_gateway_url.encoded.data || ready.resume_gateway_url.encoded.bytes == 0) {
         return GatewayResumeCaptureError::invalid_input;
     }

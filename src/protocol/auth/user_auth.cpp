@@ -92,7 +92,7 @@ bool captcha_headers_size(const UserAuthCaptchaHeaders& headers, bool allow_empt
 }
 
 UserAuthWriteError string_error(const Utf8View& value, u32 maximum_bytes) noexcept {
-    if (!value.data || value.bytes == 0)
+    if (value.bytes == 0)
         return UserAuthWriteError::invalid_input;
     return value.bytes > maximum_bytes ? UserAuthWriteError::value_too_large : UserAuthWriteError::invalid_utf8;
 }
@@ -822,7 +822,7 @@ bool user_auth_browser_handoff_request_valid(Utf8View body, Slice<u32> scratch, 
 UserAuthDecodeResult user_auth_decode_browser_handoff_response(u16 status_code, Utf8View body,
     Slice<u32> scratch, u32 maximum_depth, UserAuthResponseStorage storage, UserAuthResponse* output) noexcept {
     reset_value(output);
-    if (!body.data || !body.bytes || body.bytes > kUserAuthBrowserExchangeMaximumResponseBytes ||
+    if (!body.bytes || body.bytes > kUserAuthBrowserExchangeMaximumResponseBytes ||
         status_code < 200 || status_code > 599)
         return decode_failure(UserAuthDecodeError::invalid_input);
     const auto scan = json_scan_structurals_avx1(body, scratch);

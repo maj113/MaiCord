@@ -211,7 +211,7 @@ ReactionUsersDecodeResult decode_reaction_users(
     Utf8View input, Slice<u32> page_structural_scratch, u32 maximum_depth,
     Slice<ReactionUser> users, Slice<char> text_output) noexcept {
     // A full viewer text bank gives an empty text slice: the page fails as before.
-    if (!input.data || input.bytes == 0 || users.count == 0 || text_output.count == 0) {
+    if (input.bytes == 0 || users.count == 0 || text_output.count == 0) {
         return decode_error(nullptr,
                             ReactionUsersDecodeError::invalid_input);
     }

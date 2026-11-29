@@ -485,7 +485,7 @@ u32 twitch_clip_body(Utf8View id, Slice<u8> out) noexcept {
 EmbedPlayerError twitch_clip_streams(Utf8View json, Utf8View id, u16 height, u64 now,
     Slice<u32> scratch, EmbedStreams* out) noexcept {
     using E = EmbedPlayerError;
-    if (!json.data || !json.bytes || json.bytes > 2u * 1024u * 1024u) return E::invalid_input;
+    if (!json.bytes || json.bytes > 2u * 1024u * 1024u) return E::invalid_input;
     ClipSelection s{{}, {}, height};
     if (const auto indexed = index_json(json, scratch, &s.doc); indexed != E::none) return indexed;
     FieldSet<"data", "errors"> root;
@@ -538,7 +538,7 @@ u32 tiktok_player_target(Utf8View id, Slice<u8> output) noexcept {
 EmbedPlayerError tiktok_player_streams(Utf8View json, Utf8View id, u16 height, u64 now,
     Slice<u32> scratch, EmbedStreams* out) noexcept {
     using E = EmbedPlayerError;
-    if (!json.data || !json.bytes || json.bytes > 2u * 1024u * 1024u) return E::invalid_input;
+    if (!json.bytes || json.bytes > 2u * 1024u * 1024u) return E::invalid_input;
     TikTokSelection s{{}, id, now, height};
     if (const auto indexed = index_json(json, scratch, &s.doc); indexed != E::none) return indexed;
     FieldSet<"status_code", "items"> root;

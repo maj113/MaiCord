@@ -192,7 +192,7 @@ bool desktop_launch_parse(ConstSlice<wchar_t> line, DesktopLaunch* launch) noexc
     launch->startup = false;
     launch->url_present = false;
     launch->url_units = 0;
-    if (!line.data || !line.count)
+    if (!line.count)
         return true;
     for (u32 i = 0; i < line.count; ++i)
         if (!line[i])

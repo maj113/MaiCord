@@ -418,7 +418,7 @@ bool store(CookieJar* jar, const ParsedCookie& cookie, u64 created_ms, u64 now_m
 
 inline bool set_locked(CookieJar* jar, const CookieRequest& request, Utf8View line, u64 now_ms) noexcept {
     ParsedCookie cookie{};
-    if (!request.host.data || !request.host.bytes || !line.data ||
+    if (!request.host.bytes || !line.data ||
         !parse_set_cookie(line, request, now_ms, &cookie))
         return false;
     return store(jar, cookie, now_ms, now_ms);
@@ -444,7 +444,7 @@ bool visit_set_cookie(void* opaque, const HttpField& field) noexcept {
 
 u32 cookie_jar_store_response(CookieJar* jar, const CookieRequest& request, const ConstSlice<u8>& head,
                               u64 now_ms) noexcept {
-    if (!head.data || !head.count)
+    if (!head.count)
         return 0;
     JarLock guard(jar);
     StoreContext context{jar, &request, now_ms, 0};

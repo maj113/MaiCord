@@ -248,7 +248,7 @@ bool gateway_session_initialize(GatewaySession* session, Slice<u8> input_storage
                                 Slice<u32> structural_scratch, ConstSlice<u8> client_key,
                                 u64 maximum_frame_payload_bytes, u64 maximum_message_bytes,
                                 bool resume_available, bool has_sequence, u64 last_sequence) noexcept {
-    if (!input_storage.data || input_storage.count == 0 || !message_storage.data ||
+    if (input_storage.count == 0 || !message_storage.data ||
         message_storage.count == 0 || !structural_scratch.data || structural_scratch.count == 0 ||
         !client_key.data || client_key.count != kWebSocketClientKeyBytes ||
         maximum_frame_payload_bytes == 0 || input_storage.count < 14 ||

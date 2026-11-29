@@ -139,7 +139,7 @@ bool clipboard_write_utf8(const Utf8View& text) noexcept {
 }
 
 u32 clipboard_html_image_fragment(const Utf8View& url, const Slice<char>& output) noexcept {
-    if (!url.data || !url.bytes || url.bytes > kClipboardHtmlMaximumUrlBytes || !output.data ||
+    if (!url.bytes || url.bytes > kClipboardHtmlMaximumUrlBytes || !output.data ||
         !utf8_validate(url).valid)
         return 0;
     // CF_HTML: a header of fixed-width byte offsets, then the document.

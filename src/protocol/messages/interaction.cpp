@@ -286,7 +286,7 @@ bool message_interaction_write_component_data(u16 component_type, Utf8View custo
 
 bool message_interaction_event_decode(const Utf8View& json, const Slice<u32>& structurals,
                                       MessageInteractionEvent* output) noexcept {
-    if (!json.data || !json.bytes)
+    if (!json.bytes)
         return false;
     const auto scan = json_scan_structurals_avx1(json, structurals);
     if (!scan.ok())
@@ -301,7 +301,7 @@ bool message_interaction_event_decode(const Utf8View& json, const Slice<u32>& st
 
 bool message_modal_decode(Utf8View json, Slice<u32> structurals, Slice<char> pool,
                           MessageModal* output) noexcept {
-    if (!json.data || !json.bytes)
+    if (!json.bytes)
         return false;
     const auto scan = json_scan_structurals_avx1(json, structurals);
     if (!scan.ok())

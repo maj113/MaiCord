@@ -356,7 +356,7 @@ u32 environment_locale(wchar_t (&tag)[kSpellCheckerLanguageChars]) noexcept {
 }
 
 bool valid_word(Utf8View word, char (&output)[kSpellCheckerWordBytes + 1]) noexcept {
-    if (!word.data || !word.bytes || word.bytes > kSpellCheckerWordBytes)
+    if (!word.bytes || word.bytes > kSpellCheckerWordBytes)
         return false;
     for (u32 i = 0; i < word.bytes; ++i)
         if (word.data[i] == 0)

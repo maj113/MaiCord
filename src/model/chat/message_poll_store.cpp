@@ -218,7 +218,7 @@ MessagePollStoreResult message_poll_store_apply(MessagePollStore* store, u64 id,
                     kGatewayMessagePollQuestionMaximumScalars))
         return failure(MessagePollStoreError::invalid_utf8);
     if ((input.fields & gateway_message_poll_field_answers) &&
-        (!input.answers.data || !input.answers.count ||
+        (!input.answers.count ||
          input.answers.count > kGatewayMessagePollMaximumAnswers))
         return failure(MessagePollStoreError::invalid_input);
     if ((input.fields & gateway_message_poll_field_results) &&

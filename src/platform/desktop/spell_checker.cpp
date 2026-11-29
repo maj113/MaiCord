@@ -25,7 +25,7 @@ bool copy_tag(Slice<wchar_t> output, const wchar_t* tag, u32 length) noexcept {
 #if defined(_WIN32)
 // UTF-8 word to a NUL-terminated UTF-16 buffer; rejects empty/oversized words.
 bool widen(Utf8View word, wchar_t (&output)[kWordChars]) noexcept {
-    if (!word.data || !word.bytes || word.bytes > kSpellCheckerWordBytes)
+    if (!word.bytes || word.bytes > kSpellCheckerWordBytes)
         return false;
     const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, word.data, static_cast<int>(word.bytes),
                                           output, static_cast<int>(kWordChars - 1));

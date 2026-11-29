@@ -211,7 +211,7 @@ bool captcha_bridge_hex_valid(Utf8View value, u32 bytes) noexcept {
     return true;
 }
 bool captcha_bridge_sitekey_valid(Utf8View sitekey) noexcept {
-    if (!sitekey.data || !sitekey.bytes || sitekey.bytes > kCaptchaBridgeMaximumSitekeyBytes) return false;
+    if (!sitekey.bytes || sitekey.bytes > kCaptchaBridgeMaximumSitekeyBytes) return false;
     for (u32 i = 0; i < sitekey.bytes; ++i) {
         const char c = sitekey.data[i];
         if (!ascii_is_alnum(c) && c != '-' && c != '_') return false;

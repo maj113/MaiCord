@@ -93,7 +93,7 @@ inline bool equal_bytes(ConstSlice<u8> left, ConstSlice<u8> right) noexcept {
 }
 
 bool valid_target(ConstSlice<u8> target) noexcept {
-    if (!target.data || target.count == 0 || target[0] != '/') {
+    if (target.count == 0 || target[0] != '/') {
         return false;
     }
     for (u32 index = 0; index < target.count; ++index) {
@@ -106,7 +106,7 @@ bool valid_target(ConstSlice<u8> target) noexcept {
 }
 
 bool valid_host(ConstSlice<u8> host) noexcept {
-    if (!host.data || host.count == 0) {
+    if (host.count == 0) {
         return false;
     }
     for (u32 index = 0; index < host.count; ++index) {

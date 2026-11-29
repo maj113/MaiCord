@@ -151,7 +151,7 @@ u32 interaction_data_text(Utf8View body, const InteractionDataNames& names, Slic
                           Slice<char> output) noexcept {
     // Room for the ellipsis a cut line ends with.
     constexpr u32 kEllipsisBytes = 3;
-    if (!body.data || !body.bytes || !output.data || output.count <= kEllipsisBytes + 2 || !scratch.data)
+    if (!body.bytes || !output.data || output.count <= kEllipsisBytes + 2 || !scratch.data)
         return 0;
     const auto scan = json_scan_structurals_avx1(body, scratch);
     if (!scan.ok())

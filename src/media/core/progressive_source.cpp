@@ -115,7 +115,7 @@ ConstSlice<u8> progressive_source_bytes(const ProgressiveSource& s) noexcept {
     return s.base ? ConstSlice<u8>{s.base, s.total_bytes} : ConstSlice<u8>{};
 }
 bool progressive_source_write(ProgressiveSource* s, u64 offset, ConstSlice<u8> bytes) noexcept {
-    if (!bytes.data || !bytes.count || !range_valid(*s, offset, bytes.count))
+    if (!bytes.count || !range_valid(*s, offset, bytes.count))
         return false;
     const u64 end = offset + bytes.count;
     for (u32 b = static_cast<u32>(offset / kBlock); u64{b} * kBlock < end; ++b) {

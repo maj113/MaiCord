@@ -55,7 +55,7 @@ const Api* library() noexcept {
 }
 
 bool speak(Speech* speech, const Api* (*load)() noexcept, Utf8View text, i32 rate) noexcept {
-    if (!text.data || !text.bytes)
+    if (!text.bytes)
         return false;
     if (!speech->voice && speech->attempted)
         return false;

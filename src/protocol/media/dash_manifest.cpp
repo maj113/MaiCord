@@ -117,7 +117,7 @@ __forceinline Utf8View attribute(const Element& e, const Utf8View& name) noexcep
     return attribute_chars(e, name.data, name.bytes);
 }
 bool identifier(Utf8View s) noexcept {
-    if (!s.data || !s.bytes || s.bytes > 32) return false;
+    if (!s.bytes || s.bytes > 32) return false;
     for (u32 i = 0; i < s.bytes; ++i) if (!ascii_is_alnum(s.data[i]) && s.data[i] != '_' && s.data[i] != '-') return false;
     return true;
 }

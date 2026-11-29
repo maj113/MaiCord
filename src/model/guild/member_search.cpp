@@ -33,7 +33,7 @@ GuildMemberSearchMode guild_member_search_mode(u32 page, u32 previous_page, u32 
 }
 
 bool guild_member_search_bind(GuildMemberSearchStore* store, Slice<GuildSearchMember> members) noexcept {
-    if (!members.data || !members.count)
+    if (!members.count)
         return false;
     reset_value(store);
     store->members = members.data;

@@ -123,7 +123,7 @@ void release_tls(TlsStream* stream) noexcept {
 
 bool start_receive(TlsStream* stream) noexcept {
     const Slice<u8> writable = byte_queue_writable(&stream->encrypted_input);
-    if (!writable.data || writable.count == 0 ||
+    if (writable.count == 0 ||
         !network_connection_receive(&stream->connection, writable).ok()) {
         return false;
     }

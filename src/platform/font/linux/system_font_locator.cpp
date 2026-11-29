@@ -319,7 +319,7 @@ u32 system_font_language(char (&output)[16]) noexcept {
 
 bool system_font_locator_find(SystemFontLocator* locator, const SystemFontRequest& request,
                               SystemFontFile* output) noexcept {
-    if (!request.family.data || request.family.count == 0 || request.weight == 0)
+    if (request.family.count == 0 || request.weight == 0)
         return false;
     if (open_fontconfig(locator))
         return fontconfig_find(locator, request, output);

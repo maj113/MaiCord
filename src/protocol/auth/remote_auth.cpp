@@ -111,7 +111,7 @@ RemoteAuthDecodeResult check_rsa_block(const JsonString& string) noexcept {
 
 RemoteAuthDecodeResult parse(const Utf8View& body, const Slice<u32>& structural_scratch, u32 maximum_depth,
                              DecodeContext* context) noexcept {
-    if (!body.data || body.bytes == 0 || body.bytes > kRemoteAuthMaximumPacketBytes ||
+    if (body.bytes == 0 || body.bytes > kRemoteAuthMaximumPacketBytes ||
         !structural_scratch.data || structural_scratch.count == 0 || maximum_depth == 0) {
         return failure(body.bytes > kRemoteAuthMaximumPacketBytes ? RemoteAuthError::packet_too_large
                                                                   : RemoteAuthError::invalid_input);

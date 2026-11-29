@@ -7,7 +7,7 @@ namespace {
 
 // One line of 1..maximum code points, no control characters, not blank.
 bool line_valid(Utf8View text, u32 maximum) noexcept {
-    if (!text.bytes || !text.data || text.bytes > maximum * 4)
+    if (!text.bytes || text.bytes > maximum * 4)
         return false;
     const auto checked = utf8_validate(text);
     if (!checked.valid || checked.codepoints > maximum)

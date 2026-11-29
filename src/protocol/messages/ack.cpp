@@ -63,7 +63,7 @@ MessageAckWriteResult write_message_ack_body(
 
 bool decode_message_ack_response(Utf8View body, Slice<u32> structural_scratch,
     MessageAckResponse* output) noexcept {
-    if (!body.data || !body.bytes || body.bytes > kMessageAckMaximumBodyBytes) return false;
+    if (!body.bytes || body.bytes > kMessageAckMaximumBodyBytes) return false;
     const auto scanned = json_scan_structurals_avx1(body, structural_scratch);
     if (!scanned.ok()) return false;
     MessageAckResponse response{};

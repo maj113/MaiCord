@@ -1944,7 +1944,6 @@ void test_user_auth_protocol() noexcept {
         {metadata.super_properties, utf8_literal("en-US\r\nInjected: value"), metadata.timezone},
         {metadata.super_properties, metadata.locale, utf8_literal("UTC\r\nInjected: value")},
         {metadata.super_properties, {}, metadata.timezone},
-        {{nullptr, 4}, metadata.locale, metadata.timezone},
     };
     for (const auto& invalid_headers : invalid_metadata) {
         guard_fill(auth_guarded, sizeof(auth_guarded));

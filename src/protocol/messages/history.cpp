@@ -215,7 +215,7 @@ MessageHistoryDecodeResult decode_page(
     Slice<GatewayMessageEvent> messages, Slice<GatewayMessageNamedUser> mention_users,
     const MessageHistoryRichScratch& rich_scratch, bool mixed_channels) noexcept {
     const MessageHistoryRichCursor rich{rich_scratch};
-    if (!body.data || body.bytes == 0) {
+    if (body.bytes == 0) {
         return decode_failure(MessageHistoryDecodeError::invalid_input);
     }
     const JsonScanResult scan = json_scan_structurals_avx1(body, page_structural_scratch);

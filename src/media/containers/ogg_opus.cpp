@@ -77,7 +77,7 @@ bool frame_size(ConstSlice<u8> bytes, u32* at, u32* size) noexcept {
     return true;
 }
 bool packet_frames(ConstSlice<u8> bytes, u32* frames) noexcept {
-    if (!bytes.data || !bytes.count || bytes.count > kOggOpusMaximumPacketBytes)
+    if (!bytes.count || bytes.count > kOggOpusMaximumPacketBytes)
         return false;
     const u32 toc = bytes[0], config = toc >> 3, code = toc & 3;
     const u32 per_frame = config >= 16        ? (120u << (config & 3))
@@ -245,7 +245,7 @@ u32 ogg_page_checksum(ConstSlice<u8> page) noexcept {
 
 OggOpusError ogg_opus_demux_initialize(OggOpusDemuxer* out, ConstSlice<u8> encoded, Slice<u8> scratch,
                                        OggOpusCancelled cancelled, void* context) noexcept {
-    if (!encoded.data || !encoded.count || encoded.count > kMediaMaximumEncodedVideoBytes)
+    if (!encoded.count || encoded.count > kMediaMaximumEncodedVideoBytes)
         return OggOpusError::invalid_input;
     OggOpusDemuxer d{};
     d.encoded = encoded;
