@@ -199,10 +199,11 @@ u32 message_system_duration(u64 milliseconds, Slice<char> output) noexcept {
     const u64 minutes = milliseconds / 60'000u;
     const u64 hours = minutes / 60u;
     const u64 days = hours / 24u;
-    char text[32];
+    // At most "999999 minutes" (14 bytes): every caller gives 32.
+    char* const text = output.data;
     u32 bytes = 0;
     const auto append = [&](const char* value) noexcept {
-        for (u32 i = 0; value[i] && bytes < sizeof(text); ++i)
+        for (u32 i = 0; value[i]; ++i)
             text[bytes++] = value[i];
     };
     const auto count = [&](u64 value, const char* unit) noexcept {
@@ -223,9 +224,6 @@ u32 message_system_duration(u64 milliseconds, Slice<char> output) noexcept {
         append("a day");
     else
         count(days, " days");
-    // Every caller gives 32 bytes, the size of `text`.
-    for (u32 i = 0; i < bytes; ++i)
-        output.data[i] = text[i];
     return bytes;
 }
 
