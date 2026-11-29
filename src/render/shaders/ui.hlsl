@@ -13,6 +13,8 @@ cbuffer UiFrame : register(b0) {
 #else
     float3 backdrop_gradient_axis;
 #endif
+    // Target pixels per DIP (the DPI scale times the layer scale): one pixel is the antialiasing width.
+    float pixels_per_dip;
 };
 
 // D3D11BackgroundConstants: stop colours (colors[1].w flags a light theme),
@@ -34,7 +36,7 @@ struct VertexInput {
 
 struct VertexOutput {
     float4 position : SV_Position;
-    // Per-instance colours. Ordinary rectangles (parameters.y >= 0) arrive
+    // Per-instance colours. Ordinary rectangles (parameters.y >= 0), icons, lines and edge strips arrive
     // premultiplied; every other kind keeps straight colour (see ui_vertex).
     nointerpolation float4 fill : COLOR0;
     nointerpolation float4 border : COLOR1;
@@ -58,9 +60,9 @@ VertexOutput ui_vertex(VertexInput input, uint vertex_id : SV_VertexID) {
     // Kind -6 stores gradient stop positions in both alphas.
     const float opacity = kind != -6.0f ? group_opacity : 1.0f;
     const float2 alpha = float2(input.fill.a, input.border.a) * opacity;
-    // Ordinary rectangles (kind >= 0) arrive premultiplied: the pixel shader
-    // would otherwise repeat these multiplications on every pixel.
-    const float2 premultiply = kind >= 0.0f ? alpha : 1.0f;
+    // Kinds whose pixel only scales the premultiplied fill arrive premultiplied: the pixel shader would otherwise
+    // repeat these multiplications on every pixel.
+    const float2 premultiply = kind >= 0.0f || kind == -9.0f || kind == -1.0f || kind == -10.0f ? alpha : 1.0f;
     output.fill = float4(input.fill.rgb * premultiply.x, alpha.x);
     output.border = float4(input.border.rgb * premultiply.y, alpha.y);
     float2 local = lerp(-half_size, half_size, corner);
@@ -116,9 +118,8 @@ float rounded_distance(float2 local, float2 half_size, float radius) {
 
 // Fill inside the border, then the border ring, antialiased. Both colours are
 // premultiplied.
-float4 surface_pixel(float4 fill, float4 border, float signed_distance, float border_width,
-                     float inverse_antialias_width, float outer_coverage) {
-    const float fill_coverage = saturate(0.5f - (signed_distance + border_width) * inverse_antialias_width);
+float4 surface_pixel(float4 fill, float4 border, float signed_distance, float border_width, float outer_coverage) {
+    const float fill_coverage = saturate(0.5f - (signed_distance + border_width) * pixels_per_dip);
     return fill * fill_coverage + border * (outer_coverage - fill_coverage);
 }
 
@@ -134,13 +135,8 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float2 corner_distance = abs(local) - half_size;
         const float distance =
             length(max(corner_distance, 0.0f)) + min(max(corner_distance.x, corner_distance.y), 0.0f);
-        // The antialiasing width is one pixel in DIPs. The distance field has unit
-        // gradient except at a sharp corner's kink, where its own derivative
-        // would double and leave the corner pixel partly transparent. Quads are
-        // axis-aligned, so local.x changes along screen x only.
-        const float inverse_antialias_width = 1.0f / max(abs(ddx(local.x)), 0.0001f);
         // x: the outer edge's coverage, y: the fill's (inside the border).
-        const float2 coverage = saturate(0.5f - (distance - input.parameters.zw) * inverse_antialias_width);
+        const float2 coverage = saturate(0.5f - (distance - input.parameters.zw) * pixels_per_dip);
         return input.fill * coverage.y + input.border * (coverage.x - coverage.y);
     }
     // Every paint producer emits only the kinds tested below (PaintStream and
@@ -155,7 +151,6 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
     // strip shapes itself with.
     const float radius = min(input.parameters.x, min(half_size.x, half_size.y));
     const float signed_distance = rounded_distance(local, half_size, radius);
-    const float antialias_width = max(abs(ddx(local.x)), 0.0001f);
     if (input.parameters.y == -7.0f || input.parameters.y == -8.0f) {
         // Panels (-7) always tint toward the backdrop; plain surfaces (-8) only
         // while a backdrop gradient is active. Stars, Comets and plugin effects
@@ -173,11 +168,10 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
             const float3 edge_tone = light ? float3(0, 0, 0) : float3(1, 1, 1);
             border = lerp(fill, edge_tone, 0.12f);
         }
-        const float inverse_antialias_width = 1.0f / antialias_width;
         return surface_pixel(float4(fill * input.fill.a, input.fill.a),
                              float4(border * input.border.a, input.border.a), signed_distance,
                              min(panel ? abs(input.parameters.z) : 0.0f, min(half_size.x, half_size.y)),
-                             inverse_antialias_width, saturate(0.5f - signed_distance * inverse_antialias_width));
+                             saturate(0.5f - signed_distance * pixels_per_dip));
     }
     if (input.parameters.y == -9.0f) {
         // Pixel-snapped icon, read 1:1 from its atlas cell. A negative origin
@@ -187,14 +181,14 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float2 extent = floor(half_size * 2.0f * input.parameters.x + 0.5f);
         const float2 texel = clamp(floor((local + half_size) * input.parameters.x), 0.0f, extent - 1.0f);
         const float coverage = icon_atlas.Load(int3(input.parameters.zw + texel, 0));
-        return float4(input.fill.rgb * input.fill.a, input.fill.a) * coverage;
+        return input.fill * coverage;
     }
     if (input.parameters.y == -1.0f) {
         const float2 a = -input.parameters.zw, segment = input.parameters.zw * 2.0f;
         const float t = saturate(dot(local - a, segment) / max(dot(segment, segment), 0.00001f));
         const float distance = length(local - a - t * segment) - input.parameters.x;
         const float coverage = saturate(0.5f - distance / max(fwidth(distance), 0.0001f));
-        return float4(input.fill.rgb * input.fill.a, input.fill.a) * coverage;
+        return input.fill * coverage;
     }
     if (input.parameters.y == -10.0f) {
         // The leading strip of a rounded rectangle parameters.z wide (an
@@ -203,20 +197,20 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float distance =
             rounded_distance(float2(local.x + half_size.x - shape_half.x, local.y), shape_half,
                              min(input.parameters.x, min(shape_half.x, shape_half.y)));
-        const float coverage = saturate(0.5f - distance / max(abs(ddx(local.x)), 0.0001f));
-        return float4(input.fill.rgb * input.fill.a, input.fill.a) * coverage;
+        const float coverage = saturate(0.5f - distance * pixels_per_dip);
+        return input.fill * coverage;
     }
     if (input.parameters.y == -4.0f) {
         const float2 uv = saturate((local + half_size) / max(half_size * 2.0f, 0.0001f));
         const float3 color = lerp(float3(1, 1, 1), input.fill.rgb, uv.x) * (1.0f - uv.y);
-        const float alpha = input.fill.a * saturate(0.5f - signed_distance / antialias_width);
+        const float alpha = input.fill.a * saturate(0.5f - signed_distance * pixels_per_dip);
         return float4(color * alpha, alpha);
     }
     if (input.parameters.y == -5.0f) {
         const float u = saturate((local.x + half_size.x) / max(half_size.x * 2.0f, 0.0001f));
         const float3 color =
             saturate(abs(frac(u + float3(0, 2.0f / 3.0f, 1.0f / 3.0f)) * 6.0f - 3.0f) - 1.0f);
-        const float alpha = input.fill.a * saturate(0.5f - signed_distance / antialias_width);
+        const float alpha = input.fill.a * saturate(0.5f - signed_distance * pixels_per_dip);
         return float4(color * alpha, alpha);
     }
     if (input.parameters.y == -6.0f) {
@@ -228,7 +222,7 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float3 color =
             lerp(input.fill.rgb, input.border.rgb,
                  saturate((position - input.fill.a) / max(input.border.a - input.fill.a, 0.0001f)));
-        const float alpha = group_opacity * saturate(0.5f - signed_distance / antialias_width);
+        const float alpha = group_opacity * saturate(0.5f - signed_distance * pixels_per_dip);
         return float4(color * alpha, alpha);
     }
     if (input.parameters.y == -11.0f) {
@@ -238,10 +232,10 @@ float4 ui_pixel(VertexOutput input) : SV_Target0 {
         const float2 offset = local + half_size - float2(width * 0.501f, height * 1.2705f);
         const float t = length(offset / max(float2(width * 1.0543f, height * 1.2705f), 0.0001f));
         const float4 color = lerp(input.border, input.fill, saturate((t - 0.2065f) / (0.8516f - 0.2065f)));
-        return float4(color.rgb * color.a, color.a) * saturate(0.5f - signed_distance / antialias_width);
+        return float4(color.rgb * color.a, color.a) * saturate(0.5f - signed_distance * pixels_per_dip);
     }
     // -2: vertical two-colour gradient.
     const float4 gradient =
         lerp(input.fill, input.border, saturate((local.y + half_size.y) / max(half_size.y * 2.0f, 0.0001f)));
-    return float4(gradient.rgb * gradient.a, gradient.a) * saturate(0.5f - signed_distance / antialias_width);
+    return float4(gradient.rgb * gradient.a, gradient.a) * saturate(0.5f - signed_distance * pixels_per_dip);
 }

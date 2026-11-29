@@ -26,13 +26,15 @@ struct Quad {
 };
 static_assert(sizeof(Quad) == 64);
 
-// UiFrame (ui.hlsl b0): the DIP-to-clip map, the group opacity and the backdrop gradient's axis.
+// UiFrame (ui.hlsl b0): the DIP-to-clip map, the group opacity, the backdrop gradient's axis and the target pixels
+// per DIP.
 struct FrameConstants {
     float scale_x, scale_y, translation_x, translation_y;
     float opacity;
     float axis[3];
+    float pixels_per_dip, unused[3];
 };
-static_assert(sizeof(FrameConstants) == 32);
+static_assert(sizeof(FrameConstants) == 48);
 
 // UiBackground (ui.hlsl b1).
 struct BackgroundConstants {
@@ -81,7 +83,8 @@ inline FrameConstants frame_constants(u32 width = kWidth, u32 height = kHeight, 
     const float x = kBackground.controls[0], y = kBackground.controls[1];
     const float projection = (half_x * (x < 0 ? -x : x) + half_y * (y < 0 ? -y : y)) * 2.0f;
     const float axis_x = x / projection, axis_y = y / projection;
-    return {x_scale, y_scale, -1.0f, 1.0f, kOpacity, {axis_x, axis_y, 0.5f - (half_x * axis_x + half_y * axis_y)}};
+    return {x_scale, y_scale, -1.0f, 1.0f, kOpacity, {axis_x, axis_y, 0.5f - (half_x * axis_x + half_y * axis_y)},
+            dpi_scale, {}};
 }
 
 // ---- The golden PNG --------------------------------------------------------------------------------------

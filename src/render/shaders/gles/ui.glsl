@@ -1,4 +1,4 @@
-// twin: src/render/shaders/ui.hlsl 16d2875d49a5cd75
+// twin: src/render/shaders/ui.hlsl eff6f7c5204d3f5b
 // Rectangles, borders, gradients, lines and icons of the UI pass: ui_vertex (STAGE_VS) and ui_pixel (STAGE_PS).
 
 // xy: offset from the rectangle centre, zw: position in DIPs; parameters: x radius, y kind, zw per kind.
@@ -29,8 +29,8 @@ void main() {
     float kind = params.y;
     // Kind -6 stores gradient stop positions in both alphas.
     vec2 alpha = vec2(fill.a, border.a) * (kind != -6.0 ? frame.group_opacity : 1.0);
-    // Ordinary rectangles (kind >= 0) arrive premultiplied.
-    vec2 premultiply = kind >= 0.0 ? alpha : vec2(1.0);
+    // Kinds whose pixel only scales the premultiplied fill arrive premultiplied.
+    vec2 premultiply = kind >= 0.0 || kind == -9.0 || kind == -1.0 || kind == -10.0 ? alpha : vec2(1.0);
     vec2 clip = position * frame.coordinate_scale + frame.coordinate_translation;
     gl_Position = vec4(clip.x, -clip.y, -1.0, 1.0);
     v_fill = vec4(fill.rgb * premultiply.x, alpha.x);
@@ -60,6 +60,8 @@ layout(std140, binding = 8) uniform UiFramePs {
     vec4 frame_unused_;
     float group_opacity;
     float backdrop_axis_x, backdrop_axis_y, backdrop_axis_z;
+    // Target pixels per DIP: one pixel is the antialiasing width.
+    float pixels_per_dip;
 } frame;
 
 // Stop colours (background_colors[1].w flags a light theme), then direction XY and stop count (at most five).
@@ -100,8 +102,8 @@ float rounded_distance(vec2 local, vec2 half_size, float radius) {
 }
 
 // Fill inside the border, then the border ring, antialiased; both colours premultiplied.
-vec4 surface_pixel(vec4 fill, vec4 border, float dist, float border_width, float inverse_aa, float outer) {
-    float inner = clamp(0.5 - (dist + border_width) * inverse_aa, 0.0, 1.0);
+vec4 surface_pixel(vec4 fill, vec4 border, float dist, float border_width, float outer) {
+    float inner = clamp(0.5 - (dist + border_width) * frame.pixels_per_dip, 0.0, 1.0);
     return fill * inner + border * (outer - inner);
 }
 
@@ -115,11 +117,8 @@ vec4 shade() {
         // ui_vertex took the radius off v_half (rounded_distance without its two radius terms).
         vec2 q = abs(local) - half_size;
         float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-        // One pixel in DIPs; the distance field's own derivative doubles at a sharp corner. Quads are axis-aligned,
-        // so local.x changes along screen x only.
-        float inverse_aa = 1.0 / max(abs(dFdx(local.x)), 0.0001);
         // x: the outer edge's coverage, y: the fill's (inside the border).
-        vec2 coverage = clamp(0.5 - (dist - v_params.zw) * inverse_aa, 0.0, 1.0);
+        vec2 coverage = clamp(0.5 - (dist - v_params.zw) * frame.pixels_per_dip, 0.0, 1.0);
         return v_fill * coverage.y + v_border * (coverage.x - coverage.y);
     }
     if (kind == -3.0)
@@ -127,7 +126,6 @@ vec4 shade() {
     // The rounded rectangle every remaining kind but the icon, line and edge strip shapes itself with.
     float radius = min(v_params.x, min(half_size.x, half_size.y));
     float dist = rounded_distance(local, half_size, radius);
-    float aa = max(abs(dFdx(local.x)), 0.0001);
     if (kind == -7.0 || kind == -8.0) {
         // Panels (-7) always tint toward the backdrop; plain surfaces (-8) only while a backdrop gradient is active.
         bool panel = kind == -7.0;
@@ -139,10 +137,9 @@ vec4 shade() {
         vec3 border = v_border.rgb;
         if (panel && v_params.z < 0.0)
             border = mix(fill, light ? vec3(0.0) : vec3(1.0), 0.12);
-        float inverse_aa = 1.0 / aa;
         return surface_pixel(vec4(fill * v_fill.a, v_fill.a), vec4(border * v_border.a, v_border.a), dist,
-                             min(panel ? abs(v_params.z) : 0.0, min(half_size.x, half_size.y)), inverse_aa,
-                             clamp(0.5 - dist * inverse_aa, 0.0, 1.0));
+                             min(panel ? abs(v_params.z) : 0.0, min(half_size.x, half_size.y)),
+                             clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0));
     }
     if (kind == -9.0) {
         // Pixel-snapped icon read 1:1 from its atlas cell; a negative origin is an icon the atlas could not resolve.
@@ -151,33 +148,33 @@ vec4 shade() {
         vec2 extent = floor(half_size * 2.0 * v_params.x + 0.5);
         vec2 texel = clamp(floor((local + half_size) * v_params.x), vec2(0.0), extent - 1.0);
         float coverage = texelFetch(icon_atlas, ivec2(v_params.zw + texel), 0).x;
-        return vec4(v_fill.rgb * v_fill.a, v_fill.a) * coverage;
+        return v_fill * coverage;
     }
     if (kind == -1.0) {
         vec2 a = -v_params.zw, segment = v_params.zw * 2.0;
         float t = clamp(dot(local - a, segment) / max(dot(segment, segment), 0.00001), 0.0, 1.0);
         float d = length(local - a - t * segment) - v_params.x;
         float coverage = clamp(0.5 - d / max(fwidth(d), 0.0001), 0.0, 1.0);
-        return vec4(v_fill.rgb * v_fill.a, v_fill.a) * coverage;
+        return v_fill * coverage;
     }
     if (kind == -10.0) {
         // The leading strip of a rounded rectangle v_params.z wide (an accent border); the shape extends past the quad.
         vec2 shape_half = vec2(v_params.z * 0.5, half_size.y);
         float d = rounded_distance(vec2(local.x + half_size.x - shape_half.x, local.y), shape_half,
                                    min(v_params.x, min(shape_half.x, shape_half.y)));
-        float coverage = clamp(0.5 - d / max(abs(dFdx(local.x)), 0.0001), 0.0, 1.0);
-        return vec4(v_fill.rgb * v_fill.a, v_fill.a) * coverage;
+        float coverage = clamp(0.5 - d * frame.pixels_per_dip, 0.0, 1.0);
+        return v_fill * coverage;
     }
     if (kind == -4.0) {
         vec2 uv = clamp((local + half_size) / max(half_size * 2.0, 0.0001), 0.0, 1.0);
         vec3 color = mix(vec3(1.0), v_fill.rgb, uv.x) * (1.0 - uv.y);
-        float alpha = v_fill.a * clamp(0.5 - dist / aa, 0.0, 1.0);
+        float alpha = v_fill.a * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
         return vec4(color * alpha, alpha);
     }
     if (kind == -5.0) {
         float u = clamp((local.x + half_size.x) / max(half_size.x * 2.0, 0.0001), 0.0, 1.0);
         vec3 color = clamp(abs(fract(u + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-        float alpha = v_fill.a * clamp(0.5 - dist / aa, 0.0, 1.0);
+        float alpha = v_fill.a * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
         return vec4(color * alpha, alpha);
     }
     if (kind == -6.0) {
@@ -187,7 +184,7 @@ vec4 shade() {
             discard;
         vec3 color = mix(v_fill.rgb, v_border.rgb,
                          clamp((position - v_fill.a) / max(v_border.a - v_fill.a, 0.0001), 0.0, 1.0));
-        float alpha = frame.group_opacity * clamp(0.5 - dist / aa, 0.0, 1.0);
+        float alpha = frame.group_opacity * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
         return vec4(color * alpha, alpha);
     }
     if (kind == -11.0) {
@@ -197,11 +194,11 @@ vec4 shade() {
         vec2 offset = local + half_size - vec2(width * 0.501, height * 1.2705);
         float t = length(offset / max(vec2(width * 1.0543, height * 1.2705), vec2(0.0001)));
         vec4 color = mix(v_border, v_fill, clamp((t - 0.2065) / (0.8516 - 0.2065), 0.0, 1.0));
-        return vec4(color.rgb * color.a, color.a) * clamp(0.5 - dist / aa, 0.0, 1.0);
+        return vec4(color.rgb * color.a, color.a) * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
     }
     // -2: vertical two-colour gradient.
     vec4 gradient = mix(v_fill, v_border, clamp((local.y + half_size.y) / max(half_size.y * 2.0, 0.0001), 0.0, 1.0));
-    return vec4(gradient.rgb * gradient.a, gradient.a) * clamp(0.5 - dist / aa, 0.0, 1.0);
+    return vec4(gradient.rgb * gradient.a, gradient.a) * clamp(0.5 - dist * frame.pixels_per_dip, 0.0, 1.0);
 }
 
 void main() {

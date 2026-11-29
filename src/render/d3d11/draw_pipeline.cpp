@@ -14,6 +14,8 @@ struct FrameTransform {
     float translation_y;
     float group_opacity;
     float backdrop_gradient_axis[3];
+    float pixels_per_dip; // ui.hlsl's antialiasing width: one target pixel
+    float unused[3];
 };
 
 static_assert(sizeof(FrameTransform) == kD3D11UiFrameConstantBytes);
@@ -292,7 +294,9 @@ bool write_frame(const D3D11DrawPipelineOwner& owner, GpuContext* context, u32 w
                                    -1.0f + (origin_x * (1.0f - scale) + shift_x) * x_scale,
                                    1.0f + (origin_y * (1.0f - scale) + shift_y) * y_scale,
                                    opacity,
-                                   {axis_x, axis_y, 0.5f - (half_x * axis_x + (surface_top + half_y) * axis_y)}};
+                                   {axis_x, axis_y, 0.5f - (half_x * axis_x + (surface_top + half_y) * axis_y)},
+                                   dpi_scale * scale,
+                                   {}};
     gpu_update_buffer(context, owner.ui_frame_buffer, &transform, sizeof(transform));
     return true;
 }
