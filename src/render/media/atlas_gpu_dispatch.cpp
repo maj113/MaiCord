@@ -261,9 +261,10 @@ void dispatch_vp8_atlas(MediaAtlasGpu* gpu, GpuContext1* context, const Vp8Keyfr
         destination_x,
         destination_y,
         alpha.count != 0 ? 1u : 0u,
-        frame.width,
+        (frame.width + 1u) / 2u - 1u,
         blend_over ? 1u : 0u,
-        {0, 0, 0, 0, 0},
+        (frame.height + 1u) / 2u - 1u,
+        {},
     };
     gpu_update_buffer(context, gpu->vp8_atlas_constants, &constants, sizeof(constants));
     bind_compute_2srv(context, gpu->vp8_atlas_shader, gpu->vp8_atlas_constants,

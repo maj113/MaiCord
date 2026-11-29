@@ -8,9 +8,9 @@ cbuffer Vp8AtlasConstants : register(b0) {
     uint destination_x;
     uint destination_y;
     uint has_alpha;
-    uint alpha_stride;
+    uint chroma_right;  // the last chroma column and row: (image extent + 1) / 2 - 1
     uint blend_over;
-    uint reserved0;
+    uint chroma_bottom;
     uint reserved1;
     uint reserved2;
     uint reserved3;
@@ -50,7 +50,7 @@ void vp8_to_atlas(uint3 dispatch_id : SV_DispatchThreadID) {
     const uint luma = vp8_yuv.Load((y * luma_stride + x) * 4u);
     uint alpha = 255u;
     [branch] if (has_alpha != 0u) {
-        const uint address = y * alpha_stride + x;
+        const uint address = y * image_width + x;
         alpha = (vp8_alpha.Load(address & ~3u) >> ((address & 3u) * 8u)) & 255u;
     }
     // Over-blend onto a premultiplied destination: a transparent source leaves
@@ -67,8 +67,6 @@ void vp8_to_atlas(uint3 dispatch_id : SV_DispatchThreadID) {
     // the picture's edges clamp to the edge, which gives the edge rows' and
     // columns' two-tap filter and the corners' copies.
     const uint2 block = (uint2(x, y) + 1u) >> 1u;
-    const uint chroma_right = (image_width + 1u) / 2u - 1u;
-    const uint chroma_bottom = (image_height + 1u) / 2u - 1u;
     const uint chroma_x = max(block.x, 1u) - 1u;
     const uint2 top = load_uv_pair(chroma_x, max(block.y, 1u) - 1u);
     const uint2 bottom = load_uv_pair(chroma_x, min(block.y, chroma_bottom));

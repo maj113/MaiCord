@@ -33,7 +33,7 @@ inline constexpr u32 kPngRaw = 7; // raw RGBA8 rows without a filter byte
 
 struct Vp8Constants {
     u32 image_width, image_height, luma_stride, chroma_stride, u_plane_offset, v_plane_offset, destination_x,
-        destination_y, has_alpha, alpha_stride, blend_over, reserved[5];
+        destination_y, has_alpha, chroma_right, blend_over, chroma_bottom, reserved[4];
 };
 static_assert(sizeof(Vp8Constants) == 64);
 
@@ -158,10 +158,10 @@ inline u32 png_byte_count(u32 index) noexcept {
 
 // The VP8 dispatches: the picture replaced into its own spot, and over-blended onto the gradient.
 inline Vp8Constants vp8_job(u32 index) noexcept {
-    const u32 luma = kVp8LumaSamples, chroma = kVp8ChromaSamples;
+    const u32 luma = kVp8LumaSamples, chroma = kVp8ChromaSamples, right = kVp8Width / 2 - 1, bottom = kVp8Height / 2 - 1;
     if (index == 0)
-        return {kVp8Width, kVp8Height, kVp8Width, kVp8Width / 2, luma, luma + chroma, 0, 40, 1, kVp8Width, 0, {}};
-    return {kVp8Width, kVp8Height, kVp8Width, kVp8Width / 2, luma, luma + chroma, 8, 8, 1, kVp8Width, 1, {}};
+        return {kVp8Width, kVp8Height, kVp8Width, kVp8Width / 2, luma, luma + chroma, 0, 40, 1, right, 0, bottom, {}};
+    return {kVp8Width, kVp8Height, kVp8Width, kVp8Width / 2, luma, luma + chroma, 8, 8, 1, right, 1, bottom, {}};
 }
 inline constexpr u32 kVp8Jobs = 2;
 

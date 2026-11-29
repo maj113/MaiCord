@@ -1,4 +1,4 @@
-// twin: src/render/shaders/vp8_atlas.hlsl 22dcd2790857eb8c
+// twin: src/render/shaders/vp8_atlas.hlsl a2ceed86c96b3b79
 // vp8_to_atlas (STAGE_CS): reconstructed VP8 planes (fancy chroma upsampling, optional alpha) into the media atlas.
 layout(local_size_x = 64, local_size_y = 1) in;
 
@@ -12,8 +12,9 @@ layout(std140, binding = 0) uniform Vp8AtlasConstants {
     uint destination_x;
     uint destination_y;
     uint has_alpha;
-    uint alpha_stride;
+    uint chroma_right; // the last chroma column and row: (image extent + 1) / 2 - 1
     uint blend_over;
+    uint chroma_bottom;
 };
 
 layout(std430, binding = 0) readonly buffer Yuv { uint vp8_yuv[]; }; //! t0
@@ -49,7 +50,7 @@ void main() {
     uint luma = vp8_yuv[y * luma_stride + x];
     uint alpha = 255u;
     if (has_alpha != 0u) {
-        uint address = y * alpha_stride + x;
+        uint address = y * image_width + x;
         alpha = (vp8_alpha[address >> 2u] >> ((address & 3u) * 8u)) & 255u;
     }
     // Over-blend onto a premultiplied destination: a transparent source leaves it unchanged (and needs no other read)
@@ -62,8 +63,6 @@ void main() {
     // (9 * nearest + 3 * each side + farthest + 8) >> 4 of them. Samples past the picture's edges clamp to the edge,
     // which gives the edge rows' and columns' two-tap filter and the corners' copies.
     uvec2 block = (uvec2(x, y) + 1u) >> 1u;
-    uint chroma_right = (image_width + 1u) / 2u - 1u;
-    uint chroma_bottom = (image_height + 1u) / 2u - 1u;
     uint chroma_x = max(block.x, 1u) - 1u;
     bool inner_x = block.x != 0u && block.x <= chroma_right;
     uint step_x = inner_x ? 1u : 0u;

@@ -78,9 +78,9 @@ struct Vp8AtlasConstants {
     u32 destination_x;
     u32 destination_y;
     u32 has_alpha;
-    u32 alpha_stride;
+    u32 chroma_right; // the last chroma column and row (vp8_atlas.hlsl)
     u32 blend_over;
-    u32 reserved[5];
+    u32 chroma_bottom, reserved[4];
 };
 
 static_assert(sizeof(Vp8AtlasConstants) == 64);
