@@ -1,5 +1,5 @@
-// The expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py hebrew); a known divergent case
-// (HEBREW_DIVERGENCES) holds the engine's output.
+// The expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py hebrew, removed in 5d2c32982);
+// a known divergent case (HEBREW_DIVERGENCES) holds the engine's output.
 #include "../../generated/hebrew_compat_fixture.inc"
 u64 hebrew_known_divergent=0;
 bool hebrew_compatibility(const wchar_t* path,u32 path_units) noexcept {

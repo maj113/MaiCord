@@ -1,10 +1,11 @@
 // The Khmer, Myanmar and Universal Shaping Engine shapers and the Hangul plan (MaiCordSyllabicShapeTests), checked
-// against HarfBuzz (tests/generated/syllabic_shape_fixture.inc, tools/font_reference/syllabic_fixtures.py). Without
-// MAICORD_SYLLABIC_OWNED the test runs the Hangul plan units and shapes the cluster-start corpora of Sinhala, Khmer,
-// Myanmar and Tibetan. It also runs the Indic and Khmer syllable scanners on long joiner runs. With
-// MAICORD_SYLLABIC_OWNED=<script> it shapes that script on its Windows system font: plan preparation accounting and
-// failure atomicity, the compact output aliasing every input, malformed UTF-8 and limits, HarfBuzz's output for the
-// sample strings, and a font HarfBuzz shapes the script in with its default shaper or without the script's glyphs.
+// against HarfBuzz (tests/generated/syllabic_shape_fixture.inc, tools/font_reference/syllabic_fixtures.py, removed
+// in 5d2c32982). Without MAICORD_SYLLABIC_OWNED the test runs the Hangul plan units and shapes the cluster-start
+// corpora of Sinhala, Khmer, Myanmar and Tibetan. It also runs the Indic and Khmer syllable scanners on long joiner
+// runs. With MAICORD_SYLLABIC_OWNED=<script> it shapes that script on its Windows system font: plan preparation
+// accounting and failure atomicity, the compact output aliasing every input, malformed UTF-8 and limits, HarfBuzz's
+// output for the sample strings, and a font HarfBuzz shapes the script in with its default shaper or without the
+// script's glyphs.
 #include "maicord/text/scripts/syllabic_shape.hpp"
 #include "maicord/text/shaping/cluster_run.hpp"
 #include "maicord/text/shaping/shape_run.hpp"

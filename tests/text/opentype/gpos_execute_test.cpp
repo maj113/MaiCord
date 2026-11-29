@@ -9,8 +9,8 @@
 #include "../../support/test_output.hpp"
 // No argument runs the basic, mark, cursive and ligature corpora; a corpus file
 // path runs that file. Lookups dispatch by type, so every corpus uses one executor.
-// The expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py gpos), the
-// ligature corpus's seeded components formed by a fixture ligature lookup.
+// The expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py gpos, removed in 5d2c32982),
+// the ligature corpus's seeded components formed by a fixture ligature lookup.
 namespace maicord {namespace {
 bool ligature_lookup[8];
 namespace basic_corpus {

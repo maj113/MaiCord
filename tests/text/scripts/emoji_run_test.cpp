@@ -1,5 +1,5 @@
-// The corpus expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py emoji); a known divergent
-// case (EMOJI_DIVERGENCES) holds the engine's output.
+// The corpus expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py emoji, removed in
+// 5d2c32982); a known divergent case (EMOJI_DIVERGENCES) holds the engine's output.
 #include "maicord/text/scripts/emoji_run.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/win32_kernel.hpp"

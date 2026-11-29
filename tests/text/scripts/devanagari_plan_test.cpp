@@ -43,7 +43,7 @@ ConstSlice<u32> indic_input_fixture(u16 id) noexcept {
     return {static_cast<const u32*>(data),static_cast<u32>(size/sizeof(u32))};
 }
 // Replays a boundary corpus (word = scalar | 0x40000000 vector end | HarfBuzz syllable start << 31,
-// tools/indic_boundaries.py).
+// tools/indic_boundaries.py, removed in 5d2c32982).
 bool boundary_corpus(SfntIndicProfile profile,u16 resource,u32 words,u32 cases,const char* name) noexcept {
     const auto fixture=indic_input_fixture(resource);
     u32 scalars[256]{};u8 boundaries[256]{};u32 first=0,count=0,done=0;
@@ -139,7 +139,7 @@ bool plan_units() noexcept {
     CHECK(result.lookup_count==7&&bytes_equal(steps,global_reph,sizeof(global_reph)));
     print("PASS Indic feature stages, masks, required feature, capacity and work limits\n");return true;
 }
-// Syllable boundaries checked against HarfBuzz 15.0.0 (tools/indic_boundaries.py oracle).
+// Syllable boundaries checked against HarfBuzz 15.0.0 (tools/indic_boundaries.py oracle, removed in 5d2c32982).
 bool syllable_units() noexcept {
     struct Case {SfntIndicProfile profile;u32 count;u32 scalars[12];u8 starts[12];};
     constexpr auto deva=SfntIndicProfile::devanagari;

@@ -1,4 +1,5 @@
-// The expectations are HarfBuzz 15.0.0's (tools/font_reference/generate_text_variation_fixture.py).
+// The expectations are HarfBuzz 15.0.0's (tools/font_reference/generate_text_variation_fixture.py, removed in
+// 5d2c32982).
 #include "../../generated/text_variation_fixture.inc"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_types.hpp"

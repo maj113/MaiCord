@@ -1,4 +1,5 @@
-// The corpus expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py component).
+// The corpus expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py component, removed in
+// 5d2c32982).
 #include "../../support/gsub_program_fixture.hpp"
 #include "../../support/text_seams.hpp"
 #include "../../support/cluster_map_export.hpp"

@@ -1,8 +1,8 @@
 // CFF2 outlines (Linux only): the first-party collection tests/generated/cff2_collection_fixture.bin
-// (tools/font_reference/make_cff2_fixture.py), two variable faces with CFF2 outlines in one file, the layout of Noto Sans
-// CJK on NixOS and Fedora. Each face opens, names its family and its weight instances, and draws its glyphs at the
-// default instance and at blended weights, regular and bold. A changed version, an operand stack without the blend
-// operands and an unknown vsindex are refused.
+// (tools/font_reference/make_cff2_fixture.py, removed in 5d2c32982), two variable faces with CFF2 outlines in one
+// file, the layout of Noto Sans CJK on NixOS and Fedora. Each face opens, names its family and its weight instances,
+// and draws its glyphs at the default instance and at blended weights, regular and bold. A changed version, an
+// operand stack without the blend operands and an unknown vsindex are refused.
 #include "maicord/core/memory.hpp"
 #include "maicord/text/fonts/family.hpp"
 #include "maicord/text/fonts/geometry.hpp"

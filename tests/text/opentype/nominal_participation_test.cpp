@@ -1,4 +1,5 @@
-// The corpus expectations follow HarfBuzz 15.0.0's default features (tools/font_reference/harfbuzz_fixture.py participation).
+// The corpus expectations follow HarfBuzz 15.0.0's default features (tools/font_reference/harfbuzz_fixture.py
+// participation, removed in 5d2c32982).
 #include "maicord/text/opentype/nominal_participation.hpp"
 #include "maicord/text/opentype/nominal_sources.hpp"
 #include "maicord/core/byte_order.hpp"

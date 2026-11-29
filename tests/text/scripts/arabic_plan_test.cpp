@@ -1,6 +1,6 @@
 // Arabic joining plans. No argument runs the built-in corpora with the test's own prepared
 // programs; --run first shapes them through the owned plan store and native_arabic_run.
-// The corpora's expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py).
+// The corpora's expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py, removed in 5d2c32982).
 #include "../../support/gsub_program_fixture.hpp"
 #include "../../support/text_seams.hpp"
 #include "../../support/component_queries.hpp"

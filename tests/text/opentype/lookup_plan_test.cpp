@@ -1,5 +1,5 @@
-// The corpus expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py plan); a known divergent
-// configuration (class 1: the font has a direction feature) holds the engine's result.
+// The corpus expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py plan, removed in
+// 5d2c32982); a known divergent configuration (class 1: the font has a direction feature) holds the engine's result.
 #include "maicord/text/opentype/lookup_plan.hpp"
 #include "maicord/text/opentype/nominal_participation.hpp"
 #include "maicord/text/opentype/nominal_sources.hpp"
