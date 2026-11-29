@@ -53,18 +53,11 @@ if [ "$compositor" != current ]; then
     export MAICORD_WAYLAND_SCALE_120
 fi
 
-runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export LANG="${LANG:-C.UTF-8}"
 sync="$out/sync"
 rm -rf "$out"
 mkdir -p "$sync/lifecycle" "$sync/input"
-# A machine without a login session (a container, a CI runner) has no /run/user/<uid>: the compositor gets a private one.
-if [ ! -d "$runtime" ] || [ ! -w "$runtime" ]; then
-    runtime="$out/runtime"
-    mkdir -p "$runtime"
-    chmod 700 "$runtime"
-fi
-export XDG_RUNTIME_DIR="$runtime"
+sway_test_runtime "$out"
 
 sway_pid=""
 injector_pid=""
@@ -82,19 +75,9 @@ if [ "$compositor" != current ]; then
     for tool in sway swaymsg grim python3; do
         command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
     done
-    config="$out/sway.conf"
     # The output has 1280x720 logical pixels at any scale, so the windows have the same room.
-    width="$(awk "BEGIN { print int(1280 * $scale) }")"
-    height="$(awk "BEGIN { print int(720 * $scale) }")"
-    cat > "$config" <<EOF
-output * resolution ${width}x${height} scale $scale
-default_border none
-xwayland disable
-default_floating_border none
-focus_follows_mouse no
-for_window [app_id="maicord"] floating enable, resize set 640 400, move absolute position 100 100
-EOF
-    sway_test_start "$config" "$out/sway.log" "$compositor" || exit 1
+    sway_test_start "$out" "$compositor" "$scale" 720 \
+        'for_window [app_id="maicord"] floating enable, resize set 640 400, move absolute position 100 100' || exit 1
     echo "sway ($compositor) on $WAYLAND_DISPLAY, scale $scale"
 else
     echo "the running compositor: $WAYLAND_DISPLAY"

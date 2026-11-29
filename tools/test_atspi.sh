@@ -96,16 +96,9 @@ done
 sleep 1
 
 # Headless sway, as tools/test_client_wayland.sh.
-cat > "$out/sway.conf" <<EOF
-output * resolution 1280x800
-default_border none
-xwayland disable
-default_floating_border none
-focus_follows_mouse no
-EOF
 # shellcheck source=tools/sway_test.sh
 source "$repository/tools/sway_test.sh"
-sway_test_start "$out/sway.conf" "$out/sway.log" || exit 1
+sway_test_start "$out" headless 1 800 || exit 1
 pids+=("$sway_pid")
 
 profile="$out/profile"

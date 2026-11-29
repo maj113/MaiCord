@@ -58,16 +58,10 @@ case "$compositor" in headless|nested|current) ;; *) echo "Unknown compositor: $
 case "$terminate" in ""|TERM|INT|HUP) ;; *) echo "Unknown signal: $terminate (TERM, INT or HUP)" >&2; exit 2 ;; esac
 [ -x "$binary" ] || { echo "No client at $binary (tools/build_linux.sh --keep-intermediates builds it)" >&2; exit 1; }
 
-runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export LANG="${LANG:-C.UTF-8}"
 rm -rf "$out"
 mkdir -p "$out"
-if [ ! -d "$runtime" ] || [ ! -w "$runtime" ]; then
-    runtime="$out/runtime"
-    mkdir -p "$runtime"
-    chmod 700 "$runtime"
-fi
-export XDG_RUNTIME_DIR="$runtime"
+sway_test_runtime "$out"
 
 sway_pid=""
 client_pid=""
@@ -84,17 +78,7 @@ if [ "$compositor" != current ]; then
     for tool in sway swaymsg grim python3; do
         command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
     done
-    width="$(awk "BEGIN { print int(1280 * $scale) }")"
-    height="$(awk "BEGIN { print int(800 * $scale) }")"
-    cat > "$out/sway.conf" <<EOF
-output * resolution ${width}x${height} scale $scale
-output * bg #ff00ff solid_color
-default_border none
-xwayland disable
-default_floating_border none
-focus_follows_mouse no
-EOF
-    sway_test_start "$out/sway.conf" "$out/sway.log" "$compositor" || exit 1
+    sway_test_start "$out" "$compositor" "$scale" 800 'output * bg #ff00ff solid_color' || exit 1
     echo "sway ($compositor) on $WAYLAND_DISPLAY, scale $scale"
 else
     echo "the running compositor: $WAYLAND_DISPLAY"
