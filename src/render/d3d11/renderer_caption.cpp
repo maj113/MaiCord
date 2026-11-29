@@ -268,25 +268,15 @@ bool append_line(D3D11Renderer* renderer, const ShapedText& shape, GlyphQuad* ou
     for (u32 attempt = 0; attempt < 2; ++attempt) {
         bool invalidated = false;
         *count = 0;
-        const D3D11GlyphTextAppendRequest request{
-            &shape,
-            output,
-            count,
-            &invalidated,
-            {},
-            {},
-            nullptr,
-            nullptr,
-            nullptr,
-            nullptr,
-            color,
-            origin_x,
-            origin_y,
-            0,
-            0,
-            capacity,
-            renderer->dpi,
-        };
+        const D3D11GlyphTextAppendRequest request{.text = &shape,
+                                                  .output = output,
+                                                  .count = count,
+                                                  .atlas_invalidated = &invalidated,
+                                                  .color = color,
+                                                  .origin_x = origin_x,
+                                                  .origin_y = origin_y,
+                                                  .capacity = capacity,
+                                                  .dpi = renderer->dpi};
         if (d3d11_glyph_text_append(&renderer->glyph_text, renderer->graphics.context, request) &&
             !invalidated)
             return true;

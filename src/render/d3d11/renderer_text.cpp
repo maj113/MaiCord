@@ -48,8 +48,9 @@ struct TextRasterScope {
     }
 };
 
-bool resolve_mention_color(const D3D11Renderer* renderer, u64 message_id, MessageMarkdownSemanticKind kind,
-                           u64 target, Color* color) noexcept {
+// Out of line, like resolve_role_effect: the glyph append compiles for speed and calls both only for mentions.
+__declspec(noinline) bool resolve_mention_color(const D3D11Renderer* renderer, u64 message_id,
+                                                MessageMarkdownSemanticKind kind, u64 target, Color* color) noexcept {
     const bool user = kind == MessageMarkdownSemanticKind::user_mention;
     // Message id zero is the composer: its projected role spans carry colours.
     if (message_id == 0 && renderer->message_composer_scene) {
@@ -97,11 +98,6 @@ bool resolve_mention_color(const D3D11Renderer* renderer, u64 message_id, Messag
     return true;
 }
 
-bool resolve_mention_color_callback(void* context, u64 message_id, MessageMarkdownSemanticKind kind, u64 target,
-                                    Color* color) noexcept {
-    return resolve_mention_color(static_cast<const D3D11Renderer*>(context), message_id, kind, target, color);
-}
-
 // A still role-gradient material for part of a command (a role mention, a reply's author) from `left`: its slot
 // plus one, or 0 when the gradient is not drawn or the table is full.
 u32 role_gradient_material(D3D11Renderer* renderer, const UiTextEffect& effect, float left, float top) noexcept {
@@ -135,14 +131,13 @@ u64 role_gradient_guild(const D3D11Renderer& renderer, u64 message_id, const Mes
     return channel ? channel->guild_id : 0;
 }
 
-u32 resolve_role_effect_callback(void* context, u64 message_id, u64 role_id, float left) noexcept {
-    auto& target = *static_cast<RoleEffectContext*>(context);
+__declspec(noinline) u32 resolve_role_effect(D3D11Renderer* renderer, const Theme& theme, u64 message_id, u64 role_id,
+                                             float left, float top) noexcept {
     const MessageRecord* message = nullptr;
-    const u64 guild_id = role_gradient_guild(*target.renderer, message_id, &message);
-    const auto* role = guild_id ? chat_state_store_find_role(*target.renderer->chat_state, guild_id, role_id) : nullptr;
-    return role ? role_gradient_material(target.renderer,
-                                         ui_role_gradient_effect(*target.theme, *target.renderer->chat_state, *role),
-                                         left, target.top)
+    const u64 guild_id = role_gradient_guild(*renderer, message_id, &message);
+    const auto* role = guild_id ? chat_state_store_find_role(*renderer->chat_state, guild_id, role_id) : nullptr;
+    return role ? role_gradient_material(renderer, ui_role_gradient_effect(theme, *renderer->chat_state, *role),
+                                         left, top)
                 : 0;
 }
 
@@ -206,25 +201,15 @@ bool append_login_text_command(D3D11Renderer* renderer, const UiTextCommand& com
                                                maximum_width, renderer->glyph_text.title.width);
     const float origin_y = aligned_text_origin(command.vertical_alignment, command.rectangle.top,
                                                maximum_height, renderer->glyph_text.title.height);
-    const D3D11GlyphTextAppendRequest request{
-        &renderer->glyph_text.title,
-        renderer->glyph_text.title_quads,
-        &renderer->glyph_text.title_quad_count,
-        atlas_invalidated,
-        {},
-        {},
-        nullptr,
-        nullptr,
-        nullptr,
-        nullptr,
-        command.color,
-        origin_x,
-        origin_y,
-        0,
-        0,
-        kRendererGlyphCapacity,
-        renderer->dpi,
-    };
+    const D3D11GlyphTextAppendRequest request{.text = &renderer->glyph_text.title,
+                                              .output = renderer->glyph_text.title_quads,
+                                              .count = &renderer->glyph_text.title_quad_count,
+                                              .atlas_invalidated = atlas_invalidated,
+                                              .color = command.color,
+                                              .origin_x = origin_x,
+                                              .origin_y = origin_y,
+                                              .capacity = kRendererGlyphCapacity,
+                                              .dpi = renderer->dpi};
     return d3d11_glyph_text_append(&renderer->glyph_text, renderer->graphics.context, request);
 }
 

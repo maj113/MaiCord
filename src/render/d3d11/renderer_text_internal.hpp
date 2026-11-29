@@ -110,17 +110,14 @@ struct TextRasterConsumer {
     u32 search_command_cursor{};
 };
 
-bool resolve_mention_color_callback(void* context, u64 message_id, MessageMarkdownSemanticKind kind, u64 target,
-                                    Color* color) noexcept;
+// A mention's role colour (message id 0: the composer's projected role spans); false leaves the mention's own colour.
+bool resolve_mention_color(const D3D11Renderer* renderer, u64 message_id, MessageMarkdownSemanticKind kind, u64 target,
+                           Color* color) noexcept;
 // Enhanced role gradients on part of a message command (official: the role mention and the username of a reply or a
 // compact row take the role's gradient with Role Colors "In names" in a server that has ENHANCED_ROLE_COLORS).
-struct RoleEffectContext {
-    D3D11Renderer* renderer;
-    const Theme* theme;
-    float top;
-};
-// D3D11GlyphTextResolveRoleEffect for a role mention: context is a RoleEffectContext.
-u32 resolve_role_effect_callback(void* context, u64 message_id, u64 role_id, float left) noexcept;
+// The material (slot plus one, 0: none) of role mention `role_id` from `left`, in a block whose top is `top`.
+u32 resolve_role_effect(D3D11Renderer* renderer, const Theme& theme, u64 message_id, u64 role_id, float left,
+                        float top) noexcept;
 // The material (slot plus one, 0: none) for the inline role-coloured name of a reply line or a compact row.
 u32 reply_author_role_effect(D3D11Renderer* renderer, const Theme& theme, const MessageTextCommand& command) noexcept;
 float aligned_text_origin(UiTextAlignment alignment, float start, float available, float used) noexcept;

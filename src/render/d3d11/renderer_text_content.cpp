@@ -257,7 +257,6 @@ bool append_content_text_with(D3D11Renderer* renderer, const ContentTextRequest&
     origin_x = aligned_text_origin(horizontal_alignment, origin_x, maximum_width, layout.width);
     origin_y = aligned_text_origin(vertical_alignment, origin_y, maximum_height, layout.height);
     const u32 first_quad = storage->quad_count;
-    RoleEffectContext role_effects{renderer, request.role_theme, origin_y};
     const D3D11GlyphTextAppendRequest glyph_request{
         &layout,
         storage->quads,
@@ -268,7 +267,6 @@ bool append_content_text_with(D3D11Renderer* renderer, const ContentTextRequest&
         style_theme,
         inline_role_color,
         renderer,
-        resolve_mention_color_callback,
         color,
         origin_x,
         origin_y,
@@ -280,8 +278,7 @@ bool append_content_text_with(D3D11Renderer* renderer, const ContentTextRequest&
         selection_active,
         cluster_effect,
         styles,
-        request.role_theme ? resolve_role_effect_callback : nullptr,
-        &role_effects,
+        request.role_theme,
         request.inline_role_effect,
     };
     const bool appended =

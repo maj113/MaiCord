@@ -11,7 +11,7 @@
 namespace maicord {
 
 struct MessageMarkdownSemantic;
-enum class MessageMarkdownSemanticKind : u8;
+struct D3D11Renderer;
 
 inline constexpr u32 kRendererGlyphCapacity = 384;
 inline constexpr u32 kRendererTextRunCapacity = 32;
@@ -90,14 +90,6 @@ struct D3D11GlyphTextInitializeResult {
     }
 };
 
-// Resolves a mention's colour: a role mention's role colour, or (kind user_mention)
-// the mentioned member's role colour. False leaves the mention's own colour.
-using D3D11GlyphTextResolveRoleColor = bool (*)(void* context, u64 message_id, MessageMarkdownSemanticKind kind,
-                                                u64 target, Color* color) noexcept;
-// Resolves a role mention's enhanced role gradient: the text effect material slot plus one (0: none) for the role
-// `role_id`, its gradient starting at `left` (DIPs).
-using D3D11GlyphTextResolveRoleEffect = u32 (*)(void* context, u64 message_id, u64 role_id, float left) noexcept;
-
 struct D3D11GlyphTextAppendRequest {
     const ShapedText* text;
     GlyphQuad* output;
@@ -107,8 +99,8 @@ struct D3D11GlyphTextAppendRequest {
     ConstSlice<MessageMarkdownSemantic> semantics;
     const Theme* theme;
     const Color* inline_role_color;
-    void* role_context;
-    D3D11GlyphTextResolveRoleColor resolve_role_color;
+    // Resolves the role colours of mentions (null: a mention keeps its own colour) and their role gradients.
+    D3D11Renderer* renderer;
     Color color;
     float origin_x;
     float origin_y;
@@ -122,10 +114,9 @@ struct D3D11GlyphTextAppendRequest {
     // The shaped styles; ```ansi colours ride in TextStyleSpan::reserved and
     // need the shaped cluster map (an uncached shape).
     ConstSlice<TextStyleSpan> styles = {};
-    // Enhanced role gradients: role mentions resolve theirs through resolve_role_effect (with role_effect_context);
-    // the inline role-coloured run (a reply's author) takes inline_role_effect (a material slot plus one; 0: none).
-    D3D11GlyphTextResolveRoleEffect resolve_role_effect = nullptr;
-    void* role_effect_context = nullptr;
+    // Enhanced role gradients: role mentions take theirs from this theme (null: none); the inline role-coloured
+    // run (a reply's author) takes inline_role_effect (a material slot plus one; 0: none).
+    const Theme* role_theme = nullptr;
     u32 inline_role_effect = 0;
 };
 

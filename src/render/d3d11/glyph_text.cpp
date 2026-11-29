@@ -18,6 +18,7 @@
 #endif
 
 #include "maicord/ui/chat/messages/markdown.hpp"
+#include "renderer_text_internal.hpp"
 // The file compiles for speed for d3d11_glyph_text_append's glyph loop; set-up, release, trim, decorations and
 // glyph effects compile for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
@@ -340,9 +341,9 @@ Color text_decoration_color(const Theme* theme, const Color& base,
 
 bool resolve_role_color(const D3D11GlyphTextAppendRequest& request, const MessageMarkdownSemantic& semantic,
                         Color* color) noexcept {
-    return request.resolve_role_color && semantic.target != 0 &&
-           request.resolve_role_color(request.role_context, request.message_id, semantic.kind, semantic.target,
-                                      color);
+    return request.renderer && semantic.target != 0 &&
+           renderer_text_detail::resolve_mention_color(request.renderer, request.message_id, semantic.kind,
+                                                       semantic.target, color);
 }
 
 // The first mention semantic overlapping mention run `run` (null for other runs): a role mention with its role, or
@@ -758,7 +759,7 @@ bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
         // own at its first glyph (where the gradient starts).
         u32 role_effect = (run.style_flags & text_style_inline_role_color) ? request.inline_role_effect : 0u;
         const MessageMarkdownSemantic* role_mention =
-            role_effect || !request.resolve_role_effect ? nullptr : mention_for_run(request, run, false);
+            role_effect || !request.role_theme ? nullptr : mention_for_run(request, run, false);
         if (retained_font_face_is_color(owner, face_id)) {
             // A hidden spoiler shows only its cover. Its plain glyphs take the cover's colour; a colour glyph paints
             // its own, so it is left out until the spoiler is revealed.
@@ -882,8 +883,9 @@ bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
                 quad.color = Color{ansi_color.red, ansi_color.green, ansi_color.blue, foreground.alpha};
             }
             if (role_mention) {
-                role_effect = request.resolve_role_effect(request.role_effect_context, request.message_id,
-                                                          role_mention->target, quad.left);
+                role_effect = renderer_text_detail::resolve_role_effect(request.renderer, *request.role_theme,
+                                                                        request.message_id, role_mention->target,
+                                                                        quad.left, request.origin_y);
                 role_mention = nullptr;
             }
             if (role_effect)
