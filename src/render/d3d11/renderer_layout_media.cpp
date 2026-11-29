@@ -234,7 +234,7 @@ u64 shell_segment_key(const RendererPresentationStamp& stamp, const MessageCompo
                       const PaintStream& paint) noexcept {
     // The composer's caret and selection reach the chrome as geometry; the
     // stamp sees them only through content text, which is a timeline input.
-    u64 key = hash64_mix(stamp.shell, stamp.shell_count);
+    u64 key = stamp.shell;
     key = hash64_words(key, composer.selections.data, composer.selections.count * static_cast<u32>(sizeof(UiRect)));
     key = hash64_words(key, &composer.caret, sizeof(composer.caret));
     key = hash64_mix(key, (composer.geometry_active ? 1u : 0u) | (composer.caret_visible ? 2u : 0u));

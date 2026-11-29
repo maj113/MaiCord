@@ -33,8 +33,8 @@ struct TimelineInputs {
     }
 };
 
-// Folds the inputs a frame depends on into the stamp, a word per value or per
-// eight bytes of a block. A block with a length has its storage.
+// Hashes the inputs a frame depends on into the stamp, a word per value or a
+// block of bytes. A block with a length has its storage.
 class StampWriter {
 public:
     explicit StampWriter(RendererPresentationStamp* stamp) noexcept : stamp_(stamp) {}
@@ -73,41 +73,14 @@ private:
     RendererPresentationStamp* stamp_;
 };
 
+// Each block is hashed with its length, so blocks never run together; count is the block's words, a partial last
+// word counting as one.
 StampWriter& StampWriter::bytes(const void* bytes, u32 count) noexcept {
     RendererPresentationStamp* stamp = stamp_;
-    // The accumulators stay in registers across the block (a theme is
-    // hundreds of words).
-    const u8* source = static_cast<const u8*>(bytes);
-    u64 primary = stamp->primary, secondary = stamp->secondary, shell = stamp->shell;
-    u64 ordinal = stamp->count, shell_count = stamp->shell_count;
-    const bool shell_input = !stamp->timeline;
-    for (u32 left = count; left != 0; ++ordinal) {
-        u64 value = 0;
-        if (left >= sizeof(u64)) {
-            CopyMemory(&value, source, sizeof(value));
-            source += sizeof(u64);
-            left -= sizeof(u64);
-        } else {
-            // A block's partial last word is zero-extended.
-            while (left != 0)
-                value = value << 8 | source[--left];
-        }
-        // Each step is a bijection of its chain value, so a stamp with one changed word always differs. A chain
-        // holds the order of the words, so the words need no position mixed in.
-        primary = (primary ^ value) * 0x9E3779B97F4A7C15ull;
-        const u64 mixed = (secondary ^ ((value << 29) | (value >> 35))) * 0xC2B2AE3D27D4EB4Full;
-        secondary = (mixed << 23) | (mixed >> 41);
-        if (shell_input) {
-            const u64 folded = shell ^ value;
-            shell = (folded ^ (folded >> 31)) * 0xD6E8FEB86659FD93ull;
-            ++shell_count;
-        }
-    }
-    stamp->primary = primary;
-    stamp->secondary = secondary;
-    stamp->shell = shell;
-    stamp->count = static_cast<u32>(ordinal);
-    stamp->shell_count = static_cast<u32>(shell_count);
+    stamp->primary = hash64_words(stamp->primary, bytes, count);
+    if (!stamp->timeline)
+        stamp->shell = hash64_words(stamp->shell, bytes, count);
+    stamp->count += (count + 7) / 8;
     return *this;
 }
 
@@ -156,9 +129,7 @@ u64 renderer_theme_text_signature(const Theme& theme) noexcept {
 RendererPresentationStamp renderer_capture_presentation_stamp(const D3D11Renderer& renderer,
                                                               const Theme& theme) noexcept {
     RendererPresentationStamp stamp{};
-    stamp.primary = 0xCBF29CE484222325ull;
-    stamp.secondary = 0x84222325CBF29CE4ull;
-    stamp.shell = 0x243F6A8885A308D3ull;
+    stamp.primary = stamp.shell = kHash64Seed;
     stamp.valid = true;
     StampWriter s(&stamp);
     s.push(renderer.typography_revision, renderer_theme_serial(theme));
@@ -563,8 +534,7 @@ bool renderer_note_text_effect_damage(D3D11Renderer* renderer, u64 now_ms) noexc
 
 bool renderer_presentation_stamp_equal(const RendererPresentationStamp& left,
                                        const RendererPresentationStamp& right) noexcept {
-    return left.valid && right.valid && left.count == right.count && left.primary == right.primary &&
-           left.secondary == right.secondary;
+    return left.valid && right.valid && left.count == right.count && left.primary == right.primary;
 }
 
 namespace {

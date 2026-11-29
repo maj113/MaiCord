@@ -755,8 +755,7 @@ RendererPresentationStamp shell_backdrop_stamp(D3D11Renderer* renderer, const Th
     const ShellBackdropView view(renderer, true);
     auto stamp = renderer_capture_presentation_stamp(*renderer, theme);
     const u64 projection = renderer->message_text ? renderer->message_text->projection_signature : 0;
-    stamp.primary = (stamp.primary ^ projection) * 0x100000001B3ull;
-    stamp.secondary ^= (projection << 31) | (projection >> 33);
+    stamp.primary = hash64_mix(stamp.primary, projection);
     return stamp;
 }
 // A new frame of media the backdrop drew, pending since its last present.

@@ -502,8 +502,7 @@ bool retained_frames(D3D11Renderer& r, const Theme& theme) noexcept {
         PixelReadback pixels{r};
         images[i] = pixels.hash();
         const auto current = renderer_capture_presentation_stamp(r, theme);
-        if (!images[i] || stamp.primary != current.primary || stamp.secondary != current.secondary ||
-            stamp.count != current.count || r.paint_stream_builds != paint_builds ||
+        if (!images[i] || !renderer_presentation_stamp_equal(stamp, current) || r.paint_stream_builds != paint_builds ||
             r.content_text->rebuilds != text_builds || r.media_instance_uploads != media_uploads ||
             r.paint_stream.quads != quads || r.paint_stream.count != first_count ||
             r.content_text->quads != text_quads ||

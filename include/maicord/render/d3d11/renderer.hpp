@@ -123,17 +123,15 @@ struct RendererLoginCompositionMetric {
 
 struct RendererPresentationStamp {
     u64 primary;
-    u64 secondary;
     // Every input except the message timeline's (its scene, text and
     // selection): unchanged, the paint built before the timeline is too.
     u64 shell;
     u32 count;
-    u32 shell_count;
     bool valid; // Set by every capture. The renderer clears its retained stamp to force a rebuild.
-    bool timeline; // Pushes go to primary/secondary only.
+    bool timeline; // Pushes go to primary only.
 };
 
-static_assert(sizeof(RendererPresentationStamp) == 40);
+static_assert(sizeof(RendererPresentationStamp) == 24);
 
 struct RendererLoginFormTextStorage;
 
@@ -695,7 +693,7 @@ struct D3D11Renderer {
 };
 static_assert(offsetof(D3D11Renderer, dpi) < 128);
 #if defined(_WIN32)
-static_assert(sizeof(D3D11Renderer) == 127656);
+static_assert(sizeof(D3D11Renderer) == 127624);
 #endif
 
 // Starts hardware device and draw-pipeline creation on a worker at process
