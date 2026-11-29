@@ -278,7 +278,7 @@ SfntStatus sfnt_gsub_prepare_lookup(const SfntLayout& layout,u16 index,const Sfn
 }
 #pragma clang attribute pop
 namespace {
-SfntStatus execute_run(const SfntGsubProgram& program,u16 lookup,SfntGlyphBuffer* buffer,u32 start,u32 end,u32 alternate,SfntGsubExecutionScratch scratch,SfntGsubExecutionLimits limits,SfntGsubExecutionResult* output,SfntClusterMap* clusters,SfntComponentForest* components,u8 mask) noexcept {
+SfntStatus execute_run(const SfntGsubProgram& program,u16 lookup,SfntGlyphBuffer* buffer,u32 start,u32 end,u32 alternate,const SfntGsubExecutionScratch& scratch,SfntGsubExecutionLimits limits,SfntGsubExecutionResult* output,SfntClusterMap* clusters,SfntComponentForest* components,u8 mask) noexcept {
     reset_value(output);if(!filled(scratch.frames) || !filled(scratch.positions) || !filled(scratch.rebased) || !filled(scratch.consumed) || !filled(scratch.replacements) || !filled(scratch.component_journal) || scratch.positions.count>0x3fffffffu || scratch.rebased.count>0x3fffffffu || scratch.consumed.count>0x3fffffffu)return SfntStatus::invalid_input;
     // Preparation rejects an index or directory it cannot resolve.
     const SfntGsubExecutableLookup* root=nullptr;const auto prepared=sfnt_gsub_lookup_prepare(program,lookup,&root);if(prepared!=SfntStatus::ok)return prepared;
@@ -297,7 +297,7 @@ SfntStatus execute_run(const SfntGsubProgram& program,u16 lookup,SfntGlyphBuffer
     output->operations+=count;return status;
 }
 }
-SfntStatus sfnt_gsub_execute_lookup(const SfntGsubProgram& program,u16 lookup,SfntGlyphBuffer* buffer,u32 start,u32 end,u32 alternate,SfntGsubExecutionScratch scratch,SfntGsubExecutionLimits limits,SfntGsubExecutionResult* output,SfntClusterMap* clusters,SfntComponentForest* components,u8 mask,ConstSlice<u32> segments) noexcept {
+SfntStatus sfnt_gsub_execute_lookup(const SfntGsubProgram& program,u16 lookup,SfntGlyphBuffer* buffer,u32 start,u32 end,u32 alternate,const SfntGsubExecutionScratch& scratch,SfntGsubExecutionLimits limits,SfntGsubExecutionResult* output,SfntClusterMap* clusters,SfntComponentForest* components,u8 mask,ConstSlice<u32> segments) noexcept {
     if(!segments.count)return execute_run(program,lookup,buffer,start,end,alternate,scratch,limits,output,clusters,components,mask);
     // The plain entry over the empty range [start,start) validates the arguments and the run without editing; the
     // segmented continuation then runs the range. The cluster map opened from the same segments
@@ -309,7 +309,7 @@ SfntStatus sfnt_gsub_execute_lookup(const SfntGsubProgram& program,u16 lookup,Sf
     status=sfnt_gsub_execute_validated_lookup(program,*root,buffer,start,end,alternate,scratch,{limits.operations-validation,limits.match_work},output,clusters,components,mask,segments);
     output->operations+=validation;return status;
 }
-SfntStatus sfnt_gsub_execute_validated_lookup(const SfntGsubProgram& program,const SfntGsubExecutableLookup& lookup,SfntGlyphBuffer* buffer,u32 start,u32 end,u32 alternate,SfntGsubExecutionScratch scratch,SfntGsubExecutionLimits limits,SfntGsubExecutionResult* output,SfntClusterMap* clusters,SfntComponentForest* components,u8 mask,ConstSlice<u32> segments) noexcept {
+SfntStatus sfnt_gsub_execute_validated_lookup(const SfntGsubProgram& program,const SfntGsubExecutableLookup& lookup,SfntGlyphBuffer* buffer,u32 start,u32 end,u32 alternate,const SfntGsubExecutionScratch& scratch,SfntGsubExecutionLimits limits,SfntGsubExecutionResult* output,SfntClusterMap* clusters,SfntComponentForest* components,u8 mask,ConstSlice<u32> segments) noexcept {
     reset_value(output);output->input_end=end;
     Executor e{program,*buffer,scratch,*output,limits.operations,limits.match_work,alternate,clusters,components,mask};const auto status=e.run(lookup,start,segments);output->operations=limits.operations-e.work;return status;
 }

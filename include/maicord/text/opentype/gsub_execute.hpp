@@ -88,7 +88,7 @@ static_assert(sizeof(SfntGsubExecutionFrame)==32 && sizeof(SfntGsubExecutionResu
 // run of glyphs whose sources lie between one start and the next (HarfBuzz
 // per-syllable lookups). Lookaround still crosses segments.
 SfntStatus sfnt_gsub_execute_lookup(const SfntGsubProgram& program,u16 lookup,SfntGlyphBuffer* buffer,
-                                   u32 start,u32 input_end,u32 alternate,SfntGsubExecutionScratch scratch,
+                                   u32 start,u32 input_end,u32 alternate,const SfntGsubExecutionScratch& scratch,
                                    SfntGsubExecutionLimits limits,SfntGsubExecutionResult* output,
                                    SfntClusterMap* clusters,SfntComponentForest* components,u8 feature_mask,
                                    ConstSlice<u32> segments) noexcept;

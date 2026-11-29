@@ -39,11 +39,10 @@ SfntStatus shape_position_prepared(const SfntShapePlan& plan,SfntGlyphView glyph
         const SfntGposProgram* program=plan.positioning;
         if(joined)[[unlikely]]program=joined_program(copy.program,*plan.positioning,plan,static_cast<u8>(((sfnt_manual_joiners(plan.positioning_manual,root)&1u)?0u:sfnt_joiner_input_zwj)|
             sfnt_joiner_input_zwnj|sfnt_joiner_context_zwj|sfnt_joiner_context_zwnj));
-        const auto execute=index?sfnt_gpos_execute_validated_lookup:sfnt_gpos_execute_program_lookup;
-        status=execute(*program,root,glyphs,{s.flags.data,count},
+        const auto execute=[&](auto lookup_execute) noexcept {return lookup_execute(*program,root,glyphs,{s.flags.data,count},
             {s.associations.data,count},{s.targets.data,targets},{s.positions.data,count},0,count,rtl,plan.position_instance,
-            SfntComponentAnchorPolicy::skip_missing,s.positioning,
-            {work,limits.match_work},&execution);
+            SfntComponentAnchorPolicy::skip_missing,s.positioning,{work,limits.match_work},&execution);};
+        status=index?execute(sfnt_gpos_execute_validated_lookup):execute(sfnt_gpos_execute_program_lookup);
         result->lookup_operations+=execution.operations;result->position_matches+=execution.matches;
         work-=execution.operations;if(status!=SfntStatus::ok)return status;
     }

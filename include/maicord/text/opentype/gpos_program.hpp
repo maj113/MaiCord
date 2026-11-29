@@ -46,9 +46,9 @@ static_assert(sizeof(SfntGposExecutableLookup)==80 && sizeof(SfntGposProgram)==9
 // All scratch, positions, metrics, flags, associations and prepared font storage
 // are disjoint. Limits bound work and active cycles. On failure positions may
 // hold earlier committed actions: discard the attempt, never retry in place.
-SfntStatus sfnt_gpos_execute_program_lookup(const SfntGposProgram& program,u16 lookup,SfntGlyphView glyphs,
+SfntStatus sfnt_gpos_execute_program_lookup(const SfntGposProgram& program,u16 lookup,const SfntGlyphView& glyphs,
     ConstSlice<u8> position_flags,ConstSlice<SfntMarkAssociation> associations,ConstSlice<u32> target_glyphs,
     Slice<SfntPosition> positions,u32 start,u32 input_end,bool rtl,const SfntPositionInstance& instance,
-    SfntComponentAnchorPolicy component_policy,SfntGposExecutionScratch scratch,
+    SfntComponentAnchorPolicy component_policy,const SfntGposExecutionScratch& scratch,
     SfntGposExecutionLimits limits,SfntGposExecutionResult* output) noexcept;
 }

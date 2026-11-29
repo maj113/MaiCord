@@ -25,6 +25,6 @@ SfntStatus gsub_subtable_match(const SfntGsubSubtable&,const SfntGdef&,const Sfn
 // lookup action is still executed and budgeted. Empty segments run the plain lookup; otherwise segments must
 // already be valid for this run (see sfnt_gsub_execute_lookup).
 SfntStatus sfnt_gsub_execute_validated_lookup(const SfntGsubProgram&,const SfntGsubExecutableLookup&,
-    SfntGlyphBuffer*,u32,u32,u32,SfntGsubExecutionScratch,SfntGsubExecutionLimits,
+    SfntGlyphBuffer*,u32,u32,u32,const SfntGsubExecutionScratch&,SfntGsubExecutionLimits,
     SfntGsubExecutionResult*,SfntClusterMap*,SfntComponentForest*,u8,ConstSlice<u32> segments) noexcept;
 }
