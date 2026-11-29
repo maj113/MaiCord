@@ -162,36 +162,32 @@ void project_permissions(Bank& bank, bool writable) noexcept {
     const auto query = editor_text(editor_search);
     const auto entries = permission_grid_entries();
     const PermissionSet grantable = guild_settings_grantable(owner->access);
-    u32 found = 0;
-    for (u32 group = 0; group < static_cast<u32>(PermissionGroup::count); ++group) {
-        bool first = true;
-        for (u32 i = 0; i < entries.count; ++i) {
-            const auto& entry = entries[i];
-            if (static_cast<u32>(entry.group) != group || !permission_grid_applies(entry, permission_scope_guild) ||
-                (query.bytes && !guild_settings_text_matches(query, entry.label) &&
-                 !guild_settings_text_matches(query, entry.description)))
-                continue;
-            if (first) {
-                push_category(control_permission_category + group,
-                              permission_group_label(static_cast<PermissionGroup>(group)));
-                first = false;
-            }
-            const bool on = (d.permissions & entry.bit) != 0;
-            const auto lock = writable ? guild_role_permission_lock(state(), owner->access, d, entry.bit)
-                                       : GuildPermissionLock::none;
-            Utf8View description = entry.description;
-            if (lock != GuildPermissionLock::none) {
-                const u32 start = bank.used;
-                bank.add(entry.description);
-                bank.add(" ");
-                bank.add(text_view(permission_lock_text(lock)));
-                description = bank.since(start);
-            }
-            push_toggle(control_permission + i, entry.label, description,
-                        writable && lock == GuildPermissionLock::none && (on || (grantable & entry.bit) == entry.bit),
-                        on);
-            ++found;
+    // Each group's heading leads its first entry (the grid is in group order).
+    u32 found = 0, group = ~0u;
+    for (u32 i = 0; i < entries.count; ++i) {
+        const auto& entry = entries[i];
+        if (!permission_grid_applies(entry, permission_scope_guild) ||
+            (query.bytes && !guild_settings_text_matches(query, entry.label) &&
+             !guild_settings_text_matches(query, entry.description)))
+            continue;
+        if (static_cast<u32>(entry.group) != group) {
+            group = static_cast<u32>(entry.group);
+            push_category(control_permission_category + group, permission_group_label(entry.group));
         }
+        const bool on = (d.permissions & entry.bit) != 0;
+        const auto lock =
+            writable ? guild_role_permission_lock(state(), owner->access, d, entry.bit) : GuildPermissionLock::none;
+        Utf8View description = entry.description;
+        if (lock != GuildPermissionLock::none) {
+            const u32 start = bank.used;
+            bank.add(entry.description);
+            bank.add(" ");
+            bank.add(text_view(permission_lock_text(lock)));
+            description = bank.since(start);
+        }
+        push_toggle(control_permission + i, entry.label, description,
+                    writable && lock == GuildPermissionLock::none && (on || (grantable & entry.bit) == entry.bit), on);
+        ++found;
     }
     if (!found)
         push_notice("No permissions found.");

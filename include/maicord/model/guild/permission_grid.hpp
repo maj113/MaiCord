@@ -37,6 +37,7 @@ struct PermissionGridEntry {
     u8 scopes;
 };
 
+// The entries in PermissionGroup order (tools/pack_tables.py refuses data that is not).
 ConstSlice<PermissionGridEntry> permission_grid_entries() noexcept;
 Utf8View permission_group_label(PermissionGroup) noexcept;
 // Scope of a channel type; categories show every channel permission.

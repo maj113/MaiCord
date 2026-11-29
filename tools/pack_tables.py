@@ -88,8 +88,13 @@ def permission_grid(directory, data, header, bits):
         for field in item[1]:
             put_text(out, text_of(field))
     entries = tables["kEntries"][1]
+    previous = 0
     for item in entries:
         bit, label, description, channel_ref, group, scope = item[1]
+        group_index = groups[group[1].partition("::")[2]]
+        if group_index < previous:
+            fail("the entries are not in group order")
+        previous = group_index
         shift = shifts[bit[1][len("kPermission"):]]
         if channel_ref == ("name", "nullptr"):
             channel_index = 0
@@ -100,7 +105,7 @@ def permission_grid(directory, data, header, bits):
         out.append(shift)
         put_text(out, text_of(label))
         put_text(out, text_of(description))
-        out += bytes((channel_index, groups[group[1].partition("::")[2]], number_of(scope, letters)))
+        out += bytes((channel_index, group_index, number_of(scope, letters)))
     labels = tables["kGroupLabels"][1]
     if len(labels) != groups["count"]:
         fail("a group has no label")

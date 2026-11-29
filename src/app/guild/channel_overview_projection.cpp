@@ -448,26 +448,22 @@ void project_permissions(Bank& bank) noexcept {
     const auto entries = permission_grid_entries();
     static Utf8View tri_state[3];
     name_list_views(tri_state, "Deny\0Neutral\0Allow", 3);
-    for (u32 group = 0; group < static_cast<u32>(PermissionGroup::count); ++group) {
-        bool first = true;
-        for (u32 i = 0; i < entries.count; ++i) {
-            const auto& e = entries[i];
-            if (static_cast<u32>(e.group) != group || !permission_grid_applies(e, scope_bits))
-                continue;
-            if (first) {
-                add_control(control_group + group, permission_group_label(static_cast<PermissionGroup>(group)), {},
-                            UiSettingsControlKind::category);
-                first = false;
-            }
-            const auto value = permission_tri_get(allow, deny, e.bit);
-            auto& row = add_control(control_permission + i, permission_grid_label(e, scope_bits),
-                                    permission_grid_description(e, scope_bits), UiSettingsControlKind::segments,
-                                    edit && ((grantable & e.bit) == e.bit || value != PermissionTriState::neutral),
-                                    false,
-                                    {UiSettingsVariant::standard, ui_settings_presentation_tristate, kUiSettingsNoDefault});
-            row.choices = {tri_state, 3};
-            row.selected_choice = static_cast<u32>(value);
+    u32 group = ~0u;
+    for (u32 i = 0; i < entries.count; ++i) {
+        const auto& e = entries[i];
+        if (!permission_grid_applies(e, scope_bits))
+            continue;
+        if (static_cast<u32>(e.group) != group) {
+            group = static_cast<u32>(e.group);
+            add_control(control_group + group, permission_group_label(e.group), {}, UiSettingsControlKind::category);
         }
+        const auto value = permission_tri_get(allow, deny, e.bit);
+        auto& row = add_control(control_permission + i, permission_grid_label(e, scope_bits),
+                                permission_grid_description(e, scope_bits), UiSettingsControlKind::segments,
+                                edit && ((grantable & e.bit) == e.bit || value != PermissionTriState::neutral), false,
+                                {UiSettingsVariant::standard, ui_settings_presentation_tristate, kUiSettingsNoDefault});
+        row.choices = {tri_state, 3};
+        row.selected_choice = static_cast<u32>(value);
     }
 }
 
