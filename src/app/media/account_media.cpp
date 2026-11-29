@@ -560,45 +560,10 @@ bool ensure_lossy_webp_workspace(AccountMedia* media) noexcept {
     return true;
 }
 
-} // namespace account_media_detail
-namespace {
-
-struct AccountAnimatedWebpWorkspace {
-    AnimatedWebpWorkspace parser;
-    Arena frame_arena;
-};
 static_assert(kAnimatedWebpFrameCapacity == kAnimationTimelineFrameMaximum);
 
-bool grow_animated_webp_frames(AnimatedWebpWorkspace* workspace, u32 required) noexcept {
-    if (required > kAnimatedWebpFrameCapacity)
-        return false;
-    auto* owner = reinterpret_cast<AccountAnimatedWebpWorkspace*>(workspace);
-    Arena* arena = &owner->frame_arena;
-    if (!arena->base &&
-        !arena_initialize(arena, static_cast<usize>(kAnimatedWebpFrameCapacity) * sizeof(AnimatedWebpFrame),
-                          0, 4096, ArenaTag::media))
-        return false;
-    const u32 capacity =
-        minimum(kAnimatedWebpFrameCapacity,
-                maximum(required,
-                        maximum(kAnimatedWebpInlineFrameCapacity, workspace->extended_frames.count) * 2u));
-    // This arena contains only the contiguous frame table. Append storage in
-    // place; previously parsed controls never move or need to be copied again.
-    if (!arena_allocate<AnimatedWebpFrame>(arena, capacity - workspace->extended_frames.count))
-        return false;
-    workspace->extended_frames = {reinterpret_cast<AnimatedWebpFrame*>(arena->base), capacity};
-    return true;
-}
-
-} // namespace
-namespace account_media_detail {
-
 bool ensure_animated_webp_workspace(AccountMedia* media) noexcept {
-    if (!ensure_workspace(media->animated_webp_workspace, media->pipeline.animated_webp_workspace,
-                          sizeof(AccountAnimatedWebpWorkspace)))
-        return false;
-    media->animated_webp_workspace->grow_frames = grow_animated_webp_frames;
-    return true;
+    return ensure_workspace(media->animated_webp_workspace, media->pipeline.animated_webp_workspace);
 }
 
 bool ensure_apng_workspace(AccountMedia* media) noexcept {
@@ -1434,8 +1399,7 @@ bool account_media_stop(AccountMedia* media, u32 timeout_ms) noexcept {
         pages_release(media->lossy_webp_workspace);
     }
     if (media->animated_webp_workspace) {
-        arena_release(
-            &reinterpret_cast<AccountAnimatedWebpWorkspace*>(media->animated_webp_workspace)->frame_arena);
+        arena_release(&media->animated_webp_workspace->frame_arena);
         pages_release(media->animated_webp_workspace);
     }
     if (media->apng_workspace) {

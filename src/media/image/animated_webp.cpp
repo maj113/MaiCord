@@ -139,13 +139,27 @@ AnimatedWebpError parse_frame(ConstSlice<u8> encoded, u32 payload, u32 size, Ani
     return image_seen && cursor == limit ? AnimatedWebpError::none : AnimatedWebpError::chunk;
 }
 
+// Appends frame storage in place: the arena holds only the frame table, so parsed frames never move.
+bool grow_frames(AnimatedWebpWorkspace* workspace, u32 required) noexcept {
+    Arena* arena = &workspace->frame_arena;
+    constexpr usize kReserve = static_cast<usize>(kAnimatedWebpFrameCapacity) * sizeof(AnimatedWebpFrame);
+    if (!arena->base && !arena_initialize(arena, kReserve, 0, 4096, ArenaTag::media))
+        return false;
+    const u32 grown = maximum(kAnimatedWebpInlineFrameCapacity, workspace->extended_frames.count) * 2u;
+    const u32 capacity = minimum(kAnimatedWebpFrameCapacity, maximum(required, grown));
+    if (!arena_allocate<AnimatedWebpFrame>(arena, capacity - workspace->extended_frames.count))
+        return false;
+    workspace->extended_frames = {reinterpret_cast<AnimatedWebpFrame*>(arena->base), capacity};
+    return true;
+}
+
 } // namespace
 
 AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebpImage* image,
                                             AnimatedWebpWorkspace* workspace) noexcept {
     AnimatedWebpParseResult result{};
     // Serialized direct callers can replace this table between pipeline calls.
-    // Invalidate before any frame write or growth callback, including failure.
+    // Invalidate before any frame write or growth, including failure.
     workspace->retained.content_identity = 0;
     reset_value<AnimatedWebpImage>(image);
     AnimatedWebpFrame* frames = workspace->extended_frames.data
@@ -232,16 +246,11 @@ AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebp
                 return parse_failure(result, AnimatedWebpError::frame_count);
             }
             if (image->frame_count >= capacity) {
-                if (!workspace->grow_frames ||
-                    !workspace->grow_frames(workspace, image->frame_count + 1) ||
-                    !workspace->extended_frames.data ||
-                    workspace->extended_frames.count <= image->frame_count) {
+                if (!grow_frames(workspace, image->frame_count + 1))
                     return parse_failure(result, AnimatedWebpError::output_capacity);
-                }
-                if (frames == workspace->frames) {
-                    for (u32 index = 0; index < image->frame_count; ++index)
-                        workspace->extended_frames[index] = frames[index];
-                }
+                if (frames == workspace->frames)
+                    copy_bytes(workspace->extended_frames.data, frames,
+                               image->frame_count * static_cast<u32>(sizeof(AnimatedWebpFrame)));
                 frames = workspace->extended_frames.data;
                 capacity = workspace->extended_frames.count;
                 image->frames = frames;

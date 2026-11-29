@@ -1,5 +1,6 @@
 #pragma once
 
+#include "maicord/core/arena.hpp"
 #include "maicord/media/image/animated_webp_frame.hpp"
 #include "maicord/media/image/lossy_webp.hpp"
 
@@ -46,10 +47,10 @@ struct AnimatedWebpRetainedMetadata {
 
 struct AnimatedWebpWorkspace {
     AnimatedWebpFrame frames[kAnimatedWebpInlineFrameCapacity];
+    // Past the inline table: the frames of frame_arena, which keeps its contents as it grows. The owner
+    // releases the arena.
     Slice<AnimatedWebpFrame> extended_frames;
-    // The owner replaces extended_frames, preserving its previous contents.
-    // A null callback leaves storage entirely caller supplied.
-    bool (*grow_frames)(AnimatedWebpWorkspace*, u32 required) noexcept;
+    Arena frame_arena;
     // Direct parsing and pipeline binding clear identity before table reuse.
     AnimatedWebpRetainedMetadata retained;
 };
@@ -101,7 +102,7 @@ void animated_webp_frame_payloads(ConstSlice<u8> encoded, const AnimatedWebpFram
                                   ConstSlice<u8>* image_payload, ConstSlice<u8>* alpha_payload) noexcept;
 
 static_assert(sizeof(AnimatedWebpRetainedMetadata) == 40);
-static_assert(sizeof(AnimatedWebpWorkspace) == 5'184);
+static_assert(sizeof(AnimatedWebpWorkspace) == 5'232);
 static_assert(sizeof(AnimatedWebpImage) == 32);
 
 } // namespace maicord

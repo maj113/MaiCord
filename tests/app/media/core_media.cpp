@@ -2930,20 +2930,7 @@ void test_account_media_long_animated_webp() noexcept {
             expect(exact && table == workspace->extended_frames.data && !media.client_started,
                    "long_webp_late_frames_and_loop_reuse_metadata_without_network");
             if (count == 257) {
-                auto grow = workspace->grow_frames;
-                const u32 capacity = workspace->extended_frames.count;
-                workspace->grow_frames = nullptr;
-                workspace->extended_frames.count = 256;
                 AnimatedWebpImage parsed{};
-                expect(animated_webp_parse({encoded, cursor}, &parsed, workspace).error ==
-                           AnimatedWebpError::output_capacity,
-                       "long_webp_insufficient_caller_storage_rejected_safely");
-                workspace->grow_frames = [](AnimatedWebpWorkspace*, u32) noexcept { return false; };
-                expect(animated_webp_parse({encoded, cursor}, &parsed, workspace).error ==
-                           AnimatedWebpError::output_capacity,
-                       "long_webp_arena_growth_failure_rejected_safely");
-                workspace->grow_frames = grow;
-                workspace->extended_frames.count = capacity;
                 encoded[cursor - sizes[(count - 1) % fixture.frame_count] + 8 + 15] |= 0x80;
                 expect(animated_webp_parse({encoded, cursor}, &parsed, workspace).error ==
                            AnimatedWebpError::unsupported_feature,

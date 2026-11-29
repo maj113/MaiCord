@@ -21,7 +21,7 @@ u32 rows_hash(const PngImage& image, const u8* scanlines) noexcept {
     for (u32 y = 0; y < image.height; ++y) hash = fnv(hash, scanlines + u64{y} * image.row_stride + 1, image.row_bytes);
     return hash;
 }
-struct Arena {
+struct Scratch {
     u8* base; u64 used, capacity;
     template <typename T> T* take(u64 count = 1) noexcept {
         used = (used + 63) & ~u64{63};
@@ -30,7 +30,7 @@ struct Arena {
         return used <= capacity ? result : nullptr;
     }
 };
-bool decode_png(const ImageCorpusEntry& entry, Arena arena) noexcept {
+bool decode_png(const ImageCorpusEntry& entry, Scratch arena) noexcept {
     PngImage image{};
     DeflateWorkspace workspace{};
     if (!png_parse({entry.data, entry.bytes}, &image).ok() || image.width != entry.width || image.height != entry.height) return false;
@@ -39,7 +39,7 @@ bool decode_png(const ImageCorpusEntry& entry, Arena arena) noexcept {
     return scanlines && png_decode_parsed_scanlines(&image, &workspace, {scanlines, bytes}).ok() &&
            rows_hash(image, scanlines) == entry.expected;
 }
-bool decode_apng(const ImageCorpusEntry& entry, Arena arena) noexcept {
+bool decode_apng(const ImageCorpusEntry& entry, Scratch arena) noexcept {
     auto* workspace = arena.take<ApngWorkspace>();
     auto* animation = arena.take<ApngImage>();
     u8* scanlines = arena.take<u8>(64 * 1024);
@@ -60,7 +60,7 @@ bool copy_jpeg_row(void* context, u32 row_index, const u8* row) noexcept {
     for (u32 i = 0; i < copy->width * 4; ++i) out[i] = row[i];
     return true;
 }
-bool decode_jpeg(const ImageCorpusEntry& entry, Arena arena) noexcept {
+bool decode_jpeg(const ImageCorpusEntry& entry, Scratch arena) noexcept {
     auto* workspace = arena.take<JpegWorkspace>();
     JpegImage image{};
     if (!workspace || !jpeg_decode_coefficients({entry.data, entry.bytes}, &image, workspace).ok() ||
@@ -90,7 +90,7 @@ bool decode_jpeg(const ImageCorpusEntry& entry, Arena arena) noexcept {
         }
     return true;
 }
-bool decode_webp_lossless(const ImageCorpusEntry& entry, Arena arena) noexcept {
+bool decode_webp_lossless(const ImageCorpusEntry& entry, Scratch arena) noexcept {
     auto* workspace = arena.take<Vp8lWorkspace>();
     const u32 bytes = entry.width * entry.height * 4;
     u8* rgba = arena.take<u8>(bytes);
@@ -98,7 +98,7 @@ bool decode_webp_lossless(const ImageCorpusEntry& entry, Arena arena) noexcept {
     return rgba && webp_lossless_decode_rgba8({entry.data, entry.bytes}, &image, workspace, {rgba, bytes}).ok() &&
            fnv(0x811C9DC5u, rgba, bytes) == entry.expected;
 }
-bool decode_webp_lossy(const ImageCorpusEntry& entry, Arena arena) noexcept {
+bool decode_webp_lossy(const ImageCorpusEntry& entry, Scratch arena) noexcept {
     auto* lossy = arena.take<LossyWebpWorkspace>();
     auto* lossless = arena.take<Vp8lWorkspace>();
     auto* frame = arena.take<Vp8Keyframe>();
@@ -114,7 +114,7 @@ bool decode_webp_lossy(const ImageCorpusEntry& entry, Arena arena) noexcept {
     if (!decoded.alpha_bytes) for (u32 i = 0; i < pixels; ++i) alpha[i] = 255;
     return fnv(0x811C9DC5u, alpha, pixels) == entry.expected;
 }
-bool decode_webp_animated(const ImageCorpusEntry& entry, Arena arena) noexcept {
+bool decode_webp_animated(const ImageCorpusEntry& entry, Scratch arena) noexcept {
     auto* animation = arena.take<AnimatedWebpWorkspace>();
     // The workspace starts zeroed (no retained parse); the arena's bytes are the previous entry's.
     if (animation)
@@ -147,7 +147,7 @@ void test_image_decode_corpus(Check check) noexcept {
     if (!base) { check(false, "image corpus workspace"); return; }
     u32 failures = 0;
     for (const auto& entry : kImageCorpus) {
-        const Arena arena{base, 0, capacity};
+        const Scratch arena{base, 0, capacity};
         bool ok = false;
         switch (entry.kind) {
         case ImageCorpusKind::png: ok = decode_png(entry, arena); break;
