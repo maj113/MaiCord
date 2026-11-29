@@ -32,35 +32,6 @@ bool mark_units() noexcept {
     u8 raw[64]{};mark_fixture(raw);
     SfntGposAttachment sub{};SfntGposAttachmentLookup lookup{{&sub,1},{}};SfntMarkExecution result{};
     if(sfnt_gpos_attachment_open({raw,46},4,3,&sub)!=SfntStatus::ok)return false;
-    // A script can retain an earlier source owner when presentation GSUB
-    // expands a lower consonant into another advancing base before this mark.
-    {
-        constexpr u32 nil=0xffffffffu;
-        SfntGsubGlyph owned[]{{1,SfntGlyphClass::base,0},{1,SfntGlyphClass::base,0},{2,SfntGlyphClass::mark,sfnt_mark_source_target}};
-        const double widths[]{600,400,0};const u8 position_flags[]{2,0,0};
-        SfntMarkAssociation owners[]{{nil,nil},{nil,nil},{0,0}};u32 directory[]{0};SfntPosition placed[3]{};
-        SfntPositionInstance instance{};
-        const auto execute=[&](u32 start,bool rtl,u64 budget) noexcept {
-            if(sfnt_position_initialize({widths,3},{position_flags,3},{placed,3})!=SfntStatus::ok)return SfntStatus::invalid_input;
-            return sfnt_position_execute_mark_lookup(lookup,{},sfnt_glyph_view({owned,3}),{position_flags,3},{placed,3},start,3,rtl,instance,
-                &result,budget,{owners,3},SfntPositionApplication::scan,false,{directory,1});};
-        if(execute(0,false,1000)!=SfntStatus::ok||placed[2].advance_offset!=-120)return false;
-        instance.source_mark_targets=true;
-        for(u32 start=0;start<3;++start){
-            if(execute(start,false,1000)!=SfntStatus::ok||result.matches!=1||placed[2].advance_offset!=-720||placed[2].ascender_offset!=670)return false;
-            if(execute(start,true,1000)!=SfntStatus::ok||result.matches!=1||placed[2].advance_offset!=-680)return false;}
-        if(execute(0,false,1000)!=SfntStatus::ok)return false;const u64 required=result.operations;
-        for(u64 budget=0;budget<required;++budget){if(execute(0,false,budget)!=SfntStatus::resource_limit||result.operations>budget||result.matches)return false;}
-        owners[2].target=nil;if(execute(0,false,1000)!=SfntStatus::ok||placed[2].advance_offset!=-120)return false;
-        owners[2].target=1;if(execute(0,false,1000)!=SfntStatus::invalid_input||result.matches)return false;
-        owners[2].target=0;directory[0]=2;if(execute(0,false,1000)!=SfntStatus::invalid_input||result.matches)return false;
-        directory[0]=3;if(execute(0,false,1000)!=SfntStatus::invalid_input||result.matches)return false;
-        directory[0]=0;owned[1].glyph=0;
-        if(execute(2,false,1000)!=SfntStatus::ok||placed[2].advance_offset!=-720||result.matches!=1)return false;
-        instance.source_mark_targets=false;if(execute(2,false,1000)!=SfntStatus::ok||result.matches)return false;
-        instance.source_mark_targets=true;owned[0].glyph=3;
-        if(execute(2,false,1000)!=SfntStatus::glyph_out_of_range||result.matches)return false;
-    }
     const SfntGsubGlyph glyphs[]{{1,SfntGlyphClass::base,0},{2,SfntGlyphClass::mark,0}};double nominal[]{600,0};u8 flags[]{2,1};SfntPosition p[2],initial[2];
     bool succeeded=false;
     for(u32 budget=0;budget<100;++budget){if(sfnt_position_initialize({nominal,2},{flags,2},{p,2})!=SfntStatus::ok)return false;copy_bytes(initial,p,sizeof(p));

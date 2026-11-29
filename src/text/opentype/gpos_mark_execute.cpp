@@ -11,10 +11,10 @@ inline SfntStatus glyph_check(const SfntGsubGlyph& glyph,u32 limit) noexcept {
     if(glyph.glyph>=limit)return SfntStatus::glyph_out_of_range;return static_cast<u8>(glyph.glyph_class)<=4?SfntStatus::ok:SfntStatus::invalid_input;
 }
 }
-SfntStatus sfnt_position_execute_mark_lookup(const SfntGposAttachmentLookup& lookup,const SfntGdef& gdef,SfntGlyphView glyphs,ConstSlice<u8> flags,Slice<SfntPosition> positions,u32 start,u32 end,bool rtl,const SfntPositionInstance& instance,SfntMarkExecution* out,u64 work,ConstSlice<SfntMarkAssociation> associations,SfntPositionApplication application,bool component_records,ConstSlice<u32> directory) noexcept {
+SfntStatus sfnt_position_execute_mark_lookup(const SfntGposAttachmentLookup& lookup,const SfntGdef& gdef,SfntGlyphView glyphs,ConstSlice<u8> flags,Slice<SfntPosition> positions,u32 start,u32 end,bool rtl,const SfntPositionInstance& instance,SfntMarkExecution* out,u64 work,ConstSlice<SfntMarkAssociation> associations,SfntPositionApplication application,bool component_records) noexcept {
     reset_value(out);const u32 count=sfnt_glyph_count(glyphs);
     if(!sfnt_glyph_view_valid(glyphs) || start>end || end>count || flags.count<count || positions.count<count || (count && (!flags.data || !positions.data)) || static_cast<u8>(instance.arithmetic)>1)return SfntStatus::invalid_input;
-    if(static_cast<u8>(application)>1 || (associations.count && (associations.count<count || !associations.data)) || (directory.count&&!directory.data))return SfntStatus::invalid_input;
+    if(static_cast<u8>(application)>1 || (associations.count && (associations.count<count || !associations.data)))return SfntStatus::invalid_input;
     const bool selected=application==SfntPositionApplication::selected;if(selected && start<end)end=start+1;
     if(!lookup.subtables.count || start==end)return SfntStatus::ok;const u8 type=lookup.subtables.data[0].type;const u32 limit=lookup.subtables.data[0].glyph_limit;
     if(type!=4 && type!=6)return SfntStatus::unsupported;
@@ -33,26 +33,16 @@ SfntStatus sfnt_position_execute_mark_lookup(const SfntGposAttachmentLookup& loo
     for(u32 at=start;at<end;++at){if(!spend(out,&work))return SfntStatus::resource_limit;++out->search_steps;
         const auto& glyph=sfnt_glyph_at(glyphs,at);auto s=glyph_check(glyph,limit);if(s!=SfntStatus::ok)return s;
         if(type==6 && glyph.glyph_class!=SfntGlyphClass::mark && (flags.data[at]&sfnt_position_cluster_start) && !skipped(glyph)){target=0xffffffffu;distance=0;}
-        u32 attached_target=target;double attached_distance=distance;
-        if(type==4&&instance.source_mark_targets&&(glyph.reserved&sfnt_mark_source_target)&&glyph.glyph_class==SfntGlyphClass::mark){
-            if(!associations.count)return SfntStatus::invalid_input;const u32 slot=associations[at].target;
-            if(slot!=0xffffffffu){if(slot>=directory.count)return SfntStatus::invalid_input;attached_target=directory[slot];
-                if(attached_target>=at)return SfntStatus::invalid_input;const auto& owner=sfnt_glyph_at(glyphs,attached_target);
-                s=glyph_check(owner,limit);if(s!=SfntStatus::ok)return s;if(!target_eligible(owner))return SfntStatus::invalid_input;
-                if(attached_target!=target){attached_distance=0;
-                    for(u32 i=attached_target;i<at;++i){if(!spend(out,&work))return SfntStatus::resource_limit;++out->search_steps;attached_distance+=positions[i].advance;}
-                    if(!is_finite(attached_distance))return SfntStatus::resource_limit;}}
-        }
         if(glyph.glyph_class==SfntGlyphClass::mark && (selected || !sfnt_lookup_ignores(gdef,lookup.filter,glyph.glyph,glyph.glyph_class)) && target!=0xffffffffu && (type==4 || sfnt_glyph_at(glyphs,target).glyph_class==SfntGlyphClass::mark)){
             // Only two resolved owners can establish a component conflict.
             // GSUB can create a mark whose predecessor sequence has no owner.
             const bool same_component=!associations.count || type!=6 || associations.data[at].target==0xffffffffu || associations.data[target].target==0xffffffffu || (associations.data[at].target==associations.data[target].target && associations.data[at].component==associations.data[target].component);
             for(u32 i=0;same_component && i<lookup.subtables.count;++i){if(!spend(out,&work))return SfntStatus::resource_limit;const auto& sub=lookup.subtables.data[i];
                 SfntGposMarkAnchor mark{};s=sfnt_gpos_mark_anchor(sub,glyph.glyph,&mark);if(s!=SfntStatus::ok)return s;if(!mark.covered)continue;
-                const auto& target_glyph=sfnt_glyph_at(glyphs,attached_target);SfntGposTargetAnchors targets{};s=sfnt_gpos_target_anchors(sub,target_glyph.glyph,&targets);if(s!=SfntStatus::ok)return s;if(!targets.covered)continue;
+                const auto& target_glyph=sfnt_glyph_at(glyphs,target);SfntGposTargetAnchors targets{};s=sfnt_gpos_target_anchors(sub,target_glyph.glyph,&targets);if(s!=SfntStatus::ok)return s;if(!targets.covered)continue;
                 SfntAnchor base{};s=sfnt_gpos_target_anchor(targets,0,mark.mark_class,&base);if(s!=SfntStatus::ok)return s;
                 bool applied=false;
-                s=position_detail::mark_position(base,mark.anchor,positions.data[attached_target],&positions.data[at],attached_distance,rtl,instance,&applied,&out->operations,&work);
+                s=position_detail::mark_position(base,mark.anchor,positions.data[target],&positions.data[at],distance,rtl,instance,&applied,&out->operations,&work);
                 if(s!=SfntStatus::ok)return s;if(!applied)continue;++out->matches;break;
             }
         }

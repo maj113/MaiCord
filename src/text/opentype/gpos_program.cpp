@@ -120,7 +120,7 @@ struct Executor {
                 work-=r.operations;result.matches+=r.matches;
             }else if(lookup.type==5){SfntLigatureExecution r{};s=sfnt_position_execute_ligature_lookup(attachment,program.gdef,glyphs,associations,targets,positions,at,end,rtl,instance,component_policy,scratch.ligature_prefix,&r,work,mode);work-=r.operations;result.matches+=r.matches;}
             else {
-                SfntMarkExecution r{};s=sfnt_position_execute_mark_lookup(attachment,program.gdef,glyphs,flags,positions,at,end,rtl,instance,&r,work,associations,mode,associations.count&&glyphs.record_size==sizeof(SfntComponentGlyph),targets);work-=r.operations;result.matches+=r.matches;}
+                SfntMarkExecution r{};s=sfnt_position_execute_mark_lookup(attachment,program.gdef,glyphs,flags,positions,at,end,rtl,instance,&r,work,associations,mode,associations.count&&glyphs.record_size==sizeof(SfntComponentGlyph));work-=r.operations;result.matches+=r.matches;}
             *resume=end;return s;
         }
         if(lookup.type!=7 && lookup.type!=8)return SfntStatus::unsupported;const auto& glyph=sfnt_glyph_at(glyphs,at);

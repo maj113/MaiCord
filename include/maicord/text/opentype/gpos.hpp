@@ -9,10 +9,7 @@ struct SfntValueRecord {ConstSlice<u8> parent;u32 offset;u16 format,bytes;};
 struct SfntPositionValue {i16 design[4];SfntDevice devices[4];};
 struct SfntAnchor {ConstSlice<u8> table;};
 struct SfntAnchorValue {SfntDevice devices[2];i16 x,y;u16 format,point;};
-struct SfntPositionInstance {const VariationInstance* variations;u16 ppem_x,ppem_y;bool variable;VariationArithmetic arithmetic;bool round_variable_anchors=false;
-    // Explicit script policy: reserved bit 1 marks a type-4 attachment whose
-    // resolved component owner survives reordering/presentation substitution.
-    bool source_mark_targets=false;};
+struct SfntPositionInstance {const VariationInstance* variations;u16 ppem_x,ppem_y;bool variable;VariationArithmetic arithmetic;bool round_variable_anchors=false;};
 struct SfntPositionAdjustment {double design[4];i16 pixels[4];};
 static_assert(sizeof(SfntValueRecord)==24 && sizeof(SfntPositionValue)==104 && sizeof(SfntAnchor)==16 && sizeof(SfntAnchorValue)==56);
 static_assert(sizeof(SfntPositionInstance)==16 && sizeof(SfntPositionAdjustment)==40);
