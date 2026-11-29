@@ -9,17 +9,10 @@ enum class VoiceHeartbeatPhase : u8 {
     running,
     failed
 };
-enum class VoiceHeartbeatFailure : u8 {
-    none,
-    hello_timeout,
-    ack_timeout,
-    nonce_exhausted
-};
 enum class VoiceHeartbeatAction : u8 {
     none,
     send,
-    reconnect,
-    stop
+    reconnect
 };
 struct VoiceHeartbeatSend {
     u64 generation, nonce;
@@ -35,7 +28,6 @@ struct VoiceHeartbeat {
     u32 interval_ms;
     u16 sequence;
     VoiceHeartbeatPhase phase;
-    VoiceHeartbeatFailure failure;
     bool has_sequence, queued, awaiting_ack, has_round_trip;
 };
 u64 voice_heartbeat_start(VoiceHeartbeat* heartbeat, u64 now_ms, bool resume) noexcept;

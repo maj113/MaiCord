@@ -13,11 +13,10 @@ VoiceSessionEvent fail(VoiceSession* session, VoiceSessionError error) noexcept 
 }
 } // namespace
 
-bool voice_session_initialize(VoiceSession* session, Slice<u8> input, Slice<u8> fragments,
+void voice_session_initialize(VoiceSession* session, Slice<u8> input, Slice<u8> fragments,
                               Slice<u32> scratch, ConstSlice<u8> client_key, u32 maximum_frame_bytes,
                               u32 maximum_message_bytes, u64 now_ms, bool resume) noexcept {
-    if (!voice_heartbeat_start(&session->heartbeat, now_ms, resume))
-        return false;
+    voice_heartbeat_start(&session->heartbeat, now_ms, resume);
     u8 key[kWebSocketClientKeyBytes];
     copy_bytes(key, client_key.data, sizeof(key));
     if (session->input.data)
@@ -33,7 +32,6 @@ bool voice_session_initialize(VoiceSession* session, Slice<u8> input, Slice<u8> 
     session->maximum_message_bytes = maximum_message_bytes;
     copy_bytes(session->client_key, key, sizeof(key));
     session->opened = session->failed = session->closed = false;
-    return true;
 }
 bool voice_session_push(VoiceSession* session, ConstSlice<u8> decrypted) noexcept {
     return !session->failed && !session->closed && byte_queue_append(&session->input, decrypted);

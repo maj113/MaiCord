@@ -5,7 +5,7 @@
 namespace maicord {
 namespace {
 bool current(const VoiceHeartbeat* heartbeat, u64 generation) noexcept {
-    return generation && generation == heartbeat->generation &&
+    return generation == heartbeat->generation &&
            (heartbeat->phase == VoiceHeartbeatPhase::awaiting_hello ||
             heartbeat->phase == VoiceHeartbeatPhase::running);
 }
@@ -14,9 +14,8 @@ void halt(VoiceHeartbeat* heartbeat, VoiceHeartbeatPhase phase) noexcept {
     heartbeat->queued = heartbeat->awaiting_ack = false;
     heartbeat->hello_deadline_ms = heartbeat->next_send_ms = heartbeat->ack_deadline_ms = 0;
 }
-void fail(VoiceHeartbeat* heartbeat, VoiceHeartbeatFailure failure) noexcept {
+void fail(VoiceHeartbeat* heartbeat) noexcept {
     halt(heartbeat, VoiceHeartbeatPhase::failed);
-    heartbeat->failure = failure;
 }
 } // namespace
 
@@ -32,8 +31,6 @@ u64 voice_heartbeat_start(VoiceHeartbeat* heartbeat, u64 now_ms, bool resume) no
     const u16 sequence = heartbeat->sequence;
     const bool has_sequence = resume && heartbeat->has_sequence;
     voice_heartbeat_stop(heartbeat);
-    if (heartbeat->generation == ~u64{0})
-        return 0;
     ++heartbeat->generation;
     heartbeat->sequence = has_sequence ? sequence : 0;
     heartbeat->has_sequence = has_sequence;
@@ -52,7 +49,7 @@ bool voice_heartbeat_hello(VoiceHeartbeat* heartbeat, u64 generation, u32 interv
         !interval_ms)
         return false;
     if (deadline_due(now_ms, heartbeat->hello_deadline_ms)) {
-        fail(heartbeat, VoiceHeartbeatFailure::hello_timeout);
+        fail(heartbeat);
         return false;
     }
     heartbeat->hello_deadline_ms = 0;
@@ -81,26 +78,19 @@ bool voice_heartbeat_request(VoiceHeartbeat* heartbeat, u64 generation) noexcept
 VoiceHeartbeatSend voice_heartbeat_poll(VoiceHeartbeat* heartbeat, u64 now_ms) noexcept {
     if (heartbeat->phase == VoiceHeartbeatPhase::awaiting_hello &&
         deadline_due(now_ms, heartbeat->hello_deadline_ms))
-        fail(heartbeat, VoiceHeartbeatFailure::hello_timeout);
+        fail(heartbeat);
     if (heartbeat->phase == VoiceHeartbeatPhase::running) {
         if (heartbeat->awaiting_ack && deadline_due(now_ms, heartbeat->ack_deadline_ms))
-            fail(heartbeat, VoiceHeartbeatFailure::ack_timeout);
+            fail(heartbeat);
         else if (deadline_due(now_ms, heartbeat->next_send_ms)) {
             heartbeat->next_send_ms = 0;
             heartbeat->queued = true;
         }
     }
     if (heartbeat->phase == VoiceHeartbeatPhase::failed)
-        return {heartbeat->generation, 0, -1,
-                heartbeat->failure == VoiceHeartbeatFailure::nonce_exhausted
-                    ? VoiceHeartbeatAction::stop
-                    : VoiceHeartbeatAction::reconnect};
+        return {heartbeat->generation, 0, -1, VoiceHeartbeatAction::reconnect};
     if (heartbeat->phase != VoiceHeartbeatPhase::running || !heartbeat->queued)
         return {};
-    if (heartbeat->last_nonce == ~u64{0}) {
-        fail(heartbeat, VoiceHeartbeatFailure::nonce_exhausted);
-        return {heartbeat->generation, 0, -1, VoiceHeartbeatAction::stop};
-    }
     return {heartbeat->generation, heartbeat->last_nonce + 1,
             heartbeat->has_sequence ? static_cast<i32>(heartbeat->sequence) : -1,
             VoiceHeartbeatAction::send};
@@ -110,11 +100,11 @@ bool voice_heartbeat_submitted(VoiceHeartbeat* heartbeat, const VoiceHeartbeatSe
                                u64 now_ms) noexcept {
     if (!current(heartbeat, send.generation) || heartbeat->phase != VoiceHeartbeatPhase::running ||
         !heartbeat->queued || send.action != VoiceHeartbeatAction::send ||
-        heartbeat->last_nonce == ~u64{0} || send.nonce != heartbeat->last_nonce + 1)
+        send.nonce != heartbeat->last_nonce + 1)
         return false;
     // Do not revive a send prepared before its outstanding ACK deadline expired.
     if (heartbeat->awaiting_ack && deadline_due(now_ms, heartbeat->ack_deadline_ms)) {
-        fail(heartbeat, VoiceHeartbeatFailure::ack_timeout);
+        fail(heartbeat);
         return false;
     }
     heartbeat->last_nonce = send.nonce;
@@ -138,7 +128,7 @@ bool voice_heartbeat_ack(VoiceHeartbeat* heartbeat, u64 generation, u64 nonce, u
         now_ms < heartbeat->last_send_ms)
         return false;
     if (deadline_due(now_ms, heartbeat->ack_deadline_ms)) {
-        fail(heartbeat, VoiceHeartbeatFailure::ack_timeout);
+        fail(heartbeat);
         return false;
     }
     // Nonces are consecutive, incremented only for accepted sends, so any nonce

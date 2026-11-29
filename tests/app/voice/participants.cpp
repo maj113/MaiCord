@@ -293,11 +293,9 @@ void large_session(Check check) noexcept {
         // session boundary. This fixture does not claim an authenticated TLS/WS.
         auto& session = socket.session;
         constexpr auto key = utf8_literal("dGhlIHNhbXBsZSBub25jZQ==");
-        check(voice_session_initialize(&session, {session.input.data, session.input.capacity},
-                                       session.fragments, session.scratch,
-                                       {reinterpret_cast<const u8*>(key.data), key.bytes}, sizeof(wire),
-                                       sizeof(wire), now, false),
-              "large participant decrypted session initialization");
+        voice_session_initialize(&session, {session.input.data, session.input.capacity}, session.fragments,
+                                 session.scratch, {reinterpret_cast<const u8*>(key.data), key.bytes}, sizeof(wire),
+                                 sizeof(wire), now, false);
         session.opened = true;
         const auto* original = session.scratch.data;
         const auto committed = socket.json_storage.arena.committed;
@@ -348,10 +346,8 @@ void large_session(Check check) noexcept {
     static u8 input[16398], fragments[16384];
     u32 scratch[1];
     constexpr auto key = utf8_literal("dGhlIHNhbXBsZSBub25jZQ==");
-    check(voice_session_initialize(&bounded, {input, sizeof(input)}, {fragments, sizeof(fragments)},
-                                   {scratch, 1}, {reinterpret_cast<const u8*>(key.data), key.bytes},
-                                   sizeof(wire), sizeof(wire), now, false),
-          "declined scratch-growth session initializes");
+    voice_session_initialize(&bounded, {input, sizeof(input)}, {fragments, sizeof(fragments)}, {scratch, 1},
+                             {reinterpret_cast<const u8*>(key.data), key.bytes}, sizeof(wire), sizeof(wire), now, false);
     bounded.opened = true;
     bounded.grow_scratch = no_growth;
     check(voice_session_push(&bounded, {wire, bytes + 4}) &&

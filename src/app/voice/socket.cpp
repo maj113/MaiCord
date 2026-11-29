@@ -151,14 +151,10 @@ void opening(VoiceSocket* socket) noexcept {
         abort(socket, VoiceSocketError::random);
         return;
     }
-    if (!voice_session_initialize(&socket->session,
-                                  {socket->session.input.data, socket->session.input.capacity},
-                                  socket->session.fragments, socket->session.scratch, {key, sizeof(key)},
-                                  socket->session.maximum_frame_bytes,
-                                  socket->session.maximum_message_bytes, socket->now_ms, socket->resume)) {
-        abort(socket, VoiceSocketError::protocol);
-        return;
-    }
+    voice_session_initialize(&socket->session, {socket->session.input.data, socket->session.input.capacity},
+                             socket->session.fragments, socket->session.scratch, {key, sizeof(key)},
+                             socket->session.maximum_frame_bytes, socket->session.maximum_message_bytes,
+                             socket->now_ms, socket->resume);
     const auto& endpoint = socket->endpoint;
     const auto request = websocket_write_opening_request(
         {reinterpret_cast<const u8*>(endpoint.target), endpoint.target_bytes},
@@ -295,8 +291,7 @@ void voice_socket_tick(VoiceSocket* socket, u64 now_ms) noexcept {
         return;
     }
     const auto heartbeat = voice_heartbeat_poll(&socket->session.heartbeat, now_ms);
-    if (heartbeat.action == VoiceHeartbeatAction::reconnect ||
-        heartbeat.action == VoiceHeartbeatAction::stop) {
+    if (heartbeat.action == VoiceHeartbeatAction::reconnect) {
         abort(socket, VoiceSocketError::heartbeat);
         return;
     }

@@ -62,7 +62,7 @@ struct VoiceSession {
 // maximum_message_bytes, client_key is kWebSocketClientKeyBytes. Reinitialize only after the old
 // socket's operations drain. Old buffers must remain alive until reinitialization
 // or clear erases them. Resume retains sequence through heartbeat state.
-bool voice_session_initialize(VoiceSession* session, Slice<u8> input, Slice<u8> fragments,
+void voice_session_initialize(VoiceSession* session, Slice<u8> input, Slice<u8> fragments,
                               Slice<u32> scratch, ConstSlice<u8> client_key, u32 maximum_frame_bytes,
                               u32 maximum_message_bytes, u64 now_ms, bool resume) noexcept;
 bool voice_session_push(VoiceSession* session, ConstSlice<u8> decrypted) noexcept;

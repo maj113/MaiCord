@@ -68,7 +68,6 @@ void test_voice_heartbeat(void (*check)(bool, const char*) noexcept) noexcept {
               !voice_heartbeat_ack(&heartbeat, generation, send.nonce - 1, 19100),
           "an older acknowledged range cannot satisfy the next heartbeat");
     check(voice_heartbeat_poll(&heartbeat, 24000).action == VoiceHeartbeatAction::reconnect &&
-              heartbeat.failure == VoiceHeartbeatFailure::ack_timeout &&
               !voice_heartbeat_deadline(heartbeat) &&
               !voice_heartbeat_ack(&heartbeat, generation, send.nonce, 24001),
           "missing ACK retires all deadlines and rejects late callbacks");
@@ -88,14 +87,12 @@ void test_voice_heartbeat(void (*check)(bool, const char*) noexcept) noexcept {
     voice_heartbeat_request(&heartbeat, generation);
     auto prepared = voice_heartbeat_poll(&heartbeat, 25003);
     check(!voice_heartbeat_submitted(&heartbeat, prepared, 26002) &&
-              heartbeat.failure == VoiceHeartbeatFailure::ack_timeout &&
               !voice_heartbeat_deadline(heartbeat),
           "a prepared send cannot revive an expired connection after transport stalls");
     generation = voice_heartbeat_start(&heartbeat, 30000, false);
     check(!heartbeat.has_sequence &&
               voice_heartbeat_poll(&heartbeat, 49999).action == VoiceHeartbeatAction::none &&
               voice_heartbeat_poll(&heartbeat, 50000).action == VoiceHeartbeatAction::reconnect &&
-              heartbeat.failure == VoiceHeartbeatFailure::hello_timeout &&
               !voice_heartbeat_deadline(heartbeat),
           "fresh attempts clear sequence and Hello timeout removes its wakeup");
     generation = voice_heartbeat_start(&heartbeat, 60000, false);
@@ -118,13 +115,6 @@ void test_voice_heartbeat(void (*check)(bool, const char*) noexcept) noexcept {
     check(voice_heartbeat_deadline(heartbeat) == ~u64{0} &&
               voice_heartbeat_poll(&heartbeat, ~u64{0}).action == VoiceHeartbeatAction::reconnect,
           "Hello deadline arithmetic saturates instead of wrapping into a busy loop");
-    generation = voice_heartbeat_start(&heartbeat, 1, false);
-    voice_heartbeat_hello(&heartbeat, generation, 1, 1);
-    heartbeat.last_nonce = ~u64{0};
-    check(voice_heartbeat_poll(&heartbeat, 2).action == VoiceHeartbeatAction::stop &&
-              heartbeat.failure == VoiceHeartbeatFailure::nonce_exhausted &&
-              !voice_heartbeat_deadline(heartbeat),
-          "nonce exhaustion stops rather than reusing an old nonce or reconnecting forever");
 
     const Utf8View invalid[] = {utf8_literal(R"({})"),
                                 utf8_literal(R"({"t":1,"\u0074":2})"),

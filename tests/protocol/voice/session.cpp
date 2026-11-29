@@ -38,9 +38,8 @@ void test_voice_session(void (*check)(bool, const char*) noexcept) noexcept {
         VoiceSession session{};
         u8 input[2048]{}, fragments[1024]{};
         u32 scratch[256]{};
-        check(voice_session_initialize(&session, {input, sizeof(input)}, {fragments, sizeof(fragments)},
-                                       {scratch, 256}, bytes(key), 1024, 1024, 0, false),
-              "voice session initializes caller-owned disjoint storage");
+        voice_session_initialize(&session, {input, sizeof(input)}, {fragments, sizeof(fragments)}, {scratch, 256},
+                                 bytes(key), 1024, 1024, 0, false);
         u32 received = 0;
         const VoiceSessionEventKind expected[] = {VoiceSessionEventKind::opened,
                                                   VoiceSessionEventKind::hello,
@@ -92,9 +91,9 @@ void test_voice_session(void (*check)(bool, const char*) noexcept) noexcept {
                   !session.heartbeat.sequence,
               "close retains wrapped sequence for an explicit resume decision");
         const auto old_generation = session.heartbeat.generation;
-        check(voice_session_initialize(&session, {input, sizeof(input)}, {fragments, sizeof(fragments)},
-                                       {scratch, 256}, bytes(key), 1024, 1024, 100, true) &&
-                  session.heartbeat.has_sequence && session.heartbeat.generation != old_generation,
+        voice_session_initialize(&session, {input, sizeof(input)}, {fragments, sizeof(fragments)}, {scratch, 256},
+                                 bytes(key), 1024, 1024, 100, true);
+        check(session.heartbeat.has_sequence && session.heartbeat.generation != old_generation,
               "reinitialization resumes sequence with a new socket attempt");
         voice_session_clear(&session);
         bool erased = true;
@@ -109,8 +108,8 @@ void test_voice_session(void (*check)(bool, const char*) noexcept) noexcept {
     u8 input[2048]{}, fragments[1024]{};
     u32 scratch[256]{};
     auto initialize = [&]() noexcept {
-        return voice_session_initialize(&session, {input, sizeof(input)}, {fragments, sizeof(fragments)},
-                                        {scratch, 256}, bytes(key), 1024, 1024, 0, false);
+        voice_session_initialize(&session, {input, sizeof(input)}, {fragments, sizeof(fragments)},
+                                 {scratch, 256}, bytes(key), 1024, 1024, 0, false);
     };
     initialize();
     u8 bad_opening[256]{};
