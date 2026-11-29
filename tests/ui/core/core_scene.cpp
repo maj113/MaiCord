@@ -3097,9 +3097,9 @@ void test_ui_variable_list() noexcept {
                saturated_range.first_offset_units == -120,
            "ui_variable_list_overscan_saturates_without_wrapping");
 
-    UiScrollAnchor anchor{};
+    UiScrollAnchor anchor = ui_variable_list_capture_anchor(list, 120);
     u64 restored = 0;
-    expect(ui_variable_list_capture_anchor(list, 120, &anchor) && anchor.valid && anchor.index == 1 &&
+    expect(anchor.valid && anchor.index == 1 &&
                anchor.within_item_units == 20 && ui_variable_list_set_height(&list, 0, 150) &&
                ui_variable_list_restore_anchor(list, anchor, &restored) && restored == 170,
            "ui_variable_list_anchor_above_resize");
@@ -3132,8 +3132,8 @@ void test_ui_variable_list() noexcept {
             ui_variable_list_set_height(&indexed, 2, 30) && ui_variable_list_set_height(&indexed, 3, 40) &&
             ui_variable_list_set_height(&indexed, 4, 50) && ui_variable_list_set_height(&indexed, 5, 60),
         "ui_variable_list_indexed_seed");
-    UiScrollAnchor indexed_anchor{};
-    expect(ui_variable_list_capture_anchor(indexed, 65, &indexed_anchor) && indexed_anchor.index == 3 &&
+    UiScrollAnchor indexed_anchor = ui_variable_list_capture_anchor(indexed, 65);
+    expect(indexed_anchor.valid && indexed_anchor.index == 3 &&
                indexed_anchor.within_item_units == 5 &&
                ui_variable_list_insert(&indexed, 1, 2, 15, &indexed_anchor) && indexed.count == 8 &&
                indexed_anchor.index == 5 && ui_variable_list_item_units(indexed, 0) == 10 &&

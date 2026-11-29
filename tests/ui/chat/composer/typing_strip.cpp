@@ -152,9 +152,9 @@ void test_typing_strip(void (*check)(bool, const char*) noexcept) noexcept {
     Geometry quiet{};
     const bool quiet_captured = capture(f.composer, &quiet);
     const Rows quiet_rows = rows_of(f.scene);
-    UiScrollAnchor quiet_anchor{};
+    const UiScrollAnchor quiet_anchor = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units);
     const auto quiet_scroll = f.timeline.scroll_units;
-    const bool anchored = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units, &quiet_anchor);
+    const bool anchored = quiet_anchor.valid;
     check(quiet_captured && anchored && quiet_rows.resident != 0,
           "typing_strip_message_rectangles_captured_without_typers");
 
@@ -194,9 +194,8 @@ void test_typing_strip(void (*check)(bool, const char*) noexcept) noexcept {
               typing.surface.top - rectangle_of(UiSemantic::message_view).bottom == kListGap,
           "typing_strip_last_message_to_composer_distance_is_the_same_with_typers");
     const auto message_update = message_scene_update(&f.scene, rectangle_of(UiSemantic::message_view));
-    UiScrollAnchor typing_anchor{};
-    const bool typing_anchored = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units, &typing_anchor);
-    check(message_update.ok() && !message_update.changed && typing_anchored && same(quiet_rows, rows_of(f.scene)),
+    const UiScrollAnchor typing_anchor = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units);
+    check(message_update.ok() && !message_update.changed && typing_anchor.valid && same(quiet_rows, rows_of(f.scene)),
           "typing_strip_message_rectangles_identical_with_and_without_typers");
     check(typing_anchor.index == quiet_anchor.index &&
               typing_anchor.within_item_units == quiet_anchor.within_item_units &&
@@ -217,9 +216,8 @@ void test_typing_strip(void (*check)(bool, const char*) noexcept) noexcept {
     const bool stop_laid_out = layout_shell() && ui_rect_equal(rectangle_of(UiSemantic::message_view), body) &&
                                last_row_gap(after) == quiet_row_gap;
     const auto message_stop = message_scene_update(&f.scene, rectangle_of(UiSemantic::message_view));
-    UiScrollAnchor stopped_anchor{};
-    check(stop_laid_out && message_stop.ok() && !message_stop.changed &&
-              ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units, &stopped_anchor) &&
+    const UiScrollAnchor stopped_anchor = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units);
+    check(stop_laid_out && message_stop.ok() && !message_stop.changed && stopped_anchor.valid &&
               stopped_anchor.index == quiet_anchor.index &&
               stopped_anchor.within_item_units == quiet_anchor.within_item_units &&
               f.timeline.scroll_units == quiet_scroll && same(quiet_rows, rows_of(f.scene)) &&

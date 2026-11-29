@@ -171,21 +171,13 @@ bool ui_variable_list_set_height(UiVariableList* list, u32 index,
     return true;
 }
 
-bool ui_variable_list_capture_anchor(const UiVariableList& list, u64 scroll_units,
-                                     UiScrollAnchor* anchor) noexcept {
+UiScrollAnchor ui_variable_list_capture_anchor(const UiVariableList& list, u64 scroll_units) noexcept {
     // Every item has nonzero units, so a zero total is an empty list.
-    if (!anchor || list.total_units == 0) {
-        if (anchor) {
-            reset_value<UiScrollAnchor>(anchor);
-        }
-        return false;
-    }
+    if (list.total_units == 0)
+        return {};
     scroll_units = minimum(scroll_units, list.total_units - 1);
     const u32 index = lower_bound_item(list, scroll_units);
-    const u64 prefix = ui_variable_list_prefix_units(list, index);
-    *anchor = UiScrollAnchor{index, static_cast<u32>(scroll_units - prefix),
-                             list.generation, true};
-    return true;
+    return {index, static_cast<u32>(scroll_units - ui_variable_list_prefix_units(list, index)), list.generation, true};
 }
 
 bool ui_variable_list_restore_anchor(const UiVariableList& list,

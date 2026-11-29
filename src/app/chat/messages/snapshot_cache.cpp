@@ -383,8 +383,8 @@ bool message_snapshot_cache_capture(MessageSnapshotCache* cache, const MessageTi
     entry->speculative = input.speculative;
     cache->used = offset + static_cast<u32>(total);
     if (!timeline.follow_bottom) {
-        UiScrollAnchor anchor{};
-        if (ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units, &anchor) && anchor.valid) {
+        if (const UiScrollAnchor anchor = ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units);
+            anchor.valid) {
             for (u32 index = anchor.index; index < store.count; ++index) {
                 const MessageRecord* record = ordered_record(store, index);
                 if (record->delivery != MessageDeliveryState::authoritative)

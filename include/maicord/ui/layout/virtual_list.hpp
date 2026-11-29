@@ -49,8 +49,8 @@ bool ui_variable_list_reveal(const UiVariableList& list, u32 index, u64 scroll_u
                              u64 viewport_units, u64* result) noexcept;
 bool ui_variable_list_set_height(UiVariableList* list, u32 index,
                                  u32 item_units) noexcept;
-bool ui_variable_list_capture_anchor(const UiVariableList& list, u64 scroll_units,
-                                     UiScrollAnchor* anchor) noexcept;
+// The item at `scroll_units` and the offset into it; not valid for an empty list.
+UiScrollAnchor ui_variable_list_capture_anchor(const UiVariableList& list, u64 scroll_units) noexcept;
 bool ui_variable_list_restore_anchor(const UiVariableList& list,
                                      const UiScrollAnchor& anchor,
                                      u64* scroll_units) noexcept;

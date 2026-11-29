@@ -429,9 +429,11 @@ void test_reply_grouping(void (*check)(bool, const char*) noexcept) noexcept {
     UiScrollAnchor before{}, after{};
     u32 retained_heights[count]{};
     for (u32 i = 0; i < count; ++i) retained_heights[i] = ui_variable_list_item_units(f.list, i);
-    anchored &= ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units, &before) &&
-        message_scene_set_unread_cursor(&f.scene, 7, 102, true) && message_scene_update(&f.scene, compact).ok() &&
-        ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units, &after);
+    before = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units);
+    anchored &= before.valid && message_scene_set_unread_cursor(&f.scene, 7, 102, true) &&
+        message_scene_update(&f.scene, compact).ok();
+    after = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units);
+    anchored &= after.valid;
     check(anchored && before.index == after.index && before.within_item_units == after.within_item_units &&
         !f.timeline.follow_bottom,
         "unread_divider_height_change_above_viewport_preserves_existing_scroll_anchor");

@@ -161,8 +161,8 @@ void test_message_preparation(void (*check)(bool, const char*) noexcept) noexcep
     const bool anchored_ok = message_timeline_set_scroll(&f.timeline, anchored, false) &&
         message_scene_update(&f.scene, viewport).ok() && attach(f, 1000, 800) &&
         message_scene_update(&f.scene, viewport).ok();
-    UiScrollAnchor anchor{};
-    check(anchored_ok && ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units, &anchor) &&
+    UiScrollAnchor anchor = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units);
+    check(anchored_ok && anchor.valid &&
           anchor.index == 60 && anchor.within_item_units == ui_extent_units(10),
           "message_preparation_metadata_change_preserves_visible_anchor");
 
@@ -175,8 +175,9 @@ void test_message_preparation(void (*check)(bool, const char*) noexcept) noexcep
                    gateway_message_field_author_id | gateway_message_field_content | gateway_message_field_timestamp;
     const auto prepended = message_timeline_apply_history_page(&f.timeline, {&older, 1},
         MessageHistoryDirection::older, MessageContentAvailability::available);
-    check(prepended.ok() && message_scene_update(&f.scene, viewport).ok() &&
-          ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units, &anchor) &&
+    const bool prepended_ok = prepended.ok() && message_scene_update(&f.scene, viewport).ok();
+    anchor = ui_variable_list_capture_anchor(f.list, f.timeline.scroll_units);
+    check(prepended_ok && anchor.valid &&
           anchor.index == 61 && anchor.within_item_units == ui_extent_units(10),
           "message_preparation_history_prepend_preserves_message_anchor");
 

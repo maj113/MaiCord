@@ -483,10 +483,10 @@ bool set_resident_height(MessageScene* scene, u32 index, u32 units) noexcept {
     }
     // An immutable result projection may repeat model handles. Its variable
     // list has display indices, while the model retains canonical ID lookup.
-    UiScrollAnchor anchor{};
-    if (!timeline.follow_bottom && timeline.list->count &&
-        !ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units, &anchor))
-        return false;
+    // A list with items has a nonzero total, so the anchor is valid then.
+    const UiScrollAnchor anchor = timeline.follow_bottom
+                                      ? UiScrollAnchor{}
+                                      : ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units);
     if (!ui_variable_list_set_height(timeline.list, index, units))
         return false;
     u64 restored = timeline.scroll_units;
@@ -596,8 +596,8 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
             }
         }
     }
-    UiScrollAnchor anchor{};
-    if (source_count && !ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units, &anchor))
+    const UiScrollAnchor anchor = ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units);
+    if (source_count && !anchor.valid)
         return false;
     const MessageRecord* previous = nullptr;
     u64 group_start = 0;

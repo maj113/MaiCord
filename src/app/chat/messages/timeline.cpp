@@ -217,11 +217,9 @@ void message_timeline_settle_scroll(MessageTimeline* timeline, UiScrollAnchor* a
 }
 
 UiScrollAnchor message_timeline_capture_anchor(const MessageTimeline& timeline) noexcept {
-    UiScrollAnchor anchor{};
-    if (!timeline.follow_bottom && timeline.list && timeline.list->count != 0) {
-        ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units, &anchor);
-    }
-    return anchor;
+    return !timeline.follow_bottom && timeline.list
+               ? ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units)
+               : UiScrollAnchor{};
 }
 
 u64 message_timeline_maximum_scroll(const MessageTimeline& timeline) noexcept {
