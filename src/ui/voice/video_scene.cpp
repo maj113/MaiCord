@@ -353,10 +353,19 @@ bool ui_video_play_affordance_paint(const UiRect& preview, const UiRect& clip, c
                      kDefaultTheme.text_primary, false, 0.f)
         .end();
 }
-UiVideoEmbedActions ui_video_embed_actions(const UiRect& preview, bool open_link, const UiVideoEmbedActionsStyle& style) noexcept {
+namespace {
+// The embed pill's sizes follow the client's pill (48 high, 12 inside padding, 24 icons, 2 + 4 around the second
+// icon).
+struct EmbedActionsStyle {
+    float height{48}, padding{12}, icon{24}, gap{6}, inset{8};
+    float opacity{kUiMediaSurfaceOpacity}, icon_opacity{.6f};
+};
+} // namespace
+UiVideoEmbedActions ui_video_embed_actions(const UiRect& preview) noexcept {
+    constexpr EmbedActionsStyle style{};
     if (!rectangle(preview))
         return {};
-    const float width = open_link ? 2 * style.padding + 2 * style.icon + style.gap : style.height;
+    const float width = 2 * style.padding + 2 * style.icon + style.gap;
     if (width > ui_rect_width(preview) - 2 * style.inset || style.height > ui_rect_height(preview) - 2 * style.inset)
         return {};
     const float left = (preview.left + preview.right - width) * .5f,
@@ -365,16 +374,15 @@ UiVideoEmbedActions ui_video_embed_actions(const UiRect& preview, bool open_link
     UiVideoEmbedActions actions{};
     actions.pill = {left, top, left + width, top + style.height};
     actions.play = {left + style.padding, icon_top, left + style.padding + style.icon, icon_top + style.icon};
-    if (open_link)
-        actions.open = {actions.play.right + style.gap, icon_top, actions.play.right + style.gap + style.icon,
-                        icon_top + style.icon};
+    actions.open = {actions.play.right + style.gap, icon_top, actions.play.right + style.gap + style.icon,
+                    icon_top + style.icon};
     return actions;
 }
-bool ui_video_embed_actions_paint(UiRect preview, UiRect clip, bool open_link, const UiVideoEmbedActionsStyle& style,
-                                  const Theme& theme, PaintStream* paint) noexcept {
+bool ui_video_embed_actions_paint(UiRect preview, UiRect clip, const Theme& theme, PaintStream* paint) noexcept {
+    constexpr EmbedActionsStyle style{};
     if (!rectangle(preview) || !ui_rect_valid_or_empty(clip))
         return false;
-    const UiVideoEmbedActions actions = ui_video_embed_actions(preview, open_link, style);
+    const UiVideoEmbedActions actions = ui_video_embed_actions(preview);
     const UiRect visible = ui_rect_overlap(preview, clip);
     if (!rectangle(actions.pill) || !rectangle(visible) || !rectangle(ui_rect_overlap(actions.pill, visible)))
         return true;
@@ -386,11 +394,10 @@ bool ui_video_embed_actions_paint(UiRect preview, UiRect clip, bool open_link, c
     Color background = theme.tokens.overlay.media;
     background.alpha = style.opacity;
     const Color icon = ui_theme_color_alpha(kDefaultTheme.text_primary, style.icon_opacity);
-    p.rounded(actions.pill, background, style.height * .5f)
-        .use<symbol>(actions.play, UiVideoControl::play_pause, UiVideoPlaybackState{}, style.icon, icon, false, 0.f);
-    if (p && open_link)
-        p.icon(UiIcon::external_link, actions.open, icon);
-    return p.end();
+    return p.rounded(actions.pill, background, style.height * .5f)
+        .use<symbol>(actions.play, UiVideoControl::play_pause, UiVideoPlaybackState{}, style.icon, icon, false, 0.f)
+        .icon(UiIcon::external_link, actions.open, icon)
+        .end();
 }
 bool ui_video_scene_covers_preview(const UiVideoScene& scene, const UiRect& preview) noexcept {
     const auto bounds = scene.projection.bounds;

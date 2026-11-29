@@ -334,8 +334,7 @@ bool application_video_pointer(const WindowEvent& event) noexcept {
         // (through the link trust rules) instead of starting playback.
         if (source.embed && source.provider && rich && item_index < rich->embed_count &&
             message_rich_embed_open_pill(g_app.account_ui->message_rich_store, rich->embeds[item_index]) &&
-            ui_rect_contains(ui_video_embed_actions(source.preview, true, UiVideoEmbedActionsStyle{}).open, point.x,
-                             point.y)) {
+            ui_rect_contains(ui_video_embed_actions(source.preview).open, point.x, point.y)) {
             const Utf8View page =
                 message_rich_store_string(g_app.account_ui->message_rich_store, rich->embeds[item_index].url);
             if (message_markdown_url_valid(page) && page.bytes <= 2'047)
