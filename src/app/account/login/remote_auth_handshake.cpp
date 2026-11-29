@@ -36,16 +36,6 @@ RemoteAuthHandshakeResult fail(RemoteAuthHandshake* handshake, Arguments... argu
     return result(arguments...);
 }
 
-bool constant_time_equal(ConstSlice<u8> first, ConstSlice<u8> second) noexcept {
-    if (first.count != second.count) // the one caller compares two arrays
-        return false;
-    u8 difference = 0;
-    for (u32 index = 0; index < first.count; ++index) {
-        difference |= first[index] ^ second[index];
-    }
-    return difference == 0;
-}
-
 RemoteAuthHandshakeResult crypto_failure(
     RemoteAuthHandshake* handshake, RemoteAuthCryptoError error,
     RemoteAuthHandshakeStage stage = RemoteAuthHandshakeStage::none) noexcept {
@@ -72,7 +62,6 @@ RemoteAuthHandshakeResult remote_auth_handshake_initialize(RemoteAuthHandshake* 
             ? base64url_encode(ConstSlice<u8>{fingerprint, static_cast<u32>(sizeof(fingerprint))},
                                Slice<char>{handshake->fingerprint, kRemoteAuthFingerprintEncodedBytes})
             : Base64Result{};
-    secure_clear_bytes(fingerprint, sizeof(fingerprint));
     if (!fingerprinted.ok() || !encoded.ok() || encoded.bytes != kRemoteAuthFingerprintEncodedBytes) {
         const RemoteAuthCryptoError crypto_error = fingerprinted.error;
         remote_auth_crypto_release(&handshake->crypto);
@@ -137,7 +126,6 @@ RemoteAuthHandshakeResult remote_auth_handshake_handle(RemoteAuthHandshake* hand
             exported.ok() ? base64_encode(ConstSlice<u8>{spki, exported.bytes},
                                           Slice<char>{encoded_spki, static_cast<u32>(sizeof(encoded_spki))})
                           : Base64Result{};
-        secure_clear_bytes(spki, sizeof(spki));
         if (!exported.ok()) {
             return crypto_failure(handshake, exported.error);
         }
@@ -146,7 +134,6 @@ RemoteAuthHandshakeResult remote_auth_handshake_handle(RemoteAuthHandshake* hand
         }
         const RemoteAuthWriteResult written =
             remote_auth_write_init(Utf8View{encoded_spki, encoded.bytes}, command);
-        secure_clear_bytes(encoded_spki, sizeof(encoded_spki));
         if (!written.ok()) {
             return fail(handshake, written.error == RemoteAuthWriteError::output_too_small
                                        ? RemoteAuthHandshakeError::output_too_small
@@ -216,10 +203,9 @@ RemoteAuthHandshakeResult remote_auth_handshake_handle(RemoteAuthHandshake* hand
         if (handshake->phase != RemoteAuthHandshakePhase::awaiting_fingerprint) {
             return fail(handshake, RemoteAuthHandshakeError::unexpected_packet);
         }
-        if (!constant_time_equal(
-                ConstSlice<u8>{reinterpret_cast<const u8*>(packet_text), packet.text_bytes},
-                ConstSlice<u8>{reinterpret_cast<const u8*>(handshake->fingerprint),
-                               kRemoteAuthFingerprintEncodedBytes})) {
+        // The fingerprint is public (the QR code shows it): a plain comparison.
+        if (packet.text_bytes != kRemoteAuthFingerprintEncodedBytes ||
+            !bytes_equal(packet_text, handshake->fingerprint, kRemoteAuthFingerprintEncodedBytes)) {
             return fail(handshake, RemoteAuthHandshakeError::fingerprint_mismatch);
         }
         if (!copy_bytes(data.data, data.count, handshake->fingerprint,

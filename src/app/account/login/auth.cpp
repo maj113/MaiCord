@@ -270,8 +270,6 @@ void application_login_reset_remote_session() noexcept {
     login.remote_status = LoginRemoteStatus::idle;
     login.remote_restart_at_ms = 0;
     login.remote_retry_attempt = 0;
-    secure_clear_bytes(&login.qr_code, sizeof(login.qr_code));
-    secure_clear_bytes(login.remote_user, sizeof(login.remote_user));
     login.remote_user_bytes = 0;
 }
 
@@ -1025,13 +1023,11 @@ bool application_login_pump() noexcept {
             qr_code_encode_m(ConstSlice<u8>{reinterpret_cast<const u8*>(url), url_bytes}, 5,
                              &g_app.login.qr_code) &&
             g_app.login.qr_code.size == kQrCodeSize;
-        secure_clear_bytes(url, sizeof(url));
         if (!encoded) {
             account_module_login_cancel_remote_auth(host.login_instance);
             g_app.login.qr_ready = false;
             return present(LoginStatus::rejected);
         }
-        secure_clear_bytes(g_app.login.remote_user, sizeof(g_app.login.remote_user));
         g_app.login.remote_user_bytes = 0;
         g_app.login.qr_ready = true;
         g_app.login.remote_active = true;
@@ -1043,7 +1039,6 @@ bool application_login_pump() noexcept {
     if (host.login_status.remote_event == RemoteAuthClientEventKind::mobile_pending) {
         // The worker checked the username: valid UTF-8, not empty, and at most this buffer's size.
         u32 bytes = 0;
-        secure_clear_bytes(g_app.login.remote_user, sizeof(g_app.login.remote_user));
         g_app.login.remote_user_bytes = account_module_login_copy_remote_auth_user(
             host.login_instance,
             Slice<char>{g_app.login.remote_user, static_cast<u32>(sizeof(g_app.login.remote_user))}, &bytes)
@@ -1071,7 +1066,6 @@ bool application_login_pump() noexcept {
             }
         }
         g_app.login.remote_active = false;
-        secure_clear_bytes(g_app.login.remote_user, sizeof(g_app.login.remote_user));
         g_app.login.remote_user_bytes = 0;
         stop_login_owner();
         application_account_module_release();
@@ -1205,7 +1199,6 @@ bool application_login_begin_remote_auth() noexcept {
         application_account_module_release();
         return application_refresh_login_view();
     }
-    secure_clear_bytes(g_app.login.remote_user, sizeof(g_app.login.remote_user));
     g_app.login.remote_user_bytes = 0;
     g_app.login.remote_active = true;
     // Keep the phone's decline visible until the replacement QR code arrives.

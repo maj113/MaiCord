@@ -248,7 +248,6 @@ WebAuthnMfaResult decode_binary(const JsonString& string, Slice<u8> output, u32*
         return failure(WebAuthnMfaError::value_too_large, string.source_offset);
     }
     const Base64Result decoded = base64url_decode(Utf8View{encoded, encoded_bytes}, output);
-    secure_clear_bytes(encoded, sizeof(encoded));
     if (!decoded.ok() || decoded.bytes == 0) {
         return failure(decoded.error == Base64Error::output_too_small ? WebAuthnMfaError::value_too_large
                                                                       : WebAuthnMfaError::base64,

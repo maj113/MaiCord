@@ -229,18 +229,19 @@ BrowserSignInWriteResult browser_sign_in_write_response(const BrowserSignInReque
         return {cursor, BrowserSignInError::none};
     }
     if (request.kind != BrowserSignInRequestKind::post) return {0, BrowserSignInError::invalid_input};
-    char nonce[kBrowserSignInMaximumNonceBytes]{};
+    // The nonce is the page's request id, echoed back: not a secret.
+    char nonce[kBrowserSignInMaximumNonceBytes];
     const auto decoded = json_string_decode_utf8(request.nonce, {nonce, sizeof(nonce)});
     EncodedString encoded{};
-    if (!decoded.ok() || !decoded.bytes || !encoded_string({nonce, decoded.bytes}, true, &encoded)) { secure_clear_bytes(nonce, sizeof(nonce)); return {0, BrowserSignInError::invalid_input}; }
+    if (!decoded.ok() || !decoded.bytes || !encoded_string({nonce, decoded.bytes}, true, &encoded)) return {0, BrowserSignInError::invalid_input};
     // The reply echoes cmd and nonce; the handler returns nothing, so data and evt are null.
     const u32 body_bytes = sizeof("{\"cmd\":\"BROWSER_HANDOFF\",\"data\":null,\"evt\":null,\"nonce\":}") - 1 + encoded.bytes;
     static constexpr char head[] = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: https://discord.com\r\nVary: Origin\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: ";
     u8 length[10]; const u32 length_bytes = decimal_write(length, body_bytes);
     const u32 required = sizeof(head) - 1 + length_bytes + 4 + body_bytes;
-    if (output.count < required) { secure_clear_bytes(nonce, sizeof(nonce)); return {required, BrowserSignInError::capacity}; }
+    if (output.count < required) return {required, BrowserSignInError::capacity};
     u32 cursor = 0; write_literal(output.data, &cursor, head); copy_bytes(output.data + cursor, length, length_bytes); cursor += length_bytes;
     write_literal(output.data, &cursor, "\r\n\r\n{\"cmd\":\"BROWSER_HANDOFF\",\"data\":null,\"evt\":null,\"nonce\":"); write_encoded(output.data, &cursor, encoded); output[cursor++] = '}';
-    secure_clear_bytes(nonce, sizeof(nonce)); return {cursor, BrowserSignInError::none};
+    return {cursor, BrowserSignInError::none};
 }
 } // namespace maicord

@@ -271,7 +271,7 @@ bool send_frame(RemoteAuthClient* client, RemoteAuthClientRuntime* runtime, WebS
     return sent;
 }
 
-// Sends the opening request and validates the response. The caller erases the key.
+// Sends the opening request and validates the response. Neither holds a secret.
 bool exchange_websocket_opening(RemoteAuthClient* client, RemoteAuthClientRuntime* runtime,
                                 ConstSlice<u8> client_key, u32* native_error) noexcept {
     u8 request[1024];
@@ -280,7 +280,6 @@ bool exchange_websocket_opening(RemoteAuthClient* client, RemoteAuthClientRuntim
         Slice<u8>{request, static_cast<u32>(sizeof(request))});
     const bool sent =
         written.ok() && send_plaintext(client, runtime, ConstSlice<u8>{request, written.bytes}, native_error);
-    SecureZeroMemory(request, sizeof(request));
     if (!sent)
         return false;
     const u64 deadline = deadline_after(clock_monotonic_milliseconds(), kPhaseTimeoutMs);
@@ -309,34 +308,23 @@ bool open_websocket(RemoteAuthClient* client, RemoteAuthClientRuntime* runtime,
             ? websocket_encode_client_key(ConstSlice<u8>{nonce, static_cast<u32>(sizeof(nonce))},
                                           Slice<u8>{client_key, static_cast<u32>(sizeof(client_key))})
             : WebSocketHandshakeWriteResult{};
-    SecureZeroMemory(nonce, sizeof(nonce));
     if (!random.ok() || !encoded.ok())
         *native_error = static_cast<u32>(random.platform_status);
-    const bool opened = random.ok() && encoded.ok() &&
-                        exchange_websocket_opening(client, runtime, ConstSlice<u8>{client_key, encoded.bytes},
-                                                   native_error);
-    SecureZeroMemory(client_key, sizeof(client_key));
-    return opened;
+    return random.ok() && encoded.ok() &&
+           exchange_websocket_opening(client, runtime, ConstSlice<u8>{client_key, encoded.bytes}, native_error);
 }
 
 void store_qr(RemoteAuthClient* client, Utf8View fingerprint) noexcept {
-    char qr[kRemoteAuthQrUrlBytes];
-    const RemoteAuthWriteResult written =
-        remote_auth_write_qr_url(fingerprint, Slice<char>{qr, static_cast<u32>(sizeof(qr))});
-    if (!written.ok() || written.bytes != kRemoteAuthQrUrlBytes) {
-        SecureZeroMemory(qr, sizeof(qr));
-        return;
-    }
+    // A failed write leaves qr_url untouched.
     AcquireSRWLockExclusive(client->snapshot_lock.native());
-    copy_bytes(client->qr_url, qr, written.bytes);
-    client->qr_url_bytes = written.bytes;
+    const RemoteAuthWriteResult written = remote_auth_write_qr_url(fingerprint, Slice<char>{client->qr_url, kRemoteAuthQrUrlBytes});
+    if (written.ok())
+        client->qr_url_bytes = written.bytes;
     ReleaseSRWLockExclusive(client->snapshot_lock.native());
-    SecureZeroMemory(qr, sizeof(qr));
 }
 
 void store_user(RemoteAuthClient* client, u64 user_id, Utf8View username) noexcept {
     AcquireSRWLockExclusive(client->snapshot_lock.native());
-    SecureZeroMemory(client->user, sizeof(client->user));
     copy_bytes(client->user, username.data, username.bytes);
     client->user_bytes = username.bytes;
     InterlockedExchange64(&client->user_id, static_cast<LONG64>(user_id));
@@ -558,11 +546,8 @@ bool keep_fingerprint(void* context, const RestClientResponse& response, ConstSl
                                                                 scratch, {fingerprint, sizeof(fingerprint)},
                                                                 {installation, sizeof(installation)})
                              : UserAuthExperimentsIds{};
-    secure_clear_bytes(runtime->encrypted_storage, kEncryptedInputBytes);
     signed_out_set_fingerprint({fingerprint, ids.fingerprint_bytes});
     installation_id_adopt({installation, ids.installation_bytes});
-    secure_clear_bytes(fingerprint, sizeof(fingerprint));
-    secure_clear_bytes(installation, sizeof(installation));
     return true;
 }
 
