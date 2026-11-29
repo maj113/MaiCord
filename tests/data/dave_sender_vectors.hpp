@@ -1,4 +1,4 @@
-// Synthetic independent OpenSSL fixtures; tools/dave_receive_sender_oracle.py.
+// Synthetic independent OpenSSL fixtures; tools/dave_receive_sender_oracle.py (removed in 5d2c32982).
 struct SenderVector { u32 epoch, counter; const char* wire; };
 constexpr SenderVector sender_vectors[]{
     {0, 1, "091a2be7935d8c248627f69cb9e1407b48f26c4c5d6e7f901cbf1eae72e3775debbf7c21ac1874a5043ea219b6c78b6e50f8267d4922fb98010003130510fafa"},

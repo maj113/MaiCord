@@ -1,4 +1,4 @@
-// Generated independently by tools/dave_key_derivation_oracle.py.
+// Generated independently by tools/dave_key_derivation_oracle.py (removed in 5d2c32982).
 constexpr char hkdf_matrix_digest[] = "8c621dfe846eae485464f96b2b4ad2ece074ea47b6756bfa869ca241e8311b08";
 constexpr char mls_label_digest[] = "509f62f66af981718a344edaba1e0bafa4ff0d3807d2a594c819aad43673333d";
 constexpr char dave_chain_digest[] = "8c5ef10904e55243c4c5b5dc118ebe9442f55304fff8d27f11c03549e37cebb6";

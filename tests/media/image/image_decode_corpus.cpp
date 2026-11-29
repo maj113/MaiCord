@@ -1,4 +1,4 @@
-// Decodes every generated corpus image (tools/generate_image_decode_corpus.py)
+// Decodes every generated corpus image (tools/generate_image_decode_corpus.py, removed in 5d2c32982)
 // through the same entry points the attachment pipeline uses.
 #include "../../fixtures/image_decode_corpus.hpp"
 #include "maicord/media/image/apng.hpp"

@@ -1,5 +1,5 @@
-// HarfBuzz 15.0.0 Arabic mark order (harfbuzz_fixture.py marks); CGJ is projected out in this
-// ordering-only test.
+// HarfBuzz 15.0.0 Arabic mark order (harfbuzz_fixture.py marks, removed in 5d2c32982); CGJ is projected out in
+// this ordering-only test.
 constexpr u32 arabic_mark_cases=2873;
 constexpr u32 arabic_mark_vectors[]{
 0x4,0x4,0x628,0x610,0x610,0x628,0x628,0x610,0x610,0x628,0x4,0x4,0x628,0x610,0x618,0x628,

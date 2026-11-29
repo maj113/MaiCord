@@ -1,5 +1,5 @@
 // Published CFRG HPKE b1f7cb0cdeab6906c61b3d6574e8bdfdbe1cd3fb / MLSWG cfd450286d1bfd9cd2519b95c80f9771f94a5b1a.
-// Verified independently by tools/hpke_derivation_oracle.py. Public test material only.
+// Verified independently by tools/hpke_derivation_oracle.py (removed in 5d2c32982). Public test material only.
 struct HpkePairVector { const char *ikm, *scalar, *point; };
 constexpr HpkePairVector hpke_pairs[]{
     {"d42ef874c1913d9568c9405407c805baddaffd0898a00f1e84e154fa787b2429", "438d8bcef33b89e0e9ae5eb0957c353c25a94584b0dd59c991372a75b43cb661", "040d97419ae99f13007a93996648b2674e5260a8ebd2b822e84899cd52d87446ea394ca76223b76639eccdf00e1967db10ade37db4e7db476261fcc8df97c5ffd1"},

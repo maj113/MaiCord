@@ -3,8 +3,9 @@
 #include "maicord/core/base.hpp"
 
 namespace maicord {
-// Elementary streams and reference pictures from tools/generate_video_fixtures.py (libx264, libx265 and libaom over a
-// synthetic moving picture; libavcodec's h264 and libaom decoders as the oracle). Layout in the generator's header.
+// Elementary streams and reference pictures from tools/generate_video_fixtures.py (removed in 5d2c32982; libx264,
+// libx265 and libaom over a synthetic moving picture; libavcodec's h264 and libaom decoders as the oracle). Layout in
+// the generator's header.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc++26-extensions"
 inline constexpr u8 kVideoH264Baseline[]{

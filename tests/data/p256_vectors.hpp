@@ -1,4 +1,4 @@
-// Independent synthetic OpenSSL vectors; tools/p256_oracle.py.
+// Independent synthetic OpenSSL vectors; tools/p256_oracle.py (removed in 5d2c32982).
 constexpr const char* p256_scalars[]{
     "0000000000000000000000000000000000000000000000000000000000000001",
     "0000000000000000000000000000000000000000000000000000000000000002",

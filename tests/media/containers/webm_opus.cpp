@@ -1,5 +1,5 @@
 // The WebM Opus reader (src/media/containers/webm_opus.cpp), the audio adapter over it (mp4_fragment_audio.cpp) and
-// the float output of the Opus decoder, on the fixture of tools/generate_webm_fixtures.py.
+// the float output of the Opus decoder, on the fixture of tools/generate_webm_fixtures.py (removed in 5d2c32982).
 //
 //   packets      every packet of the file, in order and after a seek to each index, against ffprobe's list
 //   no Cues      the same file with its Cues turned into a Void element: the reader walks the Cluster headers

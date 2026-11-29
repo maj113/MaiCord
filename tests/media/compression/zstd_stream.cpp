@@ -24,7 +24,7 @@ u32 checks = 0;
         }                                                                                                              \
     } while (0)
 
-// The text generator of tools/generate_zstd_stream_fixtures.py.
+// The text generator of tools/generate_zstd_stream_fixtures.py (removed in 5d2c32982).
 const char* const kWords[] = {"alpha", "stream", "window", "block", "literal", "offset", "match", "sequence",
                               "\"id\":\"", "\",\"name\":\"", "{\"op\":0,\"d\":{", "}}", "guild", "channel",
                               "message", "\\u00e9", "\n", " ", "0", "[", "]", ",", ":", "true", "null"};

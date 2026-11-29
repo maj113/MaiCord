@@ -3,8 +3,8 @@
 #include "maicord/core/base.hpp"
 
 namespace maicord {
-// Movies and what libavformat and libavcodec decode from them, from tools/generate_mp4_fixtures.py (libx264 and the
-// native AAC encoder muxed by the mp4 muxer; layout of the .ref files in the generator's header).
+// Movies and what libavformat and libavcodec decode from them, from tools/generate_mp4_fixtures.py (removed in
+// 5d2c32982; libx264 and the native AAC encoder muxed by the mp4 muxer; layout of the .ref files in its header).
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc++26-extensions"
 inline constexpr u8 kMp4H264AacBFrames[]{

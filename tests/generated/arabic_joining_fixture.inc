@@ -1,4 +1,4 @@
-// HarfBuzz 15.0.0 Arabic joining forms (harfbuzz_fixture.py joining).
+// HarfBuzz 15.0.0 Arabic joining forms (harfbuzz_fixture.py joining, removed in 5d2c32982).
 constexpr u32 arabic_joining_case_count=318;
 constexpr u32 arabic_joining_scalar_count=996;
 constexpr u32 arabic_joining_vectors[]{
