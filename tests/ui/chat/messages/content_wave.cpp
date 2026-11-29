@@ -1412,7 +1412,7 @@ void test_author_name_styles(Check check) noexcept {
          chat_state_store_upsert_channel(&state, ChannelInput{7, 70, 0, utf8_literal("general"), 0, 0, 0}).ok() &&
          chat_state_store_upsert_channel(&state, ChannelInput{8, 0, 0, utf8_literal("dm"), 0, 0, 1}).ok() &&
          chat_state_store_upsert_role(&state, RoleInput{777, 70, 0, utf8_literal("Gradient"), 4, kPrimary, false,
-                                                        false, false, false, false, kSecondary | kRoleColorPresent});
+                                                        false, false, false, kSecondary | kRoleColorPresent});
     GuildMemberRecord member_records[1]{};
     u32 member_order[1]{};
     GuildMemberStore members{};

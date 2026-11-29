@@ -358,7 +358,7 @@ void test_guild_settings() noexcept {
     const auto* mods = chat_state_store_find_role(s.store, 100, 30);
     check(created && applied.ok() && guild && guild->settings.known == all_guild && guild->settings.mfa_level == 1 &&
               guild->settings.afk_timeout_seconds == 900 && guild->settings.system_channel_id == 500 && mods &&
-              mods->mentionable && mods->has_icon && mods->in_prompt,
+              mods->mentionable && mods->has_icon,
           "gateway admin: the state model stores guild settings and role metadata from the update");
 
     used = 0;

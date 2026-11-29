@@ -374,8 +374,6 @@ struct RoleRecord {
     u8 mentionable : 1;
     // Icon or unicode emoji present; the assets themselves come from the REST role list.
     u8 has_icon : 1;
-    // Role flag bit 0: selectable in onboarding prompts.
-    u8 in_prompt : 1;
     // tags.guild_connections is present: a linked role, listed last in profile pills.
     u8 linked : 1;
     // View server as role (chat_state_store_view_as_roles): a viewed role;
@@ -410,7 +408,6 @@ struct RoleInput {
     bool managed;
     bool mentionable;
     bool has_icon;
-    bool in_prompt;
     // Enhanced role colours: RGB | kRoleColorPresent, or zero when absent.
     u32 secondary_color;
     u32 tertiary_color;

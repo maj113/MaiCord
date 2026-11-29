@@ -6,7 +6,7 @@ namespace maicord {
 
 // Server details that GuildRecord does not hold, kept per guild beside the
 // chat state: boost state, system-message flags, community channels, the
-// description and vanity code, incident times and features.
+// description and vanity code, and features.
 
 // Fields observed for a guild; only these replace stored values.
 enum GuildDetailField : u16 {
@@ -112,11 +112,6 @@ struct GuildDetailRecord {
     u64 rules_channel_id;
     u64 public_updates_channel_id;
     u64 safety_alerts_channel_id;
-    // Unix milliseconds; zero when there is no incident time.
-    u64 invites_disabled_until_ms;
-    u64 dms_disabled_until_ms;
-    u64 raid_detected_at_ms;
-    u64 dm_spam_detected_at_ms;
     u64 features;
     u32 system_channel_flags;
     u32 premium_subscription_count;
@@ -130,7 +125,6 @@ struct GuildDetailRecord {
     u16 known;
     u8 vanity_bytes;
     u8 premium_tier;
-    u8 lockdown_duration_hours;
     bool premium_progress_bar_enabled;
     // The names below are the server's complete list in its order.
     bool feature_names_kept;
@@ -165,10 +159,6 @@ struct GuildDetailInput {
     u64 rules_channel_id;
     u64 public_updates_channel_id;
     u64 safety_alerts_channel_id;
-    u64 invites_disabled_until_ms;
-    u64 dms_disabled_until_ms;
-    u64 raid_detected_at_ms;
-    u64 dm_spam_detected_at_ms;
     Utf8View description;
     Utf8View vanity_url_code;
     // Empty for none.
@@ -180,7 +170,6 @@ struct GuildDetailInput {
     u16 feature_count;
     u16 known;
     u8 premium_tier;
-    u8 lockdown_duration_hours;
     bool premium_progress_bar_enabled;
     bool keep_feature_names;
     u8 owner_configured_content_level;

@@ -110,7 +110,6 @@ RoleInput packed_role_input(u64 guild_id, const GatewayClientRoleMutation& role,
                      (role.flags & gateway_client_role_managed) != 0,
                      (role.flags & gateway_client_role_mentionable) != 0,
                      (role.flags & gateway_client_role_has_icon) != 0,
-                     (role.flags & gateway_client_role_in_prompt) != 0,
                      role.secondary_color,
                      role.tertiary_color,
                      (role.flags & gateway_client_role_linked) != 0};
@@ -1012,7 +1011,6 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                                  event.state.managed,
                                  (event.state.role_flags & gateway_client_role_mentionable) != 0,
                                  (event.state.role_flags & gateway_client_role_has_icon) != 0,
-                                 (event.state.role_flags & gateway_client_role_in_prompt) != 0,
                                  event.state.secondary_color, event.state.tertiary_color,
                                  (event.state.role_flags & gateway_client_role_linked) != 0})) {
             return apply_error(ChatStateApplyError::capacity);
@@ -1206,10 +1204,6 @@ bool guild_detail_store_apply_gateway_event(GuildDetailStore* store, const ChatS
     input.rules_channel_id = details.rules_channel_id;
     input.public_updates_channel_id = details.public_updates_channel_id;
     input.safety_alerts_channel_id = details.safety_alerts_channel_id;
-    input.invites_disabled_until_ms = details.invites_disabled_until_ms;
-    input.dms_disabled_until_ms = details.dms_disabled_until_ms;
-    input.raid_detected_at_ms = details.raid_detected_at_ms;
-    input.dm_spam_detected_at_ms = details.dm_spam_detected_at_ms;
     input.description = description;
     input.vanity_url_code = vanity;
     // gateway_guild_details_append decodes the splash, the locale and the discovery splash into these arrays.
@@ -1221,7 +1215,6 @@ bool guild_detail_store_apply_gateway_event(GuildDetailStore* store, const ChatS
     input.feature_count = details.feature_count;
     input.known = details.known;
     input.premium_tier = details.premium_tier;
-    input.lockdown_duration_hours = details.lockdown_duration_hours;
     input.premium_progress_bar_enabled = details.premium_progress_bar_enabled;
     input.preferred_locale = {details.preferred_locale, details.preferred_locale_bytes};
     input.owner_configured_content_level = details.owner_configured_content_level;

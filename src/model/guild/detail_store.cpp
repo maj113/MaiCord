@@ -158,13 +158,6 @@ bool guild_detail_store_apply(GuildDetailStore* store, const GuildDetailInput& i
         record->owner_configured_content_level = input.owner_configured_content_level;
         record->nsfw_level = input.nsfw_level;
     }
-    if (k & guild_detail_incidents) {
-        record->invites_disabled_until_ms = input.invites_disabled_until_ms;
-        record->dms_disabled_until_ms = input.dms_disabled_until_ms;
-        record->raid_detected_at_ms = input.raid_detected_at_ms;
-        record->dm_spam_detected_at_ms = input.dm_spam_detected_at_ms;
-        record->lockdown_duration_hours = input.lockdown_duration_hours;
-    }
     if (k & guild_detail_features)
         record->features = features;
     record->known = static_cast<u16>(record->known | k);

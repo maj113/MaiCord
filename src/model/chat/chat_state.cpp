@@ -1204,7 +1204,6 @@ static void set_role(RoleRecord& role, const RoleInput& input) noexcept {
     role.managed = input.managed;
     role.mentionable = input.mentionable;
     role.has_icon = input.has_icon;
-    role.in_prompt = input.in_prompt;
     role.linked = input.linked;
     role.secondary_color = input.secondary_color;
     role.tertiary_color = input.tertiary_color;
