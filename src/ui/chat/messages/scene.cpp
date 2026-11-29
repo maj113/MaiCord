@@ -389,7 +389,7 @@ float intro_measure_text(MessageScene* scene, u16 item, const Utf8View& text, co
     if (!text.bytes)
         return 0.0f;
     if (scene->intro_measure) {
-        u64 signature = hash64_counted_bytes(kHash64Seed, text.data, text.bytes);
+        u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
         for (u32 index = 0; index < styles.count; ++index)
             signature = hash64_mix(signature, (static_cast<u64>(styles[index].byte_offset) << 32) ^
                                                 styles[index].byte_count ^ (u64{styles[index].size} << 56));
@@ -577,10 +577,10 @@ bool message_scene_set_intro(MessageScene* scene, const MessageSceneIntro* intro
     signature = hash64_mix(signature, intro ? intro->user_id : 0);
     signature = hash64_mix(signature, intro ? intro->channel_id : 0);
     signature = hash64_mix(signature, (u64{header_bytes} << 40) ^ (u64{subtitle_bytes} << 20) ^ description_bytes);
-    signature = hash64_counted_bytes(signature, intro ? intro->text : nullptr,
-                                     header_bytes + subtitle_bytes + description_bytes);
-    signature = hash64_counted_bytes(signature, intro ? intro->description_spans : nullptr,
-                                     (intro ? intro->description_span_count : 0) * static_cast<u32>(sizeof(TextStyleSpan)));
+    signature = hash64_words(signature, intro ? intro->text : nullptr,
+                             header_bytes + subtitle_bytes + description_bytes);
+    signature = hash64_words(signature, intro ? intro->description_spans : nullptr,
+                             (intro ? intro->description_span_count : 0) * static_cast<u32>(sizeof(TextStyleSpan)));
     scene->intro_measure = measure;
     if (signature == scene->intro_signature)
         return false;

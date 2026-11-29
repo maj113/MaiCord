@@ -46,7 +46,7 @@ float measure(UiTextMeasureCache* cache, const Utf8View& text, const ConstSlice<
     if (ui_text_measure_cache_measure(
             cache,
             {{kMeasureSource,
-              hash64_bytes(hash64_bytes(kHash64Seed, text.data, text.bytes), styles.data,
+              hash64_words(hash64_words(kHash64Seed, text.data, text.bytes), styles.data,
                            styles.count * static_cast<u32>(sizeof(TextStyleSpan))),
               0, 0, item},
              text,
@@ -199,15 +199,15 @@ bool ui_expression_card_show(UiExpressionCardScene* s, u64 identity, const UiExp
         return false;
     }
     u64 hash = hash64_mix(kHash64Seed, identity);
-    hash = hash64_counted_bytes(hash, s->title_text, s->title_bytes);
-    hash = hash64_counted_bytes(hash, s->description_text, s->description_bytes);
-    hash = hash64_counted_bytes(hash, s->guild_name_text, s->guild_name_bytes);
-    hash = hash64_counted_bytes(hash, s->guild_subtitle_text, s->guild_subtitle_bytes);
-    hash = hash64_counted_bytes(hash, s->glyph, s->glyph_bytes);
-    hash = hash64_bytes(hash, s->preview_keys, sizeof(s->preview_keys));
-    hash = hash64_bytes(hash, &s->picture_key, sizeof(s->picture_key));
-    hash = hash64_bytes(hash, &s->guild_icon_key, sizeof(s->guild_icon_key));
-    hash = hash64_bytes(hash, &s->panel, sizeof(s->panel));
+    hash = hash64_words(hash, s->title_text, s->title_bytes);
+    hash = hash64_words(hash, s->description_text, s->description_bytes);
+    hash = hash64_words(hash, s->guild_name_text, s->guild_name_bytes);
+    hash = hash64_words(hash, s->guild_subtitle_text, s->guild_subtitle_bytes);
+    hash = hash64_words(hash, s->glyph, s->glyph_bytes);
+    hash = hash64_words(hash, s->preview_keys, sizeof(s->preview_keys));
+    hash = hash64_words(hash, &s->picture_key, sizeof(s->picture_key));
+    hash = hash64_words(hash, &s->guild_icon_key, sizeof(s->guild_icon_key));
+    hash = hash64_words(hash, &s->panel, sizeof(s->panel));
     hash = hash64_mix(hash, static_cast<u64>(s->layout) | u64{s->button_bytes} << 8 | u64{s->guild_link} << 40);
     ui_hover_card_publish(s, hash);
     return true;

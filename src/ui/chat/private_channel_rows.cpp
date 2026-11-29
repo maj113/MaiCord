@@ -213,7 +213,7 @@ bool row_chip(const UiPrivateRowSource& source, const PrivateRow& row, UiWidgetH
     UiTextMeasureValue measured{};
     if (source.measure && name.bytes &&
         ui_text_measure_cache_measure(source.measure,
-                                      {{peer, hash64_bytes(kHash64Seed, name.data, name.bytes),
+                                      {{peer, hash64_words(kHash64Seed, name.data, name.bytes),
                                         appearance->name.font_id, 0x5052, 0},
                                        name,
                                        {},
@@ -473,7 +473,7 @@ static bool header_name_width(const UiPrivateRowSource& source, u64 channel_id, 
     UiTextMeasureValue measured{};
     if (!name.bytes ||
         !ui_text_measure_cache_measure(source.measure,
-                                       {{0x484E414D, hash64_bytes(kHash64Seed, name.data, name.bytes), 0, font, 0},
+                                       {{0x484E414D, hash64_words(kHash64Seed, name.data, name.bytes), 0, font, 0},
                                         name,
                                         {},
                                         {room, 64},
@@ -554,7 +554,7 @@ bool ui_private_member_owner_paint(const MemberListScene& scene, const ChatState
             UiTextMeasureValue measured{};
             if (name.bytes &&
                 ui_text_measure_cache_measure(scene.measure,
-                                              {{0x4e414d45, hash64_bytes(kHash64Seed, name.data, name.bytes), 0, 0x43, 0},
+                                              {{0x4e414d45, hash64_words(kHash64Seed, name.data, name.bytes), 0, 0x43, 0},
                                                name,
                                                {},
                                                {maximum(1.f, ui_rect_width(line)), 40},

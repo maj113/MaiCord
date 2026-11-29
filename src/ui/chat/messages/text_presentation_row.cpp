@@ -118,7 +118,7 @@ float result_card_text_width(const MessageScene& scene, const MessageRecord& rec
     UiTextMeasureCache* cache = scene.polls ? scene.polls->measure : nullptr;
     const TextStyleSpan span{0, text.bytes, flags};
     UiTextMeasureValue value{};
-    u64 signature = hash64_counted_bytes(kHash64Seed, text.data, text.bytes);
+    u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
     signature = hash64_mix(signature, flags);
     if (cache && constraint > 0.0f &&
         ui_text_measure_cache_measure(cache,

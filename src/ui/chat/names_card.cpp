@@ -19,7 +19,7 @@ float text_width(UiTextMeasureCache* cache, const Utf8View& text, u32 flags, flo
     const TextStyleSpan span{0, text.bytes, flags};
     if (cache && ui_text_measure_cache_measure(
                      cache,
-                     {{0x4e414d45, hash64_bytes(kHash64Seed, text.data, text.bytes), 0, static_cast<u16>(flags), 0},
+                     {{0x4e414d45, hash64_words(kHash64Seed, text.data, text.bytes), 0, static_cast<u16>(flags), 0},
                       text,
                       flags ? ConstSlice<TextStyleSpan>{&span, 1} : ConstSlice<TextStyleSpan>{},
                       {limit, 40.f},
@@ -71,7 +71,7 @@ bool ui_names_card_show(UiNamesCardScene* s, u64 identity, const UiNamesCardCont
     const float username_width = text_width(measure, username, text_style_bold, kUiNamesCardMaximum - kLabelWidth - kUiNamesCardGap);
     float widest = username_width + kUiNamesCardGap + kLabelWidth;
     u64 hash = hash64_mix(kHash64Seed, identity);
-    hash = hash64_counted_bytes(hash, s->username_text, s->username_bytes);
+    hash = hash64_words(hash, s->username_text, s->username_bytes);
     for (u32 row = 0; row < s->row_count; ++row) {
         const auto& in = content.rows[row];
         s->nickname_bytes[row] = utf8_copy_truncated(s->nickname_text[row], kUiNamesCardTextBytes, in.nickname);
@@ -87,14 +87,14 @@ bool ui_names_card_show(UiNamesCardScene* s, u64 identity, const UiNamesCardCont
             s->keys[at] = i < s->icon_count[row] ? in.icons[i] : MediaAssetKey{};
             s->initial_bytes[at] =
                 i < s->icon_count[row] ? utf8_copy_truncated(s->initial_text[at], 8, in.initials[i]) : 0;
-            hash = hash64_bytes(hash, &s->keys[at], sizeof(s->keys[at]));
-            hash = hash64_counted_bytes(hash, s->initial_text[at], s->initial_bytes[at]);
+            hash = hash64_words(hash, &s->keys[at], sizeof(s->keys[at]));
+            hash = hash64_words(hash, s->initial_text[at], s->initial_bytes[at]);
         }
         const float nickname = text_width(measure, {s->nickname_text[row], s->nickname_bytes[row]}, text_style_subtext,
                                           kUiNamesCardMaximum);
         widest = maximum(widest, nickname + kUiNamesCardNicknameGap +
                                      pictures_width(s->icon_count[row], s->more_bytes[row] != 0));
-        hash = hash64_counted_bytes(hash, s->nickname_text[row], s->nickname_bytes[row]);
+        hash = hash64_words(hash, s->nickname_text[row], s->nickname_bytes[row]);
         hash = hash64_mix(hash, (u64{s->more_bytes[row]} << 32) | s->icon_count[row]);
     }
     const float width = minimum(kUiNamesCardMaximum, maximum(kUiNamesCardMinimum, widest)) + 2 * kUiNamesCardPadding;
@@ -116,7 +116,7 @@ bool ui_names_card_show(UiNamesCardScene* s, u64 identity, const UiNamesCardCont
         ui_hover_card_close(s);
         return false;
     }
-    hash = hash64_bytes(hash, &s->panel, sizeof(s->panel));
+    hash = hash64_words(hash, &s->panel, sizeof(s->panel));
     ui_hover_card_publish(s, hash);
     return true;
 }

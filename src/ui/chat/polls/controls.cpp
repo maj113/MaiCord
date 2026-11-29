@@ -91,7 +91,7 @@ bool measure(const UiPollState& state, const Utf8View& text, u16 item, u32 flags
     if (!positive(width))
         return false;
     const TextStyleSpan span{0, text.bytes, flags};
-    u64 signature = hash64_counted_bytes(kHash64Seed, text.data, text.bytes);
+    u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
     signature = hash64_mix(signature, flags);
     signature = hash64_mix(signature, no_wrap);
     return ui_text_measure_cache_measure(cache,

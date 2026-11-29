@@ -19,7 +19,7 @@ constexpr u64 kMeasureSource = 0x4B49544D45415355ull;
 bool cache_measure(UiTextMeasureCache* cache, const Utf8View& text, u32 style, u16 kind, UiSize constraint,
                    bool single_line, UiTextMeasureValue* value, UiTextFace face = UiTextFace::normal) noexcept {
     const TextStyleSpan span{0, text.bytes, style};
-    const UiTextMeasureRequest request{{kMeasureSource, hash64_mix(hash64_bytes(kHash64Seed, text.data, text.bytes), style), 0, kind, 0},
+    const UiTextMeasureRequest request{{kMeasureSource, hash64_mix(hash64_words(kHash64Seed, text.data, text.bytes), style), 0, kind, 0},
                                        text,
                                        style ? ConstSlice<TextStyleSpan>{&span, 1} : ConstSlice<TextStyleSpan>{},
                                        constraint,
@@ -64,8 +64,8 @@ float ui_kit_text_height(UiTextMeasureCache* cache, const Utf8View& text, u32 st
 float ui_kit_styled_text_height(UiTextMeasureCache* cache, const Utf8View& text, ConstSlice<TextStyleSpan> spans,
                                 float width) noexcept {
     UiTextMeasureValue value{};
-    const u64 signature = hash64_counted_bytes(hash64_bytes(kHash64Seed, text.data, text.bytes), spans.data,
-                                               spans.count * sizeof(TextStyleSpan));
+    const u64 signature = hash64_words(hash64_words(kHash64Seed, text.data, text.bytes), spans.data,
+                                       spans.count * sizeof(TextStyleSpan));
     const UiTextMeasureRequest request{{kMeasureSource, signature, 0, 2, 0}, text, spans, {width, 65536.f}, false};
     return cache && ui_text_measure_cache_measure(cache, request, &value).ok() ? value.size.height : -1.f;
 }

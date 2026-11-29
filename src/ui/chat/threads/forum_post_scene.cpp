@@ -63,7 +63,7 @@ bool natural(ForumPostScene* s, u32 key, UiSize constraint, UiTextMeasureValue* 
                                            : label(s->content, key);
     return ui_text_measure_cache_measure(
                s->measure,
-               {{0x464F52554D504F53ull, hash64_counted_bytes(kHash64Seed, text.data, text.bytes), 1,
+               {{0x464F52554D504F53ull, hash64_words(kHash64Seed, text.data, text.bytes), 1,
                  static_cast<u16>(key), s->content.measure_revision},
                 text,
                 {},
@@ -251,10 +251,10 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
         ui_rect_height(viewport) < 64)
         return false;
     const auto& style = c.style;
-    u64 layout = hash64_bytes(kHash64Seed, &viewport, sizeof(viewport));
+    u64 layout = hash64_words(kHash64Seed, &viewport, sizeof(viewport));
     auto geometry_style = c.style;
     geometry_style.corner_radius = 0;
-    layout = hash64_bytes(layout, &geometry_style, sizeof(geometry_style));
+    layout = hash64_words(layout, &geometry_style, sizeof(geometry_style));
     layout = hash64_mix(layout, c.measure_revision);
     u64 presentation = kHash64Seed, tree = hash64_mix(kHash64Seed, c.uncertain);
     for (u32 i = 0; i < kForumPostElements + c.tags.count; ++i) {
@@ -262,7 +262,7 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
         if (!utf8_validate(text).valid)
             return false;
         if (i != idx(ForumPostElement::title) && i != idx(ForumPostElement::body))
-            layout = hash64_counted_bytes(layout, text.data, text.bytes);
+            layout = hash64_words(layout, text.data, text.bytes);
     }
     for (u32 i = 0; i < c.tags.count; ++i) {
         const auto& tag = c.tags[i];
@@ -277,7 +277,7 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
     }
     tree = hash64_mix(tree, c.tags.count);
     tree = hash64_mix(tree, c.attachments.count);
-    layout = hash64_bytes(layout, &c.attachment_style, sizeof(c.attachment_style));
+    layout = hash64_words(layout, &c.attachment_style, sizeof(c.attachment_style));
     for (u32 i = 0; i < c.attachments.count; ++i) {
         const auto& row = c.attachments[i];
         if (!row.id || !row.filename.bytes || !utf8_validate(row.filename).valid ||
@@ -287,14 +287,14 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
             if (c.attachments[j].id == row.id)
                 return false;
         tree = hash64_mix(tree, row.id);
-        layout = hash64_counted_bytes(layout, row.filename.data, row.filename.bytes);
-        layout = hash64_counted_bytes(layout, row.status.data, row.status.bytes);
+        layout = hash64_words(layout, row.filename.data, row.filename.bytes);
+        layout = hash64_words(layout, row.status.data, row.status.bytes);
         layout = hash64_mix(layout, row.description.bytes != 0);
         layout = hash64_mix(layout, row.can_retry);
         layout = hash64_mix(layout, ui_attachment_draft_progress_visible(row));
         presentation = hash64_mix(presentation, row.bytes);
         presentation = hash64_mix(presentation, row.uploaded_bytes);
-        presentation = hash64_bytes(presentation, &row.preview, sizeof(row.preview));
+        presentation = hash64_words(presentation, &row.preview, sizeof(row.preview));
         presentation = hash64_mix(presentation, static_cast<u64>(row.phase));
         presentation = hash64_mix(presentation, static_cast<u64>(row.spoiler) |
                                                     (static_cast<u64>(row.can_remove) << 1) |
@@ -321,7 +321,7 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
                 !utf8_byte_offset_for_utf16_position(field.text, span.start, &offset) ||
                 !utf8_byte_offset_for_utf16_position(field.text, span.end, &offset))
                 return false;
-            presentation = hash64_bytes(presentation, &span, sizeof(span));
+            presentation = hash64_words(presentation, &span, sizeof(span));
         }
         text_signatures[f] = text_edit_signature(field.text);
         presentation = hash64_mix(presentation, text_signatures[f]);
@@ -329,7 +329,7 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
         presentation = hash64_mix(presentation, field.caret_utf16);
         presentation = hash64_mix(presentation, field.caret_visible);
     }
-    presentation = hash64_bytes(presentation, &c.style.corner_radius, sizeof(c.style.corner_radius));
+    presentation = hash64_words(presentation, &c.style.corner_radius, sizeof(c.style.corner_radius));
     presentation = hash64_mix(presentation, c.owner_serial);
     presentation = hash64_mix(presentation, c.editable);
     presentation = hash64_mix(presentation, c.can_accept);

@@ -521,7 +521,7 @@ bool ui_access_attribute_text(UiAccessTree* tree, UiWidgetReference owner, const
         return append_name(tree, node, text);
     }
     UiAccessNodeDesc description{};
-    description.key = hash64_mix(hash64_bytes(owner_node.key, text.data, text.bytes), 0x7458);
+    description.key = hash64_mix(hash64_words(owner_node.key, text.data, text.bytes), 0x7458);
     description.rectangle = ui_rect_has_area(rectangle) ? rectangle : owner_node.rectangle;
     description.visible = ui_rect_intersection(description.rectangle, owner_node.visible);
     description.role = UiAccessRole::text;
@@ -842,7 +842,7 @@ bool ui_access_plan_events(UiAccessEventState* state, const UiAccessTree& tree, 
             entry.selection = (static_cast<u64>(node.placement.selection_anchor) << 32) |
                               node.placement.selection_caret;
         const Utf8View name = ui_access_name(tree, index);
-        entry.name_hash = hash64_bytes(kHash64Seed, name.data, name.bytes);
+        entry.name_hash = hash64_words(kHash64Seed, name.data, name.bytes);
         if (container) {
             u64 signature = kHash64Seed;
             for (u32 child = node.first_child; child != kUiAccessNone; child = tree.nodes[child].next_sibling)
@@ -850,7 +850,7 @@ bool ui_access_plan_events(UiAccessEventState* state, const UiAccessTree& tree, 
             entry.value_hash = signature;
         } else {
             const Utf8View value = ui_access_value(tree, index);
-            entry.value_hash = hash64_bytes(kHash64Seed, value.data, value.bytes);
+            entry.value_hash = hash64_words(kHash64Seed, value.data, value.bytes);
         }
         state->current[observed++] = entry;
     }
@@ -1163,7 +1163,7 @@ bool ui_access_announce_admit(UiAccessAnnouncer* announcer, Utf8View text, UiAcc
     if (!text.bytes)
         return false;
     const u64 stamp = now_ms + 1; // zero marks an empty slot
-    const u64 hash = hash64_bytes(kHash64Seed, text.data, text.bytes);
+    const u64 hash = hash64_words(kHash64Seed, text.data, text.bytes);
     for (u32 index = 0; index < kUiAccessAnnounceHistory; ++index)
         if (announcer->times[index] && announcer->hashes[index] == hash && stamp >= announcer->times[index] &&
             stamp - announcer->times[index] < kUiAccessAnnounceRepeatMs) {

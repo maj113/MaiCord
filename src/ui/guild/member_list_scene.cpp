@@ -438,7 +438,7 @@ UiBadgeWidget member_list_badge_resolve(const MemberListScene& s, u32 index) noe
     float name_width = minimum(maximum_name, name.bytes * 8.f);
     if (s.measure && ui_text_measure_cache_measure(
                          s.measure,
-                         {{0x4e414d45, hash64_bytes(kHash64Seed, name.data, name.bytes), 0, 0, 0},
+                         {{0x4e414d45, hash64_words(kHash64Seed, name.data, name.bytes), 0, 0, 0},
                           name,
                           {},
                           {maximum_name, 40},

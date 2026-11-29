@@ -94,7 +94,7 @@ void measure(UiToastScene* s, const UiToastEnvironment& env) noexcept {
     const Utf8View text{e.text, e.bytes};
     UiTextMeasureValue value{};
     const UiTextMeasureRequest request{
-        {kMeasureSource, hash64_bytes(kHash64Seed, text.data, text.bytes), 0, 0, 0},
+        {kMeasureSource, hash64_words(kHash64Seed, text.data, text.bytes), 0, 0, 0},
         text,
         {},
         {available, 1024},

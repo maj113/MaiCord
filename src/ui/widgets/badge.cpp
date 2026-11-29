@@ -12,7 +12,7 @@ float label_width(UiTextMeasureCache* cache, const Utf8View& label, u32 flags, u
     UiTextMeasureValue value{};
     const TextStyleSpan span{0, label.bytes, flags};
     if (cache && ui_text_measure_cache_measure(cache,
-                                               {{source, hash64_bytes(kHash64Seed, label.data, label.bytes), 0,
+                                               {{source, hash64_words(kHash64Seed, label.data, label.bytes), 0,
                                                  static_cast<u16>(flags), 0},
                                                 label,
                                                 {&span, 1},

@@ -48,7 +48,7 @@ UiSize measure(UiTextMeasureCache* cache, const Utf8View& text, u32 style, float
     UiTextMeasureValue value{};
     const TextStyleSpan span{0, text.bytes, style};
     if (ui_text_measure_cache_measure(
-            cache, {{kMeasureSource, hash64_bytes(kHash64Seed, text.data, text.bytes), 0, static_cast<u16>(style), item},
+            cache, {{kMeasureSource, hash64_words(kHash64Seed, text.data, text.bytes), 0, static_cast<u16>(style), item},
                     text,
                     {&span, 1},
                     {width, 4096},
@@ -408,26 +408,26 @@ bool ui_guild_card_show(UiGuildCardScene* s, u64 identity, const UiGuildCardCont
         return false;
     }
     u64 hash = hash64_mix(kHash64Seed, identity);
-    hash = hash64_counted_bytes(hash, s->name_text, s->name_bytes);
-    hash = hash64_counted_bytes(hash, s->description_text, s->description_bytes);
-    hash = hash64_counted_bytes(hash, s->tag, s->tag_bytes);
-    hash = hash64_counted_bytes(hash, s->online_text, s->online_bytes);
-    hash = hash64_counted_bytes(hash, s->members_text, s->members_bytes);
+    hash = hash64_words(hash, s->name_text, s->name_bytes);
+    hash = hash64_words(hash, s->description_text, s->description_bytes);
+    hash = hash64_words(hash, s->tag, s->tag_bytes);
+    hash = hash64_words(hash, s->online_text, s->online_bytes);
+    hash = hash64_words(hash, s->members_text, s->members_bytes);
     for (u32 i = 0; i < s->trait_count; ++i)
-        hash = hash64_counted_bytes(hash, s->trait_text[i], s->trait_bytes[i]);
-    hash = hash64_bytes(hash, &s->icon_key, sizeof(s->icon_key));
-    hash = hash64_bytes(hash, &s->badge_key, sizeof(s->badge_key));
-    hash = hash64_bytes(hash, &s->banner_key, sizeof(s->banner_key));
-    hash = hash64_bytes(hash, s->game_keys, sizeof(s->game_keys));
-    hash = hash64_bytes(hash, s->games_more_keys, sizeof(s->games_more_keys));
-    hash = hash64_bytes(hash, s->game_high, sizeof(s->game_high));
-    hash = hash64_bytes(hash, s->trait_emoji_keys, sizeof(s->trait_emoji_keys));
+        hash = hash64_words(hash, s->trait_text[i], s->trait_bytes[i]);
+    hash = hash64_words(hash, &s->icon_key, sizeof(s->icon_key));
+    hash = hash64_words(hash, &s->badge_key, sizeof(s->badge_key));
+    hash = hash64_words(hash, &s->banner_key, sizeof(s->banner_key));
+    hash = hash64_words(hash, s->game_keys, sizeof(s->game_keys));
+    hash = hash64_words(hash, s->games_more_keys, sizeof(s->games_more_keys));
+    hash = hash64_words(hash, s->game_high, sizeof(s->game_high));
+    hash = hash64_words(hash, s->trait_emoji_keys, sizeof(s->trait_emoji_keys));
     for (u32 i = 0; i < s->trait_count; ++i)
-        hash = hash64_counted_bytes(hash, s->trait_emoji[i], s->trait_emoji_bytes[i]);
+        hash = hash64_words(hash, s->trait_emoji[i], s->trait_emoji_bytes[i]);
     for (u32 i = 0; i < s->shown_games; ++i)
-        hash = hash64_counted_bytes(hash, s->game_name_text[i], s->game_name_bytes[i]);
+        hash = hash64_words(hash, s->game_name_text[i], s->game_name_bytes[i]);
     hash = hash64_mix(hash, s->game_count);
-    hash = hash64_bytes(hash, &s->panel, sizeof(s->panel));
+    hash = hash64_words(hash, &s->panel, sizeof(s->panel));
     hash = hash64_mix(hash, (u64{s->banner_color} << 16) | (u64{static_cast<u8>(s->phase)} << 8) |
                                 (u64{static_cast<u8>(s->action)} << 1) | (s->has_banner_color ? 1u : 0u) |
                                 (u64{static_cast<u8>(s->server_badge_kind)} << 48) | (u64{s->boost_tier} << 56) |

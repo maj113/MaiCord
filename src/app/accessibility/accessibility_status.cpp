@@ -84,7 +84,7 @@ void announce(const Utf8View& text, bool assertive,
 }
 
 u64 text_hash(const Utf8View& text) noexcept {
-    return text.bytes ? hash64_bytes(kHash64Seed, text.data, text.bytes) : 0;
+    return text.bytes ? hash64_words(kHash64Seed, text.data, text.bytes) : 0;
 }
 
 // The caption's connection indicator: each state once as it shows, not each second of a countdown. A lost session is

@@ -44,7 +44,7 @@ bool measured(const UiPollVotersState& state, const Utf8View& text, u16 item, u3
               UiTextMeasureCache* cache, u16 backend, UiTextMeasureValue* value,
               bool no_wrap = false) noexcept {
     const TextStyleSpan style{0, text.bytes, flags};
-    const u64 signature = hash64_mix(hash64_counted_bytes(kHash64Seed, text.data, text.bytes), flags);
+    const u64 signature = hash64_mix(hash64_words(kHash64Seed, text.data, text.bytes), flags);
     return width > 0 &&
            ui_text_measure_cache_measure(cache,
                                          {{state.owner, signature, state.content_revision, item, backend},

@@ -23,7 +23,7 @@ static bool measure_author_text(UiTextMeasureCache* cache, u64 author_id, Utf8Vi
                                 UiTextMeasureValue* value) noexcept {
     return cache && ui_text_measure_cache_measure(
                         cache,
-                        {{author_id, hash64_bytes(kHash64Seed, text.data, text.bytes), 0, salt, 0},
+                        {{author_id, hash64_words(kHash64Seed, text.data, text.bytes), 0, salt, 0},
                          text,
                          spans,
                          {width, 64},

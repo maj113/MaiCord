@@ -174,7 +174,7 @@ u32 text_style(TextFormElement element) noexcept {
 bool measure_text(TextFormScene* scene, TextFormElement element, UiSize constraint,
                   UiTextMeasureValue* value) noexcept {
     const auto text = label(scene->content, element);
-    const u64 signature = hash64_counted_bytes(kHash64Seed, text.data, text.bytes);
+    const u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
     const TextStyleSpan style{0, text.bytes, text_style(element)};
     return ui_text_measure_cache_measure(
                scene->measure,
@@ -406,7 +406,7 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
         ui_rect_width(viewport) < 96 || ui_rect_height(viewport) < 64 || !content.title.bytes ||
         (!content.confirmation_only && !content.label.bytes && !content.choices.count) || !content.accept.bytes)
         return false;
-    u64 signature = hash64_bytes(kHash64Seed, &viewport, sizeof(viewport));
+    u64 signature = hash64_words(kHash64Seed, &viewport, sizeof(viewport));
     signature = hash64_mix(signature, scene->theme_geometry_revision);
     signature = hash64_mix(signature, scene->measure_revision);
     signature = hash64_mix(signature, content.confirmation_only);
@@ -425,7 +425,7 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
         const auto text = label(content, static_cast<TextFormElement>(i));
         if (!utf8_validate(text).valid)
             return false;
-        signature = hash64_counted_bytes(signature, text.data, text.bytes);
+        signature = hash64_words(signature, text.data, text.bytes);
     }
     if (!content.confirmation_only && (!utf8_validate(content.text).valid || !utf8_validate(content.placeholder).valid))
         return false;
@@ -441,7 +441,7 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
             !utf8_byte_offset_for_utf16_position(content.text, span.start, &first) ||
             !utf8_byte_offset_for_utf16_position(content.text, span.end, &last))
             return false;
-        composition_signature = hash64_bytes(composition_signature, &span, sizeof(span));
+        composition_signature = hash64_words(composition_signature, &span, sizeof(span));
     }
     u32 anchor = 0, caret = 0;
     if (!content.confirmation_only &&

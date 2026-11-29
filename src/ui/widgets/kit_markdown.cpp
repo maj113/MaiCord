@@ -151,7 +151,7 @@ bool ui_markdown_parse(UiMarkdown* block, const Utf8View& source, u8 body_size, 
         block->parsed = false;
         return false;
     }
-    u64 signature = hash64_bytes(kHash64Seed, source.data, source.bytes);
+    u64 signature = hash64_words(kHash64Seed, source.data, source.bytes);
     signature = hash64_mix(signature, body_size);
     if (block->parsed && block->source_signature == signature)
         return true;

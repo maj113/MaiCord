@@ -28,7 +28,7 @@ UiSize measure(ProfileScene* s, const Utf8View& text, float width, bool wrap, u3
         return {};
     UiTextMeasureValue result{};
     const TextStyleSpan span{0, text.bytes, flags};
-    const u64 hash = hash64_bytes(kHash64Seed, text.data, text.bytes);
+    const u64 hash = hash64_words(kHash64Seed, text.data, text.bytes);
     if (s->measure && ui_text_measure_cache_measure(
                           s->measure,
                           {{0x50524f46, hash, 0, static_cast<u16>(face), static_cast<u16>(flags)},
@@ -80,8 +80,8 @@ void size_biography(ProfileScene* s, const TextStyleSpan* styles, u32 count) noe
     s->bio_style_count = used;
 }
 void prepare_biography(ProfileScene* s, const Utf8View& source) noexcept {
-    u64 signature = hash64_bytes(kHash64Seed, source.data, source.bytes);
-    signature = hash64_bytes(signature, s->bio_revealed, s->bio_revealed_count * sizeof(u32));
+    u64 signature = hash64_words(kHash64Seed, source.data, source.bytes);
+    signature = hash64_words(signature, s->bio_revealed, s->bio_revealed_count * sizeof(u32));
     if (s->bio_signature == signature)
         return;
     // The parser's workspace lives in the card's storage, not on the stack; the parser writes it before it reads.
