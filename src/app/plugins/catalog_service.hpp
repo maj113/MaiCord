@@ -139,7 +139,8 @@ bool application_catalog_forget(CatalogKind, const Utf8View& slug) noexcept;
 
 // What the service needs from the rest of the client: catalog_app.cpp defines these, a test of the service its own.
 bool catalog_host_developer_mode() noexcept;
-void catalog_host_toast(Utf8View text, bool failure) noexcept;
+// A failure toast.
+void catalog_host_toast(Utf8View text) noexcept;
 // Worker thread: checks a downloaded theme or effect before it is written (slug: the catalog's).
 bool catalog_host_validate_package(CatalogKind, ConstSlice<u8> bytes, Utf8View slug) noexcept;
 // Any thread: theme or effect files changed on disk.

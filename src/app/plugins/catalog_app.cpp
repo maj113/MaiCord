@@ -25,9 +25,7 @@ static_assert(static_cast<u32>(PackageLinkKind::theme) == static_cast<u32>(Catal
 } // namespace
 
 bool catalog_host_developer_mode() noexcept { return g_app.preferences.developer_mode; }
-void catalog_host_toast(Utf8View text, bool failure) noexcept {
-    application_toast_show(failure ? UiToastKind::failure : UiToastKind::message, text);
-}
+void catalog_host_toast(Utf8View text) noexcept { application_toast_show(UiToastKind::failure, text); }
 bool catalog_host_validate_package(CatalogKind kind, ConstSlice<u8> bytes, Utf8View slug) noexcept {
     PackageInfo info;
     if (package_validate(link_kind(kind), bytes, &info) != PackageError::none) return false;

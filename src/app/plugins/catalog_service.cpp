@@ -117,7 +117,7 @@ ConstSlice<wchar_t> base() noexcept { return {g->base, g->base_characters}; }
 bool configured() noexcept { return g->key_count != 0 && g->repository_bytes != 0; }
 void bump() noexcept { ++g->view.revision; }
 Utf8View slug_of(const Operation& op) noexcept { return {op.slug, op.slug_bytes}; }
-void toast(CatalogError error) noexcept { catalog_host_toast(application_catalog_error_text(error), true); }
+void toast(CatalogError error) noexcept { catalog_host_toast(application_catalog_error_text(error)); }
 
 bool save_state() noexcept {
     const auto saved = catalog_state_save(g->state_path, g->state_path_characters, g->state);
@@ -320,8 +320,7 @@ void apply_revocations() noexcept {
         changed = true;
         UpdateLog(kLog, "revoked").field("kind", static_cast<u8>(e.kind)).field("severity", static_cast<u8>(severity)).write(LogLevel::warning);
         catalog_host_toast(malicious ? utf8_literal("MaiCord turned off an item that was found harmful.")
-                                     : utf8_literal("MaiCord turned off an item that stopped working. Update it to turn it back on."),
-                           true);
+                                     : utf8_literal("MaiCord turned off an item that stopped working. Update it to turn it back on."));
     }
     if (changed) save_state();
 }
@@ -1332,7 +1331,7 @@ void application_catalog_poll() noexcept {
         while (const u64 owner = plugin_runtime_poll(&r, clock_monotonic_milliseconds())) {
             if (CatalogStateEntry* e = catalog_state_find_owner(g->state, owner)) e->flags |= kCatalogEntryOverran;
             UpdateLog(kLog, "plugin_overran").hex("owner", owner).write(LogLevel::warning);
-            catalog_host_toast(utf8_literal("MaiCord turned off a plugin that kept running too long."), true);
+            catalog_host_toast(utf8_literal("MaiCord turned off a plugin that kept running too long."));
             save_state();
         }
         // Host switches changed on the plugin's settings page.

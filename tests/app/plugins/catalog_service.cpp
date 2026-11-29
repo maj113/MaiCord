@@ -64,7 +64,7 @@ bool g_developer;
 u32 g_toasts, g_library_changes, g_removed, g_deactivated;
 bool catalog_host_developer_mode() noexcept { return g_developer; }
 Utf8View g_last_toast; // the service's toasts are literals
-void catalog_host_toast(Utf8View text, bool) noexcept {
+void catalog_host_toast(Utf8View text) noexcept {
     ++g_toasts;
     g_last_toast = text;
 }

@@ -508,11 +508,11 @@ bool publish_audio_source(AccountMedia* media, const MediaAssetKey& key, CdnEnco
 } // namespace account_media_detail
 namespace {
 
-// Reserves a zeroed codec workspace (or the owner `bytes` that begins with it) on first use and binds it.
+// Reserves a zeroed codec workspace on first use and binds it.
 template <typename Workspace>
-__forceinline bool ensure_workspace(Workspace*& slot, Workspace*& bound, usize bytes = sizeof(Workspace)) noexcept {
+__forceinline bool ensure_workspace(Workspace*& slot, Workspace*& bound) noexcept {
     if (!slot)
-        bound = slot = static_cast<Workspace*>(commit_pages(bytes));
+        bound = slot = static_cast<Workspace*>(commit_pages(sizeof(Workspace)));
     return slot != nullptr;
 }
 

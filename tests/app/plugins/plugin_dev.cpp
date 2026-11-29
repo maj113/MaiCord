@@ -40,7 +40,7 @@ namespace maicord::app_detail {
 bool g_developer;
 u32 g_toasts, g_library_changes;
 bool catalog_host_developer_mode() noexcept { return g_developer; }
-void catalog_host_toast(Utf8View, bool) noexcept { ++g_toasts; }
+void catalog_host_toast(Utf8View) noexcept { ++g_toasts; }
 bool catalog_host_validate_package(CatalogKind, ConstSlice<u8>, Utf8View) noexcept { return true; }
 void catalog_host_library_changed() noexcept { ++g_library_changes; }
 void catalog_host_package_removed(CatalogKind, Utf8View, bool) noexcept {}
