@@ -563,13 +563,9 @@ bool activity_decode_list(const JsonIndexedDocument& doc, const JsonValue& activ
     return activities.kind == JsonValueKind::null_value ||
            json_visit_indexed_array(doc, activities, 64, activity_item, &context).ok();
 }
-bool user_profile_decode(Utf8View json, Slice<u32> scratch, u64 expected, u64 guild,
-                            UserProfile* p) noexcept {
-    if (!expected)
-        return false;
-    // Every array slot below its count is written whole (connections and widgets clear theirs), so only the
-    // scalars, strings and counts are cleared, and the unwritten array pages stay untouched. A field put between
-    // these arrays fails the assertion instead of keeping a stale value.
+void user_profile_reset(UserProfile* p) noexcept {
+    // Connections and widgets clear their slots as they write them. A field put between these arrays fails the
+    // assertion instead of keeping a stale value.
 #define MAICORD_FOLLOWS(a, b) (offsetof(UserProfile, b) == offsetof(UserProfile, a) + sizeof(UserProfile::a))
     static_assert(MAICORD_FOLLOWS(roles, badges) && MAICORD_FOLLOWS(badges, connections) &&
                   MAICORD_FOLLOWS(connections, mutual_guilds) && MAICORD_FOLLOWS(mutual_guilds, mutual_friends) &&
@@ -580,6 +576,12 @@ bool user_profile_decode(Utf8View json, Slice<u32> scratch, u64 expected, u64 gu
     clear_bytes(p, offsetof(UserProfile, roles));
     clear_bytes(&p->mutual_friend_count, offsetof(UserProfile, widgets) - offsetof(UserProfile, mutual_friend_count));
     clear_bytes(&p->widget_count, sizeof(UserProfile) - offsetof(UserProfile, widget_count));
+}
+bool user_profile_decode(Utf8View json, Slice<u32> scratch, u64 expected, u64 guild,
+                            UserProfile* p) noexcept {
+    if (!expected)
+        return false;
+    user_profile_reset(p);
     const auto scan = json_scan_structurals_avx1(json, scratch);
     if (!scan.ok())
         return false;

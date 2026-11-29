@@ -28,7 +28,6 @@
 #include "maicord/platform/window/clipboard.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
-#include "maicord/core/decimal.hpp"
 #include "maicord/core/log.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
@@ -50,10 +49,6 @@ constexpr int kWheelNotch = 120; // The wheel's delta for one notch (WHEEL_DELTA
 constexpr u8 kMetadataAlbum = 2;
 // The card stack's motion owner ("PROFSTK1"); scene.opens is its lifetime.
 constexpr u64 kStackMotionOwner = 0x5052'4f46'5354'4b31ull;
-template <u32 N> void assign(ProfileString<N>* to, Utf8View from) noexcept {
-    to->bytes = static_cast<u16>(minimum(N, from.bytes));
-    copy_bytes(to->data, from.data, to->bytes);
-}
 bool snapshot_message(MessageComposer* destination, const Utf8View& text) noexcept {
     if (!destination->text && !message_composer_initialize_owned(destination))
         return false;
@@ -95,69 +90,31 @@ bool sync_games(ApplicationProfile& p) noexcept {
 bool window_shown() noexcept {
     return !g_app.window || application_window_shown();
 }
-bool application_known(const ApplicationProfile& p, u64 id) noexcept {
-    return profile_application_known(p.applications, id);
-}
-// Laid-out cards that would show an application icon not fetched yet.
-bool missing_icons(const ApplicationProfile& p) noexcept {
-    for (u32 i = 0; i < p.scene.missing_icon_count; ++i)
-        if (!application_known(p, p.scene.missing_icons[i]))
-            return true;
-    return false;
-}
-void remember_application(ApplicationProfile& p, u64 id, const Utf8View& icon) noexcept {
-    profile_application_remember(p.applications, id, icon);
-    p.scene.applications = p.applications.view();
-}
 // One GET for the public applications (their icons) or a button's metadata.
 bool submit_activity_request(ApplicationProfile& p, u64 now) noexcept {
-    auto& host = g_app.account;
-    char ids[3 * 21];
-    u32 used = 0, count = 0;
     const bool metadata = p.metadata_pending;
-    if (!metadata) {
-        for (u32 i = 0; i < p.scene.missing_icon_count && count < kUserActivityMaximum; ++i) {
-            const u64 id = p.scene.missing_icons[i];
-            if (application_known(p, id))
-                continue;
-            if (used)
-                ids[used++] = ',';
-            used += decimal_write(ids + used, id);
-            p.requested_applications[count++] = id;
-        }
-        if (!count)
-            return false;
-    }
+    if (!metadata && !profile_application_missing(p.applications, p.scene))
+        return false;
     auto& ui = *g_app.account_ui;
     if (++ui.message_history_request_id == 0)
         ++ui.message_history_request_id;
-    const auto result =
-        metadata ? account_module_profile_get(host.instance, p.metadata_user, p.metadata_application,
-                                      ui.message_history_request_id, 6, p.metadata_session.view())
-                 : account_module_profile_get(host.instance, p.data.user_id, 0, ui.message_history_request_id, 5, {ids, used});
+    const auto result = metadata ? account_module_profile_get(g_app.account.instance, p.metadata_user,
+                                                              p.metadata_application, ui.message_history_request_id,
+                                                              6, p.metadata_session.view())
+                                 : profile_application_request(p.applications, p.scene, p.data.user_id,
+                                                               ui.message_history_request_id);
     if (submit_busy(result, p.retry_at, now, 100))
         return true;
     if (!result.ok()) {
         // Not retried: the card keeps its placeholder, the button does nothing.
-        if (metadata)
-            p.metadata_pending = false;
-        else
-            for (u32 i = 0; i < count; ++i)
-                remember_application(p, p.requested_applications[i], {});
+        p.metadata_pending = false;
         return true;
     }
-    p.requested_application_count = metadata ? 0 : count;
     p.submitted_request = metadata ? ProfileRequest::metadata : ProfileRequest::applications;
     p.retry_at = 0;
     g_app.details_request_owner = MessageHistoryRequestOwner::user_profile;
     g_app.details_request_id = ui.message_history_request_id;
     return true;
-}
-void visit_application(void* context, u64 id, Utf8View icon) noexcept {
-    auto& p = *static_cast<ApplicationProfile*>(context);
-    for (u32 i = 0; i < p.requested_application_count; ++i)
-        if (p.requested_applications[i] == id)
-            remember_application(p, id, icon);
 }
 bool activity_response(ApplicationProfile& p, const RestClientResponse& response, Utf8View body) noexcept {
     const bool metadata = p.submitted_request == ProfileRequest::metadata;
@@ -177,18 +134,8 @@ bool activity_response(ApplicationProfile& p, const RestClientResponse& response
             application_link_open({url, bytes}, album);
         return true;
     }
-    if (ok)
-        user_activity_applications_decode(body, {g_app.account_ui->profile_decode.structurals, 16384},
-                                          visit_application, &p);
-    // Unknown or failed IDs are not asked for again this session; a rate
-    // limit tries again later.
-    if (response.status_code == 429)
+    if (profile_application_answer(p.applications, p.scene, response, body))
         p.retry_at = clock_monotonic_milliseconds() + 5000;
-    else
-        for (u32 i = 0; i < p.requested_application_count; ++i)
-            if (!application_known(p, p.requested_applications[i]))
-                remember_application(p, p.requested_applications[i], {});
-    p.requested_application_count = 0;
     if (!p.scene.active)
         return true;
     return profile_scene_layout(&p.scene, application_viewport_dips(), true) && repaint(true);
@@ -694,30 +641,11 @@ bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind
         p->mutation = ProfileRoleChange::none;
         p->mutation_role = 0;
         p->scene.roles_busy = false;
-        reset_value(&p->effect);
+        // Every effect reader stops at a zero SKU or count.
+        p->effect.sku = p->effect.count = 0;
         p->effect_pending = false;
-        reset_value(&p->data);
-        p->data.user_id = user;
-        p->data.guild_id = guild;
+        application_profile_seed(&p->data, user, guild);
         p->loaded_at = 0;
-        const auto* u = user_store_find(g_app.account_ui->user_store, user);
-        if (u) {
-            assign(&p->data.display_name, user_store_name(g_app.account_ui->user_store, *u));
-            assign(&p->data.username, user_store_username(g_app.account_ui->user_store, *u));
-            assign(&p->data.avatar, user_store_avatar_hash(*u));
-        }
-        if (member) {
-            assign(&p->data.nickname, guild_member_store_nickname(*member));
-            // The member's cached roles show while the profile loads and stay if its fetch fails.
-            const auto held = guild_member_store_role_ids(g_app.account_ui->guild_member_store, *member);
-            for (u32 i = 0; i < held.count && i < sizeof(p->data.roles) / sizeof(p->data.roles[0]); ++i)
-                p->data.roles[p->data.role_count++] = held[i];
-        }
-        if (const auto* a = user_appearance_find(g_app.account_ui->user_store.appearance, user))
-            user_appearance_expand(*a, &p->data.user_appearance);
-        if (const auto* a =
-                user_appearance_find(g_app.account_ui->user_store.appearance, user, guild))
-            user_appearance_expand(*a, &p->data.guild_appearance);
         p->scene.phase = ProfilePhase::loading;
         p->pending = true;
         p->retry_at = 0;
@@ -732,9 +660,7 @@ bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind
     p->scene.measure = &g_app.account_ui->text_measure_cache;
     p->scene.voice_states = &g_app.account_ui->voice_states;
     p->scene.applications = p->applications.view();
-    profile_commands_resolve(&p->commands, p->data, p->loaded_at, state.selected_channel_id,
-                             g_app.account_ui->active_channel_id);
-    p->scene.commands = profile_commands_view(p->commands);
+    profile_commands_resolve(&p->commands, &p->scene, p->data, p->loaded_at);
     sync_games(*p);
     if (!profile_scene_open(&p->scene, &p->data, &state, &g_app.account_ui->user_store,
                             state.self_user_id, anchor, application_viewport_dips()))
@@ -804,12 +730,7 @@ void application_profile_synchronize() noexcept {
         return;
     // A landed command index changes a bot's Commands; landed games the Board.
     bool changed = sync_games(*p);
-    if (profile_commands_resolve(&p->commands, p->data, p->loaded_at,
-                                 g_app.account_ui->chat_state.selected_channel_id,
-                                 g_app.account_ui->active_channel_id)) {
-        p->scene.commands = profile_commands_view(p->commands);
-        changed = true;
-    }
+    changed |= profile_commands_resolve(&p->commands, &p->scene, p->data, p->loaded_at);
     if (changed && profile_scene_layout(&p->scene, application_viewport_dips(), true))
         repaint(true);
 }
@@ -1302,9 +1223,7 @@ bool application_profile_response(const RestClientResponse& response, Utf8View b
     }
     if (!p->scene.active)
         return true;
-    profile_commands_resolve(&p->commands, p->data, p->loaded_at, g_app.account_ui->chat_state.selected_channel_id,
-                             g_app.account_ui->active_channel_id);
-    p->scene.commands = profile_commands_view(p->commands);
+    profile_commands_resolve(&p->commands, &p->scene, p->data, p->loaded_at);
     sync_games(*p);
     return profile_scene_layout(&p->scene, application_viewport_dips(), true) && repaint(true);
 }
@@ -1341,7 +1260,8 @@ u64 application_profile_next_wake() noexcept {
     const auto network = g_app.details_request_owner == MessageHistoryRequestOwner::none &&
                                  g_app.profile && g_app.profile->scene.active &&
                                  (g_app.profile->pending || g_app.profile->effect_pending ||
-                                  g_app.profile->metadata_pending || missing_icons(*g_app.profile))
+                                  g_app.profile->metadata_pending ||
+                                  profile_application_missing(g_app.profile->applications, g_app.profile->scene))
                              ? maximum<u64>(1, g_app.profile->retry_at)
                              : 0;
     u64 wake = network && blink ? minimum(network, blink) : network ? network : blink;

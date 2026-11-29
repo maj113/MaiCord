@@ -18,7 +18,6 @@
 #include "../voice/voice.hpp"
 
 #include "maicord/core/deadline.hpp"
-#include "maicord/core/decimal.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/ui/chat/private_channel_rows.hpp"
@@ -33,18 +32,16 @@ constexpr u64 kBusyRetryMs = 100;
 constexpr u32 kCacheCapacity = 4;
 
 struct CachedProfile {
-    UserProfile data;
-    u64 user_id, used_ms, loaded_at, failed_at;
+    UserProfile data; // data.user_id: the entry's user
+    u64 used_ms, loaded_at, failed_at;
     u32 seeded_revision;
     u16 status;
 };
 struct DmProfilePanel {
     ProfileScene scene;
     CachedProfile cache[kCacheCapacity];
-    // The popout's applications cache (profile.hpp); the batch in flight.
+    // The panel's applications cache and batch (profile.hpp).
     ProfileApplicationCache applications;
-    u32 asked_count;
-    u64 asked[kUserActivityMaximum];
     // The shown user, the profile request in flight (zero: none) and when
     // the profile or the icons may next be asked for.
     u64 shown, requested, retry_at, icons_retry_at;
@@ -62,31 +59,16 @@ u32 g_text_revision;
 u64 now_ms() noexcept {
     return clock_monotonic_milliseconds();
 }
-bool application_known(u64 id) noexcept {
-    return profile_application_known(g_panel->applications, id);
-}
-void remember_application(u64 id, const Utf8View& icon) noexcept {
-    profile_application_remember(g_panel->applications, id, icon);
-    g_panel->scene.applications = g_panel->applications.view();
-}
-// Laid-out cards that would show an application icon not known yet.
-bool missing_icons() noexcept {
-    const auto& s = g_panel->scene;
-    for (u32 i = 0; i < s.missing_icon_count; ++i)
-        if (s.missing_icons[i] && !application_known(s.missing_icons[i]))
-            return true;
-    return false;
-}
 // Takes over icons the popout already fetched; true when any was new.
 bool adopt_popout_icons() noexcept {
-    const auto& s = g_panel->scene;
+    auto& s = g_panel->scene;
     const auto* p = g_app.profile;
     bool adopted = false;
     for (u32 i = 0; p && i < s.missing_icon_count; ++i) {
         const u64 id = s.missing_icons[i];
-        for (u32 k = 0; id && k < p->applications.count && !application_known(id); ++k)
+        for (u32 k = 0; k < p->applications.count && !profile_application_known(g_panel->applications, id); ++k)
             if (p->applications.entries[k].id == id) {
-                remember_application(id, p->applications.entries[k].icon.view());
+                profile_application_remember(g_panel->applications, s, id, p->applications.entries[k].icon.view());
                 adopted = true;
             }
     }
@@ -94,7 +76,7 @@ bool adopt_popout_icons() noexcept {
 }
 bool icons_due(u64 now) noexcept {
     return g_panel->scene.active && !g_panel->requested && !g_panel->icons_requested &&
-           g_panel->icons_retry_at <= now && missing_icons();
+           g_panel->icons_retry_at <= now && profile_application_missing(g_panel->applications, g_panel->scene);
 }
 // The scheduler admits the fetch once due (shell/scheduler.cpp).
 void update_wake() noexcept {
@@ -102,7 +84,7 @@ void update_wake() noexcept {
     if (g_panel && g_panel->scene.active && !g_panel->requested && !g_panel->icons_requested) {
         if (g_panel->fetch)
             wake = maximum<u64>(1, g_panel->retry_at);
-        else if (missing_icons())
+        else if (profile_application_missing(g_panel->applications, g_panel->scene))
             wake = maximum<u64>(1, g_panel->icons_retry_at);
     }
     g_app.dm_profile_wake_ms = wake;
@@ -123,7 +105,7 @@ u64 selected_peer() noexcept {
 }
 CachedProfile* find(u64 user) noexcept {
     for (auto& entry : g_panel->cache)
-        if (entry.user_id == user)
+        if (entry.data.user_id == user)
             return &entry;
     return nullptr;
 }
@@ -134,37 +116,20 @@ CachedProfile* claim(u64 user) noexcept {
         return entry;
     CachedProfile* oldest = nullptr;
     for (auto& entry : g_panel->cache)
-        if ((!g_panel->shown || entry.user_id != g_panel->shown) && (!oldest || entry.used_ms < oldest->used_ms))
+        if ((!g_panel->shown || entry.data.user_id != g_panel->shown) && (!oldest || entry.used_ms < oldest->used_ms))
             oldest = &entry;
-    reset_value(oldest);
-    oldest->user_id = user;
     oldest->data.user_id = user;
+    oldest->loaded_at = oldest->failed_at = 0;
+    oldest->status = 0;
     return oldest;
 }
 bool fresh(const CachedProfile& entry, u64 now) noexcept {
     return !ui_profile_fetch_due(entry.loaded_at, entry.failed_at, now);
 }
-// What the user store knows before the profile arrives.
-void seed(CachedProfile* entry) noexcept {
-    auto& users = g_app.account_ui->user_store;
-    auto& d = entry->data;
-    entry->seeded_revision = users.revision;
-    const auto assign = [](auto* to, Utf8View from) noexcept {
-        to->bytes = static_cast<u16>(minimum<u32>(sizeof(to->data), from.bytes));
-        copy_bytes(to->data, from.data, to->bytes);
-    };
-    if (const auto* u = user_store_find(users, entry->user_id)) {
-        assign(&d.display_name, user_store_name(users, *u));
-        assign(&d.username, user_store_username(users, *u));
-        assign(&d.avatar, user_store_avatar_hash(*u));
-    }
-    if (const auto* a = user_appearance_find(users.appearance, entry->user_id))
-        user_appearance_expand(*a, &d.user_appearance);
-}
 // A fresh popout profile of the same user (no server) stands in for a fetch.
 bool adopt_popout(CachedProfile* entry, u64 now) noexcept {
     const auto* p = g_app.profile;
-    if (!p || p->data.user_id != entry->user_id || p->data.guild_id || ui_profile_fetch_due(p->loaded_at, 0, now))
+    if (!p || p->data.user_id != entry->data.user_id || p->data.guild_id || ui_profile_fetch_due(p->loaded_at, 0, now))
         return false;
     entry->data = p->data;
     entry->loaded_at = p->loaded_at;
@@ -181,13 +146,6 @@ UiPresence presence_of(u64 user) noexcept {
 UiRect slot_rectangle() noexcept {
     const auto* node = ui_scene_node(g_app.shell_scene, UiSemantic::member_sidebar);
     return node ? node->rectangle : UiRect{};
-}
-// The shown profile's Commands; true when they changed (the panel lays out again).
-bool resolve_commands(const CachedProfile& entry, u64 channel) noexcept {
-    const bool changed = profile_commands_resolve(&g_panel->commands, entry.data, entry.loaded_at, channel,
-                                                  g_app.account_ui->active_channel_id);
-    g_panel->scene.commands = profile_commands_view(g_panel->commands);
-    return changed;
 }
 void hide() noexcept {
     if (g_app.renderer.dm_profile_panel) {
@@ -215,8 +173,10 @@ bool show(u64 user, UiRect slot) noexcept {
     const bool changed = g_panel->shown != user || !s.active;
     // Until the profile loads, the panel shows what the user store knows,
     // including what it learns meanwhile.
-    if (!entry->loaded_at && (changed || entry->seeded_revision != g_app.account_ui->user_store.revision))
-        seed(entry);
+    if (!entry->loaded_at && (changed || entry->seeded_revision != g_app.account_ui->user_store.revision)) {
+        entry->seeded_revision = g_app.account_ui->user_store.revision;
+        application_profile_seed(&entry->data, user, 0);
+    }
     s.applications = g_panel->applications.view();
     s.voice_states = &g_app.account_ui->voice_states;
     const auto* call = application_voice_call();
@@ -250,14 +210,14 @@ bool show(u64 user, UiRect slot) noexcept {
         s.media_dpi = static_cast<u16>(g_app.renderer.dpi);
         s.measure = &g_app.account_ui->text_measure_cache;
         const auto& state = g_app.account_ui->chat_state;
-        resolve_commands(*entry, state.selected_channel_id);
+        profile_commands_resolve(&g_panel->commands, &s, entry->data, entry->loaded_at);
         if (!profile_scene_open(&s, &entry->data, &state, &g_app.account_ui->user_store, state.self_user_id, slot,
                                 application_viewport_dips()))
             return false;
     } else {
         // Friend changes show in the header buttons and the presence dot; a
         // landed command index in the Commands section.
-        const bool commands = resolve_commands(*entry, g_app.account_ui->chat_state.selected_channel_id);
+        const bool commands = profile_commands_resolve(&g_panel->commands, &s, entry->data, entry->loaded_at);
         const u8 relation = application_friends_relation(user);
         const UiPresence presence = presence_of(user);
         const bool mobile = ui_presence_mobile(presence, user_store_client_status(g_app.account_ui->user_store, user));
@@ -455,36 +415,17 @@ bool application_dm_profile_submit(u64 request_id, u64 now) noexcept {
     const u64 user = g_panel->shown;
     if (!g_panel->fetch || g_panel->retry_at > now) {
         // GET /applications/public for the cards' missing icons, as the popout asks.
-        char ids[kUserActivityMaximum * 21];
-        u32 used = 0, count = 0;
-        const auto& s = g_panel->scene;
-        for (u32 i = 0; i < s.missing_icon_count && count < kUserActivityMaximum; ++i) {
-            const u64 id = s.missing_icons[i];
-            if (!id || application_known(id))
-                continue;
-            if (used)
-                ids[used++] = ',';
-            used += decimal_write(ids + used, id);
-            g_panel->asked[count++] = id;
-        }
         const RestClientSubmitResult result =
-            account_module_profile_get(host.instance, user, 0, request_id, 5, {ids, used});
+            profile_application_request(g_panel->applications, g_panel->scene, user, request_id);
         if (result.error == RestClientSubmitError::busy) {
             g_panel->icons_retry_at = now + kBusyRetryMs;
             update_wake();
             return false;
         }
-        if (!result.ok()) {
-            // Not retried: the card keeps its placeholder.
-            for (u32 i = 0; i < count; ++i)
-                remember_application(g_panel->asked[i], {});
-            update_wake();
-            return false;
-        }
-        g_panel->asked_count = count;
-        g_panel->icons_requested = true;
+        // Refused: not retried, the card keeps its placeholder.
+        g_panel->icons_requested = result.ok();
         update_wake();
-        return true;
+        return g_panel->icons_requested;
     }
     // with_mutual_guilds and the mutual friends with their count, as the full profile asks.
     const RestClientSubmitResult result = account_module_profile_get(host.instance, user, 0, request_id, 0, {});
@@ -508,25 +449,10 @@ bool application_dm_profile_submit(u64 request_id, u64 now) noexcept {
     return true;
 }
 namespace {
-void visit_application(void*, u64 id, Utf8View icon) noexcept {
-    for (u32 i = 0; i < g_panel->asked_count; ++i)
-        if (g_panel->asked[i] == id)
-            remember_application(id, icon);
-}
 bool icons_response(const RestClientResponse& response, Utf8View body) noexcept {
     g_panel->icons_requested = false;
-    if (response.error == RestClientError::none && response.status_code == 200)
-        user_activity_applications_decode(body, {g_app.account_ui->profile_decode.structurals, 16384},
-                                          visit_application, nullptr);
-    // Unknown or failed IDs are not asked for again this session; a rate
-    // limit tries again later.
-    if (response.status_code == 429)
+    if (profile_application_answer(g_panel->applications, g_panel->scene, response, body))
         g_panel->icons_retry_at = now_ms() + 5000;
-    else
-        for (u32 i = 0; i < g_panel->asked_count; ++i)
-            if (!application_known(g_panel->asked[i]))
-                remember_application(g_panel->asked[i], {});
-    g_panel->asked_count = 0;
     const bool ok = !g_panel->scene.active || relayout();
     update_wake();
     return ok;

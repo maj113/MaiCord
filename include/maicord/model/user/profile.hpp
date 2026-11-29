@@ -216,6 +216,9 @@ struct UserProfile {
     // user's theme in that server.
     bool has_theme, has_guild_theme, guild_theme_reset, has_accent, private_profile;
 };
+// Clears the scalars, strings and counts, not the array slots: readers stop at the counts, and writers write each
+// slot below its count whole, so the unwritten array pages stay untouched.
+void user_profile_reset(UserProfile* profile) noexcept;
 bool user_profile_decode(Utf8View json, Slice<u32> scratch, u64 expected_user, u64 guild,
                             UserProfile* output) noexcept;
 // The games of the profile's game-list widgets, each once, in widget order (what the Game Collection shows).

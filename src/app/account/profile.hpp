@@ -31,10 +31,12 @@ enum class ProfileRequest : u8 {
 };
 inline constexpr u32 kProfileApplicationCapacity = 16;
 // Public applications whose icons stand in for missing activity art, fetched
-// once per session (oldest replaced first). Shared by the popout and the DM panel.
+// once per session (oldest replaced first), and the batch in flight. One for the popout, one for the DM panel;
+// their bodies are shared (profile_card.cpp).
 struct ProfileApplicationCache {
     ProfileApplication entries[kProfileApplicationCapacity];
-    u32 count, next;
+    u32 count, next, asked_count;
+    u64 asked[kUserActivityMaximum];
     ConstSlice<ProfileApplication> view() const noexcept {
         return {entries, count};
     }
@@ -45,27 +47,19 @@ inline bool profile_application_known(const ProfileApplicationCache& cache, u64 
             return true;
     return false;
 }
-// A zero id is ignored. One out-of-line body shared by the popout and the panel.
-__declspec(noinline) inline void profile_application_remember(ProfileApplicationCache& cache, u64 id,
-                                                              const Utf8View& icon) noexcept {
-    if (!id)
-        return;
-    ProfileApplication* slot = nullptr;
-    for (u32 i = 0; i < cache.count && !slot; ++i)
-        if (cache.entries[i].id == id)
-            slot = &cache.entries[i];
-    if (!slot) {
-        if (cache.count < kProfileApplicationCapacity)
-            slot = &cache.entries[cache.count++];
-        else {
-            slot = &cache.entries[cache.next];
-            cache.next = (cache.next + 1) % kProfileApplicationCapacity;
-        }
-    }
-    slot->id = id;
-    slot->icon.bytes = static_cast<u16>(icon.bytes <= sizeof(slot->icon.data) ? icon.bytes : 0);
-    copy_bytes(slot->icon.data, icon.data, slot->icon.bytes);
-}
+// Stores the icon of an application (empty: it has none) and shows the cache to scene.
+void profile_application_remember(ProfileApplicationCache& cache, ProfileScene& scene, u64 id,
+                                  const Utf8View& icon) noexcept;
+// True when a laid-out card of scene would show an icon the cache does not know.
+bool profile_application_missing(const ProfileApplicationCache& cache, const ProfileScene& scene) noexcept;
+// GET /applications/public for those icons (the batch). A refused request remembers them without an icon (they
+// are not asked for again this session); a busy client keeps them missing.
+RestClientSubmitResult profile_application_request(ProfileApplicationCache& cache, ProfileScene& scene, u64 user,
+                                                   u64 request_id) noexcept;
+// The batch's answer: the icons it names, then the rest of the batch without an icon. True on a rate limit, which
+// remembers nothing more (the batch is asked for again later).
+bool profile_application_answer(ProfileApplicationCache& cache, ProfileScene& scene,
+                                const RestClientResponse& response, Utf8View body) noexcept;
 struct ApplicationProfile {
     ProfileAnchor anchor_kind;
     MessageComposer message, pending_message;
@@ -90,8 +84,6 @@ struct ApplicationProfile {
     bool pending;
     // The applications the open card knows; the batch in flight.
     ProfileApplicationCache applications;
-    u64 requested_applications[kUserActivityMaximum];
-    u32 requested_application_count;
     // A custom activity button waiting for its URL (activity metadata).
     bool metadata_pending;
     u8 metadata_button;
@@ -129,6 +121,9 @@ bool application_profile_pointer(UiButtonPointerEvent event, UiPoint point) noex
 // pointer, a release over the same one reveals the spoiler (the bio lays out again) or opens the link, and a cancel
 // disarms. True when the press or release was the bio's (profile_bio.cpp).
 bool application_profile_bio_pointer(ProfileScene* s, UiButtonPointerEvent event, UiPoint point) noexcept;
+// What the stores know of user before the profile arrives, in a cleared profile: the names, the avatar and the
+// appearance, and in a server the member's nickname and cached roles (the popout's and the DM panel's card).
+void application_profile_seed(UserProfile* profile, u64 user, u64 guild) noexcept;
 bool application_profile_double_click(UiPoint point) noexcept;
 bool application_profile_key(u32 key, bool down, bool repeated) noexcept;
 bool application_profile_character(u32 character) noexcept;
