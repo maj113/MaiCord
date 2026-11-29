@@ -8,8 +8,6 @@
 #include "maicord/platform/net/tls_stream.hpp"
 #include "maicord/media/compression/deflate.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
-
 namespace maicord {
 namespace rest_client_detail {}
 using namespace rest_client_detail;

@@ -2,7 +2,6 @@
 #include "overlay_input.hpp"
 #include "state.hpp"
 #include "maicord/ui/layout/scroll_host.hpp"
-#include "maicord/render/d3d11/renderer.hpp"
 
 namespace maicord::app_detail {
 // Modal controllers consume wheel input themselves, but share the ordinary

@@ -1,5 +1,4 @@
 #include "maicord/app/account/account_switch.hpp"
-#include "maicord/app/account/account_paths.hpp"
 
 namespace maicord {
 namespace {

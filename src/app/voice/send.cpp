@@ -6,7 +6,6 @@
 
 #include "maicord/core/interlocked.hpp"
 #include "maicord/core/win32_kernel.hpp"
-#include "maicord/core/win32_records.hpp"
 #include "maicord/platform/window/global_keys.hpp"
 #include "send_shared.hpp"
 

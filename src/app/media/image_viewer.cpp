@@ -2,7 +2,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/core/scratch_pages.hpp"
-#include "../shell/toast.hpp"
 #include "../shell/overlay_input.hpp"
 #include "image_viewer.hpp"
 #include "../shell/cursor.hpp"
@@ -19,7 +18,6 @@
 #include "maicord/render/media/atlas.hpp"
 #include "maicord/media/core/presentation_policy.hpp"
 #include "maicord/ui/widgets/button.hpp"
-#include "maicord/platform/window/clipboard.hpp"
 #include "maicord/render/text/form_surface.hpp"
 
 #include "maicord/platform/window/key.hpp"

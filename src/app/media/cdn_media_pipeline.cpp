@@ -7,7 +7,6 @@
 #include "maicord/media/image/webp_thumbnail.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
-#include "maicord/sys/crt.hpp"
 #include "maicord/media/core/asset.hpp"
 #include "maicord/protocol/media/cdn_http.hpp"
 

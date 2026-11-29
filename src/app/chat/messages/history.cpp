@@ -49,7 +49,6 @@
 #include "../../settings/account_settings.hpp"
 #include "../private_channel.hpp"
 #include "../../notifications/controls.hpp"
-#include "../../account/custom_status.hpp"
 #include "../inbox.hpp"
 #include "../../guild/channel_overview.hpp"
 #include "../../voice/stream.hpp"

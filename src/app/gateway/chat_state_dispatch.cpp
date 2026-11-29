@@ -8,7 +8,6 @@
 #include "maicord/app/gateway/client_dispatch.hpp"
 #include "maicord/model/user/private_channel_store.hpp"
 #include "maicord/model/guild/permission_bits.hpp"
-#include "maicord/sys/crt.hpp"
 #include "../../model/guild/activity.hpp"
 
 // Not machine-outlined: the outliner made the state apply of READY 26 % slower (this file, the chat state store

@@ -1,7 +1,6 @@
 #include "account_module_internal.hpp"
 #include "maicord/app/guild/account_guild_community.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/app/voice/log.hpp"
 #include "maicord/app/chat/threads/account_thread_actions.hpp"
 #include "maicord/app/chat/polls/account_message_poll.hpp"
 #include "maicord/app/guild/account_guild_invite.hpp"

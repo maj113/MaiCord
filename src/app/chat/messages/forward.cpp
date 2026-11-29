@@ -27,7 +27,6 @@
 #include "maicord/app/chat/messages/forward_controller.hpp"
 #include "maicord/protocol/messages/card_excerpt.hpp"
 #include "maicord/ui/chat/messages/forward_scene.hpp"
-#include "maicord/platform/window/clipboard.hpp"
 #include "maicord/core/deadline.hpp"
 #include "maicord/render/text/form_surface.hpp"
 #include "../../account/account_ui_runtime.hpp"

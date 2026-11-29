@@ -6,7 +6,6 @@
 #include "../chat/composer/text_input.hpp"
 #include "../settings/settings.hpp"
 #include "maicord/core/deadline.hpp"
-#include "maicord/platform/window/clipboard.hpp"
 #include "maicord/model/chat/forwarded_input.hpp"
 #include "maicord/app/media/account_media.hpp"
 #include "maicord/platform/window/key.hpp"

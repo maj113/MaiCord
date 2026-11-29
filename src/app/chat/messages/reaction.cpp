@@ -13,7 +13,6 @@
 #include "maicord/model/chat/reaction_preferences.hpp"
 #include "maicord/ui/text/emoji_catalog.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
 #include "maicord/app/chat/search/account_message_search.hpp"
 #include "maicord/model/guild/permission_compute.hpp"
 #include "../../account/account_ui_runtime.hpp"

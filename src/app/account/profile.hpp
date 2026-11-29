@@ -1,5 +1,4 @@
 #pragma once
-#include "maicord/core/memory.hpp"
 #include "maicord/model/chat/message_composer.hpp"
 #include "maicord/protocol/user/social.hpp"
 #include "maicord/ui/account/profile_scene.hpp"
@@ -119,7 +118,7 @@ void application_profile_release() noexcept;
 bool application_profile_pointer(UiButtonPointerEvent event, UiPoint point) noexcept;
 // The spoilers and links of a profile's bio (the popout's, the DM panel's): a press on one arms it and captures the
 // pointer, a release over the same one reveals the spoiler (the bio lays out again) or opens the link, and a cancel
-// disarms. True when the press or release was the bio's (profile_bio.cpp).
+// disarms. True when the press or release was the bio's (profile_card.cpp).
 bool application_profile_bio_pointer(ProfileScene* s, UiButtonPointerEvent event, UiPoint point) noexcept;
 // What the stores know of user before the profile arrives, in a cleared profile: the names, the avatar and the
 // appearance, and in a server the member's nickname and cached roles (the popout's and the DM panel's card).

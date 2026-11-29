@@ -32,7 +32,6 @@
 
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/thread.hpp"
-#include "maicord/os/wait.hpp"
 
 namespace maicord {
 namespace client_detail {}

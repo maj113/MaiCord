@@ -49,7 +49,6 @@
 #include "maicord/ui/theme/style_projection.hpp"
 #include "maicord/ui/plugins/slot_surfaces.hpp"
 
-#include "maicord/core/win32_types.hpp"
 #include "maicord/app/gateway/client.hpp"
 
 namespace maicord::app_detail {

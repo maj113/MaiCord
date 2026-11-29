@@ -6,7 +6,6 @@
 #include "account_ui_runtime.hpp"
 #include "dm_profile.hpp"
 #include "friends.hpp"
-#include "../chat/channel_authority.hpp"
 #include "../chat/composer/attachments.hpp"
 #include "../chat/composer/commands.hpp"
 #include "../chat/composer/composer.hpp"

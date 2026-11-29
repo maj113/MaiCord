@@ -7,7 +7,6 @@
 #include "maicord/ui/chat/search/scene.hpp"
 #include "../composer/text_input.hpp"
 #include "../composer/text_edit_keys.hpp"
-#include "maicord/platform/window/clipboard.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/platform/window/key.hpp"
 

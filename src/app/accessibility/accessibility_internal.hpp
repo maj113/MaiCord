@@ -1,8 +1,6 @@
 #pragma once
 // Shared by the accessibility servers (accessibility.cpp on Windows, linux/accessibility.cpp) and their parts
 // (accessibility_*.cpp); private to them.
-#include "maicord/core/memory.hpp"
-
 #include "../chat/composer/attachments_state.hpp"
 #include "../shell/state.hpp"
 #include "../../render/d3d11/renderer_interaction_state.hpp"

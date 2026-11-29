@@ -1,5 +1,4 @@
 #include "server_access.hpp"
-#include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/time.hpp"
 
 namespace maicord::app_detail::server_settings {

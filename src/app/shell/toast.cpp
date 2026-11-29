@@ -1,5 +1,4 @@
 #include "toast.hpp"
-#include "maicord/core/memory.hpp"
 #include "../account/account_presentation.hpp"
 #include "window_state.hpp"
 #include "maicord/core/time.hpp"

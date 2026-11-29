@@ -1,5 +1,4 @@
 #pragma once
-#include "maicord/core/slice.hpp"
 #include "maicord/protocol/user/self_status_settings.hpp"
 
 namespace maicord::app_detail {

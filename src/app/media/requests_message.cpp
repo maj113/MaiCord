@@ -6,7 +6,6 @@
 #if !defined(_WIN32)
 #include "maicord/sys/linux/path.hpp"
 #endif
-#include "maicord/core/data_path.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/ui/media/avatar_media.hpp"

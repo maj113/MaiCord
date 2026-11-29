@@ -1,5 +1,4 @@
 #include "commands_internal.hpp"
-#include "../../settings/frecency_settings.hpp"
 #include "commands.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "../../shell/scrolling.hpp"
