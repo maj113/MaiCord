@@ -67,9 +67,13 @@ void refresh_footer(UiMediaPickerScene& scene) noexcept;
 bool rebuild(UiMediaPickerScene& scene, bool reuse = false) noexcept;
 bool grid_locate(const UiMediaPickerScene& scene, u32 index, GridPosition* position) noexcept;
 u32 grid_step(const UiMediaPickerScene& scene, u32 index, i32 rows) noexcept;
-bool item_position(const UiMediaPickerScene& scene, u32 index, float* top, float* height) noexcept;
+// An item's offset and extent along the scroll axis; a zero extent when it is not shown.
+struct ItemSpan {
+    float top, height;
+};
+ItemSpan item_position(const UiMediaPickerScene& scene, u32 index) noexcept;
 bool safe_rebuild(UiMediaPickerScene& scene) noexcept;
-bool select_index(UiMediaPickerScene& scene, u32 index, float top, float height) noexcept;
+bool select_index(UiMediaPickerScene& scene, u32 index, ItemSpan span) noexcept;
 bool select_available(UiMediaPickerScene& scene, u32 first, i32 direction) noexcept;
 u32 masonry_step(const UiMediaPickerScene& scene, u32 index, i32 horizontal, i32 vertical) noexcept;
 

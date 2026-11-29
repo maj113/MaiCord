@@ -177,12 +177,12 @@ struct UiMediaPickerItem {
     u16 asset_flags;
     // Favorite is the last confirmed owner state; pending/failed never predict
     // a successful mutation. Only enabled, favoritable GIF records expose it.
-    bool favoritable = false, favorite = false, favorite_pending = false, favorite_failed = false;
+    bool favoritable, favorite, favorite_pending, favorite_failed;
     Utf8View glyph;
     u32 regional_flag;
     // Inline sticker rows: the client's "Similar to: <match>" line under the
     // name when a tag, pack or server name matched instead of the name.
-    Utf8View note{};
+    Utf8View note;
 };
 enum class UiMediaPickerSectionVisual : u8 {
     generic,

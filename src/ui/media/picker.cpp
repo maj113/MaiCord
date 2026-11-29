@@ -139,7 +139,6 @@ void ui_media_picker_scene_close(UiMediaPickerScene* scene) noexcept {
     scene->footer_title_bytes = scene->footer_detail_bytes = 0;
 }
 void ui_media_picker_scene_release(UiMediaPickerScene* scene) noexcept {
-    ui_media_picker_scene_close(scene);
     ui_fixed_widget_storage_release(&scene->storage);
     if (scene->tiles)
         pages_release(scene->tiles);
@@ -249,12 +248,12 @@ bool ui_media_picker_scene_scroll_section(UiMediaPickerScene* scene, u64 id) noe
 bool ui_media_picker_scene_select(UiMediaPickerScene* scene, u32 index) noexcept {
     if (!ui_media_picker_scene_current(*scene))
         return false;
-    float top = 0, height = 0;
-    UiMediaPickerItem item{};
-    if (!item_position(*scene, index, &top, &height) ||
-        !scene->source->resolve(scene->source->context, index, &item) || !item_valid(item) || !item.enabled)
+    const auto span = item_position(*scene, index);
+    UiMediaPickerItem item;
+    if (!span.height || !scene->source->resolve(scene->source->context, index, &item) ||
+        !item_valid(item) || !item.enabled)
         return false;
-    return select_index(*scene, index, top, height);
+    return select_index(*scene, index, span);
 }
 bool ui_media_picker_scene_move_selection(UiMediaPickerScene* scene, i32 horizontal,
                                           i32 vertical) noexcept {
@@ -323,8 +322,8 @@ bool ui_media_picker_scene_step_selection(UiMediaPickerScene* scene, i32 directi
     const u32 index = selected >= count ? (direction > 0 ? 0 : count - 1)
                       : direction > 0   ? (selected + 1 == count ? 0 : selected + 1)
                                         : (selected ? selected - 1 : count - 1);
-    float top = 0, height = 0;
-    return item_position(*scene, index, &top, &height) && select_index(*scene, index, top, height);
+    const auto span = item_position(*scene, index);
+    return span.height && select_index(*scene, index, span);
 }
 bool ui_media_picker_scene_clear_selection(UiMediaPickerScene* scene) noexcept {
     if (!ui_media_picker_scene_current(*scene) || scene->selected_index == ~u32{0})

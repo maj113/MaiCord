@@ -307,7 +307,7 @@ bool layout_tiles(UiMediaPickerScene& scene) noexcept {
     if (!resolved) {
         scene.tile_count = 0;
         for (u32 i = 0; i < count; ++i) {
-            UiMediaPickerItem item{};
+            UiMediaPickerItem item;
             if (!scene.source->resolve(scene.source->context, i, &item) || !item_valid(item))
                 return false;
             auto& tile = scene.tiles[i];
@@ -425,10 +425,11 @@ bool cell(UiMediaPickerScene& scene, u32 index, const UiRect& rectangle, const U
         return true;
     if (scene.cell_count == kUiMediaPickerVisibleCells)
         return false;
-    UiMediaPickerItem item{};
-    bool reused = false;
-    // Prior cells are source-index ordered. Borrows remain valid only within
-    // the unchanged source/revision checked by safe_rebuild.
+    // The next cell takes the item in place; it counts only once complete.
+    auto& out = scene.projection->cells[scene.cell_count];
+    auto& item = out.item;
+    // Prior cells are source-index ordered and were admitted under this source revision and kind; borrows
+    // remain valid only within the unchanged source/revision checked by safe_rebuild.
     u32 lo = 0, hi = prior_count;
     while (lo < hi) {
         const u32 mid = lo + (hi - lo) / 2;
@@ -437,24 +438,25 @@ bool cell(UiMediaPickerScene& scene, u32 index, const UiRect& rectangle, const U
         else
             hi = mid;
     }
-    if (lo < prior_count && prior[lo].source_index == index) {
-        item = prior[lo].item;
-        reused = true;
-    }
     const UiMediaPickerItemKind expected = scene.kind == UiMediaPickerKind::gif ? UiMediaPickerItemKind::gif
                                            : scene.kind == UiMediaPickerKind::sticker
                                                ? UiMediaPickerItemKind::sticker
                                                : UiMediaPickerItemKind::emoji;
-    if ((!reused && (!scene.source->resolve(scene.source->context, index, &item) || !item_valid(item))) ||
-        (item.kind != expected &&
-         !(scene.kind == UiMediaPickerKind::gif && item.kind == UiMediaPickerItemKind::category)))
+    if (lo < prior_count && prior[lo].source_index == index)
+        item = prior[lo].item;
+    else if (!scene.source->resolve(scene.source->context, index, &item) || !item_valid(item) ||
+             (item.kind != expected &&
+              !(scene.kind == UiMediaPickerKind::gif && item.kind == UiMediaPickerItemKind::category)))
         return false;
     const auto action = item.kind == UiMediaPickerItemKind::category ? UiMediaPickerAction::category
                                                                      : UiMediaPickerAction::item;
-    const auto widget = add(scene, area, {index, 0, action, scene.content->kind}, item.label, item.enabled);
-    if (!widget.generation)
+    out.widget = add(scene, area, {index, 0, action, scene.content->kind}, item.label, item.enabled);
+    if (!out.widget.generation)
         return false;
-    scene.projection->cells[scene.cell_count++] = {item, rectangle, clip, widget, index};
+    out.rectangle = rectangle;
+    out.clip = clip;
+    out.source_index = index;
+    ++scene.cell_count;
     return true;
 }
 bool project_items(UiMediaPickerScene& scene, u32 first, u32 count, float top,
@@ -802,47 +804,39 @@ u32 grid_step(const UiMediaPickerScene& scene, u32 index, i32 rows) noexcept {
     const u32 length = minimum<u32>(scene.columns, section_items(scene, at.section) - at.row * scene.columns);
     return first + minimum(at.column, length - 1);
 }
-bool item_position(const UiMediaPickerScene& scene, u32 index, float* top, float* height) noexcept {
+ItemSpan item_position(const UiMediaPickerScene& scene, u32 index) noexcept {
+    const auto& m = scene.style.metrics;
     if (!scene.source || !scene.content || scene.content->phase != UiMediaPickerPhase::ready ||
         index >= scene.source->count)
-        return false;
-    *height = scene.cell_pitch;
+        return {};
     if (inline_results(scene)) {
         // Offsets along the scroll axis: GIF tiles with their padding, or sticker rows.
         if (scene.kind == UiMediaPickerKind::sticker) {
-            *height = kUiInlineResultsStickerExtent + scene.style.metrics.inline_inset * 2;
-            *top = index * *height;
-            return index < kUiInlineResultsStickerLimit;
+            const float pitch = kUiInlineResultsStickerExtent + m.inline_inset * 2;
+            return index < kUiInlineResultsStickerLimit ? ItemSpan{index * pitch, pitch} : ItemSpan{};
         }
-        if (index >= scene.tile_count)
-            return false;
-        *top = kUiInlineResultsPadding + scene.tiles[index].left;
-        *height = scene.tiles[index].width + kUiInlineResultsPadding * 2;
-        return true;
+        return index < scene.tile_count ? ItemSpan{kUiInlineResultsPadding + scene.tiles[index].left,
+                                                   scene.tiles[index].width + kUiInlineResultsPadding * 2}
+                                         : ItemSpan{};
     }
-    if (scene.masonry) {
-        if (index >= scene.tile_count)
-            return false;
-        *top = scene.tiles[index].top;
-        *height = scene.tiles[index].height + scene.style.metrics.gif_gutter;
-        return true;
-    }
-    *top = content_top(scene);
-    if (!scene.source->sections.count) {
-        *top += index / scene.columns * scene.cell_pitch;
-        return true;
-    }
+    if (scene.masonry)
+        return index < scene.tile_count
+                   ? ItemSpan{scene.tiles[index].top, scene.tiles[index].height + m.gif_gutter}
+                   : ItemSpan{};
+    float top = content_top(scene);
+    if (!scene.source->sections.count)
+        return {top + index / scene.columns * scene.cell_pitch, scene.cell_pitch};
     for (u32 i = 0; i < scene.source->sections.count; ++i) {
         const auto& section = scene.source->sections[i];
         if (index >= section.first && index - section.first < section.count) {
             if (!section.expanded)
-                return false;
-            *top += scene.style.metrics.section_height + (index - section.first) / scene.columns * scene.cell_pitch;
-            return true;
+                return {};
+            return {top + (m.section_height + (index - section.first) / scene.columns * scene.cell_pitch),
+                    scene.cell_pitch};
         }
-        *top += section_extent(scene, i);
+        top += section_extent(scene, i);
     }
-    return false;
+    return {};
 }
 bool safe_rebuild(UiMediaPickerScene& scene) noexcept {
     if (rebuild(scene, ui_media_picker_scene_current(scene)))
@@ -850,17 +844,17 @@ bool safe_rebuild(UiMediaPickerScene& scene) noexcept {
     ui_media_picker_scene_close(&scene);
     return false;
 }
-bool select_index(UiMediaPickerScene& scene, u32 index, float top, float height) noexcept {
+bool select_index(UiMediaPickerScene& scene, u32 index, ItemSpan span) noexcept {
     const auto& m = scene.style.metrics;
     scene.selected_index = index;
     // Keep the row clear of a pinned section header and the list's leading inset.
     const float lead = inline_results(scene) ? 0
                        : (scene.source && scene.source->sections.count ? m.section_height : 0) + content_top(scene);
     const float extent = body_extent(scene);
-    if (top < scene.scroll_dips + lead)
-        scene.scroll_dips = maximum(0.f, top - lead);
-    else if (top + height > scene.scroll_dips + extent)
-        scene.scroll_dips = top + height - extent;
+    if (span.top < scene.scroll_dips + lead)
+        scene.scroll_dips = maximum(0.f, span.top - lead);
+    else if (span.top + span.height > scene.scroll_dips + extent)
+        scene.scroll_dips = span.top + span.height - extent;
     return safe_rebuild(scene);
 }
 bool select_available(UiMediaPickerScene& scene, u32 first, i32 direction) noexcept {
@@ -884,14 +878,13 @@ bool select_available(UiMediaPickerScene& scene, u32 first, i32 direction) noexc
         }
         if (collapsed)
             continue;
-        float top = 0, height = 0;
-        UiMediaPickerItem item{};
-        if (!item_position(scene, static_cast<u32>(candidate), &top, &height) ||
-            !scene.source->resolve(scene.source->context, static_cast<u32>(candidate), &item) ||
-            !item_valid(item))
+        const u32 index = static_cast<u32>(candidate);
+        const auto span = item_position(scene, index);
+        UiMediaPickerItem item;
+        if (!span.height || !scene.source->resolve(scene.source->context, index, &item) || !item_valid(item))
             return false;
         if (item.enabled)
-            return select_index(scene, static_cast<u32>(candidate), top, height);
+            return select_index(scene, index, span);
         candidate += direction;
     }
     return false;
