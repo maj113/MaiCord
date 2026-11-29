@@ -9,24 +9,9 @@ constexpr ReactionEmojiRef kNoEmoji = reaction_emoji_unicode(kReactionPreference
 // Everything before the count-bounded arrays at the tail, which are never cleared.
 constexpr u32 kClearedBytes = __builtin_offsetof(ReactionPreferenceStore, favorites);
 
+// Initialized and not yet released. Only this file writes the counts and the guild bank, within their capacities.
 bool store_valid(const ReactionPreferenceStore& store) noexcept {
-    for (const auto& table : store.tables)
-        if (table.usage_count > kReactionPreferenceUsageCapacity ||
-            table.frequent_count > kReactionPreferenceFrequentCapacity)
-            return false;
-    return store.favorite_count <= kReactionPreferenceFavoriteCapacity &&
-           store.pending_use_count <= kReactionPreferencePendingUseCapacity &&
-           store.favorite_edit_count <= kReactionPreferenceFavoriteEditCapacity && store.next_sequence != 0 &&
-           store.collapsed_guild_count <= kReactionPreferenceCollapsedGuildCapacity &&
-           (!store.collapsed_guild_count || (store.collapsed_guilds.arena.base &&
-               store.collapsed_guilds.capacity >= store.collapsed_guild_count)) &&
-           (!store.collapsed_guilds.arena.base ||
-               (store.collapsed_guilds.reserved_capacity == kReactionPreferenceCollapsedGuildCapacity &&
-                store.collapsed_guilds.element_bytes == sizeof(u64) && store.collapsed_guilds.alignment == alignof(u64)));
-}
-
-inline bool kind_valid(ReactionPreferenceKind kind) noexcept {
-    return static_cast<u32>(kind) < kReactionPreferenceKindCount;
+    return store.next_sequence != 0;
 }
 
 u32 find_usage(const ReactionPreferenceTable& table, ReactionEmojiRef emoji) noexcept {
@@ -226,7 +211,7 @@ void reaction_preferences_release(ReactionPreferenceStore* store) noexcept {
 ReactionPreferenceResult reaction_preferences_track_emoji(ReactionPreferenceStore* store,
                                                           ReactionPreferenceKind kind, ReactionEmojiRef emoji,
                                                           u64 timestamp_ms, u32 uses, bool pending) noexcept {
-    if (!store || !store_valid(*store) || !kind_valid(kind) || !emoji.valid() || timestamp_ms == 0 ||
+    if (!store || !store_valid(*store) || !emoji.valid() || timestamp_ms == 0 ||
         uses == 0) {
         return ReactionPreferenceResult{ReactionPreferenceError::invalid_input, false, false};
     }
@@ -265,7 +250,7 @@ ConstSlice<ReactionEmojiRef> reaction_preferences_favorites(const ReactionPrefer
 
 ConstSlice<ReactionEmojiRef> reaction_preferences_frequently(const ReactionPreferenceStore& store,
                                                              ReactionPreferenceKind kind) noexcept {
-    if (!store_valid(store) || !kind_valid(kind))
+    if (!store_valid(store))
         return {};
     const auto& table = store.tables[static_cast<u32>(kind)];
     return {table.frequently, table.frequent_count};
@@ -273,7 +258,7 @@ ConstSlice<ReactionEmojiRef> reaction_preferences_frequently(const ReactionPrefe
 
 const ReactionPreferenceTable* reaction_preferences_table(const ReactionPreferenceStore& store,
                                                           ReactionPreferenceKind kind) noexcept {
-    return store_valid(store) && kind_valid(kind) ? &store.tables[static_cast<u32>(kind)] : nullptr;
+    return store_valid(store) ? &store.tables[static_cast<u32>(kind)] : nullptr;
 }
 
 bool reaction_preferences_apply_remote(ReactionPreferenceStore* store, ConstSlice<ReactionEmojiRef> favorites,
