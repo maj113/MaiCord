@@ -1,5 +1,6 @@
 #include "maicord/app/account/game_detection.hpp"
 #include "maicord/core/ascii.hpp"
+#include "maicord/core/hash.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/utf.hpp"
 
@@ -162,10 +163,7 @@ Utf8View game_detection_file(Utf8View path) noexcept {
     return {path.data + start, path.bytes - start};
 }
 u32 detectable_hash(Utf8View file) noexcept {
-    u32 hash = 2166136261u;
-    for (u32 i = 0; i < file.bytes; ++i)
-        hash = (hash ^ static_cast<u8>(file.data[i])) * 16777619u;
-    return hash;
+    return hash32_bytes(reinterpret_cast<const u8*>(file.data), file.bytes);
 }
 bool detectable_pattern_supported(Utf8View pattern) noexcept {
     u32 at = pattern.bytes && pattern.data[0] == '^';

@@ -1,3 +1,4 @@
+#include "maicord/core/hash.hpp"
 #include "maicord/core/heap.hpp"
 #include "maicord/core/log_event.hpp"
 #include "maicord/core/test_hook.hpp"
@@ -514,11 +515,8 @@ bool gpu_device_lost(GpuDevice* device) {
 }
 
 u64 gpu_adapter_key(const GpuDevice* device) {
-    // The vendor, renderer and version strings name the GPU and its driver stack (FNV-1a, 64 bits).
-    u64 hash = 0xcbf29ce484222325ull;
-    for (const char* text = device->description; *text; ++text)
-        hash = (hash ^ static_cast<u8>(*text)) * 0x100000001b3ull;
-    return hash;
+    // The vendor, renderer and version strings name the GPU and its driver stack.
+    return hash64_bytes(kHash64Seed, device->description, c_string_length(device->description));
 }
 
 GpuContext1* gpu_context_1(GpuContext* context) {

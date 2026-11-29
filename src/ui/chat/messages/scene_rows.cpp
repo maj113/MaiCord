@@ -103,7 +103,7 @@ UiLayoutStyle region_style(float height) noexcept {
 // smaller than the call that passes the word.
 __forceinline u64 hash_mix_string(u64 hash, MessageRichString value) noexcept {
     static_assert(sizeof(MessageRichString) == sizeof(u64));
-    return hash_mix(hash, __builtin_bit_cast(u64, value));
+    return hash64_mix(hash, __builtin_bit_cast(u64, value));
 }
 // Small fields that fit one 8-byte word share one mix. The signature is only compared in memory.
 u64 rich_layout_signature(const MessageRichRecord* rich) noexcept {
@@ -111,37 +111,37 @@ u64 rich_layout_signature(const MessageRichRecord* rich) noexcept {
         return 0;
     }
     u64 hash = kHash64Seed;
-    hash = hash_mix(hash, rich->message_revision | static_cast<u64>(rich->has_forwarded_snapshot) << 32 |
+    hash = hash64_mix(hash, rich->message_revision | static_cast<u64>(rich->has_forwarded_snapshot) << 32 |
                               static_cast<u64>(rich->forwarded_snapshot_child) << 33 |
                               static_cast<u64>(rich->reference.state) << 40 |
                               static_cast<u64>(rich->component_count) << 48);
     if (rich->forwarded_snapshot_child) {
         hash = hash_mix_string(hash, rich->snapshot.content);
-        hash = hash_mix(hash, rich->snapshot.flags);
-        hash = hash_mix(hash, rich->snapshot.timestamp_ms);
-        hash = hash_mix(hash, rich->snapshot.edited_timestamp_ms);
+        hash = hash64_mix(hash, rich->snapshot.flags);
+        hash = hash64_mix(hash, rich->snapshot.timestamp_ms);
+        hash = hash64_mix(hash, rich->snapshot.edited_timestamp_ms);
     }
-    hash = hash_mix(hash, rich->interaction.id);
+    hash = hash64_mix(hash, rich->interaction.id);
     hash = hash_mix_string(hash, rich->interaction.user_name);
     hash = hash_mix_string(hash, rich->interaction.command_name);
-    hash = hash_mix(hash, rich->reaction_count | rich->attachment_count << 8 | rich->embed_count << 16 |
+    hash = hash64_mix(hash, rich->reaction_count | rich->attachment_count << 8 | rich->embed_count << 16 |
                               static_cast<u64>(rich->sticker_count) << 24 |
                               static_cast<u64>(rich->truncations) << 32);
-    hash = hash_mix(hash, rich->thread.id);
-    hash = hash_mix(hash, (static_cast<u64>(rich->thread.message_count) << 32) | rich->thread.member_count);
-    hash = hash_mix(hash, (rich->thread.archived ? 1u : 0u) | (rich->thread.locked ? 2u : 0u));
+    hash = hash64_mix(hash, rich->thread.id);
+    hash = hash64_mix(hash, (static_cast<u64>(rich->thread.message_count) << 32) | rich->thread.member_count);
+    hash = hash64_mix(hash, (rich->thread.archived ? 1u : 0u) | (rich->thread.locked ? 2u : 0u));
     hash = hash_mix_string(hash, rich->thread.name);
     for (u32 index = 0; index < rich->reaction_count; ++index) {
         const MessageRichReaction& value = rich->reactions[index];
-        hash = hash_mix(hash, value.emoji_id);
-        hash = hash_mix(hash, value.count | static_cast<u64>(value.flags) << 32);
+        hash = hash64_mix(hash, value.emoji_id);
+        hash = hash64_mix(hash, value.count | static_cast<u64>(value.flags) << 32);
         hash = hash_mix_string(hash, value.name);
     }
     for (u32 index = 0; index < rich->attachment_count; ++index) {
         const MessageRichAttachment& value = rich->attachments[index];
-        hash = hash_mix(hash, value.id);
-        hash = hash_mix(hash, value.width | static_cast<u64>(value.height) << 32);
-        hash = hash_mix(hash, value.state);
+        hash = hash64_mix(hash, value.id);
+        hash = hash64_mix(hash, value.width | static_cast<u64>(value.height) << 32);
+        hash = hash64_mix(hash, value.state);
         hash = hash_mix_string(hash, value.filename);
         hash = hash_mix_string(hash, value.title);
         hash = hash_mix_string(hash, value.description);
@@ -154,18 +154,18 @@ u64 rich_layout_signature(const MessageRichRecord* rich) noexcept {
         hash = hash_mix_string(hash, value.title);
         hash = hash_mix_string(hash, value.description);
         hash = hash_mix_string(hash, value.url);
-        hash = hash_mix(hash, value.field_count | static_cast<u64>(value.type) << 16);
+        hash = hash64_mix(hash, value.field_count | static_cast<u64>(value.type) << 16);
         hash = hash_mix_string(hash, value.footer_text);
         hash = hash_mix_string(hash, value.author_url);
         hash = hash_mix_string(hash, value.author_icon);
         hash = hash_mix_string(hash, value.footer_icon);
         hash = hash_mix_string(hash, value.provider_name);
         hash = hash_mix_string(hash, value.provider_url);
-        hash = hash_mix(hash, value.timestamp_ms);
+        hash = hash64_mix(hash, value.timestamp_ms);
         const MessageRichEmbedMedia* media_items[] = {&value.image, &value.thumbnail, &value.video};
         for (const MessageRichEmbedMedia* media : media_items) {
-            hash = hash_mix(hash, media->width | static_cast<u64>(media->height) << 32);
-            hash = hash_mix(hash, media->flags);
+            hash = hash64_mix(hash, media->width | static_cast<u64>(media->height) << 32);
+            hash = hash64_mix(hash, media->flags);
             hash = hash_mix_string(hash, media->url);
             hash = hash_mix_string(hash, media->proxy_url);
         }
@@ -174,12 +174,12 @@ u64 rich_layout_signature(const MessageRichRecord* rich) noexcept {
         const MessageRichEmbedField& value = rich->embed_fields[index];
         hash = hash_mix_string(hash, value.name);
         hash = hash_mix_string(hash, value.value);
-        hash = hash_mix(hash, value.embed_index | static_cast<u32>(value.inline_field) << 16);
+        hash = hash64_mix(hash, value.embed_index | static_cast<u32>(value.inline_field) << 16);
     }
     for (u32 index = 0; index < rich->sticker_count; ++index) {
-        hash = hash_mix(hash, rich->stickers[index].id);
+        hash = hash64_mix(hash, rich->stickers[index].id);
         hash = hash_mix_string(hash, rich->stickers[index].name);
-        hash = hash_mix(hash, rich->stickers[index].format_type);
+        hash = hash64_mix(hash, rich->stickers[index].format_type);
     }
     for (u32 index = 0; index < rich->component_count; ++index) {
         const MessageRichComponent& value = rich->components[index];
@@ -187,19 +187,19 @@ u64 rich_layout_signature(const MessageRichRecord* rich) noexcept {
         hash = hash_mix_string(hash, value.content);
         hash = hash_mix_string(hash, value.custom_id);
         hash = hash_mix_string(hash, value.url);
-        hash = hash_mix(hash, value.id | static_cast<u64>(value.parent) << 32 |
+        hash = hash64_mix(hash, value.id | static_cast<u64>(value.parent) << 32 |
                                   static_cast<u64>(value.order) << 48);
-        hash = hash_mix(hash, value.type | static_cast<u32>(value.style) << 16 |
+        hash = hash64_mix(hash, value.type | static_cast<u32>(value.style) << 16 |
                                   static_cast<u64>(value.disabled) << 32 | static_cast<u64>(value.flags) << 40 |
                                   static_cast<u64>(value.min_values) << 48 |
                                   static_cast<u64>(value.max_values) << 56);
         hash = hash_mix_string(hash, value.emoji_name);
-        hash = hash_mix(hash, value.emoji_id);
+        hash = hash64_mix(hash, value.emoji_id);
     }
-    hash = hash_mix(hash, rich->system.target_user_id);
+    hash = hash64_mix(hash, rich->system.target_user_id);
     hash = hash_mix_string(hash, rich->system.target_name);
-    hash = hash_mix(hash, rich->system.call_ended_ms);
-    hash = hash_mix(hash, (rich->system.call_present ? 1u : 0u) | (rich->system.call_ended ? 2u : 0u) |
+    hash = hash64_mix(hash, rich->system.call_ended_ms);
+    hash = hash64_mix(hash, (rich->system.call_present ? 1u : 0u) | (rich->system.call_ended ? 2u : 0u) |
                               (rich->system.call_participated ? 4u : 0u));
     return hash;
 }
@@ -529,7 +529,7 @@ float snapshot_estimated_height(MessageScene* scene, MessageHandle handle,
     auto* cached = scene->timeline->store->capacity + handle.slot < scene->owned_measurements.capacity
                        ? message_scene_detail::measurement(scene, handle.slot, true)
                        : nullptr;
-    const u64 key = hash_mix(hash_mix(rich_layout_signature(snapshot), ui_extent_units(width)),
+    const u64 key = hash64_mix(hash64_mix(rich_layout_signature(snapshot), ui_extent_units(width)),
                              scene->theme_geometry_revision);
     if (cached && cached->signature == key)
         return snapshot_header(*scene) + 2 * snapshot_padding(*scene) + cached->content_height +
@@ -548,37 +548,37 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
     const MessageRichStore* rich_store = timeline.rich_store;
     const float width = available_text_width(*scene, viewport);
     const u32 width_units = ui_extent_units(width);
-    u64 epoch = hash_mix(kHash64Seed, width_units);
-    epoch = hash_mix(epoch, timeline.reset_generation);
-    epoch = hash_mix(epoch, scene->theme_geometry_revision);
-    epoch = hash_mix(epoch, scene->unread_revision);
-    epoch = hash_mix(epoch, scene->result_card_revision);
-    epoch = hash_mix(epoch, scene->source_order_revision);
-    epoch = hash_mix(epoch, store.created);
-    epoch = hash_mix(epoch, store.updated);
-    epoch = hash_mix(epoch, store.deleted);
-    epoch = hash_mix(epoch, store.count);
-    epoch = hash_mix(epoch, source_count);
-    epoch = hash_mix(epoch, timeline.list->structural_updates);
-    epoch = hash_mix(epoch, timeline.list->generation);
-    epoch = hash_mix(epoch, ui_extent_units(scene->intro_height));
+    u64 epoch = hash64_mix(kHash64Seed, width_units);
+    epoch = hash64_mix(epoch, timeline.reset_generation);
+    epoch = hash64_mix(epoch, scene->theme_geometry_revision);
+    epoch = hash64_mix(epoch, scene->unread_revision);
+    epoch = hash64_mix(epoch, scene->result_card_revision);
+    epoch = hash64_mix(epoch, scene->source_order_revision);
+    epoch = hash64_mix(epoch, store.created);
+    epoch = hash64_mix(epoch, store.updated);
+    epoch = hash64_mix(epoch, store.deleted);
+    epoch = hash64_mix(epoch, store.count);
+    epoch = hash64_mix(epoch, source_count);
+    epoch = hash64_mix(epoch, timeline.list->structural_updates);
+    epoch = hash64_mix(epoch, timeline.list->generation);
+    epoch = hash64_mix(epoch, ui_extent_units(scene->intro_height));
     // Plugin verdicts can hide rows; remeasure when any decoration changes.
     if (scene->plugin_decorations)
-        epoch = hash_mix(epoch, g_ui_plugin_render_revision);
+        epoch = hash64_mix(epoch, g_ui_plugin_render_revision);
     if (rich_store) {
-        epoch = hash_mix(epoch, rich_store->updated);
-        epoch = hash_mix(epoch, rich_store->deleted);
-        epoch = hash_mix(epoch, rich_store->compactions);
+        epoch = hash64_mix(epoch, rich_store->updated);
+        epoch = hash64_mix(epoch, rich_store->deleted);
+        epoch = hash64_mix(epoch, rich_store->compactions);
     }
     if (scene->polls && scene->polls->store) {
-        epoch = hash_mix(epoch, reinterpret_cast<usize>(scene->polls->store));
-        epoch = hash_mix(epoch, scene->polls->store->content_revision);
-        epoch = hash_mix(epoch, scene->polls->backend_revision);
+        epoch = hash64_mix(epoch, reinterpret_cast<usize>(scene->polls->store));
+        epoch = hash64_mix(epoch, scene->polls->store->content_revision);
+        epoch = hash64_mix(epoch, scene->polls->backend_revision);
     }
     // Store reset counters can repeat when switching channels.
     if (store.count) {
-        epoch = hash_mix(epoch, store.records[store.order[0]].id);
-        epoch = hash_mix(epoch, store.records[store.order[store.count - 1]].id);
+        epoch = hash64_mix(epoch, store.records[store.order[0]].id);
+        epoch = hash64_mix(epoch, store.records[store.order[store.count - 1]].id);
     }
     if (scene->prepared_signature == epoch)
         return true;
@@ -610,7 +610,7 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
     const float snapshot_width = maximum(1.f, width - 2 * snapshot_padding(*scene));
     constexpr float divider_height = kUiUnreadDividerStyle.height;
     // The part of each row's measurement key that is the same for the whole pass.
-    const u64 pass_key = hash_mix(hash_mix(hash_mix(kHash64Seed, timeline.reset_generation), width_units),
+    const u64 pass_key = hash64_mix(hash64_mix(hash64_mix(kHash64Seed, timeline.reset_generation), width_units),
                                   scene->theme_geometry_revision);
     // A timeline's sources run in ascending id order, so each rich search starts where the last one ended. Another
     // order gets the same answers.
@@ -645,13 +645,13 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
         auto* cached = message_scene_detail::measurement(scene, handle.slot);
         if (!cached)
             return false;
-        u64 key = hash_mix(pass_key, record->id);
-        key = hash_mix(key, handle.generation);
-        key = hash_mix(key, record->revision);
-        key = hash_mix(key, rich_layout_signature(rich));
+        u64 key = hash64_mix(pass_key, record->id);
+        key = hash64_mix(key, handle.generation);
+        key = hash64_mix(key, record->revision);
+        key = hash64_mix(key, rich_layout_signature(rich));
         // Compact group starts carry the author name inside the body text.
         if (scene->display.compact)
-            key = hash_mix(key, grouped ? 2 : 1);
+            key = hash64_mix(key, grouped ? 2 : 1);
         // Group headers/divider height do not change body wrapping. Preserve
         // the existing text/rich measurements when only read state changes.
         if (cached->signature != key) {
@@ -1034,7 +1034,7 @@ bool build_row(MessageScene* scene, u32 local, u32 source_index) noexcept {
         child.rich_layout =
             message_rich_aggregate_layout(*snapshot, child.rich_item_layout, child.measured_width);
         auto* cached = message_scene_detail::measurement(scene, row.message.slot, true);
-        const u64 key = hash_mix(hash_mix(child.rich_signature, ui_extent_units(child.measured_width)),
+        const u64 key = hash64_mix(hash64_mix(child.rich_signature, ui_extent_units(child.measured_width)),
                                  scene->theme_geometry_revision);
         if (cached && cached->signature == key)
             message_scene_detail::restore_measurement(*scene, &child, *cached);
