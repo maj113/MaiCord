@@ -6,19 +6,17 @@ namespace maicord {
 namespace {
 constexpr u32 kWorkCards = 64;
 
-const VoiceState* voice_of(const VoiceStateStore* store, u64 user_id) noexcept {
-    if (!store || !store->records.data)
-        return nullptr;
-    for (u32 i = 0; i < store->count && i < store->records.count; ++i)
-        if (store->records[i].user_id == user_id && store->records[i].channel_id)
-            return &store->records[i];
+const VoiceState* voice_of(const VoiceStateStore& store, u64 user_id) noexcept {
+    for (u32 i = 0; i < store.count; ++i)
+        if (store.records[i].user_id == user_id && store.records[i].channel_id)
+            return &store.records[i];
     return nullptr;
 }
 // Points into *set, which receives the user's activities.
 const UserActivity* first_activity(const ActiveNowInput& input, u64 user_id, UserActivitySet* set) noexcept {
     if (!user_activity_find(*input.activities, user_id, set))
         return nullptr;
-    for (u32 i = 0; i < set->count && i < kUserActivityMaximum; ++i)
+    for (u32 i = 0; i < set->count; ++i)
         if (set->items[i].type != UserActivityType::custom &&
             user_activity_text(set->items[i], UserActivityField::name).bytes)
             return &set->items[i];
@@ -63,8 +61,6 @@ bool before(const ActiveNowCard& a, const ActiveNowCard& b) noexcept {
 } // namespace
 
 u32 active_now_project(const ActiveNowInput& input, Slice<ActiveNowCard> output) noexcept {
-    if ((!input.friends.data && input.friends.count) || (!output.data && output.count))
-        return 0;
     ActiveNowCard work[kWorkCards];
     u32 count = 0;
     for (u32 f = 0; f < input.friends.count; ++f) {
@@ -76,7 +72,7 @@ u32 active_now_project(const ActiveNowInput& input, Slice<ActiveNowCard> output)
             duplicate = input.friends[g] == user;
         if (duplicate)
             continue;
-        const auto* voice = voice_of(input.voice, user);
+        const auto* voice = voice_of(*input.voice, user);
         UserActivitySet activities;
         const auto* activity = first_activity(input, user, &activities);
         if (!voice && !activity)
