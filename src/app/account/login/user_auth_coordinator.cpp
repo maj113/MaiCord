@@ -37,12 +37,8 @@ Utf8View secure_utf8(const SecureBuffer& value) noexcept {
     return Utf8View{reinterpret_cast<const char*>(value.data), value.bytes};
 }
 
-u8* secret(UserAuthCoordinatorRuntime* runtime, u32 offset) noexcept {
-    return runtime->secrets.data + offset +
-        (offset >= kTokenOffset ? runtime->request_capacity - kScratchCapacity : 0);
-}
-
-const u8* secret(const UserAuthCoordinatorRuntime* runtime, u32 offset) noexcept {
+// The partitions after the request scratch move with the request capacity (the reset owner's is larger).
+u8* secret(const UserAuthCoordinatorRuntime* runtime, u32 offset) noexcept {
     return runtime->secrets.data + offset +
         (offset >= kTokenOffset ? runtime->request_capacity - kScratchCapacity : 0);
 }
@@ -54,13 +50,10 @@ void clear_secret(UserAuthCoordinatorRuntime* runtime, u32 offset, u32 capacity)
     secure_clear_bytes(secret(runtime, offset), capacity);
 }
 
-void clear_retained(UserAuthCoordinatorRuntime* runtime) noexcept {
-    secure_clear_bytes(secret(runtime, kTokenOffset), kUserAuthCoordinatorSecretBytes - kTokenOffset);
-    runtime->token_bytes = 0;
-    runtime->ticket_bytes = 0;
-    runtime->mfa_capabilities = 0;
-    runtime->login_instance_bytes = 0;
-    runtime->webauthn_bytes = 0;
+// The six CAPTCHA strings, without retiring the revision of the active request.
+static void erase_captcha(UserAuthCoordinatorRuntime* runtime) noexcept {
+    // They are adjacent, from the service to the user flow.
+    clear_secret(runtime, kCaptchaServiceOffset, kUserAuthCoordinatorSecretBytes - kCaptchaServiceOffset);
     runtime->captcha_service_bytes = 0;
     runtime->captcha_sitekey_bytes = 0;
     runtime->captcha_rqdata_bytes = 0;
@@ -68,6 +61,13 @@ void clear_retained(UserAuthCoordinatorRuntime* runtime) noexcept {
     runtime->captcha_session_bytes = 0;
     runtime->captcha_flow_bytes = 0;
     runtime->captcha_invisible = false;
+}
+
+void clear_retained(UserAuthCoordinatorRuntime* runtime) noexcept {
+    clear_secret(runtime, kTokenOffset, kTokenCapacity);
+    runtime->token_bytes = 0;
+    clear_mfa(runtime);
+    erase_captcha(runtime);
 }
 
 void clear_request(UserAuthCoordinatorRuntime* runtime) noexcept {
@@ -121,15 +121,7 @@ void clear_mfa(UserAuthCoordinatorRuntime* runtime) noexcept {
 
 void clear_captcha(UserAuthCoordinatorRuntime* runtime) noexcept {
     ++runtime->captcha_revision;
-    // The six CAPTCHA strings are adjacent, from the service to the user flow.
-    clear_secret(runtime, kCaptchaServiceOffset, kUserAuthCoordinatorSecretBytes - kCaptchaServiceOffset);
-    runtime->captcha_service_bytes = 0;
-    runtime->captcha_sitekey_bytes = 0;
-    runtime->captcha_rqdata_bytes = 0;
-    runtime->captcha_rqtoken_bytes = 0;
-    runtime->captcha_session_bytes = 0;
-    runtime->captcha_flow_bytes = 0;
-    runtime->captcha_invisible = false;
+    erase_captcha(runtime);
 }
 
 void clear_tail(UserAuthCoordinatorRuntime* runtime, u32 offset, u32 bytes, u32 capacity) noexcept {
