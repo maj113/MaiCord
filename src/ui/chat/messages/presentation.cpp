@@ -916,15 +916,6 @@ bool append_intro(const MessageScene& scene, const Theme& theme, PaintStream* pa
                          thread ? theme.text_secondary : theme.text_primary);
 }
 
-} // namespace
-
-bool message_media_command_stream_initialize(MessageMediaCommandStream* stream,
-                                             Slice<MessageMediaCommand> storage) noexcept {
-    *stream = MessageMediaCommandStream{storage, 0};
-    return true;
-}
-
-namespace {
 // The box of every visible framed code block (its text draws in the text pass).
 bool append_code_blocks(const MessageScene& scene, const MessageTextPresentation& text, const Theme& theme,
                         PaintStream* paint) noexcept {

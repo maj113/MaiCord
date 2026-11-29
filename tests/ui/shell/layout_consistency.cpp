@@ -317,8 +317,8 @@ void message_list() noexcept {
          message_rich_store_apply(&f.rich, 2, f.record[1].revision, second).ok() &&
          message_scene_update(&f.scene, {0, 0, 740, 1800}).ok();
     static MessageMediaCommand commands[16]{};
-    MessageMediaCommandStream media{};
-    ok = ok && begin(740, 1800) && message_media_command_stream_initialize(&media, {commands, 16}) &&
+    MessageMediaCommandStream media{{commands, 16}};
+    ok = ok && begin(740, 1800) &&
          message_presentation_build(f.scene, kDefaultTheme, &g.paint, &media).ok;
     check(ok, "message list fixture");
     finish("message list", &f.scene.widgets.layout);

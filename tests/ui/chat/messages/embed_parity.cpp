@@ -1172,8 +1172,8 @@ void test_code_block_embeds(Check check) noexcept {
     // Per embed: the card, its accent and the code box, in the row's one batch
     // (the box replaces the text layer's code background instance).
     paint_stream_reset(&f.paint, 900, 1000);
-    MessageMediaCommandStream media{};
-    bool paint_ok = c.row && message_media_command_stream_initialize(&media, {f.media, 32}) &&
+    MessageMediaCommandStream media{{f.media, 32}};
+    bool paint_ok = c.row &&
                     message_presentation_build(f.scene, kDefaultTheme, &f.paint, &media, &f.presentation).ok;
     u32 cards = 0, accents = 0, boxes = 0;
     const Color code_fill = kDefaultTheme.tokens.background.secondary;

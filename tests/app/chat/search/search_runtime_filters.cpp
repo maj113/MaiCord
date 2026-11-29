@@ -240,10 +240,9 @@ void private_privacy() noexcept {
           "private channel gate");
     PaintStream paint{};
     MessageMediaCommand commands[32]{};
-    MessageMediaCommandStream media{};
+    MessageMediaCommandStream media{{commands, 32}};
     const bool painted =
         paint_stream_initialize(&paint) && paint_stream_reset(&paint, 1280, 720) &&
-        message_media_command_stream_initialize(&media, {commands, 32}) &&
         ui_search_scene_paint(g_app.search->scene, application_theme(), &paint, nullptr, 96, &media);
     bool private_media = false, public_media = false;
     for (u32 i = 0; i < media.count; ++i) {
@@ -280,10 +279,9 @@ void private_privacy() noexcept {
     check(private_row && private_row->redacted,
           "search privacy: initially unknown rich row is redacted before native projection");
     paint = {};
-    media = {};
+    media = {{commands, 32}};
     const bool unknown_painted =
         paint_stream_initialize(&paint) && paint_stream_reset(&paint, 1280, 720) &&
-        message_media_command_stream_initialize(&media, {commands, 32}) &&
         ui_search_scene_paint(g_app.search->scene, application_theme(), &paint, nullptr, 96, &media);
     check(unknown_painted && !media.count,
           "search privacy: initial unknown-channel attachment creates no native media command");

@@ -51,7 +51,7 @@ inline void test_message_background_surfaces(const MessageScene& original, u64 r
           "message gradient rich component is actually visible in independent current viewport scene");
     PaintStream flat{}, gradient{};
     MessageMediaCommand flat_commands[64]{}, gradient_commands[64]{};
-    MessageMediaCommandStream flat_media{}, gradient_media{};
+    MessageMediaCommandStream flat_media{{flat_commands, 64}}, gradient_media{{gradient_commands, 64}};
     struct Release {
         PaintStream &a, &b;
         ~Release() noexcept {
@@ -63,9 +63,7 @@ inline void test_message_background_surfaces(const MessageScene& original, u64 r
     theme.background = background_theme_defaults();
     bool ready =
         paint_stream_initialize(&flat) && paint_stream_initialize(&gradient) && paint_stream_reset(&flat) &&
-        paint_stream_reset(&gradient) &&
-        message_media_command_stream_initialize(&flat_media, {flat_commands, 64}) &&
-        message_media_command_stream_initialize(&gradient_media, {gradient_commands, 64}) && visible &&
+        paint_stream_reset(&gradient) && visible &&
         message_presentation_build(scene, kDefaultTheme, &flat, &flat_media).ok &&
         message_presentation_build(scene, theme, &gradient, &gradient_media).ok;
     bool geometry = ready && flat.count == gradient.count && flat.clip_count == gradient.clip_count &&

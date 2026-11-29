@@ -273,7 +273,7 @@ inline bool theme_views_ui_probe(BackgroundThemeProbeContext c) noexcept {
             PaintStream preflight{};
             ShellPresentationRegions regions{};
             MessageMediaCommand media_commands[64]{};
-            MessageMediaCommandStream media{};
+            MessageMediaCommandStream media{{media_commands, 64}};
             const bool shell_ready =
                 paint_stream_initialize(&preflight) &&
                 shell_presentation_build_chrome(shell, &view, r.guild_rail_scene, &navigation, &composer,
@@ -281,7 +281,6 @@ inline bool theme_views_ui_probe(BackgroundThemeProbeContext c) noexcept {
                                                 ui_rect_height(viewport), &preflight, &regions, nullptr);
             const bool message_ready =
                 shell_ready && ui_rect_equal(messages.viewport, regions.message_view) &&
-                message_media_command_stream_initialize(&media, {media_commands, 64}) &&
                 message_presentation_build(messages, theme, &preflight, &media).ok;
             paint_stream_release(&preflight);
             if (!shell_ready)

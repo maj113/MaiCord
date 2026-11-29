@@ -483,16 +483,13 @@ bool build_timeline_media(D3D11Renderer* renderer, u32 shown, const Theme& theme
     LayoutScratch* const scratch = layout_scratch(renderer);
     if (!scratch)
         return layout_step_failed(__LINE__);
-    MessageMediaCommandStream message_media_stream{};
+    MessageMediaCommandStream message_media_stream{{scratch->media_commands, kRendererMessageMediaCommandCapacity}};
     MessagePresentationResult message_presentation{};
     if (messages_visible &&
-        (!message_media_command_stream_initialize(
-             &message_media_stream,
-             Slice<MessageMediaCommand>{scratch->media_commands, kRendererMessageMediaCommandCapacity}) ||
-         !(message_presentation = message_presentation_build(
-               *renderer->message_scene, theme, &renderer->paint_stream, &message_media_stream,
-               renderer->message_text && renderer->message_text->active ? renderer->message_text : nullptr))
-              .ok)) {
+        !(message_presentation = message_presentation_build(
+              *renderer->message_scene, theme, &renderer->paint_stream, &message_media_stream,
+              renderer->message_text && renderer->message_text->active ? renderer->message_text : nullptr))
+             .ok) {
         return layout_step_failed(__LINE__);
     }
     if (messages_visible && renderer->user_store && renderer->media_atlas &&
@@ -775,10 +772,7 @@ bool build_search_media(D3D11Renderer* renderer, u32 shown, const Theme& theme) 
     LayoutScratch* const scratch = layout_scratch(renderer);
     if (!scratch)
         return layout_step_failed(__LINE__);
-    MessageMediaCommandStream search_media_stream{};
-    if (!message_media_command_stream_initialize(
-            &search_media_stream, {scratch->media_commands, kRendererMessageMediaCommandCapacity}))
-        return layout_step_failed(__LINE__);
+    MessageMediaCommandStream search_media_stream{{scratch->media_commands, kRendererMessageMediaCommandCapacity}};
     if (shown & d3d11_surface_search) {
         const UnfilteredPaint scope(&renderer->paint_stream);
         if (!ui_search_scene_paint(*renderer->search_scene, theme, &renderer->paint_stream,

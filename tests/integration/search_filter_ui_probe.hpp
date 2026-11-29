@@ -252,14 +252,13 @@ inline bool row_states(const D3D11Renderer& r, const surface_motion_probe_detail
 inline bool search_layer_whole(const D3D11Renderer& r, const UiSearchScene& scene, const Theme& theme) noexcept {
     static PaintStream scratch{};
     static MessageMediaCommand commands[kRendererMessageMediaCommandCapacity];
-    MessageMediaCommandStream media{};
+    MessageMediaCommandStream media{{commands, kRendererMessageMediaCommandCapacity}};
     const float scale = static_cast<float>(maximum(r.dpi, 1u)) / 96.f;
     // Search owns an overlay; its scrollbars are independent of the shell viewport.
     scratch.filter_scrollbars = false;
     scratch.scrollbar_viewport = r.paint_stream.scrollbar_viewport;
     const bool painted =
         paint_stream_reset(&scratch, static_cast<float>(r.width) / scale, static_cast<float>(r.height) / scale) &&
-        message_media_command_stream_initialize(&media, {commands, kRendererMessageMediaCommandCapacity}) &&
         ui_search_scene_paint(scene, theme, &scratch, &r.search_edit_geometry, r.dpi, &media);
     const u32 expected = scratch.count;
     paint_stream_release(&scratch);

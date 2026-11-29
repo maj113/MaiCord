@@ -336,9 +336,8 @@ void test_action_bar(Check check) noexcept {
               f.scene.highlight_revision == 1,
           "scene_highlight_changes_only_on_new_level");
     MessageMediaCommand media_storage[1]{};
-    MessageMediaCommandStream media{};
+    MessageMediaCommandStream media{{media_storage, 1}};
     bool tinted = paint_stream_reset(&paint, 740, 600) &&
-                  message_media_command_stream_initialize(&media, {media_storage, 1}) &&
                   message_presentation_build(f.scene, kDefaultTheme, &paint, &media).ok;
     bool found = false;
     const float alpha = kMessageSceneHighlightAlpha * 0.5f;

@@ -389,8 +389,8 @@ void test_reply_grouping(void (*check)(bool, const char*) noexcept) noexcept {
     }
     check(text_ready && divider_commands == 1 && decoration_only && presentation.measurement_count == count,
         "unread_divider_label_is_a_single_nonselectable_decoration_not_a_body_measurement");
-    PaintStream paint{}; MessageMediaCommand media_storage[1]{}; MessageMediaCommandStream media{};
-    bool painted = paint_stream_initialize(&paint) && message_media_command_stream_initialize(&media, {media_storage, 1});
+    PaintStream paint{}; MessageMediaCommand media_storage[1]{}; MessageMediaCommandStream media{{media_storage, 1}};
+    bool painted = paint_stream_initialize(&paint);
     const Theme themes[]{kDefaultTheme, kLightTheme, ui_theme_amoled()};
     for (const auto& theme : themes) {
         painted &= paint_stream_reset(&paint, viewport.right, viewport.bottom) &&

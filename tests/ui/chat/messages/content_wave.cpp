@@ -796,9 +796,8 @@ bool converge(SceneFixture& f, const ChatStateStore& state, const UserStore* use
 bool paints(const MessageScene& scene) noexcept {
     PaintStream paint{};
     MessageMediaCommand media_storage[64];
-    MessageMediaCommandStream media{};
+    MessageMediaCommandStream media{{media_storage, 64}};
     const bool ok = paint_stream_initialize(&paint) && paint_stream_reset(&paint, 800, 2000) &&
-                    message_media_command_stream_initialize(&media, {media_storage, 64}) &&
                     message_presentation_build(scene, kDefaultTheme, &paint, &media).ok;
     paint_stream_release(&paint);
     return ok;
@@ -1209,9 +1208,8 @@ void test_plugin_card_embed_geometry(Check check) noexcept {
           "plugin_card_parts_take_the_embed_part_type");
     PaintStream paint{};
     MessageMediaCommand media_storage[64];
-    MessageMediaCommandStream media{};
+    MessageMediaCommandStream media{{media_storage, 64}};
     ok = ok && paint_stream_initialize(&paint) && paint_stream_reset(&paint, 800, 2000) &&
-         message_media_command_stream_initialize(&media, {media_storage, 64}) &&
          message_presentation_build(f.scene, kDefaultTheme, &paint, &media).ok;
     const UiLayoutNode* notice = card_row ? message_scene_layout_node(f.scene, card_row->notice) : nullptr;
     const float card_top = notice ? notice->content_rectangle.top + card_row->rich_item_layout.plugin_card_top : 0.0f;

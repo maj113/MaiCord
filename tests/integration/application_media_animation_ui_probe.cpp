@@ -102,10 +102,9 @@ void rebase_renderer_views(D3D11Renderer& renderer) noexcept {
 bool attachment_presentation(const MessageScene& scene, MessageMediaCommand* output) noexcept {
     PaintStream paint{};
     MessageMediaCommand commands[2]{};
-    MessageMediaCommandStream media{};
+    MessageMediaCommandStream media{{commands, 2}};
     const bool built = paint_stream_initialize(&paint) &&
                        paint_stream_reset(&paint, scene.viewport.right, scene.viewport.bottom) &&
-                       message_media_command_stream_initialize(&media, {commands, 2}) &&
                        message_presentation_build(scene, kDefaultTheme, &paint, &media).ok;
     bool found = false;
     if (built && output) {

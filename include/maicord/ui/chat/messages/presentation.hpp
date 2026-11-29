@@ -62,9 +62,6 @@ struct MessagePresentationResult {
     bool ok;
 };
 
-bool message_media_command_stream_initialize(
-    MessageMediaCommandStream* stream,
-    Slice<MessageMediaCommand> storage) noexcept;
 // `text` (the scene's text presentation, optional) adds the boxes of framed
 // code blocks.
 MessagePresentationResult message_presentation_build(const MessageScene& scene, const Theme& theme, PaintStream* paint,

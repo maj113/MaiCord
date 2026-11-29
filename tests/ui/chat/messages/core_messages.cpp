@@ -1414,10 +1414,9 @@ void test_message_text_presentation() noexcept {
                            : MessageTextPresentationResult{};
     PaintStream sticker_preview_paint{};
     MessageMediaCommand sticker_preview_commands[16]{};
-    MessageMediaCommandStream sticker_preview_stream{};
+    MessageMediaCommandStream sticker_preview_stream{{sticker_preview_commands, 16}};
     const bool sticker_preview_built = rich_settled.ok() &&
         paint_stream_reset(&sticker_preview_paint, viewport.right, viewport.bottom) &&
-        message_media_command_stream_initialize(&sticker_preview_stream, {sticker_preview_commands, 16}) &&
         message_presentation_build(scene, kDefaultTheme, &sticker_preview_paint, &sticker_preview_stream).ok;
     // Each sticker draws its 160 DIP square at its item's origin; no caption
     // text, and the measured item is the square.

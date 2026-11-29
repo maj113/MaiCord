@@ -399,9 +399,8 @@ void search_tab_layouts(void (*check)(bool, const char*) noexcept, UiSearchScene
               text_emitted(search, utf8_literal("Media")),
           "search tabs: item layouts hide the message projection while the tab strip shows known counts");
     MessageMediaCommand commands[16]{};
-    MessageMediaCommandStream media{};
-    bool scoped = message_media_command_stream_initialize(&media, {commands, 16}) &&
-                  paint_stream_reset(&paint, 1200, 800) &&
+    MessageMediaCommandStream media{{commands, 16}};
+    bool scoped = paint_stream_reset(&paint, 1200, 800) &&
                   ui_search_scene_paint(search, kDefaultTheme, &paint, nullptr, 96, &media) &&
                   media.count == 2;
     for (u32 i = 0; scoped && i < media.count; ++i)
@@ -434,8 +433,8 @@ void search_tab_layouts(void (*check)(bool, const char*) noexcept, UiSearchScene
     auto& fixture = rich_search_fixture;
     auto policy = search.media_policy;
     const auto repaint_media = [&]() noexcept {
-        return message_media_command_stream_initialize(&media, {commands, 16}) &&
-               paint_stream_reset(&paint, 1200, 800) &&
+        media.count = 0;
+        return paint_stream_reset(&paint, 1200, 800) &&
                ui_search_scene_paint(search, kDefaultTheme, &paint, nullptr, 96, &media);
     };
     fixture.media_policy = {MessageExplicitFilter::blur, true};
@@ -693,11 +692,10 @@ void rich_search_scene(void (*check)(bool, const char*) noexcept) noexcept {
         "ownership");
     PaintStream paint{};
     MessageMediaCommand commands[32]{};
-    MessageMediaCommandStream media{};
+    MessageMediaCommandStream media{{commands, 32}};
     for (auto& command : commands)
         command.tile_radius = command.obscure = command.cover = command.gif = 255;
     bool painted = paint_stream_initialize(&paint) &&
-                   message_media_command_stream_initialize(&media, {commands, 32}) &&
                    paint_stream_reset(&paint, 1200, 800) &&
                    ui_search_scene_paint(search, kDefaultTheme, &paint, nullptr, 96, &media);
     bool scoped_outer = false, scoped_child = false;
@@ -904,9 +902,8 @@ void test_search_scene(void (*check)(bool, const char*) noexcept) noexcept {
     fixture.scope_current = true;
     PaintStream paint{};
     MessageMediaCommand media_commands[32]{};
-    MessageMediaCommandStream media{};
+    MessageMediaCommandStream media{{media_commands, 32}};
     bool flat = paint_stream_initialize(&paint) &&
-                message_media_command_stream_initialize(&media, {media_commands, 32}) &&
                 paint_stream_reset(&paint, 1200, 800) &&
                 ui_search_scene_paint(scene, kDefaultTheme, &paint, nullptr, 96, &media);
     for (u32 i = 0; flat && i < paint.count; ++i) {

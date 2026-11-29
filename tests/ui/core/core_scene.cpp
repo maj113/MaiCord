@@ -1020,10 +1020,8 @@ void test_ui_scene() noexcept {
     test_message_background_surfaces(virtual_message_scene, retained_message_id, expect);
     paint_stream_reset(&message_presentation_paint, message_viewport.right, message_viewport.bottom);
     MessageMediaCommand message_media_commands[8]{};
-    MessageMediaCommandStream message_media_stream{};
+    MessageMediaCommandStream message_media_stream{{message_media_commands, 8}};
     const bool message_presentation_ready =
-        message_media_command_stream_initialize(&message_media_stream,
-                                                Slice<MessageMediaCommand>{message_media_commands, 8}) &&
         message_presentation_build(virtual_message_scene, kDefaultTheme, &message_presentation_paint,
                                    &message_media_stream).ok;
     u32 attachment_commands = 0;
@@ -1064,12 +1062,9 @@ void test_ui_scene() noexcept {
             message_media_commands[index].owner.handle.generation == expected.generation;
     }
     MessageMediaCommand tiny_message_media_commands[2]{};
-    MessageMediaCommandStream tiny_message_media_stream{};
+    MessageMediaCommandStream tiny_message_media_stream{{tiny_message_media_commands, 2}};
     const u32 paint_count_before_tiny = message_presentation_paint.count;
-    const bool tiny_message_media_initialized = message_media_command_stream_initialize(
-        &tiny_message_media_stream, Slice<MessageMediaCommand>{tiny_message_media_commands, 2});
     const bool tiny_message_presentation_failed =
-        tiny_message_media_initialized &&
         !message_presentation_build(virtual_message_scene, kDefaultTheme, &message_presentation_paint,
                                     &tiny_message_media_stream).ok;
 

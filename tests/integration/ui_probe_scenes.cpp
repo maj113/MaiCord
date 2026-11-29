@@ -797,9 +797,8 @@ bool probe_media_underlay_and_quick_reactions() noexcept {
         }
     } release_paint{paint};
     MessageMediaCommand commands[8]{};
-    MessageMediaCommandStream stream{};
+    MessageMediaCommandStream stream{{commands, 8}};
     if (!paint_stream_initialize(&paint) || !paint_stream_reset(&paint) ||
-        !message_media_command_stream_initialize(&stream, {commands, 8}) ||
         !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream).ok ||
         stream.count != 3)
         return false;
@@ -6023,9 +6022,8 @@ bool probe_gif_favorite_star() noexcept {
         ~ReleasePaint() noexcept { paint_stream_release(&paint); }
     } release_paint{paint};
     MessageMediaCommand commands[8]{};
-    MessageMediaCommandStream stream{};
+    MessageMediaCommandStream stream{{commands, 8}};
     if (!paint_stream_initialize(&paint) || !paint_stream_reset(&paint) ||
-        !message_media_command_stream_initialize(&stream, {commands, 8}) ||
         !message_presentation_build(g_probe.message_scene, kDefaultTheme, &paint, &stream).ok)
         return false;
     bool embed_star = false, webp_star = false, png_star = true;
