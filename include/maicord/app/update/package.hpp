@@ -51,14 +51,14 @@ struct UpdatePackage {
 };
 
 // Unpacks the artifact a successful update_prepare_artifact verified, while
-// that preparation still holds the acceptance lock. Before creating any
-// output: authenticates the outer SHA-256 again, checks the ZIP metadata, CRC
-// and the single MaiCord.exe member's offline AMD64 image. Streams fixed
-// 32 KiB chunks from the artifact; no heap, archive runtime or code execution.
-// Creates destination with CREATE_NEW, flushes it, reduces the handle to
-// read+DELETE and re-hashes and PE-checks that file before returning it. Any
-// failure deletes the partial output through its handle and leaves output
-// unchanged. Output must own no handle.
+// that preparation still holds the acceptance lock and the artifact's handle,
+// which denies writers. Checks the ZIP metadata before creating any output,
+// then creates destination with CREATE_NEW and streams the single MaiCord.exe
+// member into it in one pass of fixed 32 KiB chunks, taking its SHA-256 and
+// CRC; no heap, archive runtime or code execution. Flushes the file, reduces
+// the handle to read+DELETE and re-hashes and checks the offline AMD64 image of
+// that file before returning it. Any failure deletes the partial output through
+// its handle and leaves output unchanged. Output must own no handle.
 UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSlice<wchar_t> destination,
     UpdatePackage* output) noexcept;
 
@@ -67,8 +67,8 @@ UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSl
 UpdatePackageResult update_package_release(UpdatePackage* package, bool discard) noexcept;
 
 #if !defined(_WIN32)
-// On Linux update_package_extract takes the same inputs and makes the same checks before it creates anything, with
-// these differences. `destination` names a directory that must not exist yet: the call creates it and fills it with the
+// On Linux update_package_extract takes the same inputs, with these differences. Every check runs before it creates
+// anything. `destination` names a directory that must not exist yet: the call creates it and fills it with the
 // program and the files of fonts/ and licenses/ (so a swap can move each into the install). The package is read whole
 // into memory while its SHA-256 is taken, then gunzipped (gzip_inflate checks the CRC-32 and the length) and walked as a
 // tar, so what is verified is exactly what is unpacked. The program is the only file written, flushed, read back and

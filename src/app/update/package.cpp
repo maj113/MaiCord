@@ -178,18 +178,6 @@ bool image(Reader& reader, u64 base, u64 bytes) noexcept {
     if (pe.verify()) return true;
     return reader.status.error == UpdatePackageError::none ? reader.fail(UpdatePackageError::pe) : false;
 }
-// The verified package bytes, then its member's bytes, CRC and image.
-bool inspect(Reader& reader, const UpdateArtifact& source, Member* member, u8* sha256) noexcept {
-    if (!regular(reader.file, reader.bytes, &reader.status)) return false;
-    u8 package_hash[32]{};
-    if (!reader.stream(0, reader.bytes, package_hash, nullptr)) return false;
-    if (!bytes_equal(package_hash, source.sha256, 32)) return reader.fail(UpdatePackageError::digest);
-    if (!zip(reader, member)) return false;
-    u32 crc = 0;
-    if (!reader.stream(member->data, member->bytes, sha256, &crc)) return false;
-    if (crc != member->crc) return reader.fail(UpdatePackageError::crc);
-    return image(reader, member->data, member->bytes);
-}
 bool readback(HANDLE file, u64 bytes, const u8* sha256, Reader& reader) noexcept {
     reader.file = file; reader.bytes = bytes; reader.cursor = Reader::kUnknownCursor;
     u8 digest[32];
@@ -220,7 +208,8 @@ UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSl
     Member member{}; UpdatePackage candidate{};
     // owned[0] is the output while writable, owned[1] once sealed.
     HANDLE owned[2]{};
-    if (!inspect(reader, source, &member, candidate.sha256)) return finish(reader, owned, 2);
+    // The artifact's handle denies writers and deletion since its SHA-256 was taken (update_artifact_verify).
+    if (!regular(reader.file, reader.bytes, &reader.status) || !zip(reader, &member)) return finish(reader, owned, 2);
     wchar_t path[kUpdateArtifactMaximumPathCharacters + 1];
     copy_bytes(path, destination.data, destination.count * sizeof(wchar_t)); path[destination.count] = 0;
     const HANDLE created = file_open(path, {FileAccess::read_write, FileCreate::create_new, kFileShareRead,
@@ -228,9 +217,10 @@ UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSl
     if (created == INVALID_HANDLE_VALUE) { reader.fail(UpdatePackageError::create, thread_last_error()); return finish(reader, owned, 2); }
     owned[0] = created;
     if (!regular(owned[0], 0, &reader.status)) return finish(reader, owned, 2);
-    u8 digest[32];
-    if (!reader.stream(member.data, member.bytes, digest, nullptr, owned[0])) return finish(reader, owned, 2);
-    if (!bytes_equal(digest, candidate.sha256, 32)) { reader.fail(UpdatePackageError::digest); return finish(reader, owned, 2); }
+    // One pass: the member goes to the stage while its SHA-256 and CRC are taken; the readback checks the image.
+    u32 crc = 0;
+    if (!reader.stream(member.data, member.bytes, candidate.sha256, &crc, owned[0])) return finish(reader, owned, 2);
+    if (crc != member.crc) { reader.fail(UpdatePackageError::crc); return finish(reader, owned, 2); }
     if (!file_flush(owned[0])) { reader.fail(UpdatePackageError::flush, thread_last_error()); return finish(reader, owned, 2); }
     // Seal: the same file object with read and DELETE access only; its
     // sharing still denies other writers and deletion.

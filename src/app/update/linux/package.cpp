@@ -2,7 +2,7 @@
 // The package is read whole while its SHA-256 is taken, gunzipped (gzip_inflate checks the CRC-32 and the size) into
 // anonymous pages and walked as a tar; the program, fonts/ and licenses/ of its directory are written into a new stage
 // directory, and the program is read back from disk and held through a read-only descriptor. The Windows package.cpp
-// does the same for a one-member zip: every check before any output, the sealed handle, a failure that leaves nothing.
+// does the same for a one-member zip, streamed into the stage in one pass: the sealed handle, a failure that leaves nothing.
 #include "maicord/app/update/package.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"

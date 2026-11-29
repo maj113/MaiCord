@@ -206,7 +206,7 @@ void test_update_package(void (*check)(bool, const char*) noexcept) noexcept {
         case 21: break; // a second member
         }
         check(admit(count) && !extract() && extracted.error == expected && !package.file && !present(staged),
-            "package: signed malformed metadata/name/member count/CRC/PE refuses before creating the stage");
+            "package: signed malformed metadata/name/member count/CRC/PE refuses and leaves no stage");
     }
     // An executable longer than one read chunk: reads continue across chunks
     // without reseeking, the final chunk is short and a fault in it is caught.
@@ -219,7 +219,7 @@ void test_update_package(void (*check)(bool, const char*) noexcept) noexcept {
         "package: an executable spanning several read chunks extracts and reads back");
     bytes[lz.data + lz.size - 1] ^= 1;
     check(admit(lz.bytes) && !extract() && extracted.error == UpdatePackageError::crc && !package.file && !present(staged),
-        "package: a fault in the last read chunk fails the CRC before the stage is created");
+        "package: a fault in the last read chunk fails the CRC and leaves no stage");
     bytes = storage; maximum = 65536; pages_release(long_bytes);
 }
 } // namespace maicord
