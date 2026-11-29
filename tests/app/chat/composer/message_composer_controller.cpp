@@ -334,7 +334,7 @@ void test_message_composer_stickers(void (*check)(bool, const char*) noexcept) n
     reply = message_composer_controller_reply_snapshot(controller);
     const auto third = message_composer_controller_queue_send(&controller, true, 11, 1725012296791ull, 104,
         &reply, {}, {}, nullptr, {&third_id, 1});
-    check(third.ok() && controller.compactions == 1 && controller.request_text_used == 4 &&
+    check(third.ok() && controller.request_text_used == 4 &&
         !controller.request_text_wasted && message_composer_controller_prepare_submit(&controller, 105, &submit).ok() &&
         submit.nonce == second.nonce && !submit.content.bytes && submit.sticker_count == 3 &&
         submit.sticker_ids[0] == 202 && submit.sticker_ids[1] == 303 && submit.sticker_ids[2] == 404 &&

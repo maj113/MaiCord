@@ -173,7 +173,6 @@ bool compact_requests(MessageComposerController* controller) noexcept {
     clear_bytes(controller->request_text + write_offset, controller->request_text_used - write_offset);
     controller->request_text_used = write_offset;
     controller->request_text_wasted = 0;
-    ++controller->compactions;
     return true;
 }
 

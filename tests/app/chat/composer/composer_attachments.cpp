@@ -116,7 +116,7 @@ void test_composer_attachments(void (*check)(bool, const char*) noexcept) noexce
         message_composer_controller_discard_failed(&controller, first.nonce).ok() && controller.request_text_wasted == bytes + 8,
         "discard releases text and attachment bytes together");
     const auto third = message_composer_controller_queue_send(&controller, true, 11, 1725012296792ull, 105, nullptr, {&attachment, 1});
-    check(third.ok() && controller.compactions == 1 && controller.request_text_used == 2 * bytes &&
+    check(third.ok() && controller.request_text_used == 2 * bytes &&
         !controller.request_text_wasted && message_composer_controller_prepare_submit(&controller, 106, &submit).ok() &&
         submit.nonce == second.nonce && submit.attachment_count == 1 && submit.attachments[0].filename.data[0] == 'a',
         "compaction retains complete attachment records and refreshes borrowed submission views");

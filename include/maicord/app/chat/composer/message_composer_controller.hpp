@@ -170,7 +170,6 @@ struct MessageComposerController {
     u32 reply_revision;
     bool mention_reply_author;
     u32 queued;
-    u32 compactions;
 };
 
 // Requires zero-filled request storage (a fresh committed allocation) and
