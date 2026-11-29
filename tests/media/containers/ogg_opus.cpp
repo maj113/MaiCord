@@ -268,69 +268,42 @@ void test_ogg_opus(void (*check)(bool, const char*) noexcept) noexcept {
           "ogg_opus_dense_two_full_lacing_pages_fixture");
     if (dense_ready) {
         u64 first_frame = 0, dense_retained = 0;
-        bool exact_packets = true, exact_geometry = true;
+        bool exact_packets = true;
         for (u32 i = 0; i < 510; ++i) {
             const auto packet = ogg_opus_demux_next(&d, {});
-            const u32 page_index = i < 255 ? 2 : 3;
-            const u32 body = dense.pages[page_index] + 27 + 255;
-            const u32 end = page_index == 2 ? dense.pages[3] : dense.count;
+            const u32 body = dense.pages[i < 255 ? 2 : 3] + 27 + 255;
             const u32 duration = i & 1 ? 480 : 960;
             exact_packets &= packet.ok() && packet.packet_index == i && packet.bytes.count == 1 &&
                              packet.bytes.data == dense.bytes + body + i % 255 &&
                              packet.bytes[0] == dense_packets[i] && packet.duration_frames == duration &&
                              packet.decoded_first_frame == first_frame && !packet.trim_front_frames &&
                              packet.trim_back_frames == (i == 509 ? dense_trim : 0);
-            // All 255 packets retain one page's geometry; crossing the boundary
-            // installs the next page, without a retained source-wide index.
-            exact_geometry &= d.cursor.page_offset == dense.pages[page_index] &&
-                              d.cursor.page_body == body && d.cursor.page_end == end &&
-                              d.cursor.segment_index == i % 255 + 1 &&
-                              d.cursor.data_offset == body + i % 255 + 1;
             dense_retained += duration - (i == 509 ? dense_trim : 0);
             first_frame += duration;
         }
         check(exact_packets && dense_retained == d.total_frames &&
                   ogg_opus_demux_next(&d, {}).error == OggOpusError::end_of_stream,
               "ogg_opus_dense_exact_packets_durations_end_trim_and_eof");
-        check(exact_geometry, "ogg_opus_dense_current_page_geometry_reused_and_replaced");
         check(ogg_opus_demux_seek(&d, 100000, {}) == OggOpusError::none && d.cursor.packet_index == 133 &&
-                  d.cursor.decoded_frame == 96000 && d.cursor.page_offset == dense.pages[2] &&
-                  d.cursor.page_body == dense.pages[2] + 282 && d.cursor.page_end == dense.pages[3],
-              "ogg_opus_dense_seek_first_page_exact_preroll_cached_geometry");
-        auto invalid_cache = d;
-        ++invalid_cache.cursor.page_body;
-        const auto invalid_cache_before = invalid_cache.cursor;
-        check(ogg_opus_demux_next(&invalid_cache, {}).error == OggOpusError::malformed &&
-                  bytes_equal(&invalid_cache.cursor, &invalid_cache_before, sizeof(invalid_cache_before)),
-              "ogg_opus_cached_header_geometry_mismatch_is_transactional");
-        invalid_cache = d;
-        invalid_cache.cursor.page_end = dense.count + 1;
-        const auto invalid_end_before = invalid_cache.cursor;
-        check(ogg_opus_demux_next(&invalid_cache, {}).error == OggOpusError::malformed &&
-                  bytes_equal(&invalid_cache.cursor, &invalid_end_before, sizeof(invalid_end_before)),
-              "ogg_opus_cached_page_end_outside_source_is_transactional");
+                  d.cursor.decoded_frame == 96000,
+              "ogg_opus_dense_seek_first_page_exact_preroll");
         check(ogg_opus_demux_seek(&d, 260000, {}) == OggOpusError::none && d.cursor.packet_index == 355 &&
-                  d.cursor.decoded_frame == 255840 && d.cursor.page_offset == dense.pages[3] &&
-                  d.cursor.page_body == dense.pages[3] + 282 && d.cursor.page_end == dense.count,
-              "ogg_opus_dense_seek_second_page_exact_preroll_cached_geometry");
+                  d.cursor.decoded_frame == 255840,
+              "ogg_opus_dense_seek_second_page_exact_preroll");
         const auto dense_cursor = d.cursor;
         CancelAfterPackets cancellation{300};
         check(ogg_opus_demux_seek(&d, 350000, {}, cancel_after_packets, &cancellation) == OggOpusError::cancelled &&
                   !cancellation.remaining && bytes_equal(&d.cursor, &dense_cursor, sizeof(dense_cursor)),
-              "ogg_opus_dense_seek_cancel_after_page_transition_preserves_cached_cursor");
+              "ogg_opus_dense_seek_cancel_after_page_transition_preserves_cursor");
         const auto seek_packet = ogg_opus_demux_next(&d, {});
         check(seek_packet.ok() && seek_packet.packet_index == 355 && seek_packet.duration_frames == 480 &&
                   seek_packet.bytes.data == dense.bytes + dense.pages[3] + 282 + 100,
               "ogg_opus_dense_cancelled_seek_keeps_exact_next_packet");
         ogg_opus_demux_reset(&d);
-        check(!d.cursor.page_body && !d.cursor.page_end && !d.cursor.data_offset &&
-                  !d.cursor.segment_index && !d.cursor.packet_index && !d.cursor.decoded_frame &&
-                  d.cursor.page_offset == dense.pages[2],
-              "ogg_opus_dense_reset_clears_only_current_page_cache");
         const auto reset_packet = ogg_opus_demux_next(&d, {});
-        check(reset_packet.ok() && !reset_packet.packet_index && reset_packet.duration_frames == 960 &&
-                  d.cursor.page_end == dense.pages[3],
-              "ogg_opus_dense_reset_repopulates_geometry_from_first_audio_page");
+        check(reset_packet.ok() && !reset_packet.packet_index && !reset_packet.decoded_first_frame &&
+                  reset_packet.duration_frames == 960 && reset_packet.bytes.data == dense.bytes + dense.pages[2] + 282,
+              "ogg_opus_dense_reset_restarts_at_the_first_audio_packet");
     }
 
     OggFixture toc{};
