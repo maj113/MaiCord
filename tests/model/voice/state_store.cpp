@@ -342,15 +342,18 @@ void roster_cases(Check check) noexcept {
           "PASSIVE_UPDATE_V2 frame publishes its voice rows");
     GatewayClientEvent cursor_event{};
     ConstSlice<u8> cursor_payload{};
-    GatewayClientChannelCursor first{}, second{};
-    check(gateway_client_route_dispatch(envelope, {scratch, 4096}, 64, {payload, sizeof(payload)}, {}, &cursor_event,
-                                        &cursor_payload)
-                  .ok() &&
-              cursor_event.dispatch_kind == GatewayClientDispatchKind::channel_cursor_update &&
-              cursor_event.state.guild_id == 5 && cursor_event.state.record_count == 2 &&
-              gateway_client_channel_cursor_record(cursor_payload, 0, &first) && first.channel_id == 81 &&
-              first.last_message_id == 1 && gateway_client_channel_cursor_record(cursor_payload, 1, &second) &&
-              second.channel_id == 80 && second.last_message_id == 200,
+    const bool cursors_routed =
+        gateway_client_route_dispatch(envelope, {scratch, 4096}, 64, {payload, sizeof(payload)}, {}, &cursor_event,
+                                      &cursor_payload)
+            .ok() &&
+        cursor_event.dispatch_kind == GatewayClientDispatchKind::channel_cursor_update &&
+        cursor_event.state.guild_id == 5 && cursor_event.state.record_count == 2;
+    const GatewayClientChannelCursor first =
+        cursors_routed ? gateway_client_channel_cursor_record(cursor_payload, 0) : GatewayClientChannelCursor{};
+    const GatewayClientChannelCursor second =
+        cursors_routed ? gateway_client_channel_cursor_record(cursor_payload, 1) : GatewayClientChannelCursor{};
+    check(cursors_routed && first.channel_id == 81 && first.last_message_id == 1 && second.channel_id == 80 &&
+              second.last_message_id == 200,
           "PASSIVE_UPDATE_V2 channel cursors route after its voice rows");
 
     // VOICE_STATE_UPDATE for another user: join (with member), move, leave.

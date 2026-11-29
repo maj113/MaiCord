@@ -170,17 +170,12 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         return result;
     }
     if (event.dispatch_kind == GatewayClientDispatchKind::channel_cursor_update) {
-        // Validate the whole batch before updating even its first resident channel.
-        bool valid = event.state.guild_id && event.state.fields == gateway_client_state_field_guild_id &&
-            event.state.record_count <= kGatewayChannelCursorMaximumEntries &&
-            payload.count == event.state.record_count * u32{sizeof(GatewayClientChannelCursor)};
+        // Validate the whole batch against the store before updating even its first resident channel.
+        bool valid = true;
         for (u32 index = 0; valid && index < event.state.record_count; ++index) {
-            GatewayClientChannelCursor record{};
-            valid = gateway_client_channel_cursor_record(payload, index, &record);
-            const auto* channel = valid && pump->state
-                ? chat_state_store_find_channel(*pump->state, record.channel_id) : nullptr;
-            if (channel && channel->guild_id != event.state.guild_id)
-                valid = false;
+            const auto record = gateway_client_channel_cursor_record(payload, index);
+            const auto* channel = pump->state ? chat_state_store_find_channel(*pump->state, record.channel_id) : nullptr;
+            valid = !channel || channel->guild_id == event.state.guild_id;
         }
         if (!valid) {
             reject(&result, MessageEventPumpRejectReason::guild_state);
@@ -194,8 +189,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         }
         const u32 revision = pump->state->channel_mutations;
         for (u32 index = 0; index < event.state.record_count; ++index) {
-            GatewayClientChannelCursor record{};
-            gateway_client_channel_cursor_record(payload, index, &record);
+            const auto record = gateway_client_channel_cursor_record(payload, index);
             const auto* channel = chat_state_store_find_channel(*pump->state, record.channel_id);
             constexpr u32 readable = channel_action_view | channel_action_read_history;
             if (!channel || !channel->permissions_resolved || (channel->actions & readable) != readable ||
@@ -232,9 +226,8 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                 read_state_reserve_pending(&reads, required)) {
                 accepted = true;
                 for (u32 i = 0; i < event.read_state.record_count; ++i) {
-                    GatewayClientReadStateMutation record{};
-                    if (!gateway_client_read_state_record(payload, i, &record) ||
-                        !read_state_upsert(pump->state, read_model_entry(record), version)) {
+                    if (!read_state_upsert(pump->state, read_model_entry(gateway_client_read_state_record(payload, i)),
+                                           version)) {
                         accepted = false;
                         break;
                     }
@@ -245,13 +238,11 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                 }
             }
         } else {
-            GatewayClientReadStateMutation record{};
+            // route_message_ack wrote the entry, without a payload. Discord may add last_viewed or flags to it.
+            const auto& record = event.read_state.entry;
             constexpr u8 ack_fields =
                 gateway_read_state_cursor | gateway_read_state_mentions | gateway_read_state_manual;
-            const auto bytes = ConstSlice<u8>{reinterpret_cast<const u8*>(&event.read_state.entry),
-                                              sizeof(event.read_state.entry)};
-            if (!payload.count && !event.read_state.record_count && !event.read_state.partial &&
-                gateway_client_read_state_record(bytes, 0, &record) && !(record.fields & ~ack_fields)) {
+            if (!(record.fields & ~ack_fields)) {
                 manual = (record.fields & gateway_read_state_manual) != 0;
                 const bool mentions_known = (record.fields & gateway_read_state_mentions) != 0;
                 const u32 count = mentions_known ? record.mention_count
@@ -323,10 +314,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         event.dispatch_kind == GatewayClientDispatchKind::guild_ban_add ||
         event.dispatch_kind == GatewayClientDispatchKind::guild_ban_remove) {
         u64 guild_id = 0, user_id = 0;
-        if (!gateway_client_event_guild_membership(event, payload, &guild_id, &user_id, nullptr)) {
-            reject(&result, MessageEventPumpRejectReason::guild_membership);
-            return result;
-        }
+        gateway_client_event_guild_membership(event, payload, &guild_id, &user_id, nullptr);
         // A positioned row belongs to the lazy member list, which removes it
         // with its own operation; only unpositioned cache entries go here.
         const auto* cached = pump->members && event.dispatch_kind == GatewayClientDispatchKind::guild_member_remove
@@ -478,12 +466,9 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
     }
     if (event.dispatch_kind == GatewayClientDispatchKind::message_poll_vote_add ||
         event.dispatch_kind == GatewayClientDispatchKind::message_poll_vote_remove) {
-        GatewayMessagePollVoteEvent vote{};
-        if (!gateway_client_event_as_message_poll_vote(event, payload, &vote)) {
-            reject(&result, MessageEventPumpRejectReason::poll_vote);
-            return result;
-        }
-        result.repaint = pump->poll_vote_observe && pump->poll_vote_observe(pump->poll_vote_context, vote);
+        // The route and the batch publisher decode the vote whole: nonzero IDs, a known guild, the event's direction.
+        result.repaint =
+            pump->poll_vote_observe && pump->poll_vote_observe(pump->poll_vote_context, event.poll_vote);
         result.kind = MessageEventPumpConsumeKind::state_applied;
         return result;
     }
@@ -749,11 +734,11 @@ const char* message_event_pump_reject_reason_name(MessageEventPumpRejectReason r
     static constexpr char kNames[] =
         "none\0descriptor_payload_mismatch\0notification_sidecar\0ready_state\0ready_voice_reset\0thread_scope\0"
         "completion_payload\0user_snapshot\0read_state\0thread_authority\0thread_members\0voice_states\0"
-        "guild_membership\0guild_state\0member_list\0presence_payload\0presence_status\0typing\0poll_vote\0"
+        "guild_state\0member_list\0presence_payload\0presence_status\0typing\0"
         "reaction_decode\0reaction_apply\0message_decode\0message_typing\0message_send\0message_mentions\0"
         "message_deletions\0message_presentation\0message_apply\0unknown";
-    static_assert(static_cast<u32>(MessageEventPumpRejectReason::message_apply) == 27);
-    return c_string_list_entry(kNames, minimum<u32>(static_cast<u32>(reason), 28)).data;
+    static_assert(static_cast<u32>(MessageEventPumpRejectReason::message_apply) == 25);
+    return c_string_list_entry(kNames, minimum<u32>(static_cast<u32>(reason), 26)).data;
 }
 
 MessageEventPumpDrainResult message_event_pump_drain(MessageEventPump* pump, void* source,

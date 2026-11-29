@@ -184,20 +184,13 @@ void cursor_cases(void (*check)(bool, const char*) noexcept) noexcept {
     typed.dispatch_kind = GatewayClientDispatchKind::channel_cursor_update;
     typed.state.guild_id = 7; typed.state.fields = gateway_client_state_field_guild_id;
     typed.state.record_count = 2; typed.dispatch_payload_bytes = 32;
-    GatewayClientChannelCursor rows[2]{{80, 400}, {0, 500}};
-    const auto malformed = message_event_pump_consume(&f.pump, typed,
-        {reinterpret_cast<const u8*>(rows), sizeof(rows)});
-    check(!malformed.ok() && bytes_equal(find(80), &unchanged, sizeof(unchanged)) &&
-        !f.pump.catchup_required && !f.timeline.newer_refetch_required,
-        "channel cursor pump: invalid trailing typed row rejects before earlier resident mutation");
-    rows[1] = {81, 500}; f.channels[1].guild_id = 9;
+    GatewayClientChannelCursor rows[2]{{80, 400}, {81, 500}};
+    f.channels[1].guild_id = 9;
     check(!message_event_pump_consume(&f.pump, typed, {reinterpret_cast<const u8*>(rows), sizeof(rows)}).ok() &&
-        bytes_equal(find(80), &unchanged, sizeof(unchanged)),
-        "channel cursor pump: cross-guild trailing row rejects the complete batch");
+        bytes_equal(find(80), &unchanged, sizeof(unchanged)) && !f.pump.catchup_required &&
+        !f.timeline.newer_refetch_required,
+        "channel cursor pump: cross-guild trailing row rejects the complete batch before earlier resident mutation");
     f.channels[1].guild_id = 7;
-    typed.state.record_count = kGatewayChannelCursorMaximumEntries + 1; typed.dispatch_payload_bytes = 0;
-    check(!message_event_pump_consume(&f.pump, typed, {}).ok() && find(80)->last_message_id == 300,
-        "channel cursor pump: excessive typed count fails without reading payload or changing state");
     const auto blocked_update = [&]() noexcept {
         return consume(passive, utf8_literal("{\"guild_id\":\"7\",\"updated_channels\":[{\"id\":\"80\",\"last_message_id\":\"400\"}]}"));
     };
@@ -320,12 +313,6 @@ void test_read_state_pump(void (*check)(bool, const char*) noexcept) noexcept {
     check(snapshot(2).ok() && find(80)->last_read_message_id == 100 && find(80)->mention_count == 2 &&
         f.reads.count == 1 && f.reads.version == 10 && read_state_pending(f.reads, 82),
         "read pump: complete snapshot applies resident and unmatched entries after preflight");
-    f.records[0] = entry(80, 140, 0); f.records[1] = entry(80, 145, 0);
-    check(!snapshot(2, 11).ok() && find(80)->last_read_message_id == 100 && f.reads.version == 10,
-        "read pump: duplicate channel IDs cannot partially replace a read cursor");
-    f.records[0] = entry(82, 190, 0); f.records[1] = entry(80, 145, 0);
-    check(!snapshot(2).ok() && find(80)->last_read_message_id == 100,
-        "read pump: unsorted packed read records reject before model changes");
 
     const auto add = [&](u64 id, bool mentioned) noexcept {
         MessageInput input{}; input.id = id; input.channel_id = 80; input.author_id = 2;

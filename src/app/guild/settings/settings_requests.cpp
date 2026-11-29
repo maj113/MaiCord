@@ -612,9 +612,9 @@ void application_guild_settings_gateway(const GatewayClientEvent& event, const U
         return;
     u64 guild = 0, user = 0;
     Utf8View name{};
-    if (!gateway_client_event_guild_membership(event, {reinterpret_cast<const u8*>(body.data), body.bytes}, &guild,
-                                               &user, &name) ||
-        guild != owner->bans.guild_id)
+    gateway_client_event_guild_membership(event, {reinterpret_cast<const u8*>(body.data), body.bytes}, &guild, &user,
+                                          &name);
+    if (guild != owner->bans.guild_id)
         return;
     if (event.dispatch_kind == GatewayClientDispatchKind::guild_ban_add)
         guild_ban_store_apply_add(&owner->bans, guild, user, name);

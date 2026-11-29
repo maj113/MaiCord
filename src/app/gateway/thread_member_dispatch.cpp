@@ -199,6 +199,22 @@ bool visit_entry(void* opaque, u32, JsonValue value) noexcept {
     if (a->self && o.user_id == a->self && o.join_ms) a->self_join_ms = o.join_ms;
     return append_record(a, o.user_id, o.member, o.member_seen, o.presence, o.presence_seen);
 }
+// The next record of a thread member payload this file wrote (append_record): a header, its roles and texts and its
+// two appearance records, which user_appearance_read accepts.
+void read_published_record(ConstSlice<u8> payload, u32* cursor, GatewayClientMemberListMutation* m,
+                           ConstSlice<u8>* roles, Utf8View* nickname, Utf8View* name, Utf8View* avatar,
+                           Utf8View* username, ConstSlice<u8>* global_extra, ConstSlice<u8>* guild_extra) noexcept {
+    u32 at = *cursor;
+    copy_bytes(m, payload.data + at, sizeof(*m)); at += sizeof(*m);
+    *roles = {payload.data + at, m->role_count * 8u}; at += m->role_count * 8u;
+    *nickname = {reinterpret_cast<const char*>(payload.data + at), m->nickname_bytes}; at += m->nickname_bytes;
+    *name = {reinterpret_cast<const char*>(payload.data + at), m->display_name_bytes}; at += m->display_name_bytes;
+    *avatar = {reinterpret_cast<const char*>(payload.data + at), m->avatar_hash_bytes}; at += m->avatar_hash_bytes;
+    *username = {reinterpret_cast<const char*>(payload.data + at), m->username_bytes}; at += m->username_bytes;
+    *global_extra = {payload.data + at, m->user_appearance_bytes}; at += m->user_appearance_bytes;
+    *guild_extra = {payload.data + at, m->member_appearance_bytes}; at += m->member_appearance_bytes;
+    *cursor = at;
+}
 } // namespace
 
 GatewayClientDispatchRouteResult gateway_client_route_thread_member_dispatch(const GatewayEnvelope& envelope,
@@ -226,14 +242,15 @@ GatewayClientDispatchRouteResult gateway_client_route_thread_member_dispatch(con
     event->thread_members = {root.guild, root.thread, array.records, root.snapshot, false};
     *payload = {reinterpret_cast<const u8*>(storage.data), array.writer.used};
     event->dispatch_payload_bytes = payload->count;
-    auto preflight_event = *event; preflight_event.kind = GatewayClientEventKind::dispatch;
-    u32 cursor = 0, index = 0;
+    // Once every record is written: an avatar hash that is not hexadecimal (append_record does not check it) fails
+    // the event, and the user's own record proves the user's membership.
+    u32 cursor = 0;
     GatewayClientMemberListMutation mutation{}; ConstSlice<u8> roles{}, global{}, guild{};
     Utf8View nickname{}, name{}, avatar{}, username{};
     u8 self_proof = 0;
-    while (index < array.records) {
-        if (!gateway_client_event_thread_member_record(preflight_event, *payload,
-            &cursor, &index, &mutation, &roles, &nickname, &name, &avatar, &username, &global, &guild))
+    for (u32 index = 0; index < array.records; ++index) {
+        read_published_record(*payload, &cursor, &mutation, &roles, &nickname, &name, &avatar, &username, &global, &guild);
+        if (!gateway_avatar_hash_valid(avatar))
             return {GatewayEventDecodeError::invalid_data, GatewayClientDispatchRouteError::decode};
         if (self_user_id && mutation.user_id == self_user_id && mutation.operation != GatewayClientMemberListOperation::update) {
             if (self_proof) return {GatewayEventDecodeError::invalid_data, GatewayClientDispatchRouteError::decode};
@@ -248,68 +265,6 @@ GatewayClientDispatchRouteResult gateway_client_route_thread_member_dispatch(con
     return {};
 }
 
-bool gateway_client_event_thread_member_record(const GatewayClientEvent& event,
-    ConstSlice<u8> payload, u32* cursor, u32* index, GatewayClientMemberListMutation* m,
-    ConstSlice<u8>* roles, Utf8View* nickname, Utf8View* name, Utf8View* avatar,
-    Utf8View* username, ConstSlice<u8>* global_extra, ConstSlice<u8>* guild_extra) noexcept {
-    if (!cursor || !index || !m || !roles || !nickname || !name || !avatar || !username || !global_extra || !guild_extra ||
-        event.kind != GatewayClientEventKind::dispatch ||
-        (event.dispatch_kind != GatewayClientDispatchKind::thread_member_list_update && event.dispatch_kind != GatewayClientDispatchKind::thread_members_update) ||
-        !event.thread_members.guild_id || !event.thread_members.thread_id ||
-        event.thread_members.snapshot != (event.dispatch_kind == GatewayClientDispatchKind::thread_member_list_update) ||
-        event.dispatch_payload_bytes != payload.count || !payload.data || *index >= event.thread_members.record_count ||
-        *cursor > payload.count || sizeof(*m) > payload.count - *cursor) return false;
-    u32 at = *cursor;
-    copy_bytes(m, payload.data + at, sizeof(*m)); at += sizeof(*m);
-    const bool remove = m->operation == GatewayClientMemberListOperation::remove;
-    const bool presence = m->operation == GatewayClientMemberListOperation::update;
-    if ((!presence && m->operation != (event.thread_members.snapshot ? GatewayClientMemberListOperation::sync : GatewayClientMemberListOperation::insert) &&
-        !(remove && !event.thread_members.snapshot)) || !m->user_id || m->index || m->range_end || m->kind != GatewayClientMemberListItemKind::member ||
-        m->status > GatewayClientMemberListStatus::offline || m->hydration_flags & ~63u || m->role_count > 256 ||
-        m->nickname_bytes > 128 || m->display_name_bytes > 128 || m->username_bytes > 128 || m->avatar_hash_bytes > 34 ||
-        ((m->role_count || m->hydration_flags & gateway_thread_roles_known) && !(m->hydration_flags & gateway_thread_member_known)) ||
-        ((m->hydration_flags & gateway_thread_nickname_known) && !(m->hydration_flags & gateway_thread_member_known)) ||
-        (m->role_count && !(m->hydration_flags & gateway_thread_roles_known)) ||
-        (m->nickname_bytes && !(m->hydration_flags & gateway_thread_nickname_known)) ||
-        ((m->display_name_bytes || m->username_bytes) && !(m->hydration_flags & gateway_thread_username_known)) ||
-        (m->avatar_hash_bytes && !(m->hydration_flags & gateway_thread_avatar_known)) ||
-        ((m->status != GatewayClientMemberListStatus::unknown) != ((m->hydration_flags & gateway_thread_presence_known) != 0))) return false;
-    const u32 role_bytes = m->role_count * 8u;
-    const u32 text_bytes = m->nickname_bytes + m->display_name_bytes + m->avatar_hash_bytes + m->username_bytes + m->user_appearance_bytes + m->member_appearance_bytes;
-    if ((remove && (text_bytes || role_bytes || m->hydration_flags)) || (presence && (m->hydration_flags & (gateway_thread_member_known | gateway_thread_roles_known | gateway_thread_nickname_known))) ||
-        role_bytes > payload.count - at || text_bytes > payload.count - at - role_bytes) return false;
-    *roles = {payload.data + at, role_bytes}; at += role_bytes;
-    *nickname = {reinterpret_cast<const char*>(payload.data + at), m->nickname_bytes}; at += m->nickname_bytes;
-    *name = {reinterpret_cast<const char*>(payload.data + at), m->display_name_bytes}; at += m->display_name_bytes;
-    *avatar = {reinterpret_cast<const char*>(payload.data + at), m->avatar_hash_bytes}; at += m->avatar_hash_bytes;
-    *username = {reinterpret_cast<const char*>(payload.data + at), m->username_bytes}; at += m->username_bytes;
-    *global_extra = {payload.data + at, m->user_appearance_bytes}; at += m->user_appearance_bytes;
-    *guild_extra = {payload.data + at, m->member_appearance_bytes}; at += m->member_appearance_bytes;
-    // append_record (above) writes each text with gateway_append_json_string (UTF-8 of at most 128 bytes), the roles
-    // that gateway_visit_member_roles read (nonzero, no repeat), and both appearances with user_appearance_write from
-    // user_appearance_decode, merge_appearance and activity_decode outputs, which user_appearance_read accepts. It
-    // does not check that the avatar hash is hex.
-    if (!gateway_avatar_hash_valid(*avatar)) return false;
-    if (*index + 1 == event.thread_members.record_count && at != payload.count) return false;
-    *cursor = at; ++*index; return true;
-}
-
-// The next record of a published thread member payload; the route checked every record (see below).
-static void read_published_record(ConstSlice<u8> payload, u32* cursor, GatewayClientMemberListMutation* m,
-                           ConstSlice<u8>* roles, Utf8View* nickname, Utf8View* name, Utf8View* avatar,
-                           Utf8View* username, ConstSlice<u8>* global_extra, ConstSlice<u8>* guild_extra) noexcept {
-    u32 at = *cursor;
-    copy_bytes(m, payload.data + at, sizeof(*m)); at += sizeof(*m);
-    *roles = {payload.data + at, m->role_count * 8u}; at += m->role_count * 8u;
-    *nickname = {reinterpret_cast<const char*>(payload.data + at), m->nickname_bytes}; at += m->nickname_bytes;
-    *name = {reinterpret_cast<const char*>(payload.data + at), m->display_name_bytes}; at += m->display_name_bytes;
-    *avatar = {reinterpret_cast<const char*>(payload.data + at), m->avatar_hash_bytes}; at += m->avatar_hash_bytes;
-    *username = {reinterpret_cast<const char*>(payload.data + at), m->username_bytes}; at += m->username_bytes;
-    *global_extra = {payload.data + at, m->user_appearance_bytes}; at += m->user_appearance_bytes;
-    *guild_extra = {payload.data + at, m->member_appearance_bytes}; at += m->member_appearance_bytes;
-    *cursor = at;
-}
-
 bool gateway_client_apply_thread_members(const GatewayClientEvent& input_event, ConstSlice<u8> input_payload,
     ThreadMemberStore* threads, GuildMemberStore* members, UserStore* users,
     const ChatStateStore& state) noexcept {
@@ -319,9 +274,8 @@ bool gateway_client_apply_thread_members(const GatewayClientEvent& input_event, 
     if(input_event.notification_payload_bytes&&
         !gateway_client_notification_trim(input_event,input_payload,&normalized_event,&payload))return false;
     const GatewayClientEvent& event=input_event.notification_payload_bytes?normalized_event:input_event;
-    // gateway_client_route_thread_member_dispatch read every record with gateway_client_event_thread_member_record
-    // before it published the event (members, removals, presences in that order), so the records are read here
-    // without those checks.
+    // gateway_client_route_thread_member_dispatch wrote and read every record before it published the event (members,
+    // removals, presences in that order), so the records are read here without checks.
     if (!threads || !members || !users || event.kind != GatewayClientEventKind::dispatch ||
         (event.dispatch_kind != GatewayClientDispatchKind::thread_member_list_update &&
          event.dispatch_kind != GatewayClientDispatchKind::thread_members_update))

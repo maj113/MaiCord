@@ -30,18 +30,15 @@ bool preflight_read_snapshot(const MessageEventPump& pump, const GatewayClientEv
                              ConstSlice<u8> payload, u32* required) noexcept {
     const auto& reads = *pump.state->read_state;
     if (!reads.pending.data || reads.count > reads.backed_count ||
-        reads.backed_count > reads.pending.count || reads.preparing_ready ||
-        event.read_state.record_count > kGatewayReadStateMaximumEntries ||
-        payload.count != event.read_state.record_count * sizeof(GatewayClientReadStateMutation))
+        reads.backed_count > reads.pending.count || reads.preparing_ready)
         return false;
     *required = reads.count;
-    u64 previous = 0;
+    // gateway_client_route_read_state_snapshot sorted the records by channel without a repeat. A manual entry is
+    // Discord's and is refused.
     for (u32 i = 0; i < event.read_state.record_count; ++i) {
-        GatewayClientReadStateMutation record{};
-        if (!gateway_client_read_state_record(payload, i, &record) || record.channel_id <= previous ||
-            (record.fields & gateway_read_state_manual))
+        const auto record = gateway_client_read_state_record(payload, i);
+        if (record.fields & gateway_read_state_manual)
             return false;
-        previous = record.channel_id;
         const auto* channel = chat_state_store_find_channel(*pump.state, record.channel_id);
         if (channel) {
             if (!channel_is_private(channel->type) &&

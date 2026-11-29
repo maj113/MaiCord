@@ -289,7 +289,7 @@ void member_changed(const GatewayClientEvent& event, ConstSlice<u8> payload, con
         out.user_id = event.state.id;
     } else if (event.dispatch_kind == K::guild_member_remove) {
         Utf8View name{};
-        if (!gateway_client_event_guild_membership(event, payload, &out.guild_id, &out.user_id, &name)) return;
+        gateway_client_event_guild_membership(event, payload, &out.guild_id, &out.user_id, &name);
         out.kind = MC_EVENT_MEMBER_REMOVE;
         out.name = name;
     } else {
@@ -315,9 +315,7 @@ void member_changed(const GatewayClientEvent& event, ConstSlice<u8> payload, con
 void relationship_changed(const GatewayClientEvent& event, ConstSlice<u8> payload, const AccountUiRuntime* ui) noexcept {
     u32 cursor = 0;
     RelationshipMutation mutation{};
-    if (event.state.record_count != 1 || !gateway_client_relationship_record(payload, &cursor, &mutation) ||
-        cursor != payload.count || !mutation.record.user_id)
-        return;
+    gateway_client_relationship_record(payload, &cursor, &mutation);
     PluginEvent out{};
     out.user_id = mutation.record.user_id;
     if (event.dispatch_kind == GatewayClientDispatchKind::relationship_remove) {

@@ -293,16 +293,10 @@ GatewayClientDispatchRouteResult gateway_client_route_channel_cursors(const Gate
     *payload = {reinterpret_cast<const u8*>(storage.data), event->dispatch_payload_bytes};
     return {};
 }
-bool gateway_client_channel_cursor_record(ConstSlice<u8> payload, u32 index,
-    GatewayClientChannelCursor* output) noexcept {
-    if (!output || !payload.data || payload.count % sizeof(GatewayClientChannelCursor) ||
-        payload.count / sizeof(GatewayClientChannelCursor) > kGatewayChannelCursorMaximumEntries ||
-        index >= payload.count / sizeof(GatewayClientChannelCursor)) return false;
-    GatewayClientChannelCursor record{};
+GatewayClientChannelCursor gateway_client_channel_cursor_record(ConstSlice<u8> payload, u32 index) noexcept {
+    GatewayClientChannelCursor record;
     copy_bytes(&record, payload.data + index * sizeof(record), sizeof(record));
-    if (!record.channel_id) return false;
-    *output = record;
-    return true;
+    return record;
 }
 GatewayClientDispatchRouteResult gateway_client_read_state_metadata(JsonValue data,
     Slice<u32> scratch, u32 depth, GatewayClientReadStateEvent* output) noexcept {
@@ -382,19 +376,9 @@ GatewayClientDispatchRouteResult gateway_client_route_message_ack(const GatewayE
     event->dispatch_payload_bytes = 0;
     return {};
 }
-bool gateway_client_read_state_record(ConstSlice<u8> payload, u32 index,
-    GatewayClientReadStateMutation* output) noexcept {
-    if (!output || !payload.data || payload.count % 32 || payload.count / 32 > kGatewayReadStateMaximumEntries ||
-        index >= payload.count / 32) return false;
-    GatewayClientReadStateMutation record{};
+GatewayClientReadStateMutation gateway_client_read_state_record(ConstSlice<u8> payload, u32 index) noexcept {
+    GatewayClientReadStateMutation record;
     copy_bytes(&record, payload.data + index * 32, 32);
-    constexpr u8 mask = gateway_read_state_cursor | gateway_read_state_mentions |
-        gateway_read_state_last_viewed | gateway_read_state_flags | gateway_read_state_manual;
-    if (!record.channel_id || !(record.fields & gateway_read_state_cursor) || (record.fields & ~mask) ||
-        record.reserved[0] || record.reserved[1] || record.reserved[2] ||
-        (!(record.fields & gateway_read_state_mentions) && record.mention_count) ||
-        (!(record.fields & gateway_read_state_last_viewed) && record.last_viewed) ||
-        (!(record.fields & gateway_read_state_flags) && record.flags)) return false;
-    *output = record; return true;
+    return record;
 }
 } // namespace maicord

@@ -48,6 +48,6 @@ GatewayClientDispatchRouteResult gateway_client_route_read_state_snapshot(JsonVa
 GatewayClientDispatchRouteResult gateway_client_route_message_ack(const GatewayEnvelope& envelope,
     Slice<u32> scratch, u32 maximum_depth, GatewayClientEvent* event,
     ConstSlice<u8>* payload) noexcept;
-bool gateway_client_read_state_record(ConstSlice<u8> payload, u32 index,
-    GatewayClientReadStateMutation* output) noexcept;
+// Record `index` of a read state snapshot payload as gateway_client_route_read_state_snapshot wrote it.
+GatewayClientReadStateMutation gateway_client_read_state_record(ConstSlice<u8> payload, u32 index) noexcept;
 } // namespace maicord

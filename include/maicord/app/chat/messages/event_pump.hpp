@@ -50,13 +50,11 @@ enum class MessageEventPumpRejectReason : u8 {
     thread_authority,
     thread_members,
     voice_states,
-    guild_membership,
     guild_state,       // guild/channel/role/member state did not apply
     member_list,
     presence_payload,
     presence_status,
     typing,
-    poll_vote,
     reaction_decode,
     reaction_apply,
     message_decode,

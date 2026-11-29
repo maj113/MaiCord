@@ -381,15 +381,14 @@ struct ThreadSyncInputs {
 };
 bool thread_sync_record(const ConstSlice<u8>& payload, u32 offset, GatewayClientStateMutation* channel,
                         Utf8View* name, u32* next) noexcept {
-    if (offset > payload.count || sizeof(*channel) > payload.count - offset) return false;
+    // route_thread_sync wrote the record whole: the mutation, then a whole decoded name (UTF-8, at most 400 bytes).
+    // Threads Discord sent with overwrites, or that are not threads of a separate parent, are refused.
     copy_bytes(channel, payload.data + offset, sizeof(*channel));
     offset += sizeof(*channel);
     if (!validate_channel_state(*channel) || !channel_is_thread(channel->type) || !channel->parent_id ||
         channel->parent_id == channel->id ||
-        channel->overwrite_count || (channel->fields & gateway_client_state_field_permission_overwrites) ||
-        channel->name_bytes > payload.count - offset) return false;
+        channel->overwrite_count || (channel->fields & gateway_client_state_field_permission_overwrites)) return false;
     *name = {reinterpret_cast<const char*>(payload.data + offset), channel->name_bytes};
-    // append_name gives a whole decoded name: UTF-8, at most 400 bytes.
     *next = offset + channel->name_bytes;
     return true;
 }
@@ -434,7 +433,7 @@ ChatStateApplyResult chat_state_apply_thread_authority(
         // route_state_dispatch (state_dispatch.cpp) writes this proof with nonzero ids, both authority flags, zeroed
         // reserved bytes and no payload. Only the store's own self id is compared here.
         const auto& proof = event.thread_self;
-        if (!proof.self_user_id || proof.self_user_id != store->self_user_id)
+        if (proof.self_user_id != store->self_user_id)
             return apply_error(ChatStateApplyError::invalid_payload);
         const auto* channel = chat_state_store_find_channel(*store, proof.thread_id);
         if (!channel) return result;
@@ -450,8 +449,8 @@ ChatStateApplyResult chat_state_apply_thread_authority(
     if (event.dispatch_kind == GatewayClientDispatchKind::thread_members_update ||
         event.dispatch_kind == GatewayClientDispatchKind::thread_member_list_update) {
         // gateway_client_route_thread_member_dispatch (thread_member_dispatch.cpp) reads every record of this payload
-        // with gateway_client_event_thread_member_record before it publishes the event, in the order members,
-        // removals, presences, and computes authority_flags from that walk. Only the store's self id is compared.
+        // before it publishes the event, in the order members, removals, presences, and computes authority_flags
+        // from that walk. Only the store's self id is compared.
         const auto& proof = event.thread_members;
         if (proof.authority_flags && proof.authority_self_id != store->self_user_id)
             return apply_error(ChatStateApplyError::invalid_payload);
@@ -478,11 +477,11 @@ ChatStateApplyResult chat_state_apply_thread_authority(
     if (event.dispatch_kind != GatewayClientDispatchKind::thread_list_sync) return apply_error(ChatStateApplyError::unsupported_event);
     const auto& sync = event.thread_sync;
     // route_thread_sync (state_dispatch_records.cpp) writes a zeroed header with a nonzero guild and self id, at most
-    // 4096 distinct nonzero parents only for the parents scope, and members only with members_known.
+    // 4096 distinct nonzero parents only for the parents scope, the thread records, and members only with
+    // members_known. The thread count and the threads themselves are Discord's.
     if (sync.self_user_id != store->self_user_id || sync.thread_count > 4096)
         return apply_error(ChatStateApplyError::invalid_payload);
-    const u64 parent_bytes = u64{sync.parent_count} * 8;
-    if (parent_bytes > payload.count) return apply_error(ChatStateApplyError::invalid_payload);
+    const u32 parent_bytes = sync.parent_count * 8;
     for (u32 i = 0; i < sync.parent_count; ++i) {
         const u64 id = byte_load_le64(payload.data + i * 8);
         const auto* parent = chat_state_store_find_channel(*store, id);
@@ -504,8 +503,7 @@ ChatStateApplyResult chat_state_apply_thread_authority(
             return apply_error(ChatStateApplyError::invalid_payload);
     }
     const u32 members_begin = cursor;
-    if (u64{sync.member_count} * kGatewayThreadSyncMemberBytes != payload.count - cursor) return apply_error(ChatStateApplyError::invalid_payload);
-    // thread_sync_member (state_dispatch_records.cpp) writes distinct nonzero thread ids.
+    // thread_sync_member (state_dispatch_records.cpp) writes distinct nonzero thread ids, which Discord may not list.
     for (u32 i = 0; i < sync.member_count; ++i) {
         const u64 id = byte_load_le64(payload.data + members_begin + i * kGatewayThreadSyncMemberBytes); bool found = false;
         for (u32 r = 0; r < sync.thread_count; ++r) if (byte_load_le64(payload.data + offsets[r]) == id) found = true;

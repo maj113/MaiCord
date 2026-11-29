@@ -1709,10 +1709,11 @@ void application_friends_gateway(const GatewayClientEvent& event, ConstSlice<u8>
         kind != GatewayClientDispatchKind::relationship_remove) return;
     if (!friends && !snapshot) friends = ensure();
     if (!friends || (snapshot && (!friends->snapshot_active || event.sequence != friends->snapshot_sequence))) return;
-    // The producer emits complete, pointer-free records. Never retain mailbox
+    // The producer emits one complete, pointer-free record. Never retain mailbox
     // storage or commit a partially decoded snapshot.
     RelationshipMutation mutation{};u32 cursor = 0;
-    bool valid = event.state.record_count == 1 && gateway_client_relationship_record(payload, &cursor, &mutation) && cursor == payload.count;
+    gateway_client_relationship_record(payload, &cursor, &mutation);
+    bool valid = true;
     if (snapshot) {
         ++friends->snapshot_items;
         valid = valid && !friends->snapshot_sorted && friends->snapshot.count < relationship_capacity &&

@@ -214,22 +214,6 @@ bool read_poll_metadata(Reader& reader, const GatewayMessagePollScratch* scratch
 
 } // namespace
 
-bool gateway_client_event_as_message_poll_vote(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                               GatewayMessagePollVoteEvent* output) noexcept {
-    if (!output || event.kind != GatewayClientEventKind::dispatch || event.dispatch_payload_bytes ||
-        payload.count ||
-        (event.dispatch_kind != GatewayClientDispatchKind::message_poll_vote_add &&
-         event.dispatch_kind != GatewayClientDispatchKind::message_poll_vote_remove))
-        return false;
-    const auto& vote = event.poll_vote;
-    if (!vote.channel_id || !vote.message_id || !vote.user_id || !vote.answer_id ||
-        (vote.has_guild ? !vote.guild_id : vote.guild_id != 0) ||
-        vote.add != (event.dispatch_kind == GatewayClientDispatchKind::message_poll_vote_add))
-        return false;
-    *output = vote;
-    return true;
-}
-
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload_view,
                                      GatewayMessageEvent* message) noexcept {
     const ConstSlice<u8> payload = payload_view; // *message is written throughout
@@ -752,15 +736,8 @@ bool gateway_client_event_as_message_bulk_delete(const GatewayClientEvent& event
 
 bool gateway_client_event_as_message_reaction(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                               GatewayMessageReactionEvent* reaction) noexcept {
-    if (!reaction || event.kind != GatewayClientEventKind::dispatch ||
-        event.dispatch_payload_bytes != payload.count || (!payload.data && payload.count != 0) ||
-        event.reaction.message_id == 0 || event.reaction.channel_id == 0 ||
-        event.reaction.name_bytes != payload.count ||
-        event.reaction.name_bytes > kMessageReactionMaximumEmojiNameBytes ||
-        event.reaction.type > static_cast<u8>(MessageReactionType::vote) ||
-        (event.reaction.flags & ~1u) != 0) {
+    if (!reaction || event.kind != GatewayClientEventKind::dispatch || event.dispatch_payload_bytes != payload.count)
         return false;
-    }
     GatewayMessageReactionEventKind kind{};
     if (event.dispatch_kind == GatewayClientDispatchKind::message_reaction_add) {
         kind = GatewayMessageReactionEventKind::add;
@@ -773,15 +750,12 @@ bool gateway_client_event_as_message_reaction(const GatewayClientEvent& event, C
     } else {
         return false;
     }
-    const bool needs_user =
-        kind == GatewayMessageReactionEventKind::add || kind == GatewayMessageReactionEventKind::remove;
+    // gateway_decode_message_reaction (also for each reaction of a batch) gives nonzero message and channel IDs, a user
+    // where the kind needs one, an emoji name (at most kMessageReactionMaximumEmojiNameBytes) or ID where it needs one,
+    // and a known type. It passes a user or emoji ID that Discord sends with a remove-all.
     const bool needs_emoji = kind != GatewayMessageReactionEventKind::remove_all;
-    if ((needs_user && event.reaction.user_id == 0) ||
-        (needs_emoji && event.reaction.name_bytes == 0 && event.reaction.emoji_id == 0) ||
-        (!needs_emoji &&
-         (event.reaction.user_id != 0 || event.reaction.emoji_id != 0 || payload.count != 0))) {
+    if (!needs_emoji && (event.reaction.user_id != 0 || event.reaction.emoji_id != 0))
         return false;
-    }
     reset_value<GatewayMessageReactionEvent>(reaction);
     reaction->message_id = event.reaction.message_id;
     reaction->channel_id = event.reaction.channel_id;

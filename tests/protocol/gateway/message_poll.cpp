@@ -290,13 +290,12 @@ bool vote_batch_sink(void* opaque, const GatewayMessagePollVoteEvent& vote) noex
 }
 bool vote_batch_publish_sink(void* opaque, const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
     auto& capture = *static_cast<VoteBatchCapture*>(opaque);
-    GatewayMessagePollVoteEvent vote{};
-    const bool decoded = gateway_client_event_as_message_poll_vote(event, payload, &vote);
-    capture.bridge_invalid = capture.bridge_invalid || !decoded ||
+    const auto& vote = event.poll_vote;
+    capture.bridge_invalid = capture.bridge_invalid || payload.count ||
                              event.dispatch_kind != GatewayClientDispatchKind::message_poll_vote_add ||
                              !event.has_sequence || event.sequence != 92 || event.timestamp_ms != 1234 ||
                              !vote.batched || !vote.add;
-    return decoded && vote_batch_sink(opaque, vote);
+    return vote_batch_sink(opaque, vote);
 }
 // MESSAGE_POLL_VOTE_ADD_MANY: one batched vote add per user, atomic validation, resumable prefix.
 void poll_vote_batch_checks(void (*check)(bool, const char*) noexcept) noexcept {
@@ -657,12 +656,8 @@ void test_gateway_message_poll(void (*check)(bool, const char*) noexcept) noexce
                                       {f.mailbox, sizeof(f.mailbox)}, {f.roles, 100}, 11, &event, &payload, gateway_test_message_scratch())
             .ok();
     check(routed && event.dispatch_kind == GatewayClientDispatchKind::message_poll_vote_remove &&
-              gateway_client_event_as_message_poll_vote(event, payload, &vote) && !vote.add &&
-              vote.answer_id == 42,
-          "poll standalone vote removal routes through production typed Gateway accessor");
-    event.poll_vote.add = true;
-    check(!gateway_client_event_as_message_poll_vote(event, payload, &vote),
-          "poll mismatched dispatch kind and receipt direction cannot publish");
+              !event.poll_vote.add && event.poll_vote.answer_id == 42,
+          "poll standalone vote removal routes the typed vote");
 
     writer.used = 0;
     written = protocol_writer_append_byte(&writer, '[') && append_message(writer, 900, complete_poll) &&

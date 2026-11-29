@@ -88,22 +88,25 @@ void cursor_cases(void (*check)(bool, const char*) noexcept) noexcept {
     constexpr auto body = utf8_literal("{\"guild_id\":\"7\",\"updated_channels\":[{\"id\":\"81\",\"last_message_id\":null,\"last_pin_timestamp\":null},{\"id\":\"80\",\"last_message_id\":\"200\"}],\"updated_voice_states\":[]}");
     GatewayClientEvent event{}; ConstSlice<u8> payload{};
     GatewayClientChannelCursor first{}, second{};
-    check(cursors(passive, body, &event, &payload).ok() && event.sequence == 42 && event.has_sequence &&
+    const bool routed = cursors(passive, body, &event, &payload).ok();
+    first = routed ? gateway_client_channel_cursor_record(payload, 0) : first;
+    second = routed ? gateway_client_channel_cursor_record(payload, 1) : second;
+    check(routed && event.sequence == 42 && event.has_sequence &&
         event.dispatch_kind == GatewayClientDispatchKind::channel_cursor_update && event.state.guild_id == 7 &&
-        event.state.record_count == 2 && payload.count == 32 &&
-        gateway_client_channel_cursor_record(payload, 0, &first) && first.channel_id == 81 && !first.last_message_id &&
-        gateway_client_channel_cursor_record(payload, 1, &second) && second.channel_id == 80 && second.last_message_id == 200,
+        event.state.record_count == 2 && payload.count == 32 && first.channel_id == 81 && !first.last_message_id &&
+        second.channel_id == 80 && second.last_message_id == 200,
         "channel cursor wire: passive rows retain guild, nullable latest and sequence without voice payload");
     check(spsc_mailbox_push(&mailbox, event, payload).ok(), "channel cursor wire: normalized rows enter existing mailbox");
     clear_bytes(storage, 32);
     GatewayClientEvent popped{};
     const auto read = spsc_mailbox_pop(&mailbox, &popped, {popped_bytes, sizeof(popped_bytes)});
     check(read.ok() && popped.sequence == 42 && popped.state.record_count == 2 &&
-        gateway_client_channel_cursor_record({popped_bytes, read.payload_bytes}, 1, &second) && second.last_message_id == 200,
+        gateway_client_channel_cursor_record({popped_bytes, read.payload_bytes}, 1).last_message_id == 200,
         "channel cursor wire: mailbox owns rows after normalization storage is reused");
-    check(cursors(unread, utf8_literal("{\"guild_id\":\"7\",\"channel_unread_updates\":[{\"id\":\"80\",\"last_message_id\":\"200\",\"last_pin_timestamp\":\"2026-10-17T00:00:00Z\"}]}"),
-        &event, &payload).ok() && event.state.record_count == 1 &&
-        gateway_client_channel_cursor_record(payload, 0, &first) && first.channel_id == 80 && first.last_message_id == 200,
+    const bool unread_routed = cursors(unread, utf8_literal("{\"guild_id\":\"7\",\"channel_unread_updates\":[{\"id\":\"80\",\"last_message_id\":\"200\",\"last_pin_timestamp\":\"2026-10-17T00:00:00Z\"}]}"),
+        &event, &payload).ok();
+    first = unread_routed ? gateway_client_channel_cursor_record(payload, 0) : GatewayClientChannelCursor{};
+    check(unread_routed && event.state.record_count == 1 && first.channel_id == 80 && first.last_message_id == 200,
         "channel cursor wire: ordinary unread update shares normalization and ignores optional pin metadata");
     const Utf8View malformed[]{
         utf8_literal("{\"updated_channels\":[]}"),
@@ -132,12 +135,6 @@ void cursor_cases(void (*check)(bool, const char*) noexcept) noexcept {
         "channel cursor wire: output capacity refusal never publishes a valid prefix");
     check(cursors(passive, utf8_literal("{\"guild_id\":\"7\",\"updated_channels\":[]}"), &event, &payload, 0).ok() &&
         !event.state.record_count && !payload.count, "channel cursor wire: empty batch needs no payload storage");
-    first = {80, 200}; second = first;
-    GatewayClientChannelCursor invalid{}; copy_bytes(storage, &invalid, sizeof(invalid));
-    check(!gateway_client_channel_cursor_record({reinterpret_cast<const u8*>(storage), 16}, 0, &first) &&
-        bytes_equal(&first, &second, sizeof(first)) &&
-        !gateway_client_channel_cursor_record({reinterpret_cast<const u8*>(storage), 15}, 0, &first),
-        "channel cursor wire: invalid typed records leave caller output unchanged");
 }
 } // namespace read_wire_probe
 
@@ -147,10 +144,14 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
     GatewayClientEvent event{}; ConstSlice<u8> payload{};
     GatewayClientReadStateMutation first{}, second{}, third{};
     constexpr auto full = utf8_literal("{\"version\":7,\"partial\":false,\"entries\":[{\"id\":\"99\",\"last_message_id\":\"80\",\"mention_count\":4,\"flags\":4294967295,\"last_viewed\":4000},{\"read_state_type\":1,\"id\":\"7\",\"last_acked_id\":\"70\",\"badge_count\":2},{\"read_state_type\":null,\"id\":\"50\",\"last_message_id\":null,\"mention_count\":null},{\"id\":\"60\",\"last_message_id\":0}]}");
-    check(snapshot(full, &event, &payload).ok() && event.read_state.record_count == 3 &&
-        !event.read_state.partial && event.read_state.version_known && event.read_state.version == 7 &&
-        payload.count == 96 && gateway_client_read_state_record(payload, 0, &first) &&
-        gateway_client_read_state_record(payload, 1, &second) && gateway_client_read_state_record(payload, 2, &third),
+    const bool full_routed = snapshot(full, &event, &payload).ok() && payload.count == 96;
+    if (full_routed) {
+        first = gateway_client_read_state_record(payload, 0);
+        second = gateway_client_read_state_record(payload, 1);
+        third = gateway_client_read_state_record(payload, 2);
+    }
+    check(full_routed && event.read_state.record_count == 3 &&
+        !event.read_state.partial && event.read_state.version_known && event.read_state.version == 7,
         "read snapshot atomically retains channel entries and skips nonchannel resources");
     check(first.channel_id == 50 && first.message_id == 0 && first.mention_count == 0 &&
         first.fields == (gateway_read_state_cursor | gateway_read_state_mentions) &&
@@ -161,8 +162,8 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
         event.read_state.partial && !event.read_state.version_known && !event.read_state.record_count && !payload.count,
         "empty partial snapshot fits zero output and preserves unknown version");
     check(snapshot(utf8_literal("{\"entries\":[{\"id\":\"9\",\"flags\":null,\"last_viewed\":null}]}"), &event, &payload).ok() &&
-        !event.read_state.partial && gateway_client_read_state_record(payload, 0, &first) &&
-        first.fields == (gateway_read_state_cursor | gateway_read_state_mentions),
+        !event.read_state.partial && payload.count == 32 &&
+        gateway_client_read_state_record(payload, 0).fields == (gateway_read_state_cursor | gateway_read_state_mentions),
         "missing snapshot metadata defaults full and unknown optional channel metadata stays unknown");
     check(publication(full, sizeof(storage), true), "whole read snapshot publishes exactly one validated descriptor");
     check(publication(full, 31, false), "tiny snapshot output never publishes a prefix");
@@ -191,9 +192,9 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
         check(publication(text, sizeof(storage), false), "malformed read snapshot has no publication");
     check(publication(many(ring_entries), sizeof(storage), true),
         "read snapshot filling the 128KiB mailbox payload publishes in the ring");
-    check(gateway_client_read_state_record({popped_bytes, sizeof(popped_bytes)}, 0, &first) &&
-        gateway_client_read_state_record({popped_bytes, sizeof(popped_bytes)}, ring_entries - 1, &second) &&
-        first.channel_id == 1 && second.channel_id == ring_entries,
+    check(gateway_client_read_state_record({popped_bytes, sizeof(popped_bytes)}, 0).channel_id == 1 &&
+        gateway_client_read_state_record({popped_bytes, sizeof(popped_bytes)}, ring_entries - 1).channel_id ==
+            ring_entries,
         "full-ring reverse ordered snapshot is completely sorted before publication");
     check(publication(many(ring_entries + 1), sizeof(storage), false),
         "snapshot past the ring without large storage never publishes partial authority");
@@ -202,14 +203,13 @@ void test_read_state_wire(void (*check)(bool, const char*) noexcept) noexcept {
         large_acquires == 1 && large_bytes == (ring_entries + 1) * 32 &&
         payload.data == reinterpret_cast<const u8*>(large_storage) && payload.count == large_bytes &&
         event.read_state.record_count == ring_entries + 1 &&
-        gateway_client_read_state_record(payload, ring_entries, &second) &&
-        second.channel_id == ring_entries + 1,
+        gateway_client_read_state_record(payload, ring_entries).channel_id == ring_entries + 1,
         "snapshot past the ring routes once into exactly sized large storage");
     large_acquires = 0;
     check(snapshot(many(kGatewayReadStateMaximumEntries), &event, &payload, sizeof(storage), true).ok() &&
         large_acquires == 1 && event.read_state.record_count == kGatewayReadStateMaximumEntries &&
-        gateway_client_read_state_record(payload, kGatewayReadStateMaximumEntries - 1, &second) &&
-        second.channel_id == kGatewayReadStateMaximumEntries,
+        gateway_client_read_state_record(payload, kGatewayReadStateMaximumEntries - 1).channel_id ==
+            kGatewayReadStateMaximumEntries,
         "maximum read snapshot fills the large record");
     large_acquires = 0; payload = {};
     check(!snapshot(many(kGatewayReadStateMaximumEntries + 1), &event, &payload, sizeof(storage), true).ok() &&

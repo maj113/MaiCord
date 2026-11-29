@@ -489,7 +489,7 @@ GatewayClientEvent dispatch(GatewayClientDispatchKind kind, u32 bytes) noexcept 
 
 void resilience() noexcept {
     // A friend presence whose descriptor omits its payload (the defect this
-    // suite guards), a truncated read-state snapshot, then valid events.
+    // suite guards), a read-state snapshot with an entry Discord marked manual, then valid events.
     mailbox = {};
     u8 appearance[512];
     UserAppearance custom{};
@@ -503,9 +503,11 @@ void resilience() noexcept {
     broken.presence.user_id = user_id(2);
     broken.presence.status = GatewayClientMemberListStatus::online;
     broken.sequence = 900;
-    auto truncated = dispatch(GatewayClientDispatchKind::read_state_snapshot, 3);
-    truncated.read_state.record_count = 1;
-    const u8 junk[3]{1, 2, 3};
+    GatewayClientReadStateMutation manual_entry{};
+    manual_entry.channel_id = 1;
+    manual_entry.fields = gateway_read_state_cursor | gateway_read_state_manual;
+    auto refused = dispatch(GatewayClientDispatchKind::read_state_snapshot, sizeof(manual_entry));
+    refused.read_state.record_count = 1;
     auto fixed = broken;
     fixed.dispatch_payload_bytes = appearance_bytes;
     fixed.sequence = 902;
@@ -513,7 +515,8 @@ void resilience() noexcept {
     offline.presence.user_id = user_id(3);
     offline.presence.status = GatewayClientMemberListStatus::offline;
     check(appearance_bytes && enqueue(&mailbox, broken, {appearance, appearance_bytes}) &&
-              enqueue(&mailbox, truncated, {junk, 3}) && enqueue(&mailbox, fixed, {appearance, appearance_bytes}) &&
+              enqueue(&mailbox, refused, {reinterpret_cast<const u8*>(&manual_entry), sizeof(manual_entry)}) &&
+              enqueue(&mailbox, fixed, {appearance, appearance_bytes}) &&
               enqueue(&mailbox, offline, {}),
           "resilience: fixture queues");
     const auto drained = message_event_pump_drain(&stores.pump, &mailbox, pop, kGatewayClientEventCapacity);

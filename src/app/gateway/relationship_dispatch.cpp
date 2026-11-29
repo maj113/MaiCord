@@ -293,21 +293,12 @@ bool gateway_mailbox_publish_external(GatewayClientMailbox* mailbox, HANDLE spac
         if (!wait_for_space(mailbox, space, cancel, notification, deadline_ms, room)) return false;
     }
 }
-bool gateway_client_relationship_record(ConstSlice<u8> payload, u32* cursor, RelationshipMutation* output) noexcept {
-    // The route and the snapshot stream publish one whole record from relationship_decode_record, which
-    // writes bools as 0 or 1 and checks the avatar hash.
-    RelationshipMutation candidate;
-    copy_bytes(&candidate, payload.data + *cursor, sizeof(candidate));
-    const auto& record = candidate.record;
-    const auto& user = candidate.user;
-    if (!record.user_id || record.type > RelationshipType::suggestion || record.presence > RelationshipPresence::unknown ||
-        record.nickname_bytes > sizeof(record.nickname) || user.username_bytes > sizeof(user.username) ||
-        user.display_name_bytes > sizeof(user.display_name) || user.avatar_bytes > sizeof(user.avatar) ||
-        (user.id && user.id != record.user_id) || !utf8_validate({record.nickname, record.nickname_bytes}).valid ||
-        !utf8_validate({user.username, user.username_bytes}).valid || !utf8_validate({user.display_name, user.display_name_bytes}).valid) return false;
-    copy_value(output, candidate);
-    *cursor += sizeof(candidate);
-    return true;
+void gateway_client_relationship_record(ConstSlice<u8> payload, u32* cursor, RelationshipMutation* output) noexcept {
+    // The route and the snapshot stream publish one whole record from relationship_decode_record: a nonzero user ID,
+    // a known type, an unknown presence, the user's own ID or 0, bools of 0 or 1, a checked avatar hash and texts that
+    // are whole UTF-8 decodes which fit their arrays.
+    copy_bytes(output, payload.data + *cursor, sizeof(*output));
+    *cursor += sizeof(*output);
 }
 GatewayClientDispatchRouteResult gateway_route_relationship(const GatewayEnvelope& envelope, Slice<u32> scratch,
     Slice<char> output, GatewayClientEvent* event, ConstSlice<u8>* payload, bool* handled) noexcept {

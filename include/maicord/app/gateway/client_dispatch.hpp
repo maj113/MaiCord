@@ -46,10 +46,9 @@ struct GatewayClientDispatchRouteResult {
     }
 };
 
-// Pointer-free single relationship record. Cursor advances only after complete
-// validation; the payload may batch records without keeping JSON pointers.
-bool gateway_client_relationship_record(ConstSlice<u8> payload, u32* cursor,
-                                        RelationshipMutation* mutation) noexcept;
+// The pointer-free relationship record at *cursor of a relationship event's payload, as the route or the snapshot
+// stream wrote it; the cursor moves past it.
+void gateway_client_relationship_record(ConstSlice<u8> payload, u32* cursor, RelationshipMutation* mutation) noexcept;
 using GatewayRelationshipPublish = bool (*)(void* context, const GatewayClientEvent& event,
                                             ConstSlice<u8> payload) noexcept;
 // Used by the READY worker and by credential-free queue fixtures. A
@@ -133,8 +132,8 @@ GatewayClientDispatchRouteResult gateway_client_publish_guild_presences(
 GatewayClientDispatchRouteResult gateway_client_route_channel_cursors(const GatewayEnvelope& envelope,
     Slice<u32> structural_scratch, u32 maximum_depth, Slice<char> storage,
     GatewayClientEvent* event, ConstSlice<u8>* payload) noexcept;
-bool gateway_client_channel_cursor_record(ConstSlice<u8> payload, u32 index,
-    GatewayClientChannelCursor* output) noexcept;
+// Record `index` of a channel cursor payload as gateway_client_route_channel_cursors wrote it.
+GatewayClientChannelCursor gateway_client_channel_cursor_record(ConstSlice<u8> payload, u32 index) noexcept;
 // Deterministic worker-side routing boundary. It decodes supported message
 // mutations while the Gateway envelope views are still valid. Returned payload
 // bytes point into content_scratch or bulk_ids and must be copied before reuse.
@@ -193,20 +192,14 @@ GatewayClientDispatchRouteResult gateway_client_route_guild_admin_dispatch(
     const GatewayEnvelope& envelope, Slice<u32> structural_scratch, u32 maximum_depth,
     Slice<char> payload_scratch, GatewayClientEvent* event, ConstSlice<u8>* payload,
     bool* handled) noexcept;
-// Validates the exact single-record payload; name prefers the display name.
-bool gateway_client_event_guild_membership(const GatewayClientEvent& event, ConstSlice<u8> payload, u64* guild_id,
+// The guild and the user of a GUILD_MEMBER_REMOVE or GUILD_BAN_ADD/REMOVE event's one user record; name prefers the
+// display name.
+void gateway_client_event_guild_membership(const GatewayClientEvent& event, ConstSlice<u8> payload, u64* guild_id,
                                            u64* user_id, Utf8View* name) noexcept;
 GatewayClientDispatchRouteResult gateway_client_route_thread_member_dispatch(
     const GatewayEnvelope& envelope, Slice<u32> structural_scratch, u32 maximum_depth,
     Slice<char> payload_scratch, u64 self_user_id, GatewayClientEvent* event, ConstSlice<u8>* payload,
     bool* handled) noexcept;
-bool gateway_client_event_thread_member_record(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                               u32* cursor, u32* index,
-                                               GatewayClientMemberListMutation* mutation,
-                                               ConstSlice<u8>* role_payload, Utf8View* nickname,
-                                               Utf8View* display_name, Utf8View* avatar_hash,
-                                               Utf8View* username, ConstSlice<u8>* user_appearance,
-                                               ConstSlice<u8>* member_appearance) noexcept;
 // `document`: null, or READY's document, whose index lies outside both scratches (the guilds are then visited
 // through it).
 GatewayClientDispatchRouteResult gateway_client_route_ready(
@@ -323,8 +316,6 @@ bool gateway_client_event_member_list_record(
     ConstSlice<u8>* role_payload, Utf8View* nickname, Utf8View* display_name, Utf8View* avatar_hash,
     Utf8View* username = nullptr, ConstSlice<u8>* user_appearance = nullptr,
     ConstSlice<u8>* member_appearance = nullptr) noexcept;
-bool gateway_client_event_as_message_poll_vote(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                               GatewayMessagePollVoteEvent* output) noexcept;
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload,
                                      GatewayMessageEvent* message) noexcept;
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload,

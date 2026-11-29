@@ -123,26 +123,17 @@ GatewayClientDispatchRouteResult gateway_client_route_guild_admin_dispatch(
     return {};
 }
 
-bool gateway_client_event_guild_membership(const GatewayClientEvent& event, ConstSlice<u8> payload, u64* guild_id,
+void gateway_client_event_guild_membership(const GatewayClientEvent& event, ConstSlice<u8> payload, u64* guild_id,
                                            u64* user_id, Utf8View* name) noexcept {
-    if (!guild_id || !user_id || event.kind != GatewayClientEventKind::dispatch ||
-        (event.dispatch_kind != GatewayClientDispatchKind::guild_member_remove &&
-         event.dispatch_kind != GatewayClientDispatchKind::guild_ban_add &&
-         event.dispatch_kind != GatewayClientDispatchKind::guild_ban_remove) ||
-        !event.member_list.guild_id || event.member_list.record_count != 1 ||
-        event.dispatch_payload_bytes != payload.count)
-        return false;
+    // gateway_client_route_guild_admin_dispatch wrote one user record (gateway_append_user) for a nonzero guild.
     u32 cursor = 0;
     GatewayClientUserMutation user{};
     Utf8View display{}, avatar{}, username{};
-    if (!gateway_client_user_record(payload, &cursor, &user, &display, &avatar, &username) ||
-        cursor != payload.count)
-        return false;
+    gateway_client_user_record(payload, &cursor, &user, &display, &avatar, &username);
     *guild_id = event.member_list.guild_id;
     *user_id = user.id;
     if (name)
         *name = display.bytes ? display : username;
-    return true;
 }
 
 bool gateway_client_publish_guild_stickers(JsonValue stickers, u64 guild_id, Slice<u32> scratch, Slice<char> payload,
