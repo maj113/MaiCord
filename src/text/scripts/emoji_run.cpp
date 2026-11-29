@@ -123,7 +123,7 @@ SfntStatus native_emoji_run(const NativeRunPlanStore& store,const NativeEmojiPla
             s.glyphs[i]=g.glyph.glyph;s.placements[i]={advance,0,0};s.shaping.flags[i]=sfnt_position_cluster_start;
             const u32 end=i+1<mapped?s.mapped[i+1].source:units;for(u32 at=g.source;at<end;++at)s.character_glyphs[at]=i;
         }
-        *out={mapped,units,1,0,0};return SfntStatus::ok;
+        *out={mapped,units,1,0};return SfntStatus::ok;
     }
     Controls policy{&plan.gdef,provenance,units,prepared.space_glyph,{{s.shaping.components.data,mapped},false,false},sfnt_cluster_map_frame(s.shaping.cluster_bits.data,units),arabic};
     SfntShapeRunResult result{};auto status=sfnt_shape_run(plan,{s.mapped.data,mapped},units,{s.shaping.targets.data,boundaries},rtl||reversed,em,s.shaping,&result,limits,{}, {},controls?SfntShapeGlyphPolicy{&policy,finish_controls}:SfntShapeGlyphPolicy{});

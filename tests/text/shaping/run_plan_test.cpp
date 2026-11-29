@@ -91,7 +91,7 @@ bool ascii_shared_case(NativeRunPlanHandle handle,Utf8View text,bool independent
     const auto actual=native_ascii_run(store,handle,text,independent,em,shared,&shared_result);
     CHECK(actual==expected);
     CHECK(shared_result.glyph_count==separate_result.glyph_count && shared_result.source_units==separate_result.source_units &&
-        shared_result.nominal_ranges==separate_result.nominal_ranges && shared_result.shaped_ranges==separate_result.shaped_ranges &&
+        shared_result.nominal_ranges==separate_result.nominal_ranges &&
         shared_result.lookup_operations==separate_result.lookup_operations);
     if(actual==SfntStatus::ok){
         CHECK(bytes_equal(shared.glyphs.data,separate.glyphs.data,shared_result.glyph_count*sizeof(u16)));

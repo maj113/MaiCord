@@ -46,9 +46,9 @@ bool guards() noexcept {
     CHECK(native_latin_run(store,plan,{},false,16,alias,&result)==SfntStatus::ok&&!result.glyph_count&&!result.source_units);
     const Utf8View input=utf8_literal("ae\xcc\x81\xe2\x80\x8d\xcc\xa7");
     const auto failed=[&](Utf8View text,float em,NativeAsciiStorage s,SfntStatus expected,SfntShapeLimits limits=SfntShapeLimits{}) noexcept {
-        NativeAsciiResult r{99,99,99,99,99};++cases;
+        NativeAsciiResult r{99,99,99,99};++cases;
         const auto status=native_latin_run(store,plan,text,true,em,s,&r,limits);
-        CHECK(status==expected&&!r.glyph_count&&!r.source_units&&!r.nominal_ranges&&!r.shaped_ranges);return true;
+        CHECK(status==expected&&!r.glyph_count&&!r.source_units&&!r.nominal_ranges);return true;
     };
     const u32 bad_em[]{0,0x80000000u,0xbf800000u,0x7f800000u,0xff800000u,0x7fc00000u,0x47800080u};
     for(u32 bits:bad_em){float em=0;copy_bytes(&em,&bits,4);CHECK(failed(input,em,alias,SfntStatus::invalid_input));}

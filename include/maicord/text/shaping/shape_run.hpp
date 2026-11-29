@@ -61,7 +61,7 @@ struct SfntShapeLimits {
     u32 stage_work=1000000;
 };
 struct SfntShapeRunResult {
-    u64 lookup_operations,substitution_edits,position_matches;
+    u64 lookup_operations;
     u32 glyph_count,source_units,target_count;
 };
 // Optional script policy after GSUB and before metrics/GPOS. Glyph count is fixed.

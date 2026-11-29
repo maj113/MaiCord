@@ -292,7 +292,6 @@ bool application_synchronize_login_view() noexcept {
         if (!secure_text_store_composition(application.login.text_store, &native)) {
             synchronized = false;
         } else if (native.active) {
-            view.edit_composition_active = true;
             const u32 window_first = edit_window.first_codepoint;
             const u32 window_end = window_first + edit_window.codepoints;
             u32 visible_count = 0;

@@ -60,7 +60,7 @@ bool validation_intervals() noexcept {
     for(u32 refresh=0;refresh<2;++refresh)for(u32 ready=0;ready<2;++ready){plan.refresh_substitution_classes=refresh!=0;
         for(auto& lookup:lookups)lookup.bounds.ready=static_cast<u16>(ready);
         const auto shape=[&](u64 budget) noexcept {return sfnt_shape_run(plan,{input,1},1,{boundaries,1},false,1000,storage(),&result,{budget,100000,1000000});};
-        CHECK(shape(100000)==SfntStatus::ok&&result.substitution_edits==3&&result.glyph_count==1&&glyphs[0].glyph.glyph==11);
+        CHECK(shape(100000)==SfntStatus::ok&&result.glyph_count==1&&glyphs[0].glyph.glyph==11);
         CHECK(characters[0]==0&&placements[0].advance==100);const u64 full_work=result.lookup_operations;
         for(u64 budget=0;budget<=full_work;++budget){const auto status=shape(budget);CHECK(result.lookup_operations<=budget);
             CHECK(status==(budget==full_work?SfntStatus::ok:SfntStatus::resource_limit));}
@@ -95,7 +95,7 @@ bool per_cluster_steps() noexcept {
         return sfnt_shape_run(plan,{input,4},4,boundaries,false,1000,storage(),&result,{budget,100000,1000000},{steps,1},{},{},nullptr,&stages);};
     const u32 split[]{0,1,2},pairs[]{0,2};
     CHECK(shape({split,3},{&scoped,1})==SfntStatus::ok&&result.glyph_count==3&&glyphs[0].glyph.glyph==1&&glyphs[1].glyph.glyph==2&&glyphs[2].glyph.glyph==4);
-    CHECK(characters[0]==0&&characters[1]==1&&characters[2]==2&&characters[3]==2&&result.substitution_edits==1);
+    CHECK(characters[0]==0&&characters[1]==1&&characters[2]==2&&characters[3]==2);
     CHECK(shape({split,3},{&none,1})==SfntStatus::ok&&result.glyph_count==2&&glyphs[0].glyph.glyph==4&&glyphs[1].glyph.glyph==4);
     CHECK(shape({pairs,2},{&scoped,1})==SfntStatus::ok&&result.glyph_count==2&&glyphs[0].glyph.glyph==4&&glyphs[1].glyph.glyph==4);
     const u64 full_work=result.lookup_operations;
@@ -123,7 +123,7 @@ bool run() noexcept {
     const u32 boundaries[]{0};const SfntLookupStep steps[]{{0,0,0},{1,0,4}};
     Policy policy{};SfntShapeStagePolicy stages{&policy,stage,6};SfntShapeRunResult result{};
     const auto shape=[&](u64 budget=1000000) noexcept {return sfnt_shape_run(plan,{input,3},3,{boundaries,1},false,1000,storage(),&result,{budget,100000,1000000},{steps,2},{},{},nullptr,&stages);};
-    CHECK(shape()==SfntStatus::ok&&result.glyph_count==1&&glyphs[0].glyph.glyph==5&&result.substitution_edits==2);
+    CHECK(shape()==SfntStatus::ok&&result.glyph_count==1&&glyphs[0].glyph.glyph==5);
     CHECK(result.source_units==3&&characters[0]==0&&characters[1]==0&&characters[2]==0&&placements[0].advance==100);
     CHECK(policy.calls==6);for(u16 i=0;i<6;++i)CHECK(policy.visited[i]==i);
     const u64 full_work=result.lookup_operations;
@@ -148,7 +148,7 @@ bool run() noexcept {
     for(u32 i=0;i<2;++i){CHECK(sfnt_gsub_subtable_open(encode(single,data[i]),1,16,&subtables[i].basic)==SfntStatus::ok);lookups[i].type=1;lookups[i].bounds={9,9,1};}
     plan.substitutions=&program;policy={};policy.mode=4;stages.count=6;
     CHECK(sfnt_shape_run(plan,{input,1},1,{boundaries,1},false,1000,storage(),&result,{}, {steps,2},{},{},nullptr,&stages)==SfntStatus::ok);
-    CHECK(result.glyph_count==1&&glyphs[0].glyph.glyph==10&&result.substitution_edits==1);
+    CHECK(result.glyph_count==1&&glyphs[0].glyph.glyph==10);
     const u16 root[]{0};plan.substitution_roots={root,1};policy.calls=0;
     CHECK(sfnt_shape_run(plan,{input,1},1,{boundaries,1},false,1000,storage(),&result,{}, {},{},{},nullptr,&stages)==SfntStatus::invalid_input&&!policy.calls);
     print("PASS staged substitution ordering, provenance, empty stages, bounds invalidation and work limits\n");return true;

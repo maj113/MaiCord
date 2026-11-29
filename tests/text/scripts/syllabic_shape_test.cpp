@@ -206,7 +206,7 @@ template<u32 A,u32 B> bool owned_script(NativeClusterScript script,const char* n
         for(u32 alias=0;alias<8;++alias){NativeAsciiStorage compact{{},s,
             alias&1?Slice<u16>{reinterpret_cast<u16*>(s.glyphs.data),s.glyphs.count}:Slice<u16>{glyphs,64},
             alias&2?s.placements:Slice<SfntPlacement>{placed,64},alias&4?s.character_glyphs:Slice<u32>{characters,64}};NativeAsciiResult published{};
-            CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,compact,&published)==SfntStatus::ok&&published.glyph_count==pair_glyphs&&published.source_units==pair_units&&published.shaped_ranges==1);
+            CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,compact,&published)==SfntStatus::ok&&published.glyph_count==pair_glyphs&&published.source_units==pair_units&&!published.nominal_ranges);
             CHECK(bytes_equal(compact.glyphs.data,expected,pair_glyphs*sizeof(u16))&&bytes_equal(compact.placements.data,placements,pair_glyphs*sizeof(SfntPlacement))&&
                 bytes_equal(compact.character_glyphs.data,sources,pair_units*sizeof(u32)));}
         NativeAsciiStorage compact{{},s,{glyphs,pair_glyphs-1},{placed,64},{characters,64}};NativeAsciiResult published{};
@@ -223,7 +223,7 @@ template<u32 A,u32 B> bool owned_script(NativeClusterScript script,const char* n
         auto short_storage=s;short_storage.components.count=0;
         CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,short_storage,&result)==SfntStatus::output_too_small&&!result.glyph_count);
         CHECK(native_cluster_run(script,owner.store,prepared,pair,1000,s,&result,{1000000,100000,pair.bytes-1})==SfntStatus::resource_limit&&!result.glyph_count);
-        CHECK(native_cluster_run(script,owner.store,prepared,{},1000,compact,&published)==SfntStatus::ok&&!published.glyph_count&&!published.source_units&&!published.shaped_ranges);
+        CHECK(native_cluster_run(script,owner.store,prepared,{},1000,compact,&published)==SfntStatus::ok&&!published.glyph_count&&!published.source_units);
     }
     CHECK(owner.close());SfntShapeRunResult result{};
     CHECK(native_cluster_run(script,owner.store,prepared,{},1000,SfntShapeStorage{},&result)==SfntStatus::invalid_input&&!result.glyph_count&&!result.source_units);

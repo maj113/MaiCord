@@ -249,7 +249,7 @@ SfntStatus arabic_line(NativeTextContext& owner,const Binding& binding,Utf8View 
         width+=cluster;at=end;
     }
     if(!(width>=0) || width>1000000 || !(pen>=0) || pen>1000000)return SfntStatus::resource_limit;
-    line.run={run.glyph_count,run.source_units,0,1,run.lookup_operations};line.width=line.width_including_trailing=width;line.caret_end=pen;line.geometry_flags=native_line_ordered_x;
+    line.run={run.glyph_count,run.source_units,0,run.lookup_operations};line.width=line.width_including_trailing=width;line.caret_end=pen;line.geometry_flags=native_line_ordered_x;
     buffers.run.character_glyphs=storage.character_glyphs;buffers.run.placements=storage.placements;*output=line;return SfntStatus::ok;
 }
 const NativeFormat* format_at(const NativeTextContext&,u32) noexcept;

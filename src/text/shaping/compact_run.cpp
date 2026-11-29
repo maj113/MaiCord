@@ -31,7 +31,7 @@ SfntStatus compact_publish(const NativeAsciiStorage& storage,u32 glyphs,u32 unit
     if(storage.placements.data!=storage.shaping.placements.data)
         copy_bytes(storage.placements.data,storage.shaping.placements.data,static_cast<usize>(glyphs)*sizeof(SfntPlacement));
     for(u32 i=0;i<glyphs;++i)storage.glyphs[i]=storage.shaping.glyphs[i].glyph.glyph;
-    *result={glyphs,units,0,units?1u:0u,operations};return SfntStatus::ok;
+    *result={glyphs,units,0,operations};return SfntStatus::ok;
 }
 SfntStatus compact_shape_result(const NativeAsciiStorage& storage,const SfntShapeRunResult& shaped,NativeAsciiResult* result) noexcept {
     // compact_run_begin already validated and cleared the result and borrowed views.

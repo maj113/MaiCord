@@ -227,7 +227,7 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
     if(text.bytes&&!independent&&!force_shaping&&!rtl&&!hangul_pass&&nominal.glyph_limit&&nominal.ascii_advances&&
        text.bytes<=minimum(minimum(room,s.shaping.targets.count),minimum(s.character_glyphs.count,minimum(s.glyphs.count,s.placements.count)))&&
        nominal_ascii_prefix(text,nominal,_mm_div_ss(_mm_set_ss(em),_mm_set_ss(static_cast<float>(plan->units_per_em))),s.glyphs.data,s.placements.data,s.character_glyphs.data)==text.bytes){
-        *out={text.bytes,text.bytes,1,0,0};return SfntStatus::ok;}
+        *out={text.bytes,text.bytes,1,0};return SfntStatus::ok;}
     // Printable ASCII that only pair and single positioning changes gives the passes' output without them. Forced
     // shaping gives the same output.
     if(text.bytes&&!independent&&!rtl&&!hangul_pass&&!profile&&!raw_output){const auto* kerning=native_run_plan_kerning(store,handle);
@@ -349,7 +349,7 @@ SfntStatus alphabetic_run(const NativeRunPlanStore& store,NativeRunPlanHandle ha
         }else for(u32 i=0;i<written;++i){const auto& g=s.mapped[i];double advance=0;const auto status=nominal_advance(nominal,*plan,g.glyph.glyph,&advance);if(status!=SfntStatus::ok)return status;
             s.glyphs[i]=g.glyph.glyph;s.placements[i]={_mm_cvtss_f32(_mm_mul_ss(_mm_set_ss(static_cast<float>(advance)),scale)),0,0};
             const u32 end=i+1<written?s.mapped[i+1].source:units;for(u32 source=g.source;source<end;++source)s.character_glyphs[source]=i;}
-        *out={written,units,1,0,0};return SfntStatus::ok;
+        *out={written,units,1,0};return SfntStatus::ok;
     }
     const bool extended=profile&&profile->script_tag!=sfnt_tag('l','a','t','n');
     ConstSlice<u32> input_order{};
@@ -418,7 +418,7 @@ SfntStatus native_alphabetic_run(const NativeRunPlanStore& store,const NativeAlp
         const auto result=native_emoji_run(store,common,text,em,s,out,limits,coverage,rtl,false,paragraph_start);
         // Proved-inert glyphs can bypass lookup execution while source/script
         // policy still requires shaped (sequential) paragraph accumulation.
-        if(result==SfntStatus::ok&&force_shaping&&out->nominal_ranges){out->nominal_ranges=0;out->shaped_ranges=1;}
+        if(result==SfntStatus::ok&&force_shaping)out->nominal_ranges=0;
         return result;
     }
     if((profile.script_tag!=sfnt_tag('l','a','t','n')&&!sfnt_alphabetic_script_supported(profile.script_tag))||

@@ -11,7 +11,7 @@ bool latin_boundary_cases() noexcept {
         NativeLineCluster complete[4]{},compact[4]{};NativeAsciiLineStorage storage{};
         storage.run.character_glyphs={map,6};storage.run.placements={placements,4};
         const auto collect=[&](bool paragraph,NativeAsciiLineResult& result,u32 capacity=4) noexcept {
-            result={};result.run={4,6,1,0,0};storage.clusters={paragraph?compact:complete,capacity};
+            result={};result.run={4,6,1,0};storage.clusters={paragraph?compact:complete,capacity};
             return native_unicode_line_geometry(metrics,text,10,storage,&result,paragraph?NativeLineText::paragraph:NativeLineText::unicode);
         };
         NativeAsciiLineResult full{},part{};

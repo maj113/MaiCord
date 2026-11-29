@@ -2274,7 +2274,6 @@ int run_probe() noexcept {
             composition.start = 1;
             composition.end = 4;
             composition.line_style = TextCompositionLineStyle::solid;
-            centered.edit_composition_active = sample == 1;
             centered.edit_composition = sample == 1 ? ConstSlice<TextCompositionSpan>{&composition, 1}
                                                     : ConstSlice<TextCompositionSpan>{};
             if (!set_probe_login_view(centered) || !probe_present(&g_probe.renderer, kDefaultTheme) ||

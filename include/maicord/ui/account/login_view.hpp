@@ -146,7 +146,6 @@ struct LoginView {
     // Composition offsets are codepoint boundaries relative to the visible
     // edit window, not UTF-16 ACP positions.
     ConstSlice<TextCompositionSpan> edit_composition;
-    bool edit_composition_active;
     LoginRemoteStatus remote_status;
     bool reset_mode;
     bool phone_code_ready;

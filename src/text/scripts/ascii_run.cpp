@@ -28,7 +28,7 @@ bool kerned_ascii_run(const SfntShapePlan& plan,const NativeNominalPlan& nominal
     if(sfnt_position_finalize({shaping.positions.data,n},{shaping.flags.data,n},em,plan.units_per_em,{s.placements.data,n},limits.stage_work,
         plan.retain_zero_positioning)!=SfntStatus::ok)return false;
     for(u32 i=0;i<n;++i){s.glyphs[i]=static_cast<u16>(nominal.ascii_first+static_cast<u8>(text.data[i])-32u);s.character_glyphs[i]=i;}
-    *out={n,n,0,1,limits.lookup_operations-work};return true;
+    *out={n,n,0,limits.lookup_operations-work};return true;
 }
 SfntStatus native_ascii_run(const NativeRunPlanStore& store,NativeRunPlanHandle handle,
     Utf8View text,bool independent,float em,const NativeAsciiStorage& s,NativeAsciiResult* result,SfntShapeLimits limits) noexcept {
@@ -43,7 +43,7 @@ SfntStatus native_ascii_run(const NativeRunPlanStore& store,NativeRunPlanHandle 
     // Any miss in the common case falls through to the general path, which also reports the errors.
     if(text.bytes&&!independent&&nominal.ascii_advances&&text.bytes<=glyphs.count&&text.bytes<=placements.count&&
        nominal_ascii_prefix(text,nominal,_mm_div_ss(_mm_set_ss(em),_mm_set_ss(static_cast<float>(plan->units_per_em))),glyphs.data,placements.data,sources.data)==text.bytes){
-        *result={text.bytes,text.bytes,1,0,0};return SfntStatus::ok;}
+        *result={text.bytes,text.bytes,1,0};return SfntStatus::ok;}
     if(text.bytes&&!independent){const auto* kerning=native_run_plan_kerning(store,handle);
         if(kerning&&kerned_ascii_run(*plan,nominal,*kerning,text,em,s,result,limits))return SfntStatus::ok;}
     const auto* instance=native_font_instance_get(*store.instances,store.slots[handle.slot-1].instance);
@@ -67,7 +67,7 @@ SfntStatus native_ascii_run(const NativeRunPlanStore& store,NativeRunPlanHandle 
         }else for(u32 i=0;i<text.bytes;++i){double advance=0;const u16 glyph=mapped[i].glyph.glyph;const auto status=nominal_advance(nominal,*plan,glyph,&advance);if(status!=SfntStatus::ok)return status;
             const float scaled=_mm_cvtss_f32(_mm_mul_ss(_mm_set_ss(static_cast<float>(advance)),scale));
             glyphs[i]=glyph;placements[i]={scaled,0,0};sources[i]=i;}
-        *result={text.bytes,text.bytes,1,0,0};return SfntStatus::ok;
+        *result={text.bytes,text.bytes,1,0};return SfntStatus::ok;
     }
     SfntGlyphClassMemo classes;
     for(u32 i=0;i<text.bytes;++i)mapped[i].glyph.glyph_class=sfnt_gdef_glyph_class(plan->gdef,mapped[i].glyph.glyph,classes);

@@ -9,7 +9,7 @@ struct NativeAsciiStorage {
     Slice<u32> character_glyphs;
 };
 struct NativeAsciiResult {
-    u32 glyph_count,source_units,nominal_ranges,shaped_ranges;
+    u32 glyph_count,source_units,nominal_ranges;
     u64 lookup_operations;
 };
 // Horizontal LTR, Latin/en-US, printable ASCII only, in one selected font.

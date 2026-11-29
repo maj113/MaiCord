@@ -12,7 +12,7 @@ bool guards(NativeRunPlanHandle handle,const NativeEmojiPlan& plan) noexcept {
     NativeAsciiResult out{};const auto storage=ascii_buffers.storage();const Utf8View smile=utf8_literal("\xf0\x9f\x98\x80");
     CHECK(native_emoji_run(store,plan,{},17.5f,{},&out)==SfntStatus::ok&&!out.glyph_count&&!out.source_units);
     const u32 bad_bits[]{0,0x80000000u,0x7f800000u,0xff800000u,0x7fc00000u,0xbf800000u};
-    for(u32 bits:bad_bits){float em=0;copy_bytes(&em,&bits,4);out={9,9,9,9,9};CHECK(native_emoji_run(store,plan,smile,em,storage,&out)==SfntStatus::invalid_input&&!out.glyph_count&&!out.source_units);}
+    for(u32 bits:bad_bits){float em=0;copy_bytes(&em,&bits,4);out={9,9,9,9};CHECK(native_emoji_run(store,plan,smile,em,storage,&out)==SfntStatus::invalid_input&&!out.glyph_count&&!out.source_units);}
     CHECK(native_emoji_run(store,plan,{nullptr,1},17.5f,storage,&out)==SfntStatus::invalid_input);
     auto invalid=plan;invalid.substitution_roots={nullptr,1};CHECK(native_emoji_run(store,invalid,smile,17.5f,storage,&out)==SfntStatus::invalid_input);invalid=plan;invalid.positioning_roots={nullptr,1};CHECK(native_emoji_run(store,invalid,smile,17.5f,storage,&out)==SfntStatus::invalid_input);
     CHECK(native_emoji_run(store,plan,utf8_literal("\xf0\x9f"),17.5f,storage,&out)==SfntStatus::invalid_input);
@@ -31,7 +31,7 @@ bool guards(NativeRunPlanHandle handle,const NativeEmojiPlan& plan) noexcept {
     SfntShapeLimits limited{};limited.stage_work=0;CHECK(native_emoji_run(store,plan,smile,17.5f,storage,&out,limited)==SfntStatus::resource_limit);
     limited={};limited.lookup_operations=0;CHECK(native_emoji_run(store,plan,smile,17.5f,storage,&out,limited)==SfntStatus::resource_limit);
     bool shaped=false;const Utf8View joined=utf8_literal("\xf0\x9f\x98\x80\xe2\x80\x8d\xf0\x9f\x98\x80");
-    for(u32 budget=0;budget<128;++budget){limited={};limited.stage_work=budget;out={9,9,9,9,9};const auto status=native_emoji_run(store,plan,joined,17.5f,storage,&out,limited);
+    for(u32 budget=0;budget<128;++budget){limited={};limited.stage_work=budget;out={9,9,9,9};const auto status=native_emoji_run(store,plan,joined,17.5f,storage,&out,limited);
         if(status==SfntStatus::ok){CHECK(out.source_units==5&&out.glyph_count==3);shaped=true;break;}CHECK(status==SfntStatus::resource_limit&&!out.glyph_count&&!out.source_units);}
     CHECK(shaped);
     NativeEmojiPlan candidate{};const auto before=state.offset,temporary_before=scratch.offset;
@@ -67,7 +67,7 @@ bool corpus(ConstSlice<u8> bytes,NativeRunPlanKind kind) noexcept {
                 EQUAL(static_cast<u32>(native_emoji_run(store,plan,{reinterpret_cast<const char*>(text.data),text.count},em,s,&result,limits)),static_cast<u32>(SfntStatus::ok));EQUAL(result.glyph_count,n);EQUAL(result.source_units,units);
                 nominal_runs+=result.nominal_ranges;
                 if(!mode)short_proof=result.nominal_ranges&&n<=2&&units<=4&&text.count<=12&&plan.substitution_roots.count<=32&&plan.positioning_roots.count<=32;
-                if(mode==2&&result.shaped_ranges)++proof_fallbacks;
+                if(mode==2&&!result.nominal_ranges&&result.source_units)++proof_fallbacks;
                 const auto* base=native_run_plan_get(store,handle);CHECK(base);
                 for(u32 i=0;i<n;++i){EQUAL(s.glyphs[i],byte_load_le16(glyphs.data+i*2));EQUAL(s.shaping.flags[i],flags[i]);EQUAL(sfnt_gdef_glyph_class(base->gdef,s.glyphs[i])==SfntGlyphClass::mark?1u:0u,diacritics[i]);
                     u32 bits[3];copy_bytes(bits,s.placements.data+i,12);for(u32 k=0;k<3;++k)EQUAL(bits[k],byte_load_le32(placements.data+(i*3+k)*4));}

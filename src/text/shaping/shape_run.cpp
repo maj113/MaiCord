@@ -43,7 +43,7 @@ SfntStatus shape_position_prepared(const SfntShapePlan& plan,SfntGlyphView glyph
             {s.associations.data,count},{s.targets.data,targets},{s.positions.data,count},0,count,rtl,plan.position_instance,
             SfntComponentAnchorPolicy::skip_missing,s.positioning,{work,limits.match_work},&execution);};
         status=index?execute(sfnt_gpos_execute_validated_lookup):execute(sfnt_gpos_execute_program_lookup);
-        result->lookup_operations+=execution.operations;result->position_matches+=execution.matches;
+        result->lookup_operations+=execution.operations;
         work-=execution.operations;if(status!=SfntStatus::ok)return status;
     }
     if(plan.legacy_kern.count){u64 left=work;status=sfnt_legacy_kern_apply(plan.legacy_kern,glyphs,{s.flags.data,count},{s.positions.data,count},rtl,&left);
@@ -140,7 +140,7 @@ SfntStatus sfnt_shape_run(const SfntShapePlan& plan,ConstSlice<SfntClusterGlyph>
         if(scoped&&((stages->per_cluster[index>>6]>>(index&63))&1)&&prepared->type>=4&&prepared->type<=6)segments=boundaries;
         status=validated?sfnt_gsub_execute_validated_lookup(*program,*prepared,&buffer,0,end,0,s.substitutions,{work,limits.match_work},&execution,&clusters,&forest,mask,segments):
             sfnt_gsub_execute_lookup(*program,root,&buffer,0,end,0,s.substitutions,{work,limits.match_work},&execution,&clusters,&forest,mask,segments);
-        result->lookup_operations+=execution.operations;result->substitution_edits+=execution.edits;
+        result->lookup_operations+=execution.operations;
         work-=execution.operations;if(status!=SfntStatus::ok)return status;bounds_current=bounds_current&&!execution.edits;validated=true;
         refresh=plan.refresh_substitution_classes&&execution.edits!=0;
     }
