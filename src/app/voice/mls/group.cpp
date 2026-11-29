@@ -60,8 +60,6 @@ void mls_group_cancel_pending(MlsGroup* group) noexcept {
     group->has_pending_transition = false;
 }
 void mls_group_clear(MlsGroup* group) noexcept {
-    if (group->initialized)
-        mls_proposal_cache_clear(&group->proposals);
     secure_clear_bytes(group, sizeof(*group));
 }
 const MlsSuccessor* mls_group_pending_successor(const MlsGroup& group) noexcept {
@@ -117,12 +115,7 @@ MlsStatus mls_group_create_initial(KdfSha256Workspace& kdf, MlsGroup* group, u64
     if (status == MlsStatus::ok)
         status = group_install(group, tree, context, tree_private, epoch, transcript, sender,
                                external_sender, arena);
-    if (status != MlsStatus::ok) {
-        secure_clear_bytes(tree_output.data, writer.used);
-        secure_clear_bytes(context_output.data, context.serialized.count);
-        return status;
-    }
-    return MlsStatus::ok;
+    return status;
 }
 MlsStatus mls_group_join_welcome(KdfSha256Workspace& kdf, MlsGroup* group, ConstSlice<u8> welcome,
                                  const MlsKeyPackage& self, const P256Key& init_key,
@@ -329,8 +322,11 @@ MlsStatus mls_group_execute(MlsGroup* group, u16 transition_id) noexcept {
     // The copy overwrites every byte of the previous epoch's state.
     copy_value(&group->active, *successor);
     mls_group_cancel_pending(group);
-    mls_proposal_cache_reset(&group->proposals, group->active.context.group_id,
-                             group->active.context.epoch);
+    // The cache now collects the new epoch's proposals.
+    auto& proposals = group->proposals;
+    proposals.storage_used = proposals.entry_count = 0;
+    proposals.group_id = group->active.context.group_id;
+    proposals.epoch = group->active.context.epoch;
     return MlsStatus::ok;
 }
 } // namespace maicord

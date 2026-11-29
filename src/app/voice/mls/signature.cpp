@@ -6,8 +6,7 @@
 
 namespace maicord {
 namespace {
-// The framed content is hashed straight from the callers' fixed 32-byte (or larger) output buffers, which are
-// disjoint from the hashed spans and from the workspace.
+// The digest is staged so a hash failure leaves the caller's output unchanged.
 KdfResult framed_hash(KdfSha256Workspace& workspace, const ConstSlice<u8>& label, const ConstSlice<u8>& a,
                       const ConstSlice<u8>& b, const Slice<u8>& output, bool sign) noexcept {
     static constexpr u8 prefix[]{'M', 'L', 'S', ' ', '1', '.', '0', ' '};
@@ -19,7 +18,6 @@ KdfResult framed_hash(KdfSha256Workspace& workspace, const ConstSlice<u8>& label
     const auto result = sha256(workspace, {parts, 6}, {digest, 32});
     if (result.ok())
         copy_bytes(output.data, digest, 32);
-    secure_clear_bytes(digest, sizeof(digest));
     return result;
 }
 inline MlsSignatureResult hash_failure(const KdfResult& result) noexcept {
@@ -39,48 +37,29 @@ MlsSignatureResult mls_sign_with_label(KdfSha256Workspace& workspace, const P256
                                        const ConstSlice<u8>& label, const ConstSlice<u8>& a,
                                        const ConstSlice<u8>& b, const Slice<u8>& signature) noexcept {
     u8 digest[32], raw[64];
-    MlsSignatureResult result;
     const auto hash = mls_signature_hash(workspace, label, a, b, {digest, 32});
     if (!hash.ok())
-        result = hash_failure(hash);
-    else {
-        const auto signed_hash = p256_sign_digest(key, {digest, 32}, {raw, 64});
-        if (!signed_hash.ok())
-            result = {0, signed_hash.native_status, MlsSignatureError::key_failure};
-        else {
-            const auto encoded = p256_signature_to_der({raw, 64}, signature);
-            result = {encoded.bytes, 0,
-                      encoded.ok() ? MlsSignatureError::none : MlsSignatureError::key_failure};
-        }
-    }
-    secure_clear_bytes(digest, sizeof(digest));
-    secure_clear_bytes(raw, sizeof(raw));
-    return result;
+        return hash_failure(hash);
+    const auto signed_hash = p256_sign_digest(key, {digest, 32}, {raw, 64});
+    if (!signed_hash.ok())
+        return {0, signed_hash.native_status, MlsSignatureError::key_failure};
+    const auto encoded = p256_signature_to_der({raw, 64}, signature);
+    return {encoded.bytes, 0, encoded.ok() ? MlsSignatureError::none : MlsSignatureError::key_failure};
 }
 MlsSignatureResult mls_verify_with_label(KdfSha256Workspace& workspace, const P256Key& key,
                                          const ConstSlice<u8>& label, const ConstSlice<u8>& a,
                                          const ConstSlice<u8>& b,
                                          const ConstSlice<u8>& signature) noexcept {
     u8 digest[32], raw[64];
-    MlsSignatureResult result;
-    const auto decoded = p256_signature_from_der(signature, {raw, 64});
-    if (!decoded.ok())
-        result = {0, 0, MlsSignatureError::malformed_signature};
-    else {
-        const auto hash = mls_signature_hash(workspace, label, a, b, {digest, 32});
-        if (!hash.ok())
-            result = hash_failure(hash);
-        else {
-            const auto verified = p256_verify_digest(key, {digest, 32}, {raw, 64});
-            result = {0, verified.native_status,
-                      verified.ok() ? MlsSignatureError::none
-                      : verified.error == P256Error::invalid_signature
-                          ? MlsSignatureError::invalid_signature
-                          : MlsSignatureError::key_failure};
-        }
-    }
-    secure_clear_bytes(digest, sizeof(digest));
-    secure_clear_bytes(raw, sizeof(raw));
-    return result;
+    if (!p256_signature_from_der(signature, {raw, 64}).ok())
+        return {0, 0, MlsSignatureError::malformed_signature};
+    const auto hash = mls_signature_hash(workspace, label, a, b, {digest, 32});
+    if (!hash.ok())
+        return hash_failure(hash);
+    const auto verified = p256_verify_digest(key, {digest, 32}, {raw, 64});
+    return {0, verified.native_status,
+            verified.ok()                                   ? MlsSignatureError::none
+            : verified.error == P256Error::invalid_signature ? MlsSignatureError::invalid_signature
+                                                             : MlsSignatureError::key_failure};
 }
 } // namespace maicord

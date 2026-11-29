@@ -105,19 +105,15 @@ MlsStatus mls_leaf_write(KdfSha256Workspace& kdf, const P256Key& signing, const 
     const auto signed_result =
         mls_sign_with_label(kdf, signing, text_bytes("LeafNodeTBS"), {output.data, tbs.bytes},
                             {binding, binding_bytes}, {signature, sizeof(signature)});
-    if (!signed_result.ok()) {
-        secure_clear_bytes(output.data, tbs.bytes);
+    if (!signed_result.ok())
         return MlsStatus::crypto_failure;
-    }
     MlsWriter writer{output};
     writer.used = tbs.bytes;
     writer.vector(signature, signed_result.bytes);
     if (writer.ok() && writer.used > kMlsLeafNodeWriteBytes)
         writer.status = MlsStatus::malformed;
-    if (!writer.ok()) {
-        secure_clear_bytes(output.data, minimum(writer.used, output.count));
+    if (!writer.ok())
         return writer.status;
-    }
     *written = writer.used;
     return MlsStatus::ok;
 }
@@ -284,10 +280,8 @@ MlsStatus mls_tree_index_init(MlsTreeIndex* index, const MlsRatchetTree& tree, S
         auto status = mls_tree_next(iterator, &node, &has_node);
         if (status == MlsStatus::ok && (!has_node || node.index != i))
             status = MlsStatus::malformed;
-        if (status != MlsStatus::ok) {
-            secure_clear_bytes(scratch.data, mls_tree_index_bytes(tree));
+        if (status != MlsStatus::ok)
             return status;
-        }
         offsets[i] = offset;
     }
     *index = {&tree, offsets};
@@ -561,8 +555,6 @@ MlsStatus mls_tree_parent_hash_chain(KdfSha256Workspace& kdf, const MlsRatchetTr
         status =
             mls_parent_hash(kdf, path_keys[index], index + 1 < path_count ? hashes[index + 1] : nullptr,
                             index + 1 < path_count ? kMlsHashBytes : 0, hashes[index], hashes[index]);
-    if (status != MlsStatus::ok)
-        secure_clear_bytes(hashes, path_count * kMlsHashBytes);
     return status;
 }
 } // namespace maicord

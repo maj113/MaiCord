@@ -103,8 +103,6 @@ struct MlsProposalCache {
 };
 MlsStatus mls_proposal_cache_init(MlsProposalCache* cache, u64 group_id, u64 epoch, Slice<u8> storage,
                                   Slice<MlsProposalCacheEntry> entries) noexcept;
-void mls_proposal_cache_reset(MlsProposalCache* cache, u64 group_id, u64 epoch) noexcept;
-void mls_proposal_cache_clear(MlsProposalCache* cache) noexcept;
 // One DAVE opcode-27 batch (append or revoke), applied transactionally.
 // Adds for users outside the recognized set fail with member_removed.
 MlsStatus mls_proposal_cache_apply(KdfSha256Workspace& kdf, MlsProposalCache* cache, ConstSlice<u8> input,

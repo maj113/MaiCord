@@ -113,26 +113,23 @@ HpkeDerivationResult hpke_base_key_schedule_hashed_info(KdfSha256Workspace& work
                                                         ConstSlice<u8> shared_secret,
                                                         ConstSlice<u8> info_hash,
                                                         HpkeBaseSecrets* output) noexcept {
-    // LabeledExtract("", "psk_id_hash", "") is constant for this Base suite.
-    // Independently checked against RFC 9180's key_schedule_context vector.
-    static constexpr u8 psk_id_hash[]{0xb8, 0x8d, 0x4e, 0x6d, 0x91, 0x75, 0x9e, 0x65, 0xe8, 0x7c, 0x47,
-                               0x0e, 0x8b, 0x91, 0x41, 0x11, 0x3e, 0x9a, 0xd5, 0xf0, 0xc8, 0xce,
-                               0xef, 0xc1, 0xe0, 0x88, 0xc8, 0x2e, 0x69, 0x80, 0x50, 0x07};
-    u8 context[65], secret[32];
-    context[0] = 0; // mode: Base
-    copy_bytes(context + 1, psk_id_hash, 32);
-    copy_bytes(context + 33, info_hash.data, 32);
+    // key_schedule_context: mode Base (0), psk_id_hash = LabeledExtract("", "psk_id_hash", ""), constant for this
+    // Base suite (independently checked against RFC 9180's key_schedule_context vector), then info_hash.
+    static constexpr u8 mode_psk_id_hash[]{0,    0xb8, 0x8d, 0x4e, 0x6d, 0x91, 0x75, 0x9e, 0x65, 0xe8, 0x7c,
+                                           0x47, 0x0e, 0x8b, 0x91, 0x41, 0x11, 0x3e, 0x9a, 0xd5, 0xf0, 0xc8,
+                                           0xce, 0xef, 0xc1, 0xe0, 0x88, 0xc8, 0x2e, 0x69, 0x80, 0x50, 0x07};
+    const ConstSlice<u8> prefix{mode_psk_id_hash, sizeof(mode_psk_id_hash)};
+    u8 secret[32];
     auto result = from(extract(workspace, {hpke_suite, sizeof(hpke_suite)}, shared_secret, text_bytes("secret"),
                                {}, {}, {secret, 32}));
     if (result.ok())
-        result = from(expand(workspace, {hpke_suite, sizeof(hpke_suite)}, {secret, 32}, text_bytes("key"),
-                             {context, 65}, {}, {output->key, 16}));
+        result = from(expand(workspace, {hpke_suite, sizeof(hpke_suite)}, {secret, 32}, text_bytes("key"), prefix,
+                             info_hash, {output->key, 16}));
     if (result.ok())
         result = from(expand(workspace, {hpke_suite, sizeof(hpke_suite)}, {secret, 32}, text_bytes("base_nonce"),
-                             {context, 65}, {}, {output->base_nonce, 12}));
+                             prefix, info_hash, {output->base_nonce, 12}));
     if (!result.ok())
         hpke_base_secrets_clear(output);
-    secure_clear_bytes(context, sizeof(context));
     secure_clear_bytes(secret, sizeof(secret));
     return result;
 }

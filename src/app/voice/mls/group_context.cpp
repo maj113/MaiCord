@@ -124,10 +124,8 @@ MlsStatus mls_group_context_write(u64 group_id, u64 epoch, const u8* tree_hash,
     writer.vector(external_sender.data, external_sender.count);
     if (writer.ok() && writer.used > kMlsGroupContextMaximum)
         writer.status = MlsStatus::buffer_too_small;
-    if (!writer.ok()) {
-        secure_clear_bytes(output.data, minimum(writer.used, output.count));
+    if (!writer.ok())
         return writer.status;
-    }
     // The fixed prefix is version, suite and group id length (5 bytes), the
     // group id, the epoch and the tree hash vector's length byte.
     constexpr u32 kGroupIdOffset = 5, kTreeHashOffset = kGroupIdOffset + kMlsGroupIdBytes + 8 + 1,

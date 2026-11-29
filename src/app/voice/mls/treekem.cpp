@@ -344,9 +344,6 @@ MlsStatus mls_treekem_update_prepare(KdfSha256Workspace& kdf, MlsTreeKemPrivate*
     if (status == MlsStatus::ok)
         status = verify_state(kdf, candidate, index, 0, keys);
     if (status != MlsStatus::ok) {
-        secure_clear_bytes(stub.data, minimum(writer.used, stub.count));
-        if (*tree_bytes)
-            secure_clear_bytes(tree_output.data, *tree_bytes);
         *stub_bytes = *tree_bytes = 0;
         reset_value(stub_path);
         reset_value(merged);
@@ -483,7 +480,6 @@ MlsStatus mls_treekem_encap(KdfSha256Workspace& kdf, const MlsTreeKemPrivate& pr
     if (status == MlsStatus::ok && consumed != required)
         status = MlsStatus::malformed;
     if (status != MlsStatus::ok) {
-        secure_clear_bytes(output.data, minimum(writer.used, output.count));
         reset_value(path);
         return status;
     }

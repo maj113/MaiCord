@@ -48,7 +48,6 @@ HpkeResult crypt(KdfSha256Workspace& workspace, const Framing& framing, const u8
     }
     aes_gcm_release(&cipher);
     hpke_base_secrets_clear(&secrets);
-    secure_clear_bytes(info_hash, 32);
     if (done.ok)
         return {seal ? payload + 16 : payload, 0, HpkeError::none};
     return {0, done.status,

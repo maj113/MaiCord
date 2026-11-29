@@ -124,13 +124,8 @@ MlsStatus author(KdfSha256Workspace& kdf, MlsLocalCommit* local, const MlsSucces
         status = MlsStatus::buffer_too_small;
     if (status == MlsStatus::ok)
         status = mls_transcript_join(kdf, &next.transcript, confirmed, next.epoch.confirmation_tag);
-    secure_clear_bytes(confirmed, sizeof(confirmed));
-    secure_clear_bytes(membership, sizeof(membership));
-    if (status != MlsStatus::ok) {
-        secure_clear_bytes(message.data, minimum(writer.used, message.count));
-        secure_clear_bytes(context_output.data, next.context.serialized.count);
+    if (status != MlsStatus::ok)
         return status;
-    }
     local->references = {message.data + references_offset(proposals.count),
                          proposals.count * kOneReferenceBytes};
     local->sender_leaf = sender_leaf;
@@ -355,8 +350,6 @@ MlsStatus mls_commit_create_local(KdfSha256Workspace& kdf, MlsLocalCommit* local
                         has_path ? ConstSlice<u8>{message.data + offset, path_bytes} : ConstSlice<u8>{},
                         signing, external_sender, message, buffers.next_context);
     if (status != MlsStatus::ok) {
-        if (path_bytes && offset + path_bytes <= message.count)
-            secure_clear_bytes(message.data + offset, path_bytes);
         secure_clear_bytes(local, sizeof(*local));
         return status;
     }

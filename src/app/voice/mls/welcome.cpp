@@ -145,7 +145,6 @@ MlsStatus mls_welcome_write(KdfSha256Workspace& kdf, const MlsLocalCommit& local
         writer.vector(proposals[i].added.reference, kMlsHashBytes);
         writer.vector(kem_output, kMlsPointBytes);
         writer.vector(sealed, sealed_secrets);
-        secure_clear_bytes(secrets, sizeof(secrets));
         ++add;
     }
     writer.varint(encrypted_info);
@@ -153,10 +152,8 @@ MlsStatus mls_welcome_write(KdfSha256Workspace& kdf, const MlsLocalCommit& local
         status = writer.status;
     if (status == MlsStatus::ok && writer.used != info_offset)
         status = MlsStatus::malformed;
-    if (status != MlsStatus::ok) {
-        secure_clear_bytes(output.data, static_cast<u32>(required));
+    if (status != MlsStatus::ok)
         return status;
-    }
     *written = static_cast<u32>(required);
     return MlsStatus::ok;
 }

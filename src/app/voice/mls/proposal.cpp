@@ -52,12 +52,9 @@ inline void remove(MlsProposalCache& cache, u32 index) noexcept {
     for (u32 i = index; i + 1 < cache.entry_count; ++i)
         cache.entries[i] = cache.entries[i + 1];
     --cache.entry_count;
-    secure_clear_bytes(&cache.entries[cache.entry_count], sizeof(MlsProposalCacheEntry));
     u32 used = 0;
     for (u32 i = 0; i != cache.entry_count; ++i)
         used = maximum(used, entry_offset(cache.entries[i]) + entry_bytes(cache.entries[i]));
-    if (used < cache.storage_used)
-        secure_clear_bytes(cache.storage + used, cache.storage_used - used);
     cache.storage_used = used;
 }
 MlsStatus parse_entry(KdfSha256Workspace& kdf, const MlsProposalCache& cache, u32 index,
@@ -134,26 +131,8 @@ MlsStatus mls_proposal_cache_init(MlsProposalCache* cache, u64 group_id, u64 epo
     if (!storage.count || !entries.count ||
         storage.count > (1u << kOffsetBits))
         return MlsStatus::invalid_argument;
-    clear_bytes(storage.data, storage.count);
-    clear_bytes(entries.data, entries.count * static_cast<u32>(sizeof(MlsProposalCacheEntry)));
     *cache = {storage.data, entries.data, group_id, epoch, storage.count, 0, entries.count, 0};
     return MlsStatus::ok;
-}
-void mls_proposal_cache_reset(MlsProposalCache* cache, u64 group_id, u64 epoch) noexcept {
-    if (!cache->storage || !cache->entries)
-        return;
-    secure_clear_bytes(cache->storage, cache->storage_used);
-    secure_clear_bytes(cache->entries, cache->entry_count * sizeof(MlsProposalCacheEntry));
-    cache->storage_used = cache->entry_count = 0;
-    cache->group_id = group_id;
-    cache->epoch = epoch;
-}
-void mls_proposal_cache_clear(MlsProposalCache* cache) noexcept {
-    if (cache->storage)
-        secure_clear_bytes(cache->storage, cache->storage_used);
-    if (cache->entries)
-        secure_clear_bytes(cache->entries, cache->entry_count * sizeof(MlsProposalCacheEntry));
-    reset_value(cache);
 }
 MlsStatus mls_proposal_cache_apply(KdfSha256Workspace& kdf, MlsProposalCache* cache, ConstSlice<u8> input,
                                    const MlsExternalSender& sender, ConstSlice<u64> recognized) noexcept {
@@ -217,9 +196,6 @@ MlsStatus mls_proposal_cache_apply(KdfSha256Workspace& kdf, MlsProposalCache* ca
         offset += consumed;
     }
     if (status != MlsStatus::ok) {
-        secure_clear_bytes(cache->storage + saved_used, cache->storage_used - saved_used);
-        secure_clear_bytes(cache->entries + saved_count,
-                         (cache->entry_count - saved_count) * sizeof(MlsProposalCacheEntry));
         cache->storage_used = saved_used;
         cache->entry_count = saved_count;
     }
@@ -267,10 +243,8 @@ MlsStatus mls_proposal_cache_resolve(KdfSha256Workspace& kdf, const MlsProposalC
         if (status == MlsStatus::ok)
             ++used;
     }
-    if (status != MlsStatus::ok) {
-        secure_clear_bytes(proposals.data, used * sizeof(MlsProposal));
+    if (status != MlsStatus::ok)
         return status;
-    }
     *count = used;
     return MlsStatus::ok;
 }
@@ -283,10 +257,8 @@ MlsStatus mls_proposal_cache_resolve_all(KdfSha256Workspace& kdf, const MlsPropo
         return MlsStatus::buffer_too_small;
     *count = 0;
     for (u32 i = 0; i != cache.entry_count; ++i)
-        if (const auto status = parse_entry(kdf, cache, i, &proposals[i]); status != MlsStatus::ok) {
-            secure_clear_bytes(proposals.data, i * sizeof(MlsProposal));
+        if (const auto status = parse_entry(kdf, cache, i, &proposals[i]); status != MlsStatus::ok)
             return status;
-        }
     *count = cache.entry_count;
     return MlsStatus::ok;
 }

@@ -398,7 +398,6 @@ MlsStatus mls_tree_validate(KdfSha256Workspace& kdf, const MlsRatchetTree& tree,
     if (scratch.count < required)
         return MlsStatus::buffer_too_small;
     clear_bytes(scratch.data, required);
-    MlsWipe wipe{scratch.data, required};
     auto* words = reinterpret_cast<u32*>(scratch.data);
     Validation v{kdf,
                  tree,
