@@ -194,7 +194,6 @@ void on_toplevel_wm_capabilities(void*, xdg_toplevel*, Array* capabilities) noex
     bool menu = false;
     bool maximize = false;
     bool fullscreen = false;
-    bool minimize = false;
     if (capabilities && capabilities->data) {
         const u32* value = static_cast<const u32*>(capabilities->data);
         // A few capabilities: the scalar loop is faster than a vector one.
@@ -203,13 +202,11 @@ void on_toplevel_wm_capabilities(void*, xdg_toplevel*, Array* capabilities) noex
             menu |= value[i] == xdg_toplevel_wm_capabilities_window_menu;
             maximize |= value[i] == xdg_toplevel_wm_capabilities_maximize;
             fullscreen |= value[i] == xdg_toplevel_wm_capabilities_fullscreen;
-            minimize |= value[i] == xdg_toplevel_wm_capabilities_minimize;
         }
     }
     g.caps.window_menu = menu;
     g.caps.maximize = maximize;
     g.caps.fullscreen = fullscreen;
-    g.caps.minimize = minimize;
 }
 
 const xdg_toplevel_listener kToplevelListener = {on_toplevel_configure, on_toplevel_close,
@@ -806,7 +803,6 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, void* context,
     g.caps.csd = true;
     g.caps.window_menu = true;
     g.caps.maximize = true;
-    g.caps.minimize = true;
     g.caps.fullscreen = true;
 
     copy_text(window.title, sizeof(window.title), info.title);

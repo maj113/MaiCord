@@ -19,7 +19,6 @@ constexpr WindowCaps kCaps{
     true,  // native_caption_buttons: snap layouts need the frame hit-test answers
     true,  // window_menu
     true,  // maximize
-    true,  // minimize
     true,  // fullscreen
 };
 

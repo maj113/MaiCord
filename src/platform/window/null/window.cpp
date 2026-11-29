@@ -18,7 +18,6 @@ constexpr WindowCaps kCaps{
     true,   // native_caption_buttons
     true,   // window_menu
     true,   // maximize
-    true,   // minimize
     true,   // fullscreen
 };
 
