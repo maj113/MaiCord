@@ -91,7 +91,6 @@ Utf8View quick_kind(UiQuickSwitcherKind kind) noexcept {
     case UiQuickSwitcherKind::group_private: return utf8_literal("group message");
     case UiQuickSwitcherKind::guild: return utf8_literal("server");
     case UiQuickSwitcherKind::user: return utf8_literal("user");
-    default: return {};
     }
 }
 

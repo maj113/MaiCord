@@ -167,9 +167,7 @@ UiAccessRole default_role(UiWidgetKind kind) noexcept {
         return UiAccessRole::image;
     case UiWidgetKind::scroll_view:
         return UiAccessRole::pane;
-    case UiWidgetKind::container:
-    case UiWidgetKind::custom:
-    default:
+    default: // container, custom
         return UiAccessRole::group;
     }
 }
