@@ -14,6 +14,7 @@
 // A fixture whose library is not installed is skipped (exit status 77).
 #include "../../../src/platform/decode/software/software_decoder.hpp"
 #include "../../fixtures/video/video_fixtures.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/sys/linux/process.hpp"
@@ -97,37 +98,15 @@ Run push_packets(SoftwareDecoder* decoder, const VideoFixture& f, u32 first, u32
     return run;
 }
 
-// 50 dB PSNR for 8-bit samples is a mean squared error of 255^2 / 10^5 = 0.65.
-bool within_50_db(u64 squared_error, u64 samples) noexcept {
-    return squared_error * 100'000ull <= 65025ull * samples;
-}
-
-struct Comparison {
-    u64 worst_mse_milli; // mean squared error of the worst picture, times 1000
-    u32 max_error;
-    bool within_50_db;
-};
-
-Comparison compare(const VideoFixture& f, u32 pictures) noexcept {
-    Comparison result{0, 0, true};
+// The PSNR of the worst picture against the reference decoder's.
+double worst_psnr_db(const VideoFixture& f, u32 pictures) noexcept {
+    double worst = kPsnrExactDb;
     const u32 bytes = f.width * f.height * 3 / 2;
     for (u32 i = 0; i < pictures && i < f.picture_count; ++i) {
-        u64 squared = 0;
-        const u8* a = g_output + usize{i} * kMaximumPictureBytes;
-        const u8* b = f.pictures + usize{i} * bytes;
-        for (u32 k = 0; k < bytes; ++k) {
-            const i32 difference = static_cast<i32>(a[k]) - static_cast<i32>(b[k]);
-            squared += static_cast<u64>(difference * difference);
-            const u32 magnitude = static_cast<u32>(difference < 0 ? -difference : difference);
-            if (magnitude > result.max_error)
-                result.max_error = magnitude;
-        }
-        const u64 mse = squared * 1000 / bytes;
-        if (mse > result.worst_mse_milli)
-            result.worst_mse_milli = mse;
-        result.within_50_db = result.within_50_db && within_50_db(squared, bytes);
+        const u8* picture = g_output + usize{i} * kMaximumPictureBytes;
+        worst = minimum(worst, psnr_db(picture, f.pictures + usize{i} * bytes, bytes));
     }
-    return result;
+    return worst;
 }
 
 void conformance(const VideoFixture& f) noexcept {
@@ -143,14 +122,13 @@ void conformance(const VideoFixture& f) noexcept {
     if (!decoder)
         return;
     const Run run = push_packets(decoder, f, 0, f.packet_count, {});
-    const Comparison comparison = compare(f, run.pictures);
+    const double worst = worst_psnr_db(f, run.pictures);
     test_write_text(f.name);
     metric(": pictures ", run.pictures);
-    metric("  worst mean squared error (milli) ", comparison.worst_mse_milli);
-    metric("  largest sample error ", comparison.max_error);
+    metric("  worst PSNR (centi-dB) ", static_cast<u64>(worst * 100));
     check(run.pictures == f.picture_count && !run.wrong_extent, "software decoder: every picture, at the visible extent");
     check(!run.lost && !run.unsupported && !run.failed, "software decoder: a clean stream has no error status");
-    check(comparison.within_50_db, "software decoder: every picture within 50 dB PSNR of the reference decoder");
+    check(worst >= 50, "software decoder: every picture within 50 dB PSNR of the reference decoder");
     software_decoder_destroy(decoder);
 }
 
@@ -262,8 +240,7 @@ void resynchronize(const VideoFixture& f) noexcept {
     check(run.pictures == 0, "software decoder: inter units without their keyframe show no picture");
     // Then the whole stream again, from its keyframe: the pictures are the reference's.
     run = push_packets(decoder, f, 0, f.packet_count, run);
-    const Comparison comparison = compare(f, run.pictures);
-    check(run.pictures == f.picture_count && comparison.within_50_db,
+    check(run.pictures == f.picture_count && worst_psnr_db(f, run.pictures) >= 50,
           "software decoder: the next keyframe recovers every picture");
     // A corrupted unit: an error value or a picture, never a crash; the following keyframe restores the stream.
     static u8 damaged[8192];
@@ -277,7 +254,7 @@ void resynchronize(const VideoFixture& f) noexcept {
     }
     software_decoder_reset(decoder);
     run = push_packets(decoder, f, 0, f.packet_count, {});
-    check(run.pictures == f.picture_count && compare(f, run.pictures).within_50_db,
+    check(run.pictures == f.picture_count && worst_psnr_db(f, run.pictures) >= 50,
           "software decoder: a stream restarted after damage decodes exactly");
     software_decoder_destroy(decoder);
 }

@@ -254,10 +254,15 @@ with the area's design and test notes.
 - **Compiler baseline.** Every unit compiles for Haswell without AVX2 and FMA (`/arch:AVX2` or `-march=haswell`, with
   `-mno-avx2 -mno-fma`): BMI1, BMI2, LZCNT, MOVBE and F16C need no attribute, and `__builtin_ctzll` and the like become
   one instruction. AVX2 goes in `MAICORD_HASWELL` functions. The baseline leaves FMA off, as it changes rounding: FMA
-  goes in `MAICORD_HASWELL_FMA` functions, through the fmadd intrinsics, where no output must keep its rounding. The
+  goes in `MAICORD_HASWELL_FMA` functions, through the fmadd intrinsics, in visible-only math (below). The
   processor features come from the processor name, not from `-m` switches, so `MAICORD_ANY_PROCESSOR` removes them all
   from the code that runs before the processor check. The image audit proves that on every link
   (`tools/check_processor_entry.py`).
+- **Visible-only output.** What is only seen or heard ([AGENTS.md](AGENTS.md#code-rules) lists it) is compared with
+  `psnr_db` (`tests/support/psnr.hpp`, the tests' one PSNR and decibel implementation) against a floor: 48 dB for 8-bit
+  pixels against MaiCord's previous output (every sample one level off reaches 48.1 dB), lower only where another GPU or
+  decoder is the reference and differs more. Check the floor per picture or frame, so that a defect in one picture
+  cannot hide in the mean of many. Bit-exact checks stay for exact output and for two paths that must agree.
 - **No unwind tables.** Frame-based exception dispatch stops at the first MaiCord frame, so the tests report crashes from a
   vectored handler and crash-dump stacks through MaiCord code are heuristic. Only the perf probe, which walks stacks
   in-process, configures with `MAICORD_UNWIND_TABLES`.

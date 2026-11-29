@@ -142,34 +142,4 @@ inline bool within(const Difference& difference, const Tolerance& tolerance) noe
     return difference.maximum <= tolerance.maximum && difference.over_tolerance <= tolerance.outliers;
 }
 
-// The mean square error per channel (0..255 units) of two images; the peak signal to noise ratio is
-// 10 log10(255^2 / mse). Effects that run chaotic arithmetic (hash noise, long persistent chains) differ between
-// compilers and GPUs by more than a few levels at some pixels, so they are compared by this and not pixel by pixel.
-inline double mean_square_error(const u8* actual, const u8* golden, u32 count) noexcept {
-    u64 sum = 0;
-    for (u32 i = 0; i < count; ++i) {
-        const i32 d = static_cast<i32>(actual[i]) - static_cast<i32>(golden[i]);
-        sum += static_cast<u64>(d * d);
-    }
-    return count ? static_cast<double>(sum) / static_cast<double>(count) : 0.0;
-}
-
-// 10^(db / 10) for whole decibels, without a math library.
-inline double decibels_to_ratio(u32 db) noexcept {
-    static constexpr double kTenths[10] = {1.0,    1.25893, 1.58489, 1.99526, 2.51189,
-                                           3.16228, 3.98107, 5.01187, 6.30957, 7.94328};
-    double ratio = kTenths[db % 10];
-    for (u32 decades = db / 10; decades; --decades)
-        ratio *= 10.0;
-    return ratio;
-}
-
-// The whole decibels of PSNR the mean square error reaches (capped at 99; an exact match reaches the cap).
-inline u32 psnr_decibels(double mse) noexcept {
-    u32 db = 0;
-    while (db < 99 && mse * decibels_to_ratio(db + 1) <= 255.0 * 255.0)
-        ++db;
-    return db;
-}
-
 } // namespace maicord::png_golden

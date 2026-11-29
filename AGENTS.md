@@ -55,12 +55,15 @@ overrides, per-system seams); each area's design notes are in the `README.md` be
   AVX2 only in hand-written `MAICORD_HASWELL` functions (`include/maicord/sys/simd_haswell.hpp`), FMA only in
   `MAICORD_HASWELL_FMA` ones, with no other path: the minimum processor is Haswell. Each client's entry checks the processor
   first (`maicord/app/shell/processor_check.hpp`); code running before the check returns is `MAICORD_ANY_PROCESSOR`. FMA only
-  where no output must keep exact rounding (never layout, hit tests or bit-pinned output), via the fmadd intrinsics, in a
-  function starting with `#pragma clang fp contract(off)` so both systems fuse the same operations.
-- Lossy decoders (Opus, JPEG, WebP/VP8, video) are held to high PSNR against their reference and the same look, not bit for
-  bit; Opus float paths to libopus (RFC 8251 `opus_compare` plus a PSNR floor), not to their own PCM. A change that moves their
-  output replaces the bit-exact pin with a PSNR floor against a reference decoder and says so. SILK and lossless formats (PNG,
-  GIF, lossless WebP) stay bit-exact.
+  in visible-only math (next rule), via the fmadd intrinsics, in a function starting with `#pragma clang fp contract(off)` so
+  both systems fuse the same operations.
+- Visible-only output, what is only seen or heard (pixels of blends, blurs, gradients, transitions, antialiasing and shader
+  math; lossy decoders: Opus, JPEG, WebP/VP8, video), is held to a PSNR floor against its reference and the same look, not
+  bit for bit (`tests/support/psnr.hpp`); Opus float paths to libopus (RFC 8251 `opus_compare` plus a PSNR floor). A change
+  that moves it gives the PSNR against the previous output, and turns a bit-exact pin it moves into a floor. Exact stay:
+  layout and hit-test geometry (positions, sizes, the clip rectangles that decide what is hit or shown), two paths that
+  must agree (measure and draw), SILK, lossless formats (PNG, GIF, lossless WebP) and entropy decoding, protocol and
+  request bytes, hashes and keys (another algorithm keeps equal inputs equal and collisions negligible).
 - UI colours, radii and spacing come from theme tokens (`include/maicord/ui/theme/tokens.inc`).
 - An HLSL shader in `src/render/shaders` and its hand-written GLSL ES 3.10 twin in `src/render/shaders/gles` change in one
   commit; `tools/check_shader_twins.py --stamp <twin>` records the reviewed pair.

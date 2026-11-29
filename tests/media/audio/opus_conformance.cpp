@@ -1,4 +1,5 @@
 #include "../../support/opus_vector_decode.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/virtual_memory.hpp"
@@ -33,19 +34,6 @@ double cosine(double x) noexcept {
     for (i32 k = 1; k < 15; ++k)
         term *= -x2 / ((2 * k - 1) * (2 * k)), sum += term;
     return sum;
-}
-double logarithm(double x) noexcept { // x > 0, normal
-    u64 bits = __builtin_bit_cast(u64, x);
-    i32 exponent = static_cast<i32>((bits >> 52) & 0x7ff) - 1023;
-    bits = (bits & 0x000fffffffffffffull) | 0x3ff0000000000000ull;
-    double m = __builtin_bit_cast(double, bits);
-    if (m > 1.4142135623730951)
-        m *= 0.5, ++exponent;
-    const double y = (m - 1) / (m + 1), y2 = y * y;
-    double term = y, sum = 0;
-    for (i32 k = 1; k < 30; k += 2)
-        sum += term / k, term *= y2;
-    return exponent * 0.6931471805599453 + 2 * sum;
 }
 double square_root(double x) noexcept {
     return _mm_cvtsd_f64(_mm_sqrt_sd(_mm_setzero_pd(), _mm_set_sd(x)));
@@ -138,7 +126,7 @@ void compare_frame(CompareState* state, Spectrum* x, Spectrum* y, u32 channels, 
                 const float xs = x->bins[j][c] + (frame ? state->previous_x.bins[j][c] : 0);
                 const float ys = y->bins[j][c] + (frame ? state->previous_y.bins[j][c] : 0);
                 const float re = ys / xs;
-                float im = static_cast<float>(re - logarithm(re) - 1);
+                float im = static_cast<float>(re - natural_log(re) - 1);
                 if (j >= 79 && j <= 81)
                     im *= 0.1f;
                 if (j == 80)
@@ -158,7 +146,7 @@ void compare_frame(CompareState* state, Spectrum* x, Spectrum* y, u32 channels, 
 }
 double quality(double error, u32 frames) noexcept {
     const double e = square_root(square_root(square_root(square_root(error / frames))));
-    return 100 * (1 - 0.5 * logarithm(1 + e) / logarithm(1.13));
+    return 100 * (1 - 0.5 * natural_log(1 + e) / natural_log(1.13));
 }
 
 // ---- The vectors ----
@@ -185,7 +173,7 @@ double psnr(const i16* pcm, const i16* reference, u32 frames, u32 channels) noex
             const double e = r - pcm[i * channels + c];
             noise += e * e;
         }
-    return noise ? 10 * logarithm(32768.0 * 32768.0 * frames * channels / noise) / logarithm(10.0) : 999;
+    return psnr_db(noise, static_cast<double>(frames) * channels, 32768);
 }
 
 void run_job(Job* job) noexcept {

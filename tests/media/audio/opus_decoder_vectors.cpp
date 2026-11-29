@@ -1,5 +1,6 @@
 #include "../../fixtures/opus_decoder_vectors.inc"
 #include "../../support/opus_vector_decode.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 #include "maicord/media/compression/deflate.hpp"
 
@@ -26,17 +27,6 @@ i16 frame[kOpusDecoderMaximumFrames * 2];
 i16 pcm[1u << 16];
 alignas(16) u8 references[kReferenceBytes];
 DeflateWorkspace workspace;
-
-double decibels(double ratio) noexcept { // 10 log10(ratio), ratio > 0
-    i32 exponent = 0;
-    while (ratio >= 2)
-        ratio *= 0.5, ++exponent;
-    while (ratio < 1)
-        ratio *= 2, --exponent;
-    const double y = (ratio - 1) / (ratio + 1), y2 = y * y;
-    const double ln = 2 * y * (1 + y2 * (1.0 / 3 + y2 * (1.0 / 5 + y2 * (1.0 / 7 + y2 / 9))));
-    return 3.0102999566398120 * (exponent + ln * 1.4426950408889634);
-}
 
 // The median SNR of the stored segments of one decode against the reference at `*cursor`, which it advances. False
 // when the decode has another length than libopus's (the reference runs out).

@@ -8,6 +8,7 @@
 #include "maicord/core/time.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
 #include "maicord/sys/d3d11.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 
 namespace maicord {
@@ -21,8 +22,6 @@ constexpr u32 kResizedWidth = 960, kResizedHeight = 540;
 constexpr u32 kMaxFps = 60;
 constexpr u64 kFrameUs = 1'000'000 / kMaxFps + 1;
 constexpr u32 kUnits = 160, kUnitBytes = 16u * 1024u * 1024u;
-// PSNR >= 40 dB is MSE <= 255^2 / 10^4.
-constexpr double kMaximumMse = 65025.0 / 10000.0;
 
 struct Unit {
     u32 offset, bytes;
@@ -155,33 +154,6 @@ void fill(u32 index) noexcept {
     for (u32 y = 0; y < kHeight; ++y)
         for (u32 x = 0; x < kWidth; ++x)
             source_pixel(index, x, y, g_pixels + (u64{y} * kWidth + x) * 4);
-}
-
-double natural_log(double x) noexcept {
-    i32 exponent = 0;
-    while (x >= 2) {
-        x *= 0.5;
-        ++exponent;
-    }
-    while (x < 1) {
-        x *= 2;
-        --exponent;
-    }
-    const double y = (x - 1) / (x + 1), y2 = y * y;
-    double sum = 0, term = y;
-    for (u32 k = 1; k < 60; k += 2) {
-        sum += term / k;
-        term *= y2;
-    }
-    return 2 * sum + exponent * 0.6931471805599453;
-}
-
-// Centi-decibels (4000 is 40 dB).
-u64 psnr_centi(double mse) noexcept {
-    if (mse <= 0)
-        return 99'99;
-    const double db = 10 * natural_log(65025.0 / mse) / natural_log(10.0);
-    return db <= 0 ? 0 : static_cast<u64>(db * 100);
 }
 
 const char* codec_name(GpuStreamCodec codec) noexcept {
@@ -470,9 +442,10 @@ int run_codec(ID3D11Device* device, ID3D11DeviceContext* context, GpuStreamCodec
     decode_release(&decode);
     test_check(&failures, decode.frames == c.count && decode.measured == before_reconfiguration && !decode.failures,
                "every unit decodes");
-    test_check(&failures, decode.worst_mse <= kMaximumMse, "every picture reaches 40 dB PSNR");
+    const double worst_db = psnr_db(decode.worst_mse, 1);
+    test_check(&failures, worst_db >= 40, "every picture reaches 40 dB PSNR");
     test_write_text(codec_name(codec));
-    test_write_metric(" worst picture PSNR (centi-dB): ", psnr_centi(decode.worst_mse));
+    test_write_metric(" worst picture PSNR (centi-dB): ", static_cast<u64>(worst_db * 100));
     test_write_text(codec_name(codec));
     test_write_metric(" bytes per picture: ", c.count ? c.used / c.count : 0);
     return failures ? 1 : 0;

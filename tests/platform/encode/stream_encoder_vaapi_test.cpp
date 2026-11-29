@@ -4,6 +4,7 @@
 // at least 40 dB PSNR against the source. Also: keyframes on request, the self-preview picture and a reconfiguration.
 //
 // Status 77: no EGL device, no VA-API encoder (WSL has no VA-API driver for its GPU), or no /dev/udmabuf.
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
@@ -20,7 +21,6 @@ namespace {
 constexpr u32 kWidth = 1280, kHeight = 720, kFrames = 4, kKeyframeAt = 2, kBitrate = 12'000'000;
 constexpr u64 kFrameUs = 16'667;
 constexpr u32 kUnits = 32, kUnitBytes = 8u * 1024u * 1024u;
-constexpr double kMaximumMse = 65025.0 / 10000.0; // 40 dB
 constexpr u32 kDrmXrgb8888 = 0x34325258;
 // <linux/udmabuf.h>: UDMABUF_CREATE and its argument.
 constexpr unsigned long kUdmabufCreate = 0x40187542;
@@ -166,25 +166,6 @@ CaptureFrame frame_of(const Buffer& buffer, u64 timestamp) noexcept {
     return frame;
 }
 
-double natural_log(double x) noexcept {
-    i32 exponent = 0;
-    while (x >= 2) {
-        x *= 0.5;
-        ++exponent;
-    }
-    while (x < 1) {
-        x *= 2;
-        --exponent;
-    }
-    const double y = (x - 1) / (x + 1), y2 = y * y;
-    double sum = 0, term = y;
-    for (u32 k = 1; k < 60; k += 2) {
-        sum += term / k;
-        term *= y2;
-    }
-    return 2 * sum + exponent * 0.6931471805599453;
-}
-
 struct Decode {
     GpuDevice* device;
     GpuContext* context;
@@ -327,10 +308,10 @@ void run_codec(GpuDevice* device, GpuContext* context, const Buffer& buffer, Gpu
     gpu_release(decode.target);
     check(decode.frames == g_collector.count && decode.measured == before_reconfiguration && !decode.failures,
           "every unit decodes");
-    check(decode.worst_mse <= kMaximumMse, "every picture reaches 40 dB PSNR");
-    const double db = decode.worst_mse > 0 ? 10 * natural_log(65025.0 / decode.worst_mse) / natural_log(10.0) : 99.99;
+    const double db = psnr_db(decode.worst_mse, 1);
+    check(db >= 40, "every picture reaches 40 dB PSNR");
     test_write_text(codec == GpuStreamCodec::h264 ? "h264" : codec == GpuStreamCodec::h265 ? "h265" : "av1");
-    test_write_metric(" worst picture PSNR (centi-dB): ", db > 0 ? static_cast<u64>(db * 100) : 0);
+    test_write_metric(" worst picture PSNR (centi-dB): ", static_cast<u64>(db * 100));
 }
 
 } // namespace

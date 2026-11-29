@@ -27,6 +27,7 @@
 #include "maicord/platform/encode/gpu_stream_encoder.hpp"
 #include "maicord/render/media/video_frame_gpu.hpp"
 #include "maicord/sys/d3d11.hpp"
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 
 namespace maicord {
@@ -337,23 +338,9 @@ void on_decoded(void* context, u32, const GpuStreamFrame& frame) noexcept {
 }
 void on_decoder_keyframe(void*, u32) noexcept {}
 
-// 10 log10(255^2 / mse) in hundredths of a dB (log10 by its series: the probe has no C library).
+// The PSNR of a mean square error in hundredths of a dB.
 u32 psnr_centi(double mse) noexcept {
-    if (mse <= 0)
-        return 99'99;
-    double ratio = 65025.0 / mse, decades = 0;
-    while (ratio >= 10) {
-        ratio /= 10;
-        decades += 1;
-    }
-    // ln(ratio) with ratio in [1, 10): 2 atanh((r - 1) / (r + 1)).
-    const double t = (ratio - 1) / (ratio + 1), t2 = t * t;
-    double term = t, series = 0;
-    for (u32 k = 1; k < 60; k += 2) {
-        series += term / k;
-        term *= t2;
-    }
-    return static_cast<u32>((decades + 2 * series / 2.302585092994046) * 1000 + 0.5);
+    return static_cast<u32>(psnr_db(mse, 1) * 100 + 0.5);
 }
 
 void measure_quality(Probe& p, GpuStreamCodec codec, u32 width, u32 height) noexcept {

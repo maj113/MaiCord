@@ -1,3 +1,4 @@
+#include "../../support/psnr.hpp"
 #include "../../support/test_output.hpp"
 #include "../../fixtures/opus_voice_signal.hpp"
 #include "maicord/media/audio/opus_decoder.hpp"
@@ -118,16 +119,6 @@ bool decode_all(u32 channels, u32 frames, u64* ranges = nullptr) noexcept {
     if (ranges)
         *ranges = hash;
     return true;
-}
-double decibels(double ratio) noexcept { // 10 log10(ratio), ratio > 0
-    i32 exponent = 0;
-    while (ratio >= 2)
-        ratio *= 0.5, ++exponent;
-    while (ratio < 1)
-        ratio *= 2, --exponent;
-    const double y = (ratio - 1) / (ratio + 1), y2 = y * y;
-    const double ln = 2 * y * (1 + y2 * (1.0 / 3 + y2 * (1.0 / 5 + y2 * (1.0 / 7 + y2 / 9))));
-    return 3.0102999566398120 * (exponent + ln * 1.4426950408889634);
 }
 double energy_ratio_db(const i16* reference, const i16* test, u32 samples) noexcept {
     double signal = 0, noise = 0;
