@@ -17,9 +17,8 @@ param(
     # Only these tests (with -Test). The client links and is audited only when one of them uses it (the manifest's
     # "client" column), or with -SizeReport; the other tests do not wait for the client's objects.
     [string[]]$TestNames = @(),
-    # CI shards (maicord-tests.txt, written by CMake): app = tests whose
-    # executable links the application core or a shipping library or runs the
-    # shipping client; core = the rest.
+    # CI shards (maicord-tests.txt, written by CMake): app = tests whose executable links the application core or a
+    # shipping library or runs the shipping client; core = the rest.
     [string[]]$TestShard = @(),
     # CTest labels to skip, e.g. tests that need a hardware GPU or a display.
     [string[]]$ExcludeTestLabels = @(),
@@ -31,9 +30,8 @@ param(
     [string]$ProbeCaptureDirectory = '',
     # Adds the WASAPI playback and capture contracts (needs audio endpoints).
     [switch]$AudioPlaybackProbe,
-    # tools/perf/run_perf.ps1 calls these: -PerfProbe builds the offline
-    # MaiCordPerfProbe, -StartupProbe a startup-measuring client (restored
-    # afterwards); both run run_perf.ps1 -Execute with -PerfArguments.
+    # tools/perf/run_perf.ps1 calls these: -PerfProbe builds the offline MaiCordPerfProbe, -StartupProbe a
+    # startup-measuring client (restored afterwards); both run run_perf.ps1 -Execute with -PerfArguments.
     [switch]$PerfProbe,
     [switch]$StartupProbe,
     # Print shipping PE sections and linker-map code extents before cleanup.
@@ -124,16 +122,20 @@ function Invoke-Build([string[]]$Targets) {
     if ($Targets -contains 'MaiCord') { Write-Host "Client image: MaiCord.exe bytes=$((Get-Item -LiteralPath $client).Length)" }
 }
 function Get-Regex([string[]]$Values) { '^(' + (($Values | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')$' }
+# Takes $Mutex, an abandoned one too; prints $Waiting when another run holds it and throws $Busy after 45 minutes.
+function Enter-Mutex([Threading.Mutex]$Mutex, [string]$Waiting, [string]$Busy) {
+    try {
+        if ($Mutex.WaitOne(0)) { return $true }
+        Write-Host $Waiting
+        if ($Mutex.WaitOne([TimeSpan]::FromMinutes(45))) { return $true }
+    } catch [Threading.AbandonedMutexException] { return $true }
+    throw $Busy
+}
 
 try {
     # Runs on this build directory wait for each other. Runs on the build directory of another checkout do not.
-    try {
-        if (!($locked = $mutex.WaitOne(0))) {
-            Write-Host 'Waiting for another MaiCord Release build or test invocation...'
-            $locked = $mutex.WaitOne([TimeSpan]::FromMinutes(45))
-        }
-    } catch [Threading.AbandonedMutexException] { $locked = $true }
-    if (!$locked) { throw 'Another MaiCord Release build or test invocation is still active after 45 minutes.' }
+    $locked = Enter-Mutex $mutex 'Waiting for another MaiCord Release build or test invocation...' `
+        'Another MaiCord Release build or test invocation is still active after 45 minutes.'
     if (!$SkipClient) {
         foreach ($running in Get-Process -Name MaiCord -ErrorAction SilentlyContinue) {
             if (!$running.Path) { throw 'Cannot determine the running MaiCord path before linking.' }
@@ -266,13 +268,8 @@ try {
         $testMutex = [Threading.Mutex]::new($false, 'Local\MaiCordTestRun')
         $testLocked = $false
         try {
-            try {
-                if (!($testLocked = $testMutex.WaitOne(0))) {
-                    Write-Host 'Waiting for the MaiCord test run of another build directory...'
-                    $testLocked = $testMutex.WaitOne([TimeSpan]::FromMinutes(45))
-                }
-            } catch [Threading.AbandonedMutexException] { $testLocked = $true }
-            if (!$testLocked) { throw 'Another MaiCord test run is still active after 45 minutes.' }
+            $testLocked = Enter-Mutex $testMutex 'Waiting for the MaiCord test run of another build directory...' `
+                'Another MaiCord test run is still active after 45 minutes.'
             # CTest stops every test at the deadline; the elapsed check below enforces it exactly.
             $arguments += '--stop-time', (Get-Date).AddSeconds($TestDeadlineSeconds + 1).ToString('HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
             $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -309,11 +306,9 @@ try {
     $primary = $_
     throw
 } finally {
-    # Never leave the startup-measuring candidate as the normal client, nor
-    # anything but the client, its runtime assets and the CMake cache in the build directory
-    # (without the CMake ownership manifest, after a failed configure, the
-    # temporary profiles). Windows Error Reporting writes crashed test
-    # executables' dumps under the real profile; MaiCord.exe dumps are kept.
+    # Never leave the startup-measuring client as the normal one, nor anything but the client, its runtime assets and the
+    # CMake cache in the build directory (a kept run removes only its test profile). Windows Error Reporting writes
+    # crashed test executables' dumps under the real profile; MaiCord.exe dumps are kept.
     $late = $null
     foreach ($step in {
         if ($restoreClient) { Invoke-Configure @('-DMAICORD_STARTUP_PROBE=OFF'); Invoke-Build @('MaiCord') }
