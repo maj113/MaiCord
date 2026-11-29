@@ -149,18 +149,18 @@ bool application_media_picker_preview_current(const MediaAssetKey& key, u64 scop
 }
 bool application_media_picker_preview_visible(MediaAssetKey key) noexcept {
     const auto* p = g_app.media_picker;
-    if (!shown(p) || p->kind == UiMediaPickerKind::emoji)
+    if (!shown(p) || p->kind == UiMediaPickerKind::emoji || key.kind != MediaAssetKind::catalog_preview)
         return false;
-    for (u32 i = 0; i < p->scene.cell_count + p->scene.rail_count; ++i) {
-        const CatalogBank* bank = nullptr;
-        u32 local = 0;
-        MediaCatalogItem temporary;
-        const MediaCatalogItem* item = preview_item(*p, i, &bank, &local, &temporary);
-        // The ID test first: only the cell with the key's ID needs its format.
-        if (item && bank->first_id + local == key.id &&
-            media_asset_key_equal(catalog_key(key.id, bank->generation, *item), key))
+    const auto cells = ui_media_picker_scene_cells(p->scene);
+    for (u32 i = 0; i < cells.count; ++i)
+        if (cells[i].item.asset_id == key.id && cells[i].item.variant == key.variant &&
+            cells[i].item.asset_flags == key.flags && cells[i].item.enabled)
             return true;
-    }
+    UiMediaPickerRailMediaSlot rail;
+    for (u32 i = 0; i < p->scene.rail_count; ++i)
+        if (ui_media_picker_scene_rail_media(p->scene, i, &rail) && rail.asset_id == key.id &&
+            rail.variant == key.variant && rail.asset_flags == key.flags)
+            return true;
     return false;
 }
 
