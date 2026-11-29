@@ -416,7 +416,7 @@ __attribute__((minsize)) i32 decode_frame(State& st, FrameScratch& scratch, cons
             cross_fade(side, edge, edge, channels); // a 2.5 ms frame: fade over all of it
         }
     }
-    if (wide)
+    if (wide && st.gain != 1.f) // no fade comes with `wide`: no data, or CELT after CELT
         scale(wide, frame_size * channels, st.gain);
     else if (fade_in || fade_out)
         store_scaled(pcm + edge_start * channels, edge, edge_count * channels, st.gain);
