@@ -1,4 +1,4 @@
-// twin: src/render/shaders/vp8_filter.hlsl 7819b6595ba024f6
+// twin: src/render/shaders/vp8_filter.hlsl 1e4b4a16455d8024
 // vp8_filter (STAGE_CS): the VP8 loop filter over the reconstructed planes, the vertical edges and then the horizontal.
 layout(local_size_x = 16, local_size_y = 32) in;
 
@@ -36,15 +36,7 @@ layout(std430, binding = 2) buffer Yuv { uint vp8_yuv[]; }; //! u0
 // filters, not after them (the output is visible only, AGENTS.md).
 shared uint macroblock_info[1024];
 
-int signed_clip1(int value) {
-    return clamp(value, -128, 127);
-}
-
-int signed_clip2(int value) {
-    return clamp(value, -16, 15);
-}
-
-// Four samples `step` samples apart from sample `index`.
+// Four samples `step` samples apart from sample `index`. The driver merges a row's four loads (HLSL issues one).
 ivec4 load_run(uint index, uint step) {
     return ivec4(vp8_yuv[index], vp8_yuv[index + step], vp8_yuv[index + 2u * step], vp8_yuv[index + 3u * step]);
 }
@@ -56,76 +48,31 @@ void store_run(uint index, uint step, ivec4 values) {
     vp8_yuv[index + 3u * step] = uint(values.w);
 }
 
-// Filters one line across the inner edge between p0 and q0 (RFC 6386 section 15) in place. An edge_limit of -1 leaves
-// the line as it is.
-void filter_line(int p3, int p2, inout int p1, inout int p0, inout int q0, inout int q1, int q2, int q3,
-                 int edge_limit, int interior_limit, int hev_threshold, bool simple) {
-    bool apply = 4 * abs(p0 - q0) + abs(p1 - q1) <= 2 * edge_limit + 1;
+// Filters one line across the edge between p (p3..p0) and q (q0..q3) in place (RFC 6386 section 15). The common
+// adjustment (the simple filter, and edges of high variance) moves p0 and q0; an edge of low variance moves two samples
+// a side, three at a macroblock edge. An edge_limit of -1 leaves the line as it is.
+void filter_edge(inout ivec4 p, inout ivec4 q, int edge_limit, int interior_limit, int hev_threshold,
+                 bool macroblock_edge, bool simple) {
+    bool apply = 4 * abs(p.w - q.x) + abs(p.z - q.y) <= 2 * edge_limit + 1;
     bool hev = true;
     if (!simple) {
-        int interior = max(max(max(abs(p3 - p2), abs(p2 - p1)), max(abs(p1 - p0), abs(q3 - q2))),
-                           max(abs(q2 - q1), abs(q1 - q0)));
+        int interior = max(max(max(abs(p.x - p.y), abs(p.y - p.z)), max(abs(p.z - p.w), abs(q.w - q.z))),
+                           max(abs(q.z - q.y), abs(q.y - q.x)));
         apply = apply && interior <= interior_limit;
-        hev = max(abs(p1 - p0), abs(q1 - q0)) > hev_threshold;
+        hev = max(abs(p.z - p.w), abs(q.y - q.x)) > hev_threshold;
     }
-    // The common adjustment (the simple filter, and edges of high variance) moves p0 and q0; an edge of low variance
-    // moves two samples a side.
-    int base = 3 * (q0 - p0) + (hev ? signed_clip1(p1 - q1) : 0);
-    int adjustment1 = signed_clip2((base + 4) >> 3);
-    int adjustment2 = signed_clip2((base + 3) >> 3);
-    p0 = clamp(p0 + (apply ? adjustment2 : 0), 0, 255);
-    q0 = clamp(q0 - (apply ? adjustment1 : 0), 0, 255);
+    bool strong = macroblock_edge && !hev;
+    int base = 3 * (q.x - p.w) + (hev || macroblock_edge ? clamp(p.z - q.y, -128, 127) : 0);
+    int adjustment1 = clamp((base + 4) >> 3, -16, 15), adjustment2 = clamp((base + 3) >> 3, -16, 15);
+    int weight = clamp(base, -128, 127), strong0 = (27 * weight + 63) >> 7;
+    int change1 = apply ? (strong ? (18 * weight + 63) >> 7 : hev ? 0 : (adjustment1 + 1) >> 1) : 0;
+    int change2 = apply && strong ? (9 * weight + 63) >> 7 : 0;
+    p.w = clamp(p.w + (apply ? (strong ? strong0 : adjustment2) : 0), 0, 255);
+    q.x = clamp(q.x - (apply ? (strong ? strong0 : adjustment1) : 0), 0, 255);
     if (!simple) {
-        int change1 = apply && !hev ? (adjustment1 + 1) >> 1 : 0;
-        p1 = clamp(p1 + change1, 0, 255);
-        q1 = clamp(q1 - change1, 0, 255);
+        p.yz = clamp(p.yz + ivec2(change2, change1), 0, 255);
+        q.yz = clamp(q.yz - ivec2(change1, change2), 0, 255);
     }
-}
-
-// A luma line (x) and a chroma line (y) at once across a macroblock edge or an inner one: lp and cp hold p3..p0, lq and
-// cq q0..q3. A macroblock edge of low variance moves three samples a side. The simple filter sets the chroma limit to
-// -1.
-void filter_pair(inout ivec4 lp, inout ivec4 lq, inout ivec4 cp, inout ivec4 cq, ivec2 edge_limit, int interior_limit,
-                 int hev_threshold, bool macroblock_edge, bool simple) {
-    ivec2 p3 = ivec2(lp.x, cp.x), q3 = ivec2(lq.w, cq.w);
-    ivec2 p2 = ivec2(lp.y, cp.y), p1 = ivec2(lp.z, cp.z), p0 = ivec2(lp.w, cp.w);
-    ivec2 q0 = ivec2(lq.x, cq.x), q1 = ivec2(lq.y, cq.y), q2 = ivec2(lq.z, cq.z);
-    bvec2 apply = lessThanEqual(4 * abs(p0 - q0) + abs(p1 - q1), 2 * edge_limit + 1);
-    bvec2 hev = bvec2(true);
-    if (!simple) {
-        ivec2 interior = max(max(max(abs(p3 - p2), abs(p2 - p1)), max(abs(p1 - p0), abs(q3 - q2))),
-                             max(abs(q2 - q1), abs(q1 - q0)));
-        apply = bvec2(apply.x && interior.x <= interior_limit, apply.y && interior.y <= interior_limit);
-        hev = greaterThan(max(abs(p1 - p0), abs(q1 - q0)), ivec2(hev_threshold));
-    }
-    bvec2 strong = macroblock_edge ? not(hev) : bvec2(false);
-    ivec2 base = 3 * (q0 - p0) + mix(ivec2(0), clamp(p1 - q1, -128, 127), macroblock_edge ? bvec2(true) : hev);
-    ivec2 adjustment1 = clamp((base + 4) >> 3, -16, 15);
-    ivec2 adjustment2 = clamp((base + 3) >> 3, -16, 15);
-    ivec2 weight = clamp(base, -128, 127);
-    ivec2 strong0 = (27 * weight + 63) >> 7;
-    ivec2 p0_change = mix(adjustment2, strong0, strong);
-    ivec2 q0_change = mix(adjustment1, strong0, strong);
-    ivec2 change1 = mix(mix((adjustment1 + 1) >> 1, ivec2(0), hev), (18 * weight + 63) >> 7, strong);
-    ivec2 change2 = mix(ivec2(0), (9 * weight + 63) >> 7, strong);
-    p0_change = mix(ivec2(0), p0_change, apply);
-    q0_change = mix(ivec2(0), q0_change, apply);
-    change1 = mix(ivec2(0), change1, apply);
-    change2 = mix(ivec2(0), change2, apply);
-    p0 = clamp(p0 + p0_change, 0, 255);
-    q0 = clamp(q0 - q0_change, 0, 255);
-    if (!simple) {
-        p1 = clamp(p1 + change1, 0, 255);
-        q1 = clamp(q1 - change1, 0, 255);
-        if (macroblock_edge) {
-            p2 = clamp(p2 + change2, 0, 255);
-            q2 = clamp(q2 - change2, 0, 255);
-        }
-    }
-    lp.yzw = ivec3(p2.x, p1.x, p0.x);
-    cp.yzw = ivec3(p2.y, p1.y, p0.y);
-    lq.xyz = ivec3(q0.x, q1.x, q2.x);
-    cq.xyz = ivec3(q0.y, q1.y, q2.y);
 }
 
 int segment_filter(uint segment) {
@@ -177,35 +124,40 @@ uint macroblock_word(uint macroblock) {
 // macroblocks' words are at first, first + next, ... A sample goes to memory when no later edge of the line moves it.
 void filter_lines(uint luma, uint luma_step, uint chroma, uint chroma_step, uint first, uint next, uint count,
                   bool simple) {
+    // Word indices: four samples of luma (l4) or chroma (c4) a run.
+    uint l = luma, c = chroma;
+    uint l4 = 4u * luma_step, c4 = 4u * chroma_step;
     ivec4 lp = ivec4(0), cp = ivec4(0); // the previous macroblock's last four samples
-    for (uint k = 0u; k < count; ++k) {
+    for (uint k = 0u; k < count; ++k, l += 4u * l4, c += 2u * c4) {
         uint word = macroblock_info[first + k * next];
         int edge_limit = k != 0u ? int(word & 255u) - 1 : -1;
         int subblock_limit = int((word >> 8) & 255u) - 1;
         int interior_limit = int((word >> 16) & 63u), hev_threshold = int((word >> 22) & 3u);
-        uint l = luma + k * 16u * luma_step, c = chroma + k * 8u * chroma_step;
-        ivec4 b = load_run(l, luma_step), lc = load_run(l + 4u * luma_step, luma_step);
-        ivec4 d = load_run(l + 8u * luma_step, luma_step), e = load_run(l + 12u * luma_step, luma_step);
-        ivec4 cb = load_run(c, chroma_step), cc = load_run(c + 4u * chroma_step, chroma_step);
-        filter_pair(lp, b, cp, cb, ivec2(edge_limit, simple ? -1 : edge_limit), interior_limit, hev_threshold, true,
-                    simple);
-        filter_pair(b, lc, cb, cc, ivec2(subblock_limit, simple ? -1 : subblock_limit), interior_limit, hev_threshold,
-                    false, simple);
-        filter_line(lc.x, lc.y, lc.z, lc.w, d.x, d.y, d.z, d.w, subblock_limit, interior_limit, hev_threshold, simple);
-        filter_line(d.x, d.y, d.z, d.w, e.x, e.y, e.z, e.w, subblock_limit, interior_limit, hev_threshold, simple);
+        ivec4 b = load_run(l, luma_step), lc = load_run(l + l4, luma_step);
+        ivec4 d = load_run(l + 2u * l4, luma_step), e = load_run(l + 3u * l4, luma_step);
+        ivec4 cb = load_run(c, chroma_step), cc = load_run(c + c4, chroma_step);
+        // Luma and chroma across the macroblock edge and the first inner edge, then luma's other two. The simple
+        // filter leaves chroma alone.
+        int chroma_edge = simple ? -1 : edge_limit, chroma_subblock = simple ? -1 : subblock_limit;
+        filter_edge(lp, b, edge_limit, interior_limit, hev_threshold, true, simple);
+        filter_edge(cp, cb, chroma_edge, interior_limit, hev_threshold, true, simple);
+        filter_edge(b, lc, subblock_limit, interior_limit, hev_threshold, false, simple);
+        filter_edge(cb, cc, chroma_subblock, interior_limit, hev_threshold, false, simple);
+        filter_edge(lc, d, subblock_limit, interior_limit, hev_threshold, false, simple);
+        filter_edge(d, e, subblock_limit, interior_limit, hev_threshold, false, simple);
         if (k != 0u) {
-            store_run(l - 4u * luma_step, luma_step, lp);
-            store_run(c - 4u * chroma_step, chroma_step, cp);
+            store_run(l - l4, luma_step, lp);
+            store_run(c - c4, chroma_step, cp);
         }
         store_run(l, luma_step, b);
-        store_run(l + 4u * luma_step, luma_step, lc);
-        store_run(l + 8u * luma_step, luma_step, d);
+        store_run(l + l4, luma_step, lc);
+        store_run(l + 2u * l4, luma_step, d);
         store_run(c, chroma_step, cb);
         lp = e;
         cp = cc;
     }
-    store_run(luma + (count * 16u - 4u) * luma_step, luma_step, lp);
-    store_run(chroma + (count * 8u - 4u) * chroma_step, chroma_step, cp);
+    store_run(l - l4, luma_step, lp);
+    store_run(c - c4, chroma_step, cp);
 }
 
 // Thread (lane, i) filters luma row 16 i + lane and row 8 i + lane % 8 of U (lanes 0-7) or V (lanes 8-15) across the
