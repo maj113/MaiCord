@@ -135,9 +135,9 @@ void test_private_membership(void (*check)(bool, const char*) noexcept) noexcept
         !supplemental(utf8_literal(R"({"op":0,"t":"READY_SUPPLEMENTAL","s":13,"d":{"lazy_private_channels":{}}})"), &array) &&
         !supplemental(utf8_literal(R"({"op":0,"t":"READY_SUPPLEMENTAL","s":13,"d":{"lazy_private_channels":[],"lazy_private_channels":[]}})"), &array),
         "supplemental optional null arrays and malformed duplicates follow bounded schema rules");
-    check(apply(utf8_literal(R"({"op":0,"t":"CHANNEL_UPDATE","s":14,"d":{"id":"10","type":3,"nicks":[{"id":"2","nick":"Bee"}]}})")),
-        "nickname snapshot can refill cleared backing");
-    check(metadata.nickname_count == 1, "nickname backing contains the replacement record");
+    check(apply(utf8_literal(R"({"op":0,"t":"CHANNEL_UPDATE","s":14,"d":{"id":"10","type":3,"nicks":[{"id":"2","nick":"Bee"}]}})")) &&
+        metadata.nickname_count == 1,
+        "a nickname snapshot refills the cleared backing with its one record");
     MessageTimeline timeline{};
     MessageEventPump pump{};
     pump.timeline = &timeline;
@@ -158,9 +158,9 @@ void test_private_membership(void (*check)(bool, const char*) noexcept) noexcept
     }, 4);
     check(drained.ok() && drained.popped == 2 && drained.rejected == 1 && drained.private_state_incomplete,
         "private-state rejection leaves subsequent gateway events draining");
-    check(apply(utf8_literal(R"({"op":0,"t":"CHANNEL_DELETE","s":15,"d":{"id":"10","type":3}})")),
-        "private channel with nicknames closes through gateway state");
-    check(!metadata.nickname_count, "closing a private channel removes its nickname records");
+    check(apply(utf8_literal(R"({"op":0,"t":"CHANNEL_DELETE","s":15,"d":{"id":"10","type":3}})")) &&
+        !metadata.nickname_count,
+        "closing a private channel through gateway state removes its nickname records");
     private_channel_store_release(&metadata);
     check(!metadata.nickname_backing.base, "nickname reservation releases with the private store");
 }
