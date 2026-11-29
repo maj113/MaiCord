@@ -26,7 +26,7 @@ struct ContentPageOwner {
     const UiSettingsAvatarMedia* (*media)(u32 slot) noexcept;
     // Frame time: true when the page must be built again (its data changed). May close the page.
     bool (*stale)() noexcept;
-    // The column's widest (0: kContentPageColumnMaximum) and its padding from the page's edges (0: 16 DIPs).
+    // The column's widest (the Server Hub's: kContentPageColumnMaximum) and its padding from the page's edges.
     float column_maximum, padding;
 };
 inline constexpr float kContentPageColumnMaximum = 1072;

@@ -1395,9 +1395,9 @@ bool show_page(Fixture& f, D3D11Renderer& r, const app_detail::ContentPageOwner*
     UiRect viewport = ui_scene_content_rectangle(f.shell, UiSemantic::content);
     viewport.top = ui_scene_content_rectangle(f.shell, UiSemantic::title_bar).bottom;
     viewport.right = r.width * 96.f / r.dpi;
-    const float pad = owner->padding ? owner->padding : 16;
+    const float pad = owner->padding;
     const float room = maximum(1.f, ui_rect_width(viewport) - pad * 2);
-    const float width = minimum(room, owner->column_maximum ? owner->column_maximum : app_detail::kContentPageColumnMaximum);
+    const float width = minimum(room, owner->column_maximum);
     const float left = viewport.left + pad + (room - width) * .5f;
     const UiRect column{left, viewport.top + pad, left + width, viewport.bottom - pad};
     ui_store_scene_begin(&g_page_scene);

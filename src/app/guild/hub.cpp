@@ -941,7 +941,7 @@ bool stale() noexcept {
            p.saturation != application_user_color_saturation();
 }
 
-constexpr ContentPageOwner kPage{kNavigationHubRowId, build, activate, media, stale, 0, 0};
+constexpr ContentPageOwner kPage{kNavigationHubRowId, build, activate, media, stale, kContentPageColumnMaximum, 16};
 
 bool page_open() noexcept {
     return owner && application_content_page() == &kPage;

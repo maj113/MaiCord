@@ -126,10 +126,9 @@ bool application_content_page_synchronize() noexcept {
         p.dirty = false;
         p.viewport = viewport;
         // A column of at most the owner's maximum, centred, its padding from the edges.
-        const float pad = p.owner->padding ? p.owner->padding : 16;
+        const float pad = p.owner->padding;
         const float room = maximum(1.f, ui_rect_width(viewport) - pad * 2);
-        const float width =
-            minimum(room, p.owner->column_maximum ? p.owner->column_maximum : kContentPageColumnMaximum);
+        const float width = minimum(room, p.owner->column_maximum);
         const float left = viewport.left + pad + (room - width) * .5f;
         const UiRect column{left, viewport.top + pad, left + width, viewport.bottom - pad};
         ui_store_scene_begin(&p.scene);

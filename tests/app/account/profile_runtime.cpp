@@ -306,7 +306,8 @@ const UiSettingsAvatarMedia* page_media(u32) noexcept {
 bool page_stale() noexcept {
     return false;
 }
-constexpr ContentPageOwner kPage{0x4855, page_build, page_activate, page_media, page_stale, 0, 0};
+constexpr ContentPageOwner kPage{
+    0x4855, page_build, page_activate, page_media, page_stale, kContentPageColumnMaximum, 16};
 // A pointer event in the order of the window procedure: its chain asks the page first, then its switch gives the
 // press, move or release to the profile.
 bool page_pointer(EventType type, UiPoint point) noexcept {
