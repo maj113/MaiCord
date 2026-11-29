@@ -275,10 +275,9 @@ inline MlsStatus refresh_receivers(DaveSession& session, u64 now_ms) noexcept {
                 return MlsStatus::crypto_failure;
             ++session.receiver_count;
         }
-        const auto transitioned = dave_receive_sender_transition_exporter(
-            *receiver, revision, session.kdf,
-            {active.epoch.exporter_secret, kMlsHashBytes}, now_ms, kDaveEpochGraceMs);
-        if (!transitioned.ok())
+        if (dave_receive_sender_transition_exporter(*receiver, revision, session.kdf,
+                                                    {active.epoch.exporter_secret, kMlsHashBytes}, now_ms,
+                                                    kDaveEpochGraceMs) != DaveSenderError::none)
             return MlsStatus::crypto_failure;
     }
     if (status != MlsStatus::ok)

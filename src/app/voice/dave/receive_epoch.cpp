@@ -61,14 +61,14 @@ inline void cleanup(DaveReceiveEpoch& epoch, u64 now) noexcept {
     epoch.cleanup_pending = false;
 }
 } // namespace
-KdfResult dave_receive_epoch_initialize(DaveReceiveEpoch* epoch, ConstSlice<u8> seed, u64 now) noexcept {
+bool dave_receive_epoch_initialize(DaveReceiveEpoch* epoch, ConstSlice<u8> seed, u64 now) noexcept {
     if (!grow(*epoch, 1))
-        return {0, 0, KdfError::storage};
+        return false;
     copy_bytes(epoch->storage.data, seed.data, 16);
     epoch->seed_bytes = 16;
     epoch->created_ms = now;
     epoch->next_key_expiry_ms = never;
-    return {};
+    return true;
 }
 void dave_receive_epoch_release(DaveReceiveEpoch* epoch) noexcept {
     if (epoch->storage.data) {

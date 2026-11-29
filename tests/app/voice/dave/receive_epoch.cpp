@@ -13,9 +13,9 @@ bool initialize(Check check, DaveReceiveEpoch& epoch) noexcept {
     u8 seed[16];
     for (u32 i = 0; i != 16; ++i)
         seed[i] = static_cast<u8>(i);
-    const auto result = dave_receive_epoch_initialize(&epoch, {seed, 16}, 0);
-    check(result.ok(), "DAVE sender epoch initializes protected seed");
-    return result.ok();
+    const bool initialized = dave_receive_epoch_initialize(&epoch, {seed, 16}, 0);
+    check(initialized, "DAVE sender epoch initializes protected seed");
+    return initialized;
 }
 struct Frame {
     u8 wire[64], output[48], scratch[32];

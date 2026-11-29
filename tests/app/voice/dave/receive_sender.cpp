@@ -28,7 +28,8 @@ void correct(Check check, const DaveSenderOpenResult& result, u32 epoch, const u
 void transition(Check check, DaveReceiveSender& sender, u32 epoch, u64 revision, u64 now, u64 grace) noexcept {
     u8 material[16];
     seed(epoch, material);
-    check(dave_receive_sender_transition(sender, revision, {material, 16}, now, grace).ok(),
+    check(dave_receive_sender_transition(sender, revision, {material, 16}, now, grace) ==
+              DaveSenderError::none,
           "DAVE sender transition initializes replacement before publishing");
 }
 DaveSenderOpenResult open(Check check, DaveReceiveSender& sender, KdfSha256Workspace& workspace, u32 epoch,
@@ -50,12 +51,12 @@ void transitions(Check check, KdfSha256Workspace& workspace) noexcept {
           "DAVE sender identity initialization");
     transition(check, sender, 0, 1, 0, 100);
     auto result = open(check, sender, workspace, 0, 1, 0);
-    check(result.ok() && result.revision == 1, "DAVE first sender epoch succeeds directly");
+    check(result.ok(), "DAVE first sender epoch succeeds directly");
     transition(check, sender, 1, 2, 10, 100);
     result = open(check, sender, workspace, 0, 2, 20);
-    check(result.ok() && result.revision == 1, "DAVE authenticates a reordered frame of the older epoch");
+    check(result.ok(), "DAVE authenticates a reordered frame of the older epoch");
     result = open(check, sender, workspace, 1, 1, 20);
-    check(result.ok() && result.revision == 2, "DAVE same nonce in distinct epoch has independent replay state");
+    check(result.ok(), "DAVE same nonce in distinct epoch has independent replay state");
     check(!open(check, sender, workspace, 0, 2, 20).ok(),
           "DAVE old epoch duplicate remains rejected after transition");
     u8 material[16];
@@ -64,22 +65,21 @@ void transitions(Check check, KdfSha256Workspace& workspace) noexcept {
     check(sender.count == 3 && sender.next_expiry_ms == 150,
           "DAVE successful transition refreshes grace for all live previous epochs");
     result = open(check, sender, workspace, 0, 3, 120);
-    check(result.ok() && result.revision == 1, "DAVE oldest live epoch receives refreshed transition grace");
+    check(result.ok(), "DAVE oldest live epoch receives refreshed transition grace");
     check(dave_receive_sender_collect(sender, 150) == DaveSenderError::none && sender.count == 3,
           "DAVE collect retains epochs at inclusive expiry boundary");
     check(dave_receive_sender_collect(sender, 151) == DaveSenderError::none && sender.count == 1,
           "DAVE collect releases expired epochs even without media delivery");
     check(!open(check, sender, workspace, 0, 4, 151).ok(),
           "DAVE expired epoch cannot authenticate later frame");
-    check(dave_receive_sender_transition(sender, 2, {material, 16}, 151, 100).error ==
+    check(dave_receive_sender_transition(sender, 2, {material, 16}, 151, 100) ==
                   DaveSenderError::stale_transition &&
               sender.count == 1,
           "DAVE stale transition cannot resurrect removed epoch or reset replay");
     check(dave_receive_sender_retire(sender, 4, 160, 20) == DaveSenderError::none,
           "DAVE keyless transition starts final retirement grace");
     result = open(check, sender, workspace, 2, 1, 180);
-    check(result.ok() && result.revision == 3,
-          "DAVE current epoch remains usable through retirement grace");
+    check(result.ok(), "DAVE current epoch remains usable through retirement grace");
     check(dave_receive_sender_collect(sender, 181) == DaveSenderError::none && !sender.count &&
               sender.next_expiry_ms == ~u64{0},
           "DAVE retirement leaves no keys or idle expiry deadline");
@@ -103,7 +103,7 @@ void boundaries(Check check, KdfSha256Workspace& workspace) noexcept {
     check(dave_receive_sender_collect(sender, 0) == DaveSenderError::invalid_time,
           "DAVE sender rejects rollback across epoch clocks");
     const u64 expires = sender.next_expiry_ms;
-    check(dave_receive_sender_transition(sender, 65536, {material, 16}, 2, 1000).error ==
+    check(dave_receive_sender_transition(sender, 65536, {material, 16}, 2, 1000) ==
                   DaveSenderError::stale_transition &&
               sender.next_expiry_ms == expires,
           "DAVE duplicate revision cannot refresh grace or create a fresh replay owner");
@@ -125,7 +125,7 @@ void many_epochs(Check check, KdfSha256Workspace& workspace) noexcept {
     for (u32 i = 0; i != 12; ++i)
         transition(check, sender, i, i + 1, i, 100);
     const auto result = open(check, sender, workspace, 0, 1, 20);
-    check(sender.count == 12 && result.ok() && result.revision == 1,
+    check(sender.count == 12 && result.ok(),
           "DAVE retained epochs do not inherit a reference implementation's unrelated eight "
           "staged-transition slot cap");
     check(dave_receive_sender_collect(sender, 112) == DaveSenderError::none && sender.count == 1,
@@ -185,8 +185,7 @@ void expired_transition(Check check, KdfSha256Workspace& workspace) noexcept {
     check(!open(check, sender, workspace, 0, 1, 3).ok(),
           "DAVE transition cannot revive expired old key without media");
     const auto result = open(check, sender, workspace, 1, 1, 3);
-    check(result.ok() && result.revision == 2,
-          "DAVE live previous epoch receives new grace after idle transition");
+    check(result.ok(), "DAVE live previous epoch receives new grace after idle transition");
     u8 plain[3]{0xf8, 0xff, 0xfe}, output[3];
     const auto rejected =
         dave_receive_sender_open(sender, workspace, {plain, 3}, 3, {}, {output, 3});

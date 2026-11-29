@@ -32,8 +32,8 @@ constexpr bool dave_epoch_attempted(DaveEpochError error) noexcept {
     return error == DaveEpochError::none || error == DaveEpochError::authentication_failed ||
            error == DaveEpochError::crypto_failure;
 }
-KdfResult dave_receive_epoch_initialize(DaveReceiveEpoch* epoch, ConstSlice<u8> exported_seed,
-                                        u64 now_ms) noexcept;
+bool dave_receive_epoch_initialize(DaveReceiveEpoch* epoch, ConstSlice<u8> exported_seed,
+                                   u64 now_ms) noexcept;
 void dave_receive_epoch_release(DaveReceiveEpoch* epoch) noexcept;
 // Monotonic non-decreasing milliseconds, same clock as initialization. The
 // parent (dave_receive_sender_open) owns epoch expiry: it parsed the frame, checked the capacity of output/scratch

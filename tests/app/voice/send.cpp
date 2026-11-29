@@ -366,7 +366,7 @@ void loopback_case(Check check, bool synthetic_group) noexcept {
               kdf_sha256_initialize(&v->kdf).ok() &&
               dave_session_initialize(&v->passthrough, 1, kUser, 0) == MlsStatus::ok &&
               dave_receive_sender_initialize(&v->opener, kUser, 0) == DaveSenderError::none &&
-              dave_receive_sender_transition(v->opener, 1, {seed, 16}, 0, 1000).ok() &&
+              dave_receive_sender_transition(v->opener, 1, {seed, 16}, 0, 1000) == DaveSenderError::none &&
               voice_playback_initialize(&v->receive.playback) && voice_send_open(&v->send) &&
               voice_udp_begin(&v->discovery, &v->loop, test_network_address(&address, address_bytes), kSsrc,
                               GetTickCount64()) &&

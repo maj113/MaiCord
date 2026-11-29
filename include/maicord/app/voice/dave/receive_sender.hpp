@@ -24,17 +24,8 @@ enum class DaveSenderError : u8 {
     no_epoch,
     rejected
 };
-struct DaveSenderTransitionResult {
-    KdfResult epoch;
-    u32 native_error;
-    DaveSenderError error;
-    constexpr bool ok() const noexcept {
-        return error == DaveSenderError::none;
-    }
-};
 struct DaveSenderOpenResult {
     DaveEpochError epoch; // The last epoch tried.
-    u64 revision;
     u32 bytes, epochs_tried, crypto_attempts;
     DaveSenderError error;
     constexpr bool ok() const noexcept {
@@ -51,16 +42,16 @@ void dave_receive_sender_release(DaveReceiveSender* sender) noexcept;
 // preserves all existing epochs and the revision. Successful transitions refresh
 // grace for still-live previous epochs, matching libdave. Expired epochs are
 // never resurrected. Frame and transition times use the same monotonic clock.
-DaveSenderTransitionResult dave_receive_sender_transition(
-    DaveReceiveSender& sender, u64 revision, ConstSlice<u8> seed, u64 now_ms,
-    u64 grace_ms) noexcept;
+DaveSenderError dave_receive_sender_transition(DaveReceiveSender& sender, u64 revision, ConstSlice<u8> seed,
+                                               u64 now_ms, u64 grace_ms) noexcept;
 // Derive the seed from a verified MLS exporter secret and the sender's user_id,
 // then install it atomically. Caller still verifies group/roster authorization.
-// Stale revisions are rejected before derivation. Temporary seed is
-// erased, and no exporter secret is retained by the receive controller.
-DaveSenderTransitionResult dave_receive_sender_transition_exporter(
-    DaveReceiveSender& sender, u64 revision, KdfSha256Workspace& workspace,
-    ConstSlice<u8> exporter_secret, u64 now_ms, u64 grace_ms) noexcept;
+// Temporary seed is erased, and no exporter secret is retained by the receive
+// controller.
+DaveSenderError dave_receive_sender_transition_exporter(DaveReceiveSender& sender, u64 revision,
+                                                        KdfSha256Workspace& workspace,
+                                                        ConstSlice<u8> exporter_secret, u64 now_ms,
+                                                        u64 grace_ms) noexcept;
 // Transition without a replacement key. Does not authorize plaintext. Expires
 // previous epochs after the grace period; the revision is kept.
 DaveSenderError dave_receive_sender_retire(DaveReceiveSender& sender, u64 revision, u64 now_ms,
@@ -77,9 +68,9 @@ DaveSenderError dave_receive_sender_collect(DaveReceiveSender& sender, u64 now_m
 // They are the caller's own buffers: outside every owned epoch and the KDF
 // workspace and not overlapping each other or the frame. The frame is only
 // read.
-// Only outer success permits plaintext use; revision identifies the successful
-// epoch. Failed attempts preserve ciphertext. Plaintext passthrough and Opus
-// silence are separate negotiated policy, not a fallback from this function.
+// Only outer success permits plaintext use. Failed attempts preserve ciphertext.
+// Plaintext passthrough and Opus silence are separate negotiated policy, not a
+// fallback from this function.
 DaveSenderOpenResult dave_receive_sender_open(DaveReceiveSender& sender, KdfSha256Workspace& workspace,
                                               ConstSlice<u8> frame, u64 now_ms, Slice<u8> scratch,
                                               Slice<u8> output) noexcept;

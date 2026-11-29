@@ -155,7 +155,7 @@ void interleaved(Check check, const Buffers& b) noexcept {
     bool ready = dave_ratchet_step(workspace, {seed, 16}, 0, key_bytes, next).ok() &&
                  aes_gcm_initialize(&key, {key_bytes, 16}).ok() &&
                  dave_receive_sender_initialize(&sender, 9001, 0) == DaveSenderError::none &&
-                 dave_receive_sender_transition(sender, 1, {seed, 16}, 0, 10'000).ok();
+                 dave_receive_sender_transition(sender, 1, {seed, 16}, 0, 10'000) == DaveSenderError::none;
     secure_clear_bytes(key_bytes, sizeof(key_bytes));
     secure_clear_bytes(next, sizeof(next));
     check(ready, "DAVE video interleave: sender epoch and generation-0 key");

@@ -234,7 +234,8 @@ void dave_video(Check check) noexcept {
     dave_frame_sealer_initialize(&sealer, seed);
     const bool ready = kdf_sha256_initialize(&kdf).ok() &&
                        dave_receive_sender_initialize(&opener, 4242, 0) == DaveSenderError::none &&
-                       dave_receive_sender_transition(opener, 1, {seed, 16}, 0, 1000).ok();
+                       dave_receive_sender_transition(opener, 1, {seed, 16}, 0, 1000) ==
+                           DaveSenderError::none;
     check(ready, "Go Live DAVE: the sender ratchet and the receiving member share a seed");
     if (ready) {
         dave_trip(check, DaveVideoCodec::h264, h264_idr(), true,
