@@ -39,8 +39,6 @@ OggOpusError page(ConstSlice<u8> source, u32 offset, Page* out, bool verify_crc,
     const u32 body = offset + 27 + segments;
     u32 bytes = 0;
     if (validated_end) {
-        if (validated_end < body || validated_end > source.count)
-            return OggOpusError::malformed;
         bytes = validated_end - body;
     } else {
         for (u32 i = 0; i < segments; ++i)
@@ -175,21 +173,16 @@ OggOpusError read_packet(const OggOpusDemuxer& d, OggOpusCursor* cursor, Slice<u
     bool fragmented = false;
     while (cursor->page_offset < d.encoded.count) {
         Page p{};
-        // The source was validated in full and remains immutable. Reuse only
-        // this page's geometry, while checking its bounded header each time.
+        // The source was validated in full and remains immutable, and only this demuxer writes the cursor: reuse the
+        // end of the page it cached, while checking the page's header each time.
         const auto error = page(d.encoded, cursor->page_offset, &p, false, cursor->page_end);
         if (error != OggOpusError::none)
             return error;
-        if (cursor->page_end && cursor->page_body != p.body)
+        if (p.serial != d.serial)
             return OggOpusError::malformed;
-        if (p.serial != d.serial || cursor->segment_index > p.segments)
-            return OggOpusError::malformed;
-        cursor->page_body = p.body;
         cursor->page_end = p.end;
         if (!cursor->segment_index)
             cursor->data_offset = p.body;
-        if (cursor->data_offset < p.body || cursor->data_offset > p.end)
-            return OggOpusError::malformed;
         if (!length)
             first = cursor->data_offset;
         for (; cursor->segment_index < p.segments; ++cursor->segment_index) {
@@ -217,7 +210,7 @@ OggOpusError read_packet(const OggOpusDemuxer& d, OggOpusCursor* cursor, Slice<u
             fragmented = true;
         }
         cursor->page_offset = p.end;
-        cursor->page_body = cursor->page_end = 0;
+        cursor->page_end = 0;
         cursor->segment_index = 0;
         cursor->data_offset = 0;
     }

@@ -20,8 +20,8 @@ enum class OggOpusError : u8 {
 using OggOpusCancelled = bool (*)(void*) noexcept;
 struct OggOpusCursor {
     u32 page_offset, data_offset, segment_index, packet_index;
-    // Geometry belongs only to page_offset. Zero end means not yet cached.
-    u32 page_body, page_end;
+    // The end of the page at page_offset; zero when not yet cached.
+    u32 page_end;
     u64 decoded_frame;
 };
 struct OggOpusDemuxer {
