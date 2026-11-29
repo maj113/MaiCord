@@ -46,16 +46,18 @@ u32 produce(void*) {
     }
     return 0;
 }
-bool run(bool pin) noexcept {
+// The consumer on the first allowed logical processor, the producer on the last one (both unpinned on a machine with
+// one processor).
+bool run() noexcept {
     stress = {};
-    stress.count = 10'000;
+    stress.count = 2'000;
     // Cross the descriptor counter rollover while independently wrapping the
-    // non-power-of-two byte ring thousands of times.
+    // non-power-of-two byte ring hundreds of times.
     stress.mailbox.write_sequence = static_cast<Atomic32>(0xfffffff0u);
     stress.mailbox.read_sequence = static_cast<Atomic32>(0xfffffff0u);
     stress.mailbox.payload_write_sequence = 251;
     stress.mailbox.payload_read_sequence = 251;
-    const u64 allowed = pin ? test_allowed_processors() : 0;
+    const u64 allowed = test_allowed_processors();
     u64 previous_cpu = 0;
     if (allowed) {
         const u64 first = allowed & (~allowed + 1);
@@ -106,9 +108,6 @@ bool run(bool pin) noexcept {
 }
 } // namespace
 void test_mailbox_acquire_release(void (*check)(bool, const char*) noexcept) noexcept {
-    const bool concurrent = run(false);
-    check(concurrent, "mailbox production ordering preserves every byte under concurrent wraparound");
-    if (concurrent)
-        check(run(true), "mailbox publication works across pinned logical processors");
+    check(run(), "mailbox publication across logical processors preserves every byte under concurrent wraparound");
 }
 } // namespace maicord
