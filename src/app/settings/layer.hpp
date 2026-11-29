@@ -74,8 +74,8 @@ inline bool settings_option_row(UiSettingsControlKind kind) noexcept {
 }
 
 void settings_layer_reset(SettingsLayer*) noexcept;
-// Focused text control, if editable.
-bool settings_layer_editor(SettingsLayer*, u64* control_id, MessageComposer** model, BoundedEdit** binding) noexcept;
+// The focused text control, if it takes input now (a null model otherwise), and its id.
+SettingsLayerEditor settings_layer_editor(SettingsLayer*, u64* control_id = nullptr) noexcept;
 UiSettingsEditor settings_layer_editor_view(SettingsLayer*, u64 control_id, MessageComposer& model,
                                             const Utf8View& placeholder, bool editable) noexcept;
 void settings_layer_focus(SettingsLayer*, UiSettingsTarget) noexcept;

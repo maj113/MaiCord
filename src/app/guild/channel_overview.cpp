@@ -390,20 +390,16 @@ static SettingsLayer* edit_layer() noexcept {
                                                                   : layer;
 }
 bool application_channel_overview_edit_focused() noexcept {
-    auto* layer = edit_layer();
-    return layer && settings_layer_editor(layer, nullptr, nullptr, nullptr);
+    return application_channel_overview_edit_model() != nullptr;
 }
 MessageComposer* application_channel_overview_edit_model() noexcept {
-    MessageComposer* model = nullptr;
     auto* layer = edit_layer();
-    return layer && settings_layer_editor(layer, nullptr, &model, nullptr) ? model : nullptr;
+    return layer ? settings_layer_editor(layer).model : nullptr;
 }
 TextInputTarget application_channel_overview_edit_target() noexcept {
-    BoundedEdit* binding = nullptr;
     auto* layer = edit_layer();
-    return layer && settings_layer_editor(layer, nullptr, nullptr, &binding)
-               ? bounded_edit_input_target(binding)
-               : TextInputTarget{};
+    const auto editor = layer ? settings_layer_editor(layer) : SettingsLayerEditor{};
+    return editor.model ? bounded_edit_input_target(editor.binding) : TextInputTarget{};
 }
 void application_channel_overview_edit_cancel_native_group(TextInputTarget target) noexcept {
     for (const auto& modal : kModals)

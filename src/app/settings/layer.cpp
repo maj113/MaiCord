@@ -79,25 +79,6 @@ UiScrollBinding scroll_binding(SettingsLayer* layer, bool sidebar) noexcept {
                 return true;
             }};
 }
-bool focused_editor(SettingsLayer* layer, MessageComposer** model, BoundedEdit** binding, bool* multiline,
-                    u64* control = nullptr) noexcept {
-    const auto target = ui_settings_scene_focused(*layer->scene);
-    if (target.kind != UiSettingsTargetKind::control || !editable(layer) || layer->choice || g_app.text_form)
-        return false;
-    const auto* c = ui_settings_scene_control(*layer->scene, target);
-    if (!c || !c->enabled || (c->kind != UiSettingsControlKind::edit && c->kind != UiSettingsControlKind::multiline))
-        return false;
-    const auto editor = layer->hooks->editor(layer, target.control_id);
-    if (!editor.model)
-        return false;
-    *model = editor.model;
-    *binding = editor.binding;
-    if (multiline)
-        *multiline = editor.multiline;
-    if (control)
-        *control = target.control_id;
-    return true;
-}
 __forceinline float keyframe_shift(float t) noexcept {
     static constexpr float at[]{0, .1f, .3f, .5f, .7f, .9f, 1};
     static constexpr float value[]{0, -1, 1, -1, 1, -.6f, 0};
@@ -109,14 +90,13 @@ __forceinline float keyframe_shift(float t) noexcept {
     return 0;
 }
 void select_point(SettingsLayer* layer, float x, float y, bool extend) noexcept {
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
+    MessageComposer* const model = settings_layer_editor(layer).model;
     u32 acp = 0, byte = 0;
     // The shared edit layout follows the focused field a frame late: one still built for another field (the one
     // focused before a click) maps the point to the wrong text, so it places nothing.
     const auto& layout = g_app.renderer.media_picker_layout;
     UiSettingsControlGeometry field{};
-    if (!focused_editor(layer, &model, &binding, nullptr) || !layout.active ||
+    if (!model || !layout.active ||
         layout.text_signature != text_edit_signature(message_composer_text(*model)) ||
         !ui_settings_scene_control_geometry(*layer->scene, ui_settings_scene_focused(*layer->scene), &field) ||
         absolute_value(layout.viewport_left - field.text.left) > .5f ||
@@ -239,20 +219,16 @@ void settings_layer_reset(SettingsLayer* layer) noexcept {
     layer->hooks = hooks;
 }
 
-bool settings_layer_editor(SettingsLayer* layer, u64* control_id, MessageComposer** model,
-                           BoundedEdit** binding) noexcept {
-    MessageComposer* m = nullptr;
-    BoundedEdit* b = nullptr;
-    u64 id = 0;
-    if (!layer->scene->active || !focused_editor(layer, &m, &b, nullptr, &id))
-        return false;
+SettingsLayerEditor settings_layer_editor(SettingsLayer* layer, u64* control_id) noexcept {
+    const auto target = ui_settings_scene_focused(*layer->scene);
+    if (target.kind != UiSettingsTargetKind::control || !editable(layer) || layer->choice || g_app.text_form)
+        return {};
+    const auto* c = ui_settings_scene_control(*layer->scene, target);
+    if (!c || !c->enabled || (c->kind != UiSettingsControlKind::edit && c->kind != UiSettingsControlKind::multiline))
+        return {};
     if (control_id)
-        *control_id = id;
-    if (model)
-        *model = m;
-    if (binding)
-        *binding = b;
-    return true;
+        *control_id = target.control_id;
+    return layer->hooks->editor(layer, target.control_id);
 }
 
 UiSettingsEditor settings_layer_editor_view(SettingsLayer* layer, u64 control_id, MessageComposer& model,
@@ -271,9 +247,7 @@ void settings_layer_focus(SettingsLayer* layer, UiSettingsTarget target) noexcep
     layer->pending_surrogate = 0;
     ui_settings_scene_focus(layer->scene, target);
     layer->caret_visible = true;
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
-    layer->blink_at = focused_editor(layer, &model, &binding, nullptr)
+    layer->blink_at = settings_layer_editor(layer).model
                           ? deadline_after(clock_monotonic_milliseconds(), kBlinkMs)
                           : 0;
     g_app.context_focus = &layer->scene->widgets;
@@ -344,9 +318,7 @@ void settings_layer_tick(SettingsLayer* layer, u64 now_ms) noexcept {
     if (!layer->scene->active)
         return;
     const bool reduced_motion = application_reduced_motion();
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
-    if (focused_editor(layer, &model, &binding, nullptr)) {
+    if (settings_layer_editor(layer).model) {
         if (!layer->blink_at)
             layer->blink_at = deadline_after(now_ms, kBlinkMs);
         else if (deadline_due(now_ms, layer->blink_at)) {
@@ -413,9 +385,7 @@ void settings_layer_cancel_pointer(SettingsLayer* layer) noexcept {
 
 UiRect settings_layer_edit_bounds(SettingsLayer* layer) noexcept {
     UiSettingsControlGeometry geometry{};
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
-    return layer->scene->active && focused_editor(layer, &model, &binding, nullptr) &&
+    return layer->scene->active && settings_layer_editor(layer).model &&
                    ui_settings_scene_control_geometry(*layer->scene, ui_settings_scene_focused(*layer->scene),
                                                       &geometry)
                ? geometry.text
@@ -423,10 +393,8 @@ UiRect settings_layer_edit_bounds(SettingsLayer* layer) noexcept {
 }
 
 bool settings_layer_edit_changed(SettingsLayer* layer, bool content) noexcept {
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
     u64 control = 0;
-    if (!focused_editor(layer, &model, &binding, nullptr, &control))
+    if (!settings_layer_editor(layer, &control).model)
         return false;
     if (content && !layer->hooks->edited(layer, control))
         return false;
@@ -436,10 +404,8 @@ bool settings_layer_edit_changed(SettingsLayer* layer, bool content) noexcept {
 }
 
 bool settings_layer_replace_text(SettingsLayer* layer, Utf8View text) noexcept {
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
-    bool multiline = false;
-    if (!focused_editor(layer, &model, &binding, &multiline))
+    const auto [model, binding, multiline] = settings_layer_editor(layer);
+    if (!model)
         return false;
     const u32 revision = model->text_revision;
     message_composer_select_all(model);
@@ -448,10 +414,9 @@ bool settings_layer_replace_text(SettingsLayer* layer, Utf8View text) noexcept {
 }
 
 void settings_layer_cancel_native_group(SettingsLayer* layer, const TextInputTarget& target) noexcept {
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
     layer->pending_surrogate = 0;
-    if (!focused_editor(layer, &model, &binding, nullptr))
+    const auto [model, binding, multiline] = settings_layer_editor(layer);
+    if (!model)
         return;
     if (target.context == binding && target.identity == binding->binding_identity &&
         binding->document_identity == model->document_identity) {
@@ -494,10 +459,8 @@ bool settings_layer_input(SettingsLayer* layer, UiInputKind kind, u32 key, bool 
         }
         return true;
     }
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
-    bool multiline = false;
-    const bool editing = focused_editor(layer, &model, &binding, &multiline);
+    const auto [model, binding, multiline] = settings_layer_editor(layer);
+    const bool editing = model != nullptr;
     if (kind == UiInputKind::character) {
         if (!editing || control || key > 0xffff || key < 32 || (key >= 127 && key <= 159))
             return true;

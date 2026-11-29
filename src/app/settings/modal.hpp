@@ -76,9 +76,7 @@ struct SettingsEditors {
     // Ready callback of a bound editor: the modal takes input, the binding is current and `model` has the focus.
     static bool ready(void* model, u64 identity) noexcept {
         auto& o = **Slot;
-        MessageComposer* focused = nullptr;
-        return Editable() && o.lifetime == identity &&
-               settings_layer_editor(&o.layer, nullptr, &focused, nullptr) && focused == model;
+        return Editable() && o.lifetime == identity && settings_layer_editor(&o.layer).model == model;
     }
     // Shows the first `bytes` bytes of editor `index`'s borrowed storage with the caret at the end and rebinds it.
     static void load(u32 index, u32 bytes, u32 limit, bool multiline) noexcept {

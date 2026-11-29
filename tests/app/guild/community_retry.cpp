@@ -68,8 +68,8 @@ void application_guild_card_join_poll(u64) noexcept {
 }
 void settings_layer_reset(SettingsLayer*) noexcept {
 }
-bool settings_layer_editor(SettingsLayer*, u64*, MessageComposer**, BoundedEdit**) noexcept {
-    return false;
+SettingsLayerEditor settings_layer_editor(SettingsLayer*, u64*) noexcept {
+    return {};
 }
 UiSettingsEditor settings_layer_editor_view(SettingsLayer*, u64, MessageComposer&, const Utf8View&,
                                             bool) noexcept {

@@ -345,11 +345,9 @@ bool set_settings_text(const UiAccessNode& node, Utf8View text) noexcept {
     if (!layer)
         return false;
     u64 control = 0;
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
-    if (!settings_layer_editor(layer, &control, &model, &binding) || control != node.item) {
+    if (!settings_layer_editor(layer, &control).model || control != node.item) {
         click_node(node);
-        if (!settings_layer_editor(layer, &control, &model, &binding) || control != node.item)
+        if (!settings_layer_editor(layer, &control).model || control != node.item)
             return false;
     }
     return settings_layer_replace_text(layer, text);
@@ -358,9 +356,8 @@ bool set_settings_text(const UiAccessNode& node, Utf8View text) noexcept {
 bool select_settings_text(const UiAccessNode& node, u32 anchor, u32 caret) noexcept {
     SettingsLayer* layer = active_settings_layer();
     u64 control = 0;
-    MessageComposer* model = nullptr;
-    BoundedEdit* binding = nullptr;
-    if (!layer || !settings_layer_editor(layer, &control, &model, &binding) || control != node.item)
+    MessageComposer* const model = layer ? settings_layer_editor(layer, &control).model : nullptr;
+    if (!model || control != node.item)
         return false;
     message_composer_set_selection(model, anchor, caret);
     return settings_layer_edit_changed(layer, false);
