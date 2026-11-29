@@ -205,32 +205,19 @@ struct Document {
     bool has_gradient(u32 index) const noexcept {
         return (leaf_records[index] & gradient_flag) != 0;
     }
-    // The tokens of the objects and arrays read last, by source offset: value() notes each one it returns, so the
-    // reads of its members and elements that follow find it without a search. An empty slot answers offset 0, the root.
-    struct Located { u32 offset, token; } located[64];
-    static u32 located_slot(u32 offset) noexcept {return offset*0x9E3779B1u>>26;}
-    u32 locate(u32 offset) noexcept {
-        Located& slot=located[located_slot(offset)];
-        if(slot.offset==offset)return slot.token;
-        u32 first=0,last=json.structurals.count;
-        while(first<last){const u32 mid=first+(last-first)/2;
-            if(json.structurals[mid]<offset)first=mid+1;else last=mid;}
-        slot={offset,first};
-        return first;
-    }
     void whitespace(u32& at) const noexcept {
         while(at<json.input.bytes && (json.input.data[at]==' ' || json.input.data[at]=='\r' ||
             json.input.data[at]=='\n' || json.input.data[at]=='\t'))++at;
     }
     // The complete document is validated once. Matched delimiters let property
     // reads skip subtrees without recursively revalidating their keyframes.
-    // `at` is the value's first byte.
+    // `at` is the value's first byte. The source_offset of a value read here is the token of its first structural
+    // (the opening bracket of an object or array), which get() and elements() start from.
     JsonValue value(u32& at,u32& token) noexcept {
-        const u32 begin=at;JsonValueKind kind{};
+        const u32 begin=at,first=token;JsonValueKind kind{};
         const char c=json.input.data[at];
         if(c=='{' || c=='[' || c=='"') {
             kind=c=='{'?JsonValueKind::object:c=='['?JsonValueKind::array:JsonValueKind::string;
-            if(c!='"')located[located_slot(begin)]={begin,token};
             const u32 end=json.ends[token];at=json.structurals[end]+1;token=end+1;
         } else {
             kind=c=='n'?JsonValueKind::null_value:(c=='t'||c=='f')?JsonValueKind::boolean:JsonValueKind::number;
@@ -238,11 +225,11 @@ struct Document {
             while(at>begin && (json.input.data[at-1]==' ' || json.input.data[at-1]=='\r' ||
                 json.input.data[at-1]=='\n' || json.input.data[at-1]=='\t'))--at;
         }
-        return {{json.input.data+begin,at-begin},begin,kind};
+        return {{json.input.data+begin,at-begin},first,kind};
     }
     JsonValue get(const JsonValue& object,const char* name) noexcept {
         if(object.kind!=JsonValueKind::object || !object.source.bytes)return {};
-        const u32 open=locate(object.source_offset),close=json.ends[open];
+        const u32 open=object.source_offset,close=json.ends[open];
         u32 n=0;while(name[n])++n;
         JsonValue result{};bool found=false;
         // Each member's name links to the next one's (see lottie_document_read).
@@ -260,8 +247,8 @@ struct Document {
     struct Elements { u32 token, at; bool more; u32 count; };
     Elements elements(const JsonValue& input) noexcept {
         if(input.kind!=JsonValueKind::array || !input.source.bytes)return {0,0,false,0};
-        const u32 open=locate(input.source_offset);
-        return {open+1,input.source_offset+1,true,json.ends[json.ends[open]]};
+        const u32 open=input.source_offset;
+        return {open+1,json.structurals[open]+1,true,json.ends[json.ends[open]]};
     }
     bool step(Elements& e,JsonValue* item) noexcept {
         if(!e.more)return false;
@@ -318,8 +305,9 @@ struct Document {
         if(!walk.count || walk.count>512)return {};
         JsonValue previous{},current{},upcoming{},item{};
         step(walk,&current);
-        if(current.kind!=JsonValueKind::object || !get(current,"t").source.bytes)return result;
-        u32 selected=0;float current_time=0,upcoming_time=0;bool advancing=true;
+        const JsonValue first_time=current.kind==JsonValueKind::object?get(current,"t"):JsonValue{};
+        if(!first_time.source.bytes)return result;
+        u32 selected=0;float current_time=number(first_time),upcoming_time=0;bool advancing=true;
         while(advancing && step(walk,&item)){
             const float time=field(item,"t");
             if(time<=frame){previous=current;current=item;current_time=time;++selected;}
@@ -330,7 +318,7 @@ struct Document {
         if(!result.start.source.bytes && selected)result.start=get(previous,"s");
         result.end=result.start;
         if(!advancing && field(current,"h")!=1){
-            const float begin=selected?current_time:field(current,"t"),end=upcoming_time;
+            const float begin=current_time,end=upcoming_time;
             result.end=get(current,"e");
             if(!result.end.source.bytes)result.end=get(upcoming,"s");
             if(!result.end.source.bytes)result.end=result.start;
@@ -626,26 +614,6 @@ struct Document {
         }
         return true;
     }
-    // One "v"/"i"/"o" vertex list of a path keyframe, morphed toward the end keyframe's list by `blend`.
-    __declspec(noinline) bool vertices(const JsonValue& start, const JsonValue& end, float blend, const char* key,
-                                       Point* output, u32* count) noexcept {
-        *count = 0;
-        const JsonValue list = get(start, key);
-        if (list.kind != JsonValueKind::array || !list.source.bytes)
-            return false;
-        const JsonValue end_list = blend ? get(end, key) : JsonValue{};
-        if (blend && (end_list.kind != JsonValueKind::array || !end_list.source.bytes))
-            return false;
-        auto walk = elements(list), end_walk = elements(end_list);
-        JsonValue a{}, b{};
-        while (step(walk, &a)) {
-            if (*count == 512 || (blend && !step(end_walk, &b)))
-                return false;
-            const auto p = point(a), q = blend ? point(b) : p;
-            output[(*count)++] = Point{p.x + (q.x - p.x) * blend, p.y + (q.y - p.y) * blend};
-        }
-        return !blend || !step(end_walk, &b);
-    }
     // A keyframe's "s"/"e" shape list (at most two entries, the first used).
     bool shape_unwrap(JsonValue* list) noexcept {
         if(list->kind!=JsonValueKind::array)return true;
@@ -658,26 +626,51 @@ struct Document {
         *list=first;
         return true;
     }
+    // A path keyframe's vertices ("v") and their incoming ("i") and outgoing ("o") handles: lists of [x, y] of one
+    // length, walked together and morphed toward the end keyframe's lists by `blend`.
     Geometry* path(const JsonValue& shape, const char* key = "ks") noexcept {
         const auto animated=sampled(get(shape,key));
         auto value=animated.start,end=animated.end;
         if(!shape_unwrap(&value)||!shape_unwrap(&end))return nullptr;
-        Point vertex[512],tangent_in[512],tangent_out[512];
-        u32 nv=0,ni=0,no=0;
         const float blend=progress(animated);
-        if(!vertices(value,end,blend,"v",vertex,&nv)||!vertices(value,end,blend,"i",tangent_in,&ni)||
-            !vertices(value,end,blend,"o",tangent_out,&no)||!nv||nv!=ni||nv!=no)return nullptr;
-        Geometry* geometry = geometry::geometry_create(factory);
-        if (!geometry || !geometry_begin(geometry, vertex[0], false))
-            return nullptr;
-        const bool closed = flag_field(value, "c");
-        for (u32 i = 0; i < (closed ? nv : nv - 1); ++i) {
-            const u32 next = (i + 1) % nv;
-            const auto a=vertex[i],b=vertex[next],o=tangent_out[i],t=tangent_in[next];
-            const Point segment[]{{a.x + o.x, a.y + o.y}, {b.x + t.x, b.y + t.y}, b};
-            if (!geometry_append(geometry, segment, 3))
+        static constexpr const char* lists[]{"v", "i", "o"};
+        Elements walks[6]{};
+        for (u32 k = 0; k < (blend ? 6u : 3u); ++k) {
+            const JsonValue list = get(k < 3 ? value : end, lists[k % 3]);
+            if (list.kind != JsonValueKind::array || !list.source.bytes)
                 return nullptr;
+            walks[k] = elements(list);
         }
+        Geometry* geometry = geometry::geometry_create(factory);
+        const bool closed = flag_field(value, "c");
+        struct Knot { Point at[3]; } knot, first{}, last{};
+        const auto segment = [&](const Knot& a, const Knot& b) noexcept {
+            const Point points[]{{a.at[0].x + a.at[2].x, a.at[0].y + a.at[2].y},
+                                 {b.at[0].x + b.at[1].x, b.at[0].y + b.at[1].y}, b.at[0]};
+            return geometry_append(geometry, points, 3);
+        };
+        for (u32 count = 0;; ++count) {
+            bool more = true;
+            for (u32 k = 0; k < 3; ++k) {
+                JsonValue a{}, b{};
+                const bool read = step(walks[k], &a);
+                if ((k && read != more) || (blend && step(walks[k + 3], &b) != read))
+                    return nullptr;
+                more = read;
+                const auto p = point_components(a, {}), q = blend ? point_components(b, {}) : p;
+                knot.at[k] = {p.x + (q.x - p.x) * blend, p.y + (q.y - p.y) * blend};
+            }
+            if (!more && count)
+                break;
+            if (!more || count == 512 || !geometry ||
+                (count ? !segment(last, knot) : !geometry_begin(geometry, knot.at[0], false)))
+                return nullptr;
+            if (!count)
+                first = knot;
+            last = knot;
+        }
+        if (closed && !segment(last, first))
+            return nullptr;
         geometry_end(geometry, closed);
         return geometry;
     }
@@ -1092,7 +1085,7 @@ struct Document {
 };
 static_assert(offsetof(Document, leaf_records) == 100);
 static_assert(offsetof(Document, leaf_pool) == 2152);
-static_assert(sizeof(Document) == 748152);
+static_assert(sizeof(Document) == 747640);
 // A leaf's outline as glyph path commands; a figure is closed as a fill closes it.
 struct OutlineSink {
     GlyphOutline* out;
