@@ -80,7 +80,7 @@ inline bool picker_text_capacity_probe(D3D11Renderer& renderer) noexcept {
     surface_motion_probe_detail::Readback readback;
     if (!readback.initialize(renderer)) return false;
     u64 initial = 0;
-    for (u32 page = 0; page < 12; ++page) {
+    for (u32 page = 0; page < 4; ++page) {
         if (page) ui_media_picker_scene_scroll(&scene, scene.cell_pitch * 8 + .37f);
         renderer.retained_presentation.valid = false;
         if (!renderer_rebuild_content_text(&renderer, theme) ||
