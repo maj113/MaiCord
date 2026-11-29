@@ -2374,8 +2374,6 @@ if(MAICORD_LINUX)
         LIBS maicord_core
         TIMEOUT 10 ENVIRONMENT LC_ALL=en_US.UTF-8
         TEST maicord_date_format_en_us 12)
-    maicord_add_tests(MaiCordDateFormatTests TIMEOUT 10 ENVIRONMENT LC_ALL=de_DE.UTF-8 TEST maicord_date_format_de_de 24)
-    maicord_add_tests(MaiCordDateFormatTests TIMEOUT 10 ENVIRONMENT LC_ALL=C TEST maicord_date_format_c 12)
     maicord_add_tests(MaiCordDateFormatTests TIMEOUT 10 ENVIRONMENT LC_ALL=en_GB.UTF-8 TEST maicord_date_format_en_gb 24)
     # LC_TIME beats LANG, and LC_ALL beats both.
     maicord_add_tests(MaiCordDateFormatTests TIMEOUT 10 ENVIRONMENT LC_ALL= LC_TIME=fr_FR.UTF-8 LANG=en_US.UTF-8

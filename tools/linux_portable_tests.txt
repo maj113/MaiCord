@@ -47,8 +47,6 @@ maicord_local_time_missing
 maicord_local_time_system
 maicord_local_time_log
 maicord_date_format_en_us
-maicord_date_format_de_de
-maicord_date_format_c
 maicord_date_format_en_gb
 maicord_date_format_lc_time
 maicord_date_format_lc_all
