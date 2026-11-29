@@ -88,7 +88,7 @@ set_source_files_properties(src/gpu/gles/shader_pack.cpp PROPERTIES OBJECT_DEPEN
 maicord_library(maicord_effect_host
     src/render/d3d11/effect_renderer.cpp src/render/d3d11/effect_inputs.cpp src/app/packages/mcfx.cpp
     src/app/packages/link.cpp
-    LIBS maicord_gpu_gles maicord_media_codec maicord_theme maicord_core INCLUDES src)
+    LIBS maicord_gpu_gles maicord_media_codec maicord_theme maicord_core)
 
 # The default theme (src/ui/theme/theme.cpp), which the effect host takes its palette from; the Windows build compiles it
 # into maicord_ui.
@@ -162,27 +162,27 @@ maicord_library(maicord_app_net
     src/app/account/account_logout.cpp src/app/account/client_session_metadata.cpp
     src/app/account/user_client_configuration.cpp src/app/account/linux/client_identity.cpp
     LIBS maicord_core maicord_protocol maicord_net maicord_crypto maicord_desktop_system maicord_compression
-        maicord_media_codec INCLUDES src/app)
+        maicord_media_codec)
 
 maicord_library(maicord_app_update
     src/app/update/manifest.cpp src/app/update/artifact.cpp src/app/update/acceptance.cpp
     src/app/update/fetch.cpp src/app/update/https.cpp
     src/app/update/service.cpp src/app/update/changelog.cpp src/app/account/login/acceptance_record.cpp
     src/app/update/linux/package.cpp src/app/update/linux/portable.cpp src/app/update/linux/stage.cpp
-    LIBS maicord_app_net maicord_compression maicord_core maicord_protocol maicord_net INCLUDES src/app)
+    LIBS maicord_app_net maicord_compression maicord_core maicord_protocol maicord_net)
 
 # Effect and theme packages (src/app/packages): the link parser, the container reader and the installer; the session
 # owner packages.cpp talks to the shell and builds with the rest of src/app (maicord_app_client, below).
 maicord_library(maicord_app_packages
     src/app/packages/link.cpp src/app/packages/mcfx.cpp src/app/packages/install.cpp
-    LIBS maicord_app_net maicord_crypto maicord_core INCLUDES src/app)
+    LIBS maicord_app_net maicord_crypto maicord_core)
 
 # The official catalog's index reader (src/app/plugins): the signed index's verifier and schema. The client links it
 # through maicord_app_client; the test that takes a catalog's effects through list, download, parse and install
 # (tests/app/plugins/catalog_effects.cpp) links it without the application.
 maicord_library(maicord_app_catalog_index
     src/app/plugins/catalog_index.cpp
-    LIBS maicord_crypto maicord_core INCLUDES src/app)
+    LIBS maicord_crypto maicord_core)
 
 # The live video decoders of the Linux build (src/platform/decode), behind include/maicord/platform/decode/
 # gpu_stream_decoder.hpp. Windows decodes in hardware through DXVA (src/platform/decode/*_gpu_*.cpp) and never
@@ -191,7 +191,7 @@ maicord_library(maicord_app_catalog_index
 # maicord_video_software  libopenh264 (H.264) and libdav1d (AV1), dlopen()ed: access units to CPU pictures
 maicord_library(maicord_video_software
     src/platform/decode/software/software_decoder.cpp
-    LIBS maicord_media_codec maicord_core INCLUDES src)
+    LIBS maicord_media_codec maicord_core)
 
 # The hardware tier: VA-API through libva.so.2 and libva-drm.so.2 (dlopen), the VA parameter builders over the in-house
 # parsers (and the slice-header parsers VA-API needs that DXVA's short slices do not), and the codec drivers: the
@@ -204,7 +204,7 @@ maicord_library(maicord_video_vaapi
     src/platform/decode/h264_gpu_stream_decoder.cpp src/platform/decode/hevc_gpu_stream_decoder.cpp
     src/platform/decode/av1_gpu_stream.cpp src/platform/decode/av1_dxva_parameters.cpp
     src/media/video/h264_slice_detail.cpp src/media/video/hevc_slice_detail.cpp
-    LIBS maicord_gpu_gles maicord_media_codec maicord_core INCLUDES src)
+    LIBS maicord_gpu_gles maicord_media_codec maicord_core)
 
 # The live stream decoder (gpu_stream_decoder.hpp: the queue and decode thread both systems build, over the tiers of
 # linux/stream.hpp), and the movie decoder of attachments (mp4_decoder.hpp: the Windows build's mp4_decoder.cpp over
@@ -215,7 +215,7 @@ maicord_library(maicord_video_decode
     src/platform/decode/linux/software_stream.cpp
     src/platform/decode/mp4_decoder.cpp src/platform/decode/linux/h264_file_decoder.cpp
     src/platform/decode/hevc_gpu_decoder.cpp src/platform/decode/h264_gpu_configuration.cpp
-    LIBS maicord_video_vaapi maicord_video_software maicord_gpu_gles maicord_media_codec maicord_core INCLUDES src)
+    LIBS maicord_video_vaapi maicord_video_software maicord_gpu_gles maicord_media_codec maicord_core)
 maicord_library(maicord_gpu_gles_video src/gpu/gles/video_frame.cpp
     LIBS maicord_gpu_gles_shaders maicord_gpu_gles maicord_core INCLUDES src)
 
@@ -252,12 +252,11 @@ maicord_library(maicord_app_client ${MAICORD_APP_CLIENT_SOURCES}
     src/model/chat/message_reconcile.cpp
     LIBS maicord_app_net maicord_app_update maicord_app_packages maicord_app_catalog_index maicord_ui maicord_core maicord_model
         maicord_protocol maicord_media_core maicord_media_codec maicord_compression maicord_crypto
-        maicord_desktop_system maicord_dbus maicord_atspi maicord_capture maicord_video_encode
-    INCLUDES src/app "${MAICORD_GENERATED_DIRECTORY}")
+        maicord_desktop_system maicord_dbus maicord_atspi maicord_capture maicord_video_encode)
 
 # The secure text field: the edit model, its history and target, and the Linux text store (the Windows one is the
 # message-driven store in secure_text_store.cpp).
 maicord_library(maicord_ui_secure_text
     src/ui/text/secure_edit.cpp src/ui/text/secure_edit_history.cpp src/ui/text/secure_edit_target.cpp
     src/ui/text/linux/secure_text_store.cpp
-    LIBS maicord_ui maicord_core maicord_crypto INCLUDES src)
+    LIBS maicord_ui maicord_core maicord_crypto)
