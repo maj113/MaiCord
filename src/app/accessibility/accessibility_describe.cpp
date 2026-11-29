@@ -66,7 +66,7 @@ UiAccessScrollState scroll_state(float offset, float content, float viewport) no
     return {minimum(100.0f, maximum(0.0f, offset * 100.0f / range)), viewport * 100.0f / content};
 }
 
-void describe_guild(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
+void describe_guild(void*, const UiWidgetManager&, UiWidgetHandle handle,
                     UiAccessWidgetInfo* info) noexcept {
     const auto& scene = g_app.guild_rail_scene;
     if (ui_widget_handle_equal(handle, scene.root)) {
@@ -135,7 +135,7 @@ Utf8View channel_kind(u8 type) noexcept {
     }
 }
 
-void describe_channel(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
+void describe_channel(void*, const UiWidgetManager&, UiWidgetHandle handle,
                       UiAccessWidgetInfo* info) noexcept {
     const auto& scene = g_app.shell_navigation_scene;
     if (ui_widget_handle_equal(handle, scene.root)) {
@@ -228,7 +228,7 @@ void describe_sticker(const MessageScene& scene, const MessageSceneRowWidget& ro
     }
 }
 
-void describe_message(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
+void describe_message(void*, const UiWidgetManager&, UiWidgetHandle handle,
                       UiAccessWidgetInfo* info) noexcept {
     const auto& scene = g_app.message_scene;
     if (ui_widget_handle_equal(handle, scene.root)) {
@@ -267,7 +267,7 @@ void describe_message(void*, const UiWidgetManager&, UiWidgetHandle handle, cons
         info->state |= ui_access_focused | ui_access_selected;
 }
 
-void describe_member(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
+void describe_member(void*, const UiWidgetManager&, UiWidgetHandle handle,
                      UiAccessWidgetInfo* info) noexcept {
     const auto& scene = g_app.member_list_scene;
     if (ui_widget_handle_equal(handle, scene.root)) {
@@ -296,7 +296,7 @@ void describe_member(void*, const UiWidgetManager&, UiWidgetHandle handle, const
         info->state |= ui_access_focused | ui_access_selected;
 }
 
-void describe_composer(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
+void describe_composer(void*, const UiWidgetManager&, UiWidgetHandle handle,
                        UiAccessWidgetInfo* info) noexcept {
     const auto& scene = g_app.message_composer_scene;
     if (ui_widget_handle_equal(handle, scene.root)) {
@@ -350,7 +350,7 @@ Utf8View popup_name(PopupKind kind) noexcept {
     }
 }
 
-void describe_popup(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
+void describe_popup(void*, const UiWidgetManager&, UiWidgetHandle handle,
                     UiAccessWidgetInfo* info) noexcept {
     const auto& scene = g_app.popup_scene;
     if (ui_widget_handle_equal(handle, scene.root)) {
@@ -432,7 +432,7 @@ void mount_channels(void*, UiAccessTree* tree, u32 node) noexcept {
         add_scene(tree, node, g_app.shell_navigation_scene.widgets, describe_channel, surface_channels);
 }
 
-void describe_friends(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
+void describe_friends(void*, const UiWidgetManager&, UiWidgetHandle handle,
                       UiAccessWidgetInfo* info) noexcept {
     if (handle.slot == 0) {
         info->role = UiAccessRole::pane;
@@ -484,8 +484,9 @@ void mount_voice_card(void*, UiAccessTree* tree, u32 node) noexcept {
         ui_access_add(tree, node, description);
     }
 }
-void describe_shell(void*, const UiWidgetManager&, UiWidgetHandle, const UiWidget& widget, const UiLayoutNode&,
+void describe_shell(void*, const UiWidgetManager& manager, UiWidgetHandle handle,
                     UiAccessWidgetInfo* info) noexcept {
+    const UiWidget& widget = manager.storage[handle.slot];
     if (widget.id == 0 || widget.id > static_cast<u32>(UiSemantic::count))
         return; // thread header and other contributed widgets keep the default projection
     switch (static_cast<UiSemantic>(widget.id - 1)) {
@@ -666,8 +667,8 @@ void mount_settings_radio(void*, UiAccessTree* tree, u32 node) noexcept {
     }
 }
 
-void describe_settings(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget& widget,
-                       const UiLayoutNode& layout, UiAccessWidgetInfo* info) noexcept {
+void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle handle,
+                       UiAccessWidgetInfo* info) noexcept {
     const auto* scene = g_app.renderer.settings_scene;
     if (!scene)
         return;
@@ -677,6 +678,8 @@ void describe_settings(void*, const UiWidgetManager&, UiWidgetHandle handle, con
         info->state |= ui_access_modal;
         return;
     }
+    const UiLayoutNode& layout = manager.layout.storage[handle.slot];
+    const UiWidget& widget = manager.storage[handle.slot];
     const UiRect visible = ui_rect_intersection(layout.rectangle, layout.clip_rectangle);
     if (!ui_rect_has_area(visible))
         return;
@@ -865,7 +868,7 @@ void describe_settings(void*, const UiWidgetManager&, UiWidgetHandle handle, con
         info->state |= ui_access_focused;
 }
 
-void describe_login(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode& layout,
+void describe_login(void*, const UiWidgetManager& manager, UiWidgetHandle handle,
                     UiAccessWidgetInfo* info) noexcept {
     const auto& scene = g_app.login_scene;
     u32 element = static_cast<u32>(LoginElement::count);
@@ -874,6 +877,7 @@ void describe_login(void*, const UiWidgetManager&, UiWidgetHandle handle, const 
             element = index;
             break;
         }
+    const UiLayoutNode& layout = manager.layout.storage[handle.slot];
     const UiRect visible = ui_rect_intersection(layout.rectangle, layout.clip_rectangle);
     const UiPoint point = center(visible);
     const LoginControl control =

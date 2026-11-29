@@ -1464,8 +1464,7 @@ UiLayoutStyle placed(const UiRect& rect, const UiRect& origin) noexcept {
     return style;
 }
 
-bool row_pointer_region(const void* context, const UiWidgetManager&, UiWidgetHandle handle, float x,
-                        float y) noexcept;
+bool row_pointer_region(const void* context, UiWidgetHandle handle, float x, float y) noexcept;
 } // namespace
 bool build(UiSettingsScene* scene, bool scrolled) noexcept {
     const SceneTokens t(*scene);
@@ -1686,8 +1685,7 @@ namespace {
 // part: the button, switch, select, field, slider track or an option. Rows
 // that are themselves the action (navigation categories, button-less list
 // rows) keep the whole row, and a grip keeps its handle for dragging.
-bool row_pointer_region(const void* context, const UiWidgetManager&, UiWidgetHandle handle, float x,
-                        float y) noexcept {
+bool row_pointer_region(const void* context, UiWidgetHandle handle, float x, float y) noexcept {
     const auto& scene = *static_cast<const UiSettingsScene*>(context);
     if (handle.slot >= scene.widgets.count)
         return false;

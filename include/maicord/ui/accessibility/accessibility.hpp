@@ -225,7 +225,6 @@ struct UiAccessWidgetInfo {
 };
 
 using UiAccessDescribe = void (*)(void* context, const UiWidgetManager& manager, UiWidgetHandle handle,
-                                  const UiWidget& widget, const UiLayoutNode& layout,
                                   UiAccessWidgetInfo* info) noexcept;
 
 struct UiAccessNodeDesc;

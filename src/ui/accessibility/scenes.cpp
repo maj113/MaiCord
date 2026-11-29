@@ -102,8 +102,8 @@ bool quick_checked(const UiQuickSwitcherContent& content, u64 key) noexcept {
     return false;
 }
 
-void describe_quick(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                    const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_quick(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                    UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiQuickSwitcherScene*>(context);
     const auto* content = s.content;
     const bool picker = content && content->picker;
@@ -225,8 +225,8 @@ void search_group(void* context, u8 group, UiAccessNodeDesc* description) noexce
     }
 }
 
-void describe_search(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                     const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_search(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                     UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiSearchScene*>(context);
     const auto* content = s.content;
     if (same(handle, s.root)) {
@@ -390,8 +390,8 @@ void describe_search(void* context, const UiWidgetManager&, UiWidgetHandle handl
 
 // Pinned messages
 
-void describe_pins(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                   const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_pins(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                   UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiPinnedMessagesScene*>(context);
     const auto* content = s.content;
     const auto focused = s.focused;
@@ -476,8 +476,8 @@ void thread_group(void*, u8, UiAccessNodeDesc* description) noexcept {
     description->name = utf8_literal("Thread lists");
 }
 
-void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                      const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                      UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiThreadBrowserScene*>(context);
     const auto* view = s.view;
     const bool focused = same(handle, s.focused.widget);
@@ -609,8 +609,8 @@ void inbox_group(void*, u8, UiAccessNodeDesc* description) noexcept {
     description->name = utf8_literal("Inbox sections");
 }
 
-void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                    const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                    UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiInboxScene*>(context);
     const auto* content = s.content;
     if (handle.slot < kUiInboxWidgetCapacity && s.focused.action != UiInboxAction::none &&
@@ -704,8 +704,8 @@ void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle
 
 // Forum post
 
-void describe_forum(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                    const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_forum(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                    UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const ForumPostScene*>(context);
     const auto& c = s.content;
     const ForumPostTarget focus = forum_post_focused(s);
@@ -787,8 +787,8 @@ void describe_forum(void* context, const UiWidgetManager&, UiWidgetHandle handle
 
 // Text form
 
-void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                        const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                        UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const TextFormScene*>(context);
     const auto& c = s.content;
     const TextFormElement focus = text_form_focused(s);
@@ -1072,8 +1072,8 @@ void add_player(UiAccessTree* tree, u32 parent, u8 surface, const UiRect& clip, 
     add_player_controls(tree, parent, surface, clip, list, count);
 }
 
-void describe_viewer(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                     const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_viewer(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                     UiAccessWidgetInfo* info) noexcept {
     const auto& v = *static_cast<const UiImageViewer*>(context);
     if (handle.slot == 0) {
         info->mount = mount_viewer_media;
@@ -1158,8 +1158,8 @@ const UiMediaPickerSection* picker_section(const UiMediaPickerScene& s, u32 sour
     return nullptr;
 }
 
-void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                     const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                     UiAccessWidgetInfo* info) noexcept {
     const auto& p = *static_cast<const PickerContext*>(context);
     const auto& s = *p.scene;
     const auto* content = s.content;
@@ -1476,8 +1476,8 @@ void mount_call(void* context, UiAccessTree* tree, u32 node) noexcept {
         add_call_control(tree, bar, surface, s, control);
 }
 
-void describe_call(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                   const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_call(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                   UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiCallScene*>(context);
     if (handle.slot != 0)
         return;
@@ -1502,8 +1502,8 @@ u32 add_scene(UiAccessTree* tree, u32 parent, const Scene& scene, UiAccessDescri
 
 // Go Live's screen share dialog: a modal dialog with its tabs, the source grid (list items named by their source),
 // the system picker's cards, Make Selection, Options and the HD line.
-void describe_go_live(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                      const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_go_live(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                      UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiGoLiveScene*>(context);
     if (same(handle, s.root)) {
         info->role = UiAccessRole::dialog;

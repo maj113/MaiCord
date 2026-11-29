@@ -79,8 +79,7 @@ bool handle_equal(UiWidgetHandle a, UiWidgetHandle b) noexcept {
     return a.slot == b.slot && a.generation == b.generation;
 }
 
-void describe(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
-              UiAccessWidgetInfo* info) noexcept {
+void describe(void* context, const UiWidgetManager&, UiWidgetHandle handle, UiAccessWidgetInfo* info) noexcept {
     const auto& scene = *static_cast<const Scene*>(context);
     if (handle_equal(handle, scene.list)) {
         info->role = UiAccessRole::list;
@@ -693,8 +692,8 @@ struct GroupScene {
     UiWidgetHandle root, field, rows[3], footer;
 };
 
-void describe_grouped(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&,
-                      const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_grouped(void* context, const UiWidgetManager&, UiWidgetHandle handle,
+                      UiAccessWidgetInfo* info) noexcept {
     const auto& scene = *static_cast<const GroupScene*>(context);
     for (u32 index = 0; index < 3; ++index)
         if (handle_equal(handle, scene.rows[index])) {

@@ -960,10 +960,10 @@ bool profile_scene_text_output(const ProfileScene& s, const Theme& theme, UiText
                                                        edit, s.message_placeholder.view(), c.text);
 }
 namespace {
-void describe_access(void* context, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget& widget,
-                     const UiLayoutNode&, UiAccessWidgetInfo* info) noexcept {
+void describe_access(void* context, const UiWidgetManager& manager, UiWidgetHandle handle,
+                     UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const ProfileScene*>(context);
-    if (widget.id == 1) {
+    if (manager.storage[handle.slot].id == 1) {
         info->role = UiAccessRole::dialog;
         info->name = utf8_literal("User profile");
         return;

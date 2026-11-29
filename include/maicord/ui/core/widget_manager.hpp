@@ -67,12 +67,10 @@ struct UiWidgetResult {
 
 using UiWidgetStorageGrowCallback = bool (*)(void* context, u32 required_count, Slice<UiWidget>* widgets,
                                              Slice<UiLayoutNode>* layout_nodes) noexcept;
-struct UiWidgetManager;
 // Narrows a hit-testable widget's pointer region to its interactive part (a
 // settings row answers only on its button or switch). Rejected points fall
 // through to the widgets below. Keyboard focus still covers the whole widget.
-using UiWidgetHitFilter = bool (*)(const void* context, const UiWidgetManager& manager, UiWidgetHandle handle,
-                                   float x, float y) noexcept;
+using UiWidgetHitFilter = bool (*)(const void* context, UiWidgetHandle handle, float x, float y) noexcept;
 
 struct UiWidgetManager {
     Slice<UiWidget> storage;

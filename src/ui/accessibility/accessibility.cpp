@@ -256,7 +256,7 @@ void walk(WalkContext& context, u16 slot, u32 parent, bool leaf) noexcept {
         info.state |= ui_access_focused;
     info.actions = ui_access_default_actions(info.role);
     if (context.scope->describe)
-        context.scope->describe(context.scope->context, manager, handle, widget, layout, &info);
+        context.scope->describe(context.scope->context, manager, handle, &info);
     if (info.skip)
         return;
     u32 node = parent;

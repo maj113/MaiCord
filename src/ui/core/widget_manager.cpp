@@ -269,7 +269,7 @@ UiWidgetHandle ui_widget_manager_hit_test(const UiWidgetManager& manager, float 
         const UiWidgetHandle handle{static_cast<u16>(index), manager.generation};
         // `required` already holds the enabled flag.
         if (ui_widget_manager_input_reachable(manager, handle) &&
-            (!manager.hit_filter || manager.hit_filter(manager.hit_filter_context, manager, handle, x, y)))
+            (!manager.hit_filter || manager.hit_filter(manager.hit_filter_context, handle, x, y)))
             return handle;
     }
     return ui_widget_invalid_handle();

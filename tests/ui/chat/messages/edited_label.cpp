@@ -147,8 +147,7 @@ Shaped shape(Utf8View string, ConstSlice<TextStyleSpan> spans, ConstSlice<Messag
 
 // What a screen reader gets: the text the layout draws is the name of its message's node, label included.
 const MessageScene* g_described_scene;
-void describe_row(void*, const UiWidgetManager&, UiWidgetHandle handle, const UiWidget&, const UiLayoutNode&,
-                  UiAccessWidgetInfo* info) noexcept {
+void describe_row(void*, const UiWidgetManager&, UiWidgetHandle handle, UiAccessWidgetInfo* info) noexcept {
     const MessageSceneRowWidget* row = message_scene_resolve(*g_described_scene, handle);
     if (row && ui_widget_handle_equal(row->widget, handle)) {
         info->key = info->item = row->message_id;
