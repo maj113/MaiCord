@@ -40,15 +40,9 @@ struct DesktopLinkTarget {
 };
 bool desktop_link_parse(ConstSlice<wchar_t> url, DesktopLinkTarget* target) noexcept;
 
-// Registry locations. The user scope is HKCU's Run key, its Task Manager
-// approval key and Software\Classes; tests pass a private key instead.
+// A startup entry and a URL class. Windows keeps them under HKCU: the Run key, its Task Manager approval key and
+// Software\Classes.
 struct DesktopRegistryScope {
-#if defined(_WIN32)
-    HKEY root;
-    const wchar_t* run_key;
-    const wchar_t* approved_key;
-    const wchar_t* classes_key;
-#endif
     const wchar_t* value_name;
     const wchar_t* protocol;
     const wchar_t* title; // "URL:<title> Protocol", the class's display name

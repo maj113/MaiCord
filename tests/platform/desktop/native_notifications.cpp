@@ -93,20 +93,22 @@ void test_toast_groups(DesktopNotifications* handle,DesktopNotificationPayload p
     check(show(10,102)&&desktop_notifications_remove_profile(handle,1).ok()&&!g_center.count,
         "toast profile removal clears every toast of the app");
 }
-// Full create/check/repair/foreign/remove lifecycle against a scratch HKCU key
-// standing in for Software\Classes: nothing is registered with COM or Windows,
-// and the scratch tree is deleted whatever the outcome.
+// Full create/check/repair/foreign/remove lifecycle with HKEY_CURRENT_USER standing
+// for a scratch key: nothing is registered with COM or Windows, and the scratch
+// tree is deleted whatever the outcome.
 void test_notification_identity_registry(void (*check)(bool,const char*) noexcept) noexcept {
-    wchar_t root[96]{},classes[128]{},aumid[256]{},server[256]{},exe[1024]{},command[1100]{};
+    wchar_t root[96]{},exe[1024]{},command[1100]{};
     u32 r=append(root,0,L"Software\\MaiCordTests\\identity-");r=append_hex(root,r,(u64{GetCurrentProcessId()}<<32)|GetTickCount());
-    u32 c=append(classes,0,root);c=append(classes,c,L"\\Classes");
     const u32 e=GetModuleFileNameW(nullptr,exe,1024);
     if(!e||e>=1024){check(false,"toast identity registry test locates its executable");return;}
-    append(aumid,append(aumid,append(aumid,0,classes),L"\\AppUserModelId\\"),L"MaiCord.Probe.Registry");
-    append(server,append(server,append(server,0,classes),L"\\CLSID\\{24A7B261-C3CF-42F8-9435-787A3CBC9C10}"),L"\\LocalServer32");
+    const wchar_t* const aumid=L"Software\\Classes\\AppUserModelId\\MaiCord.Probe.Registry";
+    const wchar_t* const server=L"Software\\Classes\\CLSID\\{24A7B261-C3CF-42F8-9435-787A3CBC9C10}\\LocalServer32";
     append(command,append(command,append(command,0,L"\""),exe),L"\" --toast-activated");
+    HKEY scratch=nullptr;
+    if(RegCreateKeyExW(HKEY_CURRENT_USER,root,0,nullptr,0,KEY_READ|KEY_SET_VALUE|KEY_CREATE_SUB_KEY|DELETE,nullptr,&scratch,nullptr)!=ERROR_SUCCESS||
+        RegOverridePredefKey(HKEY_CURRENT_USER,scratch)!=ERROR_SUCCESS){check(false,"toast identity registry: HKEY_CURRENT_USER stands for a scratch key");return;}
     NotificationIdentityConfig id{wide(L"MaiCord.Probe.Registry"),kTestActivator,{exe,e},wide(L"MaiCord test"),
-        wide(L"C:\\Probe\\notification-icon.png"),wide(L"0123456789abcdef0123456789abcdef"),{classes,c}};
+        wide(L"C:\\Probe\\notification-icon.png"),wide(L"0123456789abcdef0123456789abcdef")};
     using E=NotificationIdentityError;
     check(notification_identity_check(id).error==E::absent,"toast identity registry: fresh scratch root is absent");
     const auto created=notification_identity_create(id);
@@ -129,12 +131,13 @@ void test_notification_identity_registry(void (*check)(bool,const char*) noexcep
     check(notification_identity_check(foreign).error==E::foreign_resource&&refused.error==E::foreign_resource&&!refused.registry_created&&
         notification_identity_check(id).ok(),
         "toast identity registry: another owner's keys are never claimed or rewritten");
-    RegDeleteTreeW(HKEY_CURRENT_USER,classes);
+    RegDeleteTreeW(HKEY_CURRENT_USER,L"Software\\Classes");
     HKEY partial=nullptr;
     if(RegCreateKeyExW(HKEY_CURRENT_USER,aumid,0,nullptr,0,KEY_SET_VALUE,nullptr,&partial,nullptr)==ERROR_SUCCESS)RegCloseKey(partial);
     check(notification_identity_check(id).error==E::foreign_resource&&notification_identity_create(id).error==E::foreign_resource&&
         notification_identity_check(id).error==E::foreign_resource&&registry_missing(server,nullptr),
         "toast identity registry: an unstamped key at the AUMID is foreign and rolls back the COM key");
+    RegOverridePredefKey(HKEY_CURRENT_USER,nullptr);RegCloseKey(scratch);
     RegDeleteTreeW(HKEY_CURRENT_USER,root);
     HKEY parent=nullptr;
     if(RegOpenKeyExW(HKEY_CURRENT_USER,L"Software\\MaiCordTests",0,KEY_QUERY_VALUE,&parent)==ERROR_SUCCESS){

@@ -188,16 +188,19 @@ void test_registry(Check check) noexcept {
     for (u32 i = 0; i < 16; ++i)
         base[at++] = L"0123456789abcdef"[(tag >> (60 - i * 4)) & 15];
     base[at] = 0;
-    wchar_t run[160], approved[160], classes[160];
-    const auto join = [&](wchar_t* out, const wchar_t* leaf) noexcept {
-        copy_bytes(out, base, at * sizeof(wchar_t));
-        const u32 n = length(leaf);
-        copy_bytes(out + at, leaf, (n + 1) * sizeof(wchar_t));
-    };
-    join(run, L"\\Run");
-    join(approved, L"\\Approved");
-    join(classes, L"\\Classes");
-    const DesktopRegistryScope scope{HKEY_CURRENT_USER, run, approved, classes, L"MaiCord", L"discord", L"Discord"};
+    // HKEY_CURRENT_USER stands for the private key while the test runs: the Run, StartupApproved and Software\Classes
+    // keys of the client land in it, never in the user's registry.
+    HKEY scratch{};
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, base, 0, nullptr, 0, KEY_READ | KEY_SET_VALUE | KEY_CREATE_SUB_KEY | DELETE,
+                        nullptr, &scratch, nullptr) != ERROR_SUCCESS ||
+        RegOverridePredefKey(HKEY_CURRENT_USER, scratch) != ERROR_SUCCESS) {
+        check(false, "registry: HKEY_CURRENT_USER stands for a private key");
+        return;
+    }
+    const wchar_t run[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    const wchar_t approved[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+    const wchar_t classes[] = L"Software\\Classes";
+    const DesktopRegistryScope scope = desktop_registry_user_scope();
     const auto exe = wide(L"C:\\Program Files\\MaiCord\\MaiCord.exe");
     const auto other = wide(L"C:\\Users\\x\\AppData\\Local\\Discord\\Update.exe");
 
@@ -249,9 +252,7 @@ void test_registry(Check check) noexcept {
               desktop_protocol_set(scope, exe, false) && desktop_protocol_query(scope, other) == DesktopRegistration::ours,
           "protocol: disabling never deletes another client's handler");
     // The opt-in maicord:// class lives beside it and never touches discord://.
-    DesktopRegistryScope install_scope = scope;
-    install_scope.protocol = L"maicord";
-    install_scope.title = L"MaiCord";
+    const DesktopRegistryScope install_scope = desktop_registry_maicord_scope();
     wchar_t install_key[192], title[64];
     copy_bytes(install_key, classes, length(classes) * sizeof(wchar_t));
     copy_bytes(install_key + length(classes), L"\\maicord", 9 * sizeof(wchar_t));
@@ -269,6 +270,8 @@ void test_registry(Check check) noexcept {
               RegOpenKeyExW(HKEY_CURRENT_USER, install_key, 0, KEY_READ, &key) == ERROR_FILE_NOT_FOUND &&
               desktop_protocol_set(install_scope, exe, false),
           "protocol: maicord:// registration off removes the key (idempotent)");
+    RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+    RegCloseKey(scratch);
     RegDeleteTreeW(HKEY_CURRENT_USER, base);
     RegDeleteKeyW(HKEY_CURRENT_USER, base);
     HKEY parent{};

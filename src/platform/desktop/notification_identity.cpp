@@ -6,7 +6,7 @@
 namespace maicord {
 namespace {
 constexpr u32 kPathUnits=1024, kKeyUnits=512;
-constexpr wchar_t kDefaultClasses[]=L"Software\\Classes";
+constexpr wchar_t kClasses[]=L"Software\\Classes";
 constexpr wchar_t kOwner[]=L"MaiCordOwner";
 struct Paths {
     wchar_t exe[kPathUnits]{}, icon[kPathUnits]{}, command[kPathUnits+24]{};
@@ -34,14 +34,13 @@ struct Text {
 };
 bool paths(const NotificationIdentityConfig& c,Paths* p) noexcept {
     if(!notification_identity_valid(c)||StringFromGUID2(c.activator_id,p->activator,40)!=39)return false;
-    const ConstSlice<wchar_t> classes=c.classes_key.count?c.classes_key:ConstSlice<wchar_t>{kDefaultClasses,sizeof(kDefaultClasses)/sizeof(wchar_t)-1};
     Text exe{p->exe,kPathUnits},icon{p->icon,kPathUnits},id{p->id,129},name{p->name,129},nonce{p->nonce,65};
     Text command{p->command,kPathUnits+24},aumid{p->aumid_key,kKeyUnits},clsid{p->clsid_key,kKeyUnits},server{p->server_key,kKeyUnits};
     exe.add(c.executable_path);id.add(c.app_id);name.add(c.display_name);nonce.add(c.ownership_nonce);
     if(c.icon_path.count)icon.add(c.icon_path);
     command.add(L"\"").add(c.executable_path).add(L"\" --toast-activated");
-    aumid.add(classes).add(L"\\AppUserModelId\\").add(c.app_id);
-    clsid.add(classes).add(L"\\CLSID\\").add(p->activator);
+    aumid.add(kClasses).add(L"\\AppUserModelId\\").add(c.app_id);
+    clsid.add(kClasses).add(L"\\CLSID\\").add(p->activator);
     server.add(p->clsid_key).add(L"\\LocalServer32");
     return exe.ok&&icon.ok&&id.ok&&name.ok&&nonce.ok&&command.ok&&aumid.ok&&clsid.ok&&server.ok;
 }

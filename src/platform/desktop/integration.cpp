@@ -21,6 +21,8 @@ static_assert(kDesktopShowHide == SW_HIDE && kDesktopShowMinimizedNoActive == SW
 namespace {
 #if defined(_WIN32)
 constexpr u32 kRegistryText = 2048;
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kApprovedKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 #endif
 constexpr wchar_t kStartupArgument[] = L"--startup";
 constexpr wchar_t kUrlArgument[] = L"--url";
@@ -110,18 +112,19 @@ bool command_names(const wchar_t* command, u32 units, ConstSlice<wchar_t> execut
                                 static_cast<int>(executable.count), TRUE) == CSTR_EQUAL;
 }
 
-// REG_SZ read; false when absent, not a string or too long.
-bool read_string(HKEY root, const wchar_t* key, const wchar_t* value, wchar_t* out, u32 capacity, u32* units) noexcept {
+// The registry helpers work under HKCU. REG_SZ read; false when absent, not a string or too long.
+bool read_string(const wchar_t* key, const wchar_t* value, wchar_t* out, u32 capacity, u32* units) noexcept {
     DWORD bytes = capacity * sizeof(wchar_t);
-    const LSTATUS status = RegGetValueW(root, key, value, RRF_RT_REG_SZ, nullptr, out, &bytes);
+    const LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, key, value, RRF_RT_REG_SZ, nullptr, out, &bytes);
     if (status != ERROR_SUCCESS || bytes < sizeof(wchar_t))
         return false;
     *units = static_cast<u32>(bytes / sizeof(wchar_t)) - 1;
     return true;
 }
-bool write_string(HKEY root, const wchar_t* key, const wchar_t* value, const wchar_t* text) noexcept {
+bool write_string(const wchar_t* key, const wchar_t* value, const wchar_t* text) noexcept {
     HKEY opened{};
-    if (RegCreateKeyExW(root, key, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &opened, nullptr) != ERROR_SUCCESS)
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, key, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &opened, nullptr) !=
+        ERROR_SUCCESS)
         return false;
     const LSTATUS status =
         RegSetValueExW(opened, value, 0, REG_SZ, reinterpret_cast<const BYTE*>(text),
@@ -129,21 +132,21 @@ bool write_string(HKEY root, const wchar_t* key, const wchar_t* value, const wch
     RegCloseKey(opened);
     return status == ERROR_SUCCESS;
 }
-bool delete_value(HKEY root, const wchar_t* key, const wchar_t* value) noexcept {
-    const LSTATUS status = RegDeleteKeyValueW(root, key, value);
+bool delete_value(const wchar_t* key, const wchar_t* value) noexcept {
+    const LSTATUS status = RegDeleteKeyValueW(HKEY_CURRENT_USER, key, value);
     return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND;
 }
 // Task Manager's StartupApproved record: an odd first byte means disabled.
 bool startup_disabled(const DesktopRegistryScope& s) noexcept {
     u8 data[16]{};
     DWORD bytes = sizeof(data);
-    return RegGetValueW(s.root, s.approved_key, s.value_name, RRF_RT_REG_BINARY, nullptr, data, &bytes) ==
+    return RegGetValueW(HKEY_CURRENT_USER, kApprovedKey, s.value_name, RRF_RT_REG_BINARY, nullptr, data, &bytes) ==
                ERROR_SUCCESS &&
            bytes && (data[0] & 1);
 }
 bool protocol_path(const DesktopRegistryScope& s, const wchar_t* suffix, wchar_t* out, u32 capacity) noexcept {
     WideBuilder b{out, capacity, 0, true};
-    b.add(s.classes_key).add(L"\\").add(s.protocol).add(suffix);
+    b.add(L"Software\\Classes\\").add(s.protocol).add(suffix);
     return b.ok;
 }
 
@@ -356,13 +359,7 @@ bool desktop_link_parse(ConstSlice<wchar_t> url, DesktopLinkTarget* target) noex
 
 #if defined(_WIN32)
 DesktopRegistryScope desktop_registry_user_scope() noexcept {
-    return {HKEY_CURRENT_USER,
-            L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-            L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
-            L"Software\\Classes",
-            L"MaiCord",
-            L"discord",
-            L"Discord"};
+    return {L"MaiCord", L"discord", L"Discord"};
 }
 
 DesktopRegistryScope desktop_registry_maicord_scope() noexcept {
@@ -381,7 +378,7 @@ struct RegistryTexts {
 DesktopRegistration desktop_startup_query(const DesktopRegistryScope& s, ConstSlice<wchar_t> executable) noexcept {
     ScratchPages<RegistryTexts> texts;
     u32 units = 0;
-    if (!texts.data || !read_string(s.root, s.run_key, s.value_name, texts.data->first, kRegistryText, &units))
+    if (!texts.data || !read_string(kRunKey, s.value_name, texts.data->first, kRegistryText, &units))
         return DesktopRegistration::absent;
     if (!executable_valid(executable) || !command_names(texts.data->first, units, executable))
         return DesktopRegistration::other;
@@ -390,14 +387,14 @@ DesktopRegistration desktop_startup_query(const DesktopRegistryScope& s, ConstSl
 
 bool desktop_startup_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> executable, bool enable) noexcept {
     if (!enable)
-        return delete_value(s.root, s.run_key, s.value_name) && delete_value(s.root, s.approved_key, s.value_name);
+        return delete_value(kRunKey, s.value_name) && delete_value(kApprovedKey, s.value_name);
     ScratchPages<RegistryTexts> texts;
     if (!texts.data)
         return false;
     WideBuilder b{texts.data->first, kRegistryText, 0, true};
     b.add(L"\"").add(executable).add(L"\" ").add(kStartupArgument);
-    return executable_valid(executable) && b.ok && write_string(s.root, s.run_key, s.value_name, texts.data->first) &&
-           (!startup_disabled(s) || delete_value(s.root, s.approved_key, s.value_name));
+    return executable_valid(executable) && b.ok && write_string(kRunKey, s.value_name, texts.data->first) &&
+           (!startup_disabled(s) || delete_value(kApprovedKey, s.value_name));
 }
 
 DesktopRegistration desktop_protocol_query(const DesktopRegistryScope& s, ConstSlice<wchar_t> executable) noexcept {
@@ -407,12 +404,12 @@ DesktopRegistration desktop_protocol_query(const DesktopRegistryScope& s, ConstS
         return DesktopRegistration::absent;
     wchar_t* const key = texts.data->first;
     wchar_t* const command = texts.data->second;
-    if (!read_string(s.root, key, nullptr, command, kRegistryText, &units)) {
+    if (!read_string(key, nullptr, command, kRegistryText, &units)) {
         wchar_t* const root_key = texts.data->third;
         HKEY opened{};
         // A class without a command still belongs to someone else.
         if (protocol_path(s, L"", root_key, kRegistryText) &&
-            RegOpenKeyExW(s.root, root_key, 0, KEY_READ, &opened) == ERROR_SUCCESS) {
+            RegOpenKeyExW(HKEY_CURRENT_USER, root_key, 0, KEY_READ, &opened) == ERROR_SUCCESS) {
             RegCloseKey(opened);
             return DesktopRegistration::other;
         }
@@ -437,7 +434,7 @@ bool desktop_protocol_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> exe
         if (desktop_protocol_query(s, executable) != DesktopRegistration::ours)
             return true;
         // RegDeleteTreeW deletes the named key with its subkeys and values.
-        const LSTATUS tree = RegDeleteTreeW(s.root, root_key);
+        const LSTATUS tree = RegDeleteTreeW(HKEY_CURRENT_USER, root_key);
         return tree == ERROR_SUCCESS || tree == ERROR_FILE_NOT_FOUND;
     }
     if (!executable_valid(executable))
@@ -448,9 +445,9 @@ bool desktop_protocol_set(const DesktopRegistryScope& s, ConstSlice<wchar_t> exe
     wchar_t display[64];
     WideBuilder d{display, 64, 0, true};
     d.add(L"URL:").add(s.title).add(L" Protocol");
-    return i.ok && c.ok && d.ok && write_string(s.root, root_key, nullptr, display) &&
-           write_string(s.root, root_key, L"URL Protocol", L"") && write_string(s.root, icon_key, nullptr, texts.data->fourth) &&
-           write_string(s.root, command_key, nullptr, texts.data->fifth);
+    return i.ok && c.ok && d.ok && write_string(root_key, nullptr, display) &&
+           write_string(root_key, L"URL Protocol", L"") && write_string(icon_key, nullptr, texts.data->fourth) &&
+           write_string(command_key, nullptr, texts.data->fifth);
 }
 
 HANDLE desktop_instance_mutex(const wchar_t* name, bool* existed) noexcept {
