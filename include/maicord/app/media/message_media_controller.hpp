@@ -144,8 +144,8 @@ void message_media_controller_defer_scan(MessageMediaController* controller) noe
 void message_media_controller_observe_retry(MessageMediaController* controller, u64 retry_at_ms) noexcept;
 bool message_media_controller_upload_budget_reached(MessageMediaController* controller,
                                                     u32 uploads) noexcept;
-bool message_media_controller_should_log_capacity(MessageMediaController* controller, u64 now_ms,
-                                                  u32 interval_ms = 5'000) noexcept;
+// True at most once per 5 s.
+bool message_media_controller_should_log_capacity(MessageMediaController* controller, u64 now_ms) noexcept;
 
 MessageMediaControllerResult message_media_controller_collect(MessageMediaController* controller,
                                                               const MessageStore& messages,

@@ -3279,9 +3279,9 @@ void test_message_media_controller() noexcept {
     message_media_controller_observe_retry(&small_controller, 700);
     const bool budget_before = message_media_controller_upload_budget_reached(&small_controller, 3);
     const bool budget_after = message_media_controller_upload_budget_reached(&small_controller, 4);
-    const bool first_log = message_media_controller_should_log_capacity(&small_controller, 1'000, 500);
-    const bool throttled_log = message_media_controller_should_log_capacity(&small_controller, 1'200, 500);
-    const bool next_log = message_media_controller_should_log_capacity(&small_controller, 1'500, 500);
+    const bool first_log = message_media_controller_should_log_capacity(&small_controller, 1'000);
+    const bool throttled_log = message_media_controller_should_log_capacity(&small_controller, 5'999);
+    const bool next_log = message_media_controller_should_log_capacity(&small_controller, 6'000);
     expect(small_ready && capacity.error == MessageMediaControllerError::capacity &&
                small_controller.retry_at_ms == 700 &&
                !budget_before && budget_after && small_controller.scan_pending && first_log &&

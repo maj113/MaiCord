@@ -506,13 +506,12 @@ bool message_media_controller_upload_budget_reached(MessageMediaController* cont
     return true;
 }
 
-bool message_media_controller_should_log_capacity(MessageMediaController* controller, u64 now_ms,
-                                                  u32 interval_ms) noexcept {
-    if (!controller_valid(controller) || interval_ms == 0 ||
+bool message_media_controller_should_log_capacity(MessageMediaController* controller, u64 now_ms) noexcept {
+    if (!controller_valid(controller) ||
         (controller->capacity_log_at_ms != 0 && now_ms < controller->capacity_log_at_ms)) {
         return false;
     }
-    controller->capacity_log_at_ms = deadline_after(now_ms, interval_ms);
+    controller->capacity_log_at_ms = deadline_after(now_ms, 5'000);
     return true;
 }
 
