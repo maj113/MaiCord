@@ -9,17 +9,10 @@
 #include "maicord/ui/text/text.hpp"
 #include "maicord/ui/shell/navigation_view.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
-#include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_output.hpp"
 
 namespace maicord { namespace {
 constexpr auto tajikistan = utf8_literal("\xF0\x9F\x87\xB9\xF0\x9F\x87\xAF");
-void diagnostic(const char* name, u32 value) noexcept {
-    char text[96], digits[16]; u32 count = 0, used = 0;
-    while (name[count] && count < 64) { text[count] = name[count]; ++count; }
-    do { digits[used++] = static_cast<char>('0' + value % 10); value /= 10; } while (value);
-    while (used) text[count++] = digits[--used]; text[count++] = '\n';
-    DWORD written = 0; WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text, count, &written, nullptr);
-}
 bool revealed(void*, u32) noexcept { return true; }
 void scanner_cases(void (*check)(bool, const char*) noexcept) noexcept {
     u32 supported = 0;
@@ -264,10 +257,10 @@ void geometry_cases(void (*check)(bool, const char*) noexcept) noexcept {
         metrics[2].width > 15.99f && metrics[2].width < 16.01f &&
         metrics[0].top < metrics[1].top && metrics[1].top < metrics[2].top;
     if (!valid) {
-        diagnostic("flag_geometry_ranges=", count);
-        diagnostic("flag_geometry_width0_x64=", metrics[0].width > 0 ? static_cast<u32>(metrics[0].width * 64) : 0);
-        diagnostic("flag_geometry_width1_x64=", metrics[1].width > 0 ? static_cast<u32>(metrics[1].width * 64) : 0);
-        diagnostic("flag_geometry_width2_x64=", metrics[2].width > 0 ? static_cast<u32>(metrics[2].width * 64) : 0);
+        test_write_metric("flag_geometry_ranges=", count);
+        test_write_metric("flag_geometry_width0_x64=", metrics[0].width > 0 ? static_cast<u32>(metrics[0].width * 64) : 0);
+        test_write_metric("flag_geometry_width1_x64=", metrics[1].width > 0 ? static_cast<u32>(metrics[1].width * 64) : 0);
+        test_write_metric("flag_geometry_width2_x64=", metrics[2].width > 0 ? static_cast<u32>(metrics[2].width * 64) : 0);
     }
     check(valid, "flag native adjacent RI sequences wrap as distinct em-sized complete atoms");
     text_edit_layout_release(&owner); text_system_release(&system);
@@ -296,19 +289,19 @@ void escape_geometry_case(void (*check)(bool, const char*) noexcept) noexcept {
             const TextEditLayoutInput input{text, text_edit_signature(text), 0, text.bytes, 0, 0, 400, 40, 400,
                 text_edit_layout_wrap, {&style, styled}};
             valid = text_edit_layout_measure(&owner, input, system) && owner.active;
-            if (!valid) diagnostic("escape_geometry_measure_geometry=", owner.geometry);
+            if (!valid) test_write_metric("escape_geometry_measure_geometry=", owner.geometry);
             for (u32 position = 0; valid && position < text.bytes; ++position) {
                 TextEditMetric metric{};
                 valid = text_edit_layout_position_geometry(owner, position, &metric) &&
                     metric.source_first == position && metric.source_count == 1;
                 if (!valid) {
-                    diagnostic("escape_geometry_position=", position);
-                    diagnostic("escape_geometry_text_position=", metric.source_first);
-                    diagnostic("escape_geometry_length=", metric.source_count);
+                    test_write_metric("escape_geometry_position=", position);
+                    test_write_metric("escape_geometry_text_position=", metric.source_first);
+                    test_write_metric("escape_geometry_length=", metric.source_count);
                 }
                 x[pass][styled][position] = metric.left;
             }
-            if (!valid) diagnostic("escape_geometry_failed_pass_styled=", pass * 2 + styled);
+            if (!valid) test_write_metric("escape_geometry_failed_pass_styled=", pass * 2 + styled);
             text_edit_layout_release(&owner);
         }
     }
@@ -318,7 +311,7 @@ void escape_geometry_case(void (*check)(bool, const char*) noexcept) noexcept {
             const u32 mapped = position < 2 ? position : position < 8 ? position - 1 : position - 2;
             const float delta = x[0][styled][position] - x[1][styled][mapped];
             valid = delta > -.01f && delta < .01f;
-            if (!valid) diagnostic("escape_geometry_mismatch_position=", styled * 16 + position);
+            if (!valid) test_write_metric("escape_geometry_mismatch_position=", styled * 16 + position);
         }
     check(valid, "composer draws ANSI escapes with no advance and keeps one caret stop each");
     text_system_release(&system);

@@ -1,7 +1,6 @@
 #include "maicord/ui/chat/messages/text_presentation.hpp"
 #include "../../../support/ui_scene_fixtures.hpp"
 #include "maicord/ui/shell/navigation_view.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "../../../support/test_output.hpp"
 
 namespace maicord { namespace {
@@ -9,9 +8,8 @@ u32 failures;
 void check(bool ok, Utf8View name) noexcept {
     if (ok) return;
     ++failures;
-    DWORD written = 0;
-    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), name.data, name.bytes, &written, nullptr);
-    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "\n", 1, &written, nullptr);
+    test_write_bytes(name.data, name.bytes);
+    test_write_bytes("\n", 1);
 }
 MessageRecord records[2]; u32 order[2]; u8 text[2048];
 MessageRichRecord rich_records[8]; u16 rich_order[8]; u8 rich_text[32768];

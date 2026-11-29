@@ -1,11 +1,9 @@
 #include "maicord/ui/text/native_text_candidate.hpp"
 #include "maicord/text/fonts/session.hpp"
 #include "maicord/text/layout/paragraph_hits.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "../../support/test_output.hpp"
 namespace maicord { namespace {
-void print(const char* text) noexcept { DWORD done=0; WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text,c_string_length(text),&done,nullptr); }
-#define CHECK(x) do { if (!(x)) { print("FAIL flag native geometry: " #x "\n"); return false; } } while (0)
+#define CHECK(x) do { if (!(x)) { test_write_text("FAIL flag native geometry: " #x "\n"); return false; } } while (0)
 NativeParagraphHitCluster clusters[256]; NativeParagraphHitLine lines[257]; float advances[1280];
 SfntFontLineParts parts[256]; NativeParagraphHitRun runs[256];
 bool close(float value,float wanted) noexcept {return value>wanted-.01f&&value<wanted+.01f;}
@@ -70,7 +68,7 @@ bool run() noexcept {
     CHECK(atom(system,tj,text_style_custom_emoji,16));system.independent_letters=false;
     TextStyleSpan code{0,tj.bytes,text_style_monospace};
     CHECK(native_text_candidate_styled(system,{tj,{&code,1},128,128,TextWrapping::wrap},nullptr,&measured)&&measured.width>0&&measured.utf16_units==4);
-    print("PASS flag native geometry: true RI/tag ranges, em cells, wrap, warm retention and code control\n");return true;
+    test_write_text("PASS flag native geometry: true RI/tag ranges, em cells, wrap, warm retention and code control\n");return true;
 }
 } }
 extern "C" void maicord_flag_native_geometry_entry(){maicord::test_process_exit(maicord::run()?0:1);}
