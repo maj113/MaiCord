@@ -6,12 +6,6 @@
 
 namespace maicord {
 namespace {
-DaveWelcomeResult failure(DaveWelcomeError error, i32 status, const MlsDecodeResult& wire) noexcept {
-    return {0, status, 0, wire, error};
-}
-DaveWelcomeResult failure(DaveWelcomeError error, i32 status = 0) noexcept {
-    return {0, status, 0, {}, error};
-}
 KdfResult welcome_key_nonce(KdfSha256Workspace& workspace, ConstSlice<u8> joiner, u8* key,
                             u8* nonce) noexcept {
     static constexpr u8 zero[32]{};
@@ -27,17 +21,15 @@ KdfResult welcome_key_nonce(KdfSha256Workspace& workspace, ConstSlice<u8> joiner
     secure_clear_bytes(welcome, sizeof(welcome));
     return result;
 }
-DaveWelcomeResult open_candidate(KdfSha256Workspace& workspace, const P256Key& key,
-                                 ConstSlice<u8> reference, ConstSlice<u8> input,
-                                 DaveWelcomeCandidate& candidate) noexcept {
+DaveWelcomeError open_candidate(KdfSha256Workspace& workspace, const P256Key& key, ConstSlice<u8> reference,
+                                ConstSlice<u8> input, DaveWelcomeCandidate& candidate) noexcept {
     MlsWelcomeView welcome{};
-    const auto decoded = mls_welcome_decode(input, &welcome);
-    if (!decoded.ok())
-        return failure(DaveWelcomeError::decode_failure, 0, decoded);
+    if (!mls_welcome_decode(input, &welcome).ok())
+        return DaveWelcomeError::decode_failure;
     if (welcome.cipher_suite != 2)
-        return failure(DaveWelcomeError::unsupported_suite);
+        return DaveWelcomeError::unsupported_suite;
     if (welcome.encrypted_group_info.count <= 16)
-        return failure(DaveWelcomeError::malformed_ciphertext);
+        return DaveWelcomeError::malformed_ciphertext;
     MlsEncryptedGroupSecretsView selected{};
     bool found = false;
     u32 used = 0;
@@ -46,46 +38,41 @@ DaveWelcomeResult open_candidate(KdfSha256Workspace& workspace, const P256Key& k
         const auto read = mls_encrypted_group_secrets_decode_prefix(
             {welcome.secrets.data + used, welcome.secrets.count - used}, &entry);
         if (!read.ok())
-            return failure(DaveWelcomeError::decode_failure, 0, read);
+            return DaveWelcomeError::decode_failure;
         used += read.bytes;
         if (entry.new_member.count != 32 || entry.kem_output.count != 65 || entry.kem_output[0] != 4 ||
             entry.ciphertext.count < 16)
-            return failure(DaveWelcomeError::malformed_ciphertext);
+            return DaveWelcomeError::malformed_ciphertext;
         if (bytes_equal(entry.new_member.data, reference.data, 32)) {
             if (found)
-                return failure(DaveWelcomeError::duplicate_reference);
+                return DaveWelcomeError::duplicate_reference;
             selected = entry;
             found = true;
         }
     }
     if (!found)
-        return failure(DaveWelcomeError::missing_reference);
+        return DaveWelcomeError::missing_reference;
     if (selected.ciphertext.count <= 16)
-        return failure(DaveWelcomeError::malformed_ciphertext);
+        return DaveWelcomeError::malformed_ciphertext;
     const u32 secrets_bytes = selected.ciphertext.count - 16;
     const u32 info_bytes = welcome.encrypted_group_info.count - 16;
     if (secrets_bytes > ~u32{0} - info_bytes)
-        return failure(DaveWelcomeError::malformed_ciphertext);
-    const auto allocated = secure_buffer_initialize(&candidate.storage, secrets_bytes + info_bytes);
-    if (!allocated.ok())
-        return {0, 0, allocated.native_error, {}, DaveWelcomeError::storage_failure};
+        return DaveWelcomeError::malformed_ciphertext;
+    if (!secure_buffer_initialize(&candidate.storage, secrets_bytes + info_bytes).ok())
+        return DaveWelcomeError::storage_failure;
     const auto hpke = mls_decrypt_with_label(workspace, key, text_bytes("Welcome"),
                                              welcome.encrypted_group_info, selected.kem_output,
                                              selected.ciphertext, {candidate.storage.data, secrets_bytes});
     if (!hpke.ok())
-        return failure(hpke.error == HpkeError::authentication_failed
-                           ? DaveWelcomeError::hpke_authentication_failed
-                           : DaveWelcomeError::hpke_failure,
-                       hpke.native_status);
-    const auto secrets =
-        mls_group_secrets_decode({candidate.storage.data, secrets_bytes}, &candidate.secrets);
-    if (!secrets.ok())
-        return failure(DaveWelcomeError::invalid_group_secrets, 0, secrets);
+        return hpke.error == HpkeError::authentication_failed ? DaveWelcomeError::hpke_authentication_failed
+                                                              : DaveWelcomeError::hpke_failure;
+    if (!mls_group_secrets_decode({candidate.storage.data, secrets_bytes}, &candidate.secrets).ok())
+        return DaveWelcomeError::invalid_group_secrets;
     if (candidate.secrets.joiner_secret.count != 32 ||
         (candidate.secrets.has_path_secret && candidate.secrets.path_secret.count != 32))
-        return failure(DaveWelcomeError::invalid_group_secrets);
+        return DaveWelcomeError::invalid_group_secrets;
     if (candidate.secrets.psks.count)
-        return failure(DaveWelcomeError::psk_unavailable);
+        return DaveWelcomeError::psk_unavailable;
     u8 aes_key[16], nonce[12];
     AesGcmKey cipher{};
     auto result = welcome_key_nonce(workspace, candidate.secrets.joiner_secret, aes_key, nonce);
@@ -100,20 +87,18 @@ DaveWelcomeResult open_candidate(KdfSha256Workspace& workspace, const P256Key& k
     secure_clear_bytes(aes_key, sizeof(aes_key));
     secure_clear_bytes(nonce, sizeof(nonce));
     if (!result.ok())
-        return failure(DaveWelcomeError::kdf_failure, result.native_status);
+        return DaveWelcomeError::kdf_failure;
     if (!aead.ok())
-        return failure(aead.error == AeadError::authentication_failed
-                           ? DaveWelcomeError::group_info_authentication_failed
-                           : DaveWelcomeError::group_info_failure,
-                       aead.native_status);
-    const auto info =
-        mls_group_info_decode({candidate.storage.data + secrets_bytes, info_bytes}, &candidate.group_info);
-    if (!info.ok())
-        return failure(DaveWelcomeError::group_info_failure, 0, info);
+        return aead.error == AeadError::authentication_failed
+                   ? DaveWelcomeError::group_info_authentication_failed
+                   : DaveWelcomeError::group_info_failure;
+    if (!mls_group_info_decode({candidate.storage.data + secrets_bytes, info_bytes}, &candidate.group_info)
+             .ok())
+        return DaveWelcomeError::group_info_failure;
     if (candidate.group_info.context.version != 1 || candidate.group_info.context.cipher_suite != 2)
-        return failure(DaveWelcomeError::unsupported_suite);
+        return DaveWelcomeError::unsupported_suite;
     candidate.storage.bytes = secrets_bytes + info_bytes;
-    return {info_bytes, 0, 0, {}, DaveWelcomeError::none};
+    return DaveWelcomeError::none;
 }
 } // namespace
 void dave_welcome_release(DaveWelcomeCandidate* candidate) noexcept {
@@ -124,7 +109,7 @@ DaveWelcomeResult dave_welcome_decrypt(KdfSha256Workspace& workspace, const P256
                                        ConstSlice<u8> reference, ConstSlice<u8> input,
                                        DaveWelcomeCandidate* output) noexcept {
     DaveWelcomeCandidate candidate{};
-    const auto result = open_candidate(workspace, key, reference, input, candidate);
+    const DaveWelcomeResult result{open_candidate(workspace, key, reference, input, candidate)};
     if (result.ok()) {
         *output = candidate; // Explicit transfer: allocation and its stable borrowed views.
         secure_clear_bytes(&candidate, sizeof(candidate));

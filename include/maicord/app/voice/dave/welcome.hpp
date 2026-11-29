@@ -20,10 +20,6 @@ enum class DaveWelcomeError : u8 {
     group_info_failure
 };
 struct DaveWelcomeResult {
-    u32 bytes; // Decrypted GroupInfo length on success, zero on failure.
-    i32 native_status;
-    u32 native_error;
-    MlsDecodeResult wire;
     DaveWelcomeError error;
     constexpr bool ok() const noexcept {
         return error == DaveWelcomeError::none;

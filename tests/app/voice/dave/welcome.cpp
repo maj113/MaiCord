@@ -96,13 +96,12 @@ void crypto_cases(Check check, KdfSha256Workspace& workspace, const P256Key& ini
                       bytes_equal(expected, candidate.storage.data, ns),
                   "Welcome decrypted GroupSecrets match independent plaintext in locked storage");
             const u32 ni = test_unhex(fixture.info, expected);
-            check(result.bytes == ni &&
-                      candidate.group_info.serialized.data == candidate.storage.data + ns &&
+            check(candidate.group_info.serialized.data == candidate.storage.data + ns &&
                       candidate.group_info.serialized.count == ni && candidate.storage.bytes == ns + ni &&
                       bytes_equal(expected, candidate.group_info.serialized.data, ni),
                   "Welcome GroupInfo matches independent plaintext in same allocation");
         } else
-            check(!result.bytes && filled(&candidate, sizeof(candidate)),
+            check(filled(&candidate, sizeof(candidate)),
                   "Failed Welcome preserves empty output owner and publishes no secrets");
         dave_welcome_release(&candidate);
         check(filled(&candidate, sizeof(candidate)), "Welcome release clears full owner and views");
@@ -124,7 +123,7 @@ void failures(Check check, KdfSha256Workspace& workspace, const P256Key& init, C
             auto* byte = const_cast<u8*>(span.data + i);
             *byte ^= 1;
             const auto result = dave_welcome_decrypt(workspace, init, reference, {wire, n}, &candidate);
-            check(!result.ok() && !result.bytes && filled(&candidate, sizeof(candidate)),
+            check(!result.ok() && filled(&candidate, sizeof(candidate)),
                   "Every mutated Welcome encapsulation/ciphertext/context byte fails without output");
             *byte ^= 1;
             dave_welcome_release(&candidate);
