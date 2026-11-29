@@ -660,7 +660,6 @@ DWORD WINAPI encoder_main(void* parameter) noexcept {
             if (SUCCEEDED(h)) {
                 e->mft = fresh;
                 e->parameter_bytes = 0;
-                saturating_increment_if(e->opened_once, e->stats.reconfigurations);
             }
             const bool first = !e->opened_once;
             e->opened_once = true;

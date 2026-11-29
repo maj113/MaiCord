@@ -831,7 +831,6 @@ bool gpu_stream_encoder_submit(GpuStreamEncoder* e, const CaptureFrame& frame) n
             accept = false;
         } else {
             release_pipeline(e);
-            saturating_increment(e->stats.reconfigurations);
             accept = create_pipeline(e);
         }
     }

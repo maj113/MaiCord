@@ -392,7 +392,6 @@ int run_codec(ID3D11Device* device, ID3D11DeviceContext* context, GpuStreamCodec
         test_write_metric("submitted: ", stats.submitted);
         test_write_metric("dropped: ", stats.dropped);
         test_write_metric("encoded: ", stats.encoded);
-        test_write_metric("reconfigurations: ", stats.reconfigurations);
         test_write_metric("failure: ", stats.failure);
     }
     gpu_stream_encoder_destroy(encoder);
@@ -422,7 +421,7 @@ int run_codec(ID3D11Device* device, ID3D11DeviceContext* context, GpuStreamCodec
         missing += seen || k == held ? 0u : 1u;
     }
     test_check(&failures, !c.ended && !c.overflow && known && !missing && repeats <= keys &&
-                              stats.encoded == c.count && stats.reconfigurations == (full ? 1u : 0u) && !stats.failure,
+                              stats.encoded == c.count && !stats.failure,
                "the unit count and statistics");
     for (u32 i = 0; i < c.count; ++i) {
         const Unit& unit = c.units[i];

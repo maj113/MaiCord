@@ -65,7 +65,6 @@ struct GpuStreamEncoderStats {
     u32 dropped;    // refused: faster than max_fps, or the encoder was still busy with earlier ones
     u32 encoded;    // units delivered
     u32 keyframes;  // of them, keyframes
-    u32 reconfigurations; // extent changes (each restarts the stream with a keyframe)
     u64 bytes;      // of the delivered units
     u32 failure;    // the system's status (HRESULT, VA status) that ended the encoder; 0 while it runs
 };
