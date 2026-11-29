@@ -14,45 +14,55 @@ constexpr u32 kLines = 1024;
 constexpr u32 kShortLines = 128;
 constexpr u32 kShortWindows = 8;
 constexpr u32 kMaximumBands = 120; // 8 groups of at most 15 short bands, or 51 long ones
-constexpr u32 kPowerEntries = 8192;
+constexpr u32 kPowerEntries = 1024; // of the q^(4/3) table; larger values (to 8191, rare) are computed
 constexpr u32 kSlots = 32;         // QMF time slots of a frame
 constexpr u32 kBands = 64;         // QMF bands of the synthesis bank (32 in the analysis bank)
 constexpr double kPi = 3.14159265358979323846;
 
+// The frame's bits through a 64-bit window: the unread bits lie at its top, `count` of them accounted for. The frame
+// has 16 zero bytes after its end (the decoder reads its own copy, Aac::frame): fill() tops the window up to 56 bits
+// or more from the 8 bytes at `next` without a test for the end, a reader fills once and then peeks and advances up
+// to 32 bits, and a read past the end gives zeros and shows as error(). (The bit buffer that reloads whole bytes
+// without a branch on the bit count: F. Giesen, "Reading bits in far too many ways", 2018, the look-ahead window.)
 struct Bits {
     const u8* data;
-    u32 bytes, total, position;
-    bool error;
-    // The 64 bits from `position` on, the first in the top bit; past the frame they are zeros. The last
-    // position % 8 are zeros too, so the first 57 are the stream's.
-    u64 peek() const noexcept {
-        const u32 at = position >> 3;
-        u64 word = 0;
-        if (at + 8 <= bytes) {
-            __builtin_memcpy(&word, data + at, 8);
-            word = __builtin_bswap64(word);
-        } else {
-            for (u32 i = 0; i < 8; ++i)
-                word = (word << 8) | (at + i < bytes ? data[at + i] : 0u);
-        }
-        return word << (position & 7);
+    const u8* next;
+    const u8* end;
+    u64 window;
+    u32 count;
+
+    void open(const u8* bytes, u32 size) noexcept {
+        data = next = bytes, end = bytes + size, window = 0, count = 0;
     }
-    void advance(u32 n) noexcept {
-        position += n;
-        if (position > total) {
-            error = true;
-            position = total;
-        }
+    __forceinline void fill() noexcept {
+        u64 word;
+        __builtin_memcpy(&word, next, 8);
+        window |= __builtin_bswap64(word) >> count;
+        next += (63 - count) >> 3;
+        count |= 56;
+        next = next > end + 8 ? end + 8 : next; // inside the zeros: then position() stays past total()
     }
-    u32 get(u32 n) noexcept { // 1 <= n <= 25
-        if (error || position + n > total) {
-            error = true;
-            position = total;
-            return 0;
-        }
-        const u32 value = static_cast<u32>(peek() >> (64 - n));
-        position += n;
-        return value;
+    __forceinline u64 peek() const noexcept {
+        return window;
+    }
+    __forceinline void advance(u32 n) noexcept { // n <= 32, after a fill
+        window <<= n;
+        count -= n;
+    }
+    u32 get(u32 n) noexcept; // 1 <= n <= 25; a call, so that the parsers' many reads stay small
+    u32 total() const noexcept {
+        return static_cast<u32>(end - data) * 8;
+    }
+    u32 position() const noexcept {
+        return static_cast<u32>(next - data) * 8 - count;
+    }
+    bool error() const noexcept { // a read past the frame's end; it stays
+        return position() > total();
+    }
+    // To bit `position` of the frame; past its end is an error.
+    void seek(u32 position) noexcept;
+    void skip(u32 bits) noexcept { // any count of bits
+        seek(position() + bits);
     }
 };
 
@@ -106,14 +116,17 @@ struct Channel {
     u8 pulse_count;
     u16 pulse_position[4];
     u8 pulse_amplitude[4];
-    alignas(64) float coefficient[kLines];
+    alignas(64) float coefficient[kLines + 4]; // read_band reads and writes four floats at a pair
 };
 
-// A canonical Huffman codebook of the core (aac.cpp).
+// A canonical Huffman codebook of the core (aac.cpp), for its codewords longer than kCodeBits.
 struct Canonical {
-    alignas(16) i32 limit[20]; // by length - 1, then 2^19 (above every w)
-    i32 offset[19];            // by length - 1: the symbol index of its codeword 0 (first symbol - first codeword)
+    i32 limit[19];  // by length - 1: the end of its codewords, extended to 19 bits
+    i32 offset[19]; // by length - 1: the symbol index of its codeword 0 (first symbol - first codeword)
 };
+// The bits that index a book's table of short codewords: 9 (12 KB of tables) was as fast as 10 and 1% ahead of 8 on
+// the transient fixture.
+constexpr u32 kCodeBits = 9;
 
 // ---- SBR (aac_sbr.cpp) ----------------------------------------------------------------------------------------------
 
@@ -147,10 +160,13 @@ struct SbrChannel {
     u8 sines[kHighBands]; // the sinusoids of the last envelope, per QMF band above kx
     u32 noise_index, sine_index;
     float chirp[5];
-    alignas(64) float gains[42][kHighBands], noise_levels[42][kHighBands]; // per slot + 4, the last 4 slots kept
-    alignas(64) float input[288 + aac::kLines];                           // the analysis bank's history and frame
-    alignas(64) float low_re[40][32], low_im[40][32]; // X_low: 8 slots of history and the frame's 32
-    alignas(64) float x_re[38][kBands], x_im[38][kBands]; // the synthesis bank's input, 6 slots carried over
+    alignas(64) float gains[4][2][kHighBands]; // the gains and noise levels of the last 4 slots, for the smoothing
+    alignas(64) float input[288 + aac::kLines]; // the analysis bank's history and frame
+    // X_low: 8 slots of history and the frame's 32, and a row of slack: the patches' whole vectors read past its bands.
+    alignas(64) float low_re[40 + 1][32], low_im[40 + 1][32];
+    // The high band, 6 slots carried over: band kx at column 8, 8 floats of slack at each end for whole vectors.
+    alignas(64) float high_re[38][8 + kHighBands + 8], high_im[38][8 + kHighBands + 8];
+    alignas(64) float x_re[38][kBands], x_im[38][kBands]; // X of the frame, the synthesis bank's input
     alignas(64) float synthesis[1152 + 32 * 128];
 };
 
@@ -179,7 +195,8 @@ struct Ps {
     alignas(64) float allpass_re[3][5 + kSlots][kAllpassRow], allpass_im[3][5 + kSlots][kAllpassRow];
     // The frame's work: the decorrelated signal, the transient gains, the mixing matrices per hybrid band.
     alignas(64) float d_re[kSlots][kHybridRow], d_im[kSlots][kHybridRow];
-    float transient[kSlots][kPsBands], band_mix[4][kHybridRow], band_step[4][kHybridRow];
+    float transient[kSlots][kPsBands];
+    alignas(32) float band_mix[4][kHybridRow + 8], band_step[4][kHybridRow + 8]; // expand()'s rows
     // Tables.
     float matrices[46][8][4];
     alignas(32) float hybrid_re[7][8], hybrid_im[7][8]; // [tap][band]: the eight bands of a tap in one vector
@@ -202,17 +219,16 @@ struct Sbr {
     SbrChannel channel[2];
     Ps ps;
     // The frame's work.
-    // The HF generator's output, rows of 64 bands and 4 floats of slack for its four-band steps.
-    alignas(64) float high_re[38][kBands + 4], high_im[38][kBands + 4];
-    float alpha_re[2][32], alpha_im[2][32];
+    // The HF generator's predictors [a0 real, a0 imaginary, a1 real, a1 imaginary], with slack for whole vectors.
+    float alpha[4][32 + 8];
     float levels[2][kMaximumEnvelopes][kHighBands], floors[2][2][5]; // dequantized, per band of their tables
     float energy[kMaximumEnvelopes][kHighBands], noise[kMaximumEnvelopes][kHighBands];
-    float gain[kMaximumEnvelopes][kHighBands], noise_gain[kMaximumEnvelopes][kHighBands];
+    float gains[kMaximumEnvelopes][2][kHighBands]; // per envelope: the gains, the noise levels
     float sine_gain[kMaximumEnvelopes][kHighBands];
     alignas(64) float work[3][kBands];
     // Tables.
     alignas(64) float analysis_window[320], synthesis_window[640];
-    float noise_table[512][2];
+    float noise_re[512 + kHighBands], noise_im[512 + kHighBands];
     u32 codes[604 + 210];
 };
 
@@ -239,7 +255,7 @@ struct Aac {
     u8 shape[2];
     aac::Channel channel[2];
     u8 mid_side[aac::kMaximumBands];
-    i16 quantized[aac::kLines]; // escapes reach 8191, pulses 15 more
+    u8 frame[8192 + 16]; // the frame being decoded, and zeros after it (Bits)
     // The filter bank's arrays start on cache lines.
     alignas(64) float overlap[2][aac::kLines];
     alignas(64) float pcm[2][aac::kLines];      // the core's output of the frame
@@ -247,8 +263,15 @@ struct Aac {
     alignas(64) float spectrum[aac::kLines];    // a DCT-IV's output
     aac::Transform transform;
     // Tables.
+    // Per book and the stream's next kCodeBits bits: symbol index << 5 | bits to pass (the codeword and the sign
+    // bits of its values), zero where the codeword is longer; then the books for those.
+    alignas(64) u16 codewords[12][1 << aac::kCodeBits];
     aac::Canonical books[12];
     alignas(64) float power43[aac::kPowerEntries];
+    // Per spectral symbol and per set of sign bits (build_symbols).
+    alignas(16) float symbol_power[952 + 289][4];
+    u8 symbol_signs[952 + 289];
+    u8 sign_lanes[256][4];
     alignas(64) float rise_long[2][aac::kLines]; // [0] sine, [1] Kaiser-Bessel-derived
     alignas(64) float rise_stop[2][aac::kLines]; // zeros, the short rise, ones: the left half of a stop window
     alignas(64) float rise_short[2][aac::kShortLines];

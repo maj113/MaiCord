@@ -430,7 +430,7 @@ AacError read_envelope(const Sbr& s, const SbrTables& t, Bits& b, SbrFrame& f, c
             }
         }
     }
-    return b.error ? AacError::truncated : AacError::none;
+    return b.error() ? AacError::truncated : AacError::none;
 }
 
 AacError read_noise(const Sbr& s, const SbrTables& t, Bits& b, SbrFrame& f, const SbrChannel& c,
@@ -452,7 +452,7 @@ AacError read_noise(const Sbr& s, const SbrTables& t, Bits& b, SbrFrame& f, cons
             value[j] = static_cast<u8>(v);
         }
     }
-    return b.error ? AacError::truncated : AacError::none;
+    return b.error() ? AacError::truncated : AacError::none;
 }
 
 AacError read_data(Sbr& s, const SbrTables& t, Bits& b, u32 channels, u8 amp_res) noexcept {
@@ -502,29 +502,29 @@ AacError read_data(Sbr& s, const SbrTables& t, Bits& b, u32 channels, u8 amp_res
         if (size == 15)
             size += b.get(8);
         u32 left = size * 8;
-        const u32 end = b.position + left;
-        while (left > 7 && !b.error) {
+        const u32 end = b.position() + left;
+        while (left > 7 && !b.error()) {
             const u32 id = b.get(2);
             left -= 2;
             if (id != 2 || channels != 1)
                 break;
-            const u32 at = b.position;
+            const u32 at = b.position();
             if ((error = ps_parse(s, b, left)) != AacError::none)
                 return error;
-            left -= b.position - at;
+            left -= b.position() - at;
         }
-        if (b.position > end)
+        if (b.position() > end)
             return AacError::invalid_stream;
-        b.advance(end - b.position);
+        b.seek(end);
     }
-    return b.error ? AacError::truncated : AacError::none;
+    return b.error() ? AacError::truncated : AacError::none;
 }
 
 } // namespace
 
 AacError sbr_parse(Sbr& s, Bits& b, u32 bits, bool crc, u32 channels) noexcept {
-    const u32 end = b.position + bits;
-    if (end > b.total)
+    const u32 end = b.position() + bits;
+    if (end > b.total())
         return AacError::truncated;
     s.present = false;
     s.header_present = false;
@@ -533,7 +533,7 @@ AacError sbr_parse(Sbr& s, Bits& b, u32 bits, bool crc, u32 channels) noexcept {
     if (b.get(1)) {
         SbrHeader h;
         read_header(b, h);
-        if (b.error)
+        if (b.error())
             return AacError::truncated;
         s.header_present = true;
         s.staged_header = h;
@@ -552,11 +552,11 @@ AacError sbr_parse(Sbr& s, Bits& b, u32 bits, bool crc, u32 channels) noexcept {
                                          s.header_present ? s.staged_header.amp_res : s.header.amp_res);
         if (error != AacError::none)
             return error;
-        if (b.position > end)
+        if (b.position() > end)
             return AacError::invalid_stream;
         s.present = true;
     }
-    b.position = minimum(end, b.total);
+    b.seek(end);
     return AacError::none;
 }
 
@@ -573,25 +573,24 @@ void sbr_initialize(Sbr& s, u32 rate) noexcept {
         s.analysis_window[n] = prototype[2 * n] * 65536.0f;
     for (u32 n = 0; n < 640; ++n)
         s.synthesis_window[n] = prototype[n] * (1.0f / (64.0f * 32768.0f));
-    for (u32 i = 0; i < 512; ++i)
-        for (u32 j = 0; j < 2; ++j)
-            s.noise_table[i][j] = kSbrNoise[2 * i + j] * (1.0f / 32767.0f);
+    // The noise, with its start again after its end: a slot reads up to kHighBands values in a row from any index.
+    for (u32 i = 0; i < 512 + kHighBands; ++i) {
+        s.noise_re[i] = kSbrNoise[2 * (i & 511)] * (1.0f / 32767.0f);
+        s.noise_im[i] = kSbrNoise[2 * (i & 511) + 1] * (1.0f / 32767.0f);
+    }
     // The prefix codes: each codeword's first 20 bits follow the previous one's by 2^(20 - its length).
     u32* code = s.codes;
-    const u16* entries[2]{kSbrCodes, kPsCodes};
-    const u32 counts[2]{604, 210};
-    for (u32 set = 0; set < 2; ++set) {
-        const u8* sizes = set ? kPsCodeSizes : kSbrCodeSizes;
-        const u16* entry = entries[set];
-        for (u32 table = 0; table < (set ? 6u : 10u); ++table) {
-            u32 start = 0;
-            for (u32 i = 0; i < sizes[table]; ++i, ++entry) {
-                const u32 length = *entry >> 7;
-                *code++ = start << 12 | *entry;
-                start += 1u << (20 - length);
-            }
+    const u8* runs = kSbrPsCodes;
+    for (u32 table = 0, entry = 0, more = 0; table < 16; ++table) {
+        u32 start = 0;
+        for (u32 i = 0; i < (table < 10 ? kSbrCodeSizes[table] : kPsCodeSizes[table - 10]); ++i) {
+            if (more)
+                --more, ++entry;
+            else
+                more = runs[0] >> 4, entry = (runs[0] & 15u) << 8 | runs[1], runs += 2;
+            *code++ = start << 12 | entry;
+            start += 1u << (20 - (entry >> 7));
         }
-        (void)counts;
     }
     ps_initialize(s.ps);
     sbr_reset(s);
@@ -634,10 +633,8 @@ namespace {
 
 // 32 slots of the core's 1024 samples into X_low rows 8..39 (4.6.18.4.1).
 void analysis(Aac& d, Sbr& s, SbrChannel& c, const float* pcm) noexcept {
-    for (u32 row = 0; row < 8; ++row) {
-        copy_bytes(c.low_re[row], c.low_re[row + 32], sizeof(c.low_re[row]));
-        copy_bytes(c.low_im[row], c.low_im[row + 32], sizeof(c.low_im[row]));
-    }
+    copy_bytes(c.low_re, c.low_re[32], 8 * sizeof(c.low_re[0]));
+    copy_bytes(c.low_im, c.low_im[32], 8 * sizeof(c.low_im[0]));
     copy_bytes(c.input + 288, pcm, kLines * sizeof(float));
     float* const u = s.work[0];
     float* const w = s.work[1];
@@ -773,8 +770,8 @@ __declspec(noinline) __attribute__((minsize)) void envelope_gains(Sbr& s, SbrCha
         }
         const bool delta = !(static_cast<i32>(e) == transient || static_cast<i32>(e) == previous_transient);
         const float* const now = current[e];
-        float* const gain = s.gain[e];
-        float* const noise_gain = s.noise_gain[e];
+        float* const gain = s.gains[e][0];
+        float* const noise_gain = s.gains[e][1];
         float* const sine_gain = s.sine_gain[e];
         for (u32 band = 0; band < t.n_limit; ++band) {
             const u32 low = t.limit[band] - kx, high = t.limit[band + 1] - kx;
@@ -813,53 +810,49 @@ __declspec(noinline) __attribute__((minsize)) void envelope_gains(Sbr& s, SbrCha
 }
 
 // The HF generator and adjuster of one channel (4.6.18.6, 4.6.18.7): the high band of the frame's envelopes into
-// c.x rows 2 t_E(0) .. 2 t_E(L_E) - 1. `energies` and `noises` are the dequantized values per table band.
+// c.high rows 2 t_E(0) .. 2 t_E(L_E) - 1, band kx at column 8. `energies` and `noises` are the dequantized values per
+// table band. Every loop over bands runs whole vectors of a constant count: all 32 low bands, all kHighBands high
+// ones. The bands past the header's k0 and M hold values nobody reads.
 void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)[kHighBands],
                const float (*noises)[5]) noexcept {
     const SbrTables& t = s.tables;
     const SbrHeader& h = s.header;
     const u32 kx = t.kx, m = t.m, first = 2 * f.borders[0], last = 2 * f.borders[f.envelopes];
-    // Inverse filtering: the covariance method's second-order predictor of each low band (4.6.18.6.2). The sums over
-    // the 40 slots run for all 32 analysis bands at once (a constant length: one loop, no tail); k0 of them count.
-    float sum0[32]{}, sum1_re[32]{}, sum1_im[32]{}, sum2_re[32]{}, sum2_im[32]{};
-    const u32 k0 = t.k0;
-    for (u32 n = 1; n < 38; ++n) {
-        const float *x_re = c.low_re[n], *x_im = c.low_im[n], *y_re = c.low_re[n + 1], *y_im = c.low_im[n + 1];
-        const float *z_re = c.low_re[n + 2], *z_im = c.low_im[n + 2];
-        for (u32 p = 0; p < 32; ++p) {
-            sum0[p] += x_re[p] * x_re[p] + x_im[p] * x_im[p];
-            sum1_re[p] += x_re[p] * y_re[p] + x_im[p] * y_im[p];
-            sum1_im[p] += x_re[p] * y_im[p] - x_im[p] * y_re[p];
-            sum2_re[p] += x_re[p] * z_re[p] + x_im[p] * z_im[p];
-            sum2_im[p] += x_re[p] * z_im[p] - x_im[p] * z_re[p];
+    const F8 zero = splat8(0.0f);
+    // Inverse filtering: the covariance method's second-order predictor of each low band (4.6.18.6.2), eight bands
+    // at a time: the sums over the slots, then the coefficients, with selects where the standard has conditions.
+    for (u32 p = 0; p < 32; p += 8) {
+        const auto re = [&](u32 n) noexcept { return load8(c.low_re[n] + p); };
+        const auto im = [&](u32 n) noexcept { return load8(c.low_im[n] + p); };
+        F8 sum0 = zero, sum1_re = zero, sum1_im = zero, sum2_re = zero, sum2_im = zero;
+        for (u32 n = 1; n < 38; ++n) {
+            sum0 += re(n) * re(n) + im(n) * im(n);
+            sum1_re += re(n) * re(n + 1) + im(n) * im(n + 1);
+            sum1_im += re(n) * im(n + 1) - im(n) * re(n + 1);
+            sum2_re += re(n) * re(n + 2) + im(n) * im(n + 2);
+            sum2_im += re(n) * im(n + 2) - im(n) * re(n + 2);
         }
+        const F8 phi22 = sum0 + re(0) * re(0) + im(0) * im(0);
+        const F8 phi11 = sum0 + re(38) * re(38) + im(38) * im(38);
+        const F8 phi12_re = sum1_re + re(0) * re(1) + im(0) * im(1);
+        const F8 phi12_im = sum1_im + re(0) * im(1) - im(0) * re(1);
+        const F8 phi01_re = sum1_re + re(38) * re(39) + im(38) * im(39);
+        const F8 phi01_im = sum1_im + re(38) * im(39) - im(38) * re(39);
+        const F8 phi02_re = sum2_re + re(0) * re(2) + im(0) * im(2);
+        const F8 phi02_im = sum2_im + re(0) * im(2) - im(0) * re(2);
+        const F8 det = phi22 * phi11 - (phi12_re * phi12_re + phi12_im * phi12_im) / splat8(1.000001f);
+        F8 a1_re = det != zero ? (phi01_re * phi12_re - phi01_im * phi12_im - phi02_re * phi11) / det : zero;
+        F8 a1_im = det != zero ? (phi01_re * phi12_im + phi01_im * phi12_re - phi02_im * phi11) / det : zero;
+        F8 a0_re = phi11 != zero ? -(phi01_re + a1_re * phi12_re + a1_im * phi12_im) / phi11 : zero;
+        F8 a0_im = phi11 != zero ? -(phi01_im + a1_im * phi12_re - a1_re * phi12_im) / phi11 : zero;
+        const auto unstable =
+            (a1_re * a1_re + a1_im * a1_im >= splat8(16.0f)) | (a0_re * a0_re + a0_im * a0_im >= splat8(16.0f));
+        store8(s.alpha[0] + p, unstable ? zero : a0_re);
+        store8(s.alpha[1] + p, unstable ? zero : a0_im);
+        store8(s.alpha[2] + p, unstable ? zero : a1_re);
+        store8(s.alpha[3] + p, unstable ? zero : a1_im);
     }
-    for (u32 p = 0; p < k0; ++p) {
-        const auto re = [&](u32 n) noexcept { return c.low_re[n][p]; };
-        const auto im = [&](u32 n) noexcept { return c.low_im[n][p]; };
-        const float phi22 = sum0[p] + re(0) * re(0) + im(0) * im(0);
-        const float phi11 = sum0[p] + re(38) * re(38) + im(38) * im(38);
-        const float phi12_re = sum1_re[p] + re(0) * re(1) + im(0) * im(1);
-        const float phi12_im = sum1_im[p] + re(0) * im(1) - im(0) * re(1);
-        const float phi01_re = sum1_re[p] + re(38) * re(39) + im(38) * im(39);
-        const float phi01_im = sum1_im[p] + re(38) * im(39) - im(38) * re(39);
-        const float phi02_re = sum2_re[p] + re(0) * re(2) + im(0) * im(2);
-        const float phi02_im = sum2_im[p] + re(0) * im(2) - im(0) * re(2);
-        const float det = phi22 * phi11 - (phi12_re * phi12_re + phi12_im * phi12_im) / 1.000001f;
-        float a1_re = 0, a1_im = 0, a0_re = 0, a0_im = 0;
-        if (det != 0) {
-            a1_re = (phi01_re * phi12_re - phi01_im * phi12_im - phi02_re * phi11) / det;
-            a1_im = (phi01_re * phi12_im + phi01_im * phi12_re - phi02_im * phi11) / det;
-        }
-        if (phi11 != 0) {
-            a0_re = -(phi01_re + a1_re * phi12_re + a1_im * phi12_im) / phi11;
-            a0_im = -(phi01_im + a1_im * phi12_re - a1_re * phi12_im) / phi11;
-        }
-        if (a1_re * a1_re + a1_im * a1_im >= 16.0f || a0_re * a0_re + a0_im * a0_im >= 16.0f)
-            a1_re = a1_im = a0_re = a0_im = 0;
-        s.alpha_re[0][p] = a0_re, s.alpha_im[0][p] = a0_im, s.alpha_re[1][p] = a1_re, s.alpha_im[1][p] = a1_im;
-    }
-    // Chirp factors (4.6.18.6.2).
+    // Chirp factors (4.6.18.6.2), then the factor of each high band: that of its noise band.
     static constexpr float kChirp[4] = {0.0f, 0.75f, 0.9f, 0.98f};
     for (u32 i = 0; i < t.n_noise; ++i) {
         float next = f.invf[i] + c.invf[i] == 1 ? 0.6f : kChirp[f.invf[i]];
@@ -867,154 +860,115 @@ void high_band(Sbr& s, SbrChannel& c, const SbrFrame& f, const float (*energies)
         c.chirp[i] = next < 0.015625f ? 0.0f : next;
         c.invf[i] = f.invf[i];
     }
-    // The patches (4.6.18.6.3): each a run of low bands copied up, filtered by the chirped predictor of its band. Four
-    // bands at a time: the last step may write up to 3 bands past the patch, which the next patch or the zeros below
-    // overwrite, or the slack of the row takes.
-    u32 k = kx, g = 0;
+    float chirp[kHighBands + 8];
+    for (u32 q = 0, g = 0; q < kHighBands + 8; ++q) {
+        while (g + 1 < t.n_noise && kx + q >= t.noise[g + 1])
+            ++g;
+        chirp[q] = c.chirp[g];
+    }
+    // The patches (4.6.18.6.3): each a run of low bands copied up, filtered by the chirped predictor of its band.
+    // Eight bands down the slots at a time: the last step of a patch may write up to 7 bands past it, which the next
+    // patch or the zeros below overwrite, or the slack of the row takes.
+    u32 q = 0;
     for (u32 j = 0; j < t.patches; ++j) {
-        const u32 bands = t.patch_bands[j], source = t.patch_start[j];
-        float a0_re[36]{}, a0_im[36]{}, a1_re[36]{}, a1_im[36]{};
-        for (u32 x = 0; x < bands; ++x) {
-            while (g + 1 < t.n_noise && k + x >= t.noise[g + 1])
-                ++g;
-            const float bw = c.chirp[g];
-            const u32 p = source + x;
-            a0_re[x] = s.alpha_re[0][p] * bw, a0_im[x] = s.alpha_im[0][p] * bw;
-            a1_re[x] = s.alpha_re[1][p] * bw * bw, a1_im[x] = s.alpha_im[1][p] * bw * bw;
-        }
-        for (u32 i = first; i < last; ++i) {
-            const float *l2_re = c.low_re[i] + source, *l2_im = c.low_im[i] + source;
-            const float *l1_re = c.low_re[i + 1] + source, *l1_im = c.low_im[i + 1] + source;
-            const float *l0_re = c.low_re[i + 2] + source, *l0_im = c.low_im[i + 2] + source;
-            float* const h_re = s.high_re[i] + k;
-            float* const h_im = s.high_im[i] + k;
-            for (u32 x = 0; x < bands; x += 4) {
-                const F4 b2_re = load4(l2_re + x), b2_im = load4(l2_im + x);
-                const F4 b1_re = load4(l1_re + x), b1_im = load4(l1_im + x);
-                const F4 c1_re = load4(a1_re + x), c1_im = load4(a1_im + x);
-                const F4 c0_re = load4(a0_re + x), c0_im = load4(a0_im + x);
-                store4(h_re + x, b2_re * c1_re - b2_im * c1_im + b1_re * c0_re - b1_im * c0_im + load4(l0_re + x));
-                store4(h_im + x, b2_im * c1_re + b2_re * c1_im + b1_im * c0_re + b1_re * c0_im + load4(l0_im + x));
+        const u32 bands = t.patch_bands[j];
+        for (u32 x = 0; x < bands; x += 8, q += 8) {
+            const u32 p = t.patch_start[j] + x;
+            const F8 bw = load8(chirp + q);
+            const F8 c0_re = load8(s.alpha[0] + p) * bw, c0_im = load8(s.alpha[1] + p) * bw;
+            const F8 c1_re = load8(s.alpha[2] + p) * bw * bw, c1_im = load8(s.alpha[3] + p) * bw * bw;
+            for (u32 i = first; i < last; ++i) {
+                const F8 b2_re = load8(c.low_re[i] + p), b2_im = load8(c.low_im[i] + p);
+                const F8 b1_re = load8(c.low_re[i + 1] + p), b1_im = load8(c.low_im[i + 1] + p);
+                store8(c.high_re[i] + 8 + q,
+                       b2_re * c1_re - b2_im * c1_im + b1_re * c0_re - b1_im * c0_im + load8(c.low_re[i + 2] + p));
+                store8(c.high_im[i] + 8 + q,
+                       b2_im * c1_re + b2_re * c1_im + b1_im * c0_re + b1_re * c0_im + load8(c.low_im[i + 2] + p));
             }
         }
-        k += bands;
+        q += bands - ((bands + 7) & ~7u); // back to the patch's end
     }
-    for (u32 i = first; i < last; ++i)
-        for (u32 q = k; q < kx + m; ++q)
-            s.high_re[i][q] = s.high_im[i][q] = 0;
+    for (; q < m; q += 8)
+        for (u32 i = first; i < last; ++i) {
+            store8(c.high_re[i] + 8 + q, zero);
+            store8(c.high_im[i] + 8 + q, zero);
+        }
     // The energy of each envelope's generated high band (4.6.18.7.3), then its gains.
     float current[kMaximumEnvelopes][kHighBands];
     for (u32 e = 0; e < f.envelopes; ++e) {
-        const u8* table = f.resolution[e] ? t.high : t.low;
-        const u32 bands = f.resolution[e] ? t.n_high : t.n_low;
         const u32 from = 2 * f.borders[e], to = 2 * f.borders[e + 1];
-        if (h.interpol_freq) {
-            const float scale = 0.5f / (f.borders[e + 1] - f.borders[e]);
-            float sum_re[kHighBands]{}, sum_im[kHighBands]{};
+        const float scale = h.interpol_freq ? 0.5f / (f.borders[e + 1] - f.borders[e]) : 1.0f;
+        for (u32 column = 0; column < kHighBands; column += 8) {
+            F8 sum_re = zero, sum_im = zero;
             for (u32 i = from; i < to; ++i) {
-                const float* h_re = s.high_re[i] + kx;
-                const float* h_im = s.high_im[i] + kx;
-                for (u32 q = 0; q < m; ++q) {
-                    sum_re[q] += h_re[q] * h_re[q];
-                    sum_im[q] += h_im[q] * h_im[q];
-                }
+                sum_re += load8(c.high_re[i] + 8 + column) * load8(c.high_re[i] + 8 + column);
+                sum_im += load8(c.high_im[i] + 8 + column) * load8(c.high_im[i] + 8 + column);
             }
-            for (u32 q = 0; q < m; ++q)
-                current[e][q] = (sum_re[q] + sum_im[q]) * scale;
-        } else {
+            store8(current[e] + column, (sum_re + sum_im) * splat8(scale));
+        }
+        if (!h.interpol_freq) { // the mean over each band of the envelope's table
+            const u8* table = f.resolution[e] ? t.high : t.low;
+            const u32 bands = f.resolution[e] ? t.n_high : t.n_low;
             for (u32 i = 0; i < bands; ++i) {
                 float sum = 0;
-                for (u32 q = table[i]; q < table[i + 1]; ++q) {
-                    float sum0 = 0, sum1 = 0;
-                    for (u32 n = from; n < to; ++n) {
-                        sum0 += s.high_re[n][q] * s.high_re[n][q];
-                        sum1 += s.high_im[n][q] * s.high_im[n][q];
-                    }
-                    sum += sum0 + sum1;
-                }
+                for (u32 k = table[i]; k < table[i + 1]; ++k)
+                    sum += current[e][k - kx];
                 sum /= static_cast<float>((to - from) * (table[i + 1] - table[i]));
-                for (u32 q = table[i]; q < table[i + 1]; ++q)
-                    current[e][q - kx] = sum;
+                for (u32 k = table[i]; k < table[i + 1]; ++k)
+                    current[e][k - kx] = sum;
             }
         }
     }
     envelope_gains(s, c, f, energies, noises, current);
-    const i32 transient = static_cast<i32>(f.transient) - 1; // l_A, -1 for none
-    const i32 previous_transient = c.transient && c.transient - 1 == c.envelopes ? 0 : -1;
+    const u32 transient = f.transient - 1u; // l_A, no envelope for none
+    const u32 previous_transient = c.transient && c.transient - 1 == c.envelopes ? 0 : ~0u;
     // Assembly (4.6.18.7.6): the gains smoothed over 4 slots unless bs_smoothing_mode, noise or a sinusoid added.
-    static constexpr float kSmooth[5] = {0.33333333333333f, 0.30150283239582f, 0.21816949906249f, 0.11516383427084f,
-                                         0.03183050093751f};
-    const u32 smooth = h.smoothing_mode ? 0 : 4;
-    if (s.reset) {
-        for (u32 i = 0; i < smooth; ++i) {
-            copy_bytes(c.gains[first + i], s.gain[0], m * sizeof(float));
-            copy_bytes(c.noise_levels[first + i], s.noise_gain[0], m * sizeof(float));
-        }
-    } else if (smooth) {
-        for (u32 i = 0; i < 4; ++i) {
-            copy_bytes(c.gains[first + i], c.gains[2 * c.end + i], sizeof(c.gains[0]));
-            copy_bytes(c.noise_levels[first + i], c.noise_levels[2 * c.end + i], sizeof(c.noise_levels[0]));
+    // Each slot has its envelope's gains and noise levels; the 4 slots before the frame have the last frame's.
+    static constexpr float kSmooth[6] = {0.33333333333333f, 0.30150283239582f, 0.21816949906249f,
+                                         0.11516383427084f, 0.03183050093751f, 1.0f}; // the last: no smoothing
+    const float (*rows[4 + 38])[kHighBands];
+    for (u32 j = 0; j < 4; ++j)
+        rows[j] = s.reset ? s.gains[0] : c.gains[j];
+    for (u32 e = 0, i = first; i < last; ++i) {
+        e += i == 2u * f.borders[e + 1];
+        const float (**const row)[kHighBands] = rows + 4 + i - first;
+        *row = s.gains[e];
+        const bool steady = e != transient && e != previous_transient;
+        const u32 taps = !h.smoothing_mode && steady ? 5 : 1;
+        const float* const weights = taps == 5 ? kSmooth : kSmooth + 5;
+        // The sinusoid's phase: 1, i, -1, -i by slot, the imaginary ones alternating in sign by band.
+        const u32 sine_index = (c.sine_index + i - first) & 3;
+        const F8 real_sign = splat8(sine_index == 0 ? 1.0f : sine_index == 2 ? -1.0f : 0.0f);
+        const float imaginary = sine_index == 1 ? 1.0f : sine_index == 3 ? -1.0f : 0.0f;
+        const F8 imaginary_sign = splat8((kx & 1) != 0 ? -imaginary : imaginary) * F8{1, -1, 1, -1, 1, -1, 1, -1};
+        const u32 noise = (c.noise_index + (i - first) * m + 1) & 511;
+        // An addend that changes nothing, where the slot has no noise: x + -0 is x, also for a zero of either sign.
+        const F8 none = splat8(-0.0f);
+        for (u32 column = 0; column < kHighBands; column += 8) {
+            F8 gain = zero, level = zero;
+            for (u32 j = 0; j < taps; ++j) {
+                gain += load8(row[-static_cast<i32>(j)][0] + column) * splat8(weights[j]);
+                level += load8(row[-static_cast<i32>(j)][1] + column) * splat8(weights[j]);
+            }
+            const F8 sine = load8(s.sine_gain[e] + column);
+            const F8 noise_re = steady ? level * load8(s.noise_re + noise + column) : none;
+            const F8 noise_im = steady ? level * load8(s.noise_im + noise + column) : none;
+            float* const y_re = c.high_re[i] + 8 + column;
+            float* const y_im = c.high_im[i] + 8 + column;
+            store8(y_re, load8(y_re) * gain + (sine != zero ? sine * real_sign : noise_re));
+            store8(y_im, load8(y_im) * gain + (sine != zero ? sine * imaginary_sign : noise_im));
         }
     }
-    for (u32 e = 0; e < f.envelopes; ++e)
-        for (u32 i = 2 * f.borders[e]; i < 2 * f.borders[e + 1]; ++i) {
-            copy_bytes(c.gains[smooth + i], s.gain[e], m * sizeof(float));
-            copy_bytes(c.noise_levels[smooth + i], s.noise_gain[e], m * sizeof(float));
-        }
-    u32 noise_index = c.noise_index, sine_index = c.sine_index;
-    for (u32 e = 0; e < f.envelopes; ++e) {
-        const bool steady = static_cast<i32>(e) != transient && static_cast<i32>(e) != previous_transient;
-        const float* sine_gain = s.sine_gain[e];
-        for (u32 i = 2 * f.borders[e]; i < 2 * f.borders[e + 1]; ++i) {
-            // The smoothing runs over all kHighBands columns (a constant length); m of them count.
-            float gain[kHighBands], level[kHighBands];
-            if (smooth && steady) {
-                for (u32 q = 0; q < kHighBands; ++q)
-                    gain[q] = level[q] = 0;
-                for (u32 j = 0; j <= smooth; ++j) {
-                    const float* g = c.gains[i + smooth - j];
-                    const float* n = c.noise_levels[i + smooth - j];
-                    for (u32 q = 0; q < kHighBands; ++q) {
-                        gain[q] += g[q] * kSmooth[j];
-                        level[q] += n[q] * kSmooth[j];
-                    }
-                }
-            } else {
-                copy_bytes(gain, c.gains[i + smooth], m * sizeof(float));
-                copy_bytes(level, c.noise_levels[i + smooth], m * sizeof(float));
-            }
-            float* const y_re = c.x_re[i] + kx;
-            float* const y_im = c.x_im[i] + kx;
-            const float* const h_re = s.high_re[i] + kx;
-            const float* const h_im = s.high_im[i] + kx;
-            // The sinusoid's phase: 1, i, -1, -i by slot, the imaginary ones alternating in sign by band.
-            const float real_sign = sine_index == 0 ? 1.0f : sine_index == 2 ? -1.0f : 0.0f;
-            float imaginary_sign = sine_index == 1 ? 1.0f : sine_index == 3 ? -1.0f : 0.0f;
-            if ((kx & 1) != 0)
-                imaginary_sign = -imaginary_sign;
-            for (u32 q = 0; q < m; ++q) {
-                noise_index = (noise_index + 1) & 511;
-                y_re[q] = h_re[q] * gain[q];
-                y_im[q] = h_im[q] * gain[q];
-                if (sine_gain[q] != 0) {
-                    y_re[q] += sine_gain[q] * real_sign;
-                    y_im[q] += sine_gain[q] * imaginary_sign;
-                } else if (steady) {
-                    y_re[q] += level[q] * s.noise_table[noise_index][0];
-                    y_im[q] += level[q] * s.noise_table[noise_index][1];
-                }
-                imaginary_sign = -imaginary_sign;
-            }
-            sine_index = (sine_index + 1) & 3;
-        }
-    }
-    c.noise_index = noise_index;
-    c.sine_index = sine_index;
+    for (u32 j = 0; j < 4; ++j)
+        copy_bytes(c.gains[j], rows[last - first + j], sizeof(c.gains[j]));
+    c.noise_index = (c.noise_index + (last - first) * m) & 511;
+    c.sine_index = (c.sine_index + last - first) & 3;
 }
 
 } // namespace
 
-void sbr_apply(Aac& d, float (*out)[2 * kLines]) noexcept {
+// The stages' calls and the rows of X in whole vectors: compiled for size.
+__attribute__((minsize)) void sbr_apply(Aac& d, float (*out)[2 * kLines]) noexcept {
     Sbr& s = d.sbr_state;
     const u32 channels = d.core_channels;
     s.reset = false;
@@ -1034,23 +988,17 @@ void sbr_apply(Aac& d, float (*out)[2 * kLines]) noexcept {
     for (u32 ch = 0; ch < channels; ++ch) {
         SbrChannel& c = s.channel[ch];
         analysis(d, s, c, d.pcm[ch]);
-        // Rows 32..37 carry the previous frame's high band into rows 0..5; the low band is X_low delayed by 2 slots.
-        for (u32 row = 0; row < 6; ++row) {
-            copy_bytes(c.x_re[row], c.x_re[row + 32], sizeof(c.x_re[row]));
-            copy_bytes(c.x_im[row], c.x_im[row + 32], sizeof(c.x_im[row]));
-        }
+        // Rows 32..37 of the previous frame's high band are rows 0..5; high_band() writes the frame's rows. Then X per
+        // row: the low band, X_low delayed by 2 slots, below `split`; the high band up to `top`; zeros above. A row of
+        // the previous frame's last envelope has that frame's bands. As masks of the band index: whole vectors.
+        copy_bytes(c.high_re, c.high_re[32], 6 * sizeof(c.high_re[0]));
+        copy_bytes(c.high_im, c.high_im[32], 6 * sizeof(c.high_im[0]));
         const u32 carried = 2 * c.end > 32 ? 2 * c.end - 32 : 0;
-        for (u32 row = 0; row < 38; ++row) {
-            const bool old = row < carried;
-            const u32 split = old ? s.kx_previous : kx, top = old ? s.kx_previous + s.m_previous : split;
-            copy_bytes(c.x_re[row], c.low_re[row + 2], split * sizeof(float));
-            copy_bytes(c.x_im[row], c.low_im[row + 2], split * sizeof(float));
-            clear_bytes(c.x_re[row] + top, (kBands - top) * sizeof(float));
-            clear_bytes(c.x_im[row] + top, (kBands - top) * sizeof(float));
-        }
+        u32 first = 0, last = 0;
         if (active) {
             const SbrFrame& f = s.frame[ch];
             high_band(s, c, f, s.levels[ch], s.floors[ch]);
+            first = 2 * f.borders[0], last = 2 * f.borders[f.envelopes];
             c.end = f.borders[f.envelopes];
             c.envelopes = f.envelopes;
             c.transient = f.transient;
@@ -1059,6 +1007,30 @@ void sbr_apply(Aac& d, float (*out)[2 * kLines]) noexcept {
             copy_bytes(c.noise, f.noise[f.noises - 1], sizeof(c.noise));
         } else {
             c.end = 16;
+        }
+        typedef u32 Mask __attribute__((__vector_size__(32), __aligned__(4), __may_alias__));
+        for (u32 row = 0; row < 38; ++row) {
+            const bool generated = row >= first && row < last, old = !generated && row < carried;
+            const u32 from = old ? s.kx_previous : kx;
+            const F8 split = splat8(static_cast<float>(from));
+            const F8 top = splat8(static_cast<float>(from + (old ? s.m_previous : generated ? m : 0)));
+            for (u32 part = 0; part < 2; ++part) {
+                float* const x = part ? c.x_im[row] : c.x_re[row];
+                const float* const low = part ? c.low_im[row + 2] : c.low_re[row + 2];
+                const float* const high = part ? c.high_im[row] : c.high_re[row];
+                F8 band = F8{0, 1, 2, 3, 4, 5, 6, 7};
+                u32 k = 0;
+                do { // the test at the end: one branch a step in a function compiled for size
+                    // X_low has 32 bands: its rows end at half of the row of X (split is 32 at most). The high band's
+                    // row has band `from` at column 8; a vector with none of its bands reads any 8 floats of it.
+                    const u32 column = minimum(maximum(k + 8, from) - from, kHighBands + 8);
+                    const Mask below = *reinterpret_cast<const Mask*>(low + (k & 24)) & static_cast<Mask>(band < split);
+                    const Mask above = *reinterpret_cast<const Mask*>(high + column) &
+                                       static_cast<Mask>((band >= split) & (band < top));
+                    store8(x + k, static_cast<F8>(below | above));
+                    band += splat8(8.0f);
+                } while ((k += 8) < kBands);
+            }
         }
     }
     s.kx_previous = static_cast<u8>(kx);

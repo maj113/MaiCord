@@ -18,8 +18,9 @@ inline constexpr u8 kAacCodeCounts[12][19] = {
     {0, 0, 0, 2, 6, 7, 16, 59, 55, 95, 43, 6, 0, 0, 0, 0, 0, 0, 0},
     {1, 0, 1, 3, 2, 4, 3, 5, 4, 6, 6, 6, 5, 8, 4, 7, 3, 7, 46},
 };
-// Where the symbols of each book start in kAacSymbols8 (book 10's are in kAacSymbols16).
-inline constexpr u16 kAacSymbolBase[12] = {0, 81, 162, 243, 324, 405, 486, 550, 614, 783, 0, 952};
+// Where the symbols of each book start: books 0..9 and 11 (the scalefactors) in kAacSymbols8; book 10's are
+// kAacSymbols16, and its base places them after the others in one row of indices.
+inline constexpr u16 kAacSymbolBase[12] = {0, 81, 162, 243, 324, 405, 486, 550, 614, 783, 952, 952};
 inline constexpr u8 kAacSymbols8[1073] = {
      85, 149,  21,  84, 101,  86,  81,  89,  69, 133,  37,  82,  97,  73,  88, 165,  80,   5,  65, 145, 100,  25,  90, 153,
      70, 105, 102,  17, 150,  20, 148,  22,  68, 161,  33, 137, 104,  98,  74,  72, 129, 146,  96,  41,  24,   9,  66, 134,

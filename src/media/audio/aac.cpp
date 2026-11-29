@@ -37,7 +37,7 @@ double bessel_i0(double x) noexcept {
 
 // ---- Mathematics without a library: the tables are built once per decoder, in double precision -------------------
 
-void cos_sin(double angle, double* cosine, double* sine) noexcept {
+__attribute__((minsize)) void cos_sin(double angle, double* cosine, double* sine) noexcept {
     const double scaled = angle * (2.0 / kPi);
     const i32 quadrant = static_cast<i32>(scaled + (scaled >= 0 ? 0.5 : -0.5));
     const double r = angle - quadrant * (kPi / 2.0);
@@ -299,20 +299,57 @@ void build_windows(Aac& d) noexcept {
 // are consecutive, the first follows the last of the shorter lengths, and any 19 bits start with a codeword. With the
 // next 19 bits as the number w, the codewords of length l + 1 end below limit[l] (their end extended to 19 bits):
 // the codeword's length is one more than the count of limits at or below w, and it is the first l + 1 bits of w.
+// A codeword of kCodeBits bits or fewer has its answer in a table at the stream's next kCodeBits bits, with the
+// count of sign bits after it (symbol_signs, built before): one load from the bits to the next symbol's bits.
 void build_books(Aac& d) noexcept {
     for (u32 book = 0; book < 12; ++book) {
         Canonical& c = d.books[book];
         i32 first = 0, rank = kAacSymbolBase[book];
         for (u32 l = 0; l < 19; ++l) {
             const i32 count = kAacCodeCounts[book][l];
+            for (i32 s = 0; l < kCodeBits && s < count; ++s) {
+                const u32 index = static_cast<u32>(rank + s), shift = kCodeBits - 1 - l;
+                const u32 signs = book < 11 ? static_cast<u32>(__builtin_popcount(d.symbol_signs[index] & 15)) : 0;
+                for (u32 at = static_cast<u32>(first + s) << shift; at < static_cast<u32>(first + s + 1) << shift; ++at)
+                    d.codewords[book][at] = static_cast<u16>(index << 5 | (l + 1 + signs));
+            }
             c.limit[l] = (first + count) << (18 - l);
             c.offset[l] = rank - first;
             rank += count;
             first = (first + count) << 1;
         }
-        c.limit[19] = 1 << 19;
     }
 }
+
+// Per spectral symbol (the index huffman() gives), what read_band needs: its four values as q^(4/3) with the sign of a
+// signed book (a book of pairs: two and zeros), and which values a sign bit follows (bits 0..3) or are book 11's
+// escape, 16 (bits 4, 5). Per such set of sign bits and the stream's next four bits, the sign bit of each value's
+// float, in its top byte.
+void build_symbols(Aac& d) noexcept {
+    for (u32 book = 0; book < 11; ++book) {
+        const u32 values = book < 4 ? 4 : 2, bits = book < 4 ? 2 : book == 10 ? 5 : 4;
+        const i32 offset = book < 2 ? -1 : book == 4 || book == 5 ? -4 : 0;
+        const u32 first = kAacSymbolBase[book], count = book == 10 ? 289 : kAacSymbolBase[book + 1] - first;
+        for (u32 s = 0; s < count; ++s) {
+            const u32 raw = book == 10 ? kAacSymbols16[s] : kAacSymbols8[first + s];
+            u32 signs = 0;
+            for (u32 i = 0; i < values; ++i) {
+                const i32 value = static_cast<i32>((raw >> bits * (values - 1 - i)) & ((1u << bits) - 1)) + offset;
+                const float power = d.power43[value < 0 ? -value : value];
+                d.symbol_power[first + s][i] = value < 0 ? -power : power;
+                signs |= (!offset && value ? 1u : 0u) << i | (value == 16 ? 16u : 0u) << i;
+            }
+            d.symbol_signs[first + s] = static_cast<u8>(signs);
+        }
+    }
+    // The sign bits are the last of the bits passed: the first of them highest.
+    for (u32 signs = 0; signs < 16; ++signs)
+        for (u32 last = 0; last < 16; ++last)
+            for (u32 i = 0, left = static_cast<u32>(__builtin_popcount(signs)); i < 4; ++i)
+                if ((signs >> i) & 1)
+                    d.sign_lanes[signs << 4 | last][i] = static_cast<u8>(((last >> --left) & 1) << 7);
+}
+
 // The scalefactor band offsets of layout `row` (offsets[0], zero, stays), from its widths (aac_tables.inc); its count.
 u8 band_offsets(const u8* rows, const u8* widths, u32 row, u16* offsets) noexcept {
     for (u32 r = 0; r < row; ++r)
@@ -322,24 +359,44 @@ u8 band_offsets(const u8* rows, const u8* widths, u32 row, u16* offsets) noexcep
     return rows[row];
 }
 #pragma clang attribute pop
-typedef i32 Limits __attribute__((__vector_size__(16), __may_alias__));
 
-// The symbol of the next codeword of `book`: for the spectral books, its values as bit fields (aac_tables.inc).
-__forceinline u32 huffman(const Aac& d, u32 book, Bits& b) noexcept {
+// The next codeword of `book` (0..10 spectral, 11 the scalefactors) in the window `w`, as symbol index (in the
+// book's symbols of aac_tables.inc) << 5 | bits to pass: the codeword, at most 19 bits, and its symbol's sign bits.
+__declspec(noinline) __attribute__((minsize)) u32 long_codeword(const Aac& d, u32 book, u64 w) noexcept {
     const Canonical& c = d.books[book];
-    const i32 w = static_cast<i32>(b.peek() >> 45);
-    const Limits* limit = reinterpret_cast<const Limits*>(c.limit);
-    const Limits above = (limit[0] > w) + (limit[1] > w) + (limit[2] > w) + (limit[3] > w) + (limit[4] > w);
-    const u32 l = static_cast<u32>(20 + above[0] + above[1] + above[2] + above[3]);
-    b.advance(l + 1);
-    const u32 index = static_cast<u32>(c.offset[l] + (w >> (18 - l)));
-    return book == 10 ? kAacSymbols16[index] : kAacSymbols8[index];
+    const i32 next = static_cast<i32>(w >> 45);
+    u32 l = kCodeBits;
+    while (next >= c.limit[l]) // ends: the last limit is 2^19
+        ++l;
+    const u32 index = static_cast<u32>(c.offset[l] + (next >> (18 - l)));
+    return index << 5 |
+           (l + 1 + (book < 11 ? static_cast<u32>(__builtin_popcount(d.symbol_signs[index] & 15)) : 0));
+}
+__forceinline u32 codeword(const Aac& d, u32 book, u64 w) noexcept {
+    const u32 entry = d.codewords[book][w >> (64 - kCodeBits)];
+    return entry ? entry : long_codeword(d, book, w);
 }
 
 } // namespace
 
+u32 Bits::get(u32 n) noexcept {
+    fill();
+    const u32 value = static_cast<u32>(window >> (64 - n));
+    advance(n);
+    return value;
+}
+
+void Bits::seek(u32 position) noexcept {
+    // Past the end, or after an error: to the last of the zeros, where error() holds.
+    const bool past = position > total() || error();
+    next = past ? end + 8 : data + (position >> 3), window = 0, count = 0;
+    fill();
+    advance(past ? 0 : position & 7);
+}
+
 // Binary search for the last codeword starting at or below the next 20 bits.
 i32 prefix_decode(const u32* code, u32 count, Bits& b) noexcept {
+    b.fill();
     const u32 w = static_cast<u32>(b.peek() >> 44);
     u32 low = 0;
     while (count > 1) {
@@ -387,7 +444,7 @@ AacError parse_ics_info(const Aac& d, Bits& b, Ics& ics) noexcept {
         ics.bands = d.long_bands;
         ics.tns_max_bands = kAacTnsMaxBandsLong[d.rate_index];
     }
-    if (b.error)
+    if (b.error())
         return AacError::truncated;
     return ics.max_sfb > ics.num_swb ? AacError::invalid_stream : AacError::none;
 }
@@ -400,7 +457,7 @@ AacError parse_sections(Bits& b, Channel& c) noexcept {
     for (u32 g = 0; g < ics.groups; ++g) {
         u32 k = 0;
         while (k < ics.max_sfb) {
-            if (b.error)
+            if (b.error())
                 return AacError::truncated;
             const u32 book = b.get(4);
             if (book == kReservedBook)
@@ -409,7 +466,7 @@ AacError parse_sections(Bits& b, Channel& c) noexcept {
             do {
                 increment = b.get(length_bits);
                 length += increment;
-            } while (increment == escape && !b.error);
+            } while (increment == escape && !b.error());
             if (k + length > ics.max_sfb)
                 return AacError::invalid_stream;
             for (u32 i = 0; i < length; ++i)
@@ -418,41 +475,40 @@ AacError parse_sections(Bits& b, Channel& c) noexcept {
         }
         index += ics.max_sfb;
     }
-    return b.error ? AacError::truncated : AacError::none;
+    return b.error() ? AacError::truncated : AacError::none;
 }
 
 AacError parse_scalefactors(const Aac& d, Bits& b, Channel& c, u32 global_gain) noexcept {
     const Ics& ics = c.ics;
-    i32 scale = static_cast<i32>(global_gain), noise = static_cast<i32>(global_gain) - 90, position = 0;
+    // The running scalefactor, noise energy and intensity position, with the limits of the last two.
+    i32 running[3] = {static_cast<i32>(global_gain), static_cast<i32>(global_gain) - 90, 0};
+    static constexpr i16 kLow[3] = {0, -100, -155}, kHigh[3] = {255, 155, 100};
     bool first_noise = true;
-    u32 index = 0;
-    for (u32 g = 0; g < ics.groups; ++g)
-        for (u32 sfb = 0; sfb < ics.max_sfb; ++sfb, ++index) {
-            const u32 book = c.band_type[index];
-            if (book == kZeroBook) {
-                c.value[index] = 0;
-            } else if (book == kIntensityInPhase || book == kIntensityOutOfPhase) {
-                position += static_cast<i32>(huffman(d, kScalefactorBook, b)) - 60;
-                position = position < -155 ? -155 : position > 100 ? 100 : position;
-                c.value[index] = static_cast<i16>(position);
-            } else if (book == kNoiseBook) {
-                if (first_noise)
-                    noise += static_cast<i32>(b.get(9)) - 256;
-                else
-                    noise += static_cast<i32>(huffman(d, kScalefactorBook, b)) - 60;
+    const u32 bands = ics.groups * ics.max_sfb;
+    for (u32 index = 0; index < bands; ++index) {
+        const u32 book = c.band_type[index];
+        i32 value = 0;
+        if (book != kZeroBook) {
+            const u32 kind = book < kNoiseBook ? 0 : book == kNoiseBook ? 1 : 2;
+            i32 delta;
+            if (kind == 1 && first_noise) {
+                delta = static_cast<i32>(b.get(9)) - 256;
                 first_noise = false;
-                noise = noise < -100 ? -100 : noise > 155 ? 155 : noise;
-                c.value[index] = static_cast<i16>(noise);
             } else {
-                scale += static_cast<i32>(huffman(d, kScalefactorBook, b)) - 60;
-                if (scale < 0 || scale > 255)
-                    return AacError::invalid_stream;
-                c.value[index] = static_cast<i16>(scale);
+                b.fill();
+                const u32 entry = codeword(d, kScalefactorBook, b.peek());
+                b.advance(entry & 31);
+                delta = static_cast<i32>(kAacSymbols8[entry >> 5]) - 60;
             }
-            if (b.error)
-                return AacError::truncated;
+            value = running[kind] + delta;
+            const i32 bounded = value < kLow[kind] ? kLow[kind] : value > kHigh[kind] ? kHigh[kind] : value;
+            if (kind == 0 && bounded != value)
+                return AacError::invalid_stream;
+            running[kind] = value = bounded;
         }
-    return AacError::none;
+        c.value[index] = static_cast<i16>(value);
+    }
+    return b.error() ? AacError::truncated : AacError::none;
 }
 
 AacError parse_pulses(Bits& b, Channel& c) noexcept {
@@ -472,8 +528,18 @@ AacError parse_pulses(Bits& b, Channel& c) noexcept {
         c.pulse_amplitude[i] = static_cast<u8>(amplitude);
     }
     c.pulse_count = static_cast<u8>(count);
-    return b.error ? AacError::truncated : AacError::none;
+    return b.error() ? AacError::truncated : AacError::none;
 }
+
+// The TNS reflection coefficients (4.6.9.3): sin(index / ((2^(bits - 1) - 0.5) / (pi / 2))) of a 3- or 4-bit index
+// from 0 up, the 0.5 added for a negative one; by resolution and the index's low 4 bits. As cos_sin gives them.
+constexpr float kTnsSine[2][16] = {
+    {0.0f, 0.433883727f, 0.781831503f, 0.974927902f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -0.98480773f,
+     -0.866025388f, -0.642787635f, -0.342020154f},
+    {0.0f, 0.207911685f, 0.406736642f, 0.587785244f, 0.74314481f, 0.866025388f, 0.95105654f, 0.994521916f,
+     -0.995734155f, -0.961825669f, -0.895163298f, -0.798017204f, -0.673695624f, -0.526432157f, -0.361241668f,
+     -0.183749512f},
+};
 
 AacError parse_tns(Bits& b, Channel& c) noexcept {
     const Ics& ics = c.ics;
@@ -492,19 +558,12 @@ AacError parse_tns(Bits& b, Channel& c) noexcept {
             if (!order)
                 continue;
             c.tns_direction[w][f] = static_cast<u8>(b.get(1));
-            const u32 compress = b.get(1), bits = resolution_bits - compress;
-            const double positive = ((1u << (resolution_bits - 1)) - 0.5) / (kPi / 2.0);
-            const double negative = ((1u << (resolution_bits - 1)) + 0.5) / (kPi / 2.0);
-            for (u32 i = 0; i < order; ++i) {
-                i32 raw = static_cast<i32>(b.get(bits));
-                if (raw >= (1 << (bits - 1)))
-                    raw -= 1 << bits;
-                double c0, s0;
-                cos_sin(raw / (raw >= 0 ? positive : negative), &c0, &s0);
-                c.tns_coefficient[w][f][i] = static_cast<float>(s0);
-            }
+            const u32 bits = resolution_bits - b.get(1); // less coefficient compression
+            const u32 sign = 1u << (bits - 1);           // the index is signed: `bits` bits of two's complement
+            for (u32 i = 0; i < order; ++i)
+                c.tns_coefficient[w][f][i] = kTnsSine[resolution_bits - 3][((b.get(bits) ^ sign) - sign) & 15];
         }
-        if (b.error)
+        if (b.error())
             return AacError::truncated;
     }
     return AacError::none;
@@ -512,120 +571,142 @@ AacError parse_tns(Bits& b, Channel& c) noexcept {
 
 #pragma clang attribute pop
 
-// One band of spectral values into q; false on a malformed escape.
-bool read_band(const Aac& d, Bits& b, u32 book, i16* q, u32 width) noexcept {
-    const bool is_signed = book <= 2 || book == 5 || book == 6;
-    const u32 dimension = book <= 4 ? 4 : 2, field = book <= 4 ? 2 : book == 11 ? 5 : 4;
-    const i32 offset = book <= 2 ? -1 : (book == 5 || book == 6) ? -4 : 0;
-    for (u32 k = 0; k < width; k += dimension) {
-        const u32 symbol = huffman(d, book - 1, b);
-        i32 magnitude[4];
-        for (u32 i = 0; i < dimension; ++i)
-            magnitude[i] = static_cast<i32>((symbol >> field * (dimension - 1 - i)) & ((1u << field) - 1)) + offset;
-        if (is_signed) {
-            for (u32 i = 0; i < dimension; ++i)
-                q[k + i] = static_cast<i16>(magnitude[i]);
-            continue;
-        }
-        // A sign bit per nonzero value, then book 11's escapes: n - 4 ones, a zero and n bits (n at most 12).
-        const u64 signs = b.peek();
-        u32 used = 0;
-        bool negative[4]{};
-        for (u32 i = 0; i < dimension; ++i)
-            if (magnitude[i])
-                negative[i] = (signs << used++) >> 63;
-        b.advance(used);
-        if (book == 11)
-            for (u32 i = 0; i < dimension; ++i)
-                if (magnitude[i] == 16) {
-                    const u64 escape = b.peek();
-                    const u32 ones = static_cast<u32>(__builtin_clzll(~escape | 1));
-                    if (ones > 8)
-                        return false;
-                    magnitude[i] = static_cast<i32>((1u << (ones + 4)) + (escape << (ones + 1) >> (60 - ones)));
-                    b.advance(2 * ones + 5);
-                }
-        for (u32 i = 0; i < dimension; ++i)
-            q[k + i] = static_cast<i16>(negative[i] ? -magnitude[i] : magnitude[i]);
-        if (b.error)
-            return false;
-    }
-    return !b.error;
+// q^(4/3) as q times its cube root: Newton from a seed that divides the distance of q's bits from those of 1.0 by
+// three (the bit pattern read as a logarithm). Four steps give the float of the exact cube root.
+__attribute__((minsize)) float power43_of(u32 q) noexcept {
+    constexpr u64 one = 0x3ff0000000000000ull;
+    const double x = q;
+    double cube_root = __builtin_bit_cast(double, one + (__builtin_bit_cast(u64, x) - one) / 3);
+    for (u32 i = 0; i < 4; ++i)
+        cube_root = (2 * cube_root + x / (cube_root * cube_root)) / 3;
+    return static_cast<float>(x * cube_root);
+}
+// The same for a quantized value from the bitstream: the table, or the computation above the table.
+__declspec(noinline) __attribute__((minsize)) float power43(const Aac& d, u32 q) noexcept {
+    return q < kPowerEntries ? d.power43[q] : power43_of(minimum<u32>(q, 8191));
 }
 
-AacError read_spectrum(Aac& d, Bits& b, Channel& c) noexcept {
-    const Ics& ics = c.ics;
-    clear_bytes(d.quantized, sizeof(d.quantized));
-    u32 index = 0, window = 0;
-    for (u32 g = 0; g < ics.groups; ++g) {
-        for (u32 sfb = 0; sfb < ics.max_sfb; ++sfb, ++index) {
-            const u32 book = c.band_type[index];
-            if (book == kZeroBook || book >= kNoiseBook)
-                continue;
-            const u32 width = ics.bands[sfb + 1] - ics.bands[sfb];
-            for (u32 w = 0; w < ics.group_length[g]; ++w)
-                if (!read_band(d, b, book, d.quantized + (window + w) * kShortLines * (ics.windows > 1) + ics.bands[sfb],
-                               width))
-                    return b.error ? AacError::truncated : AacError::invalid_stream;
+// The escapes of a symbol of book 11, at the values of `pair` that `signs` marks (each a signed 16^(4/3) gain): n - 4
+// ones, a zero and n bits (n at most 12) are a magnitude. Rare: out of line, with the reader passed and returned by
+// value. Clears `valid` for a malformed escape.
+__declspec(noinline) __attribute__((minsize)) Bits read_escapes(Bits b, const Aac& d, float gain, float* pair,
+                                                                u32 signs, bool& valid) noexcept {
+    for (u32 i = 0; i < 2; ++i)
+        if (signs & (0x10u << i)) {
+            b.fill();
+            const u64 escape = b.peek();
+            const u32 ones = static_cast<u32>(__builtin_clzll(~escape | 1));
+            if (ones > 8) {
+                valid = false;
+                break;
+            }
+            b.advance(2 * ones + 5);
+            const u32 magnitude = (1u << (ones + 4)) + static_cast<u32>(escape << (ones + 1) >> (60 - ones));
+            const float power = power43(d, magnitude) * gain;
+            pair[i] = pair[i] < 0 ? -power : power;
         }
-        window += ics.group_length[g];
-    }
-    // A pulse adds to a positive quantized value. It subtracts from a negative value and from zero (ISO/IEC 14496-3
-    // 4.6.3.3).
-    for (u32 i = 0; i < c.pulse_count; ++i) {
-        i16& value = d.quantized[c.pulse_position[i]];
-        value = static_cast<i16>(value + (value > 0 ? c.pulse_amplitude[i] : -c.pulse_amplitude[i]));
-    }
-    return AacError::none;
+    return b;
 }
 
-float random_next(u32& state) noexcept {
+// One band of spectral values of `book`, inverse-quantized and scaled by `gain`, into out[0 .. width); a book of pairs
+// also zeroes the two floats after the band. Per symbol (four values, or two): the codeword, a sign bit per nonzero
+// value of an unsigned book, then the escapes of book 11 (the values 16). False on a malformed escape. The values
+// come from the symbol's table row at once; the reader works on a copy, which stays in registers, and from one
+// symbol's bits to the next's there is one table load: the codeword's entry holds the bits to pass.
+bool read_band(const Aac& d, Bits& bits, u32 book, float gain, float* out, u32 width) noexcept {
+    typedef u8 Bytes __attribute__((__vector_size__(4)));
+    const u32 step = book <= 4 ? 4 : 2;
+    const F4 scale = splat4(gain);
+    bool valid = true;
+    Bits b = bits;
+    for (u32 k = 0; k < width; k += step) {
+        b.fill();
+        const u64 w = b.peek();
+        const u32 entry = codeword(d, book - 1, w), index = entry >> 5, passed = entry & 31;
+        b.advance(passed);
+        const u32 signs = d.symbol_signs[index];
+        Bytes lanes;
+        __builtin_memcpy(&lanes, d.sign_lanes[(signs & 15) << 4 | ((w >> (64 - passed)) & 15)], 4);
+        const U4 flip = __builtin_convertvector(lanes, U4) << 24;
+        store4(out + k, static_cast<F4>(static_cast<U4>(load4(d.symbol_power[index])) ^ flip) * scale);
+        if (signs & 0x30) // rare
+            b = read_escapes(b, d, gain, out + k, signs, valid);
+    }
+    bits = b;
+    return valid && !b.error();
+}
+
+__forceinline float random_next(u32& state) noexcept {
     state = state * 1664525u + 1013904223u;
     return static_cast<float>(static_cast<i32>(state));
 }
 
-// Inverse quantization of the spectrum read into d.quantized, with noise substitution.
-void dequantize(Aac& d, Channel& c, u32& random) noexcept {
+// The pulses of a long window: a pulse adds to a positive quantized value, and subtracts from a negative value and
+// from zero (ISO/IEC 14496-3 4.6.3.3). The quantized value q comes back from its coefficient, q^(4/3) gain, exactly:
+// the values of q^(4/3) lie far apart for the float's precision.
+__declspec(noinline) __attribute__((minsize)) void apply_pulses(const Aac& d, Channel& c) noexcept {
+    for (u32 i = 0; i < c.pulse_count; ++i) {
+        u32 sfb = 0;
+        while (c.ics.bands[sfb + 1] <= c.pulse_position[i])
+            ++sfb;
+        if (sfb >= c.ics.max_sfb || c.band_type[sfb] == kZeroBook || c.band_type[sfb] >= kNoiseBook)
+            continue;
+        const float gain = power_quarters(c.value[sfb] - 100);
+        float& value = c.coefficient[c.pulse_position[i]];
+        const float scaled = (value < 0 ? -value : value) / gain;
+        const i32 q = static_cast<i32>(root(scaled * root(scaled)) + 0.5f);
+        const bool up = q > 0 && value > 0;
+        const i32 pulsed = (up ? q : -q) + (up ? c.pulse_amplitude[i] : -c.pulse_amplitude[i]);
+        const float power = power43(d, static_cast<u32>(pulsed < 0 ? -pulsed : pulsed)) * gain;
+        value = pulsed < 0 ? -power : power;
+    }
+}
+
+// The channel's spectrum, band by band: the values of a spectral band, noise for a noise band. Zero and intensity
+// bands stay zero: the second channel of an intensity band is derived from the first.
+AacError read_spectrum(Aac& d, Bits& b, Channel& c, u32& random) noexcept {
     const Ics& ics = c.ics;
     clear_bytes(c.coefficient, sizeof(c.coefficient));
     u32 index = 0, window = 0;
     for (u32 g = 0; g < ics.groups; ++g) {
         for (u32 sfb = 0; sfb < ics.max_sfb; ++sfb, ++index) {
             const u32 book = c.band_type[index];
-            const u32 width = ics.bands[sfb + 1] - ics.bands[sfb];
-            if (book == kZeroBook)
+            if (book == kZeroBook || book > kNoiseBook)
                 continue;
+            const u32 start = ics.bands[sfb], width = ics.bands[sfb + 1] - start; // a multiple of 4 lines
+            const float gain = power_quarters(c.value[index] - (book == kNoiseBook ? 0 : 100));
             for (u32 w = 0; w < ics.group_length[g]; ++w) {
-                const u32 base = (window + w) * kShortLines * (ics.windows > 1) + ics.bands[sfb];
-                float* out = c.coefficient + base;
+                float* out = c.coefficient + (window + w) * kShortLines * (ics.windows > 1) + start;
                 if (book == kNoiseBook) {
                     float energy = 0;
                     for (u32 k = 0; k < width; ++k) {
                         out[k] = random_next(random);
                         energy += out[k] * out[k];
                     }
-                    const float scale = energy > 0 ? power_quarters(c.value[index]) / root(energy) : 0.0f;
-                    for (u32 k = 0; k < width; ++k)
-                        out[k] *= scale;
-                } else if (book < kNoiseBook) {
-                    const float gain = power_quarters(c.value[index] - 100);
-                    const i16* q = d.quantized + base;
-                    for (u32 k = 0; k < width; ++k) {
-                        const u32 magnitude = static_cast<u32>(q[k] < 0 ? -q[k] : q[k]);
-                        const float value = d.power43[magnitude < kPowerEntries ? magnitude : kPowerEntries - 1] * gain;
-                        out[k] = q[k] < 0 ? -value : value;
-                    }
+                    const F4 scale = splat4(energy > 0 ? gain / root(energy) : 0.0f);
+                    for (u32 k = 0; k < width; k += 4)
+                        store4(out + k, load4(out + k) * scale);
+                } else {
+                    // The two floats after the band are another band's (or, at the end of a short window, the next
+                    // window's): read_band's last pair runs over them.
+                    const float after[2] = {out[width], out[width + 1]};
+                    if (!read_band(d, b, book, gain, out, width))
+                        return b.error() ? AacError::truncated : AacError::invalid_stream;
+                    out[width] = after[0], out[width + 1] = after[1];
                 }
-                // Intensity bands stay zero: the second channel is derived from the first.
             }
         }
         window += ics.group_length[g];
     }
+    if (c.pulse_count)
+        apply_pulses(d, c);
+    return AacError::none;
 }
 
 // Mid/side (on the bands where both channels carry spectra) and intensity stereo of a pair, band by band. Mid/side
-// needs a common window, so the right channel's window serves both.
-void apply_stereo(Aac& d, Channel& left, Channel& right, bool mid_side_present) noexcept {
+// needs a common window, so the right channel's window serves both. For size: one loop of four lines a step, not a
+// copy of it per kind of band.
+__attribute__((minsize)) void apply_stereo(Aac& d, Channel& left, Channel& right, bool mid_side_present) noexcept {
     const Ics& ics = right.ics;
     u32 index = 0, window = 0;
     for (u32 g = 0; g < ics.groups; window += ics.group_length[g++])
@@ -642,7 +723,8 @@ void apply_stereo(Aac& d, Channel& left, Channel& right, bool mid_side_present) 
                 const u32 base = (window + w) * kShortLines * (ics.windows > 1) + ics.bands[sfb];
                 float* a = left.coefficient + base;
                 float* b = right.coefficient + base;
-                for (u32 k = 0; k < width; k += 4) {
+                u32 k = 0;
+                do { // the test at the end: one branch a step in a function compiled for size
                     const F4 m = load4(a + k), s = load4(b + k);
                     if (intensity) {
                         store4(b + k, m * splat4(scale));
@@ -650,12 +732,13 @@ void apply_stereo(Aac& d, Channel& left, Channel& right, bool mid_side_present) 
                         store4(a + k, m + s);
                         store4(b + k, m - s);
                     }
-                }
+                } while ((k += 4) < width);
             }
         }
 }
 
-void apply_tns(Channel& c) noexcept {
+// For size: the filter's time is the chain of its subtractions, which no unrolled or vector loop shortens.
+__attribute__((minsize)) void apply_tns(Channel& c) noexcept {
     const Ics& ics = c.ics;
     const u32 limit = minimum<u32>(ics.tns_max_bands, ics.max_sfb);
     for (u32 w = 0; w < ics.windows; ++w) {
@@ -666,12 +749,15 @@ void apply_tns(Channel& c) noexcept {
             const u32 order = c.tns_order[w][f];
             if (!order)
                 continue;
-            // The reflection coefficients as the coefficients of the all-pole filter (the step-up recursion).
+            // The reflection coefficients as the coefficients of the all-pole filter (the step-up recursion). These
+            // loops stay plain: 12 taps at most, and the filter's time is the chain of its subtractions.
             float lpc[13] = {1.0f}, next[13];
             for (u32 m = 1; m <= order; ++m) {
                 const float k = c.tns_coefficient[w][f][m - 1];
+#pragma clang loop vectorize(disable) unroll(disable)
                 for (u32 i = 1; i < m; ++i)
                     next[i] = lpc[i] + k * lpc[m - i];
+#pragma clang loop vectorize(disable) unroll(disable)
                 for (u32 i = 1; i < m; ++i)
                     lpc[i] = next[i];
                 lpc[m] = k;
@@ -679,20 +765,16 @@ void apply_tns(Channel& c) noexcept {
             const u32 start_line = ics.bands[minimum(bottom, limit)], end_line = ics.bands[minimum(top, limit)];
             if (end_line <= start_line)
                 continue;
-            const u32 size = end_line - start_line;
-            float* data = c.coefficient + w * kShortLines;
-            if (c.tns_direction[w][f]) {
-                for (u32 m = 0; m < size; ++m) {
-                    float* at = data + end_line - 1 - m;
-                    for (u32 i = 1; i <= minimum(m, order); ++i)
-                        *at -= at[i] * lpc[i];
-                }
-            } else {
-                for (u32 m = 0; m < size; ++m) {
-                    float* at = data + start_line + m;
-                    for (u32 i = 1; i <= minimum(m, order); ++i)
-                        *at -= at[-static_cast<i32>(i)] * lpc[i];
-                }
+            // Upward from the first line, or downward from the last: each line less the filter of the lines before.
+            const i32 stride = c.tns_direction[w][f] ? -1 : 1;
+            float* at = c.coefficient + w * kShortLines + (stride > 0 ? start_line : end_line - 1);
+            for (u32 m = 0; m < end_line - start_line; ++m, at += stride) {
+                float value = *at;
+                const float* past = at;
+#pragma clang loop vectorize(disable) unroll(disable)
+                for (u32 i = 1; i <= minimum(m, order); ++i)
+                    value -= *(past -= stride) * lpc[i];
+                *at = value;
             }
         }
     }
@@ -718,8 +800,8 @@ MAICORD_HASWELL void unfold(const float* y, u32 size, const float* base, const f
     }
 }
 
-// One channel's 1024 output samples into d.pcm and its new overlap.
-void synthesize(Aac& d, u32 ch, const Channel& c) noexcept {
+// One channel's 1024 output samples into d.pcm and its new overlap. For size: its loops are calls and whole vectors.
+__attribute__((minsize)) void synthesize(Aac& d, u32 ch, const Channel& c) noexcept {
     const Ics& ics = c.ics;
     const u32 previous = d.shape[ch], current = ics.shape;
     if (ics.sequence != kEightShort) {
@@ -738,8 +820,8 @@ void synthesize(Aac& d, u32 ch, const Channel& c) noexcept {
             unfold(d.spectrum, kShortLines, at, w == 0 ? d.rise_short[previous] : d.rise_short[current],
                    d.rise_short[current], at, at + kShortLines, true);
         }
-        for (u32 n = 0; n < kLines; ++n)
-            d.pcm[ch][n] = z[n] + d.overlap[ch][n];
+        for (u32 n = 0; n < kLines; n += 8)
+            store8(d.pcm[ch] + n, load8(z + n) + load8(d.overlap[ch] + n));
         copy_bytes(d.overlap[ch], z + kLines, sizeof(d.overlap[ch]));
     }
     d.shape[ch] = static_cast<u8>(current);
@@ -767,12 +849,9 @@ AacError read_channel(Aac& d, Bits& b, Channel& c, bool common_window) noexcept 
         return error;
     if (b.get(1))
         return AacError::unsupported; // gain control: SSR
-    if (b.error)
+    if (b.error())
         return AacError::truncated;
-    if ((error = read_spectrum(d, b, c)) != AacError::none)
-        return error;
-    dequantize(d, c, d.staged_random);
-    return AacError::none;
+    return read_spectrum(d, b, c, d.staged_random);
 }
 
 AacError read_pair(Aac& d, Bits& b) noexcept {
@@ -812,18 +891,21 @@ MAICORD_HASWELL __forceinline F8 sanitize(F8 value) noexcept {
     value = value < -kLimit ? -kLimit : value > kLimit ? kLimit : value;
     return value != value ? 0.0f : value;
 }
-// `count` samples of each channel into `pcm`, clamped and interleaved: eight samples of each channel at a time.
-MAICORD_HASWELL void emit(const float* left, const float* right, u32 count, u32 channels, float* pcm) noexcept {
-    for (u32 i = 0; i < count; i += 8) {
+// `count` samples of each channel into `pcm`, clamped and interleaved: eight samples of each channel at a time. For
+// size: one loop for both channel counts.
+MAICORD_HASWELL __attribute__((minsize)) void emit(const float* left, const float* right, u32 count, u32 channels,
+                                                  float* pcm) noexcept {
+    u32 i = 0;
+    do { // the test at the end: one branch a step in a function compiled for size
         const F8 l = sanitize(load8(left + i));
         if (channels == 1) {
             store8(pcm + i, l);
-            continue;
+        } else {
+            const F8 r = sanitize(load8(right + i));
+            store8(pcm + 2 * i, __builtin_shufflevector(l, r, 0, 8, 1, 9, 2, 10, 3, 11));
+            store8(pcm + 2 * i + 8, __builtin_shufflevector(l, r, 4, 12, 5, 13, 6, 14, 7, 15));
         }
-        const F8 r = sanitize(load8(right + i));
-        store8(pcm + 2 * i, __builtin_shufflevector(l, r, 0, 8, 1, 9, 2, 10, 3, 11));
-        store8(pcm + 2 * i + 8, __builtin_shufflevector(l, r, 4, 12, 5, 13, 6, 14, 7, 15));
-    }
+    } while ((i += 8) < count);
 }
 
 } // namespace
@@ -836,7 +918,7 @@ usize aac_state_bytes(const AacConfiguration& configuration) noexcept {
     return configuration.sbr ? sizeof(Aac) : __builtin_offsetof(Aac, output);
 }
 
-Aac* aac_initialize(void* memory, const AacConfiguration& configuration) noexcept {
+__attribute__((minsize)) Aac* aac_initialize(void* memory, const AacConfiguration& configuration) noexcept {
     auto* d = static_cast<Aac*>(memory);
     clear_bytes(d, static_cast<u32>(aac_state_bytes(configuration)));
     d->channels = configuration.channels;
@@ -844,20 +926,11 @@ Aac* aac_initialize(void* memory, const AacConfiguration& configuration) noexcep
     for (u32 i = 0; i < 13; ++i)
         if (kSampleRates[i] == configuration.core_sample_rate)
             d->rate_index = i;
-    // q^(4/3) as q times its cube root: Newton from a seed that divides the distance of q's bits from those of 1.0 by
-    // three (the bit pattern read as a logarithm). Four steps give every entry the float of the exact cube root.
-    constexpr u64 one = 0x3ff0000000000000ull;
-#pragma clang loop vectorize(disable) unroll(disable)
-    for (u32 q = 1; q < kPowerEntries; ++q) {
-        const double x = q;
-        double cube_root = __builtin_bit_cast(double, one + (__builtin_bit_cast(u64, x) - one) / 3);
-#pragma clang loop unroll(disable)
-        for (u32 i = 0; i < 4; ++i)
-            cube_root = (2 * cube_root + x / (cube_root * cube_root)) / 3;
-        d->power43[q] = static_cast<float>(x * cube_root);
-    }
+    for (u32 q = 1; q < kPowerEntries; ++q)
+        d->power43[q] = power43_of(q);
     build_windows(*d);
     build_transform(d->transform);
+    build_symbols(*d);
     build_books(*d);
     d->long_count = band_offsets(kAacLongRows, kAacLongWidths, kAacLongBandRow[d->rate_index], d->long_bands);
     d->short_count = band_offsets(kAacShortRows, kAacShortWidths, kAacShortBandRow[d->rate_index], d->short_bands);
@@ -877,17 +950,22 @@ void aac_reset(Aac* d) noexcept {
         sbr_reset(d->sbr_state);
 }
 
-AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
+// The frame's elements and the calls of its stages, once a frame: compiled for size.
+__attribute__((minsize)) AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
     if (frame.count > 8192)
         return AacError::invalid_input;
-    Bits b{frame.data, frame.count, frame.count * 8, 0, false};
+    // The reader's copy of the frame, with zeros after it.
+    copy_bytes(d->frame, frame.data, frame.count);
+    clear_bytes(d->frame + frame.count, 16);
+    Bits b;
+    b.open(d->frame, frame.count);
     d->staged_random = d->random_state;
     if (d->sbr)
         d->sbr_state.present = false;
     u32 decoded = 0;
     for (bool done = false; !done;) {
         const u32 element = b.get(3);
-        if (b.error)
+        if (b.error())
             return AacError::truncated;
         AacError error = AacError::none;
         switch (element) {
@@ -911,9 +989,7 @@ AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
             u32 count = b.get(8);
             if (count == 255)
                 count += b.get(8);
-            if (aligned)
-                b.advance(-b.position & 7u);
-            b.advance(count * 8);
+            b.skip((aligned ? -b.position() & 7u : 0u) + count * 8);
             break;
         }
         case kFill: {
@@ -921,12 +997,13 @@ AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
             if (count == 15)
                 count += b.get(8) - 1;
             // An SBR payload (extension types 13, and 14 with a CRC) follows its channel element.
-            const u32 type = count && !b.error ? static_cast<u32>(b.peek() >> 60) : 0;
+            b.fill();
+            const u32 type = count && !b.error() ? static_cast<u32>(b.peek() >> 60) : 0;
             if (d->sbr && decoded && (type == 13 || type == 14)) {
                 b.get(4);
                 error = sbr_parse(d->sbr_state, b, count * 8 - 4, type == 14, d->core_channels);
             } else {
-                b.advance(count * 8);
+                b.skip(count * 8);
             }
             break;
         }
@@ -938,7 +1015,7 @@ AacError aac_decode(Aac* d, ConstSlice<u8> frame) noexcept {
         }
         if (error != AacError::none)
             return error;
-        if (b.error)
+        if (b.error())
             return AacError::truncated;
     }
     if (decoded != d->core_channels)

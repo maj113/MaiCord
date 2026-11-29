@@ -9,14 +9,24 @@
 namespace maicord::aac {
 namespace {
 
-// The parameter band of each hybrid band (Table 8.48).
-constexpr u8 kBandOfHybrid[kHybridBands] = {
-    1,  0,  0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 14, 15, 15, 15, 16, 16, 16,
-    16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 19, 19, 19, 19, 19, 19,
-    19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
-};
-// The first hybrid band of stereo bands 14..19 and the end of band 19 (bands 2..13 have one each, k = band + 2).
+// The stereo band of each hybrid band (Table 8.48): hybrid bands 0..3 have bands 1, 0, 0, 1; hybrid bands 4..15 have
+// bands 2..13; bands 14..19 start at these hybrid bands, and band 19 ends at the last.
 constexpr u8 kBandStart[7] = {16, 18, 21, 25, 30, 42, 71};
+
+// A value per stereo band at each of its hybrid bands; `hybrid` has room for kHybridRow + 8 floats.
+void expand(const float* bands, float* hybrid) noexcept {
+    hybrid[0] = bands[1], hybrid[1] = bands[0], hybrid[2] = bands[0], hybrid[3] = bands[1];
+    store8(hybrid + 4, load8(bands + 2));
+    store4(hybrid + 12, load4(bands + 10));
+    for (u32 i = 14; i < kPsBands; ++i)
+        for (u32 k = kBandStart[i - 14]; k < kBandStart[i - 13]; k += 8)
+            store8(hybrid + k, splat8(bands[i])); // past the band's end: the next band writes over it
+}
+
+// QMF bands 3..63 are hybrid bands 10..70: seven vectors of eight from QMF band 3, and one that ends at band 63.
+__forceinline u32 chunk(u32 j) noexcept {
+    return j < 7 ? 3 + 8 * j : kBands - 8;
+}
 // The centre frequencies of the ten hybrid bands of QMF bands 0..2, in eighths of a QMF band (Table 8.47).
 constexpr i8 kHybridCentres[10] = {-3, -1, 1, 3, 5, 7, 10, 14, 18, 22};
 // The hybrid filters' prototypes, taps 0..6 of 13 (symmetric): QMF band 0 into eight bands; bands 1 and 2 into two,
@@ -56,7 +66,7 @@ AacError read_parameters(const Sbr& s, Bits& b, u32 envelopes, i8 (*values)[34],
             values[e][j] = static_cast<i8>(v);
         }
     }
-    return b.error ? AacError::truncated : AacError::none;
+    return b.error() ? AacError::truncated : AacError::none;
 }
 
 // The 34- or 10-band parameters on the 20 bands of the baseline decoder (8.A.3).
@@ -83,7 +93,7 @@ void map_to_20(const i8* in, u32 count, i8* out) noexcept {
 } // namespace
 
 AacError ps_parse(Sbr& s, Bits& b, u32 bits) noexcept {
-    const u32 start = b.position;
+    const u32 start = b.position();
     const Ps& p = s.ps;
     PsFrame& f = s.ps_frame;
     f.enable_iid = p.enable_iid, f.iid_quant = p.iid_quant, f.iid_bands = p.iid_bands;
@@ -130,7 +140,7 @@ AacError ps_parse(Sbr& s, Bits& b, u32 bits) noexcept {
         u32 count = b.get(4);
         if (count == 15)
             count += b.get(8);
-        b.advance(count * 8);
+        b.skip(count * 8);
     }
     // A last envelope ending before the frame's end repeats the parameters to it.
     if (!envelopes || f.borders[envelopes] < static_cast<i8>(kSlots - 1)) {
@@ -144,9 +154,9 @@ AacError ps_parse(Sbr& s, Bits& b, u32 bits) noexcept {
         f.borders[envelopes] = kSlots - 1;
     }
     f.envelopes = static_cast<u8>(envelopes);
-    if (b.error)
+    if (b.error())
         return AacError::truncated;
-    if (b.position - start > bits)
+    if (b.position() - start > bits)
         return AacError::invalid_stream;
     f.present = header || p.started;
     return AacError::none;
@@ -213,7 +223,6 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         copy_bytes(f.icc[0], p.icc, 34);
     }
     SbrChannel& left = s.channel[0];
-    SbrChannel& right = s.channel[1];
     // The bands above the SBR range carry nothing: their filter memories start empty.
     const u32 first_silent = top + 7;
     for (u32 row = 0; row < 14; ++row)
@@ -266,8 +275,10 @@ void ps_apply(Sbr& s, u32 top) noexcept {
             s_re[plus] = centre_re + side_re, s_im[plus] = centre_im + side_im;
             s_re[minus] = centre_re - side_re, s_im[minus] = centre_im - side_im;
         }
-        for (u32 k = 3; k < kBands; ++k)
-            s_re[7 + k] = left.x_re[n][k], s_im[7 + k] = left.x_im[n][k];
+        for (u32 j = 0; j < 8; ++j) {
+            store8(s_re + 7 + chunk(j), load8(left.x_re[n] + chunk(j)));
+            store8(s_im + 7 + chunk(j), load8(left.x_im[n] + chunk(j)));
+        }
     }
     // Transient attenuation (8.6.4.5.1): per stereo band and slot, from the decay of the band's peak power.
     float(&gain)[kSlots][kPsBands] = p.transient;
@@ -299,12 +310,8 @@ void ps_apply(Sbr& s, u32 top) noexcept {
     for (u32 n = 0; n < kSlots; ++n) {
         float* const d_re = p.d_re[n];
         float* const d_im = p.d_im[n];
-        float transient[kHybridBands];
-        // The file keeps its loops rolled (cmake/libraries.cmake); this one unrolls, so the band numbers become
-        // constants: 10% of the PS time.
-#pragma clang loop unroll(full)
-        for (u32 k = 0; k < kHybridBands; ++k)
-            transient[k] = gain[n][kBandOfHybrid[k]];
+        float transient[kHybridRow + 8];
+        expand(gain[n], transient);
         const float* const a_re = p.s_re[12 + n];
         const float* const a_im = p.s_im[12 + n];
         // Over whole rows of 32: bands 30 and 31 have zero coefficients, and the delays below overwrite their output.
@@ -335,8 +342,8 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         }
     }
     // Mixing (8.6.4.6): per envelope, the matrices of its parameters, reached by linear steps from the previous ones.
-    float(&mix)[4][kHybridRow] = p.band_mix;
-    float(&step)[4][kHybridRow] = p.band_step;
+    float(&mix)[4][kHybridRow + 8] = p.band_mix;
+    float(&step)[4][kHybridRow + 8] = p.band_step;
     for (u32 e = 0; e < f.envelopes; ++e) {
         i8 iid[kPsBands], icc[kPsBands];
         map_to_20(f.iid[e], p.iid_bands, iid);
@@ -350,37 +357,35 @@ void ps_apply(Sbr& s, u32 top) noexcept {
         }
         const i32 from = f.borders[e], to = f.borders[e + 1];
         const float width = to > from ? 1.0f / static_cast<float>(to - from) : 1.0f;
-        for (u32 k = 0; k < kHybridBands; ++k)
-            for (u32 i = 0; i < 4; ++i) {
-                const u32 b = kBandOfHybrid[k];
-                mix[i][k] = p.mix[i][b];
-                step[i][k] = (next[i][b] - p.mix[i][b]) * width;
-            }
+        for (u32 i = 0; i < 4; ++i) {
+            float steps[kPsBands];
+            for (u32 b = 0; b < kPsBands; ++b)
+                steps[b] = (next[i][b] - p.mix[i][b]) * width;
+            expand(p.mix[i], mix[i]);
+            expand(steps, step[i]);
+        }
         for (i32 n = from + 1; n <= to; ++n) {
-            const float* const s_re = p.s_re[14 + n];
-            const float* const s_im = p.s_im[14 + n];
-            const float* const d_re = p.d_re[n];
-            const float* const d_im = p.d_im[n];
-            float out[2][2][kHybridRow]; // [left, right][real, imaginary]
             for (u32 i = 0; i < 4; ++i)
-                for (u32 k = 0; k < kHybridRow; ++k)
-                    mix[i][k] += step[i][k];
-            for (u32 k = 0; k < kHybridRow; ++k) {
-                out[0][0][k] = mix[0][k] * s_re[k] + mix[2][k] * d_re[k];
-                out[0][1][k] = mix[0][k] * s_im[k] + mix[2][k] * d_im[k];
-                out[1][0][k] = mix[1][k] * s_re[k] + mix[3][k] * d_re[k];
-                out[1][1][k] = mix[1][k] * s_im[k] + mix[3][k] * d_im[k];
-            }
-            // Hybrid synthesis: the hybrid bands of QMF bands 0..2 summed back, into the channels' QMF rows.
+                for (u32 k = 0; k < kHybridRow; k += 8)
+                    store8(mix[i] + k, load8(mix[i] + k) + load8(step[i] + k));
+            // Each output's real and imaginary parts, with hybrid synthesis: the hybrid bands of QMF bands 0..2
+            // summed back, the others as they are, into the channel's QMF row.
             for (u32 side = 0; side < 2; ++side) {
-                SbrChannel& c = side ? right : left;
+                const float* const direct = mix[side];
+                const float* const diffuse = mix[2 + side];
                 for (u32 part = 0; part < 2; ++part) {
-                    const float* h = out[side][part];
-                    float* x = part ? c.x_im[n] : c.x_re[n];
+                    const float* const from_s = part ? p.s_im[14 + n] : p.s_re[14 + n];
+                    const float* const from_d = part ? p.d_im[n] : p.d_re[n];
+                    float* const x = part ? s.channel[side].x_im[n] : s.channel[side].x_re[n];
+                    const auto mixed = [&](u32 k) noexcept {
+                        return load8(direct + k) * load8(from_s + k) + load8(diffuse + k) * load8(from_d + k);
+                    };
+                    const F8 h = mixed(0), g = mixed(8);
                     x[0] = h[0] + h[1] + h[2] + h[3] + h[4] + h[5];
                     x[1] = h[6] + h[7];
-                    x[2] = h[8] + h[9];
-                    copy_bytes(x + 3, h + 10, (kBands - 3) * sizeof(float));
+                    x[2] = g[0] + g[1];
+                    for (u32 j = 0; j < 8; ++j)
+                        store8(x + chunk(j), mixed(7 + chunk(j)));
                 }
             }
         }
@@ -389,15 +394,12 @@ void ps_apply(Sbr& s, u32 top) noexcept {
     copy_bytes(p.iid, f.iid[f.envelopes - 1], sizeof(p.iid));
     copy_bytes(p.icc, f.icc[f.envelopes - 1], sizeof(p.icc));
     // The filter memories move on by a frame.
-    for (u32 row = 0; row < 14; ++row) {
-        copy_bytes(p.s_re[row], p.s_re[kSlots + row], sizeof(p.s_re[row]));
-        copy_bytes(p.s_im[row], p.s_im[kSlots + row], sizeof(p.s_im[row]));
+    copy_bytes(p.s_re, p.s_re[kSlots], 14 * sizeof(p.s_re[0]));
+    copy_bytes(p.s_im, p.s_im[kSlots], 14 * sizeof(p.s_im[0]));
+    for (u32 m = 0; m < 3; ++m) {
+        copy_bytes(p.allpass_re[m], p.allpass_re[m][kSlots], 5 * sizeof(p.allpass_re[m][0]));
+        copy_bytes(p.allpass_im[m], p.allpass_im[m][kSlots], 5 * sizeof(p.allpass_im[m][0]));
     }
-    for (u32 m = 0; m < 3; ++m)
-        for (u32 row = 0; row < 5; ++row) {
-            copy_bytes(p.allpass_re[m][row], p.allpass_re[m][kSlots + row], sizeof(p.allpass_re[m][row]));
-            copy_bytes(p.allpass_im[m][row], p.allpass_im[m][kSlots + row], sizeof(p.allpass_im[m][row]));
-        }
 }
 
 } // namespace maicord::aac
