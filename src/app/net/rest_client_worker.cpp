@@ -419,7 +419,8 @@ RestClientResult start_client(RestClient* client, SecureBuffer* credential,
             TlsStreamBuffers{Slice<u8>{runtime->encrypted_storage, user_auth_mode
                                                                        ? kUserAuthEncryptedInputBytes
                                                                        : kEncryptedInputBytes},
-                             Slice<u8>{runtime->handshake_output, kHandshakeOutputBytes},
+                             Slice<u8>{runtime->handshake_output, user_auth_mode ? kUserAuthHandshakeOutputBytes
+                                                                                 : kHandshakeOutputBytes},
                              Slice<u8>{runtime->record_output, user_auth_mode ? kUserAuthRecordOutputBytes
                                                                               : kRecordOutputBytes},
                              !user_auth_mode})) {

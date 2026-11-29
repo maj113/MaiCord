@@ -198,7 +198,7 @@ u32 allocation_bytes(u32 response_capacity, bool user_auth_mode, bool normal_use
     // An ordinary client's body has its own reservation (assign_storage).
     const u64 raw =
         static_cast<u64>(sizeof(RestClientRuntime)) + (shared ? 0 : sizeof(RestEndpointGate)) +
-        (user_auth_mode ? kHandshakeOutputBytes + kUserClientMetadataBytes
+        (user_auth_mode ? kUserAuthHandshakeOutputBytes + kUserClientMetadataBytes
                         : static_cast<u64>(ordinary_fixed_storage_bytes(normal_user)));
     return page_rounded_bytes(raw);
 }
@@ -226,7 +226,7 @@ bool assign_storage(RestClientRuntime* runtime, RestSharedState* shared) noexcep
         // Metadata uses the ordinary allocation, before its final aligned TLS
         // output block. Passwords, CAPTCHA values, and request heads stay locked.
         runtime->handshake_output = reinterpret_cast<u8*>(runtime) + runtime->allocation_bytes -
-                                    kHandshakeOutputBytes;
+                                    kUserAuthHandshakeOutputBytes;
         cursor = runtime->secret_storage.data;
         runtime->request_body = cursor;
         cursor += runtime->request_body_capacity;

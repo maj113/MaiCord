@@ -44,8 +44,8 @@ struct Runtime {
     u8 chunk[kHttpsFileUploadChunkBytes];
     // Whole pages, which the stream decommits when it drains (release_pages) instead of writing them.
     alignas(4096) u8 encrypted[128 * 1024];
-    u8 handshake[256 * 1024];
-    u8 record[64 * 1024];
+    u8 handshake[32 * 1024];
+    u8 record[20 * 1024];
 };
 void phase(HttpsFileUpload* upload, HttpsFileUploadPhase value) noexcept {
     InterlockedExchange(&upload->phase, static_cast<LONG>(value));

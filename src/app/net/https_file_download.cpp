@@ -46,7 +46,7 @@ struct Runtime {
     wchar_t path[2 * (kHttpsFileDownloadMaximumPathUnits + 1)];
     // Whole pages, which the stream decommits when it drains (release_pages) instead of writing them.
     alignas(4096) u8 encrypted[128 * 1024];
-    u8 handshake[256 * 1024], record[64 * 1024];
+    u8 handshake[32 * 1024], record[20 * 1024];
 };
 void phase(HttpsFileDownload* owner, HttpsFileDownloadPhase value) noexcept {
     InterlockedExchange(&owner->phase, static_cast<LONG>(value));

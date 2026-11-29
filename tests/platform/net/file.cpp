@@ -62,9 +62,9 @@ void test_network_file(void (*check)(bool, const char*) noexcept) noexcept {
             result.error == HttpsFileUploadError::file_size && !result.committed_bytes,
             "source size change fails before any connection or upload bytes");
         // A finished upload wipes the bytes it wrote, not the whole runtime: most of it was never touched. Windows
-        // may map zero pages in 64 KiB clusters around a first touch, hence the bounds of a quarter and 16 faults.
+        // may map zero pages in 64 KiB clusters around a first touch, hence the bounds of a half and 16 faults.
         const Residency pages = residency(upload.runtime);
-        check(pages.pages && pages.resident < pages.pages / 4, "a finished upload keeps its unwritten pages out of memory");
+        check(pages.pages && pages.resident < pages.pages / 2, "a finished upload keeps its unwritten pages out of memory");
         const u32 faults = page_faults();
         check(https_file_upload_release(&upload, 5000) && !upload.runtime && !upload.worker.thread,
             "completed upload owner joins and clears every handle");

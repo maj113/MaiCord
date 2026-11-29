@@ -25,6 +25,8 @@ inline constexpr u32 kEncryptedInputBytes = 128 * 1024;
 inline constexpr u32 kHandshakeOutputBytes = 256 * 1024;
 inline constexpr u32 kRecordOutputBytes = 20 * 1024;
 
+// A signed-out client inflates in its locked storage: its handshake output holds TLS tokens (24 KiB) only.
+inline constexpr u32 kUserAuthHandshakeOutputBytes = 32 * 1024;
 inline constexpr u32 kUserAuthEncryptedInputBytes = 32 * 1024;
 inline constexpr u32 kUserAuthRecordOutputBytes = 20 * 1024;
 
