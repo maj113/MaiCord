@@ -11,8 +11,7 @@ namespace maicord {
 inline constexpr u32 kQrCodeSize = 37;
 inline constexpr u32 kQrCodeMaximumVersion = 10;
 inline constexpr u32 kQrCodeMaximumSize = 17 + 4 * kQrCodeMaximumVersion;
-// Version 5-M's and version 10-M's byte-mode capacities.
-inline constexpr u32 kQrCodeMaximumPayloadBytes = 84;
+// Version 10-M's byte-mode capacity.
 inline constexpr u32 kQrCodeLargeMaximumPayloadBytes = 213;
 
 template <u32 MaximumSize> struct QrCodeOf {

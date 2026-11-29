@@ -1041,7 +1041,7 @@ void test_qr_code() noexcept {
                bytes_equal(prefix, rectangles, sizeof(prefix)),
            "qr_compact_rect_short_output_holds_prefix");
 
-    u8 oversized[kQrCodeMaximumPayloadBytes + 1]{};
+    u8 oversized[85]{}; // one byte over version 5-M's byte-mode capacity
     QrCode untouched{};
     untouched.size = 99;
     expect(
