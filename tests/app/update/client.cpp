@@ -1253,6 +1253,23 @@ void test_service() noexcept {
         ? update_service_check(&service, transport, UpdateChannel::stable, 100) : UpdateCheckResult{};
     check(r.outcome == UpdateCheckOutcome::up_to_date && !fake.routes[3].hits && !present(paths.download),
         "update service: an offer no newer than the installed version deletes the kept package");
+    // A download whose bytes differ from the signed digest is deleted and staged nowhere; its admission stays durable.
+    constexpr u64 kV8 = kV7 + 1000;
+    char wrong_document[512]{}; u8 wrong_signature[64]{}, wrong_digest[32]{};
+    copy_bytes(wrong_digest, digest, 32); wrong_digest[0] ^= 1;
+    const Utf8View v8 = manifest(wrong_document, package_bytes, wrong_digest, kV8);
+    static UpdateLocation package8{};
+    static char package_target8[96]{};
+    const bool signed8 = sign(v8, signer, workspace, wrong_signature) &&
+        update_asset_location(utf8_literal("owner/repo"), UpdateChannel::stable, UpdateAsset::package, kV8, &package8);
+    copy_bytes(package_target8, package8.target, package8.target_bytes);
+    serve(v8, wrong_signature, package_target8);
+    r = update_service_check(&service, transport, UpdateChannel::stable, 100);
+    UpdateAcceptanceState accepted{};
+    check(signed8 && r.error == UpdateServiceError::stage && fake.routes[4].hits == 1 && !present(paths.download) &&
+        !present(paths.staged) && update_acceptance_load({paths.acceptance, paths.acceptance_count}, &accepted).ok() &&
+        accepted.channels[0].highest_version == kV8,
+        "update service: a download that differs from its signed digest is refused, and its admission stays");
 #else
     check(false, "update service: build must supply the built EXE fixture path");
 #endif

@@ -493,7 +493,7 @@ maicord_test(MaiCordNativeExtensionTests ONLY WINDOWS ENTRY maicord_native_exten
         tests/app/shell/quick_switcher_controller.cpp tests/app/chat/messages/forward_controller.cpp tests/model/chat/bounded_edit.cpp
         tests/protocol/user/gif_favorites.cpp tests/protocol/user/emoji_preferences.cpp tests/protocol/gateway/thread_starter.cpp tests/app/update/manifest.cpp
         tests/app/update/artifact.cpp tests/ui/shell/page_registry.cpp tests/app/update/acceptance.cpp
-        tests/app/update/prepare.cpp tests/app/update/package.cpp tests/model/chat/reaction_sections.cpp
+        tests/app/update/package.cpp tests/model/chat/reaction_sections.cpp
         tests/app/chat/messages/reaction_controller.cpp tests/model/chat/thread_authority_model.cpp tests/ui/chat/threads/header.cpp
         tests/app/chat/threads/header_activation.cpp src/app/chat/threads/header_activation.cpp
         tests/ui/text/regional_flag_media.cpp tests/ui/text/flag_surfaces.cpp tests/ui/chat/messages/composer_source_spans.cpp
@@ -547,7 +547,7 @@ maicord_test(MaiCordNativeExtensionTests ONLY WINDOWS ENTRY maicord_native_exten
 # A definition of the one source that reads it: the executable's src/ sources share their objects with other tests.
 set_property(SOURCE tests/ui/theme/tokens.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     "MAICORD_THEME_EXAMPLE_PATH=L\"${CMAKE_CURRENT_SOURCE_DIR}/assets/themes/example.maicord-theme.json\"")
-# The fixtures run once across four private process/profile owners. Shard 0 keeps the 5 durable update fixtures
+# The fixtures run once across four private process/profile owners. Shard 0 keeps the 4 durable update fixtures
 # serial. The other fixtures go round-robin to the four shards.
 foreach(maicord_extension_shard RANGE 0 3)
     set(maicord_extension_test maicord_native_extensions)
@@ -606,11 +606,11 @@ maicord_test(MaiCordTrayClickTests ENTRY maicord_tray_click_entry
     TIMEOUT 10 TEST maicord_tray_click)
 if(MAICORD_LINUX)
     # Tests of the application libraries on Linux: the updater's signed-manifest,
-    # artifact, acceptance, preparation and package pipeline, which the Windows suite runs inside its native-extension
+    # artifact, acceptance and package pipeline, which the Windows suite runs inside its native-extension
     # tests, and its Linux tarball install replayed over a fake network (tests/app/update/linux_package.cpp).
     maicord_test(MaiCordUpdatePipelineTests ENTRY maicord_update_pipeline_entry
         SOURCES tests/app/update/linux_main.cpp tests/app/update/manifest.cpp tests/app/update/artifact.cpp
-            tests/app/update/acceptance.cpp tests/app/update/prepare.cpp tests/app/update/linux_package.cpp
+            tests/app/update/acceptance.cpp tests/app/update/linux_package.cpp
             tests/app/update/portable.cpp
         LIBS maicord_app_update maicord_compression maicord_crypto maicord_protocol maicord_core INCLUDES src/app tests
         TIMEOUT 20 TEST maicord_update_pipeline)

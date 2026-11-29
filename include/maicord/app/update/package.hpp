@@ -1,6 +1,6 @@
 #pragma once
 
-#include "maicord/app/update/prepare.hpp"
+#include "maicord/app/update/artifact.hpp"
 
 namespace maicord {
 
@@ -50,9 +50,9 @@ struct UpdatePackage {
     u8 sha256[32];
 };
 
-// Unpacks the artifact a successful update_prepare_artifact verified, while
-// that preparation still holds the acceptance lock and the artifact's handle,
-// which denies writers. Checks the ZIP metadata before creating any output,
+// Unpacks the artifact update_artifact_verify verified, while the caller holds
+// the acceptance lock of its commit and the artifact's handle, which denies
+// writers. Checks the ZIP metadata before creating any output,
 // then creates destination with CREATE_NEW and streams the single MaiCord.exe
 // member into it in one pass of fixed 32 KiB chunks, taking its SHA-256 and
 // CRC; no heap, archive runtime or code execution. Flushes the file, reduces

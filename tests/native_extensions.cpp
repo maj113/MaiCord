@@ -7,7 +7,6 @@ namespace maicord {
     X(test_update_manifest) \
     X(test_update_artifact) \
     X(test_update_acceptance) \
-    X(test_update_prepare) \
     X(test_update_package) \
     X(test_desktop_integration) \
     X(test_regional_flag_media) \
@@ -214,7 +213,7 @@ constexpr ExtensionFixture extension_fixtures[]{
 };
 constexpr u32 kExtensionFixtureCount = sizeof(extension_fixtures) / sizeof(extension_fixtures[0]);
 constexpr u32 kExtensionShardCount = 4;
-constexpr u32 kUpdateFixtureCount = 5;
+constexpr u32 kUpdateFixtureCount = 4;
 static_assert(extension_fixtures[0] == test_update_manifest &&
               extension_fixtures[kUpdateFixtureCount - 1] == test_update_package);
 

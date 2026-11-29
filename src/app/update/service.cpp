@@ -133,13 +133,19 @@ UpdateCheckResult up_to_date(const UpdateService* s, u64 floor, u64 offered) noe
 // Keeps the package file: a failed check deletes it, a staged one keeps it
 // until the update is installed or superseded.
 void release_work(UpdateService* s) noexcept {
-    update_preparation_release(&s->preparation);
-    clear_bytes(&s->preparation, sizeof(s->preparation));
+    update_artifact_release(&s->artifact);
+    update_acceptance_release(&s->acceptance);
     close(&s->download);
 }
 void discard_work(UpdateService* s) noexcept {
     release_work(s);
     file_remove(s->paths.download);
+}
+// Begins the acceptance transaction (a missing record is first use: there is no other install record) and commits the
+// manifest under its lock.
+UpdateAcceptanceResult admit(UpdateService* s, const UpdateManifest& manifest, UpdateManifestPolicy* policy) noexcept {
+    const auto begun = update_acceptance_begin({s->paths.acceptance, s->paths.acceptance_count}, &s->acceptance, true);
+    return begun.ok() ? update_acceptance_commit(&s->acceptance, manifest, policy) : begun;
 }
 // <base>\changelog-<channel>: the cache file, signature then document.
 bool changelog_path(const UpdatePaths& paths, UpdateChannel channel, wchar_t (&out)[kUpdatePathCapacity], u32* count) noexcept {
@@ -372,10 +378,8 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
     if (!fresh.ok()) return report(manifest_failed(manifest_error(fresh.error), fresh.error), "freshness");
     // 4. Durable admission before any package byte is fetched.
     if (!ensure_storage(s->paths)) { auto r = failed(SE::storage); r.native_error = thread_last_error(); return report(r, "storage"); }
-    UpdateAcceptanceTransaction acceptance{};
-    auto admitted = update_acceptance_begin({s->paths.acceptance, s->paths.acceptance_count}, &acceptance, true);
-    if (admitted.ok()) admitted = update_acceptance_commit(&acceptance, manifest, &policy);
-    update_acceptance_release(&acceptance);
+    const auto admitted = admit(s, manifest, &policy);
+    update_acceptance_release(&s->acceptance);
     if (!admitted.ok()) {
         auto r = failed(admitted.error == UpdateAcceptanceError::manifest ? manifest_error(admitted.manifest_error) : SE::acceptance);
         r.manifest_error = admitted.manifest_error; r.native_error = admitted.native_error;
@@ -414,25 +418,27 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
             return report(r, "package");
         }
     }
-    // 6. Admission again under the live acceptance lock, then the download's
-    //    signed size and digest.
-    const auto prepared = update_prepare_artifact(&s->preparation, {s->paths.acceptance, s->paths.acceptance_count},
-        {s->paths.download, s->paths.download_count}, manifest, &policy);
+    // 6. Admission again under the acceptance lock, held until the stage is made, then the download's signed size and
+    //    digest through a handle that denies writers until then.
+    const auto readmitted = admit(s, manifest, &policy);
+    const auto checked = readmitted.ok() ? update_artifact_verify({s->paths.download, s->paths.download_count}, manifest, &s->artifact)
+                                         : UpdateArtifactResult{};
+    const bool prepared = readmitted.ok() && checked.ok();
     {
         UpdateLog line("prepare");
-        line.field("error", static_cast<u8>(prepared.error)).field("phase", static_cast<u8>(prepared.phase));
-        if (!prepared.ok()) line.field("acceptance", static_cast<u8>(prepared.acceptance.error)).field("acceptance_native", prepared.acceptance.native_error)
-            .field("artifact", static_cast<u8>(prepared.artifact.error)).field("artifact_native", prepared.artifact.native_error);
-        line.write(prepared.ok() ? LogLevel::info : LogLevel::warning);
+        if (!prepared) line.field("acceptance", static_cast<u8>(readmitted.error)).field("manifest", static_cast<u8>(readmitted.manifest_error))
+            .field("acceptance_native", readmitted.native_error).field("artifact", static_cast<u8>(checked.error))
+            .field("artifact_native", checked.native_error);
+        line.write(prepared ? LogLevel::info : LogLevel::warning);
     }
-    if (!prepared.ok()) { discard_work(s); return report(failed(SE::stage), "prepare"); }
+    if (!prepared) { discard_work(s); return report(failed(SE::stage), "prepare"); }
     // 7. The package's executable, verified and staged beside the running one.
     //    An earlier stage is replaced only now; a stale file from an earlier
     //    session is never adopted.
     update_package_release(&s->staged, true);
     if (!s->staged.file) remove_stage(s->paths);
     UpdatePackage package{};
-    const auto extracted = update_package_extract(s->preparation.artifact, {s->paths.staged, s->paths.staged_count}, &package);
+    const auto extracted = update_package_extract(s->artifact, {s->paths.staged, s->paths.staged_count}, &package);
     {
         UpdateLog line("stage");
         line.field("error", static_cast<u8>(extracted.error));

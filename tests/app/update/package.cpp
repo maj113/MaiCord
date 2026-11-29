@@ -1,3 +1,4 @@
+#include "maicord/app/update/acceptance.hpp"
 #include "maicord/app/update/package.hpp"
 #include "signed_fixture_helpers.hpp"
 #include "maicord/core/scratch_pages.hpp"
@@ -114,17 +115,18 @@ void test_update_package(void (*check)(bool, const char*) noexcept) noexcept {
     append(missing_parent, missing_directory, L"MaiCord.exe.update");
     u32 lock_count = characters(acceptance_path); copy_bytes(lock_path, acceptance_path, lock_count * sizeof(wchar_t));
     copy_bytes(lock_path + lock_count, L".lock", 6 * sizeof(wchar_t));
-    KdfSha256Workspace workspace{}; P256Key signer{}, key{}; UpdatePreparationContext preparation{};
+    KdfSha256Workspace workspace{}; P256Key signer{}, key{}; UpdateAcceptanceTransaction acceptance{}; UpdateArtifact source{};
     UpdatePackage package{}; UpdatePackageResult extracted{};
     struct Cleanup {
-        KdfSha256Workspace& workspace; P256Key& signer; P256Key& key; UpdatePreparationContext& preparation; UpdatePackage& package;
-        const wchar_t* directory; const wchar_t* artifact; const wchar_t* acceptance; const wchar_t* lock; const wchar_t* staged;
+        KdfSha256Workspace& workspace; P256Key& signer; P256Key& key; UpdateAcceptanceTransaction& acceptance; UpdateArtifact& source;
+        UpdatePackage& package;
+        const wchar_t* directory; const wchar_t* artifact; const wchar_t* acceptance_path; const wchar_t* lock; const wchar_t* staged;
         ~Cleanup() noexcept {
-            update_package_release(&package, true); update_preparation_release(&preparation);
+            update_package_release(&package, true); update_artifact_release(&source); update_acceptance_release(&acceptance);
             p256_release(&key); p256_release(&signer); kdf_sha256_release(&workspace);
-            DeleteFileW(staged); DeleteFileW(artifact); DeleteFileW(acceptance); DeleteFileW(lock); RemoveDirectoryW(directory);
+            DeleteFileW(staged); DeleteFileW(artifact); DeleteFileW(acceptance_path); DeleteFileW(lock); RemoveDirectoryW(directory);
         }
-    } cleanup{workspace, signer, key, preparation, package, directory, artifact, acceptance_path, lock_path, staged};
+    } cleanup{workspace, signer, key, acceptance, source, package, directory, artifact, acceptance_path, lock_path, staged};
     u8 scalar[32]{}; scalar[31] = 1; u8 point[65]{}, signature[64]{}, digest[32]{};
     const bool crypto = kdf_sha256_initialize(&workspace).ok() && p256_import_private(&signer, P256Kind::ecdsa, {scalar, 32}).ok() &&
         p256_export_public(signer, {point, 65}).ok() && p256_import_public(&key, P256Kind::ecdsa, {point, 65}).ok();
@@ -133,20 +135,23 @@ void test_update_package(void (*check)(bool, const char*) noexcept) noexcept {
     UpdateManifestPolicy policy{4, 0, 100, UpdateChannel::stable};
     ConstSlice<wchar_t> destination{staged, characters(staged)};
     // Signs the next version over bytes[0, count), authenticates it and admits
-    // it: durable acceptance plus the verified artifact, as the service does.
+    // it: durable acceptance under the held lock plus the verified artifact, as the service does.
     auto admit = [&](u32 count) noexcept {
-        if (!update_package_release(&package, true).ok() || !update_preparation_release(&preparation).ok()) return false;
+        if (!update_package_release(&package, true).ok() || !update_artifact_release(&source).ok() ||
+            !update_acceptance_release(&acceptance).ok())
+            return false;
         const ConstSlice<u8> package_parts[]{{bytes, count}};
         if (!sha256(workspace, {package_parts, 1}, {digest, 32}).ok()) return false;
         const Utf8View document = signed_update_fixture::manifest(text, count, digest, version++);
         UpdateManifest manifest{};
         return signed_update_fixture::sign(document, signer, workspace, signature) && write(artifact, bytes, count) &&
             update_manifest_authenticate(document, {signature, 64}, key, workspace, maximum, 1000, {scratch, 256}, &manifest).ok() &&
-            update_prepare_artifact(&preparation, {acceptance_path, characters(acceptance_path)}, {artifact, characters(artifact)},
-                manifest, &policy).ok();
+            update_acceptance_begin({acceptance_path, characters(acceptance_path)}, &acceptance, true).ok() &&
+            update_acceptance_commit(&acceptance, manifest, &policy).ok() &&
+            update_artifact_verify({artifact, characters(artifact)}, manifest, &source).ok();
     };
     auto extract = [&]() noexcept {
-        extracted = update_package_extract(preparation.artifact, destination, &package);
+        extracted = update_package_extract(source, destination, &package);
         return extracted.ok();
     };
     const auto z = fixture(bytes);

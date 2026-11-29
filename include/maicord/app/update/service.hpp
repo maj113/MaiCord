@@ -1,5 +1,6 @@
 #pragma once
 
+#include "maicord/app/update/acceptance.hpp"
 #include "maicord/app/update/changelog.hpp"
 #include "maicord/app/update/fetch.hpp"
 #include "maicord/app/update/package.hpp"
@@ -88,7 +89,9 @@ struct UpdateService {
     UpdatePaths paths;
     P256Key key;
     KdfSha256Workspace workspace;
-    UpdatePreparationContext preparation;
+    // While a check stages a package: the acceptance lock and the verified package file.
+    UpdateAcceptanceTransaction acceptance;
+    UpdateArtifact artifact;
     // The executable this service verified and staged at paths.staged; held
     // until the swap so nothing can write or delete it meanwhile.
     UpdatePackage staged;

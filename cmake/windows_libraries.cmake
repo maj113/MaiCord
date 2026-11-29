@@ -188,7 +188,7 @@ maicord_library(maicord_app_core
     src/app/account/user_account_coordinator.cpp src/app/account/login/user_auth_coordinator.cpp
     src/app/account/login/user_auth_coordinator_responses.cpp src/app/update/manifest.cpp
     src/app/update/artifact.cpp src/app/update/acceptance.cpp
-    src/app/update/prepare.cpp src/app/update/package.cpp
+    src/app/update/package.cpp
     src/app/update/fetch.cpp src/app/update/https.cpp src/app/update/service.cpp src/app/chat/search/recent.cpp
     src/app/chat/channel_memory.cpp
     src/app/chat/link_trust.cpp src/app/voice/dave/route.cpp src/app/voice/jitter_buffer.cpp src/app/voice/mixer.cpp
