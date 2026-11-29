@@ -42,56 +42,45 @@ bool d3d11_background_fx_begin_frame(D3D11BackgroundFxOwner* owner, GpuDevice* d
                                      u32 width, u32 height, u32 dpi, bool suppressed) noexcept {
     if (!device || !context)
         return false;
-    owner->source = BackgroundFxSource::none;
+    owner->mask = 0;
     owner->drawn_count = 0;
     owner->vertex_constants_bound = false;
     owner->layer_opacity = 1;
-    const bool builtin = !suppressed && background_fx_builtin_mask(theme.background.effect) &&
-                         background_effects_active(theme.background);
-    if (!builtin || owner->failed || !width || !height)
+    if (suppressed || owner->failed || !width || !height)
+        return true;
+    const float scale = static_cast<float>(dpi ? dpi : 96) / 96.f;
+    const float phase = phase_seconds >= 0 && phase_seconds <= 3.402823466e38f ? phase_seconds : 0;
+    const u32 mask = scale <= 16 ? background_fx_pack(&owner->frame, theme, phase, width / scale, height / scale) : 0;
+    if (!mask)
         return true;
     if (!create_resources(owner, device)) {
         // Effects are decoration: the frame draws without them.
         owner->failed = true;
         return true;
     }
-    const float scale = static_cast<float>(dpi ? dpi : 96) / 96.f;
-    const float phase = phase_seconds >= 0 && phase_seconds <= 3.402823466e38f ? phase_seconds : 0;
     owner->frame_pixel_scale = scale;
-    if (background_fx_pack_builtin(&owner->frame, theme, phase, UiRect{0, 0, 1, 1}, scale, width / scale,
-                                   height / scale))
-        owner->source = BackgroundFxSource::builtin;
+    owner->mask = static_cast<u8>(mask);
     return true;
 }
 
 bool d3d11_background_fx_draw(D3D11BackgroundFxOwner* owner, GpuContext* context, UiRect canvas,
                               u32 quad_index) noexcept {
-    if (!context || owner->source == BackgroundFxSource::none)
+    if (!context || !owner->mask)
         return false;
     for (u32 i = 0; i < owner->drawn_count; ++i)
         if (owner->drawn[i] == quad_index)
             return false;
     if (owner->drawn_count == kD3D11BackgroundFxCanvases)
         return false;
-    auto& frame = owner->frame;
-    const float scale = owner->frame_pixel_scale;
     if (!(ui_coordinate_valid(canvas.left) & ui_coordinate_valid(canvas.top) & ui_coordinate_valid(canvas.right) &
           ui_coordinate_valid(canvas.bottom) & ui_rect_has_area(canvas)))
         return false;
-    frame.canvas[0] = canvas.left;
-    frame.canvas[1] = canvas.top;
-    frame.canvas[2] = canvas.right;
-    frame.canvas[3] = canvas.bottom;
     // One instanced sprite per comet lane and star cell the canvas touches.
-    const u32 instances = background_fx_builtin_grid(&frame, canvas);
+    const u32 instances = background_fx_canvas(&owner->frame, canvas, owner->mask, owner->frame_pixel_scale);
     if (!instances)
         return false;
     owner->drawn[owner->drawn_count++] = quad_index;
-    frame.resolution[0] = (canvas.right - canvas.left) * scale;
-    frame.resolution[1] = (canvas.bottom - canvas.top) * scale;
-    frame.origin[0] = canvas.left * scale;
-    frame.origin[1] = canvas.top * scale;
-    gpu_update_buffer(context, owner->constant_buffer, &frame, sizeof(frame));
+    gpu_update_buffer(context, owner->constant_buffer, &owner->frame, sizeof(owner->frame));
     // The strip topology and the bound input layout stay: the vertex shader reads only SV_VertexID and SV_InstanceID.
     gpu_set_shader(context, owner->vertex_shader);
     // VS b2 is the effect's alone: bound once per frame.

@@ -618,7 +618,7 @@ bool draw_paint_batches(D3D11Renderer* renderer, DrawSubmissionState* submission
     // The background effect draws over each canvas right after its base fill,
     // before the quads (and later text and media) that follow it.
     const bool package = renderer->effect.active;
-    const bool effects = renderer->background_fx.source != BackgroundFxSource::none || package;
+    const bool effects = renderer->background_fx.mask || package;
     // A canvas quad with a radius is a live tile (a store preview): only a package effect fills it.
     const auto effect_canvas = [&](u32 quad) noexcept {
         const PaintQuad& canvas = renderer->paint_stream.quads[quad];

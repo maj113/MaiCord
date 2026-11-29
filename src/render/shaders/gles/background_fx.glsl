@@ -1,4 +1,4 @@
-// twin: src/render/shaders/background_fx.hlsl fbe73921641adc91
+// twin: src/render/shaders/background_fx.hlsl 06976a6aeb7309a3
 // Background effect pass. FX_VERTEX: fx_vertex (STAGE_VS); FX_TARGET: fx_target_vertex (STAGE_VS);
 // FX_COMPOSITE_VERTEX: fx_composite_vertex (STAGE_VS); FX_COMPOSITE_PIXEL: fx_composite_pixel (STAGE_PS);
 // none: fx_builtin (STAGE_PS).
@@ -17,15 +17,15 @@ layout(std140, binding = 0) uniform UiFrameVs {
     vec2 coordinate_translation;
 };
 
-// The pixel stage sees these rows at b0, the vertex stage at b2: BackgroundFxConstants (rows 0..11) plus the canvas
-// (DIPs) and the sprite grid (first star cell, cells per row, comet lanes).
+// BackgroundFxConstants: the clock and the Stars/Comets profile; the window (DIPs), the canvas's width in pixels and
+// the appearance; the canvas (DIPs); the sprite grid (first star cell, cells per row, comet lanes). The pixel stage
+// sees it at b0, the vertex stage at b2.
 layout(std140, binding = 2) uniform McFxVertex {
-    float vertex_time;
-    float pad0_unused_, pad1_unused_, pad2_unused_;
-    vec2 vertex_resolution;
-    vec2 pad3_unused_;
-    vec4 gap_unused_[8];
-    vec4 vertex_parameters[2];
+    float vertex_time, vertex_speed, vertex_density;
+    float strength_unused_;
+    vec2 vertex_window;
+    float vertex_canvas_pixels;
+    float dark_unused_;
     vec4 vertex_canvas;
     vec4 vertex_grid;
 };
@@ -52,9 +52,8 @@ void main() {
     // Triangle strip: (0,0) (1,0) (0,1) (1,1).
     vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
     uint instance = uint(gl_InstanceID);
-    float speed = vertex_parameters[0].x;
-    float density = clamp(vertex_parameters[0].y, 0.0, 1.0);
-    float time = vertex_time * speed;
+    float density = clamp(vertex_density, 0.0, 1.0);
+    float time = vertex_time * vertex_speed;
     // Comet lanes come first, then one star per grid cell. Either hashes its key to seed a clock whose window then
     // selects the second hash.
     bool comet = instance < uint(vertex_grid.w);
@@ -72,7 +71,7 @@ void main() {
     if (comet) {
         // Density admits one to four staggered paths across the window. Each time window draws a new origin and slope.
         float slope = (event.x < 0.5 ? -1.0 : 1.0) * (0.18 + event.y * 0.24);
-        vec2 extent = vertex_parameters[1].xy;
+        vec2 extent = vertex_window;
         vec2 path = vec2((extent.y + 96.0) * slope, extent.y + 96.0);
         vec2 axis = normalize(path);
         anchor = vec2(extent.x * (0.225 + event.x * 0.55) - path.x * 0.5, -48.0) + path * progress;
@@ -91,7 +90,7 @@ void main() {
         float pulse = exp2(-offset * offset * 4.0) * smoothstep(0.0, 0.08, progress) *
                       (1.0 - smoothstep(0.92, 1.0, progress));
         // Edge ramp: one device pixel (about 1.2 DIPs across a diagonal), at least half a DIP.
-        float pixels_per_dip = vertex_resolution.x / (vertex_canvas.z - vertex_canvas.x);
+        float pixels_per_dip = vertex_canvas_pixels / (vertex_canvas.z - vertex_canvas.x);
         low = max(anchor - kStarReach, cell * pitch);
         high = min(anchor + kStarReach, (cell + 1.0) * pitch);
         v_shape = vec4(1.1 + base.x * 0.8, 0.07 + pulse * 0.93, min(pixels_per_dip * (1.0 / 1.2), 2.0), 0.0);
@@ -197,11 +196,11 @@ layout(location = 0) V2F vec2 v_local;
 layout(location = 1) flat V2F vec4 v_shape;
 
 layout(std140, binding = 8) uniform McFx {
-    float time_unused_, delta_unused_, intensity_unused_;
+    float time_unused_, speed_unused_, density_unused_;
+    float fx_strength;
+    vec2 window_unused_;
+    float canvas_pixels_unused_;
     float fx_dark;
-    vec4 resolution_origin_unused_;
-    vec4 palette_unused_[8];
-    vec4 fx_parameters[2];
 };
 
 layout(location = 0) out vec4 out_color;
@@ -221,7 +220,7 @@ void main() {
         detail = (tail * 0.8 + exp2(-squared * 0.5)) * v_shape.z;
     }
     // Ink follows the foreground mode: additive light ink on a dark theme, a lerp toward dark ink on a light one.
-    float amount = clamp(detail, 0.0, 1.0) * clamp(fx_parameters[0].z, 0.0, 1.0) * 0.38;
+    float amount = clamp(detail, 0.0, 1.0) * clamp(fx_strength, 0.0, 1.0) * 0.38;
     if (fx_dark > 0.5)
         out_color = vec4(vec3(0.82, 0.9, 1.0) * amount, 0.0);
     else

@@ -20,7 +20,7 @@ struct D3D11BackgroundFxOwner {
     float frame_pixel_scale; // the frame's DPI scale
     bool failed;             // resources could not be created; effects stay off
     // Per frame.
-    BackgroundFxSource source;
+    u8 mask; // the built-in effect drawn this frame (background_fx_builtin_mask), 0 for none
     bool vertex_constants_bound; // VS b2 holds the effect constants
     BackgroundFxConstants frame;
     float layer_opacity; // the paint layer's group opacity in [0, 1], set by the draw loop

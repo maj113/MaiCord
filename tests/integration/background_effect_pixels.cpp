@@ -242,7 +242,7 @@ bool pass_pixels(D3D11Renderer& r, const Theme& theme) noexcept {
         return failure(141);
     const u32 renders = r.effect.renders;
     if (!frame(r, theme, 0) || r.effect.renders != renders + 1 || !r.effect.rendered || r.effect.draws_last_frame != 3 ||
-        r.background_fx.source != BackgroundFxSource::none)
+        r.background_fx.mask)
         return failure(142);
     {
         PixelReadback pixels{r};

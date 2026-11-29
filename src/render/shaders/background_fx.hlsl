@@ -24,32 +24,16 @@ cbuffer UiFrame : register(b0) {
     float2 coordinate_translation;
 };
 
-// BackgroundFxConstants (rows 0..11) plus the host-only rows: the canvas (DIPs)
-// and the sprite grid (first star cell, cells per row, comet lanes). The pixel
-// stage sees it at b0, the vertex stage at b2.
-#if defined(__spirv__)
-// The same offsets without packoffset: std140 admits no gaps, so the members the layout skips are named and each
-// member starts where std140 places it (scalars, never a float3, fill the registers the host struct leaves open).
-// tools/check_cbuffer_layout.py compares the GLSL twin's block with this reference (no compiler reads it).
+// BackgroundFxConstants: the clock and the Stars/Comets profile; the window (DIPs), the canvas's width in pixels and
+// the appearance; the canvas (DIPs); the sprite grid (first star cell, cells per row, comet lanes). The pixel stage
+// sees it at b0, the vertex stage at b2.
 cbuffer McFxVertex : register(b2) {
-    float vertex_time;
-    float vertex_pad0_unused_, vertex_pad1_unused_, vertex_pad2_unused_;
-    float2 vertex_resolution;
-    float2 vertex_pad3_unused_;
-    float4 vertex_gap_unused_[8];
-    float4 vertex_parameters[2];
+    float vertex_time, vertex_speed, vertex_density, vertex_strength;
+    float2 vertex_window;
+    float vertex_canvas_pixels, vertex_dark;
     float4 vertex_canvas;
     float4 vertex_grid;
 };
-#else
-cbuffer McFxVertex : register(b2) {
-    float vertex_time : packoffset(c0.x);
-    float2 vertex_resolution : packoffset(c1.x);
-    float4 vertex_parameters[2] : packoffset(c10);
-    float4 vertex_canvas : packoffset(c12);
-    float4 vertex_grid : packoffset(c13);
-};
-#endif
 
 // PCG3D (Jarzynski and Olano, JCGT 2020): three decorrelated values in [0, 1)
 // from three integers. Pure 32-bit integer arithmetic: the same stars on every GPU.
@@ -76,9 +60,8 @@ FxVertexOutput fx_vertex(uint vertex_id : SV_VertexID, uint instance_id : SV_Ins
     FxVertexOutput output;
     float2 position;
     {
-        const float speed = vertex_parameters[0].x;
-        const float density = saturate(vertex_parameters[0].y);
-        const float time = vertex_time * speed;
+        const float time = vertex_time * vertex_speed;
+        const float density = saturate(vertex_density);
         // Comet lanes come first, then one star per grid cell. Either hashes
         // its key to seed a clock whose window then selects the second hash.
         const bool comet = instance_id < (uint)vertex_grid.w;
@@ -98,7 +81,7 @@ FxVertexOutput fx_vertex(uint vertex_id : SV_VertexID, uint instance_id : SV_Ins
             // Density admits one to four staggered paths across the window.
             // Each time window draws a new comet origin and slope.
             const float slope = (event.x < 0.5f ? -1.0f : 1.0f) * (0.18f + event.y * 0.24f);
-            const float2 extent = vertex_parameters[1].xy;
+            const float2 extent = vertex_window;
             const float2 path = float2((extent.y + 96.0f) * slope, extent.y + 96.0f);
             const float2 axis = normalize(path);
             anchor = float2(extent.x * (0.225f + event.x * 0.55f) - path.x * 0.5f, -48.0f) + path * progress;
@@ -118,7 +101,7 @@ FxVertexOutput fx_vertex(uint vertex_id : SV_VertexID, uint instance_id : SV_Ins
             const float pulse = exp2(-offset * offset * 4.0f) * smoothstep(0.0f, 0.08f, progress) *
                                 (1.0f - smoothstep(0.92f, 1.0f, progress));
             // Edge ramp: one device pixel (about 1.2 DIPs across a diagonal), at least half a DIP.
-            const float pixels_per_dip = vertex_resolution.x / (vertex_canvas.z - vertex_canvas.x);
+            const float pixels_per_dip = vertex_canvas_pixels / (vertex_canvas.z - vertex_canvas.x);
             low = max(anchor - kStarReach, cell * pitch);
             high = min(anchor + kStarReach, (cell + 1.0f) * pitch);
             output.shape = float4(1.1f + base.x * 0.8f, 0.07f + pulse * 0.93f, min(pixels_per_dip * (1.0f / 1.2f), 2.0f), 0.0f);
@@ -227,15 +210,9 @@ struct FxVertexOutput {
 };
 
 cbuffer McFx : register(b0) {
-    float fx_time;
-    float fx_delta;
-    float fx_intensity;
-    float fx_dark;
-    float2 fx_resolution;
-    float2 fx_origin;
-    float4 fx_palette[8];
-    float4 fx_parameters[2];
-    float4 fx_canvas;
+    float fx_time, fx_speed, fx_density, fx_strength;
+    float2 fx_window;
+    float fx_canvas_pixels, fx_dark;
 };
 
 float4 fx_builtin(FxVertexOutput input) : SV_Target {
@@ -255,7 +232,7 @@ float4 fx_builtin(FxVertexOutput input) : SV_Target {
     }
     // Ink follows the foreground mode: additive light ink on a dark theme,
     // a lerp toward dark ink on a light one.
-    const float amount = saturate(detail) * saturate(fx_parameters[0].z) * 0.38f;
+    const float amount = saturate(detail) * saturate(fx_strength) * 0.38f;
     if (fx_dark > 0.5f)
         return float4(float3(0.82f, 0.9f, 1.0f) * amount, 0.0f);
     return float4(float3(0.1f, 0.18f, 0.3f) * amount, amount);

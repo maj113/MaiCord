@@ -212,56 +212,37 @@ void test_background_effect_policy(void (*check)(bool, const char*) noexcept) no
     BackgroundFxConstants constants{};
     Theme light = kLightTheme;
     light.background = effect;
-    const bool packed = background_fx_pack_builtin(&constants, starry, 12.5f, {10, 20, 110, 70}, 1.5f, 800, 600);
-    bool builtin = packed && constants.time == 12.5f && constants.delta == 0 && constants.dark == 1 &&
-                   close_to(constants.intensity, .18f) && constants.resolution[0] == 150 && constants.resolution[1] == 75 &&
-                   constants.origin[0] == 15 && constants.origin[1] == 30 && constants.canvas[0] == 10 &&
-                   constants.canvas[3] == 70 && constants.parameters[kBackgroundFxMask] == 3 &&
-                   close_to(constants.parameters[kBackgroundFxSpeed], .28f) &&
-                   close_to(constants.parameters[kBackgroundFxDensity], .22f) &&
-                   close_to(constants.parameters[kBackgroundFxStrength], .18f) &&
-                   constants.parameters[kBackgroundFxWindowWidth] == 800 &&
-                   constants.parameters[kBackgroundFxWindowHeight] == 600 && constants.parameters[6] == 0;
-    for (u32 role = 0; role < kBackgroundFxPaletteRoles; ++role)
-        builtin = builtin && constants.palette[role][3] == 1;
-    builtin = builtin && close_to(constants.palette[0][0], background_fx_linear(starry.base_low.red)) &&
-              close_to(constants.palette[4][2], background_fx_linear(starry.accent.blue)) &&
-              close_to(constants.palette[7][0], background_fx_linear(starry.tokens.accent.danger.red));
+    bool builtin = background_fx_pack(&constants, starry, 12.5f, 800, 600) == 3 && constants.time == 12.5f &&
+                   constants.dark == 1 && close_to(constants.speed, .28f) && close_to(constants.density, .22f) &&
+                   close_to(constants.strength, .18f) && constants.window[0] == 800 && constants.window[1] == 600;
     BackgroundFxConstants light_constants{};
-    builtin = builtin && background_fx_pack_builtin(&light_constants, light, 0, {0, 0, 1, 1}, 1, 1, 1) &&
-              light_constants.dark == 0 && light_constants.intensity < constants.intensity;
+    builtin = builtin && background_fx_pack(&light_constants, light, 0, 1, 1) == 3 && light_constants.dark == 0 &&
+              close_to(background_fx_intensity(starry), .18f) &&
+              background_fx_intensity(light) < background_fx_intensity(starry);
     Theme off = starry;
     off.background.effect = BackgroundEffect::none;
     BackgroundFxConstants rejected{};
-    builtin = builtin && !background_fx_pack_builtin(&rejected, off, 0, {0, 0, 1, 1}, 1, 1, 1) &&
-              !background_fx_pack(&rejected, starry, 0, 0, {5, 5, 5, 9}, 1) &&
-              !background_fx_pack(&rejected, starry, -1, 0, {0, 0, 1, 1}, 1) &&
-              background_fx_pack(&rejected, flat, 1, 4, {0, 0, 1, 1}, 1) && rejected.delta == 0 &&
-              close_to(rejected.intensity, background_effect_settings_defaults(BackgroundEffect::none).strength / 100.f);
-    check(builtin, "effect pass: 192-byte mc.fx constants carry time, theme roles in linear RGB, canvas "
-                   "pixels and the Stars/Comets profile; light lowers intensity; empty canvases fail");
+    builtin = builtin && !background_fx_pack(&rejected, off, 0, 1, 1) &&
+              close_to(background_fx_intensity(flat), background_effect_settings_defaults(BackgroundEffect::none).strength / 100.f);
+    check(builtin, "effect pass: mc.fx constants carry time, the window in DIPs, the appearance and the Stars/Comets "
+                   "profile; light lowers intensity; a theme without a built-in effect packs none");
     // Stars/Comets draw as sprites: one instance per comet lane, then one per star cell the canvas
     // touches (pitch 151 DIPs at this density), bounded to the window's neighbourhood.
     BackgroundFxConstants grid = constants;
-    bool sprites = grid.grid[0] == 0 && grid.grid[3] == 0 && background_fx_builtin_grid(&grid, {10, 20, 110, 70}) == 2 &&
+    bool sprites = grid.grid[0] == 0 && grid.grid[3] == 0 && background_fx_canvas(&grid, {10, 20, 110, 70}, 3, 1.5f) == 2 &&
+                   grid.canvas[0] == 10 && grid.canvas[3] == 70 && grid.canvas_pixels == 150 &&
                    grid.grid[0] == 0 && grid.grid[1] == 0 && grid.grid[2] == 1 && grid.grid[3] == 1;
-    sprites = sprites && background_fx_builtin_grid(&grid, {0, 0, 800, 600}) == 25 && grid.grid[2] == 6 &&
-              background_fx_builtin_grid(&grid, {0, -40, 800, 0}) == 13 && grid.grid[1] == -1 &&
-              background_fx_builtin_grid(&grid, {-5000, -5000, -4000, -4000}) == 1 && grid.grid[2] == 0;
-    grid.parameters[kBackgroundFxMask] = 1;
-    sprites = sprites && background_fx_builtin_grid(&grid, {-5000, -5000, -4000, -4000}) == 0 &&
-              background_fx_builtin_grid(&grid, {0, 0, 800, 600}) == 24 && grid.grid[3] == 0;
-    grid.parameters[kBackgroundFxMask] = 2;
-    grid.parameters[kBackgroundFxDensity] = 1;
-    sprites = sprites && background_fx_builtin_grid(&grid, {0, 0, 800, 600}) == 4 && grid.grid[2] == 0;
+    sprites = sprites && background_fx_canvas(&grid, {0, 0, 800, 600}, 3, 1) == 25 && grid.grid[2] == 6 &&
+              background_fx_canvas(&grid, {0, -40, 800, 0}, 3, 1) == 13 && grid.grid[1] == -1 &&
+              background_fx_canvas(&grid, {-5000, -5000, -4000, -4000}, 3, 1) == 1 && grid.grid[2] == 0;
+    sprites = sprites && background_fx_canvas(&grid, {-5000, -5000, -4000, -4000}, 1, 1) == 0 &&
+              background_fx_canvas(&grid, {0, 0, 800, 600}, 1, 1) == 24 && grid.grid[3] == 0;
+    grid.density = 1;
+    sprites = sprites && background_fx_canvas(&grid, {0, 0, 800, 600}, 2, 1) == 4 && grid.grid[2] == 0;
     check(sprites, "effect pass: built-in sprite grid counts comet lanes and star cells over a canvas, clipped to the window");
     const u32 nan_bits = 0x7fc00000u;
     float nan_value = 0;
     copy_bytes(&nan_value, &nan_bits, sizeof(nan_value));
-    check(background_fx_linear(0) == 0 && background_fx_linear(1) > .999f && background_fx_linear(1) < 1.001f &&
-              background_fx_linear(.5f) > .21f && background_fx_linear(.5f) < .22f &&
-              background_fx_linear(-1) == 0 && background_fx_linear(nan_value) == 0,
-          "effect pass: sRGB to linear stays within the curve and clamps NaN and range");
 
     // ---- Steps and settings: per-shader override > global > the package's request > 50 % at 24 fps ----
     bool steps = effect_resolve_step(0, 0, 0, kEffectDefaultResolutionStep, kEffectResolutionSteps) == 2 &&

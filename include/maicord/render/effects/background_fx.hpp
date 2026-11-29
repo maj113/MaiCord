@@ -8,27 +8,11 @@
 // output composited as dst = src.rgb + dst * (1 - src.a).
 namespace maicord {
 
-// Built-in Stars/Comets parameter slots.
-enum : u32 {
-    kBackgroundFxSpeed = 0,
-    kBackgroundFxDensity = 1,
-    kBackgroundFxStrength = 2,
-    kBackgroundFxMask = 3, // 1 stars, 2 comets
-    kBackgroundFxWindowWidth = 4,
-    kBackgroundFxWindowHeight = 5,
-};
-
 constexpr u32 background_fx_builtin_mask(BackgroundEffect effect) noexcept {
     return effect == BackgroundEffect::stars            ? 1u
            : effect == BackgroundEffect::comets         ? 2u
            : effect == BackgroundEffect::stars_and_comets ? 3u
                                                         : 0u;
-}
-
-// sRGB to linear; cubic fit, within 0.2% of the exact curve over 0..1.
-constexpr float background_fx_linear(float value) noexcept {
-    const float c = !is_finite(value) ? 0.f : value < 0 ? 0.f : value > 1 ? 1.f : value;
-    return c * (c * (c * .305306011f + .682171111f) + .012522878f);
 }
 
 // 0..1 from the theme's effect strength; lower in a light theme. A flat theme
@@ -42,67 +26,23 @@ constexpr float background_fx_intensity(const Theme& theme) noexcept {
     return theme.appearance == ThemeAppearance::light ? value * .75f : value;
 }
 
-// Theme roles in palette order (background, surface, text, muted, accent, positive, warning, critical).
-constexpr void background_fx_palette(const Theme& theme, float (&palette)[kBackgroundFxPaletteRoles][4]) noexcept {
-    const Color roles[kBackgroundFxPaletteRoles]{
-        theme.base_low,           theme.surface,         theme.text_primary,         theme.tokens.text.muted,
-        theme.accent,             theme.tokens.accent.success, theme.tokens.accent.warning,
-        theme.tokens.accent.danger};
-    for (u32 i = 0; i < kBackgroundFxPaletteRoles; ++i) {
-        palette[i][0] = background_fx_linear(roles[i].red);
-        palette[i][1] = background_fx_linear(roles[i].green);
-        palette[i][2] = background_fx_linear(roles[i].blue);
-        palette[i][3] = 1;
-    }
-}
-
-// Fields shared by every effect for one canvas (DIP rectangle). Parameters
-// are left to the caller.
-constexpr bool background_fx_pack(BackgroundFxConstants* output, const Theme& theme, float time, float delta,
-                                  UiRect canvas, float pixel_scale) noexcept {
-    if (!output || !is_finite(pixel_scale) || !is_finite(time) ||
-        !is_finite(delta) || !(pixel_scale > 0 && pixel_scale <= 16) || time < 0 ||
-        !ui_coordinate_valid(canvas.left) || !ui_coordinate_valid(canvas.top) ||
-        !ui_coordinate_valid(canvas.right) || !ui_coordinate_valid(canvas.bottom) ||
-        !(canvas.right > canvas.left && canvas.bottom > canvas.top))
-        return false;
-    output->time = time;
-    output->delta = delta >= 0 && delta <= 1 ? delta : 0;
-    output->intensity = background_fx_intensity(theme);
-    output->dark = theme.appearance == ThemeAppearance::light ? 0.f : 1.f;
-    output->resolution[0] = (canvas.right - canvas.left) * pixel_scale;
-    output->resolution[1] = (canvas.bottom - canvas.top) * pixel_scale;
-    output->origin[0] = canvas.left * pixel_scale;
-    output->origin[1] = canvas.top * pixel_scale;
-    background_fx_palette(theme, output->palette);
-    output->canvas[0] = canvas.left;
-    output->canvas[1] = canvas.top;
-    output->canvas[2] = canvas.right;
-    output->canvas[3] = canvas.bottom;
-    for (auto& value : output->grid)
-        value = 0;
-    return true;
-}
-
-// Stars/Comets: phase seconds scaled by speed in the shader; effect geometry
-// spans the whole window in DIPs so overlapping canvases stay continuous.
-constexpr bool background_fx_pack_builtin(BackgroundFxConstants* output, const Theme& theme, float phase,
-                                          UiRect canvas, float pixel_scale, float window_width,
-                                          float window_height) noexcept {
+// The frame's rows of the Stars/Comets constants (background_fx_canvas fills the rest for each canvas): the phase in
+// seconds, which the shader scales by the speed, and the window in DIPs, which the effect geometry spans so
+// overlapping canvases stay continuous. Returns the effect's mask (1 stars, 2 comets), 0 when the theme shows none.
+constexpr u32 background_fx_pack(BackgroundFxConstants* output, const Theme& theme, float phase, float window_width,
+                                 float window_height) noexcept {
     const auto& background = theme.background;
     const u32 mask = background_fx_builtin_mask(background.effect);
-    if (!mask || !background_effects_active(background) || !(window_width > 0 && window_height > 0) ||
-        !background_fx_pack(output, theme, phase, 0, canvas, pixel_scale))
-        return false;
-    for (auto& value : output->parameters)
-        value = 0;
-    output->parameters[kBackgroundFxSpeed] = background.speed / 100.f;
-    output->parameters[kBackgroundFxDensity] = background.density / 100.f;
-    output->parameters[kBackgroundFxStrength] = background.strength / 100.f;
-    output->parameters[kBackgroundFxMask] = static_cast<float>(mask);
-    output->parameters[kBackgroundFxWindowWidth] = window_width;
-    output->parameters[kBackgroundFxWindowHeight] = window_height;
-    return true;
+    if (!mask || !background_effects_active(background))
+        return 0;
+    output->time = phase;
+    output->speed = background.speed / 100.f;
+    output->density = background.density / 100.f;
+    output->strength = background.strength / 100.f;
+    output->window[0] = window_width;
+    output->window[1] = window_height;
+    output->dark = theme.appearance == ThemeAppearance::light ? 0.f : 1.f;
+    return mask;
 }
 
 constexpr i32 background_fx_floor(float value) noexcept {
@@ -116,19 +56,21 @@ constexpr u32 background_fx_comet_lanes(float density) noexcept {
     return 1u + (density > .25f) + (density > .5f) + (density > .75f);
 }
 
-// Stars/Comets sprites over one canvas (DIPs): fills output->grid for fx_vertex
-// and returns the instance count, one per comet lane then one per star cell
-// the canvas touches. Only the part of the canvas near the window can show, so
-// an oversized canvas stays bounded. Returns 0 when nothing can show.
-constexpr u32 background_fx_builtin_grid(BackgroundFxConstants* output, UiRect canvas) noexcept {
-    const u32 mask = static_cast<u32>(output->parameters[kBackgroundFxMask]);
-    const float density = output->parameters[kBackgroundFxDensity];
+// The rows of one canvas (DIPs) for fx_vertex: the canvas, its width in pixels and the sprite grid. Returns the
+// instance count, one per comet lane then one per star cell the canvas touches. Only the part of the canvas near the
+// window can show, so an oversized canvas stays bounded. Returns 0 when nothing can show.
+constexpr u32 background_fx_canvas(BackgroundFxConstants* output, UiRect canvas, u32 mask, float pixel_scale) noexcept {
+    output->canvas[0] = canvas.left;
+    output->canvas[1] = canvas.top;
+    output->canvas[2] = canvas.right;
+    output->canvas[3] = canvas.bottom;
+    output->canvas_pixels = (canvas.right - canvas.left) * pixel_scale;
+    const float density = output->density;
     const u32 lanes = mask & 2u ? background_fx_comet_lanes(density) : 0u;
     u32 columns = 0, rows = 0;
     i32 first_column = 0, first_row = 0;
     if (mask & 1u) {
-        const float width = output->parameters[kBackgroundFxWindowWidth];
-        const float height = output->parameters[kBackgroundFxWindowHeight];
+        const float width = output->window[0], height = output->window[1];
         const float left = maximum(canvas.left, -width), top = maximum(canvas.top, -height);
         const float right = minimum(canvas.right, width * 2), bottom = minimum(canvas.bottom, height * 2);
         if (right > left && bottom > top) {

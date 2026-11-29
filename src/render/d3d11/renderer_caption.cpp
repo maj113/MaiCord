@@ -713,7 +713,7 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
     // content covered its tooltip or an animated backdrop moved under it.
     // The bar's effect continues the content's: it moves whenever the content
     // drew the effect this frame, full or partial present alike.
-    const bool animated = (renderer->background_fx.source != BackgroundFxSource::none || renderer->effect.active) &&
+    const bool animated = (renderer->background_fx.mask || renderer->effect.active) &&
                           (renderer->present_full || renderer->background_fx.drawn_count != 0 ||
                            renderer->effect.drawn_count != 0);
     if (!d3d11_renderer_caption_pending(renderer, theme) && !animated &&
@@ -812,7 +812,7 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
         first = 1;
         const float top = -layout.height;
         const bool package = renderer->effect.active;
-        if ((package || renderer->background_fx.source != BackgroundFxSource::none) && frame(true)) {
+        if ((package || renderer->background_fx.mask) && frame(true)) {
             // The effect binds its shaders, input, pixel constants, view and blend.
             const UiRect canvas{0, top, layout.width, 0};
             if (package ? d3d11_effect_draw(&renderer->effect, context, canvas, kCaptionEffectCanvas)
