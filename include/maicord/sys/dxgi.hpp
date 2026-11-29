@@ -65,14 +65,6 @@ struct DXGI_SAMPLE_DESC {
     UINT Count;
     UINT Quality;
 };
-// <dxgitype.h>
-struct _D3DCOLORVALUE {
-    float r;
-    float g;
-    float b;
-    float a;
-};
-typedef _D3DCOLORVALUE D3DCOLORVALUE;
 // <dxgi.h>
 struct DXGI_ADAPTER_DESC {
     WCHAR Description[128];

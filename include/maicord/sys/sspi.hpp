@@ -115,22 +115,6 @@ struct _SEC_APPLICATION_PROTOCOLS {
 };
 typedef _SEC_APPLICATION_PROTOCOLS SEC_APPLICATION_PROTOCOLS;
 // <Schannel.h>
-struct _SecPkgContext_ConnectionInfo {
-    DWORD dwProtocol;
-    ALG_ID aiCipher;
-    DWORD dwCipherStrength;
-    ALG_ID aiHash;
-    DWORD dwHashStrength;
-    ALG_ID aiExch;
-    DWORD dwExchStrength;
-};
-typedef _SecPkgContext_ConnectionInfo SecPkgContext_ConnectionInfo;
-struct _SecPkgContext_SessionInfo {
-    DWORD dwFlags;
-    DWORD cbSessionId;
-    BYTE rgbSessionId[32];
-};
-typedef _SecPkgContext_SessionInfo SecPkgContext_SessionInfo;
 struct _SCH_CREDENTIALS {
     DWORD dwVersion;
     DWORD dwCredFormat;
