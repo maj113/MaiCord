@@ -40,13 +40,12 @@ inline MessageMentionWarningPlace mention_place(const ChatStateStore& state, con
 
 } // namespace
 
-bool application_mention_confirmation_request(bool* opened) noexcept {
-    *opened = false;
+bool application_mention_confirmation_request() noexcept {
     const MessageComposer& composer = g_app.message_composer;
     const AccountUiRuntime& ui = *g_app.account_ui;
     const ChannelRecord* channel = chat_state_store_find_channel(ui.chat_state, composer.channel_id);
     if (!channel || !channel->guild_id)
-        return true;
+        return false;
     MessageMentionWarningInput input{};
     input.content = message_composer_text(composer);
     input.guild_channel = true;
@@ -63,12 +62,12 @@ bool application_mention_confirmation_request(bool* opened) noexcept {
     }
     const MessageMentionWarning warning = message_mention_warning_evaluate(input);
     if (!warning.required)
-        return true;
+        return false;
     constexpr Utf8View footer = utf8_literal("\n\nMaybe try mentioning a role or individual users instead?");
     char context[kMessageMentionWarningBodyBytes + footer.bytes];
     const u32 body = message_mention_warning_body(warning, input.place, {context, kMessageMentionWarningBodyBytes});
     if (!body)
-        return true;
+        return false;
     copy_bytes(context + body, footer.data, footer.bytes);
     mention_confirmation = {g_app.plugin_account_scope_serial, composer.channel_id, composer.text_revision};
     ApplicationTextFormRequest request{warning.here ? utf8_literal("Mention @here?") : utf8_literal("Mention @everyone?"),
@@ -84,9 +83,8 @@ bool application_mention_confirmation_request(bool* opened) noexcept {
     request.accept_focused = true;
     if (!application_text_form_open(request)) {
         reset_value(&mention_confirmation);
-        return true;
+        return false;
     }
-    *opened = true;
     return true;
 }
 

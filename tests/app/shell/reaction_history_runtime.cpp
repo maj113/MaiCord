@@ -1101,9 +1101,8 @@ bool application_composer_prepare_send(bool* handled) noexcept {
 }
 void application_composer_note_sent(u64) noexcept {}
 void application_message_highlight_begin(u64) noexcept {}
-bool application_mention_confirmation_request(bool* opened) noexcept {
-    *opened = false;
-    return true;
+bool application_mention_confirmation_request() noexcept {
+    return false;
 }
 bool application_commands_send(bool* handled) noexcept {
     *handled = false;

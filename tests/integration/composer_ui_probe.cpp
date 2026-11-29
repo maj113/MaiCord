@@ -1679,9 +1679,8 @@ void application_composer_slowmode_cooldown(u64, u64, u64) noexcept {}
 bool application_clear_channel_attachments() noexcept {
     return false;
 }
-bool application_mention_confirmation_request(bool* opened) noexcept {
-    *opened = false;
-    return true;
+bool application_mention_confirmation_request() noexcept {
+    return false;
 }
 bool application_commands_send(bool* handled) noexcept {
     if (handled)

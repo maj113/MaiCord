@@ -50,11 +50,7 @@ bool queue_composer_message(bool mention_confirmed) noexcept {
         {attachment_sizes, kAttachmentUploadMaximumCount})) return true;
     const auto reply = application_reply_draft();
     if (reply.message_id && !application_channel_readable(g_app, reply.channel_id)) return true;
-    if (!mention_confirmed) {
-        bool opened = false;
-        if (!application_mention_confirmation_request(&opened)) return false;
-        if (opened) return true;
-    }
+    if (!mention_confirmed && application_mention_confirmation_request()) return true;
     const auto emoji_uses = application_emoji_preferences_scan(message_composer_text(composer));
     const MessageComposerControllerResult queued = message_composer_controller_queue_send(
         &g_app.account_ui->message_composer_controller, g_app.message_composer_scene.channel_allows_send,

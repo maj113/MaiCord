@@ -945,10 +945,7 @@ void application_composer_slowmode_cooldown(u64 channel, u64 send_ms, u64) noexc
     history_decode_storage_test::cooldown_channel = channel;
     history_decode_storage_test::cooldown_ms = send_ms;
 }
-bool application_mention_confirmation_request(bool* opened) noexcept {
-    *opened = false;
-    return true;
-}
+bool application_mention_confirmation_request() noexcept { return false; }
 bool application_commands_send(bool* handled) noexcept { *handled = false; return true; }
 bool application_plugins_compose(bool* handled) noexcept { *handled = false; return true; }
 bool application_attachment_prepare_send(u64, Slice<UploadedAttachment>, Slice<u64>, u32* count, Slice<u64>) noexcept { *count = 0; return true; }
