@@ -36,12 +36,12 @@ static_assert(__builtin_offsetof(MessageRichRecord, component_count) -
                   __builtin_offsetof(MessageRichRecord, reaction_count) == 5);
 
 // Shared zero items that an empty array points at; never written.
-alignas(8) MessageRichReaction g_no_reactions[kGatewayMessageReactionMaximum];
-alignas(8) MessageRichAttachment g_no_attachments[kGatewayMessageAttachmentMaximum];
-alignas(8) MessageRichEmbed g_no_embeds[kGatewayMessageEmbedMaximum];
-alignas(8) MessageRichEmbedField g_no_fields[kGatewayMessageEmbedFieldMaximum];
-alignas(8) MessageRichSticker g_no_stickers[kGatewayMessageStickerMaximum];
-alignas(8) MessageRichComponent g_no_components[kGatewayMessageComponentMaximum];
+alignas(8) static MessageRichReaction g_no_reactions[kGatewayMessageReactionMaximum];
+alignas(8) static MessageRichAttachment g_no_attachments[kGatewayMessageAttachmentMaximum];
+alignas(8) static MessageRichEmbed g_no_embeds[kGatewayMessageEmbedMaximum];
+alignas(8) static MessageRichEmbedField g_no_fields[kGatewayMessageEmbedFieldMaximum];
+alignas(8) static MessageRichSticker g_no_stickers[kGatewayMessageStickerMaximum];
+alignas(8) static MessageRichComponent g_no_components[kGatewayMessageComponentMaximum];
 void* const kNoItems[kMessageRichSideKinds] = {g_no_reactions, g_no_attachments, g_no_embeds,
                                                g_no_fields,    g_no_stickers,    g_no_components};
 
