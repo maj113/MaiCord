@@ -534,8 +534,7 @@ void panel_cases() noexcept {
     check(application_dm_profile_submit(502, 200) && reads == 2, "DM panel: the retry is admitted");
     response(429);
     s = application_dm_profile_scene();
-    check(s != nullptr, "DM panel: a 429 keeps the panel");
-    check(s && s->phase == ProfilePhase::failed, "DM panel: a 429 shows the failure");
+    check(s && s->phase == ProfilePhase::failed, "DM panel: a 429 keeps the panel and shows the failure");
     check(!application_dm_profile_pending(300), "DM panel: a 429 does not retry");
     application_dm_profile_release();
     layout_shell();
