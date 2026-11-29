@@ -579,11 +579,9 @@ bool application_message_action_bar_modifiers_changed() noexcept {
     auto& bar = g_app.message_action_bar;
     if (!g_app.account_ui || !bar.active || g_app.login.visible)
         return false;
-    bool changed = false;
-    if (!message_action_bar_reconfigure(&bar, g_app.message_scene, &g_app.account_ui->reaction_preferences,
-                                        {application_message_action_bar_capabilities(bar.message_id)}, &changed))
-        return false;
-    return !changed || refresh_retained_projection();
+    return !message_action_bar_reconfigure(&bar, g_app.message_scene, &g_app.account_ui->reaction_preferences,
+                                           {application_message_action_bar_capabilities(bar.message_id)}) ||
+           refresh_retained_projection();
 }
 
 bool application_message_action_bar_activate(const MessageActionBarHit& hit, bool shift) noexcept {

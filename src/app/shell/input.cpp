@@ -487,9 +487,7 @@ bool set_header_hover(float x, float y) noexcept {
 
 bool clear_message_hover() noexcept {
     set_message_avatar_hover(0);
-    bool changed = false;
-    if (!message_action_bar_close(&g_app.message_action_bar, &changed))
-        return false;
+    bool changed = message_action_bar_close(&g_app.message_action_bar);
     if (g_app.message_scene.widgets.hovered.generation) {
         if (!ui_widget_manager_hover(&g_app.message_scene.widgets, ui_widget_invalid_handle()))
             return false;

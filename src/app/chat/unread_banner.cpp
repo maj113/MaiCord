@@ -262,8 +262,7 @@ void application_unread_banner_synchronize(u64 now_ms) noexcept {
     // it, so it clips (or hides) itself where they cover it.
     UiRect occluders[2]{};
     ui_unread_banner_occluders(g_banner, occluders);
-    bool bar_changed = false;
-    if (message_action_bar_set_occluders(&g_app.message_action_bar, occluders, 2, &bar_changed) && bar_changed)
+    if (message_action_bar_set_occluders(&g_app.message_action_bar, occluders, 2))
         application_request_frame();
 }
 

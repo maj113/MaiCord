@@ -900,12 +900,10 @@ void run() noexcept {
         g_app.renderer.popup_scene = nullptr;
         // The unread banner's published occluder owns its strip, as it does for the hover toolbar.
         const UiRect banner{over.x - 40, over.y - 40, over.x + 40, over.y + 40};
-        check(message_action_bar_set_occluders(&g_app.message_action_bar, &banner, 1),
-              "Chat lens: a banner publishes its occluder");
+        message_action_bar_set_occluders(&g_app.message_action_bar, &banner, 1);
         application_image_zoom_message(window_test::pointer_move(window_test::x_of(at), window_test::y_of(at)));
         check(!chat_zoom.lens.active, "Chat lens: nothing starts under an unread banner or jump pill");
-        check(message_action_bar_set_occluders(&g_app.message_action_bar, nullptr, 0),
-              "Chat lens: the banner retires its occluder");
+        message_action_bar_set_occluders(&g_app.message_action_bar, nullptr, 0);
         application_image_zoom_message(window_test::pointer_move(window_test::x_of(at), window_test::y_of(at)));
         check(chat_zoom.lens.active, "Chat lens: the uncovered picture starts it again");
         application_image_zoom_end();

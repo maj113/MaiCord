@@ -214,10 +214,9 @@ void test_action_bar_occlusion(Check check) noexcept {
     // A banner over the toolbar's top half: the toolbar slides under it.
     const UiRect banner{viewport.left + 16, viewport.top, viewport.right - 16, rectangle.top + 12};
     const UiRect occluders[2]{banner, {}};
-    bool changed = false;
-    const bool clipped = message_action_bar_set_occluders(&bar, occluders, 2, &changed);
+    const bool clipped = message_action_bar_set_occluders(&bar, occluders, 2);
     const UiRect visible = message_action_bar_visible_rectangle(bar);
-    check(clipped && changed && bar.active && visible.top == banner.bottom && visible.bottom == rectangle.bottom &&
+    check(clipped && bar.active && visible.top == banner.bottom && visible.bottom == rectangle.bottom &&
               !ui_rect_has_area(ui_rect_intersection(visible, banner)),
           "action bar occlusion: the unread banner clips the toolbar instead of being drawn over");
     const float x = (bar.items[3].rectangle.left + bar.items[3].rectangle.right) * .5f;
@@ -250,10 +249,11 @@ void test_action_bar_occlusion(Check check) noexcept {
           "action bar occlusion: overlays persist across hover reopen");
 
     const UiRect cover[2]{{viewport.left, viewport.top, viewport.right, rectangle.bottom + 4}, {}};
-    check(message_action_bar_set_occluders(&bar, cover, 2, &changed) && changed && !bar.active &&
+    check(message_action_bar_set_occluders(&bar, cover, 2) && !bar.active &&
               !message_action_bar_hit_test(bar, x, rectangle.bottom - 4).inside,
           "action bar occlusion: a toolbar entirely under an overlay closes");
-    check(message_action_bar_set_occluders(&bar, nullptr, 0, &changed) && open_bar(f, &bar, 0) &&
+    message_action_bar_set_occluders(&bar, nullptr, 0);
+    check(open_bar(f, &bar, 0) &&
               ui_rect_equal(bar.clip, viewport),
           "action bar occlusion: retired overlays restore the full timeline clip");
 
@@ -305,9 +305,8 @@ void test_hover_scroll_gate(Check check) noexcept {
     const float x = (bar.rectangle.left + bar.rectangle.right) * .5f, y = bar.rectangle.bottom + 6;
     message_hover_scroll_gate_pointer(&host, x, y);
     message_hover_scroll_gate_observe(&host, f.timeline.reset_generation, 0);
-    bool closed = false;
-    if (message_hover_scroll_gate_observe(&host, f.timeline.reset_generation, 96))
-        message_action_bar_close(&bar, &closed);
+    const bool closed = message_hover_scroll_gate_observe(&host, f.timeline.reset_generation, 96) &&
+                        message_action_bar_close(&bar);
     const bool hidden = !bar.active;
     const bool gated = !message_hover_scroll_gate_pointer(&host, x, y);
     bool reopened = false;

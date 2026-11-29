@@ -365,8 +365,7 @@ bool synchronize_shell_widget_scenes() noexcept {
             g_app.account_ui ? &g_app.account_ui->chat_state : nullptr, member_viewport,
             g_app.member_list_scene.scroll_dips);
         MAICORD_SHELL_SCENE_STEP(member_scene.ok());
-        MAICORD_SHELL_SCENE_STEP(
-            message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene));
+        message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene);
 
 #undef MAICORD_SHELL_SCENE_STEP
         return true;
@@ -566,8 +565,8 @@ bool rebuild_account_text_cache(bool scroll_refresh, bool scroll_moving) noexcep
         ui.message_text.shift_layout_passes = 0;
     ui.message_text.reveal_spoilers = reveal_spoilers;
     if (!g_app.message_scene.active) {
-        return message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene) &&
-               renderer_rebuild_content_text(&g_app.renderer, application_theme());
+        message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene);
+        return renderer_rebuild_content_text(&g_app.renderer, application_theme());
     }
     MessageTextCoordinatorResult coordinated = message_text_coordinator_converge(MessageTextCoordinatorRequest{
         &g_app.message_scene, &ui.message_text, &ui.text_measure_cache, &ui.chat_state, &ui.user_store,
@@ -579,8 +578,8 @@ bool rebuild_account_text_cache(bool scroll_refresh, bool scroll_moving) noexcep
     if (coordinated.ok()) {
         application_poll_synchronize();
         application_message_text_selection_presented();
-        if (!message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene) ||
-            !renderer_rebuild_content_text(&g_app.renderer, application_theme()))
+        message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene);
+        if (!renderer_rebuild_content_text(&g_app.renderer, application_theme()))
             coordinated.error = MessageTextCoordinatorError::finalization;
     }
     MessageTextPresentation& text = ui.message_text;

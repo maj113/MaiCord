@@ -203,11 +203,10 @@ bool probe_popup_overlays() noexcept {
             return false;
     }
     g_probe.failure_stage = 86;
-    bool bar_changed = false;
     const u32 stale_overlay_suppressions = g_probe.renderer.stale_interaction_text_suppressions;
     if (!hover_glyph || ui_rect_height(g_probe.message_action_bar.rectangle) != 32.0f ||
         ui_rect_width(g_probe.message_action_bar.items[0].rectangle) != kMessageActionBarCellExtent ||
-        !message_action_bar_close(&g_probe.message_action_bar, &bar_changed) || !bar_changed ||
+        !message_action_bar_close(&g_probe.message_action_bar) ||
         !probe_present(&g_probe.renderer, kDefaultTheme) ||
         g_probe.renderer.stale_interaction_text_suppressions != stale_overlay_suppressions + 1u ||
         !rebuild_probe_content_text() || !probe_present(&g_probe.renderer, kDefaultTheme)) {

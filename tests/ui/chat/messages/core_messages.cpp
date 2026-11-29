@@ -2728,14 +2728,11 @@ void test_message_action_bar() noexcept {
 
     const UiRect narrow_viewport{100.0f, 40.0f, 620.0f, 400.0f};
     const MessageSceneResult rearranged = message_scene_update(&scene, narrow_viewport);
-    bool synchronized_changed = false;
-    const bool synchronized =
-        rearranged.ok() && message_action_bar_synchronize(&bar, scene, &synchronized_changed);
+    const bool synchronized_changed = rearranged.ok() && message_action_bar_synchronize(&bar, scene);
     const MessageSceneRowWidget* synchronized_row = message_scene_find_row(&scene, 1);
     const UiLayoutNode* synchronized_layout =
         synchronized_row ? message_scene_layout_node(scene, synchronized_row->widget) : nullptr;
-    bool closed_changed = false;
-    const bool closed = message_action_bar_close(&bar, &closed_changed);
+    const bool closed = message_action_bar_close(&bar);
     MessageRecord pending = message ? *message : MessageRecord{};
     pending.delivery = MessageDeliveryState::pending;
     const MessageActionBarResult rejected =
@@ -2745,8 +2742,8 @@ void test_message_action_bar() noexcept {
                                                                    synchronized_row->source_index},
                                                    pending, &preferences)
                          : MessageActionBarResult{};
-    expect(preference_ready && synchronized && synchronized_changed && synchronized_layout &&
-               bar.rectangle.right <= narrow_viewport.right && closed && closed_changed && !bar.active &&
+    expect(preference_ready && synchronized_changed && synchronized_layout &&
+               bar.rectangle.right <= narrow_viewport.right && closed && !bar.active &&
                rejected.error == MessageActionBarError::unsupported_message,
            "message_action_bar_virtualization_sync_close_and_policy");
 

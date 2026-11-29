@@ -327,8 +327,7 @@ void test_action_bar(Check check) noexcept {
     check(opened_expanded && tracked.ok() && tracked.changed && bar.items[0].kind == K::quick_reaction,
           "action_bar_policy_change_reconfigures_retained_bar");
     capabilities = message_action_bar_expanded;
-    bool changed = false;
-    check(message_action_bar_reconfigure(&bar, f.scene, nullptr, options(capabilities), &changed) && changed &&
+    check(message_action_bar_reconfigure(&bar, f.scene, nullptr, options(capabilities)) &&
               bar.items[0].kind == K::copy_link,
           "action_bar_reconfigure_applies_shift_without_pointer_motion");
     message_action_bar_close(&bar);

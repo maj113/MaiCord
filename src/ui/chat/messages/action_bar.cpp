@@ -254,12 +254,10 @@ MessageActionBarResult message_action_bar_open(MessageActionBar* bar, const Mess
 }
 
 bool message_action_bar_reconfigure(MessageActionBar* bar, const MessageScene& scene,
-                                    const ReactionPreferenceStore* preferences, MessageActionBarOptions options,
-                                    bool* changed) noexcept {
-    if (changed)
-        *changed = false;
+                                    const ReactionPreferenceStore* preferences,
+                                    MessageActionBarOptions options) noexcept {
     if (!bar->active)
-        return true;
+        return false;
     const MessageRecord* record = scene.timeline && scene.timeline->store
                                       ? message_store_find_record(*scene.timeline->store, bar->message_id)
                                       : nullptr;
@@ -269,20 +267,13 @@ bool message_action_bar_reconfigure(MessageActionBar* bar, const MessageScene& s
         !message_action_bar_open(bar, scene, {bar->message_id, row->widget, row->source_index}, *record,
                                  preferences, options)
              .ok())
-        return message_action_bar_close(bar, changed);
-    if (changed)
-        *changed = revision != bar->revision;
-    return true;
+        return message_action_bar_close(bar);
+    return revision != bar->revision;
 }
 
-bool message_action_bar_synchronize(MessageActionBar* bar, const MessageScene& scene,
-                                    bool* changed) noexcept {
-    if (changed) {
-        *changed = false;
-    }
-    if (!bar->active) {
-        return true;
-    }
+bool message_action_bar_synchronize(MessageActionBar* bar, const MessageScene& scene) noexcept {
+    if (!bar->active)
+        return false;
     const MessageRecord* message = scene.timeline && scene.timeline->store
                                        ? message_store_find_record(*scene.timeline->store, bar->message_id)
                                        : nullptr;
@@ -294,42 +285,30 @@ bool message_action_bar_synchronize(MessageActionBar* bar, const MessageScene& s
         }
     }
     const UiLayoutNode* layout = row ? message_scene_layout_node(scene, row->widget) : nullptr;
-    if (!message || !supported_delivery(*message) || !row || !layout) {
-        return message_action_bar_close(bar, changed);
-    }
+    if (!message || !supported_delivery(*message) || !row || !layout)
+        return message_action_bar_close(bar);
     const UiRect previous = bar->rectangle;
     const UiRect previous_clip = bar->clip;
     const UiWidgetHandle previous_owner = bar->owner.handle;
     if (!layout_items(bar, message_scene_message_rectangle(scene, *row), scene.viewport,
-            ui_rect_has_area(message_scene_unread_divider_rectangle(scene, *row)))) {
-        return message_action_bar_close(bar, changed);
-    }
+                      ui_rect_has_area(message_scene_unread_divider_rectangle(scene, *row))))
+        return message_action_bar_close(bar);
     bar->owner = UiWidgetReference{&scene.widgets, row->widget};
     const bool updated = !ui_rect_equal(previous, bar->rectangle) || !ui_rect_equal(previous_clip, bar->clip) ||
                          previous_owner.slot != bar->owner.handle.slot ||
                          previous_owner.generation != bar->owner.handle.generation;
     saturating_increment_if(updated, bar->revision);
-    if (changed) {
-        *changed = updated;
-    }
-    return true;
+    return updated;
 }
 
-bool message_action_bar_close(MessageActionBar* bar, bool* changed) noexcept {
-    if (changed) {
-        *changed = false;
-    }
-    if (!bar->active) {
-        return true;
-    }
+bool message_action_bar_close(MessageActionBar* bar) noexcept {
+    if (!bar->active)
+        return false;
     bar->active = false;
     bar->message_id = 0;
     bar->hovered_index = kMessageActionBarNoItem;
     bar->item_count = 0;
     saturating_increment(bar->revision);
-    if (changed) {
-        *changed = true;
-    }
     return true;
 }
 
@@ -340,25 +319,20 @@ UiRect message_action_bar_visible_rectangle(const MessageActionBar& bar) noexcep
     return ui_rect_has_area(visible) ? visible : UiRect{};
 }
 
-bool message_action_bar_set_occluders(MessageActionBar* bar, const UiRect* occluders, u32 count,
-                                      bool* changed) noexcept {
-    if (changed)
-        *changed = false;
+bool message_action_bar_set_occluders(MessageActionBar* bar, const UiRect* occluders, u32 count) noexcept {
     for (u32 index = 0; index < kMessageActionBarOccluderCount; ++index) {
         const UiRect next = index < count && ui_rect_has_area(occluders[index]) ? occluders[index] : UiRect{};
         bar->occluders[index] = next;
     }
     if (!bar->active)
-        return true;
+        return false;
     const UiRect clip = occluded_clip(*bar, bar->rectangle, bar->viewport);
     if (ui_rect_equal(clip, bar->clip))
-        return true;
+        return false;
     if (!ui_rect_intersects(bar->rectangle, clip))
-        return message_action_bar_close(bar, changed);
+        return message_action_bar_close(bar);
     bar->clip = clip;
     saturating_increment(bar->revision);
-    if (changed)
-        *changed = true;
     return true;
 }
 
