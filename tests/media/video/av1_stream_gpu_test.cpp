@@ -181,8 +181,8 @@ int run(ID3D11Device* device, ID3D11DeviceContext* context) noexcept {
     auto stats = gpu_stream_decoder_stats(decoder);
     if (capture.frames != 6 || capture.mismatches || capture.foreign_textures || capture.keyframes != 1)
         finish(4);
-    if (stats.decoded != 6 || stats.presented != 6 || stats.keyframe_requests || stats.damaged ||
-        stats.dropped || stats.gpu_failures || stats.unsupported)
+    if (stats.decoded != 6 || stats.presented != 6 || stats.keyframe_requests || stats.damaged || stats.gpu_failures ||
+        stats.unsupported)
         finish(5);
     // Pool: three distinct references, the picture being decoded, presented and held.
     if (stats.surfaces != 6 || stats.coded_width != kAv1FixtureWidth ||
@@ -210,7 +210,7 @@ int run(ID3D11Device* device, ID3D11DeviceContext* context) noexcept {
     gpu_stream_decoder_push(decoder, {units[3], unit_bytes[3]}, 3009, false);
     gpu_stream_decoder_push(decoder, {units[5], unit_bytes[5]}, 3015);
     stats = gpu_stream_decoder_stats(decoder);
-    if (capture.frames != frames || capture.requests != 1 || stats.damaged != 1 || stats.dropped != 1)
+    if (capture.frames != frames || capture.requests != 1 || stats.damaged != 1)
         finish(10);
     capture.frames = 0; // The keyframe restarts the picture sequence.
     if (!push_all(decoder, 4000) || capture.frames != 6 || capture.mismatches)

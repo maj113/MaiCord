@@ -65,7 +65,7 @@ struct StreamSurfaces {
 struct SoftwareDecoder;
 struct SoftwareStreamState {
     SoftwareDecoder* decoder;
-    u32 decoded, dropped, damaged, gaps;
+    u32 decoded, damaged, gaps;
     u32 next_surface;
     bool waiting, unsupported;
 };

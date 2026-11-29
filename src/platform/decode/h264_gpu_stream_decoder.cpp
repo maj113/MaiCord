@@ -88,7 +88,6 @@ void h264_gpu_stream_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_tim
 void h264_gpu_stream_stats(const GpuStream& stream, GpuStreamDecoderStats* stats) noexcept {
     const H264StreamState& state = stream.h264.state;
     stats->decoded = state.decoded;
-    stats->dropped = state.dropped;
     stats->damaged = state.damaged;
     stats->gaps = state.gaps;
     stats->unsupported = state.unsupported;

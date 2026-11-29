@@ -93,10 +93,8 @@ void present_pictures(GpuStream* stream, u32 rtp_timestamp, bool keyframe) noexc
             saturating_increment(stream->stats.reinitializations);
         }
         u32 slot = 0;
-        if (!free_slot(stream, &slot)) {
-            saturating_increment(state.dropped);
+        if (!free_slot(stream, &slot))
             continue;
-        }
         stream->stats.uploaded_bytes += stream_copy_picture(stream->surfaces.slot[slot], picture);
         stream_set_format(stream, 0, 0, picture.width, picture.height, picture.matrix, picture.full_range,
                           picture.sar_width, picture.sar_height);
@@ -124,10 +122,8 @@ void software_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_timestamp,
         lose(stream);
     else if (resynchronize)
         state.waiting = true;
-    if (state.unsupported) {
-        saturating_increment(state.dropped);
+    if (state.unsupported)
         return;
-    }
     if (!intact) {
         ++state.damaged;
         if (state.decoder)
@@ -139,7 +135,6 @@ void software_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_timestamp,
     const bool keyframe = stream_unit_is_keyframe(stream->options.codec, bytes);
     if (state.waiting) {
         if (!keyframe) {
-            ++state.dropped;
             request_keyframe(stream);
             return;
         }
@@ -177,7 +172,6 @@ void software_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_timestamp,
 void software_stats(const GpuStream& stream, GpuStreamDecoderStats* stats) noexcept {
     const auto& state = stream.software;
     stats->decoded = state.decoded;
-    stats->dropped = state.dropped;
     stats->damaged = state.damaged;
     stats->gaps = state.gaps;
     stats->unsupported = state.unsupported;

@@ -32,7 +32,6 @@ inline void decode_frame(GpuStream* stream, ConstSlice<u8> unit, u32 rtp_timesta
     const Av1FrameHeader& header = state->header;
     state->frame_open = false;
     if (state->waiting && header.frame_type != av1_key_frame) {
-        saturating_increment(state->dropped);
         stream_request_keyframe(stream, state->unsupported);
         return;
     }
@@ -85,7 +84,6 @@ inline void show_existing(GpuStream* stream, u32 rtp_timestamp) noexcept {
     const Av1FrameHeader& header = state->header;
     const u8 surface = state->slot_surface[header.frame_to_show_map_idx];
     if (state->waiting || surface == kAv1NoSurface) {
-        saturating_increment(state->dropped);
         stream_request_keyframe(stream, state->unsupported);
         return;
     }
@@ -105,10 +103,8 @@ void av1_gpu_stream_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_time
     if (resynchronize)
         av1_stream_lose(state);
 #if defined(_WIN32)
-    if (stream->stats.device_lost) { // Only DXVA reports a lost device.
-        saturating_increment(state->dropped);
+    if (stream->stats.device_lost) // Only DXVA reports a lost device.
         return;
-    }
 #endif
     state->frame_open = false;
     u32 offset = 0;
@@ -147,7 +143,8 @@ void av1_gpu_stream_decode(GpuStream* stream, ConstSlice<u8> bytes, u32 rtp_time
             continue;
         if (!intact || !state->have_sequence || state->unsupported) {
             // Parameter sets above still apply; nothing is decoded until a keyframe.
-            saturating_increment(intact ? state->dropped : state->damaged);
+            if (!intact)
+                saturating_increment(state->damaged);
             av1_stream_lose(state);
             stream_request_keyframe(stream, state->unsupported);
             return;
@@ -200,7 +197,6 @@ void av1_gpu_stream_drain(GpuStream*) noexcept {
 void av1_gpu_stream_stats(const GpuStream& stream, GpuStreamDecoderStats* stats) noexcept {
     const Av1GpuStreamState& state = stream.av1;
     stats->decoded = state.decoded;
-    stats->dropped = state.dropped;
     stats->damaged = state.damaged;
     stats->unsupported = state.unsupported;
 }

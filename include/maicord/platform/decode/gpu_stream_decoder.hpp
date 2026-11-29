@@ -61,7 +61,7 @@ struct GpuStreamDecoderOptions {
     bool synchronous; // Decode inside push (tests/tools); no thread is created.
 };
 struct GpuStreamDecoderStats {
-    u32 received, decoded, presented, dropped, damaged, gaps;
+    u32 received, decoded, presented, damaged, gaps;
     u32 keyframe_requests, reinitializations, gpu_failures;
     u32 coded_width, coded_height, surfaces;
     u32 idle_releases;

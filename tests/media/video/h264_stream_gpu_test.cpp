@@ -361,7 +361,6 @@ int run(ID3D11Device* device, ID3D11DeviceContext* context) noexcept {
             test_write_metric("unsupported ", stats.unsupported);
             test_write_metric("gpu_failures ", stats.gpu_failures);
             test_write_metric("damaged ", stats.damaged);
-            test_write_metric("dropped ", stats.dropped);
             test_write_metric("reinitializations ", stats.reinitializations);
             test_write_metric("coded_width ", stats.coded_width);
             test_write_metric("surfaces ", stats.surfaces);

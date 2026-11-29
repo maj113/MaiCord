@@ -24,7 +24,7 @@ struct Av1GpuStreamState {
     Av1FrameHeader header;
     Av1Tile tiles[kAv1StreamTiles]; // Gathered tiles of header's frame; offsets into the temporal unit.
     u8 slot_surface[kAv1RefFrames]; // Surface of each reference slot, 255 when none.
-    u32 tile_count, decoded, dropped, damaged;
+    u32 tile_count, decoded, damaged;
     u8 surfaces_wanted;
     bool have_sequence, sequence_changed, frame_open, waiting, unsupported;
 };
