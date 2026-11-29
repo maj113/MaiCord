@@ -60,7 +60,6 @@ struct ColrPaintProgram {
     Arena storage;
     u32 first,last,nodes,stack,peak_stack;
     GlyphOutline bounds;
-    u32 paint_types;
     u32 mask_count,mask_pixels;
 };
 static_assert(sizeof(ColrPaintOp)==24);

@@ -17,8 +17,7 @@ struct ColrPaintGpu {
     GpuComputeShader* shader;
     GpuComputeShader* wide_shader;
     GpuComputeShader* layers_shader;
-    u32 capacity, dispatches, upload_cursor;
-    u32 spatial_jobs;
+    u32 capacity, upload_cursor;
     u16 width, height, padding; // The atlas surface and the allocator's gutter.
     bool append_upload;
 };

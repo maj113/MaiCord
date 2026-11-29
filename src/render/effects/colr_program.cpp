@@ -385,7 +385,6 @@ bool children(Builder& b, u32 count, const ColrMatrix& m, u32 depth, bool layers
 bool tree(Builder& b, const ColrPaintElement& e, const ColrMatrix& m, u32 depth, bool under) noexcept {
     if (depth > 64)
         return false;
-    b.p->paint_types |= 1u << static_cast<u32>(e.kind);
     const auto& p = e.paint;
     switch (e.kind) {
     case ColrPaintKind::none:
@@ -469,7 +468,7 @@ bool colr_program_build(ColrPaintProgram* p, const ColrPaintSource& source,
         return false;
     arena_reset(&p->storage);
     p->first = p->last = none;
-    p->nodes = p->stack = p->peak_stack = p->paint_types = 0;
+    p->nodes = p->stack = p->peak_stack = 0;
     reset_value(&p->bounds);
     p->mask_count = p->mask_pixels = 0;
     Builder b{p, &source, scale};

@@ -220,14 +220,11 @@ static bool rasterize_colr(ColrPaintGpu* g, GpuContext* context, const ColrPaint
         return false;
     auto* upload=static_cast<u8*>(mapped)+program_base;
     CopyMemory(upload,p.storage.base,p.storage.offset);
-    if(plan_capacity) {
+    if(plan_capacity)
         layer_plan(p,bounds,padding,upload);
-        ++g->spatial_jobs;
-    }
     gpu_unmap(context, g->program);
     g->upload_cursor = (program_base + bytes + 15) & ~15u;
     job.program_base = program_base;
-    ++g->dispatches;
     if (batch) {
         batch->jobs[batch->pending++] = job;
         batch->gpu = g;

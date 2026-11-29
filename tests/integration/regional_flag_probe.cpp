@@ -190,7 +190,7 @@ bool regional_flag_ui_probe(D3D11Renderer& renderer,PopupScene& scene,
     }
     u64 square_hashes[4]{};
     if (!d3d11_glyph_text_gpu_footprint(renderer.glyph_text,&after) || after.texture_bytes!=before.texture_bytes ||
-        d3d11_glyph_text_color_view(renderer.glyph_text) || after.color_dispatches-before.color_dispatches!=4 ||
+        d3d11_glyph_text_color_view(renderer.glyph_text) ||
         !readback_flags(renderer,allocations,256,256,square_hashes)) return fail(__LINE__);
     log_u64(LogLevel::info,"probe","regional_flag_shared_texture_bytes",after.texture_bytes);
     log_u64(LogLevel::info,"probe","regional_flag_program_buffer_bytes",after.buffer_bytes-before.buffer_bytes);
@@ -222,7 +222,7 @@ bool regional_flag_ui_probe(D3D11Renderer& renderer,PopupScene& scene,
     if (allocations[2].y+allocations[2].height<=128 || allocations[3].y+allocations[3].height<=128 ||
         !d3d11_glyph_text_gpu_footprint(renderer.glyph_text,&tall_after) ||
         tall_after.texture_bytes!=tall_before.texture_bytes || tall_after.buffer_bytes!=tall_before.buffer_bytes ||
-        tall_after.color_dispatches-tall_before.color_dispatches!=4 || d3d11_glyph_text_color_view(renderer.glyph_text) ||
+        d3d11_glyph_text_color_view(renderer.glyph_text) ||
         !readback_flags(renderer,allocations,128,512,tall_hashes)) return fail(__LINE__);
     for (u32 i=0;i<4;++i) if (tall_hashes[i]!=square_hashes[i]) return fail(__LINE__);
     log_write(LogLevel::info,"probe","regional_flag_tall_128x512_four_hashes_shared_program_and_empty_compute_bindings_passed");

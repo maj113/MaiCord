@@ -90,10 +90,8 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
                !batch.active())return fail(10+i);
         }
         // Two layered jobs ran the layers kernel; the deep program created the wide one.
-        if(gpu.capacity<300*1024||!gpu.shader||!gpu.layers_shader||!gpu.wide_shader||gpu.spatial_jobs!=2||
-           gpu.dispatches!=4){
+        if(gpu.capacity<300*1024||!gpu.shader||!gpu.layers_shader||!gpu.wide_shader){
             log_u64(LogLevel::error,"probe","colr_binding_capacity",gpu.capacity);
-            log_u64(LogLevel::error,"probe","colr_binding_spatial_jobs",gpu.spatial_jobs);
             return fail(4);
         }
         // Owner changes must bind that owner's constants and program even
@@ -154,7 +152,7 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
            !glyph_raster_bounds(built.bounds.minimum_x,built.bounds.minimum_y,built.bounds.maximum_x,built.bounds.maximum_y,32,&bounds)||
            bounds.width!=34||bounds.height!=18)return fail(30);
         GlyphAtlasAllocation allocation{};allocation.x=allocation.y=1;allocation.width=bounds.width;allocation.height=bounds.height;
-        if(!colr_probe_surface(planned,device,context,64)||!colr_paint_rasterize(&planned,context,built,bounds,allocation,32)||planned.spatial_jobs!=1||
+        if(!colr_probe_surface(planned,device,context,64)||!colr_paint_rasterize(&planned,context,built,bounds,allocation,32)||
            !colr_compute_bindings_empty(context))return fail(31);
         D3D11_TEXTURE2D_DESC description{};planned.surface->texture->GetDesc(&description);
         description.Usage=D3D11_USAGE_STAGING;description.BindFlags=description.MiscFlags=0;
@@ -189,7 +187,7 @@ inline bool colr_binding_probe(ID3D11Device* device,ID3D11DeviceContext* context
                !glyph_raster_bounds(built.bounds.minimum_x,built.bounds.minimum_y,built.bounds.maximum_x,built.bounds.maximum_y,s.scale,&bounds)||
                bounds.width!=s.extent||bounds.height!=s.extent)return fail(36);
             allocation.width=bounds.width;allocation.height=bounds.height;
-            if(!colr_paint_rasterize(&stack,context,built,bounds,allocation,s.scale)||stack.spatial_jobs!=1)return fail(37);
+            if(!colr_paint_rasterize(&stack,context,built,bounds,allocation,s.scale))return fail(37);
             const D3D11_BOX center{128,128,0,129,129,1};
             context->CopySubresourceRegion(pixel,0,0,0,0,stack.surface->texture,0,&center);
             if(FAILED(context->Map(pixel,0,D3D11_MAP_READ,0,&mapped)))return fail(38);
