@@ -647,7 +647,7 @@ bool queue_avatar_media(D3D11Renderer* renderer, const AvatarMedia& media, const
 // under the channel header must not draw it above the viewport.
 bool queue_header_tag_icon(D3D11Renderer* renderer, const MessageScene& scene, const MessageTextCommand& command,
                            const UserAppearanceRecord& appearance, const UiBadgeWidget& tag) noexcept {
-    ProfileMedia media{};
+    ProfileMedia media;
     if (!user_guild_badge_media(appearance, ui_badge_geometry(tag, scene.widgets).icon,
                                 ui_rect_intersection(scene.viewport, command.clip), &media))
         return true;
