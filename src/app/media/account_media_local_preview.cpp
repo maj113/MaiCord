@@ -156,12 +156,12 @@ ThumbnailStep decode_thumbnail_rows(AccountMedia* media, MediaAttachmentFormat f
             !local_thumbnail_begin(sink, animation.canvas_width, animation.canvas_height,
                                    kLocalPreviewThumbnailExtent, target->output, target->sums))
             return decoded.ok() ? ThumbnailStep::memory : ThumbnailStep::decode;
-        const ConstSlice<u8> indices{pipeline.scanline_storage, decoded.pixels};
-        for (u32 y = 0; y < animation.canvas_height; ++y)
-            if (!local_thumbnail_gif_row(decoded.frame, decoded.palette, indices, animation.canvas_width, y,
-                                         target->row.data) ||
-                !local_thumbnail_push_row(sink, target->row.data))
+        for (u32 y = 0; y < animation.canvas_height; ++y) {
+            local_thumbnail_gif_row(decoded.frame, decoded.palette, pipeline.scanline_storage, animation.canvas_width,
+                                    y, target->row.data);
+            if (!local_thumbnail_push_row(sink, target->row.data))
                 return ThumbnailStep::decode;
+        }
         return ThumbnailStep::decoded;
     }
     if (format == MediaAttachmentFormat::jpeg) {

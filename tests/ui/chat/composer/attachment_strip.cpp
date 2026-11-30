@@ -492,10 +492,10 @@ void test_local_preview_thumbnail(void (*check)(bool, const char*) noexcept) noe
     ok = first_frame.ok() && local_thumbnail_begin(&sink, animation.canvas_width, animation.canvas_height,
                                                    kLocalPreviewThumbnailExtent, {gif_output, sizeof(gif_output)},
                                                    {gif_sums, 20});
-    for (u32 y = 0; ok && y < animation.canvas_height; ++y)
-        ok = local_thumbnail_gif_row(first_frame.frame, first_frame.palette,
-                                     {gif_indices, first_frame.pixels}, animation.canvas_width, y, gif_row) &&
-             local_thumbnail_push_row(&sink, gif_row);
+    for (u32 y = 0; ok && y < animation.canvas_height; ++y) {
+        local_thumbnail_gif_row(first_frame.frame, first_frame.palette, gif_indices, animation.canvas_width, y, gif_row);
+        ok = local_thumbnail_push_row(&sink, gif_row);
+    }
     check(ok && local_thumbnail_complete(sink) && sink.width == animation.canvas_width &&
               gif_output[3] == static_cast<u8>(first_frame.palette.rgba[gif_indices[0]] >> 24),
           "GIF thumbnails take the first frame's palette colors");

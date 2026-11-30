@@ -146,27 +146,20 @@ bool local_thumbnail_png_row(const PngImage& image, const u8* row, u8* rgba) noe
     return true;
 }
 
-bool local_thumbnail_gif_row(const GifFrame& frame, const GifPalette& palette, ConstSlice<u8> indices, u32 canvas_width,
+void local_thumbnail_gif_row(const GifFrame& frame, const GifPalette& palette, const u8* indices, u32 canvas_width,
                              u32 y, u8* rgba) noexcept {
     clear_bytes(rgba, canvas_width * 4u);
     if (y < frame.y_offset || y - frame.y_offset >= frame.height)
-        return true;
-    const u32 frame_y = y - frame.y_offset;
+        return;
+    const u8* row = indices + static_cast<usize>(y - frame.y_offset) * frame.width;
     for (u32 x = 0; x < frame.width && frame.x_offset + x < canvas_width; ++x) {
-        const u64 at = static_cast<u64>(frame_y) * frame.width + x;
-        if (at >= indices.count)
-            return false;
-        const u32 index = indices[static_cast<u32>(at)];
-        if (index >= 256)
-            return false;
-        const u32 color = palette.rgba[index];
+        const u32 color = palette.rgba[row[x]];
         u8* out = rgba + (frame.x_offset + x) * 4u;
         out[0] = static_cast<u8>(color);
         out[1] = static_cast<u8>(color >> 8);
         out[2] = static_cast<u8>(color >> 16);
         out[3] = static_cast<u8>(color >> 24);
     }
-    return true;
 }
 
 bool local_thumbnail_orient(Slice<u8> pixels, u32* width, u32* height, u8 orientation, Slice<u8> scratch) noexcept {

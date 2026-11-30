@@ -39,8 +39,8 @@ constexpr bool local_thumbnail_complete(const LocalThumbnailSink& sink) noexcept
 // Expands one reconstructed PNG row (after its filter byte) to RGBA8,
 // including palette, tRNS keys and 16-bit samples.
 bool local_thumbnail_png_row(const PngImage& image, const u8* row, u8* rgba) noexcept;
-// Composites a decoded GIF frame (palette indices) onto a transparent canvas row.
-bool local_thumbnail_gif_row(const GifFrame& frame, const GifPalette& palette, ConstSlice<u8> indices, u32 canvas_width,
+// Composites a decoded GIF frame (its frame.width * frame.height palette indices) onto a transparent canvas row.
+void local_thumbnail_gif_row(const GifFrame& frame, const GifPalette& palette, const u8* indices, u32 canvas_width,
                              u32 y, u8* rgba) noexcept;
 // EXIF orientation 1-8 applied to a small RGBA image; scratch holds a copy.
 bool local_thumbnail_orient(Slice<u8> pixels, u32* width, u32* height, u8 orientation, Slice<u8> scratch) noexcept;
