@@ -526,7 +526,7 @@ void decode_animated_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encod
         (reinterpret_cast<usize>(pipeline->scanline_storage) & 3u) != 0) {
         return set_state(out, CdnAnimatedWebpState::invalid);
     }
-    AnimatedWebpImage animation{};
+    AnimatedWebpImage animation;
     auto& workspace = *pipeline->animated_webp_workspace;
     auto& saved = workspace.retained;
     const AnimatedWebpFrame* frames = workspace.extended_frames.data ? workspace.extended_frames.data : workspace.frames;
@@ -808,7 +808,7 @@ void decode_gif_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 fr
     }
     const bool retained = content_identity != 0 && content_identity == pipeline->gif_content_identity &&
                           pipeline->gif_image.frames == pipeline->gif_workspace->frames;
-    GifImage animation{};
+    GifImage animation;
     if (retained) {
         animation = pipeline->gif_image;
         out->decode.parse = pipeline->gif_parse_result;

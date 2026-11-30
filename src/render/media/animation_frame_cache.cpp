@@ -256,7 +256,7 @@ AnimationFrameCacheResult animation_frame_cache_find(
     }
     const u32 slot = cache->buckets[bucket] - 1;
     AnimationFrameCacheEntry& entry = cache->entries[slot];
-    GlyphAtlasAllocation allocation{};
+    GlyphAtlasAllocation allocation;
     if (!glyph_atlas_validate(cache->allocations, entry.allocation,
                               &allocation) ||
         !glyph_atlas_pin(&cache->allocations, entry.allocation)) {

@@ -270,7 +270,7 @@ bool renderer_capture_animation_frame(D3D11Renderer* renderer,
             renderer->graphics.context1, renderer->preview_media_atlas,
             renderer->media_gpu.preview_surface, descriptor);
     }
-    MediaAtlasHandle presented_media{};
+    MediaAtlasHandle presented_media;
     const bool captured = animation_frame_cache_gpu_capture(
         &renderer->animation_gpu, renderer->graphics.device, renderer->graphics.context1, renderer->media_atlas,
         renderer->media_gpu.surface, descriptor, &presented_media);
@@ -285,7 +285,7 @@ bool renderer_restore_animation_frame(D3D11Renderer* renderer, const AnimationFr
     if (media_asset_large_preview(key.asset)) {
         auto& cache = renderer->preview_animation_gpu;
         animation_frame_cache_gpu_begin_visibility(&cache);
-        MediaAtlasHandle presented{};
+        MediaAtlasHandle presented;
         if (!animation_frame_cache_gpu_restore(&cache, renderer->preview_media_atlas,
                 key, result, &presented) ||
             !animation_frame_cache_gpu_materialize(&cache, renderer->graphics.context1,
@@ -295,7 +295,7 @@ bool renderer_restore_animation_frame(D3D11Renderer* renderer, const AnimationFr
         note_media_mutation(renderer, presented, 1);
         return true;
     }
-    MediaAtlasHandle presented_media{};
+    MediaAtlasHandle presented_media;
     const bool restored = animation_frame_cache_gpu_restore(&renderer->animation_gpu, renderer->media_atlas, key,
                                                             result, &presented_media);
     if (restored) {

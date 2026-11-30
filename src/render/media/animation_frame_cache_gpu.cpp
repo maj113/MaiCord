@@ -312,7 +312,7 @@ bool animation_frame_cache_gpu_materialize(AnimationFrameCacheGpu* gpu, GpuConte
     if (presentation.media_generation != destination.handle.generation || presentation.materialized) {
         return true;
     }
-    GlyphAtlasAllocation source{};
+    GlyphAtlasAllocation source;
     if (!glyph_atlas_validate(gpu->cache.allocations, presentation.frame, &source) ||
         source.width != destination.width || source.height != destination.height) {
         reset_value<AnimationFramePresentation>(&presentation);

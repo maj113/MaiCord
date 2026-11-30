@@ -510,7 +510,7 @@ bool ApplicationMediaPump::restore_cached_animation_frame(
         release_animation_visual(advance.key, advance.generation);
         return true;
     }
-    AnimationFrameCacheResult cached{};
+    AnimationFrameCacheResult cached;
     if (!renderer_restore_animation_frame(&application.renderer,
                                           AnimationFrameCacheKey{advance.key, advance.frame_index,
                                                                  visual->cache_generation, 0,

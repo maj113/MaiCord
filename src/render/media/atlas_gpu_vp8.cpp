@@ -167,7 +167,7 @@ MediaAtlasGpuResult media_atlas_gpu_upload_vp8_keyframe(
         return failure(MediaAtlasGpuError::device_failure, result);
     }
 
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasResult allocation =
         allocate_and_clear_surface(gpu, atlas, context, preview, key, frame.width, frame.height, &local);
     if (!allocation.ok()) {
@@ -193,7 +193,7 @@ MediaAtlasGpuResult media_atlas_gpu_begin_animated_webp_vp8(
     if (FAILED(uploaded)) {
         return failure(MediaAtlasGpuError::device_failure, uploaded);
     }
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasGpuResult canvas =
         begin_canvas(gpu, atlas, device, context, key, canvas_width, canvas_height, {}, &local);
     if (canvas.ok()) {

@@ -399,7 +399,7 @@ JpegDecodeResult jpeg_thumbnail_decode_rows(ConstSlice<u8> encoded, const JpegIm
         i32 predictor[kJpegComponentMaximum]{};
         const u32 total_mcus = static_cast<u32>(image.mcu_columns) * image.mcu_rows;
         u8 expected_restart = 0;
-        JpegCoefficientBlock block{};
+        JpegCoefficientBlock block;
         u32 mcu_x = 0, mcu_y = 0;
         for (u32 mcu = 0; mcu < total_mcus; ++mcu) {
             if (image.restart_interval != 0 && mcu != 0 && mcu % image.restart_interval == 0) {

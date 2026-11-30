@@ -173,7 +173,7 @@ MediaAtlasResult media_atlas_peek(MediaAtlas* atlas, const MediaAssetKey& key) n
     }
     const u32 slot = atlas->buckets[bucket] - 1u;
     MediaAtlasEntry& entry = atlas->entries[slot];
-    GlyphAtlasAllocation allocation{};
+    GlyphAtlasAllocation allocation;
     if (!glyph_atlas_validate(atlas->allocations, entry.allocation, &allocation)) {
         erase_entry(atlas, slot, bucket);
         return failure(MediaAtlasError::not_found);
@@ -308,7 +308,7 @@ bool media_atlas_validate(const MediaAtlas& atlas, MediaAtlasHandle handle,
         return false;
     }
     const MediaAtlasEntry& entry = atlas.entries[handle.slot];
-    GlyphAtlasAllocation allocation{};
+    GlyphAtlasAllocation allocation;
     if (!entry.occupied || entry.generation != handle.generation ||
         !glyph_atlas_validate(atlas.allocations, entry.allocation,
                               &allocation)) {

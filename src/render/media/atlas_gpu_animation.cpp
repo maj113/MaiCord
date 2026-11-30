@@ -82,7 +82,7 @@ MediaAtlasGpuResult media_atlas_gpu_begin_apng(MediaAtlasGpu* gpu, MediaAtlas* a
     if (FAILED(result)) {
         return failure(MediaAtlasGpuError::device_failure, result);
     }
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasGpuResult canvas = begin_canvas(gpu, atlas, device, context, key, canvas_width, canvas_height,
                                                     canvas_frame(frame), &local);
     if (canvas.ok()) {
@@ -103,7 +103,7 @@ MediaAtlasGpuResult media_atlas_gpu_advance_apng(MediaAtlasGpu* gpu, MediaAtlas*
         !apng_frame_valid(frame, allocation.width, allocation.height, frame_image)) {
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG, allocation);
     }
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     GpuStatus result = upload_png_inputs(gpu, device, context, frame_image, reconstructed_scanlines);
     if (SUCCEEDED(result)) {
         result = advance_canvas(gpu, device, context, atlas, allocation, canvas_frame(previous_frame),
@@ -130,7 +130,7 @@ MediaAtlasGpuResult media_atlas_gpu_begin_gif(MediaAtlasGpu* gpu, MediaAtlas* at
     if (FAILED(result)) {
         return failure(MediaAtlasGpuError::device_failure, result);
     }
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasGpuResult canvas = begin_canvas(gpu, atlas, device, context, key, canvas_width, canvas_height,
                                                     canvas_frame(frame), &local);
     if (canvas.ok()) {
@@ -151,7 +151,7 @@ MediaAtlasGpuResult media_atlas_gpu_advance_gif(MediaAtlasGpu* gpu, MediaAtlas* 
         !gif_frame_valid(frame, allocation.width, allocation.height, palette, indices)) {
         return failure(MediaAtlasGpuError::invalid_input, E_INVALIDARG, allocation);
     }
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     GpuStatus result = upload_gif_inputs(gpu, device, context, frame, palette, indices);
     if (SUCCEEDED(result)) {
         result = advance_canvas(gpu, device, context, atlas, allocation, canvas_frame(previous_frame),
@@ -180,7 +180,7 @@ MediaAtlasGpuResult media_atlas_gpu_begin_animated_webp(MediaAtlasGpu* gpu, Medi
     if (FAILED(uploaded)) {
         return failure(MediaAtlasGpuError::device_failure, uploaded);
     }
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasGpuResult canvas =
         begin_canvas(gpu, atlas, device, context, key, canvas_width, canvas_height, {}, &local);
     if (canvas.ok()) {

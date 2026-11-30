@@ -18,7 +18,7 @@ MediaAtlasGpuResult media_atlas_gpu_present_video(MediaAtlasGpu* gpu, MediaAtlas
     // A poster entry holds only the reduced picture, never the native frame,
     // already turned upright for a rotated container track.
     const u32 step = media_atlas_video_step(*atlas, frame, maximum_extent);
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasResult allocation = allocate_and_clear_surface(gpu, atlas, context, preview, key,
         static_cast<u16>(gpu_video_frame_output_width(frame, step)),
         static_cast<u16>(gpu_video_frame_output_height(frame, step)), &local, false);
@@ -89,7 +89,7 @@ MediaAtlasGpuResult media_atlas_gpu_upload_straight_rgba8(
         return failure(MediaAtlasGpuError::device_failure, result);
     }
 
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasResult allocation =
         allocate_and_clear_surface(gpu, atlas, context, preview, key, width, height, &local);
     if (!allocation.ok()) {
@@ -119,7 +119,7 @@ MediaAtlasGpuResult media_atlas_gpu_upload_png(MediaAtlasGpu* gpu, MediaAtlas* a
         return failure(MediaAtlasGpuError::device_failure, result);
     }
 
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasResult allocation =
         allocate_and_clear_surface(gpu, atlas, context, preview, key, static_cast<u16>(image.width),
                                    static_cast<u16>(image.height), &local);
@@ -227,7 +227,7 @@ MediaAtlasGpuResult media_atlas_gpu_upload_jpeg(MediaAtlasGpu* gpu, MediaAtlas* 
 
     const u16 display_width = jpeg_display_width(image);
     const u16 display_height = jpeg_display_height(image);
-    MediaAtlasResult local{};
+    MediaAtlasResult local;
     const MediaAtlasResult allocation = allocate_and_clear_surface(gpu, atlas, context, preview, key, display_width,
                                                                    display_height, &local);
     if (!allocation.ok()) {
