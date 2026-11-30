@@ -54,7 +54,7 @@ SoundboardClip* decode_mp3(u64 sound_id, ConstSlice<u8> encoded) noexcept {
         return nullptr;
     const u64 limit = u64{kSoundboardClipMaximumFrames} * stream.sample_rate / kSoundboardSampleRate + 1;
     const u32 source_capacity = static_cast<u32>(minimum<u64>(stream.total_frames + kMp3MaximumFrames, limit));
-    const usize state_bytes = align_up(mp3_decoder_storage_bytes(), 64);
+    const usize state_bytes = align_up(sizeof(Mp3DecoderState), 64);
     const usize packet_offset = state_bytes;
     const usize packet_bytes = align_up(usize{kMp3MaximumFrames} * 2 * sizeof(float), 64);
     const usize source_offset = packet_offset + packet_bytes;
@@ -62,17 +62,16 @@ SoundboardClip* decode_mp3(u64 sound_id, ConstSlice<u8> encoded) noexcept {
     auto* work = commit_pages<u8>(total);
     if (!work)
         return nullptr;
-    Mp3Decoder decoder{};
+    auto* decoder = reinterpret_cast<Mp3DecoderState*>(work); // New: the pages are zeros.
     auto* packet_pcm = reinterpret_cast<float*>(work + packet_offset);
     auto* source = reinterpret_cast<float*>(work + source_offset);
     u32 produced = 0;
-    mp3_decoder_initialize(&decoder, work);
     bool ok = true;
     while (ok && produced < source_capacity) {
         const auto packet = mp3_stream_next(&stream);
         if (packet.error == Mp3Error::end_of_stream)
             break;
-        const auto decoded = mp3_decoder_decode(&decoder, packet, packet_pcm);
+        const auto decoded = mp3_decoder_decode(decoder, packet, packet_pcm);
         const u32 frames = packet.duration_frames - packet.trim_front_frames - packet.trim_back_frames;
         if (decoded.error == Mp3Error::need_preroll && !frames)
             continue;

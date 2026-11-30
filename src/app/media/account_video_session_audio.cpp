@@ -275,11 +275,8 @@ bool pcm_window(AccountVideoSession& s, PcmWorkspace& w) noexcept {
     return true;
 }
 bool pcm_workspace(AccountVideoSession& s) noexcept {
-    constexpr u32 offset = (sizeof(Mp3Workspace) + kMp3DecoderStateAlignment - 1) &
-                          ~(kMp3DecoderStateAlignment - 1);
     const bool mp3 = s.status.kind == AccountPlaybackKind::mp3;
-    const u32 state_bytes = mp3 ? mp3_decoder_storage_bytes() : 0;
-    const u32 allocation = mp3 ? offset + state_bytes : sizeof(PcmWorkspace);
+    const u32 allocation = mp3 ? sizeof(Mp3Workspace) : sizeof(PcmWorkspace);
     auto* w = static_cast<PcmWorkspace*>(commit_pages(allocation));
     if (!w) {
         terminal(s, AccountVideoError::memory, thread_last_error());
@@ -288,8 +285,7 @@ bool pcm_workspace(AccountVideoSession& s) noexcept {
     s.workspace = w;
     w->allocation_bytes = allocation;
     if (mp3) {
-        auto& owner = *static_cast<Mp3Workspace*>(w);
-        mp3_decoder_initialize(&owner.decoder, reinterpret_cast<u8*>(w) + offset);
+        auto& owner = *static_cast<Mp3Workspace*>(w); // Its decoder is new: the pages are zeros.
         const auto indexed = mp3_stream_build_index(s.encoded_metadata->mp3, &owner.index,
             {owner.points, kMp3DefaultSeekPoints}, s.source_cancelled, s.source_cancel_context);
         if (indexed != Mp3Error::none) {

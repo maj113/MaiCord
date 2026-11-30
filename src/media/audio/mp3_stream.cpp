@@ -271,22 +271,13 @@ Mp3Error mp3_stream_seek(Mp3Stream* s, u64 target, const Mp3SeekIndex* index, Mp
     s->discard_before = target + s->delay_frames;
     return Mp3Error::none;
 }
-u32 mp3_decoder_storage_bytes() noexcept {
-    return static_cast<u32>(sizeof(Mp3DecoderState));
+void mp3_decoder_reset(Mp3DecoderState* decoder) noexcept {
+    clear_bytes(decoder, static_cast<u32>(sizeof(*decoder)));
 }
-void mp3_decoder_initialize(Mp3Decoder* decoder, void* storage) noexcept {
-    // A zeroed state is the initial one.
-    clear_bytes(storage, static_cast<u32>(sizeof(Mp3DecoderState)));
-    decoder->state = storage;
-}
-void mp3_decoder_reset(Mp3Decoder* decoder) noexcept {
-    clear_bytes(decoder->state, static_cast<u32>(sizeof(Mp3DecoderState)));
-}
-Mp3DecodeResult mp3_decoder_decode(Mp3Decoder* decoder, const Mp3Packet& packet, float* pcm) noexcept {
+Mp3DecodeResult mp3_decoder_decode(Mp3DecoderState* decoder, const Mp3Packet& packet, float* pcm) noexcept {
     // Every sample is finite: dequantized lines stay below 2^30 and each stage
     // sums a bounded number of them with bounded weights.
-    const u32 frames =
-        mp3_frame_decode(static_cast<Mp3DecoderState*>(decoder->state), packet.bytes.data, &packet.frame, pcm);
+    const u32 frames = mp3_frame_decode(decoder, packet.bytes.data, &packet.frame, pcm);
     return frames ? Mp3DecodeResult{Mp3Error::none, frames} : Mp3DecodeResult{Mp3Error::need_preroll};
 }
 } // namespace maicord

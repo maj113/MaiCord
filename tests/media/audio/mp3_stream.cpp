@@ -38,17 +38,16 @@ bool cancel(void* context) noexcept {
 }
 } // namespace
 void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
-    alignas(16) static u8 storage[8192];
+    static Mp3DecoderState decoder;
     float pcm[kMp3MaximumFrames * 2 + 2]{};
     u8 bytes[64 * 522 + 256]{};
-    Mp3Decoder decoder{};
     const u32 mono_bytes = silence(bytes, 4);
     Mp3Stream stream{};
     check(mp3_stream_initialize(&stream, {bytes, mono_bytes}) == Mp3Error::none && stream.ready &&
               stream.sample_rate == 44100 && stream.channels == 1 && stream.frame_count == 4 &&
               stream.raw_frames == 4608 && stream.total_frames == 4608 && !stream.gapless,
           "MP3 original four-frame mono silence has exact decoded duration without inferred trim");
-    mp3_decoder_initialize(&decoder, storage);
+    mp3_decoder_reset(&decoder);
     for (float& sample : pcm)
         sample = 123;
     const auto packet = mp3_stream_next(&stream);
@@ -74,7 +73,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
         bool low_ok = mp3_stream_initialize(&stream, {bytes, size * 2}) == Mp3Error::none &&
                       stream.sample_rate == rate && stream.frames_per_packet == 576 &&
                       stream.total_frames == 1152;
-        mp3_decoder_initialize(&decoder, storage);
+        mp3_decoder_reset(&decoder);
         for (u32 i = 0; i < 2 && low_ok; ++i) {
             const auto next = mp3_stream_next(&stream);
             decoded = mp3_decoder_decode(&decoder, next, pcm);
@@ -88,7 +87,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
     check(mp3_stream_initialize(&stream, {bytes, stereo_bytes}) == Mp3Error::none && stream.channels == 2 &&
               stream.total_frames == 3456,
           "MP3 stereo VBR permits bitrate changes while retaining native format and exact frame duration");
-    mp3_decoder_initialize(&decoder, storage);
+    mp3_decoder_reset(&decoder);
     bool stereo_ok = true;
     for (u32 i = 0; i < 3; ++i) {
         const auto next = mp3_stream_next(&stream);
@@ -200,7 +199,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
     check(mp3_stream_initialize(&stream, {kMp3OriginalTone, sizeof(kMp3OriginalTone)}) == Mp3Error::none &&
               stream.total_frames == kMp3OriginalToneFrames && stream.frame_count == 5 && !stream.gapless,
           "MP3 original nonzero LAME tone raw frames admit exact5760 native frames");
-    mp3_decoder_initialize(&decoder, storage);
+    mp3_decoder_reset(&decoder);
     float reference[kMp3OriginalToneFrames]{};
     u32 written = 0;
     bool tone_ok = true;
@@ -234,7 +233,7 @@ void test_mp3_stream(void (*check)(bool, const char*) noexcept) noexcept {
     TestPages<float[kMp3OriginalToneFrames * 6]> linear_pages;
     auto& linear = *linear_pages.object;
     bool long_ok = mp3_stream_initialize(&stream, {longer, sizeof(longer)}) == Mp3Error::none;
-    mp3_decoder_initialize(&decoder, storage);
+    mp3_decoder_reset(&decoder);
     written = 0;
     while (long_ok && written < stream.total_frames) {
         const auto next = mp3_stream_next(&stream);

@@ -61,7 +61,7 @@ struct Mp3Workspace : PcmWorkspace {
     Mp3Stream demux{};
     Mp3SeekPoint points[kMp3DefaultSeekPoints]{};
     Mp3SeekIndex index{};
-    Mp3Decoder decoder{};
+    Mp3DecoderState decoder{};
 };
 
 // Short enough that a call costs more than the test: inline in both session units.

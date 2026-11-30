@@ -5,7 +5,6 @@
 
 namespace maicord {
 inline constexpr u32 kMp3MaximumFrames = 1152;
-inline constexpr u32 kMp3DecoderStateAlignment = 16;
 inline constexpr u32 kMp3DefaultSeekPoints = 256;
 enum class Mp3Error : u8 {
     none,
@@ -45,9 +44,6 @@ struct Mp3Packet {
         return error == Mp3Error::none;
     }
 };
-struct Mp3Decoder {
-    void* state;
-};
 struct Mp3DecodeResult {
     Mp3Error error;
     u32 frames;
@@ -74,14 +70,13 @@ Mp3Packet mp3_stream_next(Mp3Stream*) noexcept;
 // else the index is the stream's own (mp3_stream_build_index).
 Mp3Error mp3_stream_seek(Mp3Stream*, u64 target_frame, const Mp3SeekIndex* = nullptr,
                          Mp3Cancelled = nullptr, void* = nullptr) noexcept;
-u32 mp3_decoder_storage_bytes() noexcept;
-// storage holds mp3_decoder_storage_bytes() for the decoder's life.
-void mp3_decoder_initialize(Mp3Decoder*, void* storage) noexcept;
-void mp3_decoder_reset(Mp3Decoder*) noexcept;
+// The decoder is its Mp3DecoderState (mp3_decoder.h): zeroed memory is a new one.
+// Makes a decoder new again, as a seek needs.
+void mp3_decoder_reset(Mp3DecoderState*) noexcept;
 // Decode one packet of mp3_stream_next of the stream the caller decodes into
 // interleaved float PCM with room for its frames: all of its duration_frames, or
 // need_preroll (the reservoir lacks its main data; pcm untouched). need_preroll is
 // allowed only when caller discards the whole packet; never fabricate silence for
 // a missing reservoir or corrupt side info.
-Mp3DecodeResult mp3_decoder_decode(Mp3Decoder*, const Mp3Packet&, float* pcm) noexcept;
+Mp3DecodeResult mp3_decoder_decode(Mp3DecoderState*, const Mp3Packet&, float* pcm) noexcept;
 } // namespace maicord

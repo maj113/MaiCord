@@ -23,12 +23,11 @@ ConstSlice<u8> feature(u32 index) noexcept {
 
 // Decodes every packet into pcm; frames written, or ~0u on any error other
 // than a leading reservoir preroll.
-u32 decode_all(ConstSlice<u8> source, u8* storage, float* pcm, u32 capacity) noexcept {
+u32 decode_all(ConstSlice<u8> source, Mp3DecoderState* decoder, float* pcm, u32 capacity) noexcept {
     Mp3Stream stream{};
-    Mp3Decoder decoder{};
     if (mp3_stream_initialize(&stream, source) != Mp3Error::none)
         return ~0u;
-    mp3_decoder_initialize(&decoder, storage);
+    mp3_decoder_reset(decoder);
     u32 frames = 0;
     for (;;) {
         const auto packet = mp3_stream_next(&stream);
@@ -36,7 +35,7 @@ u32 decode_all(ConstSlice<u8> source, u8* storage, float* pcm, u32 capacity) noe
             break;
         if (!packet.ok() || (frames + packet.duration_frames) * stream.channels > capacity)
             return ~0u;
-        const auto decoded = mp3_decoder_decode(&decoder, packet, pcm + frames * stream.channels);
+        const auto decoded = mp3_decoder_decode(decoder, packet, pcm + frames * stream.channels);
         if (decoded.error == Mp3Error::need_preroll && !frames)
             continue;
         if (!decoded.ok() || decoded.frames != packet.duration_frames)
@@ -121,7 +120,7 @@ __declspec(noinline) u32 dirty_stack(u8 pattern) noexcept {
 } // namespace
 
 void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
-    alignas(16) static u8 storage[8192], other[8192];
+    static Mp3DecoderState storage, other;
     static float pcm[6912 * 2 + 2304], pcm2[6912 * 2 + 2304];
 
     // Conformance: decoder paths LAME never emits, against libmad.
@@ -129,7 +128,7 @@ void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
     for (u32 s = 0; s < sizeof(kMp3FeatureStreamList) / sizeof(kMp3FeatureStreamList[0]); ++s) {
         const auto& expected = kMp3FeatureStreamList[s];
         Mp3Stream stream{};
-        const u32 frames = decode_all(feature(s), storage, pcm, sizeof(pcm) / sizeof(pcm[0]));
+        const u32 frames = decode_all(feature(s), &storage, pcm, sizeof(pcm) / sizeof(pcm[0]));
         bool ok = mp3_stream_initialize(&stream, feature(s)) == Mp3Error::none &&
                   stream.sample_rate == expected.sample_rate && stream.channels == expected.channels &&
                   frames == expected.frames;
@@ -147,22 +146,21 @@ void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
     // same state bytes regardless of what earlier stack frames left behind.
     {
         Mp3Stream first{}, second{};
-        Mp3Decoder a{}, b{};
         const bool parsed = mp3_stream_initialize(&first, feature(1)) == Mp3Error::none;
         bool same = parsed;
-        mp3_decoder_initialize(&a, storage);
-        mp3_decoder_initialize(&b, other);
+        mp3_decoder_reset(&storage);
+        mp3_decoder_reset(&other);
         second = first;
         while (same) {
             const auto p = mp3_stream_next(&first), q = mp3_stream_next(&second);
             if (p.error == Mp3Error::end_of_stream)
                 break;
             dirty_stack(0xa5);
-            const auto r = mp3_decoder_decode(&a, p, pcm);
+            const auto r = mp3_decoder_decode(&storage, p, pcm);
             dirty_stack(0x5a);
-            const auto t = mp3_decoder_decode(&b, q, pcm2);
+            const auto t = mp3_decoder_decode(&other, q, pcm2);
             same = r.ok() && t.ok() && bytes_equal(pcm, pcm2, 2304 * sizeof(float)) &&
-                   bytes_equal(storage, other, mp3_decoder_storage_bytes());
+                   bytes_equal(&storage, &other, sizeof(storage));
         }
         check(same, "MP3 decoding is deterministic: identical PCM and state bytes after every packet");
     }
@@ -228,7 +226,7 @@ void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
                 copy_bytes(source, frame, 417 * 2);
                 for (float& sample : pcm)
                     sample = kSentinel;
-                const u32 frames = decode_all({source, 417 * 2}, storage, pcm, 2304 + 1);
+                const u32 frames = decode_all({source, 417 * 2}, &storage, pcm, 2304 + 1);
                 bounded = frames == 2304 && finite(pcm, 2304) && pcm[2304] == kSentinel;
             }
         }
@@ -239,7 +237,7 @@ void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
         g = {(417 - 21) * 4, 288, 255, 0, 0, 0, 31};
         mono_frame(frame, 0, g, 0x33); // Table 24 codes with long linbits, not its all-ones (0, 0).
         float peak = 0;
-        const u32 loud = decode_all({frame, 417}, storage, pcm, 1152);
+        const u32 loud = decode_all({frame, 417}, &storage, pcm, 1152);
         for (u32 i = 0; i < 1152 && loud == 1152; ++i)
             peak = pcm[i] > peak ? pcm[i] : -pcm[i] > peak ? -pcm[i] : peak;
         check(loud == 1152 && finite(pcm, 1152) && peak > 1.0f, "MP3 float PCM is unclipped and finite");
@@ -248,18 +246,17 @@ void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
         // exactly its 2,304 samples, ending at the no-access page, to the same
         // PCM as before (mixed blocks and intensity stereo).
         {
-            const u32 frames = decode_all(feature(2), storage, pcm, sizeof(pcm) / sizeof(pcm[0]));
+            const u32 frames = decode_all(feature(2), &storage, pcm, sizeof(pcm) / sizeof(pcm[0]));
             float* exact = reinterpret_cast<float*>(guard.end()) - 2304;
             Mp3Stream source{};
-            Mp3Decoder decoder{};
             bool same = frames != ~0u && mp3_stream_initialize(&source, feature(2)) == Mp3Error::none;
-            mp3_decoder_initialize(&decoder, storage);
+            mp3_decoder_reset(&storage);
             u32 decoded = 0;
             while (same) {
                 const auto packet = mp3_stream_next(&source);
                 if (packet.error == Mp3Error::end_of_stream)
                     break;
-                const auto r = mp3_decoder_decode(&decoder, packet, exact);
+                const auto r = mp3_decoder_decode(&storage, packet, exact);
                 same = packet.ok() && (r.ok() || (r.error == Mp3Error::need_preroll && !decoded)) &&
                        bytes_equal(exact, pcm + decoded * 2, r.frames * 2 * sizeof(float));
                 decoded += r.frames;
@@ -302,7 +299,7 @@ void test_mp3_decoder(void (*check)(bool, const char*) noexcept) noexcept {
             }
             for (float& sample : pcm)
                 sample = kSentinel;
-            const u32 frames = decode_all({input, source.count}, storage, pcm, 6912 * 2);
+            const u32 frames = decode_all({input, source.count}, &storage, pcm, 6912 * 2);
             if (frames == ~0u)
                 continue;
             ++admitted;
