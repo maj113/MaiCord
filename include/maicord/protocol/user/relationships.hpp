@@ -78,11 +78,10 @@ struct RelationshipsAdmission {
 RelationshipsDecodeResult relationships_replace(RelationshipStore* store, Utf8View input,
     Slice<u32> structural_scratch, Slice<RelationshipRecord> candidate,
     RelationshipsAdmission admission = {}, JsonIndexedDocument* indexed = nullptr) noexcept;
-// Apply only after successful decode. Reports the first user-store error and the
-// count applied; relationship decode never silently drops rows on name capacity.
+// Apply only after successful decode. Reports the first user-store error;
+// relationship decode never silently drops rows on name capacity.
 struct RelationshipUserApplyResult {
     UserStoreError error;
-    u32 applied;
     constexpr bool ok() const noexcept { return error == UserStoreError::none; }
 };
 RelationshipUserApplyResult relationship_users_apply(UserStore* users, ConstSlice<RelationshipUser> snapshots) noexcept;

@@ -83,7 +83,6 @@ enum class UserStoreError : u8 {
 
 struct UserStoreResult {
     UserStoreError error;
-    bool inserted;
     bool evicted;
 
     constexpr bool ok() const noexcept {

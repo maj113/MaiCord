@@ -336,7 +336,7 @@ void test_message_composer() noexcept {
                                                  utf8_literal("Several people are typing..."));
     const TypingStoreResult before_expiry = typing_store_tick(&typing_store, 10'199);
     const TypingStoreResult at_expiry = typing_store_tick(&typing_store, 10'200);
-    expect(typing_ready && local_typing.ok() && local_typing.accepted && !early_typing.ready &&
+    expect(typing_ready && local_typing.ok() && !early_typing.ready &&
                ready_typing.ready && ready_typing.channel_id == 10 && !ready_typing.suppressed &&
                optimistic_message.ok() && optimistic_message.changed && alice_typing.ok() &&
                single_typing_label && two_typing_label && three_typing_label && typing_name_spans && several_typing_label &&

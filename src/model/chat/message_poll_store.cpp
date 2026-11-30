@@ -499,46 +499,43 @@ bool message_poll_store_delete(MessagePollStore* store, u64 id) noexcept {
 MessagePollPageResult message_poll_store_apply_page(MessagePollStore* store,
                                                     ConstSlice<MessagePollPageInput> inputs) noexcept {
     if (inputs.count > kMessagePollPageMaximum)
-        return {MessagePollStoreError::invalid_input, 0, 0, false};
+        return {MessagePollStoreError::invalid_input};
     if (!inputs.count)
         return {};
     MessagePollStore candidate{};
     if (!message_poll_store_initialize_owned(&candidate, store->capacity, store->text_capacity))
-        return {MessagePollStoreError::invalid_input, 0, 0, false};
+        return {MessagePollStoreError::invalid_input};
     struct Release {
         MessagePollStore& store;
         ~Release() noexcept {
             message_poll_store_release(&store);
         }
     } release{candidate};
-    MessagePollPageResult result{};
     bool cloned = false;
     bool publish = false;
     for (u32 i = 0; i < inputs.count; ++i) {
         const auto& input = inputs[i];
         if (!input.poll || !input.message_id || !input.channel_id)
-            return {MessagePollStoreError::invalid_input, 0, result.ignored, false};
+            return {MessagePollStoreError::invalid_input};
         const auto* resident = message_poll_store_find(*store, input.message_id);
         if ((resident && resident->channel_id != input.channel_id) ||
             (input.ticket &&
              (input.ticket->message_id != input.message_id ||
               input.ticket->content_revision != (resident ? resident->content_revision : 0))) ||
-            (input.gateway_serial && resident && input.gateway_serial <= resident->last_gateway_serial)) {
-            ++result.ignored;
+            (input.gateway_serial && resident && input.gateway_serial <= resident->last_gateway_serial))
             continue;
-        }
         if (!cloned) {
             candidate.revision = store->revision;
             candidate.content_revision = store->content_revision;
             candidate.compactions = store->compactions;
             if (store->count) {
                 if (!ensure_storage(candidate, store->count))
-                    return {MessagePollStoreError::capacity, 0, result.ignored, false};
+                    return {MessagePollStoreError::capacity};
                 u32 live_bytes = 0;
                 for (u32 p = 0; p < store->count; ++p)
                     live_bytes += string_bytes(store->records[p]);
                 if (!prepare_text(candidate, live_bytes, 0))
-                    return {MessagePollStoreError::capacity, 0, result.ignored, false};
+                    return {MessagePollStoreError::capacity};
                 for (u32 p = 0; p < store->count; ++p) {
                     auto& copy = candidate.records[p];
                     copy_value(&copy, store->records[p]);
@@ -560,20 +557,15 @@ MessagePollPageResult message_poll_store_apply_page(MessagePollStore* store,
         }
         const auto applied = message_poll_store_apply(&candidate, input.message_id, input.channel_id,
                                                       *input.poll, input.gateway_serial, input.ticket);
-        if (applied.error == MessagePollStoreError::stale) {
-            ++result.ignored;
+        if (applied.error == MessagePollStoreError::stale)
             continue;
-        }
         if (!applied.ok())
-            return {applied.error, 0, result.ignored, false};
-        ++result.applied;
-        if (applied.results_ignored)
-            ++result.ignored;
+            return {applied.error};
         publish |= applied.changed || input.gateway_serial != 0 ||
                    ((input.poll->fields & gateway_message_poll_field_results) && !applied.results_ignored);
     }
     if (!publish)
-        return result;
+        return {};
     // Every consumer that borrows model text must see this epoch even when the
     // accepted page changes only result data and preserves per-poll versions.
     advance(candidate.revision);
@@ -582,7 +574,6 @@ MessagePollPageResult message_poll_store_apply_page(MessagePollStore* store,
     *store = candidate;
     reset_value(&candidate);
     message_poll_store_release(&retired);
-    result.changed = true;
-    return result;
+    return {};
 }
 } // namespace maicord

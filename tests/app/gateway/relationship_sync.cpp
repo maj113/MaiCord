@@ -344,7 +344,7 @@ void test_relationship_sync(void (*check)(bool, const char*) noexcept) noexcept 
     small_users_bank.init(&small);
     const bool indexed_again = relationships_replace(&store, array, {scratch, 1024}, {candidates, 8}, {}, &indexed).ok();
     const auto hydrated = relationships_hydrate(&small, indexed);
-    check(indexed_again && !hydrated.ok() && hydrated.applied == 0,
+    check(indexed_again && !hydrated.ok(),
         "friends: bounded user-name hydration reports explicit failure rather than dropping relationship rows");
 
     u8 output[128]{};

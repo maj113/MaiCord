@@ -211,36 +211,32 @@ void reaction_preferences_release(ReactionPreferenceStore* store) noexcept {
 ReactionPreferenceResult reaction_preferences_track_emoji(ReactionPreferenceStore* store,
                                                           ReactionPreferenceKind kind, ReactionEmojiRef emoji,
                                                           u64 timestamp_ms, u32 uses, bool pending) noexcept {
-    if (!store || !store_valid(*store) || !emoji.valid() || timestamp_ms == 0 ||
-        uses == 0) {
-        return ReactionPreferenceResult{ReactionPreferenceError::invalid_input, false, false};
-    }
+    if (!store || !store_valid(*store) || !emoji.valid() || timestamp_ms == 0 || uses == 0)
+        return ReactionPreferenceResult{ReactionPreferenceError::invalid_input};
     if (!track_one(store, kind, emoji, timestamp_ms, uses))
-        return ReactionPreferenceResult{ReactionPreferenceError::capacity, false, false};
+        return ReactionPreferenceResult{ReactionPreferenceError::capacity};
     recompute_table(store->tables[static_cast<u32>(kind)], kind, timestamp_ms);
     if (pending) {
         for (u32 use = 0; use < minimum(uses, kReactionPreferenceRecentUseCapacity); ++use)
             push_pending(store, kind, emoji, timestamp_ms);
     }
     saturating_increment(store->revision);
-    u32 favorite = 0;
-    return ReactionPreferenceResult{ReactionPreferenceError::none, true, favorite_index(*store, emoji, &favorite)};
+    return ReactionPreferenceResult{ReactionPreferenceError::none};
 }
 
 ReactionPreferenceResult reaction_preferences_toggle_favorite_emoji(ReactionPreferenceStore* store,
                                                                     ReactionEmojiRef emoji) noexcept {
-    if (!store || !store_valid(*store) || !emoji.valid()) {
-        return ReactionPreferenceResult{ReactionPreferenceError::invalid_input, false, false};
-    }
+    if (!store || !store_valid(*store) || !emoji.valid())
+        return ReactionPreferenceResult{ReactionPreferenceError::invalid_input};
     u32 index = 0;
     const bool favorite = !favorite_index(*store, emoji, &index);
     if ((favorite && store->favorite_count == kReactionPreferenceFavoriteCapacity) ||
         store->favorite_edit_count == kReactionPreferenceFavoriteEditCapacity)
-        return ReactionPreferenceResult{ReactionPreferenceError::capacity, false, !favorite};
+        return ReactionPreferenceResult{ReactionPreferenceError::capacity};
     apply_favorite(store, emoji, favorite);
     store->favorite_edits[store->favorite_edit_count++] = {emoji, favorite};
     saturating_increment(store->revision);
-    return ReactionPreferenceResult{ReactionPreferenceError::none, true, favorite};
+    return ReactionPreferenceResult{ReactionPreferenceError::none};
 }
 
 ConstSlice<ReactionEmojiRef> reaction_preferences_favorites(const ReactionPreferenceStore& store) noexcept {
@@ -330,7 +326,7 @@ bool reaction_preferences_section_collapsed(const ReactionPreferenceStore& store
 ReactionPreferenceResult reaction_preferences_toggle_section(ReactionPreferenceStore* store,
                                                               u32 section, u64 guild_id) noexcept {
     if (!store || !store_valid(*store) || (!guild_id && section >= 10))
-        return {ReactionPreferenceError::invalid_input, false, false};
+        return {ReactionPreferenceError::invalid_input};
     if (!guild_id) store->collapsed_sections ^= static_cast<u16>(1u << section);
     else {
         auto* guilds = stable_storage_data<u64>(store->collapsed_guilds);
@@ -342,19 +338,19 @@ ReactionPreferenceResult reaction_preferences_toggle_section(ReactionPreferenceS
             if (!store->collapsed_guild_count) stable_storage_release(&store->collapsed_guilds);
         } else {
             if (store->collapsed_guild_count == kReactionPreferenceCollapsedGuildCapacity)
-                return {ReactionPreferenceError::capacity, false, false};
+                return {ReactionPreferenceError::capacity};
             const bool creating = !store->collapsed_guilds.arena.base;
             if ((creating && !stable_storage_initialize(&store->collapsed_guilds,
                     kReactionPreferenceCollapsedGuildCapacity, 0, sizeof(u64), alignof(u64), true)) ||
                 !stable_storage_reserve(&store->collapsed_guilds, store->collapsed_guild_count + 1)) {
                 if (creating) stable_storage_release(&store->collapsed_guilds);
-                return {ReactionPreferenceError::capacity, false, false};
+                return {ReactionPreferenceError::capacity};
             }
             stable_storage_data<u64>(store->collapsed_guilds)[store->collapsed_guild_count++] = guild_id;
         }
     }
     saturating_increment(store->revision);
-    return {ReactionPreferenceError::none, true, false};
+    return {ReactionPreferenceError::none};
 }
 
 } // namespace maicord

@@ -6,9 +6,8 @@
 namespace maicord {
 namespace {
 
-TypingStoreResult result(TypingStoreError error, bool changed = false,
-                                bool accepted = false) noexcept {
-    return TypingStoreResult{error, changed, accepted};
+TypingStoreResult result(TypingStoreError error, bool changed = false) noexcept {
+    return TypingStoreResult{error, changed};
 }
 
 u32 find_record(const TypingStore& store, u64 channel_id, u64 user_id) noexcept {
@@ -70,7 +69,7 @@ TypingStoreResult typing_store_start(TypingStore* store, u64 channel_id, u64 gui
         TypingRecord& record = store->records[existing];
         record.guild_id = guild_id;
         record.expires_at_ms = expires_at;
-        return result(TypingStoreError::none, false, true);
+        return result(TypingStoreError::none);
     }
     if (store->count == store->records.count) {
         saturating_increment(store->dropped);
@@ -78,7 +77,7 @@ TypingStoreResult typing_store_start(TypingStore* store, u64 channel_id, u64 gui
     }
     store->records[store->count++] = TypingRecord{channel_id, guild_id, user_id, expires_at};
     saturating_increment(store->revision);
-    return result(TypingStoreError::none, true, true);
+    return result(TypingStoreError::none, true);
 }
 
 static TypingStoreResult typing_store_stop(TypingStore* store, u64 channel_id, u64 user_id) noexcept {
@@ -91,7 +90,7 @@ static TypingStoreResult typing_store_stop(TypingStore* store, u64 channel_id, u
     }
     remove_record(store, existing);
     saturating_increment(store->revision);
-    return result(TypingStoreError::none, true, true);
+    return result(TypingStoreError::none, true);
 }
 
 TypingStoreResult typing_store_note_local_input(TypingStore* store, u64 channel_id,
@@ -124,11 +123,9 @@ TypingStoreResult typing_store_note_local_input(TypingStore* store, u64 channel_
     store->local_post_pending = true;
     const TypingStoreResult started =
         typing_store_start(store, channel_id, guild_id, user_id, now_ms);
-    if (!started.ok()) {
+    if (!started.ok())
         clear_local_controller(store);
-        return started;
-    }
-    return result(TypingStoreError::none, started.changed, true);
+    return started;
 }
 
 TypingStoreResult typing_store_stop_local(TypingStore* store,
@@ -165,7 +162,7 @@ TypingStoreResult typing_store_tick(TypingStore* store, u64 now_ms) noexcept {
         reset_value<TypingRecord>(&store->records[index]);
     store->count = kept;
     saturating_increment_if(changed, store->revision);
-    return result(TypingStoreError::none, changed, changed);
+    return result(TypingStoreError::none, changed);
 }
 
 TypingPost typing_store_take_local_post(TypingStore* store, u64 now_ms) noexcept {

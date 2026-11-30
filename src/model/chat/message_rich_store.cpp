@@ -1043,7 +1043,6 @@ static MessageRichStoreResult apply_body(MessageRichStore* store, u64 message_id
             ++store->count;
         } else
             ++store->snapshot_count;
-        result.inserted = true;
     } else if (fields != 0 && store->compactions == previous_compactions) {
         u64 wasted = 0;
         if (!walk_strings(record, fields, count_wasted, &wasted) || wasted > ~0u - store->text_wasted) {
@@ -1102,15 +1101,15 @@ MessageRichStoreResult message_rich_store_apply(MessageRichStore* store, u64 mes
     // Every caller passes a bound or initialized store: a timeline holds a rich store only after
     // message_timeline_bind_rich_store checked its records, order and text.
     if (!message_id || !message_revision || input.id != message_id)
-        return {nullptr, MessageRichStoreError::invalid_input, false, false};
+        return {nullptr, MessageRichStoreError::invalid_input, false};
     const auto found = find_record(*store, message_id);
     const auto* outer = found.found ? &store->records[found.slot] : nullptr;
     const auto* previous = outer ? message_rich_store_snapshot_of(*store, *outer) : nullptr;
     if (outer && outer->has_forwarded_snapshot && !previous)
-        return {nullptr, MessageRichStoreError::corrupt_state, false, false};
+        return {nullptr, MessageRichStoreError::corrupt_state, false};
     const bool supplied = (input.fields & gateway_message_field_message_snapshots) != 0;
     if (!supplied && input.snapshot.present)
-        return {nullptr, MessageRichStoreError::invalid_input, false, false};
+        return {nullptr, MessageRichStoreError::invalid_input, false};
     if (!outer && (!(input.fields & kRichFields) || store->count >= store->capacity))
         return apply_body(store, message_id, message_revision, input, false, 0, nullptr, &found);
     const u16 previous_slot = previous ? outer->forwarded_snapshot_slot : 0;
@@ -1133,13 +1132,13 @@ MessageRichStoreResult message_rich_store_apply(MessageRichStore* store, u64 mes
         body.components = input.snapshot.components;
         body.rich_truncations = input.snapshot.rich_truncations;
         if (input.snapshot.fields & gateway_message_field_message_snapshots)
-            return {nullptr, MessageRichStoreError::invalid_input, false, false};
+            return {nullptr, MessageRichStoreError::invalid_input, false};
         if (!validate_input(body, body_fields, &body_bytes))
-            return {nullptr, MessageRichStoreError::invalid_utf8, false, false};
+            return {nullptr, MessageRichStoreError::invalid_utf8, false};
     }
     u64 bytes = 0;
     if (!validate_input(input, input.fields & kRichFields, &bytes))
-        return {nullptr, MessageRichStoreError::invalid_utf8, false, false};
+        return {nullptr, MessageRichStoreError::invalid_utf8, false};
     // Empty array fields cannot retain a new record. Preserve the logical
     // insert/delete counters without a physical slot or two full record clears.
     constexpr u32 empty_arrays = gateway_message_field_reactions | gateway_message_field_attachments |
@@ -1153,7 +1152,7 @@ MessageRichStoreResult message_rich_store_apply(MessageRichStore* store, u64 mes
         !(input.flags & kGatewayMessageVoiceFlag) && store->text && store->text_used <= bank_capacity(*store)) {
         ++store->updated;
         ++store->deleted;
-        return {nullptr, MessageRichStoreError::none, true, false};
+        return {nullptr, MessageRichStoreError::none, false};
     }
     // Full validation already checked these borrowed strings. Capture scalar
     // contributions before publication; apply_body can omit them without a rescan.
@@ -1176,12 +1175,12 @@ MessageRichStoreResult message_rich_store_apply(MessageRichStore* store, u64 mes
         if (free >= needed)
             break;
         if (!extend_records(store))
-            return {nullptr, MessageRichStoreError::record_capacity, false, false};
+            return {nullptr, MessageRichStoreError::record_capacity, false};
     }
     const bool removed_snapshot = supplied && !input.snapshot.present && previous;
     if (removed_snapshot) {
         if (!erase_snapshot_slot(store, previous_slot))
-            return {nullptr, MessageRichStoreError::corrupt_state, false, false};
+            return {nullptr, MessageRichStoreError::corrupt_state, false};
         store->records[found.slot].has_forwarded_snapshot = false;
     }
     auto result = apply_body(store, message_id, message_revision, input, false, 0,
@@ -1201,7 +1200,7 @@ MessageRichStoreResult message_rich_store_apply(MessageRichStore* store, u64 mes
     if (!previous) {
         slot = static_cast<u16>(free_slot(*store, 0, 0xFFFFu));
         if (slot == 0xFFFFu)
-            return {nullptr, MessageRichStoreError::corrupt_state, false, false};
+            return {nullptr, MessageRichStoreError::corrupt_state, false};
     }
     // The child replaces exactly the body fields that the check above validated.
     const RichValidationPlan body_plan{body_bytes, 0, body_fields & kRichFields, 0};

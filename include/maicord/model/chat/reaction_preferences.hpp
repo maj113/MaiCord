@@ -113,8 +113,6 @@ struct ReactionPreferenceStore {
 
 struct ReactionPreferenceResult {
     ReactionPreferenceError error;
-    bool changed;
-    bool favorite;
 
     constexpr bool ok() const noexcept {
         return error == ReactionPreferenceError::none;

@@ -135,7 +135,7 @@ void test_model(Check check) noexcept {
     check(store.pending_use_count == 6, "emoji preferences: seeded uses are not queued for sync");
 
     // Favorite edits survive an authoritative snapshot until committed.
-    check(reaction_preferences_toggle_favorite_emoji(&store, custom).favorite &&
+    check(reaction_preferences_toggle_favorite_emoji(&store, custom).ok() &&
               reaction_preferences_is_favorite_emoji(store, custom) && store.favorite_edit_count == 1,
           "emoji preferences: custom emoji favorite toggles locally");
     ReactionEmojiRef remote_favorites[] = {reaction_emoji_unicode(thumbs)};

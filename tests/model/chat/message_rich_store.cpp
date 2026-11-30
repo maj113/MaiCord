@@ -44,7 +44,7 @@ void check_reaction_mutations(void (*check)(bool, const char*) noexcept) noexcep
 
     auto result = mutate(1, 0, party, normal, Kind::add, true);
     const MessageRichRecord* rich = message_rich_store_find(store, 70);
-    check(result.ok() && result.inserted && rich && rich->reaction_count == 1 && rich->reactions[0].count == 1 &&
+    check(result.ok() && rich && rich->reaction_count == 1 && rich->reactions[0].count == 1 &&
               rich->reactions[0].normal_count == 1 && (rich->reactions[0].flags & 1u) &&
               message_rich_store_string(store, rich->reactions[0].name).bytes == party.bytes,
           "rich reactions: the first reaction creates the record owned by the current user");

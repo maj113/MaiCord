@@ -277,7 +277,6 @@ void test_message_poll_store(void (*check)(bool, const char*) noexcept) noexcept
                                          {13, 20, &invalid_poll, 0, nullptr}};
     const auto rejected_page_result = message_poll_store_apply_page(&store, {rejected_page, 2});
     check(rejected_page_result.error == MessagePollStoreError::invalid_input &&
-              !rejected_page_result.changed &&
               store.count == before_page_count && store.revision == before_page_revision &&
               !message_poll_store_find(store, 12) &&
               message_poll_store_metrics(store).committed_bytes == before_page.committed_bytes,
@@ -291,8 +290,7 @@ void test_message_poll_store(void (*check)(bool, const char*) noexcept) noexcept
     MessagePollPageInput accepted_page[]{{10, 20, &input, 0, &old_content_ticket},
                                          {12, 20, &metadata, 0, nullptr}};
     const auto accepted_page_result = message_poll_store_apply_page(&store, {accepted_page, 2});
-    check(accepted_page_result.ok() && accepted_page_result.changed && accepted_page_result.applied == 1 &&
-              accepted_page_result.ignored == 1 && store.count == before_page_count + 1 &&
+    check(accepted_page_result.ok() && store.count == before_page_count + 1 &&
               store.revision != before_page_revision && message_poll_store_find(store, 12) &&
               message_poll_store_find(store, 10)->content_revision == retained_content &&
               message_poll_store_find(store, 10)->result_revision == retained_results &&
@@ -305,9 +303,10 @@ void test_message_poll_store(void (*check)(bool, const char*) noexcept) noexcept
               text_fingerprint(store, *other_poll) == other_text,
           "poll model: page clone preserves every retained question, answer and emoji string");
     const auto stable_page = message_poll_store_metrics(store);
+    const u32 page_revision = store.revision;
     const MessagePollPageInput stale_page[]{accepted_page[0]};
     const auto ignored_page_result = message_poll_store_apply_page(&store, {stale_page, 1});
-    check(ignored_page_result.ok() && !ignored_page_result.changed && ignored_page_result.ignored == 1 &&
+    check(ignored_page_result.ok() && store.revision == page_revision &&
               message_poll_store_metrics(store).committed_bytes == stable_page.committed_bytes &&
               message_poll_store_apply_page(&store, {}).ok(),
           "poll model: all-stale and ordinary pages allocate no transaction bank or scene publication");
@@ -317,7 +316,7 @@ void test_message_poll_store(void (*check)(bool, const char*) noexcept) noexcept
     MessagePollPageInput result_page[]{{12, 20, &result_page_poll, 0, &resident_ticket}};
     const auto content_binding = store.content_revision;
     const auto structural_content = message_poll_store_find(store, 12)->content_revision;
-    check(message_poll_store_apply_page(&store, {result_page, 1}).changed &&
+    check(message_poll_store_apply_page(&store, {result_page, 1}).ok() &&
               store.content_revision != content_binding &&
               message_poll_store_find(store, 12)->content_revision == structural_content &&
               message_poll_store_find(store, 12)->results_known,

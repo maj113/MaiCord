@@ -89,9 +89,6 @@ struct MessagePollPageInput {
 };
 struct MessagePollPageResult {
     MessagePollStoreError error;
-    u32 applied;
-    u32 ignored;
-    bool changed;
     constexpr bool ok() const noexcept {
         return error == MessagePollStoreError::none;
     }

@@ -26,7 +26,7 @@ void test_user_store() noexcept {
     const UserStoreResult bob = user_store_upsert(&store, 2, utf8_literal("Bob"));
     const UserStoreResult touch = user_store_upsert(&store, 1, utf8_literal("Alice"));
     const UserStoreResult cara = user_store_upsert(&store, 3, utf8_literal("Cara"));
-    expect(initialized && alice.ok() && alice.inserted && bob.ok() && touch.ok() &&
+    expect(initialized && alice.ok() && bob.ok() && touch.ok() &&
                cara.ok() && cara.evicted && store.count == 2 &&
                user_store_find(store, 1) && !user_store_find(store, 2) &&
                user_store_find(store, 3),
@@ -426,7 +426,7 @@ void test_message_rich_store() noexcept {
 
     const MessageRichStoreResult inserted = message_rich_store_apply(&store, 900, 1, rich);
     const MessageRichRecord* record = message_rich_store_find(store, 900);
-    expect(inserted.ok() && inserted.inserted && !inserted.storage_truncated && record &&
+    expect(inserted.ok() && !inserted.storage_truncated && record &&
                record->message_revision == 1 && record->reference.message_id == 800 &&
                record->reaction_count == 1 && record->attachment_count == 1 && record->embed_count == 1 &&
                record->embed_field_count == 1 && record->sticker_count == 1 &&
@@ -671,7 +671,7 @@ void test_message_rich_store() noexcept {
     reaction_update.reactions = ConstSlice<GatewayMessageReaction>{reactions, 1};
     const MessageRichStoreResult updated = message_rich_store_apply(&store, 900, 2, reaction_update);
     record = message_rich_store_find(store, 900);
-    expect(updated.ok() && !updated.inserted && record && record->message_revision == 2 &&
+    expect(updated.ok() && record && record->message_revision == 2 &&
                record->reaction_count == 1 && record->reactions[0].count == 2 &&
                record->attachment_count == 1 && record->embed_count == 1 &&
                record->reference.message_id == 800 &&

@@ -2844,7 +2844,7 @@ void test_reaction_picker() noexcept {
                 personalized.sections[0].count
             ? catalog_at(personalized, personalized.sections[0].first)
             : ~0u;
-    expect(favorited.ok() && favorited.changed && favorited.favorite && favorite_refreshed.ok() &&
+    expect(favorited.ok() && favorite_refreshed.ok() &&
                favorite_first == thumbs_index &&
                reaction_preferences_is_favorite_emoji(preferences,
                                                       reaction_emoji_unicode(static_cast<u16>(thumbs_index))) &&

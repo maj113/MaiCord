@@ -351,7 +351,6 @@ enum class MessageRichStoreError : u8 {
 struct MessageRichStoreResult {
     const MessageRichRecord* record;
     MessageRichStoreError error;
-    bool inserted;
     bool storage_truncated;
 
     constexpr bool ok() const noexcept {

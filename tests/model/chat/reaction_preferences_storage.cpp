@@ -25,7 +25,7 @@ void ownership() noexcept {
     const auto first = reaction_preferences_toggle_section(&store, 16, 1007);
     auto* base = store.collapsed_guilds.arena.base;
     SYSTEM_INFO system{}; GetSystemInfo(&system);
-    check(first.ok() && first.changed && base && vm(base, MEM_COMMIT) &&
+    check(first.ok() && base && vm(base, MEM_COMMIT) &&
         store.collapsed_guilds.arena.committed == system.dwPageSize &&
         reaction_preferences_section_collapsed(store, 16, 1007),
         "reaction storage: first guild collapse commits exactly one native page before publishing identity");
@@ -69,7 +69,7 @@ void commit_failure() noexcept {
         bank.arena.base = view;
         const u32 revision = store.revision;
         const auto result = reaction_preferences_toggle_section(&store, 16, 42);
-        refused = result.error == ReactionPreferenceError::capacity && !result.changed && store.revision == revision &&
+        refused = result.error == ReactionPreferenceError::capacity && store.revision == revision &&
                   !store.collapsed_guild_count && !bank.capacity && !bank.arena.offset && !bank.arena.committed &&
                   !reaction_preferences_section_collapsed(store, 16, 42) && bank.arena.base == view;
         bank.arena.base = original;

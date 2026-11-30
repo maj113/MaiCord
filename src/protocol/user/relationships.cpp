@@ -299,17 +299,17 @@ RelationshipUserApplyResult relationship_users_apply(UserStore* users, ConstSlic
     for (u32 i = 0; i < snapshots.count; ++i) {
         const auto& snapshot = snapshots[i];
         if (!snapshot.id || snapshot.username_bytes > sizeof(snapshot.username) || snapshot.display_name_bytes > sizeof(snapshot.display_name) ||
-            snapshot.avatar_bytes > sizeof(snapshot.avatar)) return {UserStoreError::invalid_input, i};
+            snapshot.avatar_bytes > sizeof(snapshot.avatar)) return {UserStoreError::invalid_input};
         // The stored name stays when the snapshot has none.
         Utf8View name{};
         if (snapshot.display_name_bytes) name = {snapshot.display_name, snapshot.display_name_bytes};
         else if (const auto* old = user_store_find(*users, snapshot.id)) name = user_store_name(*users, *old);
         const auto upserted = user_store_upsert(users, snapshot.id, name, {snapshot.username, snapshot.username_bytes});
-        if (!upserted.ok()) return {upserted.error, i};
+        if (!upserted.ok()) return {upserted.error};
         if (snapshot.avatar_seen && !user_store_set_avatar(users, snapshot.id, {snapshot.avatar, snapshot.avatar_bytes}))
-            return {UserStoreError::invalid_input, i};
+            return {UserStoreError::invalid_input};
     }
-    return {UserStoreError::none, snapshots.count};
+    return {UserStoreError::none};
 }
 RelationshipUserApplyResult relationships_hydrate(UserStore* users, const JsonIndexedDocument& document) noexcept {
     struct Hydrate { const JsonIndexedDocument* document; UserStore* users; RelationshipUserApplyResult result; } context{&document, users, {}};
@@ -323,7 +323,6 @@ RelationshipUserApplyResult relationships_hydrate(UserStore* users, const JsonIn
         if (!decoded.user.id) return true;
         const auto applied = relationship_users_apply(context.users, {&decoded.user, 1});
         if (!applied.ok()) { context.result.error = applied.error; return false; }
-        ++context.result.applied;
         return true;
     }, &context);
     return context.result;

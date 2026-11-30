@@ -25,7 +25,6 @@ enum class TypingStoreError : u8 {
 struct TypingStoreResult {
     TypingStoreError error;
     bool changed;
-    bool accepted;
 
     constexpr bool ok() const noexcept {
         return error == TypingStoreError::none;
