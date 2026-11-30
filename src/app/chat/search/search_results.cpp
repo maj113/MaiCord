@@ -4,6 +4,7 @@
 #include "../../settings/settings.hpp"
 #include "../../account/friends.hpp"
 #include "../../shell/retained_projection.hpp"
+#include "../../shell/content_page.hpp"
 #include "../messages/pinned_messages.hpp"
 #include "../../media/downloads.hpp"
 #include "content.hpp"
@@ -311,8 +312,10 @@ MessageSearchRichScratch decode_scratch(SearchDecodeScratch& s) noexcept {
              {{s.poll_answers, kGatewayMessagePollMaximumAnswers},
               {s.poll_counts, kGatewayMessagePollMaximumAnswers}}}};
 }
+// Friends and a content page (the Server Hub) have no header search.
 bool available() noexcept {
-    if (!g_app.account_ui || g_app.login.visible || application_friends_active())
+    if (!g_app.account_ui || g_app.login.visible || application_friends_active() ||
+        application_content_page_active())
         return false;
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state,
                                                            g_app.account_ui->active_channel_id);

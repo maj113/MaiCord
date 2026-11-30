@@ -42,6 +42,26 @@ void test_layout_anchors(void (*check)(bool, const char*) noexcept) noexcept {
                   ui_scene_header_geometry(shell).label.right == 412 &&
                   ui_layout_engine_validate(shell.widgets.layout, {diagnostics, 16}).clean(),
               "shell header: compact search preserves readable title and distinct member hit target");
+        // A content page (the Server Hub, Channels & Roles): the title alone, with no member toggle, inbox,
+        // member list or room for the search field. Leaving the page brings the channel's header back unchanged.
+        auto page = ui_guild_channel_shell_layout_metrics(kUiThemeMetricsDefault);
+        page.flags |= ui_shell_layout_page;
+        ++page.revision;
+        check(ui_scene_layout_with_metrics(&shell, UiShellView::guild_channel, page, 1280, 800) &&
+                  !ui_scene_node(shell, UiSemantic::member_toggle) &&
+                  !ui_scene_node(shell, UiSemantic::inbox_toggle) &&
+                  !ui_scene_node(shell, UiSemantic::member_sidebar) &&
+                  ui_scene_header_geometry(shell).label.right == 1256 &&
+                  ui_layout_engine_validate(shell.widgets.layout, {diagnostics, 16}).clean(),
+              "shell header: a content page shows its title alone");
+        const auto left = ui_guild_channel_shell_layout_metrics(kUiThemeMetricsDefault);
+        check(ui_scene_layout_with_metrics(&shell, UiShellView::guild_channel, left, 1280, 800) &&
+                  ui_rect_equal(ui_scene_header_geometry(shell).member_toggle, wide.member_toggle) &&
+                  ui_rect_equal(ui_scene_header_geometry(shell).inbox, wide.inbox) &&
+                  ui_rect_equal(ui_scene_header_geometry(shell).search_field, wide.search_field) &&
+                  ui_scene_header_geometry(shell).label.right == wide.label.right &&
+                  ui_scene_node(shell, UiSemantic::member_sidebar),
+              "shell header: leaving a content page restores the channel's header");
     }
     ui_scene_release(&shell);
 }

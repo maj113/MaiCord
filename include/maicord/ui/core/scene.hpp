@@ -78,6 +78,9 @@ enum UiShellLayoutFlags : u16 {
     ui_shell_layout_private = 1u << 5,
     // The selected server has a channel the account may invite people to.
     ui_shell_layout_guild_invite = 1u << 6,
+    // A content page (the Server Hub, Channels & Roles) covers the channel: the header holds the page's title alone
+    // (no member toggle, search field or inbox) and the member list makes way.
+    ui_shell_layout_page = 1u << 7,
 };
 
 struct UiShellLayoutMetrics {
@@ -207,7 +210,8 @@ bool ui_scene_layout_with_metrics(UiScene* scene, UiShellView view, const UiShel
                                   float width, float height) noexcept;
 // The flags that decide the header's controls.
 inline constexpr u16 kUiShellHeaderFlags = static_cast<u16>(ui_shell_layout_pins | ui_shell_layout_threads |
-                                                             ui_shell_layout_private | ui_shell_layout_guild_invite);
+                                                             ui_shell_layout_private | ui_shell_layout_guild_invite |
+                                                             ui_shell_layout_page);
 // The last layout used other header flags than `flags` (a channel's type or
 // permissions arrived since): the host lays the shell out again.
 bool ui_scene_header_stale(const UiScene& scene, u16 flags) noexcept;

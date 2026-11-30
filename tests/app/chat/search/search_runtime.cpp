@@ -39,6 +39,7 @@ u64 navigated_channel;
 u64 navigated_message;
 bool settings;
 bool downloads;
+bool page;
 bool composing;
 u32 member_queries;
 u32 member_query_withdrawals;
@@ -592,6 +593,15 @@ void run() noexcept {
               !application_search_input(UiInputKind::character, 'x', false) &&
               !application_search_active() && repaints != 0,
           "search runtime: Escape key tail is consumed and closed search cannot capture later typing");
+    // A content page (the Server Hub, Channels & Roles) has no header search: nothing paints it, takes its shortcut
+    // or reaches its field until the page closes.
+    page = true;
+    check(application_search_synchronize() && !g_app.renderer.search_scene && !open() &&
+              !application_search_edit_focused(),
+          "search runtime: a content page shows no header search and does not take its shortcut");
+    page = false;
+    check(application_search_synchronize() && g_app.renderer.search_scene,
+          "search runtime: leaving the content page shows the header search again");
     indexing_retry_runtime();
     thread_scope_runtime();
     rich_bank_capacity();

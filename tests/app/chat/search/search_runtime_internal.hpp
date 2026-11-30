@@ -56,6 +56,8 @@ extern bool settings;
 
 extern bool downloads;
 
+extern bool page;
+
 extern bool composing;
 
 extern u32 member_queries;

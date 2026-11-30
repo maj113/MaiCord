@@ -94,6 +94,8 @@ void application_content_page_close() noexcept {
         g_app.context_focus = nullptr;
     // A closed page keeps no tree: the next page builds its own.
     ui_store_scene_release(&g_page->scene);
+    // The header held the page's title alone: the next frame lays the channel's header out again.
+    g_app.pane_layout_pending = true;
     application_request_frame();
 }
 

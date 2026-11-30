@@ -117,6 +117,9 @@ void application_thread_browser_close() noexcept {
 }
 void application_content_page_close() noexcept {
 }
+bool application_content_page_active() noexcept {
+    return search_runtime_test::page;
+}
 bool refresh_account_text(bool force) noexcept {
     ++search_runtime_test::repaints;
     search_runtime_test::forced_account_repaints += force ? 1u : 0u;

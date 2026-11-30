@@ -33,10 +33,13 @@ const UiLayoutNode* shell_node(UiSemantic semantic) noexcept {
 
 // The header's controls (pins, threads, DM actions) by what the selected
 // channel allows now: its type and permissions may arrive after the layout.
-// A content page (the Server Hub) shows no channel's pins or threads.
+// A content page (the Server Hub) shows its title alone: no channel's pins,
+// threads, member toggle, search field or inbox.
 u16 shell_header_flags(bool friends) noexcept {
     u16 flags = 0;
     const bool page = application_content_page_active();
+    if (page && !friends)
+        flags |= ui_shell_layout_page;
     if (!page && application_pinned_messages_available())
         flags |= ui_shell_layout_pins;
     if (!page && application_thread_browser_available())

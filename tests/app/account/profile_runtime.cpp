@@ -369,7 +369,10 @@ void page_under_profile() noexcept {
     check(page_click(card) && page_activations == 2 && p.scene.active,
           "profile runtime: after the profile closes, a click on the page acts again");
     application_profile_close();
+    // The page's header held its title alone: closing it lays the shell out again for the channel's own header.
+    g_app.pane_layout_pending = false;
     application_content_page_close();
+    check(g_app.pane_layout_pending, "profile runtime: closing the page lays the channel's header out again");
     g_app.renderer.dpi = 0;
 }
 // Issue 30: a card that opens on its profile GET sends that GET before it asks for the user's note, so its bio and

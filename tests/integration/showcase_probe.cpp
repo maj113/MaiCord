@@ -877,11 +877,11 @@ bool project(Fixture& f, D3D11Renderer& r) noexcept {
     const auto typed = message_typing_presentation_build(f.typing, f.users, g_channel, kSelf,
                                                          {f.typing_label, sizeof(f.typing_label)}, typing_names);
     const Utf8View typing{f.typing_label, typed.ok() ? typed.bytes : 0};
-    // Pins and threads as a readable channel with history shows them (a content page shows neither), and Invite
+    // Pins and threads as a readable channel with history shows them, a content page's title alone, and Invite
     // People while a channel of the server takes invites (shell_header_flags).
     UiShellLayoutMetrics metrics = ui_guild_channel_shell_layout_metrics(ui_theme_metrics(f.theme.styles));
-    if (!g_page_row)
-        metrics.flags = static_cast<u16>(metrics.flags | ui_shell_layout_pins | ui_shell_layout_threads);
+    metrics.flags = static_cast<u16>(metrics.flags | (g_page_row ? ui_shell_layout_page
+                                                                 : ui_shell_layout_pins | ui_shell_layout_threads));
     if (guild_context_invite_channel(f.state, g_guild, g_channel))
         metrics.flags = static_cast<u16>(metrics.flags | ui_shell_layout_guild_invite);
     // The scenes take the theme's styles before they lay out, as synchronize_shell_layout binds them.
@@ -917,7 +917,8 @@ bool project(Fixture& f, D3D11Renderer& r) noexcept {
     MessageComposerAttachmentInput attachments{};
     attachments.can_attach = (actions & (channel_action_send_messages | channel_action_attach_files)) ==
                              (channel_action_send_messages | channel_action_attach_files);
-    if (!check(rail && channels && body && compose && pane, "shell_nodes_missing") ||
+    // A content page has no member list (an empty pane, as the application gives a hidden list).
+    if (!check(rail && channels && body && compose && (pane || g_page_row), "shell_nodes_missing") ||
         !check(guild_rail_scene_update(&f.rail, &f.view, rail->rectangle, 0).ok(), "rail_update_failed") ||
         !check(shell_navigation_scene_update(&f.navigation, &f.view, channels->rectangle, 0).ok(),
                "channels_update_failed") ||
@@ -928,18 +929,18 @@ bool project(Fixture& f, D3D11Renderer& r) noexcept {
                    .ok(),
                "composer_update_failed") ||
         !check(member_list_scene_update(&f.member_scene, &f.member_view, &f.members, &f.users, &f.state,
-                                        pane->rectangle, 0)
+                                        pane ? pane->rectangle : UiRect{}, 0)
                    .ok(),
                "members_update_failed"))
         return false;
-    // The header's search field, bound the way the conversation view binds it.
+    // The header's search field, bound the way the conversation view binds it; a content page has none.
     UiRect search_viewport = ui_scene_content_rectangle(f.shell, UiSemantic::content);
     search_viewport.right = width;
     const UiShellHeaderGeometry header = ui_scene_header_geometry(f.shell);
     const UiLayoutNode* title = node(f.shell, UiSemantic::title_bar);
-    if (!check(title && ui_search_scene_update(&f.search, nullptr, &f.search_content, search_viewport,
-                                               title->rectangle, &header),
-               "search_update_failed"))
+    if (!g_page_row && !check(title && ui_search_scene_update(&f.search, nullptr, &f.search_content,
+                                                              search_viewport, title->rectangle, &header),
+                              "search_update_failed"))
         return false;
     // Built-in extras: reply previews show their time in the extras capture only. As in the application, the
     // typing names are bold and collapse when they do not fit.
@@ -949,7 +950,7 @@ bool project(Fixture& f, D3D11Renderer& r) noexcept {
     f.composer_scene.typing_collapsible = typed.ok() && typing.bytes != 0 && typed.users <= 3;
     if (!place_gifs(f, r))
         return false;
-    r.search_scene = &f.search;
+    r.search_scene = g_page_row ? nullptr : &f.search;
     f.composer_scene.typing_dots = typing.bytes != 0;
     f.composer_scene.caret_visible = false;
     if (!renderer_bind_ui_scene(&r, &f.shell) || !renderer_bind_guild_rail_scene(&r, &f.rail) ||

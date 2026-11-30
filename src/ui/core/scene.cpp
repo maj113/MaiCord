@@ -119,7 +119,7 @@ bool shell_metrics_valid(const UiShellLayoutMetrics& metrics) noexcept {
     constexpr u16 known_flags =
         static_cast<u16>(ui_shell_layout_navigation | ui_shell_layout_members | ui_shell_layout_composer |
                          ui_shell_layout_pins | ui_shell_layout_threads | ui_shell_layout_private |
-                         ui_shell_layout_guild_invite);
+                         ui_shell_layout_guild_invite | ui_shell_layout_page);
     const bool navigation = shell_flag(metrics, ui_shell_layout_navigation);
     const bool members = shell_flag(metrics, ui_shell_layout_members);
     const bool composer = shell_flag(metrics, ui_shell_layout_composer);
@@ -151,8 +151,10 @@ u8 shell_variant(const UiShellLayoutMetrics& metrics, float width) noexcept {
     const float content_left = shell_content_left(metrics, shell_flag(metrics, ui_shell_layout_navigation));
     // Keep the requested pane width and preference. A narrow transition can
     // arrive without a native resize (for example, restoring the member pane).
+    // A content page holds its title alone: no member list and no inbox.
+    const bool page = shell_flag(metrics, ui_shell_layout_page);
     const bool members =
-        shell_flag(metrics, ui_shell_layout_members) &&
+        !page && shell_flag(metrics, ui_shell_layout_members) &&
         width - content_left - metrics.member_sidebar_width >= kUiShellMinimumMessageWidthDips;
     const float header_width = maximum(0.f, width - content_left - metrics.title_bar_padding.left -
                                                 metrics.title_bar_padding.right);
@@ -165,7 +167,7 @@ u8 shell_variant(const UiShellLayoutMetrics& metrics, float width) noexcept {
     const float placed = existing_controls + (threads ? 44.f : 0.f) +
                          (shell_flag(metrics, ui_shell_layout_private) ? 88.f : 0.f);
     const float search = shell_flag(metrics, ui_shell_layout_composer) || metrics.member_sidebar_width > 0.f ? 120.f : 0.f;
-    const bool inbox = header_width >= placed + 40.f + 72.f + search;
+    const bool inbox = !page && header_width >= placed + 40.f + 72.f + search;
     return static_cast<u8>((shell_flag(metrics, ui_shell_layout_navigation) ? 1u : 0u) |
                            (members ? 2u : 0u) | (shell_flag(metrics, ui_shell_layout_composer) ? 4u : 0u) |
                            (shell_flag(metrics, ui_shell_layout_pins) ? 8u : 0u) | (threads ? 16u : 0u) |
@@ -196,10 +198,12 @@ void update_header_controls(UiScene* scene, const UiShellLayoutMetrics& metrics,
     // measured from the field's left edge includes it.
     const float trailing = scene->semantics[static_cast<u32>(UiSemantic::inbox_toggle)].generation ? 40.f : 0.f;
     const float search_width =
-        header_search_width(
-            maximum(0.f, width - left - metrics.title_bar_padding.left - metrics.title_bar_padding.right),
-            controls_width + trailing) +
-        trailing;
+        shell_flag(metrics, ui_shell_layout_page)
+            ? 0.f
+            : header_search_width(
+                  maximum(0.f, width - left - metrics.title_bar_padding.left - metrics.title_bar_padding.right),
+                  controls_width + trailing) +
+                  trailing;
     const auto set_margin = [&](UiWidgetHandle handle, float right) noexcept {
         if (handle.generation)
             scene->widgets.layout.storage[handle.slot].spec.style.margin.right = right;
@@ -413,8 +417,9 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
         return false;
     }
     // The member-list toggle is part of the guild-channel title bar even
-    // while the list itself is hidden. Friends views have no member width.
-    if (metrics.member_sidebar_width > 0.0f &&
+    // while the list itself is hidden. Friends views have no member width;
+    // a content page has no toggle.
+    if (metrics.member_sidebar_width > 0.0f && !shell_flag(metrics, ui_shell_layout_page) &&
         !add_title_button(scene, UiSemantic::member_toggle, title, ui_layout_node_text_content)) {
         return false;
     }
