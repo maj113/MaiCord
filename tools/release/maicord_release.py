@@ -1279,9 +1279,13 @@ def render_notes(version: ReleaseVersion, previous: str | None, commits: list[tu
         lines += [preface.strip(), ""]
     if not any(groups.values()):
         lines += ["No user-visible changes.", ""]
+    listed = len(lines)
     for name in NOTE_GROUPS:
         if groups[name]:
             lines += [f"### {name}", "", *groups[name], ""]
+    # GitHub refuses a release body above 125,000 characters: past 120,000 the compare link below stands for the list.
+    if len("\n".join(lines)) > 120_000:
+        del lines[listed:]
     if previous and base:
         lines += [f"**Full changelog:** {base}/compare/{previous}...{version.tag}", ""]
     verify = f"gh attestation verify <file> -R {repository}" if repository else "gh attestation verify <file>"

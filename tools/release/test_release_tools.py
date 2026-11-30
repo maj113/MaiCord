@@ -969,6 +969,14 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertIn("No user-visible changes.", empty)
         self.assertNotIn("compare", empty)
 
+    def test_release_notes_fit_a_github_release_body(self):
+        commits = [(f"{index:040x}", f"Fix the case {index} of a long and detailed commit subject line") for index in range(1000)]
+        notes = release.render_notes(release.parse_tag("v1.3.0"), "v1.2.0", commits, "owner/repo", "Hand-written notes.")
+        self.assertLessEqual(len(notes), 125_000)
+        self.assertIn("Hand-written notes.", notes)
+        self.assertIn("https://github.com/owner/repo/compare/v1.2.0...v1.3.0", notes)
+        self.assertIn("### Download", notes)
+
     def test_release_notes_start_with_the_tags_handwritten_notes(self):
         repository = self.git_repository()
         handwritten = repository / ".github" / "release-notes" / "v1.3.0.md"
