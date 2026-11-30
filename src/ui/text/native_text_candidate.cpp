@@ -762,7 +762,7 @@ bool paragraph(const TextSystem& system,const Binding& binding,const NativeForma
         else for(u32 i=0;i<text.bytes;){const auto cp=utf8_decode_one(text.data+i,text.bytes-i);if(!cp.valid)return false;
             if(cp.codepoint==9||cp.codepoint==10||cp.codepoint==13||cp.codepoint==0x85||cp.codepoint==0x2028||cp.codepoint==0x2029)segment=0;
             else{segment+=cp.width;printable+=cp.width;longest=maximum(longest,segment);}units+=cp.codepoint>65535?2u:1u;i+=cp.width;}
-        NativeAsciiParagraphStorage s;NativeParagraphShape shape{};Slice<char> saved{};Slice<NativeParagraphRun> runs{};SfntStatus status{};
+        NativeAsciiParagraphStorage s;NativeParagraphShape shape;Slice<char> saved{};Slice<NativeParagraphRun> runs{};SfntStatus status{}; // the shapers reset shape
         for(u32 attempt=0;attempt<2;++attempt){
             arena_reset(&owner.scratch);const u32 factor=attempt?4u:1u;const u32 glyphs=printable?printable*factor+16:0;
             saved=take<char>(owner.scratch,text.bytes);if(!saved.data)return false;
@@ -777,7 +777,7 @@ bool paragraph(const TextSystem& system,const Binding& binding,const NativeForma
         copy_bytes(saved.data,text.data,text.bytes);owner.last_text={saved.data,text.bytes};++owner.text_epoch;owner.paragraph_storage=s;owner.paragraph_shape=shape;owner.paragraph_runs=runs;
         owner.last_format=format;owner.last_em=em;owner.last_independent=system.independent_letters;owner.last_tracking=system.tracking;owner.last_paragraph=true;owner.last_styled=false;owner.last_valid=true;
     }
-    const auto& shape=owner.paragraph_shape;const auto& s=owner.paragraph_storage;NativeParagraphLayout layout{};
+    const auto& shape=owner.paragraph_shape;const auto& s=owner.paragraph_storage;NativeParagraphLayout layout; // the layout resets it
     if(mode.plan){if(!mode.plan->storage->allocate(owner,shape.cluster_count))return false;fit=mode.plan->storage->fit;}
     if(native_prepared_paragraph_layout(shape,{s.clusters.data,shape.cluster_count},{s.placements.data,shape.glyph_count},width,format->tab_stop,wrapping==TextWrapping::wrap,owner.paragraph_runs,&layout,hits,overflow==TextOverflow::ellipsis?height:0,fit)!=SfntStatus::ok){++owner.execute_failed;return false;}
     if(mode.plan){*mode.plan->planning=layout;return true;}

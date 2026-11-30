@@ -23,7 +23,7 @@ bool holds_joiner(const SfntShapePlan& plan,const SfntGlyphSummary& glyphs) noex
 SfntStatus shape_position_prepared(const SfntShapePlan& plan,SfntGlyphView glyphs,const SfntGlyphSummary& glyph_bounds,const SfntGlyphSummary& mark_bounds,
     u32 targets,float em,bool rtl,const SfntShapeStorage& s,SfntShapeRunResult* result,SfntShapeLimits limits,u64& work,bool joined) noexcept {
     const u32 count=sfnt_glyph_count(glyphs);SfntStatus status=SfntStatus::ok;ProgramCopy<SfntGposProgram> copy;
-    for(u32 index=0;index<plan.positioning_roots.count;++index){const u16 root=plan.positioning_roots[index];SfntGposExecutionResult execution{};
+    for(u32 index=0;index<plan.positioning_roots.count;++index){const u16 root=plan.positioning_roots[index];SfntGposExecutionResult execution; // the lookup resets it
         // The first successful root validates the whole run. GPOS cannot edit glyph
         // IDs, classes, nominal metrics or component/source associations, and
         // successful position writes stay finite, so later disjoint roots need only
@@ -132,7 +132,7 @@ SfntStatus sfnt_shape_run(const SfntShapePlan& plan,ConstSlice<SfntClusterGlyph>
         const SfntGsubProgram* program=plan.substitutions;
         if(joined)[[unlikely]]{const u32 manual=sfnt_manual_joiners(plan.substitution_manual,root);
             program=joined_program(copy.program,*plan.substitutions,plan,static_cast<u8>(((manual&1u)?0u:sfnt_joiner_input_zwj)|sfnt_joiner_context_zwj|((manual&2u)?0u:sfnt_joiner_context_zwnj)));}
-        SfntGsubExecutionResult execution{};
+        SfntGsubExecutionResult execution; // the lookup resets it
         const u32 end=sfnt_glyph_count(sfnt_glyph_buffer_view(buffer));const u8 mask=steps.count?steps[index].feature_mask:0;
         // Single-glyph inputs (types 1, 2, 3 and 8) cannot cross a cluster, so only ligature and contextual
         // lookups need the initial clusters as segments (validated by the cluster map).

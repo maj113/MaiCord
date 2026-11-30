@@ -20,7 +20,7 @@ bool kerned_ascii_run(const SfntShapePlan& plan,const NativeNominalPlan& nominal
     const SfntGlyphView view{records,nullptr,n,0,sizeof(SfntGsubGlyph)};
     u64 work=limits.lookup_operations;
     for(u32 r=0;r<kerning.roots.count;++r){const auto& lookup=*sfnt_gpos_lookup(*plan.positioning,kerning.roots[r]);
-        if(!work)return false;--work;SfntPositionExecution execution{};
+        if(!work)return false;--work;SfntPositionExecution execution; // the lookup resets it
         const auto status=sfnt_position_execute_lookup({lookup.tables.basic,lookup.filter},plan.positioning->gdef,view,{shaping.positions.data,n},0,n,false,
             plan.position_instance,&execution,work,limits.match_work,SfntPositionApplication::scan,&lookup.bounds);
         work-=execution.operations;if(status!=SfntStatus::ok)return false;}
@@ -71,7 +71,7 @@ SfntStatus native_ascii_run(const NativeRunPlanStore& store,NativeRunPlanHandle 
     }
     SfntGlyphClassMemo classes;
     for(u32 i=0;i<text.bytes;++i)mapped[i].glyph.glyph_class=sfnt_gdef_glyph_class(plan->gdef,mapped[i].glyph.glyph,classes);
-    SfntShapeRunResult shaped{};
+    SfntShapeRunResult shaped; // sfnt_shape_run resets it
     const auto status=sfnt_shape_run(*plan,{mapped.data,text.bytes},text.bytes,{},false,em,s.shaping,&shaped,limits);
     result->lookup_operations=shaped.lookup_operations;if(status!=SfntStatus::ok)return status;
     return compact_publish(s,shaped.glyph_count,text.bytes,shaped.lookup_operations,result);

@@ -126,7 +126,7 @@ SfntStatus native_emoji_run(const NativeRunPlanStore& store,const NativeEmojiPla
         *out={mapped,units,1,0};return SfntStatus::ok;
     }
     Controls policy{&plan.gdef,provenance,units,prepared.space_glyph,{{s.shaping.components.data,mapped},false,false},sfnt_cluster_map_frame(s.shaping.cluster_bits.data,units),arabic};
-    SfntShapeRunResult result{};auto status=sfnt_shape_run(plan,{s.mapped.data,mapped},units,{s.shaping.targets.data,boundaries},rtl||reversed,em,s.shaping,&result,limits,{}, {},controls?SfntShapeGlyphPolicy{&policy,finish_controls}:SfntShapeGlyphPolicy{});
+    SfntShapeRunResult result;auto status=sfnt_shape_run(plan,{s.mapped.data,mapped},units,{s.shaping.targets.data,boundaries},rtl||reversed,em,s.shaping,&result,limits,{}, {},controls?SfntShapeGlyphPolicy{&policy,finish_controls}:SfntShapeGlyphPolicy{});
     out->lookup_operations=result.lookup_operations;if(status!=SfntStatus::ok)return status;
     // Hidden controls become the space glyph without horizontal offset after positioning (finish_controls).
     if(controls)for(u32 i=0;i<result.glyph_count;++i)if(s.shaping.glyphs[i].glyph.reserved&1){s.shaping.glyphs[i].glyph.glyph=policy.space;s.shaping.placements[i].advance_offset=0;}
