@@ -9,7 +9,7 @@
 #
 # Per release: set pkgver and run `abuild checksum`.
 pkgname=maicord
-pkgver=0.8.3
+pkgver=0.8.4
 pkgrel=0
 pkgdesc="Lightweight, native Discord client (unofficial)"
 url="https://maicord.com/"
@@ -41,5 +41,5 @@ package() {
 }
 
 sha512sums="
-5cd8f2b7cb0ab8296e89339ac651974044076ad215e0e9b9fc1a1d6bd71e70eb20556fbf488c579771bb674d0a6cd83449785b2a7f79d846dd85cf2daa9ab1e3  maicord-0.8.3-linux-x86_64-musl.tar.gz
+520e5cfaf035d0329dd594bcab8e02a7ec2d7ec437db26a22bf0f33fa82e11c8a99eb7b36acb7b6cfac89a394649ca524a871021b30050eb6ab0b56ef4491043  maicord-0.8.4-linux-x86_64-musl.tar.gz
 "
