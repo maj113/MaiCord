@@ -1187,10 +1187,7 @@ static bool pump_message_history_main(bool admit) noexcept {
                                                       kMessageHistoryRequestLimit)) {
                         return false;
                     }
-                    if (!application_request_frame()) {
-                        log_write(LogLevel::error, "ui", "message_history_repaint_request_failed");
-                        return false;
-                    }
+                    application_request_frame();
                 }
             }
         }
