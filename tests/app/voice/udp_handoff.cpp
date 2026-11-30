@@ -138,7 +138,7 @@ void test_voice_udp_handoff(void (*check)(bool, const char*) noexcept) noexcept 
                   !connection.protocol_deadline_ms && !connection.media.selected_mode,
               "replacement Ready rejects stale selection and clears prior negotiation deadline");
         voice_connection_drive(&connection, setup, &loop, GetTickCount64());
-        voice_connection_drive(&connection, setup, &loop, connection.udp.deadline_ms);
+        voice_connection_drive(&connection, setup, &loop, connection.udp.expiry_ms);
         check(connection.error == VoiceConnectionError::datagram &&
                   connection.socket.phase == VoiceSocketPhase::closed &&
                   !voice_connection_drained(connection) && !voice_connection_deadline(connection),

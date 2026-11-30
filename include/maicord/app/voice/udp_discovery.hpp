@@ -17,14 +17,17 @@ enum class VoiceUdpError : u8 {
     receive,
     timeout
 };
+// As the official client: the request goes again after 200 ms, doubling, until an answer or kVoiceUdpDiscoveryMs.
+inline constexpr u64 kVoiceUdpDiscoveryMs = 10'000, kVoiceUdpDiscoveryResendMs = 200;
 struct VoiceUdpDiscovery {
     NetworkDatagram socket;
     VoiceDiscoveryAddress external;
-    u64 deadline_ms;
+    u64 deadline_ms, expiry_ms; // The next resend, and the end of the discovery.
     u32 ssrc, native_error;
     VoiceUdpPhase phase;
     VoiceUdpError error;
-    bool sent, received;
+    u8 requests; // Requests sent.
+    bool received;
     u8 request[kVoiceDiscoveryBytes], response[kVoiceDiscoveryBytes + 1];
 };
 // Worker-only, one discovery per Ready/SSRC. No allocation or helper thread.
