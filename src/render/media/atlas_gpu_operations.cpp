@@ -105,7 +105,7 @@ MediaAtlasGpuResult media_atlas_gpu_upload_straight_rgba8(
 }
 
 // The image and scanlines come from the PNG decode (png_parse and png_decode_parsed_scanlines: a valid format,
-// inflated_bytes of scanlines with every filter byte 0) or the profile fit (png_image_configure, unfiltered rows).
+// inflated_bytes of reconstructed scanlines) or the profile fit (png_image_configure, unfiltered rows).
 MediaAtlasGpuResult media_atlas_gpu_upload_png(MediaAtlasGpu* gpu, MediaAtlas* atlas, GpuDevice* device,
                                                GpuContext1* context, MediaAssetKey key,
                                                const PngImage& image, ConstSlice<u8> reconstructed_scanlines,

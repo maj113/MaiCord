@@ -1528,7 +1528,6 @@ void test_apng_decode() noexcept {
                            frame_image.bit_depth == 8;
         for (u32 y = 0; y < frame_image.height && all_frames_match; ++y) {
             const u8* row = g_png_scanlines + y * frame_image.row_stride;
-            all_frames_match = row[0] == 0;
             for (u32 x = 0; x < frame_image.width && all_frames_match; ++x) {
                 const u8* pixel = row + 1 + x * 4;
                 const u32 actual = static_cast<u32>(pixel[0]) | static_cast<u32>(pixel[1]) << 8 |
@@ -1907,7 +1906,6 @@ void test_png_decode() noexcept {
     bool pixels_match = decoded.ok();
     for (u32 y = 0; y < image.height && pixels_match; ++y) {
         const u8* row = g_png_scanlines + y * image.row_stride;
-        pixels_match = row[0] == 0;
         for (u32 x = 0; x < image.width && pixels_match; ++x) {
             const u32 expected = png_fixture_rgba(x, y, image.width, image.height);
             const u8* pixel = row + 1 + x * 4;

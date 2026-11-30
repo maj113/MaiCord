@@ -29,17 +29,15 @@ bool initialize_header(PngImage* image, const u8* data) noexcept {
                                data[8], data[9]);
 }
 
-// Rows of row_bytes + 1 (filter byte first), reconstructed in place; the
-// filter byte of a reconstructed row becomes 0.
+// Rows of row_bytes + 1 (filter byte first), reconstructed in place. No reader
+// reads a filter byte after this: each reads its row from byte 1.
 bool reconstruct_rows(u8* data, u32 rows, u32 row_bytes, u32 bytes_per_pixel) noexcept {
-    const u64 row_stride = u64{row_bytes} + 1;
-    for (u32 y = 0; y < rows; ++y) {
-        u8* row = data + y * row_stride;
-        const u8* previous = y == 0 ? nullptr : data + (y - 1) * row_stride + 1;
-        if (!png_unfilter_row(row[0], row + 1, previous, row_bytes, bytes_per_pixel)) {
+    const u64 stride = u64{row_bytes} + 1;
+    const u8* previous = nullptr;
+    for (const u8* const end = data + rows * stride; data != end; previous = data + 1, data += stride) {
+        if (!png_unfilter_row(data[0], data + 1, previous, row_bytes, bytes_per_pixel)) {
             return false;
         }
-        row[0] = 0;
     }
     return true;
 }
@@ -99,7 +97,6 @@ void deinterlace(const PngImage& image, const u8* passes, u8* output) noexcept {
         for (u32 j = 0; j < height; ++j) {
             const u8* source = passes + j * stride + 1;
             u8* target = output + u64{pass[1] + j * pass[3]} * image.row_stride + 1;
-            target[-1] = 0;
             if (bits >= 8) {
                 const u32 bytes = bits / 8;
                 u8* to = target + u64{pass[0]} * bytes;
