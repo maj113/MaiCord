@@ -775,9 +775,9 @@ bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
         const float pixels_per_em = run.em_size * pixel_scale;
         float advance = 0.0f;
         const float baseline_y_pixels = origin_y_pixels + text_whole_pixels(run.baseline_y * pixel_scale);
-        for (u32 offset = 0; offset < run.glyph_count; ++offset) {
-            const u32 glyph_index = run.first_glyph + offset;
-            const TextGlyph& glyph = request.text->glyphs[glyph_index];
+        const TextGlyph* const glyphs = request.text->glyphs; // a local: each quad store would reload it
+        for (u32 at = run.first_glyph, end = at + run.glyph_count; at < end; ++at) {
+            const TextGlyph& glyph = glyphs[at];
             if (face_cache.empty_glyph_plus_one == static_cast<u32>(glyph.index) + 1u) {
                 advance += glyph.advance;
                 continue;
@@ -887,7 +887,7 @@ bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
                 quad.color = Color{-static_cast<float>(role_effect), 0, 0, foreground.alpha};
             // Filled with the final ordinal after all glyphs/fonts are ready.
             if (request.cluster_effect) {
-                copy_bytes(&quad.color.green, &glyph_index, sizeof(glyph_index));
+                copy_bytes(&quad.color.green, &at, sizeof(at));
                 effect_glyphs = true;
             }
             advance += glyph.advance;
