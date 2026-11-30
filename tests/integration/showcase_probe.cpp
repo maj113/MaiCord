@@ -78,7 +78,7 @@ constexpr Person kPeople[]{
      kRoleMaintainers,
      GuildMemberStatus::online,
      {0x5865f2, 0x9b6bff},
-     "Shipping 0.8.2",
+     "Shipping 0.8.4",
      nullptr},
     {11,
      "Ada Park",
@@ -160,7 +160,7 @@ struct Line {
 };
 constexpr Line kLines[]{
     {11, 52, 0,
-     "Morning, everyone! \xE2\x98\x80\xEF\xB8\x8F The 0.8.2 release notes are pinned in <#302>."},
+     "Morning, everyone! \xE2\x98\x80\xEF\xB8\x8F The 0.8.4 release notes are pinned in <#302>."},
     {12, 20, 0,
      "Tried the **Aurora** gradient on my laptop and it idles at basically 0% CPU. "
      "Here's a palette study for the website:"},
@@ -1270,7 +1270,7 @@ bool open_settings(Fixture& f, D3D11Renderer& r, SettingsPanel shown = SettingsP
     // shots name the release they show, not the build's own version.
     ui_settings_scene_bind_theme_styles(&f.settings, f.theme.styles);
     ui_settings_scene_bind_measure(&f.settings, r.message_measure_cache);
-    ui_settings_scene_set_navigation_note(&f.settings, utf8_literal("MaiCord 0.8.2\nWindows x64"));
+    ui_settings_scene_set_navigation_note(&f.settings, utf8_literal("MaiCord 0.8.4\nWindows x64"));
     ui_settings_scene_set_search(&f.settings, {{{}, 0, 0, true, false, false}, nullptr, utf8_literal("Search")});
     renderer_bind_settings_scene(&r, &f.settings);
     const bool store =
@@ -1495,10 +1495,10 @@ bool react(Fixture& f, u64 id, Utf8View emoji, bool self) noexcept {
 bool answer_release(Fixture& f, u64 id, bool ready) noexcept {
     GatewayMessageEmbed card{};
     card.type = GatewayMessageEmbedType::rich;
-    card.title = utf8_literal("MaiCord 0.8.2");
-    card.url = utf8_literal("https://lab.example/releases/0.8.2");
-    card.description = utf8_literal("The Server Hub, Browse Channels, role gradients on names and the connection "
-                                    "status in the title bar.");
+    card.title = utf8_literal("MaiCord 0.8.4");
+    card.url = utf8_literal("https://lab.example/releases/0.8.4");
+    card.description = utf8_literal("More reliable voice calls, MaiCord's own HE-AAC decoder and profile cards that "
+                                    "move apart.");
     card.color = 0x7c5cff;
     card.has_color = card.has_title = true;
     GatewayMessageComponent components[3]{};
@@ -1507,7 +1507,7 @@ bool answer_release(Fixture& f, u64 id, bool ready) noexcept {
     components[1].type = components[2].type = gateway_component_button;
     components[1].style = components[2].style = 5;
     components[1].label = utf8_literal("Release notes");
-    components[1].url = utf8_literal("https://lab.example/releases/0.8.2");
+    components[1].url = utf8_literal("https://lab.example/releases/0.8.4");
     components[2].label = utf8_literal("Download");
     components[2].url = utf8_literal("https://lab.example/download");
     components[2].order = 1;
