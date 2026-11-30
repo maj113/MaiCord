@@ -593,20 +593,15 @@ __attribute__((minsize)) u32 celt_encode(CeltEncoder* encoder, RangeCoder& coder
     i32 boosts[kBands];
     analyze_boosts(log_energy, log_energy2, channels, boosts, effective_bytes, tone);
 
-    i8 tf[kBands]{};
-    u32 tf_select = 0;
-    if (weak_transient) {
-        for (u32 band = 0; band < kEnd; ++band)
-            tf[band] = 1;
-    } else if (careful) {
-        tf_select = transient;
-    } else {
-        for (u32 band = 0; band < kEnd; ++band)
-            tf[band] = static_cast<i8>(transient);
-    }
+    // Every band takes the higher time resolution for a weak transient, and for a transient unless the rate
+    // is careful: there the transient only sets the tf select.
+    i8 tf[kBands];
+    for (u32 band = kStart; band < kEnd; ++band)
+        tf[band] = static_cast<i8>(weak_transient || (transient && !careful));
+    const u32 tf_select = transient && careful;
     // A stable energy leans towards the previous frame's quantization error: a constant offset beats
     // flutter.
-    float error[2][kBands]{};
+    float error[2][kBands];
     for (u32 c = 0; c < channels; ++c)
         for (u32 band = kStart; band < kEnd; ++band)
             if (absolute_value(log_energy[c][band] - st.energy[c][band]) < 2.f)
@@ -746,8 +741,6 @@ __attribute__((minsize)) u32 celt_encode(CeltEncoder* encoder, RangeCoder& coder
             st.energy_error[c][band] = clamp_value(error[c][band], -0.5f, 0.5f);
     if (input_channels == 2 && channels == 1)
         copy_bytes(st.energy[1], st.energy[0], sizeof(st.energy[0]));
-    for (u32 c = 0; c < input_channels; ++c)
-        clear_bytes(st.energy[c], kStart * sizeof(float));
     st.consecutive_transients = transient || transient_disabled ? st.consecutive_transients + 1 : 0;
     st.range = coder.range;
     coder.finish();
