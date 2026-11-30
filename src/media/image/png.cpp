@@ -311,7 +311,6 @@ PngParseResult png_parse(ConstSlice<u8> encoded,
         (image->color_type == 3 && image->palette_count == 0)) {
         return parse_failure(result, PngError::chunk_order);
     }
-    result.error = PngError::none;
     return result;
 }
 
@@ -438,7 +437,6 @@ PngDecodeResult png_decode_parsed_scanlines(
         result.error = PngError::palette_index;
         return result;
     }
-    result.error = PngError::none;
     return result;
 }
 

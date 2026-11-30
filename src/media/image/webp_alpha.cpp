@@ -153,7 +153,6 @@ WebpAlphaDecodeResult webp_alpha_decode(
         webp_alpha_unfilter_row(filter, row, y ? row - width : nullptr, width);
     }
     result.alpha_bytes = pixel_count;
-    result.error = WebpAlphaError::none;
     return result;
 }
 

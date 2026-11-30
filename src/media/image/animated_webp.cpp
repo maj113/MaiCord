@@ -293,7 +293,6 @@ AnimatedWebpParseResult animated_webp_parse(ConstSlice<u8> encoded, AnimatedWebp
                                                              : AnimatedWebpError::order);
     }
     image->has_alpha = alpha_flag;
-    result.error = AnimatedWebpError::none;
     return result;
 }
 
@@ -350,7 +349,6 @@ AnimatedWebpDecodeResult animated_webp_decode_parsed_frame(
     }
     const u64 source_us = static_cast<u64>(result.frame.duration_ms) * 1'000;
     result.duration_us = source_us < kAnimatedWebpFrameFloorUs ? kAnimatedWebpFrameFloorUs : source_us;
-    result.error = AnimatedWebpError::none;
     return result;
 }
 

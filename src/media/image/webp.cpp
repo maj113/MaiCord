@@ -651,7 +651,6 @@ WebpParseResult webp_parse(ConstSlice<u8> encoded, WebpImage* image) noexcept {
           ((feature_flags & 0x04u) != 0) != xmp_seen))) {
         return parse_failure(result, WebpError::chunk);
     }
-    result.error = WebpError::none;
     return result;
 }
 
@@ -1405,7 +1404,6 @@ WebpDecodeResult decode_validated_lossless_pixels(WebpImage* image, WebpParseRes
         }
     }
     result.rgba_bytes = pixel_count * 4;
-    result.error = WebpError::none;
     return result;
 }
 

@@ -328,7 +328,6 @@ ApngParseResult apng_parse(ConstSlice<u8> encoded, ApngImage* image,
          image->canvas.palette_count == 0)) {
         return fail(result, ApngError::frame_data);
     }
-    result.error = ApngError::none;
     return result;
 }
 

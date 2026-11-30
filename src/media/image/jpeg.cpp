@@ -466,7 +466,6 @@ JpegParseResult parse_jpeg(ConstSlice<u8> encoded, JpegImage* image, JpegWorkspa
             image->scan_count = static_cast<u16>(result.scans);
             finalize_icc_profile(encoded, icc_chunks, icc_seen_chunks, icc_declared_chunks, icc_marker_seen,
                                  icc_transport_malformed, *image, &workspace->icc);
-            result.error = JpegError::none;
             return result;
         }
         if (marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
@@ -634,7 +633,6 @@ JpegDecodeResult decode_progressive_scans(ConstSlice<u8> encoded, const JpegImag
                 result.error = cursor != encoded.count ? JpegError::trailing_data : JpegError::scan;
                 return result;
             }
-            result.error = JpegError::none;
             return result;
         }
         if (marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
@@ -809,7 +807,6 @@ JpegDecodeResult jpeg_detail::decode_baseline_coefficients(ConstSlice<u8> encode
         result.error = reader.error == JpegError::none ? JpegError::entropy : reader.error;
         return result;
     }
-    result.error = JpegError::none;
     return result;
 }
 

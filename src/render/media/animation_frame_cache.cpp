@@ -127,7 +127,6 @@ AnimationFrameCacheResult result_from(
     result.frame_index = entry.key.frame_index;
     result.source_generation = entry.key.source_generation;
     result.kind = entry.kind;
-    result.error = AnimationFrameCacheError::none;
     result.cached = cached;
     return result;
 }

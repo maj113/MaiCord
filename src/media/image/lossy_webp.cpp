@@ -46,7 +46,6 @@ LossyWebpDecodeResult decode_payloads(
         }
         result.alpha_bytes = result.alpha.alpha_bytes;
     }
-    result.error = LossyWebpError::none;
     return result;
 }
 

@@ -442,7 +442,6 @@ JpegDecodeResult jpeg_thumbnail_decode_rows(ConstSlice<u8> encoded, const JpegIm
         result.error = JpegError::sink;
         return result;
     }
-    result.error = JpegError::none;
     return result;
 }
 } // namespace maicord
