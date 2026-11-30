@@ -1,7 +1,6 @@
 // SILK arithmetic shared by the decoder and the encoder: the conversions between quantizer indices and
 // filter coefficients are defined bit-exactly by RFC 6716 4.2.7, so every rounding here is the format's.
 #include "silk.hpp"
-#include "maicord/core/memory.hpp"
 #include "maicord/sys/simd.hpp"
 
 namespace maicord::opus {
@@ -357,7 +356,6 @@ void silk_lpc_analysis(i16* out, const i16* in, const i16* lpc_q12, u32 length, 
             static_cast<i32>((static_cast<u32>(static_cast<i32>(in[i])) << 12) - prediction);
         out[i] = static_cast<i16>(saturate_16(round_shift(residual_q12, 12)));
     }
-    clear_bytes(out, order * static_cast<u32>(sizeof(i16)));
 }
 
 // `length` is even: every caller passes a subframe or a frame.

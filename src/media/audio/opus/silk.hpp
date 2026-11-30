@@ -125,7 +125,7 @@ void silk_bandwidth_expand(i16* lpc, u32 order, i32 chirp_q16) noexcept;
 // Linear gains (Q16) of the gain indices of a frame; *previous is the last index of the frame before.
 void silk_gains_decode(i32* gains_q16, const i8* indices, i8* previous, bool conditional,
                        u32 subframes) noexcept;
-// Prediction residual of in[order..length) into out (out[0..order) is zero).
+// Prediction residual of in[order..length) into out[order..length).
 void silk_lpc_analysis(i16* out, const i16* in, const i16* lpc_q12, u32 length, u32 order) noexcept;
 // Energy of x scaled down by 2^*shift so that it fits 32 bits with two bits of headroom.
 i32 silk_energy(const i16* x, u32 length, i32* shift) noexcept;
