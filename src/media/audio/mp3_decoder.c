@@ -717,9 +717,9 @@ static void clear(float* x, uint32_t stride, uint32_t width) {
 // Decodes the big values and count1 quadruples between at and end into the
 // granule channel at x, dequantized, 144 lines at a time; lines past them
 // are zeros. Reads stop one pair or quadruple past end, inside the main
-// data's padding.
-static void lines(const uint8_t* data, uint32_t at, uint32_t end, const Mp3Granule* g, const Bands* b,
-                  float* x, uint32_t stride) {
+// data's padding. Returns their reach: the lines past it are zeros.
+static uint32_t lines(const uint8_t* data, uint32_t at, uint32_t end, const Mp3Granule* g, const Bands* b,
+                      float* x, uint32_t stride) {
     float line[148]; // 144 lines and an overrunning quadruple's last two.
     const uint32_t longs = b->longs == 22, big = g->big_values * 2u;
     uint32_t base = 0, band = 0;
@@ -758,24 +758,39 @@ static void lines(const uint8_t* data, uint32_t at, uint32_t end, const Mp3Granu
     }
 done:;
     const uint32_t count = (uint32_t)(p - line);
+    uint32_t reach = base + count;
     if (!longs) {
         scatter(line, count, b, &spot, stride);
-        return;
+        // A short band's lines go through its subbands once per window: as far as its three windows' lines.
+        if (reach)
+            reach = b->end[spot.e < b->longs ? spot.e : spot.e + 2 - (spot.e - b->longs) % 3];
+    } else if (base < 576) {
+        memset(p, 0, (144 - count) * sizeof(float));
+        place(line, base, b, &band, x, stride);
+        clear(x + base / 18 + 8, stride, 24 - base / 18);
     }
-    if (base == 576)
-        return;
-    memset(p, 0, (144 - count) * sizeof(float));
-    place(line, base, b, &band, x, stride);
-    clear(x + base / 18 + 8, stride, 24 - base / 18);
+    return reach < 576 ? reach : 576; // An overrunning quadruple's last lines are not kept.
 }
 
-// Joint stereo of a granule (left channel at l, right at l + 32, stride 64).
+// What joint stereo and the hybrid need of a granule's lines: the right
+// channel's intensity positions and their limits (see scalefactors), and each
+// channel's reach (see lines).
+typedef struct Side {
+    uint8_t positions[40], limits[40];
+    uint16_t reach[2];
+} Side;
+
+// Joint stereo of granule gr (left channel at l, right at l + 32, stride 64).
 // Intensity coding starts above the right channel's last nonzero band (per
-// window in short bands); the band structure is the left channel's (g),
-// positions are the right channel's scalefactors.
-static void stereo(float* l, const Mp3Frame* f, const Mp3Granule* g, const uint8_t* positions,
-                   const uint8_t* limits, uint32_t scale_bit) {
+// window in short bands); the band structure is the left channel's. Each
+// channel gets the other's lines: the further of their reaches.
+static void stereo(float* l, const Mp3Frame* f, uint32_t gr, Side* side) {
+    const Mp3Granule* g = &f->granules[gr * 2];
+    const uint8_t *positions = side->positions, *limits = side->limits;
+    const uint32_t scale_bit = g[1].scalefac_compress & 1;
     float* r = l + 32;
+    if (f->joint)
+        side->reach[0] = side->reach[1] = side->reach[side->reach[1] > side->reach[0]];
     const V half = splat(0.70710678f);
     if (!(f->joint & 1)) { // Mid/side everywhere: lines past both channels' last are zeros either way.
         for (uint32_t n = 0; (f->joint & 2) && n < 18 * 64; n += 64)
@@ -1045,29 +1060,23 @@ __attribute__((minsize)) static void imdct(float* x, uint32_t stride, float* tai
     }
 }
 
-// Whether any of 8 subbands' 18 lines at stride is nonzero.
-static int nonzero(const float* x, uint32_t stride) {
-    __v8su bits = {0};
-#pragma clang loop unroll(disable)
-    for (uint32_t n = 0; n < 18; ++n)
-        bits |= (__v8su)_mm256_loadu_ps(x + n * stride);
-    uint32_t any = 0;
-    for (uint32_t i = 0; i < 8; ++i)
-        any |= bits[i] << 1; // Without the sign: -0 is zero.
-    return any != 0;
-}
-
 // Alias reduction and IMDCT of one granule channel (see Bands) in place: its
-// 18 slots of 32 subband samples. Once per granule channel: compiled for size.
+// 18 slots of 32 subband samples, whose lines past the first `reach` are
+// zeros. Once per granule channel: compiled for size.
 __attribute__((minsize)) static void hybrid(float* x, uint32_t stride, const Mp3Granule* g,
-                                            uint32_t rate_index, float* overlap, uint8_t* previous) {
+                                            uint32_t rate_index, uint32_t reach, float* overlap,
+                                            uint8_t* previous) {
     const uint32_t shorts = g->block_type == 2, longs = rate_index == 8 ? 4 : 2;
-    if (!shorts || g->mixed)
-        antialias(x, stride, shorts ? longs - 1 : 31);
-    // A group is transformed when it or a higher one holds a nonzero line.
-    uint32_t top = 4;
-    while (top && !nonzero(x + 8 * (top - 1), stride))
-        --top;
+    // A group of 8 subbands is transformed when it or a higher one can hold a nonzero line: one of the
+    // first `reach`, or of the subband after them that alias reduction can fill.
+    uint32_t top = 0;
+    if (reach) {
+        const uint32_t aliased = !shorts || g->mixed;
+        top = (reach + 18 * aliased + 143) / 144;
+        top = top < 4 ? top : 4;
+        if (aliased)
+            antialias(x, stride, shorts ? longs - 1 : 8 * top - 1);
+    }
     const uint32_t before_type = *previous & 3, before_mixed = *previous >> 2;
     for (uint32_t group = 0; group < 4; ++group) {
         const Kind now = {group || !g->mixed ? 0 : longs, shorts, kLongWindow[g->block_type == 3]};
@@ -1239,10 +1248,9 @@ MAICORD_HASWELL_FMA static void synthesize(float* pcm, uint32_t slots, uint32_t 
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // Reads every granule's scalefactors and Huffman-coded lines into pcm,
 // dequantized and in place (see mp3_frame_decode), and moves the reservoir on;
-// positions and limits receive each granule's right channel intensity
-// positions. Returns whether the reservoir held the frame's main data.
-static uint32_t unpack(Mp3DecoderState* s, const uint8_t* data, const Mp3Frame* f, float* pcm,
-                       uint8_t (*positions)[40], uint8_t (*limits)[40]) {
+// side receives each granule's. Returns whether the reservoir held the
+// frame's main data.
+static uint32_t unpack(Mp3DecoderState* s, const uint8_t* data, const Mp3Frame* f, float* pcm, Side* side) {
     // Main data: the reservoir's last main_data_begin bytes, this frame's, and
     // zeros for the Huffman decoder's bounded overrun.
     uint8_t main[511 + 1441 + 64];
@@ -1257,17 +1265,18 @@ static uint32_t unpack(Mp3DecoderState* s, const uint8_t* data, const Mp3Frame* 
         uint8_t sf[2][40] = {{0}}, limit[2][40] = {{0}};
         Bands bands;
         Reader r = {main, 0};
-        for (uint32_t gr = 0; gr < granules; ++gr) {
+        for (uint32_t gr = 0; gr < granules; ++gr, ++side) {
             for (uint32_t ch = 0; ch < channels; ++ch) {
                 const Mp3Granule* g = &f->granules[gr * channels + ch];
                 const uint32_t end = r.at + g->part2_3_bits;
                 layout(f, g, stride, &bands);
                 scalefactors(&r, f, g, f->joint & ch, sf[ch], limit[ch], &bands);
-                lines(main, r.at, end, g, &bands, pcm + gr * 18 * stride + 32 * ch, stride);
+                side->reach[ch] =
+                    (uint16_t)lines(main, r.at, end, g, &bands, pcm + gr * 18 * stride + 32 * ch, stride);
                 r.at = end;
             }
-            memcpy(positions[gr], sf[1], 40);
-            memcpy(limits[gr], limit[1], 40);
+            memcpy(side->positions, sf[1], 40);
+            memcpy(side->limits, limit[1], 40);
         }
         consumed = (r.at + 7) / 8;
     }
@@ -1284,17 +1293,16 @@ uint32_t mp3_frame_decode(Mp3DecoderState* s, const uint8_t* data, const Mp3Fram
     // channel c at pcm[(18 * gr + n) * 32 * channels + 32 * c + sb], which
     // becomes slot 18 * gr + n's sample, then its PCM sample sb, then the
     // channels interleave.
-    uint8_t positions[2][40], limits[2][40];
-    if (!unpack(s, data, f, pcm, positions, limits))
+    Side side[2];
+    if (!unpack(s, data, f, pcm, side))
         return 0;
     const uint32_t channels = f->channels, granules = f->version == 3 ? 2 : 1, stride = 32 * channels;
     for (uint32_t gr = 0; gr < granules; ++gr) {
         float* x = pcm + gr * 18 * stride;
         if (channels == 2)
-            stereo(x, f, &f->granules[gr * 2], positions[gr], limits[gr],
-                   f->granules[gr * 2 + 1].scalefac_compress & 1);
+            stereo(x, f, gr, &side[gr]);
         for (uint32_t ch = 0; ch < channels; ++ch)
-            hybrid(x + 32 * ch, stride, &f->granules[gr * channels + ch], f->rate_index,
+            hybrid(x + 32 * ch, stride, &f->granules[gr * channels + ch], f->rate_index, side[gr].reach[ch],
                    &s->overlap[ch][0][0], &s->previous_block[ch]);
     }
     for (uint32_t ch = 0; ch < channels; ++ch)
