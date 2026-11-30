@@ -7,7 +7,7 @@
 
 namespace maicord {namespace {
 using audio_detail::fail;
-float clipped(float v) noexcept {return v>32767.0f?32767.0f:v< -32768.0f? -32768.0f:v;}
+__forceinline float clipped(float v) noexcept {return v>32767.0f?32767.0f:v< -32768.0f? -32768.0f:v;}
 bool rate_valid(u32 rate) noexcept {return rate==kNotificationAudioRate||rate==kNotificationAudioAlternateRate;}
 u64& submitted(NotificationAudioMixer& m,u32 rate) noexcept {return rate==kNotificationAudioRate?m.submitted:m.submitted_48000;}
 u64& consumed(NotificationAudioMixer& m,u32 rate) noexcept {return rate==kNotificationAudioRate?m.consumed:m.consumed_48000;}
@@ -57,8 +57,8 @@ u32 notification_audio_mixer_needed_rate(const NotificationAudioMixer& m,u32 rat
     return static_cast<u32>(minimum<u64>(end-position,10*rate));
 }
 // The transports render chunks of at most kNotificationAudioMixChunkFrames whole frames, never more than needed_rate(),
-// into their own endpoint buffer.
-bool notification_audio_mixer_render_rate(NotificationAudioMixer* m,Slice<i16> output,u32 rate) noexcept {
+// into their own endpoint buffer. Per sample: no outlined helper calls in this size-compiled file.
+[[clang::no_outline]] bool notification_audio_mixer_render_rate(NotificationAudioMixer* m,Slice<i16> output,u32 rate) noexcept {
     const u32 frames=output.count/2;
     bool nonzero=false;
     for(u32 i=0;i<frames;++i){float left=0,right=0;const u64 position=submitted(*m,rate)+i;
