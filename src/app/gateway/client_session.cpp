@@ -353,11 +353,10 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                                                          publish_relationship_stream, &binding))
                     return resume_reconnect(client, runtime, now_ms);
             }
-            GatewayClientEvent dispatch{};
-            ConstSlice<u8> dispatch_payload{};
+            GatewayClientEvent dispatch; // The route fills it first; the batch routes leave it to the failure path.
+            ConstSlice<u8> dispatch_payload;
             u64 bulk_ids[kGatewayBulkDeleteMaximumIds]; // Only the ids the decoder counts are ever read.
             GatewayClientDispatchRouteResult routed{};
-            const bool supplemental = named == Named::supplemental;
             const bool vote_batch = named == Named::poll_votes;
             const bool reaction_batch = vote_batch || named == Named::reactions;
             if (reaction_batch) {
@@ -380,7 +379,7 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                     continue;
                 }
                 routed = route_decode_error(batch.decoded);
-            } else if (supplemental) {
+            } else if (named == Named::supplemental) {
                 runtime->mailbox_deadline_ms = clock_monotonic_milliseconds() + kPhaseTimeoutMs;
                 // Each part is read through the frame's index; only the private channel routes scan (each its
                 // channel, into the object scratch).
@@ -461,6 +460,7 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                 // pointer-free recovery marker; the UI catches up message
                 // state through REST while the session continues at the next
                 // sequence.
+                if (reaction_batch || named == Named::supplemental) reset_value(&dispatch);
                 gateway_client_route_failure_event(event.envelope, routed, now_ms, &dispatch);
                 if (!publish_event_payload(client, runtime, dispatch, ConstSlice<u8>{}))
                     return resume_reconnect(client, runtime, now_ms);
