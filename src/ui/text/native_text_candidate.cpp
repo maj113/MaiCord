@@ -4,6 +4,7 @@
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 #include "maicord/core/memory.hpp"
+#include "maicord/core/test_hook.hpp"
 #include "maicord/platform/font/default_fonts.hpp"
 #include "maicord/os/ordinal.hpp"
 #include "native_text_span.hpp"
@@ -475,7 +476,11 @@ NativeAsciiLineStorage storage(Arena& arena,u32 source,u32 glyphs,bool arabic=fa
         s.substitutions={c.take<SfntGsubExecutionFrame>(64),c.take<u32>(actions),c.take<u32>(actions),c.take<u32>(glyphs),
             c.take<u8>(glyphs*sizeof(SfntComponentGlyph)),c.take<SfntComponentUndo>(actions)};
         s.positioning={c.take<SfntGposExecutionFrame>(64),c.take<u32>(actions),c.take<u64>((glyphs+63)/64),c.take<double>(glyphs),c.take<SfntCursiveChainNode>(glyphs)};
-        if(c.place)break;c={static_cast<u8*>(arena_allocate(&arena,c.offset,16)),0,true};if(!c.base){reset_value(&result);return result;}}
+        if(c.place)break;c={static_cast<u8*>(arena_allocate(&arena,c.offset,16)),0,true};
+#if defined(MAICORD_TEST_HOOKS) && !defined(_WIN32)
+        if(test_hook("MAICORD_TEST_SCRATCH_FULL"))c.base=nullptr; // the carve of a full scratch arena
+#endif
+        if(!c.base){reset_value(&result);return result;}}
     if(arabic)out.mapped={},out.glyphs={},out.placements={},out.character_glyphs={};
     else{out.mapped={reinterpret_cast<SfntClusterGlyph*>(s.positions.data),source};out.glyphs={reinterpret_cast<u16*>(s.glyphs.data),glyphs};out.placements=s.placements;out.character_glyphs=s.character_glyphs;}
     return result;

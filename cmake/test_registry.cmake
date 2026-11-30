@@ -1014,6 +1014,13 @@ maicord_test(MaiCordRegionalFlagNativeGeometryTests ENTRY maicord_flag_native_ge
     WINDOWS SOURCES src/core/log.cpp
     LINUX LIBS ${maicord_linux_app_test_libs}
     TIMEOUT 15 ENVIRONMENT LOCALAPPDATA= TEST maicord_regional_flag_native_geometry)
+# The test hook that fails every line storage carve exists in Linux --test builds only (Windows test builds have no
+# narrow hooks).
+maicord_test(MaiCordScratchFullTests ONLY LINUX ENTRY maicord_scratch_full_entry
+    SOURCES tests/ui/text/scratch_full_test.cpp src/ui/text/native_text_candidate.cpp
+        src/ui/text/native_text_catalog.cpp src/ui/media/emoji_presentation.cpp
+    LIBS maicord_core maicord_font maicord_media_core maicord_ui ${maicord_linux_app_test_libs}
+    TIMEOUT 15 ENVIRONMENT LOCALAPPDATA= MAICORD_TEST_SCRATCH_FULL=1 TEST maicord_native_scratch_full)
 maicord_test(MaiCordRegionalFlagArtTests ONLY WINDOWS ENTRY maicord_regional_flag_art_test_entry
     SOURCES tests/media/image/regional_flag_art_test.cpp
     LIBS maicord_render_core maicord_paint_program
