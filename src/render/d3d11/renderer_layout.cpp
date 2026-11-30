@@ -1252,8 +1252,15 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             return layout_step_failed(__LINE__);
         if (browser_active)
             remove_covered_shell_paint(&renderer->paint_stream, renderer->thread_browser_scene->panel);
-        else if (page_active)
+        else if (page_active) {
             remove_covered_shell_paint(&renderer->paint_stream, renderer->content_page->panel);
+            // The page sits on the chat view's backdrop: on a gradient theme the message column's plate (taken
+            // away with the column above) dims the gradient, so the page gets one of its own.
+            if (ui_background_active(theme) &&
+                !ui_background_paint_canvas(&renderer->paint_stream, renderer->content_page->panel, theme,
+                                            theme.base_low))
+                return layout_step_failed(__LINE__);
+        }
     }
     const MessageScene* message_scene = renderer->message_scene;
     const bool messages_visible = !content_hidden && message_scene && message_scene->active;

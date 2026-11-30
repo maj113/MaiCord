@@ -3,10 +3,13 @@
 #include "probe_media_upload.hpp"
 #include "probe_present.hpp"
 #include "../../src/render/d3d11/renderer_draw.hpp"
+#include "maicord/app/settings/client_theme.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/media/core/asset.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
+#include "maicord/ui/core/scene.hpp"
 #include "maicord/ui/store/store_scene.hpp"
+#include "maicord/ui/theme/background_surface.hpp"
 #include "maicord/ui/theme/theme.hpp"
 
 #include "maicord/sys/d3d11.hpp"
@@ -172,6 +175,35 @@ bool content_page_ui_probe(ContentPageProbeContext c) noexcept {
     const bool green = pixels[2].green > 200 && pixels[2].red < 64 && pixels[2].blue < 64;
     if (!foot || !head || !green)
         return failed(7);
+    // A gradient theme: the page over the whole content column, as the app opens it, sits on the chat view's
+    // backdrop, a canvas of the chat tier that dims the gradient behind the message view. Without it the page
+    // shows the app frame's full-strength gradient under its cards.
+    ClientPreferences preferences = client_preferences_defaults();
+    preferences.theme = ClientTheme::aurora;
+    preferences.gradient = background_theme_defaults();
+    const Theme gradient = client_theme_projection(preferences);
+    UiRect viewport = ui_scene_content_rectangle(*r.ui_scene, UiSemantic::content);
+    viewport.top = ui_scene_content_rectangle(*r.ui_scene, UiSemantic::title_bar).bottom;
+    viewport.right = r.width * 96.f / r.dpi;
+    if (!ui_background_active(gradient) || !ui_rect_has_area(viewport) ||
+        !ui_store_scene_commit(&scene, viewport, ui_rect_shrink(viewport, 16), viewport) || !c.rebuild() ||
+        !renderer_rebuild_content_text(&r, gradient) || !probe_present(&r, gradient) ||
+        !probe_present(&r, gradient))
+        return failed(8);
+    const float tier = 1 - ui_background_tier_opacity(gradient, UiBackgroundTier::chat);
+    const UiPoint corners[]{{viewport.left + 1, viewport.top + 1}, {viewport.right - 1, viewport.top + 1},
+                            {viewport.left + 1, viewport.bottom - 1}, {viewport.right - 1, viewport.bottom - 1}};
+    for (const UiPoint& point : corners) {
+        bool dimmed = false;
+        for (u32 i = 0; i < r.paint_stream.count && !dimmed; ++i) {
+            const auto& q = r.paint_stream.quads[i];
+            dimmed = ui_background_canvas_quad(q) && q.border_width == -8 &&
+                     q.reserved_y - tier < .0001f && tier - q.reserved_y < .0001f &&
+                     ui_rect_contains({q.left, q.top, q.right, q.bottom}, point.x, point.y);
+        }
+        if (!dimmed)
+            return failed(9);
+    }
     return true;
 }
 } // namespace maicord

@@ -3268,6 +3268,7 @@ maicord_ui_probe_test(maicord_guild_rail_icon_probe UI_GUILD_RAIL_ICON_PROBE BOO
     LABELS native-ui display RESOURCE_LOCK native_gpu)
 # A content page through layout and draw (the Server Hub's header): the banner picture, then the page's top paint layer
 # with the banner's scrim, then the server icon over it. The drawn foot of a white banner is near black, its top light.
+# On a gradient theme the page sits on the chat view's dimmed backdrop, not on the full-strength gradient.
 maicord_ui_probe_test(maicord_content_page_probe UI_CONTENT_PAGE_PROBE BOOTSTRAP TIMEOUT 20
     LABELS native-ui display RESOURCE_LOCK native_gpu)
 # Profiles settings page, preview card, cropper and decoration picker; Ctrl+A over a multi-line Bio. Try It Out: every
