@@ -207,24 +207,25 @@ set_5_to_7:
     mov DWORD PTR [rcx+r8-4], edx
     ret
 set_above_7:
+    cmp r8, 16
+    ja set_above_16
     movzx edx, dl
     mov r9, 0101010101010101h
     imul rdx, r9
-    cmp r8, 16
-    ja set_above_16
     mov QWORD PTR [rcx], rdx
     mov QWORD PTR [rcx+r8-8], rdx
     ret
+    ; Above 16 bytes the vector paths broadcast the low byte of EDX; they need no splat in a general register.
 set_above_16:
-    vmovq xmm0, rdx
+    vmovd xmm0, edx
     cmp r8, 32
     ja set_above_32
-    vpbroadcastq xmm0, xmm0
+    vpbroadcastb xmm0, xmm0
     vmovdqu XMMWORD PTR [rcx], xmm0
     vmovdqu XMMWORD PTR [rcx+r8-16], xmm0
     ret
 set_above_32:
-    vpbroadcastq ymm0, xmm0
+    vpbroadcastb ymm0, xmm0
     vmovdqu YMMWORD PTR [rcx], ymm0
     cmp r8, 64
     ja set_above_64
