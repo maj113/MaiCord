@@ -8,9 +8,10 @@
 
 namespace maicord {
 namespace {
-// Every member of a session event defaults to zero, so one fill replaces the member-wise value-initialization.
+// The members after HELLO start at zero. The envelope, READY and HELLO are read only for the kinds whose decoders
+// write them whole, so they are not filled.
 void event(GatewaySessionEvent* result, GatewaySessionEventKind kind) noexcept {
-    clear_bytes(result, sizeof(*result));
+    clear_bytes(&result->control_payload, sizeof(*result) - __builtin_offsetof(GatewaySessionEvent, control_payload));
     result->kind = kind;
 }
 
@@ -25,9 +26,8 @@ bool event_decode_failed(GatewaySessionEvent& result, const GatewayEventDecodeRe
 }
 
 void session_error(GatewaySessionEvent* result, GatewaySessionError error) noexcept {
-    clear_bytes(result, sizeof(*result));
+    event(result, GatewaySessionEventKind::error);
     result->error = error;
-    result->kind = GatewaySessionEventKind::error;
 }
 
 // Room for `bytes` more compressed bytes, spilling once past the initial storage. The one grower
@@ -97,7 +97,8 @@ bool grow_transcoder_index(void* opaque, u32 required, Slice<u32>* index) noexce
 // of bracket ends that the transcoder wrote for that index.
 void process_gateway_message(GatewaySession* session, Utf8View message, u32 heartbeat_jitter,
                              u64 now_ms, GatewaySessionEvent* out, u32 indexed, const u32* ends = nullptr) noexcept {
-    clear_bytes(out, sizeof(*out));
+    // The kind of an opcode that no branch below names.
+    event(out, GatewaySessionEventKind::other_gateway_event);
     GatewaySessionEvent& result = *out;
     GatewayDecodeResult decoded =
         indexed != ~0u ? gateway_decode_envelope_indexed(
@@ -177,8 +178,6 @@ void process_gateway_message(GatewaySession* session, Utf8View message, u32 hear
         } else {
             result.kind = GatewaySessionEventKind::dispatch;
         }
-    } else {
-        result.kind = GatewaySessionEventKind::other_gateway_event;
     }
 
     if (!result.lifecycle_step.ok()) {
