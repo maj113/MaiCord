@@ -165,7 +165,7 @@ bool voice_playback_push(VoicePlayback* playback, u32 ssrc, u64 user_id, u32 spe
     if (!opus.count)
         return false;
     AcquireSRWLockExclusive(playback->lock.native());
-    auto* stream = playback->streams ? stream_for(*playback, ssrc, user_id, arrival_us) : nullptr;
+    auto* stream = stream_for(*playback, ssrc, user_id, arrival_us);
     bool queued = false;
     if (stream) {
         stream->last_packet_us = arrival_us;
@@ -182,10 +182,10 @@ bool voice_playback_push(VoicePlayback* playback, u32 ssrc, u64 user_id, u32 spe
 }
 
 void voice_playback_render(VoicePlayback* playback, Slice<i16> output, u64 now_us) noexcept {
-    const u32 frames = minimum(output.count / kVoiceChannels, kVoiceRenderMaximumFrames);
+    const u32 frames = output.count / kVoiceChannels;
     u32 mixed = 0; // Leading samples voice_mixer_finish wrote; the rest is silence.
     AcquireSRWLockExclusive(playback->lock.native());
-    if (playback->streams && !playback->deafened) {
+    if (!playback->deafened) {
         const u32 samples = frames * kVoiceChannels;
         clear_bytes(playback->mix, samples * static_cast<u32>(sizeof(i32)));
         for (u32 i = 0; i < playback->stream_count; ++i) {
@@ -198,7 +198,7 @@ void voice_playback_render(VoicePlayback* playback, Slice<i16> output, u64 now_u
                                      kVoiceGainMaximumPercent);
             // Muted streams keep decoding so their timeline and decoder history stay current.
             for (u32 produced = 0; produced < frames;) {
-                if (!stream.pcm_frames && (!refill(*playback, stream, now_us) || !stream.pcm_frames))
+                if (!stream.pcm_frames && !refill(*playback, stream, now_us))
                     break;
                 const u32 take = minimum(frames - produced, stream.pcm_frames);
                 voice_mixer_accumulate({playback->mix + produced * kVoiceChannels, take * kVoiceChannels},
@@ -210,11 +210,11 @@ void voice_playback_render(VoicePlayback* playback, Slice<i16> output, u64 now_u
             }
         }
         if (playback->effects)
-            soundboard_mixer_render(playback->effects, {playback->mix, samples}, frames,
+            soundboard_mixer_render(playback->effects, {playback->mix, samples},
                                     static_cast<u32>(100 + playback->master_delta), true, now_us);
         voice_mixer_finish({playback->mix, samples}, {output.data, samples});
         mixed = samples;
-    } else if (playback->deafened && playback->effects)
+    } else if (playback->effects)
         soundboard_mixer_stop(playback->effects, 0); // Sounds started while deafened never queue up.
     ReleaseSRWLockExclusive(playback->lock.native());
     clear_bytes(output.data + mixed, (output.count - mixed) * static_cast<u32>(sizeof(i16)));

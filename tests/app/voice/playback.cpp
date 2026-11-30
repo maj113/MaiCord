@@ -228,8 +228,6 @@ void test_playback(Check check) noexcept {
         voice_playback_push(&playback, 500, 500, 1, 0, 0, {packet, bytes}, run.now_us + kVoiceStreamIdleUs + 1);
     check(full && evicted, "Voice playback: the stream table is bounded and idle streams are reused");
     voice_playback_release(&playback);
-    check(!voice_playback_push(&playback, 1, 11, 1, 0, 0, {packet, bytes}, 0),
-          "Voice playback: released playback refuses packets");
 }
 void test_speaking_marks(Check check) noexcept {
     static VoiceState records[5];

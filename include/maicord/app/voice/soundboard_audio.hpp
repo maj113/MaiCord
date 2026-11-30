@@ -72,12 +72,10 @@ struct SoundboardMixer {
 };
 // Retains the clip. When every voice is busy the most advanced one is replaced.
 bool soundboard_mixer_play(SoundboardMixer*, SoundboardClip*, u32 sound_per_mille, u64 user_id) noexcept;
-// Adds every voice into `mix` (interleaved stereo, `frames` frames) and
-// releases finished voices. call: the call output renders; otherwise a
-// preview output, which yields to a call render seen within the hold time.
+// Adds every voice into `mix` (interleaved stereo) at output_percent (0-200) and releases finished voices. call: the
+// call output renders; otherwise a preview output, which yields to a call render seen within the hold time.
 // Returns the voices still playing.
-u32 soundboard_mixer_render(SoundboardMixer*, Slice<i32> mix, u32 frames, u32 output_percent, bool call,
-                            u64 now_us) noexcept;
+u32 soundboard_mixer_render(SoundboardMixer*, Slice<i32> mix, u32 output_percent, bool call, u64 now_us) noexcept;
 void soundboard_mixer_set_volume(SoundboardMixer*, u32 percent) noexcept;
 // user_id zero stops every voice.
 void soundboard_mixer_stop(SoundboardMixer*, u64 user_id) noexcept;

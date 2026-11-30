@@ -364,16 +364,16 @@ void test_cache_and_mixer() noexcept {
     // Gain: 0.5 sound volume x 50 % soundboard volume x 100 % output.
     soundboard_mixer_set_volume(&mixer, 50);
     i32 mix[2 * 256]{};
-    u32 active = soundboard_mixer_render(&mixer, {mix, 512}, 256, 100, true, 1'000);
+    u32 active = soundboard_mixer_render(&mixer, {mix, 512}, 100, true, 1'000);
     check(active == 1 && mix[0] >= 2499 && mix[0] <= 2500 && mix[511] == mix[0],
           "Soundboard mixer: sound volume x soundboard volume x output volume");
     // A preview render yields to the call output that rendered just now.
     i32 other[2 * 256]{};
-    check(soundboard_mixer_render(&mixer, {other, 512}, 256, 100, false, 1'050) == 1 && !other[0] &&
+    check(soundboard_mixer_render(&mixer, {other, 512}, 100, false, 1'050) == 1 && !other[0] &&
               soundboard_mixer_call_rendering(&mixer, 1'050) && !soundboard_mixer_call_rendering(&mixer, 900'000),
           "Soundboard mixer: the preview output stays silent while a call renders");
     clear_bytes(mix, sizeof(mix));
-    active = soundboard_mixer_render(&mixer, {mix, 512}, 256, 200, true, 2'000);
+    active = soundboard_mixer_render(&mixer, {mix, 512}, 200, true, 2'000);
     check(!active && mix[0] >= 4998 && mix[0] <= 5000 && !mix[2 * 224] && soundboard_mixer_active(&mixer) == 0,
           "Soundboard mixer: the voice ends with its clip and releases it");
     soundboard_mixer_play(&mixer, c, 1000, 7);

@@ -116,12 +116,12 @@ void render_preview(void* context, Slice<i16> pcm, u64 now_us) noexcept {
     auto* engine = static_cast<AccountSoundboard*>(context);
     constexpr u32 kChunkFrames = 256; // A small accumulator keeps the audio thread's stack frame probe-free.
     i32 mix[kChunkFrames * 2];
-    const u32 frames = minimum(pcm.count / 2, kVoiceRenderMaximumFrames);
-    clear_bytes(pcm.data, pcm.count * static_cast<u32>(sizeof(i16)));
+    // The outputs render at most kVoiceRenderMaximumFrames frames; the chunks below write each of them.
+    const u32 frames = pcm.count / 2;
     for (u32 at = 0; at < frames; at += kChunkFrames) {
         const u32 chunk = minimum(kChunkFrames, frames - at);
         clear_bytes(mix, chunk * 2 * static_cast<u32>(sizeof(i32)));
-        soundboard_mixer_render(&engine->mixer, {mix, chunk * 2}, chunk, engine->output_gain_percent, false, now_us);
+        soundboard_mixer_render(&engine->mixer, {mix, chunk * 2}, engine->output_gain_percent, false, now_us);
         voice_mixer_finish({mix, chunk * 2}, {pcm.data + at * 2, chunk * 2});
     }
 }

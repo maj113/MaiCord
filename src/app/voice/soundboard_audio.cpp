@@ -364,9 +364,9 @@ MAICORD_HASWELL void accumulate(i32* out, const i16* source, u32 count, u32 gain
 }
 } // namespace
 
-u32 soundboard_mixer_render(SoundboardMixer* mixer, Slice<i32> mix, u32 frames, u32 output_percent, bool call,
+u32 soundboard_mixer_render(SoundboardMixer* mixer, Slice<i32> mix, u32 output_percent, bool call,
                             u64 now_us) noexcept {
-    frames = minimum(frames, mix.count / 2);
+    const u32 frames = mix.count / 2;
     SoundboardClip* finished[kSoundboardVoices];
     u32 finished_count = 0;
     AcquireSRWLockExclusive(mixer->lock.native());
@@ -382,7 +382,7 @@ u32 soundboard_mixer_render(SoundboardMixer* mixer, Slice<i32> mix, u32 frames, 
     for (u32 v = 0; v < mixer->count;) {
         auto& voice = mixer->voices[v];
         // At most 65536 * 100 * 200 / 10000 = 2^17.
-        const u32 gain = static_cast<u32>(u64{voice.gain_q16} * board * minimum(output_percent, 200u) / 10000);
+        const u32 gain = static_cast<u32>(u64{voice.gain_q16} * board * output_percent / 10000);
         const u32 take = minimum(frames, voice.clip->frames - voice.position);
         if (gain)
             accumulate(mix.data, voice.clip->pcm + usize{voice.position} * 2, take * 2, gain);
