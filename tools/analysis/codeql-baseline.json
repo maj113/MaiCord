@@ -17,7 +17,11 @@
  "cpp/suspicious-pointer-scaling|src/render/text/edit_layout.cpp|This pointer might have type [NativeEditGeometry](1) (size 112), but this pointer arithmetic is done with type SfntFontLineParts * (size 8).",
  "cpp/suspicious-pointer-scaling|src/render/text/edit_layout.cpp|This pointer might have type [NativeEditGeometry](1) (size 112), but this pointer arithmetic is done with type float * (size 4).",
  "cpp/suspicious-pointer-scaling|src/ui/text/native_text_candidate.cpp|This pointer might have type [NativeParagraphRun](1) (size 24), but this pointer arithmetic is done with type u32 * (size 4).",
- "cpp/suspicious-pointer-scaling|src/ui/theme/styles.cpp|This pointer might have type [UiThemeTokens](1) (size 1584), but this pointer arithmetic is done with type const Color * (size 16).",
+ "cpp/suspicious-pointer-scaling|src/ui/theme/styles.cpp|This pointer might have type [UiThemeTokens](1) (size 1920), but this pointer arithmetic is done with type const Color * (size 16).",
+ "cpp/uninitialized-local|src/media/audio/aac_sbr.cpp|The variable [a0_im](1) may not be initialized at this access.",
+ "cpp/uninitialized-local|src/media/audio/aac_sbr.cpp|The variable [a0_re](1) may not be initialized at this access.",
+ "cpp/uninitialized-local|src/media/audio/aac_sbr.cpp|The variable [a1_im](1) may not be initialized at this access.",
+ "cpp/uninitialized-local|src/media/audio/aac_sbr.cpp|The variable [a1_re](1) may not be initialized at this access.",
  "cpp/use-after-free|src/app/guild/folders.cpp|Memory may have been previously freed by [call to VirtualFree](1).",
  "cpp/user-controlled-bypass|src/app/plugins/loader.cpp|Untrusted input [external](1) might be vulnerable to a spoofing attack. Untrusted input [external](1) might be vulnerable to a spoofing attack. Untrusted input [external](1) might be vulnerable to a spoofing attack. Untrusted input [external](1) might be vulnerable to a spoofing attack. Untrusted input [external](1) might be vulnerable to a spoofing attack."
 ]

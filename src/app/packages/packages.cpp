@@ -194,7 +194,7 @@ inline void fill_card(const PackageInfo& info) noexcept {
     copy_bytes(card.name, info.name, sizeof(card.name));
     // The host of a link (a file's session has no link: empty).
     const char* url = s.link.url + 8;
-    for (u32 n = 0; url[n] && url[n] != '/' && url[n] != '?' && n < sizeof(card.host) - 1; ++n)
+    for (u32 n = 0; n < sizeof(card.host) - 1 && url[n] && url[n] != '/' && url[n] != '?'; ++n)
         card.host[n] = url[n];
     const auto state = application_catalog_item_state(static_cast<CatalogKind>(info.kind),
                                                       {info.slug, c_string_length(info.slug)});
