@@ -53,7 +53,8 @@ bool voice_heartbeat_hello(VoiceHeartbeat* heartbeat, u64 generation, u32 interv
         return false;
     }
     heartbeat->hello_deadline_ms = 0;
-    heartbeat->interval_ms = minimum(interval_ms, 5'000u);
+    // The server's interval, as the official desktop clients use it (the web client caps it at 5 s).
+    heartbeat->interval_ms = interval_ms;
     heartbeat->next_send_ms = deadline_after(now_ms, heartbeat->interval_ms);
     heartbeat->phase = VoiceHeartbeatPhase::running;
     return true;

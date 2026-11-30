@@ -20,8 +20,11 @@ void test_voice_heartbeat(void (*check)(bool, const char*) noexcept) noexcept {
                   .ok() &&
               gateway_decode_hello(envelope.data, {scratch, 128}, 16, &hello).ok() &&
               voice_heartbeat_hello(&heartbeat, generation, hello.heartbeat_interval_ms, 200) &&
-              heartbeat.interval_ms == 5000 && voice_heartbeat_deadline(heartbeat) == 5200,
-          "v9 Hello drives the normal-user five-second heartbeat cap");
+              heartbeat.interval_ms == 41250 && voice_heartbeat_deadline(heartbeat) == 41450,
+          "v9 Hello sets the server's heartbeat interval, as the official desktop clients");
+    // The cases below run on a 5 s interval.
+    generation = voice_heartbeat_start(&heartbeat, 100, false);
+    voice_heartbeat_hello(&heartbeat, generation, 5000, 200);
     check(!voice_heartbeat_hello(&heartbeat, generation, 1000, 300),
           "duplicate Hello cannot reset active ACK tracking");
     check(voice_heartbeat_poll(&heartbeat, 5199).action == VoiceHeartbeatAction::none,

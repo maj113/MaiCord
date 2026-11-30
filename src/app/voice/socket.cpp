@@ -67,8 +67,10 @@ bool parse(VoiceSocket* socket) noexcept {
     while (!socket->stop_requested && !socket->pending_close) {
         const auto event = voice_session_next(&socket->session, socket->now_ms);
         if (!event.ok()) {
+            // A missed or late heartbeat ACK ends this socket like the tick's timeout does: a reconnect.
             if (socket->error == VoiceSocketError::none)
-                socket->error = VoiceSocketError::protocol;
+                socket->error = event.error == VoiceSessionError::heartbeat ? VoiceSocketError::heartbeat
+                                                                             : VoiceSocketError::protocol;
             socket->stop_requested = true;
         } else if (event.kind == VoiceSessionEventKind::need_input) {
             return true;

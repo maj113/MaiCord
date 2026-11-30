@@ -137,6 +137,20 @@ void test_voice_session(void (*check)(bool, const char*) noexcept) noexcept {
     voice_session_push(&session, {truncated_binary, sizeof(truncated_binary)});
     check(voice_session_next(&session, 2).error == VoiceSessionError::binary,
           "complete WebSocket message with truncated voice binary prefix is rejected");
+    // A heartbeat ACK after its deadline is a heartbeat failure, which the voice socket reconnects on.
+    initialize();
+    voice_session_push(&session, bytes(opening));
+    voice_session_next(&session, 1);
+    u8 late[128];
+    u32 late_bytes =
+        frame(late, 1, true, bytes(utf8_literal(R"({"op":8,"d":{"heartbeat_interval":1000,"v":9}})")));
+    late_bytes += frame(late + late_bytes, 1, true, bytes(utf8_literal(R"({"op":6,"d":{"t":1}})")));
+    voice_session_push(&session, {late, late_bytes});
+    voice_session_next(&session, 2);
+    const auto send = voice_heartbeat_poll(&session.heartbeat, 1002);
+    check(voice_heartbeat_submitted(&session.heartbeat, send, 1002) &&
+              voice_session_next(&session, 2002).error == VoiceSessionError::heartbeat,
+          "a heartbeat ACK after its deadline is a heartbeat failure, not a protocol error");
     voice_session_clear(&session);
 }
 } // namespace maicord
