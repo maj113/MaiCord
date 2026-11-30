@@ -324,7 +324,7 @@ void test_text_emitter(void (*check)(bool, const char*) noexcept) noexcept {
         check(says(crowd, "Several people are typing...") && crowd.bold == 1,
               "text emitter: Several people is never collapsed and is drawn bold");
         // The Boost Goal row: the count ends the row and the name ends 8 DIPs before its text ("2/33 Boosts", 11
-        // characters, 88 DIPs here); both centre on the same line.
+        // characters, 88 DIPs here); both centre on the row's head, where its icon and chevron centre.
         f.channel_rows[0] = {};
         f.channel_rows[0].id = kNavigationBoostRowId;
         f.channel_rows[0].type = kNavigationBoostRowType;
@@ -344,11 +344,14 @@ void test_text_emitter(void (*check)(bool, const char*) noexcept) noexcept {
             if (utf8_equal(f.commands[index].text, utf8_literal("2/33 Boosts")))
                 count = &f.commands[index];
         }
+        const auto* boost_row = shell_navigation_scene_layout_node(f.navigation, f.navigation.rows[0]);
+        const float head_middle = boost_row ? boost_row->rectangle.top + shell_navigation_head_height() * .5f : -1.f;
         check(goal && count && goal->rectangle.right + 8 <= count->rectangle.right - 88 &&
                   goal->vertical_alignment == UiTextAlignment::center &&
                   count->vertical_alignment == UiTextAlignment::center && goal->rectangle.top == count->rectangle.top &&
-                  goal->rectangle.bottom == count->rectangle.bottom,
-              "text emitter: the Boost Goal name ends 8 DIPs before its count and both centre on one line");
+                  goal->rectangle.bottom == count->rectangle.bottom &&
+                  (goal->rectangle.top + goal->rectangle.bottom) * .5f == head_middle,
+              "text emitter: the Boost Goal name ends 8 DIPs before its count and both centre on the row's head");
     }
     message_composer_scene_release(&composer_scene);
     ui_friends_scene_release(&f.friends);

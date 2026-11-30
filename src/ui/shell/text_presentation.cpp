@@ -671,7 +671,8 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                     }
                 }
                 // The Boost Goal's count ends its row, before the chevron: "N/33 Boosts", then "N Boosts" at the goal.
-                // As in the official row, the name ends 8 DIPs before the count and both centre on one line.
+                // As in the official row, the name ends 8 DIPs before the count, and both centre on the row's head,
+                // where its icon and chevron centre.
                 char boost[32];
                 u32 boost_bytes = 0;
                 UiRect count{};
@@ -683,6 +684,8 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                     }
                     copy_bytes(boost + boost_bytes, " Boosts", 7);
                     boost_bytes += 7;
+                    name_rectangle.top = layout->rectangle.top;
+                    name_rectangle.bottom = layout->rectangle.top + shell_navigation_head_height();
                     count = {name_rectangle.left, name_rectangle.top,
                              layout->rectangle.right - kShellChannelHighlightRight - 22.0f, name_rectangle.bottom};
                     name_rectangle.right = minimum(
