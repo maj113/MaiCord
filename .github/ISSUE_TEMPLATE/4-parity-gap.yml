@@ -20,7 +20,7 @@ body:
     id: version
     attributes:
       label: MaiCord version
-      placeholder: v0.8.3
+      placeholder: v0.8.4
     validations:
       required: true
   - type: input
