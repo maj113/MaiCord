@@ -454,7 +454,7 @@ const NativeFormat* resolve_format(const TextSystem& system,TextWrapping wrappin
     return wrapping==TextWrapping::wrap&&!value->word_wrap?nullptr:value;
 }
 // The arrays of one line storage, carved from one block. The first pass (place false) finds the size and leaves
-// each slice without data, which is also the result when the arena is full.
+// each slice without data. A full arena gives empty slices: no consumer sees a count without data.
 struct Carve {u8* base;usize offset;bool place;
     template<class T> Slice<T> take(u32 count) noexcept {offset=(offset+alignof(T)-1)&~(alignof(T)-1);
         T* const data=place&&count?reinterpret_cast<T*>(base+offset):nullptr;offset+=static_cast<usize>(count)*sizeof(T);return {data,count};}};
@@ -475,7 +475,7 @@ NativeAsciiLineStorage storage(Arena& arena,u32 source,u32 glyphs,bool arabic=fa
         s.substitutions={c.take<SfntGsubExecutionFrame>(64),c.take<u32>(actions),c.take<u32>(actions),c.take<u32>(glyphs),
             c.take<u8>(glyphs*sizeof(SfntComponentGlyph)),c.take<SfntComponentUndo>(actions)};
         s.positioning={c.take<SfntGposExecutionFrame>(64),c.take<u32>(actions),c.take<u64>((glyphs+63)/64),c.take<double>(glyphs),c.take<SfntCursiveChainNode>(glyphs)};
-        if(c.place)break;c={static_cast<u8*>(arena_allocate(&arena,c.offset,16)),0,true};if(!c.base)break;}
+        if(c.place)break;c={static_cast<u8*>(arena_allocate(&arena,c.offset,16)),0,true};if(!c.base){reset_value(&result);return result;}}
     if(arabic)out.mapped={},out.glyphs={},out.placements={},out.character_glyphs={};
     else{out.mapped={reinterpret_cast<SfntClusterGlyph*>(s.positions.data),source};out.glyphs={reinterpret_cast<u16*>(s.glyphs.data),glyphs};out.placements=s.placements;out.character_glyphs=s.character_glyphs;}
     return result;
