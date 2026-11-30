@@ -193,12 +193,18 @@ void test_channel_memory(void (*check)(bool, const char*) noexcept) noexcept {
             sixteen[i].label[c] = 'a' + static_cast<char>(c % 26);
     }
     channel_memory_set_tabs(&full, {sixteen, kChannelMemoryTabCapacity});
+    for (u64 id = 1; id <= kChannelMemoryPinCapacity; ++id)
+        channel_memory_pin(&full, id + 3000, true);
+    check(full.pinned_count == kChannelMemoryPinCapacity && !channel_memory_pin(&full, 5000, true) &&
+              full.pinned[kChannelMemoryPinCapacity - 1] == 3000 + kChannelMemoryPinCapacity,
+          "the pinned list holds 64 conversations and refuses another");
     u8 big[kChannelMemoryFileBytes];
     const u32 big_bytes = channel_memory_encode(full, {big, sizeof(big)});
     check(big_bytes == kChannelMemoryFileBytes && channel_memory_decode({big, big_bytes}, &decoded) &&
               decoded.count == kChannelMemoryCapacity && decoded.tab_count == kChannelMemoryTabCapacity &&
-              decoded.tabs[15].channel_id == 515 && decoded.tabs[15].label_bytes == kChannelMemoryTabLabelBytes,
-          "a full table with sixteen tabs fits the bounded file size");
+              decoded.tabs[15].channel_id == 515 && decoded.tabs[15].label_bytes == kChannelMemoryTabLabelBytes &&
+              decoded.pinned_count == kChannelMemoryPinCapacity && decoded.pinned[63] == 3064,
+          "a full table with sixteen tabs and 64 pinned conversations fits the bounded file size");
 
     ChannelMemory untouched{};
     channel_memory_remember(&untouched, 7, 70, 0);
@@ -225,13 +231,14 @@ void test_channel_memory(void (*check)(bool, const char*) noexcept) noexcept {
     bad.entries[1] = {6, 60, 0};
     bad_bytes = channel_memory_encode(bad, {bad_record, sizeof(bad_record)});
     check(bad_bytes && channel_memory_decode({bad_record, bad_bytes}, &decoded), "a valid two-entry record decodes");
-    bad_record[4] = 3;
+    bad_record[4] = 4;
     check(!channel_memory_decode({bad_record, bad_bytes}, &untouched) && untouched.count == 1,
           "an unknown version is rejected");
 
     // Title bar tabs: a table without them stays a version 1 record, with them version 2 appends their channels.
-    check(record[4] == 1 && channel_memory_decode({record, bytes}, &decoded) && decoded.tab_count == 0,
-          "a record without tabs is version 1 and decodes with none");
+    check(record[4] == 1 && channel_memory_decode({record, bytes}, &decoded) && decoded.tab_count == 0 &&
+              decoded.pinned_count == 0,
+          "a record without tabs is version 1 and decodes with no tabs and no pinned conversations");
     ChannelMemory tabbed{};
     channel_memory_remember(&tabbed, 20, 201, 0);
     const ChannelMemoryTab open_tabs[]{make_tab(201, 20, "Gen"), make_tab(211, 21, "Other"), make_tab(30, 0, "Friend")};
@@ -246,7 +253,8 @@ void test_channel_memory(void (*check)(bool, const char*) noexcept) noexcept {
               tab_decoded.tab_count == 3 && tab_decoded.tabs[0].channel_id == 201 &&
               tab_decoded.tabs[1].channel_id == 211 && tab_decoded.tabs[1].guild_id == 21 &&
               tab_decoded.tabs[2].channel_id == 30 && tab_decoded.tabs[2].guild_id == 0 &&
-              tab_decoded.tabs[2].label_bytes == 6 && bytes_equal(tab_decoded.tabs[2].label, "Friend", 6),
+              tab_decoded.tabs[2].label_bytes == 6 && bytes_equal(tab_decoded.tabs[2].label, "Friend", 6) &&
+              tab_decoded.pinned_count == 0,
           "a version 2 record round-trips its tabs in order");
     tab_record[tab_bytes - 5] ^= 1;
     check(!channel_memory_decode({tab_record, tab_bytes}, &untouched) && untouched.count == 1 &&
@@ -286,6 +294,79 @@ void test_channel_memory(void (*check)(bool, const char*) noexcept) noexcept {
           "clearing the tabs returns to a version 1 record");
     channel_memory_set_tabs(&tabbed, {open_tabs, 3});
 
+    // Pinned conversations: appended once, moved among themselves, then a version 3 record after the tabs.
+    ChannelMemory pins{};
+    check(channel_memory_pin(&pins, 30, true) && channel_memory_pin(&pins, 31, true) &&
+              channel_memory_pin(&pins, 32, true) && !channel_memory_pin(&pins, 31, true) &&
+              !channel_memory_pin(&pins, 0, true) && !channel_memory_pin(&pins, 33, false) && pins.pinned_count == 3 &&
+              pins.pinned[0] == 30 && pins.pinned[2] == 32,
+          "pinning appends a conversation once and reports only changes");
+    check(channel_memory_move_pin(&pins, 32, 30, false) && pins.pinned[0] == 32 && pins.pinned[1] == 30 &&
+              pins.pinned[2] == 31 && channel_memory_move_pin(&pins, 32, 31, true) && pins.pinned[0] == 30 &&
+              pins.pinned[1] == 31 && pins.pinned[2] == 32,
+          "a pinned conversation moves before or after another");
+    const u32 pins_revision = pins.revision;
+    check(!channel_memory_move_pin(&pins, 30, 31, false) && !channel_memory_move_pin(&pins, 31, 30, true) &&
+              !channel_memory_move_pin(&pins, 30, 30, true) && !channel_memory_move_pin(&pins, 30, 99, true) &&
+              !channel_memory_move_pin(&pins, 99, 30, true) && pins.revision == pins_revision,
+          "a move in place or with a conversation that is not pinned does nothing");
+    check(channel_memory_pin(&pins, 31, false) && pins.pinned_count == 2 && pins.pinned[1] == 32 &&
+              channel_memory_pin(&pins, 31, true) && pins.pinned[2] == 31,
+          "unpinning closes the gap and pinning again puts the conversation last");
+    // Move up and Move down pass over the pinned conversations that the store does not hold.
+    ChannelMemory shown{};
+    channel_memory_pin(&shown, 30, true);
+    channel_memory_pin(&shown, 99, true);
+    channel_memory_pin(&shown, 31, true);
+    const ConstSlice<u64> shown_list{shown.pinned, shown.pinned_count};
+    check(channel_memory_pin_neighbor(shown_list, f.state, 31, false) == 30 &&
+              channel_memory_pin_neighbor(shown_list, f.state, 30, true) == 31 &&
+              !channel_memory_pin_neighbor(shown_list, f.state, 30, false) &&
+              !channel_memory_pin_neighbor(shown_list, f.state, 31, true) &&
+              !channel_memory_pin_neighbor(shown_list, f.state, 201, false) &&
+              !channel_memory_pin_neighbor(shown_list, f.state, 201, true),
+          "Move up and Move down take the nearest pinned conversation the store holds");
+    ChannelMemory pinned_tabs = tabbed;
+    channel_memory_pin(&pinned_tabs, 31, true);
+    channel_memory_pin(&pinned_tabs, 30, true);
+    u8 pin_record[kChannelMemoryFileBytes];
+    const u32 pin_bytes = channel_memory_encode(pinned_tabs, {pin_record, sizeof(pin_record)});
+    ChannelMemory pin_decoded{};
+    check(pin_bytes == 6 + kChannelMemoryEntryBytes + 1 + 3 * 17 + 3 + 5 + 6 + 1 + 2 * 8 + 4 && pin_record[4] == 3 &&
+              channel_memory_decode({pin_record, pin_bytes}, &pin_decoded) && pin_decoded.count == 1 &&
+              pin_decoded.tab_count == 3 && pin_decoded.tabs[2].channel_id == 30 && pin_decoded.pinned_count == 2 &&
+              pin_decoded.pinned[0] == 31 && pin_decoded.pinned[1] == 30,
+          "a version 3 record round-trips its tabs and pinned conversations in order");
+    ChannelMemory pins_only{};
+    channel_memory_remember(&pins_only, 20, 201, 0);
+    channel_memory_pin(&pins_only, 30, true);
+    const u32 pins_only_bytes = channel_memory_encode(pins_only, {pin_record, sizeof(pin_record)});
+    check(pins_only_bytes == 6 + kChannelMemoryEntryBytes + 1 + 1 + 8 + 4 && pin_record[4] == 3 &&
+              channel_memory_decode({pin_record, pins_only_bytes}, &pin_decoded) && pin_decoded.count == 1 &&
+              pin_decoded.tab_count == 0 && pin_decoded.pinned_count == 1 && pin_decoded.pinned[0] == 30,
+          "pinned conversations without tabs write a version 3 record with no tabs");
+    // A zero or repeated id is skipped and a count past the file ends the list: the rest of the record stays.
+    ChannelMemory bad_pins = pinned_tabs;
+    bad_pins.pinned_count = 4;
+    bad_pins.pinned[0] = 0;
+    bad_pins.pinned[2] = 30;
+    bad_pins.pinned[3] = 32;
+    u32 bad_pin_bytes = channel_memory_encode(bad_pins, {pin_record, sizeof(pin_record)});
+    check(channel_memory_decode({pin_record, bad_pin_bytes}, &pin_decoded) && pin_decoded.count == 1 &&
+              pin_decoded.tab_count == 3 && pin_decoded.pinned_count == 2 && pin_decoded.pinned[0] == 30 &&
+              pin_decoded.pinned[1] == 32,
+          "a pinned id of zero or a repeated one is skipped, and the rest is kept");
+    bad_pin_bytes = channel_memory_encode(pinned_tabs, {pin_record, sizeof(pin_record)});
+    pin_record[bad_pin_bytes - 4 - 17] = 9;
+    byte_store_le32(pin_record + bad_pin_bytes - 4, hash32_bytes(pin_record, bad_pin_bytes - 4));
+    check(channel_memory_decode({pin_record, bad_pin_bytes}, &pin_decoded) && pin_decoded.tab_count == 3 &&
+              pin_decoded.pinned_count == 2 && pin_decoded.pinned[1] == 30,
+          "a pinned count past the file keeps the ids it holds");
+    pin_record[10] ^= 1;
+    check(!channel_memory_decode({pin_record, bad_pin_bytes}, &untouched) && untouched.count == 1,
+          "a version 3 record with a changed byte is rejected");
+    channel_memory_pin(&tabbed, 30, true);
+
     wchar_t path[512];
     ChannelMemory loaded{};
     const bool have_path = temporary_path(path, 512);
@@ -293,8 +374,9 @@ void test_channel_memory(void (*check)(bool, const char*) noexcept) noexcept {
     check(have_path && channel_memory_save_file(path, tabbed) && channel_memory_load_file(path, &tab_loaded) &&
               tab_loaded.count == 1 && channel_memory_latest(tab_loaded)->channel_id == 201 &&
               tab_loaded.tab_count == 3 && tab_loaded.tabs[2].channel_id == 30 && tab_loaded.tabs[1].guild_id == 21 &&
-              tab_loaded.tabs[1].label_bytes == 5 && bytes_equal(tab_loaded.tabs[1].label, "Other", 5),
-          "channel memory persists its entries and tabs to a file");
+              tab_loaded.tabs[1].label_bytes == 5 && bytes_equal(tab_loaded.tabs[1].label, "Other", 5) &&
+              tab_loaded.pinned_count == 1 && tab_loaded.pinned[0] == 30,
+          "channel memory persists its entries, tabs and pinned conversations to a file");
     if (have_path) {
         DeleteFileW(path);
         check(write_raw(path, "MCCM\x01\x05garbage", 13) && !channel_memory_load_file(path, &loaded) && loaded.count == 0,

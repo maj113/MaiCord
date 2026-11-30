@@ -10,12 +10,16 @@ inline constexpr u32 kChannelMemoryCapacity = 64;
 // Titlebar tabs persist beside the table.
 inline constexpr u32 kChannelMemoryTabCapacity = 16;
 inline constexpr u32 kChannelMemoryTabLabelBytes = 40;
+// The conversations pinned to the top of Home's list (PinnedConversations).
+inline constexpr u32 kChannelMemoryPinCapacity = 64;
 // Magic, version, count, then three u64 per entry, then (version 2, written only with tabs) the tab count and per
-// tab its channel and guild ids, the length of its label and the label, then a 32-bit FNV-1a checksum.
+// tab its channel and guild ids, the length of its label and the label, then (version 3, written only with pinned
+// conversations) their count and ids, then a 32-bit FNV-1a checksum.
 inline constexpr u32 kChannelMemoryEntryBytes = 24;
 inline constexpr u32 kChannelMemoryTabBytes = 17 + kChannelMemoryTabLabelBytes;
-inline constexpr u32 kChannelMemoryFileBytes =
-    6 + kChannelMemoryCapacity * kChannelMemoryEntryBytes + 1 + kChannelMemoryTabCapacity * kChannelMemoryTabBytes + 4;
+inline constexpr u32 kChannelMemoryFileBytes = 6 + kChannelMemoryCapacity * kChannelMemoryEntryBytes + 1 +
+                                               kChannelMemoryTabCapacity * kChannelMemoryTabBytes + 1 +
+                                               kChannelMemoryPinCapacity * 8 + 4;
 
 // A tab: its channel and that channel's guild (0 for a DM), and the name it last showed, which a tab whose
 // channel has not loaded yet (an unavailable guild) keeps showing.
@@ -35,12 +39,14 @@ struct ChannelMemoryEntry {
 };
 
 // Most recently selected first; a full table drops its least recent guild. `tabs` are the open channel tabs in
-// strip order, with no duplicate and no zero.
+// strip order and `pinned` the pinned conversations in the user's order, each with no duplicate and no zero.
 struct ChannelMemory {
     ChannelMemoryEntry entries[kChannelMemoryCapacity];
     ChannelMemoryTab tabs[kChannelMemoryTabCapacity];
+    u64 pinned[kChannelMemoryPinCapacity];
     u8 count;
     u8 tab_count;
+    u8 pinned_count;
     u32 revision;
 };
 
@@ -57,6 +63,17 @@ bool channel_memory_observe(ChannelMemory*, const ChatStateStore&) noexcept;
 // Replaces the tab list. False (and no revision change) when it equals the stored one, or when it holds more than
 // the capacity, a zero channel or a duplicate.
 bool channel_memory_set_tabs(ChannelMemory*, ConstSlice<ChannelMemoryTab> tabs) noexcept;
+// The index of the conversation in a pinned list, or its count when it is not pinned.
+u32 channel_memory_pin_index(ConstSlice<u64> pinned, u64 channel_id) noexcept;
+// Pins the conversation after the others, or unpins it. False (and no revision change) when it already is so, for a
+// zero channel, or when the list is full.
+bool channel_memory_pin(ChannelMemory*, u64 channel_id, bool pinned) noexcept;
+// Moves a pinned conversation before or after another pinned one. False (and no revision change) when either is not
+// pinned or nothing moves.
+bool channel_memory_move_pin(ChannelMemory*, u64 channel_id, u64 target_id, bool after) noexcept;
+// The nearest pinned conversation above (or below) a pinned one that the store holds, which Home shows: what Move up
+// and Move down pass. Zero when there is none.
+u64 channel_memory_pin_neighbor(ConstSlice<u64> pinned, const ChatStateStore&, u64 channel_id, bool below) noexcept;
 // Startup: makes the latest selection the store's restoration target, so READY
 // and its supplemental state place it, falling back to the guild's default
 // channel when it is gone or unreadable, and primes Home's last conversation.

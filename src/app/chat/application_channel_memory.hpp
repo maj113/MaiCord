@@ -20,5 +20,10 @@ u64 application_channel_memory_profile() noexcept;
 // The channel tabs of the account's file (loaded at start, empty without one); setting them schedules the write.
 ConstSlice<ChannelMemoryTab> application_channel_memory_tabs() noexcept;
 void application_channel_memory_set_tabs(ConstSlice<ChannelMemoryTab> tabs) noexcept;
+// The pinned conversations of the account's file in the user's order (empty while detached). Pinning, unpinning and
+// moving one schedule the write and rebuild Home's list; false when nothing changed.
+ConstSlice<u64> application_channel_memory_pinned() noexcept;
+bool application_channel_memory_pin(u64 channel_id, bool pinned) noexcept;
+bool application_channel_memory_move_pin(u64 channel_id, u64 target_id, bool after) noexcept;
 
 } // namespace maicord::app_detail

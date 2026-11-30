@@ -43,6 +43,15 @@ void write(u64 now_ms) noexcept {
     g_memory.write_at_ms = now_ms + kRetryDelayMs;
 }
 
+// A change waits for the coalesced write; a pin change also rebuilds Home's list in the new order.
+bool schedule(bool changed, bool pins = false) noexcept {
+    if (changed && !g_memory.write_at_ms)
+        g_memory.write_at_ms = clock_monotonic_milliseconds() + kWriteDelayMs;
+    if (changed && pins && g_app.account_ui)
+        ++g_app.account_ui->navigation_view.requests_revision;
+    return changed;
+}
+
 } // namespace
 
 void application_channel_memory_start(u64 profile_id) noexcept {
@@ -55,6 +64,8 @@ void application_channel_memory_start(u64 profile_id) noexcept {
     g_memory.written_revision = g_memory.table.revision;
     ChatStateStore& state = g_app.account_ui->chat_state;
     g_memory.observed_selection = state.selection_revision;
+    // The loaded pinned conversations order Home's list.
+    ++g_app.account_ui->navigation_view.requests_revision;
     channel_memory_seed_restore(g_memory.table, &state);
     log_u64(LogLevel::info, "nav", "channel_memory_entries", g_memory.table.count);
 }
@@ -101,8 +112,20 @@ ConstSlice<ChannelMemoryTab> application_channel_memory_tabs() noexcept {
 }
 
 void application_channel_memory_set_tabs(ConstSlice<ChannelMemoryTab> tabs) noexcept {
-    if (g_memory.profile_id && channel_memory_set_tabs(&g_memory.table, tabs) && !g_memory.write_at_ms)
-        g_memory.write_at_ms = clock_monotonic_milliseconds() + kWriteDelayMs;
+    schedule(g_memory.profile_id && channel_memory_set_tabs(&g_memory.table, tabs));
+}
+
+ConstSlice<u64> application_channel_memory_pinned() noexcept {
+    return {g_memory.table.pinned, g_memory.table.pinned_count};
+}
+
+bool application_channel_memory_pin(u64 channel_id, bool pinned) noexcept {
+    return schedule(g_memory.profile_id && channel_memory_pin(&g_memory.table, channel_id, pinned), true);
+}
+
+bool application_channel_memory_move_pin(u64 channel_id, u64 target_id, bool after) noexcept {
+    return schedule(g_memory.profile_id && channel_memory_move_pin(&g_memory.table, channel_id, target_id, after),
+                    true);
 }
 
 } // namespace maicord::app_detail
