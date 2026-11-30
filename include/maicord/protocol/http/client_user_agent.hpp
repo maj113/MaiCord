@@ -26,7 +26,7 @@ inline constexpr char kClientSecChUaPlatform[] = "\"Linux\"";
 inline constexpr char kClientBrowser[] = "Discord Client";
 // Stable web build number: the BUILD_NUMBER the discord.com/app page serves
 // (GLOBAL_ENV) and its entry bundle embeds as client_build_number.
-inline constexpr unsigned kClientBuildNumber = 663'810;
+inline constexpr unsigned kClientBuildNumber = 681'709;
 
 // The desktop app and Electron versions the user agent names, reported as the
 // client_version and browser_version properties.

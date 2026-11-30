@@ -32,7 +32,7 @@ void test_windows_layout(void (*check)(bool, const char*) noexcept) noexcept {
         text(kLaunchId),
         utf8_literal("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                      "discord/1.0.9267 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36"),
-        utf8_literal("44.10.0"), utf8_literal("26100"), 663'810, 97'793, text(kSignature)};
+        utf8_literal("44.10.0"), utf8_literal("26100"), 681'709, 97'793, text(kSignature)};
     check(properties_json_equal(
               properties,
               "{\"os\":\"Windows\",\"browser\":\"Discord Client\",\"release_channel\":\"stable\","
@@ -42,7 +42,7 @@ void test_windows_layout(void (*check)(bool, const char*) noexcept) noexcept {
               "\"client_launch_id\":\"11111111-2222-4333-8444-555555555555\","
               "\"browser_user_agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like "
               "Gecko) discord/1.0.9267 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\","
-              "\"browser_version\":\"44.10.0\",\"client_build_number\":663810,"
+              "\"browser_version\":\"44.10.0\",\"client_build_number\":681709,"
               "\"native_build_number\":97793,\"client_event_source\":null,"
               "\"launch_signature\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"}"),
           "the Windows client's properties keep their order, with os_sdk_version right after os_version_is_release");
@@ -66,7 +66,7 @@ void test_windows_layout(void (*check)(bool, const char*) noexcept) noexcept {
                                             "AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9267 "
                                             "Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\","
                                             "\"browser_version\":\"44.10.0\","
-                                            "\"client_build_number\":663810,\"native_build_number\":97793,"
+                                            "\"client_build_number\":681709,\"native_build_number\":97793,"
                                             "\"client_event_source\":null,"
                                             "\"launch_signature\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"}"),
           "the Linux fields are not written into a Windows object");
@@ -113,7 +113,7 @@ void test_exact_object(void (*check)(bool, const char*) noexcept) noexcept {
                   "Gecko) discord/1.0.168 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\","
                   "\"browser_version\":\"44.10.0\",\"window_manager\":\"ubuntu:GNOME,ubuntu\","
                   "\"distro\":\"Ubuntu 24.04.1 LTS\",\"runtime_environment\":\"native\","
-                  "\"display_server\":\"wayland\",\"client_build_number\":663810,"
+                  "\"display_server\":\"wayland\",\"client_build_number\":681709,"
                   "\"native_build_number\":97685,\"client_event_source\":null,"
                   "\"launch_signature\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"}"),
           "a GNOME Wayland Ubuntu host reports the Linux client's exact property object");
