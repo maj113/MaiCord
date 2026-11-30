@@ -1,6 +1,7 @@
 #include "maicord/text/opentype/nominal_sources.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/text/base.hpp"
+#include "maicord/sys/intrin.hpp"
 namespace maicord {namespace {
 #include "../unicode/generated/nominal_scalar_data.inc"
 constexpr u64 scalar_word(u32 word) noexcept {return nominal_words[nominal_block_index[word/2]+word%2];}

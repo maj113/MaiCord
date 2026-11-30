@@ -1,6 +1,7 @@
 #include "maicord/text/unicode/detail/thai_lexical.hpp"
 #include "maicord/text/unicode/detail/thai_syllable.hpp"
 #include "maicord/media/compression/inflated_block.hpp"
+#include "maicord/sys/intrin.hpp"
 #include "maicord/core/byte_order.hpp"
 
 namespace maicord {namespace {
