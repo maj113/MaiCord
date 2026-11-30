@@ -17,10 +17,14 @@ inline constexpr u32 kVoiceDaveOutbox = 16;
 // reconnects with a fresh session, as the official client does (close 4803).
 inline constexpr u8 kVoiceDaveInvalidLimit = 5;
 // Official client close codes for unrecoverable DAVE state; both reconnect
-// with a fresh session on a 1-10 s backoff (its MLS failure backoff).
+// with a fresh session (on the reconnect backoff below).
 inline constexpr u16 kVoiceCloseRepeatedMlsInvalid = 4803;
 inline constexpr u16 kVoiceCloseDaveDowngradeRefused = 4804;
-inline constexpr u64 kVoiceDaveReconnectMinimumMs = 1'000, kVoiceDaveReconnectMaximumMs = 10'000;
+// The official clients' reconnect policy: 1 s doubling to 10 s between attempts, a resume (op 7) for the first
+// kVoiceResumeAttempts of a lost session and then a new one, and the call ends when it stayed down past the limit.
+inline constexpr u64 kVoiceReconnectMinimumMs = 1'000, kVoiceReconnectMaximumMs = 10'000;
+inline constexpr u64 kVoiceReconnectLimitMs = 300'000;
+inline constexpr u8 kVoiceResumeAttempts = 3;
 inline constexpr u32 kVoiceSinkWantsMaximum = 32;
 enum class VoiceConnectionError : u8 {
     none,
@@ -61,6 +65,7 @@ struct VoiceConnection {
     u64 ready_revision, udp_revision;
     u64 protocol_deadline_ms;
     u64 reconnect_deadline_ms;
+    u64 reconnect_since_ms; // When the first of reconnect_attempts was planned.
     // DAVE E2EE for this call. Gateway callbacks may not send, so replies are
     // queued as complete WebSocket payloads and flushed by drive in order.
     DaveSession dave_session;
@@ -93,6 +98,7 @@ struct VoiceConnection {
     bool identify_submitted;
     bool reconnect_pending; // The closed socket is replaced after reconnect_deadline_ms.
     bool resumed;           // The current socket authenticated with Resume (op 7).
+    bool socket_retired;    // The ended socket's reconnect was planned (or the owner stopped it).
     // Per-join RTC connection id (Select Protocol), kept across reconnects of
     // the same credential generation.
     u64 rtc_connection_generation;
@@ -119,7 +125,9 @@ struct VoiceConnection {
     RtcpTransportFeedbackState transport_feedback;
     u16 rtp_extension_ids;
 };
-inline constexpr u8 kVoiceReconnectAttempts = 3;
+// The voice Gateway socket as the call shows it. A resume keeps the session, its UDP transport and keys, so the call
+// stays connected while one is pending or under way, as in the official client, until the server refuses it.
+VoiceSocketPhase voice_connection_socket_phase(const VoiceConnection& connection) noexcept;
 // Drive owner commands/timers. Deliver a polled socket completion directly to
 // voice_connection_completion: it cancels a superseded attempt before delivery
 // and starts replacements only afterward. Do not drive between polling and

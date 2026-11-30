@@ -26,14 +26,21 @@ bool socket_live(const VoiceConnection& connection) noexcept {
     return connection.identify_submitted && connection.socket.phase == VoiceSocketPhase::open &&
            !connection.socket.pending_close && !connection.socket.stop_requested;
 }
+// A resume (op 7) is pending or its socket is under way: the session keeps its UDP transport, keys and members, so
+// media keeps flowing as in the official client.
+bool resuming(const VoiceConnection& connection) noexcept {
+    return connection.reconnect_pending ? connection.reconnect_action == VoiceCloseAction::resume
+                                        : connection.resumed && !connection.socket_retired;
+}
 // The UDP transport is open and bound to the current Ready revision.
 bool udp_ready(const VoiceConnection& connection) noexcept {
     return connection.ready_revision && connection.udp_revision == connection.ready_revision &&
            connection.udp.phase == VoiceUdpPhase::ready && connection.udp.socket.open;
 }
 bool current_media_transport(const VoiceConnection& connection) noexcept {
-    return connection.socket.setup_generation && socket_live(connection) && connection.media.has_description &&
-           udp_ready(connection) && connection.media.packets.generation == connection.ready_revision;
+    return connection.socket.setup_generation && (socket_live(connection) || resuming(connection)) &&
+           connection.media.has_description && udp_ready(connection) &&
+           connection.media.packets.generation == connection.ready_revision;
 }
 void stop_media_io(VoiceConnection* connection) noexcept {
     connection->media_receive = nullptr;
@@ -288,6 +295,9 @@ VoiceMediaSetupError voice_connection_ready(VoiceConnection* connection, const V
     }
     return result;
 }
+VoiceSocketPhase voice_connection_socket_phase(const VoiceConnection& connection) noexcept {
+    return resuming(connection) ? VoiceSocketPhase::open : connection.socket.phase;
+}
 bool voice_connection_drained(const VoiceConnection& connection) noexcept {
     return (connection.socket.phase == VoiceSocketPhase::empty ||
             connection.socket.phase == VoiceSocketPhase::closed) &&
@@ -309,6 +319,7 @@ void voice_connection_stop(VoiceConnection* connection) noexcept {
     connection->protocol_deadline_ms = 0;
     connection->reconnect_deadline_ms = 0;
     connection->reconnect_pending = connection->resumed = false;
+    connection->socket_retired = true;
     connection->reconnect_attempts = 0;
     connection->sink_want_count = 0;
     connection->sink_wants_configured = connection->sink_wants_sent = false;
@@ -428,7 +439,7 @@ bool voice_connection_media_start(VoiceConnection* connection, Slice<u8> receive
 }
 VoiceUdpMediaSend voice_connection_media_send(VoiceConnection* connection, u64 ready_revision,
                                               ConstSlice<u8> plaintext) noexcept {
-    if (!socket_live(*connection) || !connection->media.has_description ||
+    if ((!socket_live(*connection) && !resuming(*connection)) || !connection->media.has_description ||
         connection->ready_revision != ready_revision || connection->udp_revision != ready_revision)
         return VoiceUdpMediaSend::invalid;
     const auto result = voice_udp_media_send(&connection->media_io, ready_revision, plaintext);
@@ -441,24 +452,26 @@ namespace {
 inline bool resume_pending(const VoiceConnection& connection) noexcept {
     return connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::resume;
 }
-// Decides once per authenticated socket, before its state is cleared. Local
-// stops and handler/protocol failures never reconnect.
+// The delay before reconnect attempt `attempt` (from 0).
+inline u64 reconnect_delay(u32 attempt) noexcept {
+    return minimum(kVoiceReconnectMinimumMs << minimum(attempt, 4u), kVoiceReconnectMaximumMs);
+}
+// Decides once per ended socket, before its state is cleared, also for a socket that ended before it could
+// authenticate. Local stops and handler/protocol failures never reconnect.
 inline void plan_reconnect(VoiceConnection* connection, u64 now_ms) noexcept {
     const auto& socket = connection->socket;
     const bool dave = connection->dave_reconnect_requested;
     connection->dave_reconnect_requested = false;
     const bool remote_end = socket.close_code || socket.peer_closed || socket.error == VoiceSocketError::transport ||
                             socket.error == VoiceSocketError::heartbeat || socket.error == VoiceSocketError::timeout;
-    if (connection->reconnect_pending || !connection->identify_submitted)
+    if (connection->reconnect_pending || connection->socket_retired)
         return;
     voice_log(kWarning, "gateway_socket_ended", "close_code", socket.close_code, "socket_error",
               static_cast<u64>(socket.error), "peer_closed", socket.peer_closed);
     // Unrecoverable DAVE state (we closed with 4803/4804): a fresh session
-    // (Identify) on the official client's MLS failure backoff, 1 s doubling
-    // to 10 s, reset when a transition executes.
+    // (Identify), the backoff reset when a transition executes.
     if (dave && connection->error == VoiceConnectionError::none) {
-        const u32 shift = connection->dave_reconnects > 4 ? 4u : connection->dave_reconnects - 1u;
-        const u64 delay = minimum(kVoiceDaveReconnectMinimumMs << shift, kVoiceDaveReconnectMaximumMs);
+        const u64 delay = reconnect_delay(connection->dave_reconnects - 1u);
         connection->reconnect_action = VoiceCloseAction::reconnect_fresh;
         connection->reconnect_pending = true;
         connection->reconnect_deadline_ms = deadline_after(now_ms, delay);
@@ -467,7 +480,6 @@ inline void plan_reconnect(VoiceConnection* connection, u64 now_ms) noexcept {
         return;
     }
     if (!remote_end || connection->error != VoiceConnectionError::none ||
-        connection->reconnect_attempts >= kVoiceReconnectAttempts ||
         socket.error == VoiceSocketError::protocol || socket.error == VoiceSocketError::storage ||
         socket.error == VoiceSocketError::random) {
         if (remote_end && connection->error == VoiceConnectionError::none)
@@ -476,21 +488,31 @@ inline void plan_reconnect(VoiceConnection* connection, u64 now_ms) noexcept {
         return;
     }
     auto action = voice_gateway_close_action(socket.close_code);
-    if (action == VoiceCloseAction::resume && !connection->media.has_description)
-        action = VoiceCloseAction::reconnect_fresh;
     if (action == VoiceCloseAction::stop) {
         voice_log(kWarning, "close_code_ends_call", "close_code", socket.close_code);
         return;
     }
+    if (!connection->reconnect_attempts)
+        connection->reconnect_since_ms = now_ms;
+    else if (now_ms - connection->reconnect_since_ms >= kVoiceReconnectLimitMs) {
+        voice_log(kError, "reconnect_not_attempted", "attempts", connection->reconnect_attempts,
+                  "socket_error", static_cast<u64>(socket.error));
+        return;
+    }
+    if (action == VoiceCloseAction::resume &&
+        (!connection->media.has_description || connection->reconnect_attempts >= kVoiceResumeAttempts))
+        action = VoiceCloseAction::reconnect_fresh;
+    const u64 delay = reconnect_delay(connection->reconnect_attempts);
     connection->reconnect_action = action;
     connection->reconnect_pending = true;
-    connection->reconnect_deadline_ms = deadline_after(now_ms, 500u << connection->reconnect_attempts);
+    connection->reconnect_deadline_ms = deadline_after(now_ms, delay);
     ++connection->reconnect_attempts;
     voice_log(kWarning, "reconnect_scheduled", "action", static_cast<u64>(action), "attempt",
-              connection->reconnect_attempts);
+              connection->reconnect_attempts, "delay_ms", delay);
 }
 void retire_socket(VoiceConnection* connection, u64 now_ms) noexcept {
     plan_reconnect(connection, now_ms);
+    connection->socket_retired = true;
     connection->protocol_deadline_ms = 0;
     connection->identify_submitted = false;
     secure_buffer_release(&connection->command);
@@ -641,6 +663,7 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
             return;
         }
         connection->resumed = true;
+        connection->socket_retired = false;
     } else if (voice_connection_drained(*connection)) {
         if (connection->reconnect_pending) {
             if (!deadline_due(now_ms, connection->reconnect_deadline_ms))
@@ -674,6 +697,7 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
             abort_call(connection, VoiceConnectionError::socket, "socket_begin_failed");
             return;
         }
+        connection->socket_retired = false;
     }
     voice_socket_tick(&connection->socket, now_ms);
     if (connection->socket.phase == VoiceSocketPhase::closing ||

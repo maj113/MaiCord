@@ -630,7 +630,7 @@ void publish_voice_snapshot(GatewayClient* client, GatewayClientRuntime* runtime
                                         setup.phase,
                                         runtime->voice.error,
                                         runtime->voice.awaiting_acknowledgement,
-                                        runtime->voice_connection.socket.phase,
+                                        voice_connection_socket_phase(runtime->voice_connection),
                                         runtime->voice_connection.error,
                                         runtime->voice_connection.identify_submitted,
                                         runtime->voice_connection.socket.close_code,

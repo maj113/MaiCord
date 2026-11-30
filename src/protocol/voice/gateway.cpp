@@ -202,18 +202,32 @@ GatewayCommandWriteResult voice_gateway_write_speaking(u32 flags, u32 ssrc, Slic
         writer.put("{\"op\":5,\"d\":{\"speaking\":", flags, ",\"delay\":0,\"ssrc\":", ssrc, "}}");
     });
 }
+// As the official desktop clients: a server that lost the session (crash, unknown server) gets a new session at once,
+// because a resume would only be refused with 4006; the codes the documentation calls final, or that a reconnect
+// would only repeat (our payload, credentials or capabilities), end the call; any other close, or a transport loss,
+// resumes.
 VoiceCloseAction voice_gateway_close_action(u16 close_code) noexcept {
     switch (close_code) {
     case 4006: // Session no longer valid.
     case 4009: // Session timed out.
-        return VoiceCloseAction::reconnect_fresh;
+    case 4011: // Server not found.
     case 4015: // Voice server crashed.
-    case 0:    // Transport loss without a close frame.
-    case 1001: // Going away (server migration).
-    case 1006: // Abnormal closure.
-        return VoiceCloseAction::resume;
-    default:
+        return VoiceCloseAction::reconnect_fresh;
+    case 4001: // Unknown opcode.
+    case 4002: // Failed to decode payload.
+    case 4003: // Not authenticated.
+    case 4004: // Authentication failed.
+    case 4005: // Already authenticated.
+    case 4012: // Unknown protocol.
+    case 4014: // Disconnected (kicked, or the main Gateway session ended).
+    case 4016: // Unknown encryption mode.
+    case 4017: // E2EE (DAVE) required.
+    case 4020: // Bad request.
+    case 4021: // Rate limited.
+    case 4022: // Disconnected (channel deleted, voice server changed, call ended).
         return VoiceCloseAction::stop;
+    default:
+        return VoiceCloseAction::resume;
     }
 }
 } // namespace maicord

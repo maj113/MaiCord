@@ -152,9 +152,11 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
         while (!voice_connection_drained(connection))
             if (!poll(&connection, &setup, &loop, failed_deadline))
                 break;
-        check(voice_connection_drained(connection) && connection.error == VoiceConnectionError::socket &&
+        // As the official clients, a voice server that refuses the first connection is tried again.
+        check(voice_connection_drained(connection) && connection.error == VoiceConnectionError::none &&
+                  connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::reconnect_fresh &&
                   !connection.command.data && !connection.socket.storage.data,
-              "voice handoff immediate peer failure releases unsent Identify and reports error");
+              "voice handoff immediate peer failure releases unsent Identify and schedules a new attempt");
     }
     voice_setup_release(&setup);
     voice_connection_stop(&connection);

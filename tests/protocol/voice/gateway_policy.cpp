@@ -42,16 +42,19 @@ void close_policy_cases(Check check) noexcept {
         u16 code;
         VoiceCloseAction action;
     };
+    // As the official desktop clients: a server that lost the session gets a new one at once (a resume would be
+    // refused with 4006, a second drop); the final codes end the call; any other close resumes.
     constexpr Case cases[]{{4006, VoiceCloseAction::reconnect_fresh}, {4009, VoiceCloseAction::reconnect_fresh},
-                           {4015, VoiceCloseAction::resume},          {0, VoiceCloseAction::resume},
-                           {1006, VoiceCloseAction::resume},          {1001, VoiceCloseAction::resume},
-                           {1000, VoiceCloseAction::stop},            {4004, VoiceCloseAction::stop},
+                           {4011, VoiceCloseAction::reconnect_fresh}, {4015, VoiceCloseAction::reconnect_fresh},
+                           {0, VoiceCloseAction::resume},             {1006, VoiceCloseAction::resume},
+                           {1001, VoiceCloseAction::resume},          {1000, VoiceCloseAction::resume},
+                           {4000, VoiceCloseAction::resume},          {4004, VoiceCloseAction::stop},
                            {4014, VoiceCloseAction::stop},            {4017, VoiceCloseAction::stop},
                            {4021, VoiceCloseAction::stop},            {4022, VoiceCloseAction::stop}};
     bool all = true;
     for (const auto& c : cases)
         all &= voice_gateway_close_action(c.code) == c.action;
-    check(all, "voice close codes map to fresh, resume or stop");
+    check(all, "voice close codes map to fresh, resume or stop as in the official clients");
 }
 
 void dave_route_cases(Check check) noexcept {
@@ -94,6 +97,8 @@ void closed_session(VoiceConnection* connection, const VoiceConnectionSetup& set
     connection->socket.setup_generation = setup.generation;
     connection->socket.close_code = code;
     connection->socket.error = VoiceSocketError::none;
+    connection->socket.peer_closed = false;
+    connection->socket_retired = false;
     connection->attempted_generation = setup.generation;
     connection->identify_submitted = true;
     connection->media.has_ready = connection->media.has_description = described;
@@ -126,65 +131,118 @@ void reconnect_cases(Check check) noexcept {
     voice_setup_begin(&setup, 10, 20, GetTickCount64());
     voice_setup_server(&setup, server);
     voice_setup_state(&setup, state);
-
-    u64 now = GetTickCount64();
-    closed_session(&connection, setup, 4015, true);
-    voice_connection_drive(&connection, setup, &loop, now);
-    check(connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::resume &&
-              connection.reconnect_attempts == 1 && connection.media.has_description &&
-              connection.socket.phase == VoiceSocketPhase::closed && !connection.command.data &&
-              voice_connection_deadline(connection) == connection.reconnect_deadline_ms,
-          "4015 keeps media and schedules a delayed resume");
-    voice_connection_drive(&connection, setup, &loop, now + 1);
-    check(connection.socket.phase == VoiceSocketPhase::closed, "resume waits for its backoff deadline");
-    voice_connection_drive(&connection, setup, &loop, now + 600);
     constexpr auto resume = utf8_literal("{\"op\":7,\"d\":{\"server_id\":\"10\",\"channel_id\":\"20\",\"session_id\":"
                                          "\"test-session\",\"token\":\"tok\",\"seq_ack\":7}}");
-    check(connection.resumed && !connection.reconnect_pending && connection.socket.resume &&
-              connection.socket.phase == VoiceSocketPhase::connecting && command_equal(connection, resume),
-          "resume reconnects with session, token and the last sequence");
-    voice_connection_stop(&connection);
-    check(drain(&connection, &setup, &loop) && !connection.reconnect_attempts && !connection.resumed,
-          "local stop drains and forgets reconnect state");
-
-    now = GetTickCount64();
-    closed_session(&connection, setup, 4006, true);
-    voice_connection_drive(&connection, setup, &loop, now);
-    check(connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::reconnect_fresh &&
-              !connection.media.has_description,
-          "4006 clears the session and schedules a fresh connect");
-    voice_connection_drive(&connection, setup, &loop, now + 600);
     constexpr auto identify =
         utf8_literal("{\"op\":0,\"d\":{\"server_id\":\"10\",\"channel_id\":\"20\",\"session_id\":\"test-session\","
                      "\"token\":\"tok\",\"user_id\":\"30\",\"max_dave_protocol_version\":1,\"video\":true,"
                      "\"streams\":[{\"type\":\"video\",\"rid\":\"100\",\"quality\":100}]}}");
+
+    // The voice server crashed (4015) and lost the session. A resume would be refused with 4006 and the call heard
+    // as dropping twice; the official clients identify anew at once.
+    u64 now = GetTickCount64();
+    closed_session(&connection, setup, 4015, true);
+    voice_connection_drive(&connection, setup, &loop, now);
+    check(connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::reconnect_fresh &&
+              connection.reconnect_attempts == 1 && !connection.media.has_description &&
+              voice_connection_deadline(connection) == now + kVoiceReconnectMinimumMs,
+          "4015 schedules a new session after 1 s");
+    voice_connection_drive(&connection, setup, &loop, now + kVoiceReconnectMinimumMs);
+    check(!connection.resumed && connection.socket.phase == VoiceSocketPhase::connecting &&
+              command_equal(connection, identify),
+          "after 4015 the reconnect identifies (op 0) instead of resuming (op 7)");
+    voice_connection_stop(&connection);
+    drain(&connection, &setup, &loop);
+
+    // A lost socket resumes quietly: the call stays connected while the resume waits and runs.
+    now = GetTickCount64();
+    closed_session(&connection, setup, 1006, true);
+    voice_connection_drive(&connection, setup, &loop, now);
+    check(connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::resume &&
+              connection.reconnect_attempts == 1 && connection.media.has_description &&
+              connection.socket.phase == VoiceSocketPhase::closed &&
+              voice_connection_socket_phase(connection) == VoiceSocketPhase::open && !connection.command.data &&
+              voice_connection_deadline(connection) == connection.reconnect_deadline_ms,
+          "a lost socket keeps the session, shows connected and schedules a delayed resume");
+    voice_connection_drive(&connection, setup, &loop, now + kVoiceReconnectMinimumMs - 1);
+    check(connection.socket.phase == VoiceSocketPhase::closed, "resume waits for its backoff deadline");
+    voice_connection_drive(&connection, setup, &loop, now + kVoiceReconnectMinimumMs);
+    check(connection.resumed && !connection.reconnect_pending && connection.socket.resume &&
+              connection.socket.phase == VoiceSocketPhase::connecting &&
+              voice_connection_socket_phase(connection) == VoiceSocketPhase::open &&
+              command_equal(connection, resume),
+          "resume reconnects with session, token and the last sequence and still shows connected");
+    voice_connection_stop(&connection);
+    check(drain(&connection, &setup, &loop) && !connection.reconnect_attempts && !connection.resumed &&
+              voice_connection_socket_phase(connection) == VoiceSocketPhase::closed,
+          "local stop drains and forgets reconnect state");
+
+    // The server refuses the resume (4006): the call shows the drop once and starts a new session.
+    now = GetTickCount64();
+    closed_session(&connection, setup, 4006, true);
+    connection.resumed = true;
+    connection.reconnect_attempts = 1;
+    connection.reconnect_since_ms = now - kVoiceReconnectMinimumMs;
+    voice_connection_drive(&connection, setup, &loop, now);
+    check(connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::reconnect_fresh &&
+              !connection.media.has_description &&
+              voice_connection_socket_phase(connection) == VoiceSocketPhase::closed &&
+              voice_connection_deadline(connection) == now + 2 * kVoiceReconnectMinimumMs,
+          "a refused resume clears the session and schedules a fresh connect on the doubling backoff");
+    voice_connection_drive(&connection, setup, &loop, now + 2 * kVoiceReconnectMinimumMs);
     check(!connection.resumed && connection.attempted_generation == setup.generation &&
               connection.socket.phase == VoiceSocketPhase::connecting && command_equal(connection, identify),
           "fresh connect re-identifies with the same credentials");
     voice_connection_stop(&connection);
     drain(&connection, &setup, &loop);
 
-    closed_session(&connection, setup, 4015, false);
+    closed_session(&connection, setup, 1006, false);
     voice_connection_drive(&connection, setup, &loop, GetTickCount64());
     check(connection.reconnect_action == VoiceCloseAction::reconnect_fresh,
           "resume before Session Description falls back to a fresh connect");
     voice_connection_stop(&connection);
     drain(&connection, &setup, &loop);
 
+    now = GetTickCount64();
+    closed_session(&connection, setup, 1006, true);
+    connection.reconnect_attempts = kVoiceResumeAttempts;
+    connection.reconnect_since_ms = now;
+    voice_connection_drive(&connection, setup, &loop, now);
+    check(connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::reconnect_fresh &&
+              voice_connection_deadline(connection) == now + 8 * kVoiceReconnectMinimumMs,
+          "after three resumes a lost session starts anew");
+    voice_connection_stop(&connection);
+    drain(&connection, &setup, &loop);
+
+    // A socket that fails before it could identify (refused connect, reset handshake) is retried, as the official
+    // clients do, instead of ending the call at its first attempt.
+    now = GetTickCount64();
+    closed_session(&connection, setup, 0, false);
+    connection.identify_submitted = false;
+    connection.socket.error = VoiceSocketError::transport;
+    connection.socket.peer_closed = true;
+    voice_connection_drive(&connection, setup, &loop, now);
+    check(connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::reconnect_fresh &&
+              connection.error == VoiceConnectionError::none,
+          "a socket that fails before Identify is retried with a new session");
+    voice_connection_stop(&connection);
+    drain(&connection, &setup, &loop);
+
     closed_session(&connection, setup, 4014, true);
-    connection.socket.error = VoiceSocketError::none;
     voice_connection_drive(&connection, setup, &loop, GetTickCount64());
     drain(&connection, &setup, &loop);
     voice_connection_drive(&connection, setup, &loop, GetTickCount64());
     check(!connection.reconnect_pending && connection.error == VoiceConnectionError::socket &&
               connection.socket.phase == VoiceSocketPhase::closed,
-          "other close codes stop without reconnecting");
+          "final close codes stop without reconnecting");
 
-    closed_session(&connection, setup, 4015, true);
+    now = GetTickCount64();
+    closed_session(&connection, setup, 1006, true);
     connection.error = VoiceConnectionError::none;
-    connection.reconnect_attempts = kVoiceReconnectAttempts;
-    voice_connection_drive(&connection, setup, &loop, GetTickCount64());
-    check(!connection.reconnect_pending, "reconnect attempts are bounded");
+    connection.reconnect_attempts = 9;
+    connection.reconnect_since_ms = now - kVoiceReconnectLimitMs;
+    voice_connection_drive(&connection, setup, &loop, now);
+    check(!connection.reconnect_pending, "reconnects stop once the call stayed down past the limit");
     voice_connection_stop(&connection);
     drain(&connection, &setup, &loop);
     voice_setup_release(&setup);
