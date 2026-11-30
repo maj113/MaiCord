@@ -103,7 +103,7 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
         a->sin6_addr = in6addr_loopback;
         address_bytes = sizeof(*a);
     }
-    const auto peer = socket(family, SOCK_DGRAM, IPPROTO_UDP);
+    SOCKET peer = socket(family, SOCK_DGRAM, IPPROTO_UDP);
     const DWORD timeout = 2000;
     bool ok = peer != INVALID_SOCKET &&
               bind(peer, reinterpret_cast<const sockaddr*>(&address), address_bytes) == 0 &&
@@ -217,6 +217,37 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
             check(ok && discovery.socket.receive_pending && discovery.socket.extra_receive_pending == 3 &&
                       zero(rx, 256),
                   "UDP media drains a datagram burst through concurrent receive slots");
+        }
+        if (ok) {
+            // The server's port closes for a moment: our next datagram draws an ICMP port unreachable, which the
+            // connected socket reports on a read. As in the official client that loses one datagram, not the
+            // transport: the port's next packet is delivered.
+            closesocket(peer);
+            const auto& vector = packet_vectors[0];
+            const u32 plain_bytes = test_unhex(vector.plain, plain);
+            const u64 next_nonce = key.next_nonce;
+            key.next_nonce = 0;
+            const u64 rejected = media.rejected_packets;
+            check(voice_udp_media_send(&media, 9, {plain, plain_bytes}) == VoiceUdpMediaSend::accepted,
+                  "UDP media sends to the closed port");
+            check(until(media, discovery, loop, consumer, consumer.calls, rejected + 1) &&
+                      media.error == VoiceUdpMediaError::none,
+                  "UDP media reads on after an ICMP port unreachable");
+            key.next_nonce = next_nonce;
+            peer = socket(family, SOCK_DGRAM, IPPROTO_UDP);
+            ok = peer != INVALID_SOCKET &&
+                 bind(peer, reinterpret_cast<const sockaddr*>(&address), address_bytes) == 0 &&
+                 setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout),
+                            sizeof(timeout)) == 0;
+            const u32 wire_bytes =
+                test_unhex(mode == voice_transport_aes256_gcm_rtpsize ? vector.aes : vector.xchacha, expected);
+            consumer.expected = {plain, plain_bytes};
+            const u32 previous = consumer.calls;
+            sendto(peer, reinterpret_cast<const char*>(expected), wire_bytes, 0,
+                   reinterpret_cast<const sockaddr*>(&client), client_bytes);
+            check(ok && until(media, discovery, loop, consumer, previous + 1, media.rejected_packets) &&
+                      consumer.calls == previous + 1,
+                  "UDP media delivers the reopened port's next packet");
         }
         if (ok) {
             const auto& vector = packet_vectors[0];

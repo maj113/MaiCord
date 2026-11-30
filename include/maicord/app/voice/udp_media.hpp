@@ -20,7 +20,8 @@ enum class VoiceUdpMediaSend : u8 {
     accepted,
     busy,
     invalid,
-    failed
+    dropped, // The network refused the datagram: one lost packet, the transport stays.
+    failed   // A local key fault stopped the transport.
 };
 // Transport authentication only: the consumer MUST enforce replay/participant
 // policy and DAVE before decoding. Packet and result are borrowed until return.

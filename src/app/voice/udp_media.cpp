@@ -2,7 +2,6 @@
 
 #include "maicord/core/memory.hpp"
 #include "maicord/app/voice/packet_crypto.hpp"
-#include "maicord/core/win32_error.hpp"
 
 namespace maicord {
 namespace {
@@ -95,8 +94,10 @@ VoiceUdpMediaSend voice_udp_media_send(VoiceUdpMedia* media, u64 generation,
     const auto sent =
         network_datagram_send(&media->discovery->socket, {media->send_buffer.data, sealed.bytes});
     if (!sent.ok()) {
-        fail(media, VoiceUdpMediaError::send, static_cast<u32>(sent.native_error));
-        return VoiceUdpMediaSend::failed;
+        // A network that refuses the datagram (no route for a moment) loses this packet, not the call.
+        media->send_bytes = 0;
+        media->native_error = static_cast<u32>(sent.native_error);
+        return VoiceUdpMediaSend::dropped;
     }
     return VoiceUdpMediaSend::accepted;
 }
@@ -121,7 +122,12 @@ void voice_udp_media_completion(VoiceUdpMedia* media, const NetworkCompletion& c
         return;
     }
     if (completion.kind == NetworkOperationKind::datagram_send) {
-        if (!completion.succeeded || !media->send_bytes || completion.transferred != media->send_bytes) {
+        if (!completion.succeeded) {
+            media->native_error = static_cast<u32>(completion.native_error);
+            media->send_bytes = 0;
+            return;
+        }
+        if (!media->send_bytes || completion.transferred != media->send_bytes) {
             fail(media, VoiceUdpMediaError::send, static_cast<u32>(completion.native_error));
             return;
         }
@@ -135,12 +141,12 @@ void voice_udp_media_completion(VoiceUdpMedia* media, const NetworkCompletion& c
     }
     const auto buffer = slot_buffer(*media, slot);
     if (!completion.succeeded) {
-        if (completion.native_error == ERROR_MORE_DATA || completion.native_error == WSAEMSGSIZE) {
-            ++media->rejected_packets;
-            secure_clear_bytes(buffer.data, buffer.count);
-            read(media, slot);
-        } else
-            fail(media, VoiceUdpMediaError::receive, static_cast<u32>(completion.native_error));
+        // A truncated datagram, or the error a connected socket reports for an ICMP unreachable (the server's
+        // port, or the network, gone for a moment), is one lost packet, as in the official client.
+        ++media->rejected_packets;
+        media->native_error = static_cast<u32>(completion.native_error);
+        secure_clear_bytes(buffer.data, buffer.count);
+        read(media, slot);
         return;
     }
     if (completion.transferred > buffer.count) {
