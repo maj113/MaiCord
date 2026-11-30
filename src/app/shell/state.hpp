@@ -258,6 +258,11 @@ enum PopupAction : u32 {
     popup_action_tab_close_others,
     popup_action_tab_close_right,
     popup_action_tab_open, // The channel menu's "Open in new tab".
+    // A conversation menu's Pin to top, Unpin, Move up and Move down, in this order.
+    popup_action_conversation_pin,
+    popup_action_conversation_unpin,
+    popup_action_conversation_move_up,
+    popup_action_conversation_move_down,
     popup_action_autocomplete_first = 1'000,
     // The composer's game search results (chat/composer/game_search.hpp).
     popup_action_game_first = 1'100,

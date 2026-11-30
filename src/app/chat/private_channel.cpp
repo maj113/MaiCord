@@ -250,9 +250,26 @@ u32 application_private_channel_menu_items(u64 channel_id, Slice<PopupItem> outp
     }
     const bool group = private_channel_is_group(state(), channel_id);
     const bool add = private_channel_capacity_left(state(), channel_id) != 0;
-    const u32 count = static_cast<u32>(add) + (group ? 2u : 0u);
+    // Pin to top while the pinned list has room, else Unpin and the moves past the shown neighbours.
+    const ConstSlice<u64> pinned = application_channel_memory_pinned();
+    const bool is_pinned = channel_memory_pin_index(pinned, channel_id) < pinned.count;
+    const bool pin = is_pinned || pinned.count < kChannelMemoryPinCapacity;
+    const bool up = channel_memory_pin_neighbor(pinned, state(), channel_id, false) != 0;
+    const bool down = channel_memory_pin_neighbor(pinned, state(), channel_id, true) != 0;
+    const u32 count = static_cast<u32>(pin) + up + down + add + (group ? 2u : 0u);
     if (!count || output.count < count) return 0;
     u32 used = 0;
+    if (pin) {
+        auto& item = output[used++];
+        popup_item_set(&item, is_pinned ? utf8_literal("Unpin") : utf8_literal("Pin to top"),
+                       is_pinned ? popup_action_conversation_unpin : popup_action_conversation_pin, popup_item_enabled);
+        item.presentation = ui_menu_row_presentation(is_pinned ? UiIcon::unpin : UiIcon::pin);
+    }
+    if (up)
+        popup_item_set(&output[used++], utf8_literal("Move up"), popup_action_conversation_move_up, popup_item_enabled);
+    if (down)
+        popup_item_set(&output[used++], utf8_literal("Move down"), popup_action_conversation_move_down,
+                       popup_item_enabled);
     if (add)
         popup_item_set(&output[used++], utf8_literal("Add people"), popup_action_private_add_people, popup_item_enabled);
     if (group) {
@@ -307,6 +324,16 @@ bool application_private_channel_menu_action(u32 action, u64 owner_id, bool shif
         (action == popup_action_private_accept_request || action == popup_action_private_ignore_request)) {
         *applied = action == popup_action_private_accept_request ? application_private_channel_accept_request(owner_id)
                                                                  : application_private_channel_ignore_request(owner_id);
+        return true;
+    }
+    if (channel_owner && action >= popup_action_conversation_pin && action <= popup_action_conversation_move_down) {
+        const bool down = action == popup_action_conversation_move_down;
+        *applied = action <= popup_action_conversation_unpin
+                       ? application_channel_memory_pin(owner_id, action == popup_action_conversation_pin)
+                       : application_channel_memory_move_pin(
+                             owner_id, channel_memory_pin_neighbor(application_channel_memory_pinned(), state(),
+                                                                   owner_id, down),
+                             down);
         return true;
     }
     if (!channel_owner || (action != popup_action_private_add_people && action != popup_action_private_rename &&

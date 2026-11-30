@@ -1,5 +1,6 @@
 #include "accessibility_internal.hpp"
 #include "../chat/private_header.hpp"
+#include "../chat/application_channel_memory.hpp"
 #include "../shell/caption.hpp"
 #include "../account/application_account_reconnect.hpp"
 #include "../shell/notice.hpp"
@@ -194,6 +195,9 @@ void describe_channel(void*, const UiWidgetManager&, UiWidgetHandle handle,
                                   : 0)
             g_name.add(", call duration ").add(Utf8View{duration, bytes});
     }
+    if (const ConstSlice<u64> pinned = application_channel_memory_pinned();
+        channel_memory_pin_index(pinned, view.id) < pinned.count)
+        g_name.add(", pinned");
     if (view.locked)
         g_name.add(", locked");
     if (view.muted)

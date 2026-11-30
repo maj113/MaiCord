@@ -728,7 +728,7 @@ bool open_channel_context_popup(u64 channel_id, UiRect anchor) noexcept {
         unread_context_available(unread_source(UnreadContextKind::channel, channel_id, true),
                                  UnreadContextKind::channel, channel_id);
     const bool can_unread = ordinary_unread && !can_retry_unread;
-    constexpr u32 native_capacity = 4 + 1 + 6 + 1 + 3 + 1 + kNotificationMenuItemCount + kUserContextMaximumItems;
+    constexpr u32 native_capacity = 4 + 1 + 6 + 1 + 6 + 1 + kNotificationMenuItemCount + kUserContextMaximumItems;
     PopupItem items[native_capacity + kApplicationPluginMenuRows]{};
     const auto thread_view = application_thread_actions_view(channel_id);
     const auto thread_header = application_thread_header_projection(thread_view);
