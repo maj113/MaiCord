@@ -157,7 +157,7 @@ bool message_author_layout(const MessageScene& scene, const MessageTextCommand& 
     }
     if (badge_width) {
         auto line = command.rectangle;
-        line.left = bounds.right + 6;
+        line.left = tail_left - 2;
         line.right = minimum(command.rectangle.right, line.left + badge_width);
         badge.rectangle = ui_badge_widget_layout(cache, badge, line).outer;
         tail_left = badge.rectangle.right + 8;

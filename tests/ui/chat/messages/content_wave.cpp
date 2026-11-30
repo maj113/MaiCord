@@ -967,9 +967,17 @@ void test_plugin_decorations(Check check) noexcept {
     collapsed.id += 1;
     collapsed.timestamp_ms += 1;
     collapsed.content = utf8_literal("collapsed secret");
-    bool ok = initialize_stores(f) && initialize_users() && message_store_upsert(&f.store, first).ok() &&
-              message_store_upsert(&f.store, hidden).ok() && message_store_upsert(&f.store, replaced).ok() &&
-              message_store_upsert(&f.store, collapsed).ok() && initialize_scene(f, kRows);
+    // Ann also shows a server tag, as the deleted row of maj113/MaiCord-plugins#3 did.
+    UserAppearance tag{};
+    tag.user_id = 11;
+    tag.fields = appearance_guild_tag;
+    tag.primary_enabled = true;
+    copy_bytes(tag.primary_tag.data, "LAB", 3);
+    tag.primary_tag.bytes = 3;
+    bool ok = initialize_stores(f) && initialize_users() && user_appearance_upsert(&render_users.store.appearance, tag) &&
+              message_store_upsert(&f.store, first).ok() && message_store_upsert(&f.store, hidden).ok() &&
+              message_store_upsert(&f.store, replaced).ok() && message_store_upsert(&f.store, collapsed).ok() &&
+              initialize_scene(f, kRows);
     start_decorations(f);
     g_render_ids[0] = first.id;
     g_render_ids[1] = hidden.id;
@@ -996,6 +1004,7 @@ void test_plugin_decorations(Check check) noexcept {
     check(ok, "plugin_render_converges");
     if (!ok) {
         end_decorations(f);
+        user_appearance_release(&render_users.store.appearance);
         return;
     }
     const auto* hidden_row = message_scene_find_row(f.scene, 1);
@@ -1025,7 +1034,7 @@ void test_plugin_decorations(Check check) noexcept {
               utf8_equal({body->text.data + body->text.bytes - 8, 8}, utf8_literal("(edited)")) &&
               !find_command(f, hidden.id, utf8_literal("(edited)")) && folded && !test_contains(folded->text, utf8_literal("(edited)")),
           "plugin_render_edited_label_follows_replaced_text_never_hidden_or_collapsed_rows");
-    // Cozy header: the suffix follows the name and the badge follows it.
+    // Cozy header: the suffix follows the name, the server tag the suffix and the badge the tag.
     const MessageTextCommand* author = nullptr;
     for (u32 i = 0; i < f.presentation.command_count; ++i)
         if (first_row && f.commands[i].owner.handle.slot == first_row->author.slot &&
@@ -1035,9 +1044,11 @@ void test_plugin_decorations(Check check) noexcept {
     const bool laid = author && message_author_layout(f.scene, *author, state, render_users.store, &f.cache,
                                                       kDefaultTheme, &header);
     check(laid && utf8_equal(header.name.text, utf8_literal("Ann")) && utf8_equal(header.name_suffix.text, utf8_literal("(away)")) &&
-              header.name_suffix.rectangle.left > header.name.rectangle.right && header.decoration_count == 1 &&
-              header.decorations[0].badge.rectangle.left > header.name_suffix.rectangle.right,
-          "plugin_render_cozy_suffix_and_badge");
+              header.name_suffix.rectangle.left > header.name.rectangle.right &&
+              utf8_equal(header.badge.label, utf8_literal("LAB")) &&
+              header.badge.rectangle.left > header.name_suffix.rectangle.right && header.decoration_count == 1 &&
+              header.decorations[0].badge.rectangle.left > header.badge.rectangle.right,
+          "plugin_render_cozy_suffix_tag_and_badge");
     const auto profile = laid ? message_author_hit_test(f.scene, f.presentation, state, render_users.store, &f.cache,
                                                         kDefaultTheme, header.name.rectangle.left + 4,
                                                         (header.name.rectangle.top + header.name.rectangle.bottom) * .5f)
@@ -1087,6 +1098,7 @@ void test_plugin_decorations(Check check) noexcept {
               find_command(f, hidden.id, utf8_literal("hidden secret")),
           "plugin_render_unhidden_row_returns");
     end_decorations(f);
+    user_appearance_release(&render_users.store.appearance);
 }
 
 // A card that shows, changes and hides through new verdict revisions alone (no geometry reset, as a plugin's
