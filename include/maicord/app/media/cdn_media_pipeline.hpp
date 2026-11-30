@@ -231,7 +231,6 @@ struct CdnMediaPipeline {
     // The identity covers immutable encoded bytes. The image borrows only this lane's workspace.
     // Clear the identity before any direct gif_parse call on that workspace.
     GifImage gif_image;
-    GifParseResult gif_parse_result;
     u64 gif_content_identity;
     JpegWorkspace* jpeg_workspace;
     u8* scanline_storage;

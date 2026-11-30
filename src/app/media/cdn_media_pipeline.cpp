@@ -547,7 +547,6 @@ void decode_animated_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encod
         out->state = CdnAnimatedWebpState::decode_rejected;
         return;
     }
-    const AnimatedWebpParseResult animation_parse = out->decode.parse;
     bool lossy_present = retained && saved.lossy_present;
     if (!retained) {
         for (u32 index = 0; index < animation.frame_count; ++index)
@@ -592,7 +591,6 @@ void decode_animated_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encod
                                        pipeline->scanline_capacity - scratch_bytes}
                            : Slice<u8>{});
     }
-    out->decode.parse = animation_parse;
     if (!out->decode.ok()) {
         saved.content_identity = 0;
         out->state = CdnAnimatedWebpState::decode_rejected;
@@ -777,12 +775,10 @@ void decode_apng_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 f
             return;
         }
     }
-    const ApngParseResult parse = out->decode.parse;
     DeflateWorkspace* workspace = deflate_workspace_allocate();
     out->decode = apng_decode_parsed_frame(encoded, animation, frame_index, workspace, &out->image,
                                            Slice<u8>{pipeline->scanline_storage, pipeline->scanline_capacity});
     deflate_workspace_free(workspace);
-    out->decode.parse = parse;
     if (!out->decode.ok()) {
         pipeline->apng_metadata_valid = false;
         out->state = CdnApngState::decode_rejected;
@@ -811,7 +807,7 @@ void decode_gif_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 fr
     GifImage animation;
     if (retained) {
         animation = pipeline->gif_image;
-        out->decode.parse = pipeline->gif_parse_result;
+        out->decode.parse = {GifError::none}; // only a parse without error is retained
     } else {
         pipeline->gif_content_identity = 0;
         out->decode.parse = gif_parse(encoded, &animation, pipeline->gif_workspace);
@@ -828,12 +824,10 @@ void decode_gif_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 fr
         return;
     }
     // The container validates all frame ranges above; pixel data is decoded per requested frame.
-    const GifParseResult parse = out->decode.parse;
     const GifFrame& requested = animation.frames[frame_index];
     cdn_media_pipeline_commit_scanlines(pipeline, u32{requested.width} * requested.height);
     gif_decode_parsed_frame(&out->decode, encoded, animation, frame_index,
                             Slice<u8>{pipeline->scanline_storage, pipeline->scanline_capacity});
-    out->decode.parse = parse;
     if (!out->decode.ok()) {
         pipeline->gif_content_identity = 0;
         out->state = CdnGifState::decode_rejected;
@@ -841,7 +835,6 @@ void decode_gif_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 fr
     }
     if (!retained && content_identity != 0) {
         pipeline->gif_image = animation;
-        pipeline->gif_parse_result = parse;
         pipeline->gif_content_identity = content_identity;
     }
     out->indices = ConstSlice<u8>{pipeline->scanline_storage, out->decode.pixels};
