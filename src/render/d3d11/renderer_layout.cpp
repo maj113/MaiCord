@@ -2388,10 +2388,6 @@ bool d3d11_renderer_paint_layout(D3D11Renderer* renderer, const Theme& theme,
                                  const RendererPresentationStamp& current) noexcept {
     // renderer_present refreshed a stale settings backdrop and captured `current` after it.
     renderer->present_required = false;
-    renderer->present_full = false;
-    renderer->present_logical_damage_valid = false;
-    renderer->present_logical_damage_full = false;
-    reset_value(&renderer->present_logical_damage_rect);
     bool media_source_changed = false;
     bool retained = (!renderer->login_visible || d3d11_renderer_login_form_text(*renderer)) &&
                     renderer_presentation_stamp_equal(current, renderer->retained_presentation) &&

@@ -249,14 +249,8 @@ bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface,
         transform.scale = 1;
     presentation_damage_reset(&renderer->presentation_damage);
     reset_value(&renderer->present_dirty_rect);
-    reset_value(&renderer->previous_buffer_damage_rect);
-    reset_value(&renderer->present_logical_damage_rect);
     renderer->present_required = false;
-    renderer->present_full = false;
     renderer->previous_buffer_damage_valid = false;
-    renderer->previous_buffer_damage_full = false;
-    renderer->present_logical_damage_valid = false;
-    renderer->present_logical_damage_full = false;
     renderer->begin_frame_permit = false;
 
     // The surface is the caller's: its window handle (null for an offscreen surface where the backend has them), size and DPI.
@@ -348,8 +342,6 @@ bool renderer_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept {
         // ResizeBuffers replaces both images, but not the swap chain's frame
         // latency semaphore. Keep an already acquired slot until Present uses it.
         renderer->previous_buffer_damage_valid = false;
-        renderer->previous_buffer_damage_full = false;
-        reset_value(&renderer->previous_buffer_damage_rect);
         renderer->retained_presentation.valid = false;
         presentation_damage_invalidate_full(&renderer->presentation_damage);
         d3d11_renderer_caption_invalidate(renderer);
@@ -469,25 +461,15 @@ bool renderer_present(D3D11Renderer* renderer, const Theme& theme) noexcept {
         const u64 pixels = width * height;
         saturating_accumulate(renderer->partial_present_pixels, pixels);
     }
-    if (!renderer->present_logical_damage_valid) {
-        // A present made solely to acknowledge an accepted BeginFrame copies
-        // the previous buffer's outstanding damage forward.  Both buffers are
-        // then synchronized, so no history remains to carry.
-        renderer->previous_buffer_damage_valid = false;
-        renderer->previous_buffer_damage_full = false;
-        reset_value(&renderer->previous_buffer_damage_rect);
-    } else {
-        renderer->previous_buffer_damage_valid = true;
-        renderer->previous_buffer_damage_full = renderer->present_logical_damage_full;
-        renderer->previous_buffer_damage_rect = renderer->present_logical_damage_rect;
-    }
+    // A present made solely to acknowledge an accepted BeginFrame has no logical damage: it copies the previous
+    // buffer's outstanding damage forward, so both buffers are synchronized and no history remains to carry. The
+    // full flag and the rectangle are read only while the valid flag is set.
+    renderer->previous_buffer_damage_valid = renderer->present_logical_damage_valid;
+    renderer->previous_buffer_damage_full = renderer->present_logical_damage_full;
+    renderer->previous_buffer_damage_rect = renderer->present_logical_damage_rect;
     presentation_damage_commit(&renderer->presentation_damage);
     renderer_paint_diff_commit(renderer);
     d3d11_renderer_caption_presented(renderer);
-    renderer->present_required = false;
-    renderer->present_full = false;
-    renderer->present_logical_damage_valid = false;
-    renderer->present_logical_damage_full = false;
     renderer->has_presented = true;
     return true;
 }
@@ -938,7 +920,6 @@ bool renderer_recover_device(D3D11Renderer* renderer) noexcept {
     renderer->settings_backdrop_valid = false;
     reset_value(&renderer->settings_backdrop_stamp);
     renderer->previous_buffer_damage_valid = renderer->previous_buffer_damage_full = true;
-    renderer->present_required = renderer->present_full = false;
     renderer->begin_frame_permit = false;
     renderer->has_presented = false;
     presentation_damage_invalidate_full(&renderer->presentation_damage);
