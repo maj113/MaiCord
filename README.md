@@ -52,7 +52,7 @@ No Electron, no browser engine: one ~6.5 MB program on Windows and on Linux.
 
 Measured on one machine (Ryzen 7 5800X, Radeon RX 9070 XT): a Release build on Windows, and the Linux build in WSL2
 under headless sway, each on a fresh profile at the signed-out screen, with the idle figures over 20 seconds. The
-executable sizes are 0.8.4's, the downloads 0.8.0's, the Linux figures 0.7.0's, and the Windows startup, idle and memory
+executable sizes are 0.8.5's, the downloads 0.8.0's, the Linux figures 0.7.0's, and the Windows startup, idle and memory
 figures 0.6.6's. Other machines and drivers differ, Linux memory most of all.
 
 </details>
