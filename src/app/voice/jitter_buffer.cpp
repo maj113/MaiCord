@@ -26,7 +26,7 @@ void clear(VoiceJitterBuffer& buffer) noexcept {
 }
 void retarget(VoiceJitterBuffer& buffer) noexcept {
     // Cover roughly three standard deviations of arrival jitter plus one frame.
-    const u32 frame = buffer.frame_us ? buffer.frame_us : kDefaultFrameUs;
+    const u32 frame = buffer.frame_us;
     const u64 wanted = u64{kDefaultFrameUs} + u64{buffer.jitter_us} * 3;
     const u32 frames = static_cast<u32>((wanted + frame - 1) / frame);
     buffer.target = maximum(kVoiceJitterMinimumTarget, minimum(kVoiceJitterMaximumTarget, frames));
@@ -85,13 +85,12 @@ void voice_jitter_reset(VoiceJitterBuffer* buffer) noexcept {
 
 VoiceJitterPush voice_jitter_push(VoiceJitterBuffer* buffer, u16 sequence, u32 timestamp, ConstSlice<u8> packet,
                                   u64 arrival_us) noexcept {
-    if (!packet.count || packet.count > kVoiceJitterPacketBytes)
+    // voice_playback_push refuses an empty packet before this call.
+    if (packet.count > kVoiceJitterPacketBytes)
         return VoiceJitterPush::rejected;
     if (!buffer->started) {
         buffer->started = true;
         buffer->next_sequence = sequence;
-        if (!buffer->target)
-            retarget(*buffer);
     }
     auto result = VoiceJitterPush::stored;
     i32 ahead = distance(buffer->next_sequence, sequence);

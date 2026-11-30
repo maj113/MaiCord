@@ -14,7 +14,7 @@ enum class VoiceJitterPush : u8 {
     stored,
     late,      // Older than the playout point.
     duplicate,
-    rejected,  // Empty or oversized.
+    rejected,  // Oversized (voice_playback_push refuses an empty packet first).
     resync     // Too far ahead of the window: older contents were discarded.
 };
 enum class VoiceJitterPop : u8 {

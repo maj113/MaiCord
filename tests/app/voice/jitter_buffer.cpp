@@ -78,10 +78,9 @@ void run_late_duplicate(Check check) noexcept {
     const u8 large[kVoiceJitterPacketBytes + 1]{};
     check(push(buffer, 100, 0) == VoiceJitterPush::stored && push(buffer, 100, 1000) == VoiceJitterPush::duplicate &&
               push(buffer, 101, 20'000) == VoiceJitterPush::stored &&
-              voice_jitter_push(&buffer, 102, 0, {large, 0}, 0) == VoiceJitterPush::rejected &&
               voice_jitter_push(&buffer, 102, 0, {large, sizeof(large)}, 0) == VoiceJitterPush::rejected &&
               buffer.count == 2,
-          "Jitter: duplicates, empty and oversized packets are refused without consuming slots");
+          "Jitter: duplicates and oversized packets are refused without consuming slots");
     voice_jitter_pop(&buffer);
     voice_jitter_pop(&buffer);
     check(push(buffer, 100, 60'000) == VoiceJitterPush::late && push(buffer, 101, 60'000) == VoiceJitterPush::late &&
