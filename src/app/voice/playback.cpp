@@ -183,7 +183,6 @@ bool voice_playback_push(VoicePlayback* playback, u32 ssrc, u64 user_id, u32 spe
 
 void voice_playback_render(VoicePlayback* playback, Slice<i16> output, u64 now_us) noexcept {
     const u32 frames = output.count / kVoiceChannels;
-    u32 mixed = 0; // Leading samples voice_mixer_finish wrote; the rest is silence.
     AcquireSRWLockExclusive(playback->lock.native());
     if (!playback->deafened) {
         const u32 samples = frames * kVoiceChannels;
@@ -213,11 +212,12 @@ void voice_playback_render(VoicePlayback* playback, Slice<i16> output, u64 now_u
             soundboard_mixer_render(playback->effects, {playback->mix, samples},
                                     static_cast<u32>(100 + playback->master_delta), true, now_us);
         voice_mixer_finish({playback->mix, samples}, {output.data, samples});
-        mixed = samples;
-    } else if (playback->effects)
-        soundboard_mixer_stop(playback->effects, 0); // Sounds started while deafened never queue up.
+    } else {
+        clear_bytes(output.data, output.count * static_cast<u32>(sizeof(i16)));
+        if (playback->effects)
+            soundboard_mixer_stop(playback->effects, 0); // Sounds started while deafened never queue up.
+    }
     ReleaseSRWLockExclusive(playback->lock.native());
-    clear_bytes(output.data + mixed, (output.count - mixed) * static_cast<u32>(sizeof(i16)));
 }
 
 void voice_playback_set_deafened(VoicePlayback* playback, bool deafened) noexcept {
