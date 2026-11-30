@@ -1,0 +1,38 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Mon, 30 Nov 2026 19:28:48 +0000
+Description: MaiCord, an unofficial native Discord client
+Label: MaiCord
+Origin: MaiCord
+Suite: stable
+MD5Sum:
+ d736ea2ac6dd83fd89913df761aaaeab             1966 Release
+ 5d634de4c6bf5816cab693292aa7712f             4179 main/binary-amd64/Packages
+ efb8d174423a1da0f8e78475228daaa5             1269 main/binary-amd64/Packages.gz
+ 75c1fa5e21b75086169d26fc3d1b7055             1284 main/binary-amd64/Packages.xz
+SHA1:
+ b1acc8120d799fe0620cd28ce5a37b2ad245cb9e             1966 Release
+ 39ebf74de7e47058918e8ed5e913260d57135759             4179 main/binary-amd64/Packages
+ 4bf0946fcdf1001fa98d46101b050d1ca29f0d71             1269 main/binary-amd64/Packages.gz
+ 150f556e3268fb1592d71f5064e28266867c81bb             1284 main/binary-amd64/Packages.xz
+SHA256:
+ c573c7272bdeef94be7e30f4c1c2cdc4fabf4107eee2297ad17e3afae3ba663e             1966 Release
+ 78cb80af43e9b7911a39a2a0686432275ad47f1f700aad57cf66f90a98b99479             4179 main/binary-amd64/Packages
+ e9625173fbb64b1ef902f50f1019eb146ca4c57814ad98eb91d21a1eba77d6c0             1269 main/binary-amd64/Packages.gz
+ c7e078bf5b8e1ccebaf2ebac1483d8876336836746f2573132cf6c5c5b6307ad             1284 main/binary-amd64/Packages.xz
+SHA512:
+ 33eb6254d92a626ebea6afd34b46807d8a375206c70c6b4a3fd12d455ade17ae8db9d7db0f536bd9731f54d16ee1a419954b37e6942404cf8b2d084e032bf9de             1966 Release
+ 13a7766a2145f47af369cdf43e502ad078e1103a8536340691732be45f5eaf891de76db46beb4cf84f1d0918c9dcbf610d0741a4faaab8737e31601da89828be             4179 main/binary-amd64/Packages
+ d4c14c3af717f3bf1d03d04739365e9b880ca5d234301af6b0719adc6943832012c4d3205ac95a6aa1654b0c29a2b6e6c3748d73393b7c431e7e7a58034adc27             1269 main/binary-amd64/Packages.gz
+ 8247c2e2031cfcd5aa9f73a5e87bc56cd0631389848cf72a79d6864b26217045ac71be6f88643174904431b9e3b775e459c1dc7f9acc379806563cb5aef43290             1284 main/binary-amd64/Packages.xz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQQn762cJS8+OYh8oo6suHeqhJZPyAUCaw3OcAAKCRCsuHeqhJZP
+yKTUAP9dTq8ybJbDBl0JaQVkCMub+FZDztK5/XOe/WaN/QScnQEA48L9N0qC2rzC
+MB+xACdz0Re2X34o1xrHuAtb0MZYrwQ=
+=VW20
+-----END PGP SIGNATURE-----

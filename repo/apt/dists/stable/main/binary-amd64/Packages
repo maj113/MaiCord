@@ -1,0 +1,63 @@
+Package: maicord
+Architecture: amd64
+Version: 0.8.3
+Priority: optional
+Section: net
+Maintainer: maj113 <https://github.com/maj113/MaiCord/issues>
+Installed-Size: 8762
+Depends: libc6 (>= 2.34), libssl3t64 | libssl3 | libssl4, libwayland-client0, libwayland-egl1, libwayland-cursor0, libxkbcommon0, libegl1, libgles2
+Recommends: libgl1-mesa-dri, libpulse0, libpipewire-0.3-0t64 | libpipewire-0.3-0, libva2, libva-drm2, mesa-va-drivers | intel-media-va-driver | i965-va-driver, libdav1d7 | libdav1d6, libopenh264-8 | libopenh264-7 | libopenh264-6, libfontconfig1, fonts-noto-color-emoji, xdg-desktop-portal, libhunspell-1.7-0 | libenchant-2-2, gnome-keyring | kwalletmanager | keepassxc
+Suggests: fonts-noto-cjk, hunspell-en-us, enchant-2, speech-dispatcher, libfido2-1
+Filename: pool/main/m/maicord/maicord_0.8.3_amd64.deb
+Size: 5040688
+MD5sum: 44772147214877eb5082110718e04ed9
+SHA1: c9de3019b8323b8a9cfc44d896d3aefb2f1393ee
+SHA256: 05671a7468b17526e8410a4d4268133419c7187849706f17928f28d87493b2d3
+SHA512: a46007e631083d485767a9324ef41c0dc7002b5aa31e8ad7af1aacdd168e6c236bce48def3b2ebbd8ec92f20760a9ad3d3c1c74dfe4008057a5e802cee9dc8ef
+Homepage: https://maicord.com/
+Description: A lightweight, native Discord client (unofficial).
+ MaiCord draws its own interface on the GPU; there is no Electron, browser engine or web view. It is not affiliated
+ with, endorsed by or supported by Discord Inc.
+
+Package: maicord
+Architecture: amd64
+Version: 0.8.4
+Priority: optional
+Section: net
+Maintainer: maj113 <https://github.com/maj113/MaiCord/issues>
+Installed-Size: 8700
+Depends: libc6 (>= 2.34), libssl3t64 | libssl3 | libssl4, libwayland-client0, libwayland-egl1, libwayland-cursor0, libxkbcommon0, libegl1, libgles2
+Recommends: libgl1-mesa-dri, libpulse0, libpipewire-0.3-0t64 | libpipewire-0.3-0, libva2, libva-drm2, mesa-va-drivers | intel-media-va-driver | i965-va-driver, libdav1d7 | libdav1d6, libopenh264-8 | libopenh264-7 | libopenh264-6, libfontconfig1, fonts-noto-color-emoji, xdg-desktop-portal, libhunspell-1.7-0 | libenchant-2-2, gnome-keyring | kwalletmanager | keepassxc
+Suggests: fonts-noto-cjk, hunspell-en-us, enchant-2, speech-dispatcher, libfido2-1
+Filename: pool/main/m/maicord/maicord_0.8.4_amd64.deb
+Size: 5003660
+MD5sum: 58821d6d288a50e46592d39bcac26352
+SHA1: eb81f781176d056ab6deb50bb64e13b78ece8453
+SHA256: 536210710a0e2b93702e312a2846b12930c3642f8badb549f45fd16975c5d341
+SHA512: c8fd9d1c3e6fa53205ed3accbcbb52944afb7fb652a4f7083ae6ddb7c41106cbd6e36d3b5bbde88261a969aed0bfb0dbd2ef3f1a1a124fe9c459ae31d001e0dd
+Homepage: https://maicord.com/
+Description: A lightweight, native Discord client (unofficial).
+ MaiCord draws its own interface on the GPU; there is no Electron, browser engine or web view. It is not affiliated
+ with, endorsed by or supported by Discord Inc.
+
+Package: maicord
+Architecture: amd64
+Version: 0.8.5
+Priority: optional
+Section: net
+Maintainer: maj113 <https://github.com/maj113/MaiCord/issues>
+Installed-Size: 8702
+Depends: libc6 (>= 2.34), libssl3t64 | libssl3 | libssl4, libwayland-client0, libwayland-egl1, libwayland-cursor0, libxkbcommon0, libegl1, libgles2
+Recommends: libgl1-mesa-dri, libpulse0, libpipewire-0.3-0t64 | libpipewire-0.3-0, libva2, libva-drm2, mesa-va-drivers | intel-media-va-driver | i965-va-driver, libdav1d7 | libdav1d6, libopenh264-8 | libopenh264-7 | libopenh264-6, libfontconfig1, fonts-noto-color-emoji, xdg-desktop-portal, libhunspell-1.7-0 | libenchant-2-2, gnome-keyring | kwalletmanager | keepassxc
+Suggests: fonts-noto-cjk, hunspell-en-us, enchant-2, speech-dispatcher, libfido2-1
+Filename: pool/main/m/maicord/maicord_0.8.5_amd64.deb
+Size: 5005134
+MD5sum: d1d3a7da51906ef80cd6df5128798157
+SHA1: e4fed9611f44f80cd1c0ea5176a13527550e2bdb
+SHA256: 05e1b770e382a76aee40a73f6a271d0127720eca22d9bcac808a753327c67913
+SHA512: 764477eb5e5c8737316c1af457f3402c71e6849843cb5ca59d797eb95d491416744925affdfcd13a0b1ae2626091372fb0522d9f3b6c85cb4ee59ef3e57079e1
+Homepage: https://maicord.com/
+Description: A lightweight, native Discord client (unofficial).
+ MaiCord draws its own interface on the GPU; there is no Electron, browser engine or web view. It is not affiliated
+ with, endorsed by or supported by Discord Inc.
+
