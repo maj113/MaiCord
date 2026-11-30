@@ -15,6 +15,8 @@
 # maicord_library entries prefixed windows: or linux: (sources, LIBS, INCLUDES, DEPENDS) apply on that system only, in
 # place, so one list keeps each system's archive member order (cmake/libraries.cmake).
 # maicord_mllvm: the linker's spelling of an LLVM option (a LINKER: option, which the try-compiles give the driver).
+# maicord_vex_only_runtime (Windows): the fork's option that names the routines of src/core/runtime_x64.asm, which run
+# only VEX-encoded code and keep the upper halves of the YMM registers.
 if(MAICORD_LINUX)
     set(maicord_system linux)
     set(maicord_other_system windows)
@@ -25,6 +27,8 @@ else()
     set(maicord_other_system linux)
     set(maicord_linker lld-link)
     set(maicord_mllvm LINKER:/mllvm:)
+    set(maicord_vex_only_runtime -x86-vex-only-symbols=memcpy -x86-vex-only-symbols=memmove
+        -x86-vex-only-symbols=memset -x86-vex-only-symbols=memcmp -x86-vex-only-symbols=__chkstk)
 endif()
 
 # maicord_library(<name> <source>... [LIBS <library>...] [INCLUDES <dir>...] [DEPENDS <target>...])
@@ -79,8 +83,8 @@ if(NOT MAICORD_UNWIND_TABLES AND NOT DEFINED MAICORD_LLVM_FORK_OPTIONS)
         set(options -enable-ipra -x86-ipra-nocsr=false -x86-function-alignment=1)
         set(answers MAICORD_LLVM_IPRA_MASKS MAICORD_LLVM_FUNCTION_ALIGNMENT)
         if(NOT MAICORD_LINUX)
-            list(PREPEND options -x86-internal-cc)
-            list(APPEND answers MAICORD_LLVM_INTERNAL_CC MAICORD_LLD_BRANCH_RELAX)
+            list(PREPEND options -x86-internal-cc ${maicord_vex_only_runtime})
+            list(APPEND answers MAICORD_LLVM_INTERNAL_CC MAICORD_LLVM_VEX_ONLY_RUNTIME MAICORD_LLD_BRANCH_RELAX)
             set(CMAKE_REQUIRED_LINK_OPTIONS LINKER:/OPT:LLDBRANCHRELAX)
             # lld-link refuses /OPT:LLDBRANCHRELAX with the /debug of a Debug try-compile.
             set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
@@ -357,6 +361,12 @@ if(NOT MAICORD_UNWIND_TABLES)
         maicord_llvm_options(MAICORD_LLVM_IPRA_MASKS -enable-ipra -x86-ipra-nocsr=false)
         # Functions compiled for speed are not aligned to 16 bytes either.
         maicord_llvm_options(MAICORD_LLVM_FUNCTION_ALIGNMENT -x86-function-alignment=1)
+        # No vzeroupper before a call of a function that runs only VEX-encoded code
+        # and leaves the upper halves of the YMM registers as it found them: the
+        # fork finds such functions in the client by itself, and the memory
+        # routines of src/core/runtime_x64.asm are such functions too (one
+        # option each: a LINKER: option splits at commas).
+        maicord_llvm_options(MAICORD_LLVM_VEX_ONLY_RUNTIME ${maicord_vex_only_runtime})
         # lld-link's branch relaxation: a tail jump to the next function goes away
         # and a near one becomes a short jump. lld-link refuses it with /debug,
         # which CMake's own try-compile links use, so it is a link contract option
