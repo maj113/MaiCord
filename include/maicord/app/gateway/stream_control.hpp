@@ -5,7 +5,6 @@
 #include "maicord/protocol/gateway/stream.hpp"
 
 namespace maicord {
-enum class VoiceSocketPhase : u8;
 enum class VoiceConnectionError : u8;
 enum class VoiceUdpPhase : u8;
 // Go Live watch session on the main Gateway (worker-owned, never copied):
@@ -121,7 +120,6 @@ struct GatewayClientStreamSnapshot {
     GatewayStreamEnd end;
     GatewayStreamDeleteReason delete_reason;
     bool paused;
-    VoiceSocketPhase socket_phase;
     VoiceConnectionError connection_error;
     VoiceUdpPhase udp_phase;
     bool audio; // The streamer announced an audio source (soundshare).

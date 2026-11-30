@@ -134,7 +134,6 @@ GatewayClientStreamSnapshot gateway_stream_session_snapshot(const GatewayStreamS
     if (!gateway_stream_active(control))
         return snapshot;
     snapshot.voice_close_code = connection.socket.close_code;
-    snapshot.socket_phase = connection.socket.phase;
     snapshot.connection_error = connection.error;
     snapshot.udp_phase = connection.udp.phase;
     VoiceVideoUser users[kVoiceVideoMaximumUsers];
