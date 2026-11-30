@@ -490,6 +490,9 @@ inline void plan_reconnect(VoiceConnection* connection, u64 now_ms) noexcept {
     auto action = voice_gateway_close_action(socket.close_code);
     if (action == VoiceCloseAction::stop) {
         voice_log(kWarning, "close_code_ends_call", "close_code", socket.close_code);
+        // A voice server move also closes with these: the new server's credentials may still come.
+        if (socket.close_code == 4014 || socket.close_code == 4022)
+            connection->reconnect_deadline_ms = deadline_after(now_ms, kVoiceServerMoveWaitMs);
         return;
     }
     if (!connection->reconnect_attempts)
@@ -675,6 +678,10 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
         }
         if (connection->attempted_generation == credentials.generation) {
             secure_buffer_release(&connection->command);
+            // Without a reconnect, the deadline is the wait for a voice server move (4014/4022).
+            if (connection->reconnect_deadline_ms && !deadline_due(now_ms, connection->reconnect_deadline_ms))
+                return;
+            connection->reconnect_deadline_ms = 0;
             if (connection->error == VoiceConnectionError::none &&
                 (connection->socket.error != VoiceSocketError::none || connection->socket.close_code >= 4000))
                 fail(connection, VoiceConnectionError::socket, "socket_ended", connection->socket.close_code);

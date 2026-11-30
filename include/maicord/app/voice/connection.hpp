@@ -25,6 +25,9 @@ inline constexpr u16 kVoiceCloseDaveDowngradeRefused = 4804;
 inline constexpr u64 kVoiceReconnectMinimumMs = 1'000, kVoiceReconnectMaximumMs = 10'000;
 inline constexpr u64 kVoiceReconnectLimitMs = 300'000;
 inline constexpr u8 kVoiceResumeAttempts = 3;
+// 4014 and 4022 also end the socket of a voice server move. As in Phoenix, the call waits this long for the main
+// Gateway's next VOICE_SERVER_UPDATE before it fails (a kick or an ended call gets none).
+inline constexpr u64 kVoiceServerMoveWaitMs = 5'000;
 inline constexpr u32 kVoiceSinkWantsMaximum = 32;
 enum class VoiceConnectionError : u8 {
     none,

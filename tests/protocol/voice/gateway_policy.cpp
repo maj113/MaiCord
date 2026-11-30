@@ -228,13 +228,35 @@ void reconnect_cases(Check check) noexcept {
     voice_connection_stop(&connection);
     drain(&connection, &setup, &loop);
 
-    closed_session(&connection, setup, 4014, true);
-    voice_connection_drive(&connection, setup, &loop, GetTickCount64());
+    // A voice server move closes the old socket (4022 or 4014), and the main Gateway's VOICE_SERVER_UPDATE for the
+    // new server can come after that close. The call waits for it without failing and connects to the new server.
+    now = GetTickCount64();
+    closed_session(&connection, setup, 4022, true);
+    voice_connection_drive(&connection, setup, &loop, now);
     drain(&connection, &setup, &loop);
-    voice_connection_drive(&connection, setup, &loop, GetTickCount64());
+    voice_connection_drive(&connection, setup, &loop, now + kVoiceServerMoveWaitMs - 1);
+    check(!connection.reconnect_pending && connection.error == VoiceConnectionError::none &&
+              voice_connection_deadline(connection) == now + kVoiceServerMoveWaitMs,
+          "4022 waits for the next voice server instead of failing the call");
+    GatewayVoiceServer moved = server;
+    moved.token = text(utf8_literal("moved"));
+    voice_setup_server(&setup, moved);
+    voice_connection_drive(&connection, setup, &loop, now + kVoiceServerMoveWaitMs - 1);
+    check(connection.error == VoiceConnectionError::none && connection.attempted_generation == setup.generation &&
+              connection.socket.phase == VoiceSocketPhase::connecting && connection.command.data,
+          "a VOICE_SERVER_UPDATE inside the wait connects to the new server");
+    voice_connection_stop(&connection);
+    drain(&connection, &setup, &loop);
+
+    // A kick (4014 and no new voice server) ends the call when the wait is over.
+    now = GetTickCount64();
+    closed_session(&connection, setup, 4014, true);
+    voice_connection_drive(&connection, setup, &loop, now);
+    drain(&connection, &setup, &loop);
+    voice_connection_drive(&connection, setup, &loop, now + kVoiceServerMoveWaitMs);
     check(!connection.reconnect_pending && connection.error == VoiceConnectionError::socket &&
-              connection.socket.phase == VoiceSocketPhase::closed,
-          "final close codes stop without reconnecting");
+              connection.socket.phase == VoiceSocketPhase::closed && !voice_connection_deadline(connection),
+          "4014 with no new voice server ends the call after the wait");
 
     now = GetTickCount64();
     closed_session(&connection, setup, 1006, true);
