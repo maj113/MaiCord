@@ -30,10 +30,6 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
     }
 
     MessageEventPumpConsumeResult result{};
-    if (event.dispatch_payload_bytes != payload.count) {
-        reject_resync(pump, &result, MessageEventPumpRejectReason::descriptor_payload_mismatch);
-        return result;
-    }
     if (event.kind == GatewayClientEventKind::ready && pump->state) {
         const bool had_channel =
             pump->state->selected_channel_id != 0 || pump->state->restore_channel_id != 0;
