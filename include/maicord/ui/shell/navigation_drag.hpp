@@ -22,6 +22,7 @@ enum class NavigationDragRowKind : u8 {
     text,         // text-like channel
     voice,        // voice-like channel
     category,
+    conversation, // a pinned conversation on Home, moved among the pinned ones
 };
 enum class NavigationDropKind : u8 {
     none,

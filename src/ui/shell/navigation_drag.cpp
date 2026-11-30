@@ -38,7 +38,8 @@ void navigation_drag_press(NavigationDrag* drag, NavigationDragList list, u64 so
     const bool draggable = source_id && list != NavigationDragList::none &&
                            (list == NavigationDragList::guilds
                                 ? kind == Kind::guild || kind == Kind::nested_guild || kind == Kind::folder
-                                : kind == Kind::text || kind == Kind::voice || kind == Kind::category);
+                                : kind == Kind::text || kind == Kind::voice || kind == Kind::category ||
+                                      kind == Kind::conversation);
     if (!draggable)
         return;
     drag->phase = NavigationDragPhase::armed;

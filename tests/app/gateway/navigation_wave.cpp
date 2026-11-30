@@ -409,6 +409,20 @@ void drag() noexcept {
     check(navigation_drag_channel_target(d, {list, 4}, 5).drop == NavigationDropKind::before &&
               !navigation_drag_channel_target(d, {list, 4}, 30).id,
           "drag: categories drop beside categories only");
+    // Home's pinned conversations: a press arms a drag, and a conversation drops beside the other pinned ones only.
+    const NavigationDragRow home[]{{30, {0, 0, 200, 42}, NavigationDragRowKind::conversation},
+                                   {31, {0, 42, 200, 84}, NavigationDragRowKind::conversation},
+                                   {32, {0, 84, 200, 126}, NavigationDragRowKind::none}};
+    navigation_drag_press(&d, NavigationDragList::channels, 31, NavigationDragRowKind::conversation, {10, 60});
+    check(d.phase == NavigationDragPhase::armed && navigation_drag_move(&d, {10, 30}) &&
+              navigation_drag_channel_target(d, {home, 3}, 10).drop == NavigationDropKind::before &&
+              navigation_drag_channel_target(d, {home, 3}, 30).drop == NavigationDropKind::after &&
+              !navigation_drag_channel_target(d, {home, 3}, 60).id &&
+              !navigation_drag_channel_target(d, {home, 3}, 100).id,
+          "drag: a pinned conversation drops beside the other pinned ones only");
+    navigation_drag_update_target(&d, navigation_drag_channel_target(d, {home, 3}, 10));
+    check(navigation_drag_release(&d, &dropped) && dropped.id == 30 && dropped.drop == NavigationDropKind::before,
+          "drag: releasing a pinned conversation commits its place");
 
     const UiRect viewport{0, 100, 72, 700};
     check(navigation_drag_autoscroll(viewport, 105, 16) < 0 && navigation_drag_autoscroll(viewport, 695, 16) > 0 &&

@@ -2,6 +2,7 @@
 #include "maicord/core/memory.hpp"
 #include "../account/account_presentation.hpp"
 #include "../chat/channel_snapshots.hpp"
+#include "../chat/application_channel_memory.hpp"
 #include "content_input.hpp"
 #include "overlay_input.hpp"
 #include "../guild/folders.hpp"
@@ -57,6 +58,12 @@ NavigationDragRowKind channel_kind(const ChannelViewRow& row, u64 guild_id) noex
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, row.id);
     if (!channel || channel->guild_id != guild_id || row.locked)
         return NavigationDragRowKind::none;
+    // Home: the pinned conversations move among themselves.
+    if (!guild_id) {
+        const ConstSlice<u64> pinned = application_channel_memory_pinned();
+        return channel_memory_pin_index(pinned, row.id) < pinned.count ? NavigationDragRowKind::conversation
+                                                                       : NavigationDragRowKind::none;
+    }
     switch (channel_sort_group(row.type)) {
     case ChannelSortGroup::text:
         return NavigationDragRowKind::text;
@@ -124,8 +131,8 @@ void retarget() noexcept {
     } else {
         const u32 count = channel_rows();
         target = navigation_drag_channel_target(g_drag.drag, {g_rows, count}, y);
-        // Only drops the server accepts get an indicator.
-        if (target.drop != NavigationDropKind::none &&
+        // Only drops the server accepts get an indicator; pinned conversations stay on this computer.
+        if (target.drop != NavigationDropKind::none && g_drag.guild_id &&
             !channel_reorder_valid(g_app.account_ui->chat_state, g_drag.drag.source_id, target.id,
                                    reorder_drop(target.drop)))
             reset_value(&target);
@@ -151,6 +158,10 @@ void commit(const NavigationDragTarget& target, NavigationDragList list, u64 sou
                                                            drop);
         if (result != GuildFolderEditError::none && result != GuildFolderEditError::unchanged)
             log_u64(LogLevel::info, "navigation_drag", "guild_move_refused", static_cast<u64>(result));
+        return;
+    }
+    if (!guild_id) {
+        application_channel_memory_move_pin(source, target.id, target.drop == NavigationDropKind::after);
         return;
     }
     if (!manage_channels(guild_id))
@@ -192,7 +203,7 @@ bool application_navigation_drag_press(const WindowEvent& event) noexcept {
         g_drag.visual_source = row->view.id;
     } else {
         const auto& state = g_app.account_ui->chat_state;
-        if (state.home_selected || !manage_channels(state.selected_guild_id) ||
+        if ((!state.home_selected && !manage_channels(state.selected_guild_id)) ||
             !ui_rect_contains(g_app.shell_navigation_scene.viewport, x, y))
             return false;
         const auto hit = shell_navigation_scene_hit_test(g_app.shell_navigation_scene, x, y);
@@ -203,7 +214,7 @@ bool application_navigation_drag_press(const WindowEvent& event) noexcept {
         if (const auto* layout = shell_navigation_scene_layout_node(g_app.shell_navigation_scene, *row);
             !layout || (row->view.voice_count && y >= layout->rectangle.top + shell_navigation_voice_top(row->view)))
             return false;
-        g_drag.guild_id = state.selected_guild_id;
+        g_drag.guild_id = state.home_selected ? 0 : state.selected_guild_id;
         const auto kind = channel_kind(row->view, g_drag.guild_id);
         if (kind == NavigationDragRowKind::none)
             return false;
