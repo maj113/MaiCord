@@ -1,10 +1,10 @@
 {
   "repository": "maj113/llvm-pe",
-  "tag": "toolchain-2026.11.29",
+  "tag": "toolchain-2026.11.30",
   "asset": "llvm-pe-x86_64-windows.zip",
-  "sha256": "e285fc877ffd0dfc1ac8ca8a354dfd18a026bd1b54f0f7afcb68448f7b294a78",
+  "sha256": "7b96f3bce8cd30e1afce8087748b80ccfa81152e67280cd3f89821313457709d",
   "linux": {
     "asset": "llvm-pe-x86_64-linux.tar.xz",
-    "sha256": "e417dfdbb932b98c23c85cefe78a44bb5bb8ad06cbc89f014dc9c9b86eeceec3"
+    "sha256": "34e07b72a097ca82fce0f6d83c5887bd5468fb63c6475d92dd50ce2ffb206869"
   }
 }
