@@ -19,21 +19,21 @@ enum class DrawPipeline : u8 {
 };
 
 struct DrawSubmissionState {
-    RasterClipRect scissor;
-    DrawPipeline pipeline;
+    RasterClipRect scissor{};
+    DrawPipeline pipeline{};
     // The pipeline whose input layout and instance buffer, and whose
     // pixel-stage views, are bound.
-    DrawPipeline input_pipeline, views_pipeline;
-    bool shared_bound;
-    bool scissor_valid;
-    bool blend_stale;
+    DrawPipeline input_pipeline{}, views_pipeline{};
+    bool shared_bound = false;
+    bool scissor_valid = false;
+    bool blend_stale = false;
     // Pixel constant slot 0 holds the frame constants; slot 1 holds
     // `ps_slot1` (the background palette or the text effects, else null).
-    bool ps_frame_bound;
-    bool ps_slot1_valid;
+    bool ps_frame_bound = false;
+    bool ps_slot1_valid = false;
     // Some pipeline was bound during this stream.
-    bool pipeline_bound;
-    const void* ps_slot1;
+    bool pipeline_bound = false;
+    const void* ps_slot1 = nullptr;
 };
 
 static_assert(sizeof(DrawSubmissionState) == 40);

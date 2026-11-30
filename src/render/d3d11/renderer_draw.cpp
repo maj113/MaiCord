@@ -50,18 +50,18 @@ struct RunTarget {
     DrawStream* submission;
     DrawPipeline pipeline;
     u32 prefix, prefix_base, suffix_base;
-    u32 moved_first = 0, moved_end = 0, moved_base = 0;
+    u32 moved_first, moved_end, moved_base;
 };
 
-// A stream's binding state, the opacity of the bound layer, and its finished
-// runs not drawn yet (append_run) with the pixels each can touch.
+// A stream's binding state, the opacity of the bound layer, and its first `queued` runs not drawn yet (append_run)
+// with the pixels each can touch. A stream starts without clearing the runs: none is read before it is written.
 struct DrawStream : DrawSubmissionState {
     struct {
         RunTarget target;
         DrawRun run;
         RECT bounds;
     } runs[32];
-    u32 queued;
+    u32 queued = 0;
     float opacity = 1;
 };
 
@@ -1132,7 +1132,7 @@ bool d3d11_renderer_draw_stream(D3D11Renderer* renderer, const Theme& theme, boo
         return false;
 
     // Uploads and compute work before this point bound over the context.
-    DrawStream submission{};
+    DrawStream submission;
     const u64 frame_ms = clock_monotonic_milliseconds();
     // Effects are decoration: without their resources the frame draws plain.
     static_cast<void>(d3d11_effect_begin_frame(&renderer->effect, renderer->graphics.device,
