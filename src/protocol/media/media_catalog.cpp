@@ -84,7 +84,7 @@ struct Context {
     Slice<char> text;
     MediaCatalogDecodeResult result;
     MediaCatalogItemKind kind;
-    u32 depth, limit, selected, used;
+    u32 depth, limit, selected, used, sources;
     u64 pack_id, cover_id;
     JsonString pack_name;
     Utf8View pack_label;
@@ -215,7 +215,7 @@ bool item(void* opaque, u32, JsonValue value) noexcept {
               (c.pack_id && w.pack_id && c.pack_id != w.pack_id))))
             return fail(c, E::schema);
     }
-    ++c.result.source_count;
+    ++c.sources;
     const bool publish = c.selected < c.limit && !c.page_closed;
     const u32 saved = c.used;
     MediaCatalogItem output{};
@@ -532,7 +532,7 @@ MediaCatalogDecodeResult media_catalog_measure(MediaCatalogOperation operation, 
         return c.result;
     c.result.item_count = c.selected;
     c.result.text_bytes = c.used;
-    c.result.truncated = c.selected < c.result.source_count;
+    c.result.truncated = c.selected < c.sources;
     return c.result;
 }
 
@@ -563,9 +563,9 @@ MediaCatalogDecodeResult media_catalog_decode(MediaCatalogOperation operation, U
     c.limit = items.count;
     if (!visit(c, operation))
         return c.result;
-    const auto measured_count = c.selected, measured_bytes = c.used, total = c.result.source_count;
+    const auto measured_count = c.selected, measured_bytes = c.used, total = c.sources;
     reset_value(&c.result);
-    c.selected = c.used = 0;
+    c.selected = c.used = c.sources = 0;
     c.page_closed = false;
     c.write = true;
     c.limit = measured_count;

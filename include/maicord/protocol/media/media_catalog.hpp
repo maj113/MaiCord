@@ -96,7 +96,6 @@ enum class MediaCatalogError : u8 {
 using MediaCatalogWriteResult = ByteResult<MediaCatalogError>;
 struct MediaCatalogDecodeResult {
     u32 item_count;
-    u32 source_count;
     u32 text_bytes;
     MediaCatalogError error;
     bool truncated;
