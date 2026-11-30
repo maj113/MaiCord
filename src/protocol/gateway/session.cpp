@@ -33,7 +33,6 @@ void session_error(GatewaySessionEvent* result, GatewaySessionError error) noexc
 // Room for `bytes` more compressed bytes, spilling once past the initial storage. The one grower
 // (grow_compressed_message) hands out the client's own spill reservation, apart from every other buffer.
 bool reserve_compressed(GatewaySession* session, u32 bytes) noexcept {
-    if (session->compressed_bytes > session->compressed_storage.count) return false;
     if (bytes <= session->compressed_storage.count - session->compressed_bytes) return true;
     if (!session->grow_compressed || bytes > session->maximum_compressed_bytes - session->compressed_bytes)
         return false;
@@ -66,21 +65,6 @@ bool stream_frame_payload(GatewaySession* session) noexcept {
     if (!append_compressed(session, {readable.data, take})) return false;
     session->stream_remaining -= take;
     return byte_queue_consume(&session->input, take);
-}
-
-void consume_compressed(GatewaySession* session, u32 bytes) noexcept {
-    const u32 remaining = session->compressed_bytes - bytes;
-    copy_bytes(session->compressed_storage.data, session->compressed_storage.data + bytes, remaining);
-    secure_clear_bytes(session->compressed_storage.data + remaining, bytes);
-    session->compressed_bytes = remaining;
-    // A spilled payload is done: later payloads start in the initial storage.
-    if (session->compressed_storage.data != session->inline_compressed_storage.data &&
-        remaining <= session->inline_compressed_storage.count) {
-        copy_bytes(session->inline_compressed_storage.data, session->compressed_storage.data, remaining);
-        secure_clear_bytes(session->compressed_storage.data, remaining);
-        session->compressed_storage = session->inline_compressed_storage;
-        session->grow_compressed(session->grow_compressed_context, 0, nullptr);
-    }
 }
 
 // Grows the structural index in place to `required` entries, at most kGatewaySessionMaximumStructuralCount.
@@ -223,7 +207,13 @@ void process_zstd_message(GatewaySession* session, u32 heartbeat_jitter, u64 now
         out->zstd_error = decoded.error;
         return;
     }
-    consume_compressed(session, compressed_bytes);
+    // The message is all of the compressed bytes: wipe them, and leave a spill for the initial storage.
+    secure_clear_bytes(session->compressed_storage.data, compressed_bytes);
+    session->compressed_bytes = 0;
+    if (session->compressed_storage.data != session->inline_compressed_storage.data) {
+        session->compressed_storage = session->inline_compressed_storage;
+        session->grow_compressed(session->grow_compressed_context, 0, nullptr);
+    }
     u32 structurals = 0;
     const Slice<u32> index = session->structural_scratch;
     const EtfResult json = etf_to_json_indexed(etf, &session->message_storage, session->maximum_decoded_message_bytes,
