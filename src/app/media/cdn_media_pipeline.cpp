@@ -732,12 +732,8 @@ __forceinline void retain_apng_metadata(CdnMediaPipeline* pipeline, ConstSlice<u
 __declspec(noinline) PngDecodeResult decode_apng_default(const CdnMediaPipeline* pipeline, ConstSlice<u8> encoded,
                                                          const ApngImage& animation) noexcept {
     PngImage default_image{};
-    DeflateWorkspace* workspace = deflate_workspace_allocate();
-    const PngDecodeResult decoded =
-        apng_decode_parsed_default(encoded, animation, workspace, &default_image,
-                                   Slice<u8>{pipeline->scanline_storage, pipeline->scanline_capacity});
-    deflate_workspace_free(workspace);
-    return decoded;
+    return apng_decode_parsed_default(encoded, animation, &pipeline->apng_workspace->inflate, &default_image,
+                                      Slice<u8>{pipeline->scanline_storage, pipeline->scanline_capacity});
 }
 
 void decode_apng_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 frame_index,
@@ -775,10 +771,8 @@ void decode_apng_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 f
             return;
         }
     }
-    DeflateWorkspace* workspace = deflate_workspace_allocate();
-    out->decode = apng_decode_parsed_frame(encoded, animation, frame_index, workspace, &out->image,
-                                           Slice<u8>{pipeline->scanline_storage, pipeline->scanline_capacity});
-    deflate_workspace_free(workspace);
+    out->decode = apng_decode_parsed_frame(encoded, animation, frame_index, &pipeline->apng_workspace->inflate,
+                                           &out->image, Slice<u8>{pipeline->scanline_storage, pipeline->scanline_capacity});
     if (!out->decode.ok()) {
         pipeline->apng_metadata_valid = false;
         out->state = CdnApngState::decode_rejected;

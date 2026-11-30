@@ -20,7 +20,6 @@ struct StorePreviewLoop {
     bool taken, begun;
     ApngImage image;
     ApngWorkspace* workspace;
-    DeflateWorkspace* inflate;
     u8* scanlines;
     u32 scanline_bytes, frame;
     ApngFrame previous;
@@ -60,7 +59,6 @@ void loop_stop(StorePreviews* p) noexcept {
         pages_release(loop->scanlines);
     if (loop->workspace)
         pages_release(loop->workspace);
-    deflate_workspace_free(loop->inflate);
     pages_release(loop);
 }
 
@@ -193,9 +191,8 @@ u64 pump_loop(StorePreviews* p, const StorePreviewPump& in) noexcept {
             return in.now_ms + 100;
         loop.taken = true;
         loop.workspace = static_cast<ApngWorkspace*>(commit_pages(sizeof(ApngWorkspace)));
-        loop.inflate = deflate_workspace_allocate();
         const ConstSlice<u8> bytes{loop.asset.bytes, loop.asset.count};
-        if (!loop.workspace || !loop.inflate || !apng_parse(bytes, &loop.image, loop.workspace).ok() ||
+        if (!loop.workspace || !apng_parse(bytes, &loop.image, loop.workspace).ok() ||
             loop.image.frame_count < 2 || !loop.image.canvas.width || !loop.image.canvas.height ||
             loop.image.canvas.width > 0xffffu || loop.image.canvas.height > 0xffffu ||
             loop.image.canvas.width * loop.image.canvas.height > kLoopCanvasMaximumPixels)
@@ -212,8 +209,8 @@ u64 pump_loop(StorePreviews* p, const StorePreviewPump& in) noexcept {
         return loop.next_ms;
     const ConstSlice<u8> encoded{loop.asset.bytes, loop.asset.count};
     PngImage frame_image;
-    const ApngDecodeResult decoded = apng_decode_parsed_frame(encoded, loop.image, loop.frame, loop.inflate, &frame_image,
-                                                              {loop.scanlines, loop.scanline_bytes});
+    const ApngDecodeResult decoded = apng_decode_parsed_frame(encoded, loop.image, loop.frame, &loop.workspace->inflate,
+                                                              &frame_image, {loop.scanlines, loop.scanline_bytes});
     if (!decoded.ok())
         return loop_fail(p, wanted);
     const ConstSlice<u8> lines{loop.scanlines, frame_image.inflated_bytes};

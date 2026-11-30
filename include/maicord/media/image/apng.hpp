@@ -22,9 +22,11 @@ struct ApngDataSpan {
     u32 bytes;
 };
 
+// One for each decode lane, for the lane's life. inflate serves the frame and default image decodes.
 struct ApngWorkspace {
     ApngFrame frames[kApngFrameCapacity];
     ApngDataSpan spans[kApngDataSpanCapacity];
+    DeflateWorkspace inflate;
 };
 
 struct ApngImage {
@@ -101,7 +103,7 @@ PngDecodeResult apng_decode_parsed_default(
     Slice<u8> scanlines) noexcept;
 
 static_assert(sizeof(ApngDataSpan) == 8);
-static_assert(sizeof(ApngWorkspace) == 12'288);
+static_assert(sizeof(ApngWorkspace) == 12'288 + sizeof(DeflateWorkspace));
 static_assert(sizeof(ApngImage) == 2'152);
 
 } // namespace maicord
