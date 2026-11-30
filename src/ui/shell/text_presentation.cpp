@@ -72,6 +72,10 @@ constexpr TextLook kLookDraft{.vertical = UiTextAlignment::start,
 constexpr TextLook kLookTop{.vertical = UiTextAlignment::start};
 constexpr TextLook kLookGroup{.style_flags = text_style_subtext | text_style_bold};
 constexpr TextLook kLookCount{.style_flags = kTextStyleSizeCodeXs, .overflow = TextOverflow::clip, .owned = true};
+constexpr TextLook kLookBoostCount{.style_flags = text_style_subtext | text_style_bold,
+                                   .horizontal = UiTextAlignment::end,
+                                   .overflow = TextOverflow::clip,
+                                   .owned = true};
 
 bool append_command(const UiWidgetManager& manager, UiWidgetHandle owner, const Utf8View& text,
                     const UiRect& rectangle, const UiRect& clip, const Color& color, UiTextOutput* stream,
@@ -666,9 +670,32 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                             return reject(stream);
                     }
                 }
+                // The Boost Goal's count ends its row, before the chevron: "N/33 Boosts", then "N Boosts" at the goal.
+                // As in the official row, the name ends 8 DIPs before the count and both centre on one line.
+                char boost[32];
+                u32 boost_bytes = 0;
+                UiRect count{};
+                if (row.type == kNavigationBoostRowType) {
+                    boost_bytes = decimal_write(boost, navigation.boost_count);
+                    if (navigation.boost_count < navigation.boost_goal) {
+                        boost[boost_bytes++] = '/';
+                        boost_bytes += decimal_write(boost + boost_bytes, navigation.boost_goal);
+                    }
+                    copy_bytes(boost + boost_bytes, " Boosts", 7);
+                    boost_bytes += 7;
+                    count = {name_rectangle.left, name_rectangle.top,
+                             layout->rectangle.right - kShellChannelHighlightRight - 22.0f, name_rectangle.bottom};
+                    name_rectangle.right = minimum(
+                        name_rectangle.right,
+                        count.right - theme.scale.space_4 -
+                            shell_text_width(measure, row.id, kShellMeasureBoostCount, {boost, boost_bytes},
+                                             kLookBoostCount.style_flags, ui_rect_width(count)));
+                }
                 if (name.bytes != 0) {
                     const bool private_row = channel && channel_is_private(channel->type);
-                    TextLook look = private_row ? kLookLineOwned : kLookTop;
+                    TextLook look = private_row                         ? kLookLineOwned
+                                    : row.type == kNavigationBoostRowType ? kLookLine
+                                                                          : kLookTop;
                     UiTextEffect effect;
                     if (appearance) {
                         look.face = profile_name_face(appearance->name.font_id);
@@ -704,26 +731,9 @@ bool shell_text_presentation_build_output(const UiScene& scene, const ChatStateS
                                         ink, stream, look))
                         return reject(stream);
                 }
-                // The Boost Goal's count ends its row, before the chevron: "N/33 Boosts", then "N Boosts" at the goal.
-                if (row.type == kNavigationBoostRowType) {
-                    char text[32];
-                    u32 used = decimal_write(text, navigation.boost_count);
-                    if (navigation.boost_count < navigation.boost_goal) {
-                        text[used++] = '/';
-                        used += decimal_write(text + used, navigation.boost_goal);
-                    }
-                    copy_bytes(text + used, " Boosts", 7);
-                    constexpr TextLook kLookCount{.style_flags = text_style_subtext | text_style_bold,
-                                                  .horizontal = UiTextAlignment::end,
-                                                  .vertical = UiTextAlignment::start,
-                                                  .overflow = TextOverflow::clip};
-                    const UiRect count{name_rectangle.left, name_rectangle.top,
-                                       layout->rectangle.right - kShellChannelHighlightRight - 22.0f,
-                                       name_rectangle.bottom};
-                    if (!append_command(channel_scene.widgets, row_widget.label, {text, used + 7}, count, visible_clip,
-                                        theme.text_secondary, stream, kLookCount))
-                        return reject(stream);
-                }
+                if (boost_bytes && !append_command(channel_scene.widgets, row_widget.label, {boost, boost_bytes}, count,
+                                                   visible_clip, theme.text_secondary, stream, kLookBoostCount))
+                    return reject(stream);
                 // A live stage's topic sits on its own line under the name.
                 if (const auto* instance = row.stage_live && navigation.stage_instances
                                                ? stage_instance_store_find(*navigation.stage_instances, row.id)

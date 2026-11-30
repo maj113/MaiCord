@@ -323,6 +323,32 @@ void test_text_emitter(void (*check)(bool, const char*) noexcept) noexcept {
               "text emitter: one short typing name stays at a narrow row");
         check(says(crowd, "Several people are typing...") && crowd.bold == 1,
               "text emitter: Several people is never collapsed and is drawn bold");
+        // The Boost Goal row: the count ends the row and the name ends 8 DIPs before its text ("2/33 Boosts", 11
+        // characters, 88 DIPs here); both centre on the same line.
+        f.channel_rows[0] = {};
+        f.channel_rows[0].id = kNavigationBoostRowId;
+        f.channel_rows[0].type = kNavigationBoostRowType;
+        f.view.boost_count = 2;
+        f.view.boost_goal = 33;
+        ++f.view.channel_revision;
+        const auto* channels = ui_scene_node(f.shell, UiSemantic::channel_navigation);
+        const bool boost_built =
+            measuring && channels && shell_navigation_scene_update(&f.navigation, &f.view, channels->rectangle, 0).ok() &&
+            shell_text_presentation_build_output(f.shell, f.state, f.view, kDefaultTheme, f.navigation, nullptr, nullptr,
+                                                 nullptr, &stored, nullptr, &f.rail, 0, &measure);
+        const UiTextCommand* goal = nullptr;
+        const UiTextCommand* count = nullptr;
+        for (u32 index = 0; boost_built && index < f.stream.count; ++index) {
+            if (utf8_equal(f.commands[index].text, utf8_literal("Boost Goal")))
+                goal = &f.commands[index];
+            if (utf8_equal(f.commands[index].text, utf8_literal("2/33 Boosts")))
+                count = &f.commands[index];
+        }
+        check(goal && count && goal->rectangle.right + 8 <= count->rectangle.right - 88 &&
+                  goal->vertical_alignment == UiTextAlignment::center &&
+                  count->vertical_alignment == UiTextAlignment::center && goal->rectangle.top == count->rectangle.top &&
+                  goal->rectangle.bottom == count->rectangle.bottom,
+              "text emitter: the Boost Goal name ends 8 DIPs before its count and both centre on one line");
     }
     message_composer_scene_release(&composer_scene);
     ui_friends_scene_release(&f.friends);

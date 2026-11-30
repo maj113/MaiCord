@@ -20,7 +20,7 @@ struct ShellTextMeasure {
     const ChatStateStore* state;
     UiTextMeasureCache* cache;
 };
-inline constexpr u16 kShellMeasureCategoryName = 1, kShellMeasureGuildName = 2;
+inline constexpr u16 kShellMeasureCategoryName = 1, kShellMeasureGuildName = 2, kShellMeasureBoostCount = 3;
 // Width of `text` in `style_flags` on one line, at most `maximum_width`;
 // `maximum_width` without a cache or when measuring fails.
 float shell_text_width(UiTextMeasureCache* cache, u64 source_id, u16 item, const Utf8View& text, u32 style_flags,
