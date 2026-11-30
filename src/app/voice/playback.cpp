@@ -285,35 +285,32 @@ u32 voice_playback_speaking(VoicePlayback* playback, u64 now_us, Slice<u64> user
                             u64* next_change_us) noexcept {
     u32 count = 0;
     u64 next = 0;
-    if (playback && users.data) {
-        AcquireSRWLockShared(playback->lock.native());
-        for (u32 i = 0; playback->streams && i < playback->stream_count; ++i) {
-            const auto& stream = playback->streams[i];
-            const auto* user = find_user(*playback, stream.user_id);
-            if (!stream.active || (user && user->muted))
-                continue;
-            // Deafened playback decodes nothing: fall back to packet activity
-            // gated by the sender's op 5 microphone/priority flags.
-            const u64 last = !playback->deafened ? stream.last_loud_us
-                             : !stream.speaking_flags || (stream.speaking_flags & 5) ? stream.last_voice_us
-                                                                                     : 0;
-            if (!last || now_us >= last + kVoiceSpeakingHoldUs)
-                continue;
-            next = next && next < last + kVoiceSpeakingHoldUs ? next : last + kVoiceSpeakingHoldUs;
-            u32 at = 0;
-            while (at < count && users[at] < stream.user_id)
-                ++at;
-            if ((at < count && users[at] == stream.user_id) || count == users.count)
-                continue;
-            for (u32 k = count; k > at; --k)
-                users[k] = users[k - 1];
-            users[at] = stream.user_id;
-            ++count;
-        }
-        ReleaseSRWLockShared(playback->lock.native());
+    AcquireSRWLockShared(playback->lock.native());
+    for (u32 i = 0; playback->streams && i < playback->stream_count; ++i) {
+        const auto& stream = playback->streams[i];
+        const auto* user = find_user(*playback, stream.user_id);
+        if (!stream.active || (user && user->muted))
+            continue;
+        // Deafened playback decodes nothing: fall back to packet activity
+        // gated by the sender's op 5 microphone/priority flags.
+        const u64 last = !playback->deafened ? stream.last_loud_us
+                         : !stream.speaking_flags || (stream.speaking_flags & 5) ? stream.last_voice_us
+                                                                                 : 0;
+        if (!last || now_us >= last + kVoiceSpeakingHoldUs)
+            continue;
+        next = next && next < last + kVoiceSpeakingHoldUs ? next : last + kVoiceSpeakingHoldUs;
+        u32 at = 0;
+        while (at < count && users[at] < stream.user_id)
+            ++at;
+        if ((at < count && users[at] == stream.user_id) || count == users.count)
+            continue;
+        for (u32 k = count; k > at; --k)
+            users[k] = users[k - 1];
+        users[at] = stream.user_id;
+        ++count;
     }
-    if (next_change_us)
-        *next_change_us = next;
+    ReleaseSRWLockShared(playback->lock.native());
+    *next_change_us = next;
     return count;
 }
 } // namespace maicord

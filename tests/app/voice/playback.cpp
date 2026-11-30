@@ -174,7 +174,7 @@ void test_playback(Check check) noexcept {
     feed(run, 1, 11, Kind::celt, 0, 6);
     const u64 muted = render(run, b, 4800);
     u64 users[4]{};
-    u64 next = 0;
+    u64 next = 0, later = 0;
     const u32 muted_speaking = voice_playback_speaking(&playback, run.now_us, {users, 4}, &next);
     check(loud > level_a && half * 200 >= level_a * 95 && half * 200 <= level_a * 105 && !muted && !muted_speaking &&
               playback.user_count == 1,
@@ -198,7 +198,7 @@ void test_playback(Check check) noexcept {
     feed(run, 1, 11, Kind::celt, 0, 4);
     render(run, a, 1920);
     const u32 speaking = voice_playback_speaking(&playback, run.now_us, {users, 4}, &next);
-    const u32 after = voice_playback_speaking(&playback, next, {users + 2, 2}, nullptr);
+    const u32 after = voice_playback_speaking(&playback, next, {users + 2, 2}, &later);
     check(speaking == 1 && users[0] == 11 && next > run.now_us && next <= run.now_us + kVoiceSpeakingHoldUs &&
               !after,
           "Voice playback: decoded energy marks the user speaking until the hold expires");
@@ -211,7 +211,7 @@ void test_playback(Check check) noexcept {
     render(run, a, 1920);
     for (u32 i = 0; i < 3840; ++i)
         deaf = deaf && !a[i];
-    const u32 deaf_speaking = voice_playback_speaking(&playback, run.now_us, {users, 4}, nullptr);
+    const u32 deaf_speaking = voice_playback_speaking(&playback, run.now_us, {users, 4}, &later);
     check(deaf && playback.stats.decoded == decoded && deaf_speaking == 1 && users[0] == 11,
           "Voice playback: deafen renders silence without decoding; speaking follows packets and op 5 flags");
     voice_playback_set_deafened(&playback, false);
