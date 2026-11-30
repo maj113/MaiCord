@@ -1,6 +1,5 @@
 #include "maicord/media/video/h264_output_queue.hpp"
 #include "maicord/core/intrinsics.hpp"
-#include "maicord/core/memory.hpp"
 // Output bookkeeping, once per picture: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
@@ -38,7 +37,7 @@ bool h264_output_pop(H264OutputQueue* queue, H264Output* picture) noexcept {
         if (queue->pictures[i].poc < queue->pictures[selected].poc) selected = i;
     *picture = queue->pictures[selected]; queue->leased = picture->surface;
     for (u32 i = selected + 1; i < queue->count; ++i) queue->pictures[i - 1] = queue->pictures[i];
-    reset_value(&queue->pictures[--queue->count]);
+    --queue->count;
     return true;
 }
 } // namespace maicord

@@ -204,7 +204,7 @@ H264ScanStatus h264_stream_scan(H264ParameterSets* sets, H264StreamScanner* scan
     };
     const auto result = [&]() noexcept { return damaged ? H264ScanStatus::damaged : H264ScanStatus::picture; };
     for (;;) {
-        H264Nal nal{};
+        H264Nal nal;
         if (scanner->has_pending) {
             nal = scanner->pending;
             scanner->has_pending = false;
@@ -418,7 +418,7 @@ void h264_stream_commit(H264StreamState* state, const H264StreamPicture& picture
 bool h264_stream_pop(H264StreamState* state, H264StreamOutput* output) noexcept {
     while (state->output.count) {
         if (!state->drain && state->output.count <= state->reorder) return false;
-        H264Output picture{};
+        H264Output picture;
         state->output.leased = 255;
         if (!h264_output_pop(&state->output, &picture)) break;
         state->output.leased = 255;

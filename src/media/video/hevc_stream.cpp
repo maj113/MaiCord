@@ -154,7 +154,7 @@ HevcScanStatus hevc_stream_scan(HevcParameterSets* sets, HevcStreamScanner* scan
         return damaged ? HevcScanStatus::damaged : HevcScanStatus::picture;
     };
     for (;;) {
-        H264Nal nal{};
+        H264Nal nal;
         if (scanner->has_pending) {
             nal = scanner->pending;
             scanner->has_pending = false;
@@ -362,7 +362,7 @@ void hevc_stream_commit(HevcStreamState* state, const HevcStreamPicture& picture
 
 bool hevc_stream_pop(HevcStreamState* state, H264StreamOutput* output) noexcept {
     if (state->output.count && (state->drain || state->output.count > state->reorder)) {
-        H264Output picture{};
+        H264Output picture;
         if (h264_output_pop(&state->output, &picture)) {
             state->output.leased = 255;
             const auto& info = state->info[picture.surface & 31u];

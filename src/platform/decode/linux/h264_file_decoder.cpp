@@ -71,7 +71,7 @@ Mp4DecodedFrame stream_movie_frame(H264OutputQueue* output, GpuDevice* device, v
                                    StreamSurface* slots, GpuVideoFrame* frame,
                                    const VideoDisplayExtent& display) noexcept {
     Mp4DecodedFrame decoded{};
-    H264Output picture{};
+    H264Output picture;
     if (!h264_output_pop(output, &picture)) {
         decoded.error = Mp4DecodeError::sample;
         return decoded;
