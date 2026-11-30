@@ -125,7 +125,7 @@ bool voice_framer_pop(VoiceFramer* framer, u64 now_us, Slice<i16> frame, u64* in
 }
 
 bool voice_activity_update(VoiceActivity* activity, u32 level, u8 sensitivity, bool automatic) noexcept {
-    const u32 scaled = minimum(level, kVoiceLevelMaximum) << kFloorShift;
+    const u32 scaled = level << kFloorShift;
     if (!activity->floor_ready || scaled < activity->floor_scaled) {
         // Fast attack downward, but not to a single dropped-out frame.
         activity->floor_scaled = activity->floor_ready ? activity->floor_scaled - (activity->floor_scaled - scaled) / 2 : scaled;

@@ -38,7 +38,7 @@ void voice_framer_push(VoiceFramer* framer, ConstSlice<i16> mono) noexcept;
 // Otherwise false; *wake_us is when pacing next allows one (0 = wait for audio).
 bool voice_framer_pop(VoiceFramer* framer, u64 now_us, Slice<i16> frame, u64* index, u64* wake_us) noexcept;
 
-// Energy-threshold voice activity with hangover. Automatic mode follows the
+// Energy-threshold voice activity with hangover on a voice_level result. Automatic mode follows the
 // noise floor (fast down, ~1.5 dB/s up) and keeps the threshold 18 dB above it.
 struct VoiceActivity {
     u32 floor_scaled; // Noise floor level in 1/32 steps.
