@@ -191,7 +191,7 @@ bool read_surface(void*, u64 key, UiScrollRange* range) noexcept {
 // Scrolls a panel with its own range accessors; reports whether the position moved.
 bool scroll_panel(bool (*scroll_to)(double) noexcept, bool (*read_range)(UiScrollRange*) noexcept, double offset,
                   double before, bool* changed) noexcept {
-    UiScrollRange after{};
+    UiScrollRange after;
     if (!scroll_to(offset) || !read_range(&after))
         return false;
     *changed = before != after.offset;
@@ -199,7 +199,7 @@ bool scroll_panel(bool (*scroll_to)(double) noexcept, bool (*read_range)(UiScrol
 }
 
 bool write_surface(void*, u64 key, double offset, bool* changed) noexcept {
-    UiScrollRange before{};
+    UiScrollRange before;
     if (!read_surface(nullptr, key, &before))
         return false;
     *changed = false;
@@ -286,7 +286,7 @@ void update_scrollbar_hover(float x, float y) noexcept {
         suggestions,   reaction_types,  reaction_users,    thread_browser, pinned_messages, composer, guilds,
         channels,      members,         dm_profile,        messages};
     for (const auto surface : order) {
-        UiScrollRange range{};
+        UiScrollRange range;
         if (read_surface(nullptr, surface, &range) && ui_rect_contains(range.viewport, x, y)) {
             viewport = range.viewport;
             break;
@@ -393,7 +393,7 @@ bool handle_scroll_wheel(const WindowEvent& event) noexcept {
         !g_app.popup_scene.active && !g_app.reaction_viewer.active &&
         !(g_app.profile && g_app.profile->scene.active)) {
         // A content page's inner list takes the wheel while it can still move that way; then the page does.
-        UiScrollRange pane{};
+        UiScrollRange pane;
         const bool inner = application_content_page_pane_range(&pane) &&
                            ui_rect_contains(pane.viewport, point.x, point.y) &&
                            (delta > 0 ? pane.offset > 0 : pane.offset < pane.maximum);
@@ -460,7 +460,7 @@ bool reveal_command_row(float top, float bottom, bool rail) noexcept {
 
 bool queue_profile_scroll(bool right, i32 delta) noexcept {
     const auto surface = right ? profile_peers : profile_details;
-    UiScrollRange range{};
+    UiScrollRange range;
     if (!read_surface(nullptr, surface, &range))
         return false;
     const UiPoint point{range.viewport.left + 1, range.viewport.top + 1};
