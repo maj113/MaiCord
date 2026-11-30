@@ -87,7 +87,7 @@ struct ChannelViewRow {
     bool selected;
     bool selectable;
     bool unread;
-    bool collapsed;
+    bool collapsed; // A category's state; on the last leading row or pinned conversation, the divider below it.
     u16 voice_count; // Connected users drawn under a voice channel row.
     bool muted;      // Own or category notification mute, drawn dimmed.
     bool stage_live; // Stage channel with a live stage instance (topic line, green icon).
@@ -189,6 +189,9 @@ struct NavigationView {
     // Host-set: the Home button badge (incoming friend requests plus message
     // requests). Bump requests_revision on change.
     u32 home_badge;
+    // Host-set (home): the pinned conversations in the user's order, which lead the list (ids it does not hold are
+    // left out). Bump requests_revision on change.
+    ConstSlice<u64> pinned_conversations;
 };
 
 enum class NavigationViewError : u8 {

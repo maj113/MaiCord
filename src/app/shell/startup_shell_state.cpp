@@ -1,4 +1,5 @@
 #include "maicord/app/shell/startup_shell.hpp"
+#include "maicord/app/chat/channel_memory.hpp"
 
 #include "maicord/core/memory.hpp"
 #include "maicord/model/chat/chat_state.hpp"
@@ -103,7 +104,7 @@ void capture_conversations(StartupShell* shell, const StartupShellStores& stores
     const ChatStateStore& state = *stores.state;
     if (!state.private_channels)
         return;
-    // The newest conversations, newest first.
+    // The pinned conversations in their order, then the newest, newest first.
     const ChannelRecord* newest[kStartupShellConversationCapacity];
     u64 keys[kStartupShellConversationCapacity];
     u32 count = 0;
@@ -112,7 +113,8 @@ void capture_conversations(StartupShell* shell, const StartupShellStores& stores
         const ChannelRecord& channel = *listed;
         if (!channel_is_private(channel.type) || !chat_state_store_channel_visible(state, channel))
             continue;
-        const u64 key = conversation_recency(state, channel);
+        const u32 pin = channel_memory_pin_index(stores.pinned_conversations, channel.id);
+        const u64 key = pin < stores.pinned_conversations.count ? ~u64{pin} : conversation_recency(state, channel);
         u32 at = count;
         while (at && keys[at - 1] < key)
             --at;

@@ -183,6 +183,27 @@ void test_startup_shell(void (*check)(bool, const char*) noexcept) noexcept {
     check(rail && decoded->guild_count == 3 && decoded->guilds[0].id == 21 && decoded->guilds[1].id == 22 &&
               decoded->guilds[2].id == 20,
           "startup shell: guilds are recorded in rail order");
+    // On Home the pinned conversations are captured first, in their order, so a full table keeps them; the rest
+    // follow newest first. A pinned id the state does not hold adds nothing.
+    bool home = initialize(*target);
+    const u64 conversation_ids[]{41943040, 83886080, 125829120};
+    for (const u64 id : conversation_ids) {
+        PrivateChannelInput metadata{};
+        metadata.id = id;
+        home = home && private_channel_store_prepare(&target->conversations, metadata) &&
+               add_channel(*target, id, 0, 1, 0, 0, {}, 0) &&
+               private_channel_store_replace(&target->conversations, metadata);
+    }
+    const u64 pinned_ids[]{41943040, 99};
+    StartupShellStores pinned_view = target->view();
+    pinned_view.pinned_conversations = {pinned_ids, 2};
+    home = home && chat_state_store_select_home(&target->state).ok();
+    startup_shell_capture(pinned_view, nullptr, decoded);
+    check(home && decoded->guild_id == 0 && decoded->conversation_count == 3 &&
+              decoded->conversations[0].id == 41943040 && decoded->conversations[1].id == 125829120 &&
+              decoded->conversations[2].id == 83886080,
+          "startup shell: on Home the pinned conversations are captured first, then the newest");
+    release(*target);
 
     // Encode/decode round trip, byte for byte.
     const u32 encoded = startup_shell_encode(*shell, {plaintext, kStartupShellPlaintextBytes});

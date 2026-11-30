@@ -1,6 +1,7 @@
 #include "private_channel.hpp"
 #include "maicord/core/memory.hpp"
 #include "application_private_conversation.hpp"
+#include "application_channel_memory.hpp"
 #include "../shell/quick_switcher.hpp"
 #include "composer/text_form.hpp"
 #include "../account/account_presentation.hpp"
@@ -360,6 +361,8 @@ bool application_private_channel_dismiss_safety(u64 channel_id) noexcept {
 void application_private_channel_navigation(NavigationView* view) noexcept {
     if (!g_app.account_ui)
         return;
+    // The channel memory bumps requests_revision when the pinned list changes.
+    view->pinned_conversations = application_channel_memory_pinned();
     static u32 published_store_revision;
     const auto* store = state().private_channels;
     const u32 count = application_private_channel_request_count();

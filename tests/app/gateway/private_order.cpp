@@ -54,6 +54,25 @@ void test_private_order(void (*check)(bool, const char*) noexcept) noexcept {
     check(!chat_state_store_note_message(&state, 83886080, 838860802, 2, false, false) &&
         ordered(41943040, 83886080, 125829120),
         "duplicate message observations cannot reorder the list");
+    // Pinned conversations lead in the user's order, a divider under the last of them; an id the state does not hold
+    // is left out.
+    const u64 pins[]{125829120, 7, 83886080};
+    view.pinned_conversations = {pins, 3};
+    check(ordered(125829120, 83886080, 41943040) && !rows[0].collapsed && rows[1].collapsed && !rows[2].collapsed,
+        "pinned conversations lead the list in their order, the last one closing them with a divider");
+    const u64 swapped[]{83886080, 125829120};
+    view.pinned_conversations = {swapped, 2};
+    check(ordered(83886080, 125829120, 41943040) && rows[1].collapsed &&
+        chat_state_store_note_message(&state, 41943040, 838860803, 2, false, false) &&
+        ordered(83886080, 125829120, 41943040) && rows[1].collapsed,
+        "a newer conversation stays below the pinned ones, which keep the user's order");
+    const u64 every[]{41943040, 83886080, 125829120};
+    view.pinned_conversations = {every, 3};
+    check(ordered(41943040, 83886080, 125829120) && !rows[0].collapsed && !rows[1].collapsed && !rows[2].collapsed,
+        "with every conversation pinned no divider follows the last row");
+    view.pinned_conversations = {};
+    check(ordered(41943040, 83886080, 125829120) && !rows[0].collapsed && !rows[1].collapsed,
+        "without pinned conversations the list is newest first again, with no divider");
     check(chat_state_store_select_channel(&state, 83886080).ok() &&
         chat_state_store_upsert_guild(&state, {20, utf8_literal("Guild"), GuildMutationKind::create, 1}).ok() &&
         chat_state_store_upsert_channel(&state, {25, 20, 0, utf8_literal("Chat"), 0, 0, 0}).ok() &&

@@ -773,8 +773,10 @@ bool shell_presentation_build_chrome(const UiScene& scene, const NavigationView*
                                         shell_navigation_control_rectangle(row_rectangle, row, channel_row_settings),
                                         control_ink)))
                         return false;
-                    // The leading rows' divider closes the band of the last one.
-                    if (navigation_lead_row(row.type) && row.collapsed && index + 1 < channel_scene->count) {
+                    // The divider closes the band of the last leading row, and the pinned conversations under the
+                    // last of them (in the rows' 2-DIP gap).
+                    if ((navigation_lead_row(row.type) || private_row) && row.collapsed &&
+                        index + 1 < channel_scene->count) {
                         const float line = row_rectangle.bottom - 1.0f;
                         if (!paint_stream_push(stream, row_rectangle.left + kShellCategoryNameLeft, line,
                                                row_rectangle.right - 3.0f, line + 1.0f, ui_separator_color(theme)))

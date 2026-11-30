@@ -3037,6 +3037,23 @@ int run_probe() noexcept {
             !utf8_equal(members, utf8_literal("4 Members")))
             return 15;
         log_write(LogLevel::info, "probe", "group_conversation_icon_members_and_actions_passed");
+        // A pinned conversation leads the list, the divider under it (pinned-conversations.bmp).
+        {
+            const u64 pinned_dm[]{9998};
+            g_probe.navigation.private_rows = &private_rows;
+            g_probe.navigation.pinned_conversations = {pinned_dm, 1};
+            const bool pinned_lead =
+                navigation_view_rebuild(&g_probe.navigation, g_probe.chat_state).ok() &&
+                g_probe.navigation.channel_count >= 2 && g_probe.navigation.channel_rows[0].id == 9998 &&
+                g_probe.navigation.channel_rows[0].collapsed && !g_probe.navigation.channel_rows[1].collapsed &&
+                synchronize_probe_shell_layout() && rebuild_probe_content_text() &&
+                probe_present(&g_probe.renderer, kDefaultTheme) && probe_capture_frame(L"pinned-conversations.bmp");
+            g_probe.navigation.pinned_conversations = {};
+            g_probe.navigation.private_rows = nullptr;
+            if (!pinned_lead || !navigation_view_rebuild(&g_probe.navigation, g_probe.chat_state).ok())
+                return 15;
+            log_write(LogLevel::info, "probe", "pinned_conversations_passed");
+        }
         // An unread conversation: pinned in the rail with the peer's avatar and
         // its count, counted on its conversation row, and Home's request badge.
         {

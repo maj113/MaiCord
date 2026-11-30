@@ -82,6 +82,8 @@ bool visual_key(const ChatStateStore& state, SlotMemo* memo, const ChannelRecord
         key->base_id = ~(metadata ? metadata->sort_sequence : 0ull);
         key->row_id = channel.id;
         key->row_rank = 1;
+        // Pinned conversations take rank 0 in the rebuild.
+        key->group_rank = 1;
         return true;
     }
     const ChannelRecord* parent = find_channel(state, memo, channel.parent_id);
@@ -129,6 +131,7 @@ constexpr u8 kHasListedChild = 8;  // category: a child row is listed
 constexpr u8 kCollapsedChild = 16; // category: a child is hidden only by the collapse
 constexpr u8 kHasThreadRow = 32;   // channel: a thread row is listed under it
 constexpr u8 kCategory = 64;       // a category of the selected server that is not obfuscated
+constexpr u8 kPinned = 128;        // a pinned conversation on Home
 
 // The first channel of the list chat_state_store_first_guild_channel(state, guild_id) starts, as its slot plus one
 // (zero: empty). ChannelRecord::guild_next links the rest the same way, so a walk divides once, for this record.
@@ -416,6 +419,9 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
     for_each_slot(state, state.selected_guild_id, [&](u32 slot) noexcept { flags[slot] = 0; });
     SlotMemo memo;
     clear_bytes(memo.ids, sizeof(memo.ids));
+    for (u32 i = 0; state.home_selected && i < view->pinned_conversations.count; ++i)
+        if (const u16 slot = search_slot(state, view->pinned_conversations[i]); slot != 0xFFFF)
+            flags[slot] |= kPinned;
     ConversationPins pins;
     pins.count = 0;
     pins.limit = minimum(kNavigationConversationPinMaximum, view->guild_capacity - state.guild_count);
@@ -542,6 +548,12 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
         if (!visual_key(state, &memo, state.channels[slot], &key)) {
             return view_error(view, NavigationViewError::invalid_hierarchy);
         }
+        // Pinned conversations lead in the user's order; the rest keep their recency.
+        if (flags[slot] & kPinned) {
+            key.group_rank = 0;
+            while (view->pinned_conversations[key.group_position] != state.channels[slot].id)
+                ++key.group_position;
+        }
         // Rows and keys are sized for one projection, not every store slot.
         key.slot = slot;
         // Binary insertion into the sorted row order: one side of each comparison stays this key. The keys
@@ -647,7 +659,10 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
             !locked && (channel.type == 4 || channel.type == 15 || channel.type == 16 ||
                         (channel_is_message_capable(channel.type) && !channel_is_voice_chat(channel.type))),
             chat_state_store_channel_unread(state, channel),
-            channel.collapsed,
+            // The last pinned conversation closes the pinned rows with a divider.
+            channel.collapsed ||
+                ((flags[key.slot] & kPinned) && order + 1 < channel_count &&
+                 !(flags[view->channel_sort_keys[view->channel_scratch[order + 1]].slot] & kPinned)),
             voice_count(*view, channel.id, channel.type),
             channel.notification_dimmed,
             stage_live(*view, channel.id, channel.type),

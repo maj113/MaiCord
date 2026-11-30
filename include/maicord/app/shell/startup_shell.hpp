@@ -179,9 +179,11 @@ struct StartupShellStores {
     GuildMemberStore* members;
     // The rail's layout; guilds are recorded in its display order.
     const GuildFolderSettings* folders = nullptr;
+    // Home's pinned conversations, captured first so a full table keeps them.
+    ConstSlice<u64> pinned_conversations{};
 };
 // Records the live stores: the guilds in rail order, the selected server's visible
-// channels or (on Home) the newest conversations, the account and the
+// channels or (on Home) the pinned and then the newest conversations, the account and the
 // authors of the newest resident messages of the selected channel. The
 // caller sets profile_id, saved_unix_ms, the folders and expanded_folders.
 void startup_shell_capture(const StartupShellStores& stores, const MessageStore* messages,
