@@ -527,7 +527,7 @@ bool append_color_glyph_run(D3D11GlyphTextOwner* owner, GpuContext* context,
                 }
             }
         }
-        GlyphRasterBounds bounds{};
+        GlyphRasterBounds bounds; // each branch below writes it whole before a read
         if (allocation.ok()) {
             bounds = cached_bounds(*owner, allocation);
         } else {
@@ -797,7 +797,7 @@ bool d3d11_glyph_text_append(D3D11GlyphTextOwner* owner, GpuContext* context,
             const u32 slot = static_cast<u32>((key * 0x9E3779B97F4A7C15ull) >> 58);
             if (recent_keys[slot] != key) {
                 auto allocation = glyph_atlas_find_indexed(&owner->allocator, index, key);
-                GlyphRasterBounds bounds{};
+                GlyphRasterBounds bounds; // each branch below writes it whole before a read
                 if (allocation.ok()) {
                     bounds = cached_bounds(*owner, allocation);
                 } else {
