@@ -13,11 +13,13 @@
 *.rc.in text eol=crlf
 *.manifest text eol=crlf
 
-# YAML, Python and Markdown stay LF so GitHub tooling sees canonical files.
+# YAML, Python, Markdown and JSON stay LF: GitHub tooling sees canonical files, and an embedded JSON resource
+# (builtin_commands.json) compiles to the same client from a Windows CI checkout as from any other.
 *.yml text eol=lf
 *.yaml text eol=lf
 *.py text eol=lf
 *.md text eol=lf
+*.json text eol=lf
 
 # Linux scripts and package recipes run on Linux (a CRLF shebang or Makefile fails there): LF on every platform.
 *.sh text eol=lf
