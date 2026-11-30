@@ -61,7 +61,6 @@ struct GatewayStreamCreate {
     GatewayStreamKey key;
     u64 rtc_server_id;  // Zero when absent/null: no media server yet.
     u64 rtc_channel_id; // Zero when absent/null (the voice server uses rtc_server_id - 1).
-    JsonString region;
     u32 viewer_count;
     u64 viewer_ids[kGatewayStreamViewerIds]; // The first min(viewer_count, 32).
     bool paused;
@@ -73,7 +72,6 @@ struct GatewayStreamServer {
 };
 struct GatewayStreamUpdate {
     GatewayStreamKey key;
-    JsonString region;
     u32 viewer_count;
     u64 viewer_ids[kGatewayStreamViewerIds];
     bool paused;

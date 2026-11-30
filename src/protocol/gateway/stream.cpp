@@ -119,9 +119,11 @@ bool visit_stream(void* opaque, JsonString name, JsonValue value) noexcept {
     case f_channel:
         valid = json_value_to_nullable_snowflake(value, &d.create.rtc_channel_id);
         break;
-    case f_region:
-        valid = nullable_string(value, d.kind == 0 ? &d.create.region : &d.update.region);
+    case f_region: { // Checked as a string or null; no code reads the region.
+        JsonString region{};
+        valid = nullable_string(value, &region);
         break;
+    }
     case f_viewers: {
         Viewers viewers{d.kind == 0 ? d.create.viewer_ids : d.update.viewer_ids, 0};
         if (value.kind == JsonValueKind::null_value)

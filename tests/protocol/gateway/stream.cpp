@@ -112,8 +112,8 @@ void test_decoders(Check check) noexcept {
               {scratch, 256}, 16, &create)
                   .ok() &&
               create.key == key && create.rtc_server_id == 5000 && !create.rtc_channel_id && create.viewer_count == 2 &&
-              !create.paused && json_string_equals_ascii(create.region, utf8_literal("rotterdam")),
-          "STREAM_CREATE decodes media server, viewers and region");
+              !create.paused,
+          "STREAM_CREATE decodes media server and viewers");
     GatewayStreamServer server{};
     check(gateway_decode_stream_server(object(utf8_literal("{\"stream_key\":\"guild:1:20:300\",\"endpoint\":"
                                                            "\"stream.example.test:443\",\"token\":\"tok\"}")),
