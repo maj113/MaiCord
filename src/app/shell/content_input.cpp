@@ -634,6 +634,14 @@ bool activate_navigation_press(const WindowEvent& event) noexcept {
     const auto hit = renderer_navigation_hit_test(g_app.renderer, point.x, point.y);
     if (hit.kind == RendererNavigationHitKind::none)
         return false;
+    // A participant under a voice channel opens their profile (a phone's sheet), as in the official client; the
+    // channel's own line joins it.
+    if (g_app.account_ui && hit.kind == RendererNavigationHitKind::channel) {
+        UiRect row{};
+        if (const auto* participant =
+                application_voice_participant_at(client_dip_x(event), client_dip_y(event), &row, nullptr))
+            return application_profile_open(participant->user_id, row) || true;
+    }
     if (g_app.account_ui && hit.kind == RendererNavigationHitKind::channel &&
         activate_channel_row_control(hit.id, client_dip_x(event), client_dip_y(event)))
         return true;

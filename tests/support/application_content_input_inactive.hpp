@@ -4,7 +4,9 @@
 // fixtures keep inactive: the shipping TU also reaches menus, the guild rail,
 // private-channel rows, the media and plugin surfaces and the thread browser.
 // Include after the application headers; a fixture that observes or answers
-// one of these calls defines it itself and does not include this header.
+// one of these calls defines it itself and does not include this header. The
+// profile popout and the voice channels (open, join, a participant under the
+// pointer) are each fixture's own: one observes them.
 namespace maicord::app_detail {
 bool application_guild_menu_toggle(bool) noexcept {
     return false;
@@ -20,9 +22,6 @@ bool application_guild_card_open(u64, UiRect) noexcept {
     return false;
 }
 bool application_interaction_card_toggle(u64) noexcept {
-    return false;
-}
-bool application_profile_open(u64, const UiRect&, ProfileAnchor) noexcept {
     return false;
 }
 bool application_plugin_surfaces_activate(u64, const PluginSurfaceTarget&, u64) noexcept {
@@ -148,7 +147,4 @@ bool refresh_account_frame() noexcept {
     return true;
 }
 void application_user_settings_request_content_confirmation() noexcept {}
-bool application_voice_join(u64, u64) noexcept {
-    return true;
-}
 } // namespace maicord::app_detail

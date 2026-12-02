@@ -195,6 +195,42 @@ void home_tests() noexcept {
               application_friends_active(),
           "home navigation: leaving Friends for a server returns Home to Friends");
 }
+// A voice channel's row in the channel list: the participant rows under its name and the name's line
+// (maj113/MaiCord#41). The renderer reports the channel for both; voice.cpp names the participant under the point.
+RendererNavigationHit navigation_hit;
+VoiceState participant{};
+UiRect participant_row{};
+bool over_participant;
+u64 profile_user, voice_joins;
+UiRect profile_anchor{};
+void voice_participant_tests() noexcept {
+    check(reset() && chat_state_store_upsert_channel(&ui->chat_state, {60, 10, 0, utf8_literal("Lounge"), 0, 0, 2}).ok(),
+          "voice participants: voice channel fixture");
+    chat_state_store_recompute_guild_permissions(&ui->chat_state, 10);
+    g_app.renderer.dpi = 96;
+    navigation_hit = {60, RendererNavigationHitKind::channel, false};
+    participant = {};
+    participant.user_id = 77;
+    participant.guild_id = 10;
+    participant.channel_id = 60;
+    participant_row = {72, 140, 312, 172};
+    over_participant = true;
+    profile_user = voice_joins = 0;
+    WindowEvent press{};
+    press.type = EventType::pointer_down;
+    press.pointer.x = 120;
+    press.pointer.y = 150;
+    check(activate_navigation_press(press) && profile_user == 77 && !voice_joins &&
+              ui_rect_equal(profile_anchor, participant_row),
+          "voice participants: a click on a participant opens their profile at the row and joins nothing");
+    over_participant = false;
+    profile_user = voice_joins = 0;
+    press.pointer.y = 120;
+    check(activate_navigation_press(press) && voice_joins == 1 && !profile_user,
+          "voice participants: a click on the channel's own line joins it");
+    navigation_hit = {};
+    g_app.renderer.dpi = 0;
+}
 // The tab model over the real store and navigator: what comes back, what a click, a pin and the keys do.
 u64 tab_clock = 200'000;
 const UiTabStripView* tab_view(UiTabHit hovered = {}, u64 advance = 1) noexcept {
@@ -464,6 +500,7 @@ void tests() noexcept {
     cursor_tests();
     context_point_tests();
     home_tests();
+    voice_participant_tests();
     tabs_tests();
     tab_pruning_tests();
     tab_polish_tests();
@@ -620,6 +657,23 @@ ChannelMemoryEntry application_channel_memory_recall(u64) noexcept {
 bool application_game_profile_open(u64) noexcept {
     return false;
 }
+bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor) noexcept {
+    content_navigation_test::profile_user = user;
+    content_navigation_test::profile_anchor = anchor;
+    return true;
+}
+bool application_voice_join(u64, u64) noexcept {
+    ++content_navigation_test::voice_joins;
+    return true;
+}
+const VoiceState* application_voice_participant_at(float, float, UiRect* row, UiRect*) noexcept {
+    using namespace content_navigation_test;
+    if (!over_participant)
+        return nullptr;
+    if (row)
+        *row = participant_row;
+    return &participant;
+}
 bool refresh_message_composer_ui() noexcept {
     return false;
 }
@@ -714,7 +768,7 @@ MessageTextHit renderer_content_hit_test(const D3D11Renderer&, int, int) noexcep
     return content_navigation_test::native_hit;
 }
 RendererNavigationHit renderer_navigation_hit_test(const D3D11Renderer&, int, int) noexcept {
-    return {};
+    return content_navigation_test::navigation_hit;
 }
 bool renderer_guild_rail_hit_test(const D3D11Renderer&, int, int) noexcept {
     return false;

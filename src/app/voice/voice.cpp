@@ -2,7 +2,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/deadline.hpp"
 #include "maicord/core/time.hpp"
-#include "../shell/content_point.hpp"
 #include "voice.hpp"
 #include "channels.hpp"
 #include "call.hpp"
@@ -191,17 +190,6 @@ UiVoiceControl hit(float x, float y) noexcept {
     const UiRect* rectangle = footer();
     return rectangle ? ui_voice_hit(*rectangle, voice.view, x, y) : UiVoiceControl::none;
 }
-// The participant row under the pointer of the click being handled (a
-// click on a voice channel row), when that user has their camera on.
-u64 camera_user_at_message_point() noexcept {
-    POINT point{};
-    if (!g_app.window || !application_cursor_content(&point))
-        return 0;
-    const float scale = 96.f / static_cast<float>(g_app.renderer.dpi ? g_app.renderer.dpi : 96u);
-    const auto* state = application_voice_participant_at(
-        static_cast<float>(point.x) * scale, static_cast<float>(point.y) * scale, nullptr, nullptr);
-    return state && (state->flags & voice_self_video) ? state->user_id : 0;
-}
 void set_user(u64 user_id, u32 gain, bool muted) noexcept {
     auto& h = g_app.account;
     voice_preferences_set_user(&voice.preferences, user_id, gain, muted);
@@ -274,8 +262,7 @@ bool application_voice_join(u64 guild_id, u64 channel_id) noexcept {
                               : nullptr;
     if (!channel_id || (!guild_id && !(channel && channel_is_private(channel->type))))
         return false;
-    // As in the official client, a voice channel opens its call view; a click on a
-    // participant whose camera is on focuses their tile.
+    // As in the official client, a voice channel opens its call view.
     const auto* s = application_voice_call();
     const bool joined = s && s->channel_id == channel_id;
     // As in the official client, a full channel opens this dialog and the client stays where it is.
@@ -285,10 +272,9 @@ bool application_voice_join(u64 guild_id, u64 channel_id) noexcept {
                                      utf8_literal("Sorry, this channel has the max number of people!"));
         return true;
     }
-    const u64 focus = guild_id ? camera_user_at_message_point() : 0;
     if (!joined)
         request(guild_id, channel_id);
-    application_call_open(channel_id, focus);
+    application_call_open(channel_id, 0);
     return true;
 }
 

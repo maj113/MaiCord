@@ -845,6 +845,16 @@ bool application_request_frame() noexcept {
     ++fixture->frames;
     return true;
 }
+// No profile opens and no voice channel or participant is clicked here.
+bool application_profile_open(u64, const UiRect&, ProfileAnchor) noexcept {
+    return false;
+}
+bool application_voice_join(u64, u64) noexcept {
+    return true;
+}
+const VoiceState* application_voice_participant_at(float, float, UiRect*, UiRect*) noexcept {
+    return nullptr;
+}
 // Category chevrons settle at once here (the shared scheduler is covered by the surface motion host test).
 float application_motion_tick(UiMotionTransition*, const UiMotionScope&, float target, u64,
                               const UiMotionStyle&) noexcept {
