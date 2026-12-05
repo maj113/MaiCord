@@ -258,10 +258,18 @@ CaptchaBridgeParseResult captcha_bridge_parse_request(ConstSlice<u8> input, u16 
     if (target.bytes != 3 + kCaptchaBridgeStateBytes || target.data[0] != '/' || target.data[1] != (get ? 'c' : 's') ||
         target.data[2] != '/' || !captcha_bridge_hex_valid({target.data + 3, kCaptchaBridgeStateBytes}, kCaptchaBridgeStateBytes))
         return reject(CaptchaBridgeProtocolError::route);
-    static constexpr char kFields[] = "host\0origin\0content-type\0sec-fetch-site\0sec-fetch-dest\0"
+    // Cookies are scoped to the host, not the port: the browser attaches cookies
+    // other loopback apps set on 127.0.0.1 to this page request too. A page GET
+    // ignores them; the submit POST stays strict because the page sends it with
+    // credentials "omit".
+    static constexpr char kPageFields[] = "host\0origin\0content-type\0sec-fetch-site\0sec-fetch-dest\0cookie\0"
+        "transfer-encoding\0expect\0authorization\0access-control-request-method\0";
+    static constexpr char kSubmitFields[] = "host\0origin\0content-type\0sec-fetch-site\0sec-fetch-dest\0"
         "transfer-encoding\0expect\0cookie\0authorization\0access-control-request-method\0";
     HttpRequestFields fields{};
-    const HttpRequestError framed = http_parse_request_fields(head, kFields, 5, kCaptchaBridgeMaximumBodyBytes, &fields);
+    const HttpRequestError framed =
+        http_parse_request_fields(head, get ? kPageFields : kSubmitFields, get ? 6u : 5u,
+                                  kCaptchaBridgeMaximumBodyBytes, &fields);
     if (framed != HttpRequestError::none) return reject(static_cast<CaptchaBridgeProtocolError>(framed));
     const Utf8View host = fields.values[0], origin = fields.values[1], content_type = fields.values[2],
         fetch_site = fields.values[3], fetch_dest = fields.values[4];

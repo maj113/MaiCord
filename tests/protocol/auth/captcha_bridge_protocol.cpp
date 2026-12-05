@@ -50,6 +50,10 @@ void protocol(Check check) noexcept {
           "bridge parser: exact top-level GET for the state is admitted");
     wire.bytes -= 2;
     check(parse().state == CaptchaBridgeParseState::need_input, "bridge parser: unterminated head waits for input");
+    get(utf8_literal("Cookie: pano_auth_token_http=synthetic\r\n"));
+    parsed = parse();
+    check(parsed.ok() && parsed.request.kind == CaptchaBridgeRequestKind::page,
+          "bridge parser: page GET ignores cookies other loopback apps set");
     post(kToken);
     parsed = parse();
     check(parsed.ok() && parsed.request.kind == CaptchaBridgeRequestKind::submit &&
