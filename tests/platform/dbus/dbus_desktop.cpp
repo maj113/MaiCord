@@ -5,6 +5,7 @@
 #include "maicord/platform/dbus/launcher_entry.hpp"
 #include "maicord/platform/dbus/tray.hpp"
 #include "maicord/platform/desktop/screen_color.hpp"
+#include "maicord/platform/desktop/taskbar_attention.hpp"
 #include "mock_control.hpp"
 
 // The desktop integration over the session bus (tools/test_dbus.sh): the StatusNotifierItem tray with its dbusmenu, the
@@ -682,6 +683,40 @@ void test_launcher_entry() noexcept {
     check(line && contains(line, "s:count-visible=v(b:0),s:count=v(x:0),s:urgent=v(b:0)"), "the badge is hidden again");
 }
 
+// The requests taskbar_attention_apply makes of the window (the stub below stands for platform/window).
+u32 g_attention_flashes, g_attention_stops;
+
+// The executor's launcher entry: the unread dot alone is never urgent (Plasma's task manager draws urgent as a window
+// that asks for attention, which focus did not clear, issue #43); a flash is urgent until focus stops it.
+void test_taskbar_attention() noexcept {
+    TaskbarAttention attention;
+    check(taskbar_attention_initialize(&attention), "the taskbar executor starts");
+    const auto window = reinterpret_cast<Window>(&attention);
+    TaskbarAttentionInput input{0, 0, true, true, true, false};
+    const auto entry = [&](const char* expected) noexcept {
+        clear_log();
+        taskbar_attention_apply(&attention, window, taskbar_attention_plan(&attention.state, input), 96);
+        settle(150);
+        take_log();
+        const char* line = find_line("LauncherEntry");
+        if (!line)
+            dump_log();
+        return line && contains(line, expected);
+    };
+    check(entry("{s:count-visible=v(b:0),s:count=v(x:0),s:urgent=v(b:0)}") && !g_attention_flashes,
+          "the unread dot alone: no count, not urgent, no flash");
+    input.notify_serial = 1;
+    check(entry("s:urgent=v(b:1)") && g_attention_flashes == 1, "a notification while unfocused flashes and is urgent");
+    input.focused = true;
+    check(entry("{s:count-visible=v(b:0),s:count=v(x:0),s:urgent=v(b:0)}") && g_attention_stops == 1,
+          "focus stops the flash and the urgency while the dot stays");
+    input.focused = false;
+    input.mentions = 3;
+    check(entry("{s:count-visible=v(b:1),s:count=v(x:3),s:urgent=v(b:0)}"), "mentions show their count, not urgent");
+    taskbar_attention_release(&attention, window);
+    check(g_attention_stops == 1, "the release has no flash to stop");
+}
+
 // Single instance --------------------------------------------------------------------------------------------------------------
 
 LaunchRequest g_requests[8];
@@ -968,6 +1003,10 @@ int run_secondary(const char* key, const char* url) noexcept {
 }
 
 } // namespace
+
+void window_request_attention(Window, Attention attention) noexcept {
+    ++(attention == Attention::flash ? g_attention_flashes : g_attention_stops);
+}
 } // namespace maicord
 
 MAICORD_TEST_ENTRY(maicord_dbus_desktop_entry) {
@@ -1008,6 +1047,7 @@ MAICORD_TEST_ENTRY(maicord_dbus_desktop_entry) {
     test_file_chooser();
     test_screen_color(false);
     test_launcher_entry();
+    test_taskbar_attention();
     test_instance_bus();
     connection_close(g_control);
     test_exit(g_failures, "dbus_desktop");

@@ -219,12 +219,14 @@ void taskbar_attention_apply(TaskbarAttention* attention, Window window, const T
         window_request_attention(window, Attention::stop);
     if (plan.start_flash)
         window_request_attention(window, Attention::flash);
-    // The state already reflects the plan. A dot is urgent without a count; flashing is urgent too.
+    // The state already reflects the plan. Only flashing is urgent, so focus clears it. As in the official client on
+    // Linux, the unread dot shows nothing: docks such as Plasma's task manager draw an urgent entry as a window that
+    // asks for attention until the flag goes.
     const u8 badge = attention->state.badge;
     dbus::LauncherEntryState entry{};
     entry.count = badge == kTaskbarBadgeNone || badge == kTaskbarBadgeDot ? 0 : plan.mentions ? plan.mentions : badge;
     entry.count_visible = entry.count > 0;
-    entry.urgent = attention->state.flashing || badge == kTaskbarBadgeDot;
+    entry.urgent = attention->state.flashing;
     dbus::launcher_entry_update(entry);
 }
 

@@ -1884,6 +1884,7 @@ if(MAICORD_LINUX)
     maicord_add_tests(MaiCordDbusServicesTests TIMEOUT 20 TEST maicord_dbus_services_bare --bare)
     maicord_test(MaiCordDbusDesktopTests ENTRY maicord_dbus_desktop_entry
         SOURCES tests/platform/dbus/dbus_desktop.cpp src/platform/desktop/screen_color.cpp
+            src/platform/desktop/taskbar_attention.cpp
         LIBS maicord_dbus maicord_core
         TIMEOUT 20 TEST maicord_dbus_desktop)
     maicord_add_tests(MaiCordDbusDesktopTests TIMEOUT 20 TEST maicord_dbus_desktop_bare --bare)
