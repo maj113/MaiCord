@@ -36,13 +36,15 @@ Mp4DemuxError hevc_demux_initialize(Mp4Demuxer* output, ConstSlice<u8> source,
     Mp4Demuxer d{};
     Box description{};
     const auto e = initialize_tables(&d, source, fourcc('v', 'i', 'd', 'e'), &description, availability);
-    if (e != Mp4DemuxError::none)
+    if (e != Mp4DemuxError::none) {
+        output->refusal = d.refusal;
         return e;
+    }
     Box entry{}, config{};
     if (!visual_entry(source, description, &entry))
         return Mp4DemuxError::malformed;
     if (!hevc_entry(entry))
-        return Mp4DemuxError::unsupported;
+        return refuse(output, Mp4DemuxRefusal::codec);
     if (entry.end - entry.payload < 78)
         return Mp4DemuxError::malformed;
     const auto* visual = source.data + entry.payload;
@@ -50,7 +52,7 @@ Mp4DemuxError hevc_demux_initialize(Mp4Demuxer* output, ConstSlice<u8> source,
     d.height = (u32{visual[26]} << 8) | visual[27];
     if (!d.width || !d.height || d.width > 4096 || d.height > 4096 ||
         u64{d.width} * d.height > 2048u * 2048u)
-        return Mp4DemuxError::unsupported;
+        return refuse(output, Mp4DemuxRefusal::dimensions);
     u64 cursor = entry.payload + 78;
     bool found{};
     // colr/btrt/dvvC and QuickTime's zero terminator are ignorable.
@@ -78,7 +80,7 @@ Mp4DemuxError hevc_demux_initialize(Mp4Demuxer* output, ConstSlice<u8> source,
     d.avcc_bytes = static_cast<u32>(config.end - config.payload);
     d.nal_length_bytes = static_cast<u8>((source.data[config.payload + 21] & 3u) + 1);
     if (d.nal_length_bytes == 3)
-        return Mp4DemuxError::unsupported;
+        return refuse(output, Mp4DemuxRefusal::nal_length);
     copy_value(output, d);
     return Mp4DemuxError::none;
 }

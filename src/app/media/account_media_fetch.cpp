@@ -83,6 +83,7 @@ bool continue_progressive(AccountMedia* media, u64 now_ms, u64 unix_now_seconds)
                                       : error == Mp4DemuxError::unsupported
                                           ? AccountMediaVideoFailure::demux_unsupported
                                           : AccountMediaVideoFailure::demux_malformed;
+                value.admit_state = static_cast<u8>(first.refusal);
                 value.retry_at_ms = ~0ull;
                 return failure(value);
             }

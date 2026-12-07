@@ -191,7 +191,7 @@ Mp4DemuxError parse_description(Mp4Demuxer* demuxer, const Box& stsd) noexcept {
     if (!first_description(demuxer->encoded, stsd, &entry))
         return Mp4DemuxError::malformed;
     if (entry.type != fourcc('a', 'v', 'c', '1') && entry.type != fourcc('a', 'v', 'c', '3'))
-        return Mp4DemuxError::unsupported;
+        return refuse(demuxer, Mp4DemuxRefusal::codec);
     // ISO/IEC 14496-12 VisualSampleEntry is 78 bytes after its box header.
     if (entry.end - entry.payload < 78u)
         return Mp4DemuxError::malformed;
@@ -352,19 +352,19 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
         return Mp4DemuxError::invalid_input;
     reset_value<Mp4Demuxer>(demuxer);
     if (encoded.count>(availability.available?kMediaMaximumProgressiveVideoBytes:kMp4DemuxMaximumEncodedBytes))
-        return Mp4DemuxError::unsupported;
+        return refuse(demuxer, Mp4DemuxRefusal::size);
     demuxer->encoded = encoded;
     Box moov{};
     u64 top{};bool found_moov=false,found_mdat=false;
     while (top<encoded.count) {
         Box box{};if (!next_box(encoded,&top,encoded.count,&box)) return Mp4DemuxError::malformed;
-        if (box.type==fourcc('m','o','o','f')) return Mp4DemuxError::unsupported;
+        if (box.type==fourcc('m','o','o','f')) return refuse(demuxer, Mp4DemuxRefusal::fragmented);
         if (box.type==fourcc('m','d','a','t')) found_mdat=true;
         if (box.type==fourcc('m','o','o','v')) {if(found_moov)return Mp4DemuxError::malformed;moov=box;found_moov=true;}
     }
     if (!found_moov) return Mp4DemuxError::malformed;
     Box fragments{};
-    if (find_box(encoded,moov.payload,moov.end,fourcc('m','v','e','x'),&fragments)) return Mp4DemuxError::unsupported;
+    if (find_box(encoded,moov.payload,moov.end,fourcc('m','v','e','x'),&fragments)) return refuse(demuxer, Mp4DemuxRefusal::fragmented);
 
     Box mdia{}, stbl{}, selected{};
     bool enabled{};
@@ -378,15 +378,15 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
     if (!find_box(encoded,mdia.payload,mdia.end,fourcc('m','i','n','f'),&minf)) return Mp4DemuxError::malformed;
     if (find_box(encoded,minf.payload,minf.end,fourcc('d','i','n','f'),&dinf)) {
         if (!find_box(encoded,dinf.payload,dinf.end,fourcc('d','r','e','f'),&dref) || dref.end-dref.payload<8 ||
-            read_u32(encoded.data+dref.payload)!=0 || read_u32(encoded.data+dref.payload+4)!=1) return Mp4DemuxError::unsupported;
+            read_u32(encoded.data+dref.payload)!=0 || read_u32(encoded.data+dref.payload+4)!=1) return refuse(demuxer, Mp4DemuxRefusal::data_reference);
         u64 cursor=dref.payload+8;Box entry{};
-        if (!next_box(encoded,&cursor,dref.end,&entry)) return Mp4DemuxError::unsupported;
+        if (!next_box(encoded,&cursor,dref.end,&entry)) return refuse(demuxer, Mp4DemuxRefusal::data_reference);
         // ISO 'url ' and QuickTime 'alis' entries both flag self-contained media
         // with bit 0; any alias record after that flag is never followed.
         const bool self_reference = entry.type==fourcc('u','r','l',' ') ? entry.end-entry.payload==4 :
             entry.type==fourcc('a','l','i','s') && entry.end-entry.payload>=4;
         if (!self_reference || cursor!=dref.end || read_u32(encoded.data+entry.payload)!=1)
-            return Mp4DemuxError::unsupported;
+            return refuse(demuxer, Mp4DemuxRefusal::data_reference);
     }
 
     const auto child = [&](char a, char b, char c, char d, Box* box) noexcept {
@@ -400,7 +400,7 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
     const u8 mdhd_version = encoded.data[mdhd.payload];
     const u64 timescale_offset = mdhd.payload + (mdhd_version == 1 ? 20u : 12u);
     if ((mdhd_version != 0 && mdhd_version != 1) || timescale_offset + 4u > mdhd.end)
-        return Mp4DemuxError::unsupported;
+        return refuse(demuxer, Mp4DemuxRefusal::media_header);
     demuxer->timescale = read_u32(encoded.data + timescale_offset);
     if (demuxer->timescale == 0 || !table(encoded, stts, 8u, &demuxer->stts_offset, &demuxer->stts_count) ||
         !table(encoded, stsc, 12u, &demuxer->stsc_offset, &demuxer->stsc_count) ||
@@ -419,7 +419,7 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
             return Mp4DemuxError::malformed;
         demuxer->ctts_version = encoded.data[ctts.payload];
         if (!demuxer->ctts_count || demuxer->ctts_version > 1u)
-            return Mp4DemuxError::unsupported;
+            return refuse(demuxer, Mp4DemuxRefusal::timing);
     }
     demuxer->sync_table_present = child('s', 't', 's', 's', &stss);
     // One chunk offset table: 32-bit or 64-bit offsets.
@@ -438,14 +438,14 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
     if(total!=demuxer->sample_count)return Mp4DemuxError::malformed;
     demuxer->media_duration_ticks=ticks;demuxer->duration_us=scale_us(ticks,demuxer->timescale);
     demuxer->movie_timescale=demuxer->timescale;demuxer->movie_duration_ticks=ticks;
-    if(demuxer->duration_us>0x7fffffffffffffffull)return Mp4DemuxError::unsupported;
+    if(demuxer->duration_us>0x7fffffffffffffffull)return refuse(demuxer, Mp4DemuxRefusal::timing);
     if(demuxer->ctts_count){total=0;for(u32 i=0;i<demuxer->ctts_count;++i){const u32 n=read_u32(encoded.data+demuxer->ctts_offset+u64{i}*8);
         if(!n)return Mp4DemuxError::malformed;total+=n;if(total>demuxer->sample_count)return Mp4DemuxError::malformed;}
         if(total!=demuxer->sample_count)return Mp4DemuxError::malformed;}
     total=0;
     for(u32 i=0;i<demuxer->stsc_count;++i){const auto* p=encoded.data+demuxer->stsc_offset+u64{i}*12;
         const u32 first=read_u32(p),n=read_u32(p+4),next=i+1<demuxer->stsc_count?read_u32(p+12):demuxer->chunk_count+1;
-        if(!n || (i==0&&first!=1) || first>=next || next>u64{demuxer->chunk_count}+1 || read_u32(p+8)!=1)return Mp4DemuxError::unsupported;
+        if(!n || (i==0&&first!=1) || first>=next || next>u64{demuxer->chunk_count}+1 || read_u32(p+8)!=1)return refuse(demuxer, Mp4DemuxRefusal::chunk_table);
         total+=u64{next-first}*n;if(total>demuxer->sample_count)return Mp4DemuxError::malformed;}
     if(total!=demuxer->sample_count)return Mp4DemuxError::malformed;
     u32 previous{};
@@ -464,11 +464,11 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
         const auto sample = mp4_demux_next(&scan);
         if (!sample.ok()) {
             demuxer->ready = false;
-            return sample.error;
+            return sample.error == Mp4DemuxError::unsupported ? refuse(demuxer, Mp4DemuxRefusal::timing) : sample.error;
         }
         if (sample.presentation_time_ticks > 0x7fffffffffffffffll - sample.duration_ticks) {
             demuxer->ready = false;
-            return Mp4DemuxError::unsupported;
+            return refuse(demuxer, Mp4DemuxRefusal::timing);
         }
         const i64 end = sample.presentation_time_ticks + sample.duration_ticks;
         if (end > 0)
@@ -477,7 +477,7 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
             const u64 pts = static_cast<u64>(sample.presentation_time_us_signed);
             if (sample.duration_us > 0x7fffffffffffffffull - pts) {
                 demuxer->ready = false;
-                return Mp4DemuxError::unsupported;
+                return refuse(demuxer, Mp4DemuxRefusal::timing);
             }
             demuxer->duration_us = maximum(demuxer->duration_us, pts + sample.duration_us);
         }
@@ -490,7 +490,7 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
     const auto edited = edits(*demuxer, moov, selected, edit_end_ticks);
     if (edited != Mp4DemuxError::none) {
         demuxer->ready = false;
-        return edited;
+        return edited == Mp4DemuxError::unsupported ? refuse(demuxer, Mp4DemuxRefusal::edit_list) : edited;
     }
     *description=stsd;
     demuxer->availability=availability;

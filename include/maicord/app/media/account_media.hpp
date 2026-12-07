@@ -94,6 +94,9 @@ struct AccountMediaRequestResult {
     // Metadata is available even if the selected collection track fails.
     u16 collection_count, collection_track;
     bool collection_more;
+    // For a movie that the container demuxer refused (video_failure demux_unsupported), the Mp4DemuxRefusal of the
+    // check that refused it. Diagnostics only.
+    u8 admit_state;
     // The CDN client's system error (CdnClientResponse::native_error): a Win32 or Winsock code (Linux maps errno to
     // these), all below 65536. Diagnostics only.
     u16 client_native_error;

@@ -18,6 +18,21 @@ enum class Mp4DemuxError : u8 {
     out_of_memory,
 };
 
+// Which check refused a movie with Mp4DemuxError::unsupported. Diagnostics only: the media log reports it.
+enum class Mp4DemuxRefusal : u8 {
+    none,
+    size,
+    fragmented,
+    data_reference,
+    media_header,
+    timing,
+    chunk_table,
+    edit_list,
+    codec,
+    dimensions,
+    nal_length,
+};
+
 // Progressive sources report whether [offset, offset + bytes) of the encoded
 // span has arrived. Null means a complete source. Box headers and moov must be
 // resident before initialization; only sample payloads are ever queried.
@@ -94,6 +109,7 @@ struct Mp4Demuxer {
     // Track header display matrix as clockwise quarter turns (portrait camera
     // recordings: 1). Mirrored, scaled or sheared matrices stay unrotated.
     u8 rotation;
+    Mp4DemuxRefusal refusal;
     u64 duration_us;
     u64 media_duration_ticks;
     u64 empty_edit_us;

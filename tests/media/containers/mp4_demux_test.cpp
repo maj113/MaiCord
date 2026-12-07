@@ -303,7 +303,7 @@ int composition_edit_tests() noexcept {
             return 64;
         patch_u32(&writer, writer.edit_span_offset, 502);
         if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::unsupported ||
-            demux.ready)
+            demux.ready || demux.refusal != Mp4DemuxRefusal::edit_list)
             return 65;
         patch_u32(&writer, writer.edit_span_offset, ~u32{0});
         if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::unsupported ||
@@ -538,7 +538,8 @@ int quicktime_tests() noexcept {
             return 81;
     // An alias without the self-contained flag names another file.
     patch_u32(&writer, writer.alias_flags_offset, 0);
-    if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::unsupported || demux.ready)
+    if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::unsupported || demux.ready ||
+        demux.refusal != Mp4DemuxRefusal::data_reference)
         return 82;
     Writer w{};
     Mp4AudioDemuxer audio{};
@@ -960,8 +961,20 @@ int quicktime_layout_tests() noexcept {
     if (!movie_fixture(w, hevc) || !hevc_container_present({w.bytes, w.count}) ||
         hevc_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::none || d.rotation != 1 ||
         hevc_demux_hvcc(d).count != 23 || d.width != 32 ||
-        mp4_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::unsupported)
+        mp4_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::unsupported ||
+        d.refusal != Mp4DemuxRefusal::codec)
         return 106;
+    // An HEVC movie above the attachment surface budget names the check that refused it.
+    u32 entry = 0;
+    while (entry + 8 < w.count && byte_load_be32(w.bytes + entry + 4) != mp4_demux_detail::fourcc('h', 'v', 'c', '1'))
+        ++entry;
+    w.bytes[entry + 8u + 24u] = 4096u >> 8;
+    w.bytes[entry + 8u + 25u] = 0;
+    w.bytes[entry + 8u + 26u] = 2048u >> 8;
+    w.bytes[entry + 8u + 27u] = 0;
+    if (hevc_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::unsupported ||
+        d.refusal != Mp4DemuxRefusal::dimensions)
+        return 115;
     // Only four zero bytes close an atom list; other trailing bytes are not atoms.
     MovieSpec tail{};
     tail.terminator = 1;

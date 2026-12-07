@@ -30,6 +30,11 @@ Mp4DemuxError select_track(const ConstSlice<u8>&,const Box& moov,u32 handler,Box
 Mp4DemuxError parse_description(Mp4Demuxer*, const Box& stsd) noexcept;
 Mp4DemuxError parse_audio_description(Mp4AudioDemuxer&, const Box& stsd) noexcept;
 u64 scale_us(u64,u32) noexcept;
+// Refuses the movie and records the check that refused it.
+inline Mp4DemuxError refuse(Mp4Demuxer* demuxer, Mp4DemuxRefusal why) noexcept {
+    demuxer->refusal = why;
+    return Mp4DemuxError::unsupported;
+}
 Mp4DemuxError initialize_tables(Mp4Demuxer*,ConstSlice<u8>,u32 handler,Box* description,
                                 Mp4SourceAvailability availability={}) noexcept;
 // Codec-specific random-access classification of one resident sync sample.
