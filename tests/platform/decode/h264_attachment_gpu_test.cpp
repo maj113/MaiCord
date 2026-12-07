@@ -8,6 +8,7 @@
 #include "../../support/yuv_reference.hpp"
 #include "../../../src/platform/decode/gpu_decoder_surfaces.hpp"
 #include "../../support/h264_stream_fixture.hpp"
+#include "../../fixtures/mp4/mp4_fixtures.hpp"
 #include "maicord/sys/d3d11.hpp"
 #include "../../support/test_output.hpp"
 
@@ -327,6 +328,44 @@ int software_device_refuses(const Movie& movie) noexcept {
     return refused ? 0 : 55;
 }
 
+// The decoder, not the container or a size budget of the client, refuses a 4K HEVC movie that a device cannot decode.
+bool decoder_refused(const Mp4Decoder& decoder) noexcept {
+    return decoder.hevc && decoder.native.demux_error == Mp4DemuxError::none &&
+           decoder.native.parse_error == H264Error::none && FAILED(decoder.native.status);
+}
+
+// A 4K HEVC movie, as phones record: it decodes where the GPU's HEVC Main decoder takes 3840x2160, and WARP (no
+// hardware decoder) refuses it in the decoder.
+int hevc_4k_movie(ID3D11Device* device) noexcept {
+    const ConstSlice<u8> movie{kMp4HevcMain4k, sizeof(kMp4HevcMain4k)};
+    Mp4Decoder decoder{};
+    int status = 0;
+    if (!mp4_decoder_initialize(&decoder, movie, 0, 0, device)) {
+        if (!decoder_refused(decoder))
+            status = 73;
+        else
+            test_write_text("hevc attachment gpu: this GPU does not decode 4K HEVC; the decoder refused it\n");
+    } else {
+        const Mp4DecodedFrame decoded = mp4_decoder_read(&decoder, false);
+        if (!decoded.ok() || !decoded.gpu || decoded.width != 3840 || decoded.height != 2160)
+            status = 74;
+        else if (!mp4_decoder_acknowledge_frame(&decoder))
+            status = 75;
+    }
+    mp4_decoder_release(&decoder);
+    ID3D11Device* warp = nullptr;
+    constexpr D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+    if (!status && SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2,
+                                               D3D11_SDK_VERSION, &warp, nullptr, nullptr))) {
+        Mp4Decoder refused{};
+        if (mp4_decoder_initialize(&refused, movie, 0, 0, warp) || !decoder_refused(refused))
+            status = 76;
+        mp4_decoder_release(&refused);
+        warp->Release();
+    }
+    return status;
+}
+
 } // namespace
 
 // bits and out: fixture scratch (bitstream and Annex B output).
@@ -361,6 +400,8 @@ int h264_attachment_gpu_test(ID3D11Device* device, ID3D11DeviceContext* immediat
         status = 56;
     if (!status)
         status = run_movie(device, context, movie, hd, 6, true);
+    if (!status)
+        status = hevc_4k_movie(device);
     if (status)
         test_write_text("h264 attachment gpu: failed\n");
     if (movie.bytes)

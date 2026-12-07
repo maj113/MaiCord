@@ -407,7 +407,7 @@ HevcError hevc_parse_sps(ConstSlice<u8> nal, HevcSps* output) noexcept {
         b.error = HevcError::unsupported;
     s.coded_width = b.ue(4096);
     s.coded_height = b.ue(4096);
-    // Live streams reach 4K; attachments check their smaller surface budget.
+    // Live streams and movies reach 4K.
     if (!s.coded_width || !s.coded_height || u64{s.coded_width} * s.coded_height > kGpuVideoCodedPixels)
         b.error = HevcError::unsupported;
     u32 left{}, right{}, top{}, bottom{};

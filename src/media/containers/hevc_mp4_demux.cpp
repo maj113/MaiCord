@@ -1,5 +1,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/media/video/hevc.hpp"
+#include "maicord/media/video/gpu_video_frame.hpp"
 #include "maicord/core/byte_range.hpp"
 #include "mp4_demux_detail.hpp"
 // Container parsing, once per sample and no byte loop: compiled for size.
@@ -50,8 +51,8 @@ Mp4DemuxError hevc_demux_initialize(Mp4Demuxer* output, ConstSlice<u8> source,
     const auto* visual = source.data + entry.payload;
     d.width = (u32{visual[24]} << 8) | visual[25];
     d.height = (u32{visual[26]} << 8) | visual[27];
-    if (!d.width || !d.height || d.width > 4096 || d.height > 4096 ||
-        u64{d.width} * d.height > 2048u * 2048u)
+    // The visible budget of every video picture, as for H.264 movies; the decoder refuses what its hardware cannot.
+    if (!gpu_video_frame_visible_valid(d.width, d.height))
         return refuse(output, Mp4DemuxRefusal::dimensions);
     u64 cursor = entry.payload + 78;
     bool found{};

@@ -964,16 +964,19 @@ int quicktime_layout_tests() noexcept {
         mp4_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::unsupported ||
         d.refusal != Mp4DemuxRefusal::codec)
         return 106;
-    // An HEVC movie above the attachment surface budget names the check that refused it.
+    // A 4K HEVC movie, as phones record, demuxes; one above the video budget names the check that refused it.
     u32 entry = 0;
     while (entry + 8 < w.count && byte_load_be32(w.bytes + entry + 4) != mp4_demux_detail::fourcc('h', 'v', 'c', '1'))
         ++entry;
-    w.bytes[entry + 8u + 24u] = 4096u >> 8;
-    w.bytes[entry + 8u + 25u] = 0;
-    w.bytes[entry + 8u + 26u] = 2048u >> 8;
-    w.bytes[entry + 8u + 27u] = 0;
-    if (hevc_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::unsupported ||
-        d.refusal != Mp4DemuxRefusal::dimensions)
+    const auto sized = [&](u32 width, u32 height) noexcept {
+        w.bytes[entry + 8u + 24u] = static_cast<u8>(width >> 8);
+        w.bytes[entry + 8u + 25u] = static_cast<u8>(width);
+        w.bytes[entry + 8u + 26u] = static_cast<u8>(height >> 8);
+        w.bytes[entry + 8u + 27u] = static_cast<u8>(height);
+        return hevc_demux_initialize(&d, {w.bytes, w.count});
+    };
+    if (sized(2160, 3840) != Mp4DemuxError::none || d.width != 2160 || d.height != 3840 ||
+        sized(4096, 4096) != Mp4DemuxError::unsupported || d.refusal != Mp4DemuxRefusal::dimensions)
         return 115;
     // Only four zero bytes close an atom list; other trailing bytes are not atoms.
     MovieSpec tail{};

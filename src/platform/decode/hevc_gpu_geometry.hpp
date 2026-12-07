@@ -1,5 +1,5 @@
 #pragma once
-#include "maicord/core/base.hpp"
+#include "maicord/media/video/gpu_video_frame.hpp"
 
 namespace maicord {
 struct HevcGpuSurfaceExtent {
@@ -7,11 +7,13 @@ struct HevcGpuSurfaceExtent {
 };
 // DXVA HEVC recommends surfaces aligned to 64 pixels. The coded SPS dimensions
 // (1 to 4096 each, as the SPS parse bounds them) and its conformance crop remain
-// separate from this allocation extent.
+// separate from this allocation extent. The extent keeps the coded budget of
+// every video picture (4K, as live streams and H.264 movies); the driver's
+// decoder configuration refuses a size its hardware does not decode.
 constexpr HevcGpuSurfaceExtent hevc_gpu_surface_extent(u32 width, u32 height) noexcept {
     const u32 aligned_width = (width + 63u) & ~63u;
     const u32 aligned_height = (height + 63u) & ~63u;
-    if (u64{aligned_width} * aligned_height > 2048u * 2048u)
+    if (u64{aligned_width} * aligned_height > kGpuVideoCodedPixels)
         return {};
     return {aligned_width, aligned_height};
 }

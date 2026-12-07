@@ -175,15 +175,15 @@ void test_hevc(void (*check)(bool, const char*) noexcept) noexcept {
           "HEVC DXVA scaling: asymmetric raster coefficients become diagonal syntax sequences without "
           "mutating authority");
     const auto recording_surface = hevc_gpu_surface_extent(2560, 1352);
-    const auto boundary_surface = hevc_gpu_surface_extent(2048, 2048);
-    const auto wide_surface = hevc_gpu_surface_extent(4096, 1024);
-    check(recording_surface.width == 2560 && recording_surface.height == 1408 &&
-              boundary_surface.width == 2048 && boundary_surface.height == 2048 &&
-              wide_surface.width == 4096 && wide_surface.height == 1024,
-          "HEVC DXVA surface: original cropped recording and aligned boundary retain 64-pixel allocation");
-    check(!hevc_gpu_surface_extent(2048, 2049).width && !hevc_gpu_surface_extent(4096, 1025).width &&
-              !hevc_gpu_surface_extent(4000, 1048).width,
-          "HEVC DXVA surface: padded pixel budgets past 2048x2048 are rejected before GPU allocation");
+    const auto landscape_4k = hevc_gpu_surface_extent(3840, 2160);
+    const auto portrait_4k = hevc_gpu_surface_extent(2160, 3840);
+    const auto boundary_surface = hevc_gpu_surface_extent(4096, 2368);
+    check(recording_surface.width == 2560 && recording_surface.height == 1408 && landscape_4k.width == 3840 &&
+              landscape_4k.height == 2176 && portrait_4k.width == 2176 && portrait_4k.height == 3840 &&
+              boundary_surface.width == 4096 && boundary_surface.height == 2368,
+          "HEVC DXVA surface: cropped recordings and 4K phone movies retain 64-pixel allocation");
+    check(!hevc_gpu_surface_extent(4096, 2369).width && !hevc_gpu_surface_extent(2369, 4096).width,
+          "HEVC DXVA surface: padded pixel budgets past the coded video budget are rejected before GPU allocation");
     check(hevc_gpu_bitstream_extent(127) == 128 && hevc_gpu_bitstream_extent(128) == 256 &&
               hevc_gpu_bitstream_extent(129) == 256 &&
               hevc_gpu_bitstream_extent(0xffffffffu) == 0x100000000ull,
