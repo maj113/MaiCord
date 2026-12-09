@@ -1,4 +1,5 @@
 #include "maicord/app/voice/connection.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/deadline.hpp"
@@ -20,6 +21,32 @@ void abort_call(VoiceConnection* connection, VoiceConnectionError error, const c
                 u64 detail = 0) noexcept {
     fail(connection, error, reason, detail);
     voice_connection_stop(connection);
+}
+// Parses the voice server address. A rejected one fails the call with the parser's error as the detail,
+// then logs the address's shape, never its text: its length and the classes of its bytes. Class bits:
+// 1 a-z, 2 A-Z, 4 0-9, 8 '.', 16 '-', 32 ':', 64 '/', 128 '[' or ']', 256 '?' or '#', 512 other printable
+// ASCII, 1024 space or control, 2048 non-ASCII.
+bool parse_endpoint(VoiceConnection* connection, Utf8View server, GatewayEndpoint* endpoint) noexcept {
+    const auto error = voice_gateway_endpoint(server, endpoint);
+    if (error == GatewayEndpointError::none) return true;
+    fail(connection, VoiceConnectionError::endpoint, "endpoint_invalid", static_cast<u64>(error));
+    u64 classes = 0;
+    for (u32 i = 0; i < server.bytes; ++i) {
+        const u8 c = static_cast<u8>(server.data[i]);
+        u64 bit = c >= 0x80 ? 2048 : c <= ' ' || c == 0x7F ? 1024 : 512;
+        if (c >= 'a' && c <= 'z') bit = 1;
+        else if (c >= 'A' && c <= 'Z') bit = 2;
+        else if (ascii_is_digit(c)) bit = 4;
+        else if (c == '.') bit = 8;
+        else if (c == '-') bit = 16;
+        else if (c == ':') bit = 32;
+        else if (c == '/') bit = 64;
+        else if (c == '[' || c == ']') bit = 128;
+        else if (c == '?' || c == '#') bit = 256;
+        classes |= bit;
+    }
+    voice_log(kError, "endpoint_shape", "bytes", server.bytes, "classes", classes);
+    return false;
 }
 // The gateway socket is identified, open and not closing.
 bool socket_live(const VoiceConnection& connection) noexcept {
@@ -652,8 +679,8 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
         connection->reconnect_pending = false;
         connection->reconnect_deadline_ms = 0;
         GatewayEndpoint endpoint{};
-        if (voice_gateway_endpoint(credentials.endpoint, &endpoint) != GatewayEndpointError::none) {
-            abort_call(connection, VoiceConnectionError::endpoint, "endpoint_invalid");
+        if (!parse_endpoint(connection, credentials.endpoint, &endpoint)) {
+            voice_connection_stop(connection);
             return;
         }
         if (!prepare(connection, credentials, true)) {
@@ -693,10 +720,8 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
         connection->media_error = VoiceMediaSetupError::none;
         reset_value(&connection->participant_error);
         GatewayEndpoint endpoint{};
-        if (voice_gateway_endpoint(credentials.endpoint, &endpoint) != GatewayEndpointError::none) {
-            fail(connection, VoiceConnectionError::endpoint, "endpoint_invalid");
+        if (!parse_endpoint(connection, credentials.endpoint, &endpoint))
             return;
-        }
         if (!prepare(connection, credentials, false))
             return;
         if (!voice_socket_begin(&connection->socket, loop, endpoint, credentials.generation, 128 * 1024,
