@@ -114,7 +114,7 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
           "voice handoff cancellation drains before packet storage release");
     if (voice_connection_drained(connection)) {
         server.unavailable = false;
-        server.endpoint = text(utf8_literal("bad/endpoint"));
+        server.endpoint = text(utf8_literal("bad_endpoint"));
         voice_setup_server(&setup, server);
         voice_setup_state(&setup, state);
         for (u32 i = 0; i < 16; ++i)

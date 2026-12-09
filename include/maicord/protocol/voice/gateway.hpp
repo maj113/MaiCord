@@ -6,9 +6,10 @@
 
 namespace maicord {
 struct GatewayEventDecodeResult;
-// VOICE_SERVER_UPDATE supplies an authority, not a URL. Ports 80/443 are
-// normalized to secure port 443.
-GatewayEndpointError voice_gateway_endpoint(Utf8View authority, GatewayEndpoint* output) noexcept;
+// VOICE_SERVER_UPDATE supplies an authority, not a URL. Some voice servers add a
+// routing path ("host:443/route"), which the WebSocket target keeps; a query or
+// fragment is invalid. Ports 80/443 are normalized to secure port 443.
+GatewayEndpointError voice_gateway_endpoint(Utf8View server, GatewayEndpoint* output) noexcept;
 
 struct VoiceGatewayEnvelope {
     JsonValue data;

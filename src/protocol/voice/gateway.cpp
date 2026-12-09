@@ -6,32 +6,32 @@
 #include "../encoding/json_field_lists.hpp"
 
 namespace maicord {
-GatewayEndpointError voice_gateway_endpoint(Utf8View authority, GatewayEndpoint* output) noexcept {
-    if (!authority.bytes)
-        return GatewayEndpointError::invalid_input;
-    if (authority.bytes >= kGatewayEndpointAuthorityCapacity)
-        return GatewayEndpointError::invalid_authority;
-    for (u32 i = 0; i < authority.bytes; ++i)
-        if (authority.data[i] == '/' || authority.data[i] == '?' || authority.data[i] == '#')
-            return GatewayEndpointError::invalid_authority;
-    char url[6 + kGatewayEndpointAuthorityCapacity];
+GatewayEndpointError voice_gateway_endpoint(Utf8View server, GatewayEndpoint* output) noexcept {
+    if (!server.bytes) return GatewayEndpointError::invalid_input;
+    u32 path = 0;
+    while (path < server.bytes && server.data[path] != '/') ++path;
+    // The parser rejects these lengths too; the checks bound the copy.
+    if (path >= kGatewayEndpointAuthorityCapacity) return GatewayEndpointError::invalid_authority;
+    if (server.bytes - path >= kGatewayEndpointTargetCapacity)
+        return GatewayEndpointError::output_too_small;
+    for (u32 i = 0; i < server.bytes; ++i)
+        if (server.data[i] == '?' || server.data[i] == '#') return GatewayEndpointError::invalid_authority;
+    char url[6 + kGatewayEndpointAuthorityCapacity + kGatewayEndpointTargetCapacity];
     copy_bytes(url, "wss://", 6);
-    copy_bytes(url + 6, authority.data, authority.bytes);
-    GatewayEndpoint endpoint;
-    const auto error = gateway_endpoint_parse_with_policy({url, 6 + authority.bytes},
-                                                          GatewayEndpointPolicy::voice_v9_json, &endpoint);
-    if (error != GatewayEndpointError::none)
-        return error;
-    if (endpoint.port == 80 || endpoint.port == 443) {
-        endpoint.authority_bytes = endpoint.host_bytes + (authority.data[0] == '[' ? 2u : 0u);
-        endpoint.authority[endpoint.authority_bytes] = 0;
-        endpoint.port = 443;
-        clear_bytes(endpoint.service_wide, sizeof(endpoint.service_wide));
-        endpoint.service_wide[0] = L'4';
-        endpoint.service_wide[1] = L'4';
-        endpoint.service_wide[2] = L'3';
+    copy_bytes(url + 6, server.data, server.bytes);
+    // The parser writes the output only on success.
+    const auto error = gateway_endpoint_parse_with_policy({url, 6 + server.bytes},
+                                                          GatewayEndpointPolicy::voice_v9_json, output);
+    if (error != GatewayEndpointError::none) return error;
+    if (output->port == 80 || output->port == 443) {
+        output->authority_bytes = output->host_bytes + (server.data[0] == '[' ? 2u : 0u);
+        output->authority[output->authority_bytes] = 0;
+        output->port = 443;
+        clear_bytes(output->service_wide, sizeof(output->service_wide));
+        output->service_wide[0] = L'4';
+        output->service_wide[1] = L'4';
+        output->service_wide[2] = L'3';
     }
-    *output = endpoint;
     return GatewayEndpointError::none;
 }
 

@@ -37,21 +37,30 @@ void wire_case(void (*check)(bool, const char*) noexcept, Write write, Utf8View 
 
 void test_voice_gateway(void (*check)(bool, const char*) noexcept) noexcept {
     struct EndpointCase {
-        Utf8View source, authority, host;
+        Utf8View source, authority, host, target;
         u16 port;
     };
+    constexpr auto root = utf8_literal("/?v=9");
+    // Issue #48: some calls get a voice server with a routing path, and each join there failed.
     const EndpointCase endpoints[] = {
         {utf8_literal("voice.example.test"), utf8_literal("voice.example.test"),
-         utf8_literal("voice.example.test"), 443},
+         utf8_literal("voice.example.test"), root, 443},
         {utf8_literal("voice.example.test:80"), utf8_literal("voice.example.test"),
-         utf8_literal("voice.example.test"), 443},
+         utf8_literal("voice.example.test"), root, 443},
         {utf8_literal("voice.example.test:443"), utf8_literal("voice.example.test"),
-         utf8_literal("voice.example.test"), 443},
+         utf8_literal("voice.example.test"), root, 443},
         {utf8_literal("voice.example.test:2048"), utf8_literal("voice.example.test:2048"),
-         utf8_literal("voice.example.test"), 2048},
-        {utf8_literal("[::1]:443"), utf8_literal("[::1]"), utf8_literal("::1"), 443},
+         utf8_literal("voice.example.test"), root, 2048},
+        {utf8_literal("[::1]:443"), utf8_literal("[::1]"), utf8_literal("::1"), root, 443},
         {utf8_literal("[2001:db8::1]:65535"), utf8_literal("[2001:db8::1]:65535"),
-         utf8_literal("2001:db8::1"), 65535}};
+         utf8_literal("2001:db8::1"), root, 65535},
+        {utf8_literal("voice.example.test/"), utf8_literal("voice.example.test"),
+         utf8_literal("voice.example.test"), root, 443},
+        {utf8_literal("weu.voice.example.test:443/1491847521411006829"),
+         utf8_literal("weu.voice.example.test"), utf8_literal("weu.voice.example.test"),
+         utf8_literal("/1491847521411006829?v=9"), 443},
+        {utf8_literal("voice.example.test:2048/route/a"), utf8_literal("voice.example.test:2048"),
+         utf8_literal("voice.example.test"), utf8_literal("/route/a?v=9"), 2048}};
     for (const auto& c : endpoints) {
         GatewayEndpoint endpoint{};
         bool valid = voice_gateway_endpoint(c.source, &endpoint) == GatewayEndpointError::none &&
@@ -59,7 +68,7 @@ void test_voice_gateway(void (*check)(bool, const char*) noexcept) noexcept {
                      endpoint.policy == GatewayEndpointPolicy::voice_v9_json &&
                      utf8_equal({endpoint.authority, endpoint.authority_bytes}, c.authority) &&
                      endpoint.host_bytes == c.host.bytes &&
-                     utf8_equal({endpoint.target, endpoint.target_bytes}, utf8_literal("/?v=9"));
+                     utf8_equal({endpoint.target, endpoint.target_bytes}, c.target);
         for (u32 i = 0; valid && i < c.host.bytes; ++i)
             valid &= endpoint.host_wide[i] == c.host.data[i];
         check(valid, "voice authority produces canonical v9 resolver TLS and WebSocket fields");
@@ -69,20 +78,27 @@ void test_voice_gateway(void (*check)(bool, const char*) noexcept) noexcept {
             {reinterpret_cast<const u8*>(endpoint.target), endpoint.target_bytes},
             {reinterpret_cast<const u8*>(endpoint.authority), endpoint.authority_bytes},
             {reinterpret_cast<const u8*>(key.data), key.bytes}, {request, sizeof(request)});
-        check(opening.ok() && bytes_equal(request, "GET /?v=9 HTTP/1.1\r\n", 20),
-              "voice endpoint feeds the shared HTTP WebSocket handshake without main-Gateway compression "
-              "parameters");
+        check(opening.ok() && bytes_equal(request, "GET ", 4) &&
+                  bytes_equal(request + 4, c.target.data, c.target.bytes) &&
+                  bytes_equal(request + 4 + c.target.bytes, " HTTP/1.1\r\n", 11),
+              "voice endpoint feeds the shared HTTP WebSocket handshake with its routing path and without "
+              "main-Gateway compression parameters");
     }
     const Utf8View invalid_endpoints[] = {{},
                                           utf8_literal("wss://voice.example.test"),
-                                          utf8_literal("voice.example.test/"),
                                           utf8_literal("voice.example.test?v=8"),
+                                          utf8_literal("voice.example.test/route?v=8"),
                                           utf8_literal("voice.example.test#fragment"),
+                                          utf8_literal("voice.example.test/route#fragment"),
                                           utf8_literal("user@voice.example.test"),
                                           utf8_literal("voice.example.test\r\nX:1"),
+                                          utf8_literal("voice.example.test/route\r\nX:1"),
+                                          utf8_literal("voice.example.test/a b"),
+                                          utf8_literal("/route"),
                                           utf8_literal("voice.example.test:0"),
                                           utf8_literal("voice.example.test:65536"),
                                           utf8_literal("voice.example.test:"),
+                                          utf8_literal("voice.example.test:/route"),
                                           utf8_literal("[::1"),
                                           utf8_literal("host..test")};
     for (const auto input : invalid_endpoints) {
