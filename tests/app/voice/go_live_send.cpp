@@ -434,6 +434,27 @@ void bandwidth(Check check) noexcept {
               b.target < bounds.start && b.target >= bounds.minimum,
           "Go Live bandwidth: steady delivery raises the target; growing delay backs off to 85 % of the delivered "
           "rate; heavy loss cuts it, never below the minimum");
+    // Issue #50: 4.8 Mb/s delivered for 1.2 s, then a still screen sends nothing for 5 s. Overuse after the
+    // screen moves again backs off from the rate delivered before the pause, not from that rate spread over
+    // the pause (which made the 500 kb/s minimum).
+    go_live_bandwidth_reset(&b, {500'000, 9'000'000, 9'000'000}, 0);
+    u64 now = 0;
+    send = 0;
+    arrival = 100'000;
+    for (u32 batch = 0; batch != 38; ++batch) {
+        if (batch == 30) {
+            send += 5'000'000;
+            arrival += 5'000'000;
+            now += 5'000'000;
+        }
+        const i64 step = batch < 30 ? 2'000 : 3'000;
+        for (u32 i = 0; i != 20; ++i, send += 2'000, arrival += step)
+            go_live_bandwidth_packet(&b, send, arrival, 1200, true);
+        now += 40'000;
+        go_live_bandwidth_update(&b, now);
+    }
+    check(b.target < 9'000'000 && b.target > 4'000'000,
+          "Go Live bandwidth: overuse after a still screen backs off from the rate delivered before it");
 }
 
 void signaling(Check check) noexcept {

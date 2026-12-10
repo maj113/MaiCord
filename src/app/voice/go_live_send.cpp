@@ -175,12 +175,15 @@ void go_live_bandwidth_packet(GoLiveBandwidth* bandwidth, u64 send_us, i64 arriv
         return;
     }
     ++b.received;
-    if (!b.acked_since_us)
+    if (!b.acked_since_us || arrival_us - b.acked_last_us > static_cast<i64>(kGoLiveAckedWindowUs)) {
         b.acked_since_us = static_cast<u64>(arrival_us > 0 ? arrival_us : 1);
+        b.acked_bytes = 0;
+    }
+    b.acked_last_us = arrival_us;
     b.acked_bytes += bytes;
     const u64 span = static_cast<u64>(arrival_us) > b.acked_since_us ? static_cast<u64>(arrival_us) - b.acked_since_us
                                                                       : 0;
-    if (span >= 500'000) {
+    if (span >= kGoLiveAckedWindowUs) {
         b.acked_bps = static_cast<u32>(b.acked_bytes * 8'000'000 / span);
         b.acked_bytes = 0;
         b.acked_since_us = static_cast<u64>(arrival_us);

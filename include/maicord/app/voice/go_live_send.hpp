@@ -37,7 +37,11 @@ inline constexpr u64 kGoLiveReportIntervalUs = 1'000'000;
 // packet groups with an adaptive overuse threshold: overuse cuts to 85 % of
 // the acknowledged rate, normal use grows 8 % a second), a loss-based bound
 // (above 10 % loss the rate drops by half the loss; under 2 % it may grow),
-// capped by REMB and the quality's bounds.
+// capped by REMB and the quality's bounds. The acknowledged rate is measured
+// over windows of kGoLiveAckedWindowUs; a delivery gap longer than a window
+// (a still screen sends nothing) starts a new one, as libwebrtc's
+// BitrateEstimator, so the idle time never counts as a slow path.
+inline constexpr u64 kGoLiveAckedWindowUs = 500'000;
 inline constexpr u32 kGoLiveTrendWindow = 20;
 struct GoLiveBandwidth {
     StreamBitrate bounds;
@@ -51,6 +55,7 @@ struct GoLiveBandwidth {
     bool has_group, has_previous, has_first;
     u64 last_update_us, last_threshold_us;
     u64 acked_bytes, acked_since_us;
+    i64 acked_last_us;  // The arrival of the last delivered packet.
     u32 lost, received; // Of the current feedback batch.
 };
 void go_live_bandwidth_reset(GoLiveBandwidth* bandwidth, StreamBitrate bounds, u64 now_us) noexcept;
