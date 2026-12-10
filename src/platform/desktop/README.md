@@ -2,7 +2,7 @@
 
 `linux/` holds the Linux implementations of the interfaces in `include/maicord/platform/desktop`. Notifications, the tray, single
 instance, the file chooser and startup/scheme registration are over D-Bus: see `../dbus/README.md`. Game detection reads
-`/proc/<pid>/cmdline` (and `/proc/<pid>/exe` when `argv[0]` has no directory: `src/app/account/game_detection_system.cpp`).
+`/proc/<pid>/exe` and `/proc/<pid>/cmdline` (`argv[0]` for Wine and Proton: `src/app/account/game_detection_system.cpp`).
 
 ## Spell checker (`linux/spell_checker.cpp`)
 

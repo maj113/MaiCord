@@ -189,8 +189,9 @@ struct GameScan {
 };
 void game_detection_scan(const RegisteredGames& custom, const DetectableList& list, GameScan* scan) noexcept;
 void game_detection_release() noexcept;
-// Programs to offer in "Add it!": image paths of processes owning a visible titled top-level window (Wayland: Wine
-// processes and programs under /home), without duplicates. Paths borrow storage.
+// Programs to offer in "Add it!", without duplicates: image paths of processes owning a visible titled
+// top-level window; on Linux, as the official client offers them, every program of the user's but the
+// system's, newest first. Paths borrow storage.
 u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept;
 
 // detectables.bin in the app data folder, into its own pages (free with pages_release); null when missing.

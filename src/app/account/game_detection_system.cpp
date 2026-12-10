@@ -253,9 +253,10 @@ u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept 
     return count;
 }
 #else
-// Linux reads /proc: argv[0] names the program (Wine and Proton keep the Windows path there), and /proc/<pid>/exe
-// stands in when argv[0] has no directory. Wayland tells no client which process owns a window, so every process
-// counts as windowed and none as focused.
+// Linux reads /proc as the official client does. /proc/<pid>/exe names a process's program, and only the
+// user's own processes let it be read, so other users' and the kernel's are skipped; Wine and Proton keep
+// the program's Windows path in argv[0], and Python runs the script argv[1] names. Wayland tells no client
+// which process owns a window, so every process counts as windowed and none as focused.
 bool parse_pid(const char* name, u32* pid) noexcept {
     u32 value = 0;
     if (!*name)
@@ -268,54 +269,74 @@ bool parse_pid(const char* name, u32* pid) noexcept {
     *pid = value;
     return true;
 }
-// argv[0] of a process, folded as game_detection_normalize folds it; 0 for kernel threads and unreadable ones.
+// A process's program, folded as game_detection_normalize folds it.
 struct ProcessName {
     char path[kRegisteredGameExecutableBytes];
     u8 bytes;
     int fd; // /proc/<pid>/cmdline, open
 };
-bool open_process(int proc, const char* pid, ProcessName* name) noexcept {
-    char relative[32];
-    u32 length = 0;
-    while (pid[length] && length < 20) {
-        relative[length] = pid[length];
-        ++length;
-    }
-    copy_bytes(relative + length, "/cmdline", 9);
-    const long fd = sys_openat(proc, relative, kOpenReadOnly | kOpenCloseOnExec);
-    if (fd < 0)
-        return false;
-    name->fd = static_cast<int>(fd);
-    char line[512];
-    const long read = sys_read(name->fd, line, sizeof(line));
-    u32 bytes = 0;
-    while (read > 0 && bytes < static_cast<u32>(read) && line[bytes])
-        ++bytes;
-    if (!bytes || !game_detection_normalize({line, bytes}, name->path, &name->bytes)) {
-        sys_close(name->fd);
-        return false;
-    }
-    return true;
+bool has(Utf8View text, Utf8View part) noexcept {
+    for (u32 at = 0; at + part.bytes <= text.bytes; ++at)
+        if (bytes_equal(text.data + at, part.data, part.bytes))
+            return true;
+    return false;
 }
-// /proc/<pid>/exe for a process started without a directory, when it names the same file.
-u32 resolve_path(const char* pid, const ProcessName& name, char* output, u32 capacity) noexcept {
-    const Utf8View argv0{name.path, name.bytes};
-    if (game_detection_file(argv0).bytes != argv0.bytes)
-        return 0;
+// argv[0] as Wine and Proton set it: a drive path, or a file named *.exe.
+bool windows_program(Utf8View argv0) noexcept {
+    const Utf8View file = game_detection_file(argv0);
+    const char* end = file.data + file.bytes;
+    return (argv0.bytes > 2 && argv0.data[1] == ':') ||
+           (file.bytes > 4 && end[-4] == '.' && ascii_lower(end[-3]) == 'e' &&
+            ascii_lower(end[-2]) == 'x' && ascii_lower(end[-1]) == 'e');
+}
+// The programs the official client leaves out: under an sbin directory or /bin, and services (the path ends
+// in "-daemon", "-monitor" or "-service" after its last '-').
+bool system_program(Utf8View path) noexcept {
+    u32 dash = path.bytes;
+    while (dash && path.data[dash - 1] != '-')
+        --dash;
+    const Utf8View tail = dash ? Utf8View{path.data + dash - 1, path.bytes - dash + 1} : Utf8View{};
+    return has(path, utf8_literal("/sbin/")) || utf8_starts_with(path, utf8_literal("/bin/")) ||
+           utf8_equal(tail, utf8_literal("-daemon")) || utf8_equal(tail, utf8_literal("-monitor")) ||
+           utf8_equal(tail, utf8_literal("-service"));
+}
+bool open_process(int proc, const char* pid, ProcessName* name) noexcept {
     char link[40] = "/proc/";
     u32 length = 6;
-    while (*pid && length < 26)
-        link[length++] = *pid++;
+    for (; *pid && length < 26; ++pid)
+        link[length++] = *pid;
     copy_bytes(link + length, "/exe", 5);
-    const long bytes = sys_readlink(link, output, capacity);
-    if (bytes <= 0)
-        return 0;
-    char folded[kRegisteredGameExecutableBytes];
-    u8 folded_bytes = 0;
-    return game_detection_normalize({output, static_cast<u32>(bytes)}, folded, &folded_bytes) &&
-                   utf8_equal(game_detection_file({folded, folded_bytes}), argv0)
-               ? static_cast<u32>(bytes)
-               : 0;
+    char exe[1024];
+    const long exe_bytes = sys_readlink(link, exe, sizeof(exe));
+    if (exe_bytes <= 0)
+        return false;
+    copy_bytes(link + length, "/cmdline", 9);
+    const long fd = sys_openat(proc, link + 6, kOpenReadOnly | kOpenCloseOnExec);
+    if (fd < 0)
+        return false;
+    char line[512];
+    const long read = sys_read(static_cast<int>(fd), line, sizeof(line));
+    const u32 line_bytes = read > 0 ? static_cast<u32>(read) : 0;
+    u32 first = 0;
+    while (first < line_bytes && line[first])
+        ++first;
+    Utf8View program{exe, static_cast<u32>(exe_bytes)};
+    if (windows_program({line, first})) {
+        program = {line, first};
+    } else if (has(program, utf8_literal("/bin/python"))) {
+        u32 end = first + 1;
+        while (end < line_bytes && line[end])
+            ++end;
+        if (end < line_bytes && end > first + 1)
+            program = {line + first + 1, end - first - 1};
+    }
+    if (!game_detection_normalize(program, name->path, &name->bytes) ||
+        system_program({name->path, name->bytes})) {
+        sys_close(static_cast<int>(fd));
+        return false;
+    }
+    name->fd = static_cast<int>(fd);
+    return true;
 }
 constexpr u32 kCommandLineReadLimit = 1024 * 1024;
 Utf8View command_line(int fd) noexcept {
@@ -335,7 +356,8 @@ Utf8View command_line(int fd) noexcept {
         return {line, static_cast<u32>(bytes)};
     }
 }
-// Calls visit(pid text, ProcessName) for each readable process but this one, until it returns false.
+// Calls visit(pid, ProcessName) for each of the user's processes but this one and the system's, until it
+// returns false.
 template <typename Visit> void each_process(Visit visit) noexcept {
     const long proc = sys_open("/proc", kOpenReadOnly | kOpenDirectory);
     if (proc < 0)
@@ -356,7 +378,7 @@ template <typename Visit> void each_process(Visit visit) noexcept {
             ProcessName process{};
             if (!parse_pid(name, &pid) || pid == self || !open_process(static_cast<int>(proc), name, &process))
                 continue;
-            more = visit(name, pid, process);
+            more = visit(pid, process);
             sys_close(process.fd);
         }
     }
@@ -367,35 +389,49 @@ template <typename Visit> void each_process(Visit visit) noexcept {
 void game_detection_scan(const RegisteredGames& custom, const DetectableList& list, GameScan* scan) noexcept {
     scan->count = scan->foreground_pid = 0;
     u32 used = 0;
-    each_process([&](const char* pid_text, u32 pid, const ProcessName& process) noexcept {
-        const Utf8View argv0{process.path, process.bytes};
-        const auto candidate = game_detection_candidate(custom, list, game_detection_file(argv0));
-        if (candidate.named) {
-            char resolved[1024];
-            const u32 resolved_bytes = resolve_path(pid_text, process, resolved, sizeof(resolved));
-            add_process(scan, &used, pid, resolved_bytes ? Utf8View{resolved, resolved_bytes} : argv0,
-                        candidate.arguments ? command_line(process.fd) : Utf8View{}, list);
-        }
+    each_process([&](u32 pid, const ProcessName& process) noexcept {
+        const Utf8View path{process.path, process.bytes};
+        const auto candidate = game_detection_candidate(custom, list, game_detection_file(path));
+        if (candidate.named)
+            add_process(scan, &used, pid, path, candidate.arguments ? command_line(process.fd) : Utf8View{},
+                        list);
         return scan->count < kGameScanProcesses;
     });
 }
 u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept {
-    u32 count = 0, used = 0;
-    each_process([&](const char*, u32, const ProcessName& process) noexcept {
+    // Each program takes a slot of the storage; once all are taken the oldest gives way, so the newest
+    // processes stay (pids grow).
+    const u32 slots = minimum<u32>(paths.count, storage.count / kRegisteredGameExecutableBytes);
+    if (!slots)
+        return 0;
+    u32 count = 0, oldest = 0;
+    each_process([&](u32, const ProcessName& process) noexcept {
         const Utf8View path{process.path, process.bytes};
-        const Utf8View file = game_detection_file(path);
-        const bool program = (file.bytes > 4 && bytes_equal(file.data + file.bytes - 4, ".exe", 4)) ||
-                             (path.bytes > 6 && bytes_equal(path.data, "/home/", 6));
-        bool listed = !program || storage.count - used < path.bytes;
-        for (u32 k = 0; k < count && !listed; ++k)
-            listed = utf8_equal(paths[k], path);
-        if (!listed) {
-            copy_bytes(storage.data + used, path.data, path.bytes);
-            paths[count++] = {storage.data + used, path.bytes};
-            used += path.bytes;
+        for (u32 k = 0; k < count; ++k)
+            if (utf8_equal(paths[k], path))
+                return true;
+        u32 slot = count;
+        if (count < slots) {
+            ++count;
+        } else {
+            slot = oldest;
+            oldest = (oldest + 1) % slots;
         }
-        return count < paths.count;
+        char* text = storage.data + slot * kRegisteredGameExecutableBytes;
+        copy_bytes(text, path.data, path.bytes);
+        paths[slot] = {text, path.bytes};
+        return true;
     });
+    // Oldest first, the slots run from `oldest` round to it; reversing both runs lists the newest first.
+    const auto reverse = [&](u32 first, u32 end) noexcept {
+        for (; first + 1 < end; ++first, --end) {
+            const Utf8View swap = paths[first];
+            paths[first] = paths[end - 1];
+            paths[end - 1] = swap;
+        }
+    };
+    reverse(0, oldest);
+    reverse(oldest, count);
     return count;
 }
 #endif
