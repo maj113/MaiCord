@@ -1,4 +1,5 @@
 #pragma once
+#include "maicord/app/voice/log.hpp"
 #include "maicord/app/voice/udp_media.hpp"
 #include "maicord/media/video/rtp_video_packetize.hpp"
 #include "maicord/media/video/stream_quality.hpp"
@@ -72,6 +73,7 @@ struct GoLiveBandwidth {
     u8 loss_fraction; // The last loss fraction (/ 256).
     bool loss_cut;    // The last fraction has cut the rate.
     bool has_loss_cut, has_report, transport_seen;
+    VoiceLogLimiter cut_log; // The send_rate_cut records.
 };
 void go_live_bandwidth_reset(GoLiveBandwidth* bandwidth, StreamBitrate bounds, u64 now_us) noexcept;
 // One packet of a transport feedback batch, in sequence order: its send time

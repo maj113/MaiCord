@@ -306,6 +306,13 @@ u32 clamp_rate(const GoLiveBandwidth& b, u64 rate) noexcept {
         high = b.bounds.minimum;
     return static_cast<u32>(rate < b.bounds.minimum ? b.bounds.minimum : rate > high ? high : rate);
 }
+enum : u64 { kCutOveruse = 1, kCutLoss = 2, kCutRemb = 3 };
+// After the target changed from `from`: logs a cut and its cause, once in kVoiceLogLimitIntervalMs.
+void log_cut(GoLiveBandwidth& b, u32 from, u64 cause, u64 now_us) noexcept {
+    u64 suppressed = 0;
+    if (b.target < from && voice_log_limit(&b.cut_log, now_us / 1000, &suppressed))
+        voice_log(VoiceLogLevel::info, "send_rate_cut", "cause", cause, "from", from, "to", b.target);
+}
 // Least-squares slope of the delay trend.
 double slope(const GoLiveBandwidth& b) noexcept {
     double x = 0, y = 0;
@@ -369,7 +376,10 @@ void on_nack(void* context, u32 media, u16 sequence) noexcept {
         s.rtx[s.rtx_count++] = sequence;
 }
 void on_remb(void* context, u64 bitrate) noexcept {
-    go_live_bandwidth_remb(&static_cast<Feedback*>(context)->sender->bandwidth, bitrate);
+    auto& f = *static_cast<Feedback*>(context);
+    const u32 from = f.sender->bandwidth.target;
+    go_live_bandwidth_remb(&f.sender->bandwidth, bitrate);
+    log_cut(f.sender->bandwidth, from, kCutRemb, f.now_us);
 }
 // A report block of the video stream: the round trip (RFC 3550 6.4.1, on the clock of our sender reports)
 // and, until transport-wide feedback comes, the loss since the last block.
@@ -395,7 +405,9 @@ void on_report(void* context, const RtcpReportBlock& block) noexcept {
         b.last_update_us = f.now_us;
         const u32 dropped = lost <= 0 ? 0 : static_cast<u32>(lost);
         loss_report(b, dropped < expected ? dropped : expected, expected);
+        const u32 from = b.target;
         b.target = clamp_rate(b, loss_rate(b, elapsed_s, true, f.now_us));
+        log_cut(b, from, kCutLoss, f.now_us);
     }
     b.report_highest = block.extended_highest_sequence;
     b.report_lost = block.cumulative_lost;
@@ -467,7 +479,9 @@ void go_live_bandwidth_update(GoLiveBandwidth* bandwidth, u64 now_us) noexcept {
         if (rate > b.target && b.acked_bps && rate > cap)
             rate = b.target > cap ? b.target : cap;
     }
+    const u32 from = b.target;
     b.target = clamp_rate(b, rate);
+    log_cut(b, from, overuse ? kCutOveruse : kCutLoss, now_us);
 }
 
 void go_live_bandwidth_remb(GoLiveBandwidth* bandwidth, u64 bitrate) noexcept {
