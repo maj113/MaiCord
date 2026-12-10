@@ -425,10 +425,10 @@ void bandwidth(Check check) noexcept {
         go_live_bandwidth_update(&b, batch * 100'000);
     }
     const u32 congested = b.target;
-    // Heavy loss: halves with the loss fraction.
+    // Heavy loss over the 20 packets a loss fraction needs: halves with the loss fraction.
     go_live_bandwidth_reset(&b, bounds, 0);
-    for (u32 i = 0; i != 10; ++i)
-        go_live_bandwidth_packet(&b, i * 1000, 100'000 + i * 1000, 1200, i < 6);
+    for (u32 i = 0; i != 20; ++i)
+        go_live_bandwidth_packet(&b, i * 1000, 100'000 + i * 1000, 1200, i < 12);
     go_live_bandwidth_update(&b, 50'000);
     check(grown > bounds.start && congested <= 3'200'000u * 85 / 100 && congested > 2'000'000 &&
               b.target < bounds.start && b.target >= bounds.minimum,

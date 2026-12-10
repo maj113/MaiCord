@@ -36,12 +36,19 @@ inline constexpr u64 kGoLiveReportIntervalUs = 1'000'000;
 // transport-wide feedback (trendline of one-way delay variation between
 // packet groups with an adaptive overuse threshold: overuse cuts to 85 % of
 // the acknowledged rate, normal use grows 8 % a second), a loss-based bound
-// (above 10 % loss the rate drops by half the loss; under 2 % it may grow),
-// capped by REMB and the quality's bounds. The acknowledged rate is measured
+// and REMB, within the quality's bounds. The acknowledged rate is measured
 // over windows of kGoLiveAckedWindowUs; a delivery gap longer than a window
 // (a still screen sends nothing) starts a new one, as libwebrtc's
 // BitrateEstimator, so the idle time never counts as a slow path.
+// The loss-based bound is libwebrtc's SendSideBandwidthEstimation (loss-based
+// v1): a loss fraction needs kGoLiveLossMinimumPackets expected packets, added
+// up over reports. Above 10 % loss the rate drops by half the loss, once per
+// fraction and at most once per kGoLiveLossCutIntervalUs plus the round trip;
+// under 2 % it may grow. Transport-wide feedback gives the loss once any came
+// (libwebrtc's packet_feedback_only), else the receiver reports; never both.
 inline constexpr u64 kGoLiveAckedWindowUs = 500'000;
+inline constexpr u32 kGoLiveLossMinimumPackets = 20;
+inline constexpr u64 kGoLiveLossCutIntervalUs = 300'000;
 inline constexpr u32 kGoLiveTrendWindow = 20;
 struct GoLiveBandwidth {
     StreamBitrate bounds;
@@ -57,6 +64,14 @@ struct GoLiveBandwidth {
     u64 acked_bytes, acked_since_us;
     i64 acked_last_us;  // The arrival of the last delivered packet.
     u32 lost, received; // Of the current feedback batch.
+    u32 loss_lost, loss_expected; // Added up until kGoLiveLossMinimumPackets give a fraction.
+    u32 rtt_us;                   // From the receiver reports.
+    u32 report_highest;           // The last report block of the video stream.
+    i32 report_lost;
+    u64 loss_cut_us;
+    u8 loss_fraction; // The last loss fraction (/ 256).
+    bool loss_cut;    // The last fraction has cut the rate.
+    bool has_loss_cut, has_report, transport_seen;
 };
 void go_live_bandwidth_reset(GoLiveBandwidth* bandwidth, StreamBitrate bounds, u64 now_us) noexcept;
 // One packet of a transport feedback batch, in sequence order: its send time
@@ -65,8 +80,6 @@ void go_live_bandwidth_packet(GoLiveBandwidth* bandwidth, u64 send_us, i64 arriv
                               bool received) noexcept;
 // After a batch: applies the detector and the loss bound to the target.
 void go_live_bandwidth_update(GoLiveBandwidth* bandwidth, u64 now_us) noexcept;
-// Receiver report loss (fraction / 256) when no transport feedback comes.
-void go_live_bandwidth_loss(GoLiveBandwidth* bandwidth, u8 fraction_lost, u64 now_us) noexcept;
 void go_live_bandwidth_remb(GoLiveBandwidth* bandwidth, u64 bitrate) noexcept;
 
 struct GoLiveSendStreams {

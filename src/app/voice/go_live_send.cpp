@@ -20,7 +20,6 @@ constexpr u16 kPlayoutMaximum = 10;          // Playout-delay extension: 0 to 10
 struct Feedback {
     GoLiveSender* sender;
     u64 now_us;
-    bool transport;
 };
 void report(GoLiveSender& s, u64 now_us) noexcept;
 
@@ -51,7 +50,6 @@ void on_transport(void* context, ConstSlice<RtcpTransportArrival> arrivals) noex
             go_live_bandwidth_packet(&s.bandwidth, sent.send_us, arrival.arrival_us, sent.bytes, arrival.received);
     }
     go_live_bandwidth_update(&s.bandwidth, f.now_us);
-    f.transport = true;
 }
 
 void store_header(u8* out, bool extension, bool marker, u8 type, u16 sequence, u32 timestamp, u32 ssrc) noexcept {
@@ -324,11 +322,29 @@ double slope(const GoLiveBandwidth& b) noexcept {
     }
     return denominator > 0 ? numerator / denominator : 0;
 }
-// The loss rule of both feedback kinds: above 10 % loss the rate drops by half the loss; under 2 % it grows 8 % a
-// second where it may.
-u64 loss_rate(const GoLiveBandwidth& b, double loss, double elapsed_s, bool may_grow) noexcept {
-    if (loss > 0.10)
-        return static_cast<u64>(b.target * (1.0 - 0.5 * loss));
+// Adds lost of expected packets; once kGoLiveLossMinimumPackets were expected, they give the next loss fraction.
+void loss_report(GoLiveBandwidth& b, u32 lost, u32 expected) noexcept {
+    b.loss_lost += lost;
+    b.loss_expected += expected;
+    if (b.loss_expected < kGoLiveLossMinimumPackets)
+        return;
+    const u64 fraction = u64{b.loss_lost} * 256 / b.loss_expected;
+    b.loss_fraction = static_cast<u8>(fraction > 255 ? 255 : fraction);
+    b.loss_lost = b.loss_expected = 0;
+    b.loss_cut = false;
+}
+// The loss rule of the last fraction: above 10 % loss the rate drops by half the loss, once per fraction
+// and at most once per kGoLiveLossCutIntervalUs plus the round trip; under 2 % it grows 8 % a second where
+// it may.
+u64 loss_rate(GoLiveBandwidth& b, double elapsed_s, bool may_grow, u64 now_us) noexcept {
+    const double loss = b.loss_fraction / 256.0;
+    if (loss > 0.10) {
+        if (b.loss_cut || (b.has_loss_cut && now_us - b.loss_cut_us < kGoLiveLossCutIntervalUs + b.rtt_us))
+            return b.target;
+        b.loss_cut = b.has_loss_cut = true;
+        b.loss_cut_us = now_us;
+        return u64{b.target} * (512 - b.loss_fraction) / 512;
+    }
     if (may_grow && loss < 0.02)
         return static_cast<u64>(b.target * (1.0 + 0.08 * (elapsed_s < 1 ? elapsed_s : 1)));
     return b.target;
@@ -355,10 +371,35 @@ void on_nack(void* context, u32 media, u16 sequence) noexcept {
 void on_remb(void* context, u64 bitrate) noexcept {
     go_live_bandwidth_remb(&static_cast<Feedback*>(context)->sender->bandwidth, bitrate);
 }
+// A report block of the video stream: the round trip (RFC 3550 6.4.1, on the clock of our sender reports)
+// and, until transport-wide feedback comes, the loss since the last block.
 void on_report(void* context, const RtcpReportBlock& block) noexcept {
     auto& f = *static_cast<Feedback*>(context);
-    if (block.ssrc == f.sender->streams.video_ssrc && !f.transport)
-        go_live_bandwidth_loss(&f.sender->bandwidth, block.fraction_lost, f.now_us);
+    auto& b = f.sender->bandwidth;
+    if (block.ssrc != f.sender->streams.video_ssrc)
+        return;
+    if (block.last_sender_report) {
+        u32 seconds = 0, fraction = 0;
+        rtcp_ntp_time(clock_unix_milliseconds() * 1000, &seconds, &fraction);
+        const u32 rtt = (seconds << 16 | fraction >> 16) - block.last_sender_report -
+                        block.delay_since_last_sender_report;
+        if (rtt < 0x8000'0000u)
+            b.rtt_us = static_cast<u32>(u64{rtt < 0x1'0000u ? rtt : 0x1'0000u} * 1'000'000 >> 16);
+    }
+    if (b.transport_seen)
+        return;
+    const u32 expected = block.extended_highest_sequence - b.report_highest;
+    const i32 lost = block.cumulative_lost - b.report_lost;
+    if (b.has_report && expected && expected < 0x8000'0000u) {
+        const double elapsed_s = static_cast<double>(f.now_us - b.last_update_us) / 1e6;
+        b.last_update_us = f.now_us;
+        const u32 dropped = lost <= 0 ? 0 : static_cast<u32>(lost);
+        loss_report(b, dropped < expected ? dropped : expected, expected);
+        b.target = clamp_rate(b, loss_rate(b, elapsed_s, true, f.now_us));
+    }
+    b.report_highest = block.extended_highest_sequence;
+    b.report_lost = block.cumulative_lost;
+    b.has_report = true;
 }
 void report(GoLiveSender& s, u64 now_us) noexcept {
     u32 seconds = 0, fraction = 0;
@@ -411,9 +452,8 @@ void go_live_bandwidth_update(GoLiveBandwidth* bandwidth, u64 now_us) noexcept {
             underuse = trend < -b.threshold;
         }
     }
-    // Loss of this batch.
-    const u32 packets = b.lost + b.received;
-    const double loss = packets ? static_cast<double>(b.lost) / packets : 0;
+    b.transport_seen = true;
+    loss_report(b, b.lost, b.lost + b.received);
     b.lost = b.received = 0;
     u64 rate;
     if (overuse) {
@@ -421,20 +461,13 @@ void go_live_bandwidth_update(GoLiveBandwidth* bandwidth, u64 now_us) noexcept {
         b.overuse_hits = 0;
         b.overuse_since_us = -1;
     } else {
-        rate = loss_rate(b, loss, elapsed_s, !underuse);
+        rate = loss_rate(b, elapsed_s, !underuse, now_us);
         // Growth never goes far beyond what actually got through (an estimate already above that is kept).
         const u64 cap = u64{b.acked_bps} * 3 / 2 + 10'000;
         if (rate > b.target && b.acked_bps && rate > cap)
             rate = b.target > cap ? b.target : cap;
     }
     b.target = clamp_rate(b, rate);
-}
-
-void go_live_bandwidth_loss(GoLiveBandwidth* bandwidth, u8 fraction_lost, u64 now_us) noexcept {
-    auto& b = *bandwidth;
-    const double elapsed_s = static_cast<double>(now_us - b.last_update_us) / 1e6;
-    b.last_update_us = now_us;
-    b.target = clamp_rate(b, loss_rate(b, fraction_lost / 256.0, elapsed_s, true));
 }
 
 void go_live_bandwidth_remb(GoLiveBandwidth* bandwidth, u64 bitrate) noexcept {
@@ -472,7 +505,7 @@ void go_live_sender_stop(GoLiveSender* sender) noexcept {
 }
 
 void go_live_sender_rtcp(GoLiveSender* sender, ConstSlice<u8> compound, u64 now_us) noexcept {
-    Feedback context{sender, now_us, false};
+    Feedback context{sender, now_us};
     rtcp_read_feedback(compound, {&context, on_keyframe, on_nack, on_remb, on_report, on_transport});
 }
 #pragma clang attribute pop
