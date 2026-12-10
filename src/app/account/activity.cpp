@@ -1,5 +1,6 @@
 #include "activity.hpp"
 #include "self_status.hpp"
+#include "../settings/settings.hpp"
 #include "../settings/user_settings.hpp"
 #include "../shell/state.hpp"
 #include "account_access.hpp"
@@ -245,8 +246,13 @@ void detect(u64 now_ms) noexcept {
     const auto match = games ? game_detection_select(g_games, list, {scan.processes, scan.count},
                                                      g.game ? g.game_pid : 0, scan.foreground_pid)
                              : GameDetectionMatch{};
+    // An open Settings page shows the game (Registered Games: the current game, "Playing now"): it is
+    // projected again when the game starts or ends.
     if (!match.found) {
+        const bool shown = g.game;
         end_game();
+        if (shown)
+            application_settings_refresh_pages();
         return;
     }
     char name[kGatewayLocalGameNameBytes];
@@ -263,6 +269,7 @@ void detect(u64 now_ms) noexcept {
     g.game_started_ms = clock_unix_milliseconds();
     g.game = true;
     played();
+    application_settings_refresh_pages();
 }
 void refresh_choices(u64 now_ms) noexcept {
     if (g.choices_at && now_ms < g.choices_at)

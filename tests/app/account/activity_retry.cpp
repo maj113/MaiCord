@@ -58,6 +58,13 @@ void detectable_refresh_cancel() noexcept {}
 
 namespace maicord::app_detail {
 namespace {
+u32 g_page_refreshes;
+} // namespace
+// The open Settings page (settings.cpp): counts the projections game detection asks for.
+void application_settings_refresh_pages() noexcept {
+    ++g_page_refreshes;
+}
+namespace {
 GatewayLocalPresence g_published;
 u32 g_publishes;
 bool WINAPI capture_presence(void*, const GatewayLocalPresence* input, GatewayActivitySharing* output) noexcept {
@@ -98,7 +105,7 @@ void detection(void (*check)(bool, const char*) noexcept) noexcept {
     g.account_scope = g_app.plugin_account_scope_serial;
     reset_value(&g_games);
     g_games_loaded = false;
-    g_publishes = 0;
+    g_publishes = g_page_refreshes = 0;
     u64 now = 1'000'000;
     const auto tick = [&]() noexcept {
         now += kScanIntervalMs;
@@ -126,6 +133,8 @@ void detection(void (*check)(bool, const char*) noexcept) noexcept {
     fake(2, lingering);
     tick();
     check(!g_published.game && g_publishes == shown + 1, "activity: a windowless player clears Playing ROBLOX");
+    check(g_page_refreshes == 2,
+          "activity: an open Settings page is projected again when the shown game starts and ends, not on a rescan");
 
     fake(1, playing);
     tick();
