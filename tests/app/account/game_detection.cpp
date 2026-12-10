@@ -23,6 +23,7 @@ bool same(Utf8View a, Utf8View b) noexcept {
 constexpr u64 kRoblox = 363445589247131668ull;
 constexpr u64 kTerraria = 1402418344912752671ull;
 constexpr u64 kStardew = 359509387670192128ull;
+constexpr u64 kMinecraft = 1402418491272986635ull;
 constexpr Utf8View kRobloxDirectory = utf8_literal("c:/users/u/appdata/local/roblox/versions/version-1/");
 
 // Discord's own entries (cdn.discordapp.com/detectables/games-v1.json, store SKUs left out), plus a game it knows
@@ -43,7 +44,8 @@ constexpr Utf8View kGames = utf8_literal(
     R"({"aliases":["Terraria"],"executables":[{"name":"terraria.app","os":"darwin"},{"name":"terraria/terraria.exe",)"
     R"("os":"win32"},{"name":"terraria.bin.x86","os":"linux"},{"name":"terraria.exe","os":"win32"}],)"
     R"("id":"1402418344912752671","name":"Terraria"},{"executables":[{"arguments":"net.minecraft.client.main.Main",)"
-    R"("name":">javaw.exe","os":"win32"},{"name":"minecraft.windows.exe","os":"win32"}],"id":"1402418491272986635",)"
+    R"("name":">java","os":"darwin"},{"arguments":"net.minecraft.client.main.Main","name":">javaw.exe","os":"win32"},)"
+    R"({"name":"minecraft.windows.exe","os":"win32"}],"id":"1402418491272986635",)"
     R"("name":"Minecraft"},{"executables":[{"name":"league of legends.exe","os":"win32"},{"is_launcher":true,)"
     R"("name":"leagueclientux.exe","os":"win32"},{"name":"league of legends.app","os":"darwin"}],)"
     R"("id":"1402418696126992445","name":"League of Legends"},{"id":"1","name":"Store only",)"
@@ -90,14 +92,16 @@ GameDetectionMatch select(const RegisteredGames& games, const GameProcess* list,
 void decode() noexcept {
     g_list = fixture_list();
     const auto* h = g_list.header;
-    check(h && h->game_count == 8 && h->games_checked_ms == 1000 && h->exclusions_checked_ms == 2000 &&
+    check(h && h->game_count == 9 && h->games_checked_ms == 1000 && h->exclusions_checked_ms == 2000 &&
               same({h->games_etag, h->games_etag_bytes}, utf8_literal("W/\"g1\"")),
-          "decode: games with executables here are kept (not SKU-only or macOS-only ones), with the ETags");
+          "decode: games with executables are kept (not SKU-only ones), with the ETags");
     const auto gmod = detectable_list_game(g_list, 0);
     check(gmod.application_id == 356879032584896512ull && same(gmod.name, utf8_literal("Garry's Mod")) &&
-              same(gmod.executables, utf8_literal("hl2.exe?-game garrysmod|win64/gmod.exe|bin/gmad.exe|"
-                                                  ">hl2.exe?-game garrysmod|garrysmod/hl2.exe?-game garrysmod")),
-          "decode: executables keep their path, >, arguments (lowercase) and drop the macOS ones");
+              same(gmod.executables,
+                   utf8_literal("hl2.exe?-game garrysmod|>hl2_osx?-game garrysmod|win64/gmod.exe|"
+                                "bin/gmad.exe|>hl2.exe?-game garrysmod|"
+                                "garrysmod/hl2.exe?-game garrysmod")),
+          "decode: executables of every system keep their path, >, arguments (lowercase)");
     const Utf8View exclusions{g_list.text + h->games_text_bytes, h->exclusions_bytes};
     const Utf8View patterns{exclusions.data + exclusions.bytes, h->patterns_bytes};
     check(same(exclusions, utf8_literal("brocrashreporter.exe|crashreportclient.exe|install.exe|launcher.exe|"
@@ -118,7 +122,7 @@ void image() noexcept {
     copy_bytes(copy, g_image, bytes);
     DetectableList loaded{};
     const GameProcess player[]{process(roblox(0, utf8_literal("robloxplayerbeta.exe")), 100)};
-    check(detectable_list_view({copy, bytes}, &loaded) && loaded.header->game_count == 8 &&
+    check(detectable_list_view({copy, bytes}, &loaded) && loaded.header->game_count == 9 &&
               game_detection_select({}, loaded, {player, 1}, 0, 0).application_id == kRoblox,
           "image: a saved image read back matches as the built one");
     const auto refuse = [&](u32 offset, u8 value, u32 size) noexcept {
@@ -308,6 +312,15 @@ void big_list() noexcept {
         pages_release(image, json_bytes);
 }
 
+// Issue #49: a Linux Minecraft is java running the client's main class, which Discord lists for macOS
+// alone.
+void native() noexcept {
+    const GameProcess java[]{process(utf8_literal("/usr/lib/jvm/java-21-openjdk/bin/java"), 300, true,
+                                     utf8_literal("net.minecraft.client.main.main\n"))};
+    check(game_detection_select({}, g_list, {java, 1}, 0, 0).application_id == kMinecraft,
+          "native: java running Minecraft's client is Minecraft");
+}
+
 // The fake server: the CDN's games list and the API's exclusions, each with an ETag, answering 304 to a matching
 // If-None-Match; `games` and `exclusions` are what it serves, `games_tag`/`exclusions_tag` their ETags.
 struct FakeServer {
@@ -390,7 +403,7 @@ void refresh_gzip() noexcept {
     const auto packed = detectable_refresh_run({fake_exchange, &server, {}, 5000});
     DetectableList list{};
     check(server.asked_gzip && packed.image && detectable_list_view({packed.image, packed.bytes}, &list) &&
-              list.header->game_count == 8 && list.header->exclusions_bytes != 0,
+              list.header->game_count == 9 && list.header->exclusions_bytes != 0,
           "gzip: the lists are asked for gzipped and inflated before the build");
     if (packed.image)
         pages_release(packed.image, packed.bytes);
@@ -409,7 +422,7 @@ void refresh() noexcept {
     server.offline = false;
     const auto first = detectable_refresh_run({fake_exchange, &server, {}, 5000});
     DetectableList list{};
-    check(first.image && detectable_list_view({first.image, first.bytes}, &list) && list.header->game_count == 8 &&
+    check(first.image && detectable_list_view({first.image, first.bytes}, &list) && list.header->game_count == 9 &&
               list.header->games_checked_ms == 5000 && list.header->exclusions_checked_ms == 5000 &&
               same({list.header->games_etag, list.header->games_etag_bytes}, utf8_literal("W/\"g1\"")) &&
               same({list.header->exclusions_etag, list.header->exclusions_etag_bytes}, utf8_literal("W/\"e1\"")),
@@ -418,7 +431,7 @@ void refresh() noexcept {
     const auto second = detectable_refresh_run({fake_exchange, &server, {first.image, first.bytes}, 90'000'000});
     DetectableList kept{};
     check(second.image && detectable_list_view({second.image, second.bytes}, &kept) && server.not_modified == 2 &&
-              kept.header->game_count == 8 && kept.header->games_checked_ms == 90'000'000 &&
+              kept.header->game_count == 9 && kept.header->games_checked_ms == 90'000'000 &&
               kept.header->exclusions_checked_ms == 90'000'000 && second.bytes == first.bytes &&
               bytes_equal(first.image + sizeof(DetectableImageHeader), second.image + sizeof(DetectableImageHeader),
                           first.bytes - sizeof(DetectableImageHeader)),
@@ -488,6 +501,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_game_detection_entry() noexc
     matching();
     several();
     big_list();
+    native();
     refresh();
     refresh_gzip();
     record();

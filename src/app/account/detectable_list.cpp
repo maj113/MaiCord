@@ -14,15 +14,12 @@
 
 namespace maicord {
 namespace {
-constexpr u8 kImageMagic[4] = {'M', 'C', 'D', '1'};
+// The image's format. 2 keeps every system's executables; an image of 1 (Windows and Linux ones alone) is
+// rebuilt.
+constexpr u8 kImageMagic[4] = {'M', 'C', 'D', '2'};
 constexpr u32 kDepth = 8;
 constexpr u32 kExclusionTextBytes = 8 * 1024;
 
-template <usize Count> bool string_is(const JsonValue& value, const char (&text)[Count]) noexcept {
-    JsonString string{};
-    return json_value_as_string(value, &string) &&
-           json_string_equals_ascii_bytes(string.encoded.data, string.encoded.bytes, text, Count - 1);
-}
 // A JSON string decoded and folded to ASCII lowercase (and, for a path, '/' separators); 0 when it does not fit,
 // is empty or holds a control byte or one of the `refused` characters.
 u32 decode_lower(const JsonValue& value, char* output, u32 capacity, const char* refused, bool path) noexcept {
@@ -45,6 +42,8 @@ u32 decode_lower(const JsonValue& value, char* output, u32 capacity, const char*
 }
 
 // The games list: [{"id":"...","name":"...","executables":[{"name","os","is_launcher","arguments"}]}, ...].
+// Every system's executables are kept, as the official client matches them all: a Linux Minecraft is the
+// macOS entry's java.
 struct GamesParse {
     JsonIndexedDocument document;
     const DetectableBuildScratch* scratch;
@@ -54,7 +53,7 @@ struct GamesParse {
     JsonValue name, executables;
     u32 entries; // executables kept of it
     // The executable being read.
-    JsonValue exe_name, exe_os, exe_arguments;
+    JsonValue exe_name, exe_arguments;
     bool launcher, overflow;
 };
 bool append(GamesParse& p, const char* data, u32 bytes) noexcept {
@@ -70,8 +69,6 @@ bool executable_member(void* opaque, JsonString name, JsonValue value) noexcept 
     auto& p = *static_cast<GamesParse*>(opaque);
     if (json_name_is(name, utf8_literal("name")))
         p.exe_name = value;
-    else if (json_name_is(name, utf8_literal("os")))
-        p.exe_os = value;
     else if (json_name_is(name, utf8_literal("arguments")))
         p.exe_arguments = value;
     else if (json_name_is(name, utf8_literal("is_launcher")))
@@ -80,14 +77,11 @@ bool executable_member(void* opaque, JsonString name, JsonValue value) noexcept 
 }
 bool executable_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<GamesParse*>(opaque);
-    p.exe_name = p.exe_os = p.exe_arguments = {};
+    p.exe_name = p.exe_arguments = {};
     p.launcher = false;
     if (value.kind != JsonValueKind::object ||
         !json_visit_indexed_object(p.document, value, kDepth, executable_member, &p).ok())
         return false;
-    // macOS bundles never run here; Wine and Proton run the Windows executables.
-    if (!string_is(p.exe_os, "win32") && !string_is(p.exe_os, "linux"))
-        return true;
     char name[256], arguments[256];
     const u32 name_bytes = decode_lower(p.exe_name, name, sizeof(name), "|?*", true);
     const u32 argument_bytes = p.exe_arguments.kind == JsonValueKind::string

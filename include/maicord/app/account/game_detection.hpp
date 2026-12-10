@@ -75,8 +75,9 @@ struct DetectableBuildScratch {
     Slice<DetectableKey> keys;
     Slice<char> text;
 };
-// Keeps a game's "win32" and "linux" executables (Wine and Proton run the Windows ones) and drops games without
-// any. Returns the image bytes written to `image`, 0 when a JSON body is malformed or something does not fit.
+// Keeps every system's executables, as the official client matches them all (Wine and Proton run the
+// Windows ones, and a Linux Minecraft is the macOS entry's java), and drops games without any. Returns the
+// image bytes written to `image`, 0 when a JSON body is malformed or something does not fit.
 u32 detectable_list_build(const DetectableBuild&, const DetectableBuildScratch&, Slice<u8> image) noexcept;
 
 // The refresh both lists get, the official client's: If-None-Match with the saved ETag, kept a day.
