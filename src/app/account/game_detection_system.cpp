@@ -255,8 +255,8 @@ u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept 
 #else
 // Linux reads /proc as the official client does. /proc/<pid>/exe names a process's program, and only the
 // user's own processes let it be read, so other users' and the kernel's are skipped; Wine and Proton keep
-// the program's Windows path in argv[0], and Python runs the script argv[1] names. Wayland tells no client
-// which process owns a window, so every process counts as windowed and none as focused.
+// the program's Windows path in argv[0], and Python runs the script its arguments name. Wayland tells no
+// client which process owns a window, so every process counts as windowed and none as focused.
 bool parse_pid(const char* name, u32* pid) noexcept {
     u32 value = 0;
     if (!*name)
@@ -300,6 +300,28 @@ bool system_program(Utf8View path) noexcept {
            utf8_equal(tail, utf8_literal("-daemon")) || utf8_equal(tail, utf8_literal("-monitor")) ||
            utf8_equal(tail, utf8_literal("-service"));
 }
+// The script of a Python command line (`arguments`: those after argv[0], each ended by '\0'): the first one
+// that is not an option, past the values of -W and -X (-m's module counts); none for -c, or when the read
+// cut the line before it.
+Utf8View python_script(const char* arguments, u32 bytes) noexcept {
+    bool value = false;
+    for (u32 at = 0, end = 0; at < bytes; at = end + 1) {
+        end = at;
+        while (end < bytes && arguments[end])
+            ++end;
+        const Utf8View argument{arguments + at, end - at};
+        if (end == bytes || !argument.bytes || utf8_equal(argument, utf8_literal("-c")))
+            return {};
+        if (value) {
+            value = false;
+        } else if (argument.data[0] != '-') {
+            return argument;
+        } else {
+            value = utf8_equal(argument, utf8_literal("-W")) || utf8_equal(argument, utf8_literal("-X"));
+        }
+    }
+    return {};
+}
 bool open_process(int proc, const char* pid, ProcessName* name) noexcept {
     char link[40] = "/proc/";
     u32 length = 6;
@@ -323,12 +345,10 @@ bool open_process(int proc, const char* pid, ProcessName* name) noexcept {
     Utf8View program{exe, static_cast<u32>(exe_bytes)};
     if (windows_program({line, first})) {
         program = {line, first};
-    } else if (has(program, utf8_literal("/bin/python"))) {
-        u32 end = first + 1;
-        while (end < line_bytes && line[end])
-            ++end;
-        if (end < line_bytes && end > first + 1)
-            program = {line + first + 1, end - first - 1};
+    } else if (has(program, utf8_literal("/bin/python")) && first < line_bytes) {
+        const Utf8View script = python_script(line + first + 1, line_bytes - first - 1);
+        if (script.bytes)
+            program = script;
     }
     if (!game_detection_normalize(program, name->path, &name->bytes) ||
         system_program({name->path, name->bytes})) {
