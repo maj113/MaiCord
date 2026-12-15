@@ -15,7 +15,7 @@
 #
 # The toolchain: MAICORD_LLVM_BIN (or --llvm-bin DIR), else the Linux asset of the release pinned in
 # tools/llvm_toolchain.json, fetched once into ${MAICORD_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-~/.cache}/maicord-toolchain}/TAG
-# (curl, sha256sum, tar, xz) and SHA-256 checked. Its binaries need glibc 2.38 (Ubuntu 24.04, Debian 13 or newer); an
+# (curl, sha256sum, tar, xz) and SHA-256 checked. Its binaries need glibc 2.34 (Ubuntu 22.04, Debian 12 or newer); an
 # older system builds with a stock LLVM in MAICORD_LLVM_BIN. A checkout on a Windows or network mount is built from its
 # copy in ${MAICORD_LINUX_SOURCE:-~/mc} on the Linux file system; CI never copies.
 set -e
@@ -65,7 +65,7 @@ toolchain() {
         llvm=$pinned
     fi
     "$llvm/clang" --version > /dev/null 2>&1 || {
-        echo "$llvm/clang does not run here (the pinned release needs glibc 2.38 or newer): set MAICORD_LLVM_BIN to a stock LLVM." >&2
+        echo "$llvm/clang does not run here (the pinned release needs glibc 2.34 or newer): set MAICORD_LLVM_BIN to a stock LLVM." >&2
         exit 1
     }
 }
