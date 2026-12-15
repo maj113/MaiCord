@@ -9,7 +9,7 @@ namespace {
 using E = Mp4DemuxError;
 }
 Mp4DemuxError mp4_fragment_audio_initialize(Mp4FragmentSource* source, Mp4FragmentAudio* output) noexcept {
-    if (!source || !mp4_fragment_source_valid(*source) || output->source || !source->track.audio ||
+    if (!mp4_fragment_source_valid(*source) || output->source || !source->track.audio ||
         source->ended || source->segment.index || (source->loaded && source->fragment.index)) return E::invalid_input;
     const auto& track = source->track;
     const auto& index = source->index;
@@ -100,7 +100,7 @@ E audio_packet(const Mp4FragmentAudio& audio, Mp4FragmentRange segment, const Mp
 }
 } // namespace
 Mp4DemuxError mp4_fragment_audio_attach(WebmOpus* webm, Mp4FragmentAudio* output) noexcept {
-    if (!webm || !webm->packet_count || !output || output->source || output->webm) return E::invalid_input;
+    if (!webm->packet_count || output->source || output->webm) return E::invalid_input;
     const auto sought = webm_opus_seek(webm, 0);
     if (sought != E::none) return sought;
     Mp4FragmentAudio value{};

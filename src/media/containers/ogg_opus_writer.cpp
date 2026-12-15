@@ -69,14 +69,11 @@ bool ogg_opus_writer_packet(OggOpusWriter* w, ConstSlice<u8> packet, u32 samples
     // shrinks by its unused lacing, never grows.
     const u32 after_flush = flush ? kOggOpusWriterPageHeaderBytes + w->lacing_count + w->staged : 0;
     const u64 needed = u64{w->used} + after_flush + kStageOffset + (flush ? 0 : w->staged) + packet.count;
-    if (needed > w->output.count)
-        return false;
-    if (flush)
-        commit(w, false, w->granule);
+    if (needed > w->output.count) return false;
+    if (flush) commit(w, false, w->granule);
     copy_bytes(w->output.data + w->used + kStageOffset + w->staged, packet.data, packet.count);
     w->staged += packet.count;
-    for (u32 i = 0; i + 1 < lacing; ++i)
-        w->lacing[w->lacing_count++] = 255;
+    for (u32 i = 0; i + 1 < lacing; ++i) w->lacing[w->lacing_count++] = 255;
     w->lacing[w->lacing_count++] = static_cast<u8>(packet.count % 255);
     ++w->page_packets;
     w->granule += samples;

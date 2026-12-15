@@ -27,15 +27,15 @@ namespace maicord {
 //
 // Any thread may ask: the first inflates while the others wait. False or null means memory or the stream
 // failed, and every later call fails the same way. `publish`, when given, runs once on the inflated bytes
-// before any thread sees them (to point the owner's tables at them).
+// before any thread sees them (to point the owner's tables at them, or to derive tables from them).
 struct InflatedBlock {
     const u8* data;
     volatile Atomic32 state; // 0 packed, 1 inflating, 2 ready, 3 unavailable
 };
 
 // /volatile:ms makes a read of `state` == 2 an acquire of the inflated bytes.
-bool inflated_block_into(InflatedBlock& block, const u8* packed, u32 packed_bytes, u8* destination,
-                         u32 bytes) noexcept;
+bool inflated_block_into(InflatedBlock& block, const u8* packed, u32 packed_bytes, u8* destination, u32 bytes,
+                         void (*publish)(const u8* data) noexcept = nullptr) noexcept;
 const u8* inflated_block_load(InflatedBlock& block, const u8* packed, u32 packed_bytes, u32 bytes,
                               void (*publish)(const u8* data) noexcept = nullptr) noexcept;
 

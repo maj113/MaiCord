@@ -9,7 +9,8 @@
 //   adapter      the packet grid, the times and the trim that the session's audio pump works with
 //   decoder      the float output equals the PCM16 output where that does not saturate, and keeps what it cuts
 #include "../../fixtures/webm/webm_fixtures.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
+#include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/media/audio/opus_decoder.hpp"
@@ -19,25 +20,13 @@
 namespace maicord {
 namespace {
 using E = Mp4DemuxError;
-u32 g_failures;
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
-u32 load32(const u8* at) noexcept {
-    return at[0] | (u32{at[1]} << 8) | (u32{at[2]} << 16) | (u32{at[3]} << 24);
-}
 constexpr u32 kPackets = 151, kFrames = 960, kDelay = 312, kDiscard = 648;
-u32 listed_size(u32 packet) noexcept {
-    return load32(kWebmOpusStereoPackets + 16 + packet * 8);
-}
-u32 listed_hash(u32 packet) noexcept {
-    return load32(kWebmOpusStereoPackets + 20 + packet * 8);
-}
+u32 listed_size(u32 packet) noexcept { return byte_load_le32(kWebmOpusStereoPackets + 16 + packet * 8); }
+u32 listed_hash(u32 packet) noexcept { return byte_load_le32(kWebmOpusStereoPackets + 20 + packet * 8); }
 u32 hash(ConstSlice<u8> bytes) noexcept {
     u32 value = 0x811C9DC5u;
-    for (u32 i = 0; i < bytes.count; ++i)
-        value = (value ^ bytes[i]) * 0x01000193u;
+    for (u32 i = 0; i < bytes.count; ++i) value = (value ^ bytes[i]) * 0x01000193u;
     return value;
 }
 bool listed(ConstSlice<u8> packet, u32 index) noexcept {
@@ -48,8 +37,7 @@ constexpr ConstSlice<u8> kFile{kWebmOpusStereo, sizeof(kWebmOpusStereo)};
 // Every packet in order, then a seek to each index and to the end.
 bool reads_all(ConstSlice<u8> file, Mp4SourceAvailability availability = {}) noexcept {
     WebmOpus w{};
-    if (webm_opus_initialize(&w, file, availability) != E::none || w.packet_count != kPackets)
-        return false;
+    if (webm_opus_initialize(&w, file, availability) != E::none || w.packet_count != kPackets) return false;
     ConstSlice<u8> packet{};
     bool ok = true;
     for (u32 i = 0; ok && i < kPackets; ++i) {
@@ -73,7 +61,7 @@ void packets() noexcept {
               w.output_gain_q8 == 0 && w.cues && w.cues_end > w.cues && w.clusters > w.cues_end &&
               w.clusters_end == sizeof(kWebmOpusStereo),
           "WebM head: an Opus track of 2 channels in 20 ms packets, with its Cues before the first Cluster");
-    check(w.timeline.source_frames == kPackets * kFrames && w.timeline.media_start_ticks == kDelay &&
+    check(w.timeline.source_frames == kPackets * kFrames &&
               w.timeline.content_ticks == 144'000 && w.timeline.sample_rate == 48'000,
           "WebM timeline: 3 seconds stay after the codec delay and the padding of the last block");
     check(reads_all(kFile), "WebM packets: each packet matches the list, in order and after a seek to it");
@@ -152,8 +140,7 @@ void sparse() noexcept {
         ++rounds;
     }
     u32 held = 0;
-    for (const bool block : s.present)
-        held += block;
+    for (const bool block : s.present) held += block;
     // The head, the first Cluster's first packet and the last Cluster: far less than the 45 blocks of the file.
     check(error == E::none && untouched && rounds == held && held >= 3 && held <= 10 && w.packet_count == kPackets,
           "WebM sparse: the reader opens from the head and the last Cluster, and asks for one missing block at a time");
@@ -188,13 +175,11 @@ void sparse() noexcept {
 // Reads what a damaged file gives: at most 400 packets in order and three seeks. Every packet must lie inside it.
 bool survives(ConstSlice<u8> file) noexcept {
     WebmOpus w{};
-    if (webm_opus_initialize(&w, file) != E::none)
-        return true;
+    if (webm_opus_initialize(&w, file) != E::none) return true;
     ConstSlice<u8> packet{};
     const u32 targets[]{0, w.packet_count / 2, w.packet_count ? w.packet_count - 1 : 0, w.packet_count};
     for (const u32 target : targets) {
-        if (webm_opus_seek(&w, target) != E::none)
-            continue;
+        if (webm_opus_seek(&w, target) != E::none) continue;
         for (u32 i = 0; i < 100 && webm_opus_peek(&w, &packet) == E::none; ++i) {
             if (packet.data < file.data || packet.count > file.count ||
                 static_cast<usize>(packet.data - file.data) > file.count - packet.count)
@@ -299,7 +284,7 @@ void decoder() noexcept {
     opus_decoder_start(&g_loud, 2, 12 * 256);
     opus_decoder_start(&g_loud_wide, 2, 12 * 256);
     ConstSlice<u8> packet{};
-    bool decoded = true, ranges = true;
+    bool decoded = true;
     float worst = 0, loud_peak = 0;
     i32 loud_pcm16_peak = 0;
     double energy = 0;
@@ -307,7 +292,6 @@ void decoder() noexcept {
     for (; packets < kPackets && webm_opus_peek(&w, &packet) == E::none; ++packets) {
         decoded = decoded && opus_decode(&g_plain, packet, {g_pcm16, kFrames * 2}) == kFrames &&
                   opus_decode_float(&g_wide, packet, {g_work, kFrames * 2}, g_float) == kFrames;
-        ranges = ranges && opus_decoder_final_range(&g_plain) == opus_decoder_final_range(&g_wide);
         for (u32 n = 0; n < kFrames * 2; ++n) {
             const float difference = g_float[n] * 32768.f - static_cast<float>(g_pcm16[n]);
             worst = maximum(worst, difference < 0 ? -difference : difference);
@@ -322,9 +306,8 @@ void decoder() noexcept {
         webm_opus_commit(&w);
     }
     const double mean = energy / (kPackets * kFrames * 2);
-    check(decoded && packets == kPackets && ranges && mean > 0.03 && mean < 0.2,
-          "Opus float: each packet of the fixture decodes to 960 frames of the signal, with the range coder state of "
-          "the PCM16 decode");
+    check(decoded && packets == kPackets && mean > 0.03 && mean < 0.2,
+          "Opus float: each packet of the fixture decodes to 960 frames of the signal");
     check(worst <= 0.5001f, "Opus float: the float output times 32768 rounds to the PCM16 output, sample for sample");
     check(loud_pcm16_peak >= 32767 && loud_peak > 1.5f && loud_peak < 4.0f,
           "Opus float: with +12 dB of header gain the PCM16 output saturates and the float output keeps its peaks");

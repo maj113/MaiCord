@@ -23,10 +23,7 @@ enum class MediaAssetKind : u16 {
     call_video,
 };
 
-enum MediaAssetFlags : u16 {
-    media_asset_flag_none = 0,
-    media_asset_flag_animated = 1u << 0,
-};
+enum MediaAssetFlags : u16 { media_asset_flag_none = 0, media_asset_flag_animated = 1u << 0 };
 
 enum class MediaAttachmentFormat : u32 {
     unknown,
@@ -42,26 +39,13 @@ enum class MediaAttachmentFormat : u32 {
     m4a = 10, // AAC in an MP4/QuickTime audio-only container
 };
 
-enum class MediaEmbedResource : u8 {
-    none,
-    image,
-    thumbnail,
-    video,
-};
+enum class MediaEmbedResource : u8 { none, image, thumbnail, video };
 
 // Presentation-scale identity for large static message media. `original` is the
 // identity for callers that make no viewport-aware requests; the other tiers are
 // 64 through 2048 physical pixels, limited by presentation policy to the
 // codec's supported extent.
-enum class MediaResolutionTier : u8 {
-    original,
-    px64,
-    px128,
-    px256,
-    px512,
-    px1024,
-    px2048,
-};
+enum class MediaResolutionTier : u8 { original, px64, px128, px256, px512, px1024, px2048 };
 
 // Stable identity shared by network, encoded-cache, decode, and GPU-atlas
 // stages. Equality is exact; no truncated hash is an identity.

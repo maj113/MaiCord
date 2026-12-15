@@ -11,26 +11,21 @@ namespace mp4_demux_detail {
 bool next_box(const ConstSlice<u8>& encoded, u64* cursor, u64 end,
               Box* output) noexcept {
     if (!cursor || !output || *cursor > end || end > encoded.count ||
-        end - *cursor < 8u) {
+        end - *cursor < 8u)
         return false;
-    }
     const u64 begin = *cursor;
     const u8* header = encoded.data + begin;
-    u64 bytes = read_u32(header);
+    u64 bytes = byte_load_be32(header);
     u64 header_bytes = 8;
     if (bytes == 1) {
-        if (end - begin < 16u) {
-            return false;
-        }
-        bytes = read_u64(header + 8);
+        if (end - begin < 16u) return false;
+        bytes = byte_load_be64(header + 8);
         header_bytes = 16;
     } else if (bytes == 0) {
         bytes = end - begin;
     }
-    if (bytes < header_bytes || bytes > end - begin) {
-        return false;
-    }
-    *output = Box{read_u32(header + 4), begin, begin + header_bytes,
+    if (bytes < header_bytes || bytes > end - begin) return false;
+    *output = Box{byte_load_be32(header + 4), begin, begin + header_bytes,
                   begin + bytes};
     *cursor = begin + bytes;
     return true;
@@ -51,48 +46,38 @@ bool find_box(const ConstSlice<u8>& encoded, u64 begin, u64 end, u32 type,
 
 bool atom_list_end(const ConstSlice<u8>& encoded, u64 cursor, u64 end) noexcept {
     return cursor == end || (cursor < end && end - cursor == 4u && end <= encoded.count &&
-                             read_u32(encoded.data + cursor) == 0);
+                             byte_load_be32(encoded.data + cursor) == 0);
 }
 
 bool first_description(const ConstSlice<u8>& encoded, const Box& stsd, Box* entry) noexcept {
-    if (stsd.end - stsd.payload < 16u || !read_u32(encoded.data + stsd.payload + 4u))
-        return false;
+    if (stsd.end - stsd.payload < 16u || !byte_load_be32(encoded.data + stsd.payload + 4u)) return false;
     u64 cursor = stsd.payload + 8u;
     return next_box(encoded, &cursor, stsd.end, entry);
 }
 
 bool table(const ConstSlice<u8>& encoded, const Box& box, u32 entry_bytes,
            u32* offset, u32* count) noexcept {
-    if (box.end - box.payload < 8u) {
-        return false;
-    }
-    const u32 version_flags=read_u32(encoded.data+box.payload);
+    if (box.end - box.payload < 8u) return false;
+    const u32 version_flags=byte_load_be32(encoded.data+box.payload);
     if ((version_flags&0x00ffffffu) || (box.type==fourcc('c','t','t','s')?
         version_flags>0x01000000u:version_flags!=0)) return false;
-    const u32 entries = read_u32(encoded.data + box.payload + 4u);
+    const u32 entries = byte_load_be32(encoded.data + box.payload + 4u);
     const u64 first = box.payload + 8u;
-    if (static_cast<u64>(entries) * entry_bytes > box.end - first || first > ~0u) {
-        return false;
-    }
+    if (static_cast<u64>(entries) * entry_bytes > box.end - first || first > ~0u) return false;
     *offset = static_cast<u32>(first);
     *count = entries;
     return true;
 }
 
 u64 scale_us(u64 value, u32 timescale) noexcept {
-    if (timescale == 0) {
-        return 0;
-    }
+    if (timescale == 0) return 0;
     // Reserve the largest u32 half-timescale before the multiply.
     constexpr u64 maximum_direct_value =
         (~u64{0} - (~u32{0} / 2u)) / 1'000'000ull;
-    if (value <= maximum_direct_value)
-        return (value * 1'000'000ull + timescale / 2u) / timescale;
+    if (value <= maximum_direct_value) return (value * 1'000'000ull + timescale / 2u) / timescale;
     const u64 seconds = value / timescale;
     const u64 remainder = value % timescale;
-    if (seconds > (~0ull / 1'000'000ull)) {
-        return ~0ull;
-    }
+    if (seconds > (~0ull / 1'000'000ull)) return ~0ull;
     const u64 base=seconds*1'000'000ull;
     const u64 fraction=(remainder*1'000'000ull+timescale/2u)/timescale;
     return fraction>~0ull-base?~0ull:base+fraction;
@@ -109,7 +94,7 @@ bool media_track(const ConstSlice<u8>& encoded, const Box& track, u32 handler,
         !find_box(encoded, mdia.payload, mdia.end,
                   fourcc('h', 'd', 'l', 'r'), &hdlr) ||
         hdlr.end - hdlr.payload < 12u ||
-        read_u32(encoded.data + hdlr.payload + 8u) !=
+        byte_load_be32(encoded.data + hdlr.payload + 8u) !=
             handler ||
         !find_box(encoded, mdia.payload, mdia.end,
                   fourcc('m', 'i', 'n', 'f'), &minf) ||
@@ -127,8 +112,7 @@ bool known_description(const ConstSlice<u8>& encoded, const Box& sample_table, u
     if (!find_box(encoded, sample_table.payload, sample_table.end, fourcc('s', 't', 's', 'd'), &stsd) ||
         !first_description(encoded, stsd, &entry))
         return false;
-    if (handler == fourcc('s', 'o', 'u', 'n'))
-        return entry.type == fourcc('m', 'p', '4', 'a');
+    if (handler == fourcc('s', 'o', 'u', 'n')) return entry.type == fourcc('m', 'p', '4', 'a');
     return entry.type == fourcc('a', 'v', 'c', '1') || entry.type == fourcc('a', 'v', 'c', '3') ||
            entry.type == fourcc('h', 'v', 'c', '1') || entry.type == fourcc('h', 'e', 'v', '1');
 }
@@ -138,18 +122,15 @@ bool track_header(const ConstSlice<u8>& encoded, const Box& track, bool* enabled
     Box tkhd{};
     *enabled = true;
     *rotation = 0;
-    if (!find_box(encoded, track.payload, track.end, fourcc('t', 'k', 'h', 'd'), &tkhd))
-        return true;
-    if (tkhd.end - tkhd.payload < 4u)
-        return false;
-    *enabled = (read_u32(encoded.data + tkhd.payload) & 1u) != 0;
+    if (!find_box(encoded, track.payload, track.end, fourcc('t', 'k', 'h', 'd'), &tkhd)) return true;
+    if (tkhd.end - tkhd.payload < 4u) return false;
+    *enabled = (byte_load_be32(encoded.data + tkhd.payload) & 1u) != 0;
     const u8 version = encoded.data[tkhd.payload];
     const u32 matrix = version == 1 ? 52u : 40u;
-    if (version > 1 || tkhd.end - tkhd.payload < matrix + 36u)
-        return true;
+    if (version > 1 || tkhd.end - tkhd.payload < matrix + 36u) return true;
     const u8* m = encoded.data + tkhd.payload + matrix;
-    *rotation = mp4_matrix_rotation(static_cast<i32>(read_u32(m)), static_cast<i32>(read_u32(m + 4u)),
-                                    static_cast<i32>(read_u32(m + 12u)), static_cast<i32>(read_u32(m + 16u)));
+    *rotation = mp4_matrix_rotation(static_cast<i32>(byte_load_be32(m)), static_cast<i32>(byte_load_be32(m + 4u)),
+                                    static_cast<i32>(byte_load_be32(m + 12u)), static_cast<i32>(byte_load_be32(m + 16u)));
     return true;
 }
 
@@ -158,18 +139,15 @@ Mp4DemuxError select_track(const ConstSlice<u8>& encoded, const Box& moov, u32 h
     u32 best = 0;
     while (cursor < moov.end) {
         Box track{}, media{}, header{}, sample_table{};
-        if (!next_box(encoded, &cursor, moov.end, &track))
-            return Mp4DemuxError::malformed;
-        if (track.type != fourcc('t', 'r', 'a', 'k'))
-            continue;
+        if (!next_box(encoded, &cursor, moov.end, &track)) return Mp4DemuxError::malformed;
+        if (track.type != fourcc('t', 'r', 'a', 'k')) continue;
         // Metadata ('meta'/mebx), timecode ('tmcd') and other tracks are skipped
         // by handler; every track must still carry one.
         if (!find_box(encoded, track.payload, track.end, fourcc('m', 'd', 'i', 'a'), &media) ||
             !find_box(encoded, media.payload, media.end, fourcc('h', 'd', 'l', 'r'), &header) ||
             header.end - header.payload < 12u)
             return Mp4DemuxError::malformed;
-        if (read_u32(encoded.data + header.payload + 8u) != handler)
-            continue;
+        if (byte_load_be32(encoded.data + header.payload + 8u) != handler) continue;
         bool enabled{};
         u8 rotation{};
         if (!media_track(encoded, track, handler, &media, &sample_table) ||
@@ -188,13 +166,11 @@ Mp4DemuxError select_track(const ConstSlice<u8>& encoded, const Box& moov, u32 h
 
 Mp4DemuxError parse_description(Mp4Demuxer* demuxer, const Box& stsd) noexcept {
     Box entry{};
-    if (!first_description(demuxer->encoded, stsd, &entry))
-        return Mp4DemuxError::malformed;
+    if (!first_description(demuxer->encoded, stsd, &entry)) return Mp4DemuxError::malformed;
     if (entry.type != fourcc('a', 'v', 'c', '1') && entry.type != fourcc('a', 'v', 'c', '3'))
         return refuse(demuxer, Mp4DemuxRefusal::codec);
     // ISO/IEC 14496-12 VisualSampleEntry is 78 bytes after its box header.
-    if (entry.end - entry.payload < 78u)
-        return Mp4DemuxError::malformed;
+    if (entry.end - entry.payload < 78u) return Mp4DemuxError::malformed;
     const u8* visual = demuxer->encoded.data + entry.payload;
     demuxer->width = (static_cast<u32>(visual[24]) << 8u) | visual[25];
     demuxer->height = (static_cast<u32>(visual[26]) << 8u) | visual[27];
@@ -204,8 +180,7 @@ Mp4DemuxError parse_description(Mp4Demuxer* demuxer, const Box& stsd) noexcept {
         avcc.end - avcc.payload < 7u || avcc.payload > ~0u || avcc.end - avcc.payload > ~0u)
         return Mp4DemuxError::malformed;
     const u8 length_bytes = static_cast<u8>((demuxer->encoded.data[avcc.payload + 4u] & 3u) + 1u);
-    if (length_bytes == 3u)
-        return Mp4DemuxError::malformed;
+    if (length_bytes == 3u) return Mp4DemuxError::malformed;
     demuxer->nal_length_bytes = length_bytes;
     demuxer->avcc_offset = static_cast<u32>(avcc.payload);
     demuxer->avcc_bytes = static_cast<u32>(avcc.end - avcc.payload);
@@ -217,14 +192,11 @@ Mp4DemuxError parse_description(Mp4Demuxer* demuxer, const Box& stsd) noexcept {
         Box extension{};
         if (!next_box(demuxer->encoded, &extension_cursor, entry.end, &extension))
             return Mp4DemuxError::malformed;
-        if (extension.type != fourcc('p', 'a', 's', 'p'))
-            continue;
-        if (demuxer->sar_width || extension.end - extension.payload != 8u)
-            return Mp4DemuxError::malformed;
-        demuxer->sar_width = read_u32(demuxer->encoded.data + extension.payload);
-        demuxer->sar_height = read_u32(demuxer->encoded.data + extension.payload + 4u);
-        if (!demuxer->sar_width || !demuxer->sar_height)
-            return Mp4DemuxError::malformed;
+        if (extension.type != fourcc('p', 'a', 's', 'p')) continue;
+        if (demuxer->sar_width || extension.end - extension.payload != 8u) return Mp4DemuxError::malformed;
+        demuxer->sar_width = byte_load_be32(demuxer->encoded.data + extension.payload);
+        demuxer->sar_height = byte_load_be32(demuxer->encoded.data + extension.payload + 4u);
+        if (!demuxer->sar_width || !demuxer->sar_height) return Mp4DemuxError::malformed;
     }
     return Mp4DemuxError::none;
 }
@@ -232,14 +204,14 @@ Mp4DemuxError parse_description(Mp4Demuxer* demuxer, const Box& stsd) noexcept {
 // Load the run at stts_index or ctts_index. False for a run that the reader does not accept.
 bool load_stts(Mp4Demuxer* demuxer) noexcept {
     const u8* run = demuxer->encoded.data + demuxer->stts_offset + demuxer->stts_index * 8u;
-    demuxer->stts_left = read_u32(run);
-    demuxer->stts_delta = read_u32(run + 4u);
+    demuxer->stts_left = byte_load_be32(run);
+    demuxer->stts_delta = byte_load_be32(run + 4u);
     return demuxer->stts_left != 0 && demuxer->stts_delta != 0;
 }
 bool load_ctts(Mp4Demuxer* demuxer) noexcept {
     const u8* run = demuxer->encoded.data + demuxer->ctts_offset + demuxer->ctts_index * 8u;
-    demuxer->ctts_left = read_u32(run);
-    const u32 delta = read_u32(run + 4u);
+    demuxer->ctts_left = byte_load_be32(run);
+    const u32 delta = byte_load_be32(run + 4u);
     demuxer->ctts_delta = demuxer->ctts_version == 0 ? static_cast<i64>(delta) : static_cast<i32>(delta);
     return demuxer->ctts_left != 0;
 }
@@ -249,28 +221,26 @@ inline bool initialize_runs(Mp4Demuxer* demuxer) noexcept {
     const u8* stsc = demuxer->encoded.data + demuxer->stsc_offset;
     return demuxer->stts_count != 0 && demuxer->stsc_count != 0 && demuxer->chunk_count != 0 &&
            demuxer->sample_count != 0 && load_stts(demuxer) && (demuxer->ctts_count == 0 || load_ctts(demuxer)) &&
-           read_u32(stsc) == 1u && read_u32(stsc + 4u) != 0u;
+           byte_load_be32(stsc) == 1u && byte_load_be32(stsc + 4u) != 0u;
 }
 
 // initialize_tables checked the sample-to-chunk table: its first chunks rise from 1 and no entry is empty.
 inline bool load_chunk(Mp4Demuxer* demuxer) noexcept {
-    if (demuxer->chunk_index >= demuxer->chunk_count) {
-        return false;
-    }
+    if (demuxer->chunk_index >= demuxer->chunk_count) return false;
     const u8* encoded = demuxer->encoded.data;
     while (demuxer->stsc_index + 1u < demuxer->stsc_count &&
-           read_u32(encoded + demuxer->stsc_offset + (demuxer->stsc_index + 1u) * 12u) <= demuxer->chunk_index + 1u)
+           byte_load_be32(encoded + demuxer->stsc_offset + (demuxer->stsc_index + 1u) * 12u) <= demuxer->chunk_index + 1u)
         ++demuxer->stsc_index;
     const u8* mapping = encoded + demuxer->stsc_offset +
                         demuxer->stsc_index * 12u;
-    demuxer->samples_left_in_chunk = read_u32(mapping + 4u);
+    demuxer->samples_left_in_chunk = byte_load_be32(mapping + 4u);
     const u8* chunk = encoded + demuxer->chunk_offset_table +
                       static_cast<u64>(demuxer->chunk_index) *
                           (demuxer->chunk_offsets_64 ? 8u : 4u);
     const u64 previous_end=demuxer->chunk_byte_offset;
     demuxer->chunk_byte_offset = demuxer->chunk_offsets_64
-                                     ? read_u64(chunk)
-                                     : read_u32(chunk);
+                                     ? byte_load_be64(chunk)
+                                     : byte_load_be32(chunk);
     if (demuxer->chunk_index && demuxer->chunk_byte_offset < previous_end) return false;
     // Supported chunks are ordered, disjoint, and entirely inside mdat, so one
     // top-level cursor only moves forward.
@@ -295,8 +265,7 @@ inline bool consume_stts(Mp4Demuxer* demuxer, u32* delta) noexcept {
 
 inline bool consume_ctts(Mp4Demuxer* demuxer, i64* delta) noexcept {
     *delta = 0;
-    if (demuxer->ctts_count == 0)
-        return true;
+    if (demuxer->ctts_count == 0) return true;
     if (demuxer->ctts_left == 0 && (++demuxer->ctts_index >= demuxer->ctts_count || !load_ctts(demuxer)))
         return false;
     *delta = demuxer->ctts_delta;
@@ -312,22 +281,22 @@ Mp4DemuxError edits(Mp4Demuxer& d,const Box& moov,const Box& track,
     if (!find_box(d.encoded,edts.payload,edts.end,fourcc('e','l','s','t'),&elst) ||
         !find_box(d.encoded,moov.payload,moov.end,fourcc('m','v','h','d'),&mvhd) ||
         elst.end-elst.payload<8 || mvhd.end-mvhd.payload<20) return Mp4DemuxError::malformed;
-    const u32 version=read_u32(d.encoded.data+elst.payload);
+    const u32 version=byte_load_be32(d.encoded.data+elst.payload);
     if (version!=0 && version!=0x01000000u) return Mp4DemuxError::unsupported;
     const u32 movie_version=d.encoded[static_cast<u32>(mvhd.payload)];
     const u64 at=mvhd.payload+(movie_version==1?20u:12u);
     if (movie_version>1 || at+4>mvhd.end) return Mp4DemuxError::unsupported;
-    const u32 movie_scale=read_u32(d.encoded.data+at);
-    const u32 count=read_u32(d.encoded.data+elst.payload+4);
+    const u32 movie_scale=byte_load_be32(d.encoded.data+at);
+    const u32 count=byte_load_be32(d.encoded.data+elst.payload+4);
     const u32 stride=version?20u:12u;
     if (!movie_scale || !count || count>2 || elst.end-elst.payload!=8+u64{count}*stride) return Mp4DemuxError::unsupported;
     d.movie_timescale=movie_scale;
     for (u32 i=0;i<count;++i) {
         const auto* p=d.encoded.data+elst.payload+8+u64{i}*stride;
-        const u64 span=version?read_u64(p):read_u32(p);
-        const u64 media_bits=version?read_u64(p+8):read_u32(p+4);
+        const u64 span=version?byte_load_be64(p):byte_load_be32(p);
+        const u64 media_bits=version?byte_load_be64(p+8):byte_load_be32(p+4);
         const i64 media=version?static_cast<i64>(media_bits):static_cast<i32>(media_bits);
-        if (!span || read_u32(p+(version?16:8))!=0x00010000u) return Mp4DemuxError::unsupported;
+        if (!span || byte_load_be32(p+(version?16:8))!=0x00010000u) return Mp4DemuxError::unsupported;
         const u64 duration=scale_us(span,movie_scale);
         if (duration>0x7fffffffffffffffull) return Mp4DemuxError::unsupported;
         if (media==-1 && i==0 && count==2) { d.empty_edit_us=duration;d.empty_edit_ticks=span;continue; }
@@ -378,14 +347,14 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
     if (!find_box(encoded,mdia.payload,mdia.end,fourcc('m','i','n','f'),&minf)) return Mp4DemuxError::malformed;
     if (find_box(encoded,minf.payload,minf.end,fourcc('d','i','n','f'),&dinf)) {
         if (!find_box(encoded,dinf.payload,dinf.end,fourcc('d','r','e','f'),&dref) || dref.end-dref.payload<8 ||
-            read_u32(encoded.data+dref.payload)!=0 || read_u32(encoded.data+dref.payload+4)!=1) return refuse(demuxer, Mp4DemuxRefusal::data_reference);
+            byte_load_be32(encoded.data+dref.payload)!=0 || byte_load_be32(encoded.data+dref.payload+4)!=1) return refuse(demuxer, Mp4DemuxRefusal::data_reference);
         u64 cursor=dref.payload+8;Box entry{};
         if (!next_box(encoded,&cursor,dref.end,&entry)) return refuse(demuxer, Mp4DemuxRefusal::data_reference);
         // ISO 'url ' and QuickTime 'alis' entries both flag self-contained media
         // with bit 0; any alias record after that flag is never followed.
         const bool self_reference = entry.type==fourcc('u','r','l',' ') ? entry.end-entry.payload==4 :
             entry.type==fourcc('a','l','i','s') && entry.end-entry.payload>=4;
-        if (!self_reference || cursor!=dref.end || read_u32(encoded.data+entry.payload)!=1)
+        if (!self_reference || cursor!=dref.end || byte_load_be32(encoded.data+entry.payload)!=1)
             return refuse(demuxer, Mp4DemuxRefusal::data_reference);
     }
 
@@ -401,13 +370,13 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
     const u64 timescale_offset = mdhd.payload + (mdhd_version == 1 ? 20u : 12u);
     if ((mdhd_version != 0 && mdhd_version != 1) || timescale_offset + 4u > mdhd.end)
         return refuse(demuxer, Mp4DemuxRefusal::media_header);
-    demuxer->timescale = read_u32(encoded.data + timescale_offset);
+    demuxer->timescale = byte_load_be32(encoded.data + timescale_offset);
     if (demuxer->timescale == 0 || !table(encoded, stts, 8u, &demuxer->stts_offset, &demuxer->stts_count) ||
         !table(encoded, stsc, 12u, &demuxer->stsc_offset, &demuxer->stsc_count) ||
-        stsz.end - stsz.payload < 12u || read_u32(encoded.data + stsz.payload) != 0)
+        stsz.end - stsz.payload < 12u || byte_load_be32(encoded.data + stsz.payload) != 0)
         return Mp4DemuxError::malformed;
-    demuxer->constant_sample_bytes = read_u32(encoded.data + stsz.payload + 4u);
-    demuxer->sample_count = read_u32(encoded.data + stsz.payload + 8u);
+    demuxer->constant_sample_bytes = byte_load_be32(encoded.data + stsz.payload + 4u);
+    demuxer->sample_count = byte_load_be32(encoded.data + stsz.payload + 8u);
     demuxer->stsz_offset = static_cast<u32>(stsz.payload + 12u);
     if (demuxer->sample_count == 0 ||
         (demuxer->constant_sample_bytes == 0 &&
@@ -418,8 +387,7 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
         if (!table(encoded, ctts, 8u, &demuxer->ctts_offset, &demuxer->ctts_count))
             return Mp4DemuxError::malformed;
         demuxer->ctts_version = encoded.data[ctts.payload];
-        if (!demuxer->ctts_count || demuxer->ctts_version > 1u)
-            return refuse(demuxer, Mp4DemuxRefusal::timing);
+        if (!demuxer->ctts_count || demuxer->ctts_version > 1u) return refuse(demuxer, Mp4DemuxRefusal::timing);
     }
     demuxer->sync_table_present = child('s', 't', 's', 's', &stss);
     // One chunk offset table: 32-bit or 64-bit offsets.
@@ -432,30 +400,28 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
     // Validate complete run totals once, including unconsumed trailing runs.
     u64 total{},ticks{};
     for(u32 i=0;i<demuxer->stts_count;++i){const auto* p=encoded.data+demuxer->stts_offset+u64{i}*8;
-        const u32 n=read_u32(p),delta=read_u32(p+4);
+        const u32 n=byte_load_be32(p),delta=byte_load_be32(p+4);
         if(!n||!delta)return Mp4DemuxError::malformed;total+=n;ticks+=u64{n}*delta;
         if(total>demuxer->sample_count || ticks>0x7fffffffffffffffull)return Mp4DemuxError::malformed;}
     if(total!=demuxer->sample_count)return Mp4DemuxError::malformed;
     demuxer->media_duration_ticks=ticks;demuxer->duration_us=scale_us(ticks,demuxer->timescale);
     demuxer->movie_timescale=demuxer->timescale;demuxer->movie_duration_ticks=ticks;
     if(demuxer->duration_us>0x7fffffffffffffffull)return refuse(demuxer, Mp4DemuxRefusal::timing);
-    if(demuxer->ctts_count){total=0;for(u32 i=0;i<demuxer->ctts_count;++i){const u32 n=read_u32(encoded.data+demuxer->ctts_offset+u64{i}*8);
+    if(demuxer->ctts_count){total=0;for(u32 i=0;i<demuxer->ctts_count;++i){const u32 n=byte_load_be32(encoded.data+demuxer->ctts_offset+u64{i}*8);
         if(!n)return Mp4DemuxError::malformed;total+=n;if(total>demuxer->sample_count)return Mp4DemuxError::malformed;}
         if(total!=demuxer->sample_count)return Mp4DemuxError::malformed;}
     total=0;
     for(u32 i=0;i<demuxer->stsc_count;++i){const auto* p=encoded.data+demuxer->stsc_offset+u64{i}*12;
-        const u32 first=read_u32(p),n=read_u32(p+4),next=i+1<demuxer->stsc_count?read_u32(p+12):demuxer->chunk_count+1;
-        if(!n || (i==0&&first!=1) || first>=next || next>u64{demuxer->chunk_count}+1 || read_u32(p+8)!=1)return refuse(demuxer, Mp4DemuxRefusal::chunk_table);
+        const u32 first=byte_load_be32(p),n=byte_load_be32(p+4),next=i+1<demuxer->stsc_count?byte_load_be32(p+12):demuxer->chunk_count+1;
+        if(!n || (i==0&&first!=1) || first>=next || next>u64{demuxer->chunk_count}+1 || byte_load_be32(p+8)!=1)return refuse(demuxer, Mp4DemuxRefusal::chunk_table);
         total+=u64{next-first}*n;if(total>demuxer->sample_count)return Mp4DemuxError::malformed;}
     if(total!=demuxer->sample_count)return Mp4DemuxError::malformed;
     u32 previous{};
-    for(u32 i=0;i<demuxer->stss_count;++i){const u32 n=read_u32(encoded.data+demuxer->stss_offset+u64{i}*4);
+    for(u32 i=0;i<demuxer->stss_count;++i){const u32 n=byte_load_be32(encoded.data+demuxer->stss_offset+u64{i}*4);
         if(n<=previous || n>demuxer->sample_count)return Mp4DemuxError::malformed;previous=n;}
     demuxer->ready = true;
     mp4_demux_reset(demuxer);
-    if (!demuxer->ready) {
-        return Mp4DemuxError::malformed;
-    }
+    if (!demuxer->ready) return Mp4DemuxError::malformed;
     // Validate samples and derive the raw composition endpoint before edits.
     // media_duration_ticks stays the independent STTS decode total.
     u64 presentation_end_ticks{};
@@ -471,8 +437,7 @@ Mp4DemuxError initialize_tables(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
             return refuse(demuxer, Mp4DemuxRefusal::timing);
         }
         const i64 end = sample.presentation_time_ticks + sample.duration_ticks;
-        if (end > 0)
-            presentation_end_ticks = maximum(presentation_end_ticks, static_cast<u64>(end));
+        if (end > 0) presentation_end_ticks = maximum(presentation_end_ticks, static_cast<u64>(end));
         if (sample.presentation_time_us_signed >= 0) {
             const u64 pts = static_cast<u64>(sample.presentation_time_us_signed);
             if (sample.duration_us > 0x7fffffffffffffffull - pts) {
@@ -562,9 +527,7 @@ Mp4DemuxError mp4_demux_initialize(Mp4Demuxer* demuxer,ConstSlice<u8> encoded,
 }
 
 void mp4_demux_reset(Mp4Demuxer* demuxer) noexcept {
-    if (!demuxer->ready) {
-        return;
-    }
+    if (!demuxer->ready) return;
     demuxer->sample_index = 0;
     demuxer->decode_time = 0;
     demuxer->chunk_byte_offset = 0;
@@ -575,24 +538,19 @@ void mp4_demux_reset(Mp4Demuxer* demuxer) noexcept {
     demuxer->ctts_index = 0;
     demuxer->stss_index = 0;
     demuxer->mdat_cursor=demuxer->mdat_begin=demuxer->mdat_end=0;
-    if (!initialize_runs(demuxer)) {
-        demuxer->ready = false;
-    }
+    if (!initialize_runs(demuxer)) demuxer->ready = false;
 }
 
 namespace {
 // Reads the next sample into `result` and moves the cursor past it. The caller stores the returned error.
 Mp4DemuxError next_unit(Mp4Demuxer* demuxer, Mp4AccessUnit& result) noexcept {
-    if (!demuxer->ready)
-        return Mp4DemuxError::invalid_input;
-    if (demuxer->sample_index >= demuxer->sample_count)
-        return Mp4DemuxError::end_of_stream;
-    if (demuxer->samples_left_in_chunk == 0 && !load_chunk(demuxer))
-        return Mp4DemuxError::malformed;
+    if (!demuxer->ready) return Mp4DemuxError::invalid_input;
+    if (demuxer->sample_index >= demuxer->sample_count) return Mp4DemuxError::end_of_stream;
+    if (demuxer->samples_left_in_chunk == 0 && !load_chunk(demuxer)) return Mp4DemuxError::malformed;
     const u32 sample_bytes =
         demuxer->constant_sample_bytes != 0
             ? demuxer->constant_sample_bytes
-            : read_u32(demuxer->encoded.data + demuxer->stsz_offset + demuxer->sample_index * 4u);
+            : byte_load_be32(demuxer->encoded.data + demuxer->stsz_offset + demuxer->sample_index * 4u);
     u32 duration = 0;
     i64 composition_delta = 0;
     // mdat_end <= encoded.count: the bounds of the mdat keep the sample inside the file.
@@ -613,12 +571,10 @@ Mp4DemuxError next_unit(Mp4Demuxer* demuxer, Mp4AccessUnit& result) noexcept {
     const i64 mapped=(relative<0?-static_cast<i64>(scaled):static_cast<i64>(scaled))+static_cast<i64>(demuxer->empty_edit_us);
     bool sync = !demuxer->sync_table_present;
     if (!sync && demuxer->stss_index < demuxer->stss_count) {
-        const u32 sync_sample = read_u32(demuxer->encoded.data + demuxer->stss_offset + demuxer->stss_index * 4u);
+        const u32 sync_sample = byte_load_be32(demuxer->encoded.data + demuxer->stss_offset + demuxer->stss_index * 4u);
         sync = sync_sample == demuxer->sample_index + 1u;
-        if (sync)
-            ++demuxer->stss_index;
-        else if (sync_sample < demuxer->sample_index + 1u)
-            return Mp4DemuxError::malformed;
+        if (sync) ++demuxer->stss_index;
+        else if (sync_sample < demuxer->sample_index + 1u) return Mp4DemuxError::malformed;
     }
     result.bytes = ConstSlice<u8>{
         demuxer->encoded.data + demuxer->chunk_byte_offset, sample_bytes};
@@ -635,8 +591,7 @@ Mp4DemuxError next_unit(Mp4Demuxer* demuxer, Mp4AccessUnit& result) noexcept {
     demuxer->chunk_byte_offset += sample_bytes;
     --demuxer->samples_left_in_chunk;
     ++demuxer->sample_index;
-    if (demuxer->samples_left_in_chunk == 0)
-        ++demuxer->chunk_index;
+    if (demuxer->samples_left_in_chunk == 0) ++demuxer->chunk_index;
     return Mp4DemuxError::none;
 }
 } // namespace
@@ -649,9 +604,8 @@ Mp4AccessUnit mp4_demux_next(Mp4Demuxer* demuxer) noexcept {
 
 ConstSlice<u8> mp4_demux_avcc(const Mp4Demuxer& demuxer) noexcept {
     if (!demuxer.ready || demuxer.avcc_offset > demuxer.encoded.count ||
-        demuxer.avcc_bytes > demuxer.encoded.count - demuxer.avcc_offset) {
+        demuxer.avcc_bytes > demuxer.encoded.count - demuxer.avcc_offset)
         return {};
-    }
     return ConstSlice<u8>{demuxer.encoded.data + demuxer.avcc_offset,
                           demuxer.avcc_bytes};
 }

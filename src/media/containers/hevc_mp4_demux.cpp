@@ -13,7 +13,7 @@ inline bool hevc_entry(const Box& entry) noexcept {
     return entry.type == fourcc('h', 'v', 'c', '1') || entry.type == fourcc('h', 'e', 'v', '1');
 }
 bool visual_entry(ConstSlice<u8> source, const Box& stsd, Box* entry) noexcept {
-    return stsd.end - stsd.payload >= 16 && read_u32(source.data + stsd.payload) == 0 &&
+    return stsd.end - stsd.payload >= 16 && byte_load_be32(source.data + stsd.payload) == 0 &&
            first_description(source, stsd, entry);
 }
 } // namespace
@@ -42,46 +42,37 @@ Mp4DemuxError hevc_demux_initialize(Mp4Demuxer* output, ConstSlice<u8> source,
         return e;
     }
     Box entry{}, config{};
-    if (!visual_entry(source, description, &entry))
-        return Mp4DemuxError::malformed;
-    if (!hevc_entry(entry))
-        return refuse(output, Mp4DemuxRefusal::codec);
-    if (entry.end - entry.payload < 78)
-        return Mp4DemuxError::malformed;
+    if (!visual_entry(source, description, &entry)) return Mp4DemuxError::malformed;
+    if (!hevc_entry(entry)) return refuse(output, Mp4DemuxRefusal::codec);
+    if (entry.end - entry.payload < 78) return Mp4DemuxError::malformed;
     const auto* visual = source.data + entry.payload;
     d.width = (u32{visual[24]} << 8) | visual[25];
     d.height = (u32{visual[26]} << 8) | visual[27];
     // The visible budget of every video picture, as for H.264 movies; the decoder refuses what its hardware cannot.
-    if (!gpu_video_frame_visible_valid(d.width, d.height))
-        return refuse(output, Mp4DemuxRefusal::dimensions);
+    if (!gpu_video_frame_visible_valid(d.width, d.height)) return refuse(output, Mp4DemuxRefusal::dimensions);
     u64 cursor = entry.payload + 78;
     bool found{};
     // colr/btrt/dvvC and QuickTime's zero terminator are ignorable.
     while (!atom_list_end(source, cursor, entry.end)) {
         Box b{};
-        if (!next_box(source, &cursor, entry.end, &b))
-            return Mp4DemuxError::malformed;
+        if (!next_box(source, &cursor, entry.end, &b)) return Mp4DemuxError::malformed;
         if (b.type == fourcc('h', 'v', 'c', 'C')) {
             if (found || b.end - b.payload < 23 || b.end - b.payload > 65536)
                 return Mp4DemuxError::malformed;
             config = b;
             found = true;
         } else if (b.type == fourcc('p', 'a', 's', 'p')) {
-            if (d.sar_width || b.end - b.payload != 8)
-                return Mp4DemuxError::malformed;
-            d.sar_width = read_u32(source.data + b.payload);
-            d.sar_height = read_u32(source.data + b.payload + 4);
-            if (!d.sar_width || !d.sar_height)
-                return Mp4DemuxError::malformed;
+            if (d.sar_width || b.end - b.payload != 8) return Mp4DemuxError::malformed;
+            d.sar_width = byte_load_be32(source.data + b.payload);
+            d.sar_height = byte_load_be32(source.data + b.payload + 4);
+            if (!d.sar_width || !d.sar_height) return Mp4DemuxError::malformed;
         }
     }
-    if (!found || source.data[config.payload] != 1)
-        return Mp4DemuxError::malformed;
+    if (!found || source.data[config.payload] != 1) return Mp4DemuxError::malformed;
     d.avcc_offset = static_cast<u32>(config.payload);
     d.avcc_bytes = static_cast<u32>(config.end - config.payload);
     d.nal_length_bytes = static_cast<u8>((source.data[config.payload + 21] & 3u) + 1);
-    if (d.nal_length_bytes == 3)
-        return refuse(output, Mp4DemuxRefusal::nal_length);
+    if (d.nal_length_bytes == 3) return refuse(output, Mp4DemuxRefusal::nal_length);
     copy_value(output, d);
     return Mp4DemuxError::none;
 }
@@ -97,16 +88,11 @@ Mp4DemuxError hevc_demux_seek_sync(Mp4Demuxer* output, i64 target, Mp4SeekPoint*
         u32 nals{};
         for (;;) {
             const auto nal = hevc_next_nal(&cursor);
-            if (nal.error == HevcError::end)
-                break;
-            if (nal.error != HevcError::none)
-                return SyncKind::malformed;
-            if (++nals > 256)
-                return SyncKind::unsupported;
-            if (nal.type == 19 || nal.type == 20)
-                idr = true;
-            else if (nal.type < 32)
-                other = true;
+            if (nal.error == HevcError::end) break;
+            if (nal.error != HevcError::none) return SyncKind::malformed;
+            if (++nals > 256) return SyncKind::unsupported;
+            if (nal.type == 19 || nal.type == 20) idr = true;
+            else if (nal.type < 32) other = true;
         }
         return idr && !other ? SyncKind::random_access : SyncKind::other;
     });

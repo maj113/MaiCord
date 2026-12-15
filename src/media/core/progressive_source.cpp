@@ -11,9 +11,7 @@ namespace maicord {
 namespace {
 constexpr u32 kBlock = kProgressiveBlockBytes;
 
-bool bit(const u64* words, u32 index) noexcept {
-    return (words[index >> 6] >> (index & 63u)) & 1u;
-}
+bool bit(const u64* words, u32 index) noexcept { return (words[index >> 6] >> (index & 63u)) & 1u; }
 inline void set_bit(u64* words, u32 index, bool value) noexcept {
     const u64 mask = u64{1} << (index & 63u);
     words[index >> 6] = value ? words[index >> 6] | mask : words[index >> 6] & ~mask;
@@ -27,22 +25,18 @@ bool range_valid(const ProgressiveSource& s, u64 offset, u64 bytes) noexcept {
 // First absent block in [first, last); last when none.
 u32 first_missing(const ProgressiveSource& s, u32 first, u32 last) noexcept {
     for (u32 b = first; b < last; ++b)
-        if (!bit(s.present, b))
-            return b;
+        if (!bit(s.present, b)) return b;
     return last;
 }
 // Contiguous absent blocks from the first gap at/after offset, before limit.
 ProgressiveRange gap_from(const ProgressiveSource& s, u64 offset, u64 limit, u32 maximum_bytes) noexcept {
-    if (offset >= s.total_bytes)
-        return {};
+    if (offset >= s.total_bytes) return {};
     const u32 last = static_cast<u32>((minimum<u64>(limit, s.total_bytes) + kBlock - 1) / kBlock);
     const u32 start = first_missing(s, static_cast<u32>(offset / kBlock), last);
-    if (start >= last)
-        return {};
+    if (start >= last) return {};
     u32 stop = start + 1;
     const u32 count = maximum(1u, maximum_bytes / kBlock);
-    while (stop < last && stop - start < count && !bit(s.present, stop))
-        ++stop;
+    while (stop < last && stop - start < count && !bit(s.present, stop)) ++stop;
     const u64 first = u64{start} * kBlock;
     return {first, static_cast<u32>(block_end(s, stop - 1) - first)};
 }
@@ -55,8 +49,7 @@ inline bool intersects(ProgressiveRange r, u64 first, u64 end) noexcept {
     return r.bytes && r.first < end && r.first + r.bytes > first;
 }
 bool decommit(ProgressiveSource* s, u32 b) noexcept {
-    if (!bit(s->present, b) || bit(s->pinned, b))
-        return false;
+    if (!bit(s->present, b) || bit(s->pinned, b)) return false;
     for (const auto& reader : s->readers)
         if ((reader.metadata_bytes && u64{b} * kBlock < reader.metadata_first + reader.metadata_bytes &&
              block_end(*s, b) > reader.metadata_first) ||
@@ -70,8 +63,7 @@ bool decommit(ProgressiveSource* s, u32 b) noexcept {
 }
 bool reader_available(void* context, u64 offset, u64 bytes) noexcept {
     auto* reader = static_cast<ProgressiveReader*>(context);
-    if (!reader->source)
-        return false;
+    if (!reader->source) return false;
     const auto& s = *reader->source;
     reader->active = true;
     reader->cursor = offset;
@@ -92,13 +84,11 @@ ProgressiveProbe need(const ProgressiveSource& s, u64 offset, u64 end) noexcept 
 } // namespace
 
 bool progressive_source_initialize(ProgressiveSource* s, u32 total_bytes, bool audio_buffer) noexcept {
-    if (!total_bytes || total_bytes > kMediaMaximumProgressiveVideoBytes)
-        return false;
+    if (!total_bytes || total_bytes > kMediaMaximumProgressiveVideoBytes) return false;
     reset_value(s);
     const u32 blocks = (total_bytes + kBlock - 1) / kBlock;
     s->base = static_cast<u8*>(pages_reserve(u64{blocks} * kBlock));
-    if (!s->base)
-        return false;
+    if (!s->base) return false;
     s->total_bytes = total_bytes;
     s->block_count = blocks;
     s->audio_buffer = audio_buffer;
@@ -107,25 +97,21 @@ bool progressive_source_initialize(ProgressiveSource* s, u32 total_bytes, bool a
     return true;
 }
 void progressive_source_release(ProgressiveSource* s) noexcept {
-    if (s->base)
-        pages_release(s->base, u64{s->block_count} * kBlock);
+    if (s->base) pages_release(s->base, u64{s->block_count} * kBlock);
     reset_value(s);
 }
 ConstSlice<u8> progressive_source_bytes(const ProgressiveSource& s) noexcept {
     return s.base ? ConstSlice<u8>{s.base, s.total_bytes} : ConstSlice<u8>{};
 }
 bool progressive_source_write(ProgressiveSource* s, u64 offset, ConstSlice<u8> bytes) noexcept {
-    if (!bytes.count || !range_valid(*s, offset, bytes.count))
-        return false;
+    if (!bytes.count || !range_valid(*s, offset, bytes.count)) return false;
     const u64 end = offset + bytes.count;
     for (u32 b = static_cast<u32>(offset / kBlock); u64{b} * kBlock < end; ++b) {
         const u64 first = u64{b} * kBlock, last = block_end(*s, b);
-        if (first < offset || last > end || bit(s->present, b))
-            continue;
+        if (first < offset || last > end || bit(s->present, b)) continue;
         // The final block may contain only a tiny clip or file tail. Windows
         // rounds this extent to pages; keep the unused reservation uncommitted.
-        if (!pages_commit_at(s->base + first, last - first))
-            return false;
+        if (!pages_commit_at(s->base + first, last - first)) return false;
         copy_bytes(s->base + first, bytes.data + (first - offset), static_cast<u32>(last - first));
         set_bit(s->present, b, true);
         ++s->resident_blocks;
@@ -134,10 +120,8 @@ bool progressive_source_write(ProgressiveSource* s, u64 offset, ConstSlice<u8> b
     return true;
 }
 bool progressive_source_available(const ProgressiveSource& s, u64 offset, u64 bytes) noexcept {
-    if (!range_valid(s, offset, bytes))
-        return false;
-    if (!bytes)
-        return true;
+    if (!range_valid(s, offset, bytes)) return false;
+    if (!bytes) return true;
     const u32 last = static_cast<u32>((offset + bytes + kBlock - 1) / kBlock);
     return first_missing(s, static_cast<u32>(offset / kBlock), last) == last;
 }
@@ -152,11 +136,9 @@ u32 progressive_source_payload_blocks(const ProgressiveSource& s) noexcept {
     return s.resident_blocks - pinned_resident;
 }
 void progressive_source_pin(ProgressiveSource* s, u64 offset, u64 bytes) noexcept {
-    if (!range_valid(*s, offset, bytes) || !bytes)
-        return;
+    if (!range_valid(*s, offset, bytes) || !bytes) return;
     const u32 last = static_cast<u32>((offset + bytes + kBlock - 1) / kBlock);
-    for (u32 b = static_cast<u32>(offset / kBlock); b < last; ++b)
-        set_bit(s->pinned, b, true);
+    for (u32 b = static_cast<u32>(offset / kBlock); b < last; ++b) set_bit(s->pinned, b, true);
 }
 void progressive_source_set_duration(ProgressiveSource* s, u64 duration_us) noexcept {
     const u64 ahead = duration_us ? u64{s->total_bytes} * kProgressiveAheadSeconds * 1'000'000ull / duration_us
@@ -175,26 +157,22 @@ bool progressive_source_retain_metadata(ProgressiveSource* s, ProgressiveTrack t
     return true;
 }
 void progressive_source_reset_readers(ProgressiveSource* s) noexcept {
-    for (auto& reader : s->readers)
-        reader = {s, 0, 0, false, false};
+    for (auto& reader : s->readers) reader = {s, 0, 0, false, false};
 }
 u32 progressive_source_evict(ProgressiveSource* s, u32 budget_bytes) noexcept {
-    if (!s->base)
-        return 0;
+    if (!s->base) return 0;
     // Leave room for one more request, or a full budget could never advance.
     const u32 request_bytes = s->audio_buffer ? kBlock : kProgressiveRequestBytes;
     const u32 behind_bytes = s->audio_buffer ? kBlock : kProgressiveBehindBytes;
     const u32 request = request_bytes / kBlock;
     const u32 budget = budget_bytes / kBlock > request ? budget_bytes / kBlock - request : 0;
     u32 payload = progressive_source_payload_blocks(*s), evicted = 0;
-    if (payload <= budget)
-        return 0;
+    if (payload <= budget) return 0;
     u64 window_first[2]{}, window_end[2]{}, behind_all = s->total_bytes;
     bool active[2]{};
     for (u32 i = 0; i < 2; ++i) {
         const auto& r = s->readers[i];
-        if (!r.active)
-            continue;
+        if (!r.active) continue;
         active[i] = true;
         const u64 at = r.pending ? minimum(r.cursor, r.missing) : r.cursor;
         window_first[i] = at > behind_bytes ? at - behind_bytes : 0;
@@ -204,8 +182,7 @@ u32 progressive_source_evict(ProgressiveSource* s, u32 budget_bytes) noexcept {
     const auto protected_block = [&](u32 b) noexcept {
         const u64 first = u64{b} * kBlock, end = block_end(*s, b);
         for (u32 i = 0; i < 2; ++i)
-            if (active[i] && first < window_end[i] && end > window_first[i])
-                return true;
+            if (active[i] && first < window_end[i] && end > window_first[i]) return true;
         return false;
     };
     for (u32 b = 0; b < s->block_count && payload > budget && u64{b} * kBlock < behind_all; ++b)
@@ -221,25 +198,20 @@ u32 progressive_source_evict(ProgressiveSource* s, u32 budget_bytes) noexcept {
     return evicted;
 }
 u32 progressive_source_trim(ProgressiveSource* s) noexcept {
-    if (!s->base)
-        return 0;
+    if (!s->base) return 0;
     u32 evicted = 0;
-    for (u32 b = 0; b < s->block_count; ++b)
-        evicted += decommit(s, b) ? 1u : 0u;
+    for (u32 b = 0; b < s->block_count; ++b) evicted += decommit(s, b) ? 1u : 0u;
     return evicted;
 }
 
 ProgressiveProbe progressive_mp4_probe(ProgressiveSource* s) noexcept {
-    if (!s->base)
-        return {{}, ProgressiveProbeState::malformed};
+    if (!s->base) return {{}, ProgressiveProbeState::malformed};
     u64 cursor = 0;
     bool moov = false;
     for (u32 boxes = 0; cursor < s->total_bytes; ++boxes) {
-        if (boxes >= kProgressiveMaximumTopLevelBoxes)
-            return {{}, ProgressiveProbeState::unsupported};
+        if (boxes >= kProgressiveMaximumTopLevelBoxes) return {{}, ProgressiveProbeState::unsupported};
         const u64 header = minimum<u64>(16, s->total_bytes - cursor);
-        if (header < 8)
-            return {{}, ProgressiveProbeState::malformed};
+        if (header < 8) return {{}, ProgressiveProbeState::malformed};
         // Moov usually trails the media data; fetch the tail in one request.
         if (!progressive_source_available(*s, cursor, header))
             return need(*s, cursor, cursor + kProgressiveMetadataRequestBytes);
@@ -247,8 +219,7 @@ ProgressiveProbe progressive_mp4_probe(ProgressiveSource* s) noexcept {
         u64 size = byte_load_be32(p), header_bytes = 8;
         const u32 type = byte_load_be32(p + 4);
         if (size == 1) {
-            if (header < 16)
-                return {{}, ProgressiveProbeState::malformed};
+            if (header < 16) return {{}, ProgressiveProbeState::malformed};
             size = byte_load_be64(p + 8);
             header_bytes = 16;
         } else if (size == 0) {
@@ -260,12 +231,9 @@ ProgressiveProbe progressive_mp4_probe(ProgressiveSource* s) noexcept {
         if (type == 0x6d6f6f66u) // moof
             return {{}, ProgressiveProbeState::unsupported};
         if (type == 0x6d6f6f76u) { // moov
-            if (moov)
-                return {{}, ProgressiveProbeState::malformed};
-            if (size > kProgressiveMaximumMetadataBytes)
-                return {{}, ProgressiveProbeState::unsupported};
-            if (!progressive_source_available(*s, cursor, size))
-                return need(*s, cursor, cursor + size);
+            if (moov) return {{}, ProgressiveProbeState::malformed};
+            if (size > kProgressiveMaximumMetadataBytes) return {{}, ProgressiveProbeState::unsupported};
+            if (!progressive_source_available(*s, cursor, size)) return need(*s, cursor, cursor + size);
             progressive_source_pin(s, cursor, size);
             moov = true;
         }
@@ -277,33 +245,28 @@ ProgressiveProbe progressive_mp4_probe(ProgressiveSource* s) noexcept {
 ProgressivePlan progressive_schedule(const ProgressiveSource& s, ProgressiveRange inflight,
                                      bool read_ahead) noexcept {
     ProgressivePlan plan{};
-    if (!s.base)
-        return plan;
+    if (!s.base) return plan;
     const u32 request_bytes = s.audio_buffer ? kBlock : kProgressiveRequestBytes;
     ProgressiveRange best{};
     u64 windows_first[4]{}, windows_end[4]{};
     u32 windows = 0;
     for (const auto& r : s.readers) {
-        if (!r.active || !refused(s, r))
-            continue;
+        if (!r.active || !refused(s, r)) continue;
         windows_first[windows] = r.missing;
         windows_end[windows++] = r.missing + s.ahead_bytes;
         const auto gap = gap_from(s, r.missing, r.missing + request_bytes, request_bytes);
-        if (gap.bytes && (!best.bytes || gap.first < best.first))
-            best = gap;
+        if (gap.bytes && (!best.bytes || gap.first < best.first)) best = gap;
     }
     // After a seek the other track's cursor is stale until it reads again, so
     // only refused windows decide whether the in-flight range is still useful.
     const bool any_refused = windows != 0;
     if (read_ahead && !any_refused) {
         for (const auto& r : s.readers) {
-            if (!r.active || refused(s, r))
-                continue;
+            if (!r.active || refused(s, r)) continue;
             windows_first[windows] = r.cursor;
             windows_end[windows++] = r.cursor + s.ahead_bytes;
             const auto gap = gap_from(s, r.cursor, r.cursor + s.ahead_bytes, request_bytes);
-            if (gap.bytes && (!best.bytes || gap.first < best.first))
-                best = gap;
+            if (gap.bytes && (!best.bytes || gap.first < best.first)) best = gap;
         }
     }
     if (inflight.bytes) {
@@ -313,15 +276,12 @@ ProgressivePlan progressive_schedule(const ProgressiveSource& s, ProgressiveRang
         plan.cancel_inflight = windows && !current;
         return plan;
     }
-    if (!best.bytes)
-        return plan;
+    if (!best.bytes) return plan;
     // The payload budget caps every request; eviction runs before scheduling.
     const u32 payload = progressive_source_payload_blocks(s), budget = progressive_source_budget(s) / kBlock;
-    if (payload >= budget)
-        return plan;
+    if (payload >= budget) return plan;
     const u32 room = (budget - payload) * kBlock;
-    if (best.bytes > room)
-        best.bytes = room;
+    if (best.bytes > room) best.bytes = room;
     plan.request = best;
     plan.submit = true;
     return plan;
@@ -343,8 +303,7 @@ u32 progressive_buffered_ranges(const ProgressiveSource& s, const Mp4Demuxer& vi
             return static_cast<u16>((clamped * 10000ull + (up ? duration_us - 1 : 0)) / duration_us);
         };
         const u16 b = scale(run_first, false), e = scale(run_end, true);
-        if (e <= b)
-            return;
+        if (e <= b) return;
         if (count && b <= end[count - 1] + 1u) {
             end[count - 1] = maximum(end[count - 1], e);
         } else if (count < capacity) {
@@ -354,8 +313,7 @@ u32 progressive_buffered_ranges(const ProgressiveSource& s, const Mp4Demuxer& vi
     };
     while (cursor.sample_index < cursor.sample_count) {
         const auto unit = mp4_demux_next(&cursor);
-        if (!unit.ok())
-            break;
+        if (!unit.ok()) break;
         const u64 offset = static_cast<u64>(unit.bytes.data - s.base);
         const i64 first = unit.presentation_time_us_signed;
         const i64 last = first + static_cast<i64>(minimum<u64>(unit.duration_us, 0x7fffffffffffull));
@@ -368,8 +326,7 @@ u32 progressive_buffered_ranges(const ProgressiveSource& s, const Mp4Demuxer& vi
             open = false;
         }
     }
-    if (open)
-        emit();
+    if (open) emit();
     return count;
 }
 

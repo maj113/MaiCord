@@ -65,9 +65,7 @@ struct ZlibInflateResult {
     u32 output_bytes;
     ZlibInflateError error;
 
-    constexpr bool ok() const noexcept {
-        return error == ZlibInflateError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ZlibInflateError::none; }
 };
 
 ZlibInflateResult zlib_inflate(ConstSlice<DeflateInputSpan> input, Slice<u8> output,

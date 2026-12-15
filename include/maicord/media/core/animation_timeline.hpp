@@ -16,6 +16,11 @@ inline constexpr u32 kAnimationTimelineFrameMaximum = 0xFFFFu;
 // the collection time. Ordinary decode/pump jitter stays below it and keeps the
 // absolute, drift-free cadence; a stalled pump never fast-forwards frame by frame.
 inline constexpr u64 kAnimationLateResyncUs = 100'000;
+#if defined(MAICORD_TOUCH_SHELL)
+// A coalescing timeline (AnimationTimeline::coalesce) takes a frame at most half its delay, and at most this, before
+// its deadline, so animations of the same rate share one present a frame.
+inline constexpr u64 kAnimationCoalesceMaximumUs = 50'000;
+#endif
 
 enum AnimationTimelineEntryFlags : u32 {
     animation_timeline_entry_occupied = 1u << 0,
@@ -39,6 +44,9 @@ struct AnimationTimelineEntry {
     u32 flags;
     u16 frame_count;
     u16 frame_index;
+#if defined(MAICORD_TOUCH_SHELL)
+    u32 early_us; // how early a coalescing timeline may take the frame due at due_at_us
+#endif
 };
 
 struct AnimationTimelineCounters {
@@ -60,6 +68,11 @@ struct AnimationTimeline {
     AnimationTimelineCounters counters;
     u64 suspended_at_us;
     bool suspended;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Takes each frame up to its entry's early_us before its deadline when the timeline is collected anyway (a phone:
+    // GIFs of the same rate share one present). Deadlines keep their grid, so no animation drifts.
+    bool coalesce;
+#endif
 };
 
 enum class AnimationTimelineError : u8 {
@@ -88,9 +101,7 @@ struct AnimationTimelineResult {
     AnimationTimelineError error;
     u32 slot;
 
-    constexpr bool ok() const noexcept {
-        return error == AnimationTimelineError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AnimationTimelineError::none; }
 };
 
 struct AnimationFrameAdvance {
@@ -106,9 +117,7 @@ struct AnimationTimelineCollectResult {
     u32 advances;
     u32 completed;
 
-    constexpr bool ok() const noexcept {
-        return error == AnimationTimelineError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AnimationTimelineError::none; }
 };
 
 // The bucket table holds at least two buckets per entry.
@@ -157,7 +166,11 @@ AnimationTimelineResult animation_timeline_defer_advance(AnimationTimeline* time
 u64 animation_timeline_next_wake_at_us(const AnimationTimeline* timeline) noexcept;
 u32 animation_timeline_wait_timeout_ms(const AnimationTimeline* timeline, u64 monotonic_now_us) noexcept;
 
+#if defined(MAICORD_TOUCH_SHELL)
+static_assert(sizeof(AnimationTimelineEntry) == 80);
+#else
 static_assert(sizeof(AnimationTimelineEntry) == 72);
+#endif
 static_assert(sizeof(AnimationTimelineCounters) == 8);
 static_assert(sizeof(AnimationTimeline) == 64);
 static_assert(sizeof(AnimationFrameAdvance) == 40);

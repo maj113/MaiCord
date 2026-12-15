@@ -8,7 +8,6 @@ struct MediaPresentationRequest {
     u16 width;
     u16 height;
     MediaResolutionTier resolution;
-    u8 reserved;
 };
 
 // Quantizes display demand so small resize changes reuse decoded/GPU content

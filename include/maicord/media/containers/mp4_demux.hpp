@@ -55,9 +55,7 @@ struct Mp4AccessUnit {
     i64 presentation_time_ticks;
     u32 duration_ticks;
 
-    constexpr bool ok() const noexcept {
-        return error == Mp4DemuxError::none;
-    }
+    constexpr bool ok() const noexcept { return error == Mp4DemuxError::none; }
 };
 
 // Sequential ISO-BMFF H.264 reader. Table entries stay in
@@ -131,10 +129,8 @@ inline constexpr u32 kMp4DemuxMaximumEncodedBytes = kMediaMaximumEncodedVideoByt
 // source point maps to (a*x + c*y + tx, b*x + d*y + ty). Scale is ignored;
 // mirrors and shears count as unrotated.
 constexpr u8 mp4_matrix_rotation(i32 a, i32 b, i32 c, i32 d) noexcept {
-    if (!b && !c)
-        return a < 0 && d < 0 ? 2 : 0;
-    if (!a && !d)
-        return b > 0 && c < 0 ? 1 : b < 0 && c > 0 ? 3 : 0;
+    if (!b && !c) return a < 0 && d < 0 ? 2 : 0;
+    if (!a && !d) return b > 0 && c < 0 ? 1 : b < 0 && c > 0 ? 3 : 0;
     return 0;
 }
 struct Mp4SeekPoint {

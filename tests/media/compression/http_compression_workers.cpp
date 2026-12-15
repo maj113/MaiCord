@@ -14,20 +14,16 @@ volatile LONG endpoint_waits;
 // The REST client's request trace in this executable: while the case runs it counts the waits on a shared endpoint.
 namespace rest_client_detail {
 void rest_trace(const char* record) noexcept {
-    if (!endpoint_wait_event)
-        return;
+    if (!endpoint_wait_event) return;
     constexpr char event[] = "gate_wait ";
     constexpr char reason[] = " reason=endpoint ";
     for (u32 i = 0; i < sizeof(event) - 1; ++i)
-        if (record[i] != event[i])
-            return;
+        if (record[i] != event[i]) return;
     for (u32 i = 0; record[i]; ++i) {
         u32 j = 0;
-        while (j < sizeof(reason) - 1 && record[i + j] == reason[j])
-            ++j;
+        while (j < sizeof(reason) - 1 && record[i + j] == reason[j]) ++j;
         if (j == sizeof(reason) - 1) {
-            if (InterlockedIncrement(&endpoint_waits) == 2)
-                SetEvent(endpoint_wait_event);
+            if (InterlockedIncrement(&endpoint_waits) == 2) SetEvent(endpoint_wait_event);
             return;
         }
     }
@@ -94,8 +90,7 @@ void test_http_compression_workers(void (*check)(bool, const char*) noexcept) no
     InterlockedExchange(&endpoint_waits, 0);
     check(endpoint_wait_event != nullptr, "shared endpoint wait observation event initializes");
     bool started = true;
-    for (auto& client : clients)
-        started = rest_client_start_public(client, 4096, &shared).ok() && started;
+    for (auto& client : clients) started = rest_client_start_public(client, 4096, &shared).ok() && started;
     check(started, "two credential-free REST workers start without making a request");
     if (started) {
         check(clients[0]->shared == &shared && clients[1]->shared == &shared,
@@ -189,8 +184,7 @@ void test_http_compression_workers(void (*check)(bool, const char*) noexcept) no
               "an authentication failure is immediately shared by both owners");
     }
     for (auto* client : clients)
-        if (client->worker.thread)
-            rest_client_stop(client, 3000);
+        if (client->worker.thread) rest_client_stop(client, 3000);
     check(!shared.clients[0] && !shared.clients[1] && !clients[0]->runtime && !clients[1]->runtime,
           "shared worker teardown unregisters peers before releasing storage");
     const u64 reset = shared.endpoint_gate.global_retry_at_ms;
@@ -202,8 +196,7 @@ void test_http_compression_workers(void (*check)(bool, const char*) noexcept) no
               bytes_equal(&shared.endpoint_gate.entries[0], &endpoint_floor, sizeof(endpoint_floor)) &&
               rest_client_status(&replacement).authentication_rejected,
           "replacement worker retains shared rate limits, endpoint floors and authentication rejection");
-    if (replacement.worker.thread)
-        rest_client_stop(&replacement, 3000);
+    if (replacement.worker.thread) rest_client_stop(&replacement, 3000);
     if (endpoint_wait_event) CloseHandle(endpoint_wait_event);
     endpoint_wait_event = nullptr;
 }

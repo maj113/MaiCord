@@ -35,8 +35,7 @@ inline MediaTrackTitleParts media_track_title_parts(Utf8View text) noexcept {
                 parts.seconds = parts.seconds * 10 + static_cast<u32>(text.data[i] - '0');
             continue;
         }
-        if (part < 2)
-            (part ? parts.author : parts.title) = {text.data + start, i - start};
+        if (part < 2) (part ? parts.author : parts.title) = {text.data + start, i - start};
         ++part;
         start = i + 1;
     }

@@ -67,9 +67,7 @@ constexpr u64 media_asset_hash(const MediaAssetKey& key) noexcept {
 }
 
 constexpr bool media_asset_key_valid(const MediaAssetKey& key) noexcept {
-    if (key.id == 0) {
-        return false;
-    }
+    if (key.id == 0) return false;
     switch (key.kind) {
     case MediaAssetKind::local_draft_preview: {
         const auto format = static_cast<MediaAttachmentFormat>((key.flags & kMediaCatalogFormatMask) >>
@@ -101,8 +99,7 @@ constexpr bool media_asset_key_valid(const MediaAssetKey& key) noexcept {
         return key.variant != 0 && (key.flags & ~media_asset_flag_animated) == 0;
     case MediaAssetKind::custom_emoji:
         return key.variant == 0 && (key.flags & ~media_asset_flag_animated) == 0;
-    case MediaAssetKind::call_video:
-        return key.variant != 0 && key.flags == media_asset_flag_none;
+    case MediaAssetKind::call_video: return key.variant != 0 && key.flags == media_asset_flag_none;
     case MediaAssetKind::sticker: {
         const bool animated = key.variant >= 2 && key.variant <= 4;
         return key.variant >= 1 && key.variant <= 4 &&
@@ -149,8 +146,7 @@ constexpr bool media_asset_key_valid(const MediaAssetKey& key) noexcept {
                resolution <= static_cast<u16>(MediaResolutionTier::px2048) &&
                (key.flags & ~(kMediaEmbedFlagsMask | kMediaSearchFlag)) == 0;
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -202,6 +198,12 @@ constexpr MediaAttachmentFormat media_asset_catalog_format(MediaAssetKey key) no
                                               kMediaCatalogFormatShift);
 }
 
+// A sticker of the expression picker drawn from a Lottie document.
+constexpr bool media_asset_picker_lottie(MediaAssetKey key) noexcept {
+    return key.kind == MediaAssetKind::catalog_preview &&
+           media_asset_catalog_format(key) == MediaAttachmentFormat::lottie;
+}
+
 // Opaque draft handle plus a process-lifetime preview generation. Neither a
 // filename nor a filesystem identity is coerced into an atlas identity.
 constexpr MediaAssetKey media_asset_local_draft_preview(u64 id, u32 generation,
@@ -218,23 +220,23 @@ constexpr MediaAssetKey media_asset_sticker(u64 id, u32 format_type) noexcept {
                              : media_asset_flag_none};
 }
 
+// `animated`: the attachment's IS_ANIMATED flag; it makes a WebP an animation (GIF and MP4 always are).
 constexpr MediaAssetKey media_asset_attachment(u64 id, MediaAttachmentFormat format = MediaAttachmentFormat::unknown,
-                                               MediaResolutionTier resolution = MediaResolutionTier::original) noexcept {
+                                               MediaResolutionTier resolution = MediaResolutionTier::original,
+                                               bool animated = false) noexcept {
     // Native MP4 keeps one encoded source and scales its GPU surface at paint
     // time. A viewport change must not create another decoder identity.
-    if (format > MediaAttachmentFormat::gif && !media_attachment_format_audio_supported(format))
-        return {};
-    if (media_attachment_format_audio_supported(format))
-        resolution = MediaResolutionTier::original;
-    else if (format == MediaAttachmentFormat::mp4)
-        resolution = MediaResolutionTier::px512;
+    if (format > MediaAttachmentFormat::gif && !media_attachment_format_audio_supported(format)) return {};
+    if (media_attachment_format_audio_supported(format)) resolution = MediaResolutionTier::original;
+    else if (format == MediaAttachmentFormat::mp4) resolution = MediaResolutionTier::px512;
     const u32 variant = (static_cast<u32>(format) & kMediaAttachmentFormatMask) |
                         ((static_cast<u32>(resolution) << kMediaAttachmentResolutionShift) &
                          kMediaAttachmentResolutionMask);
     const u16 format_flag = static_cast<u32>(format) >= 8 ? kMediaAttachmentFormatExtensionFlag : 0;
     return MediaAssetKey{id, variant, MediaAssetKind::attachment,
                          static_cast<u16>(format_flag | (format == MediaAttachmentFormat::gif ||
-                                                                 format == MediaAttachmentFormat::mp4
+                                                                 format == MediaAttachmentFormat::mp4 ||
+                                                                 (format == MediaAttachmentFormat::webp && animated)
                                                              ? media_asset_flag_animated
                                                              : media_asset_flag_none))};
 }
@@ -246,8 +248,7 @@ constexpr MediaAssetKey media_asset_embed(u64 message_id, u32 message_revision, 
                                           bool snapshot = false) noexcept {
     if (format > MediaAttachmentFormat::gif && !media_embed_audio_format_supported(format)) return {};
     if (media_embed_audio_format_supported(format)) resolution = MediaResolutionTier::original;
-    if (format == MediaAttachmentFormat::mp4)
-        resolution = MediaResolutionTier::px512;
+    if (format == MediaAttachmentFormat::mp4) resolution = MediaResolutionTier::px512;
     const u16 flags = static_cast<u16>(
         (animated ? media_asset_flag_animated : media_asset_flag_none) |
         (snapshot ? kMediaEmbedSnapshotFlag : 0u) |
@@ -270,17 +271,16 @@ constexpr bool media_asset_profile_effect_layer(MediaAssetKey key) noexcept {
 constexpr MediaAssetKey media_asset_search_attachment(u64 attachment_id, MediaAttachmentFormat format,
                                                       MediaResolutionTier resolution,
                                                       u32 publication_revision,
-                                                      bool snapshot = false) noexcept {
+                                                      bool snapshot = false, bool animated = false) noexcept {
     if (!publication_revision || publication_revision > kMediaSearchRevisionMaximum ||
         (static_cast<u32>(format) > static_cast<u32>(MediaAttachmentFormat::gif) &&
          !media_attachment_format_audio_supported(format)) ||
         static_cast<u32>(resolution) > static_cast<u32>(MediaResolutionTier::px2048))
         return {};
-    auto key = media_asset_attachment(attachment_id, format, resolution);
+    auto key = media_asset_attachment(attachment_id, format, resolution, animated);
     key.variant |= publication_revision << kMediaSearchAttachmentRevisionShift;
     key.flags |= kMediaSearchFlag;
-    if (snapshot)
-        key.flags |= kMediaEmbedSnapshotFlag;
+    if (snapshot) key.flags |= kMediaEmbedSnapshotFlag;
     return media_asset_key_valid(key) ? key : MediaAssetKey{};
 }
 

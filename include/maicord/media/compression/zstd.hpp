@@ -34,9 +34,7 @@ enum class ZstdError : u8 {
 struct ZstdDecodeResult {
     ZstdError error;
 
-    constexpr bool ok() const noexcept {
-        return error == ZstdError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ZstdError::none; }
 };
 
 struct ZstdFseEntry {

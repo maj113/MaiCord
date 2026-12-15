@@ -41,11 +41,8 @@ __forceinline u32 highbit(u32 value) noexcept { // value != 0: one lzcnt, where 
 __forceinline u32 load24(const u8* p) noexcept {
     return p[0] | static_cast<u32>(p[1]) << 8 | static_cast<u32>(p[2]) << 16;
 }
-__forceinline u64 rotl(u64 value, u32 bits) noexcept {
-    return value << bits | value >> (64 - bits);
-}
+__forceinline u64 rotl(u64 value, u32 bits) noexcept { return value << bits | value >> (64 - bits); }
 
-// ---------------------------------------------------------------- XXH64
 constexpr u64 kPrime1 = 0x9E3779B185EBCA87ull, kPrime2 = 0xC2B2AE3D27D4EB4Full, kPrime3 = 0x165667B19E3779F9ull,
               kPrime4 = 0x85EBCA77C2B2AE63ull, kPrime5 = 0x27D4EB2F165667C5ull;
 u64 hash_round(u64 accumulator, u64 input) noexcept {
@@ -60,8 +57,7 @@ void hash_reset(ZstdStreamDecoder* d) noexcept {
     d->hash_buffered = 0;
 }
 void hash_stripe(ZstdStreamDecoder* d, const u8* p) noexcept {
-    for (u32 i = 0; i < 4; ++i)
-        d->hash_state[i] = hash_round(d->hash_state[i], byte_load_le64(p + 8 * i));
+    for (u32 i = 0; i < 4; ++i) d->hash_state[i] = hash_round(d->hash_state[i], byte_load_le64(p + 8 * i));
 }
 inline void hash_update(ZstdStreamDecoder* d, const u8* p, u32 bytes) noexcept {
     d->hash_length += bytes;
@@ -71,13 +67,11 @@ inline void hash_update(ZstdStreamDecoder* d, const u8* p, u32 bytes) noexcept {
         d->hash_buffered += take;
         p += take;
         bytes -= take;
-        if (d->hash_buffered < 32)
-            return;
+        if (d->hash_buffered < 32) return;
         hash_stripe(d, d->hash_buffer);
         d->hash_buffered = 0;
     }
-    for (; bytes >= 32; p += 32, bytes -= 32)
-        hash_stripe(d, p);
+    for (; bytes >= 32; p += 32, bytes -= 32) hash_stripe(d, p);
     copy_bytes(d->hash_buffer, p, bytes);
     d->hash_buffered = bytes;
 }
@@ -86,8 +80,7 @@ u32 hash_digest(const ZstdStreamDecoder& d) noexcept {
     if (d.hash_length >= 32) {
         h = rotl(d.hash_state[0], 1) + rotl(d.hash_state[1], 7) + rotl(d.hash_state[2], 12) +
             rotl(d.hash_state[3], 18);
-        for (u32 i = 0; i < 4; ++i)
-            h = (h ^ hash_round(0, d.hash_state[i])) * kPrime1 + kPrime4;
+        for (u32 i = 0; i < 4; ++i) h = (h ^ hash_round(0, d.hash_state[i])) * kPrime1 + kPrime4;
     } else {
         h = d.hash_state[2] + kPrime5;
     }
@@ -102,8 +95,7 @@ u32 hash_digest(const ZstdStreamDecoder& d) noexcept {
         left -= 4;
     }
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (; left; ++p, --left)
-        h = rotl(h ^ *p * kPrime5, 11) * kPrime1;
+    for (; left; ++p, --left) h = rotl(h ^ *p * kPrime5, 11) * kPrime1;
     h ^= h >> 33;
     h *= kPrime2;
     h ^= h >> 29;
@@ -112,7 +104,6 @@ u32 hash_digest(const ZstdStreamDecoder& d) noexcept {
     return static_cast<u32>(h);
 }
 
-// ------------------------------------------------------------ bitstreams
 // A backward bitstream: reading starts below the final byte's highest set
 // bit and moves toward the first byte. Positions below zero read as zero;
 // a negative position means the stream was overread.
@@ -122,8 +113,7 @@ struct BackBits {
     i64 bits;
 };
 bool back_init(BackBits* r, const u8* data, u32 size) noexcept {
-    if (!size || !data[size - 1])
-        return false;
+    if (!size || !data[size - 1]) return false;
     r->data = data;
     r->size = size;
     r->bits = static_cast<i64>(size - 1) * 8 + highbit(data[size - 1]);
@@ -133,17 +123,17 @@ bool back_init(BackBits* r, const u8* data, u32 size) noexcept {
 __declspec(noinline) u64 back_short(const BackBits& r) noexcept {
     u64 value = 0;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-    for (u32 i = 0; i < r.size; ++i)
-        value |= static_cast<u64>(r.data[i]) << (8 * i);
+    for (u32 i = 0; i < r.size; ++i) value |= static_cast<u64>(r.data[i]) << (8 * i);
     return value;
 }
 // count <= 56. start + count is at most the position back_init set, so the eight bytes that end with the byte of
-// bit start + count - 1 lie in the stream when they start at or after its first byte.
+// bit start + count lie in the stream when they start at or after its first byte. They hold the field, and the
+// shift to it is 56 + (start + count) % 8 - count: below 64 also for a field of no bits.
 __forceinline u64 back_peek(const BackBits& r, i64 start, u32 count) noexcept {
     const i64 top = start + count;
     u64 value;
     if (top >= 57) {
-        const i64 first = ((top - 1) >> 3) - 7;
+        const i64 first = (top >> 3) - 7;
         value = byte_load_le64(r.data + first) >> (start - first * 8);
     } else if (top <= 0) {
         return 0;
@@ -167,29 +157,24 @@ struct ForwardBits {
 u32 forward_peek(const ForwardBits& r, u32 count) noexcept {
     u64 value = 0;
     const u32 byte = r.bit >> 3;
-    for (u32 i = 0; i < 6 && byte + i < r.size; ++i)
-        value |= static_cast<u64>(r.data[byte + i]) << (8 * i);
+    for (u32 i = 0; i < 6 && byte + i < r.size; ++i) value |= static_cast<u64>(r.data[byte + i]) << (8 * i);
     return static_cast<u32>((value >> (r.bit & 7)) & ((1ull << count) - 1));
 }
 
-// ------------------------------------------------------------- FSE tables
 // RFC 8878 4.1.1: normalized probabilities; -1 is "less than 1".
 bool read_distribution(const u8* source, u32 size, i16* counts, u32 maximum_symbol, u32 maximum_log, u32* log,
                        u32* consumed) noexcept {
     ForwardBits r{source, size, 0};
-    if (!size)
-        return false;
+    if (!size) return false;
     const u32 accuracy = forward_peek(r, 4) + 5;
     r.bit = 4;
-    if (accuracy > maximum_log)
-        return false;
+    if (accuracy > maximum_log) return false;
     i32 remaining = (1 << accuracy) + 1;
     i32 threshold = 1 << accuracy;
     u32 bits = accuracy + 1;
     u32 symbol = 0;
     bool previous_zero = false;
-    for (u32 i = 0; i <= maximum_symbol; ++i)
-        counts[i] = 0;
+    for (u32 i = 0; i <= maximum_symbol; ++i) counts[i] = 0;
     while (remaining > 1 && symbol <= maximum_symbol) {
         if (previous_zero) {
             u32 zeros = symbol;
@@ -197,13 +182,10 @@ bool read_distribution(const u8* source, u32 size, i16* counts, u32 maximum_symb
                 const u32 flag = forward_peek(r, 2);
                 r.bit += 2;
                 zeros += flag;
-                if (flag != 3)
-                    break;
-                if (zeros > maximum_symbol + 1 || r.bit > size * 8)
-                    return false;
+                if (flag != 3) break;
+                if (zeros > maximum_symbol + 1 || r.bit > size * 8) return false;
             }
-            if (zeros > maximum_symbol)
-                return false;
+            if (zeros > maximum_symbol) return false;
             symbol = zeros;
         }
         const i32 maximum = 2 * threshold - 1 - remaining;
@@ -214,25 +196,21 @@ bool read_distribution(const u8* source, u32 size, i16* counts, u32 maximum_symb
             r.bit += bits - 1;
         } else {
             count = static_cast<i32>(forward_peek(r, bits));
-            if (count >= threshold)
-                count -= maximum;
+            if (count >= threshold) count -= maximum;
             r.bit += bits;
         }
         --count;
         remaining -= count < 0 ? -count : count;
-        if (remaining < 1)
-            return false;
+        if (remaining < 1) return false;
         counts[symbol++] = static_cast<i16>(count);
         previous_zero = count == 0;
         while (remaining < threshold) {
             --bits;
             threshold >>= 1;
         }
-        if (r.bit > size * 8)
-            return false;
+        if (r.bit > size * 8) return false;
     }
-    if (remaining != 1 || r.bit > size * 8)
-        return false;
+    if (remaining != 1 || r.bit > size * 8) return false;
     *log = accuracy;
     *consumed = (r.bit + 7) >> 3;
     return true;
@@ -255,18 +233,15 @@ bool build_table(ZstdFseEntry* table, const i16* counts, u32 symbols, u32 log) n
     u8 spread[(1u << kLiteralLengthMaximumLog) + 8];
     u32 filled = 0;
     for (u32 s = 0; s < symbols; ++s) {
-        if (counts[s] <= 0)
-            continue;
-        if (filled + counts[s] > size)
-            return false;
+        if (counts[s] <= 0) continue;
+        if (filled + counts[s] > size) return false;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
         for (i32 i = 0; i < counts[s]; i += 8)
             *reinterpret_cast<u64 __unaligned*>(spread + filled + i) = s * 0x0101010101010101ull;
         filled += counts[s];
     }
     // `high` wraps when each cell holds a symbol of probability "less than 1". Then `filled` is 0, as high + 1.
-    if (filled != high + 1)
-        return false;
+    if (filled != high + 1) return false;
     const u32 step = (size >> 1) + (size >> 3) + 3;
     const u32 mask = size - 1;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
@@ -285,16 +260,13 @@ bool build_table(ZstdFseEntry* table, const i16* counts, u32 symbols, u32 log) n
     return true;
 }
 
-// --------------------------------------------------------------- Huffman
 bool huffman_weights(const u8* source, u32 size, u8* weights, u32* count, u32* consumed) noexcept {
-    if (!size)
-        return false;
+    if (!size) return false;
     const u32 header = source[0];
     if (header >= 128) {
         const u32 n = header - 127;
         const u32 bytes = (n + 1) / 2;
-        if (1 + bytes > size)
-            return false;
+        if (1 + bytes > size) return false;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
         for (u32 i = 0; i < n; ++i)
             weights[i] = static_cast<u8>(i & 1 ? source[1 + i / 2] & 15 : source[1 + i / 2] >> 4);
@@ -302,24 +274,19 @@ bool huffman_weights(const u8* source, u32 size, u8* weights, u32* count, u32* c
         *consumed = 1 + bytes;
         return true;
     }
-    if (!header || 1 + header > size)
-        return false;
+    if (!header || 1 + header > size) return false;
     i16 counts[16];
     u32 log = 0, used = 0;
-    if (!read_distribution(source + 1, header, counts, 15, 6, &log, &used) || used >= header)
-        return false;
+    if (!read_distribution(source + 1, header, counts, 15, 6, &log, &used) || used >= header) return false;
     ZstdFseEntry table[64];
-    if (!build_table(table, counts, 16, log))
-        return false;
+    if (!build_table(table, counts, 16, log)) return false;
     BackBits r;
-    if (!back_init(&r, source + 1 + used, header - used))
-        return false;
+    if (!back_init(&r, source + 1 + used, header - used)) return false;
     // The two states take turns: `state` decodes the next weight.
     u32 state = static_cast<u32>(back_read(&r, log)), other = static_cast<u32>(back_read(&r, log));
     u32 n = 0;
     for (;;) {
-        if (n > 253)
-            return false;
+        if (n > 253) return false;
         const ZstdFseEntry entry = table[state];
         weights[n++] = entry.symbol;
         const u32 next = entry.baseline + static_cast<u32>(back_read(&r, entry.bits));
@@ -338,19 +305,15 @@ bool build_huffman(ZstdStreamDecoder* d, u8* weights, u32 count) noexcept {
     u32 total = 0;
     u32 ranks[kHuffmanMaximumBits + 1] = {};
     for (u32 i = 0; i < count; ++i) {
-        if (weights[i] > kHuffmanMaximumBits)
-            return false;
+        if (weights[i] > kHuffmanMaximumBits) return false;
         if (weights[i]) // runs of symbols without a code would chain their counts through ranks[0] in memory
             ++ranks[weights[i]], total += 1u << (weights[i] - 1);
     }
-    if (!total || count > 255)
-        return false;
+    if (!total || count > 255) return false;
     const u32 bits = highbit(total) + 1;
-    if (bits > kHuffmanMaximumBits)
-        return false;
+    if (bits > kHuffmanMaximumBits) return false;
     const u32 rest = (1u << bits) - total;
-    if (rest & (rest - 1))
-        return false;
+    if (rest & (rest - 1)) return false;
     weights[count++] = static_cast<u8>(highbit(rest) + 1);
     ++ranks[weights[count - 1]];
     // Entries run by weight, symbols ascending within one: each weight owns a span of the table. The spans
@@ -364,16 +327,14 @@ bool build_huffman(ZstdStreamDecoder* d, u8* weights, u32 count) noexcept {
     }
     for (u32 s = 0; s < count; ++s) {
         const u32 w = weights[s];
-        if (!w)
-            continue;
+        if (!w) continue;
         const ZstdHuffmanEntry entry{static_cast<u8>(s), static_cast<u8>(bits + 1 - w)};
         const u32 n = 1u << (w - 1);
         ZstdHuffmanEntry* const at = d->huffman + span[w];
         if (n >= 8) {
             // Eight two-byte entries per store.
             const __m128i pair = _mm_set1_epi16(static_cast<short>(entry.symbol | entry.bits << 8));
-            for (u32 k = 0; k < n; k += 8)
-                _mm_storeu_si128(reinterpret_cast<__m128i*>(at + k), pair);
+            for (u32 k = 0; k < n; k += 8) _mm_storeu_si128(reinterpret_cast<__m128i*>(at + k), pair);
         } else {
             // One, two or four entries with no branch on the count: the four stores cover entries 0 to n - 1.
             at[0] = at[n >> 2] = at[n >> 1] = at[n - 1] = entry;
@@ -395,8 +356,7 @@ __forceinline u8 huffman_symbol(const ZstdStreamDecoder& d, BackBits* r, u32 bit
 MAICORD_HASWELL __declspec(noinline) bool huffman_finish(const ZstdStreamDecoder& d, BackBits reader, u8* output,
                                                          u32 from, u32 to) noexcept {
     const u32 bits = d.huffman_bits;
-    for (u32 i = from; i < to; ++i)
-        output[i] = huffman_symbol(d, &reader, bits);
+    for (u32 i = from; i < to; ++i) output[i] = huffman_symbol(d, &reader, bits);
     return reader.bits == 0;
 }
 
@@ -430,7 +390,6 @@ MAICORD_HASWELL bool huffman_four_streams(const ZstdStreamDecoder& d, const u8* 
            huffman_finish(d, r2, o2, i, segment) && r3.bits == 0;
 }
 
-// --------------------------------------------------------------- blocks
 struct Literals {
     const u8* data;
     u32 count;
@@ -439,34 +398,27 @@ struct Literals {
 // RFC 8878 3.1.1.3.1. Decoded literals go to `scratch` (block maximum bytes).
 bool decode_literals(ZstdStreamDecoder* d, const u8* source, u32 size, u8* scratch, Literals* literals,
                      u32* consumed) noexcept {
-    if (!size)
-        return false;
+    if (!size) return false;
     const u32 type = source[0] & 3, format = (source[0] >> 2) & 3;
     if (type < 2) {
         u32 header = 1, regenerated = source[0] >> 3;
         if (format == 1) {
-            if (size < 2)
-                return false;
+            if (size < 2) return false;
             header = 2;
             regenerated = (source[0] >> 4) | static_cast<u32>(source[1]) << 4;
         } else if (format == 3) {
-            if (size < 3)
-                return false;
+            if (size < 3) return false;
             header = 3;
             regenerated = (source[0] >> 4) | static_cast<u32>(source[1]) << 4 | static_cast<u32>(source[2]) << 12;
         }
-        if (regenerated > d->block_maximum)
-            return false;
+        if (regenerated > d->block_maximum) return false;
         if (type == 0) {
-            if (size - header < regenerated)
-                return false;
+            if (size - header < regenerated) return false;
             *literals = {source + header, regenerated};
             *consumed = header + regenerated;
         } else {
-            if (size - header < 1)
-                return false;
-            for (u32 i = 0; i < regenerated; ++i)
-                scratch[i] = source[header];
+            if (size - header < 1) return false;
+            for (u32 i = 0; i < regenerated; ++i) scratch[i] = source[header];
             *literals = {scratch, regenerated};
             *consumed = header + 1;
         }
@@ -475,29 +427,25 @@ bool decode_literals(ZstdStreamDecoder* d, const u8* source, u32 size, u8* scrat
     u32 header, regenerated, compressed;
     const bool single = format == 0;
     if (format < 2) {
-        if (size < 3)
-            return false;
+        if (size < 3) return false;
         const u32 v = load24(source);
         header = 3;
         regenerated = (v >> 4) & 0x3FF;
         compressed = (v >> 14) & 0x3FF;
     } else if (format == 2) {
-        if (size < 4)
-            return false;
+        if (size < 4) return false;
         const u32 v = byte_load_le32(source);
         header = 4;
         regenerated = (v >> 4) & 0x3FFF;
         compressed = v >> 18;
     } else {
-        if (size < 5)
-            return false;
+        if (size < 5) return false;
         const u64 v = byte_load_le32(source) | static_cast<u64>(source[4]) << 32;
         header = 5;
         regenerated = static_cast<u32>(v >> 4) & 0x3FFFF;
         compressed = static_cast<u32>(v >> 22) & 0x3FFFF;
     }
-    if (regenerated > d->block_maximum || compressed > size - header)
-        return false;
+    if (regenerated > d->block_maximum || compressed > size - header) return false;
     const u8* p = source + header;
     u32 left = compressed;
     if (type == 2) {
@@ -511,11 +459,9 @@ bool decode_literals(ZstdStreamDecoder* d, const u8* source, u32 size, u8* scrat
         return false;
     }
     if (single) {
-        if (!huffman_stream(*d, p, left, scratch, regenerated))
-            return false;
+        if (!huffman_stream(*d, p, left, scratch, regenerated)) return false;
     } else {
-        if (left < 6 || regenerated < 6)
-            return false;
+        if (left < 6 || regenerated < 6) return false;
         u32 sizes[4] = {p[0] | static_cast<u32>(p[1]) << 8, p[2] | static_cast<u32>(p[3]) << 8,
                         p[4] | static_cast<u32>(p[5]) << 8, 0};
         p += 6;
@@ -524,8 +470,7 @@ bool decode_literals(ZstdStreamDecoder* d, const u8* source, u32 size, u8* scrat
             return false;
         sizes[3] = left - sizes[0] - sizes[1] - sizes[2];
         const u32 segment = (regenerated + 3) / 4;
-        if (!huffman_four_streams(*d, p, sizes, scratch, segment, regenerated - 3 * segment))
-            return false;
+        if (!huffman_four_streams(*d, p, sizes, scratch, segment, regenerated - 3 * segment)) return false;
     }
     *literals = {scratch, regenerated};
     *consumed = header + compressed;
@@ -542,16 +487,14 @@ bool sequence_table(u32 mode, const u8* source, u32 size, u32* consumed, const Z
         return true;
     }
     if (mode == 1) {
-        if (!size || source[0] > maximum_symbol)
-            return false;
+        if (!size || source[0] > maximum_symbol) return false;
         own[0] = {0, source[0], 0};
         *table = own;
         *log = 0;
         *consumed = 1;
         return true;
     }
-    if (mode == 3)
-        return *table != nullptr;
+    if (mode == 3) return *table != nullptr;
     i16 counts[64];
     u32 accuracy = 0;
     if (!read_distribution(source, size, counts, maximum_symbol, maximum_log, &accuracy, consumed) ||
@@ -576,34 +519,29 @@ MAICORD_HASWELL __forceinline void copy_match(u8* output, u32 offset, u32 length
             _mm256_storeu_si256(reinterpret_cast<__m256i_u*>(output + i),
                                 _mm256_loadu_si256(reinterpret_cast<const __m256i_u*>(from + i)));
     } else if (offset >= 16) {
-        for (u32 i = 0; i < length; i += 16)
-            copy16(output + i, from + i);
+        for (u32 i = 0; i < length; i += 16) copy16(output + i, from + i);
     } else if (offset >= 8) {
 #pragma clang loop vectorize(disable) interleave(disable)
         for (u32 i = 0; i < length; i += 8)
             *reinterpret_cast<u64 __unaligned*>(output + i) = *reinterpret_cast<const u64 __unaligned*>(from + i);
     } else {
 #pragma clang loop vectorize(disable) interleave(disable)
-        for (u32 i = 0; i < length; ++i)
-            output[i] = from[i];
+        for (u32 i = 0; i < length; ++i) output[i] = from[i];
     }
 }
 
 // RFC 8878 3.1.1.3.2 and 3.1.1.4, decoding and executing each sequence in turn.
 MAICORD_HASWELL bool decode_sequences(ZstdStreamDecoder* d, const u8* source, u32 size, Literals literals,
                                       u8* output, u32* produced) noexcept {
-    if (!size)
-        return false;
+    if (!size) return false;
     u32 count = source[0], header = 1;
     if (count >= 128) {
         if (count < 255) {
-            if (size < 2)
-                return false;
+            if (size < 2) return false;
             count = ((count - 128) << 8) + source[1];
             header = 2;
         } else {
-            if (size < 3)
-                return false;
+            if (size < 3) return false;
             count = source[1] + (static_cast<u32>(source[2]) << 8) + 0x7F00;
             header = 3;
         }
@@ -614,11 +552,9 @@ MAICORD_HASWELL bool decode_sequences(ZstdStreamDecoder* d, const u8* source, u3
     const u8* lit = literals.data;
     const u8* const lit_end = literals.data + literals.count;
     if (count) {
-        if (header >= size)
-            return false;
+        if (header >= size) return false;
         const u32 modes = source[header++];
-        if (modes & 3)
-            return false;
+        if (modes & 3) return false;
         u32 used = 0;
         if (!sequence_table(modes >> 6, source + header, size - header, &used, &d->literal_lengths,
                             &d->literal_lengths_log, d->literal_length_table, d->default_literal_lengths, 6,
@@ -636,8 +572,7 @@ MAICORD_HASWELL bool decode_sequences(ZstdStreamDecoder* d, const u8* source, u3
             return false;
         header += used;
         BackBits r;
-        if (header > size || !back_init(&r, source + header, size - header))
-            return false;
+        if (header > size || !back_init(&r, source + header, size - header)) return false;
         const ZstdFseEntry* const ll_table = d->literal_lengths;
         const ZstdFseEntry* const of_table = d->offsets;
         const ZstdFseEntry* const ml_table = d->match_lengths;
@@ -651,8 +586,7 @@ MAICORD_HASWELL bool decode_sequences(ZstdStreamDecoder* d, const u8* source, u3
             // A window holds at most 2^23 bytes: a code past 23 names an offset no match can reach. That keeps
             // the extra bits of one sequence (offset, match length, literal length) within one 56-bit load.
             const u32 of_code = of_entry.symbol;
-            if (of_code > 23)
-                return false;
+            if (of_code > 23) return false;
             const u32 ml_bits = kMatchLengthBits[ml_entry.symbol], ll_bits = kLiteralLengthBits[ll_entry.symbol];
             r.bits -= of_code + ml_bits + ll_bits;
             const u64 extra = back_peek(r, r.bits, of_code + ml_bits + ll_bits);
@@ -683,8 +617,7 @@ MAICORD_HASWELL bool decode_sequences(ZstdStreamDecoder* d, const u8* source, u3
                     offset = repeat[0];
                 } else {
                     offset = index == 3 ? repeat[0] - 1 : repeat[index];
-                    if (index != 1)
-                        repeat[2] = repeat[1];
+                    if (index != 1) repeat[2] = repeat[1];
                     repeat[1] = repeat[0];
                     repeat[0] = offset;
                 }
@@ -692,10 +625,8 @@ MAICORD_HASWELL bool decode_sequences(ZstdStreamDecoder* d, const u8* source, u3
             if (literal_length > static_cast<u32>(lit_end - lit) || literal_length > static_cast<u32>(end - op))
                 return false;
             // Short runs copy 16 bytes when that many literals remain.
-            if (literal_length <= 16 && lit_end - lit >= 16)
-                copy16(op, lit);
-            else
-                copy_bytes(op, lit, literal_length);
+            if (literal_length <= 16 && lit_end - lit >= 16) copy16(op, lit);
+            else copy_bytes(op, lit, literal_length);
             op += literal_length;
             lit += literal_length;
             if (match_length > static_cast<u32>(end - op) || !offset || offset > d->window_bytes ||
@@ -704,14 +635,12 @@ MAICORD_HASWELL bool decode_sequences(ZstdStreamDecoder* d, const u8* source, u3
             copy_match(op, offset, match_length);
             op += match_length;
         }
-        if (r.bits != 0)
-            return false;
+        if (r.bits != 0) return false;
     } else if (header != size) {
         return false;
     }
     const u32 rest = static_cast<u32>(lit_end - lit);
-    if (rest > static_cast<u32>(end - op))
-        return false;
+    if (rest > static_cast<u32>(end - op)) return false;
     copy_bytes(op, lit, rest);
     op += rest;
     *produced = static_cast<u32>(op - output);
@@ -719,10 +648,8 @@ MAICORD_HASWELL bool decode_sequences(ZstdStreamDecoder* d, const u8* source, u3
 }
 
 inline bool ensure_storage(ZstdStreamDecoder* d, u32 required) noexcept {
-    if (required <= d->storage.count)
-        return true;
-    if (!d->grow || required > d->maximum_storage)
-        return false;
+    if (required <= d->storage.count) return true;
+    if (!d->grow || required > d->maximum_storage) return false;
     Slice<u8> grown{};
     if (!d->grow(d->grow_context, required, &grown) || grown.data != d->storage.data || grown.count < required)
         return false;
@@ -741,54 +668,41 @@ inline void start_frame_tables(ZstdStreamDecoder* d) noexcept {
 
 // Frame header, or a skippable frame (in_frame stays unset). Both lie whole in the message.
 ZstdError read_frame_header(ZstdStreamDecoder* d, const u8* p, u32 left, u32* consumed) noexcept {
-    if (left < 4)
-        return ZstdError::truncated;
+    if (left < 4) return ZstdError::truncated;
     const u32 magic = byte_load_le32(p);
     if ((magic & 0xFFFFFFF0u) == kSkippableMagic) {
-        if (left < 8 || byte_load_le32(p + 4) > left - 8)
-            return ZstdError::truncated;
+        if (left < 8 || byte_load_le32(p + 4) > left - 8) return ZstdError::truncated;
         *consumed = 8 + byte_load_le32(p + 4);
         return ZstdError::none;
     }
-    if (magic != kFrameMagic)
-        return ZstdError::bad_magic;
-    if (left < 5)
-        return ZstdError::truncated;
+    if (magic != kFrameMagic) return ZstdError::bad_magic;
+    if (left < 5) return ZstdError::truncated;
     const u32 descriptor = p[4];
     const u32 size_flag = descriptor >> 6, single = (descriptor >> 5) & 1, dictionary_flag = descriptor & 3;
-    if (descriptor & 8)
-        return ZstdError::invalid_frame_header;
+    if (descriptor & 8) return ZstdError::invalid_frame_header;
     const u32 size_bytes = size_flag == 0 ? single : 1u << size_flag;
     const u32 dictionary_bytes = dictionary_flag == 3 ? 4 : dictionary_flag;
     const u32 header = 5 + (single ? 0 : 1) + dictionary_bytes + size_bytes;
-    if (left < header)
-        return ZstdError::truncated;
+    if (left < header) return ZstdError::truncated;
     u32 at = 5;
     u64 window = 0;
     if (!single) {
         const u32 exponent = p[at] >> 3, mantissa = p[at] & 7;
         ++at;
         const u32 window_log = 10 + exponent;
-        if (window_log > kMaximumWindowLog)
-            return ZstdError::window_too_large;
+        if (window_log > kMaximumWindowLog) return ZstdError::window_too_large;
         const u64 window_base = 1ull << window_log;
         window = window_base + (window_base >> 3) * mantissa;
     }
     u32 dictionary = 0;
-    for (u32 i = 0; i < dictionary_bytes; ++i)
-        dictionary |= static_cast<u32>(p[at + i]) << (8 * i);
+    for (u32 i = 0; i < dictionary_bytes; ++i) dictionary |= static_cast<u32>(p[at + i]) << (8 * i);
     at += dictionary_bytes;
-    if (dictionary)
-        return ZstdError::unsupported_dictionary;
+    if (dictionary) return ZstdError::unsupported_dictionary;
     u64 content = 0;
-    for (u32 i = 0; i < size_bytes; ++i)
-        content |= static_cast<u64>(p[at + i]) << (8 * i);
-    if (size_bytes == 2)
-        content += 256;
-    if (single)
-        window = content;
-    if (window > kZstdMaximumWindowBytes)
-        return ZstdError::window_too_large;
+    for (u32 i = 0; i < size_bytes; ++i) content |= static_cast<u64>(p[at + i]) << (8 * i);
+    if (size_bytes == 2) content += 256;
+    if (single) window = content;
+    if (window > kZstdMaximumWindowBytes) return ZstdError::window_too_large;
     d->window_bytes = static_cast<u32>(window);
     d->block_maximum = minimum(d->window_bytes, kZstdBlockMaximumBytes);
     d->content_size = content;
@@ -817,7 +731,7 @@ inline void build_defaults(ZstdStreamDecoder* d) noexcept {
 
 bool zstd_stream_initialize(ZstdStreamDecoder* decoder, Slice<u8> storage, u32 maximum_storage,
                             ZstdGrowStorage grow, void* context) noexcept {
-    if (!decoder || !storage.data || storage.count < kZstdMessageSlackBytes || maximum_storage < storage.count)
+    if (!storage.data || storage.count < kZstdMessageSlackBytes || maximum_storage < storage.count)
         return false;
     reset_value(decoder);
     decoder->storage = storage;
@@ -830,29 +744,22 @@ bool zstd_stream_initialize(ZstdStreamDecoder* decoder, Slice<u8> storage, u32 m
 }
 
 void zstd_stream_clear(ZstdStreamDecoder* decoder) noexcept {
-    if (!decoder)
-        return;
-    if (decoder->storage.data)
-        secure_clear_bytes(decoder->storage.data, decoder->storage.count);
+    if (decoder->storage.data) secure_clear_bytes(decoder->storage.data, decoder->storage.count);
     secure_clear_bytes(decoder, sizeof(*decoder));
 }
 
 u32 zstd_stream_compact(ZstdStreamDecoder* d) noexcept {
-    if (!d || !d->initialized)
-        return 0;
+    if (!d->initialized) return 0;
     const u32 keep = d->in_frame ? minimum(d->position - d->frame_start, d->window_bytes) : 0;
     const u32 from = d->position - keep;
-    if (from) {
-        copy_bytes(d->storage.data, d->storage.data + from, keep);
-        secure_clear_bytes(d->storage.data + keep, from);
-    }
+    if (from) copy_bytes(d->storage.data, d->storage.data + from, keep);
     d->position = keep;
     d->frame_start = 0;
     return keep;
 }
 
 bool zstd_stream_set_storage(ZstdStreamDecoder* d, Slice<u8> storage) noexcept {
-    if (!d || storage.data != d->storage.data || storage.count < d->position + kZstdMessageSlackBytes ||
+    if (storage.data != d->storage.data || storage.count < d->position + kZstdMessageSlackBytes ||
         storage.count > d->maximum_storage)
         return false;
     d->storage = storage;
@@ -861,12 +768,9 @@ bool zstd_stream_set_storage(ZstdStreamDecoder* d, Slice<u8> storage) noexcept {
 
 ZstdDecodeResult zstd_stream_decompress(ZstdStreamDecoder* d, ConstSlice<u8> input, u32 maximum_output,
                                         ConstSlice<u8>* output) noexcept {
-    if (!d || !d->initialized || !output)
-        return {ZstdError::invalid_input};
-    if (d->failed)
-        return {ZstdError::poisoned};
-    if (d->position + kZstdMessageSlackBytes > d->storage.count)
-        zstd_stream_compact(d);
+    if (!d->initialized) return {ZstdError::invalid_input};
+    if (d->failed) return {ZstdError::poisoned};
+    if (d->position + kZstdMessageSlackBytes > d->storage.count) zstd_stream_compact(d);
     const u32 start = d->position;
     const u8* p = input.data;
     u32 left = input.count;
@@ -874,24 +778,20 @@ ZstdDecodeResult zstd_stream_decompress(ZstdStreamDecoder* d, ConstSlice<u8> inp
         if (!d->in_frame) {
             u32 used = 0;
             const ZstdError header = read_frame_header(d, p, left, &used);
-            if (header != ZstdError::none)
-                return fail(d, header);
+            if (header != ZstdError::none) return fail(d, header);
             p += used;
             left -= used;
             continue;
         }
-        if (left < 3)
-            return fail(d, ZstdError::truncated);
+        if (left < 3) return fail(d, ZstdError::truncated);
         const u32 block_header = load24(p);
         const bool last = block_header & 1;
         const u32 type = (block_header >> 1) & 3, size = block_header >> 3;
         p += 3;
         left -= 3;
-        if (type == 3 || size > d->block_maximum)
-            return fail(d, ZstdError::invalid_block);
+        if (type == 3 || size > d->block_maximum) return fail(d, ZstdError::invalid_block);
         const u32 stored = type == 1 ? 1 : size;
-        if (stored > left)
-            return fail(d, ZstdError::truncated);
+        if (stored > left) return fail(d, ZstdError::truncated);
         // The block's output, a guard, then its decoded literals.
         const u32 need = 2 * d->block_maximum + kZstdLiteralGuardBytes;
         if (d->position - start > maximum_output || !ensure_storage(d, d->position + need))
@@ -901,8 +801,7 @@ ZstdDecodeResult zstd_stream_decompress(ZstdStreamDecoder* d, ConstSlice<u8> inp
         if (type == 0) {
             copy_bytes(out, p, size);
         } else if (type == 1) {
-            for (u32 i = 0; i < size; ++i)
-                out[i] = p[0];
+            for (u32 i = 0; i < size; ++i) out[i] = p[0];
         } else {
             u8* const scratch = out + d->block_maximum + kZstdLiteralGuardBytes;
             Literals literals{};
@@ -914,20 +813,16 @@ ZstdDecodeResult zstd_stream_decompress(ZstdStreamDecoder* d, ConstSlice<u8> inp
         }
         p += stored;
         left -= stored;
-        if (d->has_checksum)
-            hash_update(d, out, produced);
+        if (d->has_checksum) hash_update(d, out, produced);
         d->position += produced;
         d->frame_output += produced;
-        if (d->position - start > maximum_output)
-            return fail(d, ZstdError::output_capacity);
+        if (d->position - start > maximum_output) return fail(d, ZstdError::output_capacity);
         if (last) {
             if (d->has_content_size && d->frame_output != d->content_size)
                 return fail(d, ZstdError::content_size);
             if (d->has_checksum) {
-                if (left < 4)
-                    return fail(d, ZstdError::truncated);
-                if (byte_load_le32(p) != hash_digest(*d))
-                    return fail(d, ZstdError::checksum);
+                if (left < 4) return fail(d, ZstdError::truncated);
+                if (byte_load_le32(p) != hash_digest(*d)) return fail(d, ZstdError::checksum);
                 p += 4;
                 left -= 4;
             }

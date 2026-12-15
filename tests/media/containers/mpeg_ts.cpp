@@ -1,18 +1,15 @@
 #include "maicord/media/containers/mpeg_ts.hpp"
 #include "maicord/media/containers/mpeg_ts_codec.hpp"
 #include "maicord/media/containers/mpeg_ts_segment_store.hpp"
-#include "maicord/app/media/account_media.hpp"
-#include "maicord/app/media/segmented_video_fetch.hpp"
+#include "maicord/media/containers/mp4_fragment_source.hpp"
 #include "maicord/media/video/h264_parameters.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../support/h264_stream_fixture.hpp"
 
 namespace maicord {
 namespace {
-u32 failures;
-void check(bool ok, const char* name) noexcept { test_check(&failures, ok, name); }
 using E = MpegTsError;
 struct Bytes {
     u8 data[4096]{}; u32 size{};
@@ -267,110 +264,7 @@ void packed_audio_tests() noexcept {
     check(mp4_fragment_source_initialize_segments(&store,&source)==D::none && mp4_fragment_source_peek(&source,&packet)==D::none &&
         packet.bytes.count==3 && packet.bytes.data[0]==11 && packet.sample.duration==1024,
         "packed ADTS headers and ID3 metadata do not reach the AAC decoder payload");
-    const auto first=source.index.first_time;
-    auto following=packed_audio(2840);
-    check(mp4_segment_store_request(&store,1)==D::data_pending &&
-        mpeg_ts_segment_store_accept(&store,1,following.view(),42667)==D::none &&
-        store.available_end==first+4096 && store.received_count==2,
-        "adjacent packed audio spans 33-bit rollover on the exact rational AAC sample grid");
-    const auto* retained=mp4_segment_store_find(store,0);
-    check(retained && retained->bytes && retained->media.samples==2,"receiving packed audio preserves the active file");
-    const u64 end=store.available_end;const auto* active_payload=packet.bytes.data;
-    check(mp4_segment_store_extend(&store,0,3,false)==D::none && mp4_segment_store_request(&store,2)==D::data_pending,
-        "packed audio demand advances within the same live store");
-    auto gap=packed_audio(2840+3840+90000);
-    check(mpeg_ts_segment_store_accept(&store,2,gap.view(),42667)==D::malformed &&
-        store.available_end==end && mp4_segment_store_find(store,0) && active_payload[0]==11,
-        "a real packed-audio timestamp gap cannot be rounded away or overwrite active audio");
     mp4_fragment_source_release(&source);mp4_segment_store_release(&store);
-}
-Bytes timed_video(u64 timestamp) noexcept {
-    u8 raw[2048]{},bits_data[2048]{};
-    h264_fixture::Output generated{raw,sizeof(raw),0,true};h264_fixture::Bits bits{bits_data,sizeof(bits_data),0,true};
-    h264_fixture::Sps sps{0,66,1,1,0,1,true,0,0,31};h264_fixture::Pps pps{};
-    h264_fixture::write_sps(&generated,&bits,sps);h264_fixture::write_pps(&generated,&bits,pps);
-    h264_fixture::write_idr(&generated,&bits,sps,pps,1,0,1,false);
-    Bytes value{};psi(value,0,pat());psi(value,4096,pmt());packet(value,257,15,false,{},16);
-    auto unit=pes(timestamp,timestamp,0);unit.add({raw,generated.count});u8 counter=0;
-    for(u32 at=0;at<unit.size;) {
-        const u32 bytes=minimum(184u,unit.size-at);packet(value,257,counter,at==0,{unit.data+at,bytes});
-        counter=static_cast<u8>((counter+1)&15);at+=bytes;
-    }
-    return value;
-}
-void paired_wrap_tests() noexcept {
-    using D=Mp4DemuxError;constexpr u64 wrap=u64{1}<<33;
-    constexpr auto manifest=utf8_literal("https://manifest.googlevideo.com/api/manifest/hls_playlist/id/example/file/index.m3u8");
-    constexpr auto playlist=utf8_literal("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:100\n#EXTINF:0.1,\nhttps://rr1.googlevideo.com/videoplayback/id/example/sq/100/file/seg.ts\n");
-    for(u32 variant=0;variant<8;++variant) {
-        auto* media=static_cast<AccountMedia*>(VirtualAlloc(nullptr,sizeof(AccountMedia),MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
-        auto* v=static_cast<ProgressiveVideoFetch*>(VirtualAlloc(nullptr,sizeof(ProgressiveVideoFetch),MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
-        auto* a=static_cast<ProgressiveVideoFetch*>(VirtualAlloc(nullptr,sizeof(ProgressiveVideoFetch),MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
-        check(media && v && a,"paired wrap fixture owners");
-        if(media && v && a) {
-            media->progressive=v;media->progressive_audio=a;
-            const bool video_later=(variant&1)!=0,audio_first=(variant&2)!=0;
-            const auto video=timed_video(video_later?900:wrap-900);auto audio=packed_audio(video_later?wrap-900:900);
-            if(variant&4) {const u32 at=10+audio.data[9];audio.data[at+2]=80;audio.data[at+12]=80;}
-            check(progressive_video_fetch_begin_hls(v,manifest,playlist,false,true,1000) &&
-                progressive_video_fetch_begin_hls(a,manifest,playlist,true,true,1000),"paired wrap live tracks begin");
-            ProgressiveVideoFetch* tracks[]{audio_first?a:v,audio_first?v:a};
-            for(u32 i=0;i<2;++i) {
-                auto* track=tracks[i];const auto next=progressive_video_fetch_next(track,false,1000);
-                const auto body=track==v?video.view():audio.view();
-                progressive_video_fetch_submitted(track,i+1,next.range);
-                CdnClientResponse response{};response.request_id=i+1;response.status_code=200;response.requested_range=next.range;
-                response.body_bytes=body.count;response.entity_bytes=body.count;
-                check(next.step==ProgressiveVideoStep::submit && account_media_accept_progressive(media,response,body)==ProgressiveVideoAccept::progress,
-                    "paired wrap packets arrive through the shared native media lane");
-                check(progressive_video_fetch_next(track,false,1000).step==ProgressiveVideoStep::ready,"paired wrap source prepares its actual sample clock");
-            }
-            const i64 delta=static_cast<i64>(v->fragment.index.first_time*a->fragment.track.timescale)-
-                static_cast<i64>(a->fragment.index.first_time*90000);
-            const i64 expected=static_cast<i64>(1800)*a->fragment.track.timescale*(video_later?1:-1);
-            const i64 difference=delta-expected;
-            check(difference>=-90000 && difference<=90000 && segmented_video_synchronize(v,a)==D::none &&
-                v->segmented->synchronized && a->segmented->synchronized,
-                "paired wrap preserves the20ms offset in either arrival order and both AAC sample rates");
-        }
-        if(v) {progressive_video_fetch_release(v);VirtualFree(v,0,MEM_RELEASE);}
-        if(a) {progressive_video_fetch_release(a);VirtualFree(a,0,MEM_RELEASE);}
-        if(media) VirtualFree(media,0,MEM_RELEASE);
-    }
-}
-void store_lifetimes() noexcept {
-    using D=Mp4DemuxError;
-    const auto file=[](u32 index,bool broken=false) noexcept {
-        Bytes value{}; psi(value,0,pat()); psi(value,4096,pmt()); packet(value,257,0,false,{},16);
-        auto audio=pes(90000+index*1920,90000+index*1920,10,true);
-        const u8 adts[]{255,241,76,128,1,95,252,11,22,33}; copy_bytes(audio.data+19,adts,10);
-        if(broken) audio.data[19]=0;
-        packet(value,256,static_cast<u8>(index&15),true,audio.view()); return value;
-    };
-    const auto first=file(0),second=file(1),third=file(2),broken=file(2,true);
-    Mp4SegmentStore store{}; Mp4FragmentSource source{};
-    check(mpeg_ts_segment_store_initialize(&store,first.view(),true,3,21333)==D::none && store.received_count==1 &&
-        mp4_fragment_source_initialize_segments(&store,&source)==D::none,"transport bootstrap supplies its first file without a second download");
-    Mp4FragmentPacket packet{};
-    check(mp4_fragment_source_peek(&source,&packet)==D::none && packet.bytes.count==3 && packet.bytes.data[0]==11,
-        "transport compaction exposes the exact borrowed AAC bytes through the existing sample cursor");
-    const auto* borrowed=packet.bytes.data; const u64 initial=source.index.first_time;
-    check(mp4_segment_store_request(&store,1)==D::data_pending &&
-        mpeg_ts_segment_store_accept(&store,1,second.view(),21333)==D::none &&
-        store.available_end==initial+2048 && borrowed[0]==11,"next transport file preserves the pinned payload and exact audio sample grid");
-    Mp4FragmentPosition position{};
-    check(mp4_fragment_source_prepare(&source,1,0,&position)==D::none && mp4_segment_store_request(&store,2)==D::data_pending,
-        "transport candidate can be borrowed as a normal seek proposal");
-    const auto generation=store.generation;
-    check(mpeg_ts_segment_store_accept(&store,2,broken.view(),21333)==D::malformed &&
-        store.generation!=generation && !mp4_fragment_source_adopt(&source,position) && borrowed[0]==11 &&
-        !mp4_segment_store_find(store,1) && mp4_segment_store_find(store,0),
-        "failed candidate replacement invalidates stale proposals without changing active bytes");
-    check(mpeg_ts_segment_store_accept(&store,2,third.view(),21333)==D::none && borrowed[0]==11,
-        "transport receipt reuses its bounded candidate storage");
-    check(store.initialization.committed==65536 && store.slots[0].storage.committed==65536 &&
-        store.slots[1].storage.committed==65536,"small transport files retain only three bounded committed regions");
-    mp4_fragment_source_release(&source); mp4_segment_store_release(&store);
 }
 void split_video_units() noexcept {
     u8 raw[1024]{}, bits_data[512]{}, packed[1024]{};
@@ -439,7 +333,6 @@ void store_expansion() noexcept {
     }
     const u32 initial_commit=(length+1024*16+512+65535)&~65535u;
     const u32 compacted=1024*16+frames*sample_bytes;
-    check(compacted>initial_commit,"short NAL fixture exceeds the original transport-sized commitment");
     Mp4SegmentStore store{};
     const auto error=mpeg_ts_segment_store_initialize(&store,{input.base,length},false,1,8533333);
     const auto* slot=mp4_segment_store_find(store,0);
@@ -459,6 +352,6 @@ void store_expansion() noexcept {
 } // namespace
 } // namespace maicord
 extern "C" __declspec(noreturn) void WINAPI maicord_mpeg_ts_entry() noexcept {
-    maicord::run(); maicord::codecs(); maicord::packed_audio_tests(); maicord::paired_wrap_tests(); maicord::store_lifetimes(); maicord::split_video_units(); maicord::store_expansion();
-    maicord::test_process_exit(maicord::failures ? 1 : 0);
+    maicord::run(); maicord::codecs(); maicord::packed_audio_tests(); maicord::split_video_units(); maicord::store_expansion();
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

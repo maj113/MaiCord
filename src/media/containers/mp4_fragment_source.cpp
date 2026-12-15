@@ -17,14 +17,14 @@ bool available(ProgressiveSource& s, ProgressiveTrack track, u64 first, u64 byte
 E header(ProgressiveSource& s, ProgressiveTrack track, u64 at, u64 end, Box* output) noexcept {
     if (at > end || end > s.total_bytes || end - at < 8) return E::malformed;
     if (!available(s, track, at, 8)) return E::data_pending;
-    u64 size = read_u32(s.base + at), count = 8;
+    u64 size = byte_load_be32(s.base + at), count = 8;
     if (size == 1) {
         if (end - at < 16) return E::malformed;
         if (!available(s, track, at, 16)) return E::data_pending;
-        size = read_u64(s.base + at + 8); count = 16;
+        size = byte_load_be64(s.base + at + 8); count = 16;
     } else if (!size) size = end - at;
     if (size < count || size > end - at) return E::malformed;
-    *output = {read_u32(s.base + at + 4), at, at + count, at + size};
+    *output = {byte_load_be32(s.base + at + 4), at, at + count, at + size};
     return E::none;
 }
 E read_fragment(const Mp4FragmentSource& stream, const Mp4FragmentRange& range, Mp4Fragment* output) noexcept {
@@ -100,7 +100,7 @@ E sample_bytes(Mp4FragmentSource& stream, u32 segment, const Mp4FragmentSample& 
 }
 }
 Mp4DemuxError mp4_fragment_source_initialize_segments(Mp4SegmentStore* store, Mp4FragmentSource* output) noexcept {
-    if (!store || !store->count || output->source || output->segments) return E::invalid_input;
+    if (!store->count || output->source || output->segments) return E::invalid_input;
     auto error = mp4_segment_store_request(store, 0);
     if (error != E::none) return error;
     const auto* first = mp4_segment_store_find(*store, 0);
@@ -137,7 +137,7 @@ bool mp4_fragment_source_refresh(Mp4FragmentSource* stream) noexcept {
 }
 Mp4DemuxError mp4_fragment_source_initialize(ProgressiveSource* source, bool audio,
                                              Mp4FragmentSource* output) noexcept {
-    if (!source || !source->base || !source->total_bytes || output->source || output->segments)
+    if (!source->base || !source->total_bytes || output->source || output->segments)
         return E::invalid_input;
     const auto reader = audio ? ProgressiveTrack::audio : ProgressiveTrack::video;
     if (source->readers[audio ? 1 : 0].metadata_bytes) return E::invalid_input;
@@ -396,7 +396,7 @@ bool mp4_fragment_source_duration(const Mp4FragmentSource& stream, u64* output) 
     return true;
 }
 bool mp4_fragment_source_select(Mp4FragmentSource* stream, u32 segment) noexcept {
-    if (!stream || !mp4_fragment_source_valid(*stream)) return false;
+    if (!mp4_fragment_source_valid(*stream)) return false;
     if (stream->segments && stream->segments->live && !mp4_fragment_source_refresh(stream)) return false;
     if (segment > stream->index.count) return false;
     Mp4FragmentRange selected{};
@@ -415,7 +415,6 @@ bool mp4_fragment_source_select(Mp4FragmentSource* stream, u32 segment) noexcept
     return true;
 }
 void mp4_fragment_source_release(Mp4FragmentSource* stream) noexcept {
-    if (!stream) return;
     if (stream->source)
         stream->source->readers[stream->reader == ProgressiveTrack::audio ? 1 : 0] = {stream->source};
     if (stream->segments) { mp4_segment_store_cancel(stream->segments); stream->segments->active = 2; }

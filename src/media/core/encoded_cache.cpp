@@ -22,9 +22,8 @@ __forceinline u32 bucket_capacity(const EncodedMediaCache& cache) noexcept {
 }
 
 void rebuild_index_locked(EncodedMediaCache* cache) noexcept {
-    for (u32 bucket = 0; bucket < cache->index_bucket_capacity; ++bucket) {
+    for (u32 bucket = 0; bucket < cache->index_bucket_capacity; ++bucket)
         cache->index_buckets[bucket] = kSlotIndexEmpty;
-    }
     cache->index_tombstones = 0;
     for (u32 index = 0; index < cache->entry_capacity; ++index) {
         if (cache->entries[index].occupied)
@@ -44,9 +43,7 @@ inline void insert_index_locked(EncodedMediaCache* cache, u32 index) noexcept {
         } else if (value == kSlotIndexEmpty) {
             const u32 destination = tombstone != kInvalidIndex ? tombstone : bucket;
             cache->index_buckets[destination] = index + 1;
-            if (tombstone != kInvalidIndex) {
-                --cache->index_tombstones;
-            }
+            if (tombstone != kInvalidIndex) --cache->index_tombstones;
             return;
         }
         bucket = (bucket + 1) & mask;
@@ -65,9 +62,7 @@ inline void remove_index_locked(EncodedMediaCache* cache, const MediaAssetKey& k
 }
 
 void maintain_index_locked(EncodedMediaCache* cache) noexcept {
-    if (cache->index_tombstones > cache->index_bucket_capacity / 4) {
-        rebuild_index_locked(cache);
-    }
+    if (cache->index_tombstones > cache->index_bucket_capacity / 4) rebuild_index_locked(cache);
 }
 
 u32 find_entry_locked(const EncodedMediaCache& cache, const MediaAssetKey& key) noexcept {
@@ -78,9 +73,7 @@ u32 find_entry_locked(const EncodedMediaCache& cache, const MediaAssetKey& key) 
 
 inline u32 find_empty_entry_locked(const EncodedMediaCache& cache) noexcept {
     for (u32 index = 0; index < cache.entry_capacity; ++index) {
-        if (!cache.entries[index].occupied) {
-            return index;
-        }
+        if (!cache.entries[index].occupied) return index;
     }
     return kInvalidIndex;
 }
@@ -105,14 +98,11 @@ void touch_entry_locked(EncodedMediaCache* cache, EncodedMediaCacheEntry* entry)
 // The entry must be occupied.
 bool release_entry_locked(EncodedMediaCache* cache, u32 index) noexcept {
     EncodedMediaCacheEntry& entry = cache->entries[index];
-    if (entry.leases != 0) {
-        return false;
-    }
+    if (entry.leases != 0) return false;
     remove_index_locked(cache, entry.key, index);
     const u32 page_count = (entry.bytes + kEncodedMediaCachePageBytes - 1) / kEncodedMediaCachePageBytes;
-    for (u32 page = entry.first_page; page < entry.first_page + page_count; ++page) {
+    for (u32 page = entry.first_page; page < entry.first_page + page_count; ++page)
         cache->page_owners[page] = kEncodedMediaCacheFreePage;
-    }
     --cache->entry_count;
     entry.occupied = false;
     entry.retiring = false;
@@ -127,12 +117,8 @@ inline u32 find_page_run_locked(const EncodedMediaCache& cache, u32 required_pag
     u32 run = 0;
     for (u32 page = 0; page < cache.page_capacity; ++page) {
         if (cache.page_owners[page] == kEncodedMediaCacheFreePage) {
-            if (run == 0) {
-                begin = page;
-            }
-            if (++run == required_pages) {
-                return begin;
-            }
+            if (run == 0) begin = page;
+            if (++run == required_pages) return begin;
         } else {
             run = 0;
         }
@@ -155,12 +141,9 @@ inline bool commit_storage_locked(EncodedMediaCache* cache, u32 end_page) noexce
 EncodedMediaCacheLookup lookup_locked(EncodedMediaCache* cache, const MediaAssetKey& key, u64 now_seconds,
                                       u32* entry_index) noexcept {
     const u32 index = find_entry_locked(*cache, key);
-    if (entry_index) {
-        *entry_index = index;
-    }
-    if (index == kInvalidIndex || cache->entries[index].retiring) {
+    if (entry_index) *entry_index = index;
+    if (index == kInvalidIndex || cache->entries[index].retiring)
         return EncodedMediaCacheLookup{{}, {}, 0, 0, EncodedMediaCacheLookupState::miss};
-    }
     EncodedMediaCacheEntry& entry = cache->entries[index];
     touch_entry_locked(cache, &entry);
     const bool stale = entry.must_revalidate || entry.expires_at_seconds <= now_seconds;
@@ -196,21 +179,17 @@ void encoded_media_cache_initialize(EncodedMediaCache* cache, Slice<EncodedMedia
     cache->committed_pages = storage_reserved ? 0 : pages;
     cache->index_buckets = index_buckets.data;
     cache->index_bucket_capacity = index_buckets.count;
-    for (u32 index = 0; index < entries.count; ++index) {
+    for (u32 index = 0; index < entries.count; ++index)
         reset_value<EncodedMediaCacheEntry>(&entries[index]);
-    }
-    for (u32 page = 0; page < pages; ++page) {
-        page_owners[page] = kEncodedMediaCacheFreePage;
-    }
+    for (u32 page = 0; page < pages; ++page) page_owners[page] = kEncodedMediaCacheFreePage;
     rebuild_index_locked(cache);
 }
 
 EncodedMediaCacheLookup encoded_media_cache_find(EncodedMediaCache* cache, const MediaAssetKey& key_view,
                                                  u64 now_seconds) noexcept {
     const MediaAssetKey key = key_view; // the cache is rewritten while it is searched
-    if (!media_asset_key_valid(key)) {
+    if (!media_asset_key_valid(key))
         return EncodedMediaCacheLookup{{}, {}, 0, 0, EncodedMediaCacheLookupState::invalid};
-    }
     AcquireSRWLockExclusive(cache->lock.native());
     const EncodedMediaCacheLookup result = lookup_locked(cache, key, now_seconds, nullptr);
     ReleaseSRWLockExclusive(cache->lock.native());
@@ -232,7 +211,6 @@ EncodedMediaCacheLease encoded_media_cache_acquire(EncodedMediaCache* cache, con
         // At most a few leases per decode lane: the 16-bit count never wraps.
         ++cache->entries[entry_index].leases;
         lease.entry_index = entry_index;
-        lease.generation = cache->entries[entry_index].generation;
         lease.acquired = true;
     }
     ReleaseSRWLockExclusive(cache->lock.native());
@@ -258,17 +236,14 @@ EncodedMediaCacheStoreResult encoded_media_cache_store(EncodedMediaCache* cache,
     const MediaAssetKey key = key_view; // the cache is rewritten while the source is read
     const ConstSlice<u8> encoded = encoded_view;
     if (!media_asset_key_valid(key) || !encoded.data || encoded.count == 0 ||
-        !ascii_graphic_string(policy.etag, kEncodedMediaCacheMaximumEtagBytes)) {
+        !ascii_graphic_string(policy.etag, kEncodedMediaCacheMaximumEtagBytes))
         return EncodedMediaCacheStoreResult{EncodedMediaCacheStoreState::invalid, 0};
-    }
-    if (!policy.store_allowed) {
+    if (!policy.store_allowed)
         return EncodedMediaCacheStoreResult{EncodedMediaCacheStoreState::transient, 0};
-    }
     const u32 required_pages =
         (encoded.count + kEncodedMediaCachePageBytes - 1) / kEncodedMediaCachePageBytes;
-    if (required_pages > cache->page_capacity) {
+    if (required_pages > cache->page_capacity)
         return EncodedMediaCacheStoreResult{EncodedMediaCacheStoreState::no_capacity, 0};
-    }
     // Hash cacheable retained animation/audio sources once per download,
     // outside the lock. Audio uses a typed format, never the animation flag.
     // Hashes filter candidates; exact byte equality decides shared identity.
@@ -296,8 +271,7 @@ EncodedMediaCacheStoreResult encoded_media_cache_store(EncodedMediaCache* cache,
                 break;
             }
         }
-        if (content_identity == 0)
-            content_identity = encoded_media_new_content_identity();
+        if (content_identity == 0) content_identity = encoded_media_new_content_identity();
     }
     u32 slot = find_entry_locked(*cache, key);
     const bool replacing = slot != kInvalidIndex;
@@ -338,9 +312,8 @@ EncodedMediaCacheStoreResult encoded_media_cache_store(EncodedMediaCache* cache,
 
     const u32 destination_offset = first_page * kEncodedMediaCachePageBytes;
     CopyMemory(cache->storage + destination_offset, encoded.data, encoded.count);
-    for (u32 page = first_page; page < first_page + required_pages; ++page) {
+    for (u32 page = first_page; page < first_page + required_pages; ++page)
         cache->page_owners[page] = static_cast<u16>(slot);
-    }
 
     EncodedMediaCacheEntry& entry = cache->entries[slot];
     entry.key = key;
@@ -355,9 +328,7 @@ EncodedMediaCacheStoreResult encoded_media_cache_store(EncodedMediaCache* cache,
     entry.must_revalidate = policy.must_revalidate;
     entry.occupied = true;
     entry.retiring = false;
-    if (policy.etag.count != 0) {
-        CopyMemory(entry.etag, policy.etag.data, policy.etag.count);
-    }
+    if (policy.etag.count != 0) CopyMemory(entry.etag, policy.etag.data, policy.etag.count);
     touch_entry_locked(cache, &entry);
     ++cache->entry_count;
     insert_index_locked(cache, slot);
@@ -375,9 +346,8 @@ bool encoded_media_cache_refresh(EncodedMediaCache* cache, const MediaAssetKey& 
     const MediaAssetKey key = key_view; // the cache is rewritten below
     const ConstSlice<u8> etag = etag_view;
     if (!media_asset_key_valid(key) ||
-        !ascii_graphic_string(etag, kEncodedMediaCacheMaximumEtagBytes)) {
+        !ascii_graphic_string(etag, kEncodedMediaCacheMaximumEtagBytes))
         return false;
-    }
     AcquireSRWLockExclusive(cache->lock.native());
     const u32 index = find_entry_locked(*cache, key);
     if (index == kInvalidIndex || cache->entries[index].retiring ||
@@ -403,9 +373,7 @@ bool encoded_media_cache_refresh(EncodedMediaCache* cache, const MediaAssetKey& 
 
 bool encoded_media_cache_erase(EncodedMediaCache* cache, const MediaAssetKey& key_view) noexcept {
     const MediaAssetKey key = key_view; // the cache is rewritten below
-    if (!media_asset_key_valid(key)) {
-        return false;
-    }
+    if (!media_asset_key_valid(key)) return false;
     AcquireSRWLockExclusive(cache->lock.native());
     const u32 index = find_entry_locked(*cache, key);
     if (index == kInvalidIndex || !release_entry_locked(cache, index)) {
@@ -420,8 +388,7 @@ bool encoded_media_cache_erase(EncodedMediaCache* cache, const MediaAssetKey& ke
 bool encoded_media_cache_retire(EncodedMediaCache* cache, const MediaAssetKey& key_view,
                                 u16 expected_generation) noexcept {
     const MediaAssetKey key = key_view; // the cache is rewritten below
-    if (!media_asset_key_valid(key))
-        return false;
+    if (!media_asset_key_valid(key)) return false;
     AcquireSRWLockExclusive(cache->lock.native());
     const u32 index = find_entry_locked(*cache, key);
     if (index == kInvalidIndex ||

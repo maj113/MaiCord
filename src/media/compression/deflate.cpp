@@ -76,15 +76,12 @@ __forceinline constexpr u64 low_bits(u64 value, u32 count) noexcept {
 }
 
 u32 symbol_entry(TableKind kind, u32 symbol) noexcept {
-    if (kind == TableKind::precode)
-        return make_entry(symbol, kEntryLiteral, 0, 0);
+    if (kind == TableKind::precode) return make_entry(symbol, kEntryLiteral, 0, 0);
     if (kind == TableKind::distance)
         return symbol < 30 ? make_entry(kDeflateDistanceBase[symbol], kEntryLength, kDeflateDistanceExtra[symbol], 0)
                            : make_entry(0, kEntryBadSymbol, 0, 0);
-    if (symbol < 256)
-        return make_entry(symbol, kEntryLiteral, 0, 0);
-    if (symbol == 256)
-        return make_entry(0, kEntryEnd, 0, 0);
+    if (symbol < 256) return make_entry(symbol, kEntryLiteral, 0, 0);
+    if (symbol == 256) return make_entry(0, kEntryEnd, 0, 0);
     if (symbol <= 285)
         return make_entry(kDeflateLengthBase[symbol - 257], kEntryLength, kDeflateLengthExtra[symbol - 257], 0);
     return make_entry(0, kEntryBadSymbol, 0, 0);
@@ -100,8 +97,7 @@ u32 symbol_entry(TableKind kind, u32 symbol) noexcept {
 bool build_complete_table(const u16* counts, const u16* sorted, u32 maximum_length, TableKind kind,
                           u32 table_bits, u32 capacity, u32* table) noexcept {
     u32 length = 1;
-    while (!counts[length])
-        ++length;
+    while (!counts[length]) ++length;
     u32 left = counts[length];
     u32 filled = 1u << minimum(length, table_bits);
     u32 code = 0; // bit-reversed codeword
@@ -118,16 +114,14 @@ bool build_complete_table(const u16* counts, const u16* sorted, u32 maximum_leng
             }
             const u32 high = 31u - static_cast<u32>(__builtin_clz(code ^ last)); // code != last
             code = (code & ((1u << high) - 1)) | (1u << high);
-            if (--left)
-                continue;
+            if (--left) continue;
             do {
                 if (++length <= table_bits) {
                     copy_bytes(table + filled, table, filled * static_cast<u32>(sizeof(u32)));
                     filled <<= 1;
                 }
             } while (!(left = counts[length]));
-            if (length > table_bits)
-                break;
+            if (length > table_bits) break;
         }
     }
     const u32 root_mask = (1u << table_bits) - 1;
@@ -142,8 +136,7 @@ bool build_complete_table(const u16* counts, const u16* sorted, u32 maximum_leng
                 ++subtable_bits;
                 room = (room << 1) - counts[at];
             }
-            if (end + (1u << subtable_bits) > capacity)
-                return false;
+            if (end + (1u << subtable_bits) > capacity) return false;
             subtable = end;
             end += 1u << subtable_bits;
             table[prefix] = make_entry(subtable, kEntrySubtable, subtable_bits, table_bits);
@@ -152,8 +145,7 @@ bool build_complete_table(const u16* counts, const u16* sorted, u32 maximum_leng
         for (u32 index = subtable + (code >> table_bits); index < end; index += 1u << (length - table_bits))
             table[index] = entry;
         const u32 last = (1u << length) - 1;
-        if (code == last)
-            return true;
+        if (code == last) return true;
         const u32 high = 31u - static_cast<u32>(__builtin_clz(code ^ last)); // code != last
         code = (code & ((1u << high) - 1)) | (1u << high);
         if (!--left)
@@ -171,8 +163,7 @@ bool build_table(const u8* lengths, u32 symbol_count, TableKind kind, u32 table_
     u32 maximum_length = 0;
     for (u32 symbol = 0; symbol < symbol_count; ++symbol) {
         const u32 length = lengths[symbol];
-        if (length > 15)
-            return false;
+        if (length > 15) return false;
         if (length != 0) {
             ++counts[length];
             ++used;
@@ -182,11 +173,9 @@ bool build_table(const u8* lengths, u32 symbol_count, TableKind kind, u32 table_
     *maximum_bits = static_cast<u8>(maximum_length);
     const u32 root_entries = 1u << table_bits;
     if (used == 0) {
-        if (!allow_empty)
-            return false;
+        if (!allow_empty) return false;
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for (u32 index = 0; index < root_entries; ++index)
-            table[index] = make_entry(0, kEntryEmpty, 0, 0);
+        for (u32 index = 0; index < root_entries; ++index) table[index] = make_entry(0, kEntryEmpty, 0, 0);
         return true;
     }
     // Longer lengths have zero counts. Validate and prefix-sum the live range.
@@ -196,19 +185,16 @@ bool build_table(const u8* lengths, u32 symbol_count, TableKind kind, u32 table_
     for (u32 bits = 1; bits <= maximum_length; ++bits) {
         const i32 count = counts[bits];
         remaining = (remaining << 1) - count;
-        if (remaining < 0)
-            return false;
+        if (remaining < 0) return false;
         offsets[bits] = static_cast<u16>(first);
         first += count;
     }
     const bool incomplete = remaining != 0;
-    if (incomplete && !(allow_single && used == 1 && maximum_length == 1))
-        return false;
+    if (incomplete && !(allow_single && used == 1 && maximum_length == 1)) return false;
 
     u16 sorted[kDeflateLiteralSymbolCapacity];
     for (u32 symbol = 0; symbol < symbol_count; ++symbol)
-        if (lengths[symbol] != 0)
-            sorted[offsets[lengths[symbol]]++] = static_cast<u16>(symbol);
+        if (lengths[symbol] != 0) sorted[offsets[lengths[symbol]]++] = static_cast<u16>(symbol);
     if (!incomplete)
         return build_complete_table(counts, sorted, maximum_length, kind, table_bits, capacity, table);
     // Validation admits only one one-bit codeword here. Its canonical code
@@ -274,20 +260,14 @@ bool advance_span(BitReader* reader) noexcept {
 }
 
 bool reader_initialize(BitReader* reader, ConstSlice<DeflateInputSpan> spans) noexcept {
-    if (!spans.data || spans.count == 0) {
-        return false;
-    }
+    if (!spans.data || spans.count == 0) return false;
     reader->spans = spans.data;
     reader->span_count = spans.count;
     u64 total = 0;
     for (u32 index = 0; index < spans.count; ++index) {
-        if (!spans[index].data && spans[index].bytes != 0) {
-            return false;
-        }
+        if (!spans[index].data && spans[index].bytes != 0) return false;
         total += spans[index].bytes;
-        if (total > ~0u) {
-            return false;
-        }
+        if (total > ~0u) return false;
     }
     reader->input_bytes = static_cast<u32>(total);
     reader->span_data = reader->next = spans[0].data;
@@ -301,18 +281,15 @@ __forceinline u32 reader_consumed(const BitReader& reader) noexcept {
 
 void refill_slow(BitReader* reader) noexcept {
     while (reader->bit_count <= 56) {
-        if (reader->next == reader->end && !advance_span(reader))
-            return;
+        if (reader->next == reader->end && !advance_span(reader)) return;
         reader->bit_buffer |= static_cast<u64>(*reader->next++) << reader->bit_count;
         reader->bit_count += 8;
     }
 }
 
 bool read_bits(BitReader* reader, u32 count, u32* value) noexcept {
-    if (reader->bit_count < count)
-        refill_slow(reader);
-    if (reader->bit_count < count)
-        return false;
+    if (reader->bit_count < count) refill_slow(reader);
+    if (reader->bit_count < count) return false;
     *value = static_cast<u32>(low_bits(reader->bit_buffer, count));
     reader->bit_buffer >>= count;
     reader->bit_count -= count;
@@ -333,8 +310,7 @@ bool read_aligned_bytes(BitReader* reader, u8* destination, u32 count) noexcept 
         reader->bit_count -= 8;
     }
     while (count != 0) {
-        if (reader->next == reader->end && !advance_span(reader))
-            return false;
+        if (reader->next == reader->end && !advance_span(reader)) return false;
         const u32 chunk = minimum(count, static_cast<u32>(reader->end - reader->next));
         copy_bytes(destination, reader->next, chunk);
         destination += chunk;
@@ -386,8 +362,7 @@ bool slide_window(InflateState* state) noexcept {
         const ConstSlice<u8> fresh{state->output.data + state->emitted, produced - state->emitted};
         state->adler = adler32_update(state->adler, fresh);
         state->delivered += fresh.count;
-        if (!state->sink(state->sink_context, fresh))
-            return reject(state, ZlibInflateError::stream_failed);
+        if (!state->sink(state->sink_context, fresh)) return reject(state, ZlibInflateError::stream_failed);
     }
     const u32 keep = minimum(produced, kZlibStreamWindowBytes);
     // A slide only happens past half the window, so the ranges never overlap.
@@ -425,8 +400,7 @@ __forceinline void copy_match_exact(u8* destination, u32 distance, u32 length) n
         return;
     }
 #pragma clang loop vectorize(disable) interleave(disable)
-    for (u32 index = 0; index < length; ++index)
-        destination[index] = source[index];
+    for (u32 index = 0; index < length; ++index) destination[index] = source[index];
 }
 
 // Shuffles for a distance below 16: `start` repeats the first `distance` bytes over 16 bytes, `next` moves such 16
@@ -510,8 +484,7 @@ MAICORD_HASWELL bool decode_huffman_block(InflateState* state, const u32* litlen
                     continue;
                 }
                 if (entry_kind(entry) != kEntryLength) {
-                    if (entry_kind(entry) == kEntryEnd)
-                        finished = true;
+                    if (entry_kind(entry) == kEntryEnd) finished = true;
                     else
                         error = entry_kind(entry) == kEntryBadSymbol ? ZlibInflateError::invalid_symbol
                                                                       : ZlibInflateError::invalid_huffman;
@@ -547,10 +520,8 @@ MAICORD_HASWELL bool decode_huffman_block(InflateState* state, const u32* litlen
             reader.bit_count = count;
             reader.next = in;
             state->output_bytes = position;
-            if (finished)
-                return true;
-            if (error != ZlibInflateError::none)
-                return reject(state, error);
+            if (finished) return true;
+            if (error != ZlibInflateError::none) return reject(state, error);
         }
 
         // One symbol near the end of input/output, with exact error semantics.
@@ -558,30 +529,25 @@ MAICORD_HASWELL bool decode_huffman_block(InflateState* state, const u32* litlen
         if (!decode_slow(&reader, litlen, kLitlenTableBits, litlen_maximum, &entry, &state->error))
             return false;
         if (entry_kind(entry) == kEntryLiteral) {
-            if (!ensure_output(state, 1))
-                return false;
+            if (!ensure_output(state, 1)) return false;
             state->output.data[state->output_bytes++] = static_cast<u8>(entry_value(entry));
             continue;
         }
-        if (entry_kind(entry) == kEntryEnd)
-            return true;
-        if (entry_kind(entry) != kEntryLength)
-            return reject(state, ZlibInflateError::invalid_symbol);
+        if (entry_kind(entry) == kEntryEnd) return true;
+        if (entry_kind(entry) != kEntryLength) return reject(state, ZlibInflateError::invalid_symbol);
         u32 extra = 0;
         if (!read_bits(&reader, entry_extra(entry), &extra))
             return reject(state, ZlibInflateError::truncated);
         const u32 length = entry_value(entry) + extra;
         if (!decode_slow(&reader, distances, kDistanceTableBits, distance_maximum, &entry, &state->error))
             return false;
-        if (entry_kind(entry) != kEntryLength)
-            return reject(state, ZlibInflateError::invalid_distance);
+        if (entry_kind(entry) != kEntryLength) return reject(state, ZlibInflateError::invalid_distance);
         if (!read_bits(&reader, entry_extra(entry), &extra))
             return reject(state, ZlibInflateError::truncated);
         const u32 distance = entry_value(entry) + extra;
         if (!distance_available(*state, distance, state->output_bytes))
             return reject(state, ZlibInflateError::invalid_distance);
-        if (!ensure_output(state, length))
-            return false;
+        if (!ensure_output(state, length)) return false;
         copy_match_exact(state->output.data + state->output_bytes, distance, length);
         state->output_bytes += length;
     }
@@ -600,14 +566,12 @@ bool build_dynamic_tables(InflateState* state) noexcept {
     const u32 literal_count = hlit_bits + 257;
     const u32 distance_count = hdist_bits + 1;
     const u32 code_count = hclen_bits + 4;
-    if (literal_count > 286)
-        return reject(state, ZlibInflateError::invalid_block);
+    if (literal_count > 286) return reject(state, ZlibInflateError::invalid_block);
 
     clear_bytes(lengths, 19);
     for (u32 index = 0; index < code_count; ++index) {
         u32 length = 0;
-        if (!read_bits(reader, 3, &length))
-            return reject(state, ZlibInflateError::truncated);
+        if (!read_bits(reader, 3, &length)) return reject(state, ZlibInflateError::truncated);
         lengths[kDeflateCodeLengthOrder[index]] = static_cast<u8>(length);
     }
     if (!build_table(lengths, 19, TableKind::precode, kPrecodeTableBits, kDeflatePrecodeTableEntries, tables->precode,
@@ -625,19 +589,15 @@ bool build_dynamic_tables(InflateState* state) noexcept {
             lengths[cursor++] = static_cast<u8>(symbol);
             continue;
         }
-        if (symbol == 16 && cursor == 0)
-            return reject(state, ZlibInflateError::invalid_huffman);
+        if (symbol == 16 && cursor == 0) return reject(state, ZlibInflateError::invalid_huffman);
         u32 extra = 0;
         const u32 extra_bits = symbol == 16 ? 2 : symbol == 17 ? 3 : 7;
-        if (!read_bits(reader, extra_bits, &extra))
-            return reject(state, ZlibInflateError::truncated);
+        if (!read_bits(reader, extra_bits, &extra)) return reject(state, ZlibInflateError::truncated);
         const u32 repeat = extra + (symbol == 18 ? 11 : 3);
         const u8 value = symbol == 16 ? lengths[cursor - 1] : 0;
-        if (repeat > total - cursor)
-            return reject(state, ZlibInflateError::invalid_huffman);
+        if (repeat > total - cursor) return reject(state, ZlibInflateError::invalid_huffman);
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for (u32 index = 0; index < repeat; ++index)
-            lengths[cursor++] = value;
+        for (u32 index = 0; index < repeat; ++index) lengths[cursor++] = value;
     }
     return (lengths[256] != 0 &&
             build_table(lengths, literal_count, TableKind::litlen, kLitlenTableBits, kDeflateLitlenTableEntries,
@@ -652,14 +612,12 @@ bool build_dynamic_tables(InflateState* state) noexcept {
 bool decode_stored_block(InflateState* state) noexcept {
     align_reader(&state->reader);
     u8 header[4]{};
-    if (!read_aligned_bytes(&state->reader, header, 4))
-        return reject(state, ZlibInflateError::truncated);
+    if (!read_aligned_bytes(&state->reader, header, 4)) return reject(state, ZlibInflateError::truncated);
     const u16 length = static_cast<u16>(header[0] | header[1] << 8);
     const u16 inverse = static_cast<u16>(header[2] | header[3] << 8);
     if (static_cast<u16>(length ^ 0xFFFFu) != inverse)
         return reject(state, ZlibInflateError::invalid_block);
-    if (!ensure_output(state, length))
-        return false;
+    if (!ensure_output(state, length)) return false;
     if (!read_aligned_bytes(&state->reader, state->output.data + state->output_bytes, length))
         return reject(state, ZlibInflateError::truncated);
     state->output_bytes += length;
@@ -668,8 +626,7 @@ bool decode_stored_block(InflateState* state) noexcept {
 
 bool decode_block(InflateState* state, u32 type) noexcept {
     switch (type) {
-    case 0:
-        return decode_stored_block(state);
+    case 0: return decode_stored_block(state);
     case 1: {
         const DeflateTables* fixed = fixed_tables(&state->workspace->tables);
         return decode_huffman_block(state, fixed->litlen, fixed->distance, fixed->litlen_maximum,
@@ -680,8 +637,7 @@ bool decode_block(InflateState* state, u32 type) noexcept {
         return build_dynamic_tables(state) && decode_huffman_block(state, tables.litlen, tables.distance,
                                                                    tables.litlen_maximum, tables.distance_maximum);
     }
-    default:
-        return reject(state, ZlibInflateError::invalid_block);
+    default: return reject(state, ZlibInflateError::invalid_block);
     }
 }
 
@@ -692,8 +648,7 @@ bool decode_final_blocks(InflateState* state) noexcept {
         if (!read_bits(&state->reader, 1, &final) || !read_bits(&state->reader, 2, &type))
             return reject(state, ZlibInflateError::truncated);
         final_block = final != 0;
-        if (!decode_block(state, type))
-            return false;
+        if (!decode_block(state, type)) return false;
     }
     align_reader(&state->reader);
     return true;
@@ -701,15 +656,12 @@ bool decode_final_blocks(InflateState* state) noexcept {
 
 bool read_zlib_header(InflateState* state) noexcept {
     u8 header[2]{};
-    if (!read_aligned_bytes(&state->reader, header, 2))
-        return reject(state, ZlibInflateError::truncated);
+    if (!read_aligned_bytes(&state->reader, header, 2)) return reject(state, ZlibInflateError::truncated);
     const u8 cmf = header[0], flags = header[1];
-    if ((cmf & 0x0Fu) != 8 || (cmf >> 4) > 7)
-        return reject(state, ZlibInflateError::unsupported_method);
+    if ((cmf & 0x0Fu) != 8 || (cmf >> 4) > 7) return reject(state, ZlibInflateError::unsupported_method);
     if ((static_cast<u32>(cmf) * 256u + flags) % 31u != 0)
         return reject(state, ZlibInflateError::invalid_header);
-    if ((flags & 0x20u) != 0)
-        return reject(state, ZlibInflateError::unsupported_dictionary);
+    if ((flags & 0x20u) != 0) return reject(state, ZlibInflateError::unsupported_dictionary);
     state->window_size = 1u << ((cmf >> 4) + 8u);
     return true;
 }
@@ -721,8 +673,7 @@ DeflateWorkspace* deflate_workspace_allocate() noexcept {
 }
 
 void deflate_workspace_free(DeflateWorkspace* workspace) noexcept {
-    if (workspace)
-        heap_free(workspace);
+    if (workspace) heap_free(workspace);
 }
 
 ZlibInflateResult zlib_inflate(ConstSlice<DeflateInputSpan> input, Slice<u8> output,
@@ -730,29 +681,22 @@ ZlibInflateResult zlib_inflate(ConstSlice<DeflateInputSpan> input, Slice<u8> out
     InflateState state{};
     state.output = output;
     state.workspace = workspace;
-    if (!workspace || !reader_initialize(&state.reader, input)) {
+    if (!workspace || !reader_initialize(&state.reader, input))
         return failure(state, ZlibInflateError::invalid_input);
-    }
-    if (expected_output_bytes != ~0u && expected_output_bytes > output.count) {
+    if (expected_output_bytes != ~0u && expected_output_bytes > output.count)
         return failure(state, ZlibInflateError::output_capacity);
-    }
-    if (!read_zlib_header(&state) || !decode_final_blocks(&state))
-        return failure(state, state.error);
+    if (!read_zlib_header(&state) || !decode_final_blocks(&state)) return failure(state, state.error);
 
     u8 checksum_bytes[4]{};
-    if (!read_aligned_bytes(&state.reader, checksum_bytes, 4)) {
+    if (!read_aligned_bytes(&state.reader, checksum_bytes, 4))
         return failure(state, ZlibInflateError::truncated);
-    }
-    if (reader_consumed(state.reader) != state.reader.input_bytes) {
+    if (reader_consumed(state.reader) != state.reader.input_bytes)
         return failure(state, ZlibInflateError::trailing_data);
-    }
-    if (expected_output_bytes != ~0u && state.output_bytes != expected_output_bytes) {
+    if (expected_output_bytes != ~0u && state.output_bytes != expected_output_bytes)
         return failure(state, ZlibInflateError::output_size);
-    }
     const u32 expected_checksum = byte_load_be32(checksum_bytes);
-    if (adler32_update(1u, ConstSlice<u8>{output.data, state.output_bytes}) != expected_checksum) {
+    if (adler32_update(1u, ConstSlice<u8>{output.data, state.output_bytes}) != expected_checksum)
         return failure(state, ZlibInflateError::checksum);
-    }
     return failure(state, ZlibInflateError::none);
 }
 
@@ -776,8 +720,7 @@ ZlibInflateResult zlib_inflate_windowed(ConstSlice<DeflateInputSpan> input, Slic
     if (!read_zlib_header(&state) || !decode_final_blocks(&state) || !slide_window(&state))
         return finish(state.error);
     u8 checksum_bytes[4]{};
-    if (!read_aligned_bytes(&state.reader, checksum_bytes, 4))
-        return finish(ZlibInflateError::truncated);
+    if (!read_aligned_bytes(&state.reader, checksum_bytes, 4)) return finish(ZlibInflateError::truncated);
     if (reader_consumed(state.reader) != state.reader.input_bytes)
         return finish(ZlibInflateError::trailing_data);
     if (expected_output_bytes != ~0u && state.delivered != expected_output_bytes)
@@ -800,41 +743,33 @@ ZlibInflateResult gzip_inflate(ConstSlice<u8> input, Slice<u8> output,
     };
     while (cursor < input.count) {
         const u32 header = cursor;
-        if (input.count - cursor < 18)
-            return fail(ZlibInflateError::truncated);
+        if (input.count - cursor < 18) return fail(ZlibInflateError::truncated);
         if (input[cursor] != 0x1f || input[cursor + 1] != 0x8b || input[cursor + 2] != 8 ||
             (input[cursor + 3] & 0xe0))
             return fail(ZlibInflateError::invalid_header);
         const u8 flags = input[cursor + 3];
         cursor += 10;
         if (flags & 4) {
-            if (input.count - cursor < 2)
-                return fail(ZlibInflateError::truncated);
+            if (input.count - cursor < 2) return fail(ZlibInflateError::truncated);
             const u32 length = input[cursor] | static_cast<u32>(input[cursor + 1]) << 8;
             cursor += 2;
-            if (length > input.count - cursor)
-                return fail(ZlibInflateError::truncated);
+            if (length > input.count - cursor) return fail(ZlibInflateError::truncated);
             cursor += length;
         }
         for (u8 flag = 8; flag <= 16; flag <<= 1) {
-            if (!(flags & flag))
-                continue;
-            while (cursor < input.count && input[cursor])
-                ++cursor;
-            if (cursor == input.count)
-                return fail(ZlibInflateError::truncated);
+            if (!(flags & flag)) continue;
+            while (cursor < input.count && input[cursor]) ++cursor;
+            if (cursor == input.count) return fail(ZlibInflateError::truncated);
             ++cursor;
         }
         if (flags & 2) {
-            if (input.count - cursor < 2)
-                return fail(ZlibInflateError::truncated);
+            if (input.count - cursor < 2) return fail(ZlibInflateError::truncated);
             const u32 crc = input[cursor] | static_cast<u32>(input[cursor + 1]) << 8;
             if ((crc32_extend(0, input.data + header, cursor - header) & 0xffffu) != crc)
                 return fail(ZlibInflateError::checksum);
             cursor += 2;
         }
-        if (input.count - cursor < 8)
-            return fail(ZlibInflateError::truncated);
+        if (input.count - cursor < 8) return fail(ZlibInflateError::truncated);
         const DeflateInputSpan span{input.data + cursor, input.count - cursor};
         InflateState state{};
         state.output = {output.data ? output.data + result.output_bytes : nullptr,
@@ -843,11 +778,9 @@ ZlibInflateResult gzip_inflate(ConstSlice<u8> input, Slice<u8> output,
         state.window_size = 32768;
         // One span of at least 8 bytes: the reader starts. A failed decode records its error.
         reader_initialize(&state.reader, {&span, 1});
-        if (!decode_final_blocks(&state))
-            return fail(state.error);
+        if (!decode_final_blocks(&state)) return fail(state.error);
         cursor += reader_consumed(state.reader);
-        if (input.count - cursor < 8)
-            return fail(ZlibInflateError::truncated);
+        if (input.count - cursor < 8) return fail(ZlibInflateError::truncated);
         if (byte_load_le32(input.data + cursor + 4) != state.output_bytes)
             return fail(ZlibInflateError::output_size);
         if (crc32_extend(0, state.output.data, state.output_bytes) != byte_load_le32(input.data + cursor))

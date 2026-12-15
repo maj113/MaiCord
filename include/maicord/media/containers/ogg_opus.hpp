@@ -39,18 +39,16 @@ struct OggOpusPacket {
     u64 decoded_first_frame;
     u32 duration_frames, trim_front_frames, trim_back_frames, packet_index;
     OggOpusError error;
-    bool ok() const noexcept {
-        return error == OggOpusError::none;
-    }
+    bool ok() const noexcept { return error == OggOpusError::none; }
 };
 // RFC 3533 page checksum over a complete page; its checksum field counts as zero.
 u32 ogg_page_checksum(ConstSlice<u8> page) noexcept;
 // One complete immutable, borrowed family-0 mono/stereo stream, at most 64 MiB.
 // Initialization validates every page and packet. No index or heap is allocated.
-// Scratch is caller-owned and required only when a header/audio packet crosses
-// pages. A 61,440-byte slice covers all supported packets, including OpusTags.
-// Larger metadata packets fail explicitly with capacity. Failure preserves out.
-OggOpusError ogg_opus_demux_initialize(OggOpusDemuxer* out, ConstSlice<u8> encoded, Slice<u8> scratch,
+// scratch_bytes is the size of the scratch the later reads give: a header or audio packet that crosses pages and is
+// larger fails with capacity (zero refuses every packet that crosses pages). 61,440 bytes cover all supported
+// packets, including OpusTags. Larger metadata packets fail explicitly with capacity. Failure preserves out.
+OggOpusError ogg_opus_demux_initialize(OggOpusDemuxer* out, ConstSlice<u8> encoded, u32 scratch_bytes,
                                        OggOpusCancelled cancelled = nullptr,
                                        void* context = nullptr) noexcept;
 // Decode the complete packet, then retain [trim_front,duration-trim_back).

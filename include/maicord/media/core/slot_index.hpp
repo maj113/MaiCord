@@ -22,10 +22,8 @@ __forceinline u32 slot_index_find(const u32* buckets, u32 capacity, u64 hash, Ma
     u32 bucket = slot_index_wrap(hash, capacity);
     for (u32 probe = 0; probe < capacity; ++probe, bucket = bucket + 1 == capacity ? 0 : bucket + 1) {
         const u32 value = buckets[bucket];
-        if (value == kSlotIndexEmpty)
-            break;
-        if (value != kSlotIndexTombstone && match(value - 1u))
-            return bucket;
+        if (value == kSlotIndexEmpty) break;
+        if (value != kSlotIndexTombstone && match(value - 1u)) return bucket;
     }
     return kSlotIndexNone;
 }
@@ -37,15 +35,13 @@ __forceinline bool slot_index_insert(u32* buckets, u32 capacity, u64 hash, u32 s
     for (u32 probe = 0; probe < capacity; ++probe, bucket = bucket + 1 == capacity ? 0 : bucket + 1) {
         const u32 value = buckets[bucket];
         if (value == kSlotIndexTombstone) {
-            if (tombstone == kSlotIndexNone)
-                tombstone = bucket;
+            if (tombstone == kSlotIndexNone) tombstone = bucket;
         } else if (value == kSlotIndexEmpty) {
             buckets[tombstone == kSlotIndexNone ? bucket : tombstone] = slot + 1u;
             return true;
         }
     }
-    if (tombstone == kSlotIndexNone)
-        return false;
+    if (tombstone == kSlotIndexNone) return false;
     buckets[tombstone] = slot + 1u;
     return true;
 }
@@ -54,16 +50,14 @@ __forceinline bool slot_index_insert(u32* buckets, u32 capacity, u64 hash, u32 s
 // or kSlotIndexNone when the table is full.
 template <typename Occupied>
 __forceinline u32 slot_table_take_free(u32 entry_count, u32 capacity, u32* cursor, Occupied occupied) noexcept {
-    if (entry_count >= capacity)
-        return kSlotIndexNone;
+    if (entry_count >= capacity) return kSlotIndexNone;
     u32 slot = *cursor;
     for (u32 offset = 0; offset < capacity; ++offset) {
         if (!occupied(slot)) {
             *cursor = slot + 1 == capacity ? 0 : slot + 1;
             return slot;
         }
-        if (++slot == capacity)
-            slot = 0;
+        if (++slot == capacity) slot = 0;
     }
     return kSlotIndexNone;
 }

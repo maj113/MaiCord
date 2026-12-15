@@ -14,15 +14,13 @@ struct Descriptor {
     u64 payload, end;
 };
 bool descriptor(ConstSlice<u8> source, u64* cursor, u64 end, Descriptor* output) noexcept {
-    if (*cursor >= end || end > source.count)
-        return false;
+    if (*cursor >= end || end > source.count) return false;
     // cursor < end <= source.count (a u32), so the narrowing below cannot truncate.
     const u8 tag = source[static_cast<u32>((*cursor)++)];
     u32 size{};
     bool terminal = false;
     for (u32 i = 0; i < 4; ++i) {
-        if (*cursor >= end)
-            return false;
+        if (*cursor >= end) return false;
         const u8 b = source[static_cast<u32>((*cursor)++)];
         size = (size << 7) | (b & 127);
         if (!(b & 128)) {
@@ -30,8 +28,7 @@ bool descriptor(ConstSlice<u8> source, u64* cursor, u64 end, Descriptor* output)
             break;
         }
     }
-    if (!terminal || size > end - *cursor)
-        return false;
+    if (!terminal || size > end - *cursor) return false;
     *output = {tag, *cursor, *cursor + size};
     *cursor += size;
     return true;
@@ -42,11 +39,9 @@ bool descriptor(ConstSlice<u8> source, u64* cursor, u64 end, Descriptor* output)
 bool scan_audio_extensions(ConstSlice<u8> source, u64 cursor, u64 end, Box* esds, bool nested = false) noexcept {
     while (!atom_list_end(source, cursor, end)) {
         Box extension{};
-        if (!next_box(source, &cursor, end, &extension))
-            return false;
+        if (!next_box(source, &cursor, end, &extension)) return false;
         if (extension.type == fourcc('e', 's', 'd', 's')) {
-            if (esds->end)
-                return false;
+            if (esds->end) return false;
             *esds = extension;
         } else if (!nested && extension.type == fourcc('w', 'a', 'v', 'e') &&
                    !scan_audio_extensions(source, extension.payload, extension.end, esds, true)) {
@@ -59,54 +54,46 @@ bool scan_audio_extensions(ConstSlice<u8> source, u64 cursor, u64 end, Box* esds
 Mp4DemuxError mp4_demux_detail::parse_audio_description(Mp4AudioDemuxer& d, const Box& stsd) noexcept {
     const auto source = d.samples.encoded;
     AacConfiguration configuration{};
-    if (stsd.end - stsd.payload < 8 || read_u32(source.data + stsd.payload) != 0)
+    if (stsd.end - stsd.payload < 8 || byte_load_be32(source.data + stsd.payload) != 0)
         return Mp4DemuxError::malformed;
-    if (!read_u32(source.data + stsd.payload + 4))
-        return Mp4DemuxError::unsupported;
+    if (!byte_load_be32(source.data + stsd.payload + 4)) return Mp4DemuxError::unsupported;
     u64 cursor{};
     Box entry{};
-    if (!first_description(source, stsd, &entry))
-        return Mp4DemuxError::malformed;
-    if (entry.type != fourcc('m', 'p', '4', 'a'))
-        return Mp4DemuxError::unsupported;
-    if (entry.end - entry.payload < 28)
-        return Mp4DemuxError::malformed;
+    if (!first_description(source, stsd, &entry)) return Mp4DemuxError::malformed;
+    if (entry.type != fourcc('m', 'p', '4', 'a')) return Mp4DemuxError::unsupported;
+    if (entry.end - entry.payload < 28) return Mp4DemuxError::malformed;
     const auto* p = source.data + entry.payload;
     // ISO entries use QuickTime SoundDescription version 0. QuickTime movies
     // also write version 1 (four extra fields) and version 2 (rate/channels
     // moved into a 36-byte extension); the codec configuration is unchanged.
     const u32 version = (u32{p[8]} << 8) | p[9];
-    if (p[6] != 0 || p[7] != 1 || version > 2)
-        return Mp4DemuxError::unsupported;
+    if (p[6] != 0 || p[7] != 1 || version > 2) return Mp4DemuxError::unsupported;
     const u32 header = version == 0 ? 28 : version == 1 ? 44 : 64;
-    if (entry.end - entry.payload < header)
-        return Mp4DemuxError::malformed;
+    if (entry.end - entry.payload < header) return Mp4DemuxError::malformed;
     u32 channels = (u32{p[16]} << 8) | p[17];
-    u32 rate = read_u32(p + 24);
+    u32 rate = byte_load_be32(p + 24);
     if (version == 2) {
-        const u64 bits = read_u64(p + 32);
+        const u64 bits = byte_load_be64(p + 32);
         double sample_rate{};
         copy_bytes(&sample_rate, &bits, sizeof(sample_rate));
-        channels = read_u32(p + 40);
+        channels = byte_load_be32(p + 40);
         if (!(sample_rate >= 8000.0 && sample_rate <= 96000.0) ||
             static_cast<double>(static_cast<u32>(sample_rate)) != sample_rate)
             return Mp4DemuxError::unsupported;
         rate = static_cast<u32>(sample_rate) << 16;
     }
-    if ((channels != 1 && channels != 2) || (rate & 65535))
-        return Mp4DemuxError::unsupported;
+    if ((channels != 1 && channels != 2) || (rate & 65535)) return Mp4DemuxError::unsupported;
     Box esds{};
     if (!scan_audio_extensions(source, entry.payload + header, entry.end, &esds))
         return Mp4DemuxError::malformed;
-    if (!esds.end || esds.end - esds.payload < 4 || read_u32(source.data + esds.payload) != 0)
+    if (!esds.end || esds.end - esds.payload < 4 || byte_load_be32(source.data + esds.payload) != 0)
         return Mp4DemuxError::malformed;
     cursor = esds.payload + 4;
     Descriptor es{};
     if (!descriptor(source, &cursor, esds.end, &es) || es.tag != 3 || cursor != esds.end ||
         es.end - es.payload < 3)
         return Mp4DemuxError::malformed;
-    if (source[static_cast<u32>(es.payload + 2)] & 0xe0)
-        return Mp4DemuxError::unsupported;
+    if (source[static_cast<u32>(es.payload + 2)] & 0xe0) return Mp4DemuxError::unsupported;
     cursor = es.payload + 3;
     Descriptor config{};
     if (!descriptor(source, &cursor, es.end, &config) || config.tag != 4 ||
@@ -121,21 +108,17 @@ Mp4DemuxError mp4_demux_detail::parse_audio_description(Mp4AudioDemuxer& d, cons
     bool found = false;
     while (decoder_cursor < config.end) {
         Descriptor child{};
-        if (!descriptor(source, &decoder_cursor, config.end, &child))
-            return Mp4DemuxError::malformed;
+        if (!descriptor(source, &decoder_cursor, config.end, &child)) return Mp4DemuxError::malformed;
         if (child.tag == 5) {
-            if (found)
-                return Mp4DemuxError::malformed;
+            if (found) return Mp4DemuxError::malformed;
             found = true;
             const u64 declared_bytes = child.end - child.payload;
             // Some muxers pad a short HE-AAC configuration to 25 bytes. Keep
             // the native decoder's 16-byte bound; only discard zero padding.
-            if (declared_bytes > 64)
-                return Mp4DemuxError::unsupported;
+            if (declared_bytes > 64) return Mp4DemuxError::unsupported;
             const u32 configuration_bytes = static_cast<u32>(minimum<u64>(declared_bytes, 16));
             for (u64 i = configuration_bytes; i < declared_bytes; ++i)
-                if (source[static_cast<u32>(child.payload + i)])
-                    return Mp4DemuxError::unsupported;
+                if (source[static_cast<u32>(child.payload + i)]) return Mp4DemuxError::unsupported;
             if (!aac_configuration_decode({source.data + child.payload, configuration_bytes}, &configuration))
                 return Mp4DemuxError::unsupported;
             d.sample_rate = configuration.sample_rate;
@@ -145,12 +128,10 @@ Mp4DemuxError mp4_demux_detail::parse_audio_description(Mp4AudioDemuxer& d, cons
             d.asc_bytes = configuration_bytes;
         }
     }
-    if (!found)
-        return Mp4DemuxError::malformed;
+    if (!found) return Mp4DemuxError::malformed;
     while (cursor < es.end) {
         Descriptor child{};
-        if (!descriptor(source, &cursor, es.end, &child))
-            return Mp4DemuxError::malformed;
+        if (!descriptor(source, &cursor, es.end, &child)) return Mp4DemuxError::malformed;
         if (child.tag != 6 || child.end - child.payload != 1 ||
             source[static_cast<u32>(child.payload)] != 2)
             return Mp4DemuxError::unsupported;
@@ -164,34 +145,30 @@ Mp4DemuxError mp4_demux_detail::parse_audio_description(Mp4AudioDemuxer& d, cons
     const u64 packet = u64{d.samples.timescale} * d.frames_per_packet;
     for (u32 i = 0; i < d.samples.stts_count; ++i) {
         const u8* run = source.data + d.samples.stts_offset + u64{i} * 8;
-        const u64 length = u64{read_u32(run + 4)} * d.sample_rate;
-        const bool final_packet = i + 1 == d.samples.stts_count && read_u32(run) == 1;
-        if (length != packet && !(final_packet && length < packet))
-            return Mp4DemuxError::unsupported;
+        const u64 length = u64{byte_load_be32(run + 4)} * d.sample_rate;
+        const bool final_packet = i + 1 == d.samples.stts_count && byte_load_be32(run) == 1;
+        if (length != packet && !(final_packet && length < packet)) return Mp4DemuxError::unsupported;
     }
     // A validated redundant all-zero CTTS table leaves CT=DT unchanged. The
     // Windows MP4 sink emits this even for LC audio without reordering. Accept
     // only that identity mapping, never infer a nonzero encoder delay.
     // https://developer.apple.com/documentation/quicktime-file-format/composition_offset_atom
     for (u32 i = 0; i < d.samples.ctts_count; ++i)
-        if (read_u32(source.data + d.samples.ctts_offset + u64{i} * 8 + 4))
+        if (byte_load_be32(source.data + d.samples.ctts_offset + u64{i} * 8 + 4))
             return Mp4DemuxError::unsupported;
     return Mp4DemuxError::none;
 }
 Mp4DemuxError mp4_audio_demux_initialize(Mp4AudioDemuxer* output, ConstSlice<u8> source,
                                          Mp4SourceAvailability availability) noexcept {
-    if (!byte_range_valid(source))
-        return Mp4DemuxError::invalid_input;
+    if (!byte_range_valid(source)) return Mp4DemuxError::invalid_input;
     reset_value(output);
     Mp4AudioDemuxer d{};
     mp4_demux_detail::Box stsd{};
     auto error = mp4_demux_detail::initialize_tables(&d.samples, source,
                                                      mp4_demux_detail::fourcc('s', 'o', 'u', 'n'), &stsd,
                                                      availability);
-    if (error == Mp4DemuxError::none)
-        error = mp4_demux_detail::parse_audio_description(d, stsd);
-    if (error == Mp4DemuxError::none)
-        copy_value(output, d);
+    if (error == Mp4DemuxError::none) error = mp4_demux_detail::parse_audio_description(d, stsd);
+    if (error == Mp4DemuxError::none) copy_value(output, d);
     return error;
 }
 ConstSlice<u8> mp4_audio_demux_asc(const Mp4AudioDemuxer& d) noexcept {
@@ -200,12 +177,8 @@ ConstSlice<u8> mp4_audio_demux_asc(const Mp4AudioDemuxer& d) noexcept {
         return {};
     return {d.samples.encoded.data + d.asc_offset, d.asc_bytes};
 }
-Mp4AccessUnit mp4_audio_demux_next(Mp4AudioDemuxer* d) noexcept {
-    return mp4_demux_next(&d->samples);
-}
-void mp4_audio_demux_reset(Mp4AudioDemuxer* d) noexcept {
-    mp4_demux_reset(&d->samples);
-}
+Mp4AccessUnit mp4_audio_demux_next(Mp4AudioDemuxer* d) noexcept { return mp4_demux_next(&d->samples); }
+void mp4_audio_demux_reset(Mp4AudioDemuxer* d) noexcept { mp4_demux_reset(&d->samples); }
 namespace {
 constexpr i64 signed_limit = 0x7fffffffffffffffll;
 struct Time {
@@ -221,8 +194,7 @@ u64 gcd(u64 a, u64 b) noexcept {
     return a;
 }
 bool positive_time(u64 ticks, u32 scale, Time* out) noexcept {
-    if (!scale || ticks / scale > static_cast<u64>(signed_limit))
-        return false;
+    if (!scale || ticks / scale > static_cast<u64>(signed_limit)) return false;
     const u64 remainder = ticks % scale, reduction = gcd(remainder, scale);
     *out = {static_cast<i64>(ticks / scale), remainder / reduction, u64{scale} / reduction};
     return true;
@@ -233,16 +205,14 @@ bool add_time(const Time& a, const Time& b, Time* out) noexcept {
         (b.seconds < 0 && a.seconds < (-signed_limit - 1) - b.seconds))
         return false;
     const u64 common = gcd(a.denominator, b.denominator), factor = b.denominator / common;
-    if (a.denominator > ~u64{0} / factor)
-        return false;
+    if (a.denominator > ~u64{0} / factor) return false;
     const u64 denominator = a.denominator * factor;
     const u64 first = a.numerator * factor, second = b.numerator * (a.denominator / common);
     const bool carry = first >= denominator - second;
     const u64 numerator = carry ? first - (denominator - second) : first + second;
     i64 seconds = a.seconds + b.seconds;
     if (carry) {
-        if (seconds == signed_limit)
-            return false;
+        if (seconds == signed_limit) return false;
         ++seconds;
     }
     const u64 reduction = gcd(numerator, denominator);
@@ -283,17 +253,14 @@ bool native_time(const Time& time, i64* out) noexcept {
     fraction_scale(time.numerator, time.denominator, 10000000, &fraction, &remainder);
     const u64 magnitude =
         time.seconds < 0 ? static_cast<u64>(-(time.seconds + 1)) + 1 : static_cast<u64>(time.seconds);
-    if (magnitude > ~u64{0} / 10000000)
-        return false;
+    if (magnitude > ~u64{0} / 10000000) return false;
     const u64 base = magnitude * 10000000;
     if (time.seconds >= 0) {
-        if (base > static_cast<u64>(signed_limit) - fraction)
-            return false;
+        if (base > static_cast<u64>(signed_limit) - fraction) return false;
         *out = static_cast<i64>(base + fraction);
     } else {
         const u64 negative = base - fraction;
-        if (negative > (u64{1} << 63))
-            return false;
+        if (negative > (u64{1} << 63)) return false;
         *out = negative == (u64{1} << 63) ? -signed_limit - 1 : -static_cast<i64>(negative);
     }
     return true;
@@ -304,14 +271,12 @@ bool frame_ceil(const Time& time, u32 rate, u64* out) noexcept {
         return true;
     }
     const u64 seconds = static_cast<u64>(time.seconds);
-    if (seconds > ~u64{0} / rate)
-        return false;
+    if (seconds > ~u64{0} / rate) return false;
     u64 fraction{}, remainder{};
     fraction_scale(time.numerator, time.denominator, rate, &fraction, &remainder);
     fraction += u64{remainder != 0};
     const u64 base = seconds * rate;
-    if (base > ~u64{0} - fraction)
-        return false;
+    if (base > ~u64{0} - fraction) return false;
     *out = base + fraction;
     return true;
 }
@@ -352,8 +317,7 @@ bool mp4_audio_frame_time_100ns(const Mp4AudioTimeline& d, u64 frame, i64* outpu
 }
 bool mp4_audio_sample_window(const Mp4AudioTimeline& d, i64 target,
                                    Mp4AudioSampleWindow* output) noexcept {
-    if (target < 0)
-        return false;
+    if (target < 0) return false;
     Time start{}, empty{}, span{}, duration{};
     Mp4AudioSampleWindow window{};
     if (!timing(d, &start, &empty, &span, &duration) || !native_time(duration, &window.duration_100ns) ||

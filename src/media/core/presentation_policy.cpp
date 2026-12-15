@@ -5,9 +5,7 @@ namespace maicord {
 namespace {
 
 u32 ceil_positive(float value) noexcept {
-    if (!(value > 0.0f) || value > 65'535.0f) {
-        return value > 0.0f ? 65'535u : 0u;
-    }
+    if (!(value > 0.0f) || value > 65'535.0f) return value > 0.0f ? 65'535u : 0u;
     const u32 truncated = static_cast<u32>(value);
     return truncated + (static_cast<float>(truncated) < value ? 1u : 0u);
 }
@@ -18,11 +16,9 @@ MediaResolutionTier media_resolution_tier_for_display(
     const float scale = static_cast<float>(maximum(dpi, 1u)) / 96.0f;
     const u32 demand = minimum<u32>(decoder_extent_cap, maximum(ceil_positive(width_dip * scale),
                                ceil_positive(height_dip * scale)));
-    if (demand == 0)
-        return MediaResolutionTier::original;
+    if (demand == 0) return MediaResolutionTier::original;
     u32 tier = 1; // px64 = 32 << 1
-    while (tier < static_cast<u32>(MediaResolutionTier::px2048) && demand > (32u << tier))
-        ++tier;
+    while (tier < static_cast<u32>(MediaResolutionTier::px2048) && demand > (32u << tier)) ++tier;
     return static_cast<MediaResolutionTier>(tier);
 }
 
@@ -32,9 +28,7 @@ MediaPresentationRequest media_presentation_request(
     MediaPresentationRequest request{};
     request.resolution =
         media_resolution_tier_for_display(width_dip, height_dip, dpi, decoder_extent_cap);
-    if (source_width == 0 || source_height == 0 || decoder_extent_cap == 0) {
-        return request;
-    }
+    if (source_width == 0 || source_height == 0 || decoder_extent_cap == 0) return request;
     const u32 tier = media_resolution_tier_extent(request.resolution);
     // The cap and the source extent are nonzero here, so the target is too.
     const u32 target = minimum<u32>(minimum<u32>(tier ? tier : decoder_extent_cap, decoder_extent_cap),

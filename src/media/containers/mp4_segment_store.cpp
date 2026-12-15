@@ -95,7 +95,7 @@ void mp4_segment_store_cancel(Mp4SegmentStore* s) noexcept {
     s->pending = false; advance(s->request_serial);
 }
 Mp4DemuxError mp4_segment_store_extend(Mp4SegmentStore* s, u32 first, u32 count, bool ended) noexcept {
-    if (!s || !s->initialization.base || !s->live || !count || first >= count) return E::invalid_input;
+    if (!s->initialization.base || !s->live || !count || first >= count) return E::invalid_input;
     if (first < s->first_available || count < s->count || first > s->count ||
         (s->ended && (!ended || first != s->first_available || count != s->count))) return E::malformed;
     if (first != s->first_available || count != s->count || ended != s->ended) advance(s->generation);
@@ -103,7 +103,6 @@ Mp4DemuxError mp4_segment_store_extend(Mp4SegmentStore* s, u32 first, u32 count,
     return E::none;
 }
 void mp4_segment_store_release(Mp4SegmentStore* s) noexcept {
-    if (!s) return;
     reserved_bytes_release(&s->initialization);
     for (auto& slot : s->slots) reserved_bytes_release(&slot.storage);
     u64 generation = s->generation, serial = s->request_serial;

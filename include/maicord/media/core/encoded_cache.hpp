@@ -45,12 +45,7 @@ struct EncodedMediaCache {
     SrwLock lock;
 };
 
-enum class EncodedMediaCacheLookupState : u8 {
-    invalid,
-    miss,
-    fresh,
-    stale,
-};
+enum class EncodedMediaCacheLookupState : u8 { invalid, miss, fresh, stale };
 
 struct EncodedMediaCacheLookup {
     ConstSlice<u8> bytes;
@@ -67,11 +62,11 @@ struct EncodedMediaCacheLookup {
 
 // A cache lease pins one immutable encoded byte range while a decoder consumes
 // it. Stores and eviction remain concurrent across unrelated entries, while a
-// leased entry can never be moved or replaced underneath a codec lane.
+// leased entry can never be moved or replaced underneath a codec lane. The
+// lookup's generation is the leased entry lifetime.
 struct EncodedMediaCacheLease {
     EncodedMediaCacheLookup lookup;
     u32 entry_index;
-    u16 generation;
     bool acquired;
 };
 
@@ -82,13 +77,7 @@ struct EncodedMediaCachePolicy {
     bool must_revalidate;
 };
 
-enum class EncodedMediaCacheStoreState : u8 {
-    invalid,
-    transient,
-    stored,
-    replaced,
-    no_capacity,
-};
+enum class EncodedMediaCacheStoreState : u8 { invalid, transient, stored, replaced, no_capacity };
 
 struct EncodedMediaCacheStoreResult {
     EncodedMediaCacheStoreState state;

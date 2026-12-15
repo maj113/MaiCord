@@ -5,6 +5,7 @@
 #include "maicord/platform/decode/mp4_decoder.hpp"
 #include "maicord/media/video/video_display.hpp"
 #include "../../../src/media/containers/mp4_demux_detail.hpp"
+#include "maicord/core/byte_order.hpp"
 #include "../../support/test_output.hpp"
 
 namespace maicord {
@@ -22,7 +23,6 @@ bool g_quicktime;
 u16 g_sound_version;
 bool g_sound_wave;
 
-// Frame times through the demuxer's timeline.
 bool mp4_audio_demux_frame_time_100ns(const Mp4AudioDemuxer& d, u64 frame, i64* output) noexcept {
     Mp4AudioTimeline clock{};
     return mp4_audio_demux_timeline(d, &clock) && mp4_audio_frame_time_100ns(clock, frame, output);
@@ -36,47 +36,41 @@ void put_u8(Writer* writer, u8 value) noexcept {
     writer->bytes[writer->count++] = value;
 }
 
-void put_u16(Writer* writer, u16 value) noexcept {
-    put_u8(writer, static_cast<u8>(value >> 8u));
-    put_u8(writer, static_cast<u8>(value));
+template <u32 N> void put_u8(Writer* writer, const u8 (&values)[N]) noexcept {
+    for (u8 value : values) put_u8(writer, value);
+}
+
+void put_u16(Writer* writer, u16 value) noexcept { put_u8(writer, {static_cast<u8>(value >> 8u), static_cast<u8>(value)}); }
+
+template <u32 N> void put_u16(Writer* writer, const u16 (&values)[N]) noexcept {
+    for (u16 value : values) put_u16(writer, value);
 }
 
 void put_u32(Writer* writer, u32 value) noexcept {
-    put_u8(writer, static_cast<u8>(value >> 24u));
-    put_u8(writer, static_cast<u8>(value >> 16u));
-    put_u8(writer, static_cast<u8>(value >> 8u));
-    put_u8(writer, static_cast<u8>(value));
+    put_u16(writer, static_cast<u16>(value >> 16u));
+    put_u16(writer, static_cast<u16>(value));
+}
+
+template <u32 N> void put_u32(Writer* writer, const u32 (&values)[N]) noexcept {
+    for (u32 value : values) put_u32(writer, value);
 }
 
 void patch_u32(Writer* writer, u32 offset, u32 value) noexcept {
-    if (offset > writer->count || writer->count - offset < 4u) {
-        writer->ok = false;
-        return;
-    }
-    writer->bytes[offset + 0u] = static_cast<u8>(value >> 24u);
-    writer->bytes[offset + 1u] = static_cast<u8>(value >> 16u);
-    writer->bytes[offset + 2u] = static_cast<u8>(value >> 8u);
-    writer->bytes[offset + 3u] = static_cast<u8>(value);
+    if (offset > writer->count || writer->count - offset < 4u) writer->ok = false;
+    else byte_store_be32(writer->bytes + offset, value);
 }
 
-u32 begin_box(Writer* writer, char a, char b, char c, char d) noexcept {
+u32 begin_box(Writer* writer, const char* type) noexcept {
     const u32 begin = writer->count;
     put_u32(writer, 0);
-    put_u8(writer, static_cast<u8>(a));
-    put_u8(writer, static_cast<u8>(b));
-    put_u8(writer, static_cast<u8>(c));
-    put_u8(writer, static_cast<u8>(d));
+    for (u32 i = 0; i < 4; ++i) put_u8(writer, static_cast<u8>(type[i]));
     return begin;
 }
 
-void end_box(Writer* writer, u32 begin) noexcept {
-    patch_u32(writer, begin, writer->count - begin);
-}
+void end_box(Writer* writer, u32 begin) noexcept { patch_u32(writer, begin, writer->count - begin); }
 
 void put_zeroes(Writer* writer, u32 count) noexcept {
-    for (u32 index = 0; index < count; ++index) {
-        put_u8(writer, 0);
-    }
+    for (u32 index = 0; index < count; ++index) put_u8(writer, 0);
 }
 
 bool fixture(Writer* writer, u32 sar_width = 0, u32 sar_height = 0, u32 pasp_count = 0, u32 pasp_bytes = 8,
@@ -91,166 +85,107 @@ bool fixture(Writer* writer, u32 sar_width = 0, u32 sar_height = 0, u32 pasp_cou
     const u32 duration = samples * 100;
     *writer = Writer{};
     writer->ok = true;
-    const u32 ftyp = begin_box(writer, 'f', 't', 'y', 'p');
-    put_u32(writer, g_quicktime ? 0x71742020u : 0x69736f6du);
-    put_u32(writer, 0x200u);
+    const u32 ftyp = begin_box(writer, "ftyp");
+    put_u32(writer, {g_quicktime ? 0x71742020u : 0x69736f6du, 0x200u});
     put_u32(writer, g_quicktime ? 0x71742020u : 0x61766331u);
     end_box(writer, ftyp);
 
-    const u32 moov = begin_box(writer, 'm', 'o', 'o', 'v');
+    const u32 moov = begin_box(writer, "moov");
     if (trim >= 0) {
-        const u32 mvhd = begin_box(writer, 'm', 'v', 'h', 'd');
+        const u32 mvhd = begin_box(writer, "mvhd");
         put_zeroes(writer, 12);
-        put_u32(writer, 1000);
-        put_u32(writer, duration + empty_ticks);
+        put_u32(writer, {1000, duration + empty_ticks});
         end_box(writer, mvhd);
     }
-    const u32 trak = begin_box(writer, 't', 'r', 'a', 'k');
+    const u32 trak = begin_box(writer, "trak");
     if (trim >= 0) {
-        const u32 edts = begin_box(writer, 'e', 'd', 't', 's'),
-                  elst = begin_box(writer, 'e', 'l', 's', 't');
-        put_u32(writer, 0);
-        put_u32(writer, empty_ticks ? 2u : 1u);
-        if (empty_ticks) {
-            put_u32(writer, empty_ticks);
-            put_u32(writer, ~u32{0});
-            put_u32(writer, 0x00010000);
-        }
+        const u32 edts = begin_box(writer, "edts"), elst = begin_box(writer, "elst");
+        put_u32(writer, {0, empty_ticks ? 2u : 1u});
+        if (empty_ticks) put_u32(writer, {empty_ticks, ~u32{0}, 0x00010000});
         writer->edit_span_offset = writer->count;
         put_u32(writer, edit_span ? edit_span : duration - static_cast<u32>(trim));
-        put_u32(writer, static_cast<u32>(trim));
-        put_u32(writer, 0x00010000);
+        put_u32(writer, {static_cast<u32>(trim), 0x00010000});
         end_box(writer, elst);
         end_box(writer, edts);
     }
-    const u32 mdia = begin_box(writer, 'm', 'd', 'i', 'a');
-    const u32 mdhd = begin_box(writer, 'm', 'd', 'h', 'd');
-    put_u32(writer, 0);
-    put_u32(writer, 0);
-    put_u32(writer, 0);
-    put_u32(writer, 1'000);
-    put_u32(writer, duration);
-    put_u16(writer, 0);
-    put_u16(writer, 0);
+    const u32 mdia = begin_box(writer, "mdia");
+    const u32 mdhd = begin_box(writer, "mdhd");
+    put_u32(writer, {0, 0, 0, 1'000, duration});
+    put_u16(writer, {0, 0});
     end_box(writer, mdhd);
-    const u32 hdlr = begin_box(writer, 'h', 'd', 'l', 'r');
-    put_u32(writer, 0);
-    put_u32(writer, 0);
-    put_u32(writer, 0x76696465u);
+    const u32 hdlr = begin_box(writer, "hdlr");
+    put_u32(writer, {0, 0, 0x76696465u});
     end_box(writer, hdlr);
-    const u32 minf = begin_box(writer, 'm', 'i', 'n', 'f');
+    const u32 minf = begin_box(writer, "minf");
     if (g_quicktime) {
         // QuickTime's data handler and self-contained alias reference.
-        const u32 dhlr = begin_box(writer, 'h', 'd', 'l', 'r');
-        put_u32(writer, 0);
-        put_u32(writer, 0x64686c72u);
-        put_u32(writer, 0x616c6973u);
+        const u32 dhlr = begin_box(writer, "hdlr");
+        put_u32(writer, {0, 0x64686c72u, 0x616c6973u});
         put_zeroes(writer, 13);
         end_box(writer, dhlr);
-        const u32 dinf = begin_box(writer, 'd', 'i', 'n', 'f'), dref = begin_box(writer, 'd', 'r', 'e', 'f');
-        put_u32(writer, 0);
-        put_u32(writer, 1);
-        const u32 alis = begin_box(writer, 'a', 'l', 'i', 's');
+        const u32 dinf = begin_box(writer, "dinf"), dref = begin_box(writer, "dref");
+        put_u32(writer, {0, 1});
+        const u32 alis = begin_box(writer, "alis");
         writer->alias_flags_offset = writer->count;
         put_u32(writer, 1);
         end_box(writer, alis);
         end_box(writer, dref);
         end_box(writer, dinf);
     }
-    const u32 stbl = begin_box(writer, 's', 't', 'b', 'l');
-    const u32 stsd = begin_box(writer, 's', 't', 's', 'd');
-    put_u32(writer, 0);
-    put_u32(writer, 1);
-    const u32 avc1 = begin_box(writer, hevc ? 'h' : 'a', 'v', 'c', '1');
+    const u32 stbl = begin_box(writer, "stbl");
+    const u32 stsd = begin_box(writer, "stsd");
+    put_u32(writer, {0, 1});
+    const u32 avc1 = begin_box(writer, hevc ? "hvc1" : "avc1");
     put_zeroes(writer, 78);
-    writer->bytes[avc1 + 8u + 24u] = 0;
     writer->bytes[avc1 + 8u + 25u] = 16;
-    writer->bytes[avc1 + 8u + 26u] = 0;
     writer->bytes[avc1 + 8u + 27u] = 16;
-    const u32 avcc = begin_box(writer, hevc ? 'h' : 'a', 'v', 'c', 'C');
+    const u32 avcc = begin_box(writer, hevc ? "hvcC" : "avcC");
     if (hevc) {
         // Container metadata only. The timestamp test does not decode NALs.
         constexpr u8 configuration[]{1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30,
                                     0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 15, 0};
-        for (u8 value : configuration)
-            put_u8(writer, value);
+        put_u8(writer, configuration);
     } else {
-        put_u8(writer, 1);
-        put_u8(writer, 66);
-        put_u8(writer, 0);
-        put_u8(writer, 30);
-        put_u8(writer, 0xff);
-        put_u8(writer, 0xe1);
-        put_u16(writer, 2);
-        put_u8(writer, 0x67);
-        put_u8(writer, 0);
-        put_u8(writer, 1);
-        put_u16(writer, 2);
-        put_u8(writer, 0x68);
-        put_u8(writer, 0);
+        put_u8(writer, {1, 66, 0, 30, 0xff, 0xe1, 0, 2, 0x67, 0, 1, 0, 2, 0x68, 0});
     }
     end_box(writer, avcc);
     for (u32 i = 0; i < pasp_count; ++i) {
-        const u32 pasp = begin_box(writer, 'p', 'a', 's', 'p');
-        if (pasp_bytes >= 4)
-            put_u32(writer, sar_width);
-        if (pasp_bytes >= 8)
-            put_u32(writer, sar_height);
-        if (pasp_bytes > 8)
-            put_zeroes(writer, pasp_bytes - 8);
+        const u32 pasp = begin_box(writer, "pasp");
+        if (pasp_bytes >= 4) put_u32(writer, sar_width);
+        if (pasp_bytes >= 8) put_u32(writer, sar_height);
+        if (pasp_bytes > 8) put_zeroes(writer, pasp_bytes - 8);
         end_box(writer, pasp);
     }
     end_box(writer, avc1);
     end_box(writer, stsd);
 
-    const u32 stts = begin_box(writer, 's', 't', 't', 's');
-    put_u32(writer, 0);
-    put_u32(writer, 1);
-    put_u32(writer, samples);
-    put_u32(writer, 100);
+    const u32 stts = begin_box(writer, "stts");
+    put_u32(writer, {0, 1, samples, 100});
     end_box(writer, stts);
     if (composition_present) {
-        const u32 ctts = begin_box(writer, 'c', 't', 't', 's');
-        put_u32(writer, unsigned_composition ? 0u : 0x01000000u);
-        put_u32(writer, composition_offsets ? samples : 1u);
+        const u32 ctts = begin_box(writer, "ctts");
+        put_u32(writer, {unsigned_composition ? 0u : 0x01000000u, composition_offsets ? samples : 1u});
         writer->composition_count_offset = writer->count;
         if (composition_offsets) {
-            for (u32 i = 0; i < samples; ++i) {
-                put_u32(writer, 1);
-                put_u32(writer, static_cast<u32>(composition_offsets[i]));
-            }
-        } else {
-            put_u32(writer, samples);
-            put_u32(writer, static_cast<u32>(composition));
-        }
+            for (u32 i = 0; i < samples; ++i) put_u32(writer, {1, static_cast<u32>(composition_offsets[i])});
+        } else put_u32(writer, {samples, static_cast<u32>(composition)});
         end_box(writer, ctts);
     }
-    const u32 stsc = begin_box(writer, 's', 't', 's', 'c');
-    put_u32(writer, 0);
-    put_u32(writer, 1);
-    put_u32(writer, 1);
-    put_u32(writer, samples);
-    put_u32(writer, 1);
+    const u32 stsc = begin_box(writer, "stsc");
+    put_u32(writer, {0, 1, 1, samples, 1});
     end_box(writer, stsc);
-    const u32 stsz = begin_box(writer, 's', 't', 's', 'z');
-    put_u32(writer, 0);
-    put_u32(writer, 0);
-    put_u32(writer, samples);
-    for (u32 i = 0; i < samples; ++i)
-        put_u32(writer, 6);
+    const u32 stsz = begin_box(writer, "stsz");
+    put_u32(writer, {0, 0, samples});
+    for (u32 i = 0; i < samples; ++i) put_u32(writer, 6);
     end_box(writer, stsz);
-    const u32 stco = begin_box(writer, 's', 't', 'c', 'o');
-    put_u32(writer, 0);
-    put_u32(writer, 1);
+    const u32 stco = begin_box(writer, "stco");
+    put_u32(writer, {0, 1});
     const u32 chunk_patch = writer->count;
     put_u32(writer, 0);
     end_box(writer, stco);
-    const u32 stss = begin_box(writer, 's', 't', 's', 's');
-    put_u32(writer, 0);
-    put_u32(writer, second_idr == ~u32{0} ? 1u : 2u);
-    put_u32(writer, 1);
-    if (second_idr != ~u32{0})
-        put_u32(writer, second_idr + 1);
+    const u32 stss = begin_box(writer, "stss");
+    put_u32(writer, {0, second_idr == ~u32{0} ? 1u : 2u, 1});
+    if (second_idr != ~u32{0}) put_u32(writer, second_idr + 1);
     end_box(writer, stss);
     end_box(writer, stbl);
     end_box(writer, minf);
@@ -258,12 +193,11 @@ bool fixture(Writer* writer, u32 sar_width = 0, u32 sar_height = 0, u32 pasp_cou
     end_box(writer, trak);
     end_box(writer, moov);
 
-    const u32 mdat = begin_box(writer, 'm', 'd', 'a', 't');
+    const u32 mdat = begin_box(writer, "mdat");
     const u32 sample_offset = writer->count;
     for (u32 i = 0; i < samples; ++i) {
         put_u32(writer, 2);
-        put_u8(writer, (i == 0 || i == second_idr) ? u8{0x65} : u8{0x41});
-        put_u8(writer, 0x88);
+        put_u8(writer, {(i == 0 || i == second_idr) ? u8{0x65} : u8{0x41}, 0x88});
     }
     end_box(writer, mdat);
     patch_u32(writer, chunk_patch, sample_offset);
@@ -290,8 +224,7 @@ int composition_edit_tests() noexcept {
                 unit.duration_ticks != 100)
                 return 61;
         }
-        if (mp4_demux_next(&demux).error != Mp4DemuxError::end_of_stream)
-            return 62;
+        if (mp4_demux_next(&demux).error != Mp4DemuxError::end_of_stream) return 62;
         Mp4SeekPoint point{};
         if (mp4_demux_seek_sync(&demux, 500'000, &point) != Mp4DemuxError::none ||
             point.sample_index != 0 || point.presentation_time_us != 0)
@@ -299,8 +232,7 @@ int composition_edit_tests() noexcept {
         // Preserve the existing one-movie-tick rounding allowance, then
         // reject an edit extending beyond the actual composition endpoint.
         patch_u32(&writer, writer.edit_span_offset, 501);
-        if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::none)
-            return 64;
+        if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::none) return 64;
         patch_u32(&writer, writer.edit_span_offset, 502);
         if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::unsupported ||
             demux.ready || demux.refusal != Mp4DemuxRefusal::edit_list)
@@ -320,8 +252,7 @@ int composition_edit_tests() noexcept {
         return 67;
     for (u32 sample = 0; sample < 5; ++sample) {
         const auto unit = mp4_demux_next(&demux);
-        if (!unit.ok() || unit.presentation_time_us_signed != expected[sample])
-            return 68;
+        if (!unit.ok() || unit.presentation_time_us_signed != expected[sample]) return 68;
     }
     patch_u32(&writer, writer.composition_count_offset, 2);
     if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::malformed ||
@@ -352,163 +283,110 @@ int composition_edit_tests() noexcept {
 bool audio_fixture(Writer& w, u32 rate = 48000, u8 channels = 2, u8 asc_flags = 0, bool trim = false,
                    u32 movie_scale = 0, u32 empty_ticks = 0, u32 span_ticks = 0, u32 start_ticks = 1024,
                    u8 composition_kind = 0, ConstSlice<u8> configuration = {}, u32 last_ticks = 0) noexcept {
-    if (!movie_scale)
-        movie_scale = rate;
-    if (!span_ticks)
-        span_ticks = 2048;
+    if (!movie_scale) movie_scale = rate;
+    if (!span_ticks) span_ticks = 2048;
     w = {};
     w.ok = true;
-    const u32 moov = begin_box(&w, 'm', 'o', 'o', 'v');
+    const u32 moov = begin_box(&w, "moov");
     if (trim) {
-        const u32 mvhd = begin_box(&w, 'm', 'v', 'h', 'd');
+        const u32 mvhd = begin_box(&w, "mvhd");
         put_zeroes(&w, 12);
-        put_u32(&w, movie_scale);
-        put_u32(&w, span_ticks + empty_ticks);
+        put_u32(&w, {movie_scale, span_ticks + empty_ticks});
         end_box(&w, mvhd);
     }
-    const u32 trak = begin_box(&w, 't', 'r', 'a', 'k');
+    const u32 trak = begin_box(&w, "trak");
     if (trim) {
-        const u32 edts = begin_box(&w, 'e', 'd', 't', 's'), elst = begin_box(&w, 'e', 'l', 's', 't');
-        put_u32(&w, 0);
-        put_u32(&w, empty_ticks ? 2u : 1u);
-        if (empty_ticks) {
-            put_u32(&w, empty_ticks);
-            put_u32(&w, ~u32{0});
-            put_u32(&w, 0x00010000);
-        }
-        put_u32(&w, span_ticks);
-        put_u32(&w, start_ticks);
-        put_u32(&w, 0x00010000);
+        const u32 edts = begin_box(&w, "edts"), elst = begin_box(&w, "elst");
+        put_u32(&w, {0, empty_ticks ? 2u : 1u});
+        if (empty_ticks) put_u32(&w, {empty_ticks, ~u32{0}, 0x00010000});
+        put_u32(&w, {span_ticks, start_ticks, 0x00010000});
         end_box(&w, elst);
         end_box(&w, edts);
     }
-    const u32 mdia = begin_box(&w, 'm', 'd', 'i', 'a'), mdhd = begin_box(&w, 'm', 'd', 'h', 'd');
+    const u32 mdia = begin_box(&w, "mdia"), mdhd = begin_box(&w, "mdhd");
     put_zeroes(&w, 12);
-    put_u32(&w, rate);
-    put_u32(&w, last_ticks ? 2048 + last_ticks : 3072);
+    put_u32(&w, {rate, last_ticks ? 2048 + last_ticks : 3072});
     put_zeroes(&w, 4);
     end_box(&w, mdhd);
-    const u32 hdlr = begin_box(&w, 'h', 'd', 'l', 'r');
+    const u32 hdlr = begin_box(&w, "hdlr");
     put_zeroes(&w, 8);
     put_u32(&w, 0x736f756e);
     end_box(&w, hdlr);
-    const u32 minf = begin_box(&w, 'm', 'i', 'n', 'f'), stbl = begin_box(&w, 's', 't', 'b', 'l'),
-              stsd = begin_box(&w, 's', 't', 's', 'd');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    const u32 mp4a = begin_box(&w, 'm', 'p', '4', 'a');
+    const u32 minf = begin_box(&w, "minf"), stbl = begin_box(&w, "stbl"), stsd = begin_box(&w, "stsd");
+    put_u32(&w, {0, 1});
+    const u32 mp4a = begin_box(&w, "mp4a");
     put_zeroes(&w, 6);
-    put_u16(&w, 1);
-    put_u16(&w, g_sound_version);
+    put_u16(&w, {1, g_sound_version});
     put_zeroes(&w, 6);
     if (g_sound_version == 2) {
         // Version 2 moves rate and channels into its extension; fixed legacy values.
-        put_u16(&w, 3);
-        put_u16(&w, 16);
-        put_u16(&w, 0xfffe);
-        put_u16(&w, 0);
-        put_u32(&w, 0x00010000);
-        put_u32(&w, 72);
+        put_u16(&w, {3, 16, 0xfffe, 0});
+        put_u32(&w, {0x00010000, 72});
         double sample_rate = rate;
         u64 bits{};
         copy_bytes(&bits, &sample_rate, sizeof(bits));
-        put_u32(&w, static_cast<u32>(bits >> 32));
-        put_u32(&w, static_cast<u32>(bits));
-        put_u32(&w, channels);
-        put_u32(&w, 0x7f000000);
+        put_u32(&w, {static_cast<u32>(bits >> 32), static_cast<u32>(bits), channels, 0x7f000000});
         put_zeroes(&w, 12);
         put_u32(&w, 1024);
     } else {
-        put_u16(&w, channels);
-        put_u16(&w, 16);
+        put_u16(&w, {channels, 16});
         put_zeroes(&w, 4);
         put_u32(&w, rate << 16);
         if (g_sound_version == 1) {
             put_u32(&w, 1024);
             put_zeroes(&w, 4);
-            put_u32(&w, 2u * channels);
-            put_u32(&w, 2);
+            put_u32(&w, {2u * channels, 2});
         }
     }
-    const u32 wave = g_sound_wave ? begin_box(&w, 'w', 'a', 'v', 'e') : 0;
+    const u32 wave = g_sound_wave ? begin_box(&w, "wave") : 0;
     if (g_sound_wave) {
-        const u32 frma = begin_box(&w, 'f', 'r', 'm', 'a');
+        const u32 frma = begin_box(&w, "frma");
         put_u32(&w, 0x6d703461u);
         end_box(&w, frma);
     }
-    const u32 esds = begin_box(&w, 'e', 's', 'd', 's');
+    const u32 esds = begin_box(&w, "esds");
     put_u32(&w, 0);
     const u32 asc_bytes = configuration.count ? configuration.count : 2;
-    put_u8(&w, 3);
-    put_u8(&w, static_cast<u8>(23 + asc_bytes));
+    put_u8(&w, {3, static_cast<u8>(23 + asc_bytes)});
     put_u16(&w, 1);
-    put_u8(&w, 0);
-    put_u8(&w, 4);
-    put_u8(&w, static_cast<u8>(15 + asc_bytes));
-    put_u8(&w, 0x40);
-    put_u8(&w, 0x15);
+    put_u8(&w, {0, 4, static_cast<u8>(15 + asc_bytes), 0x40, 0x15});
     put_zeroes(&w, 3);
-    put_u32(&w, 64000);
-    put_u32(&w, 64000);
-    put_u8(&w, 5);
-    put_u8(&w, static_cast<u8>(asc_bytes));
+    put_u32(&w, {64000, 64000});
+    put_u8(&w, {5, static_cast<u8>(asc_bytes)});
     const u16 asc =
         static_cast<u16>((2u << 11) | ((rate == 44100 ? 4u : 3u) << 7) | (u32{channels} << 3) | asc_flags);
     if (configuration.count) {
-        for (u32 i = 0; i < configuration.count; ++i)
-            put_u8(&w, configuration[i]);
-    } else
-        put_u16(&w, asc);
-    put_u8(&w, 6);
-    put_u8(&w, 1);
-    put_u8(&w, 2);
+        for (u32 i = 0; i < configuration.count; ++i) put_u8(&w, configuration[i]);
+    } else put_u16(&w, asc);
+    put_u8(&w, {6, 1, 2});
     end_box(&w, esds);
     if (g_sound_wave) {
-        put_u32(&w, 8);
-        put_u32(&w, 0);
+        put_u32(&w, {8, 0});
         end_box(&w, wave);
     }
     end_box(&w, mp4a);
     end_box(&w, stsd);
     // Three packets; last_ticks gives the final one its own length.
-    const u32 stts = begin_box(&w, 's', 't', 't', 's');
-    put_u32(&w, 0);
-    put_u32(&w, last_ticks ? 2 : 1);
-    put_u32(&w, last_ticks ? 2 : 3);
-    put_u32(&w, 1024);
-    if (last_ticks) {
-        put_u32(&w, 1);
-        put_u32(&w, last_ticks);
-    }
+    const u32 stts = begin_box(&w, "stts");
+    put_u32(&w, {0, last_ticks ? 2u : 1u, last_ticks ? 2u : 3u, 1024});
+    if (last_ticks) put_u32(&w, {1, last_ticks});
     end_box(&w, stts);
     if (composition_kind) {
         const bool split = composition_kind >= 4;
-        const u32 ctts = begin_box(&w, 'c', 't', 't', 's');
-        put_u32(&w, (composition_kind == 3 || composition_kind == 5) ? 0x01000000u : 0u);
-        put_u32(&w, split ? 2u : 1u);
-        put_u32(&w, split ? 2u : 3u);
-        put_u32(&w, composition_kind == 2 ? 1u : composition_kind == 3 ? ~u32{0} : 0u);
-        if (split) {
-            put_u32(&w, 1);
-            put_u32(&w, composition_kind == 4 ? 1u : 0u);
-        }
+        const u32 ctts = begin_box(&w, "ctts");
+        put_u32(&w, {(composition_kind == 3 || composition_kind == 5) ? 0x01000000u : 0u, split ? 2u : 1u});
+        put_u32(&w, {split ? 2u : 3u, composition_kind == 2 ? 1u : composition_kind == 3 ? ~u32{0} : 0u});
+        if (split) put_u32(&w, {1, composition_kind == 4 ? 1u : 0u});
         end_box(&w, ctts);
     }
-    const u32 stsc = begin_box(&w, 's', 't', 's', 'c');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    put_u32(&w, 1);
-    put_u32(&w, 3);
-    put_u32(&w, 1);
+    const u32 stsc = begin_box(&w, "stsc");
+    put_u32(&w, {0, 1, 1, 3, 1});
     end_box(&w, stsc);
-    const u32 stsz = begin_box(&w, 's', 't', 's', 'z');
-    put_u32(&w, 0);
-    put_u32(&w, 4);
-    put_u32(&w, 3);
+    const u32 stsz = begin_box(&w, "stsz");
+    put_u32(&w, {0, 4, 3});
     end_box(&w, stsz);
-    const u32 stco = begin_box(&w, 's', 't', 'c', 'o');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
+    const u32 stco = begin_box(&w, "stco");
+    put_u32(&w, {0, 1});
     const u32 patch = w.count;
     put_u32(&w, 0);
     end_box(&w, stco);
@@ -517,10 +395,9 @@ bool audio_fixture(Writer& w, u32 rate = 48000, u8 channels = 2, u8 asc_flags = 
     end_box(&w, mdia);
     end_box(&w, trak);
     end_box(&w, moov);
-    const u32 mdat = begin_box(&w, 'm', 'd', 'a', 't');
+    const u32 mdat = begin_box(&w, "mdat");
     patch_u32(&w, patch, w.count);
-    for (u32 i = 0; i < 12; ++i)
-        put_u8(&w, static_cast<u8>(i + 1));
+    for (u32 i = 0; i < 12; ++i) put_u8(&w, static_cast<u8>(i + 1));
     end_box(&w, mdat);
     return w.ok;
 }
@@ -534,8 +411,7 @@ int quicktime_tests() noexcept {
     if (!built || mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::none)
         return 80;
     for (u32 sample = 0; sample < 3; ++sample)
-        if (!mp4_demux_next(&demux).ok())
-            return 81;
+        if (!mp4_demux_next(&demux).ok()) return 81;
     // An alias without the self-contained flag names another file.
     patch_u32(&writer, writer.alias_flags_offset, 0);
     if (mp4_demux_initialize(&demux, {writer.bytes, writer.count}) != Mp4DemuxError::unsupported || demux.ready ||
@@ -588,15 +464,13 @@ struct MovieSpec {
 // Offset of the fixture's DecoderConfigDescriptor stream type byte.
 u32 g_movie_stream_type;
 void put_handler(Writer* w, u32 component, u32 subtype) noexcept {
-    const u32 hdlr = begin_box(w, 'h', 'd', 'l', 'r');
-    put_u32(w, 0);
-    put_u32(w, component);
-    put_u32(w, subtype);
+    const u32 hdlr = begin_box(w, "hdlr");
+    put_u32(w, {0, component, subtype});
     put_zeroes(w, 13);
     end_box(w, hdlr);
 }
 void put_track_header(Writer* w, u32 flags, const i32* matrix, u32 width, u32 height) noexcept {
-    const u32 tkhd = begin_box(w, 't', 'k', 'h', 'd');
+    const u32 tkhd = begin_box(w, "tkhd");
     put_u32(w, flags);
     put_zeroes(w, 8);
     put_u32(w, 1);
@@ -604,73 +478,61 @@ void put_track_header(Writer* w, u32 flags, const i32* matrix, u32 width, u32 he
     put_u32(w, 300);
     put_zeroes(w, 16);
     const i32 full[9]{matrix[0], matrix[1], 0, matrix[2], matrix[3], 0, 0, 0, 0x40000000};
-    for (i32 value : full)
-        put_u32(w, static_cast<u32>(value));
-    put_u32(w, width << 16);
-    put_u32(w, height << 16);
+    for (i32 value : full) put_u32(w, static_cast<u32>(value));
+    put_u32(w, {width << 16, height << 16});
     end_box(w, tkhd);
 }
 void put_media_header(Writer* w, u32 timescale, u32 duration) noexcept {
-    const u32 mdhd = begin_box(w, 'm', 'd', 'h', 'd');
+    const u32 mdhd = begin_box(w, "mdhd");
     put_zeroes(w, 12);
-    put_u32(w, timescale);
-    put_u32(w, duration);
+    put_u32(w, {timescale, duration});
     put_zeroes(w, 4);
     end_box(w, mdhd);
 }
 void put_alias_reference(Writer* w) noexcept {
     put_handler(w, 0x64686c72u, 0x616c6973u);
-    const u32 dinf = begin_box(w, 'd', 'i', 'n', 'f'), dref = begin_box(w, 'd', 'r', 'e', 'f');
-    put_u32(w, 0);
-    put_u32(w, 1);
-    const u32 alis = begin_box(w, 'a', 'l', 'i', 's');
+    const u32 dinf = begin_box(w, "dinf"), dref = begin_box(w, "dref");
+    put_u32(w, {0, 1});
+    const u32 alis = begin_box(w, "alis");
     put_u32(w, 1);
     end_box(w, alis);
     end_box(w, dref);
     end_box(w, dinf);
 }
 void put_edit(Writer* w, u32 span, u32 media) noexcept {
-    const u32 edts = begin_box(w, 'e', 'd', 't', 's'), elst = begin_box(w, 'e', 'l', 's', 't');
-    put_u32(w, 0);
-    put_u32(w, 1);
-    put_u32(w, span);
-    put_u32(w, media);
-    put_u32(w, 0x00010000);
+    const u32 edts = begin_box(w, "edts"), elst = begin_box(w, "elst");
+    put_u32(w, {0, 1, span, media, 0x00010000});
     end_box(w, elst);
     end_box(w, edts);
 }
 // Returns the offset of the single chunk entry to patch.
 u32 put_chunk_table(Writer* w, bool co64) noexcept {
-    const u32 table = co64 ? begin_box(w, 'c', 'o', '6', '4') : begin_box(w, 's', 't', 'c', 'o');
-    put_u32(w, 0);
-    put_u32(w, 1);
+    const u32 table = co64 ? begin_box(w, "co64") : begin_box(w, "stco");
+    put_u32(w, {0, 1});
     const u32 patch = w->count;
     put_u32(w, 0);
-    if (co64)
-        put_u32(w, 0);
+    if (co64) put_u32(w, 0);
     end_box(w, table);
     return patch;
 }
 // A track the selection must skip: only its handler is ever read.
 void put_handler_track(Writer* w, u32 subtype) noexcept {
-    const u32 trak = begin_box(w, 't', 'r', 'a', 'k'), mdia = begin_box(w, 'm', 'd', 'i', 'a');
+    const u32 trak = begin_box(w, "trak"), mdia = begin_box(w, "mdia");
     put_handler(w, 0x6d686c72u, subtype);
     end_box(w, mdia);
     end_box(w, trak);
 }
 // A disabled alternate whose codec has no decoder here.
-void put_alternate_track(Writer* w, u32 handler, char a, char b, char c, char d, u32 entry_bytes) noexcept {
+void put_alternate_track(Writer* w, u32 handler, const char* type, u32 entry_bytes) noexcept {
     constexpr i32 identity[4]{0x10000, 0, 0, 0x10000};
-    const u32 trak = begin_box(w, 't', 'r', 'a', 'k');
+    const u32 trak = begin_box(w, "trak");
     put_track_header(w, 0, identity, 0, 0);
-    const u32 mdia = begin_box(w, 'm', 'd', 'i', 'a');
+    const u32 mdia = begin_box(w, "mdia");
     put_media_header(w, 1000, 300);
     put_handler(w, 0x6d686c72u, handler);
-    const u32 minf = begin_box(w, 'm', 'i', 'n', 'f'), stbl = begin_box(w, 's', 't', 'b', 'l'),
-              stsd = begin_box(w, 's', 't', 's', 'd');
-    put_u32(w, 0);
-    put_u32(w, 1);
-    const u32 entry = begin_box(w, a, b, c, d);
+    const u32 minf = begin_box(w, "minf"), stbl = begin_box(w, "stbl"), stsd = begin_box(w, "stsd");
+    put_u32(w, {0, 1});
+    const u32 entry = begin_box(w, type);
     put_zeroes(w, entry_bytes);
     end_box(w, entry);
     end_box(w, stsd);
@@ -682,108 +544,77 @@ void put_alternate_track(Writer* w, u32 handler, char a, char b, char c, char d,
 bool movie_fixture(Writer& w, const MovieSpec& spec) noexcept {
     w = {};
     w.ok = true;
-    const u32 ftyp = begin_box(&w, 'f', 't', 'y', 'p');
-    put_u32(&w, 0x71742020u);
-    put_u32(&w, 0);
-    put_u32(&w, 0x71742020u);
+    const u32 ftyp = begin_box(&w, "ftyp");
+    put_u32(&w, {0x71742020u, 0, 0x71742020u});
     end_box(&w, ftyp);
-    const u32 moov = begin_box(&w, 'm', 'o', 'o', 'v');
-    const u32 mvhd = begin_box(&w, 'm', 'v', 'h', 'd');
+    const u32 moov = begin_box(&w, "moov");
+    const u32 mvhd = begin_box(&w, "mvhd");
     put_zeroes(&w, 12);
-    put_u32(&w, 1000);
-    put_u32(&w, 300);
+    put_u32(&w, {1000, 300});
     put_zeroes(&w, 80);
     end_box(&w, mvhd);
     put_handler_track(&w, 0x746d6364u);  // 'tmcd' timecode
     if (spec.alternates) {
-        put_alternate_track(&w, 0x76696465u, 'm', 'p', '4', 'v', 78);
-        put_alternate_track(&w, 0x736f756eu, 'a', 'l', 'a', 'c', 28);
+        put_alternate_track(&w, 0x76696465u, "mp4v", 78);
+        put_alternate_track(&w, 0x736f756eu, "alac", 28);
     }
     // Video: 32x16, three 100 ms samples decoded 0/100/200 and shown
     // 0/200/100 through signed (version 1) composition offsets.
-    const u32 video = begin_box(&w, 't', 'r', 'a', 'k');
+    const u32 video = begin_box(&w, "trak");
     put_track_header(&w, 15, spec.matrix, 32, 16);
-    const u32 tapt = begin_box(&w, 't', 'a', 'p', 't'), clef = begin_box(&w, 'c', 'l', 'e', 'f');
-    put_u32(&w, 0);
-    put_u32(&w, 32u << 16);
-    put_u32(&w, 16u << 16);
+    const u32 tapt = begin_box(&w, "tapt"), clef = begin_box(&w, "clef");
+    put_u32(&w, {0, 32u << 16, 16u << 16});
     end_box(&w, clef);
     end_box(&w, tapt);
     put_edit(&w, 300, 0);
-    const u32 video_media = begin_box(&w, 'm', 'd', 'i', 'a');
+    const u32 video_media = begin_box(&w, "mdia");
     put_media_header(&w, 1000, 300);
     put_handler(&w, 0x6d686c72u, 0x76696465u);
-    const u32 video_info = begin_box(&w, 'm', 'i', 'n', 'f');
-    const u32 vmhd = begin_box(&w, 'v', 'm', 'h', 'd');
+    const u32 video_info = begin_box(&w, "minf");
+    const u32 vmhd = begin_box(&w, "vmhd");
     put_u32(&w, 1);
     put_zeroes(&w, 8);
     end_box(&w, vmhd);
     put_alias_reference(&w);
-    const u32 video_table = begin_box(&w, 's', 't', 'b', 'l'), video_stsd = begin_box(&w, 's', 't', 's', 'd');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    const u32 visual = begin_box(&w, spec.hevc ? 'h' : 'a', 'v', 'c', '1');
+    const u32 video_table = begin_box(&w, "stbl"), video_stsd = begin_box(&w, "stsd");
+    put_u32(&w, {0, 1});
+    const u32 visual = begin_box(&w, spec.hevc ? "hvc1" : "avc1");
     put_zeroes(&w, 78);
     w.bytes[visual + 8u + 25u] = 32;
     w.bytes[visual + 8u + 27u] = 16;
-    const u32 configuration = begin_box(&w, spec.hevc ? 'h' : 'a', 'v', 'c', 'C');
-    if (spec.hevc) {
-        constexpr u8 hvcc[]{1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, 0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 15, 0};
-        for (u8 value : hvcc)
-            put_u8(&w, value);
-    } else {
-        constexpr u8 avcc[]{1, 66, 0, 30, 0xff, 0xe1, 0, 2, 0x67, 0, 1, 0, 2, 0x68, 0};
-        for (u8 value : avcc)
-            put_u8(&w, value);
-    }
+    const u32 configuration = begin_box(&w, spec.hevc ? "hvcC" : "avcC");
+    constexpr u8 hvcc[]{1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30, 0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 15, 0};
+    constexpr u8 avcc[]{1, 66, 0, 30, 0xff, 0xe1, 0, 2, 0x67, 0, 1, 0, 2, 0x68, 0};
+    if (spec.hevc) put_u8(&w, hvcc);
+    else put_u8(&w, avcc);
     end_box(&w, configuration);
-    const u32 colr = begin_box(&w, 'c', 'o', 'l', 'r');
+    const u32 colr = begin_box(&w, "colr");
     put_u32(&w, 0x6e636c63u);  // QuickTime 'nclc': BT.709 primaries/transfer/matrix
-    put_u16(&w, 1);
-    put_u16(&w, 1);
-    put_u16(&w, 1);
+    put_u16(&w, {1, 1, 1});
     end_box(&w, colr);
-    if (spec.terminated)
-        put_u32(&w, spec.terminator);
+    if (spec.terminated) put_u32(&w, spec.terminator);
     end_box(&w, visual);
     end_box(&w, video_stsd);
-    const u32 stts = begin_box(&w, 's', 't', 't', 's');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    put_u32(&w, 3);
-    put_u32(&w, 100);
+    const u32 stts = begin_box(&w, "stts");
+    put_u32(&w, {0, 1, 3, 100});
     end_box(&w, stts);
-    const u32 ctts = begin_box(&w, 'c', 't', 't', 's');
-    put_u32(&w, 0x01000000u);
-    put_u32(&w, 3);
+    const u32 ctts = begin_box(&w, "ctts");
+    put_u32(&w, {0x01000000u, 3});
     constexpr i32 offsets[]{0, 100, -100};
-    for (i32 offset : offsets) {
-        put_u32(&w, 1);
-        put_u32(&w, static_cast<u32>(offset));
-    }
+    for (i32 offset : offsets) put_u32(&w, {1, static_cast<u32>(offset)});
     end_box(&w, ctts);
-    const u32 stss = begin_box(&w, 's', 't', 's', 's');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    put_u32(&w, 1);
+    const u32 stss = begin_box(&w, "stss");
+    put_u32(&w, {0, 1, 1});
     end_box(&w, stss);
-    const u32 sdtp = begin_box(&w, 's', 'd', 't', 'p');
+    const u32 sdtp = begin_box(&w, "sdtp");
     put_u32(&w, 0);
-    put_u8(&w, 0x20);
-    put_u8(&w, 0x10);
-    put_u8(&w, 0x18);
+    put_u8(&w, {0x20, 0x10, 0x18});
     end_box(&w, sdtp);
-    const u32 video_stsc = begin_box(&w, 's', 't', 's', 'c');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    put_u32(&w, 1);
-    put_u32(&w, 3);
-    put_u32(&w, 1);
+    const u32 video_stsc = begin_box(&w, "stsc");
+    put_u32(&w, {0, 1, 1, 3, 1});
     end_box(&w, video_stsc);
-    const u32 video_stsz = begin_box(&w, 's', 't', 's', 'z');
-    put_u32(&w, 0);
-    put_u32(&w, 6);
-    put_u32(&w, 3);
+    const u32 video_stsz = begin_box(&w, "stsz");
+    put_u32(&w, {0, 6, 3});
     end_box(&w, video_stsz);
     const u32 video_patch = put_chunk_table(&w, spec.co64);
     end_box(&w, video_table);
@@ -792,47 +623,37 @@ bool movie_fixture(Writer& w, const MovieSpec& spec) noexcept {
     end_box(&w, video);
     put_handler_track(&w, 0x6d657461u);  // 'meta' (mebx) metadata
     // Audio: AAC-LC 44.1 kHz stereo, three packets, 1024 priming frames.
-    const u32 sound = begin_box(&w, 't', 'r', 'a', 'k');
+    const u32 sound = begin_box(&w, "trak");
     constexpr i32 identity[4]{0x10000, 0, 0, 0x10000};
     put_track_header(&w, 15, identity, 0, 0);
     put_edit(&w, 46, 1024);
-    const u32 sound_media = begin_box(&w, 'm', 'd', 'i', 'a');
+    const u32 sound_media = begin_box(&w, "mdia");
     put_media_header(&w, 44100, 3072);
     put_handler(&w, 0x6d686c72u, 0x736f756eu);
-    const u32 sound_info = begin_box(&w, 'm', 'i', 'n', 'f'), smhd = begin_box(&w, 's', 'm', 'h', 'd');
+    const u32 sound_info = begin_box(&w, "minf"), smhd = begin_box(&w, "smhd");
     put_zeroes(&w, 8);
     end_box(&w, smhd);
     put_alias_reference(&w);
-    const u32 sound_table = begin_box(&w, 's', 't', 'b', 'l'), sound_stsd = begin_box(&w, 's', 't', 's', 'd');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    const u32 mp4a = begin_box(&w, 'm', 'p', '4', 'a');
+    const u32 sound_table = begin_box(&w, "stbl"), sound_stsd = begin_box(&w, "stsd");
+    put_u32(&w, {0, 1});
+    const u32 mp4a = begin_box(&w, "mp4a");
     put_zeroes(&w, 6);
-    put_u16(&w, 1);
-    put_u16(&w, 1);
+    put_u16(&w, {1, 1});
     put_zeroes(&w, 6);
-    put_u16(&w, 2);
-    put_u16(&w, 16);
-    put_u16(&w, 0xfffe);
-    put_u16(&w, 0);
-    put_u32(&w, 44100u << 16);
-    put_u32(&w, 1024);
-    put_u32(&w, 0);
-    put_u32(&w, 4);
-    put_u32(&w, 2);
-    const u32 wave = begin_box(&w, 'w', 'a', 'v', 'e'), frma = begin_box(&w, 'f', 'r', 'm', 'a');
+    put_u16(&w, {2, 16, 0xfffe, 0});
+    put_u32(&w, {44100u << 16, 1024, 0, 4, 2});
+    const u32 wave = begin_box(&w, "wave"), frma = begin_box(&w, "frma");
     put_u32(&w, 0x6d703461u);
     end_box(&w, frma);
-    const u32 inner = begin_box(&w, 'm', 'p', '4', 'a');
+    const u32 inner = begin_box(&w, "mp4a");
     put_u32(&w, 0);
     end_box(&w, inner);
-    const u32 esds = begin_box(&w, 'e', 's', 'd', 's');
+    const u32 esds = begin_box(&w, "esds");
     // Apple's DecoderConfigDescriptor: stream type byte 0x14 (reserved bit clear).
     constexpr u8 descriptors[]{0, 0, 0, 0, 3, 25, 0, 1, 0, 4, 17, 0x40, 0x14, 0, 0, 0, 0, 0, 0xfa, 0,
                                0, 0, 0xfa, 0, 5, 2, 0x12, 0x10, 6, 1, 2};
     g_movie_stream_type = w.count + 12;
-    for (u8 value : descriptors)
-        put_u8(&w, value);
+    put_u8(&w, descriptors);
     end_box(&w, esds);
     put_u32(&w, 8);  // null-atom terminator of 'wave'
     put_u32(&w, 0);
@@ -840,68 +661,42 @@ bool movie_fixture(Writer& w, const MovieSpec& spec) noexcept {
     put_u32(&w, 0);  // and a bare terminator closing the sound entry
     end_box(&w, mp4a);
     end_box(&w, sound_stsd);
-    const u32 sgpd = begin_box(&w, 's', 'g', 'p', 'd');
-    put_u32(&w, 0x01000000u);
-    put_u32(&w, 0x726f6c6cu);
-    put_u32(&w, 2);
-    put_u32(&w, 1);
+    const u32 sgpd = begin_box(&w, "sgpd");
+    put_u32(&w, {0x01000000u, 0x726f6c6cu, 2, 1});
     put_u16(&w, 0xffff);
     end_box(&w, sgpd);
-    const u32 sbgp = begin_box(&w, 's', 'b', 'g', 'p');
-    put_u32(&w, 0);
-    put_u32(&w, 0x726f6c6cu);
-    put_u32(&w, 1);
-    put_u32(&w, 3);
-    put_u32(&w, 1);
+    const u32 sbgp = begin_box(&w, "sbgp");
+    put_u32(&w, {0, 0x726f6c6cu, 1, 3, 1});
     end_box(&w, sbgp);
-    const u32 sound_stts = begin_box(&w, 's', 't', 't', 's');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    put_u32(&w, 3);
-    put_u32(&w, 1024);
+    const u32 sound_stts = begin_box(&w, "stts");
+    put_u32(&w, {0, 1, 3, 1024});
     end_box(&w, sound_stts);
-    const u32 sound_stsc = begin_box(&w, 's', 't', 's', 'c');
-    put_u32(&w, 0);
-    put_u32(&w, 1);
-    put_u32(&w, 1);
-    put_u32(&w, 3);
-    put_u32(&w, 1);
+    const u32 sound_stsc = begin_box(&w, "stsc");
+    put_u32(&w, {0, 1, 1, 3, 1});
     end_box(&w, sound_stsc);
-    const u32 sound_stsz = begin_box(&w, 's', 't', 's', 'z');
-    put_u32(&w, 0);
-    put_u32(&w, 4);
-    put_u32(&w, 3);
+    const u32 sound_stsz = begin_box(&w, "stsz");
+    put_u32(&w, {0, 4, 3});
     end_box(&w, sound_stsz);
     const u32 sound_patch = put_chunk_table(&w, spec.co64);
     end_box(&w, sound_table);
     end_box(&w, sound_info);
     end_box(&w, sound_media);
     end_box(&w, sound);
-    if (!spec.aac) {
-        // Without the AAC entry only the 'alac' alternate remains.
-        w.bytes[mp4a + 4] = 'a';
-        w.bytes[mp4a + 5] = 'l';
-        w.bytes[mp4a + 6] = 'a';
-        w.bytes[mp4a + 7] = 'c';
-    }
+    // Without the AAC entry only the 'alac' alternate remains.
+    if (!spec.aac) copy_bytes(w.bytes + mp4a + 4, "alac", 4);
     end_box(&w, moov);
-    const u32 wide = begin_box(&w, 'w', 'i', 'd', 'e');
+    const u32 wide = begin_box(&w, "wide");
     end_box(&w, wide);
     // 64-bit mdat header, as large camera recordings write.
     const u32 mdat = w.count;
-    put_u32(&w, 1);
-    put_u32(&w, 0x6d646174u);
-    put_u32(&w, 0);
-    put_u32(&w, 0);
+    put_u32(&w, {1, 0x6d646174u, 0, 0});
     const u32 video_chunk = w.count;
     for (u32 i = 0; i < 3; ++i) {
         put_u32(&w, 2);
-        put_u8(&w, i ? u8{0x41} : u8{0x65});
-        put_u8(&w, 0x88);
+        put_u8(&w, {i ? u8{0x41} : u8{0x65}, 0x88});
     }
     const u32 audio_chunk = w.count;
-    for (u32 i = 0; i < 12; ++i)
-        put_u8(&w, static_cast<u8>(0x21 + i));
+    for (u32 i = 0; i < 12; ++i) put_u8(&w, static_cast<u8>(0x21 + i));
     patch_u32(&w, mdat + 12, w.count - mdat);
     patch_u32(&w, video_patch + (spec.co64 ? 4u : 0u), video_chunk);
     patch_u32(&w, sound_patch + (spec.co64 ? 4u : 0u), audio_chunk);
@@ -920,8 +715,7 @@ int quicktime_layout_tests() noexcept {
     Writer w{};
     for (u32 variant = 0; variant < 8; ++variant) {
         MovieSpec spec{};
-        for (u32 i = 0; i < 4; ++i)
-            spec.matrix[i] = matrices[variant & 3][i];
+        for (u32 i = 0; i < 4; ++i) spec.matrix[i] = matrices[variant & 3][i];
         spec.co64 = (variant & 4) != 0;
         Mp4Demuxer video{};
         if (!movie_fixture(w, spec) || mp4_demux_initialize(&video, {w.bytes, w.count}) != Mp4DemuxError::none ||
@@ -947,16 +741,14 @@ int quicktime_layout_tests() noexcept {
             return 104;
         for (u32 i = 0; i < 3; ++i) {
             const auto unit = mp4_audio_demux_next(&audio);
-            if (!unit.ok() || unit.bytes.count != 4 || unit.bytes[0] != 0x21 + 4 * i)
-                return 105;
+            if (!unit.ok() || unit.bytes.count != 4 || unit.bytes[0] != 0x21 + 4 * i) return 105;
         }
     }
     // HEVC behind the same disabled alternate: container routing, demuxing and
     // rotation agree on the decodable track.
     MovieSpec hevc{};
     hevc.hevc = true;
-    for (u32 i = 0; i < 4; ++i)
-        hevc.matrix[i] = matrices[1][i];
+    for (u32 i = 0; i < 4; ++i) hevc.matrix[i] = matrices[1][i];
     Mp4Demuxer d{};
     if (!movie_fixture(w, hevc) || !hevc_container_present({w.bytes, w.count}) ||
         hevc_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::none || d.rotation != 1 ||
@@ -998,11 +790,9 @@ int quicktime_layout_tests() noexcept {
         return 109;
     // Both low-bit spellings of the audio stream type decode; a visual stream does not.
     w.bytes[g_movie_stream_type] = 0x15;
-    if (mp4_audio_demux_initialize(&audio, {w.bytes, w.count}) != Mp4DemuxError::none)
-        return 111;
+    if (mp4_audio_demux_initialize(&audio, {w.bytes, w.count}) != Mp4DemuxError::none) return 111;
     w.bytes[g_movie_stream_type] = 0x11;
-    if (mp4_audio_demux_initialize(&audio, {w.bytes, w.count}) != Mp4DemuxError::unsupported)
-        return 112;
+    if (mp4_audio_demux_initialize(&audio, {w.bytes, w.count}) != Mp4DemuxError::unsupported) return 112;
     // An ALAC-only movie has an audio track without a decoder: unsupported,
     // which playback treats as silent video (no_audio stays distinct).
     MovieSpec alac{};
@@ -1044,18 +834,15 @@ int audio_tests() noexcept {
     if (!audio_fixture(w) || mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::none)
         return 27;
     w.bytes[d.asc_offset] = 0x19;
-    if (mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::unsupported)
-        return 28;
+    if (mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::unsupported) return 28;
     if (!audio_fixture(w) || mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::none)
         return 29;
     patch_u32(&w, d.samples.stts_offset, 4);
-    if (mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::malformed)
-        return 30;
+    if (mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::malformed) return 30;
     if (!audio_fixture(w) || mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::none)
         return 31;
     patch_u32(&w, d.samples.chunk_offset_table, w.count - 10);
-    if (mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::malformed)
-        return 32;
+    if (mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::malformed) return 32;
     if (!fixture(&w) || mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::no_audio)
         return 33;
     return 0;
@@ -1112,20 +899,17 @@ int exact_audio_time_tests() noexcept {
     // including signed version1/multiple validated runs. Nonzero offsets and
     // malformed sample-count totals retain explicit refusal.
     for (u8 kind = 1; kind <= 5; ++kind) {
-        if (!audio_fixture(w, 48000, 2, 0, false, 0, 0, 0, 1024, kind))
-            return 48;
+        if (!audio_fixture(w, 48000, 2, 0, false, 0, 0, 0, 1024, kind)) return 48;
         const auto e = mp4_audio_demux_initialize(&d, {w.bytes, w.count});
         if (kind == 1 || kind == 5) {
             if (e != Mp4DemuxError::none || mp4_audio_demux_next(&d).presentation_time_us_signed ||
                 mp4_audio_demux_next(&d).presentation_time_ticks != 1024 ||
                 !mp4_audio_demux_frame_time_100ns(d, 1024, &time) || time != 213333)
                 return 49;
-        } else if (e != Mp4DemuxError::unsupported || d.samples.ready)
-            return 50;
+        } else if (e != Mp4DemuxError::unsupported || d.samples.ready) return 50;
     }
     patch_u32(&w, d.samples.ctts_offset, 4);
-    if (mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::malformed)
-        return 51;
+    if (mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::malformed) return 51;
     if (!audio_fixture(w) || mp4_audio_demux_initialize(&d, {w.bytes, w.count}) != Mp4DemuxError::none ||
         d.samples.movie_timescale != 48000 || d.samples.movie_duration_ticks != 3072 ||
         d.samples.empty_edit_ticks || !mp4_audio_demux_frame_time_100ns(d, 1, &time) || time != 208 ||
@@ -1155,8 +939,7 @@ int exact_audio_time_tests() noexcept {
     // frames at 44100 Hz is 97291609 + 431/441 native ticks, not an integer: the floor.
     auto drain = d;
     drain.samples.sample_count = 420;
-    if (!mp4_audio_demux_frame_time_100ns(drain, 429056, &time) || time != 97291609)
-        return 87;
+    if (!mp4_audio_demux_frame_time_100ns(drain, 429056, &time) || time != 97291609) return 87;
     // Negative native timestamps use floor, not truncation toward zero. The
     // retained source crop is exact1024, independent from rounded legacy us.
     if (!audio_fixture(w, 48000, 2, 0, true) ||
@@ -1189,8 +972,7 @@ int exact_audio_time_tests() noexcept {
     extreme.samples.media_start_ticks = 4294967249ll;
     extreme.samples.empty_edit_ticks = 4294967277ull;
     extreme.samples.movie_duration_ticks = 4294967279ull;
-    if (!mp4_audio_demux_frame_time_100ns(extreme, 0, &time) || time != -1)
-        return 40;
+    if (!mp4_audio_demux_frame_time_100ns(extreme, 0, &time) || time != -1) return 40;
     time = 77;
     window = saved_window;
     if (mp4_audio_demux_frame_time_100ns(extreme, 1, &time) || time != 77)
@@ -1241,10 +1023,8 @@ int scale_us_tests() noexcept {
         u64 lower = 0, upper = ~u64{0};
         while (lower < upper) {
             const u64 middle = lower + (upper - lower) / 2;
-            if (scalar_scale_us_reference(middle, scale) == ~u64{0})
-                upper = middle;
-            else
-                lower = middle + 1;
+            if (scalar_scale_us_reference(middle, scale) == ~u64{0}) upper = middle;
+            else lower = middle + 1;
         }
         for (u64 value = lower - 2; value <= lower + 2; ++value)
             if (mp4_demux_detail::scale_us(value, scale) !=
@@ -1328,31 +1108,22 @@ int run() noexcept {
         {-5, 10, 3, true, Mp4FrameVisibility::visible, 3}};
     for (const auto& spec : intervals) {
         const auto value = mp4_frame_interval(spec.pts, spec.duration, spec.end, spec.edited);
-        if (value.visibility != spec.visibility || value.visible_duration_us != spec.visible)
-            return 16;
+        if (value.visibility != spec.visibility || value.visible_duration_us != spec.visible) return 16;
     }
     Writer writer{};
-    if (!fixture(&writer)) {
-        return 1;
-    }
+    if (!fixture(&writer)) return 1;
     Mp4Demuxer demuxer{};
     if (mp4_demux_initialize(&demuxer, ConstSlice<u8>{writer.bytes, writer.count}) != Mp4DemuxError::none ||
         demuxer.width != 16 || demuxer.height != 16 || demuxer.sar_width || demuxer.sar_height ||
-        demuxer.sample_count != 1 || demuxer.nal_length_bytes != 4 || mp4_demux_avcc(demuxer).count != 15) {
+        demuxer.sample_count != 1 || demuxer.nal_length_bytes != 4 || mp4_demux_avcc(demuxer).count != 15)
         return 2;
-    }
     const Mp4AccessUnit unit = mp4_demux_next(&demuxer);
     if (!unit.ok() || unit.bytes.count != 6 || unit.bytes.data[4] != 0x65 || unit.bytes.data[5] != 0x88 ||
-        unit.duration_us != 100'000 || unit.presentation_time_us != 0 || !unit.sync) {
+        unit.duration_us != 100'000 || unit.presentation_time_us != 0 || !unit.sync)
         return 3;
-    }
-    if (mp4_demux_next(&demuxer).error != Mp4DemuxError::end_of_stream) {
-        return 4;
-    }
+    if (mp4_demux_next(&demuxer).error != Mp4DemuxError::end_of_stream) return 4;
     mp4_demux_reset(&demuxer);
-    if (!mp4_demux_next(&demuxer).ok()) {
-        return 5;
-    }
+    if (!mp4_demux_next(&demuxer).ok()) return 5;
     Mp4SeekPoint seek{};
     if (mp4_demux_seek_sync(&demuxer, 0, &seek) != Mp4DemuxError::none || seek.sample_index != 0 ||
         !mp4_demux_next(&demuxer).ok())
@@ -1400,9 +1171,8 @@ int run() noexcept {
     writer.bytes[21] = 0;
     writer.bytes[22] = 0;
     writer.bytes[23] = 4;
-    if (mp4_demux_initialize(&demuxer, ConstSlice<u8>{writer.bytes, writer.count}) == Mp4DemuxError::none) {
+    if (mp4_demux_initialize(&demuxer, ConstSlice<u8>{writer.bytes, writer.count}) == Mp4DemuxError::none)
         return 6;
-    }
     const u32 ratios[][2]{{4, 3}, {1, 2}, {1, 1}, {0xFFFFFFFEu, 0xFFFFFFFFu}};
     for (const auto& ratio : ratios) {
         if (!fixture(&writer, ratio[0], ratio[1], 1) ||
@@ -1411,8 +1181,7 @@ int run() noexcept {
             demuxer.height != 16)
             return 7;
         mp4_demux_reset(&demuxer);
-        if (!mp4_demux_next(&demuxer).ok() || demuxer.sar_width != ratio[0])
-            return 8;
+        if (!mp4_demux_next(&demuxer).ok() || demuxer.sar_width != ratio[0]) return 8;
     }
     const u32 invalid[][4]{{0, 1, 1, 8}, {1, 0, 1, 8}, {1, 1, 2, 8}, {1, 1, 1, 4}, {1, 1, 1, 12}};
     for (const auto& spec : invalid) {
@@ -1437,18 +1206,14 @@ int run() noexcept {
                          {66, 50, 1, 0, 0, 0}};
     for (const auto& size : sizes) {
         const auto extent = video_display_extent(size[0], size[1], size[2], size[3]);
-        if (extent.width != size[4] || extent.height != size[5])
-            return 10;
+        if (extent.width != size[4] || extent.height != size[5]) return 10;
     }
     const int composition_result = composition_edit_tests();
-    if (composition_result)
-        return composition_result;
+    if (composition_result) return composition_result;
     const int audio_result = audio_tests();
-    if (audio_result)
-        return audio_result;
+    if (audio_result) return audio_result;
     const int quicktime_result = quicktime_tests();
-    if (quicktime_result)
-        return quicktime_result;
+    if (quicktime_result) return quicktime_result;
     const int layout_result = quicktime_layout_tests();
     return layout_result ? layout_result : exact_audio_time_tests();
 

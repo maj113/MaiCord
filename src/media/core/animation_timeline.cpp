@@ -36,12 +36,18 @@ inline bool descriptor_valid(const AnimationTimelineDescriptor& descriptor) noex
            descriptor.first_frame_duration_us <= kAnimationFrameDurationMaximumUs;
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+// How early a coalescing timeline may take a frame of this delay: half the delay, at most kAnimationCoalesceMaximumUs.
+// Two animations of one rate are at most half a frame apart, so one of them always takes the other's present.
+inline u32 coalesce_early_us(u64 frame_duration_us) noexcept {
+    return static_cast<u32>(minimum<u64>(frame_duration_us / 2, kAnimationCoalesceMaximumUs));
+}
+#endif
+
 // The one timeline is initialized before the loop that calls into it and released after it, so its tables
 // are always present here.
 u32 find_bucket(const AnimationTimeline* timeline, const MediaAssetKey& key) noexcept {
-    if (!media_asset_key_valid(key)) {
-        return kSlotIndexNone;
-    }
+    if (!media_asset_key_valid(key)) return kSlotIndexNone;
     return slot_index_find(timeline->buckets, timeline->bucket_capacity, media_asset_hash(key),
                            [&](u32 slot) noexcept {
                                return occupied(timeline->entries[slot]) &&
@@ -67,18 +73,13 @@ AnimationTimelineResult find_pending(AnimationTimeline* timeline, const Animatio
                                      AnimationTimelineEntry** output) noexcept {
     *output = nullptr;
     const u32 slot = find_slot(timeline, advance.key);
-    if (slot == 0xFFFFFFFFu) {
-        return {AnimationTimelineError::not_found, 0};
-    }
+    if (slot == 0xFFFFFFFFu) return {AnimationTimelineError::not_found, 0};
     AnimationTimelineEntry& entry = timeline->entries[slot];
-    if (entry.generation != advance.generation) {
-        return {AnimationTimelineError::stale_generation, slot};
-    }
+    if (entry.generation != advance.generation) return {AnimationTimelineError::stale_generation, slot};
     if (!pending(entry) || entry.due_at_us != advance.scheduled_at_us ||
         entry.pending_frame_index != advance.frame_index ||
-        entry.pending_play_index != advance.play_index) {
+        entry.pending_play_index != advance.play_index)
         return {AnimationTimelineError::not_pending, slot};
-    }
     *output = &entry;
     return {AnimationTimelineError::none, slot};
 }
@@ -94,9 +95,8 @@ inline bool next_position(const AnimationTimelineEntry& entry, u32* frame_index,
         *play_index = entry.play_index;
         return true;
     }
-    if (entry.frame_count == 1 || (entry.play_count != 0 && entry.play_index + 1 >= entry.play_count)) {
+    if (entry.frame_count == 1 || (entry.play_count != 0 && entry.play_index + 1 >= entry.play_count))
         return false;
-    }
     *frame_index = 0;
     *play_index = entry.play_index + 1;
     return true;
@@ -109,13 +109,10 @@ bool animation_timeline_restart(AnimationTimeline* timeline, const MediaAssetKey
     const MediaAssetKey key = key_view; // the timeline is rewritten below
     now = presentation_time(*timeline, now);
     const u32 slot = find_slot(timeline, key);
-    if (slot == ~0u)
-        return false;
+    if (slot == ~0u) return false;
     auto& entry = timeline->entries[slot];
-    if (entry.playback_epoch == epoch)
-        return true;
-    if (pending(entry))
-        return false;
+    if (entry.playback_epoch == epoch) return true;
+    if (pending(entry)) return false;
     entry.playback_epoch = epoch;
     entry.flags = (entry.flags & ~animation_timeline_entry_finished) | animation_timeline_entry_restart;
     entry.due_at_us = now;
@@ -141,27 +138,21 @@ void animation_timeline_initialize(AnimationTimeline* timeline, Slice<AnimationT
 void animation_timeline_grow_storage(AnimationTimeline* timeline, Slice<AnimationTimelineEntry> entries,
                                      Slice<u32> buckets) noexcept {
     const u32 previous_capacity = timeline->capacity;
-    for (u32 index = previous_capacity; index < entries.count; ++index) {
+    for (u32 index = previous_capacity; index < entries.count; ++index)
         reset_value<AnimationTimelineEntry>(&entries[index]);
-    }
-    for (u32 index = 0; index < buckets.count; ++index) {
-        buckets[index] = kSlotIndexEmpty;
-    }
+    for (u32 index = 0; index < buckets.count; ++index) buckets[index] = kSlotIndexEmpty;
     timeline->capacity = entries.count;
     timeline->bucket_capacity = buckets.count;
     for (u32 slot = 0; slot < previous_capacity; ++slot) {
-        if (occupied(entries[slot]))
-            insert_bucket(timeline, entries[slot].key, slot);
+        if (occupied(entries[slot])) insert_bucket(timeline, entries[slot].key, slot);
     }
 }
 
 void animation_timeline_reset(AnimationTimeline* timeline) noexcept {
-    for (u32 index = 0; index < timeline->capacity; ++index) {
+    for (u32 index = 0; index < timeline->capacity; ++index)
         reset_value<AnimationTimelineEntry>(&timeline->entries[index]);
-    }
-    for (u32 index = 0; index < timeline->bucket_capacity; ++index) {
+    for (u32 index = 0; index < timeline->bucket_capacity; ++index)
         timeline->buckets[index] = kSlotIndexEmpty;
-    }
     timeline->entry_count = 0;
     timeline->visibility_epoch = 1;
     timeline->scan_cursor = 0;
@@ -197,18 +188,13 @@ AnimationTimelineResult animation_timeline_publish(AnimationTimeline* timeline,
                                                    const AnimationTimelineDescriptor& descriptor,
                                                    u64 monotonic_now_us) noexcept {
     monotonic_now_us = presentation_time(*timeline, monotonic_now_us);
-    if (!media_asset_key_valid(descriptor.key)) {
-        return {AnimationTimelineError::invalid_key, 0};
-    }
-    if (!descriptor_valid(descriptor)) {
-        return {AnimationTimelineError::invalid_descriptor, 0};
-    }
+    if (!media_asset_key_valid(descriptor.key)) return {AnimationTimelineError::invalid_key, 0};
+    if (!descriptor_valid(descriptor)) return {AnimationTimelineError::invalid_descriptor, 0};
     u32 slot = find_slot(timeline, descriptor.key);
     if (slot == 0xFFFFFFFFu) {
         slot = find_free_slot(timeline);
-        if (slot == 0xFFFFFFFFu || !insert_bucket(timeline, descriptor.key, slot)) {
+        if (slot == 0xFFFFFFFFu || !insert_bucket(timeline, descriptor.key, slot))
             return {AnimationTimelineError::no_capacity, 0};
-        }
         ++timeline->entry_count;
     }
     AnimationTimelineEntry& entry = timeline->entries[slot];
@@ -225,6 +211,9 @@ AnimationTimelineResult animation_timeline_publish(AnimationTimeline* timeline,
     } else {
         entry.paused_remaining_us = descriptor.first_frame_duration_us;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    entry.early_us = coalesce_early_us(descriptor.first_frame_duration_us);
+#endif
     return {AnimationTimelineError::none, slot};
 }
 
@@ -239,13 +228,10 @@ AnimationTimelineResult animation_timeline_release(AnimationTimeline* timeline, 
                                                    u32 generation) noexcept {
     const MediaAssetKey key = key_view; // the timeline is rewritten below
     const u32 bucket = find_bucket(timeline, key);
-    if (bucket == 0xFFFFFFFFu) {
-        return {AnimationTimelineError::not_found, 0};
-    }
+    if (bucket == 0xFFFFFFFFu) return {AnimationTimelineError::not_found, 0};
     const u32 slot = timeline->buckets[bucket] - 1;
-    if (timeline->entries[slot].generation != generation) {
+    if (timeline->entries[slot].generation != generation)
         return {AnimationTimelineError::stale_generation, slot};
-    }
     reset_value<AnimationTimelineEntry>(&timeline->entries[slot]);
     timeline->buckets[bucket] = kSlotIndexTombstone;
     timeline->free_cursor = slot;
@@ -255,32 +241,23 @@ AnimationTimelineResult animation_timeline_release(AnimationTimeline* timeline, 
 
 void animation_timeline_begin_visibility(AnimationTimeline* timeline) noexcept {
     ++timeline->visibility_epoch;
-    if (timeline->visibility_epoch != 0) {
-        return;
-    }
+    if (timeline->visibility_epoch != 0) return;
     timeline->visibility_epoch = 1;
-    for (u32 index = 0; index < timeline->capacity; ++index) {
-        timeline->entries[index].seen_epoch = 0;
-    }
+    for (u32 index = 0; index < timeline->capacity; ++index) timeline->entries[index].seen_epoch = 0;
 }
 
 bool animation_timeline_observe_visible(AnimationTimeline* timeline, const MediaAssetKey& key_view,
                                         u64 monotonic_now_us) noexcept {
     const MediaAssetKey key = key_view; // the timeline is rewritten below
     const u32 slot = find_slot(timeline, key);
-    if (slot == 0xFFFFFFFFu) {
-        return false;
-    }
+    if (slot == 0xFFFFFFFFu) return false;
     monotonic_now_us = presentation_time(*timeline, monotonic_now_us);
     AnimationTimelineEntry& entry = timeline->entries[slot];
     entry.seen_epoch = timeline->visibility_epoch;
-    if (visible(entry)) {
-        return true;
-    }
+    if (visible(entry)) return true;
     entry.flags |= animation_timeline_entry_visible;
-    if (!finished(entry) && !pending(entry)) {
+    if (!finished(entry) && !pending(entry))
         entry.due_at_us = deadline_after(monotonic_now_us, entry.paused_remaining_us);
-    }
     entry.paused_remaining_us = 0;
     return true;
 }
@@ -292,13 +269,11 @@ void animation_timeline_end_visibility(AnimationTimeline* timeline, u64 monotoni
     u32 live = timeline->entry_count;
     for (u32 index = 0; live && index < timeline->capacity; ++index) {
         AnimationTimelineEntry& entry = timeline->entries[index];
-        if (!occupied(entry))
-            continue;
+        if (!occupied(entry)) continue;
         --live;
         if ((entry.flags & kRequiredFlags) != kRequiredFlags ||
-            entry.seen_epoch == timeline->visibility_epoch) {
+            entry.seen_epoch == timeline->visibility_epoch)
             continue;
-        }
         entry.flags &= ~animation_timeline_entry_visible;
         if (!finished(entry) && !pending(entry)) {
             entry.paused_remaining_us =
@@ -311,9 +286,7 @@ void animation_timeline_end_visibility(AnimationTimeline* timeline, u64 monotoni
 AnimationTimelineCollectResult animation_timeline_collect_due(
     AnimationTimeline* timeline, u64 monotonic_now_us, Slice<AnimationFrameAdvance> output) noexcept {
     AnimationTimelineCollectResult result{AnimationTimelineError::none, 0, 0};
-    if (timeline->suspended) {
-        return result;
-    }
+    if (timeline->suspended) return result;
     constexpr u32 kRequiredFlags = animation_timeline_entry_occupied | animation_timeline_entry_visible;
     constexpr u32 kRejectedFlags = animation_timeline_entry_pending | animation_timeline_entry_finished;
     u32 live = timeline->entry_count;
@@ -323,12 +296,18 @@ AnimationTimelineCollectResult animation_timeline_collect_due(
         const u32 index = next;
         next = index + 1 == timeline->capacity ? 0 : index + 1;
         AnimationTimelineEntry& entry = timeline->entries[index];
-        if (!occupied(entry))
-            continue;
+        if (!occupied(entry)) continue;
         --live;
         const u32 flags = entry.flags;
+#if defined(MAICORD_TOUCH_SHELL)
+        // A coalescing timeline takes a frame due soon now, in the present another one makes (entry.early_us).
+        const u64 early = timeline->coalesce ? entry.early_us : 0;
+        if ((flags & kRequiredFlags) != kRequiredFlags || (flags & kRejectedFlags) != 0 ||
+            entry.due_at_us > monotonic_now_us + early) {
+#else
         if ((flags & kRequiredFlags) != kRequiredFlags || (flags & kRejectedFlags) != 0 ||
             entry.due_at_us > monotonic_now_us) {
+#endif
             continue;
         }
         u32 next_frame = 0;
@@ -339,13 +318,16 @@ AnimationTimelineCollectResult animation_timeline_collect_due(
             ++result.completed;
             continue;
         }
-        if (result.advances >= output.count) {
-            continue;
-        }
+        if (result.advances >= output.count) continue;
         // After a long stall (covered surface, starved scheduler, long decode)
         // resynchronize to wall time instead of replaying every missed frame
         // back to back; small lateness keeps the absolute cadence.
+#if defined(MAICORD_TOUCH_SHELL)
+        // A frame taken early keeps its deadline: the next one stays on the animation's grid.
+        if (monotonic_now_us > entry.due_at_us && monotonic_now_us - entry.due_at_us > kAnimationLateResyncUs) {
+#else
         if (monotonic_now_us - entry.due_at_us > kAnimationLateResyncUs) {
+#endif
             entry.due_at_us = monotonic_now_us;
         }
         AnimationFrameAdvance& advance = output[result.advances++];
@@ -363,14 +345,11 @@ AnimationTimelineCollectResult animation_timeline_collect_due(
 AnimationTimelineResult animation_timeline_commit_advance(AnimationTimeline* timeline,
                                                           const AnimationFrameAdvance& advance,
                                                           u64 frame_duration_us) noexcept {
-    if (frame_duration_us == 0 || frame_duration_us > kAnimationFrameDurationMaximumUs) {
+    if (frame_duration_us == 0 || frame_duration_us > kAnimationFrameDurationMaximumUs)
         return {AnimationTimelineError::invalid_descriptor, 0};
-    }
     AnimationTimelineEntry* entry = nullptr;
     const AnimationTimelineResult found = find_pending(timeline, advance, &entry);
-    if (!found.ok()) {
-        return found;
-    }
+    if (!found.ok()) return found;
     entry->frame_index = static_cast<u16>(entry->pending_frame_index);
     entry->flags &= ~animation_timeline_entry_restart;
     entry->play_index = entry->pending_play_index;
@@ -383,6 +362,9 @@ AnimationTimelineResult animation_timeline_commit_advance(AnimationTimeline* tim
         entry->paused_remaining_us = frame_duration_us;
         entry->due_at_us = 0;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    entry->early_us = coalesce_early_us(frame_duration_us);
+#endif
     entry->pending_frame_index = 0;
     entry->pending_play_index = 0;
     return found;
@@ -392,14 +374,11 @@ AnimationTimelineResult animation_timeline_defer_advance(AnimationTimeline* time
                                                          const AnimationFrameAdvance& advance,
                                                          u64 monotonic_now_us,
                                                          u64 retry_delay_us) noexcept {
-    if (retry_delay_us == 0 || retry_delay_us > kAnimationFrameDurationMaximumUs) {
+    if (retry_delay_us == 0 || retry_delay_us > kAnimationFrameDurationMaximumUs)
         return {AnimationTimelineError::invalid_descriptor, 0};
-    }
     AnimationTimelineEntry* entry = nullptr;
     const AnimationTimelineResult found = find_pending(timeline, advance, &entry);
-    if (!found.ok()) {
-        return found;
-    }
+    if (!found.ok()) return found;
     entry->flags &= ~animation_timeline_entry_pending;
     if (visible(*entry)) {
         monotonic_now_us = presentation_time(*timeline, monotonic_now_us);
@@ -414,22 +393,17 @@ AnimationTimelineResult animation_timeline_defer_advance(AnimationTimeline* time
 }
 
 u64 animation_timeline_next_wake_at_us(const AnimationTimeline* timeline) noexcept {
-    if (timeline->suspended) {
-        return 0;
-    }
+    if (timeline->suspended) return 0;
     u64 next = 0;
     constexpr u32 kRequiredFlags = animation_timeline_entry_occupied | animation_timeline_entry_visible;
     constexpr u32 kRejectedFlags = animation_timeline_entry_pending | animation_timeline_entry_finished;
     u32 live = timeline->entry_count;
     for (u32 index = 0; live && index < timeline->capacity; ++index) {
         const AnimationTimelineEntry& entry = timeline->entries[index];
-        if (!occupied(entry))
-            continue;
+        if (!occupied(entry)) continue;
         --live;
         const u32 flags = entry.flags;
-        if ((flags & kRequiredFlags) != kRequiredFlags || (flags & kRejectedFlags) != 0) {
-            continue;
-        }
+        if ((flags & kRequiredFlags) != kRequiredFlags || (flags & kRejectedFlags) != 0) continue;
         next = earliest_deadline(next, entry.due_at_us);
     }
     return next;
@@ -437,12 +411,8 @@ u64 animation_timeline_next_wake_at_us(const AnimationTimeline* timeline) noexce
 
 u32 animation_timeline_wait_timeout_ms(const AnimationTimeline* timeline, u64 monotonic_now_us) noexcept {
     const u64 wake = animation_timeline_next_wake_at_us(timeline);
-    if (wake == 0) {
-        return INFINITE;
-    }
-    if (wake <= monotonic_now_us) {
-        return 0;
-    }
+    if (wake == 0) return INFINITE;
+    if (wake <= monotonic_now_us) return 0;
     const u64 remaining = wake - monotonic_now_us;
     const u64 milliseconds = remaining / 1'000 + (remaining % 1'000 != 0 ? 1 : 0);
     return milliseconds >= INFINITE ? INFINITE - 1 : static_cast<u32>(milliseconds);

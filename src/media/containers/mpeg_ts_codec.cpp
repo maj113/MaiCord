@@ -106,8 +106,7 @@ MpegTsError mpeg_ts_avc_configuration(ConstSlice<u8> input, MpegTsAvcConfigurati
 MpegTsError mpeg_ts_avc_sample(ConstSlice<u8> input, Slice<u8> scratch, u32* output) noexcept {
     // The segment store converts in place: the input lies at least 512 bytes after the scratch and stays ahead of it
     // (mpeg_ts_segment_store.cpp video_units).
-    if (!input_valid(input) || !scratch.count)
-        return E::invalid_input;
+    if (!input_valid(input) || !scratch.count) return E::invalid_input;
     H264AnnexBCursor cursor{input,0}; u32 used=0; bool picture=false;
     for (u32 count=0;;++count) {
         const auto nal=h264_annexb_next(&cursor);

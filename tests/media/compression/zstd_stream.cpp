@@ -12,17 +12,7 @@ namespace {
 
 #include "../../fixtures/zstd_stream_fixtures.inc"
 
-u32 checks = 0;
-#define CHECK(x)                                                                                                       \
-    do {                                                                                                               \
-        ++checks;                                                                                                      \
-        if (!(x)) {                                                                                                    \
-            test_write_text("FAIL line=");                                                                             \
-            test_write_u64(__LINE__);                                                                                  \
-            test_write_text("\n");                                                                                     \
-            return false;                                                                                              \
-        }                                                                                                              \
-    } while (0)
+#define CHECK(x) do { if (!(x)) { test_write_metric("FAIL line=", __LINE__); return false; } } while (0)
 
 // The text generator of tools/generate_zstd_stream_fixtures.py (removed in 5d2c32982).
 const char* const kWords[] = {"alpha", "stream", "window", "block", "literal", "offset", "match", "sequence",
@@ -34,20 +24,17 @@ struct Out {
     u8* data;
     u32 size, used;
     void add(const u8* p, u32 n) noexcept {
-        for (u32 i = 0; i < n && used < size; ++i)
-            data[used++] = p[i];
+        for (u32 i = 0; i < n && used < size; ++i) data[used++] = p[i];
     }
     void add(const char* p) noexcept {
-        while (*p && used < size)
-            data[used++] = static_cast<u8>(*p++);
+        while (*p && used < size) data[used++] = static_cast<u8>(*p++);
     }
 };
 
 void fixture_text(u32 seed, u32 size, u32 mode, u8* output) noexcept {
     if (mode == 5) {
         fixture_text(seed, size < 3000 ? size : 3000, 0, output);
-        for (u32 i = 3000; i < size; ++i)
-            output[i] = output[i - 3000];
+        for (u32 i = 3000; i < size; ++i) output[i] = output[i - 3000];
         return;
     }
     u64 state = seed * 0x9E3779B97F4A7C15ull + 1;
@@ -59,16 +46,13 @@ void fixture_text(u32 seed, u32 size, u32 mode, u8* output) noexcept {
         const u64 r = state * 2685821657736338717ull;
         if (mode == 1) {
             const char* word = kWords[(r >> 40) % 4];
-            for (u64 k = 0; k < 1 + (r >> 20) % 12; ++k)
-                out.add(word);
+            for (u64 k = 0; k < 1 + (r >> 20) % 12; ++k) out.add(word);
         } else if (mode == 2) {
             u8 bytes[7];
-            for (u32 i = 0; i < 7; ++i)
-                bytes[i] = static_cast<u8>(r >> (8 + 8 * i));
+            for (u32 i = 0; i < 7; ++i) bytes[i] = static_cast<u8>(r >> (8 + 8 * i));
             out.add(bytes, 7);
         } else if (mode == 3) {
-            for (u32 i = 0; i < 64; ++i)
-                out.add("z");
+            for (u32 i = 0; i < 64; ++i) out.add("z");
         } else if (mode == 4) {
             const u8 bytes[]{static_cast<u8>(97 + (r >> 60) % 5), static_cast<u8>(97 + (r >> 50) % 3)};
             out.add(bytes, 2);
@@ -88,8 +72,7 @@ void fixture_text(u32 seed, u32 size, u32 mode, u8* output) noexcept {
                     digits[n++] = static_cast<char>('0' + v % 10);
                     v /= 10;
                 } while (v);
-                while (n)
-                    out.add(reinterpret_cast<const u8*>(&digits[--n]), 1);
+                while (n) out.add(reinterpret_cast<const u8*>(&digits[--n]), 1);
             }
         }
     }
@@ -109,8 +92,7 @@ constexpr u32 kStorageReserve = 4u << 20;
 u8* storage;
 u32 storage_committed;
 bool grow(void*, u32 required, Slice<u8>* backed) noexcept {
-    if (required > kStorageReserve)
-        return false;
+    if (required > kStorageReserve) return false;
     storage_committed = required > storage_committed ? required : storage_committed;
     *backed = {storage, storage_committed};
     return true;
@@ -255,7 +237,6 @@ bool handmade_blocks() noexcept {
 
     // One sequence with RLE tables: 3 literals, then offset 3 (offset code 2,
     // extra bits 10) for 4 bytes.
-    n = 0;
     const u8 sequence_block[]{0x18, 'a', 'b', 'c', 0x01, 0x54, 3, 2, 1, 0x06};
     block_header(blocks, true, 2, sizeof(sequence_block));
     copy_bytes(blocks + 3, sequence_block, sizeof(sequence_block));
@@ -407,8 +388,6 @@ bool run() noexcept {
 MAICORD_TEST_ENTRY(maicord_zstd_stream_entry) {
     using namespace maicord;
     const bool ok = run();
-    test_write_text("checks=");
-    test_write_u64(checks);
-    test_write_text(ok ? " PASS zstd-stream decoding\n" : " FAIL zstd-stream decoding\n");
+    test_write_text(ok ? "PASS zstd-stream decoding\n" : "FAIL zstd-stream decoding\n");
     ::maicord::test_process_exit(ok ? 0 : 1);
 }
