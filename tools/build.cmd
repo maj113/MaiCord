@@ -27,6 +27,8 @@ for %%n in (%links%) do for /f "tokens=1,2 delims=:" %%a in ("%%n") do (
 set "bin=%MAICORD_LLVM_BIN%"
 if exist "%bin%\zap-build.exe" goto run
 :pin
+rem Clear the names first: an environment variable such as a workflow's TAG would otherwise take the pin's place.
+for %%f in (repository tag asset sha256) do set "%%f="
 for %%f in (repository tag asset sha256) do (
     for /f "tokens=2 delims=:, " %%v in ('findstr /c:"\"%%f\"" "%~dp0llvm_toolchain.json"') do (
         if not defined %%f set "%%f=%%~v"
