@@ -31,8 +31,12 @@ jobs:
           languages: c-cpp
           build-mode: manual
           config-file: ./.github/codeql/codeql-config.yml
+      # CodeQL extracts each compiler process it sees start. zap-build's compile pool runs many compiles in one
+      # clang worker process, which CodeQL can't see into, so the build starts a process for each compile here.
       - name: Build
         shell: powershell
+        env:
+          ZAP_POOL: "0"
         run: tools\build.cmd
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
