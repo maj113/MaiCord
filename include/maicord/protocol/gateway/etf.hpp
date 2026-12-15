@@ -49,10 +49,10 @@ using EtfGrowIndex = bool (*)(void* context, u32 required_entries, Slice<u32>* i
 EtfResult etf_to_json_indexed(ConstSlice<u8> etf, Slice<u8>* output, u32 maximum_output, EtfGrowOutput grow,
                               void* context, Slice<u32> index, EtfGrowIndex grow_index, u32* index_count) noexcept;
 
-// The table of bracket ends that etf_to_json_indexed left for an index of index_count entries in `index`, in the
-// form of json_index_ends. The count of levels at a closing bracket is an upper bound. Null when the index was
-// too long for a table.
-inline const u32* etf_index_ends(Slice<u32> index, u32 index_count) noexcept {
+// The table of bracket ends that etf_to_json_indexed (or gateway_decode_envelope) left for an index of index_count
+// entries in `index`, in the form of json_index_ends. The count of levels at a closing bracket is an upper bound.
+// Null when the index was too long for a table.
+inline u32* etf_index_ends(Slice<u32> index, u32 index_count) noexcept {
     return index_count <= index.count / 2 ? index.data + index.count / 2 : nullptr;
 }
 

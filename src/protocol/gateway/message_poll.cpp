@@ -25,15 +25,14 @@ inline constexpr u32 kPollFields = gateway_message_poll_field_question |
 // Answer IDs: JSON numbers in REST, strings from the ETF Gateway (which quotes every value under an ID key).
 bool nonzero_u32(JsonValue value, u32* out) noexcept {
     u64 number = 0;
-    if (!json_value_to_u64_or_string(value, &number) || !number || number > ~0u)
-        return false;
+    if (!json_value_to_u64_or_string(value, &number) || !number || number > ~0u) return false;
     *out = static_cast<u32>(number);
     return true;
 }
 bool canonical_snowflake(JsonValue value, u64* out) noexcept {
-    JsonString string{};
-    if (!json_value_as_string(value, &string) || string.has_escapes || !string.encoded.data ||
-        !string.encoded.bytes || string.encoded.bytes > 20 || string.encoded.data[0] == '0')
+    Utf8View string{};
+    if (!json_value_as_plain_string(value, &string) || !string.data || !string.bytes || string.bytes > 20 ||
+        string.data[0] == '0')
         return false;
     return json_value_to_snowflake(value, out);
 }
@@ -48,17 +47,14 @@ bool text(JsonValue value, Text* bank, u32 byte_limit, u32 scalar_limit, Utf8Vie
         return true;
     }
     JsonString string{};
-    if (!json_value_as_string(value, &string))
-        return false;
+    if (!json_value_as_string(value, &string)) return false;
     // One decode both sizes and writes the text: a text too long for the room is measured without a write.
     const u32 room = static_cast<u32>(sizeof(bank->data)) - bank->used;
     const auto decoded = json_string_decode_utf8(string, {bank->data + bank->used, minimum(byte_limit, room)});
-    if (!decoded.ok())
-        return false;
+    if (!decoded.ok()) return false;
     const Utf8View result{bank->data + bank->used, decoded.bytes};
     const auto valid = utf8_validate(result);
-    if (!valid.valid || valid.codepoints > scalar_limit)
-        return false;
+    if (!valid.valid || valid.codepoints > scalar_limit) return false;
     bank->used += decoded.bytes;
     *out = decoded.bytes ? result : Utf8View{};
     return true;
@@ -76,8 +72,7 @@ bool emoji_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& context = *static_cast<Media*>(opaque);
     switch (member_index<"id", "name", "animated">(name)) {
     case 0:
-        if (!mark_seen(&context.fields, 2, &context.error))
-            return false;
+        if (!mark_seen(&context.fields, 2, &context.error)) return false;
         if (value.kind != JsonValueKind::null_value && !canonical_snowflake(value, &context.emoji_id))
             return false;
         break;
@@ -109,20 +104,13 @@ bool media_member(void* opaque, JsonString name, JsonValue value) noexcept {
             return false;
         break;
     case 1: {
-        if (!context.answer)
-            break;
-        if (!mark_seen(&context.fields, 16, &context.error))
-            return false;
-        if (value.kind == JsonValueKind::null_value)
-            return true;
-        if (value.kind != JsonValueKind::object)
-            return false;
+        if (!context.answer) break;
+        if (!mark_seen(&context.fields, 16, &context.error)) return false;
+        if (value.kind == JsonValueKind::null_value) return true;
+        if (value.kind != JsonValueKind::object) return false;
         const auto read =
             json_visit_indexed_object(*context.document, value, context.depth, emoji_member, &context);
-        if (!read.ok())
-            return false;
-        if (!context.emoji_id && !context.emoji_name.bytes)
-            return false;
+        if (!read.ok() || (!context.emoji_id && !context.emoji_name.bytes)) return false;
         break;
     }
     default: break;
@@ -200,8 +188,7 @@ struct Poll {
 };
 bool answer_item(void* opaque, u32 index, JsonValue value) noexcept {
     auto& context = *static_cast<Poll*>(opaque);
-    if (index >= kGatewayMessagePollMaximumAnswers || value.kind != JsonValueKind::object)
-        return false;
+    if (index >= kGatewayMessagePollMaximumAnswers || value.kind != JsonValueKind::object) return false;
     Answer answer{context.document, &context.bank, context.depth, 0, {}, {}};
     const auto read =
         json_visit_indexed_object(*context.document, value, context.depth, answer_member, &answer);
@@ -209,19 +196,16 @@ bool answer_item(void* opaque, u32 index, JsonValue value) noexcept {
         context.error = answer.error;
         return false;
     }
-    if (answer.fields != 3)
-        return false;
+    if (answer.fields != 3) return false;
     for (u32 i = 0; i < index; ++i)
-        if (context.answers[i].answer_id == answer.value.answer_id)
-            return false;
+        if (context.answers[i].answer_id == answer.value.answer_id) return false;
     context.answers[index] = answer.value;
     context.answer_count = index + 1;
     return true;
 }
 bool count_item(void* opaque, u32 index, JsonValue value) noexcept {
     auto& context = *static_cast<Poll*>(opaque);
-    if (index >= kGatewayMessagePollMaximumAnswers || value.kind != JsonValueKind::object)
-        return false;
+    if (index >= kGatewayMessagePollMaximumAnswers || value.kind != JsonValueKind::object) return false;
     Count count{};
     const auto read =
         json_visit_indexed_object(*context.document, value, context.depth, count_member, &count);
@@ -229,11 +213,9 @@ bool count_item(void* opaque, u32 index, JsonValue value) noexcept {
         context.error = count.error;
         return false;
     }
-    if (count.fields != 7)
-        return false;
+    if (count.fields != 7) return false;
     for (u32 i = 0; i < index; ++i)
-        if (context.counts[i].answer_id == count.value.answer_id)
-            return false;
+        if (context.counts[i].answer_id == count.value.answer_id) return false;
     context.counts[index] = count.value;
     context.count_count = index + 1;
     return true;
@@ -253,13 +235,10 @@ bool results_member(void* opaque, JsonString name, JsonValue value) noexcept {
 bool poll_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& context = *static_cast<Poll*>(opaque);
     const u32 bit = member_bit<"question", "answers", "expiry", "allow_multiselect", "layout_type", "results">(name);
-    if (!bit)
-        return true;
-    if (!mark_seen(&context.value.fields, bit, &context.error))
-        return false;
+    if (!bit) return true;
+    if (!mark_seen(&context.value.fields, bit, &context.error)) return false;
     if (bit == gateway_message_poll_field_question) {
-        if (value.kind != JsonValueKind::object)
-            return false;
+        if (value.kind != JsonValueKind::object) return false;
         Media media{context.document, &context.bank, context.depth, 0, {}, {}, 0, false, false, {}};
         const auto read =
             json_visit_indexed_object(*context.document, value, context.depth, media_member, &media);
@@ -277,12 +256,10 @@ bool poll_member(void* opaque, JsonString name, JsonValue value) noexcept {
         if (!context.value.expiry_null && !json_value_to_timestamp(value, &context.value.expiry_ms))
             return false;
     } else if (bit == gateway_message_poll_field_multiselect) {
-        if (!json_value_to_bool(value, &context.value.allow_multiselect))
-            return false;
+        if (!json_value_to_bool(value, &context.value.allow_multiselect)) return false;
     } else if (bit == gateway_message_poll_field_layout) {
         u64 layout = 0;
-        if (!json_value_to_u64(value, &layout) || layout > 65535)
-            return false;
+        if (!json_value_to_u64(value, &layout) || layout > 65535) return false;
         context.value.layout_type = static_cast<u16>(layout);
     } else {
         if (value.kind != JsonValueKind::object ||
@@ -305,17 +282,14 @@ struct Vote {
 bool vote_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& context = *static_cast<Vote*>(opaque);
     const u32 bit = member_bit<"channel_id", "message_id", "user_id", "guild_id", "answer_id">(name);
-    if (!bit)
-        return true;
+    if (!bit) return true;
     u64* const id = bit == 1   ? &context.value.channel_id
                     : bit == 2 ? &context.value.message_id
                     : bit == 4 ? &context.value.user_id
                     : bit == 8 ? &context.value.guild_id
                                : nullptr;
-    if (!mark_seen(&context.fields, bit, &context.error))
-        return false;
-    if (id)
-        return canonical_snowflake(value, id);
+    if (!mark_seen(&context.fields, bit, &context.error)) return false;
+    if (id) return canonical_snowflake(value, id);
     return nonzero_u32(value, &context.value.answer_id);
 }
 
@@ -352,8 +326,7 @@ bool vote_batch_group(void* opaque, JsonString name, JsonValue value) noexcept {
     if (json_string_equals_ascii(name, utf8_literal("answer_id")))
         return accept_member(&group.seen, 1u, nonzero_u32(value, &group.answer_id), &group.error);
     if (json_string_equals_ascii(name, utf8_literal("users"))) {
-        if (!accept_member(&group.seen, 2u, value.kind == JsonValueKind::array, &group.error))
-            return false;
+        if (!accept_member(&group.seen, 2u, value.kind == JsonValueKind::array, &group.error)) return false;
         group.users = value;
     }
     return true;
@@ -368,8 +341,7 @@ struct VoteBatchVisit {
 };
 bool vote_batch_read(VoteBatchVisit& batch, JsonReadResult read,
                      GatewayEventDecodeError error = GatewayEventDecodeError::none) noexcept {
-    if (read.ok())
-        return true;
+    if (read.ok()) return true;
     if (!batch.result.cancelled && batch.result.decoded.ok())
         batch.result.decoded = read_failure(error, read);
     return false;
@@ -412,8 +384,7 @@ GatewayEventDecodeResult gateway_decode_message_poll(JsonValue data, const JsonI
                                                      bool require_complete) noexcept {
     // Both callers (the rich message decode, the REST poll message) give their own text, answer and count arrays,
     // apart from the document, and a value the document's visitor produced.
-    if (data.source.bytes > 256 * 1024)
-        return decode_failure(GatewayEventDecodeError::invalid_input);
+    if (data.source.bytes > 256 * 1024) return decode_failure(GatewayEventDecodeError::invalid_input);
     if (data.kind == JsonValueKind::null_value) {
         if (data.source.bytes != 4 || !bytes_equal(data.source.data, "null", 4))
             return decode_failure(GatewayEventDecodeError::invalid_data, data.source_offset);
@@ -430,8 +401,7 @@ GatewayEventDecodeResult gateway_decode_message_poll(JsonValue data, const JsonI
     context.answer_count = context.count_count = context.results_fields = context.bank.used = 0;
     context.error = GatewayEventDecodeError::none;
     const auto read = json_visit_indexed_object(document, data, maximum_depth, poll_member, &context);
-    if (!read.ok())
-        return read_failure(context.error, read, GatewayEventDecodeError::invalid_data);
+    if (!read.ok()) return read_failure(context.error, read, GatewayEventDecodeError::invalid_data);
     constexpr u32 required = kPollFields & ~gateway_message_poll_field_results;
     if ((require_complete && (context.value.fields & required) != required) || !context.value.fields)
         return decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset);
@@ -440,8 +410,7 @@ GatewayEventDecodeResult gateway_decode_message_poll(JsonValue data, const JsonI
             bool found = false;
             for (u32 j = 0; j < context.answer_count; ++j)
                 found |= context.counts[i].answer_id == context.answers[j].answer_id;
-            if (!found)
-                return decode_failure(GatewayEventDecodeError::invalid_data, data.source_offset);
+            if (!found) return decode_failure(GatewayEventDecodeError::invalid_data, data.source_offset);
         }
     }
     // Every check of a published poll was made above: known fields, each with its bit, at most 10 answers and counts
@@ -458,8 +427,7 @@ GatewayEventDecodeResult gateway_decode_message_poll(JsonValue data, const JsonI
         answer.emoji_name = relocate(answer.emoji_name, context.bank, destination);
         scratch.answers[i] = answer;
     }
-    for (u32 i = 0; i < context.count_count; ++i)
-        scratch.answer_counts[i] = context.counts[i];
+    for (u32 i = 0; i < context.count_count; ++i) scratch.answer_counts[i] = context.counts[i];
     context.value.answers = {context.answer_count ? scratch.answers.data : nullptr, context.answer_count};
     context.value.answer_counts = {context.count_count ? scratch.answer_counts.data : nullptr,
                                    context.count_count};
@@ -475,8 +443,7 @@ GatewayEventDecodeResult gateway_decode_message_poll_vote(const JsonIndexedDocum
     Vote context{};
     context.value.add = add;
     const auto read = json_visit_indexed_object(document, data, maximum_depth, vote_member, &context);
-    if (!read.ok())
-        return read_failure(context.error, read, GatewayEventDecodeError::invalid_data);
+    if (!read.ok()) return read_failure(context.error, read, GatewayEventDecodeError::invalid_data);
     if ((context.fields & 23) != 23)
         return decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset);
     *output = context.value;

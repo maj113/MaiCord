@@ -10,16 +10,7 @@ namespace maicord {
 namespace {
 
 u32 checks = 0;
-#define CHECK(x)                                                                                                       \
-    do {                                                                                                               \
-        ++checks;                                                                                                      \
-        if (!(x)) {                                                                                                    \
-            test_write_text("FAIL line=");                                                                             \
-            test_write_u64(__LINE__);                                                                                  \
-            test_write_text("\n");                                                                                     \
-            return false;                                                                                              \
-        }                                                                                                              \
-    } while (0)
+#define CHECK(x) do{++checks;if(!(x)){test_write_text("FAIL line=");test_write_u64(__LINE__);test_write_text("\n");return false;}}while(0)
 
 // The Gateway path always asks for the structural index; most of these cases only want the JSON.
 EtfResult etf_to_json(ConstSlice<u8> etf, Slice<u8>* output, u32 maximum_output, EtfGrowOutput grow,
@@ -39,8 +30,7 @@ struct Term {
         return b(static_cast<u8>(v >> 24)).b(static_cast<u8>(v >> 16)).b(static_cast<u8>(v >> 8)).b(static_cast<u8>(v));
     }
     Term& raw(const char* text, u32 n) noexcept {
-        for (u32 i = 0; i < n; ++i)
-            b(static_cast<u8>(text[i]));
+        for (u32 i = 0; i < n; ++i) b(static_cast<u8>(text[i]));
         return *this;
     }
     Term& version() noexcept { return b(131); }
@@ -61,11 +51,9 @@ struct Term {
     Term& integer(i32 v) noexcept { return b(98).be32(static_cast<u32>(v)); }
     Term& big(u64 v, bool negative = false) noexcept {
         u32 n = 0;
-        for (u64 t = v; t; t >>= 8)
-            ++n;
+        for (u64 t = v; t; t >>= 8) ++n;
         b(110).b(static_cast<u8>(n)).b(negative ? 1 : 0);
-        for (u32 i = 0; i < n; ++i)
-            b(static_cast<u8>(v >> (8 * i)));
+        for (u32 i = 0; i < n; ++i) b(static_cast<u8>(v >> (8 * i)));
         return *this;
     }
     Term& real(u64 bits) noexcept { return b(70).be32(static_cast<u32>(bits >> 32)).be32(static_cast<u32>(bits)); }
@@ -77,8 +65,7 @@ u32 written_index[4096];
 u32 scanned_index[4096];
 // Index growth for the transcoder: one entry at a time, so that each structural takes the growth path.
 bool grow_written_index(void*, u32 required, Slice<u32>* index) noexcept {
-    if (required > 4096)
-        return false;
+    if (required > 4096) return false;
     *index = {written_index, required};
     return true;
 }
@@ -100,8 +87,7 @@ bool index_agrees(const Term& term, u32 json_bytes) noexcept {
     static u32 exact[2048];
     const u32* const ends = etf_index_ends({written_index, 4096}, count);
     const Utf8View text{reinterpret_cast<const char*>(json), json_bytes};
-    if (!ends || !json_index_ends(text, {scanned_index, count}, {exact, 2048}))
-        return false;
+    if (!ends || !json_index_ends(text, {scanned_index, count}, {exact, 2048})) return false;
     for (u32 i = 0; i < count; ++i) {
         const char c = text.data[scanned_index[i]];
         if (((c == '{' || c == '[') && ends[i] != exact[i]) || ((c == '}' || c == ']') && ends[i] < exact[i]))
@@ -154,8 +140,7 @@ bool decoding() noexcept {
                            R"("1097750000000000001",-5])"));
     Term large;
     large.version().b(111).be32(8).b(0);
-    for (u32 i = 0; i < 8; ++i)
-        large.b(0xFF);
+    for (u32 i = 0; i < 8; ++i) large.b(0xFF);
     CHECK(transcodes(large, R"("18446744073709551615")"));
     // IDs and permission sets are strings whatever their size, as in JSON.
     Term named;
@@ -166,8 +151,7 @@ bool decoding() noexcept {
                             R"("permissions":"1125899906842624","allow":"0","count":3,"user":{"id":"7"},"ids":[9]})"));
     Term too_big;
     too_big.version().b(110).b(9).b(0);
-    for (u32 i = 0; i < 9; ++i)
-        too_big.b(1);
+    for (u32 i = 0; i < 9; ++i) too_big.b(1);
     CHECK(transcode_error(too_big) == EtfError::unsupported_term);
 
     // Floats: exact 17 significant digits, integral values as integers.
@@ -194,8 +178,7 @@ bool decoding() noexcept {
     }
     Term old_float;
     old_float.version().b(99).raw("1.50000000000000000000e+00", 26);
-    for (u32 i = 26; i < 31; ++i)
-        old_float.b(0);
+    for (u32 i = 26; i < 31; ++i) old_float.b(0);
     CHECK(transcodes(old_float, "1.50000000000000000000e+00"));
     old_float.data[2] = 'x';
     CHECK(transcode_error(old_float) == EtfError::unsupported_term);
@@ -241,11 +224,9 @@ bool decoding() noexcept {
     CHECK(transcode_error(trailing) == EtfError::trailing_data);
     Term deep;
     deep.version();
-    for (u32 i = 0; i <= kEtfMaximumDepth; ++i)
-        deep.list(1);
+    for (u32 i = 0; i <= kEtfMaximumDepth; ++i) deep.list(1);
     deep.small(1);
-    for (u32 i = 0; i <= kEtfMaximumDepth; ++i)
-        deep.nil();
+    for (u32 i = 0; i <= kEtfMaximumDepth; ++i) deep.nil();
     CHECK(transcode_error(deep) == EtfError::depth_limit);
     Term wide;
     wide.version().map(0x7FFFFFFF);
@@ -256,8 +237,7 @@ bool decoding() noexcept {
 u8 grown[1 << 16];
 u32 grow_calls;
 bool grow(void*, u32 required, Slice<u8>* output) noexcept {
-    if (required > sizeof(grown))
-        return false;
+    if (required > sizeof(grown)) return false;
     ++grow_calls;
     *output = {grown, required};
     return true;
@@ -266,8 +246,7 @@ bool grow(void*, u32 required, Slice<u8>* output) noexcept {
 bool growth() noexcept {
     Term t;
     t.version().list(40);
-    for (u32 i = 0; i < 40; ++i)
-        t.binary("message content of a synthetic payload");
+    for (u32 i = 0; i < 40; ++i) t.binary("message content of a synthetic payload");
     t.nil();
     Slice<u8> output{grown, 16};
     auto result = etf_to_json({t.data, t.used}, &output, sizeof(grown), grow, nullptr);
@@ -312,12 +291,16 @@ bool encoding() noexcept {
     CHECK(etf_from_json({"[1,2,3]", 7}, {etf, 9}).error == EtfError::output_capacity);
     CHECK(etf_from_json({"[1,2,3]", 7}, {etf, 13}).ok());
 
-    // Commands round-trip to the same JSON.
+    // Commands round-trip to the same JSON. A packing writes no byte past the command: the sender erases only those.
     const char* command = R"({"op":2,"d":{"token":"t","capabilities":1734653,"properties":{"os":"Windows",)"
                           R"("client_build_number":627798,"client_event_source":null,"is_fast_connect":true},)"
                           R"("client_state":{"guild_versions":{}},"ids":["1097750000000000001"],"ranges":[[0,99]]}})";
+    memset(etf, 0xCC, sizeof(etf));
     const auto packed = etf_from_json({command, c_string_length(command)}, {etf, sizeof(etf)});
     CHECK(packed.ok());
+    bool untouched = true;
+    for (u32 i = packed.bytes; i < sizeof(etf); ++i) untouched = untouched && etf[i] == 0xCC;
+    CHECK(untouched);
     Slice<u8> output{json, sizeof(json)};
     const auto unpacked = etf_to_json({etf, packed.bytes}, &output, sizeof(json), nullptr, nullptr);
     CHECK(unpacked.ok() && unpacked.bytes == c_string_length(command) && bytes_equal(json, command, unpacked.bytes));

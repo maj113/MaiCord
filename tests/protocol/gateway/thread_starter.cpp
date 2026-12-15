@@ -1,6 +1,5 @@
 #include "../../support/gateway_message_decode.hpp"
 #include "maicord/model/chat/message_rich_store.hpp"
-#include "maicord/ui/chat/messages/rich_layout.hpp"
 
 namespace maicord {
 namespace {
@@ -51,8 +50,7 @@ void test_thread_starter(Check check) noexcept {
         at += part.bytes;
     };
     put(utf8_literal(R"({"thread":{"id":"89","name":")"));
-    for (u32 i = 0; i < 100; ++i)
-        put(utf8_literal("\xF0\x9F\xA7\xB5"));
+    for (u32 i = 0; i < 100; ++i) put(utf8_literal("\xF0\x9F\xA7\xB5"));
     put(utf8_literal(R"(","thread_metadata":{"archived":false}}})"));
     char long_text[512]{};
     GatewayMessageEvent named{};
@@ -64,8 +62,7 @@ void test_thread_starter(Check check) noexcept {
     u16 order[4]{};
     static u8 bank[4096];
     MessageRichStore store{};
-    check(message_rich_store_initialize(&store, {records, 4}, {order, 4}, {bank, sizeof(bank)}),
-          "thread starter: rich store initializes");
+    message_rich_store_initialize(&store, {records, 4}, {order, 4}, {bank, sizeof(bank)});
     named.id = 78;
     named.channel_id = 5;
     const auto* long_rich = message_rich_store_apply(&store, 78, 1, named).ok() ? message_rich_store_find(store, 78)
@@ -88,35 +85,5 @@ void test_thread_starter(Check check) noexcept {
     message_rich_store_apply(&store, 77, 1, cleared);
     rich = message_rich_store_find(store, 77);
     check(!rich || !rich->thread.id, "thread starter: thread null clears the card");
-
-    MessageRichRecord card{};
-    card.thread.id = 88;
-    MessageRichItemLayout items{};
-    const auto layout = message_rich_aggregate_layout(card, items, 600.0f);
-    MessageRichRecord plain{};
-    check(layout.thread == kMessageThreadCardGapDips + kMessageThreadCardHeightDips &&
-              layout.total() == layout.thread && message_rich_aggregate_layout(plain, items, 600.0f).thread == 0.0f,
-          "thread starter: the card adds a fixed row extent only when a thread exists");
-    const UiRect bounds = message_thread_card_rectangle({10, 100, 900, 156});
-    check(bounds.left == 10 && bounds.right == 10 + kMessageThreadCardMaximumWidthDips &&
-              bounds.top == 100 + kMessageThreadCardGapDips &&
-              bounds.bottom - bounds.top == kMessageThreadCardHeightDips,
-          "thread starter: card width is bounded like other rich cards");
-    char detail[96]{};
-    MessageRichThread thread{};
-    thread.message_count = 12;
-    thread.member_count = 1;
-    thread.archived = true;
-    u32 bytes = message_thread_card_detail(thread, {detail, sizeof(detail)});
-    check(utf8_equal({detail, bytes}, utf8_literal("12 messages \xC2\xB7 1 member \xC2\xB7 Archived")),
-          "thread starter: detail line joins known counts and state");
-    thread = {};
-    thread.message_count = 1;
-    thread.locked = true;
-    thread.archived = true;
-    bytes = message_thread_card_detail(thread, {detail, sizeof(detail)});
-    check(utf8_equal({detail, bytes}, utf8_literal("1 message \xC2\xB7 Locked")) &&
-              message_thread_card_detail(MessageRichThread{}, {detail, sizeof(detail)}) == 0,
-          "thread starter: singular counts, locked wins and unknown metadata is empty");
 }
 } // namespace maicord

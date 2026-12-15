@@ -1,13 +1,13 @@
 #include "message_rich_internal.hpp"
 #include "maicord/protocol/gateway/message_events.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
+#include "maicord/core/ascii.hpp"
 
 namespace maicord {
 namespace message_rich_detail {
 
 bool visit_embed(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<EmbedContext*>(opaque);
-    // A member kept as a raw value of one kind. The cases share one copy of the check.
     struct Kept {
         u64 bit;
         JsonValueKind kind;
@@ -29,7 +29,7 @@ bool visit_embed(void* opaque, JsonString name, JsonValue value) noexcept {
                              &context->error);
     case 4:
         return accept_member(&context->seen, 1ull << 4,
-                             value_u32(value, &context->color) && context->color <= 0xFFFFFFu,
+                             json_value_to_u32(value, &context->color) && context->color <= 0xFFFFFFu,
                              &context->error);
     case 5: kept = {1ull << 5, JsonValueKind::object, &context->author}; break;
     case 6: kept = {1ull << 6, JsonValueKind::object, &context->footer}; break;
@@ -39,18 +39,14 @@ bool visit_embed(void* opaque, JsonString name, JsonValue value) noexcept {
     case 10: kept = {1ull << 10, JsonValueKind::object, &context->video}; break;
     case 11:
         return accept_member(&context->seen, 1ull << 11,
-                             value.kind == JsonValueKind::null_value || value_u32(value, &context->flags),
+                             value.kind == JsonValueKind::null_value || json_value_to_u32(value, &context->flags),
                              &context->error);
     case 12:
-        if (value.kind == JsonValueKind::null_value) {
-            return true;
-        }
+        if (value.kind == JsonValueKind::null_value) return true;
         kept = {1ull << 12, JsonValueKind::object, &context->provider};
         break;
     case 13:
-        if (value.kind == JsonValueKind::null_value) {
-            return true;
-        }
+        if (value.kind == JsonValueKind::null_value) return true;
         return accept_member(&context->seen, 1ull << 13, json_value_as_string(value, &context->timestamp),
                              &context->error);
     case 14:
@@ -61,8 +57,7 @@ bool visit_embed(void* opaque, JsonString name, JsonValue value) noexcept {
         return true;
     default: return true;
     }
-    if (!accept_member(&context->seen, kept.bit, value.kind == kept.kind, &context->error))
-        return false;
+    if (!accept_member(&context->seen, kept.bit, value.kind == kept.kind, &context->error)) return false;
     *kept.slot = value;
     return true;
 }
@@ -82,21 +77,19 @@ struct EmbedMediaContext {
 bool visit_embed_media(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<EmbedMediaContext*>(opaque);
     const u32 index = member_index<"url", "proxy_url", "content_type", "description", "width", "height", "flags">(name);
-    if (index > 6)
-        return true;
+    if (index > 6) return true;
     if (index == 4) {
         return accept_member(&context->seen, 1ull << 4,
-                             value.kind == JsonValueKind::null_value || value_u32(value, &context->width),
+                             value.kind == JsonValueKind::null_value || json_value_to_u32(value, &context->width),
                              &context->error);
     }
     if (index == 5) {
         return accept_member(&context->seen, 1ull << 5,
-                             value.kind == JsonValueKind::null_value || value_u32(value, &context->height),
+                             value.kind == JsonValueKind::null_value || json_value_to_u32(value, &context->height),
                              &context->error);
     }
-    if (index == 6) {
-        return accept_member(&context->seen, 1ull << 6, value_u32(value, &context->flags), &context->error);
-    }
+    if (index == 6)
+        return accept_member(&context->seen, 1ull << 6, json_value_to_u32(value, &context->flags), &context->error);
     JsonString* const text = index == 0   ? &context->url
                              : index == 1 ? &context->proxy_url
                              : index == 2 ? &context->content_type
@@ -110,9 +103,7 @@ GatewayEventDecodeResult decode_embed_media(const JsonValue& object, const JsonI
     EmbedMediaContext context{};
     GatewayEventDecodeResult result =
         read_object(object, scratch, maximum_depth, visit_embed_media, &context, &context.error);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     reset_value<GatewayMessageEmbedMedia>(destination);
     destination->width = context.width;
     destination->height = context.height;
@@ -131,9 +122,8 @@ GatewayEventDecodeResult decode_embed_media(const JsonValue& object, const JsonI
         return decode_failure(GatewayEventDecodeError::invalid_data, object.source_offset);
     }
     if ((destination->url.bytes != 0 && !rich_url_valid(destination->url, true)) ||
-        (destination->proxy_url.bytes != 0 && !rich_url_valid(destination->proxy_url, false))) {
+        (destination->proxy_url.bytes != 0 && !rich_url_valid(destination->proxy_url, false)))
         return decode_failure(GatewayEventDecodeError::invalid_data, object.source_offset);
-    }
     return decode_failure(GatewayEventDecodeError::none);
 }
 
@@ -204,8 +194,7 @@ bool visit_embed_component_member(void* opaque, JsonString name, JsonValue value
 }
 bool visit_embed_gallery_item(void* opaque, u32 index, JsonValue value) noexcept {
     auto& walk = *static_cast<EmbedComponentWalk*>(opaque);
-    if (index != 0 || value.kind != JsonValueKind::object || walk.image.source.data)
-        return true;
+    if (index != 0 || value.kind != JsonValueKind::object || walk.image.source.data) return true;
     EmbedComponentNode node{};
     if (json_visit_indexed_object(*walk.document, value, walk.depth, visit_embed_component_member, &node).ok() &&
         node.media_seen)
@@ -214,8 +203,7 @@ bool visit_embed_gallery_item(void* opaque, u32 index, JsonValue value) noexcept
 }
 bool visit_embed_component_item(void* opaque, u32, JsonValue value) noexcept {
     auto& walk = *static_cast<EmbedComponentWalk*>(opaque);
-    if (value.kind != JsonValueKind::object || walk.nesting > 3)
-        return true;
+    if (value.kind != JsonValueKind::object || walk.nesting > 3) return true;
     EmbedComponentNode node{};
     if (!json_visit_indexed_object(*walk.document, value, walk.depth, visit_embed_component_member, &node).ok())
         return true;
@@ -263,15 +251,13 @@ bool embed_component_description(const EmbedComponentWalk& walk, const RichText&
                 *text.truncations |= gateway_message_rich_truncated_text;
                 break;
             }
-            for (u32 b = 0; b < breaks; ++b)
-                output.data[(*used)++] = '\n';
+            for (u32 b = 0; b < breaks; ++b) output.data[(*used)++] = '\n';
         }
         Utf8View piece{};
         if (!bounded_string(walk.texts[i], kRichEmbedDescriptionMaximumBytes - (*used - begin), text, &piece))
             return false;
     }
-    if (*used > begin)
-        *description = {output.data + begin, *used - begin};
+    if (*used > begin) *description = {output.data + begin, *used - begin};
     return true;
 }
 #pragma clang attribute pop
@@ -286,16 +272,12 @@ GatewayEventDecodeResult decode_embeds(JsonValue array, const JsonIndexedDocumen
     GatewayEventDecodeResult result =
         gather_array(array, scratch, maximum_depth, values, capacity, gateway_message_rich_truncated_embeds,
                      &output->rich_truncations, &count);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     u32 field_count = 0;
     for (u32 index = 0; index < count; ++index) {
         EmbedContext context{};
         result = read_object(values[index], scratch, maximum_depth, visit_embed, &context, &context.error);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         GatewayMessageEmbed& destination = output_scratch.embeds[index];
         reset_value<GatewayMessageEmbed>(&destination);
         destination.field_begin = static_cast<u16>(field_count);
@@ -315,43 +297,34 @@ GatewayEventDecodeResult decode_embeds(JsonValue array, const JsonIndexedDocumen
              !bounded_string(context.url, kRichUrlMaximumBytes, text, &destination.url))) {
             return decode_failure(GatewayEventDecodeError::invalid_data, values[index].source_offset);
         }
-        if (destination.url.bytes != 0 && !rich_url_valid(destination.url, true)) {
+        if (destination.url.bytes != 0 && !rich_url_valid(destination.url, true))
             return decode_failure(GatewayEventDecodeError::invalid_data, values[index].source_offset);
-        }
         if ((context.seen & (1ull << 5)) != 0) {
             EmbedPartContext author{};
             result = read_object(context.author, scratch, maximum_depth, visit_embed_part, &author,
                                  &author.error);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
             if ((author.seen & 1ull) == 0 ||
                 !bounded_string(author.name, kRichEmbedTitleMaximumBytes, text, &destination.author_name) ||
                 !embed_part_url(author, 1ull << 2, author.url, text, &destination.author_url) ||
-                !embed_part_url(author, 1ull << 3, author.proxy_icon_url, text, &destination.author_icon)) {
+                !embed_part_url(author, 1ull << 3, author.proxy_icon_url, text, &destination.author_icon))
                 return decode_failure(GatewayEventDecodeError::invalid_data, context.author.source_offset);
-            }
         }
         if ((context.seen & (1ull << 6)) != 0) {
             EmbedPartContext footer{};
             result = read_object(context.footer, scratch, maximum_depth, visit_embed_part, &footer,
                                  &footer.error);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
             if ((footer.seen & (1ull << 1)) == 0 ||
                 !bounded_string(footer.text, kRichEmbedFooterMaximumBytes, text, &destination.footer_text) ||
-                !embed_part_url(footer, 1ull << 3, footer.proxy_icon_url, text, &destination.footer_icon)) {
+                !embed_part_url(footer, 1ull << 3, footer.proxy_icon_url, text, &destination.footer_icon))
                 return decode_failure(GatewayEventDecodeError::invalid_data, context.footer.source_offset);
-            }
         }
         if ((context.seen & (1ull << 12)) != 0) {
             EmbedPartContext provider{};
             result = read_object(context.provider, scratch, maximum_depth, visit_embed_part, &provider,
                                  &provider.error);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
             if (((provider.seen & 1ull) != 0 &&
                  !bounded_string(provider.name, kRichEmbedTitleMaximumBytes, text, &destination.provider_name)) ||
                 !embed_part_url(provider, 1ull << 2, provider.url, text, &destination.provider_url)) {
@@ -371,16 +344,12 @@ GatewayEventDecodeResult decode_embeds(JsonValue array, const JsonIndexedDocumen
             result = gather_array(context.fields, scratch, maximum_depth, field_values, field_capacity,
                                   gateway_message_rich_truncated_embed_fields, &output->rich_truncations,
                                   &captured);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
             for (u32 field = 0; field < captured; ++field) {
                 EmbedFieldContext parsed{};
                 result = read_object(field_values[field], scratch, maximum_depth, visit_embed_field,
                                      &parsed, &parsed.error);
-                if (!result.ok()) {
-                    return result;
-                }
+                if (!result.ok()) return result;
                 if ((parsed.seen & 3ull) != 3ull) {
                     return decode_failure(GatewayEventDecodeError::missing_required_field,
                                           field_values[field].source_offset);
@@ -400,21 +369,15 @@ GatewayEventDecodeResult decode_embeds(JsonValue array, const JsonIndexedDocumen
         }
         if ((context.seen & (1ull << 8)) != 0) {
             result = decode_embed_media(context.image, scratch, maximum_depth, text, &destination.image);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
         }
         if ((context.seen & (1ull << 9)) != 0) {
             result = decode_embed_media(context.thumbnail, scratch, maximum_depth, text, &destination.thumbnail);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
         }
         if ((context.seen & (1ull << 10)) != 0) {
             result = decode_embed_media(context.video, scratch, maximum_depth, text, &destination.video);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
         }
         if ((context.seen & (1ull << 14)) != 0) {
             EmbedComponentWalk walk{};
@@ -462,7 +425,7 @@ bool visit_sticker(void* opaque, JsonString name, JsonValue value) noexcept {
                              &context->error);
     case 2:
         return accept_member(&context->seen, 1ull << 2,
-                             value_u32(value, &context->format_type) && context->format_type >= 1 &&
+                             json_value_to_u32(value, &context->format_type) && context->format_type >= 1 &&
                                  context->format_type <= 4,
                              &context->error);
     default: break;
@@ -480,15 +443,11 @@ GatewayEventDecodeResult decode_stickers(JsonValue array, const JsonIndexedDocum
     GatewayEventDecodeResult result =
         gather_array(array, scratch, maximum_depth, values, capacity,
                      gateway_message_rich_truncated_stickers, &output->rich_truncations, &count);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     for (u32 index = 0; index < count; ++index) {
         StickerContext parsed{};
         result = read_object(values[index], scratch, maximum_depth, visit_sticker, &parsed, &parsed.error);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         if ((parsed.seen & 7ull) != 7ull) {
             return decode_failure(GatewayEventDecodeError::missing_required_field,
                                   values[index].source_offset);
@@ -497,9 +456,8 @@ GatewayEventDecodeResult decode_stickers(JsonValue array, const JsonIndexedDocum
         reset_value<GatewayMessageSticker>(&destination);
         destination.id = parsed.id;
         destination.format_type = static_cast<u8>(parsed.format_type);
-        if (!bounded_string(parsed.name, kGatewayMessageUserNameMaximumBytes, text, &destination.name)) {
+        if (!bounded_string(parsed.name, kGatewayMessageUserNameMaximumBytes, text, &destination.name))
             return decode_failure(GatewayEventDecodeError::invalid_data, values[index].source_offset);
-        }
     }
     output->stickers = ConstSlice<GatewayMessageSticker>{output_scratch.stickers.data, count};
     return decode_failure(GatewayEventDecodeError::none);
@@ -535,8 +493,7 @@ bool visit_url_object(void* opaque, JsonString name, JsonValue value) noexcept {
                            null || json_value_as_string(value, url ? &context->url : &context->proxy_url),
                            &context->error))
             return false;
-        if (null)
-            context->seen &= ~bit;
+        if (null) context->seen &= ~bit;
     }
     return true;
 }
@@ -557,6 +514,7 @@ struct ComponentContext {
     JsonValue emoji;
     JsonValue options;
     JsonValue items;
+    JsonValue checkpoint;
     u32 id;
     u32 type;
     u32 style;
@@ -600,6 +558,7 @@ enum : u64 {
     component_seen_spoiler = 1ull << 23,
     component_seen_divider = 1ull << 24,
     component_seen_default = 1ull << 25,
+    component_seen_checkpoint = 1ull << 26,
 };
 
 // Optional members may be null; null is then treated as absent.
@@ -607,8 +566,7 @@ bool component_text(ComponentContext* context, u64 bit, JsonValue value, JsonStr
     const bool null = value.kind == JsonValueKind::null_value;
     if (!accept_member(&context->seen, bit, null || json_value_as_string(value, output), &context->error))
         return false;
-    if (null)
-        context->seen &= ~bit;
+    if (null) context->seen &= ~bit;
     return true;
 }
 
@@ -622,26 +580,23 @@ bool component_number(ComponentContext* context, u64 bit, JsonValue value, u32* 
                       u32 maximum_value) noexcept {
     return accept_member(&context->seen, bit,
                          value.kind == JsonValueKind::null_value ||
-                             (value_u32(value, output) && *output <= maximum_value),
+                             (json_value_to_u32(value, output) && *output <= maximum_value),
                          &context->error);
 }
 
 bool component_value(ComponentContext* context, u64 bit, JsonValue value, JsonValueKind kind,
                      JsonValue* output) noexcept {
     const bool null = value.kind == JsonValueKind::null_value;
-    if (!accept_member(&context->seen, bit, null || value.kind == kind, &context->error))
-        return false;
-    if (null)
-        context->seen &= ~bit;
-    else
-        *output = value;
+    if (!accept_member(&context->seen, bit, null || value.kind == kind, &context->error)) return false;
+    if (null) context->seen &= ~bit;
+    else *output = value;
     return true;
 }
 
 // The string members (positions 5-12) and the members kept as raw values (13-19): each one's seen bit, the slot
 // it fills and, for a kept value, its kind. One copy of each check serves them.
 // The seen bits of components fit 32 bits.
-static_assert(component_seen_default <= ~0u);
+static_assert(component_seen_checkpoint <= ~0u);
 struct ComponentText {
     u32 bit;
     JsonString ComponentContext::*slot;
@@ -677,17 +632,17 @@ bool visit_component(void* opaque, JsonString name, JsonValue value) noexcept {
         member_index<"accent_color", "type", "id", "style", "disabled", "label", "content", "custom_id", "url",
                      "placeholder", "description", "value", "name", "components", "accessory", "media", "file",
                      "emoji", "options", "items", "min_values", "max_values", "spacing", "spoiler", "divider",
-                     "default">(name);
+                     "default", "checkpoint_data">(name);
     switch (index) {
     case 0:
         context->has_accent_color = value.kind != JsonValueKind::null_value;
         return accept_member(&context->seen, component_seen_accent,
-                             !context->has_accent_color || (value_u32(value, &context->accent_color) &&
+                             !context->has_accent_color || (json_value_to_u32(value, &context->accent_color) &&
                                                             context->accent_color <= 0xFFFFFFu),
                              &context->error);
     case 1:
         return accept_member(&context->seen, component_seen_type,
-                             value_u32(value, &context->type) && context->type != 0 &&
+                             json_value_to_u32(value, &context->type) && context->type != 0 &&
                                  context->type < gateway_component_select_option,
                              &context->error);
     case 2: {
@@ -726,6 +681,13 @@ bool visit_component(void* opaque, JsonString name, JsonValue value) noexcept {
     case 23: return component_bool(context, component_seen_spoiler, value, &context->spoiler);
     case 24: return component_bool(context, component_seen_divider, value, &context->divider);
     case 25: return component_bool(context, component_seen_default, value, &context->selected_default);
+    case 26:
+        // Only a Checkpoint card shows it: a malformed value is dropped, never the message.
+        if (value.kind == JsonValueKind::object && !(context->seen & component_seen_checkpoint)) {
+            context->seen |= component_seen_checkpoint;
+            context->checkpoint = value;
+        }
+        return true;
     default: return true;
     }
 }
@@ -753,8 +715,7 @@ bool visit_component_emoji(void* opaque, JsonString name, JsonValue value) noexc
         if (!accept_member(&context->seen, 1ull << 1,
                            null_value || json_value_as_string(value, &context->name), &context->error))
             return false;
-        if (null_value)
-            context->seen &= ~(1ull << 1);
+        if (null_value) context->seen &= ~(1ull << 1);
         break;
     case 2:
         return accept_member(&context->seen, 1ull << 2,
@@ -762,6 +723,160 @@ bool visit_component_emoji(void* opaque, JsonString name, JsonValue value) noexc
     default: break;
     }
     return true;
+}
+
+// checkpoint_data (docs.discord.food, Checkpoint Card; the 2026 clients for version 1). Version 0 carries its stats
+// in the object itself, version 1 in "stats"; members are kept by GatewayCheckpointStat. Each value is checked where
+// it is read, and a malformed one only leaves its stat out.
+struct CheckpointMembers {
+    JsonValue stats;
+    JsonValue values[kGatewayCheckpointStatMaximum + 1];
+    u32 version;
+    u32 palette;
+    bool versioned;
+};
+
+bool visit_checkpoint(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto* members = static_cast<CheckpointMembers*>(opaque);
+    const u32 index = member_index<"version", "card_color_palette", "stats", "total_voice_minutes",
+                                   "num_messages_sent", "top_guild", "top_guild_num_days_interacted",
+                                   "num_emojis_sent", "top_emoji", "total_days_played", "top_game">(name);
+    u32 palette = 0;
+    if (index == 0) members->versioned = json_value_to_u32(value, &members->version);
+    // 1 cyan, 2 purple, 3 pink, 4 green, 5 red, 6 yellow; 0 and any other value draw no tint.
+    else if (index == 1) members->palette = json_value_to_u32(value, &palette) && palette <= 6 ? palette : 0;
+    else if (index == 2) members->stats = value;
+    else if (index <= 10) members->values[index - 2] = value;
+    return true;
+}
+
+// A count's whole part. Voice minutes are decimals: "6.3231" in REST, "6.3231e0" from the ETF Gateway. False for
+// negative numbers, numbers past 2^32 - 1 and other kinds.
+bool checkpoint_count(const JsonValue& value, u32* output) noexcept {
+    if (value.kind != JsonValueKind::number) return false;
+    const char* text = value.source.data;
+    const u32 bytes = value.source.bytes;
+    // The reader checked the grammar: digits, then an optional fraction and an optional exponent.
+    u32 end = 0, whole = 0;
+    bool point = false;
+    for (; end < bytes && text[end] != 'e' && text[end] != 'E'; ++end) {
+        if (text[end] == '-') return false;
+        if (text[end] == '.') point = true;
+        else if (!point) ++whole;
+    }
+    i32 exponent = 0;
+    if (end < bytes) {
+        u32 at = end + 1;
+        const bool negative = at < bytes && text[at] == '-';
+        if (at < bytes && (text[at] == '-' || text[at] == '+')) ++at;
+        // Past 100 the result is zero or out of range either way.
+        for (; at < bytes; ++at) exponent = minimum<i32>(exponent * 10 + (text[at] - '0'), 100);
+        if (negative) exponent = -exponent;
+    }
+    // The digits before the point, moved by the exponent.
+    const i32 position = static_cast<i32>(whole) + exponent;
+    u64 count = 0;
+    i32 index = 0;
+    for (u32 at = 0; at < end && index < position; ++at) {
+        if (text[at] == '.') continue;
+        count = count * 10 + static_cast<u32>(text[at] - '0');
+        if (count > ~0u) return false;
+        ++index;
+    }
+    for (; index < position; ++index) {
+        count *= 10;
+        if (count > ~0u) return false;
+    }
+    *output = static_cast<u32>(count);
+    return true;
+}
+
+// top_guild {guild_id, guild_name, guild_icon}, top_game {application_id, application_name, application_image_id}
+// and top_emoji {emoji_id, emoji_name}: the members of the group the stat names, as id, name and icon.
+struct CheckpointEntity {
+    JsonValue members[3];
+    u32 group;
+};
+
+bool visit_checkpoint_entity(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto* entity = static_cast<CheckpointEntity*>(opaque);
+    const u32 index = member_index<"guild_id", "guild_name", "guild_icon", "application_id", "application_name",
+                                   "application_image_id", "emoji_id", "emoji_name">(name);
+    if (index < 8 && index / 3 == entity->group) entity->members[index % 3] = value;
+    return true;
+}
+
+// A server's or application's name is at most 100 characters.
+inline constexpr u32 kCheckpointNameMaximumBytes = 400;
+inline constexpr u32 kCheckpointIconHashMaximumBytes = 64;
+
+// The entity's name (required), its ID and its icon hash into `stat`; false leaves the stat out.
+bool checkpoint_entity(const JsonValue& value, const JsonIndexedDocument& scratch, u32 maximum_depth,
+                       const RichText& text, GatewayMessageComponent* stat) noexcept {
+    CheckpointEntity entity{};
+    entity.group = stat->style == gateway_checkpoint_top_guild  ? 0u
+                   : stat->style == gateway_checkpoint_top_game ? 1u
+                                                                : 2u;
+    JsonString name{};
+    if (value.kind != JsonValueKind::object ||
+        !json_visit_indexed_object(scratch, value, maximum_depth, visit_checkpoint_entity, &entity).ok() ||
+        !json_value_as_string(entity.members[1], &name) ||
+        !bounded_string(name, kCheckpointNameMaximumBytes, text, &stat->label) || !stat->label.bytes)
+        return false;
+    // A missing or malformed ID or hash only costs the picture.
+    if (!json_value_to_snowflake(entity.members[0], &stat->emoji_id)) stat->emoji_id = 0;
+    Utf8View hash{};
+    JsonString hash_string{};
+    if (!stat->emoji_id || !json_value_as_plain_string(entity.members[2], &hash) || !hash.bytes ||
+        hash.bytes > kCheckpointIconHashMaximumBytes)
+        return true;
+    for (u32 i = 0; i < hash.bytes; ++i)
+        if (!ascii_is_alnum(hash.data[i]) && hash.data[i] != '_') return true;
+    if (json_value_as_string(entity.members[2], &hash_string))
+        bounded_string(hash_string, kCheckpointIconHashMaximumBytes, text, &stat->custom_id);
+    return true;
+}
+
+// The card's version and palette, and its stats as children of the card at `card`, in the order the card shows
+// them. A stat that does not fit the remaining capacity truncates the components.
+void decode_checkpoint(const JsonValue& data, const JsonIndexedDocument& scratch, u32 maximum_depth,
+                       const RichText& text, u16 card, u32 capacity, GatewayMessageRichScratch output_scratch,
+                       u32* output_count, GatewayMessageEvent* output) noexcept {
+    CheckpointMembers members{};
+    GatewayMessageComponent& destination = output_scratch.components[card];
+    if (!json_visit_indexed_object(scratch, data, maximum_depth, visit_checkpoint, &members).ok()) return;
+    destination.style = members.versioned && members.version < kGatewayCheckpointVersionUnknown
+                            ? static_cast<u16>(members.version)
+                            : kGatewayCheckpointVersionUnknown;
+    destination.min_values = static_cast<u8>(members.palette);
+    if (destination.style == 1) {
+        clear_bytes(members.values, sizeof(members.values));
+        if (members.stats.kind != JsonValueKind::object ||
+            !json_visit_indexed_object(scratch, members.stats, maximum_depth, visit_checkpoint, &members).ok())
+            return;
+    } else if (destination.style != 0) {
+        return; // A later season's layout is not known: the card shows its title alone.
+    }
+    u16 order = 0;
+    for (u16 kind = gateway_checkpoint_voice_minutes; kind <= gateway_checkpoint_top_game; ++kind) {
+        const JsonValue& value = members.values[kind];
+        if (!value.source.data) continue;
+        if (*output_count >= capacity) {
+            output->rich_truncations |= gateway_message_rich_truncated_components;
+            return;
+        }
+        GatewayMessageComponent stat{};
+        stat.type = gateway_component_checkpoint_stat;
+        stat.style = kind;
+        stat.parent = card;
+        const bool entity = kind == gateway_checkpoint_top_guild || kind == gateway_checkpoint_top_emoji ||
+                            kind == gateway_checkpoint_top_game;
+        if (entity ? !checkpoint_entity(value, scratch, maximum_depth, text, &stat)
+                   : !checkpoint_count(value, &stat.id))
+            continue;
+        stat.order = order++;
+        output_scratch.components[(*output_count)++] = stat;
+    }
 }
 
 struct ComponentWork {
@@ -779,8 +894,7 @@ bool queue_component_children(JsonValue array, const JsonIndexedDocument& scratc
     u32 child_count = 0;
     *result = gather_array(array, scratch, maximum_depth, children, remaining,
                            gateway_message_rich_truncated_components, &output->rich_truncations, &child_count);
-    if (!result->ok())
-        return false;
+    if (!result->ok()) return false;
     for (u32 child = 0; child < child_count; ++child)
         work[(*work_count)++] = ComponentWork{children[child], parent, static_cast<u16>(child), pseudo_type};
     return true;
@@ -791,27 +905,19 @@ GatewayEventDecodeResult decode_components(JsonValue array, const JsonIndexedDoc
                                            GatewayMessageRichScratch output_scratch,
                                            GatewayMessageEvent* output) noexcept {
     DecodeScratch<ComponentWork, kGatewayMessageComponentMaximum> work;
-    DecodeScratch<JsonValue, kGatewayMessageComponentMaximum> root_values;
     const u32 capacity = minimum<u32>(output_scratch.components.count, kGatewayMessageComponentMaximum);
-    u32 root_count = 0;
-    GatewayEventDecodeResult result =
-        gather_array(array, scratch, maximum_depth, root_values, capacity,
-                     gateway_message_rich_truncated_components, &output->rich_truncations, &root_count);
-    if (!result.ok()) {
+    // The roots are the first work items: no parent, in array order.
+    u32 work_count = 0;
+    GatewayEventDecodeResult result;
+    if (!queue_component_children(array, scratch, maximum_depth, capacity, 0xFFFFu, 0, work, &work_count, output,
+                                  &result))
         return result;
-    }
-    u32 work_count = root_count;
-    for (u32 index = 0; index < root_count; ++index) {
-        work[index] = ComponentWork{root_values[index], 0xFFFFu, static_cast<u16>(index), 0};
-    }
     u32 output_count = 0;
     for (u32 cursor = 0; cursor < work_count && output_count < capacity; ++cursor) {
         ComponentContext parsed{};
         result = read_object(work[cursor].value, scratch, maximum_depth, visit_component, &parsed,
                              &parsed.error);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         const u16 pseudo = work[cursor].pseudo_type;
         if (pseudo) {
             if ((parsed.seen & component_seen_type) != 0)
@@ -878,21 +984,17 @@ GatewayEventDecodeResult decode_components(JsonValue array, const JsonIndexedDoc
             (content_seen && !bounded_string(content, kRichComponentTextMaximumBytes, text, &destination.content)) ||
             (custom_seen && !bounded_string(custom_id, kRichComponentIdMaximumBytes, text, &destination.custom_id)) ||
             ((parsed.seen & component_seen_url) != 0 &&
-             !bounded_string(parsed.url, kRichUrlMaximumBytes, text, &destination.url))) {
+             !bounded_string(parsed.url, kRichUrlMaximumBytes, text, &destination.url)))
             return decode_failure(GatewayEventDecodeError::invalid_data, work[cursor].value.source_offset);
-        }
-        if (destination.url.bytes != 0 && !rich_url_valid(destination.url, true)) {
+        if (destination.url.bytes != 0 && !rich_url_valid(destination.url, true))
             return decode_failure(GatewayEventDecodeError::invalid_data, work[cursor].value.source_offset);
-        }
         if (parsed.seen & component_seen_emoji) {
             ComponentEmojiContext emoji{};
             result = read_object(parsed.emoji, scratch, maximum_depth, visit_component_emoji, &emoji,
                                  &emoji.error);
-            if (!result.ok())
-                return result;
+            if (!result.ok()) return result;
             destination.emoji_id = emoji.id;
-            if (emoji.animated)
-                destination.flags |= gateway_message_component_emoji_animated;
+            if (emoji.animated) destination.flags |= gateway_message_component_emoji_animated;
             if ((emoji.seen & 2u) &&
                 !bounded_string(emoji.name, kRichAttachmentNameMaximumBytes, text, &destination.emoji_name))
                 return decode_failure(GatewayEventDecodeError::invalid_data, parsed.emoji.source_offset);
@@ -901,14 +1003,11 @@ GatewayEventDecodeResult decode_components(JsonValue array, const JsonIndexedDoc
         if (destination.url.bytes == 0 && indirect_url.source.data) {
             UrlObjectContext url{};
             result = read_object(indirect_url, scratch, maximum_depth, visit_url_object, &url, &url.error);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
             const bool proxy = (url.seen & 2ull) != 0;
             if ((url.seen & 3ull) != 0 &&
-                !bounded_string(proxy ? url.proxy_url : url.url, kRichUrlMaximumBytes, text, &destination.url)) {
+                !bounded_string(proxy ? url.proxy_url : url.url, kRichUrlMaximumBytes, text, &destination.url))
                 return decode_failure(GatewayEventDecodeError::invalid_data, indirect_url.source_offset);
-            }
             // attachment:// names resolve against the message's files.
             if (destination.url.bytes != 0 && !rich_url_valid(destination.url, true))
                 return decode_failure(GatewayEventDecodeError::invalid_data, indirect_url.source_offset);
@@ -918,6 +1017,12 @@ GatewayEventDecodeResult decode_components(JsonValue array, const JsonIndexedDoc
                 destination.accent_color = url.width << 16 | url.height;
                 destination.has_accent_color = false;
             }
+        }
+        if (destination.type == gateway_component_checkpoint_card) {
+            destination.style = kGatewayCheckpointVersionUnknown;
+            if (parsed.seen & component_seen_checkpoint)
+                decode_checkpoint(parsed.checkpoint, scratch, maximum_depth, text, destination_index, capacity,
+                                  output_scratch, &output_count, output);
         }
         if ((parsed.seen & component_seen_children) != 0 &&
             !queue_component_children(parsed.children, scratch, maximum_depth, capacity, destination_index, 0,
@@ -943,6 +1048,53 @@ GatewayEventDecodeResult decode_components(JsonValue array, const JsonIndexedDoc
     output->components = ConstSlice<GatewayMessageComponent>{output_scratch.components.data, output_count};
     return decode_failure(GatewayEventDecodeError::none);
 }
+
+struct CheckpointProbe {
+    const JsonIndexedDocument* document;
+    u32 depth;
+    u32 type;
+    JsonValue data;
+    u16 version;
+    bool found;
+};
+
+bool visit_probe_member(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto* probe = static_cast<CheckpointProbe*>(opaque);
+    u32 version = 0;
+    switch (member_index<"type", "checkpoint_data", "version">(name)) {
+    case 0: json_value_to_u32(value, &probe->type); break;
+    case 1: probe->data = value; break;
+    case 2:
+        if (probe->found && json_value_to_u32(value, &version) && version < kGatewayCheckpointVersionUnknown)
+            probe->version = static_cast<u16>(version);
+        break;
+    default: break;
+    }
+    return true;
+}
+
+bool visit_probe_item(void* opaque, u32, JsonValue value) noexcept {
+    auto* probe = static_cast<CheckpointProbe*>(opaque);
+    probe->type = 0;
+    probe->data = {};
+    if (value.kind == JsonValueKind::object)
+        json_visit_indexed_object(*probe->document, value, probe->depth, visit_probe_member, probe);
+    if (probe->type != gateway_component_checkpoint_card) return true;
+    probe->found = true;
+    if (probe->data.kind == JsonValueKind::object)
+        json_visit_indexed_object(*probe->document, probe->data, probe->depth, visit_probe_member, probe);
+    return false;
+}
 #pragma clang attribute pop
 } // namespace message_rich_detail
+
+bool gateway_components_checkpoint_version(const JsonIndexedDocument& document, JsonValue components,
+                                           u32 maximum_depth, u16* version) noexcept {
+    using namespace message_rich_detail;
+    if (components.kind != JsonValueKind::array) return false;
+    CheckpointProbe probe{&document, maximum_depth, 0, {}, kGatewayCheckpointVersionUnknown, false};
+    json_visit_indexed_array(document, components, maximum_depth, visit_probe_item, &probe);
+    if (probe.found) *version = probe.version;
+    return probe.found;
+}
 } // namespace maicord

@@ -36,8 +36,7 @@ constexpr ClientPlatformStatus client_status_overall(u8 packed) noexcept {
     ClientPlatformStatus best = ClientPlatformStatus::offline;
     for (u32 platform = 0; platform < kClientPlatformCount; ++platform) {
         const auto status = client_status_get(packed, static_cast<ClientPlatform>(platform));
-        if (status == ClientPlatformStatus::dnd)
-            return status;
+        if (status == ClientPlatformStatus::dnd) return status;
         if (status == ClientPlatformStatus::online || (status == ClientPlatformStatus::idle && best == ClientPlatformStatus::offline))
             best = status;
     }

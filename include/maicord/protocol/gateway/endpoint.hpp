@@ -21,6 +21,7 @@ enum class GatewayEndpointError : u8 {
 
 enum class GatewayEndpointPolicy : u8 {
     application_v10_json,
+    // The user Gateway: ETF over zstd-stream (Android: JSON over zstd-stream, the Android client's wire format).
     user_v9_etf_zstd_stream,
     voice_v9_json,
 };

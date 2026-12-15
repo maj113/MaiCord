@@ -8,8 +8,7 @@ bool custom_present(const GatewayCustomStatusActivity* custom) noexcept {
 }
 bool write_custom(ProtocolWriter* w, const GatewayCustomStatusActivity& custom) noexcept {
     bool ok = protocol_write(w, "{\"name\":\"Custom Status\",\"type\":4");
-    if (custom.text.bytes)
-        ok = ok && protocol_write(w, ",\"state\":", json_text(custom.text));
+    if (custom.text.bytes) ok = ok && protocol_write(w, ",\"state\":", json_text(custom.text));
     if (custom.expires_at_ms)
         ok = ok && protocol_write(w, ",\"timestamps\":{\"end\":", custom.expires_at_ms, '}');
     if (custom.emoji_name.bytes || custom.emoji_id) {
@@ -18,21 +17,16 @@ bool write_custom(ProtocolWriter* w, const GatewayCustomStatusActivity& custom) 
     }
     return ok && protocol_write(w, '}');
 }
-bool game_type_valid(u8 type) noexcept {
-    return type == 0 || type == 2 || type == 3 || type == 5;
-}
+bool game_type_valid(u8 type) noexcept { return type == 0 || type == 2 || type == 3 || type == 5; }
 bool write_game(ProtocolWriter* w, const GatewayGameActivity& game) noexcept {
     bool ok = protocol_write(w, "{\"name\":", json_text(game.name), ",\"type\":", game.type);
     if (game.application_id)
         ok = ok && protocol_write(w, ",\"application_id\":", snowflake_text(game.application_id));
-    if (game.details.bytes)
-        ok = ok && protocol_write(w, ",\"details\":", json_text(game.details));
-    if (game.state.bytes)
-        ok = ok && protocol_write(w, ",\"state\":", json_text(game.state));
+    if (game.details.bytes) ok = ok && protocol_write(w, ",\"details\":", json_text(game.details));
+    if (game.state.bytes) ok = ok && protocol_write(w, ",\"state\":", json_text(game.state));
     if (game.started_ms || game.ends_ms) {
         ok = ok && protocol_write(w, ",\"timestamps\":{");
-        if (game.started_ms)
-            ok = ok && protocol_write(w, "\"start\":", game.started_ms);
+        if (game.started_ms) ok = ok && protocol_write(w, "\"start\":", game.started_ms);
         if (game.ends_ms)
             ok = ok && (!game.started_ms || protocol_write(w, ',')) && protocol_write(w, "\"end\":", game.ends_ms);
         ok = ok && protocol_write(w, '}');
@@ -55,13 +49,10 @@ GatewayCommandWriteResult gateway_write_presence_update(const GatewayPresenceUpd
     bool ok = protocol_write(&w, "{\"op\":3,\"d\":{\"status\":\"", status, "\",\"since\":",
                              presence.has_since ? presence.since_ms : 0, ",\"activities\":[");
     const bool with_custom = custom_present(custom);
-    if (with_custom)
-        ok = ok && write_custom(&w, *custom);
-    if (game)
-        ok = ok && (!with_custom || protocol_write(&w, ',')) && write_game(&w, *game);
+    if (with_custom) ok = ok && write_custom(&w, *custom);
+    if (game) ok = ok && (!with_custom || protocol_write(&w, ',')) && write_game(&w, *game);
     ok = ok && protocol_write(&w, "],\"afk\":", presence.afk ? "true" : "false", "}}");
-    if (!ok)
-        return {0, GatewayCommandError::output_too_small};
+    if (!ok) return {0, GatewayCommandError::output_too_small};
     return {w.used, GatewayCommandError::none};
 }
 
@@ -75,8 +66,7 @@ bool gateway_local_presence_valid(const GatewayLocalPresence& local) noexcept {
                         (local.game_ends_ms && local.game_ends_ms < local.game_started_ms))))
         return false;
     for (u8 b : local.reserved)
-        if (b)
-            return false;
+        if (b) return false;
     return true;
 }
 bool gateway_local_presence_equal(const GatewayLocalPresence& a, const GatewayLocalPresence& b) noexcept {
@@ -92,8 +82,7 @@ bool gateway_local_presence_equal(const GatewayLocalPresence& a, const GatewayLo
 }
 GatewayPresenceUpdate gateway_presence_effective(const GatewayPresenceUpdate& desired,
                                                  const GatewayLocalPresence* local) noexcept {
-    if (!local || !local->idle || !local->idle_since_ms)
-        return desired;
+    if (!local || !local->idle || !local->idle_since_ms) return desired;
     // Other statuses stay chosen but report when the user went idle.
     return {local->idle_since_ms, desired.status == GatewayUserStatus::online ? GatewayUserStatus::idle : desired.status,
             true, true};

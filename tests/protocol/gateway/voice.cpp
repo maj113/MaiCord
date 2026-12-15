@@ -93,12 +93,10 @@ void test_gateway_voice(void (*check)(bool, const char*) noexcept) noexcept {
         check(result.ok() && result.bytes < 256, "voice command bounds cover full-width snowflakes");
         const u32 required = result.bytes;
         for (u32 capacity = 0; capacity < required; ++capacity) {
-            for (auto& byte : output)
-                byte = 0xA5;
+            for (auto& byte : output) byte = 0xA5;
             result = gateway_write_voice_state(update, flags[fixture], {output, capacity});
             bool intact = true;
-            for (auto byte : output)
-                intact &= byte == 0xA5;
+            for (auto byte : output) intact &= byte == 0xA5;
             check(result.error == GatewayCommandError::output_too_small && !result.bytes && intact,
                   "voice command is atomic at every insufficient capacity");
         }

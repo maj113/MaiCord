@@ -43,6 +43,7 @@ struct GatewayGuildSubscription {
     bool activities;
     bool threads;
     // 1 to 5 ascending ranges of at most 100 rows (member_list_subscription_viewport), unless omit_channel_ranges.
+    // With the account image, channel_id 0 (and no ranges) withdraws the guild's ranges: an empty channels map.
     GatewayMemberSubscriptionRange ranges[kGatewayMemberSubscriptionMaximumRanges];
     u32 range_count;
     // A present field replaces the thread interest stored for the guild; zero writes an empty [].
@@ -104,6 +105,10 @@ inline constexpr u32 kGatewayUserLaunchIdBytes = 36;
 // The Linux desktop client's window_manager and distro text, and its runtime_environment and display_server.
 inline constexpr u32 kGatewayUserMaximumHostBytes = 256;
 inline constexpr u32 kGatewayUserMaximumRuntimeBytes = 32;
+#if defined(__ANDROID__)
+// The Android client's device and device_model_name: system property values (PROP_VALUE_MAX less its terminator).
+inline constexpr u32 kGatewayUserMaximumDeviceBytes = 91;
+#endif
 
 enum class GatewayUserStatus : u8 {
     online,
@@ -116,24 +121,18 @@ enum class GatewayUserStatus : u8 {
 // Gateway/settings wire name; empty for an unknown value.
 constexpr Utf8View gateway_user_status_name(GatewayUserStatus status) noexcept {
     switch (status) {
-    case GatewayUserStatus::online:
-        return utf8_literal("online");
-    case GatewayUserStatus::idle:
-        return utf8_literal("idle");
-    case GatewayUserStatus::dnd:
-        return utf8_literal("dnd");
-    case GatewayUserStatus::invisible:
-        return utf8_literal("invisible");
-    case GatewayUserStatus::unknown:
-        return utf8_literal("unknown");
-    default:
-        return {};
+    case GatewayUserStatus::online: return utf8_literal("online");
+    case GatewayUserStatus::idle: return utf8_literal("idle");
+    case GatewayUserStatus::dnd: return utf8_literal("dnd");
+    case GatewayUserStatus::invisible: return utf8_literal("invisible");
+    case GatewayUserStatus::unknown: return utf8_literal("unknown");
+    default: return {};
     }
 }
 
 // The client properties a user session reports, in the order the desktop
-// client sends them (linux_desktop selects the Linux client's). Identify and the
-// X-Super-Properties header carry the same object.
+// client sends them (linux_desktop selects the Linux client's; Android writes the Android client's object). Identify
+// and the X-Super-Properties header carry the same object.
 inline constexpr u32 kGatewayUserMaximumAppStateBytes = 16;
 struct GatewayUserProperties {
     Utf8View operating_system;
@@ -148,7 +147,12 @@ struct GatewayUserProperties {
     Utf8View browser_user_agent;
     Utf8View browser_version;
     Utf8View os_sdk_version;
+#if defined(__ANDROID__)
+    // The Android client's number is its versionCode times 10^8.
+    u64 client_build_number;
+#else
     u32 client_build_number;
+#endif
     // The desktop host's native build; zero omits it.
     u32 native_build_number;
     // Per-launch UUID; empty omits it.
@@ -167,6 +171,14 @@ struct GatewayUserProperties {
     Utf8View display_server;
     // Windows only: the build's update revision (UBR), after browser_version; empty omits it.
     Utf8View os_build_revision;
+#if defined(__ANDROID__)
+    // The Android client's device (Build.DEVICE), device_model_name (Build.MODEL) and device_vendor_id (a random UUID
+    // the install keeps). Its object has no os_arch, app_arch or native_build_number, and an empty browser_user_agent
+    // and browser_version.
+    Utf8View device;
+    Utf8View device_model_name;
+    Utf8View device_vendor_id;
+#endif
 };
 
 // Writes the properties object, or with a null output measures it. Every
@@ -221,5 +233,26 @@ GatewayCommandWriteResult gateway_write_time_spent_session(u64 initialization_ms
 // least one field to write. Only the output size is checked.
 GatewayCommandWriteResult gateway_write_guild_subscriptions_bulk(
     const GatewayGuildSubscription& subscription, Slice<u8> output) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// The rows of one member list range block, as the official client subscribes them (MINIMUM_RANGE).
+inline constexpr u32 kGatewayParkedRows = 100;
+// A member list the background parks: Discord's clients never drop a channel's member list (a channel with no range
+// closes the Gateway with 4002, and an empty channels map leaves the ranges in place), and a later range list replaces
+// a channel's ranges. So each of the guild's channels whose list this is gets the one block that starts at
+// first_row, a multiple of 100 well past the list's last row: no row there changes. No channel: none is parked.
+struct GatewayParkedList {
+    u64 guild_id;
+    u32 first_row;
+    u32 channel_count;
+    u64 channel_ids[kGatewayGuildSubscriptionMaximumChannels];
+};
+// Opcode 37 that empties the subscriptions of `count` distinct nonzero guilds, in the shape Discord's client sends for
+// the guilds it stops following when the user goes idle (GuildSubscriptions.get after clearWithoutFlushing): no
+// typing, threads, activities, followed members, member updates or thread member lists, and no member list ranges but
+// the parked list's block (GatewayParkedList) for its channels.
+GatewayCommandWriteResult gateway_write_guild_subscriptions_clear(const u64* guild_ids, u32 count,
+                                                                  const GatewayParkedList& parked,
+                                                                  Slice<u8> output) noexcept;
+#endif
 
 } // namespace maicord

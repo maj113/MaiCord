@@ -1,5 +1,7 @@
 #include "message_rich_internal.hpp"
+#include "maicord/core/decimal.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
+#include "maicord/protocol/gateway/message_events.hpp"
 
 namespace maicord {
 namespace message_rich_detail {
@@ -15,10 +17,9 @@ bool visit_reference(void* opaque, JsonString name, JsonValue value) noexcept {
     switch (member_index<"type", "message_id", "channel_id", "guild_id">(name)) {
     case 0: {
         u32 type = 0;
-        if (!accept_member(&context->seen, 1ull << 0, value_u32(value, &type) && type <= 1,
-                           &context->error)) {
+        if (!accept_member(&context->seen, 1ull << 0, json_value_to_u32(value, &type) && type <= 1,
+                           &context->error))
             return false;
-        }
         context->value.type = static_cast<u8>(type);
         break;
     }
@@ -71,7 +72,7 @@ struct ReferencedContext {
     JsonValue embeds;
     // The attachments (a clip mention reads one's title) and the message's own reference (a forward).
     JsonValue attachments, message_reference;
-    JsonValue poll;
+    JsonValue poll, components;
     u64 flags;
     u64 seen;
     u32 type;
@@ -82,12 +83,10 @@ struct ReferencedContext {
 // Arrays are validated by the indexed reader: the first non-space byte after
 // "[" says whether any element follows.
 bool json_array_nonempty(const JsonValue& value) noexcept {
-    if (value.kind != JsonValueKind::array)
-        return false;
+    if (value.kind != JsonValueKind::array) return false;
     for (u32 at = 1; at < value.source.bytes; ++at) {
         const char byte = value.source.data[at];
-        if (byte != ' ' && byte != '\t' && byte != '\r' && byte != '\n')
-            return byte != ']';
+        if (byte != ' ' && byte != '\t' && byte != '\r' && byte != '\n') return byte != ']';
     }
     return false;
 }
@@ -95,7 +94,8 @@ bool json_array_nonempty(const JsonValue& value) noexcept {
 bool visit_referenced(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<ReferencedContext*>(opaque);
     switch (member_index<"id", "channel_id", "author", "content", "attachments", "embeds", "sticker_items", "poll",
-                         "interaction", "interaction_metadata", "flags", "type", "message_reference">(name)) {
+                         "interaction", "interaction_metadata", "flags", "type", "message_reference",
+                         "components">(name)) {
     case 0:
         return accept_member(&context->seen, 1ull << 0, json_value_to_snowflake(value, &context->id),
                              &context->error, GatewayEventDecodeError::invalid_message_id);
@@ -125,22 +125,18 @@ bool visit_referenced(void* opaque, JsonString name, JsonValue value) noexcept {
         }
         break;
     case 6:
-        if (json_array_nonempty(value))
-            context->content_flags |= gateway_reference_stickers;
+        if (json_array_nonempty(value)) context->content_flags |= gateway_reference_stickers;
         break;
     case 7:
-        if (value.kind == JsonValueKind::object)
-            context->poll = value;
+        if (value.kind == JsonValueKind::object) context->poll = value;
         break;
     case 8:
     case 9:
-        if (value.kind == JsonValueKind::object)
-            context->content_flags |= gateway_reference_interaction;
+        if (value.kind == JsonValueKind::object) context->content_flags |= gateway_reference_interaction;
         break;
     case 10:
         // Preview hints only: a malformed value never rejects the reply.
-        if (!json_value_to_u64(value, &context->flags))
-            context->flags = 0;
+        if (!json_value_to_u64(value, &context->flags)) context->flags = 0;
         break;
     case 11: {
         u64 type = 0;
@@ -148,8 +144,10 @@ bool visit_referenced(void* opaque, JsonString name, JsonValue value) noexcept {
         break;
     }
     case 12:
-        if (value.kind == JsonValueKind::object)
-            context->message_reference = value;
+        if (value.kind == JsonValueKind::object) context->message_reference = value;
+        break;
+    case 13:
+        if (value.kind == JsonValueKind::array) context->components = value;
         break;
     default: break;
     }
@@ -173,8 +171,7 @@ bool visit_referenced_question(void* opaque, JsonString name, JsonValue value) n
     auto* context = static_cast<ReferencedPreviewContext*>(opaque);
     switch (member_index<"question", "text">(name)) {
     case 0:
-        if (value.kind == JsonValueKind::object)
-            context->question = value;
+        if (value.kind == JsonValueKind::object) context->question = value;
         break;
     case 1:
         json_value_as_string(value, &context->text);
@@ -194,12 +191,10 @@ bool visit_referenced_embed(void* opaque, JsonString name, JsonValue value) noex
         break;
     case 2:
     case 3:
-        if (value.kind == JsonValueKind::string)
-            context->described = true;
+        if (value.kind == JsonValueKind::string) context->described = true;
         break;
     case 4:
-        if (value.kind == JsonValueKind::array)
-            context->fields = value;
+        if (value.kind == JsonValueKind::array) context->fields = value;
         break;
     default: break;
     }
@@ -224,8 +219,7 @@ bool visit_referenced_field_item(void* opaque, u32, JsonValue value) noexcept {
     context->field_value = {};
     if (value.kind == JsonValueKind::object)
         json_visit_indexed_object(*context->document, value, context->depth, visit_referenced_field, context);
-    if (!json_string_equals_ascii(context->field_name, utf8_literal("poll_question_text")))
-        return true;
+    if (!json_string_equals_ascii(context->field_name, utf8_literal("poll_question_text"))) return true;
     context->poll_question = context->field_value;
     return false;
 }
@@ -242,7 +236,6 @@ inline bool json_strings_equal(JsonString encoded, JsonString other) noexcept {
     const auto b = json_string_decode_utf8(other, Slice<char>{right, sizeof(right)});
     return a.ok() && b.ok() && a.bytes == b.bytes && a.bytes && bytes_equal(left, right, a.bytes);
 }
-
 
 // A reply pings the quoted author when the replying message's mentions list that user.
 struct MentionProbe {
@@ -272,7 +265,7 @@ bool visit_mention_item(void* opaque, u32, JsonValue value) noexcept {
 // The "type" of a quoted message's own message_reference (1: it is a forward).
 bool visit_quote_reference_type(void* opaque, JsonString name, JsonValue value) noexcept {
     u32 type = 0;
-    if (json_string_equals_ascii(name, utf8_literal("type")) && value_u32(value, &type))
+    if (json_string_equals_ascii(name, utf8_literal("type")) && json_value_to_u32(value, &type))
         *static_cast<u32*>(opaque) = type;
     return true;
 }
@@ -313,8 +306,7 @@ bool visit_attachment_member(void* opaque, JsonString name, JsonValue value) noe
 }
 bool visit_attachment_item(void* opaque, u32, JsonValue value) noexcept {
     auto* probe = static_cast<QuotedAttachmentProbe*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     probe->title = {};
     probe->flags = probe->id = 0;
     json_visit_indexed_object(*probe->document, value, probe->depth, visit_attachment_member, probe);
@@ -329,15 +321,8 @@ inline u32 format_media_time(u64 milliseconds, char* output) noexcept {
               rest = static_cast<u32>(seconds % 60);
     u32 used = 0;
     const auto digits = [&](u32 value, bool pad) noexcept {
-        char text[10];
-        u32 count = 0;
-        do
-            text[count++] = static_cast<char>('0' + value % 10);
-        while (value /= 10);
-        if (pad && count < 2)
-            text[count++] = '0';
-        while (count)
-            output[used++] = text[--count];
+        if (pad && value < 10) output[used++] = '0';
+        used += decimal_write(output + used, value);
     };
     if (hours) {
         digits(hours, false);
@@ -357,9 +342,7 @@ GatewayEventDecodeResult decode_reference(const RootContext& root, const JsonInd
         ReferenceContext reference{};
         GatewayEventDecodeResult result = read_object(root.message_reference, scratch, maximum_depth,
                                                       visit_reference, &reference, &reference.error);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         if ((reference.seen & (1ull << 2)) == 0) {
             return decode_failure(GatewayEventDecodeError::missing_required_field,
                                   root.message_reference.source_offset);
@@ -367,12 +350,10 @@ GatewayEventDecodeResult decode_reference(const RootContext& root, const JsonInd
         output->reference = reference.value;
         output->reference.state = GatewayMessageReferenceState::unknown;
     }
-    if ((root.seen & gateway_message_field_referenced_message) == 0) {
+    if ((root.seen & gateway_message_field_referenced_message) == 0)
         return decode_failure(GatewayEventDecodeError::none);
-    }
-    if ((root.seen & gateway_message_field_message_reference) == 0) {
+    if ((root.seen & gateway_message_field_message_reference) == 0)
         return decode_failure(GatewayEventDecodeError::invalid_data, root.referenced_message.source_offset);
-    }
     if (root.referenced_message.kind == JsonValueKind::null_value) {
         output->reference.state = GatewayMessageReferenceState::deleted;
         return decode_failure(GatewayEventDecodeError::none);
@@ -380,23 +361,17 @@ GatewayEventDecodeResult decode_reference(const RootContext& root, const JsonInd
     ReferencedContext referenced{};
     GatewayEventDecodeResult result = read_object(root.referenced_message, scratch, maximum_depth,
                                                   visit_referenced, &referenced, &referenced.error);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     constexpr u64 required = (1ull << 0) | (1ull << 1) | (1ull << 2) | (1ull << 3);
     if ((referenced.seen & required) != required ||
         (output->reference.message_id != 0 && output->reference.message_id != referenced.id) ||
-        output->reference.channel_id != referenced.channel_id) {
+        output->reference.channel_id != referenced.channel_id)
         return decode_failure(GatewayEventDecodeError::invalid_data, root.referenced_message.source_offset);
-    }
     AuthorContext author{};
     result = read_object(referenced.author, scratch, maximum_depth, visit_author, &author, &author.error);
-    if (!result.ok()) {
-        return result;
-    }
-    if ((author.seen & (1ull << 0)) == 0) {
+    if (!result.ok()) return result;
+    if ((author.seen & (1ull << 0)) == 0)
         return decode_failure(GatewayEventDecodeError::invalid_author_id, referenced.author.source_offset);
-    }
     output->reference.message_id = referenced.id;
     output->reference.channel_id = referenced.channel_id;
     output->reference.author_id = author.id;
@@ -404,26 +379,21 @@ GatewayEventDecodeResult decode_reference(const RootContext& root, const JsonInd
     const JsonString selected =
         (author.seen & (1ull << 2)) != 0 && !author.global_name_null ? author.global_name : author.username;
     if (selected.encoded.data &&
-        !bounded_string(selected, kGatewayMessageUserNameMaximumBytes, text, &output->reference.author_name)) {
+        !bounded_string(selected, kGatewayMessageUserNameMaximumBytes, text, &output->reference.author_name))
         return decode_failure(GatewayEventDecodeError::invalid_user_name, referenced.author.source_offset);
-    }
     if ((author.seen & (1ull << 3)) != 0 && !author.avatar_null &&
         !bounded_string(author.avatar, kGatewayMessageAvatarHashMaximumBytes, text,
-                        &output->reference.author_avatar_hash)) {
+                        &output->reference.author_avatar_hash))
         return decode_failure(GatewayEventDecodeError::invalid_data, referenced.author.source_offset);
-    }
     constexpr u64 voice_message_flag = 1ull << 13, components_v2_flag = 1ull << 15;
     u8 content_flags = referenced.content_flags;
-    if (referenced.flags & voice_message_flag)
-        content_flags |= gateway_reference_voice_message;
-    if (referenced.flags & components_v2_flag)
-        content_flags |= gateway_reference_components_v2;
+    if (referenced.flags & voice_message_flag) content_flags |= gateway_reference_voice_message;
+    if (referenced.flags & components_v2_flag) content_flags |= gateway_reference_components_v2;
     output->reference.message_type = static_cast<u8>(referenced.type);
     if (root.mentions.source.data) {
         MentionProbe probe{&scratch, maximum_depth, author.id, false};
         json_visit_indexed_array(scratch, root.mentions, maximum_depth, visit_mention_item, &probe);
-        if (probe.found)
-            content_flags |= gateway_reference_mentions_author;
+        if (probe.found) content_flags |= gateway_reference_mentions_author;
     }
     ReferencedPreviewContext preview{&scratch, maximum_depth, {}, {}, {}, {}, 0, false};
     bool simple_embed = false;
@@ -449,7 +419,7 @@ GatewayEventDecodeResult decode_reference(const RootContext& root, const JsonInd
                 bounded_string(preview.text, kGatewayMessagePollQuestionMaximumBytes, text,
                                &output->reference.content) &&
                 output->reference.content.bytes)
-                content_flags |= gateway_reference_poll_question;
+                content_flags |= gateway_reference_summary;
         }
     }
     // A poll result message has no text: its embed names the poll in a field.
@@ -461,15 +431,26 @@ GatewayEventDecodeResult decode_reference(const RootContext& root, const JsonInd
             bounded_string(preview.poll_question, kGatewayMessagePollQuestionMaximumBytes, text,
                            &output->reference.content) &&
             output->reference.content.bytes)
-            content_flags |= gateway_reference_poll_question;
+            content_flags |= gateway_reference_summary;
+    }
+    // A shared Checkpoint card has no text: the preview names the card.
+    u16 checkpoint = 0;
+    if (!output->reference.content.bytes && referenced.components.source.data &&
+        gateway_components_checkpoint_version(scratch, referenced.components, maximum_depth, &checkpoint)) {
+        const Utf8View label = gateway_checkpoint_label(checkpoint);
+        if (label.bytes <= text.output.count - *text.used) {
+            copy_bytes(text.output.data + *text.used, label.data, label.bytes);
+            output->reference.content = {text.output.data + *text.used, label.bytes};
+            *text.used += label.bytes;
+            content_flags |= gateway_reference_summary;
+        }
     }
     u8 quote_flags = 0;
     if (referenced.message_reference.source.data) {
         u32 quoted_type = 0;
         json_visit_indexed_object(scratch, referenced.message_reference, maximum_depth, visit_quote_reference_type,
                                   &quoted_type);
-        if (quoted_type == 1)
-            quote_flags |= gateway_quote_forwarded;
+        if (quoted_type == 1) quote_flags |= gateway_quote_forwarded;
     }
     // A clip mention replaces the quoted text by the clip's title and the moment: "<title>\x1f@<time>".
     if (root.media_mention.source.data) {

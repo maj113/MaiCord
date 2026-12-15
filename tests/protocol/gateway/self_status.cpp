@@ -91,7 +91,7 @@ void test_gateway_self_status(void (*check)(bool, const char*) noexcept) noexcep
     check(owner.revision == original_revision, "self status: an unchanged status coalesces");
     gateway_self_status_admit(&owner, owner.revision, 100);
     gateway_self_status_observe(&owner, GatewayUserStatus::dnd);
-    gateway_self_status_complete(&owner, true);
+    gateway_self_status_complete(&owner);
     check(gateway_self_status_pending(owner) && owner.desired.status == GatewayUserStatus::dnd &&
               owner.transmitted_revision != owner.revision,
           "self status: old inFlight completion cannot consume newer desired choice");
@@ -102,5 +102,18 @@ void test_gateway_self_status(void (*check)(bool, const char*) noexcept) noexcep
     check(gateway_self_status_pending(owner) && gateway_self_status_deadline(&owner, 20'099) == 20'100 &&
               gateway_self_status_deadline(&owner, 20'100) == 0,
           "self status: reconnect reapplies latest desired state without resetting presence rate window");
+
+    // A RESUME of an account image's session: the status that session published, which nothing sends again.
+    GatewaySelfStatusOwner resumed{};
+    check(gateway_self_status_initialize(&resumed, 7, {0, GatewayUserStatus::online, false, false}) &&
+              gateway_self_status_resume(&resumed, 9, GatewayUserStatus::dnd) && resumed.self_user_id == 9 &&
+              resumed.authoritative && resumed.desired.status == GatewayUserStatus::dnd &&
+              !gateway_self_status_pending(resumed),
+          "self status: a resumed session keeps the status it published");
+    GatewaySelfStatusOwner other{};
+    check(gateway_self_status_initialize(&other, 7, {0, GatewayUserStatus::online, false, false}) &&
+              gateway_self_status_bind(&other, 10) && !gateway_self_status_resume(&other, 9, GatewayUserStatus::idle) &&
+              !other.authoritative && other.self_user_id == 10,
+          "self status: a resumed status binds its own user only");
 }
 } // namespace maicord

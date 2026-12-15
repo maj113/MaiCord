@@ -11,10 +11,8 @@ constexpr u32 kCommandBytes = 192;
 
 // The callers write into the Gateway payload array (or a test array).
 GatewayCommandWriteResult finish(const u8* built, u32 bytes, bool valid, Slice<u8> output) noexcept {
-    if (!valid)
-        return {0, GatewayCommandError::invalid_input};
-    if (output.count < bytes)
-        return {bytes, GatewayCommandError::output_too_small};
+    if (!valid) return {0, GatewayCommandError::invalid_input};
+    if (output.count < bytes) return {bytes, GatewayCommandError::output_too_small};
     copy_bytes(output.data, built, bytes);
     return {bytes};
 }
@@ -51,10 +49,8 @@ struct Viewers {
 bool count_viewer(void* context, u32, JsonValue value) noexcept {
     auto& viewers = *static_cast<Viewers*>(context);
     u64 id = 0;
-    if (!json_value_to_snowflake(value, &id))
-        return false;
-    if (viewers.count < kGatewayStreamViewerIds)
-        viewers.ids[viewers.count] = id;
+    if (!json_value_to_snowflake(value, &id)) return false;
+    if (viewers.count < kGatewayStreamViewerIds) viewers.ids[viewers.count] = id;
     ++viewers.count;
     return true;
 }
@@ -81,8 +77,7 @@ GatewayStreamDeleteReason reason_of(const JsonString& text) noexcept {
 }
 // Keys are plain ASCII; an escaped key is decoded before parsing.
 bool gateway_stream_key_parse_json(JsonString text, GatewayStreamKey* output) noexcept {
-    if (!text.has_escapes)
-        return gateway_stream_key_parse(text.encoded, output);
+    if (!text.has_escapes) return gateway_stream_key_parse(text.encoded, output);
     char decoded[kGatewayStreamKeyMaximumBytes];
     const auto result = json_string_decode_utf8(text, {decoded, sizeof(decoded)});
     return result.ok() && gateway_stream_key_parse({decoded, result.bytes}, output);
@@ -95,8 +90,7 @@ bool visit_stream(void* opaque, JsonString name, JsonValue value) noexcept {
                                                     "viewer_ids", "paused", "token", "endpoint", "reason",
                                                     "unavailable">(name);
     const u32 bit = index < sizeof(kinds) && (kinds[index] >> d.kind & 1) ? 1u << index : 0;
-    if (!bit)
-        return true;
+    if (!bit) return true;
     if (d.seen & bit) {
         d.error = GatewayEventDecodeError::duplicate_field;
         return false;
@@ -126,8 +120,7 @@ bool visit_stream(void* opaque, JsonString name, JsonValue value) noexcept {
     }
     case f_viewers: {
         Viewers viewers{d.kind == 0 ? d.create.viewer_ids : d.update.viewer_ids, 0};
-        if (value.kind == JsonValueKind::null_value)
-            valid = true;
+        if (value.kind == JsonValueKind::null_value) valid = true;
         else
             valid = value.kind == JsonValueKind::array &&
                     json_visit_indexed_array(d.document, value, 4, count_viewer, &viewers).ok();
@@ -156,11 +149,9 @@ bool visit_stream(void* opaque, JsonString name, JsonValue value) noexcept {
     case f_unavailable:
         valid = nullable_bool(value, &d.removal.unavailable);
         break;
-    default:
-        break;
+    default: break;
     }
-    if (!valid)
-        d.error = GatewayEventDecodeError::invalid_data;
+    if (!valid) d.error = GatewayEventDecodeError::invalid_data;
     return valid;
 }
 GatewayEventDecodeResult decode_stream(JsonValue data, Slice<u32> scratch, u32 depth, StreamDecode* d) noexcept {
@@ -186,8 +177,7 @@ GatewayEventDecodeResult decode_as(u8 kind, T StreamDecode::*member, JsonValue d
     StreamDecode d{};
     d.kind = kind;
     const auto result = decode_stream(data, scratch, depth, &d);
-    if (result.ok())
-        *output = d.*member;
+    if (result.ok()) *output = d.*member;
     return result;
 }
 } // namespace
@@ -205,8 +195,7 @@ GatewayStreamKey gateway_stream_key_for(u64 guild_id, u64 channel_id, u64 owner_
 }
 
 u32 gateway_stream_key_write(const GatewayStreamKey& key, const Slice<char>& output) noexcept {
-    if (!gateway_stream_key_valid(key))
-        return 0;
+    if (!gateway_stream_key_valid(key)) return 0;
     char text[kGatewayStreamKeyMaximumBytes];
     u32 at = 0;
     if (key.type == GatewayStreamType::guild) {
@@ -221,15 +210,13 @@ u32 gateway_stream_key_write(const GatewayStreamKey& key, const Slice<char>& out
     at += decimal_write(text + at, key.channel_id);
     text[at++] = ':';
     at += decimal_write(text + at, key.owner_id);
-    if (at > output.count)
-        return 0;
+    if (at > output.count) return 0;
     copy_bytes(output.data, text, at);
     return at;
 }
 
 bool gateway_stream_key_parse(Utf8View text, GatewayStreamKey* output) noexcept {
-    if (text.bytes > kGatewayStreamKeyMaximumBytes)
-        return false;
+    if (text.bytes > kGatewayStreamKeyMaximumBytes) return false;
     GatewayStreamKey key{};
     u32 at = 0;
     if (text.bytes > 6 && bytes_equal(text.data, "guild:", 6)) {
@@ -238,14 +225,12 @@ bool gateway_stream_key_parse(Utf8View text, GatewayStreamKey* output) noexcept 
     } else if (text.bytes > 5 && bytes_equal(text.data, "call:", 5)) {
         key.type = GatewayStreamType::call;
         at = 5;
-    } else
-        return false;
+    } else return false;
     u64 ids[3]{};
     const u32 wanted = key.type == GatewayStreamType::guild ? 3 : 2;
     for (u32 i = 0; i != wanted; ++i) {
         u32 end = at;
-        while (end != text.bytes && text.data[end] != ':')
-            ++end;
+        while (end != text.bytes && text.data[end] != ':') ++end;
         if ((i + 1 == wanted) != (end == text.bytes) || !snowflake_parse({text.data + at, end - at}, &ids[i]))
             return false;
         at = end + 1;
@@ -313,8 +298,7 @@ u32 gateway_stream_preview_target(const GatewayStreamKey& key, u64 version, Slic
     // Colons are path-safe (RFC 3986 pchar) and sent raw.
     const bool valid = key_bytes && version &&
                        protocol_write(&writer, "/api/v9/streams/", Utf8View{text, key_bytes}, "/preview?version=", version);
-    if (!valid || output.count < writer.used)
-        return 0;
+    if (!valid || output.count < writer.used) return 0;
     copy_bytes(output.data, built, writer.used);
     return writer.used;
 }
@@ -326,10 +310,8 @@ struct PreviewDecode {
 };
 bool visit_preview(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& d = *static_cast<PreviewDecode*>(opaque);
-    if (!json_name_is(name, utf8_literal("url")))
-        return true;
-    if (d.seen || !json_value_as_string(value, &d.url))
-        return false;
+    if (!json_name_is(name, utf8_literal("url"))) return true;
+    if (d.seen || !json_value_as_string(value, &d.url)) return false;
     d.seen = true;
     return true;
 }
@@ -338,8 +320,7 @@ bool visit_preview(void* opaque, JsonString name, JsonValue value) noexcept {
 // The one caller gives a nonempty REST body and its own scratch and URL arrays.
 u32 gateway_stream_preview_url(Utf8View body, Slice<u32> scratch, Slice<char> output) noexcept {
     const auto scan = json_scan_structurals_avx1(body, scratch);
-    if (!scan.ok())
-        return 0;
+    if (!scan.ok()) return 0;
     PreviewDecode d{};
     if (!json_visit_root_object(body, {scratch.data, scan.count}, 8, visit_preview, &d).ok() || !d.seen)
         return 0;

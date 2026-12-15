@@ -24,6 +24,12 @@ GatewayEventDecodeResult gateway_decode_message_poll_vote(const JsonIndexedDocum
 // truncated, matching the model's storage precision.
 bool parse_iso_timestamp(const JsonString& value, u64* timestamp_ms) noexcept;
 
+// A message's components array (an indexed value of `document`): whether it holds a Checkpoint card, and the first
+// card's checkpoint_data.version (kGatewayCheckpointVersionUnknown without a valid one). For the lines that name a
+// message without showing it; malformed members are ignored.
+bool gateway_components_checkpoint_version(const JsonIndexedDocument& document, JsonValue components,
+                                           u32 maximum_depth, u16* version) noexcept;
+
 // Content is unescaped into caller storage; the returned view is valid only
 // while that storage is. The fields mask distinguishes an absent MESSAGE_UPDATE
 // field from a present empty or null value. Snapshot core fields are partial

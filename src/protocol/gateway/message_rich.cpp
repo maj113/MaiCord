@@ -4,15 +4,6 @@
 namespace maicord {
 namespace message_rich_detail {
 
-bool value_u32(const JsonValue& value, u32* output) noexcept {
-    u64 parsed = 0;
-    if (!json_value_to_u64(value, &parsed) || parsed > ~0u) {
-        return false;
-    }
-    *output = static_cast<u32>(parsed);
-    return true;
-}
-
 bool bounded_string(const JsonString& source, u32 maximum_bytes, const RichText& text, Utf8View* value) noexcept {
     const Slice<char> output = text.output; // *value/*used are written before output is last read
     u32* const used = text.used;
@@ -27,12 +18,8 @@ bool bounded_string(const JsonString& source, u32 maximum_bytes, const RichText&
         }
         return false;
     }
-    if (!decoded.ok()) {
-        return false;
-    }
-    if (decoded.bytes == 0) {
-        return true;
-    }
+    if (!decoded.ok()) return false;
+    if (decoded.bytes == 0) return true;
     *value = Utf8View{output.data + *used, decoded.bytes};
     *used += decoded.bytes;
     return true;
@@ -110,23 +97,17 @@ bool visit_root(void* opaque, JsonString name, JsonValue value) noexcept {
         expected = value.kind == JsonValueKind::null_value ? value.kind : JsonValueKind::object;
         break;
     case 11:
-        if (value.kind == JsonValueKind::array)
-            context->mentions = value;
+        if (value.kind == JsonValueKind::array) context->mentions = value;
         return true;
     case 12:
-        if (value.kind == JsonValueKind::object)
-            context->media_mention = value;
+        if (value.kind == JsonValueKind::object) context->media_mention = value;
         return true;
-    default:
-        return true;
+    default: return true;
     }
-    if (!accept_member(&context->seen, bit, value.kind == expected, &context->error)) {
-        return false;
-    }
+    if (!accept_member(&context->seen, bit, value.kind == expected, &context->error)) return false;
     *target = value;
     return true;
 }
-
 
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 struct SnapshotWrapperContext {
@@ -136,8 +117,7 @@ struct SnapshotWrapperContext {
 };
 bool visit_snapshot_wrapper(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<SnapshotWrapperContext*>(opaque);
-    if (!json_string_equals_ascii(name, utf8_literal("message")))
-        return true;
+    if (!json_string_equals_ascii(name, utf8_literal("message"))) return true;
     if (context->seen || value.kind != JsonValueKind::object) {
         context->error = context->seen ? GatewayEventDecodeError::duplicate_field
                                        : GatewayEventDecodeError::invalid_data;
@@ -168,8 +148,7 @@ GatewayEventDecodeResult extract_snapshot(JsonValue value, const JsonIndexedDocu
                                           RootContext* child) noexcept {
     reset_value(body);
     *present = false;
-    if (value.kind == JsonValueKind::null_value)
-        return decode_failure(GatewayEventDecodeError::none);
+    if (value.kind == JsonValueKind::null_value) return decode_failure(GatewayEventDecodeError::none);
     SnapshotArrayContext array{};
     const auto read = json_visit_indexed_array(document, value, maximum_depth, visit_snapshot_item, &array);
     if (!read.ok())
@@ -177,18 +156,14 @@ GatewayEventDecodeResult extract_snapshot(JsonValue value, const JsonIndexedDocu
                                   ? GatewayEventDecodeError::invalid_json
                                   : array.error,
                               read.error_offset);
-    if (!array.present)
-        return decode_failure(GatewayEventDecodeError::none);
+    if (!array.present) return decode_failure(GatewayEventDecodeError::none);
     SnapshotWrapperContext wrapper{};
     auto result =
         read_object(array.value, document, maximum_depth, visit_snapshot_wrapper, &wrapper, &wrapper.error);
-    if (!result.ok())
-        return result;
-    if (!wrapper.seen)
-        return decode_failure(GatewayEventDecodeError::missing_required_field);
+    if (!result.ok()) return result;
+    if (!wrapper.seen) return decode_failure(GatewayEventDecodeError::missing_required_field);
     result = read_object(wrapper.message, document, maximum_depth, visit_root, child, &child->error);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     if (child->seen & (gateway_message_field_message_snapshots | gateway_message_field_message_reference |
                        gateway_message_field_referenced_message | gateway_message_field_reactions |
                        gateway_message_field_interaction))
@@ -206,14 +181,12 @@ GatewayEventDecodeResult decode_snapshot(JsonValue value, const JsonIndexedDocum
     bool present = false;
     RootContext child{};
     auto result = extract_snapshot(value, document, maximum_depth, &body_value, &present, &child);
-    if (!result.ok() || !present)
-        return result;
+    if (!result.ok() || !present) return result;
     GatewayMessageEvent body; // the decoder resets it
     result = gateway_decode_message_snapshot_core(
         document, body_value, maximum_depth,
         {text.data + *used, text.count - *used}, scratch.mention_users, &body);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     *used += body.transient_bytes;
     const GatewayMessageRichScratch media{
         {}, scratch.attachments, scratch.embeds, scratch.embed_fields, scratch.stickers, scratch.components,
@@ -227,8 +200,7 @@ GatewayEventDecodeResult decode_snapshot(JsonValue value, const JsonIndexedDocum
         result = decode_stickers(child.stickers, document, maximum_depth, body_text, media, &body);
     if (result.ok() && (child.seen & gateway_message_field_components))
         result = decode_components(child.components, document, maximum_depth, body_text, media, &body);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     // A forwarded snapshot never carries its source's thread. The documented snapshot message holds only the fields
     // below (docs.discord.food, Snapshot Message Structure); another one is no snapshot this client can show.
     constexpr u32 snapshot_fields = gateway_message_field_content | gateway_message_field_timestamp |
@@ -238,8 +210,7 @@ GatewayEventDecodeResult decode_snapshot(JsonValue value, const JsonIndexedDocum
                                     gateway_message_field_attachments | gateway_message_field_embeds |
                                     gateway_message_field_sticker_items | gateway_message_field_components;
     body.fields |= static_cast<u32>(child.seen) & ~static_cast<u32>(gateway_message_field_thread);
-    if (body.fields & ~snapshot_fields)
-        return decode_failure(GatewayEventDecodeError::invalid_data);
+    if (body.fields & ~snapshot_fields) return decode_failure(GatewayEventDecodeError::invalid_data);
     *output = {body.content,
                body.timestamp_ms,
                body.edited_timestamp_ms,
@@ -268,15 +239,12 @@ GatewayEventDecodeResult message_rich_detail::decode_rich_fields(
     const GatewayMessageRichScratch& scratch, GatewayMessageEvent* output, const RootContext& root,
     GatewayEventDecodeResult result) noexcept {
     const RichText text{text_output, text_used, &output->rich_truncations};
-    if (result.ok())
-        result = decode_reference(root, document, maximum_depth, text, output);
+    if (result.ok()) result = decode_reference(root, document, maximum_depth, text, output);
     if (result.ok() && (root.seen & gateway_message_field_interaction) != 0)
         result = decode_interaction(root.interaction, document, maximum_depth, text, output);
     if (result.ok() && (root.seen & gateway_message_field_thread) != 0)
         result = decode_thread(root.thread, document, maximum_depth, text, output);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     if ((root.seen & gateway_message_field_reactions) != 0)
         result = decode_reactions(root.reactions, document, maximum_depth, text, scratch, output);
     if (result.ok() && (root.seen & gateway_message_field_attachments) != 0)
@@ -293,9 +261,7 @@ GatewayEventDecodeResult message_rich_detail::decode_rich_fields(
     if (result.ok() && (root.seen & gateway_message_field_message_snapshots))
         result = decode_snapshot(root.snapshots, document, maximum_depth, text_output, text_used,
                                  scratch.snapshot, &output->snapshot);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     output->fields |= static_cast<u32>(root.seen);
     output->transient_bytes = *text_used;
     return decode_failure(GatewayEventDecodeError::none);

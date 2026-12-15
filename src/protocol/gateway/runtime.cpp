@@ -13,13 +13,9 @@ u32 scale_inclusive(u32 random, u32 maximum_value) noexcept {
 
 bool has_wss_scheme(const char* value, u32 bytes) noexcept {
     static constexpr char scheme[] = "wss://";
-    if (bytes <= sizeof(scheme) - 1) {
-        return false;
-    }
+    if (bytes <= sizeof(scheme) - 1) return false;
     for (u32 index = 0; index < sizeof(scheme) - 1; ++index) {
-        if (value[index] != scheme[index]) {
-            return false;
-        }
+        if (value[index] != scheme[index]) return false;
     }
     return true;
 }
@@ -29,9 +25,8 @@ bool has_wss_scheme(const char* value, u32 bytes) noexcept {
 GatewayResumeCaptureError gateway_resume_capture(GatewayResumeState* state, const GatewayReady& ready,
                                                  u64 sequence) noexcept {
     if (ready.session_id.encoded.bytes == 0 ||
-        !ready.resume_gateway_url.encoded.data || ready.resume_gateway_url.encoded.bytes == 0) {
+        !ready.resume_gateway_url.encoded.data || ready.resume_gateway_url.encoded.bytes == 0)
         return GatewayResumeCaptureError::invalid_input;
-    }
 
     // One pass per string: the decoder validates the whole string and sizes it before it writes, and writes
     // nothing that does not fit.
@@ -41,40 +36,30 @@ GatewayResumeCaptureError gateway_resume_capture(GatewayResumeState* state, cons
     const JsonStringDecodeResult url = json_string_decode_utf8(
         ready.resume_gateway_url, Slice<char>{captured.resume_url, kGatewayResumeUrlCapacity - 1});
     if ((!session.ok() && session.error != JsonStringDecodeError::output_too_small) ||
-        (!url.ok() && url.error != JsonStringDecodeError::output_too_small)) {
+        (!url.ok() && url.error != JsonStringDecodeError::output_too_small))
         return GatewayResumeCaptureError::invalid_string;
-    }
-    if (!session.ok()) {
-        return GatewayResumeCaptureError::session_id_too_large;
-    }
-    if (!url.ok()) {
-        return GatewayResumeCaptureError::resume_url_too_large;
-    }
+    if (!session.ok()) return GatewayResumeCaptureError::session_id_too_large;
+    if (!url.ok()) return GatewayResumeCaptureError::resume_url_too_large;
     captured.session_id[session.bytes] = 0;
     captured.resume_url[url.bytes] = 0;
     captured.session_id_bytes = session.bytes;
     captured.resume_url_bytes = url.bytes;
     captured.sequence = sequence;
     captured.valid = true;
-    if (!gateway_resume_validate(captured)) {
-        return GatewayResumeCaptureError::invalid_url;
-    }
+    if (!gateway_resume_validate(captured)) return GatewayResumeCaptureError::invalid_url;
     *state = captured;
     return GatewayResumeCaptureError::none;
 }
 
-void gateway_resume_clear(GatewayResumeState* state) noexcept {
-    secure_clear_bytes(state, sizeof(*state));
-}
+void gateway_resume_clear(GatewayResumeState* state) noexcept { secure_clear_bytes(state, sizeof(*state)); }
 
 bool gateway_resume_validate(const GatewayResumeState& state) noexcept {
     if (!state.valid || state.session_id_bytes == 0 ||
         state.session_id_bytes >= kGatewaySessionIdCapacity || state.resume_url_bytes == 0 ||
         state.resume_url_bytes >= kGatewayResumeUrlCapacity ||
         state.session_id[state.session_id_bytes] != 0 || state.resume_url[state.resume_url_bytes] != 0 ||
-        !has_wss_scheme(state.resume_url, state.resume_url_bytes)) {
+        !has_wss_scheme(state.resume_url, state.resume_url_bytes))
         return false;
-    }
     return utf8_validate(Utf8View{state.session_id, state.session_id_bytes}).valid &&
            utf8_validate(Utf8View{state.resume_url, state.resume_url_bytes}).valid;
 }
@@ -96,8 +81,7 @@ void gateway_reconnect_reset(GatewayReconnectBackoff* backoff) noexcept {
 }
 
 u32 gateway_ready_failure_delay(u32 failures) noexcept {
-    if (failures == 0)
-        return 0;
+    if (failures == 0) return 0;
     const u32 shift = failures - 1 < 7 ? failures - 1 : 7;
     const u32 delay = 5'000u << shift;
     return delay < 600'000u ? delay : 600'000u;
@@ -108,9 +92,7 @@ namespace {
 void expire_sends(GatewayRateLimiter* limiter, u64 now_ms) noexcept {
     while (limiter->count != 0) {
         const u64 oldest = limiter->timestamps[limiter->head];
-        if (now_ms < oldest || now_ms - oldest < kGatewaySendWindowMs) {
-            break;
-        }
+        if (now_ms < oldest || now_ms - oldest < kGatewaySendWindowMs) break;
         limiter->head = (limiter->head + 1) % kGatewaySendLimit;
         --limiter->count;
     }
@@ -150,9 +132,7 @@ void gateway_rate_limit_record_control(GatewayRateLimiter* limiter, u64 now_ms) 
 }
 
 bool gateway_outbound_enqueue(GatewayOutboundQueue* queue, GatewayLifecycleAction action) noexcept {
-    if (queue->count == kGatewayOutboundActionCapacity) {
-        return false;
-    }
+    if (queue->count == kGatewayOutboundActionCapacity) return false;
     const u32 tail = (queue->head + queue->count) % kGatewayOutboundActionCapacity;
     queue->actions[tail] = action;
     ++queue->count;
@@ -160,9 +140,8 @@ bool gateway_outbound_enqueue(GatewayOutboundQueue* queue, GatewayLifecycleActio
 }
 
 GatewayOutboundStep gateway_outbound_take(GatewayOutboundQueue* queue, u64 now_ms) noexcept {
-    if (queue->count == 0) {
+    if (queue->count == 0)
         return GatewayOutboundStep{0, GatewayLifecycleAction::none, GatewayOutboundState::idle};
-    }
     u32 index = 0;
     if (control_action(queue->actions[queue->head])) {
         gateway_rate_limit_record_control(&queue->limiter, now_ms);

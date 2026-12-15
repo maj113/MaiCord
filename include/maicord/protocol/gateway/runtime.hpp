@@ -85,11 +85,7 @@ struct GatewayOutboundQueue {
     u32 count;
 };
 
-enum class GatewayOutboundState : u8 {
-    idle,
-    action,
-    rate_limited,
-};
+enum class GatewayOutboundState : u8 { idle, action, rate_limited };
 
 struct GatewayOutboundStep {
     u64 next_allowed_ms;

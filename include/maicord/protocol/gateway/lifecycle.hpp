@@ -4,13 +4,7 @@
 
 namespace maicord {
 
-enum class GatewayLifecyclePhase : u8 {
-    idle,
-    awaiting_hello,
-    awaiting_session,
-    ready,
-    reconnecting,
-};
+enum class GatewayLifecyclePhase : u8 { idle, awaiting_hello, awaiting_session, ready, reconnecting };
 
 enum class GatewayLifecycleAction : u8 {
     none,
@@ -29,12 +23,7 @@ enum class GatewayLifecycleAction : u8 {
     send_ready_presence,
 };
 
-enum class GatewayLifecycleError : u8 {
-    none,
-    invalid_input,
-    invalid_state,
-    output_too_small,
-};
+enum class GatewayLifecycleError : u8 { none, invalid_input, invalid_state, output_too_small };
 
 struct GatewayLifecycle {
     u64 last_sequence;
@@ -51,18 +40,12 @@ struct GatewayLifecycleStep {
     GatewayLifecycleAction action;
     GatewayLifecycleError error;
 
-    constexpr bool ok() const noexcept {
-        return error == GatewayLifecycleError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GatewayLifecycleError::none; }
 };
 
 using GatewayWriteResult = ByteResult<GatewayLifecycleError>;
 
-enum class GatewayCloseDisposition : u8 {
-    stop,
-    resume,
-    reidentify,
-};
+enum class GatewayCloseDisposition : u8 { stop, resume, reidentify };
 
 void gateway_lifecycle_initialize(GatewayLifecycle* lifecycle) noexcept;
 GatewayLifecycleStep gateway_lifecycle_connected(GatewayLifecycle* lifecycle,
@@ -73,6 +56,13 @@ GatewayLifecycleStep gateway_lifecycle_tick(GatewayLifecycle* lifecycle, u64 now
 // Any frame received: a heartbeat due more than 5 s ago (a starved timer) goes at once, as the desktop client's
 // _sendHeartbeatIfDue sends it after each message.
 GatewayLifecycleStep gateway_lifecycle_frame_received(GatewayLifecycle* lifecycle, u64 now_ms) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// The radio is up now (Android: an alarm woke the processor, another transfer woke the radio, or a frame came in while
+// the app is in the background): in a ready session with no ACK awaited, a heartbeat at least half an interval old
+// goes at once and the interval counts from it, so that the next one does not wake the radio by itself. An early
+// heartbeat is allowed (Userdoccers, Gateway, "Heartbeat Interval"); a late one closes the connection.
+GatewayLifecycleStep gateway_lifecycle_beat_early(GatewayLifecycle* lifecycle, u64 now_ms) noexcept;
+#endif
 GatewayLifecycleStep gateway_lifecycle_heartbeat_requested(GatewayLifecycle* lifecycle) noexcept;
 GatewayLifecycleStep gateway_lifecycle_heartbeat_acknowledged(GatewayLifecycle* lifecycle) noexcept;
 GatewayLifecycleStep gateway_lifecycle_dispatch(GatewayLifecycle* lifecycle, u64 sequence) noexcept;
@@ -95,9 +85,7 @@ struct GatewayQosPayload {
     bool active;
     constexpr bool operator==(const GatewayQosPayload&) const noexcept = default;
 };
-constexpr GatewayQosPayload gateway_qos_payload(u8 reasons) noexcept {
-    return {reasons, reasons != 0};
-}
+constexpr GatewayQosPayload gateway_qos_payload(u8 reasons) noexcept { return {reasons, reasons != 0}; }
 // The desktop client's heartbeat QoS state: the next heartbeat reports
 // current, which then gives way to upcoming. Becoming active merges into
 // current, so a heartbeat reports activity anywhere in its interval. A

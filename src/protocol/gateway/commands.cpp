@@ -10,16 +10,13 @@ namespace {
 
 using protocol_detail::encoded_string;
 using protocol_detail::EncodedString;
-using protocol_detail::write_encoded;
-using protocol_detail::write_literal;
 using Writer = protocol_detail::JsonCommandWriter;
 
 // A command measured before it is written: output stays untouched and the result carries no bytes unless the
 // whole command fits.
 template <typename Emit> GatewayCommandWriteResult write_command(Slice<u8> output, Emit emit) noexcept {
     GatewayCommandWriteResult result = protocol_detail::write_json_command(output, emit);
-    if (!result.ok())
-        result.bytes = 0;
+    if (!result.ok()) result.bytes = 0;
     return result;
 }
 
@@ -29,24 +26,16 @@ GatewayCommandWriteResult invalid_string_result(const Utf8View& value) noexcept 
 }
 
 GatewayCommandWriteResult encode_bounded(Utf8View value, u32 maximum, EncodedString* output) noexcept {
-    if (value.bytes > maximum) {
-        return GatewayCommandWriteResult{0, GatewayCommandError::value_too_large};
-    }
-    if (!encoded_string(value, true, output)) {
-        return invalid_string_result(value);
-    }
+    if (value.bytes > maximum) return GatewayCommandWriteResult{0, GatewayCommandError::value_too_large};
+    if (!encoded_string(value, true, output)) return invalid_string_result(value);
     return GatewayCommandWriteResult{0, GatewayCommandError::none};
 }
 
 bool launch_id_valid(Utf8View value) noexcept {
-    if (!value.data || value.bytes != kGatewayUserLaunchIdBytes) {
-        return false;
-    }
+    if (!value.data || value.bytes != kGatewayUserLaunchIdBytes) return false;
     for (u32 index = 0; index < value.bytes; ++index) {
         const bool separator = index == 8 || index == 13 || index == 18 || index == 23;
-        if (separator ? value.data[index] != '-' : !ascii_is_hex_digit(value.data[index])) {
-            return false;
-        }
+        if (separator ? value.data[index] != '-' : !ascii_is_hex_digit(value.data[index])) return false;
     }
     return true;
 }
@@ -57,10 +46,8 @@ GatewayCommandWriteResult gateway_write_voice_state(const GatewayVoiceStateUpdat
                                                     Slice<u8> output) noexcept {
     return write_command(output, [&](Writer& writer) noexcept {
         const auto id = [&](u64 value) noexcept {
-            if (value)
-                writer.id(value);
-            else
-                writer.put("null");
+            if (value) writer.id(value);
+            else writer.put("null");
         };
         writer.put("{\"op\":4,\"d\":{\"guild_id\":");
         id(state.guild_id);
@@ -82,6 +69,7 @@ struct PropertySegment {
     bool raw;
 };
 
+#if !defined(__ANDROID__)
 // A member of the properties, in the live client's order: os_version, os_version_is_release, then on Windows
 // os_sdk_version, os_arch ... browser_version, os_build_revision. The Linux desktop client sends no os_sdk_version
 // and adds the host's window manager, distro, runtime environment and display server after browser_version. The
@@ -130,20 +118,26 @@ constexpr PropertyRow kPropertyRows[] = {
     {utf8_literal(",\"os_build_revision\":"), &GatewayUserProperties::os_build_revision,
      kGatewayUserMaximumVersionBytes, property_windows | property_optional},
 };
+#endif
 
 // Properties of a user identify, or with identify null of the request-time
 // header. A fast-connect identify carries the page's reduced object. The build number is the constant
-// kClientBuildNumber; the launch ID, the launch signature and the heartbeat session are write_uuid output
+// kClientBuildNumber; the launch ID, the launch signature and the heartbeat session are uuid4_write output
 // (user_client_configuration.cpp; a restored heartbeat session passes client_heartbeat_session_valid first).
 GatewayCommandWriteResult write_properties(const GatewayUserProperties& properties,
                                            const GatewayUserIdentify* identify, Slice<u8> output) noexcept {
     const bool fast = identify && identify->fast_connect;
+#if defined(__ANDROID__)
+    char build[20];
+    const Utf8View build_text{build, decimal_write(build, properties.client_build_number)};
+#else
     char build[10];
     char native_build[10];
     const Utf8View build_text{build, decimal_write(build, properties.client_build_number)};
     const Utf8View native_text{
         native_build,
         properties.native_build_number ? decimal_write(native_build, properties.native_build_number) : 0u};
+#endif
     const Utf8View app_state = fast                                      ? Utf8View{}
                                : identify && identify->client_app_state.bytes ? identify->client_app_state
                                                                              : properties.client_app_state;
@@ -167,17 +161,38 @@ GatewayCommandWriteResult write_properties(const GatewayUserProperties& properti
     PropertySegment segments[segment_capacity];
     u32 segment_count = 0, required_count = 0;
     const auto add = [&](const PropertySegment& segment) { segments[segment_count++] = segment; };
+#if defined(__ANDROID__)
+    // The Android client's object, in its serializer's order: no architectures, an empty browser user agent and
+    // version, design_id 2 (the layout with tabs), and the launch ID after the event source.
+    add({utf8_literal("{\"os\":"), properties.operating_system, kGatewayUserMaximumOperatingSystemBytes, false});
+    add({utf8_literal(",\"browser\":"), properties.browser, kGatewayUserMaximumBrowserBytes, false});
+    add({utf8_literal(",\"device\":"), properties.device, kGatewayUserMaximumDeviceBytes, false});
+    add({utf8_literal(",\"device_model_name\":"), properties.device_model_name, kGatewayUserMaximumDeviceBytes, false});
+    add({utf8_literal(",\"system_locale\":"), properties.system_locale, kGatewayUserMaximumLocaleBytes, false});
+    add({utf8_literal(",\"has_client_mods\":false,\"client_version\":"), properties.client_version,
+         kGatewayUserMaximumVersionBytes, false});
+    add({utf8_literal(",\"release_channel\":"), properties.release_channel, kGatewayUserMaximumReleaseChannelBytes,
+         false});
+    add({utf8_literal(",\"device_vendor_id\":"), properties.device_vendor_id, kGatewayUserLaunchIdBytes, false});
+    add({utf8_literal(",\"design_id\":2,\"browser_user_agent\":\"\",\"browser_version\":\"\",\"os_version\":"),
+         properties.os_version, kGatewayUserMaximumVersionBytes, false});
+    add({utf8_literal(",\"os_version_is_release\":true,\"os_sdk_version\":"), properties.os_sdk_version,
+         kGatewayUserMaximumVersionBytes, false});
+    add({utf8_literal(",\"client_build_number\":"), build_text, 0, true});
+    add({utf8_literal(",\"client_event_source\":null,\"client_launch_id\":"), properties.client_launch_id,
+         kGatewayUserLaunchIdBytes, false});
+    required_count = segment_count;
+#else
     const u8 host = properties.linux_desktop ? property_linux : property_windows;
     for (const PropertyRow& row : kPropertyRows) {
-        if (!(row.flags & host))
-            continue;
+        if (!(row.flags & host)) continue;
         add({row.key, row.value ? properties.*row.value : utf8_literal("true"), row.maximum, !row.value});
-        if (!(row.flags & property_optional))
-            required_count = segment_count;
+        if (!(row.flags & property_optional)) required_count = segment_count;
     }
     add({utf8_literal(",\"client_build_number\":"), build_text, 0, true});
     add({utf8_literal(",\"native_build_number\":"), native_text, 0, true});
     add({utf8_literal(",\"client_event_source\":"), utf8_literal("null"), 0, true});
+#endif
     add({utf8_literal(",\"launch_signature\":"), fast ? Utf8View{} : properties.launch_signature,
          kGatewayUserLaunchIdBytes, false});
     add(heartbeat_segment);
@@ -188,22 +203,17 @@ GatewayCommandWriteResult write_properties(const GatewayUserProperties& properti
     EncodedString encoded[segment_capacity]{};
     for (u32 index = 0; index < segment_count; ++index) {
         const PropertySegment& segment = segments[index];
-        if (segment.raw || (index >= required_count && segment.value.bytes == 0))
-            continue;
+        if (segment.raw || (index >= required_count && segment.value.bytes == 0)) continue;
         const GatewayCommandWriteResult field = encode_bounded(segment.value, segment.maximum, &encoded[index]);
-        if (!field.ok())
-            return field;
+        if (!field.ok()) return field;
     }
     const auto emit = [&](Writer& writer) noexcept {
         for (u32 index = 0; index < segment_count; ++index) {
             const PropertySegment& segment = segments[index];
-            if (index >= required_count && segment.value.bytes == 0)
-                continue;
+            if (index >= required_count && segment.value.bytes == 0) continue;
             writer.put(segment.key);
-            if (segment.raw)
-                writer.put(segment.value);
-            else
-                writer.put(encoded[index]);
+            if (segment.raw) writer.put(segment.value);
+            else writer.put(encoded[index]);
         }
         writer.byte('}');
     };
@@ -229,15 +239,11 @@ GatewayCommandWriteResult gateway_write_user_identify(const GatewayUserIdentify&
                                                       const Slice<u8>& output) noexcept {
     const GatewayCommandWriteResult properties =
         write_properties(identify.properties, &identify, {});
-    if (!properties.ok()) {
-        return properties;
-    }
+    if (!properties.ok()) return properties;
     EncodedString token{};
     const GatewayCommandWriteResult token_field =
         encode_bounded(identify.token, kGatewayUserMaximumTokenBytes, &token);
-    if (!token_field.ok()) {
-        return token_field;
-    }
+    if (!token_field.ok()) return token_field;
     // The status is one of its five named values (the self status owner and the account menu bound it); the QoS
     // token is gateway_qos_token_write's padded base64, at most 700 bytes.
     const auto emit = [&](Writer& writer) noexcept {
@@ -255,8 +261,7 @@ GatewayCommandWriteResult gateway_write_user_identify(const GatewayUserIdentify&
                    "\",\"since\":", identify.has_since ? identify.since_ms : u64{0},
                    ",\"activities\":[],\"afk\":", identify.afk,
                    "},\"compress\":false,\"client_state\":{\"guild_versions\":{}}");
-        if (identify.qos_token.bytes)
-            writer.put(",\"qos_token\":\"", identify.qos_token, '"');
+        if (identify.qos_token.bytes) writer.put(",\"qos_token\":\"", identify.qos_token, '"');
         writer.put("}}");
     };
     Writer measure{};
@@ -271,32 +276,13 @@ GatewayCommandWriteResult gateway_write_user_identify(const GatewayUserIdentify&
 }
 
 GatewayCommandWriteResult gateway_write_resume(const GatewayResume& resume, Slice<u8> output) noexcept {
-    EncodedString token{};
-    EncodedString session{};
-    if (!encoded_string(resume.token, true, &token)) {
-        return invalid_string_result(resume.token);
-    }
-    if (!encoded_string(resume.session_id, true, &session)) {
-        return invalid_string_result(resume.session_id);
-    }
-
-    constexpr u32 fixed_bytes = sizeof("{\"op\":6,\"d\":{\"token\":,\"session_id\":,\"seq\":}}") - 1;
-    const u32 sequence_digits = decimal_digits(resume.sequence);
-    const u64 required = static_cast<u64>(fixed_bytes) + token.bytes + session.bytes + sequence_digits;
-    if (required > output.count) {
-        return GatewayCommandWriteResult{0, GatewayCommandError::output_too_small};
-    }
-
-    u32 offset = 0;
-    write_literal(output.data, &offset, "{\"op\":6,\"d\":{\"token\":");
-    write_encoded(output.data, &offset, token);
-    write_literal(output.data, &offset, ",\"session_id\":");
-    write_encoded(output.data, &offset, session);
-    write_literal(output.data, &offset, ",\"seq\":");
-    decimal_write(output.data + offset, resume.sequence);
-    offset += sequence_digits;
-    write_literal(output.data, &offset, "}}");
-    return GatewayCommandWriteResult{offset, GatewayCommandError::none};
+    EncodedString token{}, session{};
+    if (!encoded_string(resume.token, true, &token)) return invalid_string_result(resume.token);
+    if (!encoded_string(resume.session_id, true, &session)) return invalid_string_result(resume.session_id);
+    return write_command(output, [&](Writer& writer) noexcept {
+        writer.put("{\"op\":6,\"d\":{\"token\":", token, ",\"session_id\":", session, ",\"seq\":", resume.sequence,
+                   "}}");
+    });
 }
 
 GatewayCommandWriteResult gateway_write_time_spent_session(u64 initialization_ms, Utf8View session_id,
@@ -304,23 +290,10 @@ GatewayCommandWriteResult gateway_write_time_spent_session(u64 initialization_ms
                                                            Slice<u8> output) noexcept {
     if (!launch_id_valid(session_id) || !launch_id_valid(client_launch_id))
         return {0, GatewayCommandError::invalid_input};
-    constexpr u32 fixed_bytes = sizeof("{\"op\":41,\"d\":{\"initialization_timestamp\":,\"session_id\":"
-                                       "\"\",\"client_launch_id\":\"\"}}") -
-                                1;
-    const u32 required = fixed_bytes + decimal_digits(initialization_ms) + 2 * kGatewayUserLaunchIdBytes;
-    if (required > output.count)
-        return {0, GatewayCommandError::output_too_small};
-    u32 offset = 0;
-    write_literal(output.data, &offset, "{\"op\":41,\"d\":{\"initialization_timestamp\":");
-    offset += decimal_write(output.data + offset, initialization_ms);
-    write_literal(output.data, &offset, ",\"session_id\":\"");
-    copy_bytes(output.data + offset, session_id.data, session_id.bytes);
-    offset += session_id.bytes;
-    write_literal(output.data, &offset, "\",\"client_launch_id\":\"");
-    copy_bytes(output.data + offset, client_launch_id.data, client_launch_id.bytes);
-    offset += client_launch_id.bytes;
-    write_literal(output.data, &offset, "\"}}");
-    return {offset, GatewayCommandError::none};
+    return write_command(output, [&](Writer& writer) noexcept {
+        writer.put("{\"op\":41,\"d\":{\"initialization_timestamp\":", initialization_ms, ",\"session_id\":\"", session_id,
+                   "\",\"client_launch_id\":\"", client_launch_id, "\"}}");
+    });
 }
 
 GatewayCommandWriteResult gateway_write_guild_subscriptions_bulk(
@@ -328,8 +301,7 @@ GatewayCommandWriteResult gateway_write_guild_subscriptions_bulk(
     return write_command(output, [&](Writer& writer) noexcept {
         const auto ranges = [&](const GatewayMemberSubscriptionRange* list, u32 count) noexcept {
             for (u32 i = 0; i < count; ++i) {
-                if (i)
-                    writer.byte(',');
+                if (i) writer.byte(',');
                 writer.put('[', list[i].first, ',', list[i].last, ']');
             }
         };
@@ -344,20 +316,25 @@ GatewayCommandWriteResult gateway_write_guild_subscriptions_bulk(
             comma = true;
         }
         if (subscription.members_present) {
-            if (comma)
-                writer.byte(',');
+            if (comma) writer.byte(',');
             writer.put("\"members\":[");
             for (u32 i = 0; i < subscription.member_count; ++i) {
-                if (i)
-                    writer.byte(',');
+                if (i) writer.byte(',');
                 writer.id(subscription.members[i]);
             }
             writer.byte(']');
             comma = true;
         }
+#if defined(MAICORD_ACCOUNT_IMAGE)
+        // No channel withdraws the guild's member list ranges: an empty channels map.
+        if (!subscription.omit_channel_ranges && !subscription.channel_id) {
+            if (comma) writer.byte(',');
+            writer.put("\"channels\":{}");
+            comma = true;
+        } else
+#endif
         if (!subscription.omit_channel_ranges) {
-            if (comma)
-                writer.byte(',');
+            if (comma) writer.byte(',');
             writer.put("\"channels\":{\"", subscription.channel_id, "\":[");
             ranges(subscription.ranges, subscription.range_count);
             writer.byte(']');
@@ -371,16 +348,37 @@ GatewayCommandWriteResult gateway_write_guild_subscriptions_bulk(
             comma = true;
         }
         if (subscription.thread_member_lists_present) {
-            if (comma)
-                writer.byte(',');
+            if (comma) writer.byte(',');
             writer.put("\"thread_member_lists\":[");
-            if (subscription.thread_id)
-                writer.id(subscription.thread_id);
+            if (subscription.thread_id) writer.id(subscription.thread_id);
             writer.byte(']');
         }
         writer.put("}}}}");
     });
 }
+
+#if defined(MAICORD_ACCOUNT_IMAGE)
+GatewayCommandWriteResult gateway_write_guild_subscriptions_clear(const u64* guild_ids, u32 count,
+                                                                  const GatewayParkedList& parked,
+                                                                  Slice<u8> output) noexcept {
+    return write_command(output, [&](Writer& writer) noexcept {
+        writer.put("{\"op\":37,\"d\":{\"subscriptions\":{");
+        for (u32 i = 0; i < count; ++i) {
+            if (i) writer.byte(',');
+            writer.put('"', guild_ids[i],
+                       "\":{\"typing\":false,\"threads\":false,\"activities\":false,\"members\":[],"
+                       "\"member_updates\":false,\"channels\":{");
+            for (u32 c = 0; guild_ids[i] == parked.guild_id && c < parked.channel_count; ++c) {
+                if (c) writer.byte(',');
+                writer.put('"', parked.channel_ids[c], "\":[[", parked.first_row, ',',
+                           parked.first_row + (kGatewayParkedRows - 1), "]]");
+            }
+            writer.put("},\"thread_member_lists\":[]}");
+        }
+        writer.put("}}}");
+    });
+}
+#endif
 
 bool gateway_guild_member_request_valid(const GatewayGuildMemberRequest& request) noexcept {
     if (gateway_guild_member_request_is_query(request))
@@ -392,25 +390,21 @@ bool gateway_guild_member_request_valid(const GatewayGuildMemberRequest& request
         request.user_count > kGatewayGuildMemberRequestMaximum)
         return false;
     for (u32 i = 0; i < request.user_count; ++i) {
-        if (!request.user_ids[i])
-            return false;
+        if (!request.user_ids[i]) return false;
         for (u32 j = 0; j < i; ++j)
-            if (request.user_ids[i] == request.user_ids[j])
-                return false;
+            if (request.user_ids[i] == request.user_ids[j]) return false;
     }
     return true;
 }
 
 GatewayCommandWriteResult gateway_write_guild_member_request(const GatewayGuildMemberRequest& request,
                                                              Slice<u8> output) noexcept {
-    if (!gateway_guild_member_request_valid(request))
-        return {0, GatewayCommandError::invalid_input};
+    if (!gateway_guild_member_request_valid(request)) return {0, GatewayCommandError::invalid_input};
     EncodedString text{};
     const bool query = gateway_guild_member_request_is_query(request);
     if (query && !encoded_string(Utf8View{request.query, request.query_bytes}, false, &text))
         return {0, GatewayCommandError::invalid_utf8};
-    if (!output.data)
-        return {0, GatewayCommandError::output_too_small};
+    if (!output.data) return {0, GatewayCommandError::output_too_small};
     return write_command(output, [&](Writer& writer) noexcept {
         writer.put("{\"op\":8,\"d\":{\"guild_id\":\"", request.guild_id);
         if (query) {
@@ -419,8 +413,7 @@ GatewayCommandWriteResult gateway_write_guild_member_request(const GatewayGuildM
         } else {
             writer.put("\",\"presences\":false,\"user_ids\":[");
             for (u32 i = 0; i < request.user_count; ++i) {
-                if (i)
-                    writer.byte(',');
+                if (i) writer.byte(',');
                 writer.id(request.user_ids[i]);
             }
             writer.put("],\"nonce\":\"");

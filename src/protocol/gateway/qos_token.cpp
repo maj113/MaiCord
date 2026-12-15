@@ -2,35 +2,17 @@
 
 #include "maicord/core/memory.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
+#include "../encoding/proto_wire.hpp"
 
 namespace maicord {
 namespace {
 
-bool read_varint(const u8* p, u32 size, u32* at, u64* value) noexcept {
-    u64 v = 0;
-    for (u32 shift = 0; shift < 70; shift += 7) {
-        if (*at >= size)
-            return false;
-        const u8 b = p[(*at)++];
-        v |= static_cast<u64>(b & 0x7F) << shift;
-        if (!(b & 0x80)) {
-            *value = v;
-            return true;
-        }
-    }
-    return false;
-}
+using namespace protocol_detail;
 
-u32 write_varint(u8* out, u64 value) noexcept {
-    u32 n = 0;
-    do {
-        out[n] = static_cast<u8>(value & 0x7F);
-        value >>= 7;
-        if (value)
-            out[n] |= 0x80;
-        ++n;
-    } while (value);
-    return n;
+void length_field(ProtoWriter& w, u32 field, const u8* data, u32 bytes) noexcept {
+    w.tag(field, 2);
+    w.varint(bytes);
+    w.bytes(data, bytes);
 }
 
 struct Span {
@@ -39,73 +21,46 @@ struct Span {
 };
 
 bool reencode(const u8* raw, u32 size, Slice<u8> output, u32* bytes) noexcept {
+    const ProtoSource source = proto_source({raw, size});
     Span claims{}, signature{};
     u32 key_id = 0;
     Span unknown[16];
     u32 unknown_count = 0;
     for (u32 at = 0; at < size;) {
         const u32 start = at;
-        u64 key = 0;
-        if (!read_varint(raw, size, &at, &key))
-            return false;
-        const u64 field = key >> 3;
-        const u32 wire = static_cast<u32>(key & 7);
-        u64 length = 0;
-        if (wire == 0) {
-            if (!read_varint(raw, size, &at, &length))
-                return false;
-        } else if (wire == 2) {
-            if (!read_varint(raw, size, &at, &length) || length > size - at)
-                return false;
-            at += static_cast<u32>(length);
-        } else if (wire == 1 || wire == 5) {
-            const u32 width = wire == 1 ? 8 : 4;
-            if (width > size - at)
-                return false;
-            at += width;
-        } else {
-            return false;
-        }
+        u32 field = 0, wire = 0, stop = 0;
+        u64 value = 0;
+        if (!proto_tag(source, at, size, field, wire)) return false;
+        const bool read = wire == 0   ? proto_varint(source, at, size, value)
+                          : wire == 2 ? proto_length(source, at, size, stop)
+                                      : wire != 3 && proto_skip(source, at, size, wire, field);
+        if (!read) return false;
+        const Span payload{raw + at, stop - at};
+        if (wire == 2) at = stop;
         if ((field == 1 || field == 2) && wire == 2) {
-            const Span value{raw + at - static_cast<u32>(length), static_cast<u32>(length)};
-            (field == 1 ? claims : signature) = value;
+            (field == 1 ? claims : signature) = payload;
         } else if (field == 3 && wire == 0) {
-            key_id = static_cast<u32>(length);
-        } else if (field >= 1 && field <= 3) {
+            key_id = static_cast<u32>(value);
+        } else if (field <= 3) {
             return false; // A known field of the wrong type does not decode.
         } else {
-            if (unknown_count == 16)
-                return false;
+            if (unknown_count == 16) return false;
             unknown[unknown_count++] = {raw + start, at - start};
         }
     }
     u8 out[kGatewayQosDerivedMaximumBytes + 32];
-    u32 n = 0;
-    const Span fields[2] = {claims, signature};
-    for (u32 i = 0; i < 2; ++i) {
-        if (!fields[i].bytes)
-            continue;
-        out[n++] = static_cast<u8>(i == 0 ? 0x0A : 0x12);
-        n += write_varint(out + n, fields[i].bytes);
-        copy_bytes(out + n, fields[i].data, fields[i].bytes);
-        n += fields[i].bytes;
+    ProtoWriter w{{out, sizeof(out)}, 0, true};
+    if (claims.bytes) length_field(w, 1, claims.data, claims.bytes);
+    if (signature.bytes) length_field(w, 2, signature.data, signature.bytes);
+    if (key_id) w.scalar(3, key_id);
+    for (u32 i = 0; i < unknown_count; ++i) w.bytes(unknown[i].data, unknown[i].bytes);
+    const bool fits = w.ok && w.at <= output.count;
+    if (fits) {
+        copy_bytes(output.data, out, w.at);
+        *bytes = w.at;
     }
-    if (key_id) {
-        out[n++] = 0x18;
-        n += write_varint(out + n, key_id);
-    }
-    for (u32 i = 0; i < unknown_count; ++i) {
-        copy_bytes(out + n, unknown[i].data, unknown[i].bytes);
-        n += unknown[i].bytes;
-    }
-    if (n > output.count) {
-        secure_clear_bytes(out, sizeof(out));
-        return false;
-    }
-    copy_bytes(output.data, out, n);
     secure_clear_bytes(out, sizeof(out));
-    *bytes = n;
-    return true;
+    return fits;
 }
 
 } // namespace
@@ -120,22 +75,12 @@ bool gateway_qos_derived_from_ready(Utf8View base64, Slice<u8> output, u32* byte
 
 u32 gateway_qos_token_write(bool active, bool has_derived, ConstSlice<u8> derived, Slice<char> output) noexcept {
     u8 token[kGatewayQosDerivedMaximumBytes + 16];
-    u32 n = 0;
-    token[n++] = 0x0A;
-    if (active) {
-        token[n++] = 2;
-        token[n++] = 0x08;
-        token[n++] = 1;
-    } else {
-        token[n++] = 0;
-    }
-    if (has_derived) {
-        token[n++] = 0x12;
-        n += write_varint(token + n, derived.count);
-        copy_bytes(token + n, derived.data, derived.count);
-        n += derived.count;
-    }
-    const u32 encoded = base64_encode({token, n}, output).bytes;
+    ProtoWriter w{{token, sizeof(token)}, 0, true};
+    w.tag(1, 2);
+    w.varint(active ? 2 : 0);
+    if (active) w.scalar(1, 1);
+    if (has_derived) length_field(w, 2, derived.data, derived.count);
+    const u32 encoded = base64_encode({token, w.at}, output).bytes;
     secure_clear_bytes(token, sizeof(token));
     return encoded;
 }

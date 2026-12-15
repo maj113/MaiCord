@@ -10,22 +10,18 @@ namespace {
 GatewayEventDecodeResult finish_read(JsonReadResult read, const JsonValue& value,
                                      const JsonIndexedDocument& document, bool names,
                                      GatewayEventDecodeError* schema_error) noexcept {
-    if (read.ok())
-        return decode_failure(GatewayEventDecodeError::none);
+    if (read.ok()) return decode_failure(GatewayEventDecodeError::none);
     // Diagnostic offsets are relative to the child value.
     const u32 begin = static_cast<u32>(value.source.data - document.input.data);
-    if (read.error_offset >= begin)
-        read.error_offset -= begin;
+    if (read.error_offset >= begin) read.error_offset -= begin;
     auto result = read_failure(*schema_error, read);
     // Schema keys only: no field values or message content in diagnostics.
     if (names && read.error == JsonReadError::visitor_rejected && read.error_offset < value.source.bytes) {
         u32 at = read.error_offset;
-        if (value.source.data[at] == '\"')
-            ++at;
+        if (value.source.data[at] == '\"') ++at;
         for (u32 n = 0; n != 31 && at < value.source.bytes; ++n, ++at) {
             const char ch = value.source.data[at];
-            if (ch == '\"' || !((ch >= 'a' && ch <= 'z') || ch == '_'))
-                break;
+            if (ch == '\"' || !((ch >= 'a' && ch <= 'z') || ch == '_')) break;
             result.schema_field[n] = ch;
         }
     }
@@ -133,8 +129,7 @@ GatewayEventDecodeResult decode_call(JsonValue call, const JsonIndexedDocument& 
     if (result.ok() && (context.seen & 2u))
         result = read_array(context.participants, document, maximum_depth, visit_call_participant, &context,
                             &context.error);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     *output = GatewayMessageCall{context.ended_timestamp_ms, true, context.ended, context.participated};
     return GatewayEventDecodeResult{};
 }
@@ -209,12 +204,10 @@ bool json_value_to_message_nonce(JsonValue value, u64* output) noexcept {
     }
     if (value.kind == JsonValueKind::string) {
         JsonString string{};
-        if (!json_value_as_string(value, &string))
-            return false;
+        if (!json_value_as_string(value, &string)) return false;
         // Other clients use opaque string nonces. They cannot match the outbox
         // and must not reject an otherwise valid history page.
-        if (!json_string_to_u64(string, output))
-            *output = 0;
+        if (!json_string_to_u64(string, output)) *output = 0;
         return true;
     }
     return json_value_to_u64(value, output);
@@ -238,27 +231,19 @@ bool visit_message_member(void* opaque, JsonString name, JsonValue value) noexce
         break;
     case 1:
     case 2:
-    case 3: {
-        const bool activity = index == 1;
-        const bool application = index == 2;
-        const u32 field = activity      ? gateway_message_field_activity_instance
-                          : application ? gateway_message_field_application_id
-                                        : gateway_message_field_changelog_id;
-        if (!mark_seen(&event.fields, field, &error))
-            return false;
-        if (activity)
-            event.activity_instance_present = value.kind != JsonValueKind::null_value;
-        else if (application)
-            event.application_present = value.kind != JsonValueKind::null_value;
-        else
-            event.changelog_present = value.kind != JsonValueKind::null_value;
+    case 3:
+    case 4: {
+        // The four presence fields are adjacent bits, in member order.
+        static constexpr bool GatewayMessageEvent::*present[]{
+            &GatewayMessageEvent::activity_instance_present, &GatewayMessageEvent::application_present,
+            &GatewayMessageEvent::changelog_present, &GatewayMessageEvent::interaction_metadata_present};
+        static_assert(gateway_message_field_interaction_metadata ==
+                      gateway_message_field_activity_instance << 3);
+        const u32 field = gateway_message_field_activity_instance << (index - 1);
+        if (!mark_seen(&event.fields, field, &error)) return false;
+        event.*present[index - 1] = value.kind != JsonValueKind::null_value;
         break;
     }
-    case 4:
-        if (!mark_seen(&event.fields, gateway_message_field_interaction_metadata, &error))
-            return false;
-        event.interaction_metadata_present = value.kind != JsonValueKind::null_value;
-        break;
     case 5:
     case 6:
     case 7: {
@@ -270,10 +255,8 @@ bool visit_message_member(void* opaque, JsonString name, JsonValue value) noexce
         const bool object = value.kind == JsonValueKind::object;
         if (!accept_member(&event.fields, field, object || value.kind == JsonValueKind::null_value, &error))
             return false;
-        if (poll)
-            event.poll.present = object;
-        if (call && object)
-            context->call = value;
+        if (poll) event.poll.present = object;
+        if (call && object) context->call = value;
         if (object)
             event.forwarding_features |= poll   ? gateway_message_forwarding_poll
                                          : call ? gateway_message_forwarding_call
@@ -444,8 +427,7 @@ GatewayEventDecodeResult decode_text(JsonString text, Slice<char> output, u32* u
         json_string_decode_utf8(text, Slice<char>{output.data + *used, minimum(room, maximum)});
     if (decoded.error == JsonStringDecodeError::output_too_small && decoded.bytes > room)
         return decode_failure(GatewayEventDecodeError::message_content_capacity, offset);
-    if (!decoded.ok() || (require_nonempty && decoded.bytes == 0))
-        return decode_failure(invalid, offset);
+    if (!decoded.ok() || (require_nonempty && decoded.bytes == 0)) return decode_failure(invalid, offset);
     if (decoded.bytes != 0) {
         *view = Utf8View{output.data + *used, decoded.bytes};
         *used += decoded.bytes;
@@ -461,16 +443,12 @@ GatewayEventDecodeResult decode_author(const JsonIndexedDocument& document, Json
     AuthorContext context{};
     const GatewayEventDecodeResult read =
         read_object(author, document, maximum_depth, visit_author_member, &context, &context.error);
-    if (!read.ok())
-        return read;
-    if (!(context.seen & author_seen_id)) {
+    if (!read.ok()) return read;
+    if (!(context.seen & author_seen_id))
         return decode_failure(GatewayEventDecodeError::invalid_author_id, author.source_offset);
-    }
     *author_id = context.id;
-    if (public_flags)
-        *public_flags = context.public_flags | context.private_flags;
-    if (bot)
-        *bot = context.bot;
+    if (public_flags) *public_flags = context.public_flags | context.private_flags;
+    if (bot) *bot = context.bot;
     if (policy_explicit)
         *policy_explicit = (context.seen & (author_seen_public_flags | author_seen_bot)) ==
                            (author_seen_public_flags | author_seen_bot);
@@ -482,8 +460,7 @@ GatewayEventDecodeResult decode_author(const JsonIndexedDocument& document, Json
             const GatewayEventDecodeResult name =
                 decode_text(selected, name_output, used, kGatewayMessageUserNameMaximumBytes, true,
                             GatewayEventDecodeError::invalid_user_name, author.source_offset, author_name);
-            if (!name.ok())
-                return name;
+            if (!name.ok()) return name;
         }
     }
     if (avatar_hash && (context.seen & author_seen_avatar) && !context.avatar_null) {
@@ -533,8 +510,7 @@ bool visit_mention_role(void* opaque, u32 index, JsonValue value) noexcept {
         context->error = GatewayEventDecodeError::invalid_data;
         return false;
     }
-    if (index >= minimum(kGatewayMessageMentionRoleMaximumIds, context->ids.count))
-        return true;
+    if (index >= minimum(kGatewayMessageMentionRoleMaximumIds, context->ids.count)) return true;
     for (u32 previous = 0; previous < index; ++previous) {
         if (context->ids[previous] == id) {
             context->error = GatewayEventDecodeError::duplicate_field;
@@ -591,9 +567,7 @@ bool visit_member_field(void* opaque, JsonString name, JsonValue value) noexcept
         }
         return true;
     }
-    if (!json_string_equals_ascii(name, utf8_literal("roles"))) {
-        return true;
-    }
+    if (!json_string_equals_ascii(name, utf8_literal("roles"))) return true;
     if (context->roles_seen || value.kind != JsonValueKind::array) {
         context->error = context->roles_seen ? GatewayEventDecodeError::duplicate_field
                                              : GatewayEventDecodeError::invalid_data;
@@ -610,15 +584,12 @@ GatewayEventDecodeResult decode_member(MessageContext* context, const JsonIndexe
                                        u32 maximum_depth, Slice<u64> member_role_scratch,
                                        Slice<char> name_output, u32* used) noexcept {
     GatewayMessageEvent& event = context->event;
-    if ((event.fields & gateway_message_field_member) == 0) {
+    if ((event.fields & gateway_message_field_member) == 0)
         return decode_failure(GatewayEventDecodeError::none);
-    }
     MemberContext member{};
     GatewayEventDecodeResult result =
         read_object(context->member, document, maximum_depth, visit_member_field, &member, &member.error);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     if (!member.roles_seen) {
         return decode_failure(GatewayEventDecodeError::missing_required_field,
                               context->member.source_offset);
@@ -628,14 +599,11 @@ GatewayEventDecodeResult decode_member(MessageContext* context, const JsonIndexe
             decode_text(member.nick, name_output, used, kGatewayMessageUserNameMaximumBytes, false,
                         GatewayEventDecodeError::invalid_user_name, context->member.source_offset,
                         &event.member_nick);
-        if (!nick.ok())
-            return nick;
+        if (!nick.ok()) return nick;
     }
     MemberRoleContext roles{member_role_scratch, GatewayEventDecodeError::none, 0, false};
     result = read_array(member.roles, document, maximum_depth, visit_member_role, &roles, &roles.error);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     event.member_roles_partial = roles.partial;
     event.member_roles = ConstSlice<u64>{member_role_scratch.data, roles.partial ? 0u : roles.count};
     return decode_failure(GatewayEventDecodeError::none);
@@ -658,9 +626,7 @@ inline GatewayEventDecodeResult decode_mentions(MessageContext* context, const J
         users.capture_names = capture_names;
         const GatewayEventDecodeResult result =
             read_array(context->mentions, document, maximum_depth, visit_mention_user, &users, &users.error);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         event.mentions_current_user = users.found;
         if (capture_names) {
             event.mention_users =
@@ -671,9 +637,7 @@ inline GatewayEventDecodeResult decode_mentions(MessageContext* context, const J
         MentionRoleContext roles{mention_role_scratch, GatewayEventDecodeError::none, 0};
         const GatewayEventDecodeResult result = read_array(context->mention_roles, document, maximum_depth,
                                                            visit_mention_role, &roles, &roles.error);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         event.mention_roles = ConstSlice<u64>{mention_role_scratch.data, roles.count};
     }
     return decode_failure(GatewayEventDecodeError::none);
@@ -691,17 +655,14 @@ GatewayEventDecodeResult decode_message(const JsonIndexedDocument& document, Jso
     context.rich_open = capture_rich;
     const GatewayEventDecodeResult read =
         read_object(data, document, maximum_depth, visit_message_member, &context, &context.error);
-    if (!read.ok()) {
-        return read;
-    }
+    if (!read.ok()) return read;
 
     constexpr u32 update_required = gateway_message_field_id | gateway_message_field_channel_id;
     constexpr u32 create_required = update_required | gateway_message_field_author_id |
                                     gateway_message_field_content | gateway_message_field_timestamp;
     const u32 required = snapshot_core ? 0u : (create ? create_required : update_required);
-    if ((output->fields & required) != required) {
+    if ((output->fields & required) != required)
         return decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset);
-    }
     u32 transient_used = 0;
     if ((output->fields & gateway_message_field_content) != 0) {
         const JsonStringDecodeResult decoded = json_string_decode_utf8(
@@ -729,31 +690,22 @@ GatewayEventDecodeResult decode_message(const JsonIndexedDocument& document, Jso
             decode_author(document, context.author, maximum_depth, content_scratch, &transient_used,
                           capture_names, &output->author_id, &output->author_name, &output->author_avatar_hash,
                           &output->author_public_flags, &output->author_bot, &policy_explicit);
-        if (!author.ok()) {
-            return author;
-        }
-        if (create || policy_explicit)
-            output->fields |= gateway_message_field_author_policy;
+        if (!author.ok()) return author;
+        if (create || policy_explicit) output->fields |= gateway_message_field_author_policy;
     }
-    if (create)
-        output->fields |= gateway_message_field_interaction_metadata;
+    if (create) output->fields |= gateway_message_field_interaction_metadata;
     // The nickname follows the author's name and avatar hash in the transient text.
     const GatewayEventDecodeResult member = decode_member(
         &context, document, maximum_depth, member_role_scratch, content_scratch, &transient_used);
-    if (!member.ok()) {
-        return member;
-    }
+    if (!member.ok()) return member;
     const GatewayEventDecodeResult mentions = decode_mentions(
         &context, document, maximum_depth, mention_role_scratch, mention_user_scratch, content_scratch,
         &transient_used, current_user_id, capture_names);
-    if (!mentions.ok()) {
-        return mentions;
-    }
+    if (!mentions.ok()) return mentions;
     if (context.call.source.data) {
         const GatewayEventDecodeResult call =
             decode_call(context.call, document, maximum_depth, current_user_id, &output->call);
-        if (!call.ok())
-            return call;
+        if (!call.ok()) return call;
     }
     if (capture_rich) {
         const GatewayEventDecodeResult rich = message_rich_detail::decode_rich_fields(
@@ -762,9 +714,7 @@ GatewayEventDecodeResult decode_message(const JsonIndexedDocument& document, Jso
             protocol_detail::finish_read(
                 {context.rich_rejected, context.rich_open ? JsonReadError::none : JsonReadError::visitor_rejected},
                 data, document, true, &context.rich.error));
-        if (!rich.ok()) {
-            return rich;
-        }
+        if (!rich.ok()) return rich;
     }
     if (create && capture_rich && output->poll.present) {
         constexpr u32 required_poll =
@@ -839,8 +789,7 @@ GatewayEventDecodeResult gateway_decode_message_snapshot_core(const JsonIndexedD
                                  {mention_roles, kGatewayMessageMentionRoleMaximumIds},
                                  {member_roles, kGatewayMessageMemberRoleMaximumIds}, mention_users, {}, 0,
                                  mention_users.data != nullptr, false, false, output, true);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     constexpr u32 allowed = gateway_message_field_content | gateway_message_field_timestamp |
                             gateway_message_field_edited_timestamp | gateway_message_field_flags |
                             gateway_message_field_mentions | gateway_message_field_mention_roles |
@@ -866,8 +815,7 @@ GatewayEventDecodeResult decode_plain(const JsonIndexedDocument& document, JsonV
                        Slice<u64>{member_roles, kGatewayMessageMemberRoleMaximumIds}, mention_users,
                        GatewayMessageRichScratch{}, current_user_id, capture_names, false, create, output);
     if (result.ok()) {
-        if (!keep_mention_roles)
-            output->mention_roles = ConstSlice<u64>{nullptr, 0};
+        if (!keep_mention_roles) output->mention_roles = ConstSlice<u64>{nullptr, 0};
         output->member_roles = ConstSlice<u64>{nullptr, 0};
     }
     return result;
@@ -876,13 +824,11 @@ GatewayEventDecodeResult decode_plain(const JsonIndexedDocument& document, JsonV
 // Indexes `data` as a document of its own.
 inline GatewayEventDecodeResult index_message(JsonValue data, Slice<u32> structural_scratch,
                                               JsonIndexedDocument* document) noexcept {
-    if (data.kind != JsonValueKind::object) {
+    if (data.kind != JsonValueKind::object)
         return decode_failure(GatewayEventDecodeError::invalid_data, data.source_offset);
-    }
     const JsonScanResult scan = json_scan_structurals_avx1(data.source, structural_scratch);
-    if (!scan.ok()) {
+    if (!scan.ok())
         return decode_failure(GatewayEventDecodeError::scan_failed, scan.error_offset, scan.error);
-    }
     *document = {data.source, {structural_scratch.data, scan.count}};
     return decode_failure(GatewayEventDecodeError::none);
 }
@@ -923,8 +869,7 @@ GatewayEventDecodeResult gateway_decode_message_create(
     u64 current_user_id, GatewayMessageEvent* output) noexcept {
     JsonIndexedDocument document;
     const auto indexed = index_message(data, structural_scratch, &document);
-    if (!indexed.ok())
-        return indexed;
+    if (!indexed.ok()) return indexed;
     return gateway_decode_message_create(document, data, maximum_depth, content_scratch, mention_role_scratch,
                                          member_role_scratch, mention_user_scratch, rich_scratch,
                                          current_user_id, output);
@@ -944,18 +889,14 @@ GatewayEventDecodeResult gateway_decode_message_delete(const JsonIndexedDocument
                                                        u32 maximum_depth,
                                                        GatewayMessageDeleteEvent* output) noexcept {
     reset_value<GatewayMessageDeleteEvent>(output);
-    if (data.kind != JsonValueKind::object) {
+    if (data.kind != JsonValueKind::object)
         return decode_failure(GatewayEventDecodeError::invalid_data, data.source_offset);
-    }
     DeleteContext context{};
     const JsonReadResult read =
         json_visit_indexed_object(document, data, maximum_depth, visit_delete_member, &context);
-    if (!read.ok()) {
-        return read_failure(context.error, read);
-    }
-    if (context.fields != 3u) {
+    if (!read.ok()) return read_failure(context.error, read);
+    if (context.fields != 3u)
         return decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset);
-    }
     *output = context.event;
     return decode_failure(GatewayEventDecodeError::none);
 }
@@ -965,26 +906,19 @@ GatewayEventDecodeResult gateway_decode_message_bulk_delete(
     const JsonIndexedDocument& document, JsonValue data, u32 maximum_depth, Slice<u64> ids,
     GatewayMessageBulkDeleteEvent* output) noexcept {
     reset_value<GatewayMessageBulkDeleteEvent>(output);
-    if (data.kind != JsonValueKind::object) {
+    if (data.kind != JsonValueKind::object)
         return decode_failure(GatewayEventDecodeError::invalid_data, data.source_offset);
-    }
     BulkContext context{};
     JsonReadResult read = json_visit_indexed_object(document, data, maximum_depth, visit_bulk_member, &context);
-    if (!read.ok()) {
-        return read_failure(context.error, read);
-    }
-    if (context.fields != 3u) {
+    if (!read.ok()) return read_failure(context.error, read);
+    if (context.fields != 3u)
         return decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset);
-    }
     BulkIdContext id_context{ids, GatewayEventDecodeError::none};
     read = json_visit_indexed_array(document, context.ids, maximum_depth, visit_bulk_id, &id_context);
-    if (!read.ok()) {
-        return read_failure(id_context.error, read);
-    }
+    if (!read.ok()) return read_failure(id_context.error, read);
     // visit_bulk_id rejects an index from kGatewayBulkDeleteMaximumIds on, so only an empty array is left to refuse.
-    if (read.member_count == 0) {
+    if (read.member_count == 0)
         return decode_failure(GatewayEventDecodeError::invalid_message_ids, context.ids.source_offset);
-    }
     context.event.id_count = read.member_count;
     *output = context.event;
     return decode_failure(GatewayEventDecodeError::none);

@@ -5,12 +5,39 @@
 #include "../encoding/json_field_lists.hpp"
 
 namespace maicord {
+namespace protocol_detail {
+
+bool visit_emoji(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto* context = static_cast<EmojiContext*>(opaque);
+    switch (member_index<"id", "name", "animated">(name)) {
+    case 0:
+        return accept_member(&context->seen, emoji_seen_id,
+                             value.kind == JsonValueKind::null_value ||
+                                 json_value_to_snowflake(value, &context->id),
+                             &context->error);
+    case 1:
+        context->name_null = value.kind == JsonValueKind::null_value;
+        return accept_member(&context->seen, emoji_seen_name,
+                             context->name_null || json_value_as_string(value, &context->name),
+                             &context->error);
+    case 2:
+        return accept_member(&context->seen, emoji_seen_animated,
+                             json_value_to_bool(value, &context->animated), &context->error);
+    default: break;
+    }
+    return true;
+}
+
+} // namespace protocol_detail
 namespace {
 
 using protocol_detail::accept_member;
 using protocol_detail::member_index;
 using protocol_detail::decode_failure;
 using protocol_detail::read_failure;
+using protocol_detail::EmojiContext;
+using protocol_detail::emoji_seen_name;
+using protocol_detail::visit_emoji;
 
 enum ReactionField : u32 {
     reaction_field_message_id = 1u << 0,
@@ -19,6 +46,9 @@ enum ReactionField : u32 {
     reaction_field_emoji = 1u << 3,
     reaction_field_type = 1u << 4,
     reaction_field_burst = 1u << 5,
+#if defined(MAICORD_TOUCH_SHELL)
+    reaction_field_message_author_id = 1u << 6,
+#endif
 };
 
 struct ReactionContext {
@@ -29,20 +59,14 @@ struct ReactionContext {
     bool burst;
 };
 
-struct EmojiContext {
-    u64 id;
-    JsonString name;
-    GatewayEventDecodeError error;
-    u32 seen;
-    bool name_null;
-    bool animated;
-};
-constexpr u32 emoji_seen_id = 1, emoji_seen_name = 2, emoji_seen_animated = 4;
-
 bool visit_reaction(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<ReactionContext*>(opaque);
     u64 type = 0;
+#if defined(MAICORD_TOUCH_SHELL)
+    switch (member_index<"message_id", "channel_id", "user_id", "emoji", "type", "burst", "message_author_id">(name)) {
+#else
     switch (member_index<"message_id", "channel_id", "user_id", "emoji", "type", "burst">(name)) {
+#endif
     case 0:
         return accept_member(&context->fields, reaction_field_message_id,
                              json_value_to_snowflake(value, &context->event.message_id), &context->error,
@@ -71,27 +95,11 @@ bool visit_reaction(void* opaque, JsonString name, JsonValue value) noexcept {
     case 5:
         return accept_member(&context->fields, reaction_field_burst,
                              json_value_to_bool(value, &context->burst), &context->error);
-    default: break;
-    }
-    return true;
-}
-
-bool visit_emoji(void* opaque, JsonString name, JsonValue value) noexcept {
-    auto* context = static_cast<EmojiContext*>(opaque);
-    switch (member_index<"id", "name", "animated">(name)) {
-    case 0:
-        return accept_member(&context->seen, emoji_seen_id,
-                             value.kind == JsonValueKind::null_value ||
-                                 json_value_to_snowflake(value, &context->id),
-                             &context->error);
-    case 1:
-        context->name_null = value.kind == JsonValueKind::null_value;
-        return accept_member(&context->seen, emoji_seen_name,
-                             context->name_null || json_value_as_string(value, &context->name),
-                             &context->error);
-    case 2:
-        return accept_member(&context->seen, emoji_seen_animated,
-                             json_value_to_bool(value, &context->animated), &context->error);
+#if defined(MAICORD_TOUCH_SHELL)
+    case 6:
+        return accept_member(&context->fields, reaction_field_message_author_id,
+                             json_value_to_snowflake(value, &context->event.message_author_id), &context->error);
+#endif
     default: break;
     }
     return true;
@@ -111,8 +119,7 @@ GatewayEventDecodeResult finish_emoji(const EmojiContext& emoji, u32 offset, Sli
     // One decode both sizes and writes the name: a name too long for the room is measured without a write.
     const auto name = json_string_decode_utf8(
         emoji.name, {name_output.data, minimum(name_output.count, kMessageReactionMaximumEmojiNameBytes)});
-    if (!name.ok() || !name.bytes)
-        return decode_failure(GatewayEventDecodeError::invalid_data, offset);
+    if (!name.ok() || !name.bytes) return decode_failure(GatewayEventDecodeError::invalid_data, offset);
     output->name = {name_output.data, name.bytes};
     return {};
 }
@@ -178,8 +185,7 @@ struct ReactionBatchVisit {
 
 bool batch_read(ReactionBatchVisit& batch, JsonReadResult read,
                 GatewayEventDecodeError error = GatewayEventDecodeError::none) noexcept {
-    if (read.ok())
-        return true;
+    if (read.ok()) return true;
     if (!batch.result.cancelled && batch.result.decoded.ok())
         batch.result.decoded = read_failure(error, read);
     return false;
@@ -206,8 +212,7 @@ bool visit_batch_reaction(void* opaque, u32, JsonValue value) noexcept {
     ReactionBatchGroup group{};
     const auto group_read =
         json_visit_indexed_object(batch.document, value, batch.maximum_depth, visit_batch_group, &group);
-    if (!batch_read(batch, group_read, group.error))
-        return false;
+    if (!batch_read(batch, group_read, group.error)) return false;
     if (group.seen != (group_seen_users | group_seen_emoji)) {
         batch.result.decoded =
             decode_failure(GatewayEventDecodeError::missing_required_field, value.source_offset);
@@ -216,8 +221,7 @@ bool visit_batch_reaction(void* opaque, u32, JsonValue value) noexcept {
     EmojiContext emoji{};
     const auto emoji_read =
         json_visit_indexed_object(batch.document, group.emoji, batch.maximum_depth, visit_emoji, &emoji);
-    if (!batch_read(batch, emoji_read, emoji.error))
-        return false;
+    if (!batch_read(batch, emoji_read, emoji.error)) return false;
     batch.result.decoded = finish_emoji(emoji, group.emoji.source_offset, batch.name_scratch, &batch.event);
     return batch.result.decoded.ok() &&
            batch_read(batch, json_visit_indexed_array(batch.document, group.users, batch.maximum_depth,
@@ -236,22 +240,18 @@ GatewayEventDecodeResult gateway_decode_message_reaction(
     context.event.kind = kind;
     context.event.type = MessageReactionType::normal;
     const JsonReadResult read = json_visit_indexed_object(document, data, maximum_depth, visit_reaction, &context);
-    if (!read.ok()) {
-        return read_failure(context.error, read);
-    }
+    if (!read.ok()) return read_failure(context.error, read);
     const u32 required = reaction_field_message_id | reaction_field_channel_id;
     const bool needs_user = kind == GatewayMessageReactionEventKind::add ||
                             kind == GatewayMessageReactionEventKind::remove;
     const bool needs_emoji = kind != GatewayMessageReactionEventKind::remove_all;
     if ((context.fields & required) != required ||
         (needs_user && (context.fields & reaction_field_user_id) == 0) ||
-        (needs_emoji && (context.fields & reaction_field_emoji) == 0)) {
+        (needs_emoji && (context.fields & reaction_field_emoji) == 0))
         return decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset);
-    }
     if ((context.fields & reaction_field_type) == 0 &&
-        (context.fields & reaction_field_burst) != 0 && context.burst) {
+        (context.fields & reaction_field_burst) != 0 && context.burst)
         context.event.type = MessageReactionType::burst;
-    }
     if (!needs_emoji) {
         *output = context.event;
         return GatewayEventDecodeResult{};
@@ -259,12 +259,9 @@ GatewayEventDecodeResult gateway_decode_message_reaction(
     EmojiContext emoji{};
     const JsonReadResult emoji_read =
         json_visit_indexed_object(document, context.emoji, maximum_depth, visit_emoji, &emoji);
-    if (!emoji_read.ok()) {
-        return read_failure(emoji.error, emoji_read);
-    }
+    if (!emoji_read.ok()) return read_failure(emoji.error, emoji_read);
     const auto finished = finish_emoji(emoji, context.emoji.source_offset, name_output, &context.event);
-    if (!finished.ok())
-        return finished;
+    if (!finished.ok()) return finished;
     *output = context.event;
     return GatewayEventDecodeResult{};
 }
@@ -283,8 +280,7 @@ GatewayReactionBatchVisitResult gateway_visit_message_reaction_add_many(
     ReactionBatchRoot root{};
     const auto read =
         json_visit_indexed_object(batch.document, data, maximum_depth, visit_batch_root, &root);
-    if (!batch_read(batch, read, root.header.error))
-        return batch.result;
+    if (!batch_read(batch, read, root.header.error)) return batch.result;
     constexpr u32 required = reaction_field_channel_id | reaction_field_message_id;
     if ((root.header.fields & required) != required || !(root.seen & root_seen_reactions))
         return {decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset), 0,
@@ -296,8 +292,7 @@ GatewayReactionBatchVisitResult gateway_visit_message_reaction_add_many(
     // replay retains the same validated document and uses constant storage.
     const auto preflight = json_visit_indexed_array(batch.document, root.reactions, maximum_depth,
                                                     visit_batch_reaction, &batch);
-    if (!batch_read(batch, preflight))
-        return batch.result;
+    if (!batch_read(batch, preflight)) return batch.result;
     batch.context = context;
     batch.visit = visit;
     const auto replay = json_visit_indexed_array(batch.document, root.reactions, maximum_depth,

@@ -34,13 +34,12 @@ struct GatewayDecodeResult {
     JsonScanError scan_error;
     JsonReadError read_error;
 
-    constexpr bool ok() const noexcept {
-        return error == GatewayDecodeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GatewayDecodeError::none; }
 };
 
-// The scratch span is caller-owned and receives structural offsets. No input
-// bytes are copied; returned views remain valid only as long as input does.
+// The scratch span is caller-owned and receives structural offsets. When the index needs at most the lower half
+// of it, the upper half receives the table of bracket ends (etf_index_ends), which the envelope's document holds.
+// No input bytes are copied; returned views remain valid only as long as input does.
 GatewayDecodeResult gateway_decode_envelope(Utf8View input, Slice<u32> structural_scratch,
                                             u32 maximum_depth, GatewayEnvelope* output) noexcept;
 

@@ -38,8 +38,7 @@ GatewayEventDecodeResult decode(Utf8View body, bool complete = false,
                                 GatewayMessagePollScratch scratch = {{f.answers, 10}, {f.counts, 10}},
                                 u32 text_capacity = sizeof(f.text)) noexcept {
     const auto scan = json_scan_structurals_avx1(body, {f.structurals, 2048});
-    if (!scan.ok())
-        return {scan.error_offset, GatewayEventDecodeError::scan_failed, scan.error};
+    if (!scan.ok()) return {scan.error_offset, GatewayEventDecodeError::scan_failed, scan.error};
     return gateway_decode_message_poll(
         {body, 0,
          body.bytes == 4 && body.data[0] == 'n' ? JsonValueKind::null_value : JsonValueKind::object},
@@ -101,8 +100,7 @@ struct ReactionBatchCapture {
 bool reaction_batch_sink(void* opaque, const GatewayMessageReactionEvent& event) noexcept {
     auto& capture = *static_cast<ReactionBatchCapture*>(opaque);
     const u32 index = capture.calls++;
-    if (capture.stop_after && index >= capture.stop_after)
-        return false;
+    if (capture.stop_after && index >= capture.stop_after) return false;
     if (index < 8) {
         capture.events[index] = event;
         copy_bytes(capture.names[index], event.name.data, event.name.bytes);
@@ -146,8 +144,7 @@ void reaction_batch_checks(void (*check)(bool, const char*) noexcept) noexcept {
         normal = normal && capture.events[i].kind == GatewayMessageReactionEventKind::add &&
                  capture.events[i].type == MessageReactionType::normal &&
                  capture.events[i].channel_id == 7 && capture.events[i].message_id == 77;
-    for (char& byte : f.text)
-        byte = '!';
+    for (char& byte : f.text) byte = '!';
     check(accepted.ok() && accepted.visited == 5 && capture.calls == 5 && normal &&
               capture.events[0].user_id == 11 && capture.events[1].user_id == 12 &&
               capture.events[2].user_id == 11 && capture.events[3].emoji_id == 44 &&
@@ -164,11 +161,12 @@ void reaction_batch_checks(void (*check)(bool, const char*) noexcept) noexcept {
     envelope.sequence = 91;
     envelope.has_sequence = true;
     envelope.has_event_name = true;
-    const auto published =
-        gateway_client_publish_reaction_batch(envelope, {f.structurals, 2048}, 32, {f.text, sizeof(f.text)},
-                                              1234, reaction_batch_publish_sink, &capture);
-    for (char& byte : f.text)
-        byte = '!';
+    const auto publish = [&](const GatewayEnvelope& published, GatewayReactionBatchCursor* resume) noexcept {
+        return gateway_client_publish_reaction_batch(published, {f.structurals, 2048}, 32, {f.text, sizeof(f.text)},
+                                                     1234, reaction_batch_publish_sink, &capture, resume);
+    };
+    const auto published = publish(envelope, nullptr);
+    for (char& byte : f.text) byte = '!';
     check(published.ok() && published.visited == 5 && capture.calls == 5 && !capture.bridge_invalid &&
               capture.events[0].user_id == 11 && capture.events[1].user_id == 12 &&
               capture.events[2].user_id == 11 && capture.events[3].emoji_id == 44 &&
@@ -181,18 +179,14 @@ void reaction_batch_checks(void (*check)(bool, const char*) noexcept) noexcept {
     capture = {};
     capture.stop_after = 1;
     GatewayReactionBatchCursor cursor{};
-    const auto publish_cancelled =
-        gateway_client_publish_reaction_batch(envelope, {f.structurals, 2048}, 32, {f.text, sizeof(f.text)},
-                                              1234, reaction_batch_publish_sink, &capture, &cursor);
+    const auto publish_cancelled = publish(envelope, &cursor);
     check(!publish_cancelled.ok() && publish_cancelled.decoded.ok() && publish_cancelled.cancelled &&
               publish_cancelled.visited == 1 && capture.calls == 2 && !capture.bridge_invalid &&
               cursor.active && cursor.sequence == 91 && cursor.published == 1,
           "reaction batch bridge stops immediately and retains the accepted prefix for resume");
     capture = {};
     capture.stop_after = 1;
-    const auto replay_cancelled =
-        gateway_client_publish_reaction_batch(envelope, {f.structurals, 2048}, 32, {f.text, sizeof(f.text)},
-                                              1234, reaction_batch_publish_sink, &capture, &cursor);
+    const auto replay_cancelled = publish(envelope, &cursor);
     check(!replay_cancelled.ok() && replay_cancelled.decoded.ok() && replay_cancelled.cancelled &&
               replay_cancelled.visited == 2 && capture.calls == 2 && !capture.bridge_invalid &&
               capture.events[0].user_id == 12 && cursor.active && cursor.sequence == 91 &&
@@ -204,15 +198,11 @@ void reaction_batch_checks(void (*check)(bool, const char*) noexcept) noexcept {
         utf8_literal(
             R"({"channel_id":"7","message_id":"77","reactions":[{"users":["11"],"emoji":{"name":"x"}}]})"),
         0, JsonValueKind::object};
-    const auto shortened =
-        gateway_client_publish_reaction_batch(shorter, {f.structurals, 2048}, 32, {f.text, sizeof(f.text)},
-                                              1234, reaction_batch_publish_sink, &capture, &cursor);
+    const auto shortened = publish(shorter, &cursor);
     check(!shortened.ok() && shortened.decoded.error == GatewayEventDecodeError::invalid_data &&
               !shortened.cancelled && !capture.calls && cursor.active && cursor.published == 2,
           "reaction batch replay shorter than its accepted prefix is rejected without publishing");
-    const auto resumed =
-        gateway_client_publish_reaction_batch(envelope, {f.structurals, 2048}, 32, {f.text, sizeof(f.text)},
-                                              1234, reaction_batch_publish_sink, &capture, &cursor);
+    const auto resumed = publish(envelope, &cursor);
     check(resumed.ok() && resumed.visited == 5 && capture.calls == 3 && !capture.bridge_invalid &&
               capture.events[0].user_id == 11 && capture.events[0].emoji_id == 0 &&
               capture.events[1].user_id == 11 && capture.events[1].emoji_id == 44 &&
@@ -282,10 +272,8 @@ struct VoteBatchCapture {
 bool vote_batch_sink(void* opaque, const GatewayMessagePollVoteEvent& vote) noexcept {
     auto& capture = *static_cast<VoteBatchCapture*>(opaque);
     const u32 index = capture.calls++;
-    if (capture.stop_after && index >= capture.stop_after)
-        return false;
-    if (index < 8)
-        capture.votes[index] = vote;
+    if (capture.stop_after && index >= capture.stop_after) return false;
+    if (index < 8) capture.votes[index] = vote;
     return true;
 }
 bool vote_batch_publish_sink(void* opaque, const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
@@ -372,8 +360,7 @@ struct EtfTerm {
         return b(static_cast<u8>(v >> 24)).b(static_cast<u8>(v >> 16)).b(static_cast<u8>(v >> 8)).b(static_cast<u8>(v));
     }
     template <u32 N> EtfTerm& bytes(const char (&value)[N]) noexcept {
-        for (u32 i = 0; i + 1 < N; ++i)
-            b(static_cast<u8>(value[i]));
+        for (u32 i = 0; i + 1 < N; ++i) b(static_cast<u8>(value[i]));
         return *this;
     }
     template <u32 N> EtfTerm& atom(const char (&name)[N]) noexcept {
@@ -386,8 +373,7 @@ struct EtfTerm {
     EtfTerm& small(u8 v) noexcept { return b(97).b(v); }
     EtfTerm& snowflake(u64 v) noexcept {
         b(110).b(8).b(0);
-        for (u32 i = 0; i < 8; ++i)
-            b(static_cast<u8>(v >> (8 * i)));
+        for (u32 i = 0; i < 8; ++i) b(static_cast<u8>(v >> (8 * i)));
         return *this;
     }
 };
@@ -526,44 +512,30 @@ void test_gateway_message_poll(void (*check)(bool, const char*) noexcept) noexce
           "poll future nullable or omitted media text remains empty instead of fabricated question or "
           "answer text");
 
-    const u32 question_limits[]{300u, 301u};
-    for (u32 limit : question_limits) {
-        ProtocolWriter writer{{f.generated, sizeof(f.generated)}, 0};
-        bool written = protocol_writer_append_literal(&writer, "{\"question\":{\"text\":\"");
-        for (u32 i = 0; written && i < limit; ++i)
-            written = protocol_writer_append_literal(&writer, "\xF0\x9F\x9A\x80");
-        written = written && protocol_writer_append_literal(&writer, "\"}}");
+    // A question takes 300 scalars and an answer 55, in UTF-8 bytes four times that; ASCII proves the scalar limits
+    // independently of the larger byte cap.
+    constexpr const char* question = "{\"question\":{\"text\":\"";
+    constexpr const char* answer = "{\"answers\":[{\"answer_id\":7,\"poll_media\":{\"text\":\"";
+    constexpr const char* rocket = "\xF0\x9F\x9A\x80";
+    const struct {
+        const char *head, *scalar, *tail;
+        u32 count, bytes;
+    } limits[]{{question, rocket, "\"}}", 300, 1200}, {question, rocket, "\"}}", 301, 0},
+               {answer, rocket, "\"}}]}", 55, 220},    {answer, rocket, "\"}}]}", 56, 0},
+               {question, "a", "\"}}", 301, 0},        {answer, "a", "\"}}]}", 56, 0}};
+    for (const auto& limit : limits) {
+        ProtocolWriter text{{f.generated, sizeof(f.generated)}, 0};
+        bool written = protocol_writer_append_c_string(&text, limit.head);
+        for (u32 i = 0; written && i < limit.count; ++i)
+            written = protocol_writer_append_c_string(&text, limit.scalar);
+        written = written && protocol_writer_append_c_string(&text, limit.tail);
         f.used = 0;
-        const auto decoded = decode({reinterpret_cast<const char*>(f.generated), writer.used});
-        check(written && (limit == 300 ? decoded.ok() && f.output.question.bytes == 1200 : !decoded.ok()),
-              "poll question enforces Unicode scalar and UTF8 byte boundaries without truncation");
-    }
-    const u32 answer_limits[]{55u, 56u};
-    for (u32 limit : answer_limits) {
-        ProtocolWriter writer{{f.generated, sizeof(f.generated)}, 0};
-        bool written = protocol_writer_append_literal(
-            &writer, "{\"answers\":[{\"answer_id\":7,\"poll_media\":{\"text\":\"");
-        for (u32 i = 0; written && i < limit; ++i)
-            written = protocol_writer_append_literal(&writer, "\xF0\x9F\x9A\x80");
-        written = written && protocol_writer_append_literal(&writer, "\"}}]}");
-        f.used = 0;
-        const auto decoded = decode({reinterpret_cast<const char*>(f.generated), writer.used});
-        check(written &&
-                  (limit == 55 ? decoded.ok() && f.output.answers[0].text.bytes == 220 : !decoded.ok()),
-              "poll answer enforces Unicode scalar and UTF8 byte boundaries without truncation");
-    }
-    for (u32 index = 0; index < 2; ++index) {
-        ProtocolWriter boundary{{f.generated, sizeof(f.generated)}, 0};
-        bool written = protocol_writer_append_c_string(
-            &boundary, index ? "{\"answers\":[{\"answer_id\":1,\"poll_media\":{\"text\":\""
-                             : "{\"question\":{\"text\":\"");
-        const u32 scalars = index ? 56 : 301;
-        for (u32 i = 0; written && i < scalars; ++i)
-            written = protocol_writer_append_byte(&boundary, 'a');
-        written = written && protocol_writer_append_c_string(&boundary, index ? "\"}}]}" : "\"}}");
-        f.used = 0;
-        check(written && !decode({reinterpret_cast<const char*>(f.generated), boundary.used}).ok(),
-              "poll ASCII text proves scalar limits independently of the larger UTF8 byte cap");
+        const auto decoded = decode({reinterpret_cast<const char*>(f.generated), text.used});
+        const auto& output = f.output;
+        check(written && (limit.bytes ? decoded.ok() && (output.answers.count ? output.answers[0].text : output.question)
+                                                                 .bytes == limit.bytes
+                                      : !decoded.ok()),
+              "poll question and answer enforce Unicode scalar and UTF8 byte boundaries without truncation");
     }
     ProtocolWriter writer{{f.generated, sizeof(f.generated)}, 0};
     bool written = protocol_writer_append_literal(&writer, "{\"answers\":[");
@@ -620,16 +592,18 @@ void test_gateway_message_poll(void (*check)(bool, const char*) noexcept) noexce
     GatewayEnvelope envelope{};
     GatewayClientEvent event{};
     ConstSlice<u8> payload{};
-    bool routed =
-        written &&
-        gateway_decode_envelope({reinterpret_cast<const char*>(f.generated), writer.used},
-                                {f.structurals, 2048}, 32, &envelope)
-            .ok() &&
-        gateway_client_route_dispatch(envelope, {f.message_structurals, 2048}, 32,
-                                      {f.mailbox, sizeof(f.mailbox)}, {f.roles, 100}, 11, &event, &payload, gateway_test_message_scratch())
-            .ok();
-    for (auto& byte : f.generated)
-        byte = '!';
+    const auto route = [&]() noexcept {
+        return written &&
+               gateway_decode_envelope({reinterpret_cast<const char*>(f.generated), writer.used},
+                                       {f.structurals, 2048}, 32, &envelope)
+                   .ok() &&
+               gateway_client_route_dispatch(envelope, {f.message_structurals, 2048}, 32,
+                                             {f.mailbox, sizeof(f.mailbox)}, {f.roles, 100}, 11, &event, &payload,
+                                             gateway_test_message_scratch())
+                   .ok();
+    };
+    bool routed = route();
+    for (auto& byte : f.generated) byte = '!';
     GatewayMessageEvent decoded_message{};
     check(routed && gateway_client_event_as_message(event, payload, rich(), &decoded_message) &&
               decoded_message.poll.present && decoded_message.poll.answers.count == 2 &&
@@ -647,14 +621,7 @@ void test_gateway_message_poll(void (*check)(bool, const char*) noexcept) noexce
               protocol_writer_append_bytes(
                   &writer, {reinterpret_cast<const u8*>(vote_body.data), vote_body.bytes}) &&
               protocol_writer_append_byte(&writer, '}');
-    routed =
-        written &&
-        gateway_decode_envelope({reinterpret_cast<const char*>(f.generated), writer.used},
-                                {f.structurals, 2048}, 32, &envelope)
-            .ok() &&
-        gateway_client_route_dispatch(envelope, {f.message_structurals, 2048}, 32,
-                                      {f.mailbox, sizeof(f.mailbox)}, {f.roles, 100}, 11, &event, &payload, gateway_test_message_scratch())
-            .ok();
+    routed = route();
     check(routed && event.dispatch_kind == GatewayClientDispatchKind::message_poll_vote_remove &&
               !event.poll_vote.add && event.poll_vote.answer_id == 42,
           "poll standalone vote removal routes the typed vote");
@@ -667,7 +634,7 @@ void test_gateway_message_poll(void (*check)(bool, const char*) noexcept) noexce
     page_scratch.poll = {{f.answers, 20}, {f.counts, 20}};
     const auto page = decode_message_history_page(
         {reinterpret_cast<const char*>(f.generated), writer.used}, {f.structurals, 2048}, 32,
-        {f.text, sizeof(f.text)}, {f.messages, 2}, {}, page_scratch);
+        {f.text, sizeof(f.text)}, {f.messages, 2}, 0, {}, page_scratch);
     check(written && page.ok() && f.messages[0].poll.answers.data != f.messages[1].poll.answers.data &&
               f.messages[0].poll.answer_counts.data != f.messages[1].poll.answer_counts.data &&
               f.messages[0].poll.answers[0].answer_id == 7 && f.messages[1].poll.answers[1].answer_id == 42,
@@ -675,7 +642,7 @@ void test_gateway_message_poll(void (*check)(bool, const char*) noexcept) noexce
     page_scratch.poll.answers.count = 3;
     const auto exhausted = decode_message_history_page(
         {reinterpret_cast<const char*>(f.generated), writer.used}, {f.structurals, 2048}, 32,
-        {f.text, sizeof(f.text)}, {f.messages, 2}, {}, page_scratch);
+        {f.text, sizeof(f.text)}, {f.messages, 2}, 0, {}, page_scratch);
     // The later message cannot get its own answer descriptors. It degrades to
     // its core text (poll dropped) while the first message keeps the exact
     // inventory it was given; nothing is shared or overwritten.
@@ -702,9 +669,8 @@ void test_gateway_message_poll(void (*check)(bool, const char*) noexcept) noexce
     page_scratch.poll = {{f.answers, 20}, {f.counts, 20}};
     const auto mixed = decode_message_history_page(
         {reinterpret_cast<const char*>(f.generated), writer.used}, {f.structurals, 2048}, 32,
-        {f.text, sizeof(f.text)}, {f.messages, 3}, {}, page_scratch);
-    for (auto& byte : f.generated)
-        byte = '!';
+        {f.text, sizeof(f.text)}, {f.messages, 3}, 0, {}, page_scratch);
+    for (auto& byte : f.generated) byte = '!';
     check(written && mixed.ok() && f.messages[0].poll.present && f.messages[0].poll.answers.count == 2 &&
               utf8_equal(f.messages[0].poll.question, utf8_literal("Where?")) &&
               (f.messages[1].fields & gateway_message_field_poll) && !f.messages[1].poll.present &&

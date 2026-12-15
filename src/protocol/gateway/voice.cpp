@@ -25,10 +25,8 @@ bool visit(void* opaque, JsonString key, JsonValue value) noexcept {
     // Bit i is the i-th name. Bits 6 to 13 are the state flags shifted up by 6.
     u32 field = index < 14 ? 1u << index : 0;
     // The token and endpoint belong to server updates; every name after the channel but those, to state updates.
-    if (index >= 2 && (index == 4 || index == 5) != d.server_event)
-        field = 0;
-    if (!field)
-        return true;
+    if (index >= 2 && (index == 4 || index == 5) != d.server_event) field = 0;
+    if (!field) return true;
     if (d.seen & field) {
         d.error = GatewayEventDecodeError::duplicate_field;
         return false;
@@ -65,8 +63,7 @@ bool visit(void* opaque, JsonString key, JsonValue value) noexcept {
             break;
         }
         valid = json_value_to_timestamp(value, &d.state.request_to_speak_ms);
-        if (valid)
-            d.state.flags |= gateway_voice_request_to_speak;
+        if (valid) d.state.flags |= gateway_voice_request_to_speak;
         break;
     }
     default:
@@ -78,12 +75,10 @@ bool visit(void* opaque, JsonString key, JsonValue value) noexcept {
         bool enabled = false;
         valid = json_value_to_bool(value, &enabled);
         d.state.present_flags |= field >> 6;
-        if (enabled)
-            d.state.flags |= field >> 6;
+        if (enabled) d.state.flags |= field >> 6;
         break;
     }
-    if (!valid)
-        d.error = GatewayEventDecodeError::invalid_data;
+    if (!valid) d.error = GatewayEventDecodeError::invalid_data;
     return valid;
 }
 GatewayEventDecodeResult decode(const JsonIndexedDocument& document, JsonValue data, u32 depth, Decode* d) noexcept {
@@ -111,8 +106,7 @@ GatewayEventDecodeResult decode_as(T Decode::*member, bool server_event, bool se
     d.server_event = server_event;
     d.session_optional = session_optional;
     const auto result = decode(document, data, depth, &d);
-    if (result.ok())
-        *output = d.*member;
+    if (result.ok()) *output = d.*member;
     return result;
 }
 } // namespace

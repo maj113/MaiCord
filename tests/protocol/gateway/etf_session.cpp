@@ -11,16 +11,7 @@ namespace maicord {
 namespace {
 
 u32 checks = 0;
-#define CHECK(x)                                                                                                       \
-    do {                                                                                                               \
-        ++checks;                                                                                                      \
-        if (!(x)) {                                                                                                    \
-            test_write_text("FAIL line=");                                                                             \
-            test_write_u64(__LINE__);                                                                                  \
-            test_write_text("\n");                                                                                     \
-            return false;                                                                                              \
-        }                                                                                                              \
-    } while (0)
+#define CHECK(x) do{++checks;if(!(x)){test_write_text("FAIL line=");test_write_u64(__LINE__);test_write_text("\n");return false;}}while(0)
 
 template <u32 N> constexpr ConstSlice<u8> bytes_of(const char (&text)[N]) noexcept {
     return {reinterpret_cast<const u8*>(text), N - 1};

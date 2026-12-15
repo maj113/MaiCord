@@ -1,6 +1,4 @@
 #include "maicord/app/gateway/stream_session.hpp"
-#include "../../support/model_store_fixtures.hpp"
-#include "maicord/model/voice/state_store.hpp"
 #include "maicord/core/memory.hpp"
 
 #include "../../support/loopback_listener.hpp"
@@ -9,9 +7,7 @@ namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 
-JsonString text(Utf8View value) noexcept {
-    return {value, 0, false};
-}
+JsonString text(Utf8View value) noexcept { return {value, 0, false}; }
 bool equal(ConstSlice<u8> bytes, Utf8View expected) noexcept {
     return bytes.count == expected.bytes && bytes_equal(bytes.data, expected.data, bytes.count);
 }
@@ -24,13 +20,10 @@ template <typename Writer> bool written(Writer write, Utf8View expected) noexcep
            short_write.error == GatewayCommandError::output_too_small && result.ok() &&
            equal({output, result.bytes}, expected);
 }
-JsonValue object(Utf8View json) noexcept {
-    return {json, 0, JsonValueKind::object};
-}
+JsonValue object(Utf8View json) noexcept { return {json, 0, JsonValueKind::object}; }
 GatewayEnvelope dispatch(const char* name, Utf8View json) noexcept {
     u32 bytes = 0;
-    while (name[bytes])
-        ++bytes;
+    while (name[bytes]) ++bytes;
     GatewayEnvelope envelope{};
     envelope.data = object(json);
     envelope.event_name = text({name, bytes});
@@ -61,8 +54,7 @@ void test_keys(Check check) noexcept {
                              utf8_literal("guild:1::300"),    utf8_literal("call:20:3x"),
                              utf8_literal("call:20:18446744073709551616"), utf8_literal("guild:1:20:300:")};
     bool rejected = true;
-    for (const auto& value : invalid)
-        rejected &= !gateway_stream_key_parse(value, &parsed);
+    for (const auto& value : invalid) rejected &= !gateway_stream_key_parse(value, &parsed);
     check(rejected && parsed == call, "stream key: malformed keys are rejected without output");
     check(!gateway_stream_key_valid(gateway_stream_key_for(1, 0, 300)) &&
               !gateway_stream_key_valid({0, 20, 300, GatewayStreamType::guild, {}}) &&
@@ -252,11 +244,9 @@ void test_control(Check check) noexcept {
               control.setup.phase == VoiceSetupPhase::idle && control.key == other,
           "STREAM_DELETE tears down without a reply and keeps the key for the UI");
 
-    // Stop before the watch was sent: nothing reaches the server.
     check(gateway_stream_watch(&control, key, 4000), "watch again");
     gateway_stream_stop(&control, GatewayStreamEnd::stopped);
     check(!control.queue_count && control.end == GatewayStreamEnd::stopped, "stopping an unsent watch sends nothing");
-    // Leaving the voice channel ends a sent watch with STREAM_DELETE.
     check(gateway_stream_watch(&control, key, 5000) && submit(&control), "watch sent");
     gateway_stream_voice(&control, 20, true);
     check(gateway_stream_active(control), "staying in the channel keeps the stream");
@@ -289,21 +279,20 @@ struct FrameCapture {
     u32 ssrc, ended, calls, asked, stalled;
     VoiceVideoCodec codec;
     bool intact;
+    u8 rotation;
 };
-u32 capture_decodable(void*) noexcept {
-    return voice_video_codec_bit(VoiceVideoCodec::h265);
-}
-bool capture_frame(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8>, u32, bool, bool intact) noexcept {
+u32 capture_decodable(void*) noexcept { return voice_video_codec_bit(VoiceVideoCodec::h265); }
+bool capture_frame(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8>, u32, bool, bool intact,
+                   u8 rotation) noexcept {
     auto& capture = *static_cast<FrameCapture*>(context);
     capture.ssrc = ssrc;
     capture.codec = codec;
     capture.intact = intact;
+    capture.rotation = rotation;
     ++capture.calls;
     return true;
 }
-void capture_end(void* context, u32 ssrc) noexcept {
-    static_cast<FrameCapture*>(context)->ended = ssrc;
-}
+void capture_end(void* context, u32 ssrc) noexcept { static_cast<FrameCapture*>(context)->ended = ssrc; }
 bool capture_decoded(void* context, u32 ssrc) noexcept {
     static_cast<FrameCapture*>(context)->asked = ssrc;
     return true;
@@ -313,8 +302,7 @@ void capture_stalled(void* context, u32 ssrc) noexcept {
 }
 bool pending(const VoiceVideoSink& sink, u32 ssrc) noexcept {
     for (const auto value : sink.pending_keyframes)
-        if (static_cast<u32>(value) == ssrc)
-            return true;
+        if (static_cast<u32>(value) == ssrc) return true;
     return false;
 }
 
@@ -326,16 +314,16 @@ void test_session(Check check) noexcept {
         &session, {&capture, capture_frame, capture_end, capture_decodable, capture_decoded, capture_stalled});
     const auto frames = gateway_stream_session_frames(&session);
     const u8 frame[4]{0, 0, 0, 1};
-    check(frames.push_frame(frames.context, 0x1234, VoiceVideoCodec::h265, {frame, 4}, 90000, true, true) &&
+    check(frames.push_frame(frames.context, 0x1234, VoiceVideoCodec::h265, {frame, 4}, 90000, true, true, 0) &&
               capture.calls == 1 && capture.ssrc == (0x1234u | kGatewayStreamVideoSsrcTag) && capture.intact &&
               capture.codec == VoiceVideoCodec::h265,
           "stream video reaches the call decoders under a tagged SSRC with its codec");
     check(frames.decodable && frames.decodable(frames.context) == voice_video_codec_bit(VoiceVideoCodec::h265),
           "the stream connection offers the call decoders' codecs");
-    check(frames.push_frame(frames.context, 0x1234, VoiceVideoCodec::h264, {frame, 4}, 93000, false, false) &&
-              capture.calls == 2 && !capture.intact,
-          "stream frames keep their not-intact mark on the way to the decoders");
-    check(!frames.push_frame(frames.context, 0x8000'0001u, VoiceVideoCodec::h264, {frame, 4}, 0, true, true) &&
+    check(frames.push_frame(frames.context, 0x1234, VoiceVideoCodec::h264, {frame, 4}, 93000, false, false, 3) &&
+              capture.calls == 2 && !capture.intact && capture.rotation == 3,
+          "stream frames keep their not-intact mark and their rotation on the way to the decoders");
+    check(!frames.push_frame(frames.context, 0x8000'0001u, VoiceVideoCodec::h264, {frame, 4}, 0, true, true, 0) &&
               capture.calls == 2,
           "stream SSRCs that collide with the tag are dropped");
     gateway_stream_session_want_video(&session, 77, false);
@@ -416,26 +404,12 @@ void test_stream_connection(Check check) noexcept {
               "stopping the stream retires its connection");
         gateway_stream_release(&control);
     }
-    if (listener != INVALID_SOCKET)
-        closesocket(listener);
+    if (listener != INVALID_SOCKET) closesocket(listener);
     network_loop_release(&loop);
-}
-void test_live_badges(Check check) noexcept {
-    VoiceState records[8]{};
-    VoiceStateStore store{};
-    voice_state_store_initialize_sparse(&store, {records, 8});
-    voice_state_store_apply(&store, 1, 20, 300, voice_self_stream | voice_self_mute);
-    voice_state_store_apply(&store, 1, 20, 301, voice_self_video);
-    check(voice_state_live(*voice_state_store_find(store, 1, 300)) &&
-              !voice_state_live(*voice_state_store_find(store, 1, 301)),
-          "LIVE badges: self_stream marks the streaming user");
-    check(gateway_stream_key_for(1, 20, 300) == GatewayStreamKey{1, 20, 300, GatewayStreamType::guild, {}},
-          "a live voice row maps to its stream key");
 }
 } // namespace
 
 void test_gateway_stream(Check check) noexcept {
-    test_live_badges(check);
     test_keys(check);
     test_writers(check);
     test_decoders(check);

@@ -5,17 +5,17 @@
 
 namespace maicord {
 
-enum class GatewayMessageReactionEventKind : u8 {
-    add,
-    remove,
-    remove_all,
-    remove_emoji,
-};
+enum class GatewayMessageReactionEventKind : u8 { add, remove, remove_all, remove_emoji };
 
 struct GatewayMessageReactionEvent {
     u64 message_id;
     u64 channel_id;
     u64 user_id;
+#if defined(MAICORD_TOUCH_SHELL)
+    // An add's message_author_id: the author of the message reacted to (0 when absent, as in a debounced batch), for
+    // Android's reaction notifications.
+    u64 message_author_id;
+#endif
     u64 emoji_id;
     Utf8View name;
     MessageReactionType type;
@@ -34,9 +34,7 @@ struct GatewayReactionBatchVisitResult {
     u32 visited;
     bool cancelled;
 
-    constexpr bool ok() const noexcept {
-        return decoded.ok() && !cancelled;
-    }
+    constexpr bool ok() const noexcept { return decoded.ok() && !cancelled; }
 };
 
 // Validate the complete debounced batch before the first synchronous callback,

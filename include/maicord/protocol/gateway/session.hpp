@@ -111,9 +111,7 @@ struct GatewaySessionEvent {
     GatewaySessionError error;
     GatewaySessionEventKind kind;
 
-    constexpr bool ok() const noexcept {
-        return kind != GatewaySessionEventKind::error;
-    }
+    constexpr bool ok() const noexcept { return kind != GatewaySessionEventKind::error; }
 };
 
 bool gateway_session_initialize(GatewaySession* session, Slice<u8> input_storage, Slice<u8> message_storage,

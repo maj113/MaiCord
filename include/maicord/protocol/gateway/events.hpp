@@ -83,9 +83,7 @@ struct GatewayEventDecodeResult {
     JsonReadError read_error;
     char schema_field[32];
 
-    constexpr bool ok() const noexcept {
-        return error == GatewayEventDecodeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GatewayEventDecodeError::none; }
 };
 
 GatewayEventDecodeResult gateway_decode_hello(JsonValue data, const Slice<u32>& structural_scratch,

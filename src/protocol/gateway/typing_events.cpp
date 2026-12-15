@@ -57,14 +57,11 @@ GatewayEventDecodeResult gateway_decode_typing_start(
     reset_value<GatewayTypingStartEvent>(output);
     TypingContext context{};
     const JsonReadResult read = json_visit_indexed_object(document, data, maximum_depth, visit_typing, &context);
-    if (!read.ok()) {
-        return read_failure(context.error, read);
-    }
+    if (!read.ok()) return read_failure(context.error, read);
     constexpr u32 required = typing_field_channel_id | typing_field_user_id |
                              typing_field_timestamp;
-    if ((context.fields & required) != required) {
+    if ((context.fields & required) != required)
         return decode_failure(GatewayEventDecodeError::missing_required_field, data.source_offset);
-    }
     *output = context.event;
     return GatewayEventDecodeResult{};
 }

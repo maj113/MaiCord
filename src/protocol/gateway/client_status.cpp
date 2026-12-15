@@ -14,15 +14,12 @@ struct ClientStatusContext {
 bool visit_platform(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& context = *static_cast<ClientStatusContext*>(opaque);
     const u32 platform = protocol_detail::member_index<"desktop", "mobile", "web", "embedded">(name);
-    if (platform == kClientPlatformCount)
-        return true;
+    if (platform == kClientPlatformCount) return true;
     const u8 bit = static_cast<u8>(1u << platform);
-    if (context.seen & bit)
-        return false;
+    if (context.seen & bit) return false;
     context.seen |= bit;
     JsonString text{};
-    if (!json_value_as_string(value, &text))
-        return true;
+    if (!json_value_as_string(value, &text)) return true;
     ClientPlatformStatus status = ClientPlatformStatus::offline;
     switch (protocol_detail::member_index<"online", "idle", "dnd">(text)) {
     case 0: status = ClientPlatformStatus::online; break;
@@ -41,8 +38,7 @@ bool client_status_decode(const JsonIndexedDocument& document, JsonValue value, 
     if (value.kind != JsonValueKind::object || !value.source.data)
         return value.kind != JsonValueKind::object;
     ClientStatusContext context{};
-    if (!json_visit_indexed_object(document, value, 4, visit_platform, &context).ok())
-        return false;
+    if (!json_visit_indexed_object(document, value, 4, visit_platform, &context).ok()) return false;
     *packed = context.packed;
     return true;
 }

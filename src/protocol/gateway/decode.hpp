@@ -27,7 +27,6 @@ GatewayEventDecodeResult read_array(const JsonValue& value, const JsonIndexedDoc
                                     u32 maximum_depth, JsonArrayVisitor visitor, void* context,
                                     GatewayEventDecodeError* schema_error) noexcept;
 
-// Marks a member as seen; a repeat is a duplicate_field error.
 template <typename Seen>
 inline bool mark_seen(Seen* seen, u64 bit, GatewayEventDecodeError* error) noexcept {
     if ((*seen & bit) != 0) {
@@ -38,18 +37,28 @@ inline bool mark_seen(Seen* seen, u64 bit, GatewayEventDecodeError* error) noexc
     return true;
 }
 
-// mark_seen plus the member's validity: an invalid value records `invalid`.
 template <typename Seen>
 inline bool accept_member(Seen* seen, u64 bit, bool valid, GatewayEventDecodeError* error,
                           GatewayEventDecodeError invalid = GatewayEventDecodeError::invalid_data) noexcept {
-    if (!mark_seen(seen, bit, error)) {
-        return false;
-    }
+    if (!mark_seen(seen, bit, error)) return false;
     if (!valid) {
         *error = invalid;
         return false;
     }
     return true;
 }
+
+// A reaction emoji object: "id" (null for a unicode emoji), "name" (null for a deleted custom emoji) and "animated",
+// each at most once.
+struct EmojiContext {
+    u64 id;
+    JsonString name;
+    GatewayEventDecodeError error;
+    u32 seen;
+    bool name_null;
+    bool animated;
+};
+constexpr u32 emoji_seen_id = 1, emoji_seen_name = 2, emoji_seen_animated = 4;
+bool visit_emoji(void* opaque, JsonString name, JsonValue value) noexcept;
 
 } // namespace maicord::protocol_detail

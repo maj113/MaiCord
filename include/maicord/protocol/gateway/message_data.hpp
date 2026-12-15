@@ -27,12 +27,7 @@ struct GatewayMessageNamedUser {
     Utf8View name;
 };
 
-enum class GatewayMessageReferenceState : u8 {
-    none,
-    unknown,
-    deleted,
-    available,
-};
+enum class GatewayMessageReferenceState : u8 { none, unknown, deleted, available };
 
 enum GatewayMessageRichTruncation : u32 {
     gateway_message_rich_truncated_reactions = 1u << 0,
@@ -50,8 +45,9 @@ enum GatewayMessageReferenceContent : u8 {
     gateway_reference_attachments = 1u << 0,
     gateway_reference_embeds = 1u << 1,
     gateway_reference_stickers = 1u << 2,
-    // content holds poll.question.text (the message text itself was empty).
-    gateway_reference_poll_question = 1u << 3,
+    // content holds a line the decoder composed because the message text itself was empty: poll.question.text, or
+    // the label of a Checkpoint card (gateway_checkpoint_label).
+    gateway_reference_summary = 1u << 3,
     gateway_reference_voice_message = 1u << 4,
     gateway_reference_components_v2 = 1u << 5,
     gateway_reference_interaction = 1u << 6,
@@ -59,7 +55,6 @@ enum GatewayMessageReferenceContent : u8 {
     gateway_reference_mentions_author = 1u << 7,
 };
 
-// More of the quoted message the preview shows (GatewayMessageReference::quote_flags).
 enum GatewayMessageReferenceQuote : u8 {
     // The quoted message is itself a forward: its preview leads with the forward icon.
     gateway_quote_forwarded = 1u << 0,
@@ -200,9 +195,10 @@ constexpr bool message_type_is_system(u16 type) noexcept {
              type == 45 || type == 47 || type == 68);
 }
 
-// Attachment and embed safety flags (the flags fields of both objects).
+// Attachment and embed media flags (the flags fields of both objects): safety, and IS_ANIMATED.
 inline constexpr u32 kGatewayAttachmentSpoilerFlag = 8;
 inline constexpr u32 kGatewayMediaExplicitFlag = 16;
+inline constexpr u32 kGatewayMediaAnimatedFlag = 32;
 
 struct GatewayMessageSticker {
     u64 id;
@@ -210,17 +206,15 @@ struct GatewayMessageSticker {
     u8 format_type;
 };
 
-// Component flags beyond disabled/accent: emoji animation, media spoilers,
-// separator dividers and select options that are selected by default.
 enum GatewayMessageComponentFlag : u8 {
     gateway_message_component_emoji_animated = 1u << 0,
     gateway_message_component_spoiler = 1u << 1,
     gateway_message_component_divider = 1u << 2,
     gateway_message_component_default = 1u << 3,
 };
-// Wire component types plus two local child kinds.
-// Select options and media gallery items are carried as pseudo-components
-// parented to their select/gallery so the bounded tree transports them.
+// Wire component types plus three local child kinds.
+// Select options, media gallery items and Checkpoint stats are carried as pseudo-components
+// parented to their select, gallery or card so the bounded tree transports them.
 enum GatewayMessageComponentType : u16 {
     gateway_component_action_row = 1,
     gateway_component_button = 2,
@@ -236,8 +230,11 @@ enum GatewayMessageComponentType : u16 {
     gateway_component_file = 13,
     gateway_component_separator = 14,
     gateway_component_container = 17,
+    // A user's Checkpoint (Discord's year in review), shared by the server: checkpoint_data, never sent by a client.
+    gateway_component_checkpoint_card = 20,
     gateway_component_select_option = 0x7F01,
     gateway_component_gallery_item = 0x7F02,
+    gateway_component_checkpoint_stat = 0x7F03,
 };
 constexpr bool gateway_component_is_select(u16 type) noexcept {
     return type == gateway_component_string_select || (type >= gateway_component_user_select &&
@@ -247,7 +244,11 @@ constexpr bool gateway_component_is_select(u16 type) noexcept {
 // Field reuse by type: selects keep their placeholder in content; options keep
 // value in custom_id and description in content; thumbnails and gallery items
 // keep the media URL in url and alt text in content; separators keep spacing in
-// style; files keep the file name in label.
+// style; files keep the file name in label. Checkpoint cards keep
+// checkpoint_data.version in style (kGatewayCheckpointVersionUnknown without one)
+// and card_color_palette (0-6) in min_values; their stats keep their
+// GatewayCheckpointStat in style, a count in id, the server, application or
+// custom emoji ID in emoji_id, its name in label and its icon hash in custom_id.
 struct GatewayMessageComponent {
     Utf8View label;
     Utf8View content;
@@ -267,6 +268,26 @@ struct GatewayMessageComponent {
     u8 max_values;
     u8 flags;
 };
+
+// The stats of a Checkpoint card, in the order the card shows them.
+enum GatewayCheckpointStat : u16 {
+    gateway_checkpoint_voice_minutes = 1,
+    gateway_checkpoint_messages,
+    gateway_checkpoint_top_guild,
+    gateway_checkpoint_guild_days,
+    gateway_checkpoint_emojis,
+    gateway_checkpoint_top_emoji,
+    gateway_checkpoint_game_days,
+    gateway_checkpoint_top_game,
+};
+inline constexpr u32 kGatewayCheckpointStatMaximum = 8;
+inline constexpr u16 kGatewayCheckpointVersionUnknown = 0xFFFFu;
+// The card's title: version 0 is the 2025 season, version 1 the 2026 season.
+constexpr Utf8View gateway_checkpoint_label(u16 version) noexcept {
+    return version == 0   ? utf8_literal("Checkpoint 2025")
+           : version == 1 ? utf8_literal("Checkpoint 2026")
+                          : utf8_literal("Checkpoint");
+}
 
 // Call metadata of a CALL (type 3) system message.
 struct GatewayMessageCall {
