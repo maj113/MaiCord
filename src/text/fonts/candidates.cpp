@@ -10,13 +10,14 @@ i32 coordinate(const FontAxes& axes,u32 instance,u32 index,const FontAxis& axis)
     if(instance!=default_named)value=static_cast<i32>(byte_load_be32(axes.instances.data+instance*axes.instance_stride+4+index*4));
     return maximum(axis.minimum,minimum(axis.maximum,value));
 }
-// The WWS properties of a named instance (or of the default one). On Linux an axis other than wght and wdth (opsz in
-// Adwaita Sans, the interface font of GNOME 48) does not change them: the candidate keeps that axis at the instance's
-// coordinate, else at its default. Windows still refuses such a face (Segoe UI Variable among them), so that the faces
-// it draws do not change until the owner decides.
+// The WWS properties of a named instance (or of the default one), from the axes the candidate sets
+// (native_font_candidate_axes). On Linux an axis other than wght and wdth (opsz in Adwaita Sans, the interface font of
+// GNOME 48) does not change them: the candidate keeps that axis at the instance's coordinate, else at its default.
+// Windows still refuses such an axis (Segoe UI Variable among them), so that the faces it draws do not change until
+// the owner decides.
 SfntStatus properties(const NativeFontCandidates& source,u32 instance,NativeFontProperties* output) noexcept {
     auto result=source.base;
-    for(u32 i=0;i<source.axes.axis_count;++i){FontAxis axis{};font_axis(source.axes,i,&axis);const i32 value=coordinate(source.axes,instance,i,axis);
+    for(u32 i=0;i<native_font_candidate_axes(source.axes);++i){FontAxis axis{};font_axis(source.axes,i,&axis);const i32 value=coordinate(source.axes,instance,i,axis);
         if(axis.tag==sfnt_tag('w','g','h','t')){if(value<65536||value>1000*65536||(value&65535))return SfntStatus::unsupported;result.weight=static_cast<u16>(value/65536);}
         else if(axis.tag==sfnt_tag('w','d','t','h')){
             const i32 widths[]{50*65536,125*32768,75*65536,175*32768,100*65536,225*32768,125*65536,150*65536,200*65536};
@@ -55,8 +56,6 @@ SfntStatus native_font_candidates_open(const SfntFace& face,NativeFontCandidates
     NativeFontCandidates result{};result.base={attributes.weight,static_cast<u8>(attributes.width),static_cast<u8>(attributes.selection&512?1:attributes.selection&1?2:0)};
     status=font_axes_open(face,&result.axes,work);if(status!=SfntStatus::ok)return status;
     if(!result.axes.axis_count){result.count=1;*output=result;return SfntStatus::ok;}
-    // A variable face has at most two axes.
-    if(result.axes.axis_count>2)return SfntStatus::unsupported;
     if(!spend(work,result.axes.axis_count*(result.axes.axis_count+1)/2+result.axes.axis_count*result.axes.axis_count))return SfntStatus::resource_limit;
     status=stat_axes(face,result.axes);if(status!=SfntStatus::ok)return status;
     NativeFontProperties base{};status=properties(result,default_named,&base);if(status!=SfntStatus::ok)return status;
@@ -80,9 +79,9 @@ SfntStatus native_font_candidate(const NativeFontCandidates& source,u32 index,Na
     *output={p};return SfntStatus::ok;
 }
 SfntStatus native_font_candidate_settings(const NativeFontCandidates& source,u32 index,Slice<FontAxisSetting> output,u32* count) noexcept {
-    if(output.count<source.axes.axis_count)return SfntStatus::output_too_small;
+    const u32 axes=native_font_candidate_axes(source.axes);if(output.count<axes)return SfntStatus::output_too_small;
     const u32 named=index<source.axes.instance_count?index:default_named;
-    for(u32 i=0;i<source.axes.axis_count;++i){FontAxis axis{};font_axis(source.axes,i,&axis);output[i]={axis.tag,coordinate(source.axes,named,i,axis)/65536.0};}
-    *count=source.axes.axis_count;return SfntStatus::ok;
+    for(u32 i=0;i<axes;++i){FontAxis axis{};font_axis(source.axes,i,&axis);output[i]={axis.tag,coordinate(source.axes,named,i,axis)/65536.0};}
+    *count=axes;return SfntStatus::ok;
 }
 }

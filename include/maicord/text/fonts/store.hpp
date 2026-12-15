@@ -1,9 +1,11 @@
 #pragma once
 #include "maicord/text/fonts/geometry.hpp"
-#include "maicord/text/base.hpp"
 #include "maicord/core/win32_types.hpp"
 #include "maicord/core/win32_records.hpp"
 namespace maicord {
+// Read-locked identity, byte size, write time and metadata change time.
+struct NativeFontFileStamp {Win32FileIdInfo identity;u64 bytes;Win32FileTime write,change;};
+static_assert(sizeof(NativeFontFileStamp)==48);
 struct NativeFontHandle {u32 slot,generation;};
 struct NativeFontFace {FontGeometry geometry;SfntCmap cmap;};
 struct NativeFontFileSlot {
@@ -39,8 +41,9 @@ struct NativeFontStoreStats {u64 mapped_bytes;u32 files,faces,references;};
 // final release. Acquire performs file I/O; retain/get/release take handles without
 // path lookup. The last release unmaps the file once no other face of it is retained.
 // No shutdown/reset operation invalidates outstanding references implicitly.
+// On success the optional stamp is the file's, read from the handle this call opened.
 NativeFontResult native_font_acquire(NativeFontStore* store,const wchar_t* path,
-    u32 face_index,NativeFontHandle* output,NativeFontStoreGrow grow=nullptr,void* context=nullptr) noexcept;
+    u32 face_index,NativeFontHandle* output,NativeFontStoreGrow grow=nullptr,void* context=nullptr,NativeFontFileStamp* stamp=nullptr) noexcept;
 bool native_font_retain(NativeFontStore* store,NativeFontHandle handle) noexcept;
 bool native_font_release(NativeFontStore* store,NativeFontHandle handle) noexcept;
 const NativeFontFace* native_font_get(const NativeFontStore& store,NativeFontHandle handle) noexcept;

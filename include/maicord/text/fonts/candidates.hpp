@@ -6,6 +6,10 @@ namespace maicord {
 // Static faces use OS/2 properties. Required variable faces use fvar named wght
 // and wdth instances, with matching STAT axis declarations. Other axis/family
 // projections are unsupported.
+// A candidate sets the face's first two axes (a NativeFontSelection holds two
+// settings); a later axis stays at its default. AOSP's Roboto-Regular.ttf
+// varies wght, wdth and ital, so its italic instances draw upright.
+constexpr u32 native_font_candidate_axes(const FontAxes& axes) noexcept {return axes.axis_count<2?axes.axis_count:2u;}
 // Views must come from successful open, remain unmodified, and retain the mapping.
 struct NativeFontCandidates {FontAxes axes;NativeFontProperties base;u32 count;};
 struct NativeFontCandidate {NativeFontProperties properties;};

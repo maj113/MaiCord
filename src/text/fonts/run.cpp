@@ -1,16 +1,16 @@
 #include "maicord/text/fonts/run.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/text/fonts/candidates.hpp"
 namespace maicord {namespace {
 NativeFontRunSlot* slot(const NativeFontRunStore* store,NativeFontRunHandle h) noexcept {
     if(!store||!h.slot||h.slot>store->slots.count)return nullptr;auto& s=store->slots[h.slot-1];return s.references&&s.generation==h.generation?&s:nullptr;
 }
 NativeFontResult invalid() noexcept {return {NativeFontError::invalid_input,SfntStatus::invalid_input,0};}
 }
-// Acquiring and preparing a run record happen once per selection: compiled for size.
 __attribute__((minsize)) NativeFontResult native_font_run_acquire(NativeFontRunStore* store,NativeFontInstanceHandle instance,const NativeFontSelection& source,u32 simulations,NativeFontRunHandle* output) noexcept {
-    reset_value(output);if(source.count>2||simulations>3)return invalid();
+    reset_value(output);if(simulations>3)return invalid();
     const auto* raw=native_font_instance_get(*native_font_session_instances(store->session),instance);
-    if(!raw||raw->face.slot!=source.face.slot||raw->face.generation!=source.face.generation||raw->geometry.font->axes.axis_count!=source.count)return invalid();
+    if(!raw||raw->face.slot!=source.face.slot||raw->face.generation!=source.face.generation||native_font_candidate_axes(raw->geometry.font->axes)!=source.count)return invalid();
     for(u32 i=0;i<source.count;++i){FontAxis axis{};if(font_axis(raw->geometry.font->axes,i,&axis)!=SfntStatus::ok||axis.tag!=source.settings[i].tag)return invalid();}
     u32 vacant=store->slots.count;
     for(u32 i=0;i<store->slots.count;++i){auto& s=store->slots[i];

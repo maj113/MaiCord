@@ -21,7 +21,7 @@ bool extend_files(NativeFontSession& session) noexcept {
     auto& slots=session.fonts.files;if(slots.count==maximum_slots)return false;
     const u32 count=slots.count+minimum(step,maximum_slots-slots.count);
     const usize page=session.faces.commit_step;
-    const usize required=(file_header_bytes+count*sizeof(NativeFontFileSlot)+page-1)&~(page-1);
+    const usize required=align_up<usize>(file_header_bytes+count*sizeof(NativeFontFileSlot),page);
     if(required>session.header_committed){auto* next=reinterpret_cast<u8*>(&session)+session.header_committed;
         if(pages_commit_at(next,required-session.header_committed)!=next)return false;
         session.header_committed=required;}
@@ -45,13 +45,13 @@ void peak(NativeFontSession& session) noexcept {
 }
 bool native_font_session_create(NativeFontSession** output) noexcept {
     *output=nullptr;
-    const usize page=pages_page_size();
+    const u32 page=static_cast<u32>(pages_page_size());
     if(!page||(page&(page-1)))return false;
-    const auto rounded=[&](usize bytes) noexcept {return (bytes+page-1)&~(page-1);};
+    const auto rounded=[&](usize bytes) noexcept {return align_up(bytes,page);};
     const usize files=rounded(sizeof(NativeFontSession)),faces=rounded(maximum_slots*sizeof(NativeFontFaceSlot)),
         instances=rounded(maximum_slots*sizeof(NativeFontInstanceSlot)),runs=rounded(maximum_slots*sizeof(NativeFontRunSlot));
     auto* session=static_cast<NativeFontSession*>(pages_reserve(files+faces+instances+runs));if(!session)return false;
-    const usize committed=(initial_owner_bytes+page-1)&~(page-1);
+    const usize committed=align_up<usize>(initial_owner_bytes,page);
     if(pages_commit_at(session,committed)!=session){pages_release(session,files+faces+instances+runs);return false;}
     // Fresh commitment is zero initialized, including inactive file records.
     session->references=1;session->store.fonts=&session->fonts;session->run_store.session=session;session->header_committed=committed;
@@ -65,7 +65,7 @@ bool native_font_session_create(NativeFontSession** output) noexcept {
 }
 bool native_font_session_retain(NativeFontSession* session) noexcept {if(!session||!session->references||session->references==0xffffffffu)return false;++session->references;return true;}
 bool native_font_session_release(NativeFontSession** pointer) noexcept {
-    if(!pointer||!*pointer)return false;auto* session=*pointer;
+    if(!*pointer)return false;auto* session=*pointer;
     if(session->references==1){const auto stats=native_font_session_stats(session);if(stats.live.faces||stats.instances)return false;
         pages_release(session,static_cast<usize>(session->runs.base-reinterpret_cast<u8*>(session))+session->runs.reserved);}
     else --session->references;*pointer=nullptr;return true;
@@ -77,15 +77,14 @@ NativeFontSessionStats native_font_session_stats(const NativeFontSession* sessio
     if(!session)return {};NativeFontSessionStats stats{};stats.live=native_font_stats(session->fonts);
     stats.metadata_committed=session->faces.committed+session->instances.committed+session->runs.committed;
     stats.metadata_committed+=session->header_committed;
-    // Cold slot scans (statistics, capacity fallback): vector bodies only add size.
 #pragma clang loop vectorize(disable) interleave(disable)
     for(u32 i=0;i<session->store.slots.count;++i)if(session->store.slots[i].references)++stats.instances;
     stats.peak_files=session->peak_files;stats.peak_faces=session->peak_faces;stats.peak_instances=session->peak_instances;stats.peak_mapped_bytes=session->peak_mapped_bytes;stats.references=session->references;return stats;
 }
-NativeFontResult native_font_session_face(NativeFontSession* session,const wchar_t* path,u32 index,NativeFontHandle* output) noexcept {
+NativeFontResult native_font_session_face(NativeFontSession* session,const wchar_t* path,u32 index,NativeFontHandle* output,NativeFontFileStamp* stamp) noexcept {
     reset_value(output);if(!path||!*path)return {NativeFontError::invalid_input,SfntStatus::invalid_input,0};
     if((!session->fonts.files.count&&!extend_files(*session))||(!session->fonts.faces.count&&!extend(session->faces,session->fonts.faces)))return capacity_error();
-    const auto result=native_font_acquire(&session->fonts,path,index,output,grow_fonts,session);
+    const auto result=native_font_acquire(&session->fonts,path,index,output,grow_fonts,session,stamp);
     if(result.ok())peak(*session);return result;
 }
 NativeFontResult native_font_session_instance(NativeFontSession* session,NativeFontHandle face,ConstSlice<FontAxisSetting> settings,

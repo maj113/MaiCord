@@ -18,7 +18,6 @@ __attribute__((minsize)) i32 varied(i32 base,u32 tag,const SfntMvar* mvar,ConstS
 }
 #pragma float_control(pop)
 }
-// Once per plan: compiled for size. The line geometry below runs per line and stays /O2.
 __attribute__((minsize)) SfntStatus sfnt_font_layout_metrics(const SfntFace& face,const SfntHorizontalMetrics& h,
     const SfntMvar* mvar,ConstSlice<double> scalars,SfntFontLayoutMetrics* output) noexcept {
     reset_value(output);if(!h.units_per_em)return SfntStatus::invalid_input;

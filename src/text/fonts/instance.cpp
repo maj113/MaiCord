@@ -14,11 +14,9 @@ NativeFontInstanceSlot* slot(const NativeFontInstanceStore& s,NativeFontInstance
 }
 template<class T> usize bytes(u32 n) noexcept {return (static_cast<usize>(n)*sizeof(T)+7)&~usize{7};}
 // Every caller passes alignof, a power of two: the bump needs no test.
-void* array_data(Arena& state,u32 count,usize size,usize align) noexcept {return count?arena_bump(&state,size*count,align):nullptr;}
+void* array_data(Arena& state,u32 count,usize size,usize align) noexcept {return count?arena_allocate(&state,size*count,align):nullptr;}
 template<class T> Slice<T> array(Arena& state,u32 count) noexcept {return {static_cast<T*>(array_data(state,count,sizeof(T),alignof(T))),count};}
 }
-// Preparing an instance runs once per face and settings: compiled for size. The
-// handle operations below stay /O2.
 __attribute__((minsize)) NativeFontResult native_font_instance_acquire(NativeFontInstanceStore* store,NativeFontHandle handle,
     ConstSlice<FontAxisSetting> settings,bool instructions,NativeFontPrepareScratch scratch,
     NativeFontInstanceHandle* output,u32 work,u32* used,usize state_limit) noexcept {
@@ -46,7 +44,7 @@ __attribute__((minsize)) NativeFontResult native_font_instance_acquire(NativeFon
     if(instructions){status=tt_outline_requirements(geometry.face,&requirements);if(status!=SfntStatus::ok)return result(NativeFontError::font,status);
         required+=bytes<TtOutlineInstance>(1)+bytes<i32>(requirements.storage)+bytes<i32>(requirements.cvt)+bytes<TtFunction>(requirements.functions)+bytes<TtPoint>(requirements.twilight);
         if(static_cast<u64>(requirements.storage)+requirements.cvt+requirements.functions+requirements.twilight>work)return result(NativeFontError::font,SfntStatus::resource_limit);}
-    required=(required+4095)&~usize{4095}; // Pages are 4 KiB on every supported target.
+    required=align_up(required,usize{4096}); // Pages are 4 KiB on every supported target.
     if(required>state_limit)return result(NativeFontError::font,SfntStatus::resource_limit);
     Arena state{};struct Cleanup {Arena& a;~Cleanup() noexcept {arena_release(&a);}} cleanup{state};
     if(required&&!arena_initialize(&state,required,required,4096,ArenaTag::text))return result(NativeFontError::capacity,SfntStatus::ok,thread_last_error());
@@ -61,7 +59,7 @@ __attribute__((minsize)) NativeFontResult native_font_instance_acquire(NativeFon
     }
     if(instructions){auto* prepared=arena_allocate<TtOutlineInstance>(&state);const auto retained_end=arena_mark(&state);TtInterpreter buffers{};buffers.stack=scratch.stack;buffers.frames=scratch.frames;
         buffers.storage=array<i32>(state,requirements.storage);buffers.cvt=array<i32>(state,requirements.cvt);buffers.functions=array<TtFunction>(state,requirements.functions);buffers.twilight=array<TtPoint>(state,requirements.twilight);
-        if(!prepared)return result(NativeFontError::capacity);TtExecution execution{};status=tt_outline_prepare(geometry,&buffers,prepared,&execution,work,&child);work-=child;
+        if(!prepared)return result(NativeFontError::capacity);TtExecution execution{};status=tt_outline_prepare(instance.geometry,&buffers,prepared,&execution,work,&child);work-=child;
         if(status!=SfntStatus::ok)return result(NativeFontError::font,status);
         if(prepared->graphics.instruction_control&1){
             // Disabled glyph programs cannot consume preparation arrays. Keep

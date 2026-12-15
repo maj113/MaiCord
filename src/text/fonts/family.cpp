@@ -1,7 +1,6 @@
 #include "maicord/text/fonts/family.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/text/fonts/names.hpp"
-// Font-family discovery is outside warm drawing; keep its parser compact.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 namespace maicord {namespace {
 bool separator(u16 c) noexcept {return c==32||c==9||c==10||c==13||c=='.'||c=='-'||c=='_';}
@@ -12,13 +11,9 @@ struct Pattern {u16 offset,value;};
 static_assert(sizeof(Pattern)==4);
 struct PatternSource {const char* text;u16 value;};
 constexpr PatternSource pattern_source[]{
-    // regular
     {"book",1},{"normal",1},{"regular",1},{"roman",1},{"upright",1},
-    // styles
     {"ita",2},{"ital",2},{"italic",2},{"cursive",2},{"kursiv",2},{"inclined",1},{"oblique",1},{"backslanted",1},{"backslant",1},{"slanted",1},
-    // widths
     {"extra compressed",1},{"ext compressed",1},{"ultra compressed",1},{"ultra condensed",1},{"ultra cond",1},{"compressed",2},{"extra condensed",2},{"ext condensed",2},{"extra cond",2},{"ext cond",2},{"narrow",4},{"compact",4},{"semi condensed",4},{"semi cond",4},{"wide",6},{"semi expanded",6},{"semi extended",6},{"extra expanded",8},{"ext expanded",8},{"extra extended",8},{"ext extended",8},{"ultra expanded",9},{"ultra extended",9},{"condensed",3},{"cond",3},{"expanded",7},{"extended",7},
-    // weights
     {"extra thin",100},{"ext thin",100},{"ultra thin",100},{"extra light",200},{"ext light",200},{"ultra light",200},{"semi bold",600},{"demi bold",600},{"extra bold",800},{"ext bold",800},{"ultra bold",800},{"extra black",950},{"ext black",950},{"ultra black",950},{"bold",700},{"thin",100},{"light",300},{"medium",500},{"black",900},{"heavy",900},{"nord",900},{"demi",600},{"ultra",800},
 };
 constexpr u32 pattern_count=sizeof(pattern_source)/sizeof(pattern_source[0]);

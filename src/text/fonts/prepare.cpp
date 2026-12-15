@@ -4,7 +4,7 @@
 namespace maicord {namespace {
 // Every caller passes alignof, a power of two: the bump needs no test. A failed bump gives an empty slice, so no
 // consumer sees a count without data.
-void* take_data(Arena& a,u32 n,usize size,usize align) noexcept {return n?arena_bump(&a,size*n,align):nullptr;}
+void* take_data(Arena& a,u32 n,usize size,usize align) noexcept {return n?arena_allocate(&a,size*n,align):nullptr;}
 template<class T> Slice<T> take(Arena& a,u32 n) noexcept {T* const data=static_cast<T*>(take_data(a,n,sizeof(T),alignof(T)));return {data,data?n:0};}
 NativeFontResult failure(SfntStatus s) noexcept {return {NativeFontError::font,s,0};}
 }

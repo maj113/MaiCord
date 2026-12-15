@@ -2,7 +2,6 @@
 #include "maicord/text/fonts/store.hpp"
 #include "maicord/core/arena.hpp"
 #include "maicord/text/opentype/tt_outline.hpp"
-#include "maicord/text/base.hpp"
 namespace maicord {
 struct NativeFontInstanceHandle {u32 slot,generation;};
 struct NativeFontInstance {
@@ -33,8 +32,8 @@ struct NativeFontPrepareScratch {
 // arena. When the font's prep disables glyph programs, the unused preparation
 // arrays are dropped and whole tail pages decommitted, keeping a compact
 // profile header for shared-instance keys.
-// With instructions requested, a variable font fails as unsupported unless its
-// prep disables glyph programs (variable instructions are not approximated).
+// With instructions requested, a variable font keeps its glyph programs off: its
+// varied outlines draw unhinted (variable instructions are not approximated).
 // Synthetic oblique shares the base instance; the slant is applied in outline
 // emission.
 // Scratch is mutable, disjoint from mapped/prepared views and reusable after

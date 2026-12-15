@@ -26,12 +26,13 @@ bool read_handle(HANDLE file,NativeFontFileStamp* output) noexcept {
     *output={{stat.volume,stat.identity},static_cast<u64>(stat.bytes),{}, {}};
     copy_bytes(&output->write,&stat.write,8);copy_bytes(&output->change,&stat.change,8);return true;
 }
-// The public-API reference path: size and identity through documented queries, no times.
+// The public-API reference path: size, identity and times through documented queries.
 bool read_fallback(FileHandle file,NativeFontFileStamp* output,u32* error) noexcept {
-    LARGE_INTEGER length{};
+    LARGE_INTEGER length{};u64 write=0,change=0;
     if(GetFileType(file)!=FILE_TYPE_DISK){*error=ERROR_FILE_INVALID;return false;}
-    if(!GetFileSizeEx(file,&length)||!GetFileInformationByHandleEx(file,FileIdInfo,&output->identity,sizeof(output->identity))){
-        *error=thread_last_error();return false;}
+    if(!GetFileSizeEx(file,&length)||!GetFileInformationByHandleEx(file,FileIdInfo,&output->identity,sizeof(output->identity))||
+       !file_times(file,&write,&change)){*error=thread_last_error();return false;}
+    copy_bytes(&output->write,&write,8);copy_bytes(&output->change,&change,8);
     output->bytes=static_cast<u64>(length.QuadPart); // A negative size fails the caller's limit.
     return true;
 }

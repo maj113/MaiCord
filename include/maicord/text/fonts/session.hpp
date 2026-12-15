@@ -26,7 +26,8 @@ NativeFontInstanceStore* native_font_session_instances(NativeFontSession*) noexc
 NativeFontRunStore* native_font_session_runs(NativeFontSession*) noexcept;
 NativeFontResult native_font_session_run(NativeFontSession*,NativeFontInstanceHandle,const NativeFontSelection&,u32 simulations,NativeFontRunHandle*) noexcept;
 NativeFontSessionStats native_font_session_stats(const NativeFontSession*) noexcept;
-NativeFontResult native_font_session_face(NativeFontSession*,const wchar_t* path,u32 index,NativeFontHandle*) noexcept;
+// native_font_acquire with the session's growth, and its optional stamp.
+NativeFontResult native_font_session_face(NativeFontSession*,const wchar_t* path,u32 index,NativeFontHandle*,NativeFontFileStamp* stamp=nullptr) noexcept;
 NativeFontResult native_font_session_instance(NativeFontSession*,NativeFontHandle,ConstSlice<FontAxisSetting>,
     bool instructions,NativeFontPrepareScratch,NativeFontInstanceHandle*) noexcept;
 }

@@ -3,7 +3,8 @@
 #include "maicord/text/opentype/cff_outline.hpp"
 #include "maicord/text/fonts/axes.hpp"
 namespace maicord {
-// bitmap (Linux only): a colour bitmap font (CBLC/CBDT) without outlines; its metrics are in outline.truetype.metrics.
+// bitmap (not Windows): a colour bitmap font (CBLC/CBDT, or sbix without COLR) drawn from its images, not outlines; its
+// metrics are in outline.truetype.metrics.
 #if defined(_WIN32)
 enum class FontGeometryKind : u8 { truetype, cff };
 #else

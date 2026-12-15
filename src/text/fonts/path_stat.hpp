@@ -7,7 +7,7 @@ namespace maicord::font_path_stat {
 // False leaves the output untouched and the caller falls back to read_fallback.
 // No pathname lookup, handle ownership or cache.
 bool read_handle(FileHandle,NativeFontFileStamp*) noexcept;
-// The portable read for a handle read_handle declined: size and identity, and no times. False sets *error to the
+// The portable read for a handle read_handle declined: size, identity and times. False sets *error to the
 // Win32 error that says why (a handle that is not a disk file is ERROR_FILE_INVALID).
 bool read_fallback(FileHandle,NativeFontFileStamp*,u32* error) noexcept;
 }

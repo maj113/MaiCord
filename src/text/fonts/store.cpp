@@ -14,9 +14,7 @@ void close(NativeFontFileSlot& f) noexcept {
 }
 NativeFontResult result(NativeFontError error,SfntStatus font=SfntStatus::ok,u32 native=0) noexcept {return {error,font,native};}
 }
-// Opening a face (file I/O, table directory, cmap) and the statistics are once per
-// face: compiled for size. The handle operations below stay /O2.
-__attribute__((minsize)) NativeFontResult native_font_acquire(NativeFontStore* store,const wchar_t* path,u32 index,NativeFontHandle* output,NativeFontStoreGrow grow,void* context) noexcept {
+__attribute__((minsize)) NativeFontResult native_font_acquire(NativeFontStore* store,const wchar_t* path,u32 index,NativeFontHandle* output,NativeFontStoreGrow grow,void* context,NativeFontFileStamp* stamp_output) noexcept {
     reset_value(output);
     NativeFontFileSlot opened{};
     struct Cleanup {NativeFontFileSlot& f;~Cleanup() noexcept {close(f);}} cleanup{opened};
@@ -29,6 +27,7 @@ __attribute__((minsize)) NativeFontResult native_font_acquire(NativeFontStore* s
     if(!font_path_stat::read_handle(opened.file,&stamp)&&!font_path_stat::read_fallback(opened.file,&stamp,&stamp_error))
         return result(NativeFontError::io,SfntStatus::ok,stamp_error);
     if(!stamp.bytes || stamp.bytes>0xffffffffull)return result(NativeFontError::font,SfntStatus::unsupported);
+    if(stamp_output)*stamp_output=stamp;
     opened.identity=stamp.identity;
     u32 file_index=store->files.count,free_file=store->files.count,free_face=store->faces.count;
     for(u32 i=0;i<store->files.count;++i){const auto& f=store->files[i];
