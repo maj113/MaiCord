@@ -170,6 +170,10 @@ void release_picked(Picked& picked) noexcept {
         SecureZeroMemory(picked.data, picked.bytes);
         pages_release(picked.data);
     }
+#if defined(__ANDROID__)
+    upload_source_release(picked.content);
+    picked.content = {};
+#endif
     // Paths are long; clear only the header fields and the used path prefix.
     clear_bytes(picked.path, picked.path_units * static_cast<u32>(sizeof(wchar_t)));
     picked.data = nullptr;
@@ -192,6 +196,9 @@ void move_picked(Picked& to, Picked& from) noexcept {
     // The source keeps no ownership.
     from.data = nullptr;
     from.uri = nullptr;
+#if defined(__ANDROID__)
+    from.content = {};
+#endif
     from.admitted = false;
     reset_value(&from.request);
     release_picked(from);
@@ -433,6 +440,13 @@ bool request_preview(Picked& picked, const FileSnapshot& snapshot) noexcept {
     picked.request.key = key;
     picked.request.snapshot = snapshot;
     picked.request.path = {picked.path, picked.path_units};
+#if defined(__ANDROID__)
+    // An Android choice has no path (`path` holds its name): the preview reads its contents.
+    if (picked.content.context) {
+        picked.request.path = {};
+        picked.request.content = picked.content;
+    }
+#endif
     picked.request.owner_scope = kPreviewIdBase | (owner->profile_id & 0xffffffffffffull);
     picked.request.owner_generation = generation;
     picked.instance = g_app.account.instance;
@@ -462,6 +476,9 @@ bool pump_previews(u64 now) noexcept {
         }
         if (picked->ready || now < picked->poll_at) continue;
         picked->request.path = {picked->path, picked->path_units};
+#if defined(__ANDROID__)
+        if (picked->content.context) picked->request.path = {};
+#endif
         const auto result = account_module_media_local_preview(
             picked->instance, AccountLocalPreviewOperation::request, &picked->request, now, unix_now);
         if (result.state == AccountMediaRequestState::queued || result.state == AccountMediaRequestState::pending ||

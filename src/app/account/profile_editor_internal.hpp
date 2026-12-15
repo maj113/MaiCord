@@ -95,6 +95,10 @@ struct Picked {
     // MD5 of the original file the URI was cropped from (X-Discord-Original-MD5).
     bool has_md5;
     char md5[32];
+#if defined(__ANDROID__)
+    // An Android choice's contents, held while the image is staged or kept: it has no path, and `path` holds its name.
+    UploadSource content;
+#endif
     u32 path_units;
     // Last: moves copy only the used part of the path.
     wchar_t path[kNativeFilePickerMaximumPathUnits + 1];

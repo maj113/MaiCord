@@ -20,6 +20,40 @@ namespace {
 bool read_image(Pick pick, ConstSlice<wchar_t> path, FileSnapshot snapshot, Utf8View* error) noexcept {
     auto& p = *owner;
     *error = utf8_literal("The image could not be used. Try another one.");
+#if defined(__ANDROID__)
+    // An Android choice has no path (`path` is empty). The picker gives its contents as an upload source (a descriptor
+    // that the source reads with pread, on any thread) and its display name, which stands in for the path where the
+    // editor names the file. The staged image holds the source for its preview.
+    const UploadSource content = native_file_picker_source(&p.picker, 0);
+    path = native_file_picker_filename(&p.picker, 0);
+    if (!upload_source_valid(content) || !path.data || !path.count || path.count > kNativeFilePickerMaximumPathUnits)
+        return false;
+    auto& staged = p.staged;
+    release_picked(staged);
+    if (content.bytes > kProfileImageSourceMaximumBytes) {
+        *error = application_file_over_limit_text(path, content.bytes, kProfileImageSourceMaximumBytes,
+                                                  {p.size_error, sizeof(p.size_error)});
+        return false;
+    }
+    const u32 bytes = static_cast<u32>(content.bytes);
+    auto* data = static_cast<u8*>(commit_pages(bytes));
+    if (!data) return false;
+    for (u32 done = 0; done < bytes;) {
+        const auto part = content.ops->read(content.context, done, {data + done, bytes - done});
+        if (!part.count || part.count > bytes - done) {
+            pages_release(data);
+            return false;
+        }
+        if (part.data != data + done) copy_bytes(data + done, part.data, part.count);
+        done += part.count;
+    }
+    copy_bytes(staged.path, path.data, path.count * static_cast<u32>(sizeof(wchar_t)));
+    staged.path[path.count] = 0;
+    staged.path_units = path.count;
+    upload_source_retain(content);
+    staged.content = content;
+    snapshot.bytes = bytes;
+#else
     if (!path.data || !path.count || path.count > kNativeFilePickerMaximumPathUnits) return false;
     auto& staged = p.staged;
     release_picked(staged);
@@ -51,6 +85,7 @@ bool read_image(Pick pick, ConstSlice<wchar_t> path, FileSnapshot snapshot, Utf8
         release_picked(staged);
         return false;
     }
+#endif
     staged.data = data;
     staged.bytes = bytes;
     ProfileImageRequest request{};
