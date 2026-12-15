@@ -2,15 +2,10 @@
 #include "maicord/model/guild/member_search.hpp"
 #include "maicord/core/memory.hpp"
 #include "../../support/rest_submit_hook.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace guild_moderation_test {
-
-u32 failures;
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 
 constexpr u64 kGuild = 10;
 // 2024-01-01T00:00:00Z and a day later.
@@ -148,8 +143,7 @@ void test_bans() noexcept {
     request.user_ids = {};
     check(!guild_moderation_request_valid(request), "bulk ban: needs users");
     u64 many[kGuildBulkBanMaximumUsers + 1];
-    for (u32 i = 0; i <= kGuildBulkBanMaximumUsers; ++i)
-        many[i] = i + 1;
+    for (u32 i = 0; i <= kGuildBulkBanMaximumUsers; ++i) many[i] = i + 1;
     request.user_ids = {many, kGuildBulkBanMaximumUsers};
     const bool at_limit = guild_moderation_request_valid(request);
     request.user_ids = {many, kGuildBulkBanMaximumUsers + 1};
@@ -339,5 +333,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_guild_moderation_entry() noe
     test_decoders();
     test_model();
     test_transport();
-    maicord::test_exit(failures, "guild moderation");
+    maicord::test_exit(maicord::g_failures, "guild moderation");
 }

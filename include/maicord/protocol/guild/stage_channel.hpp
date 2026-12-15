@@ -36,7 +36,7 @@ enum class StageOperation : u8 {
 struct StageRequest {
     StageOperation operation;
     u8 privacy_level;             // start/update_topic; zero sends guild only.
-    bool send_start_notification; // start
+    bool send_start_notification;
     bool silent;                  // become_speaker right after starting a stage
     u32 reserved;
     u64 guild_id, channel_id;

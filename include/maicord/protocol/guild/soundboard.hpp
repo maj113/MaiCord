@@ -38,11 +38,7 @@ enum class SoundboardOperation : u8 {
     count
 };
 
-enum class SoundboardAudioFormat : u8 {
-    unknown,
-    mp3,
-    ogg_opus,
-};
+enum class SoundboardAudioFormat : u8 { unknown, mp3, ogg_opus };
 
 // Upload admission: an MP3 or Ogg Opus file of at most 512 KiB and 5.2 s,
 // measured by the native demuxers (every frame/page is parsed). The account
@@ -56,9 +52,7 @@ struct SoundboardFileInfo {
     SoundboardAudioFormat format;
     u8 channels;
     SoundboardFileError error;
-    constexpr bool ok() const noexcept {
-        return error == SoundboardFileError::none;
-    }
+    constexpr bool ok() const noexcept { return error == SoundboardFileError::none; }
 };
 static_assert(sizeof(SoundboardFileInfo) == 24);
 
@@ -124,9 +118,7 @@ enum class SoundboardDecodeError : u8 { none, input, json, field, identity, capa
 struct SoundboardDecodeResult {
     u32 count;
     SoundboardDecodeError error;
-    constexpr bool ok() const noexcept {
-        return error == SoundboardDecodeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == SoundboardDecodeError::none; }
 };
 // One sound object. guild_id falls back to `guild_id` when absent.
 SoundboardDecodeResult soundboard_decode_sound(const Utf8View& object, u64 guild_id,

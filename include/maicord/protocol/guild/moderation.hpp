@@ -95,15 +95,7 @@ struct GuildModerationRequest {
 };
 static_assert(sizeof(GuildModerationRequest) == 72);
 
-enum class GuildModerationError : u8 {
-    none,
-    input,
-    capacity,
-    json,
-    duplicate,
-    field,
-    identity,
-};
+enum class GuildModerationError : u8 { none, input, capacity, json, duplicate, field, identity };
 
 using GuildModerationResult = ByteResult<GuildModerationError>;
 
@@ -124,11 +116,9 @@ constexpr u32 guild_member_search_limit(u32 page_size) noexcept {
 }
 // The service's snowflake test for search pieces (17 to 19 digits).
 constexpr bool guild_member_search_snowflake(Utf8View text) noexcept {
-    if (text.bytes < 17 || text.bytes > 19)
-        return false;
+    if (text.bytes < 17 || text.bytes > 19) return false;
     for (u32 i = 0; i < text.bytes; ++i)
-        if (text.data[i] < '0' || text.data[i] > '9')
-            return false;
+        if (text.data[i] < '0' || text.data[i] > '9') return false;
     return true;
 }
 // The text without its leading and trailing ASCII white space, as String.prototype.trim does for the search inputs.

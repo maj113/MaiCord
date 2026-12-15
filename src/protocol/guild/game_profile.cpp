@@ -23,8 +23,7 @@ struct Parse {
 };
 
 bool take(Parse& p, Field field) noexcept {
-    if (p.rank[field] > p.current)
-        return false;
+    if (p.rank[field] > p.current) return false;
     p.rank[field] = p.current;
     return true;
 }
@@ -35,8 +34,7 @@ void append_name(GameProfile& g, bool publisher, const JsonValue& value) noexcep
     u16& bytes = publisher ? g.publishers_bytes : g.developers_bytes;
     char name[128];
     const u32 length = clip_copy(value, name, sizeof(name), 512);
-    if (!length || bytes + (bytes ? 2u : 0u) + length > kGameProfileNamesBytes)
-        return;
+    if (!length || bytes + (bytes ? 2u : 0u) + length > kGameProfileNamesBytes) return;
     if (bytes) {
         copy_bytes(names + bytes, ", ", 2);
         bytes = static_cast<u16>(bytes + 2);
@@ -79,28 +77,23 @@ struct Company {
 };
 bool visit_role(void* opaque, u32, JsonValue value) noexcept {
     u64 role = 0;
-    if (json_value_to_u64(value, &role) && role < 32)
-        static_cast<Company*>(opaque)->roles |= 1u << role;
+    if (json_value_to_u64(value, &role) && role < 32) static_cast<Company*>(opaque)->roles |= 1u << role;
     return true;
 }
 bool visit_company_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& c = *static_cast<Company*>(opaque);
-    if (name_is(name, "name"))
-        c.name = value;
+    if (name_is(name, "name")) c.name = value;
     else if (name_is(name, "roles") && value.kind == JsonValueKind::array)
         json_visit_indexed_array(*c.document, value, kDepth, visit_role, &c);
     return true;
 }
 bool visit_company(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     Company company{p.document, {}, 0};
     json_visit_indexed_object(*p.document, value, kDepth, visit_company_member, &company);
-    if (company.roles & (1u << 1))
-        append_name(*p.game, true, company.name);
-    if (company.roles & (1u << 2))
-        append_name(*p.game, false, company.name);
+    if (company.roles & (1u << 1)) append_name(*p.game, true, company.name);
+    if (company.roles & (1u << 2)) append_name(*p.game, false, company.name);
     return true;
 }
 
@@ -110,17 +103,14 @@ struct Website {
 };
 bool visit_website_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& w = *static_cast<Website*>(opaque);
-    if (name_is(name, "url"))
-        w.url = value;
-    else if (name_is(name, "category"))
-        json_value_to_u64(value, &w.category);
+    if (name_is(name, "url")) w.url = value;
+    else if (name_is(name, "category")) json_value_to_u64(value, &w.category);
     return true;
 }
 bool visit_website(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(opaque);
     auto& g = *p.game;
-    if (value.kind != JsonValueKind::object || g.link_count == kGameProfileLinkMaximum)
-        return true;
+    if (value.kind != JsonValueKind::object || g.link_count == kGameProfileLinkMaximum) return true;
     Website website{};
     json_visit_indexed_object(*p.document, value, kDepth, visit_website_member, &website);
     auto& link = g.links[g.link_count];
@@ -138,8 +128,7 @@ bool visit_game(void* opaque, JsonString name, JsonValue value) noexcept;
 
 // One list field: emptied before the higher-ranked source fills it.
 bool list(Parse& p, Field field, JsonValue value, JsonArrayVisitor visitor, void* context) noexcept {
-    if (value.kind != JsonValueKind::array || !take(p, field))
-        return true;
+    if (value.kind != JsonValueKind::array || !take(p, field)) return true;
     auto& g = *p.game;
     switch (field) {
     case genres: g.genre_count = 0; break;
@@ -168,8 +157,7 @@ bool visit_game(void* opaque, JsonString name, JsonValue value) noexcept {
     switch (member) {
     case 0: {
         u64 id = 0;
-        if (json_value_to_snowflake(value, &id) || json_value_to_u64(value, &id))
-            g.id = id;
+        if (json_value_to_snowflake(value, &id) || json_value_to_u64(value, &id)) g.id = id;
         break;
     }
     case 1:
@@ -207,8 +195,7 @@ bool visit_game(void* opaque, JsonString name, JsonValue value) noexcept {
     }
     case 9: {
         u64 ms = 0;
-        if (json_value_to_timestamp(value, &ms) && take(p, release))
-            g.release_ms = ms;
+        if (json_value_to_timestamp(value, &ms) && take(p, release)) g.release_ms = ms;
         break;
     }
     case 10: list(p, links, value, visit_website, &p); break;
@@ -227,8 +214,7 @@ bool visit_game(void* opaque, JsonString name, JsonValue value) noexcept {
 
 bool visit_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(opaque);
-    if (p.found || value.kind != JsonValueKind::object)
-        return true;
+    if (p.found || value.kind != JsonValueKind::object) return true;
     reset_value(p.game);
     reset_value(&p.rank);
     p.current = 2;
@@ -240,12 +226,10 @@ bool visit_item(void* opaque, u32, JsonValue value) noexcept {
 } // namespace
 
 bool game_profile_decode(Utf8View body, Slice<u32> scratch, u64 id, GameProfile* output) noexcept {
-    if (!id)
-        return false;
+    if (!id) return false;
     enum class Error : u8 { none, input, capacity, json };
     const auto scanned = scan_json<Error>(body, scratch);
-    if (scanned.error != Error::none)
-        return false;
+    if (scanned.error != Error::none) return false;
     Parse p{&scanned.document, output, id, {}, 2, false};
     const auto read =
         json_visit_root_array(body, scanned.document.structurals, kDepth, visit_item, &p);

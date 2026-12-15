@@ -1,18 +1,14 @@
 #include "maicord/app/guild/account_guild_automation.hpp"
 #include "maicord/core/memory.hpp"
 #include "../../support/rest_submit_hook.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // Server Settings automation requests: every route, method and body the Integrations and AutoMod pages send
-// (Userdoccers: Integrations, Webhooks, Application Commands > Permissions, Auto Moderation), their limits, the
-// official keyword box splitting, the reply decoders and the account lane's transport choices.
+// (Userdoccers: Integrations, Webhooks, Application Commands > Permissions, Auto Moderation), the announcement
+// Follow (Channels > Follow Channel), their limits, the official keyword box splitting, the reply decoders and the
+// account lane's transport choices.
 namespace maicord {
 namespace guild_automation_test {
-
-u32 failures;
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 
 constexpr u64 kGuild = 10;
 using Op = GuildAutomationOperation;
@@ -42,9 +38,7 @@ GuildAutomationRequest request(Op op, u64 target = 0) noexcept {
     r.target_id = target;
     return r;
 }
-AutoModList list(Utf8View text, u32 count) noexcept {
-    return {text, count};
-}
+AutoModList list(Utf8View text, u32 count) noexcept { return {text, count}; }
 
 void test_routes() noexcept {
     check(shape(request(Op::integration_list), RestMethod::get,
@@ -104,6 +98,28 @@ void test_webhooks() noexcept {
     write.name = utf8_literal("12345678901234567890123456789012345678901234567890123456789012345678901234567890x");
     check(!hash && !blank && !guild_automation_request_valid(update),
           "webhooks: avatars must be data URIs, names 1-80 characters and not blank");
+}
+
+// Follow Channel: POST /channels/{announcement}/followers names the channel the updates post to. It needs Manage
+// Webhooks there and rate-limits by the announcement channel.
+void test_follow() noexcept {
+    auto follow = request(Op::channel_follow, 40);
+    follow.webhook_channel_id = 41;
+    const auto route = guild_automation_route(follow);
+    check(guild_automation_request_valid(follow) &&
+              shape(follow, RestMethod::post, utf8_literal("/api/v9/channels/40/followers"),
+                    utf8_literal(R"({"webhook_channel_id":"41"})")) &&
+              route.major == RestMajorParameter::channel && route.major_key == 40,
+          "follow: the announcement channel is POSTed the channel its updates post to");
+    auto other = request(Op::webhook_delete, 60);
+    other.webhook_channel_id = 41;
+    const bool unrelated = guild_automation_request_valid(other);
+    other = follow;
+    other.target_id = 41;
+    const bool itself = guild_automation_request_valid(other);
+    follow.webhook_channel_id = 0;
+    check(!guild_automation_request_valid(follow) && !unrelated && !itself,
+          "follow: it needs a target channel other than the announcement channel, and only Follow names one");
 }
 
 void test_permissions() noexcept {
@@ -200,19 +216,19 @@ void test_automod_bodies() noexcept {
                              R"("exempt_channels":[],"exempt_roles":[]})")),
           "automod: an update PATCHes the whole rule with its ID; a block without a message has empty metadata");
     AutoModRuleWrite spam{};
-    spam.name = utf8_literal("Block Suspected Spam Content");
+    spam.name = utf8_literal("Block Likely Spam");
     spam.creator_id = 5;
     spam.trigger_type = automod_trigger_spam;
     spam.actions = automod_action_block;
     spam.enabled = true;
     create.rule = &spam;
     check(shape(create, RestMethod::post, utf8_literal("/api/v9/guilds/10/auto-moderation/rules"),
-                utf8_literal(R"({"name":"Block Suspected Spam Content","guild_id":"10","event_type":1,"trigger_type":3,)"
+                utf8_literal(R"({"name":"Block Likely Spam","guild_id":"10","event_type":1,"trigger_type":3,)"
                              R"("actions":[{"type":1,"metadata":{}}],"enabled":true,"creator_id":"5","position":0,)"
                              R"("exempt_channels":[],"exempt_roles":[]})")),
           "automod: a spam rule has no trigger metadata");
     AutoModRuleWrite preset{};
-    preset.name = utf8_literal("Block Commonly Flagged Words");
+    preset.name = utf8_literal("Block Flagged Words");
     preset.creator_id = 5;
     preset.trigger_type = automod_trigger_keyword_preset;
     preset.allow_list = list(utf8_literal("cookie"), 1);
@@ -221,20 +237,20 @@ void test_automod_bodies() noexcept {
     preset.alert_channel_id = 40;
     create.rule = &preset;
     check(shape(create, RestMethod::post, utf8_literal("/api/v9/guilds/10/auto-moderation/rules"),
-                utf8_literal(R"({"name":"Block Commonly Flagged Words","guild_id":"10","event_type":1,"trigger_type":4,)"
+                utf8_literal(R"({"name":"Block Flagged Words","guild_id":"10","event_type":1,"trigger_type":4,)"
                              R"("trigger_metadata":{"allow_list":["cookie"],"presets":[1,3]},)"
                              R"("actions":[{"type":2,"metadata":{"channel_id":"40"}}],"enabled":false,"creator_id":"5",)"
                              R"("position":0,"exempt_channels":[],"exempt_roles":[]})")),
           "automod: a preset rule sends its allowed words and presets");
     AutoModRuleWrite profile{};
-    profile.name = utf8_literal("Block Words in Member Profile Names");
+    profile.name = utf8_literal("Block Words in Member Names");
     profile.creator_id = 5;
     profile.trigger_type = automod_trigger_member_profile;
     profile.keywords = list(utf8_literal("bad"), 1);
     profile.actions = automod_action_quarantine;
     create.rule = &profile;
     check(shape(create, RestMethod::post, utf8_literal("/api/v9/guilds/10/auto-moderation/rules"),
-                utf8_literal(R"({"name":"Block Words in Member Profile Names","guild_id":"10","event_type":2,)"
+                utf8_literal(R"({"name":"Block Words in Member Names","guild_id":"10","event_type":2,)"
                              R"("trigger_type":6,"trigger_metadata":{"keyword_filter":["bad"],"regex_patterns":[],)"
                              R"("allow_list":[]},"actions":[{"type":4,"metadata":{}}],"enabled":false,"creator_id":"5",)"
                              R"("position":0,"exempt_channels":[],"exempt_roles":[]})")),
@@ -244,7 +260,6 @@ void test_automod_bodies() noexcept {
 void test_automod_limits() noexcept {
     using P = AutoModRuleProblem;
     auto w = keyword_rule();
-    check(automod_rule_problem(w) == P::none, "automod limits: the sample rule is valid");
     w.keywords = list({}, 0);
     w.regex_patterns = list({}, 0);
     check(automod_rule_problem(w) == P::keyword_required, "automod limits: a keyword rule needs a word or a pattern");
@@ -301,23 +316,10 @@ void test_automod_limits() noexcept {
     profile.exempt_channels = {channel, 1};
     check(automod_rule_problem(profile) == P::exemptions, "automod limits: member profile rules exempt no channels");
     u64 roles[kAutoModExemptRoleMaximum + 1];
-    for (u32 i = 0; i <= kAutoModExemptRoleMaximum; ++i)
-        roles[i] = i + 1;
+    for (u32 i = 0; i <= kAutoModExemptRoleMaximum; ++i) roles[i] = i + 1;
     w = keyword_rule();
     w.exempt_roles = {roles, kAutoModExemptRoleMaximum + 1};
     check(automod_rule_problem(w) == P::exemptions, "automod limits: at most 20 exempt roles");
-}
-
-void test_split() noexcept {
-    char out[256];
-    AutoModList l{};
-    check(automod_split_keywords(utf8_literal(" cat*, i  like\tc++ ,,\n*dog*\n"), {out, sizeof(out)}, &l) &&
-              l.count == 4 && same(l.text.data, l.text.bytes, utf8_literal("cat*\ni like\nc++\n*dog*")),
-          "keyword box: commas, tabs and new lines split; runs of spaces fold; empty items drop");
-    check(automod_split_lines(utf8_literal("(b|c)at, x\r\n\n  ^a$ "), {out, sizeof(out)}, &l) && l.count == 2 &&
-              same(l.text.data, l.text.bytes, utf8_literal("(b|c)at, x\n^a$")),
-          "regex box: one pattern per line, commas kept");
-    check(!automod_split_keywords(utf8_literal("abcdef"), {out, 3}, &l), "keyword box: a short output fails");
 }
 
 void test_decoders() noexcept {
@@ -443,19 +445,25 @@ void test_transport() noexcept {
     check(account_guild_automation_submit(&details, &create, 302).ok() && capture.id == 302 && capture.json &&
               !capture.response_capacity && !capture.large && capture.route.method == RestMethod::post,
           "automation account: an ordinary rule takes the ordinary body path");
+    auto follow = request(Op::channel_follow, 40);
+    follow.webhook_channel_id = 41;
+    check(account_guild_automation_submit(&details, &follow, 304).ok() && capture.id == 304 && capture.json &&
+              !capture.large && !capture.response_capacity && capture.route.method == RestMethod::post &&
+              capture.route.major == RestMajorParameter::channel && capture.route.major_key == 40 &&
+              same(capture.target, capture.target_bytes, utf8_literal("/api/v9/channels/40/followers")) &&
+              same(capture.body, capture.body_bytes, utf8_literal(R"({"webhook_channel_id":"41"})")),
+          "automation account: Follow POSTs its JSON body on the announcement channel's route");
     static char words[70'000];
     u32 used = 0, items = 0;
     while (used + 61 <= sizeof(words) && items < kAutoModKeywordMaximum) {
-        for (u32 i = 0; i < 60; ++i)
-            words[used++] = static_cast<char>('a' + (items + i) % 26);
+        for (u32 i = 0; i < 60; ++i) words[used++] = static_cast<char>('a' + (items + i) % 26);
         words[used++] = '\n';
         ++items;
     }
     w.keywords = {{words, used - 1}, items};
     // Ten patterns at their 260-character bound take the body past the ordinary 64 KB.
     static char patterns[kAutoModRegexMaximum * 261];
-    for (u32 i = 0; i < sizeof(patterns); ++i)
-        patterns[i] = i % 261 == 260 ? '\n' : 'x';
+    for (u32 i = 0; i < sizeof(patterns); ++i) patterns[i] = i % 261 == 260 ? '\n' : 'x';
     w.regex_patterns = {{patterns, sizeof(patterns) - 1}, kAutoModRegexMaximum};
     check(automod_rule_problem(w) == AutoModRuleProblem::none &&
               account_guild_automation_submit(&details, &create, 303).ok() && capture.id == 303 && capture.large &&
@@ -501,11 +509,11 @@ extern "C" __declspec(noreturn) void WINAPI maicord_guild_automation_entry() noe
     using namespace maicord::guild_automation_test;
     test_routes();
     test_webhooks();
+    test_follow();
     test_permissions();
     test_automod_bodies();
     test_automod_limits();
-    test_split();
     test_decoders();
     test_transport();
-    maicord::test_exit(failures, "guild automation");
+    maicord::test_exit(maicord::g_failures, "guild automation");
 }

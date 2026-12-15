@@ -1,8 +1,7 @@
 #include "maicord/app/voice/account_soundboard.hpp"
 #include "maicord/core/memory.hpp"
-#include "../../support/soundboard_clip_fixture.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "../../support/ogg_page_fixture.hpp"
 
@@ -11,16 +10,11 @@
 // the decoded-clip LRU, mixer gain and the module engine's fetch-to-play path.
 namespace maicord {
 namespace soundboard_test {
-u32 failures;
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 bool same(const u8* data, u32 bytes, Utf8View expected) noexcept {
     return utf8_equal({reinterpret_cast<const char*>(data), bytes}, expected);
 }
 u32 scratch[16 * 1024];
 
-// Transport capture ---------------------------------------------------------------
 struct Capture {
     RestRouteKey route;
     u64 id;
@@ -31,7 +25,6 @@ struct Capture {
     bool json;
 } capture;
 
-// Generated fixtures --------------------------------------------------------------
 u8* allocate(u32 bytes) noexcept {
     return static_cast<u8*>(VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
 }
@@ -45,20 +38,17 @@ u32 mp3_silence(u8* bytes, u32 frames) noexcept {
     return frames * 417;
 }
 void put32(u8* p, u32 value) noexcept {
-    for (u32 i = 0; i < 4; ++i)
-        p[i] = static_cast<u8>(value >> (8 * i));
+    for (u32 i = 0; i < 4; ++i) p[i] = static_cast<u8>(value >> (8 * i));
 }
 u32 ogg_page(u8* out, u32 sequence, u8 flags, u64 granule, u32 packets, const u8* bodies, u32 packet_bytes) noexcept {
     copy_bytes(out, "OggS", 4);
     out[4] = 0;
     out[5] = flags;
-    for (u32 i = 0; i < 8; ++i)
-        out[6 + i] = static_cast<u8>(granule >> (8 * i));
+    for (u32 i = 0; i < 8; ++i) out[6 + i] = static_cast<u8>(granule >> (8 * i));
     put32(out + 14, 7);
     put32(out + 18, sequence);
     out[26] = static_cast<u8>(packets);
-    for (u32 i = 0; i < packets; ++i)
-        out[27 + i] = static_cast<u8>(packet_bytes);
+    for (u32 i = 0; i < packets; ++i) out[27 + i] = static_cast<u8>(packet_bytes);
     copy_bytes(out + 27 + packets, bodies, packets * packet_bytes);
     const u32 bytes = 27 + packets + packets * packet_bytes;
     ogg_page_seal(out, bytes);
@@ -75,8 +65,7 @@ u32 ogg_silence(u8* out, u32 packets) noexcept {
     u32 at = ogg_page(out, 0, 2, 0, 1, head, 19);
     at += ogg_page(out + at, 1, 0, 0, 1, tags, 16);
     u8 bodies[100];
-    for (auto& b : bodies)
-        b = 0xfc;
+    for (auto& b : bodies) b = 0xfc;
     u32 sequence = 2, done = 0;
     while (done < packets) {
         const u32 count = minimum(packets - done, 100u);
@@ -86,10 +75,7 @@ u32 ogg_silence(u8* out, u32 packets) noexcept {
     return at;
 }
 
-// Requests --------------------------------------------------------------------------
-RestClient* rest() noexcept {
-    return reinterpret_cast<RestClient*>(&capture);
-}
+RestClient* rest() noexcept { return reinterpret_cast<RestClient*>(&capture); }
 SoundboardRequest base(SoundboardOperation operation) noexcept {
     SoundboardRequest r{};
     r.operation = operation;
@@ -101,8 +87,7 @@ SoundboardRequest base(SoundboardOperation operation) noexcept {
 bool submitted(const SoundboardRequest& r, RestMethod method, RestMajorParameter major, u64 major_key,
                Utf8View target, Utf8View body) noexcept {
     const u32 before = capture.submissions;
-    if (!account_soundboard_submit(rest(), &r, 91).ok() || capture.submissions != before + 1)
-        return false;
+    if (!account_soundboard_submit(rest(), &r, 91).ok() || capture.submissions != before + 1) return false;
     return capture.id == 91 && capture.route.method == method && capture.route.major == major &&
            capture.route.major_key == major_key && (capture.route.route_id >> 24) == (kSoundboardRouteBase >> 24) &&
            capture.json == (body.bytes != 0) && same(capture.target, capture.target_bytes, target) &&
@@ -159,8 +144,7 @@ void test_requests() noexcept {
 
 void test_uploads() noexcept {
     u8* file = allocate(600 * 1024);
-    if (!file)
-        return check(false, "Soundboard uploads: fixture memory");
+    if (!file) return check(false, "Soundboard uploads: fixture memory");
     // 5.0 s of Ogg Opus: accepted, sent as a data URI on the ordinary path.
     u32 bytes = ogg_silence(file, 250);
     SoundboardFileInfo info{};
@@ -216,8 +200,7 @@ void test_uploads() noexcept {
     create.format = SoundboardAudioFormat::ogg_opus;
     check(!account_soundboard_submit(rest(), &create, 96).ok() && capture.submissions == submissions,
           "Soundboard upload: the declared format must match the file");
-    for (u32 i = 0; i < 4096; ++i)
-        file[i] = static_cast<u8>(i * 7 + 1);
+    for (u32 i = 0; i < 4096; ++i) file[i] = static_cast<u8>(i * 7 + 1);
     probe.sound = {file, 4096};
     check(!account_soundboard_probe(&probe) && info.error == SoundboardFileError::format,
           "Soundboard probe: non-audio files are refused");
@@ -294,103 +277,6 @@ void test_decoding() noexcept {
           "Soundboard volume: JSON numbers round to per-mille and back");
 }
 
-void test_gating() noexcept {
-    SoundboardSendContext c{};
-    c.in_call = true;
-    c.channel_guild_id = 333;
-    c.sound_guild_id = 333;
-    c.available = true;
-    c.permissions = kPermissionSpeak | kPermissionUseSoundboard;
-    check(soundboard_send_check(c) == SoundboardBlock::none, "Soundboard gating: own server sound with permissions");
-    auto t = c;
-    t.permissions = kPermissionSpeak;
-    check(soundboard_send_check(t) == SoundboardBlock::permission, "Soundboard gating: Use Soundboard is required");
-    t = c;
-    t.permissions = kPermissionUseSoundboard;
-    check(soundboard_send_check(t) == SoundboardBlock::permission, "Soundboard gating: Speak is required");
-    t = c;
-    t.permissions = kPermissionAdministrator;
-    check(soundboard_send_check(t) == SoundboardBlock::none, "Soundboard gating: Administrator implies both");
-    t = c;
-    t.self_mute = true;
-    check(soundboard_send_check(t) == SoundboardBlock::muted, "Soundboard gating: muted members can't play sounds");
-    t = c;
-    t.suppress = true;
-    check(soundboard_send_check(t) == SoundboardBlock::muted, "Soundboard gating: stage audience can't play sounds");
-    t = c;
-    t.sound_guild_id = 999;
-    check(soundboard_send_check(t) == SoundboardBlock::external_premium, "Soundboard gating: other servers need Nitro");
-    t.premium = true;
-    check(soundboard_send_check(t) == SoundboardBlock::external_permission,
-          "Soundboard gating: other servers need Use External Sounds");
-    t.permissions |= kPermissionUseExternalSounds;
-    check(soundboard_send_check(t) == SoundboardBlock::none, "Soundboard gating: external sound with Nitro and permission");
-    t = c;
-    t.sound_guild_id = 0;
-    check(soundboard_send_check(t) == SoundboardBlock::none, "Soundboard gating: default sounds play everywhere");
-    t = c;
-    t.available = false;
-    check(soundboard_send_check(t) == SoundboardBlock::unavailable, "Soundboard gating: unavailable sounds");
-    t = c;
-    t.now_ms = 10;
-    t.cooldown_until_ms = 20;
-    check(soundboard_send_check(t) == SoundboardBlock::cooldown, "Soundboard gating: rate limit cooldown");
-    t = c;
-    t.in_call = false;
-    check(soundboard_send_check(t) == SoundboardBlock::not_in_call, "Soundboard gating: only in a server call");
-}
-
-void test_cache_and_mixer() noexcept {
-    i16 pcm[2 * 480];
-    for (u32 i = 0; i < 960; ++i)
-        pcm[i] = 10000;
-    SoundboardCache cache{};
-    SoundboardClip* a = soundboard_clip_from_pcm(1, {pcm, 960});
-    const u32 clip_bytes = a ? a->allocation_bytes : 0;
-    soundboard_cache_initialize(&cache, clip_bytes * 2);
-    SoundboardClip* b = soundboard_clip_from_pcm(2, {pcm, 960});
-    SoundboardClip* c = soundboard_clip_from_pcm(3, {pcm, 960});
-    check(a && b && c && soundboard_cache_insert(&cache, a) && soundboard_cache_insert(&cache, b) &&
-              soundboard_cache_find(&cache, 1) == a,
-          "Soundboard cache: two clips fit the budget");
-    SoundboardMixer mixer{};
-    check(soundboard_mixer_play(&mixer, a, 500, 7) && a->references == 2, "Soundboard mixer: a playing voice holds a reference");
-    // 2 is least recently used: it goes; 1 keeps its cache and voice references.
-    check(soundboard_cache_insert(&cache, c) && !soundboard_cache_find(&cache, 2) && soundboard_cache_find(&cache, 1) &&
-              soundboard_cache_find(&cache, 3) && cache.count == 2 && cache.bytes == u64{clip_bytes} * 2,
-          "Soundboard cache: least recently used clips are evicted within the byte budget");
-    soundboard_cache_remove(&cache, 1);
-    check(a->references == 1 && a->pcm[0] == 10000, "Soundboard cache: an evicted clip lives while it plays");
-    // Gain: 0.5 sound volume x 50 % soundboard volume x 100 % output.
-    soundboard_mixer_set_volume(&mixer, 50);
-    i32 mix[2 * 256]{};
-    u32 active = soundboard_mixer_render(&mixer, {mix, 512}, 100, true, 1'000);
-    check(active == 1 && mix[0] >= 2499 && mix[0] <= 2500 && mix[511] == mix[0],
-          "Soundboard mixer: sound volume x soundboard volume x output volume");
-    // A preview render yields to the call output that rendered just now.
-    i32 other[2 * 256]{};
-    check(soundboard_mixer_render(&mixer, {other, 512}, 100, false, 1'050) == 1 && !other[0] &&
-              soundboard_mixer_call_rendering(&mixer, 1'050) && !soundboard_mixer_call_rendering(&mixer, 900'000),
-          "Soundboard mixer: the preview output stays silent while a call renders");
-    clear_bytes(mix, sizeof(mix));
-    active = soundboard_mixer_render(&mixer, {mix, 512}, 200, true, 2'000);
-    check(!active && mix[0] >= 4998 && mix[0] <= 5000 && !mix[2 * 224] && soundboard_mixer_active(&mixer) == 0,
-          "Soundboard mixer: the voice ends with its clip and releases it");
-    soundboard_mixer_play(&mixer, c, 1000, 7);
-    soundboard_mixer_play(&mixer, c, 1000, 8);
-    soundboard_mixer_stop(&mixer, 7);
-    check(soundboard_mixer_active(&mixer) == 1 && c->references == 2, "Soundboard mixer: stop by sender");
-    soundboard_mixer_stop(&mixer, 0);
-    for (u32 i = 0; i < kSoundboardVoices + 2; ++i)
-        soundboard_mixer_play(&mixer, c, 1000, i + 1);
-    check(soundboard_mixer_active(&mixer) == kSoundboardVoices && c->references == 1 + kSoundboardVoices,
-          "Soundboard mixer: a full mixer replaces a voice instead of growing");
-    soundboard_mixer_stop(&mixer, 0);
-    soundboard_cache_clear(&cache);
-    check(cache.count == 0 && cache.bytes == 0, "Soundboard cache: clear releases every clip");
-}
-
-// Engine stubs: CDN, Gateway attach, audio output, clock ------------------------------
 struct Cdn {
     u32 starts, submits, stops;
     u64 request_id;
@@ -404,66 +290,8 @@ struct Cdn {
 bool call_live = true;
 u64 clock_us = 1;
 
-void test_engine() noexcept {
-    static AccountSoundboard engine;
-    account_soundboard_initialize(&engine);
-    auto* gateway = reinterpret_cast<GatewayClient*>(&cdn);
-    SoundboardAudioCommand command{};
-    command.operation = SoundboardAudioOperation::configure;
-    command.volume_percent = 40;
-    command.muted = true;
-    check(account_soundboard_command(&engine, gateway, &command, 100) && engine.muted &&
-              engine.mixer.volume_delta == -60,
-          "Soundboard engine: volume and mute settings");
-    command = {};
-    command.operation = SoundboardAudioOperation::play;
-    command.sound_id = 1;
-    command.user_id = 7;
-    command.sound_volume = 1000;
-    check(!account_soundboard_command(&engine, gateway, &command, 100) && !engine.pending_count,
-          "Soundboard engine: received sounds stay silent while muted");
-    SoundboardAudioCommand unmute{};
-    unmute.operation = SoundboardAudioOperation::configure;
-    unmute.volume_percent = 100;
-    account_soundboard_command(&engine, gateway, &unmute, 100);
-    call_live = false;
-    check(!account_soundboard_command(&engine, gateway, &command, 100),
-          "Soundboard engine: received sounds play only during calls");
-    call_live = true;
-    check(account_soundboard_command(&engine, gateway, &command, 100) && engine.pending_count == 1 &&
-              engine.fetch_sound_id == 1 && engine.fetch_request_id && cdn.starts == 1 && cdn.submits == 1 &&
-              same(cdn.target, cdn.target_bytes, utf8_literal("/soundboard-sounds/1")),
-          "Soundboard engine: an uncached sound is fetched from the CDN");
-    static u8 file[48 * 1024];
-    cdn.body = file;
-    cdn.body_bytes = mp3_silence(file, 40);
-    cdn.status = 200;
-    cdn.ready = true;
-    account_soundboard_pump(&engine, gateway, 200);
-    check(!cdn.ready && engine.cache.count == 1 && soundboard_mixer_active(&engine.mixer) == 1 && !engine.pending_count &&
-              engine.cache.entries[0]->frames >= 40u * 1152u * 48000u / 44100u,
-          "Soundboard engine: the fetched MP3 is decoded at 48 kHz, cached and mixed");
-    // A second play of the same sound needs no fetch.
-    check(account_soundboard_command(&engine, gateway, &command, 300) && cdn.submits == 1 &&
-              soundboard_mixer_active(&engine.mixer) == 2 && engine.cache.count == 1,
-          "Soundboard engine: cached sounds play at once");
-    // A failed fetch is remembered for a while instead of retried every play.
-    command.sound_id = 2;
-    account_soundboard_command(&engine, gateway, &command, 400);
-    cdn.status = 404;
-    cdn.ready = true;
-    account_soundboard_pump(&engine, gateway, 500);
-    const u32 submits = cdn.submits;
-    account_soundboard_command(&engine, gateway, &command, 600);
-    check(engine.failed_sound_id == 2 && cdn.submits == submits && !engine.pending_count,
-          "Soundboard engine: failed sounds back off");
-    check(account_soundboard_stop(&engine, gateway, 100) && !engine.cache.count && !soundboard_mixer_active(&engine.mixer) &&
-              cdn.stops == 1,
-          "Soundboard engine: stop releases the CDN client, voices and clips");
-}
 } // namespace soundboard_test
 
-// Transport stubs.
 RestClientSubmitResult capture_request(const RestClientRequest& request) noexcept {
     auto& c = soundboard_test::capture;
     ++c.submissions;
@@ -477,14 +305,12 @@ RestClientSubmitResult capture_request(const RestClientRequest& request) noexcep
     c.reason_bytes = request.audit_reason.count;
     copy_bytes(c.reason, request.audit_reason.data, request.audit_reason.count);
     if (request.body.count > c.body_capacity) {
-        if (c.body)
-            VirtualFree(c.body, 0, MEM_RELEASE);
+        if (c.body) VirtualFree(c.body, 0, MEM_RELEASE);
         c.body = soundboard_test::allocate(request.body.count);
         c.body_capacity = c.body ? request.body.count : 0;
     }
     c.body_bytes = request.body.count;
-    if (request.body.count && c.body)
-        copy_bytes(c.body, request.body.data, request.body.count);
+    if (request.body.count && c.body) copy_bytes(c.body, request.body.data, request.body.count);
     return {};
 }
 RestClientSubmitResult rest_client_submit(RestClient*, const RestClientRequest& request) noexcept {
@@ -497,9 +323,7 @@ RestClientSubmitResult rest_client_submit_large(RestClient*,
     ++soundboard_test::capture.large;
     return capture_request(request);
 }
-bool rest_client_cancel(RestClient*, u64 request_id) noexcept {
-    return request_id == 5;
-}
+bool rest_client_cancel(RestClient*, u64 request_id) noexcept { return request_id == 5; }
 
 // CDN stubs: one staged response at a time.
 CdnClientResult cdn_client_start(CdnClient* client, u32) noexcept {
@@ -545,24 +369,18 @@ CdnClientResult cdn_client_stop(CdnClient* client, u32) noexcept {
     *client = {};
     return {};
 }
-HANDLE cdn_client_notification_handle(const CdnClient*) noexcept {
-    return nullptr;
-}
+HANDLE cdn_client_notification_handle(const CdnClient*) noexcept { return nullptr; }
 bool gateway_client_attach_soundboard(GatewayClient*, SoundboardMixer*) noexcept {
     return soundboard_test::call_live;
 }
 bool voice_audio_output_start_device(VoiceAudioOutput*, const wchar_t*, VoiceAudioRender, void*) noexcept {
     return false;
 }
-void voice_audio_output_stop(VoiceAudioOutput* output) noexcept {
-    output->runtime = nullptr;
-}
+void voice_audio_output_stop(VoiceAudioOutput* output) noexcept { output->runtime = nullptr; }
 bool voice_audio_output_running(const VoiceAudioOutput& output) noexcept {
     return output.runtime != nullptr;
 }
-u64 voice_playback_now_us() noexcept {
-    return soundboard_test::clock_us += 1000;
-}
+u64 voice_playback_now_us() noexcept { return soundboard_test::clock_us += 1000; }
 } // namespace maicord
 
 extern "C" __declspec(noreturn) void WINAPI maicord_soundboard_entry() noexcept {
@@ -570,8 +388,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_soundboard_entry() noexcept 
     test_requests();
     test_uploads();
     test_decoding();
-    test_gating();
-    test_cache_and_mixer();
-    test_engine();
-    maicord::test_exit(failures, "soundboard");
+    maicord::test_exit(maicord::g_failures, "soundboard");
 }

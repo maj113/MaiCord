@@ -103,8 +103,7 @@ consteval FieldTable<Bytes> make_field_table(const FieldDef (&defs)[N], ObjectSp
     static_cast<ObjectSpec&>(table) = head;
     const usize names = field_names_bytes(defs);
     // A table of at most 63 members and 255 bytes of names; a larger one fails to evaluate here.
-    if (names > 255 || N > 63)
-        *static_cast<volatile int*>(nullptr) = 0;
+    if (names > 255 || N > 63) *static_cast<volatile int*>(nullptr) = 0;
     table.names_bytes = static_cast<u8>(names);
     usize at = 0;
     const auto put16 = [&](u16 value) consteval {
@@ -115,11 +114,9 @@ consteval FieldTable<Bytes> make_field_table(const FieldDef (&defs)[N], ObjectSp
     for (usize i = 0; i < N; ++i) table.members[at++] = static_cast<u8>(field_name_length(defs[i].name));
     for (usize i = 0; i < N; ++i)
         for (usize k = 0; defs[i].name[k]; ++k) table.members[at++] = static_cast<u8>(defs[i].name[k]);
-    // Where each row starts among the rows.
     usize row_at = 0;
     for (usize i = 0; i < N; ++i) {
-        if (row_at > 255)
-            *static_cast<volatile int*>(nullptr) = 0;
+        if (row_at > 255) *static_cast<volatile int*>(nullptr) = 0;
         table.members[at++] = static_cast<u8>(row_at);
         row_at += field_row_bytes(defs[i].info);
     }
@@ -188,9 +185,7 @@ inline bool reader_fail(ObjectReader& reader, u8 code) noexcept {
     return false;
 }
 
-inline u32 field_u16(const u8* at) noexcept {
-    return *reinterpret_cast<const u16 __unaligned*>(at);
-}
+inline u32 field_u16(const u8* at) noexcept { return *reinterpret_cast<const u16 __unaligned*>(at); }
 
 // Whether a member that does not fit is passed over: the table says so (no `field` code), unless the member is required.
 inline bool skipped(const ObjectSpec& spec, u32 index) noexcept {
@@ -204,11 +199,9 @@ __declspec(noinline) inline bool clip_text(const JsonValue& value, char* output,
     JsonString string{};
     char decoded[4096];
     *copied = 0;
-    if (!json_value_as_string(value, &string))
-        return false;
+    if (!json_value_as_string(value, &string)) return false;
     const auto result = json_string_decode_utf8(string, {decoded, limit});
-    if (result.ok())
-        *copied = utf8_copy_truncated(output, capacity, {decoded, result.bytes});
+    if (result.ok()) *copied = utf8_copy_truncated(output, capacity, {decoded, result.bytes});
     return result.ok();
 }
 // The bytes clip_text copied; 0 when it copied none.
@@ -224,8 +217,7 @@ __declspec(noinline) inline bool read_member(void* opaque, JsonString name, Json
     const u8* names = reinterpret_cast<const u8*>(&spec + 1);
     const u8* const offsets = names + spec.names_bytes;
     const u32 index = table_index(name, names);
-    if (index == names[0])
-        return true;
+    if (index == names[0]) return true;
     if (spec.codes.duplicate) {
         const u64 bit = 1ull << index;
         if (r.seen & bit) {
@@ -261,12 +253,9 @@ __declspec(noinline) inline bool read_member(void* opaque, JsonString name, Json
             // What the member holds: 0xFF, 0xFFFF or 0xFFFFFFFF.
             const u64 limit = 0xFFFFFFFFu >> (32 - (8 << (info >> 4 & 3)));
             ok = json_value_to_u64(value, &stored);
-            if (kind == field_saturate)
-                stored = minimum<u64>(stored, limit);
-            else
-                ok = ok && stored <= limit;
-            if (ok)
-                store_at = dst;
+            if (kind == field_saturate) stored = minimum<u64>(stored, limit);
+            else ok = ok && stored <= limit;
+            if (ok) store_at = dst;
             break;
         }
         case field_text: {
@@ -277,8 +266,7 @@ __declspec(noinline) inline bool read_member(void* opaque, JsonString name, Json
                 ok = decoded.ok();
                 stored = decoded.bytes;
             }
-            if (ok)
-                store_at = r.base + field_u16(row + 5);
+            if (ok) store_at = r.base + field_u16(row + 5);
             break;
         }
         default: {
@@ -302,15 +290,13 @@ __declspec(noinline) inline bool read_member(void* opaque, JsonString name, Json
         default: *reinterpret_cast<u64 __unaligned*>(store_at) = stored; break;
         }
     }
-    if (ok && (info & kFieldNotify))
-        ok = spec.hook(r, index, value);
+    if (ok && (info & kFieldNotify)) ok = spec.hook(r, index, value);
     return ok || skipped(spec, index) || reader_fail(r, spec.codes.field);
 }
 
 // Reads the members of the object `value` into reader.base. The first error's code, or 0.
 __declspec(noinline) inline u8 read_object(ObjectReader& r, const JsonValue& value) noexcept {
-    if (json_visit_indexed_object(*r.document, value, r.spec->depth, read_member, &r).ok())
-        return 0;
+    if (json_visit_indexed_object(*r.document, value, r.spec->depth, read_member, &r).ok()) return 0;
     return r.error ? r.error : r.spec->codes.json;
 }
 
@@ -329,17 +315,13 @@ __declspec(noinline) inline bool read_item(void* opaque, u32, JsonValue value) n
         if (!p.error) p.error = code;
         return false;
     };
-    if (p.count >= p.capacity)
-        return fail(spec.codes.capacity);
-    if (value.kind != JsonValueKind::object)
-        return fail(spec.codes.field);
+    if (p.count >= p.capacity) return fail(spec.codes.capacity);
+    if (value.kind != JsonValueKind::object) return fail(spec.codes.field);
     u8* row = p.rows + p.count * spec.size;
     clear_bytes(row, spec.size);
     ObjectReader r{{p.document, 0}, &spec, row, 0};
-    if (const u8 result = read_object(r, value))
-        return fail(result);
-    if ((r.seen & spec.required) != spec.required)
-        return fail(spec.codes.identity);
+    if (const u8 result = read_object(r, value)) return fail(result);
+    if ((r.seen & spec.required) != spec.required) return fail(spec.codes.identity);
     for (u32 i = 0; spec.key_size && i < p.count; ++i)
         if (bytes_equal(p.rows + i * spec.size + spec.key_offset, row + spec.key_offset, spec.key_size))
             return fail(spec.codes.duplicate);

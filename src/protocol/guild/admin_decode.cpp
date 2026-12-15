@@ -4,7 +4,6 @@
 #include "maicord/protocol/guild/invite.hpp"
 #include "field_table.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -18,40 +17,32 @@ constexpr ErrorCodes kCodes{static_cast<u8>(Error::duplicate), static_cast<u8>(E
 
 // The first error of a decode is kept.
 bool fail(u8* error, u8 value = kCodes.field) noexcept {
-    if (!*error)
-        *error = value;
+    if (!*error) *error = value;
     return false;
 }
 
 bool decode_u32(JsonValue value, u32* output, u64 maximum = 0xFFFFFFFFull) noexcept {
     u64 number = 0;
-    if (!json_value_to_u64(value, &number) || number > maximum)
-        return false;
+    if (!json_value_to_u64(value, &number) || number > maximum) return false;
     *output = static_cast<u32>(number);
     return true;
 }
 
-// The object `value` read through `spec` into `base`.
 u8 read(const JsonIndexedDocument& document, const ObjectSpec& spec, void* base, const JsonValue& value) noexcept {
     ObjectReader r{{&document, 0}, &spec, static_cast<u8*>(base), 0};
     return read_object(r, value);
 }
 
-// User --------------------------------------------------------------------
-
 // "0" (migrated username) or up to four digits.
 bool decode_discriminator(JsonValue value, u16* output) noexcept {
     *output = 0;
-    if (value.kind == JsonValueKind::null_value)
-        return true;
+    if (value.kind == JsonValueKind::null_value) return true;
     char digits[8];
     u16 bytes = 0;
-    if (!decode_text(value, digits, sizeof(digits), &bytes, false) || !bytes || bytes > 4)
-        return false;
+    if (!decode_text(value, digits, sizeof(digits), &bytes, false) || !bytes || bytes > 4) return false;
     u32 parsed = 0;
     for (u16 i = 0; i < bytes; ++i) {
-        if (digits[i] < '0' || digits[i] > '9')
-            return false;
+        if (digits[i] < '0' || digits[i] > '9') return false;
         parsed = parsed * 10 + static_cast<u32>(digits[i] - '0');
     }
     *output = static_cast<u16>(parsed);
@@ -71,14 +62,11 @@ constexpr FieldDef kUserDefs[]{
 MAICORD_FIELD_TABLE(kUserSpec, kUserDefs, user_hook, kCodes, kDepth);
 
 bool decode_user(const JsonIndexedDocument& document, JsonValue value, GuildAdminUser* user, u8* error) noexcept {
-    if (value.kind != JsonValueKind::object)
-        return fail(error);
+    if (value.kind != JsonValueKind::object) return fail(error);
     reset_value(user);
     const u8 result = read(document, kUserSpec, user, value);
     return result == 0 ? user->id || fail(error, kCodes.identity) : fail(error, result);
 }
-
-// Widget and server profile -------------------------------------------------
 
 constexpr FieldDef kWidgetDefs[]{
     {"enabled", MAICORD_FIELD_BOOL(GuildAdminWidget, enabled)},
@@ -101,13 +89,11 @@ MAICORD_FIELD_TABLE(kTraitSpec, kTraitDefs, nullptr, kCodes, kDepth);
 // Traits outside positions 0-4 are dropped, as the official client reads them.
 bool visit_trait_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<ObjectReader*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return fail(&p.error);
+    if (value.kind != JsonValueKind::object) return fail(&p.error);
     TraitBuild trait{};
     trait.position = ~0u;
     const u8 result = read(*p.document, kTraitSpec, &trait, value);
-    if (result)
-        return fail(&p.error, result);
+    if (result) return fail(&p.error, result);
     if (trait.position < kGuildAdminProfileTraits)
         reinterpret_cast<GuildAdminProfile*>(p.base)->traits[trait.position] = trait;
     return true;
@@ -116,11 +102,9 @@ bool visit_trait_item(void* opaque, u32, JsonValue value) noexcept {
 bool visit_game_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<ObjectReader*>(opaque);
     auto& v = *reinterpret_cast<GuildAdminProfile*>(p.base);
-    if (v.game_count >= kGuildAdminProfileGames)
-        return fail(&p.error, kCodes.capacity);
+    if (v.game_count >= kGuildAdminProfileGames) return fail(&p.error, kCodes.capacity);
     u64 id = 0;
-    if (!json_value_to_snowflake(value, &id) || !id)
-        return fail(&p.error);
+    if (!json_value_to_snowflake(value, &id) || !id) return fail(&p.error);
     v.game_application_ids[v.game_count++] = id;
     return true;
 }
@@ -176,8 +160,6 @@ constexpr FieldDef kProfileDefs[]{
 };
 MAICORD_FIELD_TABLE(kProfileSpec, kProfileDefs, profile_hook, kCodes, kDepth);
 
-// Games ---------------------------------------------------------------------
-
 // An image of a game: a hash string, or {"type":"hash"|"url","value"}. One
 // that does not fit or has another type is left out, never an error.
 struct GameImage {
@@ -202,8 +184,7 @@ bool game_asset_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcep
         u16 bytes = 0;
         p.value = value.kind != JsonValueKind::null_value &&
                   decode_text(value, p.image.text, kGuildAdminGameImageBytes, &bytes, false);
-        if (p.value)
-            *p.image.bytes = bytes;
+        if (p.value) *p.image.bytes = bytes;
     }
     return true;
 }
@@ -219,13 +200,11 @@ void decode_game_image(const JsonIndexedDocument& document, JsonValue value, Gam
         }
         return;
     }
-    if (value.kind != JsonValueKind::object)
-        return;
+    if (value.kind != JsonValueKind::object) return;
     char text[kGuildAdminGameImageBytes];
     u16 bytes = 0;
     GameAssetReader p{{{&document, 0}, &kGameAssetSpec, nullptr, 0}, {text, &bytes, nullptr}, 0, false};
-    if (read_object(p, value) != 0 || !p.value || !bytes || (p.type != 1 && p.type != 2))
-        return;
+    if (read_object(p, value) != 0 || !p.value || !bytes || (p.type != 1 && p.type != 2)) return;
     copy_bytes(image.text, text, bytes);
     *image.bytes = bytes;
     *image.url = p.type == 2;
@@ -263,8 +242,7 @@ bool game_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
         }
         break;
     default:
-        if (value.kind == JsonValueKind::object)
-            read(*r.document, kGameMediaSpec, &g, value);
+        if (value.kind == JsonValueKind::object) read(*r.document, kGameMediaSpec, &g, value);
         break;
     }
     return true;
@@ -278,13 +256,10 @@ MAICORD_FIELD_TABLE(kGameSpec, kGameDefs, game_hook, kCodes, kDepth);
 // Items without an id are skipped.
 bool visit_game_object(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<ItemReader*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     GuildAdminGame game{};
-    if (read(*p.document, kGameSpec, &game, value) != 0 || !game.id)
-        return true;
-    if (p.count >= p.capacity)
-        return fail(&p.error, kCodes.capacity);
+    if (read(*p.document, kGameSpec, &game, value) != 0 || !game.id) return true;
+    if (p.count >= p.capacity) return fail(&p.error, kCodes.capacity);
     copy_bytes(p.rows + p.count++ * sizeof(game), &game, sizeof(game));
     return true;
 }
@@ -298,23 +273,18 @@ MAICORD_FIELD_TABLE(kActivitySpec, kActivityDefs, nullptr, kCodes, kDepth);
 
 bool visit_activity_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<ItemReader*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return fail(&p.error);
+    if (value.kind != JsonValueKind::object) return fail(&p.error);
     GuildAdminGameActivity item{};
     const u8 result = read(*p.document, kActivitySpec, &item, value);
-    if (result)
-        return fail(&p.error, result);
-    if (!item.application_id)
-        return fail(&p.error, kCodes.identity);
+    if (result) return fail(&p.error, result);
+    if (!item.application_id) return fail(&p.error, kCodes.identity);
     // The server's top 20; more than the caller holds keeps the first ones.
-    if (p.count < p.capacity)
-        copy_bytes(p.rows + p.count++ * sizeof(item), &item, sizeof(item));
+    if (p.count < p.capacity) copy_bytes(p.rows + p.count++ * sizeof(item), &item, sizeof(item));
     return true;
 }
 bool visit_top_games(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<ItemReader*>(opaque);
-    if (!name_is(name, "top_games"))
-        return true;
+    if (!name_is(name, "top_games")) return true;
     return value.kind == JsonValueKind::null_value ||
            (value.kind == JsonValueKind::array &&
             json_visit_indexed_array(*p.document, value, kDepth, visit_activity_item, &p).ok()) ||
@@ -326,8 +296,6 @@ constexpr FieldDef kVanityDefs[]{
     {"uses", MAICORD_FIELD_NUMBER_OR_NULL(GuildAdminVanity, uses)},
 };
 MAICORD_FIELD_TABLE(kVanitySpec, kVanityDefs, nullptr, kCodes, kDepth);
-
-// Roles -------------------------------------------------------------------
 
 // permissions (a decimal string), and the colour, which holds 24 bits.
 bool role_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
@@ -354,21 +322,16 @@ MAICORD_FIELD_TABLE(kRoleSpec, kRoleDefs, role_hook, kCodes, kDepth, 1 | 2 | 4 |
 // Role member counts: {"<role id>": <count>, ...}
 bool visit_role_count(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<ItemReader*>(opaque);
-    if (p.count >= p.capacity)
-        return fail(&p.error, kCodes.capacity);
+    if (p.count >= p.capacity) return fail(&p.error, kCodes.capacity);
     u64 id = 0;
     u32 members = 0;
-    if (!json_string_to_u64(name, &id) || !id || !decode_u32(value, &members))
-        return fail(&p.error);
+    if (!json_string_to_u64(name, &id) || !id || !decode_u32(value, &members)) return fail(&p.error);
     auto* rows = reinterpret_cast<GuildAdminRoleCount*>(p.rows);
     for (u32 i = 0; i < p.count; ++i)
-        if (rows[i].role_id == id)
-            return fail(&p.error, kCodes.duplicate);
+        if (rows[i].role_id == id) return fail(&p.error, kCodes.duplicate);
     rows[p.count++] = {id, members};
     return true;
 }
-
-// Bans --------------------------------------------------------------------
 
 bool ban_hook(ObjectReader& r, u32, const JsonValue& value) noexcept {
     return decode_user(*r.document, value, &reinterpret_cast<GuildAdminBan*>(r.base)->user, &r.error);
@@ -380,8 +343,6 @@ constexpr FieldDef kBanDefs[]{
 // Decoded straight into the next slot; it counts only once accepted.
 MAICORD_FIELD_TABLE(kBanSpec, kBanDefs, ban_hook, kCodes, kDepth, 1, sizeof(GuildAdminBan),
                     narrow_constant<u16, __builtin_offsetof(GuildAdminBan, user.id)>(), 8);
-
-// Audit log ---------------------------------------------------------------
 
 constexpr FieldDef kAuditEntryDefs[]{
     {"id", MAICORD_FIELD_SNOWFLAKE(GuildAdminAuditEntry, id)},
@@ -400,22 +361,18 @@ struct AuditReader : ObjectReader {
 
 bool visit_audit_user_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<AuditReader*>(opaque);
-    if (p.page.user_count >= p.page.users.count)
-        return fail(&p.error, kCodes.capacity);
+    if (p.page.user_count >= p.page.users.count) return fail(&p.error, kCodes.capacity);
     GuildAdminUser user;
-    if (!decode_user(*p.document, value, &user, &p.error))
-        return false;
+    if (!decode_user(*p.document, value, &user, &p.error)) return false;
     for (u32 i = 0; i < p.page.user_count; ++i)
-        if (p.page.users[i].id == user.id)
-            return fail(&p.error, kCodes.duplicate);
+        if (p.page.users[i].id == user.id) return fail(&p.error, kCodes.duplicate);
     p.page.users[p.page.user_count++] = user;
     return true;
 }
 
 bool audit_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
     auto& p = static_cast<AuditReader&>(r);
-    if (value.kind != JsonValueKind::array)
-        return false;
+    if (value.kind != JsonValueKind::array) return false;
     if (index == 1)
         return json_visit_indexed_array(*r.document, value, kDepth, visit_audit_user_item, &r).ok() ||
                fail(&r.error, kCodes.json);
@@ -423,14 +380,11 @@ bool audit_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
                      p.page.entries.count, p.page.entry_count};
     const bool read = json_visit_indexed_array(*r.document, value, kDepth, read_item, &items).ok();
     p.page.entry_count = items.count;
-    if (items.error)
-        fail(&r.error, items.error);
+    if (items.error) fail(&r.error, items.error);
     return read || fail(&r.error, kCodes.json);
 }
 constexpr FieldDef kAuditDefs[]{{"audit_log_entries", MAICORD_FIELD_HOOK}, {"users", MAICORD_FIELD_HOOK}};
 MAICORD_FIELD_TABLE(kAuditSpec, kAuditDefs, audit_hook, kCodes, kDepth);
-
-// Invites -----------------------------------------------------------------
 
 struct NestedIdParse {
     u64 id;
@@ -440,18 +394,15 @@ struct NestedIdParse {
 
 bool visit_nested_id(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<NestedIdParse*>(opaque);
-    if (!json_string_equals_ascii(name, utf8_literal("id")))
-        return true;
-    if (p.seen)
-        return fail(&p.error, kCodes.duplicate);
+    if (!json_string_equals_ascii(name, utf8_literal("id"))) return true;
+    if (p.seen) return fail(&p.error, kCodes.duplicate);
     p.seen = true;
     return json_value_to_snowflake(value, &p.id) || fail(&p.error);
 }
 
 bool invite_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
     auto& v = *reinterpret_cast<GuildAdminInvite*>(r.base);
-    if (index == 0)
-        return guild_invite_code_valid(v.code, v.code_bytes);
+    if (index == 0) return guild_invite_code_valid(v.code, v.code_bytes);
     NestedIdParse nested{};
     const bool valid = value.kind == JsonValueKind::object &&
                        json_visit_indexed_object(*r.document, value, kDepth, visit_nested_id, &nested).ok() &&
@@ -477,8 +428,7 @@ MAICORD_FIELD_TABLE(kInviteSpec, kInviteDefs, invite_hook, kCodes, kDepth, 1, si
 GuildAdminResult decode_scanned(Utf8View body, Slice<u32> scratch, ReadState& p, void* opaque,
                                 JsonMemberVisitor object, JsonArrayVisitor array) noexcept {
     const auto s = scan_json<GuildAdminError>(body, scratch);
-    if (s.error != GuildAdminError::none)
-        return {0, 0, s.error};
+    if (s.error != GuildAdminError::none) return {0, 0, s.error};
     p.document = &s.document;
     const auto read = array ? json_visit_root_array(s.document.input, s.document.structurals, kDepth, array, opaque)
                             : json_visit_root_object(s.document.input, s.document.structurals, kDepth, object, opaque);
@@ -487,7 +437,6 @@ GuildAdminResult decode_scanned(Utf8View body, Slice<u32> scratch, ReadState& p,
     return {body.bytes, 0, GuildAdminError::none};
 }
 
-// A root object read through `spec` into `base`.
 GuildAdminResult decode_object(Utf8View body, Slice<u32> scratch, const ObjectSpec& spec, void* base) noexcept {
     ObjectReader r{{nullptr, 0}, &spec, static_cast<u8*>(base), 0};
     auto result = decode_scanned(body, scratch, r, &r, read_member, nullptr);
@@ -516,8 +465,7 @@ GuildAdminResult decode_rows(Utf8View body, Slice<u32> scratch, const ObjectSpec
 GuildAdminResult guild_admin_decode_widget(Utf8View body, Slice<u32> scratch, GuildAdminWidget* output) noexcept {
     GuildAdminWidget value{};
     const auto result = decode_object(body, scratch, kWidgetSpec, &value);
-    if (result.ok())
-        *output = value;
+    if (result.ok()) *output = value;
     return result;
 }
 
@@ -525,8 +473,7 @@ GuildAdminResult guild_admin_decode_profile(const Utf8View& body, const Slice<u3
                                             GuildAdminProfile* output) noexcept {
     GuildAdminProfile value{};
     const auto result = decode_object(body, scratch, kProfileSpec, &value);
-    if (result.ok())
-        *output = value;
+    if (result.ok()) *output = value;
     return result;
 }
 
@@ -534,16 +481,14 @@ GuildAdminResult guild_admin_decode_vanity(const Utf8View& body, const Slice<u32
                                            GuildAdminVanity* output) noexcept {
     GuildAdminVanity value{};
     const auto result = decode_object(body, scratch, kVanitySpec, &value);
-    if (result.ok())
-        *output = value;
+    if (result.ok()) *output = value;
     return result;
 }
 
 GuildAdminResult guild_admin_decode_role(Utf8View body, Slice<u32> scratch, GuildAdminRole* output) noexcept {
     GuildAdminRole value{};
     const auto result = decode_object(body, scratch, kRoleSpec, &value);
-    if (result.ok())
-        copy_value(output, value);
+    if (result.ok()) copy_value(output, value);
     return result;
 }
 
@@ -575,8 +520,7 @@ GuildAdminResult guild_admin_decode_invite(const Utf8View& body, const Slice<u32
                                            GuildAdminInvite* output) noexcept {
     GuildAdminInvite value{};
     const auto result = decode_object(body, scratch, kInviteSpec, &value);
-    if (result.ok())
-        *output = value;
+    if (result.ok()) *output = value;
     return result;
 }
 

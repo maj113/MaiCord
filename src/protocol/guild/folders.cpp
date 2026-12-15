@@ -17,13 +17,10 @@ bool wrapper_varint(const Wire& w, u32 p, u32 end, u64& value) noexcept {
     value = 0;
     while (p < end) {
         u32 f = 0, t = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return false;
+        if (!proto_tag(w, p, end, f, t)) return false;
         if (f == 1) {
-            if (t != 0 || !proto_varint(w, p, end, value))
-                return false;
-        } else if (!proto_skip(w, p, end, t, f))
-            return false;
+            if (t != 0 || !proto_varint(w, p, end, value)) return false;
+        } else if (!proto_skip(w, p, end, t, f)) return false;
     }
     return true;
 }
@@ -31,15 +28,12 @@ bool wrapper_string(const Wire& w, u32 p, u32 end, u32& start, u32& stop) noexce
     start = stop = p;
     while (p < end) {
         u32 f = 0, t = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return false;
+        if (!proto_tag(w, p, end, f, t)) return false;
         if (f == 1) {
-            if (t != 2 || !proto_length(w, p, end, stop))
-                return false;
+            if (t != 2 || !proto_length(w, p, end, stop)) return false;
             start = p;
             p = stop;
-        } else if (!proto_skip(w, p, end, t, f))
-            return false;
+        } else if (!proto_skip(w, p, end, t, f)) return false;
     }
     return true;
 }
@@ -49,10 +43,8 @@ struct Counts {
 // Repeated fixed64 accepts packed (LEN) and unpacked (I64) encodings.
 bool ids(const Wire& w, u32& p, u32 end, u32 type, u64* output, u32 capacity, u32& count) noexcept {
     if (type == 1) {
-        if (end - p < 8 || count >= capacity)
-            return false;
-        if (output)
-            output[count] = proto_fixed64(w, p);
+        if (end - p < 8 || count >= capacity) return false;
+        if (output) output[count] = proto_fixed64(w, p);
         ++count;
         p += 8;
         return true;
@@ -61,20 +53,16 @@ bool ids(const Wire& w, u32& p, u32 end, u32 type, u64* output, u32 capacity, u3
     if (type != 2 || !proto_length(w, p, end, stop) || (stop - p) % 8 || (stop - p) / 8 > capacity - count)
         return false;
     for (; p < stop; p += 8, ++count)
-        if (output)
-            output[count] = proto_fixed64(w, p);
+        if (output) output[count] = proto_fixed64(w, p);
     return true;
 }
 void copy_name(const Wire& w, u32 start, u32 stop, GuildFolderRecord& record) noexcept {
     u32 bytes = minimum(stop - start, kGuildFolderNameBytes);
     // Truncate at a code point boundary; invalid UTF-8 names fall back to empty.
-    while (bytes && bytes < stop - start && (w.at(start + bytes) & 0xC0) == 0x80)
-        --bytes;
+    while (bytes && bytes < stop - start && (w.at(start + bytes) & 0xC0) == 0x80) --bytes;
     char text[kGuildFolderNameBytes];
-    for (u32 i = 0; i < bytes; ++i)
-        text[i] = static_cast<char>(w.at(start + i));
-    if (!utf8_validate({text, bytes}).valid)
-        bytes = 0;
+    for (u32 i = 0; i < bytes; ++i) text[i] = static_cast<char>(w.at(start + i));
+    if (!utf8_validate({text, bytes}).valid) bytes = 0;
     copy_bytes(record.name, text, bytes);
     record.name_bytes = static_cast<u8>(bytes);
 }
@@ -83,31 +71,25 @@ bool folder(const Wire& w, u32 p, u32 end, GuildFolderSettings* out, Counts& cou
     record.first_guild = static_cast<u16>(counts.guilds);
     while (p < end) {
         u32 f = 0, t = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return false;
+        if (!proto_tag(w, p, end, f, t)) return false;
         if (f == 1) {
             if (!ids(w, p, end, t, out ? out->guild_ids : nullptr, kGuildFoldersMaximumGuilds, counts.guilds))
                 return false;
             continue;
         }
         if (f < 2 || f > 4) {
-            if (!proto_skip(w, p, end, t, f))
-                return false;
+            if (!proto_skip(w, p, end, t, f)) return false;
             continue;
         }
         u32 stop = 0;
-        if (t != 2 || !proto_length(w, p, end, stop))
-            return false;
+        if (t != 2 || !proto_length(w, p, end, stop)) return false;
         if (f == 3) {
             u32 a = 0, b = 0;
-            if (!wrapper_string(w, p, stop, a, b))
-                return false;
-            if (out)
-                copy_name(w, a, b, record);
+            if (!wrapper_string(w, p, stop, a, b)) return false;
+            if (out) copy_name(w, a, b, record);
         } else {
             u64 value = 0;
-            if (!wrapper_varint(w, p, stop, value))
-                return false;
+            if (!wrapper_varint(w, p, stop, value)) return false;
             if (f == 2) {
                 record.id = value;
                 record.has_id = true;
@@ -119,28 +101,23 @@ bool folder(const Wire& w, u32 p, u32 end, GuildFolderSettings* out, Counts& cou
         p = stop;
     }
     record.guild_count = static_cast<u16>(counts.guilds - record.first_guild);
-    if (counts.folders >= kGuildFoldersMaximumFolders)
-        return false;
-    if (out)
-        out->folders[counts.folders] = record;
+    if (counts.folders >= kGuildFoldersMaximumFolders) return false;
+    if (out) out->folders[counts.folders] = record;
     ++counts.folders;
     return true;
 }
 bool group(const Wire& w, u32 p, u32 end, GuildFolderSettings* out, Counts& counts) noexcept {
     while (p < end) {
         u32 f = 0, t = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return false;
+        if (!proto_tag(w, p, end, f, t)) return false;
         if (f == 1) {
             u32 stop = 0;
-            if (t != 2 || !proto_length(w, p, end, stop) || !folder(w, p, stop, out, counts))
-                return false;
+            if (t != 2 || !proto_length(w, p, end, stop) || !folder(w, p, stop, out, counts)) return false;
             p = stop;
         } else if (f == 2) {
             if (!ids(w, p, end, t, out ? out->positions : nullptr, kGuildFoldersMaximumPositions, counts.positions))
                 return false;
-        } else if (!proto_skip(w, p, end, t, f))
-            return false;
+        } else if (!proto_skip(w, p, end, t, f)) return false;
     }
     return true;
 }
@@ -149,24 +126,19 @@ E extract(const Wire& w, Slice<u8> output, u32* bytes, bool* present) noexcept {
     bool found = false;
     for (u32 p = 0; p < w.size;) {
         u32 f = 0, t = 0;
-        if (!proto_tag(w, p, w.size, f, t))
-            return E::protobuf;
+        if (!proto_tag(w, p, w.size, f, t)) return E::protobuf;
         if (f != kGuildFoldersSettingsField) {
-            if (!proto_skip(w, p, w.size, t, f))
-                return E::protobuf;
+            if (!proto_skip(w, p, w.size, t, f)) return E::protobuf;
             continue;
         }
         u32 stop = 0;
-        if (t != 2 || !proto_length(w, p, w.size, stop))
-            return E::protobuf;
+        if (t != 2 || !proto_length(w, p, w.size, stop)) return E::protobuf;
         found = true;
-        if (stop - p > kGuildFoldersMaximumGroupBytes - total)
-            return E::capacity;
+        if (stop - p > kGuildFoldersMaximumGroupBytes - total) return E::capacity;
         total += stop - p;
         p = stop;
     }
-    if (total > output.count)
-        return E::capacity;
+    if (total > output.count) return E::capacity;
     u32 written = 0;
     for (u32 p = 0; p < w.size;) {
         u32 f = 0, t = 0, stop = 0;
@@ -176,8 +148,7 @@ E extract(const Wire& w, Slice<u8> output, u32* bytes, bool* present) noexcept {
             continue;
         }
         proto_length(w, p, w.size, stop);
-        while (p < stop)
-            output.data[written++] = w.at(p++);
+        while (p < stop) output.data[written++] = w.at(p++);
     }
     *bytes = total;
     *present = found;
@@ -185,13 +156,10 @@ E extract(const Wire& w, Slice<u8> output, u32* bytes, bool* present) noexcept {
 }
 
 // Encoded sizes of wrapper messages {value = 1}.
-u32 varint_wrapper_size(u64 value) noexcept {
-    return value ? 1 + proto_varint_size(value) : 0;
-}
+u32 varint_wrapper_size(u64 value) noexcept { return value ? 1 + proto_varint_size(value) : 0; }
 u32 folder_size(const GuildFolderRecord& f) noexcept {
     u32 size = 0;
-    if (f.guild_count)
-        size += 1 + proto_varint_size(8u * f.guild_count) + 8u * f.guild_count;
+    if (f.guild_count) size += 1 + proto_varint_size(8u * f.guild_count) + 8u * f.guild_count;
     if (f.has_id) {
         const u32 inner = varint_wrapper_size(f.id);
         size += 1 + proto_varint_size(inner) + inner;
@@ -230,8 +198,7 @@ bool settings_valid(const GuildFolderSettings& s) noexcept {
 } // namespace
 
 u32 guild_folders_encode(const GuildFolderSettings& settings, Slice<u8> output) noexcept {
-    if (!settings_valid(settings))
-        return 0;
+    if (!settings_valid(settings)) return 0;
     ProtoWriter out{output, 0, true};
     for (u32 i = 0; i < settings.folder_count && out.ok; ++i) {
         const auto& f = settings.folders[i];
@@ -240,11 +207,9 @@ u32 guild_folders_encode(const GuildFolderSettings& settings, Slice<u8> output) 
         if (f.guild_count) {
             out.tag(1, 2);
             out.varint(8u * f.guild_count);
-            for (u32 g = 0; g < f.guild_count; ++g)
-                out.fixed64(settings.guild_ids[f.first_guild + g]);
+            for (u32 g = 0; g < f.guild_count; ++g) out.fixed64(settings.guild_ids[f.first_guild + g]);
         }
-        if (f.has_id)
-            varint_wrapper(out, 2, f.id);
+        if (f.has_id) varint_wrapper(out, 2, f.id);
         if (f.name_bytes) {
             out.tag(3, 2);
             out.varint(1 + proto_varint_size(f.name_bytes) + f.name_bytes);
@@ -252,31 +217,26 @@ u32 guild_folders_encode(const GuildFolderSettings& settings, Slice<u8> output) 
             out.varint(f.name_bytes);
             out.bytes(f.name, f.name_bytes);
         }
-        if (f.has_color)
-            varint_wrapper(out, 4, f.color);
+        if (f.has_color) varint_wrapper(out, 4, f.color);
     }
     if (settings.position_count) {
         out.tag(2, 2);
         out.varint(8u * settings.position_count);
-        for (u32 p = 0; p < settings.position_count; ++p)
-            out.fixed64(settings.positions[p]);
+        for (u32 p = 0; p < settings.position_count; ++p) out.fixed64(settings.positions[p]);
     }
     return out.ok ? out.at : 0;
 }
 
 GuildFoldersError guild_folders_extract_base64(Utf8View settings, Slice<u8> group, u32* bytes,
                                                bool* present) noexcept {
-    if (settings.bytes > base64_encoded_size(kUserSettingsProtoMaximumProtoBytes))
-        return E::input;
+    if (settings.bytes > base64_encoded_size(kUserSettingsProtoMaximumProtoBytes)) return E::input;
     const auto valid = base64_decode(settings, {});
-    if (!valid.ok() && valid.error != Base64Error::output_too_small)
-        return E::base64;
+    if (!valid.ok() && valid.error != Base64Error::output_too_small) return E::base64;
     return extract({{}, settings, valid.bytes}, group, bytes, present);
 }
 
 GuildFoldersError guild_folders_decode(const ConstSlice<u8>& input, GuildFolderSettings* output) noexcept {
-    if (input.count > kGuildFoldersMaximumGroupBytes)
-        return E::input;
+    if (input.count > kGuildFoldersMaximumGroupBytes) return E::input;
     const Wire w{input, {}, input.count};
     Counts counts{};
     // Validate everything first so a rejected group cannot half-replace output.

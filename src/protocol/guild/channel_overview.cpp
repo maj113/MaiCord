@@ -24,31 +24,46 @@ bool text_valid(Utf8View text, bool name) noexcept {
         (name && !valid.codepoints))
         return false;
     for (u32 i = 0; i < text.bytes; ++i)
-        if (!text.data[i] || (name && (text.data[i] == '\r' || text.data[i] == '\n')))
-            return false;
+        if (!text.data[i] || (name && (text.data[i] == '\r' || text.data[i] == '\n'))) return false;
     return true;
 }
-// The name (0), the topic (1) and the slowmode (2) must hold what they may; the type (6) is 0, a text channel's.
+#if defined(MAICORD_TOUCH_SHELL)
+bool archive_valid(u32 minutes) noexcept {
+    for (const u32 value : kChannelOverviewArchiveMinutes)
+        if (value == minutes) return true;
+    return false;
+}
+// The members sit at their bits: name 1, topic 2, slowmode 4, nsfw 8, Hide After Inactivity 16, category 32, then id
+// 64, guild 128 and type 256. An absent or null duration reads as zero (no default chosen).
+constexpr u32 kIdentityBits = 64 | 128 | 256 | 1;
+#else
+// The members sit at their bits: name 1, topic 2, slowmode 4, nsfw 8, then id 16, guild 32 and type 64.
+constexpr u32 kIdentityBits = 16 | 32 | 64 | 1;
+#endif
+// The name (0), the topic (1) and the slowmode (2) must hold what they may; the type is 0, a text channel's.
 bool snapshot_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
     const auto& v = *reinterpret_cast<const ChannelOverviewSnapshot*>(r.base);
-    if (index == 0)
-        return text_valid({v.name, v.name_bytes}, true);
-    if (index == 1)
-        return text_valid({v.topic, v.topic_bytes}, false);
-    if (index == 2)
-        return v.slowmode_seconds <= kChannelOverviewMaximumSlowmodeSeconds;
+    if (index == 0) return text_valid({v.name, v.name_bytes}, true);
+    if (index == 1) return text_valid({v.topic, v.topic_bytes}, false);
+    if (index == 2) return v.slowmode_seconds <= kChannelOverviewMaximumSlowmodeSeconds;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (index == 4) return !v.archive_minutes || archive_valid(v.archive_minutes);
+#endif
     u64 type = 0;
-    if (json_value_to_u64(value, &type) && type == 0)
-        return true;
+    if (json_value_to_u64(value, &type) && type == 0) return true;
     r.error = static_cast<u8>(ChannelOverviewError::type);
     return false;
 }
-// The members sit at their bits: name 1, topic 2, slowmode 4, nsfw 8, then id 16, guild 32 and type 64.
 constexpr FieldDef kSnapshotDefs[]{
     {"name", MAICORD_TEXT_ROW(field_text, kFieldNotify, ChannelOverviewSnapshot, name, name_bytes)},
     {"topic", MAICORD_TEXT_ROW(field_text, kFieldNull | kFieldNotify, ChannelOverviewSnapshot, topic, topic_bytes)},
     {"rate_limit_per_user", MAICORD_ROW(field_number, kFieldNotify, ChannelOverviewSnapshot, slowmode_seconds)},
     {"nsfw", MAICORD_FIELD_BOOL(ChannelOverviewSnapshot, nsfw)},
+#if defined(MAICORD_TOUCH_SHELL)
+    {"default_auto_archive_duration",
+     MAICORD_ROW(field_number, kFieldNull | kFieldNotify, ChannelOverviewSnapshot, archive_minutes)},
+    {"parent_id", MAICORD_FIELD_SNOWFLAKE_OR_NULL(ChannelOverviewSnapshot, parent_id)},
+#endif
     {"id", MAICORD_FIELD_SNOWFLAKE(ChannelOverviewSnapshot, channel_id)},
     {"guild_id", MAICORD_FIELD_SNOWFLAKE(ChannelOverviewSnapshot, guild_id)},
     {"type", MAICORD_FIELD_HOOK},
@@ -65,6 +80,10 @@ void write(const ChannelOverviewPatch& patch, protocol_detail::JsonBody& b) noex
     b.member_if(patch.fields & channel_overview_topic, "topic", json_text(patch.topic));
     b.member_if(patch.fields & channel_overview_slowmode, "rate_limit_per_user", patch.slowmode_seconds);
     b.member_if(patch.fields & channel_overview_nsfw, "nsfw", json_bool(patch.nsfw));
+#if defined(MAICORD_TOUCH_SHELL)
+    b.member_if(patch.fields & channel_overview_archive, "default_auto_archive_duration", patch.archive_minutes);
+    if (patch.fields & channel_overview_parent) b.member("parent_id", nullable_snowflake(patch.parent_id));
+#endif
     b.end_object();
 }
 } // namespace
@@ -79,7 +98,12 @@ bool channel_overview_patch_valid(const ChannelOverviewPatch& patch) noexcept {
            (!(patch.fields & channel_overview_name) || text_valid(patch.name, true)) &&
            (!(patch.fields & channel_overview_topic) || text_valid(patch.topic, false)) &&
            (!(patch.fields & channel_overview_slowmode) ||
+#if defined(MAICORD_TOUCH_SHELL)
+            patch.slowmode_seconds <= kChannelOverviewMaximumSlowmodeSeconds) &&
+           (!(patch.fields & channel_overview_archive) || archive_valid(patch.archive_minutes));
+#else
             patch.slowmode_seconds <= kChannelOverviewMaximumSlowmodeSeconds);
+#endif
 }
 ChannelOverviewResult channel_overview_decode(Utf8View input, ChannelOverviewSnapshot* output) noexcept {
     if (!byte_range_valid({reinterpret_cast<const u8*>(input.data), input.bytes}) || !input.bytes ||
@@ -97,8 +121,7 @@ ChannelOverviewResult channel_overview_decode(Utf8View input, ChannelOverviewSna
     const auto parsed = json_visit_root_object(input, {offsets, scanned.count}, 32, read_member, &reader);
     if (!parsed.ok())
         return {0, reader.error ? static_cast<ChannelOverviewError>(reader.error) : ChannelOverviewError::json};
-    if ((reader.seen & (16 | 32 | 64 | 1)) != (16 | 32 | 64 | 1))
-        return {0, ChannelOverviewError::identity};
+    if ((reader.seen & kIdentityBits) != kIdentityBits) return {0, ChannelOverviewError::identity};
     value.known_fields = channel_overview_all;
     *output = value;
     return {input.bytes, ChannelOverviewError::none, static_cast<u8>(reader.seen & channel_overview_all)};
@@ -112,12 +135,10 @@ ChannelOverviewResult channel_overview_write_target(u64 channel_id, Slice<u8> ou
 // The one caller gives kChannelOverviewMaximumBodyBytes.
 ChannelOverviewResult channel_overview_write_patch(const ChannelOverviewPatch& patch,
                                                    Slice<u8> output) noexcept {
-    if (!channel_overview_patch_valid(patch))
-        return {0, ChannelOverviewError::input};
+    if (!channel_overview_patch_valid(patch)) return {0, ChannelOverviewError::input};
     protocol_detail::JsonBody body{output};
     write(patch, body);
-    if (!body.ok)
-        return {0, ChannelOverviewError::capacity};
+    if (!body.ok) return {0, ChannelOverviewError::capacity};
     return {body.writer.used, ChannelOverviewError::none, patch.fields};
 }
 } // namespace maicord

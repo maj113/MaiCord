@@ -31,48 +31,36 @@ bool append_timestamp(ProtocolWriter* w, u64 unix_ms) noexcept {
 } // namespace
 
 bool stage_topic_valid(Utf8View topic) noexcept {
-    if (!topic.bytes || topic.bytes > kStageTopicMaximumBytes)
-        return false;
+    if (!topic.bytes || topic.bytes > kStageTopicMaximumBytes) return false;
     const auto validation = utf8_validate(topic);
-    if (!validation.valid || validation.codepoints > kStageTopicMaximumCodepoints)
-        return false;
+    if (!validation.valid || validation.codepoints > kStageTopicMaximumCodepoints) return false;
     bool visible = false;
     for (u32 i = 0; i < topic.bytes; ++i) {
         const char c = topic.data[i];
-        if (c == '\n' || c == '\r')
-            return false;
+        if (c == '\n' || c == '\r') return false;
         visible = visible || (c != ' ' && c != '\t');
     }
     return visible;
 }
 
 bool stage_voice_status_valid(Utf8View status) noexcept {
-    if (!status.bytes)
-        return true;
-    if (!status.data || status.bytes > kStageVoiceStatusMaximumBytes)
-        return false;
+    if (!status.bytes) return true;
+    if (!status.data || status.bytes > kStageVoiceStatusMaximumBytes) return false;
     const auto validation = utf8_validate(status);
-    if (!validation.valid || validation.codepoints > kStageVoiceStatusMaximumCodepoints)
-        return false;
+    if (!validation.valid || validation.codepoints > kStageVoiceStatusMaximumCodepoints) return false;
     for (u32 i = 0; i < status.bytes; ++i)
-        if (status.data[i] == '\n' || status.data[i] == '\r')
-            return false;
+        if (status.data[i] == '\n' || status.data[i] == '\r') return false;
     return true;
 }
 
 bool stage_request_valid(const StageRequest& r) noexcept {
-    if (r.operation >= StageOperation::count || !r.channel_id)
-        return false;
-    if (!instance_operation(r.operation) && !r.guild_id)
-        return false;
-    if (user_operation(r.operation) && !r.user_id)
-        return false;
-    if (timestamp_operation(r.operation) && r.unix_ms / 1000 >= 253'402'300'800ull)
-        return false;
+    if (r.operation >= StageOperation::count || !r.channel_id) return false;
+    if (!instance_operation(r.operation) && !r.guild_id) return false;
+    if (user_operation(r.operation) && !r.user_id) return false;
+    if (timestamp_operation(r.operation) && r.unix_ms / 1000 >= 253'402'300'800ull) return false;
     if (r.operation == StageOperation::start || r.operation == StageOperation::update_topic)
         return stage_topic_valid(r.topic) && (r.privacy_level <= kStagePrivacyGuildOnly);
-    if (r.operation == StageOperation::voice_status)
-        return stage_voice_status_valid(r.topic);
+    if (r.operation == StageOperation::voice_status) return stage_voice_status_valid(r.topic);
     return true;
 }
 
@@ -106,8 +94,7 @@ StageWriteResult stage_write_target(const StageRequest& r, Slice<u8> output) noe
         ok = ok && protocol_write(&w, "/channels/", r.channel_id, "/voice-status");
     } else {
         ok = ok && protocol_write(&w, "/stage-instances");
-        if (r.operation != StageOperation::start)
-            ok = ok && protocol_write(&w, '/', r.channel_id);
+        if (r.operation != StageOperation::start) ok = ok && protocol_write(&w, '/', r.channel_id);
     }
     return protocol_writer_finish<StageWriteResult>(w, ok);
 }
@@ -171,8 +158,7 @@ struct InstanceDecode {
 bool visit_instance(void* opaque, JsonString key, JsonValue value) noexcept {
     auto& d = *static_cast<InstanceDecode*>(opaque);
     const u32 field = protocol_detail::member_bit<"id", "guild_id", "channel_id", "topic", "privacy_level">(key);
-    if (!field)
-        return true;
+    if (!field) return true;
     if (d.seen & field) {
         d.error = GatewayEventDecodeError::duplicate_field;
         return false;
@@ -198,8 +184,7 @@ bool visit_instance(void* opaque, JsonString key, JsonValue value) noexcept {
         d.value.privacy_level = static_cast<u8>(number);
         break;
     }
-    if (!valid)
-        d.error = GatewayEventDecodeError::invalid_data;
+    if (!valid) d.error = GatewayEventDecodeError::invalid_data;
     return valid;
 }
 } // namespace
@@ -214,8 +199,7 @@ GatewayEventDecodeResult gateway_decode_stage_instance(const JsonIndexedDocument
         return {read.error_offset,
                 d.error == GatewayEventDecodeError::none ? GatewayEventDecodeError::invalid_json : d.error,
                 JsonScanError::none, read.error};
-    if (!d.value.channel_id)
-        return {data.source_offset, GatewayEventDecodeError::missing_required_field};
+    if (!d.value.channel_id) return {data.source_offset, GatewayEventDecodeError::missing_required_field};
     *output = d.value;
     return {};
 }

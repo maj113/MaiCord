@@ -23,6 +23,7 @@ enum class GuildAutomationOperation : u8 {
     automod_update,             // PATCH  /guilds/{g}/auto-moderation/rules/{r}      (AutoModRuleWrite)
     automod_delete,             // DELETE /guilds/{g}/auto-moderation/rules/{r}
     command_list,               // GET    /guilds/{g}/application-commands/{a}
+    channel_follow,             // POST   /channels/{c}/followers                    {"webhook_channel_id"}
     count,
 };
 
@@ -67,10 +68,7 @@ enum AutoModTrigger : u8 {
     automod_trigger_mention_spam = 5,
     automod_trigger_member_profile = 6,
 };
-enum AutoModEvent : u8 {
-    automod_event_message_send = 1,
-    automod_event_member_update = 2,
-};
+enum AutoModEvent : u8 { automod_event_message_send = 1, automod_event_member_update = 2 };
 // Action bits of a rule (types 1-4).
 enum AutoModAction : u8 {
     automod_action_block = 1u << 0,
@@ -188,24 +186,22 @@ struct GuildWebhookWrite {
 
 struct GuildAutomationRequest {
     GuildAutomationOperation operation;
+    // channel_follow: the server of webhook_channel_id.
     u64 guild_id;
     // integration_delete: the integration; webhook_create: the channel; webhook_update/delete: the webhook;
-    // command_permissions_* and command_list: the application; automod_update/delete: the rule.
+    // command_permissions_* and command_list: the application; automod_update/delete: the rule; channel_follow:
+    // the announcement channel.
     u64 target_id;
     // command_permissions_update: the command whose overwrites are replaced; zero for the application's own.
     u64 command_id;
+    // channel_follow: the channel the announcements post to (Manage Webhooks there); zero for the others.
+    u64 webhook_channel_id;
     const GuildWebhookWrite* webhook;
     const AutoModRuleWrite* rule;
     ConstSlice<GuildCommandPermission> permissions;
 };
 
-enum class GuildAutomationError : u8 {
-    none,
-    input,
-    capacity,
-    json,
-    field,
-};
+enum class GuildAutomationError : u8 { none, input, capacity, json, field };
 using GuildAutomationResult = ByteResult<GuildAutomationError>;
 
 RestMethod guild_automation_method(GuildAutomationOperation) noexcept;
@@ -234,13 +230,7 @@ GuildAutomationResult guild_webhooks_decode(Utf8View body, Slice<u32> scratch, S
 // A created or updated webhook.
 GuildAutomationResult guild_webhook_decode(Utf8View body, Slice<u32> scratch, GuildWebhook* output) noexcept;
 
-enum class GuildIntegrationType : u8 {
-    other,
-    discord,
-    twitch,
-    youtube,
-    guild_subscription,
-};
+enum class GuildIntegrationType : u8 { other, discord, twitch, youtube, guild_subscription };
 struct GuildIntegration {
     // Zero for an ID that is not a snowflake ("twitch-partners").
     u64 id;

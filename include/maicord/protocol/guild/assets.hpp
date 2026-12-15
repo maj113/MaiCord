@@ -46,15 +46,7 @@ enum class GuildImageProfile : u8 {
     count,
 };
 
-enum class GuildImageKind : u8 {
-    none,
-    png,
-    apng,
-    gif,
-    jpeg,
-    webp,
-    lottie,
-};
+enum class GuildImageKind : u8 { none, png, apng, gif, jpeg, webp, lottie };
 
 enum class GuildImageError : u8 {
     none,
@@ -144,29 +136,18 @@ struct GuildAssetRequest {
     Slice<u8> data_uri;
 };
 
-// Prepared upload bytes.
 struct GuildPreparedImage {
     ConstSlice<u8> bytes;
     GuildImageKind kind;
 };
 
-enum class GuildAssetError : u8 {
-    none,
-    input,
-    capacity,
-    json,
-    duplicate,
-    field,
-    identity,
-};
+enum class GuildAssetError : u8 { none, input, capacity, json, duplicate, field, identity };
 
 struct GuildAssetResult {
     u32 bytes;
     u32 count;
     GuildAssetError error;
-    constexpr bool ok() const noexcept {
-        return error == GuildAssetError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GuildAssetError::none; }
 };
 
 RestMethod guild_asset_method(GuildAssetOperation) noexcept;

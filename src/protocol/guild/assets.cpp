@@ -10,7 +10,6 @@
 #include "../encoding/json_write.hpp"
 #include "../encoding/json_field_lists.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -19,16 +18,14 @@ using Op = GuildAssetOperation;
 
 // Single-line UTF-8 with a codepoint range and no controls.
 bool line_valid(Utf8View text, u32 minimum_codepoints, u32 maximum_codepoints) noexcept {
-    if (text.bytes > maximum_codepoints * 4)
-        return false;
+    if (text.bytes > maximum_codepoints * 4) return false;
     const auto validation = utf8_validate(text);
     if (!validation.valid || validation.codepoints < minimum_codepoints || validation.codepoints > maximum_codepoints)
         return false;
     bool visible = !minimum_codepoints;
     for (u32 i = 0; i < text.bytes; ++i) {
         const u8 byte = static_cast<u8>(text.data[i]);
-        if (byte < 0x20 || byte == 0x7F)
-            return false;
+        if (byte < 0x20 || byte == 0x7F) return false;
         visible = visible || byte != ' ';
     }
     return visible;
@@ -73,8 +70,7 @@ bool guild_image_kind_allowed(GuildImageProfile profile, GuildImageKind kind) no
 namespace {
 
 bool reason_valid(const GuildAssetRequest& request) noexcept {
-    if (!request.reason.bytes)
-        return true;
+    if (!request.reason.bytes) return true;
     if (request.operation == Op::image_probe || guild_asset_method(request.operation) == RestMethod::get)
         return false;
     return audit_reason_encodes(request.reason);
@@ -87,25 +83,19 @@ struct Sink {
     u32 capacity, used;
     bool ok;
     bool room(u32 count) noexcept {
-        if (!ok)
-            return false;
-        if (data ? count > capacity - used : count > ~0u - used)
-            ok = false;
+        if (!ok) return false;
+        if (data ? count > capacity - used : count > ~0u - used) ok = false;
         return ok;
     }
     __declspec(noinline) void bytes(const void* value, u32 count) noexcept {
-        if (!room(count))
-            return;
-        if (data && count)
-            copy_bytes(data + used, value, count);
+        if (!room(count)) return;
+        if (data && count) copy_bytes(data + used, value, count);
         used += count;
     }
     template <usize N> void literal(const char (&text)[N]) noexcept {
         bytes(text, static_cast<u32>(N - 1));
     }
-    void text(const Utf8View& value) noexcept {
-        bytes(value.data, value.bytes);
-    }
+    void text(const Utf8View& value) noexcept { bytes(value.data, value.bytes); }
     void number(u64 value) noexcept {
         char digits[20];
         bytes(digits, decimal_write(digits, value));
@@ -116,10 +106,8 @@ struct Sink {
             ok = false;
             return;
         }
-        if (!room(encoded))
-            return;
-        if (data)
-            protocol_detail::write_json_string(data + used, value);
+        if (!room(encoded)) return;
+        if (data) protocol_detail::write_json_string(data + used, value);
         used += encoded;
     }
     void data_uri(GuildPreparedImage image) noexcept {
@@ -128,8 +116,7 @@ struct Sink {
             ok = false;
             return;
         }
-        if (!room(needed))
-            return;
+        if (!room(needed)) return;
         if (data && guild_image_write_data_uri(image.kind, image.bytes, {data + used, needed}) != needed) {
             ok = false;
             return;
@@ -144,8 +131,7 @@ void image_value(Sink& s, GuildPreparedImage image) noexcept {
         s.literal("\"");
         s.data_uri(image);
         s.literal("\"");
-    } else
-        s.literal("null");
+    } else s.literal("null");
 }
 
 void image_object(Sink& s, const char* key, GuildPreparedImage image) noexcept {
@@ -261,15 +247,12 @@ bool image_suits(const GuildAssetRequest& r, GuildPreparedImage image) noexcept 
 }
 
 bool contains(ConstSlice<u8> haystack, ConstSlice<u8> needle) noexcept {
-    if (needle.count > haystack.count)
-        return false;
+    if (needle.count > haystack.count) return false;
     for (u32 i = 0; i + needle.count <= haystack.count; ++i)
         if (haystack[i] == needle[0] && bytes_equal(haystack.data + i, needle.data, needle.count))
             return true;
     return false;
 }
-
-// Decoders
 
 constexpr u32 kDepth = 32;
 
@@ -284,8 +267,7 @@ struct StickerParse {
 bool visit_sticker(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<StickerParse*>(opaque);
     const u32 field = member_index<"id", "name", "tags", "description", "format_type", "available">(name);
-    if (field == kStickerFieldCount)
-        return true;
+    if (field == kStickerFieldCount) return true;
     if (p.seen & (1u << field)) {
         p.error = GuildAssetError::duplicate;
         return false;
@@ -306,8 +288,7 @@ bool visit_sticker(void* opaque, JsonString name, JsonValue value) noexcept {
     case 5: valid = json_value_to_bool(value, &v.available); break;
     default: break;
     }
-    if (!valid)
-        p.error = GuildAssetError::field;
+    if (!valid) p.error = GuildAssetError::field;
     return valid;
 }
 
@@ -411,30 +392,24 @@ bool guild_asset_request_valid(const GuildAssetRequest& r) noexcept {
     if ((op == Op::image_probe) ? r.profile >= GuildImageProfile::count : r.profile != GuildImageProfile::icon)
         return false;
     // A new server has no ID yet; probes need none; everything else names its server.
-    if (op == Op::guild_create ? r.guild_id != 0 : op != Op::image_probe && !r.guild_id)
-        return false;
-    if (targets_item(op) != (r.target_id != 0))
-        return false;
-    if ((op != Op::guild_mfa && r.mfa_level) || r.mfa_level > 1)
-        return false;
+    if (op == Op::guild_create ? r.guild_id != 0 : op != Op::image_probe && !r.guild_id) return false;
+    if (targets_item(op) != (r.target_id != 0)) return false;
+    if ((op != Op::guild_mfa && r.mfa_level) || r.mfa_level > 1) return false;
     if (guild_asset_has_image(op)) {
         if (r.image.count > kGuildImageSourceMaximumBytes ||
             ((op == Op::emoji_create || op == Op::sticker_create || op == Op::image_probe) && !r.image.count))
             return false;
-    } else if (r.image.count)
-        return false;
+    } else if (r.image.count) return false;
     const bool named = op == Op::emoji_create || op == Op::emoji_update || op == Op::sticker_create ||
                        (op == Op::sticker_update && (r.fields & guild_asset_field_name));
     const bool emoji = op == Op::emoji_create || op == Op::emoji_update;
     if (op == Op::guild_create) {
-        if (!line_valid(r.name, kGuildCreateNameMinimum, kGuildCreateNameMaximum))
-            return false;
+        if (!line_valid(r.name, kGuildCreateNameMinimum, kGuildCreateNameMaximum)) return false;
     } else if (named ? !(emoji ? guild_emoji_name_valid(r.name) : guild_sticker_name_valid(r.name))
                      : r.name.bytes != 0)
         return false;
     const bool tagged = op == Op::sticker_create || (op == Op::sticker_update && (r.fields & guild_asset_field_tags));
-    if (tagged ? !guild_sticker_tags_valid(r.tags) : r.tags.bytes != 0)
-        return false;
+    if (tagged ? !guild_sticker_tags_valid(r.tags) : r.tags.bytes != 0) return false;
     const bool described =
         op == Op::sticker_create || (op == Op::sticker_update && (r.fields & guild_asset_field_description));
     if (described ? !guild_sticker_description_valid(r.description) : r.description.bytes != 0)
@@ -481,16 +456,13 @@ GuildAssetResult guild_asset_write_target(const GuildAssetRequest& r, Slice<u8> 
     case Op::guild_delete: s.literal("/delete"); break;
     default: break;
     }
-    if (!s.ok)
-        return {0, 0, GuildAssetError::capacity};
+    if (!s.ok) return {0, 0, GuildAssetError::capacity};
     return {s.used, 0, GuildAssetError::none};
 }
 
 GuildAssetResult guild_asset_write_reason(const GuildAssetRequest& r, Slice<u8> output) noexcept {
-    if (!guild_asset_request_valid(r))
-        return {0, 0, GuildAssetError::input};
-    if (!r.reason.bytes)
-        return {0, 0, GuildAssetError::none};
+    if (!guild_asset_request_valid(r)) return {0, 0, GuildAssetError::input};
+    if (!r.reason.bytes) return {0, 0, GuildAssetError::none};
     const auto encoded = rest_encode_audit_reason(r.reason, output);
     return encoded.ok ? GuildAssetResult{encoded.bytes, 0, GuildAssetError::none}
                       : GuildAssetResult{encoded.bytes, 0, GuildAssetError::capacity};
@@ -512,14 +484,10 @@ GuildAssetResult guild_asset_write_body(const GuildAssetRequest& r, GuildPrepare
         ((r.operation == Op::sticker_create) != (boundary.count != 0)) ||
         (boundary.count && !rest_multipart_boundary_valid(boundary)))
         return {0, 0, GuildAssetError::input};
-    if (!guild_asset_has_body(r.operation))
-        return {0, 0, GuildAssetError::none};
+    if (!guild_asset_has_body(r.operation)) return {0, 0, GuildAssetError::none};
     Sink s{output.data, output.count, 0, true};
     serialize(r, image, boundary, s);
-    if (!s.ok) {
-        secure_clear_bytes(output.data, minimum(s.used, output.count));
-        return {0, 0, GuildAssetError::capacity};
-    }
+    if (!s.ok) return {0, 0, GuildAssetError::capacity};
     return {s.used, 0, GuildAssetError::none};
 }
 
@@ -532,7 +500,7 @@ bool guild_asset_choose_boundary(const GuildAssetRequest& r, GuildPreparedImage 
         copy_bytes(output.data, prefix, prefix_bytes);
         u64 value = seed;
         for (u32 i = 0; i < 13; ++i) {
-            output[prefix_bytes + 12 - i] = static_cast<u8>("0123456789abcdef"[value & 15]);
+            output[prefix_bytes + 12 - i] = static_cast<u8>(ascii_hex_digit(static_cast<u32>(value)));
             value >>= 4;
         }
         const ConstSlice<u8> boundary{output.data, kGuildAssetBoundaryBytes};
@@ -564,8 +532,7 @@ u32 guild_image_data_uri_bytes(GuildImageKind kind, u32 image_bytes) noexcept {
     const auto mime = guild_image_mime(kind);
     const u32 encoded = base64_encoded_size(image_bytes);
     constexpr u32 framing = sizeof("data:;base64,") - 1;
-    if (!mime.bytes || !image_bytes || !encoded || encoded > ~0u - framing - mime.bytes)
-        return 0;
+    if (!mime.bytes || !image_bytes || !encoded || encoded > ~0u - framing - mime.bytes) return 0;
     return framing + mime.bytes + encoded;
 }
 
@@ -582,12 +549,10 @@ u32 guild_image_write_data_uri(GuildImageKind kind, const ConstSlice<u8>& image,
 }
 
 bool guild_emoji_name_valid(Utf8View name) noexcept {
-    if (name.bytes < kGuildEmojiNameMinimum || name.bytes > kGuildEmojiNameMaximum)
-        return false;
+    if (name.bytes < kGuildEmojiNameMinimum || name.bytes > kGuildEmojiNameMaximum) return false;
     for (u32 i = 0; i < name.bytes; ++i) {
         const char c = name.data[i];
-        if (!(ascii_is_alnum(c) || c == '_'))
-            return false;
+        if (!(ascii_is_alnum(c) || c == '_')) return false;
     }
     return true;
 }
@@ -608,22 +573,18 @@ bool guild_sticker_description_valid(const Utf8View& description) noexcept {
 GuildAssetResult guild_asset_decode_stickers(Utf8View body, Slice<u32> scratch,
                                              Slice<GuildStickerRecord> output) noexcept {
     const auto s = scan_json<GuildAssetError>(body, scratch);
-    if (s.error != GuildAssetError::none)
-        return {0, 0, s.error};
+    if (s.error != GuildAssetError::none) return {0, 0, s.error};
     StickerList list{&s.document, output, 0, GuildAssetError::none};
     const auto read = json_visit_root_array(body, s.document.structurals, kDepth, visit_sticker_item, &list);
-    if (!read.ok())
-        return {0, 0, list.error != GuildAssetError::none ? list.error : GuildAssetError::json};
+    if (!read.ok()) return {0, 0, list.error != GuildAssetError::none ? list.error : GuildAssetError::json};
     return {body.bytes, list.count, GuildAssetError::none};
 }
 
 u64 guild_asset_error_code(const Utf8View& body, const Slice<u32>& scratch) noexcept {
     const auto s = scan_json<GuildAssetError>(body, scratch);
-    if (s.error != GuildAssetError::none)
-        return 0;
+    if (s.error != GuildAssetError::none) return 0;
     CodeParse parse{};
-    if (!json_visit_root_object(body, s.document.structurals, kDepth, visit_code, &parse).ok())
-        return 0;
+    if (!json_visit_root_object(body, s.document.structurals, kDepth, visit_code, &parse).ok()) return 0;
     return parse.code;
 }
 

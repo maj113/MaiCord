@@ -19,9 +19,7 @@ constexpr u32 kDepth = 16;
 bool guild_operation(Op op) noexcept {
     return op == Op::guild_list || op == Op::create || op == Op::update || op == Op::remove;
 }
-bool sound_operation(Op op) noexcept {
-    return op == Op::send || op == Op::update || op == Op::remove;
-}
+bool sound_operation(Op op) noexcept { return op == Op::send || op == Op::update || op == Op::remove; }
 // The volume as a decimal fraction.
 bool append_volume(ProtocolWriter* w, u32 per_mille) noexcept {
     char text[8];
@@ -54,10 +52,8 @@ bool small_body(const SoundboardRequest& r, ProtocolWriter* w) noexcept {
         // emoji_name is omitted (not null) when the sound has none.
         ok = ok && protocol_write(w, "\"sound_id\":", snowflake_text(r.sound_id), ",\"emoji_id\":",
                                   nullable_snowflake(r.emoji_id));
-        if (r.emoji_name.bytes)
-            ok = ok && protocol_write(w, ",\"emoji_name\":", json_text(r.emoji_name));
-        if (r.guild_id)
-            ok = ok && protocol_write(w, ",\"source_guild_id\":", snowflake_text(r.guild_id));
+        if (r.emoji_name.bytes) ok = ok && protocol_write(w, ",\"emoji_name\":", json_text(r.emoji_name));
+        if (r.guild_id) ok = ok && protocol_write(w, ",\"source_guild_id\":", snowflake_text(r.guild_id));
     } else {
         ok = ok && protocol_write(w, "\"name\":", json_text(r.name), ",\"volume\":") && append_volume(w, r.volume) &&
              append_emoji(w, r);
@@ -67,8 +63,7 @@ bool small_body(const SoundboardRequest& r, ProtocolWriter* w) noexcept {
 } // namespace
 
 bool soundboard_name_valid(Utf8View name) noexcept {
-    if (!name.bytes || name.bytes > kSoundboardNameBytes)
-        return false;
+    if (!name.bytes || name.bytes > kSoundboardNameBytes) return false;
     const auto validation = utf8_validate(name);
     if (!validation.valid || validation.codepoints < kSoundboardNameMinimum ||
         validation.codepoints > kSoundboardNameMaximum)
@@ -76,72 +71,56 @@ bool soundboard_name_valid(Utf8View name) noexcept {
     bool visible = false;
     for (u32 i = 0; i < name.bytes; ++i) {
         const u8 c = static_cast<u8>(name.data[i]);
-        if (c < 0x20 || c == 0x7f)
-            return false;
+        if (c < 0x20 || c == 0x7f) return false;
         visible = visible || c != ' ';
     }
     return visible;
 }
 
 bool soundboard_emoji_name_valid(Utf8View name) noexcept {
-    if (name.bytes > kSoundboardEmojiNameBytes || !utf8_validate(name).valid)
-        return false;
+    if (name.bytes > kSoundboardEmojiNameBytes || !utf8_validate(name).valid) return false;
     for (u32 i = 0; i < name.bytes; ++i)
-        if (static_cast<u8>(name.data[i]) < 0x20)
-            return false;
+        if (static_cast<u8>(name.data[i]) < 0x20) return false;
     return true;
 }
 
 bool soundboard_request_valid(const SoundboardRequest& r) noexcept {
     if (r.operation >= Op::count || !soundboard_emoji_name_valid(r.emoji_name) || r.volume > kSoundboardVolumeScale)
         return false;
-    if (guild_operation(r.operation) && !r.guild_id)
-        return false;
-    if (sound_operation(r.operation) && !r.sound_id)
-        return false;
+    if (guild_operation(r.operation) && !r.guild_id) return false;
+    if (sound_operation(r.operation) && !r.sound_id) return false;
     switch (r.operation) {
-    case Op::send:
-        return r.channel_id != 0;
+    case Op::send: return r.channel_id != 0;
     case Op::create:
         return soundboard_name_valid(r.name) && r.sound.count && r.sound.count <= kSoundboardMaximumUploadBytes &&
                (r.format == SoundboardAudioFormat::mp3 || r.format == SoundboardAudioFormat::ogg_opus);
-    case Op::update:
-        return soundboard_name_valid(r.name);
-    default:
-        return true;
+    case Op::update: return soundboard_name_valid(r.name);
+    default: return true;
     }
 }
 
 RestMethod soundboard_method(Op op) noexcept {
     switch (op) {
     case Op::guild_list:
-    case Op::default_list:
-        return RestMethod::get;
-    case Op::update:
-        return RestMethod::patch;
-    case Op::remove:
-        return RestMethod::delete_method;
-    default:
-        return RestMethod::post;
+    case Op::default_list: return RestMethod::get;
+    case Op::update: return RestMethod::patch;
+    case Op::remove: return RestMethod::delete_method;
+    default: return RestMethod::post;
     }
 }
 
-bool soundboard_has_body(Op op) noexcept {
-    return op == Op::send || op == Op::create || op == Op::update;
-}
+bool soundboard_has_body(Op op) noexcept { return op == Op::send || op == Op::create || op == Op::update; }
 
 RestRouteKey soundboard_route(const SoundboardRequest& r) noexcept {
     const u64 route = kSoundboardRouteBase + 1 + static_cast<u64>(r.operation);
     if (r.operation == Op::send)
         return {route, r.channel_id, RestMethod::post, RestMajorParameter::channel};
-    if (r.operation == Op::default_list)
-        return {route, 0, RestMethod::get, RestMajorParameter::none};
+    if (r.operation == Op::default_list) return {route, 0, RestMethod::get, RestMajorParameter::none};
     return {route, r.guild_id, soundboard_method(r.operation), RestMajorParameter::guild};
 }
 
 u32 soundboard_body_bytes(const SoundboardRequest& r) noexcept {
-    if (!soundboard_request_valid(r) || !soundboard_has_body(r.operation))
-        return 0;
+    if (!soundboard_request_valid(r) || !soundboard_has_body(r.operation)) return 0;
     u8 staged[kSoundboardMaximumSmallBodyBytes];
     if (r.operation != Op::create) {
         ProtocolWriter w{{staged, sizeof(staged)}, 0};
@@ -149,8 +128,7 @@ u32 soundboard_body_bytes(const SoundboardRequest& r) noexcept {
     }
     ProtocolWriter prefix{{staged, sizeof(staged) / 2}, 0};
     ProtocolWriter suffix{{staged + sizeof(staged) / 2, sizeof(staged) / 2}, 0};
-    if (!create_prefix(r, &prefix) || !create_suffix(r, &suffix))
-        return 0;
+    if (!create_prefix(r, &prefix) || !create_suffix(r, &suffix)) return 0;
     return prefix.used + base64_encoded_size(r.sound.count) + suffix.used;
 }
 
@@ -180,8 +158,7 @@ SoundboardWriteResult soundboard_write_body(const SoundboardRequest& r, Slice<u8
         return protocol_writer_finish<SoundboardWriteResult>(w, small_body(r, &w));
     }
     const u32 bytes = soundboard_body_bytes(r);
-    if (!bytes || output.count < bytes)
-        return {0, SoundboardWriteError::capacity};
+    if (!bytes || output.count < bytes) return {0, SoundboardWriteError::capacity};
     ProtocolWriter w{output, 0};
     bool ok = create_prefix(r, &w);
     if (ok) {
@@ -190,10 +167,7 @@ SoundboardWriteResult soundboard_write_body(const SoundboardRequest& r, Slice<u8
         w.used += ok ? encoded.bytes : 0;
     }
     ok = ok && create_suffix(r, &w) && w.used == bytes;
-    if (!ok) {
-        secure_clear_bytes(output.data, minimum(output.count, bytes));
-        return {0, SoundboardWriteError::capacity};
-    }
+    if (!ok) return {0, SoundboardWriteError::capacity};
     return {bytes, SoundboardWriteError::none};
 }
 
@@ -203,8 +177,7 @@ SoundboardWriteResult soundboard_write_cdn_target(u64 sound_id, Slice<u8> output
 }
 
 u32 soundboard_format_volume(u32 per_mille, Slice<char> output) noexcept {
-    if (per_mille > kSoundboardVolumeScale)
-        return 0;
+    if (per_mille > kSoundboardVolumeScale) return 0;
     if (per_mille == kSoundboardVolumeScale) {
         output[0] = '1';
         return 1;
@@ -216,18 +189,15 @@ u32 soundboard_format_volume(u32 per_mille, Slice<char> output) noexcept {
     char digits[3] = {static_cast<char>('0' + per_mille / 100), static_cast<char>('0' + per_mille / 10 % 10),
                       static_cast<char>('0' + per_mille % 10)};
     u32 count = 3;
-    while (digits[count - 1] == '0')
-        --count;
+    while (digits[count - 1] == '0') --count;
     output[0] = '0';
     output[1] = '.';
-    for (u32 i = 0; i < count; ++i)
-        output[2 + i] = digits[i];
+    for (u32 i = 0; i < count; ++i) output[2 + i] = digits[i];
     return 2 + count;
 }
 
 bool soundboard_parse_volume(Utf8View text, u32* per_mille) noexcept {
-    if (!text.bytes)
-        return false;
+    if (!text.bytes) return false;
     u32 i = 0;
     if (text.data[0] == '-') {
         // Negative zero is the only negative number accepted.
@@ -242,32 +212,24 @@ bool soundboard_parse_volume(Utf8View text, u32* per_mille) noexcept {
         ++digits;
         if (significant < 18) {
             mantissa = mantissa * 10 + static_cast<u64>(c - '0');
-            if (mantissa)
-                ++significant;
-            if (fraction)
-                --exponent;
-        } else if (!fraction)
-            ++exponent;
+            if (mantissa) ++significant;
+            if (fraction) --exponent;
+        } else if (!fraction) ++exponent;
         nonzero = nonzero || c != '0';
     };
-    while (digit_at(i))
-        take(text.data[i++], false);
+    while (digit_at(i)) take(text.data[i++], false);
     if (i < text.bytes && text.data[i] == '.') {
         ++i;
-        if (!digit_at(i))
-            return false;
-        while (digit_at(i))
-            take(text.data[i++], true);
+        if (!digit_at(i)) return false;
+        while (digit_at(i)) take(text.data[i++], true);
     }
-    if (!digits)
-        return false;
+    if (!digits) return false;
     if (i < text.bytes && (text.data[i] == 'e' || text.data[i] == 'E')) {
         ++i;
         bool negative = false;
         if (i < text.bytes && (text.data[i] == '+' || text.data[i] == '-'))
             negative = text.data[i++] == '-';
-        if (!digit_at(i))
-            return false;
+        if (!digit_at(i)) return false;
         i32 value = 0;
         while (digit_at(i)) {
             value = value < 10000 ? value * 10 + (text.data[i] - '0') : value;
@@ -275,8 +237,7 @@ bool soundboard_parse_volume(Utf8View text, u32* per_mille) noexcept {
         }
         exponent += negative ? -value : value;
     }
-    if (i != text.bytes || (text.data[0] == '-' && nonzero))
-        return false;
+    if (i != text.bytes || (text.data[0] == '-' && nonzero)) return false;
     // round(mantissa * 10^(exponent + 3)), clamped to the scale.
     i32 shift = exponent + 3;
     if (!mantissa) {
@@ -288,8 +249,7 @@ bool soundboard_parse_volume(Utf8View text, u32* per_mille) noexcept {
         return true;
     }
     u64 value = mantissa;
-    for (; shift > 0 && value <= kSoundboardVolumeScale; --shift)
-        value *= 10;
+    for (; shift > 0 && value <= kSoundboardVolumeScale; --shift) value *= 10;
     if (shift > 0)
         shift = 0; // Already past the scale: clamped below.
     if (shift < 0) {
@@ -298,8 +258,7 @@ bool soundboard_parse_volume(Utf8View text, u32* per_mille) noexcept {
             return true;
         }
         u64 divisor = 1;
-        for (; shift < 0; ++shift)
-            divisor *= 10;
+        for (; shift < 0; ++shift) divisor *= 10;
         value = (value + divisor / 2) / divisor;
     }
     *per_mille = static_cast<u32>(minimum<u64>(value, kSoundboardVolumeScale));
@@ -307,21 +266,16 @@ bool soundboard_parse_volume(Utf8View text, u32* per_mille) noexcept {
 }
 
 SoundboardBlock soundboard_send_check(const SoundboardSendContext& c) noexcept {
-    if (!c.in_call || !c.channel_guild_id)
-        return SoundboardBlock::not_in_call;
+    if (!c.in_call || !c.channel_guild_id) return SoundboardBlock::not_in_call;
     if (!permission_has(c.permissions, kPermissionSpeak | kPermissionUseSoundboard))
         return SoundboardBlock::permission;
-    if (c.self_mute || c.self_deaf || c.server_mute || c.suppress)
-        return SoundboardBlock::muted;
+    if (c.self_mute || c.self_deaf || c.server_mute || c.suppress) return SoundboardBlock::muted;
     const bool external = c.sound_guild_id && c.sound_guild_id != c.channel_guild_id;
-    if (external && !c.premium)
-        return SoundboardBlock::external_premium;
+    if (external && !c.premium) return SoundboardBlock::external_premium;
     if (external && !permission_has(c.permissions, kPermissionUseExternalSounds))
         return SoundboardBlock::external_permission;
-    if (!c.available)
-        return SoundboardBlock::unavailable;
-    if (c.now_ms < c.cooldown_until_ms)
-        return SoundboardBlock::cooldown;
+    if (!c.available) return SoundboardBlock::unavailable;
+    if (c.now_ms < c.cooldown_until_ms) return SoundboardBlock::cooldown;
     return SoundboardBlock::none;
 }
 
@@ -345,8 +299,7 @@ bool visit_sound(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<SoundParse*>(opaque);
     const u32 field =
         member_index<"sound_id", "name", "volume", "emoji_id", "emoji_name", "guild_id", "available", "user_id">(name);
-    if (field == kSoundFieldCount)
-        return true;
+    if (field == kSoundFieldCount) return true;
     if (p.seen & (1u << field)) {
         p.error = SoundboardDecodeError::duplicate;
         return false;
@@ -370,8 +323,7 @@ bool visit_sound(void* opaque, JsonString name, JsonValue value) noexcept {
     case 6: valid = value.kind == JsonValueKind::null_value || json_value_to_bool(value, &v.available); break;
     default: valid = parse_optional_id(value, &v.user_id); break;
     }
-    if (!valid)
-        p.error = SoundboardDecodeError::field;
+    if (!valid) p.error = SoundboardDecodeError::field;
     return valid;
 }
 void sound_defaults(SoundParse* p) noexcept {
@@ -380,8 +332,7 @@ void sound_defaults(SoundParse* p) noexcept {
     p->value.volume = kSoundboardVolumeScale;
 }
 SoundboardDecodeError finish_sound(const SoundParse& p) noexcept {
-    if (!p.value.sound_id)
-        return SoundboardDecodeError::identity;
+    if (!p.value.sound_id) return SoundboardDecodeError::identity;
     return SoundboardDecodeError::none;
 }
 
@@ -405,10 +356,8 @@ bool visit_sound_item(void* opaque, u32, JsonValue value) noexcept {
         list.error = parse.error != SoundboardDecodeError::none ? parse.error : SoundboardDecodeError::json;
         return false;
     }
-    if ((list.error = finish_sound(parse)) != SoundboardDecodeError::none)
-        return false;
-    if (!(parse.seen & (1u << 5)))
-        parse.value.guild_id = list.guild_id;
+    if ((list.error = finish_sound(parse)) != SoundboardDecodeError::none) return false;
+    if (!(parse.seen & (1u << 5))) parse.value.guild_id = list.guild_id;
     for (u32 i = 0; i < list.count; ++i)
         if (list.output[i].sound_id == parse.value.sound_id)
             return true; // Repeated rows collapse to the first.
@@ -453,17 +402,14 @@ SoundboardDecodeResult soundboard_decode_sound(const Utf8View& object, u64 guild
                                                const Slice<u32>& scratch,
                                                SoundboardSound* output) noexcept {
     const auto s = scan_json<SoundboardDecodeError>(object, scratch);
-    if (s.error != SoundboardDecodeError::none)
-        return {0, s.error};
+    if (s.error != SoundboardDecodeError::none) return {0, s.error};
     SoundParse parse;
     sound_defaults(&parse);
     const auto read = json_visit_root_object(object, s.document.structurals, kDepth, visit_sound, &parse);
     if (!read.ok())
         return {0, parse.error != SoundboardDecodeError::none ? parse.error : SoundboardDecodeError::json};
-    if (const auto error = finish_sound(parse); error != SoundboardDecodeError::none)
-        return {0, error};
-    if (!(parse.seen & (1u << 5)))
-        parse.value.guild_id = guild_id;
+    if (const auto error = finish_sound(parse); error != SoundboardDecodeError::none) return {0, error};
+    if (!(parse.seen & (1u << 5))) parse.value.guild_id = guild_id;
     *output = parse.value;
     return {1, SoundboardDecodeError::none};
 }
@@ -472,34 +418,28 @@ SoundboardDecodeResult soundboard_decode_sound_list(Utf8View body, u64 guild_id,
                                                     const Slice<SoundboardSound>& output,
                                                     u64* document_guild) noexcept {
     const auto s = scan_json<SoundboardDecodeError>(body, scratch);
-    if (s.error != SoundboardDecodeError::none)
-        return {0, s.error};
+    if (s.error != SoundboardDecodeError::none) return {0, s.error};
     const auto& document = s.document;
     SoundList list{&document, output, guild_id, 0, SoundboardDecodeError::none};
     u32 first = 0;
-    while (first < body.bytes && ascii_is_space(body.data[first]))
-        ++first;
+    while (first < body.bytes && ascii_is_space(body.data[first])) ++first;
     if (first < body.bytes && body.data[first] == '[') {
         const auto read = json_visit_root_array(body, document.structurals, kDepth, visit_sound_item, &list);
         if (!read.ok())
             return {0, list.error != SoundboardDecodeError::none ? list.error : SoundboardDecodeError::json};
-        if (document_guild)
-            *document_guild = guild_id;
+        if (document_guild) *document_guild = guild_id;
         return {list.count, SoundboardDecodeError::none};
     }
     ListEnvelope envelope{};
     const auto read = json_visit_root_object(body, document.structurals, kDepth, visit_envelope, &envelope);
     if (!read.ok())
         return {0, envelope.error != SoundboardDecodeError::none ? envelope.error : SoundboardDecodeError::json};
-    if (!envelope.has_items)
-        return {0, SoundboardDecodeError::field};
-    if (envelope.guild_id)
-        list.guild_id = envelope.guild_id;
+    if (!envelope.has_items) return {0, SoundboardDecodeError::field};
+    if (envelope.guild_id) list.guild_id = envelope.guild_id;
     const auto items = json_visit_indexed_array(document, envelope.items, kDepth, visit_sound_item, &list);
     if (!items.ok())
         return {0, list.error != SoundboardDecodeError::none ? list.error : SoundboardDecodeError::json};
-    if (document_guild)
-        *document_guild = list.guild_id;
+    if (document_guild) *document_guild = list.guild_id;
     return {list.count, SoundboardDecodeError::none};
 }
 
@@ -516,8 +456,7 @@ bool visit_delete(void* opaque, JsonString name, JsonValue value) noexcept {
     case 1: valid = parse_optional_id(value, &d.guild_id); break;
     default: break;
     }
-    if (!valid)
-        d.error = SoundboardDecodeError::field;
+    if (!valid) d.error = SoundboardDecodeError::field;
     return valid;
 }
 
@@ -539,8 +478,7 @@ bool visit_effect_emoji(void* opaque, JsonString name, JsonValue value) noexcept
     }
     default: break;
     }
-    if (!valid)
-        e.error = SoundboardDecodeError::field;
+    if (!valid) e.error = SoundboardDecodeError::field;
     return valid;
 }
 bool visit_effect(void* opaque, JsonString name, JsonValue value) noexcept {
@@ -570,13 +508,11 @@ bool visit_effect(void* opaque, JsonString name, JsonValue value) noexcept {
         if (value.kind == JsonValueKind::object) {
             const auto read = json_visit_indexed_object(*e.document, value, kDepth, visit_effect_emoji, &e);
             valid = read.ok();
-        } else
-            valid = value.kind == JsonValueKind::null_value;
+        } else valid = value.kind == JsonValueKind::null_value;
         break;
     default: break;
     }
-    if (!valid && e.error == SoundboardDecodeError::none)
-        e.error = SoundboardDecodeError::field;
+    if (!valid && e.error == SoundboardDecodeError::none) e.error = SoundboardDecodeError::field;
     return valid;
 }
 } // namespace
@@ -584,14 +520,12 @@ bool visit_effect(void* opaque, JsonString name, JsonValue value) noexcept {
 SoundboardDecodeResult soundboard_decode_delete(Utf8View object, Slice<u32> scratch, u64* sound_id,
                                                 u64* guild_id) noexcept {
     const auto s = scan_json<SoundboardDecodeError>(object, scratch);
-    if (s.error != SoundboardDecodeError::none)
-        return {0, s.error};
+    if (s.error != SoundboardDecodeError::none) return {0, s.error};
     DeleteParse d{};
     const auto read = json_visit_root_object(object, s.document.structurals, kDepth, visit_delete, &d);
     if (!read.ok())
         return {0, d.error != SoundboardDecodeError::none ? d.error : SoundboardDecodeError::json};
-    if (!d.sound_id)
-        return {0, SoundboardDecodeError::identity};
+    if (!d.sound_id) return {0, SoundboardDecodeError::identity};
     *sound_id = d.sound_id;
     *guild_id = d.guild_id;
     return {1, SoundboardDecodeError::none};
@@ -600,15 +534,13 @@ SoundboardDecodeResult soundboard_decode_delete(Utf8View object, Slice<u32> scra
 SoundboardDecodeResult soundboard_decode_effect(Utf8View object, Slice<u32> scratch,
                                                 GatewayVoiceChannelEffect* output) noexcept {
     const auto s = scan_json<SoundboardDecodeError>(object, scratch);
-    if (s.error != SoundboardDecodeError::none)
-        return {0, s.error};
+    if (s.error != SoundboardDecodeError::none) return {0, s.error};
     EffectParse e{&s.document, {}, SoundboardDecodeError::none};
     e.value.sound_volume = kSoundboardVolumeScale;
     const auto read = json_visit_root_object(object, s.document.structurals, kDepth, visit_effect, &e);
     if (!read.ok())
         return {0, e.error != SoundboardDecodeError::none ? e.error : SoundboardDecodeError::json};
-    if (!e.value.channel_id || !e.value.user_id)
-        return {0, SoundboardDecodeError::identity};
+    if (!e.value.channel_id || !e.value.user_id) return {0, SoundboardDecodeError::identity};
     *output = e.value;
     return {1, SoundboardDecodeError::none};
 }

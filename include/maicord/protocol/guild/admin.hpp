@@ -244,7 +244,7 @@ enum MemberPatchField : u8 {
     member_patch_nickname = 1u << 0,
     member_patch_roles = 1u << 1,
     member_patch_timeout = 1u << 2,
-    member_patch_disconnect = 1u << 3,
+    member_patch_channel = 1u << 3,
     member_patch_all = (1u << 4) - 1,
 };
 
@@ -253,11 +253,13 @@ enum MemberPatchField : u8 {
 // milliseconds, sent as YYYY-MM-DDTHH:MM:SS.mmmZ. Roles replace the member's
 // whole list (guild_admin_member_roles_toggle). member_role_add/remove instead
 // require only member_patch_roles and exactly one role ID, carried in the URL.
-// Disconnect sends "channel_id":null, which removes the member from voice (Move Members).
+// The voice channel: a zero channel_id sends null, which removes the member from voice; another ID moves the member
+// there (Move Members in both channels, Connect in the new one).
 struct MemberPatch {
     Utf8View nickname;
     ConstSlice<u64> role_ids;
     u64 communication_disabled_until_ms;
+    u64 channel_id;
     u8 fields;
 };
 
@@ -294,9 +296,7 @@ struct ChannelPatch {
     bool nsfw;
 };
 
-enum GuildAdminPositionFlag : u8 {
-    guild_admin_position_parent = 1u << 0,
-};
+enum GuildAdminPositionFlag : u8 { guild_admin_position_parent = 1u << 0 };
 
 // Role reorder uses id/position only; channel reorder may move parents.
 struct GuildAdminPosition {
@@ -348,23 +348,13 @@ struct GuildAdminRequest {
     ConstSlice<u64> game_ids;
 };
 
-enum class GuildAdminError : u8 {
-    none,
-    input,
-    capacity,
-    json,
-    duplicate,
-    field,
-    identity,
-};
+enum class GuildAdminError : u8 { none, input, capacity, json, duplicate, field, identity };
 
 struct GuildAdminResult {
     u32 bytes;
     u32 count;
     GuildAdminError error;
-    constexpr bool ok() const noexcept {
-        return error == GuildAdminError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GuildAdminError::none; }
 };
 
 RestMethod guild_admin_method(GuildAdminOperation operation) noexcept;

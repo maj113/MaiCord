@@ -19,43 +19,35 @@ bool space(char c) noexcept {
 
 // Every item of a list holds 1 to `codepoints` code points; at most `maximum` items.
 bool list_valid(const AutoModList& list, u32 maximum, u32 codepoints) noexcept {
-    if (list.count > maximum || (!list.count && list.text.bytes))
-        return false;
+    if (list.count > maximum || (!list.count && list.text.bytes)) return false;
     u32 at = 0, seen = 0;
     Utf8View item{};
     while (automod_list_next(list.text, &at, &item)) {
         const auto valid = utf8_validate(item);
-        if (!valid.valid || !valid.codepoints || valid.codepoints > codepoints)
-            return false;
+        if (!valid.valid || !valid.codepoints || valid.codepoints > codepoints) return false;
         ++seen;
     }
     return seen == list.count;
 }
 
 bool ids_valid(ConstSlice<u64> ids, u32 maximum) noexcept {
-    if (ids.count > maximum)
-        return false;
+    if (ids.count > maximum) return false;
     for (u32 i = 0; i < ids.count; ++i)
-        if (!ids[i])
-            return false;
+        if (!ids[i]) return false;
     return true;
 }
 
 bool webhook_valid(const GuildWebhookWrite* w, bool update) noexcept {
-    if (!name_text_valid(w->name, kGuildWebhookNameBytes, kGuildWebhookNameCodepoints, true))
-        return false;
-    if (!update)
-        return !w->avatar_set && !w->avatar.bytes && !w->channel_id;
-    if (!w->channel_id || (!w->avatar_set && w->avatar.bytes))
-        return false;
+    if (!name_text_valid(w->name, kGuildWebhookNameBytes, kGuildWebhookNameCodepoints, true)) return false;
+    if (!update) return !w->avatar_set && !w->avatar.bytes && !w->channel_id;
+    if (!w->channel_id || (!w->avatar_set && w->avatar.bytes)) return false;
     // A new avatar is a data URI.
     return !w->avatar.bytes || (w->avatar.bytes > 5 && w->avatar.data[0] == 'd' && w->avatar.data[1] == 'a' &&
                                 w->avatar.data[2] == 't' && w->avatar.data[3] == 'a' && w->avatar.data[4] == ':');
 }
 
 bool permissions_valid(ConstSlice<GuildCommandPermission> entries) noexcept {
-    if (entries.count > kGuildCommandPermissionMaximum)
-        return false;
+    if (entries.count > kGuildCommandPermissionMaximum) return false;
     for (u32 i = 0; i < entries.count; ++i)
         if (!entries[i].id || entries[i].type < guild_command_permission_role ||
             entries[i].type > guild_command_permission_channel)
@@ -67,22 +59,14 @@ void write_list(JsonBody& b, const char* name, const AutoModList& list) noexcept
     b.begin_array(name);
     u32 at = 0;
     Utf8View item{};
-    while (automod_list_next(list.text, &at, &item))
-        b.element(json_text(item));
+    while (automod_list_next(list.text, &at, &item)) b.element(json_text(item));
     b.end_array();
 }
 
 void write_ids(JsonBody& b, const char* name, ConstSlice<u64> ids) noexcept {
     b.begin_array(name);
-    for (u32 i = 0; i < ids.count; ++i)
-        b.element(snowflake_text(ids[i]));
+    for (u32 i = 0; i < ids.count; ++i) b.element(snowflake_text(ids[i]));
     b.end_array();
-}
-
-void write_action(JsonBody& b, u32 type) noexcept {
-    b.next();
-    b.put("{\"type\":", type, ",\"metadata\":");
-    b.begin_object();
 }
 
 void write_rule(JsonBody& b, u64 guild_id, const AutoModRuleWrite& r, bool update) noexcept {
@@ -106,8 +90,7 @@ void write_rule(JsonBody& b, u64 guild_id, const AutoModRuleWrite& r, bool updat
         write_list(b, "allow_list", r.allow_list);
         b.begin_array("presets");
         for (u32 preset = 0; preset < 3; ++preset)
-            if (r.presets & (1u << preset))
-                b.element(preset + 1);
+            if (r.presets & (1u << preset)) b.element(preset + 1);
         b.end_array();
         b.end_object();
         break;
@@ -120,26 +103,15 @@ void write_rule(JsonBody& b, u64 guild_id, const AutoModRuleWrite& r, bool updat
     default: break;
     }
     b.begin_array("actions");
-    if (r.actions & automod_action_block) {
-        write_action(b, 1);
-        b.member_if(r.custom_message.bytes != 0, "custom_message", json_text(r.custom_message));
-        b.end_object();
-        b.end_object();
-    }
-    if (r.actions & automod_action_alert) {
-        write_action(b, 2);
-        b.member("channel_id", snowflake_text(r.alert_channel_id));
-        b.end_object();
-        b.end_object();
-    }
-    if (r.actions & automod_action_timeout) {
-        write_action(b, 3);
-        b.member("duration_seconds", r.timeout_seconds);
-        b.end_object();
-        b.end_object();
-    }
-    if (r.actions & automod_action_quarantine) {
-        write_action(b, 4);
+    // The action bits in type order: block (1), alert (2), timeout (3), quarantine (4).
+    for (u32 type = 1; type <= 4; ++type) {
+        if (!(r.actions & (1u << (type - 1)))) continue;
+        b.next();
+        b.put("{\"type\":", type, ",\"metadata\":");
+        b.begin_object();
+        if (type == 1 && r.custom_message.bytes) b.member("custom_message", json_text(r.custom_message));
+        if (type == 2) b.member("channel_id", snowflake_text(r.alert_channel_id));
+        if (type == 3) b.member("duration_seconds", r.timeout_seconds);
         b.end_object();
         b.end_object();
     }
@@ -152,8 +124,6 @@ void write_rule(JsonBody& b, u64 guild_id, const AutoModRuleWrite& r, bool updat
     b.end_object();
 }
 
-// Decoders --------------------------------------------------------------------
-
 using Error = GuildAutomationError;
 // A decode that fails says `field`, whatever failed: a member's value, an item without its id, the object itself.
 constexpr ErrorCodes kCodes{0, static_cast<u8>(Error::field), static_cast<u8>(Error::field),
@@ -161,10 +131,8 @@ constexpr ErrorCodes kCodes{0, static_cast<u8>(Error::field), static_cast<u8>(Er
 
 template <u32 Capacity, typename Size> bool label(const JsonValue& value, char (&output)[Capacity], Size* bytes) noexcept {
     *bytes = 0;
-    if (value.kind == JsonValueKind::null_value)
-        return true;
-    if (value.kind != JsonValueKind::string)
-        return false;
+    if (value.kind == JsonValueKind::null_value) return true;
+    if (value.kind != JsonValueKind::string) return false;
     *bytes = static_cast<Size>(copy_text_truncated<1024>(value, output, Capacity));
     return true;
 }
@@ -179,15 +147,11 @@ struct UserParse {
 bool visit_user(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<UserParse*>(opaque);
     const u32 index = member_index<"id", "username", "global_name">(name);
-    if (index == 0)
-        return json_value_to_snowflake(value, p.id);
-    if (index > 2 || value.kind == JsonValueKind::null_value)
-        return true;
-    if (value.kind != JsonValueKind::string)
-        return false;
+    if (index == 0) return json_value_to_snowflake(value, p.id);
+    if (index > 2 || value.kind == JsonValueKind::null_value) return true;
+    if (value.kind != JsonValueKind::string) return false;
     // The display name wins over the username, in either order.
-    if (p.global && index == 1)
-        return true;
+    if (p.global && index == 1) return true;
     const u32 copied = copy_text_truncated<1024>(value, p.name, p.capacity);
     if (copied) {
         *p.bytes = static_cast<u8>(copied);
@@ -198,8 +162,7 @@ bool visit_user(void* opaque, JsonString name, JsonValue value) noexcept {
 template <u32 Capacity>
 bool user(const JsonIndexedDocument& d, const JsonValue& value, u64* id, char (&name)[Capacity], u8* bytes) noexcept {
     static_assert(Capacity <= 255);
-    if (value.kind == JsonValueKind::null_value)
-        return true;
+    if (value.kind == JsonValueKind::null_value) return true;
     UserParse p{id, name, Capacity, bytes, false};
     return value.kind == JsonValueKind::object && json_visit_indexed_object(d, value, kDepth, visit_user, &p).ok();
 }
@@ -208,17 +171,14 @@ bool user(const JsonIndexedDocument& d, const JsonValue& value, u64* id, char (&
 // The name of a source_guild or source_channel object.
 template <u32 Capacity>
 bool source_name(const JsonIndexedDocument& d, const JsonValue& value, char (&output)[Capacity], u8* bytes) noexcept {
-    if (value.kind != JsonValueKind::object)
-        return value.kind == JsonValueKind::null_value;
+    if (value.kind != JsonValueKind::object) return value.kind == JsonValueKind::null_value;
     const JsonValue name = object_member(d, value, utf8_literal("name"), kDepth);
     return !name.source.bytes || label(name, output, bytes);
 }
 bool webhook_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
     auto& h = *reinterpret_cast<GuildWebhook*>(r.base);
-    if (index == 7)
-        return user(*r.document, value, &h.creator_id, h.creator, &h.creator_bytes);
-    if (index == 8)
-        return source_name(*r.document, value, h.source_guild, &h.source_guild_bytes);
+    if (index == 7) return user(*r.document, value, &h.creator_id, h.creator, &h.creator_bytes);
+    if (index == 8) return source_name(*r.document, value, h.source_guild, &h.source_guild_bytes);
     return source_name(*r.document, value, h.source_channel, &h.source_channel_bytes);
 }
 constexpr FieldDef kWebhookDefs[]{
@@ -235,10 +195,8 @@ constexpr FieldDef kWebhookDefs[]{
 };
 MAICORD_FIELD_TABLE(kWebhookSpec, kWebhookDefs, webhook_hook, kCodes, kDepth, 1, sizeof(GuildWebhook));
 
-// Integrations.
 bool application_hook(ObjectReader& r, u32, const JsonValue& value) noexcept {
-    if (value.kind != JsonValueKind::object)
-        return false;
+    if (value.kind != JsonValueKind::object) return false;
     const JsonValue id = object_member(*r.document, value, utf8_literal("id"), kDepth);
     return !id.source.bytes || json_value_to_snowflake(id, &reinterpret_cast<GuildIntegration*>(r.base)->bot_id);
 }
@@ -252,14 +210,12 @@ bool integration_hook(ObjectReader& r, u32 index, const JsonValue& value) noexce
     auto& g = *reinterpret_cast<GuildIntegration*>(r.base);
     if (index == 0) {
         // "twitch-partners" is an ID too; only snowflakes can be removed.
-        if (!json_value_to_snowflake(value, &g.id))
-            g.id = 0;
+        if (!json_value_to_snowflake(value, &g.id)) g.id = 0;
         return value.kind == JsonValueKind::string;
     }
     if (index == 2) {
         JsonString type{};
-        if (!json_value_as_string(value, &type))
-            return false;
+        if (!json_value_as_string(value, &type)) return false;
         g.type = json_string_equals_ascii(type, utf8_literal("discord"))   ? GuildIntegrationType::discord
                  : json_string_equals_ascii(type, utf8_literal("twitch"))  ? GuildIntegrationType::twitch
                  : json_string_equals_ascii(type, utf8_literal("youtube")) ? GuildIntegrationType::youtube
@@ -284,7 +240,6 @@ constexpr FieldDef kIntegrationDefs[]{
 };
 MAICORD_FIELD_TABLE(kIntegrationSpec, kIntegrationDefs, integration_hook, kCodes, kDepth, 1, sizeof(GuildIntegration));
 
-// Command permissions.
 bool permission_hook(ObjectReader& r, u32, const JsonValue& value) noexcept {
     u64 type = 0;
     if (!json_value_to_u64(value, &type) || type < guild_command_permission_role ||
@@ -342,8 +297,7 @@ bool command_item(void* opaque, u32, JsonValue value) noexcept {
         p.error = p.error == GuildAutomationError::none ? GuildAutomationError::field : p.error;
         return false;
     }
-    if (p.id != p.application_id)
-        return true;
+    if (p.id != p.application_id) return true;
     p.page->count = 0;
     return json_visit_indexed_array(*p.document, p.permissions, kDepth, permission_item, &p).ok();
 }
@@ -375,10 +329,8 @@ bool command_row_item(void* opaque, u32, JsonValue value) noexcept {
         p.error = GuildAutomationError::field;
         return false;
     }
-    if (row.owner && row.owner != p.application_id)
-        return true;
-    if (row.type == 0)
-        row.type = guild_command_chat_input;
+    if (row.owner && row.owner != p.application_id) return true;
+    if (row.type == 0) row.type = guild_command_chat_input;
     if (p.count < p.rows.count)
         copy_value(&p.rows[p.count++], static_cast<const GuildApplicationCommand&>(row));
     return true;
@@ -391,34 +343,28 @@ bool first_item(void* opaque, u32, JsonValue) noexcept {
 // An entry of "permissions": marks its command when it has overwrites.
 bool command_mark_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<CommandListParse*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return false;
+    if (value.kind != JsonValueKind::object) return false;
     u64 id = 0;
     const JsonValue id_value = object_member(*p.document, value, utf8_literal("id"), kDepth);
     const JsonValue entries = object_member(*p.document, value, utf8_literal("permissions"), kDepth);
-    if (!json_value_to_snowflake(id_value, &id))
-        return false;
+    if (!json_value_to_snowflake(id_value, &id)) return false;
     // An empty array is no overwrite.
     bool any = false;
     if (entries.kind == JsonValueKind::array)
         static_cast<void>(json_visit_indexed_array(*p.document, entries, kDepth, first_item, &any));
     for (u32 i = 0; any && i < p.count; ++i)
-        if (p.rows[i].id == id)
-            p.rows[i].overridden = true;
+        if (p.rows[i].id == id) p.rows[i].overridden = true;
     return true;
 }
 
-// Ids of a Gateway event.
 bool visit_event(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& e = *static_cast<GuildAutomationEvent*>(opaque);
     u64* slots[]{&e.guild_id, &e.id, &e.application_id, &e.channel_id};
     const u32 index = member_index<"guild_id", "id", "application_id", "channel_id">(name);
-    if (index >= 4 || value.kind != JsonValueKind::string)
-        return true;
+    if (index >= 4 || value.kind != JsonValueKind::string) return true;
     return json_value_to_snowflake(value, slots[index]);
 }
 
-// AutoMod rules.
 struct RuleReader : ObjectReader {
     AutoModPool* pool;
     JsonValue action_metadata;
@@ -434,8 +380,7 @@ struct RuleSub : ObjectReader {
 bool pool_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<RuleReader*>(opaque);
     JsonString string{};
-    if (!json_value_as_string(value, &string))
-        return false;
+    if (!json_value_as_string(value, &string)) return false;
     auto& pool = *p.pool;
     const u32 separator = p.list_count ? 1 : 0;
     if (pool.used + separator > pool.bytes.count) {
@@ -448,14 +393,11 @@ bool pool_item(void* opaque, u32, JsonValue value) noexcept {
         p.capacity = decoded.error == JsonStringDecodeError::output_too_small;
         return false;
     }
-    if (!decoded.bytes)
-        return true;
+    if (!decoded.bytes) return true;
     // An item never holds the separator.
     for (u32 i = 0; i < decoded.bytes; ++i)
-        if (at[i] == '\n')
-            at[i] = ' ';
-    if (separator)
-        pool.bytes[pool.used] = '\n';
+        if (at[i] == '\n') at[i] = ' ';
+    if (separator) pool.bytes[pool.used] = '\n';
     pool.used += separator + decoded.bytes;
     return ++p.list_count <= 0xFFFF;
 }
@@ -474,12 +416,9 @@ bool pool_list(RuleReader& p, const JsonValue& value, u32* at, u32* bytes, u16* 
 bool preset_item(void* opaque, u32, JsonValue value) noexcept {
     auto& r = *reinterpret_cast<AutoModRule*>(static_cast<RuleReader*>(opaque)->base);
     u64 preset = 0;
-    if (!json_value_to_u64(value, &preset))
-        return false;
-    if (preset >= 1 && preset <= 3)
-        r.presets = static_cast<u8>(r.presets | (1u << (preset - 1)));
-    else
-        r.foreign = true;
+    if (!json_value_to_u64(value, &preset)) return false;
+    if (preset >= 1 && preset <= 3) r.presets = static_cast<u8>(r.presets | (1u << (preset - 1)));
+    else r.foreign = true;
     return true;
 }
 bool metadata_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
@@ -487,10 +426,8 @@ bool metadata_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept 
     auto& rule = *reinterpret_cast<AutoModRule*>(r.base);
     if (index == 0)
         return pool_list(p, value, &rule.keywords_at, &rule.keywords_bytes, &rule.keyword_count);
-    if (index == 1)
-        return pool_list(p, value, &rule.regex_at, &rule.regex_bytes, &rule.regex_count);
-    if (index == 2)
-        return pool_list(p, value, &rule.allow_at, &rule.allow_bytes, &rule.allow_count);
+    if (index == 1) return pool_list(p, value, &rule.regex_at, &rule.regex_bytes, &rule.regex_count);
+    if (index == 2) return pool_list(p, value, &rule.allow_at, &rule.allow_bytes, &rule.allow_count);
     return value.kind == JsonValueKind::array &&
            json_visit_indexed_array(*r.document, value, kDepth, preset_item, &p).ok();
 }
@@ -511,10 +448,8 @@ bool action_metadata_hook(ObjectReader& r, u32 index, const JsonValue& value) no
     if (index == 1)
         return p.action_type != 2 || json_value_to_nullable_snowflake(value, &rule.alert_channel_id);
     u64 seconds = 0;
-    if (p.action_type != 3 || value.kind == JsonValueKind::null_value)
-        return true;
-    if (!json_value_to_u64(value, &seconds) || seconds > kAutoModTimeoutMaximumSeconds)
-        return false;
+    if (p.action_type != 3 || value.kind == JsonValueKind::null_value) return true;
+    if (!json_value_to_u64(value, &seconds) || seconds > kAutoModTimeoutMaximumSeconds) return false;
     rule.timeout_seconds = static_cast<u32>(seconds);
     return true;
 }
@@ -528,13 +463,11 @@ bool action_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
     auto& p = *static_cast<RuleSub&>(r).rule;
     if (index == 0) {
         u64 type = 0;
-        if (!json_value_to_u64(value, &type))
-            return false;
+        if (!json_value_to_u64(value, &type)) return false;
         p.action_type = type >= 1 && type <= 4 ? static_cast<u8>(type) : 0;
         return true;
     }
-    if (value.kind == JsonValueKind::object)
-        p.action_metadata = value;
+    if (value.kind == JsonValueKind::object) p.action_metadata = value;
     return value.kind == JsonValueKind::object || value.kind == JsonValueKind::null_value;
 }
 constexpr FieldDef kActionDefs[]{{"type", MAICORD_FIELD_HOOK}, {"metadata", MAICORD_FIELD_HOOK}};
@@ -545,8 +478,7 @@ bool action_item(void* opaque, u32, JsonValue value) noexcept {
     p.action_type = 0;
     p.action_metadata = {};
     RuleSub action{{{p.document, 0}, &kActionSpec, p.base, 0}, &p};
-    if (value.kind != JsonValueKind::object || read_object(action, value) != 0)
-        return false;
+    if (value.kind != JsonValueKind::object || read_object(action, value) != 0) return false;
     if (!p.action_type) {
         rule.foreign = true;
         return true;
@@ -558,8 +490,7 @@ bool action_item(void* opaque, u32, JsonValue value) noexcept {
 }
 bool id_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<RuleReader*>(opaque);
-    if (p.list_count >= p.ids_capacity)
-        return false;
+    if (p.list_count >= p.ids_capacity) return false;
     return json_value_to_snowflake(value, &p.ids[p.list_count++]);
 }
 // A list of ids (not null).
@@ -641,12 +572,10 @@ GuildAutomationResult decode_list(Utf8View body, Slice<u32> scratch, const Objec
                                   u32* count) noexcept {
     *count = 0;
     const auto s = scan_json<GuildAutomationError>(body, scratch);
-    if (s.error != GuildAutomationError::none)
-        return {0, s.error};
+    if (s.error != GuildAutomationError::none) return {0, s.error};
     ItemReader list{{&s.document, 0}, &spec, static_cast<u8*>(rows), capacity, 0};
     const auto read = json_visit_root_array(s.document.input, s.document.structurals, kDepth, read_item, &list);
-    if (!read.ok())
-        return failure(read, static_cast<GuildAutomationError>(list.error));
+    if (!read.ok()) return failure(read, static_cast<GuildAutomationError>(list.error));
     *count = list.count;
     return {body.bytes, GuildAutomationError::none};
 }
@@ -654,11 +583,9 @@ GuildAutomationResult decode_list(Utf8View body, Slice<u32> scratch, const Objec
 } // namespace
 
 bool automod_list_next(Utf8View list, u32* at, Utf8View* item) noexcept {
-    if (*at >= list.bytes)
-        return false;
+    if (*at >= list.bytes) return false;
     u32 end = *at;
-    while (end < list.bytes && list.data[end] != '\n')
-        ++end;
+    while (end < list.bytes && list.data[end] != '\n') ++end;
     *item = {list.data + *at, end - *at};
     *at = end + 1;
     return true;
@@ -674,15 +601,11 @@ bool split(Utf8View input, Slice<char> output, AutoModList* list, bool fold) noe
         while (end < input.bytes && input.data[end] != '\n' && (!fold || (input.data[end] != ',' && input.data[end] != '\t')))
             ++end;
         u32 from = start, to = end;
-        while (from < to && space(input.data[from]))
-            ++from;
-        while (to > from && space(input.data[to - 1]))
-            --to;
+        while (from < to && space(input.data[from])) ++from;
+        while (to > from && space(input.data[to - 1])) --to;
         if (from < to) {
-            if (used + (count ? 1 : 0) + (to - from) > output.count)
-                return false;
-            if (count)
-                output[used++] = '\n';
+            if (used + (count ? 1 : 0) + (to - from) > output.count) return false;
+            if (count) output[used++] = '\n';
             bool gap = false;
             for (u32 i = from; i < to; ++i) {
                 const bool white = space(input.data[i]);
@@ -714,47 +637,37 @@ bool automod_split_lines(Utf8View input, Slice<char> output, AutoModList* list) 
 AutoModRuleProblem automod_rule_problem(const AutoModRuleWrite& r) noexcept {
     using P = AutoModRuleProblem;
     const u8 allowed = automod_actions_allowed(r.trigger_type);
-    if (!allowed)
-        return P::trigger;
-    if (!name_text_valid(r.name, kAutoModRuleNameBytes, kAutoModRuleNameCodepoints, true))
-        return P::name;
+    if (!allowed) return P::trigger;
+    if (!name_text_valid(r.name, kAutoModRuleNameBytes, kAutoModRuleNameCodepoints, true)) return P::name;
     const bool words = r.trigger_type == automod_trigger_keyword || r.trigger_type == automod_trigger_member_profile;
     if (!words && (r.keywords.count || r.regex_patterns.count || r.keywords.text.bytes || r.regex_patterns.text.bytes))
         return P::trigger;
     if (words) {
         if (r.trigger_type == automod_trigger_keyword && !r.keywords.count && !r.regex_patterns.count)
             return P::keyword_required;
-        if (r.keywords.count > kAutoModKeywordMaximum)
-            return P::keyword_count;
+        if (r.keywords.count > kAutoModKeywordMaximum) return P::keyword_count;
         if (!list_valid(r.keywords, kAutoModKeywordMaximum, kAutoModKeywordCodepoints))
             return P::keyword_length;
-        if (r.regex_patterns.count > kAutoModRegexMaximum)
-            return P::regex_count;
+        if (r.regex_patterns.count > kAutoModRegexMaximum) return P::regex_count;
         if (!list_valid(r.regex_patterns, kAutoModRegexMaximum, kAutoModRegexCodepoints))
             return P::regex_length;
     }
     const bool allow = words || r.trigger_type == automod_trigger_keyword_preset;
     const u32 allow_maximum = r.trigger_type == automod_trigger_keyword_preset ? kAutoModAllowPresetMaximum
                                                                                : kAutoModAllowKeywordMaximum;
-    if (!allow && (r.allow_list.count || r.allow_list.text.bytes))
-        return P::trigger;
-    if (r.allow_list.count > allow_maximum)
-        return P::allow_count;
-    if (!list_valid(r.allow_list, allow_maximum, kAutoModKeywordCodepoints))
-        return P::allow_length;
+    if (!allow && (r.allow_list.count || r.allow_list.text.bytes)) return P::trigger;
+    if (r.allow_list.count > allow_maximum) return P::allow_count;
+    if (!list_valid(r.allow_list, allow_maximum, kAutoModKeywordCodepoints)) return P::allow_length;
     if ((r.trigger_type == automod_trigger_keyword_preset) != (r.presets != 0) || (r.presets & ~automod_preset_all))
         return P::trigger;
     if (r.trigger_type == automod_trigger_mention_spam
             ? r.mention_limit < kAutoModMentionLimitMinimum || r.mention_limit > kAutoModMentionLimitMaximum
             : r.mention_limit || r.mention_raid_protection)
         return P::mention_limit;
-    if (!r.actions)
-        return P::action_required;
-    if (r.actions & ~allowed)
-        return P::trigger;
+    if (!r.actions) return P::action_required;
+    if (r.actions & ~allowed) return P::trigger;
     const bool alert = (r.actions & automod_action_alert) != 0;
-    if (alert != (r.alert_channel_id != 0))
-        return P::alert_channel;
+    if (alert != (r.alert_channel_id != 0)) return P::alert_channel;
     if ((r.actions & automod_action_timeout) ? !r.timeout_seconds || r.timeout_seconds > kAutoModTimeoutMaximumSeconds
                                              : r.timeout_seconds != 0)
         return P::timeout;
@@ -776,7 +689,8 @@ RestMethod guild_automation_method(GuildAutomationOperation op) noexcept {
     case Op::webhook_delete:
     case Op::automod_delete: return RestMethod::delete_method;
     case Op::webhook_create:
-    case Op::automod_create: return RestMethod::post;
+    case Op::automod_create:
+    case Op::channel_follow: return RestMethod::post;
     case Op::webhook_update:
     case Op::automod_update: return RestMethod::patch;
     case Op::command_permissions_update: return RestMethod::put;
@@ -785,20 +699,19 @@ RestMethod guild_automation_method(GuildAutomationOperation op) noexcept {
 }
 
 bool guild_automation_request_valid(const GuildAutomationRequest& r) noexcept {
-    if (r.operation >= Op::count || !r.guild_id)
-        return false;
+    if (r.operation >= Op::count || !r.guild_id) return false;
     const bool target = r.operation != Op::integration_list && r.operation != Op::webhook_list &&
                         r.operation != Op::automod_list && r.operation != Op::automod_create;
-    if (target != (r.target_id != 0))
-        return false;
+    if (target != (r.target_id != 0)) return false;
     const bool webhook = r.operation == Op::webhook_create || r.operation == Op::webhook_update;
     const bool rule = r.operation == Op::automod_create || r.operation == Op::automod_update;
     const bool permissions = r.operation == Op::command_permissions_update;
+    const bool follow = r.operation == Op::channel_follow;
     if ((r.webhook != nullptr) != webhook || (r.rule != nullptr) != rule || (!permissions && r.permissions.count) ||
-        (!permissions && r.command_id) || !permissions_valid(r.permissions))
+        (!permissions && r.command_id) || !permissions_valid(r.permissions) ||
+        (r.webhook_channel_id != 0) != follow || (follow && r.webhook_channel_id == r.target_id))
         return false;
-    if (webhook)
-        return webhook_valid(r.webhook, r.operation == Op::webhook_update);
+    if (webhook) return webhook_valid(r.webhook, r.operation == Op::webhook_update);
     if (rule)
         return automod_rule_problem(*r.rule) == AutoModRuleProblem::none &&
                (r.operation == Op::automod_create ? !r.rule->id : r.rule->id == r.target_id);
@@ -809,7 +722,8 @@ RestRouteKey guild_automation_route(const GuildAutomationRequest& r) noexcept {
     const RestMethod method = guild_automation_method(r.operation);
     const u64 route = kGuildAutomationRouteBase + static_cast<u64>(r.operation);
     switch (r.operation) {
-    case Op::webhook_create: return {route, r.target_id, method, RestMajorParameter::channel};
+    case Op::webhook_create:
+    case Op::channel_follow: return {route, r.target_id, method, RestMajorParameter::channel};
     case Op::webhook_update:
     case Op::webhook_delete: return {route, r.target_id, method, RestMajorParameter::webhook};
     case Op::command_permissions_list:
@@ -842,6 +756,7 @@ GuildAutomationResult guild_automation_write_target(const GuildAutomationRequest
     case Op::command_list:
         ok = protocol_write(&w, "/api/v9/guilds/", r.guild_id, "/application-commands/", r.target_id);
         break;
+    case Op::channel_follow: ok = protocol_write(&w, "/api/v9/channels/", r.target_id, "/followers"); break;
     case Op::automod_list:
     case Op::automod_create: ok = protocol_write(&w, "/api/v9/guilds/", r.guild_id, "/auto-moderation/rules"); break;
     default:
@@ -853,16 +768,20 @@ GuildAutomationResult guild_automation_write_target(const GuildAutomationRequest
 
 GuildAutomationResult guild_automation_write_body(const GuildAutomationRequest& r, const Slice<u8>& output) noexcept {
     const bool webhook = r.webhook != nullptr, rule = r.rule != nullptr;
-    if (!webhook && !rule && r.operation != Op::command_permissions_update)
+    const bool follow = r.operation == Op::channel_follow;
+    if (!webhook && !rule && !follow && r.operation != Op::command_permissions_update)
         return {0, GuildAutomationError::none};
     JsonBody b{output};
-    if (rule)
-        write_rule(b, r.guild_id, *r.rule, r.operation == Op::automod_update);
+    if (rule) write_rule(b, r.guild_id, *r.rule, r.operation == Op::automod_update);
     else if (webhook) {
         b.begin_object();
         b.member("name", json_text(r.webhook->name));
         b.member_if(r.webhook->avatar_set, "avatar", nullable_json(r.webhook->avatar));
         b.member_if(r.operation == Op::webhook_update, "channel_id", snowflake_text(r.webhook->channel_id));
+        b.end_object();
+    } else if (follow) {
+        b.begin_object();
+        b.member("webhook_channel_id", snowflake_text(r.webhook_channel_id));
         b.end_object();
     } else {
         b.begin_object();
@@ -876,10 +795,7 @@ GuildAutomationResult guild_automation_write_body(const GuildAutomationRequest& 
         b.end_array();
         b.end_object();
     }
-    if (!b.ok) {
-        secure_clear_bytes(output.data, b.writer.used);
-        return {0, GuildAutomationError::capacity};
-    }
+    if (!b.ok) return {0, GuildAutomationError::capacity};
     return {b.writer.used, GuildAutomationError::none};
 }
 
@@ -890,13 +806,11 @@ GuildAutomationResult guild_webhooks_decode(Utf8View body, Slice<u32> scratch, S
 
 GuildAutomationResult guild_webhook_decode(Utf8View body, Slice<u32> scratch, GuildWebhook* output) noexcept {
     const auto s = scan_json<GuildAutomationError>(body, scratch);
-    if (s.error != GuildAutomationError::none)
-        return {0, s.error};
+    if (s.error != GuildAutomationError::none) return {0, s.error};
     reset_value(output);
     ObjectReader r{{&s.document, 0}, &kWebhookSpec, reinterpret_cast<u8*>(output), 0};
     const auto read = json_visit_root_object(s.document.input, s.document.structurals, kDepth, read_member, &r);
-    if (!read.ok() || !(r.seen & 1))
-        return failure(read, GuildAutomationError::none);
+    if (!read.ok() || !(r.seen & 1)) return failure(read, GuildAutomationError::none);
     return {body.bytes, GuildAutomationError::none};
 }
 
@@ -907,12 +821,10 @@ GuildAutomationResult guild_integrations_decode(Utf8View body, Slice<u32> scratc
 
 GuildAutomationResult guild_command_permissions_decode(Utf8View body, Slice<u32> scratch, u64 application_id,
                                                        GuildCommandPermissionsPage* page) noexcept {
-    if (!application_id)
-        return {0, GuildAutomationError::input};
+    if (!application_id) return {0, GuildAutomationError::input};
     page->count = 0;
     const auto s = scan_json<GuildAutomationError>(body, scratch);
-    if (s.error != GuildAutomationError::none)
-        return {0, s.error};
+    if (s.error != GuildAutomationError::none) return {0, s.error};
     CommandParse p{&s.document, page, application_id, 0, {}, GuildAutomationError::none};
     const auto read = json_visit_root_array(s.document.input, s.document.structurals, kDepth, command_item, &p);
     if (!read.ok()) {
@@ -926,16 +838,14 @@ GuildAutomationResult automod_rules_decode(Utf8View body, Slice<u32> scratch, Sl
                                            AutoModPool* pool) noexcept {
     *count = 0;
     const auto s = scan_json<GuildAutomationError>(body, scratch);
-    if (s.error != GuildAutomationError::none)
-        return {0, s.error};
+    if (s.error != GuildAutomationError::none) return {0, s.error};
     const u32 pool_start = pool->used;
     RulesParse p{&s.document, output, pool, 0, GuildAutomationError::none};
     JsonReadResult read{};
     if (body.bytes && body.data[0] == '{') {
         const JsonValue root{body, 0, JsonValueKind::object, false};
         read = decode_rule(p, root) ? JsonReadResult{} : JsonReadResult{0, JsonReadError::visitor_rejected};
-    } else
-        read = json_visit_root_array(s.document.input, s.document.structurals, kDepth, rule_item, &p);
+    } else read = json_visit_root_array(s.document.input, s.document.structurals, kDepth, rule_item, &p);
     if (!read.ok()) {
         pool->used = pool_start;
         return failure(read, p.error);
@@ -946,25 +856,20 @@ GuildAutomationResult automod_rules_decode(Utf8View body, Slice<u32> scratch, Sl
 
 GuildAutomationResult guild_application_commands_decode(Utf8View body, Slice<u32> scratch, u64 application_id,
                                                         Slice<GuildApplicationCommand> output, u32* count) noexcept {
-    if (!application_id)
-        return {0, GuildAutomationError::input};
+    if (!application_id) return {0, GuildAutomationError::input};
     *count = 0;
     const auto s = scan_json<GuildAutomationError>(body, scratch);
-    if (s.error != GuildAutomationError::none)
-        return {0, s.error};
-    if (!body.bytes || body.data[0] != '{')
-        return {0, GuildAutomationError::field};
+    if (s.error != GuildAutomationError::none) return {0, s.error};
+    if (!body.bytes || body.data[0] != '{') return {0, GuildAutomationError::field};
     const JsonValue root{body, 0, JsonValueKind::object, false};
     const JsonValue commands = object_member(s.document, root, utf8_literal("application_commands"), kDepth);
     const JsonValue permissions = object_member(s.document, root, utf8_literal("permissions"), kDepth);
-    if (commands.kind != JsonValueKind::array)
-        return {0, GuildAutomationError::field};
+    if (commands.kind != JsonValueKind::array) return {0, GuildAutomationError::field};
     CommandListParse p{&s.document, output, 0, application_id, GuildAutomationError::none};
     auto read = json_visit_indexed_array(s.document, commands, kDepth, command_row_item, &p);
     if (read.ok() && permissions.kind == JsonValueKind::array)
         read = json_visit_indexed_array(s.document, permissions, kDepth, command_mark_item, &p);
-    if (!read.ok())
-        return failure(read, p.error);
+    if (!read.ok()) return failure(read, p.error);
     *count = p.count;
     return {body.bytes, GuildAutomationError::none};
 }

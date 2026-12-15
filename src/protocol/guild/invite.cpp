@@ -57,8 +57,7 @@ bool root_member(void* opaque, JsonString name, JsonValue value) noexcept {
         // Invites carry a string code; API errors carry a numeric one.
         if (value.kind == JsonValueKind::string)
             m.invite->code_bytes = copy_text(value, m.invite->code, kGuildInviteCodeMaximumBytes);
-        else if (json_value_to_u64(value, &m.error_code))
-            m.error_code_seen = true;
+        else if (json_value_to_u64(value, &m.error_code)) m.error_code_seen = true;
         break;
     case 1:
         if (value.kind == JsonValueKind::object) {
@@ -90,23 +89,19 @@ bool root_member(void* opaque, JsonString name, JsonValue value) noexcept {
 } // namespace
 
 bool guild_invite_code_valid(const char* code, u32 bytes) noexcept {
-    if (!code || !bytes || bytes > kGuildInviteCodeMaximumBytes)
-        return false;
+    if (!code || !bytes || bytes > kGuildInviteCodeMaximumBytes) return false;
     for (u32 i = 0; i < bytes; ++i) {
         const char c = code[i];
-        if (!(ascii_is_alnum(c) || c == '-'))
-            return false;
+        if (!(ascii_is_alnum(c) || c == '-')) return false;
     }
     return true;
 }
 
 bool guild_invite_request_valid(const GuildInviteRequest& request) noexcept {
     for (const u8 reserved : request.reserved)
-        if (reserved)
-            return false;
+        if (reserved) return false;
     for (u32 i = request.code_bytes; i < kGuildInviteCodeMaximumBytes; ++i)
-        if (request.code[i])
-            return false;
+        if (request.code[i]) return false;
     return request.operation <= GuildInviteOperation::accept &&
            guild_invite_code_valid(request.code, request.code_bytes);
 }
@@ -148,8 +143,7 @@ GuildInviteWriteResult guild_invite_write_request(const GuildInviteRequest& requ
 }
 
 u32 guild_invite_write_context_header(const GuildInviteRequest& request, Slice<u8> output) noexcept {
-    if (!guild_invite_request_valid(request) || request.operation != GuildInviteOperation::accept)
-        return 0;
+    if (!guild_invite_request_valid(request) || request.operation != GuildInviteOperation::accept) return 0;
     u8 json_bytes[192];
     ProtocolWriter json{{json_bytes, sizeof(json_bytes)}, 0};
     bool ok = protocol_write(&json, "{\"location\":\"Desktop Invite Modal\"");
@@ -170,8 +164,7 @@ u32 guild_invite_write_context_header(const GuildInviteRequest& request, Slice<u
 
 GuildInviteOutcome guild_invite_decode_response(u16 http_status, Utf8View body, Slice<u32> scratch,
                                                 GuildInvite* output) noexcept {
-    if (http_status == 429)
-        return GuildInviteOutcome::rate_limited;
+    if (http_status == 429) return GuildInviteOutcome::rate_limited;
     GuildInvite invite{};
     Members members{};
     members.invite = &invite;
@@ -187,16 +180,12 @@ GuildInviteOutcome guild_invite_decode_response(u16 http_status, Utf8View body, 
                       json_visit_indexed_object(members.document, members.channel, 16, channel_member, &members).ok());
         }
     }
-    if (members.captcha)
-        return GuildInviteOutcome::captcha;
+    if (members.captcha) return GuildInviteOutcome::captcha;
     if (http_status == 404 || (members.error_code_seen && members.error_code == 10006))
         return GuildInviteOutcome::unknown;
-    if (members.error_code_seen && members.error_code == 40007)
-        return GuildInviteOutcome::banned;
-    if (http_status < 200 || http_status >= 300)
-        return GuildInviteOutcome::unavailable;
-    if (!parsed || !invite.guild_id)
-        return GuildInviteOutcome::malformed;
+    if (members.error_code_seen && members.error_code == 40007) return GuildInviteOutcome::banned;
+    if (http_status < 200 || http_status >= 300) return GuildInviteOutcome::unavailable;
+    if (!parsed || !invite.guild_id) return GuildInviteOutcome::malformed;
     copy_value(output, invite);
     return GuildInviteOutcome::resolved;
 }

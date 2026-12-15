@@ -64,8 +64,7 @@ void test_channel_overview(void (*check)(bool, const char*) noexcept) noexcept {
     ProtocolWriter builder{{reinterpret_cast<u8*>(many), sizeof(many)}, 0};
     bool built = protocol_writer_append_literal(
         &builder, "{\"id\":\"20\",\"guild_id\":\"10\",\"type\":0,\"name\":\"x\",\"unknown\":[0");
-    for (u32 i = 0; i < 5'000; ++i)
-        built = protocol_writer_append_literal(&builder, ",0") && built;
+    for (u32 i = 0; i < 5'000; ++i) built = protocol_writer_append_literal(&builder, ",0") && built;
     built = protocol_writer_append_literal(&builder, "]}") && built;
     check(built &&
               channel_overview_decode({many, builder.used}, &value).error ==
@@ -73,5 +72,46 @@ void test_channel_overview(void (*check)(bool, const char*) noexcept) noexcept {
               bytes_equal(&value, &saved, sizeof(value)),
           "channel overview codec: bounded structural overflow rejects an entire otherwise valid unknown "
           "subtree");
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord mobile's Hide After Inactivity and Change Category (Userdoccers, Modify Channel: a text channel's
+    // default_auto_archive_duration is 60, 1440, 4320 or 10080 minutes; parent_id is a category or null).
+    decoded = channel_overview_decode(
+        utf8_literal("{\"id\":\"20\",\"guild_id\":\"10\",\"type\":0,\"name\":\"general\","
+                     "\"default_auto_archive_duration\":4320,\"parent_id\":\"30\"}"),
+        &value);
+    check(decoded.ok() && value.archive_minutes == 4320 && value.parent_id == 30 &&
+              (decoded.fields & (channel_overview_archive | channel_overview_parent)) ==
+                  (channel_overview_archive | channel_overview_parent),
+          "channel overview codec: a channel's inactivity duration and category decode");
+    decoded = channel_overview_decode(
+        utf8_literal("{\"id\":\"20\",\"guild_id\":\"10\",\"type\":0,\"name\":\"general\",\"parent_id\":null}"), &value);
+    check(decoded.ok() && !value.archive_minutes && !value.parent_id,
+          "channel overview codec: an uncategorized channel without a duration reads as zeros");
+    const auto kept = value;
+    check(!channel_overview_decode(utf8_literal("{\"id\":\"20\",\"guild_id\":\"10\",\"type\":0,\"name\":\"x\","
+                                                "\"default_auto_archive_duration\":30}"),
+                                   &value)
+               .ok() &&
+              bytes_equal(&value, &kept, sizeof(value)),
+          "channel overview codec: a duration Discord does not offer fails atomically");
+    patch = {};
+    patch.fields = channel_overview_archive | channel_overview_parent;
+    patch.archive_minutes = 10080;
+    patch.parent_id = 30;
+    written = channel_overview_write_patch(patch, {output, sizeof(output)});
+    check(written.ok() &&
+              utf8_equal({reinterpret_cast<char*>(output), written.bytes},
+                         utf8_literal("{\"default_auto_archive_duration\":10080,\"parent_id\":\"30\"}")),
+          "channel overview codec: Hide After Inactivity and the category PATCH their members");
+    patch.fields = channel_overview_parent;
+    patch.parent_id = 0;
+    written = channel_overview_write_patch(patch, {output, sizeof(output)});
+    check(written.ok() && utf8_equal({reinterpret_cast<char*>(output), written.bytes},
+                                     utf8_literal("{\"parent_id\":null}")),
+          "channel overview codec: Uncategorized PATCHes a null parent");
+    patch.fields = channel_overview_archive;
+    patch.archive_minutes = 120;
+    check(!channel_overview_patch_valid(patch), "channel overview codec: only Discord's four durations are sent");
+#endif
 }
 } // namespace maicord

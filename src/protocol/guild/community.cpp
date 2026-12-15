@@ -37,8 +37,7 @@ struct Bank {
     u32* used;
     bool* truncated;
     GuildVerificationText add(JsonValue value, u32 limit = 4096) noexcept {
-        if (value.kind == JsonValueKind::null_value)
-            return {};
+        if (value.kind == JsonValueKind::null_value) return {};
         JsonString source{};
         if (!json_value_as_string(value, &source)) {
             *truncated = true;
@@ -66,8 +65,7 @@ Scan scan(const Utf8View& body, const Slice<u32>& scratch) noexcept {
         !scratch.count)
         return {{}, false};
     const auto scanned = json_scan_structurals_avx1(body, scratch);
-    if (!scanned.ok())
-        return {{}, false};
+    if (!scanned.ok()) return {{}, false};
     return {{body, {scratch.data, scanned.count}}, true};
 }
 
@@ -77,14 +75,12 @@ bool snowflake_string_array(const JsonIndexedDocument& document, JsonValue array
         u64* output;
         u32 capacity, count;
     } pass{output, capacity, 0};
-    if (array.kind != JsonValueKind::array)
-        return false;
+    if (array.kind != JsonValueKind::array) return false;
     const bool ok = json_visit_indexed_array(document, array, kDepth,
                                              +[](void* opaque, u32, JsonValue value) noexcept {
                                                  auto& p = *static_cast<Pass*>(opaque);
                                                  u64 id = 0;
-                                                 if (!json_value_to_snowflake(value, &id))
-                                                     return true;
+                                                 if (!json_value_to_snowflake(value, &id)) return true;
                                                  if (p.output && p.count < p.capacity)
                                                      p.output[p.count] = id;
                                                  ++p.count;
@@ -96,8 +92,6 @@ bool snowflake_string_array(const JsonIndexedDocument& document, JsonValue array
     return ok;
 }
 
-// Verification
-
 struct FormPass {
     JsonIndexedDocument document;
     GuildVerificationForm* form;
@@ -108,8 +102,7 @@ struct FormPass {
 };
 GuildVerificationFieldType field_type(JsonValue value) noexcept {
     JsonString name{};
-    if (!json_value_as_string(value, &name))
-        return GuildVerificationFieldType::unknown;
+    if (!json_value_as_string(value, &name)) return GuildVerificationFieldType::unknown;
     switch (member_index<"TERMS", "TEXT_INPUT", "PARAGRAPH", "MULTIPLE_CHOICE", "VERIFICATION">(name)) {
     case 0: return GuildVerificationFieldType::terms;
     case 1: return GuildVerificationFieldType::text_input;
@@ -127,8 +120,7 @@ bool form_value(void* opaque, u32, JsonValue value) noexcept {
     }
     if (value.kind == JsonValueKind::string)
         p.field->values[p.field->value_count++] = p.bank.add(value, 2048);
-    else
-        p.form->truncated = true;
+    else p.form->truncated = true;
     return true;
 }
 bool form_field_member(void* opaque, JsonString name, JsonValue value) noexcept {
@@ -144,8 +136,7 @@ bool form_field_member(void* opaque, JsonString name, JsonValue value) noexcept 
     case 6:
         if (value.kind == JsonValueKind::array)
             return json_visit_indexed_array(p.document, value, kDepth, form_value, &p).ok();
-        if (value.kind != JsonValueKind::null_value)
-            p.form->truncated = true;
+        if (value.kind != JsonValueKind::null_value) p.form->truncated = true;
         break;
     default: break;
     }
@@ -153,17 +144,12 @@ bool form_field_member(void* opaque, JsonString name, JsonValue value) noexcept 
 }
 bool form_field(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<FormPass*>(opaque);
-    if (value.kind != JsonValueKind::object) {
-        p.form->truncated = true;
-        return true;
-    }
-    if (p.form->field_count >= kGuildVerificationFieldMaximum) {
+    if (value.kind != JsonValueKind::object || p.form->field_count >= kGuildVerificationFieldMaximum) {
         p.form->truncated = true;
         return true;
     }
     p.field = &p.form->fields[p.form->field_count++];
-    if (!json_visit_indexed_object(p.document, value, kDepth, form_field_member, &p).ok())
-        return false;
+    if (!json_visit_indexed_object(p.document, value, kDepth, form_field_member, &p).ok()) return false;
     if (p.field->type == GuildVerificationFieldType::terms && !p.field->value_count)
         p.form->truncated = true;
     return true;
@@ -173,8 +159,7 @@ bool form_member(void* opaque, JsonString name, JsonValue value) noexcept {
     switch (member_index<"description", "form_fields">(name)) {
     case 0: p.form->description = p.bank.add(value, 2048); break;
     case 1:
-        if (value.kind != JsonValueKind::array)
-            return false;
+        if (value.kind != JsonValueKind::array) return false;
         p.fields = value;
         p.fields_seen = true;
         break;
@@ -194,8 +179,6 @@ bool decode_form(const JsonIndexedDocument& document, GuildVerificationForm* out
     return json_visit_indexed_array(document, pass.fields, kDepth, form_field, &pass).ok();
 }
 
-// Onboarding
-
 struct OnboardingPass {
     JsonIndexedDocument document;
     GuildOnboarding* onboarding;
@@ -213,11 +196,9 @@ template <bool Prompt> bool seen_member(void* opaque, JsonString name, JsonValue
     for (u32 i = 0; i < name.encoded.bytes && name.encoded.data[i] >= '0' && name.encoded.data[i] <= '9'; ++i)
         id = id * 10 + static_cast<u64>(name.encoded.data[i] - '0');
     if constexpr (Prompt) {
-        for (u32 i = 0; i < o.prompt_count; ++i)
-            o.prompts[i].seen |= o.prompts[i].id == id;
+        for (u32 i = 0; i < o.prompt_count; ++i) o.prompts[i].seen |= o.prompts[i].id == id;
     } else {
-        for (u32 i = 0; i < o.option_count; ++i)
-            o.options[i].seen |= o.options[i].id == id;
+        for (u32 i = 0; i < o.option_count; ++i) o.options[i].seen |= o.options[i].id == id;
     }
     return true;
 }
@@ -231,24 +212,23 @@ bool onboarding_response(void* opaque, u32 index, JsonValue value) noexcept {
     }
     bool matched = false;
     for (u32 i = 0; i < o.option_count; ++i) {
-        if (o.options[i].id != id)
-            continue;
+        if (o.options[i].id != id) continue;
         o.options[i].selected = true;
         matched = true;
     }
-    if (!matched)
-        o.truncated = true;
+    if (!matched) o.truncated = true;
     return true;
 }
-bool emoji_member(void* opaque, JsonString name, JsonValue value) noexcept {
-    auto& p = *static_cast<OnboardingPass*>(opaque);
+// The emoji object of an onboarding option or a guide item: Slot names the pass member that points at it.
+template <typename Pass, auto Slot> bool emoji_member(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto& p = *static_cast<Pass*>(opaque);
+    auto& target = *(p.*Slot);
     switch (member_index<"name", "id", "animated">(name)) {
-    case 0: p.option->emoji = p.bank.add(value, 64); break;
+    case 0: target.emoji = p.bank.add(value, 64); break;
     case 1:
-        if (value.kind != JsonValueKind::null_value)
-            json_value_to_snowflake(value, &p.option->emoji_id);
+        if (value.kind != JsonValueKind::null_value) json_value_to_snowflake(value, &target.emoji_id);
         break;
-    case 2: json_value_to_bool(value, &p.option->emoji_animated); break;
+    case 2: json_value_to_bool(value, &target.emoji_animated); break;
     default: break;
     }
     return true;
@@ -273,7 +253,9 @@ bool option_member(void* opaque, JsonString name, JsonValue value) noexcept {
     case 2: o.description = p.bank.add(value, 512); break;
     case 3:
         if (value.kind == JsonValueKind::object)
-            return json_visit_indexed_object(p.document, value, kDepth, emoji_member, &p).ok();
+            return json_visit_indexed_object(p.document, value, kDepth,
+                                             emoji_member<OnboardingPass, &OnboardingPass::option>, &p)
+                .ok();
         break;
     case 4: option_grants(p, value, &o.first_role, &o.role_count); break;
     case 5: option_grants(p, value, &o.first_channel, &o.channel_count); break;
@@ -284,11 +266,7 @@ bool option_member(void* opaque, JsonString name, JsonValue value) noexcept {
 bool prompt_option(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<OnboardingPass*>(opaque);
     auto& o = *p.onboarding;
-    if (value.kind != JsonValueKind::object) {
-        o.truncated = true;
-        return true;
-    }
-    if (o.option_count >= kGuildOnboardingOptionMaximum) {
+    if (value.kind != JsonValueKind::object || o.option_count >= kGuildOnboardingOptionMaximum) {
         o.truncated = true;
         return true;
     }
@@ -327,11 +305,7 @@ bool prompt_member(void* opaque, JsonString name, JsonValue value) noexcept {
 bool onboarding_prompt(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<OnboardingPass*>(opaque);
     auto& o = *p.onboarding;
-    if (value.kind != JsonValueKind::object) {
-        o.truncated = true;
-        return true;
-    }
-    if (o.prompt_count >= kGuildOnboardingPromptMaximum) {
+    if (value.kind != JsonValueKind::object || o.prompt_count >= kGuildOnboardingPromptMaximum) {
         o.truncated = true;
         return true;
     }
@@ -367,8 +341,7 @@ bool onboarding_member(void* opaque, JsonString name, JsonValue value) noexcept 
         break;
     }
     case 2:
-        if (p.responses_seen || value.kind != JsonValueKind::array)
-            o.truncated = true;
+        if (p.responses_seen || value.kind != JsonValueKind::array) o.truncated = true;
         p.responses_seen = true;
         p.responses = value;
         break;
@@ -380,7 +353,106 @@ bool onboarding_member(void* opaque, JsonString name, JsonValue value) noexcept 
     return true;
 }
 
-// Scheduled events
+struct GuidePass {
+    JsonIndexedDocument document;
+    GuildGuide* guide;
+    Bank bank;
+    GuildGuideItem* item;
+    bool actions; // the item array being read: new_member_actions, else resource_channels
+};
+bool guide_item_member(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto& p = *static_cast<GuidePass*>(opaque);
+    auto& item = *p.item;
+    switch (member_index<"channel_id", "title", "description", "emoji", "action_type">(name)) {
+    case 0: json_value_to_snowflake(value, &item.channel_id); break;
+    case 1: item.title = p.bank.add(value, 256); break;
+    case 2: item.description = p.bank.add(value, 800); break;
+    case 3:
+        if (value.kind == JsonValueKind::object)
+            return json_visit_indexed_object(p.document, value, kDepth, emoji_member<GuidePass, &GuidePass::item>,
+                                             &p)
+                .ok();
+        break;
+    case 4: {
+        u64 type = 0;
+        item.chat = json_value_to_u64(value, &type) && type == 1;
+        break;
+    }
+    default: break;
+    }
+    return true;
+}
+bool guide_item(void* opaque, u32, JsonValue value) noexcept {
+    auto& p = *static_cast<GuidePass*>(opaque);
+    auto& g = *p.guide;
+    u32& count = p.actions ? g.action_count : g.resource_count;
+    if (value.kind != JsonValueKind::object ||
+        count >= (p.actions ? kGuildGuideActionMaximum : kGuildGuideResourceMaximum)) {
+        g.truncated = true;
+        return true;
+    }
+    GuildGuideItem decoded{};
+    p.item = &decoded;
+    if (!json_visit_indexed_object(p.document, value, kDepth, guide_item_member, &p).ok() || !decoded.channel_id) {
+        g.truncated = true;
+        return true;
+    }
+    (p.actions ? g.actions : g.resources)[count++] = decoded;
+    return true;
+}
+bool guide_message_member(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto& p = *static_cast<GuidePass*>(opaque);
+    auto& g = *p.guide;
+    switch (member_index<"author_ids", "message">(name)) {
+    case 0: {
+        u32 count = 0;
+        snowflake_string_array(p.document, value, g.authors, kGuildGuideAuthorMaximum, &count);
+        g.author_count = minimum(count, kGuildGuideAuthorMaximum);
+        break;
+    }
+    case 1: g.message = p.bank.add(value, 1200); break;
+    default: break;
+    }
+    return true;
+}
+bool guide_member(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto& p = *static_cast<GuidePass*>(opaque);
+    auto& g = *p.guide;
+    const u32 index = member_index<"enabled", "welcome_message", "new_member_actions", "resource_channels">(name);
+    switch (index) {
+    case 0: json_value_to_bool(value, &g.enabled); break;
+    case 1:
+        if (value.kind == JsonValueKind::object)
+            return json_visit_indexed_object(p.document, value, kDepth, guide_message_member, &p).ok();
+        break;
+    case 2:
+    case 3:
+        if (value.kind != JsonValueKind::array) break;
+        p.actions = index == 2;
+        return json_visit_indexed_array(p.document, value, kDepth, guide_item, &p).ok();
+    default: break;
+    }
+    return true;
+}
+// A member of channel_actions: its name is the action's channel, its value {"completed":bool}.
+bool progress_member(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto& p = *static_cast<GuidePass*>(opaque);
+    u64 channel = 0;
+    for (u32 i = 0; i < name.encoded.bytes && name.encoded.data[i] >= '0' && name.encoded.data[i] <= '9'; ++i)
+        channel = channel * 10 + static_cast<u64>(name.encoded.data[i] - '0');
+    bool completed = false;
+    if (value.kind == JsonValueKind::object)
+        json_value_to_bool(protocol_detail::object_member(p.document, value, utf8_literal("completed"), kDepth),
+                           &completed);
+    for (u32 i = 0; i < p.guide->action_count; ++i)
+        if (p.guide->actions[i].channel_id == channel) p.guide->actions[i].completed = completed;
+    return true;
+}
+bool progress_root(void* opaque, JsonString name, JsonValue value) noexcept {
+    auto& p = *static_cast<GuidePass*>(opaque);
+    if (member_index<"channel_actions">(name) != 0 || value.kind != JsonValueKind::object) return true;
+    return json_visit_indexed_object(p.document, value, kDepth, progress_member, &p).ok();
+}
 
 // An event's entity_metadata may say where it takes place.
 constexpr FieldDef kMetadataDefs[]{{"location", MAICORD_FIELD_LABEL(ScheduledEvent, location, location_bytes)}};
@@ -391,8 +463,7 @@ bool event_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
         reinterpret_cast<ScheduledEvent*>(r.base)->user_count_known = true;
         return true;
     }
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     ObjectReader metadata{{r.document, 0}, &kMetadataSpec, r.base, 0};
     return read_object(metadata, value) == 0;
 }
@@ -421,20 +492,15 @@ bool event_valid(ScheduledEvent& e) noexcept {
     return e.id && e.guild_id && e.start_ms;
 }
 bool decode_event(const JsonIndexedDocument& document, JsonValue value, ScheduledEvent* output) noexcept {
-    if (value.kind != JsonValueKind::object)
-        return false;
+    if (value.kind != JsonValueKind::object) return false;
     ScheduledEvent decoded{};
     ObjectReader r{{&document, 0}, &kEventSpec, reinterpret_cast<u8*>(&decoded), 0};
-    if (read_object(r, value) != 0 || !event_valid(decoded))
-        return false;
+    if (read_object(r, value) != 0 || !event_valid(decoded)) return false;
     *output = decoded;
     return true;
 }
-struct UserPass {
-    ScheduledEventUser* user;
-};
 bool user_member(void* opaque, JsonString name, JsonValue value) noexcept {
-    auto& u = *static_cast<UserPass*>(opaque)->user;
+    auto& u = *static_cast<ScheduledEventUser*>(opaque);
     switch (member_index<"guild_scheduled_event_id", "guild_id", "user_id">(name)) {
     case 0: json_value_to_snowflake(value, &u.event_id); break;
     case 1: json_value_to_snowflake(value, &u.guild_id); break;
@@ -444,11 +510,10 @@ bool user_member(void* opaque, JsonString name, JsonValue value) noexcept {
     return true;
 }
 bool decode_user(const JsonIndexedDocument& document, JsonValue value, ScheduledEventUser* output) noexcept {
-    if (value.kind != JsonValueKind::object)
-        return false;
+    if (value.kind != JsonValueKind::object) return false;
     ScheduledEventUser decoded{};
-    UserPass pass{&decoded};
-    if (!json_visit_indexed_object(document, value, kDepth, user_member, &pass).ok() || !decoded.event_id)
+    if (!json_visit_indexed_object(document, value, kDepth, user_member, &decoded).ok() ||
+        !decoded.event_id)
         return false;
     *output = decoded;
     return true;
@@ -466,13 +531,10 @@ u32 codepoints(const Utf8View& text, bool* valid) noexcept {
 }
 bool blank(Utf8View text) noexcept {
     for (u32 i = 0; i < text.bytes; ++i)
-        if (!ascii_is_space(text.data[i]))
-            return false;
+        if (!ascii_is_space(text.data[i])) return false;
     return true;
 }
 } // namespace
-
-// Requests
 
 bool guild_community_operation_has_body(GuildCommunityOperation operation) noexcept {
     using Op = GuildCommunityOperation;
@@ -492,41 +554,34 @@ bool guild_community_operation_large_reply(GuildCommunityOperation operation) no
 
 bool guild_community_request_valid(const GuildCommunityRequest& request) noexcept {
     for (const u8 reserved : request.reserved)
-        if (reserved)
-            return false;
-    if (request.operation >= GuildCommunityOperation::count || !request.guild_id)
-        return false;
+        if (reserved) return false;
+    if (request.operation >= GuildCommunityOperation::count || !request.guild_id) return false;
     const auto op = request.operation;
     const bool event = op == GuildCommunityOperation::event_get || op == GuildCommunityOperation::event_interested ||
-                       op == GuildCommunityOperation::event_uninterested;
+                       op == GuildCommunityOperation::event_uninterested ||
+                       op == GuildCommunityOperation::guide_complete;
     const bool subcategory = op == GuildCommunityOperation::discovery_subcategory_add ||
                              op == GuildCommunityOperation::discovery_subcategory_remove;
-    if (!subcategory && event != (request.event_id != 0))
-        return false;
-    if (subcategory && request.event_id > 0xFFFFFFFFull)
-        return false;
+    if (!subcategory && event != (request.event_id != 0)) return false;
+    if (subcategory && request.event_id > 0xFFFFFFFFull) return false;
     const bool coded = op == GuildCommunityOperation::template_sync || op == GuildCommunityOperation::template_update ||
                        op == GuildCommunityOperation::template_delete;
     if (op == GuildCommunityOperation::space_hydrate) {
         // Widget ids joined by "&widget_ids=": letters, digits and that separator only.
-        if (!request.code.bytes)
-            return false;
+        if (!request.code.bytes) return false;
         for (u32 i = 0; i < request.code.bytes; ++i)
             if (!ascii_is_alnum(request.code.data[i]) && request.code.data[i] != '&' && request.code.data[i] != '=' &&
                 request.code.data[i] != '_')
                 return false;
     } else if (coded ? !guild_template_code_valid(request.code) : (request.code.data || request.code.bytes))
         return false;
-    if (!guild_community_operation_has_body(op))
-        return !request.body && !request.body_bytes;
+    if (!guild_community_operation_has_body(op)) return !request.body && !request.body_bytes;
     if (!request.body || request.body_bytes < 2 || request.body_bytes > kGuildCommunityMaximumBodyBytes)
         return false;
     // A JSON object: the module never forwards anything else.
     u32 first = 0, last = request.body_bytes;
-    while (first < last && ascii_is_space(static_cast<char>(request.body[first])))
-        ++first;
-    while (last > first && ascii_is_space(static_cast<char>(request.body[last - 1])))
-        --last;
+    while (first < last && ascii_is_space(static_cast<char>(request.body[first]))) ++first;
+    while (last > first && ascii_is_space(static_cast<char>(request.body[last - 1]))) --last;
     return last - first >= 2 && request.body[first] == '{' && request.body[last - 1] == '}';
 }
 
@@ -580,6 +635,9 @@ constexpr CommunityRoute kCommunityRoutes[]{
     community_route(kUserConsentRouteId, RestMethod::get, CommunityPath::root),
     community_route(kUserConsentRouteId, RestMethod::post, CommunityPath::root),
     community_route(kUserConsentRouteId, RestMethod::post, CommunityPath::root),
+    community_route(kGuildGuideRouteId, RestMethod::get),
+    community_route(kGuildGuideProgressRouteId, RestMethod::get),
+    community_route(kGuildGuideCompleteRouteId, RestMethod::post, CommunityPath::guild, CommunityTail::event_id),
 };
 // Their suffixes. Joining a discoverable server from its tag is a lurker join (lurker=true); session_id names the
 // Gateway session that receives the GUILD_CREATE. The official client asks in its own locale for every category.
@@ -591,7 +649,7 @@ constexpr char kCommunitySuffixes[] =
     "/discovery-metadata\0/discovery-metadata\0/api/v9/discovery/categories?locale=en-US&primary_only=false\0"
     "/discovery-categories/\0/discovery-categories/\0/profile\0/requests?status=SUBMITTED&limit=25\0/space\0"
     "/space/widgets/hydrate?widget_ids=\0/api/v9/users/@me/consent\0/api/v9/users/@me/consent\0"
-    "/api/v9/users/@me/consent\0";
+    "/api/v9/users/@me/consent\0/new-member-welcome\0/new-member-actions\0/new-member-action/\0";
 static_assert(sizeof(kCommunityRoutes) / sizeof(kCommunityRoutes[0]) ==
                   static_cast<usize>(GuildCommunityOperation::count) &&
               name_list_count(kCommunitySuffixes) == static_cast<usize>(GuildCommunityOperation::count));
@@ -664,31 +722,21 @@ u32 guild_community_write_join_context(Slice<u8> output) noexcept {
 }
 
 GuildCommunityOutcome guild_community_classify(u16 status) noexcept {
-    if (status >= 200 && status < 300)
-        return GuildCommunityOutcome::ok;
-    if (status == 404)
-        return GuildCommunityOutcome::not_found;
-    if (status == 403 || status == 401)
-        return GuildCommunityOutcome::forbidden;
-    if (status == 429)
-        return GuildCommunityOutcome::rate_limited;
-    if (status == 400)
-        return GuildCommunityOutcome::invalid;
+    if (status >= 200 && status < 300) return GuildCommunityOutcome::ok;
+    if (status == 404) return GuildCommunityOutcome::not_found;
+    if (status == 403 || status == 401) return GuildCommunityOutcome::forbidden;
+    if (status == 429) return GuildCommunityOutcome::rate_limited;
+    if (status == 400) return GuildCommunityOutcome::invalid;
     return GuildCommunityOutcome::unavailable;
 }
 
-// Verification decoding
-
 bool guild_verification_decode(Utf8View body, Slice<u32> scratch, GuildVerificationForm* output) noexcept {
     const auto s = scan(body, scratch);
-    if (!s.ok)
-        return false;
-    return decode_form(s.document, output);
+    return s.ok && decode_form(s.document, output);
 }
 
 bool guild_verification_supported(const GuildVerificationForm& form) noexcept {
-    if (form.truncated)
-        return false;
+    if (form.truncated) return false;
     for (u32 i = 0; i < form.field_count; ++i)
         if (form.fields[i].required && form.fields[i].type == GuildVerificationFieldType::unknown)
             return false;
@@ -697,30 +745,24 @@ bool guild_verification_supported(const GuildVerificationForm& form) noexcept {
 
 bool guild_verification_answers_complete(const GuildVerificationForm& form,
                                          ConstSlice<GuildVerificationAnswer> answers) noexcept {
-    if (answers.count < form.field_count)
-        return false;
+    if (answers.count < form.field_count) return false;
     for (u32 i = 0; i < form.field_count; ++i) {
         const auto& field = form.fields[i];
         const auto& answer = answers[i];
-        if (!field.required)
-            continue;
+        if (!field.required) continue;
         switch (field.type) {
         case GuildVerificationFieldType::terms:
         case GuildVerificationFieldType::verification:
-            if (!answer.agreed)
-                return false;
+            if (!answer.agreed) return false;
             break;
         case GuildVerificationFieldType::text_input:
         case GuildVerificationFieldType::paragraph:
-            if (!answer.answered || blank(answer.text))
-                return false;
+            if (!answer.answered || blank(answer.text)) return false;
             break;
         case GuildVerificationFieldType::multiple_choice:
-            if (!answer.answered || answer.choice >= field.value_count)
-                return false;
+            if (!answer.answered || answer.choice >= field.value_count) return false;
             break;
-        default:
-            return false;
+        default: return false;
         }
     }
     return true;
@@ -761,8 +803,7 @@ bool response_key(void* opaque, JsonString name, JsonValue) noexcept {
 u32 guild_verification_write_submit(Utf8View form_body, ConstSlice<GuildVerificationAnswer> answers,
                                     Slice<u32> scratch, Slice<u8> output) noexcept {
     const auto s = scan(form_body, scratch);
-    if (!s.ok)
-        return 0;
+    if (!s.ok) return 0;
     GuildVerificationForm form;
     if (!decode_form(s.document, &form) || !guild_verification_supported(form) ||
         !guild_verification_answers_complete(form, answers))
@@ -775,8 +816,7 @@ u32 guild_verification_write_submit(Utf8View form_body, ConstSlice<GuildVerifica
     bool ok = protocol_write(&w, "{\"version\":");
     if (pass.version_seen && (pass.version.kind == JsonValueKind::string || pass.version.kind == JsonValueKind::number))
         ok = ok && protocol_write(&w, pass.version.source);
-    else
-        ok = ok && protocol_write(&w, "null");
+    else ok = ok && protocol_write(&w, "null");
     ok = ok && protocol_write(&w, ",\"form_fields\":[");
     struct FieldPass {
         const JsonIndexedDocument* document;
@@ -798,14 +838,12 @@ u32 guild_verification_write_submit(Utf8View form_body, ConstSlice<GuildVerifica
                  json_visit_indexed_object(*f.document, value, kDepth, response_key, &existing);
                  // The original object minus its closing brace, then the response.
                  u32 end = value.source.bytes - 1;
-                 while (end > 1 && ascii_is_space(value.source.data[end - 1]))
-                     --end;
+                 while (end > 1 && ascii_is_space(value.source.data[end - 1])) --end;
                  const bool empty = end == 1;
                  bool ok = (f.index == 0 || protocol_write(f.writer, ',')) &&
                            protocol_write(f.writer, Utf8View{value.source.data, end});
                  const GuildVerificationAnswer answer = f.index < f.answers.count ? f.answers[f.index]
                                                                                    : GuildVerificationAnswer{};
-                 // Find this field's type again from the source for the response shape.
                  struct TypePass {
                      GuildVerificationFieldType type;
                  } type{};
@@ -849,8 +887,7 @@ u32 guild_verification_write_submit(Utf8View form_body, ConstSlice<GuildVerifica
 
 GuildApplicationStatus guild_verification_decode_status(Utf8View body, Slice<u32> scratch) noexcept {
     const auto s = scan(body, scratch);
-    if (!s.ok)
-        return GuildApplicationStatus::unknown;
+    if (!s.ok) return GuildApplicationStatus::unknown;
     GuildApplicationStatus status = GuildApplicationStatus::unknown;
     json_visit_root_object(body, s.document.structurals, kDepth,
                            +[](void* opaque, JsonString name, JsonValue value) noexcept {
@@ -870,12 +907,9 @@ GuildApplicationStatus guild_verification_decode_status(Utf8View body, Slice<u32
     return status;
 }
 
-// Onboarding decoding
-
 bool guild_onboarding_decode(Utf8View body, Slice<u32> scratch, GuildOnboarding* output) noexcept {
     const auto s = scan(body, scratch);
-    if (!s.ok)
-        return false;
+    if (!s.ok) return false;
     auto& o = *output;
     reset_value(&o);
     OnboardingPass pass{};
@@ -896,25 +930,43 @@ bool guild_onboarding_decode(Utf8View body, Slice<u32> scratch, GuildOnboarding*
     return true;
 }
 
+bool guild_guide_decode(Utf8View body, Slice<u32> scratch, GuildGuide* output) noexcept {
+    const auto s = scan(body, scratch);
+    if (!s.ok) return false;
+    auto& g = *output;
+    reset_value(&g);
+    GuidePass pass{};
+    pass.document = s.document;
+    pass.guide = &g;
+    pass.bank = {g.text, kGuildGuideTextBytes, &g.text_used, &g.truncated};
+    return json_visit_root_object(body, s.document.structurals, kDepth, guide_member, &pass).ok();
+}
+
+bool guild_guide_decode_progress(Utf8View body, Slice<u32> scratch, GuildGuide* guide) noexcept {
+    const auto s = scan(body, scratch);
+    if (!s.ok) return false;
+    GuidePass pass{};
+    pass.document = s.document;
+    pass.guide = guide;
+    for (u32 i = 0; i < guide->action_count; ++i) guide->actions[i].completed = false;
+    return json_visit_root_object(body, s.document.structurals, kDepth, progress_root, &pass).ok();
+}
+
 u32 guild_onboarding_flow_prompts(const GuildOnboarding& onboarding, Slice<u16> output) noexcept {
     u32 count = 0;
     for (u32 i = 0; i < onboarding.prompt_count; ++i) {
         const auto& prompt = onboarding.prompts[i];
-        if (!prompt.in_onboarding || !prompt.option_count)
-            continue;
-        if (output.data && count < output.count)
-            output[count] = static_cast<u16>(i);
+        if (!prompt.in_onboarding || !prompt.option_count) continue;
+        if (output.data && count < output.count) output[count] = static_cast<u16>(i);
         ++count;
     }
     return count;
 }
 
 bool guild_onboarding_toggle(GuildOnboarding* onboarding, u32 prompt_index, u32 option_index) noexcept {
-    if (prompt_index >= onboarding->prompt_count)
-        return false;
+    if (prompt_index >= onboarding->prompt_count) return false;
     const auto& prompt = onboarding->prompts[prompt_index];
-    if (option_index >= prompt.option_count)
-        return false;
+    if (option_index >= prompt.option_count) return false;
     auto* options = onboarding->options + prompt.first_option;
     const bool selected = !options[option_index].selected;
     if (prompt.single_select && selected)
@@ -925,30 +977,25 @@ bool guild_onboarding_toggle(GuildOnboarding* onboarding, u32 prompt_index, u32 
 }
 
 bool guild_onboarding_prompt_answered(const GuildOnboarding& onboarding, u32 prompt_index) noexcept {
-    if (prompt_index >= onboarding.prompt_count)
-        return false;
+    if (prompt_index >= onboarding.prompt_count) return false;
     const auto& prompt = onboarding.prompts[prompt_index];
     for (u32 i = 0; i < prompt.option_count; ++i)
-        if (onboarding.options[prompt.first_option + i].selected)
-            return true;
+        if (onboarding.options[prompt.first_option + i].selected) return true;
     return false;
 }
 
 u32 guild_onboarding_write_responses(const GuildOnboarding& onboarding, u64 seen_ms, Slice<u8> output,
                                      bool editing) noexcept {
-    if (onboarding.truncated)
-        return 0;
+    if (onboarding.truncated) return 0;
     ProtocolWriter w{output, 0};
     bool ok = protocol_write(&w, "{\"onboarding_responses\":[");
     bool first = true;
     for (u32 i = 0; ok && i < onboarding.prompt_count; ++i) {
         const auto& prompt = onboarding.prompts[i];
-        if (!editing && !prompt.in_onboarding)
-            continue;
+        if (!editing && !prompt.in_onboarding) continue;
         for (u32 o = 0; ok && o < prompt.option_count; ++o) {
             const auto& option = onboarding.options[prompt.first_option + o];
-            if (!option.selected)
-                continue;
+            if (!option.selected) continue;
             ok = (first || protocol_write(&w, ',')) && protocol_write(&w, snowflake_text(option.id));
             first = false;
         }
@@ -957,8 +1004,7 @@ u32 guild_onboarding_write_responses(const GuildOnboarding& onboarding, u64 seen
     first = true;
     for (u32 i = 0; ok && i < onboarding.prompt_count; ++i) {
         const auto& prompt = onboarding.prompts[i];
-        if (!editing && !prompt.in_onboarding)
-            continue;
+        if (!editing && !prompt.in_onboarding) continue;
         ok = (first || protocol_write(&w, ',')) && protocol_write(&w, snowflake_text(prompt.id), ':', seen_ms);
         first = false;
     }
@@ -966,8 +1012,7 @@ u32 guild_onboarding_write_responses(const GuildOnboarding& onboarding, u64 seen
     first = true;
     for (u32 i = 0; ok && i < onboarding.prompt_count; ++i) {
         const auto& prompt = onboarding.prompts[i];
-        if (!editing && !prompt.in_onboarding)
-            continue;
+        if (!editing && !prompt.in_onboarding) continue;
         for (u32 o = 0; ok && o < prompt.option_count; ++o) {
             ok = (first || protocol_write(&w, ',')) &&
                  protocol_write(&w, snowflake_text(onboarding.options[prompt.first_option + o].id), ':', seen_ms);
@@ -978,13 +1023,10 @@ u32 guild_onboarding_write_responses(const GuildOnboarding& onboarding, u64 seen
     return ok ? w.used : 0;
 }
 
-// Scheduled event decoding
-
 bool scheduled_event_decode(const Utf8View& object, const Slice<u32>& scratch,
                             ScheduledEvent* output) noexcept {
     const auto s = scan(object, scratch);
-    if (!s.ok)
-        return false;
+    if (!s.ok) return false;
     ScheduledEvent decoded{};
     ObjectReader r{{&s.document, 0}, &kEventSpec, reinterpret_cast<u8*>(&decoded), 0};
     if (!json_visit_root_object(object, s.document.structurals, kDepth, read_member, &r).ok() ||
@@ -994,14 +1036,15 @@ bool scheduled_event_decode(const Utf8View& object, const Slice<u32>& scratch,
     return true;
 }
 
-u32 scheduled_event_decode_list(Utf8View array, Slice<u32> scratch, ScheduledEventVisitor visitor,
-                                void* context) noexcept {
+namespace {
+template <typename Item, bool (*Decode)(const JsonIndexedDocument&, JsonValue, Item*) noexcept>
+u32 decode_array(Utf8View array, Slice<u32> scratch, bool (*visitor)(void*, const Item&) noexcept,
+                 void* context) noexcept {
     const auto s = scan(array, scratch);
-    if (!s.ok || !visitor)
-        return ~0u;
+    if (!s.ok || !visitor) return ~0u;
     struct Pass {
         const JsonIndexedDocument* document;
-        ScheduledEventVisitor visitor;
+        bool (*visitor)(void*, const Item&) noexcept;
         void* context;
         u32 count;
     } pass{&s.document, visitor, context, 0};
@@ -1009,24 +1052,28 @@ u32 scheduled_event_decode_list(Utf8View array, Slice<u32> scratch, ScheduledEve
         array, s.document.structurals, kDepth,
         +[](void* opaque, u32, JsonValue value) noexcept {
             auto& p = *static_cast<Pass*>(opaque);
-            ScheduledEvent event{};
-            if (decode_event(*p.document, value, &event)) {
+            Item item{};
+            if (Decode(*p.document, value, &item)) {
                 ++p.count;
-                return p.visitor(p.context, event);
+                return p.visitor(p.context, item);
             }
             return true;
         },
         &pass);
     return read.ok() ? pass.count : ~0u;
 }
+} // namespace
+
+u32 scheduled_event_decode_list(Utf8View array, Slice<u32> scratch, ScheduledEventVisitor visitor,
+                                void* context) noexcept {
+    return decode_array<ScheduledEvent, decode_event>(array, scratch, visitor, context);
+}
 
 bool scheduled_event_decode_user(Utf8View object, Slice<u32> scratch, ScheduledEventUser* output) noexcept {
     const auto s = scan(object, scratch);
-    if (!s.ok)
-        return false;
+    if (!s.ok) return false;
     ScheduledEventUser decoded{};
-    UserPass pass{&decoded};
-    if (!json_visit_root_object(object, s.document.structurals, kDepth, user_member, &pass).ok() ||
+    if (!json_visit_root_object(object, s.document.structurals, kDepth, user_member, &decoded).ok() ||
         !decoded.event_id)
         return false;
     *output = decoded;
@@ -1035,28 +1082,7 @@ bool scheduled_event_decode_user(Utf8View object, Slice<u32> scratch, ScheduledE
 
 u32 scheduled_event_decode_users(Utf8View array, Slice<u32> scratch, ScheduledEventUserVisitor visitor,
                                  void* context) noexcept {
-    const auto s = scan(array, scratch);
-    if (!s.ok || !visitor)
-        return ~0u;
-    struct Pass {
-        const JsonIndexedDocument* document;
-        ScheduledEventUserVisitor visitor;
-        void* context;
-        u32 count;
-    } pass{&s.document, visitor, context, 0};
-    const auto read = json_visit_root_array(
-        array, s.document.structurals, kDepth,
-        +[](void* opaque, u32, JsonValue value) noexcept {
-            auto& p = *static_cast<Pass*>(opaque);
-            ScheduledEventUser user{};
-            if (decode_user(*p.document, value, &user)) {
-                ++p.count;
-                return p.visitor(p.context, user);
-            }
-            return true;
-        },
-        &pass);
-    return read.ok() ? pass.count : ~0u;
+    return decode_array<ScheduledEventUser, decode_user>(array, scratch, visitor, context);
 }
 
 ScheduledEventCreateError scheduled_event_create_validate(const ScheduledEventCreate& create,
@@ -1073,13 +1099,11 @@ ScheduledEventCreateError scheduled_event_create_validate(const ScheduledEventCr
         if (!valid || !location || location > kScheduledEventLocationMaximum || blank(create.location))
             return ScheduledEventCreateError::location;
     } else if (create.entity == ScheduledEventEntity::stage || create.entity == ScheduledEventEntity::voice) {
-        if (!create.channel_id)
-            return ScheduledEventCreateError::channel;
+        if (!create.channel_id) return ScheduledEventCreateError::channel;
     } else {
         return ScheduledEventCreateError::channel;
     }
-    if (create.start_unix_seconds <= now_unix_seconds)
-        return ScheduledEventCreateError::start;
+    if (create.start_unix_seconds <= now_unix_seconds) return ScheduledEventCreateError::start;
     if ((create.entity == ScheduledEventEntity::external && !create.end_unix_seconds) ||
         (create.end_unix_seconds && create.end_unix_seconds <= create.start_unix_seconds))
         return ScheduledEventCreateError::end;
@@ -1087,8 +1111,7 @@ ScheduledEventCreateError scheduled_event_create_validate(const ScheduledEventCr
 }
 
 u32 scheduled_event_write_create(const ScheduledEventCreate& create, Slice<u8> output) noexcept {
-    if (scheduled_event_create_validate(create, 0) != ScheduledEventCreateError::none)
-        return 0;
+    if (scheduled_event_create_validate(create, 0) != ScheduledEventCreateError::none) return 0;
     ProtocolWriter w{output, 0};
     bool ok = protocol_write(&w, "{\"name\":", json_text(create.name), ",\"description\":",
                              or_null(create.description.bytes && !blank(create.description),
@@ -1108,14 +1131,11 @@ u32 scheduled_event_write_create(const ScheduledEventCreate& create, Slice<u8> o
 }
 
 u32 scheduled_event_write_link(u64 guild_id, u64 event_id, Slice<char> output) noexcept {
-    if (!guild_id || !event_id)
-        return 0;
+    if (!guild_id || !event_id) return 0;
     ProtocolWriter w{{reinterpret_cast<u8*>(output.data), output.count}, 0};
     const bool ok = protocol_write(&w, "https://discord.com/events/", guild_id, '/', event_id);
     return ok ? w.used : 0;
 }
-
-// Server profile
 
 namespace {
 struct ProfileActivity;
@@ -1126,8 +1146,7 @@ struct ProfileReader : ObjectReader {
 // "#rrggbb" (the brand colour form) or a number; ~0u otherwise.
 u32 profile_color(JsonValue value) noexcept {
     u64 number = 0;
-    if (json_value_to_u64(value, &number))
-        return number <= 0xFFFFFF ? static_cast<u32>(number) : ~0u;
+    if (json_value_to_u64(value, &number)) return number <= 0xFFFFFF ? static_cast<u32>(number) : ~0u;
     char text[16];
     const u32 bytes = decode_text(value, text, sizeof(text));
     u32 color = 0;
@@ -1138,12 +1157,10 @@ bool visit_profile_feature(void* context, u32, JsonValue feature) noexcept {
                                 guild_profile_verified, guild_profile_partnered, guild_profile_verification_gate,
                                 guild_profile_manual_approval};
     JsonString text{};
-    if (!json_value_as_string(feature, &text))
-        return true;
+    if (!json_value_as_string(feature, &text)) return true;
     const u32 known = member_index<"DISCOVERABLE", "GUILD_TAGS", "COMMUNITY", "VERIFIED", "PARTNERED",
                                    "MEMBER_VERIFICATION_GATE_ENABLED", "MEMBER_VERIFICATION_MANUAL_APPROVAL">(text);
-    if (known < 7)
-        *static_cast<u32*>(context) |= bits[known];
+    if (known < 7) *static_cast<u32*>(context) |= bits[known];
     return true;
 }
 struct ProfileTraitItem {
@@ -1171,8 +1188,7 @@ struct ProfileTraits {
 };
 bool visit_profile_trait(void* context, u32, JsonValue item) noexcept {
     auto& t = *static_cast<ProfileTraits*>(context);
-    if (item.kind != JsonValueKind::object)
-        return true;
+    if (item.kind != JsonValueKind::object) return true;
     ProfileTraitItem entry{};
     json_visit_indexed_object(*t.document, item, kDepth, visit_profile_trait_member, &entry);
     if (entry.positioned && entry.position < kGuildProfileTraits && entry.trait.label_bytes)
@@ -1197,8 +1213,7 @@ bool visit_profile_activity_member(void* context, JsonString key, JsonValue valu
     u64 number = 0;
     switch (member_index<"activity_level", "activity_score">(key)) {
     case 0:
-        if (json_value_to_u64(value, &number))
-            game.level = static_cast<u8>(minimum<u64>(number, 255));
+        if (json_value_to_u64(value, &number)) game.level = static_cast<u8>(minimum<u64>(number, 255));
         break;
     case 1:
         if (json_value_to_u64(value, &number))
@@ -1229,8 +1244,7 @@ bool profile_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
         break;
     }
     case 10:
-        if (array)
-            json_visit_indexed_array(*r.document, value, kDepth, visit_profile_feature, &o.features);
+        if (array) json_visit_indexed_array(*r.document, value, kDepth, visit_profile_feature, &o.features);
         break;
     case 11:
         if (array) {
@@ -1239,14 +1253,12 @@ bool profile_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
             json_visit_indexed_array(*r.document, value, kDepth, visit_profile_trait, &traits);
             o.trait_count = 0;
             for (const auto& slot : traits.slots)
-                if (slot.label_bytes)
-                    o.traits[o.trait_count++] = slot;
+                if (slot.label_bytes) o.traits[o.trait_count++] = slot;
         }
         break;
     case 14:
         o.game_count = 0;
-        if (array)
-            json_visit_indexed_array(*r.document, value, kDepth, visit_profile_game_id, &o);
+        if (array) json_visit_indexed_array(*r.document, value, kDepth, visit_profile_game_id, &o);
         break;
     default: {
         auto* activity = static_cast<ProfileReader&>(r).activity;
@@ -1284,15 +1296,13 @@ MAICORD_FIELD_TABLE(kProfileSpec, kProfileDefs, profile_hook, kLenientCodes, kDe
 bool guild_profile_decode(Utf8View body, Slice<u32> scratch, GuildProfile* output) noexcept {
     reset_value(output);
     const auto scanned = scan(body, scratch);
-    if (!scanned.ok)
-        return false;
+    if (!scanned.ok) return false;
     ProfileActivity activity{&scanned.document, {}, 0};
     ProfileReader reader{{{&scanned.document, 0}, &kProfileSpec, reinterpret_cast<u8*>(output), 0}, &activity};
     const bool read = json_visit_root_object(body, scanned.document.structurals, kDepth, read_member, &reader).ok();
     // A boost level is 0-3.
     output->premium_tier = minimum<u8>(output->premium_tier, 3);
-    if (!read)
-        return false;
+    if (!read) return false;
     // The games by activity score, highest first; a stable insertion sort keeps equal scores in their order.
     auto& games = output->games;
     for (u32 i = 0; i < output->game_count; ++i)
@@ -1304,14 +1314,11 @@ bool guild_profile_decode(Utf8View body, Slice<u32> scratch, GuildProfile* outpu
     for (u32 i = 1; i < output->game_count; ++i) {
         const GuildProfileGame game = games[i];
         u32 at = i;
-        for (; at > 0 && games[at - 1].score < game.score; --at)
-            games[at] = games[at - 1];
+        for (; at > 0 && games[at - 1].score < game.score; --at) games[at] = games[at - 1];
         games[at] = game;
     }
     return output->id && output->name_bytes;
 }
-
-// Server Hub
 
 namespace {
 using protocol_detail::ItemReader;
@@ -1326,8 +1333,7 @@ constexpr FieldDef kSpaceConfigDefs[]{{"title", MAICORD_FIELD_LABEL(GuildSpaceWi
 MAICORD_FIELD_TABLE(kSpaceConfigSpec, kSpaceConfigDefs, nullptr, kLenientCodes, kDepth, 0, 0, 0, 0, 8);
 // position and config are objects read into the same widget.
 bool space_widget_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     const ObjectSpec* spec = index == 5 ? static_cast<const ObjectSpec*>(&kSpacePositionSpec) : &kSpaceConfigSpec;
     ObjectReader inner{{r.document, 0}, spec, r.base, 0};
     return read_object(inner, value) == 0;
@@ -1369,8 +1375,7 @@ MAICORD_FIELD_TABLE(kSpaceGameSpec, kSpaceGameDefs, nullptr, kLenientCodes, kDep
 // The lists of a leaderboard (entries) and of popular games (games, user_ids).
 bool space_data_hook(ObjectReader& r, u32 index, const JsonValue& value) noexcept {
     auto& d = *reinterpret_cast<GuildSpaceData*>(r.base);
-    if (value.kind != JsonValueKind::array)
-        return true;
+    if (value.kind != JsonValueKind::array) return true;
     if (index == 4) {
         u32 count = 0;
         snowflake_string_array(*r.document, value, d.players, kGuildSpacePlayers, &count);
@@ -1410,8 +1415,7 @@ struct SpaceItem {
 bool space_item_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& item = *static_cast<SpaceItem*>(context);
     const u32 index = member_index<"id", "data">(name);
-    if (index < 2)
-        (index ? item.data : item.id) = value;
+    if (index < 2) (index ? item.data : item.id) = value;
     return true;
 }
 bool space_hydrated(void* context, u32, JsonValue value) noexcept {
@@ -1425,8 +1429,7 @@ bool space_hydrated(void* context, u32, JsonValue value) noexcept {
     const u32 id_bytes = decode_text(item.id, id, sizeof(id));
     for (u32 i = 0; i < s.space->count; ++i) {
         const auto& widget = s.space->widgets[i];
-        if (!id_bytes || widget.id_bytes != id_bytes || !bytes_equal(widget.id, id, id_bytes))
-            continue;
+        if (!id_bytes || widget.id_bytes != id_bytes || !bytes_equal(widget.id, id, id_bytes)) continue;
         auto& data = s.space->data[i];
         reset_value(&data);
         ObjectReader reader{{s.document, 0}, &kSpaceDataSpec, reinterpret_cast<u8*>(&data), 0};
@@ -1446,8 +1449,7 @@ bool space_root(void* context, JsonString name, JsonValue value) noexcept {
     if (!json_string_equals_ascii(name, utf8_literal("widgets")) || value.kind != JsonValueKind::array)
         return true;
     s.widgets = true;
-    if (s.hydrate)
-        return json_visit_indexed_array(*s.document, value, kDepth, space_hydrated, &s).ok();
+    if (s.hydrate) return json_visit_indexed_array(*s.document, value, kDepth, space_hydrated, &s).ok();
     ItemReader items{{s.document, 0}, &kSpaceWidgetSpec, reinterpret_cast<u8*>(s.space->widgets),
                      kGuildSpaceWidgets, 0};
     // A space holds a few widgets: those past the capacity are left out.
@@ -1465,8 +1467,7 @@ bool space_read(Utf8View body, Slice<u32> scratch, GuildSpace* space, bool hydra
 
 bool guild_space_decode(Utf8View body, Slice<u32> scratch, GuildSpace* output) noexcept {
     reset_value(output);
-    if (!space_read(body, scratch, output, false))
-        return false;
+    if (!space_read(body, scratch, output, false)) return false;
     auto& w = output->widgets;
     for (u32 i = 0; i < output->count; ++i) {
         const u32 kind = member_index<"leaderboard", "popular_games", "image_text">(

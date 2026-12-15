@@ -21,7 +21,6 @@ inline constexpr u64 kGuildEventInterestRouteId = 0x4556454E54525356ull;
 inline constexpr u64 kGuildEventRsvpsRouteId = 0x4556454E54534D45ull;
 inline constexpr u64 kGuildProfileGetRouteId = 0x4750524F46474554ull;
 inline constexpr u64 kGuildJoinRouteId = 0x474A4F494E4D4521ull;
-// Server Settings: Access (membership screening and discovery), Server Template.
 inline constexpr u64 kGuildVerificationUpdateRouteId = 0x4D56455246504154ull;
 inline constexpr u64 kGuildTemplatesRouteId = 0x47544D504C495354ull;
 inline constexpr u64 kGuildTemplateRouteId = 0x47544D50434F4445ull;
@@ -35,6 +34,10 @@ inline constexpr u64 kGuildJoinRequestsRouteId = 0x4A4F494E52455153ull;
 inline constexpr u64 kGuildSpaceRouteId = 0x4753504143454745ull;
 inline constexpr u64 kGuildSpaceHydrateRouteId = 0x4753504143454859ull;
 inline constexpr u64 kUserConsentRouteId = 0x55434F4E53454E54ull;
+// Server Guide (the new member welcome): https://docs.discord.food/resources/guild#new-member-welcome-object
+inline constexpr u64 kGuildGuideRouteId = 0x4755494445474554ull;         // "GUIDEGET"
+inline constexpr u64 kGuildGuideProgressRouteId = 0x4755494445505247ull; // "GUIDEPRG"
+inline constexpr u64 kGuildGuideCompleteRouteId = 0x475549444544554Eull; // "GUIDEDUN"
 
 // The Server Hub's hydrate target with four widget ids is the longest (about 190 bytes).
 inline constexpr u32 kGuildCommunityMaximumTargetBytes = 224;
@@ -80,6 +83,11 @@ enum class GuildCommunityOperation : u8 {
     // The hub's sharing modal (the official client's personalisation switch); the answer is the consents.
     consent_grant,  // POST   /users/@me/consent                   {"grant":["personalization"],"revoke":[]}
     consent_revoke, // POST   /users/@me/consent                   {"grant":[],"revoke":["personalization"]}
+    // Server Guide: the guide, the account's progress through its actions, and one action done (its channel in
+    // event_id; no body).
+    guide_get,      // GET    /guilds/{g}/new-member-welcome
+    guide_progress, // GET    /guilds/{g}/new-member-actions
+    guide_complete, // POST   /guilds/{g}/new-member-action/{c}
     count,
 };
 
@@ -139,8 +147,6 @@ enum class GuildCommunityOutcome : u8 {
 };
 GuildCommunityOutcome guild_community_classify(u16 http_status) noexcept;
 
-// Membership screening
-
 inline constexpr u32 kGuildVerificationFieldMaximum = 8;
 inline constexpr u32 kGuildVerificationValueMaximum = 32;
 inline constexpr u32 kGuildVerificationTextBytes = 12 * 1024;
@@ -193,8 +199,6 @@ u32 guild_verification_write_submit(Utf8View form_body, ConstSlice<GuildVerifica
 enum class GuildApplicationStatus : u8 { unknown, started, submitted, rejected, approved };
 // The join request returned by the PUT.
 GuildApplicationStatus guild_verification_decode_status(Utf8View body, Slice<u32> scratch) noexcept;
-
-// Onboarding
 
 inline constexpr u32 kGuildOnboardingPromptMaximum = 16;
 inline constexpr u32 kGuildOnboardingOptionMaximum = 128;
@@ -250,7 +254,36 @@ bool guild_onboarding_prompt_answered(const GuildOnboarding&, u32 prompt) noexce
 u32 guild_onboarding_write_responses(const GuildOnboarding&, u64 seen_ms, Slice<u8> output,
                                      bool editing = false) noexcept;
 
-// Scheduled events
+// Server Guide (the new member welcome, https://docs.discord.food/resources/guild#new-member-welcome-object): the
+// welcome message and its authors, up to five new-member actions (view or chat in a channel) and up to seven resource
+// channels, each with a title, a description and an emoji; the account's progress marks the actions done.
+inline constexpr u32 kGuildGuideActionMaximum = 5, kGuildGuideResourceMaximum = 7, kGuildGuideAuthorMaximum = 10;
+inline constexpr u32 kGuildGuideTextBytes = 4 * 1024;
+struct GuildGuideItem {
+    u64 channel_id, emoji_id;
+    GuildVerificationText title, description, emoji;
+    bool emoji_animated;
+    bool chat;      // an action whose type is CHAT (send a message there), else VIEW
+    bool completed; // an action the account has done (guild_guide_decode_progress)
+};
+struct GuildGuide {
+    GuildGuideItem actions[kGuildGuideActionMaximum], resources[kGuildGuideResourceMaximum];
+    u64 authors[kGuildGuideAuthorMaximum];
+    GuildVerificationText message; // "[@username]" stands for the reader's name
+    u32 action_count, resource_count, author_count;
+    bool enabled, truncated;
+    char text[kGuildGuideTextBytes];
+    u32 text_used;
+};
+inline Utf8View guild_guide_text(const GuildGuide& guide, GuildVerificationText text) noexcept {
+    return {guide.text + text.offset, text.bytes};
+}
+// GET /guilds/{g}/new-member-welcome. False for a body that is not the welcome object; items without a channel are
+// left out.
+bool guild_guide_decode(Utf8View body, Slice<u32> scratch, GuildGuide* output) noexcept;
+// GET /guilds/{g}/new-member-actions ({"channel_actions":{"<channel>":{"completed":true}}}): marks the guide's
+// actions done. False for a body that is not that object.
+bool guild_guide_decode_progress(Utf8View body, Slice<u32> scratch, GuildGuide* guide) noexcept;
 
 inline constexpr u32 kScheduledEventNameBytes = 256;
 inline constexpr u32 kScheduledEventDescriptionBytes = 1024;
@@ -319,7 +352,6 @@ u32 scheduled_event_write_create(const ScheduledEventCreate&, Slice<u8> output) 
 u32 scheduled_event_write_link(u64 guild_id, u64 event_id, Slice<char> output) noexcept;
 
 // Server profile (the server tag popout)
-
 inline constexpr u32 kGuildProfileNameBytes = 256;
 inline constexpr u32 kGuildProfileDescriptionBytes = 1024;
 inline constexpr u32 kGuildProfileHashBytes = 64;
@@ -382,7 +414,6 @@ struct GuildProfile {
 bool guild_profile_decode(Utf8View body, Slice<u32> scratch, GuildProfile* output) noexcept;
 
 // Server Hub (the official client's guild space)
-
 inline constexpr u32 kGuildSpaceWidgets = 8;
 inline constexpr u32 kGuildSpaceIdBytes = 24;
 inline constexpr u32 kGuildSpaceTitleBytes = 128;

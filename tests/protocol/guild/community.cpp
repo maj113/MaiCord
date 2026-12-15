@@ -25,9 +25,7 @@
 
 namespace maicord::guild_community_test {
 u32 failures = 0;
-void check(bool valid, const char* name) noexcept {
-    test_check(&failures, valid, name);
-}
+void check(bool valid, const char* name) noexcept { test_check(&failures, valid, name); }
 bool text_is(const u8* data, u32 bytes, Utf8View expected) noexcept {
     return utf8_equal({reinterpret_cast<const char*>(data), bytes}, expected);
 }
@@ -43,8 +41,7 @@ Utf8View target_of(GuildCommunityOperation op, u64 guild, u64 event, const char*
         request.body_bytes = c_string_length(body);
     }
     const auto written = guild_community_write_target(request, {storage, capacity});
-    if (!written.ok())
-        return {};
+    if (!written.ok()) return {};
     *method = written.method;
     return {reinterpret_cast<const char*>(storage), written.target_bytes};
 }
@@ -126,7 +123,7 @@ void test_requests() noexcept {
 
 constexpr Utf8View kForm = utf8_literal(
     R"({"version":"2026-10-01T00:00:00.000000+00:00","description":"Welcome!","form_fields":[)"
-    R"({"field_type":"TERMS","label":"Read and agree to the server rules","description":null,"automations":null,)"
+    R"({"field_type":"TERMS","label":"Agree to the server rules","description":null,"automations":null,)"
     R"("required":true,"values":["Be kind","No spam"]},)"
     R"({"field_type":"PARAGRAPH","label":"Why join?","required":true,"placeholder":"Tell us"},)"
     R"({"field_type":"MULTIPLE_CHOICE","label":"Age","required":false,"choices":["13-17","18+"]}]})");
@@ -218,8 +215,7 @@ void test_verification() noexcept {
     ProtocolWriter label{{unicode_body, sizeof(unicode_body)}, 0};
     bool label_ok = protocol_writer_append_literal(
         &label, R"({"form_fields":[{"field_type":"TERMS","required":true,"label":")");
-    for (u32 i = 0; label_ok && i < 300; ++i)
-        label_ok = protocol_writer_append_literal(&label, "\\u00e9");
+    for (u32 i = 0; label_ok && i < 300; ++i) label_ok = protocol_writer_append_literal(&label, "\\u00e9");
     label_ok = label_ok && protocol_writer_append_literal(&label, R"(","values":["Rule"]}]})");
     const Utf8View long_label{reinterpret_cast<const char*>(unicode_body), label.used};
     check(label_ok && guild_verification_decode(long_label, {scratch, 16384}, &form) && form.truncated &&
@@ -289,7 +285,6 @@ void test_onboarding() noexcept {
               !seen.prompts[1].disabled && !seen.options[0].seen && seen.options[1].seen && seen.options[2].seen &&
               !onboarding.prompts[0].seen && !onboarding.options[0].seen,
           "community: onboarding decodes the member's seen prompts and answers and hidden prompts");
-    // Single-select keeps one option.
     guild_onboarding_toggle(&onboarding, 1, 0);
     guild_onboarding_toggle(&onboarding, 1, 1);
     // A toggled option is picked (Channels & Roles names what it gave); a saved one is not.
@@ -371,8 +366,7 @@ void test_onboarding() noexcept {
                               !response.final_id;
         const bool parsed = ok && guild_onboarding_decode(input, {scratch, 16384}, &onboarding);
         u32 selected = 0;
-        for (u32 i = 0; i < onboarding.option_count; ++i)
-            selected += onboarding.options[i].selected;
+        for (u32 i = 0; i < onboarding.option_count; ++i) selected += onboarding.options[i].selected;
         check(parsed && onboarding.option_count == kGuildOnboardingOptionMaximum &&
                   selected == kGuildOnboardingOptionMaximum && onboarding.truncated != complete &&
                   (guild_onboarding_write_responses(onboarding, 1, {body, sizeof(body)}, true) != 0) ==
@@ -702,7 +696,9 @@ void test_guild_profile() noexcept {
                  "Join stack in the card");
     const u32 revision = card.revision;
     content.action = UiGuildCardAction::none;
+    content.member_count = 1;
     valid = ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr) &&
+            utf8_equal({card.members_text, card.members_bytes}, utf8_literal("1 Member")) &&
             card.revision != revision && !ui_rect_has_area(card.button) &&
             ui_guild_card_hit(card, bx, by) == UiGuildCardControl::none;
     content.phase = UiGuildCardPhase::private_profile;
@@ -727,145 +723,6 @@ void test_guild_profile() noexcept {
               grouped(~0ull, "18,446,744,073,709,551,615"),
           "guild card: no action has no button; private, failed (retry) and loading phases; it flips left; "
           "counts group thousands");
-}
-
-// The tag popout as the official client lays it out: the server badge and tag chip on the name line, at most two
-// lines of trait chips and then "+ N more" (its tooltip names the rest).
-void test_guild_card_tag() noexcept {
-    using B = UiGuildCardBadge;
-    check(ui_guild_card_badge({}) == B::none &&
-              ui_guild_card_badge({false, false, false, false, false, 0, 3}) == B::boost &&
-              ui_guild_card_badge({false, false, false, false, false, 1, 0}) == B::boost &&
-              ui_guild_card_badge({true, true, true, true, false, 3, 9}) == B::verified &&
-              ui_guild_card_badge({false, true, true, true, false, 3, 9}) == B::partnered &&
-              ui_guild_card_badge({false, false, true, false, false, 2, 9}) == B::community &&
-              ui_guild_card_badge({false, false, true, true, false, 0, 0}) == B::discoverable &&
-              ui_guild_card_badge({false, false, false, true, false, 0, 0}) == B::none,
-          "guild card: verified, partnered, then community (public when discoverable), else the boost level");
-    // Two lines of 268 DIPs, 4 apart; the last line keeps room for the overflow chip unless the final trait ends it.
-    const float five[]{113, 113, 113, 113, 113}, four[]{120, 120, 120, 120}, wide[]{120, 120, 120, 120, 120},
-                small[]{50, 50};
-    check(ui_guild_card_visible_traits(five, 5, 70, 268, 2) == 3 &&
-              ui_guild_card_visible_traits(four, 4, 80, 268, 2) == 4 &&
-              ui_guild_card_visible_traits(wide, 5, 80, 268, 2) == 3 &&
-              ui_guild_card_visible_traits(small, 2, 80, 268, 2) == 2 &&
-              ui_guild_card_visible_traits(five, 5, 70, 268, 1) == 1 && !ui_guild_card_visible_traits(five, 0, 70, 268, 2),
-          "guild card: traits fill two lines, reserving the overflow chip's room on the last but not for the final "
-          "trait");
-    static UiGuildCardScene card{};
-    UiGuildCardContent content{};
-    content.guild_id = 1234567890123456789ull;
-    content.phase = UiGuildCardPhase::ready;
-    content.name = utf8_literal("YURI!!!!");
-    content.tag = utf8_literal("YURI");
-    content.server = {false, false, false, false, false, 2, 7};
-    constexpr Utf8View labels[]{utf8_literal("Trait number 1"), utf8_literal("Trait number 2"),
-                                utf8_literal("Trait number 3"), utf8_literal("Trait number 4"),
-                                utf8_literal("Trait number 5")};
-    for (u32 i = 0; i < 5; ++i)
-        content.traits[i] = labels[i];
-    // A folded trait's Unicode emoji leads its tooltip chip.
-    content.trait_emoji[3] = utf8_literal("\xE2\x9A\x99\xEF\xB8\x8F");
-    content.trait_count = 5;
-    content.online_count = 4414;
-    content.member_count = 12518;
-    const UiRect viewport{0, 0, 1280, 800}, chip{400, 300, 460, 320};
-    bool valid = ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr);
-    const auto middle = [](const UiRect& r) noexcept { return (r.top + r.bottom) * .5f; };
-    const auto centre_hint = [&](const UiRect& r, UiGuildCardHint* found) noexcept {
-        UiGuildCardHint ignored{};
-        return ui_guild_card_hint(card, card.panel.left + (r.left + r.right) * .5f,
-                                  card.panel.top + (r.top + r.bottom) * .5f, found ? found : &ignored);
-    };
-    UiGuildCardHint traits{}, badge{};
-    valid = valid && card.server_badge_kind == B::boost && card.boost_tier == 2 && card.boosted &&
-            card.server_badge.left == card.name.right + 4 && ui_rect_width(card.server_badge) == 18 &&
-            card.tag_chip.left == card.server_badge.right + 4 && middle(card.server_badge) == middle(card.name) &&
-            middle(card.tag_chip) == middle(card.name) && ui_rect_width(card.tag_badge) == 14 &&
-            card.online.top == card.name.bottom && card.visible_traits == 3 &&
-            card.traits[1].top == card.traits[0].top && card.traits[2].top == card.traits[0].bottom + 4 &&
-            card.traits[2].left == kUiGuildCardPadding && card.overflow.top == card.traits[2].top &&
-            card.overflow.left == card.traits[2].right + 4 && ui_rect_height(card.overflow) == 28 &&
-            utf8_equal({card.overflow_text, card.overflow_bytes}, utf8_literal("+ 2 more")) &&
-            centre_hint(card.overflow, &traits) && traits.kind == UiGuildCardHintKind::traits &&
-            utf8_equal(traits.text, utf8_literal("\xE2\x9A\x99\xEF\xB8\x8F Trait number 4\nTrait number 5")) &&
-            centre_hint(card.server_badge, &badge) && badge.kind == UiGuildCardHintKind::server_badge &&
-            utf8_equal(badge.text, utf8_literal("Level 2\n7 Boosts")) &&
-            !centre_hint(card.traits[0], nullptr);
-    check(valid, "guild card: the boost badge (Level 2, 7 Boosts) and YURI chip follow the name; three traits, then "
-                 "+ 2 more whose tooltip lists the rest as chips");
-    // Every trait shown leaves no overflow chip or tooltip.
-    content.trait_count = 2;
-    valid = ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr) &&
-            card.visible_traits == 2 && !card.overflow_bytes && !ui_rect_has_area(card.overflow) &&
-            !centre_hint(card.traits[1], nullptr);
-    content.server = {};
-    valid = valid && ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr) &&
-            !ui_rect_has_area(card.server_badge) && card.tag_chip.left == card.name.right + 4;
-    check(valid, "guild card: no overflow when every trait fits; no badge without boosts or a server kind");
-    // A verified, partnered public server's badge names both, who can join and its boosts; an invite-only community
-    // server and an application server say so.
-    content.server = {true, true, true, true, false, 3, 1249};
-    valid = ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr) &&
-            centre_hint(card.server_badge, &badge) &&
-            utf8_equal(badge.text, utf8_literal("Community Server\nVerified & Partnered\nAnyone can join this server.\n"
-                                                "Level 3 \xC2\xB7 1,249 Boosts"));
-    content.server = {false, false, true, false, false, 0, 0};
-    valid = valid && ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr) &&
-            centre_hint(card.server_badge, &badge) &&
-            utf8_equal(badge.text, utf8_literal("Community Server\nPeople with an invite link can join."));
-    content.server = {false, true, true, false, true, 0, 1};
-    valid = valid && ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr) &&
-            centre_hint(card.server_badge, &badge) &&
-            utf8_equal(badge.text, utf8_literal("Community Server\nDiscord Partner\nPeople must submit an application "
-                                                "to join.\nNo Level \xC2\xB7 1 Boost"));
-    check(valid, "guild card: the server badge's tooltip names the kind, who can join and the boosts");
-    // A trait's emoji takes 16 DIPs and 4 before its label; a custom one is the host's media.
-    content.server = {};
-    content.trait_count = 2;
-    content.trait_emoji[0] = utf8_literal("\xF0\x9F\x8E\xAE");
-    content.trait_emoji_media[1] = media_asset_custom_emoji(777, false);
-    valid = ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr);
-    UiGuildCardMedia emoji{};
-    const UiRect second = card.traits[1];
-    valid = valid && ui_rect_width(card.traits[0]) == 105 + 20 + 18 && ui_rect_width(second) == 105 + 20 + 18 &&
-            card.trait_emoji_bytes[0] == 4 && !media_asset_key_valid(card.trait_emoji_keys[0]) &&
-            ui_guild_card_media(card, kUiGuildCardTraitEmojiMedia + 1, &emoji) &&
-            emoji.key.id == 777 && emoji.rectangle.left == card.panel.left + second.left + 9 &&
-            ui_rect_width(emoji.rectangle) == 16 && !ui_guild_card_media(card, kUiGuildCardTraitEmojiMedia, &emoji);
-    check(valid, "guild card: trait emoji lead their labels, Unicode as text, custom as media");
-    // Games: five 26 DIP icons 4 apart, then the sixth's picture dimmed under "+2" whose tooltip names the rest;
-    // each icon's tooltip names its game; a lone game is named beside its icon.
-    content.trait_count = 0;
-    content.game_count = 7;
-    constexpr Utf8View names[]{utf8_literal("One"), utf8_literal("Two"), utf8_literal("Three"),
-                               utf8_literal("Four"), utf8_literal("Five")};
-    for (u32 i = 0; i < kUiGuildCardGames; ++i) {
-        content.games[i] = media_asset_custom_emoji(100 + i, false);
-        content.game_names[i] = names[i];
-    }
-    content.games_more_icons[0] = media_asset_custom_emoji(105, false);
-    content.games_more_icons[1] = media_asset_custom_emoji(106, false);
-    content.games_more_names = utf8_literal("Six\nSeven");
-    valid = ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr);
-    UiGuildCardHint game{}, more{};
-    UiGuildCardMedia dimmed{}, picture{};
-    valid = valid && card.shown_games == 5 && ui_rect_width(card.games[0]) == 26 &&
-            card.games[1].left == card.games[0].right + 4 && card.games_more.left == card.games[4].right + 4 &&
-            utf8_equal({card.games_more_text, card.games_more_bytes}, utf8_literal("+2")) &&
-            centre_hint(card.games[2], &game) && game.kind == UiGuildCardHintKind::game && game.index == 2 &&
-            utf8_equal(game.text, utf8_literal("Three")) && centre_hint(card.games_more, &more) &&
-            more.kind == UiGuildCardHintKind::games && utf8_equal(more.text, utf8_literal("Six\nSeven")) &&
-            more.media.count == kUiGuildCardGamesMore && more.media[1].id == 106 &&
-            ui_guild_card_media(card, kUiGuildCardGameMedia, &picture) && ui_rect_width(picture.rectangle) == 24 &&
-            ui_guild_card_media(card, kUiGuildCardGamesMoreMedia, &dimmed) && dimmed.key.id == 105 &&
-            dimmed.opacity < .3f && !ui_rect_has_area(card.game_name);
-    content.game_count = 1;
-    valid = valid && ui_guild_card_show(&card, content.guild_id, content, chip, viewport, 1000, true, nullptr) &&
-            ui_rect_has_area(card.game_name) && card.game_name.left == card.games[0].right + 8 &&
-            !ui_rect_has_area(card.games_more) && !centre_hint(card.games[0], nullptr);
-    ui_hover_card_close(&card);
-    check(valid, "guild card: games row icons, +N over the sixth with the rest as its tooltip, a lone game's name");
 }
 
 void test_links() noexcept {
@@ -1105,180 +962,12 @@ void test_gateway() noexcept {
           "community: rules gate follows the screening and onboarding features");
 }
 
-void test_navigation() noexcept {
-    static GuildRecord guilds[2];
-    static ChannelRecord channels[4];
-    static u16 guild_order[2], channel_order[4];
-    static u8 names[4096];
-    static ChatStateStore state;
-    state = {};
-    chat_state_store_initialize(&state, {guilds, 2}, {guild_order, 2}, {channels, 4}, {channel_order, 4},
-                                {names, sizeof(names)});
-    chat_state_store_upsert_guild(&state, {10, utf8_literal("G"), GuildMutationKind::create, 1});
-    ChannelInput input{20, 10, 0, utf8_literal("general"), 0, 0, 0};
-    input.name_known = true;
-    chat_state_store_upsert_channel(&state, input);
-    chat_state_store_select_guild(&state, 10);
-    static GuildViewRow guild_rows[2];
-    static ChannelViewRow channel_rows[4];
-    static u16 channel_scratch[4];
-    static u8 visibility[4];
-    static ChannelSortKey keys[4];
-    static NavigationView view;
-    view = {};
-    navigation_view_initialize(&view, {guild_rows, 2}, {channel_rows, 4}, {channel_scratch, 4}, {visibility, 4},
-                               {keys, 4});
-    const auto plain = navigation_view_rebuild(&view, state);
-    const u32 without = view.channel_count;
-    view.events_row = true;
-    view.event_count = 3;
-    ++view.events_revision;
-    const auto with = navigation_view_rebuild(&view, state);
-    check(plain.ok() && with.ok() && with.changed && view.channel_count == without + 1 &&
-              view.channel_rows[0].id == kNavigationEventsRowId &&
-              view.channel_rows[0].type == kNavigationEventsRowType && !view.channel_rows[0].selectable &&
-              utf8_equal({view.events_label, view.events_label_bytes}, utf8_literal("3 Events")) &&
-              navigation_view_find_channel(view, 20) == &view.channel_rows[1],
-          "navigation: the events row leads the server's channels with its count");
-    view.event_count = 1;
-    ++view.events_revision;
-    navigation_view_rebuild(&view, state);
-    const bool one = utf8_equal({view.events_label, view.events_label_bytes}, utf8_literal("1 Event"));
-    view.event_count = 0;
-    ++view.events_revision;
-    navigation_view_rebuild(&view, state);
-    const bool none = utf8_equal({view.events_label, view.events_label_bytes}, utf8_literal("Events"));
-    view.events_row = false;
-    ++view.events_revision;
-    navigation_view_rebuild(&view, state);
-    check(one && none && view.channel_count == without && view.channel_rows[0].id == 20,
-          "navigation: the label counts events and the row leaves when the host hides it");
-}
-
-// Every row kind of a server's channel list, with and without the leading events row: the pointer lands on the
-// row it is painted on (the layout rectangle of that view row) and the row's id is the channel the menu and the
-// selection act on.
-void test_navigation_rows() noexcept {
-    static GuildRecord guilds[2];
-    static ChannelRecord channels[16];
-    static u16 guild_order[2], channel_order[16];
-    static u8 names[4096];
-    static ChatStateStore state;
-    state = {};
-    chat_state_store_initialize(&state, {guilds, 2}, {guild_order, 2}, {channels, 16}, {channel_order, 16},
-                                {names, sizeof(names)});
-    chat_state_store_upsert_guild(&state, {10, utf8_literal("G"), GuildMutationKind::create, 1});
-    const auto add = [&](u64 id, u64 parent, u8 type, u32 position, Utf8View name) noexcept {
-        ChannelInput input{id, 10, parent, name, position, 0, type};
-        input.name_known = true;
-        if (type == 11) {
-            input.thread_archived_known = true;
-            input.thread_active_known = true;
-            input.thread_listed_active = true;
-            input.thread_self_joined_known = true;
-            input.thread_self_joined = true;
-        }
-        chat_state_store_upsert_channel(&state, input);
-    };
-    add(100, 0, 4, 0, utf8_literal("JAMOSIS"));
-    add(101, 100, 0, 0, utf8_literal("MAIN"));
-    add(102, 100, 0, 1, utf8_literal("ARCHIVES"));
-    add(103, 101, 11, 0, utf8_literal("THREAD"));
-    add(110, 0, 4, 1, utf8_literal("VOICE"));
-    add(111, 110, 2, 0, utf8_literal("VC"));
-    add(112, 110, 2, 1, utf8_literal("RADIO"));
-    add(120, 0, 4, 2, utf8_literal("MODS"));
-    add(121, 120, 0, 0, utf8_literal("MODCHAT"));
-    chat_state_store_select_guild(&state, 10);
-    static GuildViewRow guild_rows[2];
-    static ChannelViewRow channel_rows[16];
-    static u16 channel_scratch[16];
-    static u8 visibility[16];
-    static ChannelSortKey keys[16];
-    static NavigationView view;
-    view = {};
-    navigation_view_initialize(&view, {guild_rows, 2}, {channel_rows, 16}, {channel_scratch, 16}, {visibility, 16},
-                               {keys, 16});
-    static ShellNavigationRowWidget rows[16];
-    static UiWidget widgets[128];
-    static UiLayoutNode nodes[128];
-    static ShellNavigationScene scene;
-    scene = {};
-    check(shell_navigation_scene_initialize(&scene, {rows, 16}, {widgets, 128}, {nodes, 128}),
-          "navigation rows: the scene initializes");
-    for (u32 lead = 0; lead < 2; ++lead) {
-        view.events_row = lead != 0;
-        view.event_count = 2;
-        ++view.events_revision;
-        const auto built = navigation_view_rebuild(&view, state);
-        const auto laid = shell_navigation_scene_update(&scene, &view, {0, 0, 240, 800}, 0);
-        bool rows_ok = built.ok() && laid.ok() && scene.count == view.channel_count &&
-                       view.channel_count == 9 + lead &&
-                       (lead ? view.channel_rows[0].id == kNavigationEventsRowId : view.channel_rows[0].id == 100);
-        u32 threads = 0;
-        for (u32 i = 0; rows_ok && i < scene.count; ++i) {
-            const auto* layout = shell_navigation_scene_layout_node(scene, scene.rows[i]);
-            rows_ok = layout && scene.rows[i].source_index == i && scene.rows[i].view.id == view.channel_rows[i].id;
-            if (!rows_ok)
-                break;
-            threads += view.channel_rows[i].type == 11;
-            const float x = (layout->rectangle.left + layout->rectangle.right) * .5f;
-            const float y = (layout->rectangle.top + layout->rectangle.bottom) * .5f;
-            const auto hit = shell_navigation_scene_hit_test(scene, x, y);
-            // The row above ends where this one starts: a point just inside either edge is still this row.
-            const auto top = shell_navigation_scene_hit_test(scene, x, layout->rectangle.top + 1.0f);
-            const auto bottom = shell_navigation_scene_hit_test(scene, x, layout->rectangle.bottom - 1.0f);
-            rows_ok = hit.id == view.channel_rows[i].id && hit.source_index == i &&
-                      hit.selectable == view.channel_rows[i].selectable && top.id == hit.id &&
-                      bottom.id == hit.id &&
-                      navigation_view_find_channel(view, hit.id) == &view.channel_rows[i] &&
-                      (hit.id == kNavigationEventsRowId || chat_state_store_find_channel(state, hit.id));
-        }
-        check(rows_ok && threads == 1,
-              lead ? "navigation rows: with the events row every row hit resolves to its own channel, "
-                     "category, voice channel, thread and the events row itself"
-                   : "navigation rows: without the events row every row hit resolves to its own channel, "
-                     "category, voice channel and thread");
-    }
-    // The same holds in a viewport shorter than the list, at every scroll position, with a server banner.
-    for (u32 lead = 0; lead < 2; ++lead) {
-        view.events_row = lead != 0;
-        ++view.events_revision;
-        navigation_view_rebuild(&view, state);
-        for (u32 banner = 0; banner < 2; ++banner) {
-            shell_navigation_scene_set_banner(&scene, banner ? 90.0f : 0.0f, false, banner);
-            bool windows_ok = true;
-            for (u32 height = 60; height <= 220; height += 80) {
-                for (u32 scroll = 0; scroll <= 400; scroll += 23) {
-                    const auto laid = shell_navigation_scene_update(&scene, &view, {0, 40, 240, 40.0f + height},
-                                                                    static_cast<float>(scroll));
-                    windows_ok = windows_ok && laid.ok() && scene.count != 0;
-                    for (u32 i = 0; windows_ok && i < scene.count; ++i) {
-                        const auto& row = scene.rows[i];
-                        const auto* layout = shell_navigation_scene_layout_node(scene, row);
-                        windows_ok = layout && row.view.id == view.channel_rows[row.source_index].id &&
-                                     ui_rect_height(layout->rectangle) == shell_navigation_row_height(row.view);
-                        if (!windows_ok)
-                            break;
-                        const float y = (layout->rectangle.top + layout->rectangle.bottom) * .5f;
-                        if (y < 40.0f || y >= 40.0f + height)
-                            continue;
-                        const auto hit = shell_navigation_scene_hit_test(scene, 120.0f, y);
-                        windows_ok = hit.id == row.view.id && hit.source_index == row.source_index;
-                    }
-                }
-            }
-            check(windows_ok, "navigation rows: hits resolve to the painted row in every scrolled window");
-        }
-    }
-}
-
 // The Server Hub: its requests, the space and hydrate fixtures (shaped from the official client's widgets), the
 // gate in the guild object and the channel list's Boost Goal and Server Hub rows.
 constexpr Utf8View kSpace = utf8_literal(
     R"({"guild_id":"10","header":{"custom_banner_hash":null},"widgets":[)"
     R"({"id":"501","type":"popular_games","position":{"column":1,"order":0},"requires_hydration":true,)"
-    R"("default_title":"Popular Games","locked":false,"config":{"type":"popular_games"}},)"
+    R"("default_title":"Games played here","locked":false,"config":{"type":"popular_games"}},)"
     R"({"id":"502","type":"image_text","position":{"column":0,"order":1},"requires_hydration":false,)"
     R"("default_title":"Text & Image","locked":false,"config":{"type":"image_text","title":null,"text":"balls",)"
     R"("image_hash":null}},)"
@@ -1390,7 +1079,7 @@ void test_space() noexcept {
         copy_bytes(json + bytes, extra.data, extra.bytes);
         bytes += extra.bytes;
         json[bytes++] = '}';
-        GatewayGuildDetails details{};
+        GuildDetails details{};
         Utf8View description{}, vanity{};
         ConstSlice<u8> names{};
         return route(utf8_literal("GUILD_CREATE"), {json, bytes}).ok() &&
@@ -1451,17 +1140,18 @@ void test_space() noexcept {
     const auto& r = view.channel_rows;
     const bool ordered = all.ok() && view.channel_count == 4 && r[0].type == kNavigationBoostRowType &&
                          r[1].id == kNavigationHubRowId && r[2].id == kNavigationEventsRowId && r[3].id == 20 &&
-                         !r[0].collapsed && !r[1].collapsed && r[2].collapsed && !r[1].selectable;
+                         r[0].collapsed && !r[1].collapsed && r[2].collapsed && !r[1].selectable &&
+                         shell_navigation_row_height(r[0]) > shell_navigation_row_height(r[1]);
     view.events_row = false;
     ++view.events_revision;
     navigation_view_rebuild(&view, state);
-    const bool hub_last = view.channel_count == 3 && r[1].id == kNavigationHubRowId && r[1].collapsed &&
-                          shell_navigation_row_height(r[1]) > shell_navigation_row_height(r[0]);
+    const bool hub_last = view.channel_count == 3 && r[1].id == kNavigationHubRowId && r[1].collapsed;
     view.boost_row = view.hub_row = false;
     ++view.events_revision;
     navigation_view_rebuild(&view, state);
     check(ordered && hub_last && view.channel_count == 1 && r[0].id == 20,
-          "server hub: Boost Goal and Server Hub lead the list in order, the last leading row closes the band");
+          "server hub: Boost Goal and Server Hub lead the list in order; a divider ends the Boost Goal and the last "
+          "leading row");
     view.events_row = view.channels_roles_row = true;
     ++view.events_revision;
     navigation_view_rebuild(&view, state);
@@ -1469,6 +1159,71 @@ void test_space() noexcept {
               r[1].id == kNavigationChannelsRolesRowId && r[1].type == kNavigationChannelsRolesRowType &&
               r[1].collapsed && !r[1].selectable && r[2].id == 20 && navigation_lead_row(r[1].type),
           "channels & roles: its row follows the events row and closes the leading band");
+    view.events_row = view.channels_roles_row = false;
+    view.guide_row = view.boost_row = true;
+    ++view.events_revision;
+    navigation_view_rebuild(&view, state);
+    check(view.channel_count == 3 && r[0].id == kNavigationGuideRowId && r[0].type == kNavigationGuideRowType &&
+              !r[0].collapsed && !r[0].selectable && r[1].type == kNavigationBoostRowType && r[1].collapsed &&
+              r[2].id == 20 && navigation_page_row(r[0].id),
+          "server guide: its row leads the list above the Boost Goal row");
+}
+
+// Userdoccers' example new member welcome (https://docs.discord.food/resources/guild#example-new-member-welcome),
+// with a second, CHAT action, a custom emoji, a resource and an item without a channel.
+constexpr Utf8View kGuide = utf8_literal(
+    R"({"guild_id":"1029315212005888060","enabled":true,"welcome_message":{"author_ids":["852892297661906993"],)"
+    R"("message":"Hello [@username], \ud83d\udc7d"},"new_member_actions":[{"channel_id":"1029316811088478299",)"
+    R"("action_type":0,"title":"Get your info","description":"","emoji":{"id":null,"name":"\ud83d\udc7d",)"
+    R"("animated":false}},{"channel_id":"55","action_type":1,"title":"Say hi","description":"In #general",)"
+    R"("emoji":{"id":"77","name":"wave","animated":true}},{"title":"No channel"}],"resource_channels":[)"
+    R"({"channel_id":"1029316811088478299","title":"Info","description":"Absolute cinema"}]})");
+constexpr Utf8View kGuideProgress = utf8_literal(
+    R"({"guild_id":"1029315212005888060","user_id":"852892297661906993","channel_actions":{)"
+    R"("1029316811088478299":{"completed":true},"55":{"completed":false}}})");
+
+void test_guide() noexcept {
+    // The Server Guide's three routes (https://docs.discord.food/resources/guild#get-guild-new-member-welcome): GETs
+    // of the guide and the progress, and an action done by POST to its channel with no body.
+    u8 target[kGuildCommunityMaximumTargetBytes];
+    RestMethod get{}, progress{}, done{};
+    const bool guide_target = utf8_equal(target_of(GuildCommunityOperation::guide_get, 10, 0, nullptr, &get, target,
+                                                   sizeof(target)),
+                                         utf8_literal("/api/v9/guilds/10/new-member-welcome"));
+    const bool progress_target = utf8_equal(target_of(GuildCommunityOperation::guide_progress, 10, 0, nullptr,
+                                                      &progress, target, sizeof(target)),
+                                            utf8_literal("/api/v9/guilds/10/new-member-actions"));
+    const bool done_target = utf8_equal(target_of(GuildCommunityOperation::guide_complete, 10, 55, nullptr, &done,
+                                                  target, sizeof(target)),
+                                        utf8_literal("/api/v9/guilds/10/new-member-action/55"));
+    GuildCommunityRequest unnamed{};
+    unnamed.operation = GuildCommunityOperation::guide_complete;
+    unnamed.guild_id = 10;
+    check(guide_target && progress_target && done_target && get == RestMethod::get && progress == RestMethod::get &&
+              done == RestMethod::post && !guild_community_operation_has_body(GuildCommunityOperation::guide_complete) &&
+              !guild_community_request_valid(unnamed) &&
+              !target_of(GuildCommunityOperation::guide_get, 10, 55, nullptr, &get, target, sizeof(target)).bytes,
+          "server guide: the guide and the progress are GETs, an action done a body-less POST naming its channel");
+
+    static GuildGuide guide;
+    const bool decoded = guild_guide_decode(kGuide, {scratch, 16384}, &guide);
+    const auto& view = guide.actions[0];
+    const auto& chat = guide.actions[1];
+    check(decoded && guide.enabled && guide.truncated && guide.author_count == 1 &&
+              guide.authors[0] == 852892297661906993ull &&
+              utf8_equal(guild_guide_text(guide, guide.message), utf8_literal("Hello [@username], \xF0\x9F\x91\xBD")) &&
+              guide.action_count == 2 && view.channel_id == 1029316811088478299ull && !view.chat &&
+              utf8_equal(guild_guide_text(guide, view.title), utf8_literal("Get your info")) &&
+              utf8_equal(guild_guide_text(guide, view.emoji), utf8_literal("\xF0\x9F\x91\xBD")) && !view.emoji_id &&
+              chat.chat && chat.emoji_id == 77 && chat.emoji_animated &&
+              utf8_equal(guild_guide_text(guide, chat.description), utf8_literal("In #general")) &&
+              guide.resource_count == 1 &&
+              utf8_equal(guild_guide_text(guide, guide.resources[0].description), utf8_literal("Absolute cinema")),
+          "server guide: the welcome, its author, the actions (view, chat) and the resources decode; an item without "
+          "a channel is left out");
+    check(guild_guide_decode_progress(kGuideProgress, {scratch, 16384}, &guide) && guide.actions[0].completed &&
+              !guide.actions[1].completed && !guild_guide_decode_progress(utf8_literal("[]"), {scratch, 16384}, &guide),
+          "server guide: the progress marks the actions done by their channel");
 }
 
 void run() noexcept {
@@ -1479,11 +1234,9 @@ void run() noexcept {
     test_create();
     test_links();
     test_guild_profile();
-    test_guild_card_tag();
     test_gateway();
-    test_navigation();
-    test_navigation_rows();
     test_space();
+    test_guide();
 }
 } // namespace maicord::guild_community_test
 

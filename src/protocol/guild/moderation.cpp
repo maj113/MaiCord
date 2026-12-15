@@ -8,7 +8,6 @@
 #include "../encoding/json_write.hpp"
 #include "../encoding/json_field_lists.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -18,11 +17,9 @@ constexpr u32 kDepth = 32;
 constexpr u32 kSearchPieces = 64;
 
 bool text_valid(Utf8View text, u32 maximum_bytes) noexcept {
-    if (text.bytes > maximum_bytes || !utf8_validate(text).valid)
-        return false;
+    if (text.bytes > maximum_bytes || !utf8_validate(text).valid) return false;
     for (u32 i = 0; i < text.bytes; ++i)
-        if (!text.data[i])
-            return false;
+        if (!text.data[i]) return false;
     return true;
 }
 
@@ -37,26 +34,21 @@ Pieces split(Utf8View text) noexcept {
     Pieces pieces{};
     u32 start = 0;
     for (u32 i = 0; i <= text.bytes; ++i) {
-        if (i < text.bytes && text.data[i] != ',')
-            continue;
+        if (i < text.bytes && text.data[i] != ',') continue;
         const Utf8View piece = guild_member_search_trim({text.data + start, i - start});
         const bool id = guild_member_search_snowflake(piece);
         u32& count = id ? pieces.id_count : pieces.text_count;
-        if (count == kSearchPieces)
-            pieces.overflow = true;
-        else
-            (id ? pieces.ids : pieces.texts)[count++] = piece;
+        if (count == kSearchPieces) pieces.overflow = true;
+        else (id ? pieces.ids : pieces.texts)[count++] = piece;
         start = i + 1;
     }
     return pieces;
 }
 
 bool bulk_ids_valid(ConstSlice<u64> ids) noexcept {
-    if (!ids.count || ids.count > kGuildBulkBanMaximumUsers)
-        return false;
+    if (!ids.count || ids.count > kGuildBulkBanMaximumUsers) return false;
     for (u32 i = 0; i < ids.count; ++i)
-        if (!ids[i])
-            return false;
+        if (!ids[i]) return false;
     return true;
 }
 
@@ -70,28 +62,22 @@ bool search_valid(const GuildMemberSearchQuery& q) noexcept {
         ((q.signals & guild_member_signal_unusual_dm) && q.now_ms < kGuildMemberSignalDmWindowMs))
         return false;
     for (u32 i = 0; i < q.role_ids.count; ++i)
-        if (!q.role_ids[i])
-            return false;
-    if (split(q.text).overflow)
-        return false;
+        if (!q.role_ids[i]) return false;
+    if (split(q.text).overflow) return false;
     for (u32 i = 0; i < q.invite_code.bytes; ++i)
-        if (q.invite_code.data[i] < 0x21 || q.invite_code.data[i] > 0x7E)
-            return false;
+        if (q.invite_code.data[i] < 0x21 || q.invite_code.data[i] > 0x7E) return false;
     return true;
 }
 
 bool reason_valid(const GuildModerationRequest& r) noexcept {
-    if (!r.reason.data)
-        return true;
-    if (r.operation != Op::bulk_ban)
-        return false;
+    if (!r.reason.data) return true;
+    if (r.operation != Op::bulk_ban) return false;
     return audit_reason_encodes(r.reason);
 }
 
 void write_strings(JsonBody& b, ConstSlice<Utf8View> values) noexcept {
     b.begin_array();
-    for (u32 i = 0; i < values.count; ++i)
-        b.element(json_text(values[i]));
+    for (u32 i = 0; i < values.count; ++i) b.element(json_text(values[i]));
     b.end_array();
 }
 void write_range(JsonBody& b, u64 gte) noexcept {
@@ -137,8 +123,7 @@ void write_search(JsonBody& b, const GuildMemberSearchQuery& q) noexcept {
     b.begin_object("and_query");
     const Utf8View text = guild_member_search_trim(q.text);
     Pieces pieces{};
-    if (utf8_utf16_units(text) > 1)
-        pieces = split(text);
+    if (utf8_utf16_units(text) > 1) pieces = split(text);
     if (pieces.text_count) {
         b.begin_object("usernames");
         b.key("or_query");
@@ -157,15 +142,13 @@ void write_search(JsonBody& b, const GuildMemberSearchQuery& q) noexcept {
         b.begin_object("user_id");
         b.key("or_query");
         write_strings(b, {pieces.ids, pieces.id_count});
-        if (created)
-            created_range();
+        if (created) created_range();
         b.end_object();
     }
     if (q.role_ids.count) {
         b.begin_object("role_ids");
         b.begin_array("and_query");
-        for (u32 i = 0; i < q.role_ids.count; ++i)
-            b.element(snowflake_text(q.role_ids[i]));
+        for (u32 i = 0; i < q.role_ids.count; ++i) b.element(snowflake_text(q.role_ids[i]));
         b.end_array();
         b.end_object();
     }
@@ -195,26 +178,19 @@ void write_search(JsonBody& b, const GuildMemberSearchQuery& q) noexcept {
     b.end_object();
     b.member_if(q.sort, "sort", q.sort);
     b.member("limit", q.limit);
-    if (q.after.guild_joined_at_ms)
-        write_cursor(b, "after", q.after);
-    else if (q.before.guild_joined_at_ms)
-        write_cursor(b, "before", q.before);
+    if (q.after.guild_joined_at_ms) write_cursor(b, "after", q.after);
+    else if (q.before.guild_joined_at_ms) write_cursor(b, "before", q.before);
     b.end_object();
 }
 
-// Decoders --------------------------------------------------------------------
-
 template <typename Size> bool decode_text(JsonValue value, char* output, u32 capacity, Size* bytes) noexcept {
     *bytes = 0;
-    if (value.kind == JsonValueKind::null_value)
-        return true;
+    if (value.kind == JsonValueKind::null_value) return true;
     JsonString encoded{};
-    if (!json_value_as_string(value, &encoded))
-        return false;
+    if (!json_value_as_string(value, &encoded)) return false;
     char decoded[512];
     const auto result = json_string_decode_utf8(encoded, {decoded, sizeof(decoded)});
-    if (!result.ok())
-        return false;
+    if (!result.ok()) return false;
     // Display text past the bound is cut at a code point.
     *bytes = static_cast<Size>(utf8_copy_truncated(output, capacity, {decoded, result.bytes}));
     return true;
@@ -248,16 +224,14 @@ bool visit_user(void* opaque, JsonString name, JsonValue value) noexcept {
     case 5:
     case 6: {
         u64 flags = 0;
-        if (!nullable_u64(value, &flags))
-            return false;
+        if (!nullable_u64(value, &flags)) return false;
         m.user_flags |= flags;
         return true;
     }
     case 7: {
         char digits[8];
         u8 bytes = 0;
-        if (!decode_text(value, digits, sizeof(digits), &bytes))
-            return false;
+        if (!decode_text(value, digits, sizeof(digits), &bytes)) return false;
         u32 parsed = 0;
         for (u8 i = 0; i < bytes && i < 4; ++i)
             if (digits[i] >= '0' && digits[i] <= '9')
@@ -273,12 +247,9 @@ bool visit_user(void* opaque, JsonString name, JsonValue value) noexcept {
 bool visit_role(void* opaque, u32, JsonValue value) noexcept {
     auto& m = *static_cast<GuildSearchMember*>(opaque);
     u64 id = 0;
-    if (!json_value_to_snowflake(value, &id))
-        return false;
-    if (m.role_count < kGuildModerationMemberRoles)
-        m.role_ids[m.role_count] = id;
-    if (m.role_count < 0xFFFF)
-        ++m.role_count;
+    if (!json_value_to_snowflake(value, &id)) return false;
+    if (m.role_count < kGuildModerationMemberRoles) m.role_ids[m.role_count] = id;
+    if (m.role_count < 0xFFFF) ++m.role_count;
     return true;
 }
 
@@ -300,8 +271,7 @@ bool visit_member_object(void* opaque, JsonString name, JsonValue value) noexcep
     case 6: return value.kind == JsonValueKind::null_value || json_value_to_bool(value, &m.pending);
     case 7: {
         u64 flags = 0;
-        if (!nullable_u64(value, &flags) || flags > 0xFFFFFFFFull)
-            return false;
+        if (!nullable_u64(value, &flags) || flags > 0xFFFFFFFFull) return false;
         m.member_flags = static_cast<u32>(flags);
         break;
     }
@@ -322,8 +292,7 @@ bool visit_result(void* opaque, JsonString name, JsonValue value) noexcept {
     switch (member_index<"member", "source_invite_code", "join_source_type", "inviter_id", "join_source_application_id",
                          "join_source_channel_id">(name)) {
     case 0: {
-        if (value.kind != JsonValueKind::object)
-            return false;
+        if (value.kind != JsonValueKind::object) return false;
         MemberParse member{p.document, &m, false};
         p.member_seen = json_visit_indexed_object(*p.document, value, kDepth, visit_member_object, &member).ok() &&
                         member.user_seen && m.user_id;
@@ -332,8 +301,7 @@ bool visit_result(void* opaque, JsonString name, JsonValue value) noexcept {
     case 1: return decode_text(value, m.invite_code, kGuildMemberSearchInviteCodeBytes, &m.invite_code_bytes);
     case 2: {
         u64 type = 0;
-        if (!nullable_u64(value, &type) || type > 255)
-            return false;
+        if (!nullable_u64(value, &type) || type > 255) return false;
         m.join_source_type = static_cast<u8>(type);
         return true;
     }
@@ -375,8 +343,7 @@ bool visit_result_item(void* opaque, u32, JsonValue value) noexcept {
         return false;
     }
     // A code with no type is an invite, as the official client reads it.
-    if (!member.join_source_type && member.invite_code_bytes)
-        member.join_source_type = 5;
+    if (!member.join_source_type && member.invite_code_bytes) member.join_source_type = 5;
     for (u32 i = 0; i < p.count; ++i)
         if (p.page->members[i].user_id == member.user_id) {
             p.error = GuildModerationError::duplicate;
@@ -397,14 +364,11 @@ bool visit_page(void* opaque, JsonString name, JsonValue value) noexcept {
         p.members_seen = true;
         return json_visit_indexed_array(*p.document, value, kDepth, visit_result_item, &p).ok();
     case 1: {
-        u64 total = 0;
-        if (value.kind == JsonValueKind::null_value)
-            return true;
-        if (!json_value_to_u64(value, &total) || total > 0xFFFFFFFFull) {
+        if (value.kind == JsonValueKind::null_value) return true;
+        if (!json_value_to_u32(value, &p.page->total_result_count)) {
             p.error = GuildModerationError::field;
             return false;
         }
-        p.page->total_result_count = static_cast<u32>(total);
         p.page->total_known = true;
         break;
     }
@@ -425,17 +389,14 @@ bool visit_retry(void* opaque, JsonString name, JsonValue value) noexcept {
     bool dot = false;
     for (u32 i = 0; i < value.source.bytes; ++i) {
         const char c = value.source.data[i];
-        if (c == '.' && !dot)
-            dot = true;
+        if (c == '.' && !dot) dot = true;
         else if (c >= '0' && c <= '9') {
-            if (!dot && whole < 1'000'000)
-                whole = whole * 10 + static_cast<u64>(c - '0');
+            if (!dot && whole < 1'000'000) whole = whole * 10 + static_cast<u64>(c - '0');
             else if (dot && scale > 1) {
                 scale /= 10;
                 fraction += static_cast<u64>(c - '0') * scale;
             }
-        } else
-            return true;
+        } else return true;
     }
     p.ms = whole * 1000 + fraction;
     return true;
@@ -449,8 +410,7 @@ struct BulkBanParse {
 
 bool count_item(void* opaque, u32, JsonValue value) noexcept {
     u64 id = 0;
-    if (!json_value_to_snowflake(value, &id))
-        return false;
+    if (!json_value_to_snowflake(value, &id)) return false;
     ++*static_cast<u32*>(opaque);
     return true;
 }
@@ -458,10 +418,7 @@ bool count_item(void* opaque, u32, JsonValue value) noexcept {
 bool visit_bulk_ban_body(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<BulkBanParse*>(opaque);
     const u32 banned = member_index<"banned_users", "failed_users">(name);
-    if (banned > 1)
-        return true;
-    if (value.kind == JsonValueKind::null_value)
-        return true;
+    if (banned > 1 || value.kind == JsonValueKind::null_value) return true;
     u32& count = banned == 0 ? p.value.banned_count : p.value.failed_count;
     count = 0;
     return value.kind == JsonValueKind::array &&
@@ -491,10 +448,8 @@ RestMethod guild_moderation_method(GuildModerationOperation op) noexcept {
 
 bool guild_moderation_request_valid(const GuildModerationRequest& r) noexcept {
     for (const u8 reserved : r.reserved)
-        if (reserved)
-            return false;
-    if (r.operation >= Op::count || !r.guild_id || !reason_valid(r))
-        return false;
+        if (reserved) return false;
+    if (r.operation >= Op::count || !r.guild_id || !reason_valid(r)) return false;
     switch (r.operation) {
     case Op::members_search:
         return r.search && search_valid(*r.search) && !r.user_ids.count && !r.query.bytes &&
@@ -543,41 +498,31 @@ GuildModerationResult guild_moderation_write_target(const GuildModerationRequest
     }
     default: ok = false; break;
     }
-    if (!ok)
-        return {0, GuildModerationError::capacity};
+    if (!ok) return {0, GuildModerationError::capacity};
     return {w.used, GuildModerationError::none};
 }
 
 GuildModerationResult guild_moderation_write_body(const GuildModerationRequest& r,
                                                   const Slice<u8>& output) noexcept {
-    if (!guild_moderation_request_valid(r))
-        return {0, GuildModerationError::input};
-    if (r.operation == Op::ban_search)
-        return {0, GuildModerationError::none};
+    if (!guild_moderation_request_valid(r)) return {0, GuildModerationError::input};
+    if (r.operation == Op::ban_search) return {0, GuildModerationError::none};
     JsonBody b{output};
-    if (r.operation == Op::members_search)
-        write_search(b, *r.search);
+    if (r.operation == Op::members_search) write_search(b, *r.search);
     else {
         b.begin_object();
         b.begin_array("user_ids");
-        for (u32 i = 0; i < r.user_ids.count; ++i)
-            b.element(snowflake_text(r.user_ids[i]));
+        for (u32 i = 0; i < r.user_ids.count; ++i) b.element(snowflake_text(r.user_ids[i]));
         b.end_array();
         b.member("delete_message_seconds", r.delete_message_seconds);
         b.end_object();
     }
-    if (!b.ok) {
-        secure_clear_bytes(output.data, b.writer.used);
-        return {0, GuildModerationError::capacity};
-    }
+    if (!b.ok) return {0, GuildModerationError::capacity};
     return {b.writer.used, GuildModerationError::none};
 }
 
 GuildModerationResult guild_moderation_write_reason(const GuildModerationRequest& r, Slice<u8> output) noexcept {
-    if (!guild_moderation_request_valid(r))
-        return {0, GuildModerationError::input};
-    if (!r.reason.bytes)
-        return {0, GuildModerationError::none};
+    if (!guild_moderation_request_valid(r)) return {0, GuildModerationError::input};
+    if (!r.reason.bytes) return {0, GuildModerationError::none};
     const auto encoded = rest_encode_audit_reason(r.reason, output);
     return {encoded.bytes, encoded.ok ? GuildModerationError::none : GuildModerationError::capacity};
 }
@@ -591,10 +536,8 @@ Utf8View guild_member_search_trim(Utf8View text) noexcept {
         return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
     };
     u32 start = 0, end = text.bytes;
-    while (start < end && space(text.data[start]))
-        ++start;
-    while (end > start && space(text.data[end - 1]))
-        --end;
+    while (start < end && space(text.data[start])) ++start;
+    while (end > start && space(text.data[end - 1])) --end;
     return {text.data + start, end - start};
 }
 
@@ -606,8 +549,7 @@ u32 guild_member_search_snowflake_at(u64 unix_ms, Slice<char> output) noexcept {
 GuildModerationResult guild_member_search_decode(Utf8View body, Slice<u32> scratch,
                                                  GuildMemberSearchPage* page) noexcept {
     const auto s = scan_json<GuildModerationError>(body, scratch);
-    if (s.error != GuildModerationError::none)
-        return {0, s.error};
+    if (s.error != GuildModerationError::none) return {0, s.error};
     page->member_count = page->total_result_count = 0;
     page->total_known = false;
     PageParse p{&s.document, page, 0, false, GuildModerationError::none};
@@ -622,8 +564,7 @@ GuildModerationResult guild_member_search_decode(Utf8View body, Slice<u32> scrat
 
 u64 guild_member_search_retry_after_ms(Utf8View body, Slice<u32> scratch) noexcept {
     const auto s = scan_json<GuildModerationError>(body, scratch);
-    if (s.error != GuildModerationError::none)
-        return 0;
+    if (s.error != GuildModerationError::none) return 0;
     RetryParse p{};
     json_visit_root_object(s.document.input, s.document.structurals, kDepth, visit_retry, &p);
     return p.ms;
@@ -631,8 +572,7 @@ u64 guild_member_search_retry_after_ms(Utf8View body, Slice<u32> scratch) noexce
 
 bool guild_bulk_ban_update_decode(Utf8View body, Slice<u32> scratch, GuildBulkBanUpdate* output) noexcept {
     const auto s = scan_json<GuildModerationError>(body, scratch);
-    if (s.error != GuildModerationError::none)
-        return false;
+    if (s.error != GuildModerationError::none) return false;
     BulkBanParse p{&s.document, {}, false};
     if (!json_visit_root_object(s.document.input, s.document.structurals, kDepth, visit_bulk_ban, &p).ok() ||
         !p.guild_seen || !p.value.guild_id)

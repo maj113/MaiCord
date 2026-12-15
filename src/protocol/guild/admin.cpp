@@ -8,7 +8,6 @@
 #include "../encoding/json_helpers.hpp"
 #include "../encoding/json_write.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -23,53 +22,44 @@ constexpr u64 kTimestampLimitMs = kTimestampLimitSeconds * 1000;
 
 // Single-line or multi-line UTF-8 text with a codepoint range and no NULs.
 bool text_valid(const Utf8View& text, u32 minimum_codepoints, u32 maximum_codepoints, bool single_line) noexcept {
-    if (text.bytes > maximum_codepoints * 4)
-        return false;
+    if (text.bytes > maximum_codepoints * 4) return false;
     const auto validation = utf8_validate(text);
     if (!validation.valid || validation.codepoints < minimum_codepoints ||
         validation.codepoints > maximum_codepoints)
         return false;
     for (u32 i = 0; i < text.bytes; ++i)
-        if (!text.data[i] || (single_line && (text.data[i] == '\r' || text.data[i] == '\n')))
-            return false;
+        if (!text.data[i] || (single_line && (text.data[i] == '\r' || text.data[i] == '\n'))) return false;
     return true;
 }
 
 // data:image/<type>;base64,<payload>
 bool data_uri_valid(Utf8View uri) noexcept {
     static constexpr char prefix[] = "data:image/";
-    if (uri.bytes < sizeof(prefix) - 1 + 8)
-        return false;
+    if (uri.bytes < sizeof(prefix) - 1 + 8) return false;
     for (u32 i = 0; i < sizeof(prefix) - 1; ++i)
-        if (uri.data[i] != prefix[i])
-            return false;
+        if (uri.data[i] != prefix[i]) return false;
     bool comma = false;
     for (u32 i = sizeof(prefix) - 1; i < uri.bytes; ++i) {
         const char c = uri.data[i];
         const bool base64 = ascii_is_alnum(c) ||
                             c == '+' || c == '/' || c == '=';
-        if (c == ',')
-            comma = true;
-        else if (!base64 && (comma || (c != ';' && c != '-' && c != '.')))
-            return false;
+        if (c == ',') comma = true;
+        else if (!base64 && (comma || (c != ';' && c != '-' && c != '.'))) return false;
     }
     return comma;
 }
 
 // A stored image hash: 32 lowercase hex characters, "a_" first when animated.
 bool image_hash_valid(Utf8View hash) noexcept {
-    if (hash.bytes != 32 && hash.bytes != 34)
-        return false;
+    if (hash.bytes != 32 && hash.bytes != 34) return false;
     u32 at = 0;
     if (hash.bytes == 34) {
-        if (hash.data[0] != 'a' || hash.data[1] != '_')
-            return false;
+        if (hash.data[0] != 'a' || hash.data[1] != '_') return false;
         at = 2;
     }
     for (; at < hash.bytes; ++at) {
         const char c = hash.data[at];
-        if (!ascii_is_lower_hex_digit(c))
-            return false;
+        if (!ascii_is_lower_hex_digit(c)) return false;
     }
     return true;
 }
@@ -87,14 +77,11 @@ bool vanity_code_valid(Utf8View code) noexcept {
 
 // "#RRGGBB", either case.
 bool brand_color_valid(Utf8View color) noexcept {
-    if (!color.bytes)
-        return true;
-    if (color.bytes != 7 || color.data[0] != '#')
-        return false;
+    if (!color.bytes) return true;
+    if (color.bytes != 7 || color.data[0] != '#') return false;
     for (u32 i = 1; i < 7; ++i) {
         const char c = color.data[i];
-        if (!ascii_is_hex_digit(c))
-            return false;
+        if (!ascii_is_hex_digit(c)) return false;
     }
     return true;
 }
@@ -123,12 +110,10 @@ bool profile_write_valid(const GuildServerProfileWrite& p) noexcept {
             (t.emoji_name.bytes && !text_valid(t.emoji_name, 1, kGuildAdminProfileEmojiNameBytes, true)))
             return false;
         for (u32 j = 0; j < i; ++j)
-            if (p.traits[j].position == t.position)
-                return false;
+            if (p.traits[j].position == t.position) return false;
     }
     for (u32 i = 0; i < p.game_application_ids.count; ++i)
-        if (!p.game_application_ids[i])
-            return false;
+        if (!p.game_application_ids[i]) return false;
     return true;
 }
 
@@ -136,8 +121,6 @@ bool tag_write_valid(const GuildTagWrite& t) noexcept {
     return (!t.tag.bytes || guild_tag_text_valid(t.tag)) && guild_tag_badge_settable(t.badge) &&
            brand_color_valid(t.badge_color_primary) && brand_color_valid(t.badge_color_secondary);
 }
-
-// The operations ---------------------------------------------------------------------------------------------------------
 
 // What a request of an operation carries: the ids it needs (the guild's or the channel's is also what its rate limit
 // counts by), a body, a list of positions, an invite code, a message window, a game query or game ids; its method; and
@@ -198,8 +181,7 @@ static_assert(sizeof(kOperations) / sizeof(kOperations[0]) == static_cast<usize>
 
 // A complete run of non-empty names whose count matches.
 bool feature_names_valid(ConstSlice<u8> names, u16 count) noexcept {
-    if (names.count > 0xFFFF)
-        return false;
+    if (names.count > 0xFFFF) return false;
     u32 cursor = 0, seen = 0;
     while (cursor < names.count) {
         const u32 bytes = names[cursor];
@@ -214,11 +196,9 @@ bool feature_names_valid(ConstSlice<u8> names, u16 count) noexcept {
 
 // A locale code as the API names them: en-US, es-419.
 bool locale_valid(Utf8View locale) noexcept {
-    if (locale.bytes < 2 || locale.bytes > kGuildAdminLocaleBytes || !locale.data)
-        return false;
+    if (locale.bytes < 2 || locale.bytes > kGuildAdminLocaleBytes || !locale.data) return false;
     for (u32 i = 0; i < locale.bytes; ++i)
-        if (!ascii_is_alnum(locale.data[i]) && locale.data[i] != '-')
-            return false;
+        if (!ascii_is_alnum(locale.data[i]) && locale.data[i] != '-') return false;
     return true;
 }
 
@@ -228,8 +208,7 @@ bool guild_patch_valid(const GuildSettingsPatch& patch) noexcept {
     // A banner or splash: an original file accompanies only a new image (a data URI); otherwise a data URI, a
     // stored hash or null.
     const auto image_valid = [&](u32 field, Utf8View value, ConstSlice<u8> original) noexcept {
-        if (!(f & field))
-            return !original.data && !original.count;
+        if (!(f & field)) return !original.data && !original.count;
         return original.data ? original.count && data_uri_valid(value) : !original.count && image_value_valid(value);
     };
     return f && (!(f & alone) || !(f & (f - 1))) &&
@@ -264,8 +243,7 @@ bool role_patch_valid(const RolePatch& patch, bool create) noexcept {
 bool member_patch_valid(const MemberPatch& patch, bool self) noexcept {
     const u8 f = patch.fields;
     // Oneself: the nickname alone.
-    if (!f || (f & ~member_patch_all) || (self && (f & ~member_patch_nickname)))
-        return false;
+    if (!f || (f & ~member_patch_all) || (self && (f & ~member_patch_nickname))) return false;
     if ((f & member_patch_nickname) && patch.nickname.bytes &&
         !text_valid(patch.nickname, 1, kGuildAdminNicknameCodepoints, true))
         return false;
@@ -273,11 +251,9 @@ bool member_patch_valid(const MemberPatch& patch, bool self) noexcept {
         if ((!patch.role_ids.data && patch.role_ids.count) || patch.role_ids.count > kGuildAdminMaximumMemberRoles)
             return false;
         for (u32 i = 0; i < patch.role_ids.count; ++i) {
-            if (!patch.role_ids[i])
-                return false;
+            if (!patch.role_ids[i]) return false;
             for (u32 j = 0; j < i; ++j)
-                if (patch.role_ids[i] == patch.role_ids[j])
-                    return false;
+                if (patch.role_ids[i] == patch.role_ids[j]) return false;
         }
     }
     // Year 9999 bound keeps the timestamp formatter fixed-width.
@@ -296,69 +272,54 @@ bool overwrite_valid(const PermissionOverwriteWrite& overwrite) noexcept {
 
 bool channel_patch_valid(const ChannelPatch& patch, bool create) noexcept {
     const u16 f = patch.fields;
-    if ((!create && !f) || (f & ~channel_patch_all) || (create && !(f & channel_patch_name)))
-        return false;
+    if ((!create && !f) || (f & ~channel_patch_all) || (create && !(f & channel_patch_name))) return false;
     if ((f & channel_patch_name) && !text_valid(patch.name, 1, kGuildAdminNameCodepoints, true))
         return false;
     if ((f & channel_patch_type) && patch.type != 0 && patch.type != 2 && patch.type != 4 && patch.type != 5 &&
         patch.type != 13 && patch.type != 15 && patch.type != 16)
         return false;
-    if ((f & channel_patch_slowmode) && patch.slowmode_seconds > 21'600)
-        return false;
-    if ((f & channel_patch_bitrate) && (patch.bitrate < 8'000 || patch.bitrate > 384'000))
-        return false;
-    if ((f & channel_patch_user_limit) && patch.user_limit > 99)
-        return false;
+    if ((f & channel_patch_slowmode) && patch.slowmode_seconds > 21'600) return false;
+    if ((f & channel_patch_bitrate) && (patch.bitrate < 8'000 || patch.bitrate > 384'000)) return false;
+    if ((f & channel_patch_user_limit) && patch.user_limit > 99) return false;
     if (f & channel_patch_overwrites) {
         if ((!patch.overwrites.data && patch.overwrites.count) || patch.overwrites.count > kGuildAdminMaximumOverwrites)
             return false;
         for (u32 i = 0; i < patch.overwrites.count; ++i) {
-            if (!overwrite_valid(patch.overwrites[i]))
-                return false;
+            if (!overwrite_valid(patch.overwrites[i])) return false;
             for (u32 j = 0; j < i; ++j)
-                if (patch.overwrites[i].id == patch.overwrites[j].id)
-                    return false;
+                if (patch.overwrites[i].id == patch.overwrites[j].id) return false;
         }
     }
     return true;
 }
 
 bool positions_valid(ConstSlice<GuildAdminPosition> positions, bool channels) noexcept {
-    if (!positions.count || positions.count > kGuildAdminMaximumPositions)
-        return false;
+    if (!positions.count || positions.count > kGuildAdminMaximumPositions) return false;
     for (u32 i = 0; i < positions.count; ++i) {
         const auto& p = positions[i];
         if (!p.id || (!channels && (p.flags || p.parent_id)) ||
             (p.flags & ~guild_admin_position_parent) || (!(p.flags & guild_admin_position_parent) && p.parent_id))
             return false;
         for (u32 j = 0; j < i; ++j)
-            if (positions[j].id == p.id)
-                return false;
+            if (positions[j].id == p.id) return false;
     }
     return true;
 }
 
 bool page_valid(const GuildAdminPageQuery* page, bool audit) noexcept {
-    if (!page)
-        return true;
-    if (page->limit > (audit ? kGuildAdminAuditPageMaximum : kGuildAdminPageMaximum))
-        return false;
-    if (!audit && (page->user_id || page->action_type_set || page->action_type))
-        return false;
+    if (!page) return true;
+    if (page->limit > (audit ? kGuildAdminAuditPageMaximum : kGuildAdminPageMaximum)) return false;
+    if (!audit && (page->user_id || page->action_type_set || page->action_type)) return false;
     return page->action_type_set || !page->action_type;
 }
 
 // A null reason sends nothing; any other, even empty, is sent.
 bool reason_valid(const GuildAdminRequest& request) noexcept {
-    if (!request.reason.data)
-        return true;
+    if (!request.reason.data) return true;
     // Lifting a ban and revoking an invite carry no reason.
-    if (request.operation == Op::ban_remove || request.operation == Op::invite_delete)
-        return false;
+    if (request.operation == Op::ban_remove || request.operation == Op::invite_delete) return false;
     return guild_admin_method(request.operation) != RestMethod::get && audit_reason_encodes(request.reason);
 }
-
-// Body writers ------------------------------------------------------------
 
 // A body member that a patch's field bit selects: where its value sits in the patch and how it is written. Its key is
 // the line of the table's name list in row order.
@@ -372,8 +333,7 @@ struct MemberRow {
 void write_rows(JsonBody& b, const void* patch, u32 fields, const MemberRow* rows, const char* names) noexcept {
     for (NameList name{names}; name; name.next(), ++rows) {
         const MemberRow& r = *rows;
-        if (!(fields & r.field))
-            continue;
+        if (!(fields & r.field)) continue;
         b.key(name.at);
         const u8* value = static_cast<const u8*>(patch) + r.offset;
         switch (r.kind) {
@@ -480,8 +440,7 @@ void write_server_profile(JsonBody& b, const GuildServerProfileWrite& p) noexcep
     b.begin_array("traits");
     for (u32 i = 0; i < p.traits.count; ++i) {
         const auto& t = p.traits[i];
-        if (!t.label.bytes)
-            continue;
+        if (!t.label.bytes) continue;
         b.next();
         b.begin_object();
         b.member("label", json_text(t.label));
@@ -528,8 +487,7 @@ void write_member(JsonBody& b, const MemberPatch& p, bool self) noexcept {
         b.member("nick", self ? OrNull<JsonText>{true, {p.nickname}} : nullable_json(p.nickname));
     if (p.fields & member_patch_roles) {
         b.begin_array("roles");
-        for (u32 i = 0; i < p.role_ids.count; ++i)
-            b.element(snowflake_text(p.role_ids[i]));
+        for (u32 i = 0; i < p.role_ids.count; ++i) b.element(snowflake_text(p.role_ids[i]));
         b.end_array();
     }
     if (p.fields & member_patch_timeout) {
@@ -540,11 +498,9 @@ void write_member(JsonBody& b, const MemberPatch& p, bool self) noexcept {
                 guild_admin_format_timestamp_ms(p.communication_disabled_until_ms, {stamp, sizeof(stamp)});
             b.ok = b.ok && bytes;
             b.put(json_text({stamp, bytes}));
-        } else
-            b.put("null");
+        } else b.put("null");
     }
-    if (p.fields & member_patch_disconnect)
-        b.member("channel_id", "null");
+    if (p.fields & member_patch_channel) b.member("channel_id", nullable_snowflake(p.channel_id));
     b.end_object();
 }
 
@@ -680,8 +636,7 @@ bool guild_admin_has_body(GuildAdminOperation op) noexcept {
 }
 
 bool guild_admin_request_valid(const GuildAdminRequest& r) noexcept {
-    if (!reason_valid(r))
-        return false;
+    if (!reason_valid(r)) return false;
     const Op op = r.operation;
     const auto& row = kOperations[static_cast<u32>(op)];
     const u32 f = row.flags;
@@ -692,8 +647,7 @@ bool guild_admin_request_valid(const GuildAdminRequest& r) noexcept {
     for (u32 i = 0; i < sizeof(kSlotOffsets); ++i) {
         const void* member;
         __builtin_memcpy(&member, reinterpret_cast<const u8*>(&r) + kSlotOffsets[i], sizeof(member));
-        if (member ? !(row.may >> i & 1) : (row.must >> i & 1))
-            return false;
+        if (member ? !(row.may >> i & 1) : (row.must >> i & 1)) return false;
     }
     if ((r.invite_code.bytes != 0) != ((f & kInviteCode) != 0) ||
         (r.invite_code.bytes && !guild_invite_code_valid(r.invite_code.data, r.invite_code.bytes)))
@@ -704,14 +658,12 @@ bool guild_admin_request_valid(const GuildAdminRequest& r) noexcept {
     if ((f & kPositions) ? !positions_valid(r.positions, op == Op::channel_reorder) : r.positions.count != 0)
         return false;
     if (r.guild) {
-        if ((op == Op::tag_update) != (r.guild->tag != nullptr))
-            return false;
+        if ((op == Op::tag_update) != (r.guild->tag != nullptr)) return false;
         if (op == Op::tag_update) {
             // The tag fields alone, without field bits.
             if (r.guild->fields || r.guild->profile || r.guild->vanity_code.bytes || !tag_write_valid(*r.guild->tag))
                 return false;
-        } else if (!guild_patch_valid(*r.guild))
-            return false;
+        } else if (!guild_patch_valid(*r.guild)) return false;
         const u32 fields = r.guild->fields;
         const u32 own = op == Op::widget_update    ? guild_settings_patch_widget
                         : op == Op::profile_update ? guild_settings_patch_profile
@@ -719,34 +671,30 @@ bool guild_admin_request_valid(const GuildAdminRequest& r) noexcept {
                                                    : 0;
         constexpr u32 alone =
             guild_settings_patch_widget | guild_settings_patch_profile | guild_settings_patch_vanity;
-        if (own ? fields != own : (fields & alone) != 0)
-            return false;
+        if (own ? fields != own : (fields & alone) != 0) return false;
     }
-    if (r.role && !role_patch_valid(*r.role, op == Op::role_create))
-        return false;
+    if (r.role && !role_patch_valid(*r.role, op == Op::role_create)) return false;
     const bool member_role = op == Op::member_role_add || op == Op::member_role_remove;
     if (r.member && (member_role ? !member_role_patch_valid(*r.member)
                                  : !member_patch_valid(*r.member, op == Op::member_update_self)))
         return false;
-    if (r.channel && !channel_patch_valid(*r.channel, op == Op::channel_create))
-        return false;
-    if (r.invite && (r.invite->max_age_seconds > 604'800 || r.invite->max_uses > 100))
-        return false;
+    if (r.channel && !channel_patch_valid(*r.channel, op == Op::channel_create)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The phone offers Discord mobile's longest expiry, 60 days (Userdoccers: max_age 0-5184000).
+    if (r.invite && (r.invite->max_age_seconds > 5'184'000 || r.invite->max_uses > 100)) return false;
+#else
+    if (r.invite && (r.invite->max_age_seconds > 604'800 || r.invite->max_uses > 100)) return false;
+#endif
     // The search sends its normalized query; the games list 1-25 nonzero ids.
     if (f & kGameQuery) {
         char query[kGuildAdminGameQueryCodepoints * 4];
-        if (!guild_admin_game_query(r.game_query, {query, sizeof(query)}))
-            return false;
-    } else if (r.game_query.bytes)
-        return false;
+        if (!guild_admin_game_query(r.game_query, {query, sizeof(query)})) return false;
+    } else if (r.game_query.bytes) return false;
     if (f & kGameIds) {
-        if (!r.game_ids.count || r.game_ids.count > kGuildAdminGamesListMaximum)
-            return false;
+        if (!r.game_ids.count || r.game_ids.count > kGuildAdminGamesListMaximum) return false;
         for (u32 i = 0; i < r.game_ids.count; ++i)
-            if (!r.game_ids[i])
-                return false;
-    } else if (r.game_ids.count)
-        return false;
+            if (!r.game_ids[i]) return false;
+    } else if (r.game_ids.count) return false;
     return page_valid(r.page, op == Op::audit_log);
 }
 
@@ -780,14 +728,11 @@ GuildAdminResult guild_admin_write_target(const GuildAdminRequest& r, Slice<u8> 
         w.put("&filter_group=default");
     } else if (op == Op::games_list) {
         w.put("games");
-        for (u32 i = 0; i < r.game_ids.count; ++i)
-            w.put(i ? "&game_ids=" : "?game_ids=", r.game_ids[i]);
+        for (u32 i = 0; i < r.game_ids.count; ++i) w.put(i ? "&game_ids=" : "?game_ids=", r.game_ids[i]);
     } else {
         const u32 f = kOperations[static_cast<u32>(op)].flags;
-        if (f & kChannelId)
-            w.put("channels/", r.channel_id);
-        else
-            w.put("guilds/", r.guild_id);
+        if (f & kChannelId) w.put("channels/", r.channel_id);
+        else w.put("guilds/", r.guild_id);
         // What follows the guild or channel: an entry of kPathParts (14, past its end, for nothing).
         constexpr char kPathParts[] = "/roles\0/roles/\0/roles/member-counts\0/members/\0/members/@me\0/bans\0/bans/\0"
                                       "/audit-logs\0/channels\0/invites\0/widget\0/profile\0/vanity-url\0/top-games\0";
@@ -823,8 +768,7 @@ GuildAdminResult guild_admin_write_target(const GuildAdminRequest& r, Slice<u8> 
         default: break;
         }
         w.put(name_list_at(kPathParts, part));
-        if (f & kTargetId)
-            w.put(r.target_id);
+        if (f & kTargetId) w.put(r.target_id);
         if (op == Op::member_role_add || op == Op::member_role_remove)
             w.put("/roles/", r.member->role_ids[0]);
         // A kick's reason is a query parameter (encodeURIComponent), never the audit header; an empty reason still
@@ -841,30 +785,21 @@ GuildAdminResult guild_admin_write_target(const GuildAdminRequest& r, Slice<u8> 
             const auto& page = r.page ? *r.page : none;
             const u32 limit = page.limit ? page.limit : (op == Op::audit_log ? 50u : kGuildAdminPageMaximum);
             w.put("?limit=", limit);
-            if (page.before)
-                w.put("&before=", page.before);
-            if (page.after)
-                w.put("&after=", page.after);
-            if (page.user_id)
-                w.put("&user_id=", page.user_id);
-            if (page.action_type_set)
-                w.put("&action_type=", page.action_type);
+            if (page.before) w.put("&before=", page.before);
+            if (page.after) w.put("&after=", page.after);
+            if (page.user_id) w.put("&user_id=", page.user_id);
+            if (page.action_type_set) w.put("&action_type=", page.action_type);
         }
     }
-    if (!w.ok)
-        return {0, 0, GuildAdminError::capacity};
+    if (!w.ok) return {0, 0, GuildAdminError::capacity};
     return {w.writer.used, 0, GuildAdminError::none};
 }
 
 GuildAdminResult guild_admin_write_body(const GuildAdminRequest& r, Slice<u8> output) noexcept {
-    if (!guild_admin_has_body(r.operation))
-        return {0, 0, GuildAdminError::none};
+    if (!guild_admin_has_body(r.operation)) return {0, 0, GuildAdminError::none};
     JsonBody body{output};
     write_body(r, body);
-    if (!body.ok) {
-        secure_clear_bytes(output.data, body.writer.used);
-        return {0, 0, GuildAdminError::capacity};
-    }
+    if (!body.ok) return {0, 0, GuildAdminError::capacity};
     return {body.writer.used, 0, GuildAdminError::none};
 }
 
@@ -876,8 +811,7 @@ bool guild_tag_text_valid(Utf8View tag) noexcept {
     if (!text_valid(tag, 2, kGuildAdminTagCharacters, true) || utf8_utf16_units(tag) > kGuildAdminTagCharacters)
         return false;
     for (u32 i = 0; i < tag.bytes; ++i)
-        if (static_cast<u8>(tag.data[i]) < 0x80 && !ascii_is_alnum(tag.data[i]))
-            return false;
+        if (static_cast<u8>(tag.data[i]) < 0x80 && !ascii_is_alnum(tag.data[i])) return false;
     return true;
 }
 
@@ -885,26 +819,20 @@ u32 guild_admin_image_bytes(const GuildAdminRequest& r) noexcept {
     u32 bytes = 0;
     if (r.guild) {
         const auto& g = *r.guild;
-        if (g.fields & guild_settings_patch_banner)
-            bytes += g.banner.bytes;
-        if (g.fields & guild_settings_patch_splash)
-            bytes += g.splash.bytes;
-        if (g.fields & guild_settings_patch_discovery_splash)
-            bytes += g.discovery_splash.bytes;
-        if (g.profile)
-            bytes += g.profile->icon.bytes + g.profile->custom_banner.bytes;
+        if (g.fields & guild_settings_patch_banner) bytes += g.banner.bytes;
+        if (g.fields & guild_settings_patch_splash) bytes += g.splash.bytes;
+        if (g.fields & guild_settings_patch_discovery_splash) bytes += g.discovery_splash.bytes;
+        if (g.profile) bytes += g.profile->icon.bytes + g.profile->custom_banner.bytes;
     }
     return bytes;
 }
 
 namespace {
 bool md5_valid(Utf8View md5) noexcept {
-    if (md5.bytes != 32 || !md5.data)
-        return false;
+    if (md5.bytes != 32 || !md5.data) return false;
     for (u32 i = 0; i < 32; ++i) {
         const char c = md5.data[i];
-        if (!ascii_is_lower_hex_digit(c))
-            return false;
+        if (!ascii_is_lower_hex_digit(c)) return false;
     }
     return true;
 }
@@ -919,8 +847,7 @@ u32 guild_admin_write_md5_header(Utf8View banner_md5, Utf8View splash_md5, Slice
     ProtocolWriter w{output, 0};
     bool ok = true, any = false;
     for (const auto& entry : entries) {
-        if (!md5_valid(entry.md5))
-            continue;
+        if (!md5_valid(entry.md5)) continue;
         ok = ok && (!any || protocol_write(&w, ", ")) &&
              protocol_write(&w, entry.key, "=\"", Utf8View{entry.md5.data, 32}, '"');
         any = true;
@@ -929,8 +856,7 @@ u32 guild_admin_write_md5_header(Utf8View banner_md5, Utf8View splash_md5, Slice
 }
 
 GuildAdminResult guild_admin_write_reason(const GuildAdminRequest& r, Slice<u8> output) noexcept {
-    if (!r.reason.bytes || r.operation == Op::member_kick)
-        return {0, 0, GuildAdminError::none};
+    if (!r.reason.bytes || r.operation == Op::member_kick) return {0, 0, GuildAdminError::none};
     const auto encoded = rest_encode_audit_reason(r.reason, output);
     return encoded.ok ? GuildAdminResult{encoded.bytes, 0, GuildAdminError::none}
                       : GuildAdminResult{encoded.bytes, 0, GuildAdminError::capacity};
@@ -957,19 +883,16 @@ void write_civil_time(u64 unix_seconds, const Slice<char>& output) noexcept {
 
 u32 guild_admin_format_timestamp(u64 unix_seconds, Slice<char> output) noexcept {
     constexpr u32 bytes = 25; // YYYY-MM-DDTHH:MM:SS+00:00
-    if (unix_seconds >= kTimestampLimitSeconds)
-        return 0;
+    if (unix_seconds >= kTimestampLimitSeconds) return 0;
     write_civil_time(unix_seconds, output);
     static constexpr char zone[] = "+00:00";
-    for (u32 i = 0; i < 6; ++i)
-        output[19 + i] = zone[i];
+    for (u32 i = 0; i < 6; ++i) output[19 + i] = zone[i];
     return bytes;
 }
 
 u32 guild_admin_format_timestamp_ms(u64 unix_milliseconds, Slice<char> output) noexcept {
     constexpr u32 bytes = 24; // YYYY-MM-DDTHH:MM:SS.mmmZ
-    if (unix_milliseconds >= kTimestampLimitMs)
-        return 0;
+    if (unix_milliseconds >= kTimestampLimitMs) return 0;
     write_civil_time(unix_milliseconds / 1000, output);
     const u32 millis = static_cast<u32>(unix_milliseconds % 1000);
     output[19] = '.';
@@ -982,49 +905,40 @@ u32 guild_admin_format_timestamp_ms(u64 unix_milliseconds, Slice<char> output) n
 
 u32 guild_admin_member_roles_toggle(ConstSlice<u64> current, u64 role_id, bool add,
                                     Slice<u64> output) noexcept {
-    if (!role_id)
-        return ~0u;
+    if (!role_id) return ~0u;
     u32 count = 0;
     bool held = false;
     for (u32 i = 0; i < current.count; ++i) {
         if (current[i] == role_id) {
             held = true;
-            if (!add)
-                continue;
+            if (!add) continue;
         }
-        if (count == output.count)
-            return ~0u;
+        if (count == output.count) return ~0u;
         output[count++] = current[i];
     }
     if (add && !held) {
-        if (count == output.count)
-            return ~0u;
+        if (count == output.count) return ~0u;
         output[count++] = role_id;
     }
     return count;
 }
 
 u32 guild_admin_game_query(Utf8View typed, Slice<char> output) noexcept {
-    if (!utf8_validate(typed).valid)
-        return 0;
+    if (!utf8_validate(typed).valid) return 0;
     u32 begin = 0, end = typed.bytes;
     const auto space = [](char c) noexcept { return c == ' ' || (c >= '\t' && c <= '\r'); };
-    while (begin < end && space(typed.data[begin]))
-        ++begin;
-    while (end > begin && space(typed.data[end - 1]))
-        --end;
+    while (begin < end && space(typed.data[begin])) ++begin;
+    while (end > begin && space(typed.data[end - 1])) --end;
     // slice(0, 100) of the UTF-16 string, never splitting a character.
     u32 used = 0, units = 0;
     for (u32 i = begin; i < end;) {
         const u8 lead = static_cast<u8>(typed.data[i]);
         const u32 length = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
         const u32 width = length == 4 ? 2 : 1;
-        if (units + width > kGuildAdminGameQueryCodepoints || used + length > output.count)
-            break;
+        if (units + width > kGuildAdminGameQueryCodepoints || used + length > output.count) break;
         for (u32 k = 0; k < length; ++k) {
             char c = typed.data[i + k];
-            if (length == 1)
-                c = c == '_' ? ' ' : ascii_lower(c);
+            if (length == 1) c = c == '_' ? ' ' : ascii_lower(c);
             output[used++] = c;
         }
         units += width;

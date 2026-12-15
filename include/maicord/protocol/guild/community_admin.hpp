@@ -11,7 +11,6 @@ namespace maicord {
 // for a body they cannot read and leave the output untouched then.
 
 // Membership screening, as the Access page edits it ------------------------
-
 inline constexpr u32 kGuildVerificationEditFieldMaximum = 5;
 inline constexpr u32 kGuildVerificationRuleMaximum = 16;
 inline constexpr u32 kGuildVerificationChoiceMaximum = 8;
@@ -36,8 +35,6 @@ bool guild_verification_fields_valid(ConstSlice<GuildVerificationFieldWrite> fie
 // "enabled":b[,"bulk_action":"APPROVED"|"REJECTED"]}.
 u32 guild_verification_write_update(ConstSlice<GuildVerificationFieldWrite> fields, bool enabled,
                                     GuildVerificationBulkAction bulk_action, Slice<u8> output) noexcept;
-
-// Server templates ---------------------------------------------------------
 
 inline constexpr u32 kGuildTemplateCodeBytes = 32;
 inline constexpr u32 kGuildTemplateNameCodepoints = 100;
@@ -78,8 +75,6 @@ u32 guild_template_write_link(Utf8View code, Slice<char> output) noexcept;
 
 // The `total` of a GET /guilds/{g}/requests reply (the applications in the asked status); ~0u when unreadable.
 u32 guild_join_requests_decode_total(Utf8View body, Slice<u32> scratch) noexcept;
-
-// Server Discovery ---------------------------------------------------------
 
 // GET /guilds/{g}/discovery-requirements. Exempt servers (verified ones)
 // carry only the two `sufficient` keys; `checklist` is false then.

@@ -7,16 +7,11 @@
 #include "maicord/platform/desktop/clipboard_image.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
 #include "../../support/rest_submit_hook.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
 namespace maicord {
 namespace guild_assets_test {
-
-u32 failures;
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 
 // Capture-the-submission: the last request handed to the transport.
 struct Capture {
@@ -38,8 +33,6 @@ bool same(const u8* data, u32 bytes, Utf8View expected) noexcept {
 u8* scratch(u64 bytes) noexcept {
     return static_cast<u8*>(VirtualAlloc(nullptr, static_cast<SIZE_T>(bytes), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
 }
-
-// Builders -------------------------------------------------------------------
 
 // Stored RGBA PNG: left half red, right half blue, top row transparent.
 ConstSlice<u8> make_png(u32 width, u32 height) noexcept {
@@ -97,39 +90,20 @@ ConstSlice<u8> make_gif(u32 width, u32 height, u32 frames, u32 padding) noexcept
     u32 at = 0;
     const auto put = [&](u8 value) noexcept { gif[at++] = value; };
     for (const char c : "GIF89a")
-        if (c)
-            put(static_cast<u8>(c));
-    put(static_cast<u8>(width));
-    put(static_cast<u8>(width >> 8));
-    put(static_cast<u8>(height));
-    put(static_cast<u8>(height >> 8));
-    put(0);
-    put(0);
-    put(0);
+        if (c) put(static_cast<u8>(c));
+    const u8 w0 = static_cast<u8>(width), w1 = static_cast<u8>(width >> 8), h0 = static_cast<u8>(height),
+             h1 = static_cast<u8>(height >> 8);
+    const u8 screen[]{w0, w1, h0, h1, 0, 0, 0};
+    for (const u8 value : screen) put(value);
     for (u32 f = 0; f < frames; ++f) {
-        put(0x21); // graphic control extension
-        put(0xF9);
-        put(4);
-        put(0);
-        put(10);
-        put(0);
-        put(0);
-        put(0);
-        put(0x2C);
-        for (u32 i = 0; i < 4; ++i)
-            put(0);
-        put(static_cast<u8>(width));
-        put(static_cast<u8>(width >> 8));
-        put(static_cast<u8>(height));
-        put(static_cast<u8>(height >> 8));
-        put(0);
-        put(2);
+        // A graphic control extension, then the image descriptor and its LZW minimum code size.
+        const u8 frame[]{0x21, 0xF9, 4, 0, 10, 0, 0, 0, 0x2C, 0, 0, 0, 0, w0, w1, h0, h1, 0, 2};
+        for (const u8 value : frame) put(value);
         u32 left = f ? 1 : maximum(padding, 1u);
         while (left) {
             const u32 block = minimum(left, 255u);
             put(static_cast<u8>(block));
-            for (u32 i = 0; i < block; ++i)
-                put(0x55);
+            for (u32 i = 0; i < block; ++i) put(0x55);
             left -= block;
         }
         put(0);
@@ -165,17 +139,14 @@ ConstSlice<u8> text_bytes(Utf8View text) noexcept {
 // Expected "data:<mime>;base64,..." for raw bytes.
 Utf8View data_uri(Utf8View mime, ConstSlice<u8> raw) noexcept {
     static char* buffer = nullptr;
-    if (!buffer)
-        buffer = reinterpret_cast<char*>(scratch(kCaptureBodyBytes));
+    if (!buffer) buffer = reinterpret_cast<char*>(scratch(kCaptureBodyBytes));
     u32 at = 0;
     for (const char c : "data:")
-        if (c)
-            buffer[at++] = c;
+        if (c) buffer[at++] = c;
     copy_bytes(buffer + at, mime.data, mime.bytes);
     at += mime.bytes;
     for (const char c : ";base64,")
-        if (c)
-            buffer[at++] = c;
+        if (c) buffer[at++] = c;
     const auto encoded = base64_encode(raw, {buffer + at, kCaptureBodyBytes - at});
     return {buffer, at + encoded.bytes};
 }
@@ -197,8 +168,6 @@ GuildAssetRequest asset(GuildAssetOperation op, u64 target = 0) noexcept {
     request.target_id = target;
     return request;
 }
-
-// Protocol ----------------------------------------------------------------------
 
 void test_protocol() noexcept {
     const u8 png[] = {1, 2, 3, 4, 5};
@@ -279,7 +248,7 @@ void test_protocol() noexcept {
             WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "\n", 1, nullptr, nullptr);
         }
         exact = exact && ok;
-        // Every short body buffer is refused and left cleared.
+        // Every short body buffer is refused.
         for (u32 size = 1; ok && size < b.bytes; ++size)
             exact = exact && guild_asset_write_body(row.request, row.image, {}, {body, size}).error ==
                                  GuildAssetError::capacity;
@@ -349,44 +318,30 @@ void test_protocol() noexcept {
     check(json_part, "multipart: Lottie stickers upload as application/json");
 
     // Rejections differ from a valid request by one property.
-    auto bad = asset(GuildAssetOperation::emoji_create);
-    bad.image = {png, sizeof(png)};
-    bad.name = utf8_literal("a");
-    bool rejected = !guild_asset_request_valid(bad);
-    bad.name = utf8_literal("has space");
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad.name = utf8_literal("abcdefghijklmnopqrstuvwxyz0123456");
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad.name = utf8_literal("ok_name");
-    bad.image = {};
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad = asset(GuildAssetOperation::emoji_delete);
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad = asset(GuildAssetOperation::sticker_list);
-    bad.reason = utf8_literal("reads carry no reason");
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad = asset(GuildAssetOperation::guild_mfa);
-    bad.mfa_level = 2;
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad = asset(GuildAssetOperation::sticker_update, 50);
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad.fields = guild_asset_field_description;
-    bad.description = utf8_literal("x");
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad = asset(GuildAssetOperation::sticker_create);
-    bad.name = utf8_literal("Wave");
-    bad.image = {png, sizeof(png)};
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad = asset(GuildAssetOperation::guild_delete);
-    bad.name = utf8_literal("stray");
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad = asset(GuildAssetOperation::guild_icon);
-    bad.guild_id = 0;
-    rejected = rejected && !guild_asset_request_valid(bad);
-    bad = asset(GuildAssetOperation::image_probe);
-    bad.image = {png, sizeof(png)};
-    bad.profile = GuildImageProfile::count;
-    rejected = rejected && !guild_asset_request_valid(bad);
+    const auto refused = [](GuildAssetRequest request, auto change) noexcept {
+        change(request);
+        return !guild_asset_request_valid(request);
+    };
+    using A = GuildAssetRequest&;
+    using Op = GuildAssetOperation;
+    auto emoji = asset(Op::emoji_create);
+    emoji.image = {png, sizeof(png)};
+    bool rejected =
+        refused(emoji, [](A a) { a.name = utf8_literal("a"); }) &&
+        refused(emoji, [](A a) { a.name = utf8_literal("has space"); }) &&
+        refused(emoji, [](A a) { a.name = utf8_literal("abcdefghijklmnopqrstuvwxyz0123456"); }) &&
+        refused(emoji, [](A a) { a.name = utf8_literal("ok_name"); a.image = {}; }) &&
+        !guild_asset_request_valid(asset(Op::emoji_delete)) &&
+        refused(asset(Op::sticker_list), [](A a) { a.reason = utf8_literal("reads carry no reason"); }) &&
+        refused(asset(Op::guild_mfa), [](A a) { a.mfa_level = 2; }) &&
+        !guild_asset_request_valid(asset(Op::sticker_update, 50)) &&
+        refused(asset(Op::sticker_update, 50),
+                [](A a) { a.fields = guild_asset_field_description; a.description = utf8_literal("x"); }) &&
+        refused(asset(Op::sticker_create), [&](A a) { a.name = utf8_literal("Wave"); a.image = {png, sizeof(png)}; }) &&
+        refused(asset(Op::guild_delete), [](A a) { a.name = utf8_literal("stray"); }) &&
+        refused(asset(Op::guild_icon), [](A a) { a.guild_id = 0; }) &&
+        refused(asset(Op::image_probe),
+                [&](A a) { a.image = {png, sizeof(png)}; a.profile = GuildImageProfile::count; });
     auto icon = asset(GuildAssetOperation::guild_icon);
     icon.image = {png, sizeof(png)};
     const GuildPreparedImage lottie_icon{{png, sizeof(png)}, GuildImageKind::lottie};
@@ -427,13 +382,11 @@ void test_protocol() noexcept {
     char line[160];
     u32 line_bytes = 0;
     for (char c : "\r\nContent-Type: multipart/form-data; boundary=")
-        if (c)
-            line[line_bytes++] = c;
+        if (c) line[line_bytes++] = c;
     copy_bytes(line + line_bytes, boundary, sizeof(boundary));
     line_bytes += sizeof(boundary);
     for (char c : "\r\nAccept: */*\r\n")
-        if (c)
-            line[line_bytes++] = c;
+        if (c) line[line_bytes++] = c;
     bool found = false;
     for (u32 i = 0; head_written.ok() && i + line_bytes <= head_written.bytes && !found; ++i)
         found = bytes_equal(head + i, line, line_bytes);
@@ -446,8 +399,6 @@ void test_protocol() noexcept {
           "request head: multipart bodies carry their boundary; invalid or bodyless boundaries are refused");
 }
 
-// Image preparation ----------------------------------------------------------------
-
 void test_images() noexcept {
     GuildImageBuffer buffer{};
     GuildPreparedImage prepared{};
@@ -457,7 +408,6 @@ void test_images() noexcept {
     const bool parse_ok = prepared.bytes.count && png_parse(prepared.bytes, &parsed).ok();
     bool colors = false;
     if (parse_ok) {
-        // Decode the output and sample both halves of the centred crop.
         u8* scan = scratch(parsed.inflated_bytes);
         DeflateWorkspace workspace{};
         if (png_decode_parsed_scanlines(&parsed, &workspace, {scan, parsed.inflated_bytes}).ok()) {
@@ -559,8 +509,6 @@ void test_images() noexcept {
               guild_image_prepare(GuildImageProfile::icon, {}, &buffer, &prepared).error == GuildImageError::input,
           "image: Lottie JSON is a sticker format only; unknown and empty files are refused");
 }
-
-// Account submission ------------------------------------------------------------------
 
 bool captured(RestMethod method, GuildAssetOperation op, Utf8View target, Utf8View body,
               bool large = false) noexcept {
@@ -675,14 +623,12 @@ void test_account() noexcept {
     const auto contains_text = [&](const char* text) noexcept {
         const u32 bytes = c_string_length(text);
         for (u32 i = 0; head_written.ok() && i + bytes <= head_written.bytes; ++i)
-            if (bytes_equal(delete_wire + i, text, bytes))
-                return true;
+            if (bytes_equal(delete_wire + i, text, bytes)) return true;
         return false;
     };
     check(deleted && head_written.ok() && contains_text("POST /api/v9/guilds/10/delete HTTP/1.1\r\n") &&
               contains_text("\r\nContent-Length: 0\r\n") && !contains_text("Content-Type"),
           "account: deleting the server POSTs to /delete with a 0-byte body and no Content-Type");
-    // Create a server: POST /guilds from the blank template, no guild major.
     request = {};
     request.operation = GuildAssetOperation::guild_create;
     request.name = utf8_literal("Rob\xE2\x80\x99s \"server\"");
@@ -812,5 +758,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_guild_assets_entry() noexcep
     test_protocol();
     test_images();
     test_account();
-    maicord::test_exit(failures, "guild assets protocol, images and transport");
+    maicord::test_exit(maicord::g_failures, "guild assets protocol, images and transport");
 }

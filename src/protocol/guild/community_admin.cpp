@@ -24,8 +24,7 @@ bool scan(Utf8View body, Slice<u32> scratch, JsonIndexedDocument* document) noex
         !scratch.count)
         return false;
     const auto scanned = json_scan_structurals_avx1(body, scratch);
-    if (!scanned.ok())
-        return false;
+    if (!scanned.ok()) return false;
     *document = {body, {scratch.data, scanned.count}, 0};
     return true;
 }
@@ -57,8 +56,6 @@ template <typename Text> bool copy_string(JsonValue value, char* output, u32 cap
     return value.kind == JsonValueKind::string;
 }
 
-// Templates
-
 // The snapshot's channels as read, for the preview's category grouping.
 constexpr u32 kSnapshotChannels = 96;
 struct SnapshotChannel {
@@ -77,8 +74,7 @@ struct SnapshotPass {
 // One preview line, whole or not at all.
 void preview_line(GuildTemplate& t, Utf8View prefix, Utf8View text, Utf8View suffix) noexcept {
     const u32 bytes = prefix.bytes + text.bytes + suffix.bytes + 1;
-    if (bytes > sizeof(t.preview) - t.preview_bytes)
-        return;
+    if (bytes > sizeof(t.preview) - t.preview_bytes) return;
     char* at = t.preview + t.preview_bytes;
     copy_bytes(at, prefix.data, prefix.bytes);
     copy_bytes(at + prefix.bytes, text.data, text.bytes);
@@ -92,8 +88,7 @@ bool snapshot_channel_member(void* opaque, JsonString name, JsonValue value) noe
     switch (member_index<"id", "type", "name", "parent_id">(name)) {
     case 0: json_value_to_u64_or_string(value, &p.row.id); break;
     case 1:
-        if (json_value_to_u64(value, &number) && number < 256)
-            p.row.type = static_cast<u8>(number);
+        if (json_value_to_u64(value, &number) && number < 256) p.row.type = static_cast<u8>(number);
         break;
     case 2: {
         u8 bytes = 0;
@@ -120,8 +115,7 @@ bool snapshot_channel(void* opaque, u32, JsonValue value) noexcept {
 }
 bool snapshot_role(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<SnapshotPass*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     struct Role {
         char name[200];
         u8 bytes;
@@ -139,16 +133,10 @@ bool snapshot_role(void* opaque, u32, JsonValue value) noexcept {
     preview_line(*p.output, at ? Utf8View{} : utf8_literal("@"), {role.name, role.bytes}, {});
     return true;
 }
-bool snapshot_member(void* opaque, JsonString name, JsonValue value) noexcept {
+template <bool Roles> bool snapshot_array(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<SnapshotPass*>(opaque);
-    if (value.kind == JsonValueKind::array && protocol_detail::name_is(name, "channels"))
-        json_visit_indexed_array(*p.document, value, kDepth, snapshot_channel, &p);
-    return true;
-}
-bool snapshot_roles(void* opaque, JsonString name, JsonValue value) noexcept {
-    auto& p = *static_cast<SnapshotPass*>(opaque);
-    if (value.kind == JsonValueKind::array && protocol_detail::name_is(name, "roles"))
-        json_visit_indexed_array(*p.document, value, kDepth, snapshot_role, &p);
+    if (value.kind == JsonValueKind::array && protocol_detail::name_is(name, Roles ? "roles" : "channels"))
+        json_visit_indexed_array(*p.document, value, kDepth, Roles ? snapshot_role : snapshot_channel, &p);
     return true;
 }
 // The preview: uncategorized channels, each category with its channels, then the roles.
@@ -156,7 +144,7 @@ void decode_snapshot(const JsonIndexedDocument& document, JsonValue snapshot, Gu
     SnapshotPass p{};
     p.document = &document;
     p.output = &t;
-    json_visit_indexed_object(document, snapshot, kDepth, snapshot_member, &p);
+    json_visit_indexed_object(document, snapshot, kDepth, snapshot_array<false>, &p);
     t.channel_count = static_cast<u16>(p.channel_count);
     const auto channel = [&](const SnapshotChannel& c, bool nested) noexcept {
         const bool voice = c.type == 2 || c.type == 13;
@@ -164,23 +152,20 @@ void decode_snapshot(const JsonIndexedDocument& document, JsonValue snapshot, Gu
         char prefix[8];
         copy_bytes(prefix, indent.data, indent.bytes);
         const u32 prefix_bytes = indent.bytes + (voice ? 0 : 2);
-        if (!voice)
-            copy_bytes(prefix + indent.bytes, "# ", 2);
+        if (!voice) copy_bytes(prefix + indent.bytes, "# ", 2);
         preview_line(t, {prefix, prefix_bytes}, {p.names + c.name_offset, c.name_bytes},
                      voice ? utf8_literal(" (voice)") : Utf8View{});
     };
     for (u32 i = 0; i < p.channel_count; ++i)
-        if (!p.channels[i].parent && p.channels[i].type != 4)
-            channel(p.channels[i], false);
+        if (!p.channels[i].parent && p.channels[i].type != 4) channel(p.channels[i], false);
     for (u32 i = 0; i < p.channel_count; ++i) {
-        if (p.channels[i].type != 4)
-            continue;
+        if (p.channels[i].type != 4) continue;
         preview_line(t, {}, {p.names + p.channels[i].name_offset, p.channels[i].name_bytes}, {});
         for (u32 j = 0; j < p.channel_count; ++j)
             if (p.channels[j].parent == p.channels[i].id && p.channels[j].type != 4)
                 channel(p.channels[j], true);
     }
-    json_visit_indexed_object(document, snapshot, kDepth, snapshot_roles, &p);
+    json_visit_indexed_object(document, snapshot, kDepth, snapshot_array<true>, &p);
 }
 
 // The template read, and whether its code and name were good (the last of each counts).
@@ -220,13 +205,10 @@ bool decode_template(const JsonIndexedDocument& document, const JsonValue* objec
     TemplateReader pass{{{&document, 0}, &kTemplateSpec, reinterpret_cast<u8*>(&decoded), 0}, false, false};
     const auto read = object ? json_visit_indexed_object(document, *object, kDepth, read_member, &pass)
                              : json_visit_root_object(document.input, document.structurals, kDepth, read_member, &pass);
-    if (!read.ok() || !pass.code || !pass.name)
-        return false;
+    if (!read.ok() || !pass.code || !pass.name) return false;
     copy_value(output, decoded);
     return true;
 }
-
-// Discovery
 
 // The requirements read, and whether `sufficient` was good (the last one counts).
 struct RequirementsReader : ObjectReader {
@@ -270,8 +252,7 @@ struct MetadataPass {
 };
 bool keyword_element(void* opaque, u32, JsonValue value) noexcept {
     auto& m = *static_cast<GuildDiscoveryMetadata*>(opaque);
-    if (m.keyword_count >= kGuildDiscoveryKeywordMaximum)
-        return true;
+    if (m.keyword_count >= kGuildDiscoveryKeywordMaximum) return true;
     u8 bytes = 0;
     if (copy_string(value, m.keywords[m.keyword_count], kGuildDiscoveryKeywordBytes, &bytes) && bytes)
         m.keyword_bytes[m.keyword_count++] = bytes;
@@ -289,8 +270,7 @@ bool metadata_member(void* opaque, JsonString name, JsonValue value) noexcept {
     case 1:
         if (value.kind == JsonValueKind::array)
             p.keywords = json_visit_indexed_array(*p.document, value, kDepth, keyword_element, &m).ok();
-        else
-            p.keywords = value.kind == JsonValueKind::null_value;
+        else p.keywords = value.kind == JsonValueKind::null_value;
         break;
     case 2: json_value_to_bool(value, &m.emoji_discoverability_enabled); break;
     case 3:
@@ -356,14 +336,11 @@ bool category_element(void* opaque, u32, JsonValue value) noexcept {
     if (value.kind != JsonValueKind::object ||
         !json_visit_indexed_object(*p.document, value, kDepth, category_member, &p).ok())
         return false;
-    if (p.id && p.row.name_bytes && p.count < p.output.count)
-        copy_value(&p.output[p.count++], p.row);
+    if (p.id && p.row.name_bytes && p.count < p.output.count) copy_value(&p.output[p.count++], p.row);
     return true;
 }
 
 } // namespace
-
-// Membership screening
 
 bool guild_verification_fields_valid(ConstSlice<GuildVerificationFieldWrite> fields) noexcept {
     u32 terms = 0;
@@ -384,16 +361,14 @@ bool guild_verification_fields_valid(ConstSlice<GuildVerificationFieldWrite> fie
         if (maximum_values ? !f.values.count || f.values.count > maximum_values : f.values.count != 0)
             return false;
         for (u32 v = 0; v < f.values.count; ++v)
-            if (!line_valid(f.values[v], codepoints))
-                return false;
+            if (!line_valid(f.values[v], codepoints)) return false;
     }
     return terms <= 1;
 }
 
 u32 guild_verification_write_update(ConstSlice<GuildVerificationFieldWrite> fields, bool enabled,
                                     GuildVerificationBulkAction bulk_action, Slice<u8> output) noexcept {
-    if (!guild_verification_fields_valid(fields))
-        return 0;
+    if (!guild_verification_fields_valid(fields)) return 0;
     JsonBody b(output);
     b.begin_object();
     b.begin_array("form_fields");
@@ -405,8 +380,7 @@ u32 guild_verification_write_update(ConstSlice<GuildVerificationFieldWrite> fiel
         b.member("label", json_text(f.label));
         if (f.values.count) {
             b.begin_array(f.type == GuildVerificationFieldType::terms ? "values" : "choices");
-            for (u32 v = 0; v < f.values.count; ++v)
-                b.element(json_text(f.values[v]));
+            for (u32 v = 0; v < f.values.count; ++v) b.element(json_text(f.values[v]));
             b.end_array();
         }
         b.member("required", json_bool(f.required));
@@ -422,20 +396,15 @@ u32 guild_verification_write_update(ConstSlice<GuildVerificationFieldWrite> fiel
     return b.finish();
 }
 
-// Server templates
-
 bool guild_template_code_valid(Utf8View code) noexcept {
-    if (!code.bytes || code.bytes > kGuildTemplateCodeBytes)
-        return false;
+    if (!code.bytes || code.bytes > kGuildTemplateCodeBytes) return false;
     for (u32 i = 0; i < code.bytes; ++i)
-        if (!ascii_is_alnum(code.data[i]))
-            return false;
+        if (!ascii_is_alnum(code.data[i])) return false;
     return true;
 }
 
 bool guild_template_title_valid(Utf8View name) noexcept {
-    if (!text_within(name, kGuildTemplateNameCodepoints))
-        return false;
+    if (!text_within(name, kGuildTemplateNameCodepoints)) return false;
     return utf8_validate(ascii_trim(name)).codepoints >= 2;
 }
 
@@ -444,8 +413,7 @@ bool guild_template_description_valid(Utf8View description) noexcept {
 }
 
 u32 guild_template_write(Utf8View name, Utf8View description, Slice<u8> output) noexcept {
-    if (!guild_template_title_valid(name) || !guild_template_description_valid(description))
-        return 0;
+    if (!guild_template_title_valid(name) || !guild_template_description_valid(description)) return 0;
     ProtocolWriter w{output, 0};
     return protocol_write(&w, "{\"name\":", json_text(name), ",\"description\":", json_text(description), "}")
                ? w.used
@@ -454,15 +422,12 @@ u32 guild_template_write(Utf8View name, Utf8View description, Slice<u8> output) 
 
 bool guild_template_decode(Utf8View body, Slice<u32> scratch, GuildTemplate* output) noexcept {
     JsonIndexedDocument document{};
-    if (!scan(body, scratch, &document))
-        return false;
-    return decode_template(document, nullptr, output);
+    return scan(body, scratch, &document) && decode_template(document, nullptr, output);
 }
 
 u32 guild_template_decode_list(Utf8View body, Slice<u32> scratch, GuildTemplate* first) noexcept {
     JsonIndexedDocument document{};
-    if (!scan(body, scratch, &document))
-        return ~0u;
+    if (!scan(body, scratch, &document)) return ~0u;
     struct Pass {
         const JsonIndexedDocument* document;
         GuildTemplate* first;
@@ -483,18 +448,14 @@ u32 guild_template_decode_list(Utf8View body, Slice<u32> scratch, GuildTemplate*
 }
 
 u32 guild_template_write_link(Utf8View code, Slice<char> output) noexcept {
-    if (!guild_template_code_valid(code))
-        return 0;
+    if (!guild_template_code_valid(code)) return 0;
     ProtocolWriter w{{reinterpret_cast<u8*>(output.data), output.count}, 0};
     return protocol_write(&w, "https://discord.new/", code) ? w.used : 0;
 }
 
-// Server Discovery
-
 u32 guild_join_requests_decode_total(Utf8View body, Slice<u32> scratch) noexcept {
     JsonIndexedDocument document{};
-    if (!scan(body, scratch, &document))
-        return ~0u;
+    if (!scan(body, scratch, &document)) return ~0u;
     u64 total = ~0ull;
     const auto member = [](void* opaque, JsonString name, JsonValue value) noexcept {
         if (json_string_equals_ascii(name, utf8_literal("total")) && !json_value_to_u64(value, static_cast<u64*>(opaque)))
@@ -509,8 +470,7 @@ u32 guild_join_requests_decode_total(Utf8View body, Slice<u32> scratch) noexcept
 bool guild_discovery_requirements_decode(Utf8View body, Slice<u32> scratch,
                                          GuildDiscoveryRequirements* output) noexcept {
     JsonIndexedDocument document{};
-    if (!scan(body, scratch, &document))
-        return false;
+    if (!scan(body, scratch, &document)) return false;
     GuildDiscoveryRequirements decoded{};
     RequirementsReader pass{{{&document, 0}, &kRequirementsSpec, reinterpret_cast<u8*>(&decoded), 0}, false};
     if (!json_visit_root_object(body, document.structurals, kDepth, read_member, &pass).ok() || !pass.sufficient)
@@ -521,8 +481,7 @@ bool guild_discovery_requirements_decode(Utf8View body, Slice<u32> scratch,
 
 bool guild_discovery_metadata_decode(Utf8View body, Slice<u32> scratch, GuildDiscoveryMetadata* output) noexcept {
     JsonIndexedDocument document{};
-    if (body.bytes > kGuildDiscoveryMetadataMaximumBytes || !scan(body, scratch, &document))
-        return false;
+    if (body.bytes > kGuildDiscoveryMetadataMaximumBytes || !scan(body, scratch, &document)) return false;
     GuildDiscoveryMetadata decoded{};
     MetadataPass pass{&document, &decoded, true};
     if (!json_visit_root_object(body, document.structurals, kDepth, metadata_member, &pass).ok() || !pass.keywords)
@@ -539,11 +498,9 @@ u32 guild_discovery_metadata_write(Utf8View read_body, Slice<u32> scratch, u32 p
         read_body.bytes > kGuildDiscoveryMetadataMaximumBytes || !scan(read_body, scratch, &document))
         return 0;
     for (u32 i = 0; i < keywords.count; ++i)
-        if (!line_valid(keywords[i], kGuildDiscoveryKeywordCodepoints))
-            return 0;
+        if (!line_valid(keywords[i], kGuildDiscoveryKeywordCodepoints)) return 0;
     EchoPass read{};
-    if (!json_visit_root_object(read_body, document.structurals, kDepth, echo_member, &read).ok())
-        return 0;
+    if (!json_visit_root_object(read_body, document.structurals, kDepth, echo_member, &read).ok()) return 0;
     JsonBody b(output);
     const auto echo = [&](u32 index, const char* name) noexcept {
         b.member_if(read.seen[index], name, read.values[index].source);
@@ -554,8 +511,7 @@ u32 guild_discovery_metadata_write(Utf8View read_body, Slice<u32> scratch, u32 p
     echo(0, "partner_actioned_timestamp");
     echo(1, "partner_application_timestamp");
     b.begin_array("keywords");
-    for (u32 i = 0; i < keywords.count; ++i)
-        b.element(json_text(keywords[i]));
+    for (u32 i = 0; i < keywords.count; ++i) b.element(json_text(keywords[i]));
     b.end_array();
     echo(2, "is_published");
     echo(3, "reasons_to_join");
@@ -568,8 +524,7 @@ u32 guild_discovery_metadata_write(Utf8View read_body, Slice<u32> scratch, u32 p
 u32 guild_discovery_decode_categories(Utf8View body, Slice<u32> scratch,
                                       Slice<GuildDiscoveryCategory> output) noexcept {
     JsonIndexedDocument document{};
-    if (!scan(body, scratch, &document))
-        return ~0u;
+    if (!scan(body, scratch, &document)) return ~0u;
     CategoryPass pass{&document, output, 0, {}, false};
     return json_visit_root_array(body, document.structurals, kDepth, category_element, &pass).ok() ? pass.count
                                                                                                    : ~0u;
