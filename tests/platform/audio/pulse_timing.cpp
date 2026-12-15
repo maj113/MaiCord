@@ -1,10 +1,14 @@
-// The arithmetic of the PulseAudio transport (src/platform/audio/pulse/timing.hpp): buffer attributes against the
-// Windows engine timing, the playback timeline, the capture pacing and the reopen schedule, all driven by an injected
-// clock (plain numbers: the functions read no clock). No server and no libpulse is involved.
+// The audio tests of the Linux build that need no sound server: the transport-free media ring and clock conversions
+// the Windows suite shares (tests/platform/audio/media_audio.cpp), and the arithmetic of the PulseAudio transport
+// (src/platform/audio/pulse/timing.hpp): buffer attributes against the Windows engine timing, the playback timeline,
+// the capture pacing and the reopen schedule, all driven by an injected clock (plain numbers: the functions read no
+// clock). No server and no libpulse is involved.
 #include "../../../src/platform/audio/pulse/pulse.hpp"
 #include "../../../src/platform/audio/pulse/timing.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
+void test_media_audio(void (*check)(bool, const char*) noexcept) noexcept;
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 
@@ -13,9 +17,7 @@ using Check = void (*)(bool, const char*) noexcept;
 struct FakeStream {
     u64 written_frames{}, played_frames{};
     u32 rate{48000};
-    u64 microseconds() const noexcept {
-        return played_frames * 1'000'000 / rate;
-    }
+    u64 microseconds() const noexcept { return played_frames * 1'000'000 / rate; }
     void tick(u32 milliseconds) noexcept {
         const u64 playable = pulse::frames_in_milliseconds(rate, milliseconds);
         const u64 queued = written_frames - played_frames;
@@ -37,11 +39,9 @@ template <typename Release> u32 starved_ticks(u32 latency_ms, Release release) n
         const u64 queued = submitted - read;
         if (queued < kQueueFrames)
             submitted = minimum(submitted + kQueueFrames - queued, consumed + kRingFrames);
-        if (submitted - read < kTickFrames)
-            ++starved;
+        if (submitted - read < kTickFrames) ++starved;
         read += minimum<u64>(kTickFrames, submitted - read);
-        if (tick % 50 == 49)
-            reported = read;
+        if (tick % 50 == 49) reported = read;
         const u64 heard = read > latency ? read - latency : 0;
         consumed = release(heard * 1'000'000 / kRate, u64{latency_ms} * 1000, reported, submitted, consumed);
     }
@@ -70,27 +70,21 @@ Fed feed(u32 quantum, u32 limit, u32 poll, bool prebuffer) noexcept {
     Fed fed{};
     const auto wake = [&]() noexcept {
         u32 frames = pulse::request_frames(static_cast<usize>(requested) * 4, 4);
-        if (limit && frames > limit)
-            frames = limit;
+        if (limit && frames > limit) frames = limit;
         written += frames;
         requested -= frames;
     };
     wake(); // the fill before the stream starts
     for (u32 cycle = 0; cycle < kCycles; ++cycle) {
         const u32 interval = cycle ? quantum : 240;
-        for (u32 at = poll; poll && at < interval; at += poll)
-            wake();
-        if (!cycle && target < quantum + 2 * kRequest)
-            target = quantum + 2 * kRequest;
+        for (u32 at = poll; poll && at < interval; at += poll) wake();
+        if (!cycle && target < quantum + 2 * kRequest) target = quantum + 2 * kRequest;
         const i64 queued = written - read;
         const i64 played = queued >= quantum ? quantum : prebuffer || queued <= 0 ? 0 : queued;
-        if (cycle && queued < quantum)
-            ++fed.late_underruns;
-        if (!prebuffer || queued >= quantum)
-            read += quantum;
+        if (cycle && queued < quantum) ++fed.late_underruns;
+        if (!prebuffer || queued >= quantum) read += quantum;
         heard += played;
-        if (cycle >= kCycles - 100)
-            fed.late_heard += played;
+        if (cycle >= kCycles - 100) fed.late_heard += played;
         const i64 missing = target - requested - (written - read);
         if (missing >= kRequest) {
             requested += missing;
@@ -130,7 +124,6 @@ void test_pulse_timing(Check check) noexcept {
     check(media.prebuf == kInvalid && media.maxlength == kInvalid && notification.prebuf == 0,
           "pulse buffering: the media stream asks for the server's prebuffer, so a stream that runs dry drops nothing");
 
-    // The timeline.
     check(frames_from_microseconds(1'000'000, 48000) == 48000 && frames_from_microseconds(10'000, 48000) == 480 &&
               frames_from_microseconds(20'833, 48000) == 999 && frames_from_microseconds(0, 48000) == 0 &&
               frames_from_microseconds(1, 44100) == 0 && frames_from_microseconds(3, 500'000) == 1,
@@ -228,7 +221,6 @@ void test_pulse_timing(Check check) noexcept {
     }
     check(elapsed_ms == 100 && now == 105'000, "pulse timing: 20 ms pacing stays on the schedule it was given");
 
-    // Reopen schedule.
     RetrySchedule retry{};
     check(retry_due(retry, 0), "pulse retry: a first open is due at once");
     retry_after(&retry, 2'000'000, 1'000'000);
@@ -274,3 +266,9 @@ void test_pulse_timing(Check check) noexcept {
           "pulse device: non-ASCII IDs and names that do not fit are refused; the empty name selects the default");
 }
 } // namespace maicord
+
+MAICORD_TEST_ENTRY(maicord_audio_pure_entry) {
+    maicord::test_media_audio(maicord::check);
+    maicord::test_pulse_timing(maicord::check);
+    maicord::test_exit(maicord::g_failures, "maicord_audio_pure");
+}

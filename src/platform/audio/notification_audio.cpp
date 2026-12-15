@@ -17,7 +17,7 @@ namespace {
 struct Runtime {
     SRWLOCK lock{};NotificationAudioConfig config{};
     HANDLE thread{},command{},stop{},render{};
-    NotificationAudioRequest requests[kNotificationAudioQueueCapacity]{};
+    NotificationAudioQueued requests[kNotificationAudioQueueCapacity]{};
     NotificationAudioMixer mixer{};
     NotificationAudioStatus status{},last_notified{};
     u32 head{},count{},reserved{};
@@ -111,11 +111,7 @@ DWORD WINAPI worker_main(void* pointer) noexcept {
         for(;;){
             AcquireSRWLockShared(&r.lock);const bool stopping=r.stopping;const u64 desired=r.status.desired_epoch;ReleaseSRWLockShared(&r.lock);
             if(stopping)break;
-            if(r.mixer.epoch!=desired){
-                const u32 old=r.mixer.count;for(auto& e:engines)close_stream(r,e);notification_audio_mixer_reset(&r.mixer,desired);
-                AcquireSRWLockExclusive(&r.lock);r.reserved-=old;add(r.status.canceled,old);
-                r.status.observed_epoch=desired;r.status.stream_open=false;ReleaseSRWLockExclusive(&r.lock);
-            }
+            if(r.mixer.epoch!=desired){const u32 old=r.mixer.count;for(auto& e:engines)close_stream(r,e);observe_epoch(r,desired,old);}
             for(u32 index=0;index<2;++index){auto& engine=engines[index];const u32 rate=rates[index];
                 const LONG device_change=engine.callback&&ReadAcquire(&engine.callback->dirty)?InterlockedExchange(&engine.callback->dirty,0):0;
                 if(device_change&&engine.client&&((device_change&2)||default_endpoint_changed(engine))){

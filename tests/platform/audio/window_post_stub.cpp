@@ -11,18 +11,13 @@ volatile LONG g_last_cause = -1;
 } // namespace
 
 bool window_post(const Waker& waker, u64, u64) noexcept {
-    if (!waker.window)
-        return false;
+    if (!waker.window) return false;
     InterlockedIncrement(&g_posts);
     InterlockedExchange(&g_last_cause, static_cast<LONG>(waker.cause));
     return true;
 }
 
-u32 test_window_posts() noexcept {
-    return static_cast<u32>(InterlockedCompareExchange(&g_posts, 0, 0));
-}
+u32 test_window_posts() noexcept { return static_cast<u32>(InterlockedCompareExchange(&g_posts, 0, 0)); }
 
-LONG test_window_last_cause() noexcept {
-    return InterlockedCompareExchange(&g_last_cause, 0, 0);
-}
+LONG test_window_last_cause() noexcept { return InterlockedCompareExchange(&g_last_cause, 0, 0); }
 } // namespace maicord

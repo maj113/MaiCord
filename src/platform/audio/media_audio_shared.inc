@@ -1,7 +1,7 @@
-// The parts of media audio that are the same on both systems, included inside namespace maicord by
-// src/platform/audio/media_audio.cpp (WASAPI) and src/platform/audio/pulse/media_audio.cpp (PulseAudio) after their
-// Runtime: the status notification, the failure of a play and the control calls. Each file defines the worker, launch
-// (which starts it), media_audio_write and media_audio_release (which joins the worker).
+// The parts of media audio that are the same on every system, included inside namespace maicord by
+// src/platform/audio/media_audio.cpp (WASAPI), pulse/media_audio.cpp (PulseAudio) and android/media_audio.cpp (AAudio)
+// after their Runtime: the status notification, the failure of a play and the control calls. Each file defines the
+// worker; launch, media_audio_write and media_audio_release come from the WASAPI file or pulse/media_audio_calls.inc.
 
 namespace {
 
@@ -21,12 +21,9 @@ void notify_locked(Runtime& r) noexcept {
                          a.worker_exited != b.worker_exited || a.clock_valid != b.clock_valid ||
                          a.desired_volume != b.desired_volume || a.applied_volume != b.applied_volume ||
                          a.volume_valid != b.volume_valid;
-    if (!changed)
-        return;
-    if (r.config.status_event)
-        event_set(r.config.status_event);
-    if (!r.wake_pending && r.config.wake.window)
-        r.wake_pending = window_post(r.config.wake, 0, 0);
+    if (!changed) return;
+    if (r.config.status_event) event_set(r.config.status_event);
+    if (!r.wake_pending && r.config.wake.window) r.wake_pending = window_post(r.config.wake, 0, 0);
     r.last_notified = r.status;
 }
 
@@ -34,8 +31,7 @@ void notify_locked(Runtime& r) noexcept {
 // epoch's submitted frames are played again by the next stream.
 __forceinline void fail_play(Runtime& r, u64 epoch, u64 serial, Error error, u32 native) noexcept {
     AcquireSRWLockExclusive(&r.lock);
-    if (r.ring.epoch == epoch)
-        media_audio_ring_rewind(&r.ring);
+    if (r.ring.epoch == epoch) media_audio_ring_rewind(&r.ring);
     if (r.status.desired_epoch == epoch && r.command_serial == serial) {
         r.failed = true;
         r.status.error = error;
@@ -59,21 +55,47 @@ __forceinline void finish_worker(Runtime& r) noexcept {
     ReleaseSRWLockExclusive(&r.lock);
 }
 
+// A clock snapshot's last step, under the lock: the ring gives up the frames the device has read (through `taken`),
+// the presentation time moves to `content_time` and a refill is asked for once a write fits.
+void publish_clock(Runtime& r, u64 taken, u64 content_time) noexcept {
+    const u64 old = r.ring.consumed;
+    r.ring.consumed = maximum(old, taken);
+    r.status.clock_valid = true;
+    r.status.presentation_time_100ns = r.origin + static_cast<i64>(content_time);
+    if (r.ring.consumed > old && media_audio_ring_free(r.ring) >= kMediaAudioMaximumWriteFrames &&
+        !r.refill_pending && r.config.refill_event)
+        r.refill_pending = event_set(r.config.refill_event);
+    notify_locked(r);
+}
+
+// The worker's part of a new epoch, after it closed its stream: the clock restarts at the origin and the stream is
+// paused or about to play. A failure of the old epoch's stream stays out of the new one.
+__forceinline void observe_epoch(Runtime& r, u64 epoch, bool playing) noexcept {
+    AcquireSRWLockExclusive(&r.lock);
+    if (r.status.desired_epoch == epoch) {
+        r.observed = epoch;
+        r.status.clock_valid = false;
+        r.status.presentation_time_100ns = r.origin;
+        r.status.stream_open = false;
+        r.status.playing = false;
+        r.status.paused = !playing;
+        r.status.ended = false;
+        notify_locked(r);
+    }
+    ReleaseSRWLockExclusive(&r.lock);
+}
+
 MediaAudioResult command(MediaAudio* owner, u32 kind, float volume = 0) noexcept {
-    if (!owner->initialized)
-        return fail(Error::invalid_input);
+    if (!owner->initialized) return fail(Error::invalid_input);
     auto* r = static_cast<Runtime*>(owner->runtime);
     if (!r) {
-        if (kind == 1)
-            return launch(*owner);
-        if (kind == 3)
-            owner->config.volume = volume;
+        if (kind == 1) return launch(*owner);
+        if (kind == 3) owner->config.volume = volume;
         return {};
     }
     AcquireSRWLockExclusive(&r->lock);
     MediaAudioResult result{};
-    if (r->stopping || r->status.worker_exited)
-        result = fail(Error::stopped);
+    if (r->stopping || r->status.worker_exited) result = fail(Error::stopped);
     else {
         if (kind == 1) {
             ++r->command_serial;
@@ -81,15 +103,13 @@ MediaAudioResult command(MediaAudio* owner, u32 kind, float volume = 0) noexcept
             r->failed = false;
             r->status.error = Error::none;
             r->status.native_error = 0;
-        } else if (kind == 2)
-            r->desired_play = false;
+        } else if (kind == 2) r->desired_play = false;
         else {
             r->volume = volume;
             r->status.desired_volume = volume;
             owner->config.volume = volume;
         }
-        if (!event_set(r->command))
-            result = fail(Error::event, thread_last_error());
+        if (!event_set(r->command)) result = fail(Error::event, thread_last_error());
     }
     ReleaseSRWLockExclusive(&r->lock);
     return result;
@@ -110,44 +130,33 @@ MediaAudioResult media_audio_initialize(MediaAudio* owner, const MediaAudioConfi
     owner->initialized = true;
     return {};
 }
-MediaAudioResult media_audio_play(MediaAudio* owner) noexcept {
-    return command(owner, 1);
-}
-MediaAudioResult media_audio_pause(MediaAudio* owner) noexcept {
-    return command(owner, 2);
-}
+MediaAudioResult media_audio_play(MediaAudio* owner) noexcept { return command(owner, 1); }
+MediaAudioResult media_audio_pause(MediaAudio* owner) noexcept { return command(owner, 2); }
 MediaAudioResult media_audio_volume(MediaAudio* owner, float volume) noexcept {
     return media_audio_gain_valid(volume) ? command(owner, 3, volume) : fail(Error::invalid_input);
 }
 MediaAudioResult media_audio_end(MediaAudio* owner, u64 epoch) noexcept {
-    if (!owner->initialized)
-        return fail(Error::invalid_input);
+    if (!owner->initialized) return fail(Error::invalid_input);
     auto* r = static_cast<Runtime*>(owner->runtime);
     if (!r) {
-        if (epoch != owner->epoch)
-            return fail(Error::stale_epoch);
+        if (epoch != owner->epoch) return fail(Error::stale_epoch);
         owner->ring.ended = true;
         return {};
     }
     AcquireSRWLockExclusive(&r->lock);
     MediaAudioResult result{};
-    if (r->stopping || r->status.worker_exited)
-        result = fail(Error::stopped);
-    else if (epoch != r->ring.epoch)
-        result = fail(Error::stale_epoch);
+    if (r->stopping || r->status.worker_exited) result = fail(Error::stopped);
+    else if (epoch != r->ring.epoch) result = fail(Error::stale_epoch);
     else {
         r->ring.ended = true;
-        if (!event_set(r->command))
-            result = fail(Error::event, thread_last_error());
+        if (!event_set(r->command)) result = fail(Error::event, thread_last_error());
     }
     ReleaseSRWLockExclusive(&r->lock);
     return result;
 }
 MediaAudioResult media_audio_reset(MediaAudio* owner, u64 epoch, i64 origin) noexcept {
-    if (!owner->initialized || !epoch)
-        return fail(Error::invalid_input);
-    if (epoch <= owner->epoch)
-        return fail(Error::stale_epoch);
+    if (!owner->initialized || !epoch) return fail(Error::invalid_input);
+    if (epoch <= owner->epoch) return fail(Error::stale_epoch);
     auto* r = static_cast<Runtime*>(owner->runtime);
     if (!r) {
         owner->ring.epoch = epoch;
@@ -159,8 +168,7 @@ MediaAudioResult media_audio_reset(MediaAudio* owner, u64 epoch, i64 origin) noe
     }
     AcquireSRWLockExclusive(&r->lock);
     MediaAudioResult result{};
-    if (r->stopping || r->status.worker_exited)
-        result = fail(Error::stopped);
+    if (r->stopping || r->status.worker_exited) result = fail(Error::stopped);
     else {
         r->ring.epoch = epoch;
         r->ring.written = r->ring.submitted = r->ring.consumed = 0;
@@ -180,8 +188,7 @@ MediaAudioResult media_audio_reset(MediaAudio* owner, u64 epoch, i64 origin) noe
     return result;
 }
 MediaAudioStatus media_audio_status(const MediaAudio* owner) noexcept {
-    if (!owner->initialized)
-        return {};
+    if (!owner->initialized) return {};
     auto* r = static_cast<Runtime*>(owner->runtime);
     if (!r) {
         MediaAudioStatus status{};

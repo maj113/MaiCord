@@ -16,9 +16,6 @@ constexpr u32 kFrameSamples = 480;
 constexpr u32 kServerTimeoutMs = 3000;
 constexpr usize kDeviceNameBytes = 128;
 
-u64 now_us() noexcept {
-    return clock_now_microseconds();
-}
 struct Runtime {
     VoiceAudioCaptureSink sink;
     VoiceAudioCaptureTick tick;
@@ -35,10 +32,10 @@ struct Engine {
     pulse::Track track;
 };
 
+// The status reader only loads the words (ReadAcquire): a release store is enough, no locked exchange.
 void publish(Runtime& r, VoiceCaptureState state, u32 native = 0) noexcept {
-    InterlockedExchange(&r.state, static_cast<LONG>(state));
-    if (native)
-        InterlockedExchange(&r.native_error, static_cast<LONG>(native));
+    WriteRelease(&r.state, static_cast<LONG>(state));
+    if (native) WriteRelease(&r.native_error, static_cast<LONG>(native));
 }
 void close_engine(Engine& e) noexcept {
     pulse::track_close(&e.track);
@@ -50,24 +47,20 @@ bool drain(Runtime& r, Engine& e) noexcept {
     for (;;) {
         const void* data = nullptr;
         usize bytes = 0;
-        if (!pulse::track_peek(&e.track, &data, &bytes))
-            return false;
-        if (!bytes)
-            return true;
-        const u64 now = now_us();
+        if (!pulse::track_peek(&e.track, &data, &bytes)) return false;
+        if (!bytes) return true;
+        const u64 now = clock_now_microseconds();
         const u32 frames = static_cast<u32>(bytes / kFrameBytes);
         if (!data) {
             for (u32 at = 0; at < frames; at += kFrameSamples)
                 r.sink(r.context, {r.silence, pulse::capture_piece(frames, at, kFrameSamples)}, now);
-        } else if (frames)
-            r.sink(r.context, {static_cast<const i16*>(data), frames}, now);
+        } else if (frames) r.sink(r.context, {static_cast<const i16*>(data), frames}, now);
         pulse::track_drop(&e.track);
     }
 }
 
 bool open_stream(Runtime& r, Engine& e, u32* error) noexcept {
-    if (e.session.loop && !pulse::session_ready(e.session))
-        pulse::session_close(&e.session);
+    if (e.session.loop && !pulse::session_ready(e.session)) pulse::session_close(&e.session);
     if (!pulse::session_ready(e.session) &&
         !pulse::session_open(&e.session, r.wake, "MaiCord", AudioFlow::capture, true, r.stop, kServerTimeoutMs, error))
         return false;
@@ -94,9 +87,8 @@ bool open_stream(Runtime& r, Engine& e, u32* error) noexcept {
 }
 
 void arm(Runtime& r, u64 wake_us) noexcept {
-    if (!wake_us || !r.timer)
-        return;
-    timer_arm(r.timer, pulse::due_milliseconds(wake_us, now_us()), 0);
+    if (!wake_us || !r.timer) return;
+    timer_arm(r.timer, pulse::due_milliseconds(wake_us, clock_now_microseconds()), 0);
 }
 
 u32 capture_thread(void* parameter) noexcept {
@@ -109,32 +101,31 @@ u32 capture_thread(void* parameter) noexcept {
             // The server went away or the device was removed: reopen soon.
             close_engine(e);
             publish(r, VoiceCaptureState::waiting, pulse::kErrorPulse);
-            pulse::retry_after(&retry, now_us(), 500'000);
+            pulse::retry_after(&retry, clock_now_microseconds(), 500'000);
         }
-        if (!e.track.stream && pulse::retry_due(retry, now_us())) {
+        if (!e.track.stream && pulse::retry_due(retry, clock_now_microseconds())) {
             publish(r, VoiceCaptureState::opening);
             u32 error = 0;
-            if (open_stream(r, e, &error))
-                publish(r, VoiceCaptureState::capturing);
+            if (open_stream(r, e, &error)) publish(r, VoiceCaptureState::capturing);
             else {
                 publish(r, VoiceCaptureState::waiting, error);
-                pulse::retry_after(&retry, now_us(), 1'000'000);
+                pulse::retry_after(&retry, clock_now_microseconds(), 1'000'000);
             }
         }
+        // Without a stream the wait ends when the retry is due.
+        const u32 timeout = e.track.stream ? 200 : pulse::due_milliseconds(retry.not_before_us, clock_now_microseconds());
         Waitable events[]{r.stop, r.wake, r.timer};
-        const u32 waited = wait_any(events, r.timer ? 3u : 2u, e.track.stream ? 200 : 250);
-        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED)
-            break;
+        const u32 waited = wait_any(events, r.timer ? 3u : 2u, timeout);
+        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED) break;
         // Device changes only wake the loop: a source that follows the default is moved by the server, and one
         // pinned to a device that disappeared fails and is reopened above.
-        if (e.session.loop)
-            pulse::session_take_dirty(&e.session);
+        if (e.session.loop) pulse::session_take_dirty(&e.session);
         if (e.track.stream && !drain(r, e)) {
             close_engine(e);
             publish(r, VoiceCaptureState::waiting, pulse::kErrorPulse);
-            pulse::retry_after(&retry, now_us(), 500'000);
+            pulse::retry_after(&retry, clock_now_microseconds(), 500'000);
         }
-        arm(r, r.tick(r.context, now_us()));
+        arm(r, r.tick(r.context, clock_now_microseconds()));
     }
     close_engine(e);
     publish(r, VoiceCaptureState::stopped);
@@ -142,12 +133,10 @@ u32 capture_thread(void* parameter) noexcept {
 }
 
 void free_runtime(Runtime* r) noexcept {
-    if (r->thread)
-        thread_close(r->thread);
+    if (r->thread) thread_close(r->thread);
     const Waitable waitables[]{r->stop, r->wake, r->timer};
     for (Waitable waitable : waitables)
-        if (waitable)
-            waitable_close(waitable);
+        if (waitable) waitable_close(waitable);
     pages_release(r, sizeof(Runtime));
 }
 
@@ -159,15 +148,11 @@ struct Collect {
 void collect(void* context, const pulse::DeviceInfo& device) noexcept {
     auto& list = *static_cast<Collect*>(context);
     // Monitors record a sink's output: not microphones, and not something to offer in a selector.
-    if (list.count >= list.output.count || device.monitor)
-        return;
+    if (list.count >= list.output.count || device.monitor) return;
     auto& entry = list.output[list.count];
     reset_value(&entry);
-    if (!pulse::device_id_from_name(device.name, entry.id, kVoiceDeviceIdCharacters))
-        return;
-    u32 used = 0;
-    while (device.description[used])
-        ++used;
+    if (!pulse::device_id_from_name(device.name, entry.id, kVoiceDeviceIdCharacters)) return;
+    u32 used = c_string_length(device.description);
     if (used >= kVoiceAudioDeviceNameBytes) {
         used = kVoiceAudioDeviceNameBytes - 1;
         while (used && (static_cast<u8>(device.description[used]) & 0xc0) == 0x80)
@@ -182,23 +167,19 @@ void collect(void* context, const pulse::DeviceInfo& device) noexcept {
 bool voice_audio_capture_start(VoiceAudioCapture* capture, const wchar_t* device_id, bool communications,
                                VoiceAudioCaptureSink sink, VoiceAudioCaptureTick tick, void* context) noexcept {
     (void)communications;
-    if (capture->runtime)
-        return false;
+    if (capture->runtime) return false;
     auto* r = commit_pages<Runtime>();
-    if (!r)
-        return false;
+    if (!r) return false;
     r->sink = sink;
     r->tick = tick;
     r->context = context;
     // An ID that is not a PulseAudio name (a Windows endpoint ID in shared settings) selects the default.
-    if (!pulse::device_name_from_id(device_id, r->device, sizeof(r->device)))
-        r->device[0] = 0;
+    if (!pulse::device_name_from_id(device_id, r->device, sizeof(r->device))) r->device[0] = 0;
     r->stop = event_create(true, false);
     r->wake = event_create(false, false);
     r->timer = timer_create_waitable(false, true);
     r->state = static_cast<LONG>(VoiceCaptureState::opening);
-    if (r->stop && r->wake)
-        r->thread = thread_start(capture_thread, r, 256 * 1024, nullptr);
+    if (r->stop && r->wake) r->thread = thread_start(capture_thread, r, 256 * 1024, nullptr);
     if (!r->thread) {
         free_runtime(r);
         return false;
@@ -207,35 +188,11 @@ bool voice_audio_capture_start(VoiceAudioCapture* capture, const wchar_t* device
     return true;
 }
 
-void voice_audio_capture_stop(VoiceAudioCapture* capture) noexcept {
-    if (!capture->runtime)
-        return;
-    auto* r = static_cast<Runtime*>(capture->runtime);
-    event_set(r->stop);
-    // A wedged audio server must not free memory the thread may still use.
-    if (!thread_wait(r->thread, 5000))
-        return;
-    free_runtime(r);
-    capture->runtime = nullptr;
-}
-
-bool voice_audio_capture_running(const VoiceAudioCapture& capture) noexcept {
-    return capture.runtime != nullptr;
-}
-
-VoiceAudioCaptureStatus voice_audio_capture_status(const VoiceAudioCapture& capture) noexcept {
-    VoiceAudioCaptureStatus status{};
-    if (const auto* r = static_cast<const Runtime*>(capture.runtime)) {
-        status.state = static_cast<VoiceCaptureState>(ReadAcquire(&r->state));
-        status.native_error = static_cast<u32>(ReadAcquire(&r->native_error));
-    }
-    return status;
-}
+#include "../voice_audio_capture_calls.inc"
 
 u32 voice_audio_devices(bool capture, Slice<VoiceAudioDevice> output) noexcept {
     const Waitable event = event_create(false, false);
-    if (!event)
-        return 0;
+    if (!event) return 0;
     const AudioFlow flow = capture ? AudioFlow::capture : AudioFlow::render;
     pulse::Session session{};
     Collect list{output, 0};
@@ -252,13 +209,11 @@ u32 voice_audio_devices(bool capture, Slice<VoiceAudioDevice> output) noexcept {
                 if (entry.is_default && i) {
                     // Default first.
                     const VoiceAudioDevice moved = entry;
-                    for (u32 k = i; k > 0; --k)
-                        copy_value(&output[k], output[k - 1]);
+                    for (u32 k = i; k > 0; --k) copy_value(&output[k], output[k - 1]);
                     copy_value(&output[0], moved);
                 }
             }
-        else
-            list.count = 0;
+        else list.count = 0;
         pulse::session_close(&session);
     }
     waitable_close(event);

@@ -1,16 +1,15 @@
-// The parts of notification audio that are the same on both systems, included inside namespace maicord by
-// src/platform/audio/notification_audio.cpp (WASAPI) and src/platform/audio/pulse/notification_audio.cpp (PulseAudio)
-// after their Runtime: the request queue with its counters and the control calls. Each file defines the worker, launch
-// (which starts it), notification_audio_submit (submit_check, launch, enqueue) and notification_audio_release (which
-// joins the worker).
+// The parts of notification audio that are the same on every system, included inside namespace maicord by
+// src/platform/audio/notification_audio.cpp (WASAPI), pulse/notification_audio.cpp (PulseAudio) and
+// android/notification_audio.cpp (AAudio) after their Runtime: the request queue with its counters and the control
+// calls. Each file defines the worker; launch (which starts it), notification_audio_submit (submit_check, launch,
+// enqueue) and notification_audio_release (which joins the worker) come from the WASAPI file or
+// pulse/notification_audio_calls.inc.
 
 namespace {
 
 void notify_locked(Runtime& r) noexcept {
-    if (bytes_equal(&r.status, &r.last_notified, sizeof(r.status)))
-        return;
-    if (!r.wake_pending && r.config.wake.window)
-        r.wake_pending = window_post(r.config.wake, 0, 0);
+    if (bytes_equal(&r.status, &r.last_notified, sizeof(r.status))) return;
+    if (!r.wake_pending && r.config.wake.window) r.wake_pending = window_post(r.config.wake, 0, 0);
     r.last_notified = r.status;
 }
 void publish(Runtime& r) noexcept {
@@ -31,8 +30,7 @@ bool current(Runtime& r, u64 epoch) noexcept {
 
 void retire_played(Runtime& r, u32 padding, u32 rate) noexcept {
     const u32 n = notification_audio_mixer_played_rate(&r.mixer, padding, rate);
-    if (!n)
-        return;
+    if (!n) return;
     AcquireSRWLockExclusive(&r.lock);
     r.reserved -= n;
     add(r.status.completed, n);
@@ -67,15 +65,26 @@ __forceinline void fail_queue(Runtime& r, NotificationAudioError error, u32 nati
     ReleaseSRWLockExclusive(&r.lock);
 }
 
+// The worker's part of a new epoch, after it closed its streams: the `old` clips the mixer held are canceled.
+__forceinline void observe_epoch(Runtime& r, u64 desired, u32 old) noexcept {
+    notification_audio_mixer_reset(&r.mixer, desired);
+    AcquireSRWLockExclusive(&r.lock);
+    r.reserved -= old;
+    add(r.status.canceled, old);
+    r.status.observed_epoch = desired;
+    r.status.stream_open = false;
+    ReleaseSRWLockExclusive(&r.lock);
+}
+
 void admit_requests(Runtime& r) noexcept {
     for (u32 i = 0; i < kNotificationAudioQueueCapacity; ++i) {
-        NotificationAudioRequest request{};
         AcquireSRWLockExclusive(&r.lock);
         if (!r.count || r.stopping || r.status.desired_epoch != r.mixer.epoch) {
             ReleaseSRWLockExclusive(&r.lock);
             break;
         }
-        request = r.requests[r.head];
+        const NotificationAudioQueued queued = r.requests[r.head];
+        const NotificationAudioRequest request{r.mixer.epoch, queued.clip_id, queued.gain, queued.clip};
         reset_value(&r.requests[r.head]);
         r.head = (r.head + 1) % kNotificationAudioQueueCapacity;
         --r.count;
@@ -127,25 +136,21 @@ __forceinline NotificationAudioResult submit_check(const NotificationAudio& owne
         (request.clip.samples.count ? !notification_audio_clip_valid(request.clip)
                                     : !owner.config.resolve || !request.clip_id))
         return fail(NotificationAudioError::invalid_input);
-    if (request.epoch != owner.epoch)
-        return fail(NotificationAudioError::stale_epoch);
-    if (!owner.enabled)
-        return fail(NotificationAudioError::stopped);
+    if (request.epoch != owner.epoch) return fail(NotificationAudioError::stale_epoch);
+    if (!owner.enabled) return fail(NotificationAudioError::stopped);
     return {};
 }
 
-// Queues `request` for the running worker.
 __forceinline NotificationAudioResult enqueue(Runtime& r, const NotificationAudioRequest& request) noexcept {
     AcquireSRWLockExclusive(&r.lock);
     NotificationAudioResult result{};
-    if (r.stopping || r.status.worker_exited)
-        result = fail(NotificationAudioError::stopped);
-    else if (r.count == kNotificationAudioQueueCapacity)
-        result = fail(NotificationAudioError::full_queue);
+    if (r.stopping || r.status.worker_exited) result = fail(NotificationAudioError::stopped);
+    else if (r.count == kNotificationAudioQueueCapacity) result = fail(NotificationAudioError::full_queue);
     else if (r.reserved == kNotificationAudioVoiceCapacity)
         result = fail(NotificationAudioError::full_voices);
     else {
-        r.requests[(r.head + r.count) % kNotificationAudioQueueCapacity] = request;
+        r.requests[(r.head + r.count) % kNotificationAudioQueueCapacity] = {request.clip_id, request.gain,
+                                                                           request.clip};
         ++r.count;
         ++r.reserved;
         if (!event_set(r.command)) {
@@ -176,8 +181,7 @@ bool notification_audio_can_accept(const NotificationAudio* owner, u32 needed) n
     if (!owner->initialized || !owner->enabled || !needed || needed > kNotificationAudioQueueCapacity)
         return false;
     auto* r = static_cast<Runtime*>(owner->runtime);
-    if (!r)
-        return true;
+    if (!r) return true;
     AcquireSRWLockShared(&r->lock);
     const bool available = !r->stopping && !r->status.worker_exited && r->status.enabled &&
                            needed <= kNotificationAudioQueueCapacity - r->count &&
@@ -186,10 +190,8 @@ bool notification_audio_can_accept(const NotificationAudio* owner, u32 needed) n
     return available;
 }
 NotificationAudioResult notification_audio_reset(NotificationAudio* owner, u64 epoch, bool enabled) noexcept {
-    if (!owner->initialized || !epoch)
-        return fail(NotificationAudioError::invalid_input);
-    if (epoch <= owner->epoch)
-        return fail(NotificationAudioError::stale_epoch);
+    if (!owner->initialized || !epoch) return fail(NotificationAudioError::invalid_input);
+    if (epoch <= owner->epoch) return fail(NotificationAudioError::stale_epoch);
     auto* r = static_cast<Runtime*>(owner->runtime);
     if (r) {
         AcquireSRWLockExclusive(&r->lock);
@@ -218,8 +220,7 @@ NotificationAudioResult notification_audio_reset(NotificationAudio* owner, u64 e
     return {};
 }
 NotificationAudioStatus notification_audio_status(const NotificationAudio* owner) noexcept {
-    if (!owner->initialized)
-        return {};
+    if (!owner->initialized) return {};
     auto* r = static_cast<Runtime*>(owner->runtime);
     if (!r) {
         NotificationAudioStatus status{};

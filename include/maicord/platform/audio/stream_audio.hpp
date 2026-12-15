@@ -23,7 +23,6 @@ enum class StreamAudioScope : u8 {
     application, // the shared window's process (its tree on Windows); everything but MaiCord without a process id
 };
 
-// What the running system gives, and why not when it gives nothing.
 enum class StreamAudioMethod : u8 {
     unavailable_windows_version, // Windows 10 before 2004 (build 19041): no loopback that leaves MaiCord out
     unavailable_no_pipewire,     // Linux without libpipewire-0.3 or a running PipeWire daemon

@@ -4,20 +4,16 @@
 #include "maicord/core/shared_library.hpp"
 #include "maicord/core/slice.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/os/thread.hpp"
 #include "maicord/core/test_hook.hpp"
 
 namespace maicord::pulse {
 namespace {
 
-// 0: not tried, 1: loading, 2: loaded, 3: not available.
+// 0: not tried, 1: loaded, 2: not available. Written once, under g_load_lock.
 volatile LONG g_state;
+SRWLOCK g_load_lock = SRWLOCK_INIT;
 SharedLibrary g_library;
 Api g_api;
-
-LONG load_state() noexcept {
-    return ReadAcquire(&g_state);
-}
 
 // Every symbol of Api, in member order.
 #define MAICORD_PULSE_SYMBOL(ret, name, args) #name "\0"
@@ -28,8 +24,7 @@ static_assert(shared_library_name_count(kSymbols) * sizeof(void*) == sizeof(Api)
 bool load() noexcept {
     // A test can name another soname (the no-libpulse path); users and operators have MAICORD_LIBRARY_PATH.
     const char* soname = test_hook("MAICORD_PULSE_LIBRARY");
-    if (!soname || !*soname)
-        soname = "libpulse.so.0";
+    if (!soname || !*soname) soname = "libpulse.so.0";
     if (!shared_library_open(&g_library, soname)) {
         log_write(LogLevel::warning, "audio", "libpulse.so.0 is not installed: audio is unavailable");
         return false;
@@ -49,10 +44,11 @@ u32 context_error(const Session& session) noexcept {
 }
 
 // ---- callbacks: libpulse's mainloop thread; they record state and signal the worker, nothing else ----
-
+// A word the worker only loads (ReadAcquire) after the event wakes it takes a release store: the event keeps every
+// signal, so no store-load order is needed and no locked exchange either.
 void context_state_changed(Context* context, void* userdata) noexcept {
     auto* session = static_cast<Session*>(userdata);
-    InterlockedExchange(&session->context_state, g_api.pa_context_get_state(context));
+    WriteRelease(&session->context_state, g_api.pa_context_get_state(context));
     event_set(session->event);
 }
 
@@ -61,23 +57,21 @@ void subscription_changed(Context*, u32 event, u32, void* userdata) noexcept {
     const u32 facility = event & kEventFacilityMask;
     const u32 type = event & (kEventTypeMask);
     LONG bits = 0;
-    if (facility == kEventServer)
-        bits = kAudioEndpointDefaultChanged;
+    if (facility == kEventServer) bits = kAudioEndpointDefaultChanged;
     else if (type == kEventNew || type == kEventRemove) {
         // Changes of an existing device (volume, mute, port) are not topology and would only wake the worker.
         if ((facility == kEventSink && (session->watch_mask & kSubscribeSink)) ||
             (facility == kEventSource && (session->watch_mask & kSubscribeSource)))
             bits = kAudioEndpointTopologyChanged;
     }
-    if (!bits)
-        return;
+    if (!bits) return;
     InterlockedOr(&session->dirty, bits);
     event_set(session->event);
 }
 
 void track_state_changed(Stream* stream, void* userdata) noexcept {
     auto* track = static_cast<Track*>(userdata);
-    InterlockedExchange(&track->state, g_api.pa_stream_get_state(stream));
+    WriteRelease(&track->state, g_api.pa_stream_get_state(stream));
     event_set(track->session->event);
 }
 
@@ -87,7 +81,7 @@ void track_requested(Stream*, usize, void* userdata) noexcept {
 
 void track_drained(Stream*, i32, void* userdata) noexcept {
     auto* track = static_cast<Track*>(userdata);
-    InterlockedExchange(&track->drained, 1);
+    WriteRelease(&track->drained, 1);
     event_set(track->session->event);
 }
 
@@ -95,48 +89,39 @@ void track_drained(Stream*, i32, void* userdata) noexcept {
 // only consumer of the event.
 template <typename Done> u32 wait_for(Waitable event, Waitable stop, u64 deadline_ms, Done done) noexcept {
     for (;;) {
-        if (done())
-            return 0;
+        if (done()) return 0;
         const u64 now = clock_monotonic_milliseconds();
-        if (now >= deadline_ms)
-            return kErrorServerTimeout;
+        if (now >= deadline_ms) return kErrorServerTimeout;
         const u32 remaining = static_cast<u32>(minimum<u64>(deadline_ms - now, 0x7FFFFFFFu));
         Waitable waitables[2]{event, stop};
         const u32 waited = wait_any(waitables, stop ? 2u : 1u, remaining);
-        if (waited == WAIT_OBJECT_0 + 1)
-            return kErrorStopped;
-        if (waited == WAIT_FAILED)
-            return kErrorServerTimeout;
+        if (waited == WAIT_OBJECT_0 + 1) return kErrorStopped;
+        if (waited == WAIT_FAILED) return kErrorServerTimeout;
     }
 }
 
 } // namespace
 
 const Api* api() noexcept {
-    for (;;) {
-        switch (load_state()) {
-        case 2:
-            return &g_api;
-        case 3:
-            return nullptr;
-        case 1:
-            thread_sleep(1);
-            continue;
-        default:
-            if (InterlockedCompareExchange(&g_state, 1, 0) != 0)
-                continue;
-            InterlockedExchange(&g_state, load() ? 2 : 3);
+    LONG state = ReadAcquire(&g_state);
+    if (state == 0) {
+        // The first caller loads the library. A caller that comes meanwhile sleeps on the lock until the load is done.
+        AcquireSRWLockExclusive(&g_load_lock);
+        state = g_state;
+        if (state == 0) {
+            state = load() ? 1 : 2;
+            WriteRelease(&g_state, state);
         }
+        ReleaseSRWLockExclusive(&g_load_lock);
     }
+    return state == 1 ? &g_api : nullptr;
 }
 
 Lock::Lock(const Session& owner) noexcept : session(owner) {
     g_api.pa_threaded_mainloop_lock(session.loop);
 }
 
-Lock::~Lock() {
-    g_api.pa_threaded_mainloop_unlock(session.loop);
-}
+Lock::~Lock() { g_api.pa_threaded_mainloop_unlock(session.loop); }
 
 bool session_open(Session* session, Waitable event, const char* client_name, AudioFlow flow, bool watch,
                   Waitable stop, u32 timeout_ms, u32* native_error) noexcept {
@@ -155,8 +140,7 @@ bool session_open(Session* session, Waitable event, const char* client_name, Aud
         session->context = g_api.pa_context_new_with_proplist(g_api.pa_threaded_mainloop_get_api(session->loop),
                                                               client_name, properties);
     }
-    if (properties)
-        g_api.pa_proplist_free(properties);
+    if (properties) g_api.pa_proplist_free(properties);
     if (!session->context || g_api.pa_threaded_mainloop_start(session->loop) < 0) {
         *native_error = ERROR_NOT_ENOUGH_MEMORY;
         session_close(session);
@@ -197,15 +181,13 @@ bool session_open(Session* session, Waitable event, const char* client_name, Aud
         g_api.pa_context_set_subscribe_callback(session->context, subscription_changed, session);
         Operation* operation = g_api.pa_context_subscribe(
             session->context, session->watch_mask | kSubscribeServer, nullptr, nullptr);
-        if (operation)
-            g_api.pa_operation_unref(operation);
+        if (operation) g_api.pa_operation_unref(operation);
     }
     return true;
 }
 
 void session_close(Session* session) noexcept {
-    if (!session->loop)
-        return;
+    if (!session->loop) return;
     if (session->context) {
         Lock lock(*session);
         g_api.pa_context_set_state_callback(session->context, nullptr, nullptr);
@@ -217,7 +199,7 @@ void session_close(Session* session) noexcept {
     g_api.pa_threaded_mainloop_stop(session->loop);
     g_api.pa_threaded_mainloop_free(session->loop);
     session->loop = nullptr;
-    InterlockedExchange(&session->context_state, kContextTerminated);
+    WriteRelease(&session->context_state, kContextTerminated);
 }
 
 bool session_ready(const Session& session) noexcept {
@@ -235,7 +217,7 @@ bool track_open(Session* session, Track* track, const TrackConfig& config, bool 
     *track = {};
     track->session = session;
     track->channels = config.spec.channels;
-    InterlockedExchange(&track->state, kStreamCreating);
+    WriteRelease(&track->state, kStreamCreating);
     Proplist* properties = g_api.pa_proplist_new();
     if (properties) {
         g_api.pa_proplist_sets(properties, "media.role", config.role);
@@ -243,17 +225,14 @@ bool track_open(Session* session, Track* track, const TrackConfig& config, bool 
     }
     Lock lock(*session);
     track->stream = g_api.pa_stream_new_with_proplist(session->context, config.name, &config.spec, nullptr, properties);
-    if (properties)
-        g_api.pa_proplist_free(properties);
+    if (properties) g_api.pa_proplist_free(properties);
     if (!track->stream) {
         *native_error = context_error(*session);
         return false;
     }
     g_api.pa_stream_set_state_callback(track->stream, track_state_changed, track);
-    if (playback)
-        g_api.pa_stream_set_write_callback(track->stream, track_requested, track);
-    else
-        g_api.pa_stream_set_read_callback(track->stream, track_requested, track);
+    if (playback) g_api.pa_stream_set_write_callback(track->stream, track_requested, track);
+    else g_api.pa_stream_set_read_callback(track->stream, track_requested, track);
     CVolume volume{};
     const CVolume* initial = nullptr;
     if (playback && config.volume >= 0) {
@@ -290,8 +269,7 @@ bool track_wait_ready(Track* track, Waitable stop, u32 timeout_ms, u32* native_e
         const LONG state = ReadAcquire(&track->state);
         return state == kStreamReady || state == kStreamFailed || state == kStreamTerminated;
     });
-    if (!waited && ReadAcquire(&track->state) == kStreamReady)
-        return true;
+    if (!waited && ReadAcquire(&track->state) == kStreamReady) return true;
     u32 error = waited;
     if (!error) {
         Lock lock(*track->session);
@@ -307,8 +285,7 @@ bool track_alive(const Track& track) noexcept {
 }
 
 void track_close(Track* track) noexcept {
-    if (!track->stream)
-        return;
+    if (!track->stream) return;
     {
         Lock lock(*track->session);
         // A pending drain must not call back into a track that is closed (or reused for a later stream).
@@ -320,12 +297,11 @@ void track_close(Track* track) noexcept {
         g_api.pa_stream_set_state_callback(track->stream, nullptr, nullptr);
         g_api.pa_stream_set_write_callback(track->stream, nullptr, nullptr);
         g_api.pa_stream_set_read_callback(track->stream, nullptr, nullptr);
-        if (track_alive(*track))
-            g_api.pa_stream_disconnect(track->stream);
+        if (track_alive(*track)) g_api.pa_stream_disconnect(track->stream);
         g_api.pa_stream_unref(track->stream);
     }
     track->stream = nullptr;
-    InterlockedExchange(&track->state, kStreamTerminated);
+    WriteRelease(&track->state, kStreamTerminated);
 }
 
 usize track_writable(Track* track) noexcept {
@@ -334,9 +310,13 @@ usize track_writable(Track* track) noexcept {
     return bytes == ~usize{0} ? 0 : bytes;
 }
 
-bool track_write(Track* track, const void* data, usize bytes) noexcept {
-    Lock lock(*track->session);
-    return g_api.pa_stream_write(track->stream, data, bytes, nullptr, 0, kSeekRelative) == 0;
+void* track_write_begin(Track* track, usize* bytes) noexcept {
+    void* block = nullptr;
+    return g_api.pa_stream_begin_write(track->stream, &block, bytes) == 0 ? block : nullptr;
+}
+
+bool track_write(Track* track, const void* block, usize bytes) noexcept {
+    return g_api.pa_stream_write(track->stream, block, bytes, nullptr, 0, kSeekRelative) == 0;
 }
 
 bool track_peek(Track* track, const void** data, usize* bytes) noexcept {
@@ -354,16 +334,14 @@ void track_drop(Track* track) noexcept {
 bool track_cork(Track* track, bool paused) noexcept {
     Lock lock(*track->session);
     Operation* operation = g_api.pa_stream_cork(track->stream, paused ? 1 : 0, nullptr, nullptr);
-    if (!operation)
-        return false;
+    if (!operation) return false;
     g_api.pa_operation_unref(operation);
     return true;
 }
 
 bool track_time(Track* track, u64* microseconds, TrackRead* read) noexcept {
     Lock lock(*track->session);
-    if (g_api.pa_stream_get_time(track->stream, microseconds) != 0)
-        return false;
+    if (g_api.pa_stream_get_time(track->stream, microseconds) != 0) return false;
     if (read) {
         *read = {};
         // The mainloop thread updates the timing data. The lock keeps it still while the fields are copied.
@@ -379,14 +357,12 @@ bool track_time(Track* track, u64* microseconds, TrackRead* read) noexcept {
 bool track_set_volume(Track* track, float linear) noexcept {
     Lock lock(*track->session);
     const u32 index = g_api.pa_stream_get_index(track->stream);
-    if (index == kInvalid)
-        return false;
+    if (index == kInvalid) return false;
     CVolume volume{};
     g_api.pa_cvolume_set(&volume, track->channels, g_api.pa_sw_volume_from_linear(linear));
     Operation* operation = g_api.pa_context_set_sink_input_volume(track->session->context, index, &volume, nullptr,
                                                                   nullptr);
-    if (!operation)
-        return false;
+    if (!operation) return false;
     g_api.pa_operation_unref(operation);
     return true;
 }
@@ -398,7 +374,7 @@ bool track_drain(Track* track) noexcept {
         g_api.pa_operation_unref(track->drain_operation);
         track->drain_operation = nullptr;
     }
-    InterlockedExchange(&track->drained, 0);
+    WriteRelease(&track->drained, 0);
     track->drain_operation = g_api.pa_stream_drain(track->stream, track_drained, track);
     return track->drain_operation != nullptr;
 }
@@ -418,8 +394,7 @@ struct ListState {
 // `capacity` is not zero (server_info's test).
 void copy_name(char* destination, u32 capacity, const char* name) noexcept {
     u32 length = 0;
-    for (; name && name[length] && length + 1 < capacity; ++length)
-        destination[length] = name[length];
+    for (; name && name[length] && length + 1 < capacity; ++length) destination[length] = name[length];
     destination[length] = 0;
 }
 
@@ -428,14 +403,14 @@ void server_info(Context*, const ServerInfo* info, void* userdata) noexcept {
     if (info && list->default_name && list->default_capacity)
         copy_name(list->default_name, list->default_capacity,
                   list->flow == AudioFlow::render ? info->default_sink_name : info->default_source_name);
-    InterlockedExchange(&list->stage, 1);
+    WriteRelease(&list->stage, 1);
     event_set(list->event);
 }
 
 void sink_info(Context*, const SinkInfo* info, i32 end_of_list, void* userdata) noexcept {
     auto* list = static_cast<ListState*>(userdata);
     if (end_of_list) {
-        InterlockedExchange(&list->stage, 2);
+        WriteRelease(&list->stage, 2);
         event_set(list->event);
         return;
     }
@@ -446,7 +421,7 @@ void sink_info(Context*, const SinkInfo* info, i32 end_of_list, void* userdata) 
 void source_info(Context*, const SourceInfo* info, i32 end_of_list, void* userdata) noexcept {
     auto* list = static_cast<ListState*>(userdata);
     if (end_of_list) {
-        InterlockedExchange(&list->stage, 2);
+        WriteRelease(&list->stage, 2);
         event_set(list->event);
         return;
     }
@@ -460,8 +435,7 @@ void source_info(Context*, const SourceInfo* info, i32 end_of_list, void* userda
 bool device_list(Session* session, AudioFlow flow, Waitable stop, u32 timeout_ms, DeviceVisitor visitor, void* context,
                  char* default_name, u32 default_capacity) noexcept {
     ListState list{visitor, context, default_name, default_capacity, session->event, 0, flow};
-    if (default_name && default_capacity)
-        default_name[0] = 0;
+    if (default_name && default_capacity) default_name[0] = 0;
     const u64 deadline = clock_monotonic_milliseconds() + timeout_ms;
     Operation* operation = nullptr;
     // An operation still pending when this returns would call back into `list`, which is on this stack: cancel it.
@@ -478,8 +452,7 @@ bool device_list(Session* session, AudioFlow flow, Waitable stop, u32 timeout_ms
         Lock lock(*session);
         operation = g_api.pa_context_get_server_info(session->context, server_info, &list);
     }
-    if (!operation)
-        return false;
+    if (!operation) return false;
     if (wait_for(session->event, stop, deadline, [&]() noexcept { return ReadAcquire(&list.stage) >= 1; }))
         return finish(false);
     finish(true);
@@ -489,8 +462,7 @@ bool device_list(Session* session, AudioFlow flow, Waitable stop, u32 timeout_ms
                         ? g_api.pa_context_get_sink_info_list(session->context, sink_info, &list)
                         : g_api.pa_context_get_source_info_list(session->context, source_info, &list);
     }
-    if (!operation)
-        return false;
+    if (!operation) return false;
     // The visitor runs on the mainloop thread, so it needs no lock of its own; the wait ends after the last entry.
     const bool listed = wait_for(session->event, stop, deadline, [&]() noexcept {
                             return ReadAcquire(&list.stage) >= 2;
@@ -507,8 +479,7 @@ struct Lookup {
 
 void match(void* context, const DeviceInfo& device) noexcept {
     auto* lookup = static_cast<Lookup*>(context);
-    if (c_string_equal(lookup->name, device.name))
-        lookup->found = true;
+    if (c_string_equal(lookup->name, device.name)) lookup->found = true;
 }
 
 } // namespace
@@ -521,8 +492,7 @@ bool device_exists(Session* session, AudioFlow flow, const char* name, Waitable 
 bool device_name_from_id(const wchar_t* id, char* name, u32 capacity) noexcept {
     u32 length = 0;
     for (; id[length]; ++length) {
-        if (length + 1 >= capacity || id[length] >= 0x80)
-            return false;
+        if (length + 1 >= capacity || id[length] >= 0x80) return false;
         name[length] = static_cast<char>(id[length]);
     }
     name[length] = 0;
@@ -532,8 +502,7 @@ bool device_name_from_id(const wchar_t* id, char* name, u32 capacity) noexcept {
 bool device_id_from_name(const char* name, wchar_t* id, u32 capacity) noexcept {
     u32 length = 0;
     for (; name && name[length]; ++length) {
-        if (length + 1 >= capacity || static_cast<u8>(name[length]) >= 0x80)
-            return false;
+        if (length + 1 >= capacity || static_cast<u8>(name[length]) >= 0x80) return false;
         id[length] = static_cast<wchar_t>(name[length]);
     }
     id[length] = 0;

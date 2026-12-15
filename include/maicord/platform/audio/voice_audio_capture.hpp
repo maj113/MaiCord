@@ -32,6 +32,14 @@ bool voice_audio_capture_start(VoiceAudioCapture* capture, const wchar_t* device
 void voice_audio_capture_stop(VoiceAudioCapture* capture) noexcept;
 bool voice_audio_capture_running(const VoiceAudioCapture& capture) noexcept;
 VoiceAudioCaptureStatus voice_audio_capture_status(const VoiceAudioCapture& capture) noexcept;
+#if defined(__ANDROID__)
+// The voice effects this device has (VoiceEffect bits: android.media.audiofx's isAvailable), asked once.
+u8 voice_audio_capture_effects_available() noexcept;
+// The controlled effects (voice_effects_controlled) to have on, the others off. The first call creates the effects
+// in the stream's session. Each call applies at once, and each stream opened later takes the last one. A capture
+// that has no call keeps the effects the system gives its input. Only a communications capture has effects.
+void voice_audio_capture_set_effects(VoiceAudioCapture* capture, u8 effects) noexcept;
+#endif
 
 // Active endpoints for the settings selectors, default first. Names are
 // UTF-8 friendly names truncated at a character boundary.

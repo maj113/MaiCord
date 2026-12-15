@@ -31,15 +31,12 @@ static_assert(shared_library_name_count(kSymbols) * sizeof(void*) == sizeof(Api)
 } // namespace
 
 const Api* library() noexcept {
-    if (g_state == 1)
-        return &g_api;
-    if (g_state == 2)
-        return nullptr;
+    if (g_state == 1) return &g_api;
+    if (g_state == 2) return nullptr;
     g_state = 2;
     // A test can name another soname (the no-library path); users and operators have MAICORD_LIBRARY_PATH.
     const char* soname = test_hook("MAICORD_SPEECHD_LIBRARY");
-    if (!soname || !*soname)
-        soname = "libspeechd.so.2";
+    if (!soname || !*soname) soname = "libspeechd.so.2";
     if (!shared_library_open(&g_library, soname)) {
         log_write(LogLevel::warning, "speech", "libspeechd.so.2 is not installed: text-to-speech is unavailable");
         return nullptr;
@@ -55,40 +52,33 @@ const Api* library() noexcept {
 }
 
 bool speak(Speech* speech, const Api* (*load)() noexcept, Utf8View text, i32 rate) noexcept {
-    if (!text.bytes)
-        return false;
-    if (!speech->voice && speech->attempted)
-        return false;
+    if (!text.bytes) return false;
+    if (!speech->voice && speech->attempted) return false;
     // The text as a C string: its valid UTF-8 prefix within the maximum, up to the first NUL.
     const Utf8Validation validated = utf8_validate(text);
     char buffer[kTextMaximumBytes + 1];
     const u32 length = utf8_copy_truncated(buffer, kTextMaximumBytes,
                                            Utf8View{text.data, validated.valid ? text.bytes : validated.error_offset});
     buffer[length] = 0;
-    if (buffer[0] == 0)
-        return false;
+    if (buffer[0] == 0) return false;
     const Api* api = load();
-    if (!api)
-        return false;
+    if (!api) return false;
     if (!speech->voice) {
         speech->attempted = true;
         char* error = nullptr;
         speech->voice = api->spd_open2("maicord", "speech", nullptr, kModeSingle, nullptr, 1, &error);
         if (error) {
-            if (!speech->voice)
-                log_write(LogLevel::warning, "speech", error);
+            if (!speech->voice) log_write(LogLevel::warning, "speech", error);
             free(error);
         }
-        if (!speech->voice)
-            return false;
+        if (!speech->voice) return false;
     }
     auto* connection = static_cast<Connection*>(speech->voice);
     api->spd_cancel(connection);
     rate = rate < -10 ? -10 : rate > 10 ? 10 : rate;
     if (rate != speech->rate && api->spd_set_voice_rate(connection, rate * 10) == 0)
         speech->rate = static_cast<i16>(rate);
-    if (api->spd_say(connection, kPriorityText, buffer) >= 0)
-        return true;
+    if (api->spd_say(connection, kPriorityText, buffer) >= 0) return true;
     // The daemon went away: the connection is useless, and the next call opens another (at the configured rate).
     api->spd_close(connection);
     speech->voice = nullptr;

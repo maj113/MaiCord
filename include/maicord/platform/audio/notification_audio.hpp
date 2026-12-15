@@ -24,6 +24,8 @@ struct NotificationAudioRequest {
     // Optional predecoded clip. Otherwise the clip is resolved on the audio worker only.
     NotificationAudioClip clip{};
 };
+// A request in a worker's queue. A reset empties the queue, so a queued request is of the epoch the worker plays.
+struct NotificationAudioQueued {u32 clip_id{};float gain{};NotificationAudioClip clip{};};
 enum class NotificationAudioError : u8 {
     none,invalid_input,stale_epoch,full_queue,full_voices,memory,event,thread,
     stopped,join_pending,wait,resolve,device,stream,timeline_exhausted
@@ -105,6 +107,9 @@ NotificationAudioResult notification_audio_mixer_add(NotificationAudioMixer*,u64
 // needed_rate(), into output that does not alias the mixer or any voice PCM, summing gain and saturating; true when a
 // sample is not zero.
 // No software interpolation/resampling: the transport converts to the hardware rate.
+// The frames of the sample rate's timeline submitted to the transport, and those it has consumed.
+inline u64 notification_audio_submitted(const NotificationAudioMixer& m,u32 sample_rate) noexcept {return sample_rate==kNotificationAudioRate?m.submitted:m.submitted_48000;}
+inline u64 notification_audio_consumed(const NotificationAudioMixer& m,u32 sample_rate) noexcept {return sample_rate==kNotificationAudioRate?m.consumed:m.consumed_48000;}
 u32 notification_audio_mixer_voices_rate(const NotificationAudioMixer&,u32 sample_rate) noexcept;
 u32 notification_audio_mixer_needed_rate(const NotificationAudioMixer&,u32 sample_rate) noexcept;
 bool notification_audio_mixer_render_rate(NotificationAudioMixer*,Slice<i16>,u32 sample_rate) noexcept;

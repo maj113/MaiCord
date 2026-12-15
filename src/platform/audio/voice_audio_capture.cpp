@@ -4,6 +4,7 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/thread.hpp"
+#include "maicord/os/wait.hpp"
 #include "maicord/sys/wasapi.hpp"
 
 namespace maicord {
@@ -14,14 +15,12 @@ constexpr REFERENCE_TIME kBufferDuration = 400'000; // 40 ms in 100 ns units.
 constexpr PROPERTYKEY kFriendlyName{{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}},
                                     14};
 
-u64 now_us() noexcept {
-    return clock_now_microseconds();
-}
 struct Runtime {
     VoiceAudioCaptureSink sink;
     VoiceAudioCaptureTick tick;
     void* context;
-    HANDLE thread, stop, wake, notify, timer;
+    Thread* thread;
+    HANDLE stop, wake, notify, timer;
     volatile LONG state, native_error;
     wchar_t device[kVoiceDeviceIdCharacters];
     bool processing;
@@ -33,14 +32,13 @@ struct Engine {
     IAudioClient* client;
     IAudioCaptureClient* capture;
 };
+// The status reader only loads the words (ReadAcquire): a release store is enough, no locked exchange.
 void publish(Runtime& r, VoiceCaptureState state, HRESULT native = S_OK) noexcept {
-    InterlockedExchange(&r.state, static_cast<LONG>(state));
-    if (FAILED(native))
-        InterlockedExchange(&r.native_error, static_cast<LONG>(native));
+    WriteRelease(&r.state, static_cast<LONG>(state));
+    if (FAILED(native)) WriteRelease(&r.native_error, static_cast<LONG>(native));
 }
 void close_stream(Engine& e) noexcept {
-    if (e.client)
-        e.client->Stop();
+    if (e.client) e.client->Stop();
     com_release(e.capture);
     com_release(e.client);
 }
@@ -48,30 +46,25 @@ HRESULT drain(Runtime& r, Engine& e) noexcept {
     for (;;) {
         u32 frames = 0;
         HRESULT h = e.capture->GetNextPacketSize(&frames);
-        if (FAILED(h) || !frames)
-            return h;
+        if (FAILED(h) || !frames) return h;
         BYTE* data = nullptr;
         DWORD flags = 0;
         h = e.capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
-        if (FAILED(h))
-            return h;
-        const u64 now = now_us();
+        if (FAILED(h)) return h;
+        const u64 now = clock_now_microseconds();
         if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
             for (u32 at = 0; at < frames; at += 480)
                 r.sink(r.context, {r.silence, minimum(480u, frames - at)}, now);
-        } else if (frames)
-            r.sink(r.context, {reinterpret_cast<const i16*>(data), frames}, now);
+        } else if (frames) r.sink(r.context, {reinterpret_cast<const i16*>(data), frames}, now);
         h = e.capture->ReleaseBuffer(frames);
-        if (FAILED(h))
-            return h;
+        if (FAILED(h)) return h;
     }
 }
 inline IMMDevice* endpoint(Runtime& r, Engine& e) noexcept {
     IMMDevice* device = nullptr;
     if (r.device[0] && SUCCEEDED(e.enumerator->GetDevice(r.device, &device))) {
         DWORD state = 0;
-        if (SUCCEEDED(device->GetState(&state)) && state == DEVICE_STATE_ACTIVE)
-            return device;
+        if (SUCCEEDED(device->GetState(&state)) && state == DEVICE_STATE_ACTIVE) return device;
         com_release(device);
     }
     // A missing chosen device falls back to the communications default.
@@ -88,8 +81,7 @@ HRESULT initialize(Engine& e, bool processing, bool raw) noexcept {
     properties.Options = raw ? AUDCLNT_STREAMOPTIONS_RAW : AUDCLNT_STREAMOPTIONS_NONE;
     const HRESULT h = client2->SetClientProperties(&properties);
     client2->Release();
-    if (FAILED(h) && raw)
-        return h;
+    if (FAILED(h) && raw) return h;
     constexpr WAVEFORMATEX format{WAVE_FORMAT_PCM, 1, kRate, kRate * 2, 2, 16, 0};
     return e.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
                                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
@@ -109,54 +101,51 @@ HRESULT open_stream(Runtime& r, Engine& e) noexcept {
     const bool raw = !r.processing;
     if (SUCCEEDED(h)) {
         h = initialize(e, r.processing, raw);
-        if (FAILED(h) && raw && SUCCEEDED(activate(e, device)))
-            h = initialize(e, false, false);
+        if (FAILED(h) && raw && SUCCEEDED(activate(e, device))) h = initialize(e, false, false);
     }
     com_release(device);
-    if (SUCCEEDED(h))
-        h = e.client->SetEventHandle(r.wake);
+    if (SUCCEEDED(h)) h = e.client->SetEventHandle(r.wake);
     if (SUCCEEDED(h))
         h = e.client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&e.capture));
-    if (SUCCEEDED(h))
-        h = e.client->Start();
-    if (FAILED(h))
-        close_stream(e);
+    if (SUCCEEDED(h)) h = e.client->Start();
+    if (FAILED(h)) close_stream(e);
     return h;
 }
 HRESULT watch(Runtime& r, Engine& e) noexcept {
     return audio_endpoint_watch(eCapture, eCommunications, r.device[0] != 0, r.notify, &e.enumerator, &e.notify);
 }
 void arm(Runtime& r, u64 wake_us) noexcept {
-    if (!wake_us || !r.timer)
-        return;
-    const u64 now = now_us();
+    if (!wake_us || !r.timer) return;
+    const u64 now = clock_now_microseconds();
     LARGE_INTEGER due{};
     due.QuadPart = wake_us > now ? -static_cast<i64>((wake_us - now) * 10) : -1;
     SetWaitableTimerEx(r.timer, &due, 0, nullptr, nullptr, nullptr, 0);
 }
-DWORD WINAPI capture_thread(void* parameter) noexcept {
+u32 capture_thread(void* parameter) noexcept {
     auto& r = *static_cast<Runtime*>(parameter);
     SetThreadPriority(current_thread(), THREAD_PRIORITY_TIME_CRITICAL);
     const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     Engine e{};
     HRESULT h = FAILED(apartment) ? apartment : watch(r, e);
-    if (FAILED(h))
-        publish(r, VoiceCaptureState::waiting, h);
-    u64 retry_us = 0;
+    if (FAILED(h)) publish(r, VoiceCaptureState::waiting, h);
+    u64 retry_ms = 0;
     while (SUCCEEDED(h)) {
-        if (!e.client && now_us() >= retry_us) {
+        if (!e.client && clock_monotonic_milliseconds() >= retry_ms) {
             publish(r, VoiceCaptureState::opening);
             const HRESULT opened = open_stream(r, e);
             if (FAILED(opened)) {
                 publish(r, VoiceCaptureState::waiting, opened);
-                retry_us = now_us() + 1'000'000;
-            } else
-                publish(r, VoiceCaptureState::capturing);
+                retry_ms = clock_monotonic_milliseconds() + 1000;
+            } else publish(r, VoiceCaptureState::capturing);
         }
+        // Without a stream the wait ends when the retry is due; a timeout counts as due (a wait can end up to a clock
+        // tick early).
+        const u64 now = clock_monotonic_milliseconds();
+        const DWORD timeout = e.client ? 200 : retry_ms > now ? static_cast<DWORD>(retry_ms - now) : 0;
         HANDLE events[]{r.stop, r.notify, r.wake, r.timer};
-        const DWORD waited = WaitForMultipleObjects(r.timer ? 4 : 3, events, FALSE, e.client ? 200 : 250);
-        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED)
-            break;
+        const DWORD waited = WaitForMultipleObjects(r.timer ? 4 : 3, events, FALSE, timeout);
+        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED) break;
+        if (waited == WAIT_TIMEOUT) retry_ms = 0;
         if (ReadAcquire(&e.notify->dirty) && (InterlockedExchange(&e.notify->dirty, 0) & kAudioEndpointDefaultChanged))
             close_stream(e);
         if (e.client) {
@@ -165,49 +154,43 @@ DWORD WINAPI capture_thread(void* parameter) noexcept {
                 // Device invalidated/removed or format change: reopen soon.
                 close_stream(e);
                 publish(r, VoiceCaptureState::waiting, drained);
-                retry_us = now_us() + (drained == AUDCLNT_E_DEVICE_INVALIDATED ? 50'000 : 500'000);
+                retry_ms = clock_monotonic_milliseconds() + (drained == AUDCLNT_E_DEVICE_INVALIDATED ? 50 : 500);
             }
         }
-        arm(r, r.tick(r.context, now_us()));
+        arm(r, r.tick(r.context, clock_now_microseconds()));
     }
     close_stream(e);
     audio_endpoint_unwatch(e.enumerator, e.notify);
-    if (SUCCEEDED(apartment))
-        CoUninitialize();
+    if (SUCCEEDED(apartment)) CoUninitialize();
     publish(r, VoiceCaptureState::stopped);
     return 0;
 }
 void free_runtime(Runtime* r) noexcept {
-    const HANDLE handles[]{r->thread, r->stop, r->wake, r->notify, r->timer};
+    if (r->thread) thread_close(r->thread);
+    const HANDLE handles[]{r->stop, r->wake, r->notify, r->timer};
     for (HANDLE handle : handles)
-        if (handle)
-            CloseHandle(handle);
+        if (handle) CloseHandle(handle);
     pages_release(r);
 }
 } // namespace
 
 bool voice_audio_capture_start(VoiceAudioCapture* capture, const wchar_t* device_id, bool communications,
                                VoiceAudioCaptureSink sink, VoiceAudioCaptureTick tick, void* context) noexcept {
-    if (capture->runtime)
-        return false;
+    if (capture->runtime) return false;
     auto* r = commit_pages<Runtime>();
-    if (!r)
-        return false;
+    if (!r) return false;
     r->sink = sink;
     r->tick = tick;
     r->context = context;
     r->processing = communications;
-    for (u32 i = 0; i + 1 < kVoiceDeviceIdCharacters && device_id[i]; ++i)
-        r->device[i] = device_id[i];
+    for (u32 i = 0; i + 1 < kVoiceDeviceIdCharacters && device_id[i]; ++i) r->device[i] = device_id[i];
     r->stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     r->wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     r->notify = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     // High resolution keeps 20 ms pacing wakes within about a millisecond.
     r->timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     r->state = static_cast<LONG>(VoiceCaptureState::opening);
-    if (r->stop && r->wake && r->notify)
-        r->thread =
-            CreateThread(nullptr, 256 * 1024, capture_thread, r, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (r->stop && r->wake && r->notify) r->thread = thread_start(capture_thread, r, 256 * 1024, nullptr);
     if (!r->thread) {
         free_runtime(r);
         return false;
@@ -215,31 +198,7 @@ bool voice_audio_capture_start(VoiceAudioCapture* capture, const wchar_t* device
     capture->runtime = r;
     return true;
 }
-
-void voice_audio_capture_stop(VoiceAudioCapture* capture) noexcept {
-    if (!capture->runtime)
-        return;
-    auto* r = static_cast<Runtime*>(capture->runtime);
-    SetEvent(r->stop);
-    // A wedged audio driver must not free memory the thread may still use.
-    if (WaitForSingleObject(r->thread, 5000) != WAIT_OBJECT_0)
-        return;
-    free_runtime(r);
-    capture->runtime = nullptr;
-}
-
-bool voice_audio_capture_running(const VoiceAudioCapture& capture) noexcept {
-    return capture.runtime != nullptr;
-}
-
-VoiceAudioCaptureStatus voice_audio_capture_status(const VoiceAudioCapture& capture) noexcept {
-    VoiceAudioCaptureStatus status{};
-    if (const auto* r = static_cast<const Runtime*>(capture.runtime)) {
-        status.state = static_cast<VoiceCaptureState>(ReadAcquire(&r->state));
-        status.native_error = static_cast<u32>(ReadAcquire(&r->native_error));
-    }
-    return status;
-}
+#include "voice_audio_capture_calls.inc"
 
 u32 voice_audio_devices(bool capture, Slice<VoiceAudioDevice> output) noexcept {
     thread_com_enter_ui();
@@ -264,8 +223,7 @@ u32 voice_audio_devices(bool capture, Slice<VoiceAudioDevice> output) noexcept {
                 SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store)) &&
                 SUCCEEDED(store->GetValue(kFriendlyName, &name)) && name.vt == VT_LPWSTR) {
                 u32 length = 0;
-                while (id[length])
-                    ++length;
+                while (id[length]) ++length;
                 if (length < kVoiceDeviceIdCharacters) {
                     auto& entry = output[count];
                     reset_value(&entry);
@@ -288,22 +246,19 @@ u32 voice_audio_devices(bool capture, Slice<VoiceAudioDevice> output) noexcept {
                     if (entry.is_default && count) {
                         // Default first.
                         const VoiceAudioDevice moved = entry;
-                        for (u32 k = count; k > 0; --k)
-                            copy_value(&output[k], output[k - 1]);
+                        for (u32 k = count; k > 0; --k) copy_value(&output[k], output[k - 1]);
                         copy_value(&output[0], moved);
                     }
                     ++count;
                 }
             }
             PropVariantClear(&name);
-            if (id)
-                CoTaskMemFree(id);
+            if (id) CoTaskMemFree(id);
             com_release(store);
             com_release(device);
         }
     }
-    if (default_id)
-        CoTaskMemFree(default_id);
+    if (default_id) CoTaskMemFree(default_id);
     com_release(fallback);
     com_release(devices);
     com_release(enumerator);

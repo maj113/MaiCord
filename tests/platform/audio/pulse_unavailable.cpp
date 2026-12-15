@@ -6,9 +6,11 @@
 //                  a sound server)
 //   --no-library   MAICORD_PULSE_LIBRARY names a library that does not exist (a machine without libpulse)
 //
-// The cases set those variables themselves (cmake/test_registry.cmake); neither opens an audio device.
+// The cases set those variables themselves (rules/linux_tests.txt); neither opens an audio device.
 #include "../../../src/platform/audio/pulse/pulse.hpp"
+#include "../../support/test_arguments.hpp"
 #include "../../support/test_output.hpp"
+#include "../../support/test_wait.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/platform/audio/media_audio.hpp"
@@ -23,27 +25,12 @@ namespace {
 
 u32 g_failures;
 
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
-template <typename Predicate> bool wait_until(Predicate predicate, u32 milliseconds) noexcept {
-    const u64 end = clock_monotonic_milliseconds() + milliseconds;
-    while (!predicate()) {
-        if (clock_monotonic_milliseconds() >= end)
-            return false;
-        thread_sleep(5);
-    }
-    return true;
-}
+void check(bool valid, const char* label) noexcept { test_check(&g_failures, valid, label); }
 
 void sink(void*, ConstSlice<i16>, u64) noexcept {}
-u64 tick(void*, u64) noexcept {
-    return 0;
-}
+u64 tick(void*, u64) noexcept { return 0; }
 void render(void*, Slice<i16> pcm, u64) noexcept {
-    for (u32 i = 0; i < pcm.count; ++i)
-        pcm[i] = 0;
+    for (u32 i = 0; i < pcm.count; ++i) pcm[i] = 0;
 }
 
 constexpr u32 kClipFrames = 480;
@@ -70,7 +57,7 @@ void run(bool no_library) noexcept {
     VoiceAudioCapture capture{};
     check(voice_audio_capture_start(&capture, L"", true, sink, tick, nullptr) && voice_audio_capture_running(capture),
           "audio unavailable: voice capture starts its retrying worker");
-    check(wait_until(
+    check(test_wait_until(
               [&]() noexcept {
                   const auto status = voice_audio_capture_status(capture);
                   return status.state == VoiceCaptureState::waiting && status.native_error != 0;
@@ -84,8 +71,7 @@ void run(bool no_library) noexcept {
     voice_audio_capture_stop(&capture);
     check(!voice_audio_capture_running(capture), "audio unavailable: voice capture stops and joins");
 
-    for (u32 i = 0; i < kClipFrames * 2; ++i)
-        g_clip[i] = (i & 2) ? 4000 : -4000;
+    for (u32 i = 0; i < kClipFrames * 2; ++i) g_clip[i] = (i & 2) ? 4000 : -4000;
     NotificationAudio notification{};
     NotificationAudioConfig notification_config{};
     notification_config.wake = {reinterpret_cast<NativeWindow>(usize{1}), wake_notifications};
@@ -94,7 +80,7 @@ void run(bool no_library) noexcept {
     NotificationAudioRequest request{1, 0, 0.5f, {{g_clip, kClipFrames * 2}, kNotificationAudioAlternateRate, 0}};
     check(notification_audio_submit(&notification, request).ok(), "audio unavailable: a notification is accepted");
     // The UI asks the lock-free news word before each status read: the failure must show there first.
-    check(wait_until([&]() noexcept {
+    check(test_wait_until([&]() noexcept {
               return notification_audio_status_pending(&notification) && notification_audio_status(&notification).failed == 1;
           }, 3000),
           "audio unavailable: the notification fails once, as a counted device failure");
@@ -121,7 +107,7 @@ void run(bool no_library) noexcept {
     // Without libpulse the worker fails at once. Without a server, libpulse reports a refused connection, and the
     // worker tries two more times, 1 s and 2 s later (timing.hpp: media_open_retry_us).
     const MediaAudioError failure = no_library ? MediaAudioError::device : MediaAudioError::server;
-    check(wait_until([&]() noexcept { return media_audio_status(&media).error == failure; }, 6000),
+    check(test_wait_until([&]() noexcept { return media_audio_status(&media).error == failure; }, 6000),
           no_library ? "audio unavailable: media audio reports a device error"
                      : "audio unavailable: media audio reports the sound server after two retries");
     const auto media_status = media_audio_status(&media);
@@ -137,14 +123,8 @@ void run(bool no_library) noexcept {
 
 MAICORD_TEST_ENTRY(maicord_audio_unavailable_entry) {
     using namespace maicord;
-    const ProcessStartup& startup = process_startup();
-    bool no_server = false, no_library = false;
-    for (int i = 1; i < startup.argc; ++i) {
-        no_server |= c_string_equal(startup.argv[i], "--no-server");
-        no_library |= c_string_equal(startup.argv[i], "--no-library");
-    }
-    if (no_server == no_library)
-        test_exit(1, "usage: --no-server or --no-library");
+    const bool no_server = test_has_argument("--no-server"), no_library = test_has_argument("--no-library");
+    if (no_server == no_library) test_exit(1, "usage: --no-server or --no-library");
     run(no_library);
     test_exit(g_failures, no_library ? "audio_unavailable_library" : "audio_unavailable_server");
 }

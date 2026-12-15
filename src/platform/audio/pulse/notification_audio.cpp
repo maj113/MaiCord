@@ -35,7 +35,7 @@ struct Runtime {
     NotificationAudioConfig config{};
     Thread* thread{};
     Waitable command{}, stop{}, render{};
-    NotificationAudioRequest requests[kNotificationAudioQueueCapacity]{};
+    NotificationAudioQueued requests[kNotificationAudioQueueCapacity]{};
     NotificationAudioMixer mixer{};
     NotificationAudioStatus status{}, last_notified{};
     u32 head{}, count{}, reserved{};
@@ -59,15 +59,8 @@ struct Engine {
 struct Transport {
     pulse::Session session{};
     Engine engines[2]{};
-    i16 scratch[kNotificationAudioMixChunkFrames * kChannels]{};
 };
 
-u64 submitted_of(const NotificationAudioMixer& m, u32 rate) noexcept {
-    return rate == kNotificationAudioRate ? m.submitted : m.submitted_48000;
-}
-u64 consumed_of(const NotificationAudioMixer& m, u32 rate) noexcept {
-    return rate == kNotificationAudioRate ? m.consumed : m.consumed_48000;
-}
 } // namespace
 
 #include "../notification_audio_shared.inc"
@@ -80,8 +73,7 @@ void close_stream(Engine& e) noexcept {
     e.drain_requested = false;
 }
 void close_streams(Transport& t) noexcept {
-    for (auto& e : t.engines)
-        close_stream(e);
+    for (auto& e : t.engines) close_stream(e);
 }
 void close_transport(Transport& t) noexcept {
     close_streams(t);
@@ -90,8 +82,7 @@ void close_transport(Transport& t) noexcept {
 // Opens the stream of one rate on the default sink (which the server keeps following); returns 0 or the native error.
 u32 open_engine(Runtime& r, Transport& t, Engine& e, u32 rate) noexcept {
     u32 error = 0;
-    if (t.session.loop && !pulse::session_ready(t.session))
-        pulse::session_close(&t.session);
+    if (t.session.loop && !pulse::session_ready(t.session)) pulse::session_close(&t.session);
     if (!pulse::session_ready(t.session)) {
         AcquireSRWLockExclusive(&r.lock);
         add(r.status.device_open_attempts);
@@ -104,7 +95,7 @@ u32 open_engine(Runtime& r, Transport& t, Engine& e, u32 rate) noexcept {
     add(r.status.stream_open_attempts);
     // Whatever an earlier stream left submitted but unplayed is mixed again.
     notification_audio_mixer_rewind_rate(&r.mixer, rate);
-    e.anchor = consumed_of(r.mixer, rate);
+    e.anchor = notification_audio_consumed(r.mixer, rate);
     ReleaseSRWLockExclusive(&r.lock);
     const pulse::TrackConfig config{
         "MaiCord notification",
@@ -130,9 +121,9 @@ void failed_audio(Runtime& r, Transport& t, NotificationAudioError error, u32 na
 // Retires the voices the stream has played, queues what the mixer still has for the stream and starts it; returns 0
 // or the native error that makes the stream unusable.
 u32 render_audio(Runtime& r, Transport& t, Engine& e, u32 rate) noexcept {
-    if (!pulse::track_alive(e.track))
-        return pulse::kErrorPulse;
-    const u64 submitted = submitted_of(r.mixer, rate), consumed = consumed_of(r.mixer, rate);
+    if (!pulse::track_alive(e.track)) return pulse::kErrorPulse;
+    const u64 submitted = notification_audio_submitted(r.mixer, rate);
+    const u64 consumed = notification_audio_consumed(r.mixer, rate);
     u64 played = consumed;
     if (pulse::drain_finished(e.drain_requested, ReadAcquire(&e.track.drained) != 0,
                               e.drain_deadline_ms, clock_monotonic_milliseconds())) {
@@ -157,25 +148,27 @@ u32 render_audio(Runtime& r, Transport& t, Engine& e, u32 rate) noexcept {
             canceled = true;
             break;
         }
-        const u32 n = minimum(kNotificationAudioMixChunkFrames, frames - offset);
-        notification_audio_mixer_render_rate(&r.mixer, {t.scratch, n * kChannels}, rate);
-        if (!pulse::track_write(&e.track, t.scratch, n * kFrameBytes))
-            return pulse::kErrorPulse;
+        usize bytes = minimum(kNotificationAudioMixChunkFrames, frames - offset) * kFrameBytes;
+        pulse::Lock lock(t.session);
+        auto* pcm = static_cast<i16*>(pulse::track_write_begin(&e.track, &bytes));
+        const u32 n = static_cast<u32>(bytes / kFrameBytes);
+        if (!pcm) return pulse::kErrorPulse;
+        notification_audio_mixer_render_rate(&r.mixer, {pcm, n * kChannels}, rate);
+        if (!pulse::track_write(&e.track, pcm, bytes)) return pulse::kErrorPulse;
         wrote = true;
         offset += n;
     }
-    if (canceled || !current(r, epoch))
-        return 0;
+    if (canceled || !current(r, epoch)) return 0;
     if (wrote && !e.started) {
-        if (!pulse::track_cork(&e.track, false))
-            return pulse::kErrorPulse;
+        if (!pulse::track_cork(&e.track, false)) return pulse::kErrorPulse;
         e.started = true;
     }
     // Everything the mixer holds for this rate is queued: ask for its end to be confirmed.
     if (e.started && !e.drain_requested && frames == needed &&
         notification_audio_mixer_needed_rate(r.mixer, rate) == 0 &&
-        notification_audio_mixer_voices_rate(r.mixer, rate) && submitted_of(r.mixer, rate) > consumed_of(r.mixer, rate)) {
-        e.drain_target = submitted_of(r.mixer, rate);
+        notification_audio_mixer_voices_rate(r.mixer, rate) &&
+        notification_audio_submitted(r.mixer, rate) > notification_audio_consumed(r.mixer, rate)) {
+        e.drain_target = notification_audio_submitted(r.mixer, rate);
         e.drain_requested = pulse::track_drain(&e.track);
         e.drain_deadline_ms = clock_monotonic_milliseconds() + pulse::kDrainGraceMs;
     }
@@ -191,18 +184,11 @@ u32 worker_main(void* pointer) noexcept {
         const bool stopping = r.stopping;
         const u64 desired = r.status.desired_epoch;
         ReleaseSRWLockShared(&r.lock);
-        if (stopping)
-            break;
+        if (stopping) break;
         if (r.mixer.epoch != desired) {
             const u32 old = r.mixer.count;
             close_streams(t);
-            notification_audio_mixer_reset(&r.mixer, desired);
-            AcquireSRWLockExclusive(&r.lock);
-            r.reserved -= old;
-            add(r.status.canceled, old);
-            r.status.observed_epoch = desired;
-            r.status.stream_open = false;
-            ReleaseSRWLockExclusive(&r.lock);
+            observe_epoch(r, desired, old);
         }
         // A change of the default sink needs no work: the server moves streams that follow it. It is counted.
         if (t.session.loop && (pulse::session_take_dirty(&t.session) & kAudioEndpointDefaultChanged))
@@ -225,15 +211,12 @@ u32 worker_main(void* pointer) noexcept {
             const u32 rate = kRates[index];
             if (notification_audio_mixer_voices_rate(r.mixer, rate) && !e.track.stream) {
                 const u32 error = open_engine(r, t, e, rate);
-                if (error)
-                    failed_audio(r, t, NotificationAudioError::device, error);
+                if (error) failed_audio(r, t, NotificationAudioError::device, error);
             }
             if (e.track.stream) {
                 const u32 error = pulse::session_ready(t.session) ? render_audio(r, t, e, rate) : pulse::kErrorPulse;
-                if (error)
-                    failed_audio(r, t, NotificationAudioError::stream, error);
-                else if (!notification_audio_mixer_voices_rate(r.mixer, rate))
-                    close_stream(e);
+                if (error) failed_audio(r, t, NotificationAudioError::stream, error);
+                else if (!notification_audio_mixer_voices_rate(r.mixer, rate)) close_stream(e);
             }
         }
         const bool open = t.engines[0].track.stream || t.engines[1].track.stream;
@@ -245,8 +228,7 @@ u32 worker_main(void* pointer) noexcept {
         // The clock is read between write requests too, while audio plays: the wait times out after kClockPollMs.
         const Waitable events[]{r.stop, r.command, r.render};
         const u32 waited = wait_any(events, open ? 3u : 2u, started ? kClockPollMs : INFINITE);
-        if (waited == WAIT_OBJECT_0)
-            break;
+        if (waited == WAIT_OBJECT_0) break;
         if (waited == WAIT_FAILED) {
             failed_audio(r, t, NotificationAudioError::wait, thread_last_error());
             break;
@@ -256,69 +238,6 @@ u32 worker_main(void* pointer) noexcept {
     finish_worker(r);
     return 0;
 }
-
-void free_runtime(Runtime* r) noexcept {
-    if (r->thread)
-        thread_close(r->thread);
-    const Waitable waitables[]{r->command, r->stop, r->render};
-    for (Waitable waitable : waitables)
-        if (waitable)
-            waitable_close(waitable);
-    pages_release(r, sizeof(Runtime));
-}
-
-NotificationAudioResult launch(NotificationAudio& owner) noexcept {
-    auto* r = commit_pages<Runtime>();
-    if (!r)
-        return fail(NotificationAudioError::memory, thread_last_error());
-    // Pages are zeroed; every queue and voice slot is written in full on insertion.
-    r->config = owner.config;
-    r->status.desired_epoch = owner.epoch;
-    r->status.enabled = owner.enabled;
-    r->command = event_create(false, false);
-    r->stop = event_create(true, false);
-    r->render = event_create(false, false);
-    if (!r->command || !r->stop || !r->render) {
-        const u32 error = thread_last_error();
-        free_runtime(r);
-        return fail(NotificationAudioError::event, error);
-    }
-    u32 error = 0;
-    r->thread = thread_start(worker_main, r, 256 * 1024, &error);
-    if (!r->thread) {
-        free_runtime(r);
-        return fail(NotificationAudioError::thread, error);
-    }
-    owner.runtime = r;
-    return {};
-}
 } // namespace
-NotificationAudioResult notification_audio_submit(NotificationAudio* owner,
-                                                  const NotificationAudioRequest& request) noexcept {
-    auto result = submit_check(*owner, request);
-    if (result.ok() && !owner->runtime)
-        result = launch(*owner);
-    return result.ok() ? enqueue(*static_cast<Runtime*>(owner->runtime), request) : result;
-}
-NotificationAudioResult notification_audio_release(NotificationAudio* owner, u32 timeout) noexcept {
-    auto* r = static_cast<Runtime*>(owner->runtime);
-    if (!r) {
-        reset_value(owner);
-        return {};
-    }
-    AcquireSRWLockExclusive(&r->lock);
-    r->stopping = true;
-    r->status.enabled = false;
-    owner->enabled = false;
-    const bool signaled = event_set(r->stop);
-    const u32 signal_error = signaled ? 0 : thread_last_error();
-    ReleaseSRWLockExclusive(&r->lock);
-    if (!signaled)
-        return fail(NotificationAudioError::event, signal_error);
-    if (!thread_wait(r->thread, timeout))
-        return fail(NotificationAudioError::join_pending, ERROR_TIMEOUT);
-    free_runtime(r);
-    reset_value(owner);
-    return {};
-}
+#include "notification_audio_calls.inc"
 } // namespace maicord

@@ -27,12 +27,9 @@ inline constexpr u64 kDrainGraceMs = 500;
 // Bytes of one frame (all channels) of a sample format; 0 for a format this transport does not use.
 constexpr u32 frame_bytes(i32 format, u32 channels) noexcept {
     switch (format) {
-    case kSampleS16LE:
-        return 2 * channels;
-    case kSampleFloat32LE:
-        return 4 * channels;
-    default:
-        return 0;
+    case kSampleS16LE: return 2 * channels;
+    case kSampleFloat32LE: return 4 * channels;
+    default: return 0;
     }
 }
 
@@ -71,8 +68,7 @@ constexpr BufferAttr record_attributes(u32 rate, u32 bytes_per_frame, u32 buffer
 constexpr u64 frames_from_microseconds(u64 microseconds, u32 rate) noexcept {
     const u64 whole = microseconds / 1'000'000u;
     const u64 fraction = microseconds % 1'000'000u * rate / 1'000'000u;
-    if (rate && whole > ~u64{0} / rate)
-        return ~u64{0};
+    if (rate && whole > ~u64{0} / rate) return ~u64{0};
     const u64 base = whole * rate;
     return base > ~u64{0} - fraction ? ~u64{0} : base + fraction;
 }
@@ -84,8 +80,7 @@ constexpr u64 frames_from_microseconds(u64 microseconds, u32 rate) noexcept {
 constexpr u64 played_frames(u64 anchor, u64 stream_us, u32 rate, u64 submitted, u64 previous) noexcept {
     const u64 advanced = frames_from_microseconds(stream_us, rate);
     u64 played = advanced > ~u64{0} - anchor ? ~u64{0} : anchor + advanced;
-    if (played > submitted)
-        played = submitted;
+    if (played > submitted) played = submitted;
     return played < previous ? previous : played;
 }
 
@@ -97,8 +92,7 @@ constexpr u64 played_frames(u64 anchor, u64 stream_us, u32 rate, u64 submitted, 
 constexpr u64 read_frames(u64 anchor, u64 stream_us, u64 sink_us, u64 read, u32 rate, u64 submitted,
                           u64 previous) noexcept {
     const u64 known = read > ~u64{0} - anchor ? ~u64{0} : anchor + read;
-    if (known > previous)
-        previous = known < submitted ? known : submitted;
+    if (known > previous) previous = known < submitted ? known : submitted;
     return played_frames(anchor, stream_us > ~u64{0} - sink_us ? ~u64{0} : stream_us + sink_us, rate, submitted,
                          previous);
 }
@@ -116,8 +110,7 @@ constexpr u32 request_frames(usize writable_bytes, u32 bytes_per_frame) noexcept
 // Milliseconds a timer is armed with to fire at `wake_us` (0: at once), rounded up so it never fires early;
 // the timeline is the one `now_us` is on.
 constexpr u32 due_milliseconds(u64 wake_us, u64 now_us) noexcept {
-    if (wake_us <= now_us)
-        return 0;
+    if (wake_us <= now_us) return 0;
     const u64 microseconds = wake_us - now_us;
     const u64 milliseconds = microseconds / 1000u + (microseconds % 1000u ? 1u : 0u);
     return milliseconds > 0x7FFFFFFFu ? 0x7FFFFFFFu : static_cast<u32>(milliseconds);

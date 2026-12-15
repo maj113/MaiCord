@@ -8,9 +8,7 @@ __attribute__((always_inline)) HRESULT enter_apartment() noexcept {
     return CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 }
 
-__attribute__((always_inline)) void leave_apartment() noexcept {
-    CoUninitialize();
-}
+__attribute__((always_inline)) void leave_apartment() noexcept { CoUninitialize(); }
 
 __attribute__((always_inline)) HRESULT create_enumerator(IMMDeviceEnumerator** enumerator) noexcept {
     return CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IMMDeviceEnumerator),

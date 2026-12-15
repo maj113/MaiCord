@@ -75,12 +75,7 @@ HRESULT clock_snapshot(Runtime& r,Engine& e,u64 epoch,u32 padding) noexcept {
     if(content_time>static_cast<u64>(0x7fffffffffffffffll)||r.origin>0x7fffffffffffffffll-static_cast<i64>(content_time)){
         ReleaseSRWLockExclusive(&r.lock);return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);}
     const u64 played=minimum(r.ring.submitted-padding,minimum(r.ring.submitted,e.anchor_frames+advanced));
-    const u64 old=r.ring.consumed;r.ring.consumed=maximum(old,played);
-    r.status.clock_valid=true;
-    r.status.presentation_time_100ns=r.origin+static_cast<i64>(content_time);
-    if(r.ring.consumed>old&&media_audio_ring_free(r.ring)>=kMediaAudioMaximumWriteFrames&&!r.refill_pending&&r.config.refill_event){
-        r.refill_pending=SetEvent(r.config.refill_event)!=0;}
-    notify_locked(r);ReleaseSRWLockExclusive(&r.lock);return S_OK;
+    publish_clock(r,played,content_time);ReleaseSRWLockExclusive(&r.lock);return S_OK;
 }
 HRESULT render(Runtime& r,Engine& e,u64 epoch,bool playing) noexcept {
     u32 padding{};HRESULT h=e.client->GetCurrentPadding(&padding);if(FAILED(h))return h;if(padding>e.frames)return E_UNEXPECTED;
@@ -141,12 +136,7 @@ DWORD WINAPI worker(void* pointer) noexcept {
         const u64 epoch=r.status.desired_epoch,serial=r.command_serial;const float volume=r.volume;
         bool available=r.ring.written!=r.ring.consumed;ReleaseSRWLockShared(&r.lock);if(stopping)break;
         bool changed_state=r.observed!=epoch;
-        if(changed_state){close_client(e);pinned_endpoint_close(e.enumerator,&e.callback);
-            AcquireSRWLockExclusive(&r.lock);if(r.status.desired_epoch==epoch){r.observed=epoch;r.status.clock_valid=false;r.status.presentation_time_100ns=r.origin;
-                r.status.stream_open=false;r.status.playing=false;r.status.paused=!playing;r.status.ended=false;
-                // Closing prior-epoch error cannot contaminate the fresh epoch.
-                notify_locked(r);}
-            ReleaseSRWLockExclusive(&r.lock);}
+        if(changed_state){close_client(e);pinned_endpoint_close(e.enumerator,&e.callback);observe_epoch(r,epoch,playing);}
         // The observer sets the command event after it stores `dirty`: a store after this read has a later turn.
         const LONG dirty=e.callback&&ReadAcquire(&e.callback->dirty)?InterlockedExchange(&e.callback->dirty,0):0;
         if(dirty&&e.client&&((dirty&2)||changed(e))){changed_state=true;

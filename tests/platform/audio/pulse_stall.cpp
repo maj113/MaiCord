@@ -13,11 +13,12 @@
 // Exit status: 0 pass, 1 fail, 77 skipped (no libpulse, no server, or no server process named).
 #include "../../../src/platform/audio/pulse/pulse.hpp"
 #include "../../support/test_output.hpp"
+#include "../../support/test_wait.hpp"
 #include "maicord/core/test_hook.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/platform/audio/media_audio.hpp"
-#include "maicord/sys/linux/calls.hpp"
+#include "../../support/linux_calls.hpp"
 #include "maicord/sys/linux/process.hpp"
 #include "window_post_stub.hpp"
 
@@ -32,24 +33,12 @@ u32 g_failures;
 int g_server;
 alignas(4) float g_ring[kRingFrames * 2];
 
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
+void check(bool valid, const char* label) noexcept { test_check(&g_failures, valid, label); }
 
 [[noreturn]] void skip(const char* reason) noexcept {
     test_write_text("SKIP ");
     test_write_line(reason);
     test_process_exit(77);
-}
-
-template <typename Predicate> bool wait_until(Predicate predicate, u32 milliseconds) noexcept {
-    const u64 end = clock_monotonic_milliseconds() + milliseconds;
-    while (!predicate()) {
-        if (clock_monotonic_milliseconds() >= end)
-            return false;
-        thread_sleep(5);
-    }
-    return true;
 }
 
 void server_signal(int signal) noexcept {
@@ -66,8 +55,7 @@ struct Player {
         config.pcm = {g_ring, kRingFrames * 2};
         config.sample_rate = kRate;
         config.channels = 2;
-        if (!media_audio_initialize(&media, config).ok())
-            return false;
+        if (!media_audio_initialize(&media, config).ok()) return false;
         produce();
         return media_audio_play(&media).ok();
     }
@@ -78,19 +66,15 @@ struct Player {
             const u32 want = minimum<u32>(2048, kToneFrames - written);
             for (u32 i = 0; i < want; ++i)
                 chunk[2 * i] = chunk[2 * i + 1] = (written + i) % 120 < 60 ? 0.3f : -0.3f;
-            if (!media_audio_write(&media, 1, {chunk, want * 2}).ok())
-                return;
+            if (!media_audio_write(&media, 1, {chunk, want * 2}).ok()) return;
             written += want;
         }
-        if (media.runtime && !sealed)
-            sealed = media_audio_end(&media, 1).ok();
+        if (media.runtime && !sealed) sealed = media_audio_end(&media, 1).ok();
     }
-    MediaAudioStatus status() noexcept {
-        return media_audio_status(&media);
-    }
+    MediaAudioStatus status() noexcept { return media_audio_status(&media); }
     // The worker has finished `attempts` attempts: the status shows them once the attempt is over.
     bool attempted(u32 attempts, u32 milliseconds) noexcept {
-        return wait_until([&]() noexcept { return status().open_attempts >= attempts; }, milliseconds);
+        return test_wait_until([&]() noexcept { return status().open_attempts >= attempts; }, milliseconds);
     }
     bool waiting() noexcept {
         const auto s = status();
@@ -106,7 +90,7 @@ void recovers() noexcept {
           "recovers: the first attempt fails after the wait for the server, and the player buffers");
     check(player.attempted(2, 5000) && player.waiting(), "recovers: the retry after 1 s fails, and the player buffers");
     server_signal(kSignalContinue);
-    check(wait_until([&]() noexcept {
+    check(test_wait_until([&]() noexcept {
               player.produce();
               return player.status().ended || player.status().error != MediaAudioError::none;
           }, 8000),
@@ -121,7 +105,7 @@ void gives_up() noexcept {
     server_signal(kSignalStop);
     Player player{};
     check(player.start(), "gives up: the player starts");
-    check(wait_until([&]() noexcept { return player.status().error != MediaAudioError::none; }, 16000),
+    check(test_wait_until([&]() noexcept { return player.status().error != MediaAudioError::none; }, 16000),
           "gives up: the player fails in the end");
     const auto s = player.status();
     check(s.error == MediaAudioError::server && s.native_error == pulse::kErrorServerTimeout && s.open_attempts == 3 &&
@@ -137,7 +121,7 @@ void cancel() noexcept {
     check(player.start(), "cancel: the player starts");
     check(player.attempted(1, 5000) && player.waiting(), "cancel: the first attempt fails and the player buffers");
     check(media_audio_pause(&player.media).ok(), "cancel: pause during the wait for the retry");
-    check(wait_until([&]() noexcept { return player.status().open_attempts == 0; }, 1000),
+    check(test_wait_until([&]() noexcept { return player.status().open_attempts == 0; }, 1000),
           "cancel: the pause cancels the retries");
     thread_sleep(3500);
     const auto paused = player.status();
@@ -155,13 +139,11 @@ void cancel() noexcept {
 
 MAICORD_TEST_ENTRY(maicord_pulse_stall_entry) {
     using namespace maicord;
-    if (!pulse::api())
-        skip("libpulse.so.0 is not installed");
+    if (!pulse::api()) skip("libpulse.so.0 is not installed");
     const char* pid = test_hook("MAICORD_TEST_PULSE_PID");
     for (u32 i = 0; pid && pid[i] >= '0' && pid[i] <= '9' && i < 9; ++i)
         g_server = g_server * 10 + (pid[i] - '0');
-    if (g_server <= 1)
-        skip("MAICORD_TEST_PULSE_PID names no server process (tools/test_pulse_stall.sh)");
+    if (g_server <= 1) skip("MAICORD_TEST_PULSE_PID names no server process (tools/test_pulse_stall.sh)");
     const Waitable wake = event_create(false, false);
     pulse::Session session{};
     u32 error = 0;
@@ -172,12 +154,9 @@ MAICORD_TEST_ENTRY(maicord_pulse_stall_entry) {
     const ProcessStartup& startup = process_startup();
     for (int i = 1; i < startup.argc; ++i) {
         const char* argument = startup.argv[i];
-        if (argument[0] == '-' && argument[1] == '-' && argument[2] == 'r')
-            recovers();
-        else if (argument[0] == '-' && argument[1] == '-' && argument[2] == 'g')
-            gives_up();
-        else if (argument[0] == '-' && argument[1] == '-' && argument[2] == 'c')
-            cancel();
+        if (argument[0] == '-' && argument[1] == '-' && argument[2] == 'r') recovers();
+        else if (argument[0] == '-' && argument[1] == '-' && argument[2] == 'g') gives_up();
+        else if (argument[0] == '-' && argument[1] == '-' && argument[2] == 'c') cancel();
     }
     test_exit(g_failures, "pulse_stall");
 }

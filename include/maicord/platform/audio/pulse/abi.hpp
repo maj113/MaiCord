@@ -5,9 +5,9 @@
 // The libpulse interface MaiCord uses, declared without libpulse's headers (Linux). The library is dlopen()ed
 // ("libpulse.so.0": PulseAudio, pipewire-pulse and WSLg all speak it), so a system without a sound server client
 // library reports audio as unavailable instead of failing to load. Types and calls keep libpulse's binary layout;
-// tools/check_pulse_abi.py compares this file with the installed libpulse-dev headers (constants marked with the
-// macro they copy, the function table, the struct offsets). Only functions that exist in libpulse 15.99 (Ubuntu 22.04,
-// the oldest of the supported distributions; pipewire-pulse 0.3.48 serves it there) are used.
+// `tools/check_dlopen_abi.py pulse` compares this file with the installed libpulse-dev headers (constants marked
+// with the macro they copy, the function table, the struct offsets). Only functions that exist in libpulse 15.99
+// (Ubuntu 22.04, the oldest of the supported distributions; pipewire-pulse 0.3.48 serves it there) are used.
 
 namespace maicord::pulse {
 
@@ -90,7 +90,8 @@ struct TimingInfo {
     i64 read_index;
 };
 
-// The layouts above are libpulse's; tools/check_pulse_abi.py compares these numbers with the installed headers.
+// The layouts above are libpulse's; `tools/check_dlopen_abi.py pulse` compares these numbers with the installed
+// headers.
 static_assert(sizeof(SampleSpec) == 12 && sizeof(BufferAttr) == 20 && sizeof(ChannelMap) == 132 &&
               sizeof(CVolume) == 132);
 static_assert(__builtin_offsetof(SinkInfo, description) == 16 && __builtin_offsetof(SinkInfo, sample_spec) == 24 &&
@@ -192,6 +193,7 @@ using FreeCb = void (*)(void*) noexcept;
     F(void, pa_stream_set_write_callback, (Stream*, StreamRequestCb, void*))                                           \
     F(void, pa_stream_set_read_callback, (Stream*, StreamRequestCb, void*))                                            \
     F(usize, pa_stream_writable_size, (const Stream*))                                                                 \
+    F(i32, pa_stream_begin_write, (Stream*, void**, usize*))                                                           \
     F(i32, pa_stream_write, (Stream*, const void*, usize, FreeCb, i64, i32))                                           \
     F(i32, pa_stream_peek, (Stream*, const void**, usize*))                                                            \
     F(i32, pa_stream_drop, (Stream*))                                                                                  \

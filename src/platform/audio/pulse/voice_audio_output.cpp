@@ -37,15 +37,16 @@ void close_engine(Engine& e) noexcept {
 // missed time lands behind the read position and the server drops it, so the delay does not grow.
 bool fill(Runtime& r, Engine& e) noexcept {
     const u32 frames = pulse::request_frames(pulse::track_writable(&e.track), kFrameBytes);
-    if (!frames)
-        return pulse::track_alive(e.track);
+    if (!frames) return pulse::track_alive(e.track);
     const u64 now = clock_now_microseconds();
-    i16 pcm[kChunkFrames * kChannels];
+    pulse::Lock lock(e.session);
     for (u32 at = 0; at < frames;) {
-        const u32 chunk = minimum(kChunkFrames, frames - at);
+        usize bytes = minimum(kChunkFrames, frames - at) * kFrameBytes;
+        auto* pcm = static_cast<i16*>(pulse::track_write_begin(&e.track, &bytes));
+        const u32 chunk = static_cast<u32>(bytes / kFrameBytes);
+        if (!pcm) return false;
         r.render(r.context, {pcm, chunk * kChannels}, now);
-        if (!pulse::track_write(&e.track, pcm, chunk * kFrameBytes))
-            return false;
+        if (!pulse::track_write(&e.track, pcm, bytes)) return false;
         at += chunk;
     }
     return true;
@@ -95,22 +96,19 @@ u32 audio_thread(void* parameter) noexcept {
             // The server went away, the device was removed or the stream was never open: start over.
             close_engine(e);
             if (!open_stream(r, e)) {
-                if (pause(r, 1000))
-                    break;
+                if (pause(r, 1000)) break;
                 continue;
             }
         }
         Waitable events[]{r.stop, r.wake};
         const u32 waited = wait_any(events, 2, 200);
-        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED)
-            break;
+        if (waited == WAIT_OBJECT_0 || waited == WAIT_FAILED) break;
         // Device changes only wake the loop: a stream that follows the default is moved by the server, and one
         // pinned to a device that disappeared fails and is reopened above.
         pulse::session_take_dirty(&e.session);
         if (!fill(r, e)) {
             close_engine(e);
-            if (pause(r, 500))
-                break;
+            if (pause(r, 500)) break;
         }
     }
     close_engine(e);
@@ -118,32 +116,26 @@ u32 audio_thread(void* parameter) noexcept {
 }
 
 void free_runtime(Runtime* r) noexcept {
-    if (r->thread)
-        thread_close(r->thread);
+    if (r->thread) thread_close(r->thread);
     const Waitable waitables[]{r->stop, r->wake};
     for (Waitable waitable : waitables)
-        if (waitable)
-            waitable_close(waitable);
+        if (waitable) waitable_close(waitable);
     pages_release(r, sizeof(Runtime));
 }
 } // namespace
 
 bool voice_audio_output_start_device(VoiceAudioOutput* output, const wchar_t* device_id, VoiceAudioRender render,
                                      void* context) noexcept {
-    if (output->runtime)
-        return false;
+    if (output->runtime) return false;
     auto* r = commit_pages<Runtime>();
-    if (!r)
-        return false;
+    if (!r) return false;
     r->render = render;
     r->context = context;
     // An ID that is not a PulseAudio name (a Windows endpoint ID in shared settings) selects the default.
-    if (!pulse::device_name_from_id(device_id, r->device, sizeof(r->device)))
-        r->device[0] = 0;
+    if (!pulse::device_name_from_id(device_id, r->device, sizeof(r->device))) r->device[0] = 0;
     r->stop = event_create(true, false);
     r->wake = event_create(false, false);
-    if (r->stop && r->wake)
-        r->thread = thread_start(audio_thread, r, 256 * 1024, nullptr);
+    if (r->stop && r->wake) r->thread = thread_start(audio_thread, r, 256 * 1024, nullptr);
     if (!r->thread) {
         free_runtime(r);
         return false;
@@ -152,19 +144,5 @@ bool voice_audio_output_start_device(VoiceAudioOutput* output, const wchar_t* de
     return true;
 }
 
-void voice_audio_output_stop(VoiceAudioOutput* output) noexcept {
-    if (!output->runtime)
-        return;
-    auto* r = static_cast<Runtime*>(output->runtime);
-    event_set(r->stop);
-    // A wedged audio server must not free memory the thread may still use.
-    if (!thread_wait(r->thread, 5000))
-        return;
-    free_runtime(r);
-    output->runtime = nullptr;
-}
-
-bool voice_audio_output_running(const VoiceAudioOutput& output) noexcept {
-    return output.runtime != nullptr;
-}
+#include "../voice_audio_output_calls.inc"
 } // namespace maicord

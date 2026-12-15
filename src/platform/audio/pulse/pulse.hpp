@@ -106,7 +106,11 @@ void track_close(Track* track) noexcept;
 
 // Bytes the server asks for now.
 usize track_writable(Track* track) noexcept;
-bool track_write(Track* track, const void* data, usize bytes) noexcept;
+// The stream's own block for the next write, of at most *bytes (libpulse can give less: *bytes is then its size); null
+// when the stream takes no data. track_write sends the first `bytes` of it without a copy. The caller holds the
+// session's Lock from track_write_begin to track_write; a block that is not written goes with the stream.
+void* track_write_begin(Track* track, usize* bytes) noexcept;
+bool track_write(Track* track, const void* block, usize bytes) noexcept;
 // The next captured fragment: *data is null for a hole of *bytes. Every successful peek with *bytes != 0 is
 // followed by track_drop.
 bool track_peek(Track* track, const void** data, usize* bytes) noexcept;

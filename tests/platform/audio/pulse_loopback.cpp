@@ -17,6 +17,7 @@
 #include "../../../src/platform/audio/pulse/pulse.hpp"
 #include "../../../src/platform/audio/pulse/timing.hpp"
 #include "../../support/test_output.hpp"
+#include "../../support/test_wait.hpp"
 #include "maicord/core/shared_library.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/os/thread.hpp"
@@ -36,27 +37,13 @@ constexpr u32 kRate = 48000;
 
 u32 g_failures;
 
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
+void check(bool valid, const char* label) noexcept { test_check(&g_failures, valid, label); }
 
 [[noreturn]] void skip(const char* reason) noexcept {
     test_write_text("SKIP ");
     test_write_line(reason);
     test_process_exit(77);
 }
-
-template <typename Predicate> bool wait_until(Predicate predicate, u32 milliseconds) noexcept {
-    const u64 end = clock_monotonic_milliseconds() + milliseconds;
-    while (!predicate()) {
-        if (clock_monotonic_milliseconds() >= end)
-            return false;
-        thread_sleep(5);
-    }
-    return true;
-}
-
-// ---- The recording: what the voice capture worker hands to its sink --------------------------------------------
 
 constexpr u32 kRecordCapacity = kRate * 2;
 i16 g_record[kRecordCapacity];
@@ -71,26 +58,21 @@ void record_sink(void*, ConstSlice<i16> mono, u64) noexcept {
     if (static_cast<LONG>(mono.count) > InterlockedCompareExchange(&g_largest_piece, 0, 0))
         InterlockedExchange(&g_largest_piece, static_cast<LONG>(mono.count));
     LONG stored = InterlockedCompareExchange(&g_recorded, 0, 0);
-    if (InterlockedExchange(&g_reset, 0))
-        stored = 0;
+    if (InterlockedExchange(&g_reset, 0)) stored = 0;
     for (u32 i = 0; i < mono.count && stored < static_cast<LONG>(kRecordCapacity); ++i)
         g_record[stored++] = mono[i];
     InterlockedExchange(&g_recorded, stored);
     InterlockedExchangeAdd(&g_delivered, static_cast<LONG>(mono.count));
 }
-u64 record_tick(void*, u64) noexcept {
-    return 0;
-}
+u64 record_tick(void*, u64) noexcept { return 0; }
 
 // Starts a new recording; false when the capture worker never took the request.
 bool restart_recording() noexcept {
     InterlockedExchange(&g_reset, 1);
-    return wait_until([]() noexcept { return InterlockedCompareExchange(&g_reset, 0, 0) == 0; }, 2000);
+    return test_wait_until([]() noexcept { return InterlockedCompareExchange(&g_reset, 0, 0) == 0; }, 2000);
 }
 
-void settle(u32 milliseconds) noexcept {
-    wait_until([]() noexcept { return false; }, milliseconds);
-}
+void settle(u32 milliseconds) noexcept { test_wait_until([]() noexcept { return false; }, milliseconds); }
 
 struct Measure {
     u32 peak;         // the largest absolute sample
@@ -107,13 +89,11 @@ Measure measure(const i16* samples, u32 count, i32 threshold) noexcept {
     for (u32 i = 0; i < count; ++i) {
         const i32 value = samples[i];
         const u32 magnitude = static_cast<u32>(value < 0 ? -value : value);
-        if (magnitude > result.peak)
-            result.peak = magnitude;
+        if (magnitude > result.peak) result.peak = magnitude;
         const i32 next = value >= threshold ? 1 : value <= -threshold ? -1 : state;
         if (next != state) {
             if (state != 0) {
-                if (!result.changes)
-                    first = i;
+                if (!result.changes) first = i;
                 last = i;
                 ++result.changes;
             }
@@ -135,8 +115,7 @@ Measure measure_recording() noexcept {
 // recording is restarted until a tenth of a second of it is quiet.
 bool quiet_recording() noexcept {
     for (u32 attempt = 0; attempt < 40; ++attempt) {
-        if (!restart_recording())
-            return false;
+        if (!restart_recording()) return false;
         settle(100);
         if (measure(g_record, static_cast<u32>(InterlockedCompareExchange(&g_recorded, 0, 0)), 1000).peak < 200)
             return restart_recording();
@@ -161,8 +140,6 @@ void show(const char* label, const Measure& heard) noexcept {
     test_write_u64(heard.changes);
     test_write_line(" sign changes");
 }
-
-// ---- The voice output's tone ------------------------------------------------------------------------------------
 
 struct Tone {
     u32 period_frames;
@@ -189,8 +166,6 @@ void tone_render(void* context, Slice<i16> pcm, u64) noexcept {
     if (static_cast<LONG>(frames) > InterlockedCompareExchange(&tone.largest, 0, 0))
         InterlockedExchange(&tone.largest, static_cast<LONG>(frames));
 }
-
-// ---- A null sink the test owns ------------------------------------------------------------------------------------
 
 struct ModuleReply {
     volatile LONG done;
@@ -223,8 +198,7 @@ template <typename Function> Function pulse_function(const char* name) noexcept 
 // Loads module-null-sink for `name`; pulse::kInvalid when the server refuses.
 u32 load_null_sink(pulse::Session& session, const char* name) noexcept {
     const auto load_module = pulse_function<LoadModule>("pa_context_load_module");
-    if (!load_module)
-        return pulse::kInvalid;
+    if (!load_module) return pulse::kInvalid;
     char arguments[160];
     u32 length = 0;
     const char* const parts[] = {"sink_name=", name, " rate=48000 channels=2 sink_properties=device.description=MaiCord-test"};
@@ -236,41 +210,33 @@ u32 load_null_sink(pulse::Session& session, const char* name) noexcept {
     {
         pulse::Lock lock(session);
         pulse::Operation* operation = load_module(session.context, "module-null-sink", arguments, module_loaded, &reply);
-        if (!operation)
-            return pulse::kInvalid;
+        if (!operation) return pulse::kInvalid;
         pulse::api()->pa_operation_unref(operation);
     }
-    wait_until([&]() noexcept { return InterlockedCompareExchange(&reply.done, 0, 0) != 0; }, 3000);
+    test_wait_until([&]() noexcept { return InterlockedCompareExchange(&reply.done, 0, 0) != 0; }, 3000);
     return reply.index;
 }
 
 void unload_module(pulse::Session& session, u32 index) noexcept {
     const auto unload = pulse_function<UnloadModule>("pa_context_unload_module");
-    if (index == pulse::kInvalid || !unload)
-        return;
+    if (index == pulse::kInvalid || !unload) return;
     ModuleReply reply{0, 0};
     {
         pulse::Lock lock(session);
         pulse::Operation* operation = unload(session.context, index, module_unloaded, &reply);
-        if (!operation)
-            return;
+        if (!operation) return;
         pulse::api()->pa_operation_unref(operation);
     }
-    wait_until([&]() noexcept { return InterlockedCompareExchange(&reply.done, 0, 0) != 0; }, 3000);
+    test_wait_until([&]() noexcept { return InterlockedCompareExchange(&reply.done, 0, 0) != 0; }, 3000);
 }
 
 bool ends_with(const char* text, const char* suffix) noexcept {
     u32 text_length = 0, suffix_length = 0;
-    while (text[text_length])
-        ++text_length;
-    while (suffix[suffix_length])
-        ++suffix_length;
-    if (suffix_length > text_length)
-        return false;
+    while (text[text_length]) ++text_length;
+    while (suffix[suffix_length]) ++suffix_length;
+    if (suffix_length > text_length) return false;
     return c_string_equal(text + text_length - suffix_length, suffix);
 }
-
-// ---- The scenario ------------------------------------------------------------------------------------------------
 
 void devices() noexcept {
     VoiceAudioDevice list[32];
@@ -334,8 +300,7 @@ void buffers(pulse::Session& session) noexcept {
     const auto granted = [&](pulse::Track& track, pulse::BufferAttr* out) noexcept {
         pulse::Lock lock(session);
         const pulse::BufferAttr* attributes = get_buffer_attr ? get_buffer_attr(track.stream) : nullptr;
-        if (attributes)
-            *out = *attributes;
+        if (attributes) *out = *attributes;
         return attributes != nullptr;
     };
     const pulse::TrackConfig playback{"MaiCord test render", "phone", {pulse::kSampleS16LE, kRate, 2}, kSink, render_plan,
@@ -368,10 +333,10 @@ void output(const char* device_name, const char* label_ok, const char* label_flo
     VoiceAudioOutput voice{};
     check(voice_audio_output_start_device(&voice, named ? id : L"", tone_render, &g_tone) && voice_audio_output_running(voice),
           "voice output: the worker starts");
-    check(wait_until([]() noexcept { return measure_recording().peak > 3000; }, 5000),
+    check(test_wait_until([]() noexcept { return measure_recording().peak > 3000; }, 5000),
           label_flow);
     check(restart_recording() &&
-              wait_until([]() noexcept { return InterlockedCompareExchange(&g_recorded, 0, 0) >= 24000; }, 5000),
+              test_wait_until([]() noexcept { return InterlockedCompareExchange(&g_recorded, 0, 0) >= 24000; }, 5000),
           "voice output: half a second more of the tone is recorded");
     const Measure heard = measure_recording();
     show("voice output", heard);
@@ -398,7 +363,7 @@ void notifications() noexcept {
     check(quiet_recording(), "notification audio: the monitor goes quiet and the recording restarts");
     NotificationAudioRequest first{1, 0, 0.5f, {{clip_44100, 44100 * 3 / 10 * 2}, kNotificationAudioRate, 0}};
     check(notification_audio_submit(&audio, first).ok(), "notification audio: a 44100 Hz clip is accepted");
-    check(wait_until([&]() noexcept { return notification_audio_status(&audio).completed == 1; }, 8000),
+    check(test_wait_until([&]() noexcept { return notification_audio_status(&audio).completed == 1; }, 8000),
           "notification audio: the 44100 Hz clip completes");
     // The clip's tail is still in flight when it completes in the stream's own timeline: give the recording the
     // 100 ms the sink and the monitor need to deliver it.
@@ -412,7 +377,7 @@ void notifications() noexcept {
     check(quiet_recording(), "notification audio: the recording restarts for the second clip");
     NotificationAudioRequest second{1, 0, 0.5f, {{clip_48000, 48000 * 3 / 10 * 2}, kNotificationAudioAlternateRate, 0}};
     check(notification_audio_submit(&audio, second).ok(), "notification audio: a 48000 Hz clip is accepted");
-    check(wait_until([&]() noexcept { return notification_audio_status(&audio).completed == 2; }, 8000),
+    check(test_wait_until([&]() noexcept { return notification_audio_status(&audio).completed == 2; }, 8000),
           "notification audio: the 48000 Hz clip completes beside the first rate's stream");
     settle(150);
     const Measure second_heard = measure_recording();
@@ -424,7 +389,7 @@ void notifications() noexcept {
               status.error == NotificationAudioError::none && status.device_open_attempts == 1 &&
               status.stream_open_attempts == 2 && test_window_posts() > posts_before,
           "notification audio: counters balance, one connection served both rates, the window was woken");
-    check(wait_until([&]() noexcept { return !notification_audio_status(&audio).stream_open; }, 3000),
+    check(test_wait_until([&]() noexcept { return !notification_audio_status(&audio).stream_open; }, 3000),
           "notification audio: the streams close once nothing is playing");
     check(notification_audio_release(&audio, 2000).ok() && !audio.runtime, "notification audio: the worker joins");
 }
@@ -497,10 +462,8 @@ MediaRun play_media(u32 frames, float volume, bool pause_midway, bool loud = fal
                 chunk[2 * i] = chunk[2 * i + 1] =
                     loud ? sine[(written + i) % 120] : (written + i) % 120 < 60 ? 0.3f : -0.3f;
             const auto result = media_audio_write(&media, 1, {chunk, want * 2});
-            if (result.error == MediaAudioError::capacity)
-                return true;
-            if (!result.ok())
-                return false;
+            if (result.error == MediaAudioError::capacity) return true;
+            if (!result.ok()) return false;
             written += want;
         }
         return true;
@@ -511,17 +474,15 @@ MediaRun play_media(u32 frames, float volume, bool pause_midway, bool loud = fal
     const u64 end = clock_monotonic_milliseconds() + 10000;
     while (clock_monotonic_milliseconds() < end) {
         if (!gapped && written == frames / 2) {
-            gapped = wait_until([&]() noexcept { return media_audio_status(&media).consumed_frames == written; }, 3000);
+            gapped = test_wait_until([&]() noexcept { return media_audio_status(&media).consumed_frames == written; }, 3000);
             settle(gap_ms);
         }
-        if (written < frames)
-            producing = produce();
-        else if (!media_audio_status(&media).ended && !media.ring.ended)
-            media_audio_end(&media, 1);
+        if (written < frames) producing = produce();
+        else if (!media_audio_status(&media).ended && !media.ring.ended) media_audio_end(&media, 1);
         const auto status = media_audio_status(&media);
         if (pause_midway && !paused && status.consumed_frames > 4800) {
             paused = media_audio_pause(&media).ok();
-            check(wait_until([&]() noexcept {
+            check(test_wait_until([&]() noexcept {
                       const auto s = media_audio_status(&media);
                       return s.paused && !s.playing;
                   },
@@ -530,8 +491,7 @@ MediaRun play_media(u32 frames, float volume, bool pause_midway, bool loud = fal
         } else if (paused && !resumed) {
             resumed = media_audio_play(&media).ok();
         }
-        if (status.ended || !producing || status.error != MediaAudioError::none)
-            break;
+        if (status.ended || !producing || status.error != MediaAudioError::none) break;
         wait_one(refill, 20);
     }
     run.status = media_audio_status(&media);
@@ -601,11 +561,11 @@ void events(pulse::Session& session) noexcept {
     pulse::session_take_dirty(&session);
     const u32 module = load_null_sink(session, kEventSink);
     check(module != pulse::kInvalid, "endpoint events: a second null sink loads");
-    check(wait_until([&]() noexcept { return (InterlockedCompareExchange(&session.dirty, 0, 0) & kAudioEndpointTopologyChanged) != 0; }, 3000),
+    check(test_wait_until([&]() noexcept { return (InterlockedCompareExchange(&session.dirty, 0, 0) & kAudioEndpointTopologyChanged) != 0; }, 3000),
           "endpoint events: a sink appearing is reported as a topology change");
     pulse::session_take_dirty(&session);
     unload_module(session, module);
-    check(wait_until([&]() noexcept { return (InterlockedCompareExchange(&session.dirty, 0, 0) & kAudioEndpointTopologyChanged) != 0; }, 3000),
+    check(test_wait_until([&]() noexcept { return (InterlockedCompareExchange(&session.dirty, 0, 0) & kAudioEndpointTopologyChanged) != 0; }, 3000),
           "endpoint events: a sink disappearing is reported as a topology change");
 }
 
@@ -614,8 +574,7 @@ void events(pulse::Session& session) noexcept {
 
 MAICORD_TEST_ENTRY(maicord_pulse_loopback_entry) {
     using namespace maicord;
-    if (!pulse::api())
-        skip("libpulse.so.0 is not installed");
+    if (!pulse::api()) skip("libpulse.so.0 is not installed");
     const Waitable wake = event_create(false, false);
     pulse::Session session{};
     u32 error = 0;
@@ -636,10 +595,10 @@ MAICORD_TEST_ENTRY(maicord_pulse_loopback_entry) {
     buffers(session);
     check(voice_audio_capture_start(&capture, monitor_id, false, record_sink, record_tick, nullptr),
           "voice capture: the worker starts on the sink's monitor");
-    check(wait_until([&]() noexcept { return voice_audio_capture_status(capture).state == VoiceCaptureState::capturing; }, 5000) &&
+    check(test_wait_until([&]() noexcept { return voice_audio_capture_status(capture).state == VoiceCaptureState::capturing; }, 5000) &&
               voice_audio_capture_status(capture).native_error == 0,
           "voice capture: the stream opens and the state is capturing");
-    check(wait_until([]() noexcept { return InterlockedCompareExchange(&g_delivered, 0, 0) > 4800; }, 5000) &&
+    check(test_wait_until([]() noexcept { return InterlockedCompareExchange(&g_delivered, 0, 0) > 4800; }, 5000) &&
               InterlockedCompareExchange(&g_largest_piece, 0, 0) <= 1920,
           "voice capture: samples flow from the monitor in at most 40 ms pieces");
     output(kSink, "voice output: the tone is heard at its level and pitch on the named sink",
@@ -651,8 +610,7 @@ MAICORD_TEST_ENTRY(maicord_pulse_loopback_entry) {
     events(session);
     voice_audio_capture_stop(&capture);
     check(!voice_audio_capture_running(capture), "voice capture: stops and joins");
-    if (module != pulse::kInvalid)
-        unload_module(session, module);
+    if (module != pulse::kInvalid) unload_module(session, module);
     pulse::session_close(&session);
     waitable_close(wake);
     test_exit(g_failures, "pulse_loopback");

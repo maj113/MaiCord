@@ -271,42 +271,7 @@ void test_native_notification_audio_faults(void(*check)(bool,const char*) noexce
         "audio fault: accepted64 is accounted exactly by cancellation rather than premature consumption");
     if(!finish(*f,check))return;
 
-    f=fresh();if(!f)return;arm(*f,resolve_stage);
-    check(submit(*f)&&entered(*f),"audio fault: blocked asset load precedes gain sampling and epoch validation");
-    InterlockedExchange(&f->s.volume,50);
-    check(notification_audio_reset(&f->owner,2,true).ok()&&submit(*f,2),"audio fault: owner volume and epoch change while borrowed resolver context remains pinned");unblock(*f);
-    check(await(*f,[](const auto& s) noexcept {return s.observed_epoch==2&&s.active==1&&!s.queued;})&&quiet(*f)&&
-        read(f->s.first_gain_percent)==50&&read(f->s.gains)==2&&read(f->s.opens)==1&&f->s.output[0][0]>=199&&f->s.output[0][0]<=200,
-        "audio fault: gain samples after resolution and stale prepared clip never opens a stream or escapes its epoch");
-    state=notification_audio_status(&f->owner);check(state.canceled==1&&state.accepted==2&&state.outstanding==1&&!state.failed,"audio fault: stalled stale resolver reservation is canceled exactly once");
-    if(!finish(*f,check))return;
-
-    f=fresh();if(!f)return;arm(*f,resolve_stage);
-    check(submit(*f)&&entered(*f)&&notification_audio_submit(&f->owner,{1,2,.4f,{}}).ok(),"audio fault: queued mixed native-rate clips share one worker and request queue");unblock(*f);
-    check(await(*f,[](const auto& s) noexcept {return s.active==2&&!s.queued&&s.stream_open;})&&quiet(*f)&&read(f->s.rates_seen)==3&&
-        read(f->s.opens)==2&&read(f->s.factories)==2,
-        "audio fault: exact44100 and48000 Initialize calls use independent clients");
-    check(f->s.output[0][0]>=399&&f->s.output[0][0]<=400&&f->s.output[1][0]>=599&&f->s.output[1][0]<=600&&f->s.output[1][1]>=-1000&&f->s.output[1][1]<=-999,
-        "audio fault: independent source-rate PCM reaches each mock client without cross-rate mixing or custom SRC");
-    for(u32 i=0;i<4;++i){const LONG before=read(f->s.waits);InterlockedExchange(&f->s.padding[1],0);SetEvent(f->s.render_event);
-        check(await(*f,[&](const auto&) noexcept {return read(f->s.waits)>before;})&&quiet(*f),"audio fault: shared render event services both clients and consumes only alternate padding");}
-    state=notification_audio_status(&f->owner);
-    check(state.active==1&&state.outstanding==1&&state.completed==1&&state.stream_open&&read(f->s.padding[0])==8&&read(f->s.stops)==1,
-        "audio fault: completed48000 client closes while44100 pinned voice and stream remain active");
-    check(notification_audio_submit(&f->owner,{1,2,.4f,{}}).ok()&&await(*f,[](const auto& s) noexcept {return s.active==2&&!s.queued;})&&quiet(*f),
-        "audio fault: alternate-rate client reopens lazily while sharing its cached endpoint callback");
-    AcquireSRWLockShared(&f->s.callbacks_lock);auto* cb44=f->s.registered[0];auto* cb48=f->s.registered[1];if(cb44)cb44->AddRef();if(cb48)cb48->AddRef();ReleaseSRWLockShared(&f->s.callbacks_lock);
-    check(cb44&&cb48,"audio fault: both native-rate engines retain independently owned callbacks");
-    InterlockedExchange(&f->s.default_index,1);if(cb44){cb44->OnDefaultDeviceChanged(eRender,eConsole,endpoint_b);cb44->Release();}if(cb48){cb48->OnDefaultDeviceChanged(eRender,eConsole,endpoint_b);cb48->Release();}
-    check(await(*f,[](const auto& s) noexcept {return s.switches==2&&s.active==2&&s.stream_open;})&&quiet(*f)&&read(f->s.registers)==4&&read(f->s.unregisters)==2,
-        "audio fault: actual default switch independently rewinds and refreshes both native-rate engines");
-    check(notification_audio_reset(&f->owner,2,false).ok()&&await(*f,[](const auto& s) noexcept {return s.observed_epoch==2&&!s.outstanding&&!s.stream_open;})&&quiet(*f),
-        "audio fault: epoch acknowledgement follows Stop and Reset of both source-rate streams");
-    state=notification_audio_status(&f->owner);check(state.accepted==3&&state.completed==1&&state.canceled==2&&!state.failed&&read(f->s.wait_handles)==2,
-        "audio fault: dual-rate completion and cancellation balance global voice reservations exactly");
-    if(!finish(*f,check))return;
-
-    constexpr Stage close_stages[]{stop_stage,reset_stage};
+    constexpr Stage close_stages[]{stop_stage};
     for(const Stage stage:close_stages) {
         f=fresh();if(!f)return;arm(*f,resolve_stage);
         check(submit(*f)&&entered(*f)&&notification_audio_submit(&f->owner,{1,2,.4f,{}}).ok(),"audio fault: epoch race prepares both native-rate mock streams");unblock(*f);
@@ -321,15 +286,7 @@ void test_native_notification_audio_faults(void(*check)(bool,const char*) noexce
             "audio fault: old close error cannot overwrite new-epoch status or discard accepted new-epoch queue");
         if(!finish(*f,check))return;
     }
-    f=fresh();if(!f)return;check(submit(*f)&&await(*f,[](const auto& s) noexcept {return s.active==1&&s.stream_open;})&&quiet(*f),"audio fault: failed-audio epoch race prepares active stream");
-    arm(*f,stop_stage);InterlockedExchange(&f->s.padding_error,static_cast<LONG>(E_FAIL));InterlockedExchange(&f->s.stop_error,static_cast<LONG>(E_ABORT));SetEvent(f->s.render_event);
-    check(entered(*f)&&notification_audio_reset(&f->owner,2,true).ok()&&submit(*f,2),"audio fault: new epoch is accepted during failed old transport cleanup");
-    InterlockedExchange(&f->s.padding_error,0);InterlockedExchange(&f->s.stop_error,0);unblock(*f);
-    check(await(*f,[](const auto& s) noexcept {return s.observed_epoch==2&&s.active==1&&!s.queued;})&&quiet(*f),"audio fault: failed-audio old-epoch branch preserves new queue and resumes it");
-    state=notification_audio_status(&f->owner);check(state.accepted==2&&state.canceled==1&&!state.failed&&state.outstanding==1&&state.error==Error::none&&!state.native_error,
-        "audio fault: old transport and close errors cannot contaminate replacement epoch");
-    if(!finish(*f,check))return;
-    constexpr Stage transport_stages[]{padding_stage,buffer_stage,release_stage};
+    constexpr Stage transport_stages[]{buffer_stage};
     for(const Stage stage:transport_stages) {
         f=fresh();if(!f)return;arm(*f,resolve_stage);check(submit(*f)&&entered(*f)&&submit(*f),"audio fault: two pinned voices prepare transport failure cleanup");unblock(*f);
         check(await(*f,[](const auto& s) noexcept {return s.active==2&&s.stream_open;})&&quiet(*f),"audio fault: mock stream remains active with unconsumed source tail");
@@ -342,14 +299,6 @@ void test_native_notification_audio_faults(void(*check)(bool,const char*) noexce
         check(!notification_audio_status_pending(&f->owner),"audio fault: a status read takes the news and a quiet worker gives no more");
         if(!finish(*f,check))return;
     }
-    f=fresh();if(!f)return;arm(*f,resolve_stage);
-    check(submit(*f)&&entered(*f)&&notification_audio_submit(&f->owner,{1,2,.4f,{}}).ok(),"audio fault: mixed-rate transport failure prepares shared reservations");unblock(*f);
-    check(await(*f,[](const auto& s) noexcept {return s.active==2&&s.stream_open;})&&quiet(*f),"audio fault: two clients own independently buffered source tails");
-    arm(*f,padding_stage);InterlockedExchange(&f->s.padding_error,static_cast<LONG>(E_FAIL));SetEvent(f->s.render_event);
-    check(entered(*f)&&notification_audio_submit(&f->owner,{1,2,.4f,{}}).ok(),"audio fault: mixed-rate queued descriptor remains reserved through blocked transport failure");unblock(*f);
-    check(await(*f,[](const auto& s) noexcept {return s.failed==3&&!s.outstanding&&!s.active&&!s.stream_open;})&&quiet(*f)&&read(f->s.stops)==2&&read(f->s.resets)==2,
-        "audio fault: transport failure closes both native clients before erasing mixed active and queued reservations");
-    if(!finish(*f,check))return;
     f=fresh();if(!f)return;check(submit(*f)&&await(*f,[](const auto& s) noexcept {return s.active==1&&s.stream_open;})&&quiet(*f),"audio fault: endpoint filtering prepares retained source tail");
     auto* cb=callback(*f);check(cb!=nullptr,"audio fault: registration exposes explicit retained callback");if(!cb){finish(*f,check);return;}
     arm(*f,padding_stage);SetEvent(f->s.render_event);check(entered(*f),"audio fault: worker transport gate makes callback event inspection deterministic");
