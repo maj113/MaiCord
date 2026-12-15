@@ -16,7 +16,7 @@ namespace maicord {
 namespace renderer_text_detail {
 
 // Glyph inputs beyond the projection (appearance and thread header revisions,
-// a hovered name effect, composer styles and selection) key the shell exactly.
+// a hovered name effect) key the shell exactly; the composer's go into its own projection.
 // Out of line: its lookups would otherwise widen the frame of the whole build.
 __declspec(noinline) u64 retention_shell_inputs(const D3D11Renderer& renderer, u32 shown) noexcept {
     u64 inputs = kHash64Seed;
@@ -28,8 +28,6 @@ __declspec(noinline) u64 retention_shell_inputs(const D3D11Renderer& renderer, u
         inputs = hash64_mix(hash64_mix(inputs, renderer.message_scene->header_hover_message_id),
                             renderer.message_scene->header_hover_target);
     const bool browser_active = (shown & d3d11_surfaces_content_panel) != 0;
-    const auto* composer =
-        settings_active || friends_active || browser_active ? nullptr : renderer.message_composer_scene;
     // Display Name Styles changes the face and effect of every styled name; a role's colours or a server's
     // ENHANCED_ROLE_COLORS change the gradient names, which no projection carries.
     if (!settings_active && renderer.user_store)
@@ -71,6 +69,22 @@ __declspec(noinline) u64 retention_shell_inputs(const D3D11Renderer& renderer, u
             }
         }
     }
+    return inputs;
+}
+
+// The composer the shell shows (none on the login form, in Settings, Friends, the thread browser and content pages).
+static const MessageComposerScene* shell_composer(const D3D11Renderer& renderer, u32 shown) noexcept {
+    return d3d11_renderer_login_form_text(renderer) ||
+                   (shown & (d3d11_surface_settings_page | d3d11_surfaces_content_panel)) ||
+                   d3d11_renderer_active(renderer.friends_scene)
+               ? nullptr
+               : renderer.message_composer_scene;
+}
+
+// The composer's glyph inputs beyond its projection: the draft's styles and its selection.
+u64 retention_composer_inputs(const D3D11Renderer& renderer, u32 shown) noexcept {
+    const auto* composer = shell_composer(renderer, shown);
+    u64 inputs = kHash64Seed;
     if (composer && composer->active)
         inputs = hash64_words(inputs, composer->display_styles, composer->display_style_count * sizeof(TextStyleSpan));
     if (composer && composer->model && composer->model->focused &&
@@ -119,10 +133,14 @@ bool measure_media_picker(D3D11Renderer* renderer, u32 shown) noexcept {
     auto& layout = renderer->media_picker_layout;
     const bool quick = (shown & d3d11_surface_quick_switcher) != 0;
     const bool forward = (shown & d3d11_surface_message_forward) != 0;
-    // Inline results (the composer's /gif and /sticker rows) have no search field.
+    // Inline results (the composer's /gif and /sticker rows) and the media sheet have no search field.
     if (!quick && !forward &&
         (!(shown & d3d11_surface_media_picker) ||
-         renderer->media_picker_scene->variant == UiMediaPickerVariant::inline_results)) {
+         renderer->media_picker_scene->variant == UiMediaPickerVariant::inline_results
+#if defined(MAICORD_TOUCH_SHELL)
+         || renderer->media_picker_scene->variant == UiMediaPickerVariant::gallery
+#endif
+         )) {
         text_edit_layout_invalidate(&layout);
         return true;
     }
@@ -144,31 +162,40 @@ u32& overlay_batch(D3D11Renderer* renderer, const OverlayBatchBoundary& entry) n
 }
 bool project_toast_text(const D3D11Renderer* renderer, u32 shown, const Theme& theme, UiTextOutput* output,
                         TextOverlayBoundaries* boundaries) noexcept {
-    if (!(shown & d3d11_surface_toast))
-        return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The in-app notification's text leads the toast's.
+    const bool notice = (shown & d3d11_surface_in_app_notice) != 0;
+    if (!notice && !(shown & d3d11_surface_toast)) return true;
+    boundaries->toast_start = output->emitter->count;
+    if (notice && !ui_in_app_notice_text_output(*renderer->in_app_notice_scene, theme, output))
+        return false;
+    boundaries->in_app_notice_end = output->emitter->count;
+    return !(shown & d3d11_surface_toast) || ui_toast_text_output(*renderer->toast_scene, theme, output);
+#else
+    if (!(shown & d3d11_surface_toast)) return true;
     boundaries->toast_start = output->emitter->count;
     return ui_toast_text_output(*renderer->toast_scene, theme, output);
+#endif
 }
 
 // The clip of search result command `command`, narrowed to the results; empty when it draws nothing. Both callers
 // walk the commands of an active presentation while Search shows.
 UiRect search_message_clip(const D3D11Renderer& renderer, const MessageTextCommand& command) noexcept {
     const UiRect clip = ui_search_scene_content_clip(*renderer.search_scene, command.clip);
-    return command.text.bytes && ui_rect_has_area(command.rectangle) && ui_rect_has_area(clip) ? clip : UiRect{};
+    return command.text_bytes && ui_rect_has_area(command.rectangle) && ui_rect_has_area(clip) ? clip : UiRect{};
 }
 // Out of line: its command copy would otherwise widen the frame of the whole overlay projection.
 __declspec(noinline) bool project_search_message_text(D3D11Renderer* renderer, u32 shown,
                                                       UiTextEmitter* emitter) noexcept {
     const auto* presentation = renderer->search_message_text;
-    if (!(shown & d3d11_surface_search) || !presentation || !presentation->active)
-        return true;
+    if (!(shown & d3d11_surface_search) || !presentation || !presentation->active) return true;
     UiTextOutput output{nullptr, emitter};
     for (u32 i = 0; i < presentation->command_count; ++i) {
         const MessageTextCommand& command = presentation->commands[i];
         const UiRect clip = search_message_clip(*renderer, command);
         if (ui_rect_has_area(clip) &&
-            !ui_text_output_push(&output, {.text = command.text,
-                                           .owner = command.owner,
+            !ui_text_output_push(&output, {.text = message_text_command_text(command),
+                                           .owner = message_text_command_owner(command),
                                            .rectangle = command.rectangle,
                                            .clip = clip,
                                            .color = command.color,
@@ -176,7 +203,7 @@ __declspec(noinline) bool project_search_message_text(D3D11Renderer* renderer, u
                                            .vertical_alignment = command.vertical_alignment,
                                            .wrapping = command.wrapping,
                                            .overflow = command.overflow,
-                                           .styles = command.styles}))
+                                           .styles = message_text_command_styles(command)}))
             return false;
     }
     // Semantic/reveal changes can preserve identical displayed bytes.
@@ -213,9 +240,7 @@ struct BrowserShellTextFilter {
 bool emit_browser_shell_text(void* context, const UiTextCommand& command, u32) noexcept {
     const auto& filter = *static_cast<BrowserShellTextFilter*>(context);
     const auto visible = ui_rect_intersection(command.rectangle, command.clip);
-    if (visible.left >= filter.panel.left && visible.top >= filter.panel.top &&
-        visible.right <= filter.panel.right && visible.bottom <= filter.panel.bottom)
-        return true;
+    if (ui_rect_covers(filter.panel, visible)) return true;
     UiTextOutput output{nullptr, filter.target};
     return ui_text_output_push(&output, command);
 }
@@ -224,12 +249,10 @@ bool project_shell_static_text(D3D11Renderer* renderer, u32 shown, const Theme& 
                                UiTextEmitter* emitter) noexcept {
     if (d3d11_renderer_login_form_text(*renderer)) {
         const auto& cached = *renderer->login_form_text;
-        if (!cached.valid)
-            return false;
+        if (!cached.valid) return false;
         UiTextOutput output{nullptr, emitter};
         for (u32 i = 0; i < cached.projection.count; ++i)
-            if (!ui_text_output_push(&output, cached.projection.storage[i]))
-                return false;
+            if (!ui_text_output_push(&output, cached.projection.storage[i])) return false;
         return true;
     }
     const bool settings = (shown & d3d11_surface_settings_page) != 0;
@@ -241,24 +264,14 @@ bool project_shell_static_text(D3D11Renderer* renderer, u32 shown, const Theme& 
                                            : page  ? renderer->content_page->panel
                                                    : UiRect{}};
     UiTextEmitter filtered{};
-    if (browser || page)
-        ui_text_emitter_initialize(&filtered, emit_browser_shell_text, &filter);
+    if (browser || page) ui_text_emitter_initialize(&filtered, emit_browser_shell_text, &filter);
     UiTextOutput output{nullptr, browser || page ? &filtered : emitter};
-    UiRect composer_rectangle{};
-    const UiRect* composer = nullptr;
-    if (!settings && !hidden && renderer->composer_layout.active &&
-        renderer->composer_layout.layout_height > 0) {
-        const auto& layout = renderer->composer_layout;
-        composer_rectangle = {layout.origin_x, layout.origin_y, layout.origin_x + layout.width,
-                              layout.origin_y + layout.layout_height};
-        composer = &composer_rectangle;
-    }
     if (!settings &&
         !shell_text_presentation_build_output(
             *renderer->ui_scene, *renderer->chat_state, *renderer->navigation_view, theme,
             *renderer->shell_navigation_scene, hidden ? nullptr : renderer->message_composer_scene,
-            renderer->message_text ? renderer->message_text->guild_members : nullptr,
-            composer, &output, renderer->user_store, renderer->guild_rail_scene,
+            renderer->message_text ? renderer->message_text->guild_members : nullptr, &output,
+            renderer->user_store, renderer->guild_rail_scene,
             browser ? renderer->thread_browser_scene->view->parent_id : page ? renderer->content_page_row : 0,
             renderer->message_measure_cache))
         return false;
@@ -277,15 +290,21 @@ bool project_shell_static_text(D3D11Renderer* renderer, u32 shown, const Theme& 
     };
     // Selected audio replaces this attachment's static labels. Guard that
     // omission in the retained base; elapsed time remains suffix-only.
-    if (projected && (shown & d3d11_surface_audio))
-        mix_owner(renderer->audio_scene->owner);
-    if (projected && (shown & d3d11_surface_poll))
-        mix_owner(renderer->poll_scene->owner);
+    if (projected && (shown & d3d11_surface_audio)) mix_owner(renderer->audio_scene->owner);
+    if (projected && (shown & d3d11_surface_poll)) mix_owner(renderer->poll_scene->owner);
     return projected;
 }
 // The member list rows, appended after the static shell in the same emitter.
 bool project_shell_member_text(D3D11Renderer* renderer, u32 shown, const Theme& theme,
                                UiTextEmitter* emitter) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The You page fills the screen over whatever stands in the chat's place (Messages' Friends page): its text alone.
+    if (d3d11_renderer_you_page(*renderer) && !d3d11_renderer_login_form_text(*renderer) &&
+        !(shown & d3d11_surface_settings_page)) {
+        UiTextOutput output{nullptr, emitter};
+        return profile_scene_text_output(*renderer->dm_profile_panel, theme, &output, nullptr);
+    }
+#endif
     if (d3d11_renderer_login_form_text(*renderer) || d3d11_renderer_active(renderer->friends_scene) ||
         (shown & (d3d11_surface_settings_page | d3d11_surfaces_content_panel)))
         return true;
@@ -296,9 +315,18 @@ bool project_shell_member_text(D3D11Renderer* renderer, u32 shown, const Theme& 
            (!d3d11_renderer_active(renderer->dm_profile_panel) ||
             profile_scene_text_output(*renderer->dm_profile_panel, theme, &output, nullptr));
 }
-bool project_shell_text(D3D11Renderer* renderer, u32 shown, const Theme& theme, UiTextEmitter* emitter) noexcept {
-    return project_shell_static_text(renderer, shown, theme, emitter) &&
-           project_shell_member_text(renderer, shown, theme, emitter);
+// The composer's draft, after the member list rows: the last shell text, so a keystroke rasters it alone.
+bool project_shell_composer_text(D3D11Renderer* renderer, u32 shown, const Theme& theme,
+                                 UiTextEmitter* emitter) noexcept {
+    const auto* composer = shell_composer(*renderer, shown);
+    if (!composer) return true;
+    UiRect rectangle{};
+    const auto& layout = renderer->composer_layout;
+    if (layout.active && layout.layout_height > 0)
+        rectangle = {layout.origin_x, layout.origin_y, layout.origin_x + layout.width,
+                     layout.origin_y + layout.layout_height};
+    UiTextOutput output{nullptr, emitter};
+    return shell_text_presentation_composer_output(*composer, theme, &rectangle, &output);
 }
 bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme, UiTextEmitter* emitter,
                           TextOverlayBoundaries* boundaries) noexcept {
@@ -319,8 +347,7 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
     UiTextOutput output{nullptr, emitter};
     if (settings) {
         boundaries->friends_end = boundaries->menu_start = 0;
-        if (!ui_settings_scene_text_output(*renderer->settings_scene, theme, &output))
-            return false;
+        if (!ui_settings_scene_text_output(*renderer->settings_scene, theme, &output)) return false;
         // The profile editor's preview card draws its text over its media.
         const auto* preview = renderer->settings_profile_preview;
         boundaries->settings_preview_start = emitter->count;
@@ -330,8 +357,7 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
         if (store && store->active && !ui_store_scene_text_output(*store, theme, &output, false))
             return false;
         const auto* guild = renderer->settings_guild_preview;
-        if (guild && guild->active && !ui_guild_card_text_output(*guild, theme, &output))
-            return false;
+        if (guild && guild->active && !ui_guild_card_text_output(*guild, theme, &output)) return false;
         boundaries->settings_preview_end = emitter->count;
         boundaries->popup_start = boundaries->popup_end = boundaries->popup_menu_start = emitter->count;
         boundaries->settings_choice_start = emitter->count;
@@ -369,14 +395,12 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
         return false;
     if (timeline_audio) {
         boundaries->audio_start = emitter->count;
-        if (!ui_audio_scene_text_output(*renderer->audio_scene, &output))
-            return false;
+        if (!ui_audio_scene_text_output(*renderer->audio_scene, &output)) return false;
         boundaries->audio_end = emitter->count;
     }
     if (timeline_poll) {
         boundaries->poll_start = emitter->count;
-        if (!ui_poll_scene_text_output(*renderer->poll_scene, &output))
-            return false;
+        if (!ui_poll_scene_text_output(*renderer->poll_scene, &output)) return false;
         boundaries->poll_end = emitter->count;
     }
     boundaries->timeline_end = emitter->count;
@@ -394,15 +418,13 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
     // owner's range, so the card's owner never hides the page's own labels.
     const bool page_audio = d3d11_renderer_page_audio_visible(*renderer, shown);
     if (shown & d3d11_surface_media_page) {
-        if (page_audio)
-            boundaries->audio_start = emitter->count;
+        if (page_audio) boundaries->audio_start = emitter->count;
         if (!ui_image_viewer_text_output(*renderer->media_page, theme, &output) ||
             ((shown & d3d11_surface_page_video) &&
              !ui_video_scene_text_output(*renderer->video_scene, theme, &output, renderer->media_page->owner)) ||
             (page_audio && !ui_audio_scene_text_output(*renderer->audio_scene, &output)))
             return false;
-        if (page_audio)
-            boundaries->audio_end = emitter->count;
+        if (page_audio) boundaries->audio_end = emitter->count;
     }
     if ((shown & d3d11_surface_video) && renderer->video_scene_search_result) {
         const auto* video_owner = renderer->search_scene ? ui_search_scene_message_scene(*renderer->search_scene)
@@ -416,8 +438,7 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
                                      &renderer->search_edit_geometry))
         return false;
     boundaries->search_rich_start = emitter->count;
-    if (!project_search_message_text(renderer, shown, emitter))
-        return false;
+    if (!project_search_message_text(renderer, shown, emitter)) return false;
     boundaries->search_rich_end = emitter->count;
     if ((shown & d3d11_surface_pinned_messages) &&
         !ui_pinned_messages_scene_text_output(*renderer->pinned_messages_scene, theme, &output))
@@ -439,7 +460,7 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
         (!(shown & d3d11_surface_call) || renderer->call_scene->chat_open) &&
         !d3d11_renderer_active(renderer->profile_scene) &&
         !(shown & d3d11_surface_media_picker) && renderer->message_action_bar &&
-        !(shown & d3d11_surface_message_modal) && renderer->message_action_bar->active &&
+        !(shown & d3d11_surface_message_modal) && !kUiTouchShell && renderer->message_action_bar->active &&
         !message_action_bar_text_presentation_build_output(*renderer->message_action_bar, theme, &output))
         return false;
     boundaries->profile_start = emitter->count;
@@ -454,7 +475,7 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
     if ((shown & d3d11_surface_download) &&
         !ui_download_scene_text_output(*renderer->download_scene, theme, &output))
         return false;
-    if ((shown & d3d11_surface_go_live) &&
+    if (kUiGoLiveDialog && (shown & d3d11_surface_go_live) &&
         !ui_go_live_scene_text_output(*renderer->go_live_scene, theme, &output))
         return false;
     if (shown & d3d11_surface_message_forward) {
@@ -479,8 +500,7 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
     if ((shown & d3d11_surface_poll_voters) &&
         !ui_poll_voters_scene_text_output(*renderer->poll_voters_scene, &output))
         return false;
-    if (!timeline_poll)
-        boundaries->poll_end = emitter->count;
+    if (!timeline_poll) boundaries->poll_end = emitter->count;
     if ((shown & d3d11_surface_inbox) &&
         !ui_inbox_scene_text_output(*renderer->inbox_scene, theme, &output))
         return false;
@@ -521,6 +541,11 @@ bool project_overlay_text(D3D11Renderer* renderer, u32 shown, const Theme& theme
     if ((shown & d3d11_surface_viewer_video) &&
         !ui_video_scene_text_output(*renderer->video_scene, theme, &output, renderer->image_viewer->owner))
         return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch viewer's menu labels sit on its panel, in the same upper layer.
+    if (renderer->image_viewer && !ui_image_viewer_menu_text_output(*renderer->image_viewer, theme, &output))
+        return false;
+#endif
 
     if ((shown & d3d11_surface_theme_editor) &&
         !ui_theme_editor_text_output(*renderer->theme_editor_scene, theme, &output))
@@ -553,8 +578,7 @@ bool raster_text_command(void* context, const UiTextCommand& command, u32 ordina
                 boundary = true;
             }
         }
-        if (ordinal == bounds.forum_end)
-            renderer->forum_text_end_batch = batch;
+        if (ordinal == bounds.forum_end) renderer->forum_text_end_batch = batch;
         if (form || settings) {
             if (ordinal == bounds.form_start) {
                 renderer->form_text_first_batch = batch;
@@ -576,12 +600,11 @@ bool raster_text_command(void* context, const UiTextCommand& command, u32 ordina
             const UiRect clip = search_message_clip(*renderer, source);
             // The emitter validates every command but omits fully clipped labels.
             // Advance this source cursor over the same omitted commands.
-            if (!ui_rect_has_area(clip) || !ui_rect_intersects(source.rectangle, clip))
-                continue;
+            if (!ui_rect_has_area(clip) || !ui_rect_intersects(source.rectangle, clip)) continue;
             // The hashing and raster visitors walk the same immutable projection.
-            if (source.text.data != command.text.data || source.text.bytes != command.text.bytes ||
-                source.owner.manager != command.owner.manager ||
-                source.owner.handle.slot != command.owner.handle.slot || !ui_rect_equal(clip, command.clip))
+            if (source.text_data != command.text.data || source.text_bytes != command.text.bytes ||
+                source.owner_manager != command.owner.manager ||
+                source.owner_handle.slot != command.owner.handle.slot || !ui_rect_equal(clip, command.clip))
                 return false;
             MessageTextCommand native = source;
             native.clip = clip;
@@ -590,8 +613,7 @@ bool raster_text_command(void* context, const UiTextCommand& command, u32 ordina
             found = true;
             break;
         }
-        if (!found)
-            return false;
+        if (!found) return false;
     } else {
         const bool selected_audio_text = raster.overlay && ordinal >= raster.boundaries->audio_start &&
                                          ordinal < raster.boundaries->audio_end;
@@ -605,8 +627,7 @@ bool raster_text_command(void* context, const UiTextCommand& command, u32 ordina
     }
     // Culled or zero-glyph commands must not consume a layer boundary: the
     // next emitted batch still belongs wholly to the new layer.
-    if (renderer->content_text->batch_count != previous_batches)
-        raster.pending_boundary = false;
+    if (renderer->content_text->batch_count != previous_batches) raster.pending_boundary = false;
     return appended && !*raster.atlas_invalidated;
 }
 } // namespace renderer_text_detail

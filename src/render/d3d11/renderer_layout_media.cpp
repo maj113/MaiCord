@@ -12,13 +12,12 @@ namespace renderer_layout_detail {
 // participant's avatar over its placeholder circle, or a stream's preview.
 bool queue_call_media(D3D11Renderer* renderer, const Theme& theme) noexcept {
     const auto& scene = *renderer->call_scene;
-    bool first = true;
+    bool first = true; MAICORD_TOUCH_LAYOUT(renderer->call_media_first_batch = renderer->media_batch_count;)
     for (u32 i = 0; i < scene.tile_count && renderer->media_quad_count < kRendererMediaQuadCapacity &&
                     renderer->media_batch_count < kRendererMediaBatchCapacity;
          ++i) {
         UiCallTileMedia media{};
-        if (!ui_call_scene_tile_media(scene, i, &media))
-            continue;
+        if (!ui_call_scene_tile_media(scene, i, &media)) continue;
         const u32 before = renderer->media_quad_count;
         if (media.video_ssrc && ui_rect_has_area(media.video) && renderer->preview_media_atlas &&
             renderer->media_gpu.preview_texture_view) {
@@ -47,14 +46,12 @@ bool queue_call_media(D3D11Renderer* renderer, const Theme& theme) noexcept {
             MediaAtlasResult allocation{};
             const auto a = media.avatar;
             if (user && find_user_avatar(*renderer, *user, &allocation)) {
-                if (!queue_media_quad(renderer, allocation, a, media.clip, true, first))
-                    return false;
+                if (!queue_media_quad(renderer, allocation, a, media.clip, true, first)) return false;
                 reveal_media_underlay(*renderer, before, a, theme.avatar_placeholder);
             }
         }
         first = first && renderer->media_quad_count == before;
     }
-    // Stage audience and hand-raise avatars over their placeholders.
     UiCallTileMedia media{};
     for (u32 i = 0; renderer->user_store && renderer->media_atlas && renderer->media_gpu.texture_view &&
                     renderer->media_quad_count < kRendererMediaQuadCapacity &&
@@ -65,22 +62,20 @@ bool queue_call_media(D3D11Renderer* renderer, const Theme& theme) noexcept {
         MediaAtlasResult allocation{};
         const u32 before = renderer->media_quad_count;
         const auto a = media.avatar;
-        if (!user || !find_user_avatar(*renderer, *user, &allocation))
-            continue;
-        if (!queue_media_quad(renderer, allocation, a, media.clip, true, first))
-            return false;
+        if (!user || !find_user_avatar(*renderer, *user, &allocation)) continue;
+        if (!queue_media_quad(renderer, allocation, a, media.clip, true, first)) return false;
         reveal_media_underlay(*renderer, before, a, theme.avatar_placeholder);
         first = first && renderer->media_quad_count == before;
     }
-    return true;
+    MAICORD_TOUCH_LAYOUT(renderer->call_media_end_batch = renderer->media_batch_count;) return true;
 }
 
 // The toast's own batches close every paint stream; d3d11_renderer_draw_stream
 // draws them after all other layers.
 bool queue_toast(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept {
     renderer->toast_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
-    return !(shown & d3d11_surface_toast) ||
-           ui_toast_paint(*renderer->toast_scene, theme, &renderer->paint_stream);
+    return MAICORD_TOUCH_LAYOUT(queue_in_app_notice(renderer, shown, theme) &&)(!(shown & d3d11_surface_toast) ||
+           ui_toast_paint(*renderer->toast_scene, theme, &renderer->paint_stream));
 }
 void resolve_zoom_lens(D3D11Renderer* renderer, const Theme& theme, const MediaAtlasResult& allocation,
                        const UiRect& picture, u8 domain) noexcept {
@@ -92,11 +87,20 @@ void resolve_zoom_lens(D3D11Renderer* renderer, const Theme& theme, const MediaA
     source.domain = domain;
     source.ready = true;
 }
+bool queue_forms(D3D11Renderer* renderer, const Theme& theme) noexcept {
+    renderer->form_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
+    if (d3d11_renderer_forum_form_active(*renderer) &&
+        !forum_post_paint(*renderer->forum_form->scene, renderer->forum_form->geometry, theme,
+                          &renderer->paint_stream))
+        return false;
+    renderer->forum_paint_end_batch = paint_stream_seal(&renderer->paint_stream);
+    return !d3d11_renderer_text_form_active(*renderer) ||
+           text_form_paint(*renderer->text_form->scene, renderer->text_form->geometry, theme,
+                           &renderer->paint_stream);
+}
 bool queue_zoom_lens_frame(D3D11Renderer* renderer, const Theme& theme, bool seal) noexcept {
-    if (!d3d11_renderer_zoom_lens_visible(*renderer))
-        return true;
-    if (seal)
-        renderer->form_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
+    if (!d3d11_renderer_zoom_lens_visible(*renderer)) return true;
+    if (seal) renderer->form_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
     return ui_zoom_lens_paint(renderer->zoom_lens_source.view, theme, &renderer->paint_stream);
 }
 bool queue_inline_flags(D3D11Renderer* renderer, u32 shown) noexcept {
@@ -113,8 +117,7 @@ bool queue_inline_flags(D3D11Renderer* renderer, u32 shown) noexcept {
                 continue;
             const auto allocation =
                 media_atlas_peek(renderer->media_atlas, media_asset_regional_flag(flag.flag));
-            if (!allocation.ok())
-                continue;
+            if (!allocation.ok()) continue;
             if (renderer->media_quad_count == kRendererMediaQuadCapacity ||
                 renderer->media_batch_count == kRendererMediaBatchCapacity)
                 break;
@@ -169,8 +172,7 @@ bool queue_inline_flags(D3D11Renderer* renderer, u32 shown) noexcept {
                 renderer->media_batch_count >= kRendererMediaBatchCapacity)
                 continue;
             const auto allocation = media_atlas_peek(renderer->media_atlas, row_key);
-            if (!allocation.ok() || !allocation.width || !allocation.height)
-                continue;
+            if (!allocation.ok() || !allocation.width || !allocation.height) continue;
             if (!queue_media_quad(renderer, allocation, fit_in(square, allocation.width, allocation.height, false),
                                   renderer->tooltip_scene->viewport, false, first))
                 return false;
@@ -182,15 +184,12 @@ bool queue_inline_flags(D3D11Renderer* renderer, u32 shown) noexcept {
             const auto& list = renderer->forum_form->scene->attachment_list;
             for (u32 row = 0; row < list.rows.count; ++row) {
                 const auto& view = list.rows[row];
-                if (!view.preview_ready || view.spoiler)
-                    continue;
+                if (!view.preview_ready || view.spoiler) continue;
                 UiRect clip{};
                 const auto tile = ui_attachment_draft_list_preview(list, row, &clip);
-                if (!ui_rect_has_area(clip))
-                    continue;
+                if (!ui_rect_has_area(clip)) continue;
                 const auto allocation = media_atlas_peek(renderer->preview_media_atlas, view.preview);
-                if (!allocation.ok() || !allocation.width || !allocation.height)
-                    continue;
+                if (!allocation.ok() || !allocation.width || !allocation.height) continue;
                 if (!queue_media_quad(renderer, allocation, fit_in(tile, allocation.width, allocation.height, false), clip,
                                       false, first, MediaQuadStyle{tile, 1.f, 0.f, list.style.radius, 0.f, 1}))
                     return false;
@@ -203,8 +202,7 @@ bool queue_inline_flags(D3D11Renderer* renderer, u32 shown) noexcept {
     return true;
 }
 bool split_paint_quad_boundary(PaintStream* paint, u32 quad, u32* batch_index) noexcept {
-    if (quad > paint->count)
-        return false;
+    if (quad > paint->count) return false;
     for (u32 i = 0; i < paint->batch_count; ++i) {
         auto& batch = paint->batches[i];
         if (quad == batch.first_quad) {
@@ -212,13 +210,11 @@ bool split_paint_quad_boundary(PaintStream* paint, u32 quad, u32* batch_index) n
             return true;
         }
         if (quad > batch.first_quad && quad < batch.first_quad + batch.quad_count) {
-            if (paint->batch_count == kMaxPaintBatches)
-                return false;
+            if (paint->batch_count == kMaxPaintBatches) return false;
             const auto tail = PaintBatch{quad, batch.first_quad + batch.quad_count - quad, batch.clip_index,
                                          batch.reserved};
             batch.quad_count = quad - batch.first_quad;
-            for (u32 j = paint->batch_count; j > i + 1; --j)
-                paint->batches[j] = paint->batches[j - 1];
+            for (u32 j = paint->batch_count; j > i + 1; --j) paint->batches[j] = paint->batches[j - 1];
             paint->batches[i + 1] = tail;
             ++paint->batch_count;
             *batch_index = i + 1;
@@ -256,11 +252,9 @@ u64 shell_segment_key(const RendererPresentationStamp& stamp, const MessageCompo
 void shell_segment_capture(D3D11Renderer* renderer, u64 key, const ShellPresentationRegions& regions) noexcept {
     RendererShellSegment& segment = renderer->shell_segment;
     segment.valid = false;
-    if (!key || renderer->paint_stream.rejected || renderer->paint_stream.clip_depth != 1)
-        return;
+    if (!key || renderer->paint_stream.rejected || renderer->paint_stream.clip_depth != 1) return;
     if (!renderer_frame_copy_record(&segment.frame, *renderer)) {
-        if (!segment.frame.paint_quads.arena.base)
-            d3d11_renderer_shell_segment_release(&segment);
+        if (!segment.frame.paint_quads.arena.base) d3d11_renderer_shell_segment_release(&segment);
         return;
     }
     segment.regions = regions;
@@ -277,8 +271,7 @@ bool shell_segment_replay(D3D11Renderer* renderer, u64 key, float width_dip, flo
                           ShellPresentationRegions* regions) noexcept {
     RendererShellSegment& segment = renderer->shell_segment;
     const RendererFrameCopy& frame = segment.frame;
-    if (!segment.valid || segment.key != key)
-        return false;
+    if (!segment.valid || segment.key != key) return false;
     PaintStream& paint = renderer->paint_stream;
     const auto abandon = [&]() noexcept {
         segment.valid = false;
@@ -346,9 +339,10 @@ bool queue_message_media(D3D11Renderer* renderer, u32 shown, const Theme& theme,
             key = command.search_result
                       ? media_asset_search_attachment(
                             command.id, static_cast<MediaAttachmentFormat>(command.format), resolution,
-                            command.message_revision, command.snapshot)
+                            command.message_revision, command.snapshot, command.animated)
                       : media_asset_attachment(
-                            command.id, static_cast<MediaAttachmentFormat>(command.format), resolution);
+                            command.id, static_cast<MediaAttachmentFormat>(command.format), resolution,
+                            command.animated);
             break;
         case MessageMediaCommandKind::embed:
             key = command.search_result
@@ -379,9 +373,7 @@ bool queue_message_media(D3D11Renderer* renderer, u32 shown, const Theme& theme,
         MediaAtlas* atlas = domain == 1 ? renderer->preview_media_atlas : renderer->media_atlas;
         GpuSrv* texture_view =
             domain == 1 ? renderer->media_gpu.preview_texture_view : renderer->media_gpu.texture_view;
-        if (!atlas || !texture_view) {
-            continue;
-        }
+        if (!atlas || !texture_view) continue;
         const auto playing = renderer->inline_embed_video;
         const bool playing_embed = command.kind == MessageMediaCommandKind::embed && playing.id == key.id &&
             playing.variant == key.variant && playing.kind == MediaAssetKind::embed &&
@@ -389,46 +381,37 @@ bool queue_message_media(D3D11Renderer* renderer, u32 shown, const Theme& theme,
             media_asset_embed_snapshot(playing) == command.snapshot &&
             media_asset_search(playing) == command.search_result &&
             media_atlas_peek(atlas, playing).ok();
-        if (playing_embed)
-            key = playing;
+        if (playing_embed) key = playing;
         const MediaAtlasResult allocation = media_atlas_peek(atlas, key);
-        if (!allocation.ok()) {
-            continue;
-        }
-        if (renderer->media_quad_count >= kRendererMediaQuadCapacity) {
-            continue;
-        }
+        if (!allocation.ok()) continue;
+        if (renderer->media_quad_count >= kRendererMediaQuadCapacity) continue;
         const u32 media_before = renderer->media_quad_count;
-        // Grid tiles: the cover rectangle's centred square is the tile itself.
-        UiRect tile{};
-        if (command.tile_radius) {
-            const float side = minimum(ui_rect_width(command.rectangle), ui_rect_height(command.rectangle));
-            const float cx = (command.rectangle.left + command.rectangle.right) * .5f,
-                        cy = (command.rectangle.top + command.rectangle.bottom) * .5f;
-            tile = {cx - side * .5f, cy - side * .5f, cx + side * .5f, cy + side * .5f};
-        }
+        // Grid tiles: the cover rectangle's centred square is the tile; a touch search card's cover is its own tile.
+        UiRect tile = kMessageMediaCoverTiles && command.cover && command.tile_radius ? command.rectangle : UiRect{};
+        if (command.tile_radius && !(kMessageMediaCoverTiles && command.cover))
+            tile = ui_rect_centered_square(command.rectangle);
         // Spoiler and explicit previews blur in the media shader until revealed.
         const float blur = command.obscure != static_cast<u8>(MessageMediaObscure::none)
                                ? minimum(kMessageMediaObscureBlur,
                                          minimum(ui_rect_width(command.rectangle),
                                                  ui_rect_height(command.rectangle)) * .25f)
                                : 0.f;
-        // Gallery tiles: the image covers its tile, cropped by the tile clip.
         const UiRect quad = message_media_picture_rectangle(command, allocation.width, allocation.height, playing_embed);
         const UiRect quad_clip = command.cover || playing_embed
             ? ui_rect_intersection(command.clip, command.rectangle) : command.clip;
-        // Framing: a message attachment rounds 8 DIP, embed
-        // media 4 DIP; grid and gallery tiles keep their own mask.
+        // Framing: a message attachment rounds 8 DIP, embed media 4 DIP (on touch both 16, Discord mobile's
+        // media); grid and gallery tiles keep their own mask.
         const float radius = command.ordinary_video ? ui_theme_metrics(theme.styles).control_radius
                              : command.tile_radius || command.cover ? 0.f
-                             : command.kind == MessageMediaCommandKind::attachment ? theme.scale.radius_md
-                             : command.kind == MessageMediaCommandKind::embed ? theme.scale.radius_sm
+                             : command.kind == MessageMediaCommandKind::attachment
+                                 ? (kMessageTouchDisplay ? theme.scale.radius_xl : theme.scale.radius_md)
+                             : command.kind == MessageMediaCommandKind::embed
+                                 ? (kMessageTouchDisplay ? theme.scale.radius_xl : theme.scale.radius_sm)
                                                                               : 0.f;
         if (!queue_media_quad(renderer, allocation, quad, quad_clip, false, first,
                               MediaQuadStyle{tile, 1.f, radius, static_cast<float>(command.tile_radius), blur,
-                                             domain})) {
+                                             domain}))
             return layout_step_failed(__LINE__);
-        }
         if (large_preview && command.obscure == static_cast<u8>(MessageMediaObscure::none) && renderer->zoom_lens &&
             renderer->zoom_lens->active && d3d11_renderer_zoom_lens_allowed(*renderer, shown) &&
             ui_rect_contains(ui_rect_intersection(quad, quad_clip), renderer->zoom_lens->pointer.x,
@@ -436,8 +419,7 @@ bool queue_message_media(D3D11Renderer* renderer, u32 shown, const Theme& theme,
             resolve_zoom_lens(renderer, theme, allocation, quad, domain);
         if (large_preview || command.kind == MessageMediaCommandKind::sticker)
             reveal_media_underlay(*renderer, media_before, command.rectangle, theme.surface_high);
-        if (renderer->media_quad_count != media_before)
-            first = false;
+        if (renderer->media_quad_count != media_before) first = false;
     }
     return true;
 }
@@ -448,11 +430,9 @@ bool queue_text_emoji(D3D11Renderer* renderer, bool search) noexcept {
     const RendererTextStorage& text = *renderer->content_text;
     bool first = search;
     for (u32 i = 0; i < text.content_hit_region_count; ++i) {
-        if (!search && renderer->media_quad_count >= kRendererMediaQuadCapacity)
-            break;
+        if (!search && renderer->media_quad_count >= kRendererMediaQuadCapacity) break;
         const TextHitRegion& region = text.content_hit_regions[i];
-        if (region.semantic_index >= text.content_semantic_count)
-            continue;
+        if (region.semantic_index >= text.content_semantic_count) continue;
         const MessageTextSemantic& semantic = text.content_semantics[region.semantic_index];
         const bool flag = semantic.kind == MessageMarkdownSemanticKind::regional_flag;
         if ((!flag && semantic.kind != MessageMarkdownSemanticKind::custom_emoji) || !semantic.target ||
@@ -461,11 +441,9 @@ bool queue_text_emoji(D3D11Renderer* renderer, bool search) noexcept {
         const UiRect clip = search ? ui_search_scene_content_clip(*renderer->search_scene,
                                                                   {region.left, region.top, region.right, region.bottom})
                                    : renderer->message_scene->viewport;
-        if (search && !ui_rect_has_area(clip))
-            continue;
+        if (search && !ui_rect_has_area(clip)) continue;
         const MediaAtlasResult allocation = media_atlas_peek(renderer->media_atlas, emoji_key(semantic));
-        if (!allocation.ok() || renderer->media_quad_count >= kRendererMediaQuadCapacity)
-            continue;
+        if (!allocation.ok() || renderer->media_quad_count >= kRendererMediaQuadCapacity) continue;
         const u32 before = renderer->media_quad_count;
         if (!queue_media_quad(renderer, allocation, emoji_cell(region, flag), clip, false, first))
             return false;
@@ -493,15 +471,13 @@ bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 s
                 return layout_step_failed(__LINE__);
             for (u32 i = 0; i < renderer->message_text->command_count; ++i) {
                 const auto& command = renderer->message_text->commands[i];
-                if (!ui_rect_intersects(command.rectangle, message_scene->viewport))
-                    continue;
+                if (!ui_rect_intersects(command.rectangle, message_scene->viewport)) continue;
                 MessageInteractionLayout interaction;
                 if (message_interaction_layout(*message_scene, command, *renderer->user_store,
                                                renderer->message_measure_cache, theme, &interaction)) {
                     if (!message_interaction_paint(interaction, command, theme, &renderer->paint_stream))
                         return layout_step_failed(__LINE__);
-                    if (!interaction.tag.label.bytes)
-                        continue;
+                    if (!interaction.tag.label.bytes) continue;
                     if (!ui_badge_paint(interaction.tag, message_scene->widgets, theme, &renderer->paint_stream))
                         return layout_step_failed(__LINE__);
                     if (interaction.appearance &&
@@ -521,16 +497,14 @@ bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 s
                     if (!ui_plugin_slot_badge_paint(header.decorations[d], message_scene->widgets, theme,
                                                     &renderer->paint_stream))
                         return layout_step_failed(__LINE__);
-                if (!header.badge.label.bytes)
-                    continue;
+                if (!header.badge.label.bytes) continue;
                 if (!ui_badge_paint(header.badge, message_scene->widgets, theme, &renderer->paint_stream))
                     return layout_step_failed(__LINE__);
                 if (header.badge.leading && header.appearance &&
                     !queue_header_tag_icon(renderer, *message_scene, command, *header.appearance, header.badge))
                     return layout_step_failed(__LINE__);
             }
-            if (!paint_stream_pop_clip(&renderer->paint_stream))
-                return layout_step_failed(__LINE__);
+            if (!paint_stream_pop_clip(&renderer->paint_stream)) return layout_step_failed(__LINE__);
         }
         // Each row's avatar, then its quoted author's (none in the compact display) over their placeholders.
         const MessageRichStore* rich_store = message_scene->timeline->rich_store;
@@ -555,15 +529,13 @@ bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 s
                 continue;
             const UiLayoutNode* body = message_scene_layout_node(*message_scene, row.body);
             const UiLayoutNode* reply = message_scene_layout_node(*message_scene, row.reply);
-            if (!body || !reply)
-                continue;
+            if (!body || !reply) continue;
             const UiRect reference_avatar{body->content_rectangle.left, reply->rectangle.top + 1.0f,
                                           body->content_rectangle.left + 16.0f, reply->rectangle.top + 17.0f};
             if (!queue_user_avatar(renderer, message_rich_header_user(*rich), reference_avatar,
                                    message_scene->viewport, theme.avatar_placeholder))
                 return layout_step_failed(__LINE__);
         }
-        // A DM's channel-beginning header shows the recipient's avatar.
         if (message_scene->intro.kind == MessageSceneIntroKind::direct_message && message_scene->intro.user_id &&
             renderer->media_quad_count < kRendererMediaQuadCapacity) {
             const MessageSceneIntroGeometry intro = message_scene_intro_geometry(*message_scene);
@@ -623,13 +595,12 @@ bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 s
                 renderer->media_quad_count >= kRendererMediaQuadCapacity)
                 continue;
             const auto allocation = media_atlas_peek(renderer->preview_media_atlas, strip.tiles[i].preview);
-            if (!allocation.ok() || !allocation.width || !allocation.height)
-                continue;
-            const UiRect fitted = ui_composer_attachment_fit(media, allocation.width, allocation.height);
-            // Spoilered uploads keep their thumbnail, blurred in the media shader.
+            if (!allocation.ok() || !allocation.width || !allocation.height) continue;
+            const UiRect fitted = MAICORD_TOUCH_LAYOUT(strip.touch ? ui_composer_touch_strip_cover(media, allocation.width,
+                allocation.height) :) ui_composer_attachment_fit(media, allocation.width, allocation.height); // blurred if spoilered
             const float blur = ui_composer_attachment_thumbnail_blur(strip.tiles[i], fitted);
-            if (!queue_media_quad(renderer, allocation, fitted, clip, false, first_thumbnail,
-                                  MediaQuadStyle{fitted, 1.f, 0.f, theme.scale.radius_sm, blur, 1}))
+            if (!queue_media_quad(renderer, allocation, fitted, clip, false, first_thumbnail, MediaQuadStyle{MAICORD_TOUCH_LAYOUT(
+                    strip.touch ? media :) fitted, MAICORD_TOUCH_LAYOUT(strip.touch ? strip.opacity :) 1.f, 0.f, MAICORD_TOUCH_LAYOUT(strip.touch ? kUiComposerTouchStripRadius :) theme.scale.radius_sm, blur, 1}))
                 return layout_step_failed(__LINE__);
             first_thumbnail = false;
         }
@@ -637,7 +608,9 @@ bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 s
     // The DM profile panel: its card, then its media with the shell's; its
     // foreground follows above that media, its text with the shell's.
     const ProfileScene* dm_panel =
-        !content_hidden && d3d11_renderer_active(renderer->dm_profile_panel) ? renderer->dm_profile_panel : nullptr;
+        (!content_hidden && d3d11_renderer_active(renderer->dm_profile_panel)) || d3d11_renderer_you_page(*renderer)
+            ? renderer->dm_profile_panel
+            : nullptr;
     u32 dm_panel_effects = 0;
     if (dm_panel && (!profile_scene_paint(*dm_panel, theme, &renderer->paint_stream) ||
                      !queue_profile_media(renderer, *dm_panel, theme, &dm_panel_effects)))
@@ -680,8 +653,7 @@ bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 s
                 return layout_step_failed(__LINE__);
             const auto star_owner = renderer->gif_favorite_owner;
             if (command.gif && !(shown & d3d11_surface_message_modal) && star_owner.generation &&
-                command.owner.handle.slot == star_owner.slot &&
-                command.owner.handle.generation == star_owner.generation &&
+                ui_widget_handle_equal(command.owner.handle, star_owner) &&
                 !ui_gif_favorite_paint(
                     &renderer->paint_stream, command.owner,
                     ui_gif_favorite_rectangle(command.rectangle, theme),
@@ -709,8 +681,7 @@ bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 s
             const float middle = (region.top + region.bottom) * .5f;
             const UiRect pill{region.left - 8.0f, middle - 16.0f, region.right + 8.0f, middle + 16.0f};
             const UiRect clip = ui_rect_intersection(renderer->message_scene->viewport, pill);
-            if (!ui_rect_has_area(clip))
-                continue;
+            if (!ui_rect_has_area(clip)) continue;
             const bool cut = !ui_rect_equal(clip, pill);
             if ((cut && !paint_stream_push_clip(&renderer->paint_stream, clip)) ||
                 !paint_stream_push_rounded(&renderer->paint_stream, pill, theme.tokens.overlay.scrim_strong,
@@ -806,9 +777,8 @@ UiSettingsMediaResidency settings_media_residency(const D3D11Renderer* renderer)
             renderer};
 }
 
-bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept {
-    // The shell beneath is the backdrop texture; keep what it shows resident.
-    renderer_pin_settings_backdrop_media(renderer);
+// A page's paint stream and media queue start empty, every batch boundary at the start.
+void reset_page_paint(D3D11Renderer* renderer) noexcept {
     renderer->paint_stream.filter_scrollbars = false;
     paint_stream_reset(&renderer->paint_stream);
     renderer->media_quad_count = renderer->media_batch_count = renderer->media_overlay_paint_first_batch =
@@ -816,6 +786,12 @@ bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme)
             renderer->menu_paint_first_batch = renderer->menu_media_first_batch = renderer->overlay_paint_first_batch =
                 renderer->unread_banner_paint_end_batch = renderer->edit_overlay_paint_first_batch =
                     renderer->form_paint_first_batch = 0;
+}
+
+bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept {
+    // The shell beneath is the backdrop texture; keep what it shows resident.
+    renderer_pin_settings_backdrop_media(renderer);
+    reset_page_paint(renderer);
     UiSettingsPaintRanges ranges{};
     u32 modal_end = 0;
     // Split in ascending quad order so earlier batch indices stay valid.
@@ -836,8 +812,7 @@ bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme)
         for (UiSettingsAvatarCursor cursor;
              ui_settings_scene_next_avatar(*renderer->settings_scene, &cursor, &avatar);) {
             const auto allocation = media_atlas_peek(renderer->media_atlas, avatar.media->key);
-            if (!allocation.ok())
-                continue;
+            if (!allocation.ok()) continue;
             // A banner upload tile's picture covers the tile, cropped to its rounded rectangle.
             const auto r = avatar.cover && allocation.width && allocation.height
                                ? ui_call_video_fit(avatar.avatar, allocation.width, allocation.height, true)
@@ -856,26 +831,65 @@ bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme)
         }
     }
     renderer->settings_page_media_end_batch = renderer->media_batch_count;
-    if (!queue_settings_profile_overlays(renderer, theme, false))
-        return layout_step_failed(__LINE__);
+    if (!queue_settings_profile_overlays(renderer, theme, false)) return layout_step_failed(__LINE__);
     const auto* popup = d3d11_renderer_settings_popup(*renderer);
     renderer->settings_choice_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
     if (popup && !popup_presentation_build(*popup, theme, &renderer->paint_stream))
         return layout_step_failed(__LINE__);
     renderer->settings_choice_paint_end_batch = paint_stream_seal(&renderer->paint_stream);
-    if (!queue_settings_profile_overlays(renderer, theme, true))
+    if (!queue_settings_profile_overlays(renderer, theme, true) || !queue_forms(renderer, theme))
+        return layout_step_failed(__LINE__);
+    return queue_toast(renderer, shown, theme) && queue_inline_flags(renderer, shown);
+}
+
+#if defined(MAICORD_TOUCH_SHELL)
+bool build_qr_scanner(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept {
+    const UiQrScanner& scanner = *renderer->qr_scanner;
+    reset_page_paint(renderer);
+    if (!ui_qr_scanner_paint(scanner, &renderer->paint_stream)) return layout_step_failed(__LINE__);
+    // The camera's picture covers the window (the preview atlas, as the call's video).
+    const MediaAtlasResult allocation = renderer->preview_media_atlas && renderer->media_gpu.preview_texture_view
+                                            ? media_atlas_peek(renderer->preview_media_atlas, scanner.picture)
+                                            : MediaAtlasResult{};
+    if (allocation.ok() && !queue_media_quad(renderer, allocation, ui_qr_scanner_picture(scanner), scanner.viewport,
+                                             false, true, MediaQuadStyle{{}, 1.f, 0.f, 0.f, 0.f, 1}))
+        return layout_step_failed(__LINE__);
+    renderer->qr_scanner_overlay_batch = paint_stream_seal(&renderer->paint_stream);
+    if (!ui_qr_scanner_paint_overlay(scanner, theme, &renderer->paint_stream))
         return layout_step_failed(__LINE__);
     renderer->form_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
-    if (d3d11_renderer_forum_form_active(*renderer) &&
-        !forum_post_paint(*renderer->forum_form->scene, renderer->forum_form->geometry, theme,
-                          &renderer->paint_stream))
-        return layout_step_failed(__LINE__);
-    renderer->forum_paint_end_batch = paint_stream_seal(&renderer->paint_stream);
-    return (!d3d11_renderer_text_form_active(*renderer) ||
-            text_form_paint(*renderer->text_form->scene, renderer->text_form->geometry, theme,
-                            &renderer->paint_stream)) &&
-           queue_toast(renderer, shown, theme) && queue_inline_flags(renderer, shown);
+    return queue_toast(renderer, shown, theme) && queue_inline_flags(renderer, shown);
 }
+
+bool queue_in_app_notice(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept {
+    const auto* notice = (shown & d3d11_surface_in_app_notice) ? renderer->in_app_notice_scene : nullptr;
+    renderer->in_app_notice_bar_clip = notice ? renderer->paint_stream.clip_count + 1 : ~0u;
+    if (notice && !ui_in_app_notice_paint(*notice, theme, &renderer->paint_stream)) return false;
+    renderer->in_app_notice_paint_end_batch = paint_stream_seal(&renderer->paint_stream);
+    renderer->in_app_notice_media_first_batch = renderer->media_batch_count;
+    if (notice && notice->current.author_id &&
+        !queue_user_avatar(renderer, notice->current.author_id, notice->avatar, notice->viewport,
+                           theme.avatar_placeholder))
+        return false;
+    renderer->in_app_notice_media_end_batch = renderer->media_batch_count;
+    return true;
+}
+
+bool queue_popup_sheet_picture(D3D11Renderer* renderer) noexcept {
+    if (!d3d11_renderer_active(renderer->popup_scene) || !renderer->preview_media_atlas ||
+        !renderer->media_gpu.preview_texture_view)
+        return true;
+    const PopupScene& popup = *renderer->popup_scene;
+    const UiRect picture = popup_scene_sheet_picture(popup);
+    const auto allocation = ui_rect_has_area(picture)
+                                ? media_atlas_peek(renderer->preview_media_atlas, popup.sheet_picture)
+                                : MediaAtlasResult{};
+    // A thumbnail evicted since the sheet opened leaves its place empty.
+    if (!allocation.ok() || !allocation.width || !allocation.height) return true;
+    return queue_media_quad(renderer, allocation, picture, picture, false, true,
+                            MediaQuadStyle{picture, 1.f, 0.f, kUiTouchTileRadius, 0.f, 1});
+}
+#endif
 
 } // namespace renderer_layout_detail
 } // namespace maicord

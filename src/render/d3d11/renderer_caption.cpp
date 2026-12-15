@@ -12,100 +12,9 @@
 #include "maicord/media/core/asset.hpp"
 #include "maicord/gpu/api.hpp"
 #include "maicord/ui/theme/style_projection.hpp"
+#include "renderer_caption_state.hpp"
 
 namespace maicord {
-
-// The connection indicator's spinner (kUiSpinnerSegments quads) adds to both paint capacities.
-inline constexpr u32 kCaptionPaintCapacity = 64 + kUiSpinnerSegments;
-inline constexpr u32 kCaptionGlyphCapacity = 128;
-inline constexpr u32 kCaptionRunCapacity = 8;
-inline constexpr u32 kCaptionTitleCapacity = 256;
-// With the tab strip showing: more quads, the glyph quads each tab label may use, and the glyphs its scratch line
-// shapes (the label's first kCaptionTabLineGlyphs bytes; the app keeps at most kChannelMemoryTabLabelBytes).
-inline constexpr u32 kCaptionTabPaintCapacity = 128 + kUiSpinnerSegments;
-inline constexpr u32 kCaptionTabGlyphs = 16;
-inline constexpr u32 kCaptionTabLineGlyphs = 48;
-// The effect pass's canvas index for the caption band (content quads use theirs).
-inline constexpr u32 kCaptionEffectCanvas = ~0u;
-
-// One shaped line: the title, the tooltip's label or a tab's.
-template <u32 Glyphs>
-struct CaptionLineOf {
-    ShapedText shape;
-    TextGlyph glyphs[Glyphs];
-    TextRun runs[kCaptionRunCapacity];
-    u16 clusters[Glyphs];
-    bool shaped;
-};
-using CaptionLine = CaptionLineOf<kCaptionGlyphCapacity>;
-
-// The tab labels, committed while the strip shows.
-struct CaptionTabs {
-    // The scratch each label is shaped in.
-    CaptionLineOf<kCaptionTabLineGlyphs> line;
-    // Each tab's quads: shaped for `keys`, sitting at `placed`, `counts` of them.
-    GlyphQuad quads[kUiTabCapacity * kCaptionTabGlyphs];
-    u64 keys[kUiTabCapacity];
-    float placed[kUiTabCapacity];
-    u8 counts[kUiTabCapacity];
-    // The drawn tabs' quads in one buffer, and (OpenGL ES) the glyph page each samples.
-    GpuBuffer* buffer;
-    u8 glyph_pages[kUiTabCapacity * kCaptionTabGlyphs];
-};
-
-struct RendererCaption {
-    PaintStream paint;
-    CaptionLine title_line;
-    CaptionLine tooltip_line;
-    // Title glyphs, then the tooltip's.
-    GlyphQuad glyphs[kCaptionGlyphCapacity * 2];
-    // OpenGL ES (kGpuPagedBindings): the glyph page each quad samples; the uploaded quads hold v in its rows.
-    u8 glyph_pages[kCaptionGlyphCapacity * 2];
-    char title[kCaptionTitleCapacity];
-    CaptionTabs* tabs;
-    u32 paint_capacity;
-    // The hovered tab or button its tooltip is shaped for: kind and index, 0 for none.
-    u32 tooltip_hit;
-    GpuBuffer* paint_buffer;
-    GpuBuffer* glyph_buffer;
-    // The app icon: one immutable texture, replaced only when its size changes.
-    GpuSrv* icon_view;
-    GpuBuffer* icon_quad;
-    u32 icon_extent;
-    // The title's glyph, or a server icon from the media atlas once resident
-    // (image_drawn: its quad is in image_quad).
-    UiIcon title_glyph;
-    MediaAssetKey title_image;
-    GpuBuffer* image_quad;
-    GpuSrv* image_view; // the page of the identity atlas the image lies in (not owned)
-    bool image_drawn;
-    UiCaptionBarState state;
-    u64 stamp;
-    u64 text_key;
-    u32 title_bytes;
-    // The tooltip below the bar: its quads follow the bar's, and the target
-    // pixels it covers (with shadow and arrow) when drawn, else empty.
-    UiCaptionPart tooltip_part;
-    u32 tooltip_first_quad;
-    // The content's full-window scrims of the current draw, composited: the
-    // band dims under them, the window buttons stay above.
-    Color scrim;
-    u32 buttons_first_quad;
-    u32 scrim_quad;
-    RECT tooltip_pixels;
-    // The uploaded quads, reused while appearance, theme and the atlas cells
-    // they sample are unchanged.
-    u64 built_theme_serial; // renderer_theme_serial
-    u64 built_key;
-    u32 builds, draws;
-    u32 title_glyphs, tooltip_glyphs, tab_glyphs;
-    bool built;
-    // Appearance changed since the last Present, and before it (the other
-    // back buffer still shows the older caption).
-    bool dirty;
-    bool dirty_previous;
-    bool drawn;
-};
 
 namespace {
 
@@ -136,7 +45,6 @@ u64 appearance_stamp(const D3D11Renderer& renderer, const RendererCaption& capti
               static_cast<u32>(caption.scrim.red * 1000.0f), static_cast<u32>(caption.scrim.green * 1000.0f),
               static_cast<u32>(caption.scrim.blue * 1000.0f), static_cast<u32>(caption.scrim.alpha * 1000.0f),
               static_cast<u32>(ui_icon_theme_weight(theme) * 1000.0f),
-              // The connection indicator's state and spinner step.
               static_cast<u32>(s.connection) | static_cast<u32>(s.spinner_phase) << 8},
              {theme.base_lowest, theme.text_primary}};
     static_assert(sizeof(inputs) == 28 * sizeof(u32) + 2 * sizeof(Color));
@@ -188,15 +96,13 @@ UiCaptionBarLayout caption_layout(const D3D11Renderer& renderer, const RendererC
 }
 
 bool create_buffer(GpuDevice* device, u32 bytes, GpuBuffer** buffer) noexcept {
-    if (*buffer)
-        return true;
+    if (*buffer) return true;
     return gpu_ok(gpu_buffer_create(device, {bytes, GpuUsage::dynamic, gpu_bind_vertex, false}, nullptr, buffer));
 }
 
 bool upload(GpuContext* context, GpuBuffer* buffer, const void* data, u32 bytes) noexcept {
     void* mapped = gpu_map(context, buffer, GpuMap::discard, nullptr);
-    if (!mapped)
-        return false;
+    if (!mapped) return false;
     copy_bytes(mapped, data, bytes);
     gpu_unmap(context, buffer);
     return true;
@@ -206,8 +112,7 @@ bool upload(GpuContext* context, GpuBuffer* buffer, const void* data, u32 bytes)
 bool upload_paint(D3D11Renderer* renderer, RendererCaption* caption, float weight) noexcept {
     auto* context = renderer->graphics.context;
     void* mapped = gpu_map(context, caption->paint_buffer, GpuMap::discard, nullptr);
-    if (!mapped)
-        return false;
+    if (!mapped) return false;
     auto* destination = static_cast<PaintQuad*>(mapped);
     if (!icon_atlas_resolve(&renderer->icon_atlas, context, caption->paint.quads, destination,
                             caption->paint.count, renderer->dpi, weight))
@@ -216,11 +121,9 @@ bool upload_paint(D3D11Renderer* renderer, RendererCaption* caption, float weigh
     return true;
 }
 
-// The app icon at its own pixel size, on whole pixels.
 bool upload_icon_quad(D3D11Renderer* renderer, RendererCaption* caption,
                       const UiCaptionBarLayout& layout) noexcept {
-    if (!caption->icon_view)
-        return true;
+    if (!caption->icon_view) return true;
     if (!create_buffer(renderer->graphics.device, static_cast<u32>(sizeof(MediaQuad)), &caption->icon_quad))
         return false;
     const float scale = static_cast<float>(renderer->dpi) / 96.0f;
@@ -235,8 +138,7 @@ bool upload_icon_quad(D3D11Renderer* renderer, RendererCaption* caption,
 template <u32 Glyphs>
 bool shape_line(D3D11Renderer* renderer, CaptionLineOf<Glyphs>* line, Utf8View text, u32 flags, u8 size, float width,
                 float height) noexcept {
-    if (line->shaped)
-        return true;
+    if (line->shaped) return true;
     const TextStyleSpan style{0, text.bytes, flags, size, {}};
     const TextShapeResult shaped =
         text_shape_utf8(&renderer->glyph_text.system,
@@ -254,8 +156,7 @@ bool initialize_line(CaptionLineOf<Glyphs>* line) noexcept {
 
 void release_tabs(RendererCaption* caption) noexcept {
     CaptionTabs* tabs = caption->tabs;
-    if (!tabs)
-        return;
+    if (!tabs) return;
     gpu_release(tabs->buffer);
     shaped_text_reset(&tabs->line.shape);
     pages_release(tabs);
@@ -280,8 +181,7 @@ bool append_line(D3D11Renderer* renderer, const ShapedText& shape, GlyphQuad* ou
         if (d3d11_glyph_text_append(&renderer->glyph_text, renderer->graphics.context, request) &&
             !invalidated)
             return true;
-        if (!invalidated)
-            return false;
+        if (!invalidated) return false;
         // The atlas had to evict: start it over; retained content text
         // re-rasterizes on the next frame.
         d3d11_glyph_text_reset_atlas(&renderer->glyph_text);
@@ -291,7 +191,6 @@ bool append_line(D3D11Renderer* renderer, const ShapedText& shape, GlyphQuad* ou
     return false;
 }
 
-// The resident server icon of the title, if any.
 bool title_image(const D3D11Renderer& renderer, const RendererCaption& caption, MediaAtlasResult* image) noexcept {
     if (!media_asset_key_valid(caption.title_image) || !renderer.media_atlas || !renderer.media_gpu.texture_view)
         return false;
@@ -306,22 +205,19 @@ bool append_title(D3D11Renderer* renderer, RendererCaption* caption, UiCaptionBa
                   u32* count, UiRect* image) noexcept {
     *count = 0;
     reset_value(image);
-    if (!caption->title_bytes || !renderer->glyph_text.ready)
-        return true;
+    if (!caption->title_bytes || !renderer->glyph_text.ready) return true;
     MediaAtlasResult resident_image{};
     const bool resident = title_image(*renderer, *caption, &resident_image);
     const bool icon = resident || caption->title_glyph != UiIcon::count;
     const float extent = resident ? kUiCaptionTitleImage : kUiCaptionTitleGlyph;
     const float limit = ui_caption_title_text_limit(*layout, icon, extent);
-    if (limit <= 0)
-        return true;
+    if (limit <= 0) return true;
     CaptionLine& line = caption->title_line;
     if (!shape_line(renderer, &line, {caption->title, caption->title_bytes}, text_style_none, text_size_sm, limit,
                     layout->height))
         return false;
     const auto placement = ui_caption_title_place(*layout, line.shape.width, icon, extent);
-    if (resident)
-        *image = placement.icon;
+    if (resident) *image = placement.icon;
     else if (icon) {
         layout->title_icon = placement.icon;
         layout->title_glyph = caption->title_glyph;
@@ -338,8 +234,7 @@ bool append_tabs(D3D11Renderer* renderer, RendererCaption* caption, const Theme&
     caption->tab_glyphs = 0;
     CaptionTabs* tabs = caption->tabs;
     const UiTabStripView* view = caption->state.tabs;
-    if (!tabs || !view || !renderer->glyph_text.ready)
-        return true;
+    if (!tabs || !view || !renderer->glyph_text.ready) return true;
     const UiTabStripLayout& strip = layout.tabs;
     UiTabLabel place[kUiTabCapacity]{};
     // An atlas that evicted while the labels went in leaves the earlier ones stale: they go in again.
@@ -358,8 +253,7 @@ bool append_tabs(D3D11Renderer* renderer, RendererCaption* caption, const Theme&
                                       static_cast<u64>(place[i].limit * 64.0f)),
                            static_cast<u64>((strip.area.top + strip.area.bottom) * 64.0f)),
                 renderer->dpi);
-            if (tabs->keys[i] == key)
-                continue;
+            if (tabs->keys[i] == key) continue;
             // A label draws one quad per glyph at most (it has no decorations). One with more glyphs than its quads
             // at its width is shaped once more, as wide as its first 15 glyphs (stored in logical order): its
             // ellipsis (one glyph) takes room there, so at most 14 stay beside it. One that still has too many shows
@@ -379,21 +273,18 @@ bool append_tabs(D3D11Renderer* renderer, RendererCaption* caption, const Theme&
                     break;
                 }
                 width = 0;
-                for (u32 g = 0; g < kCaptionTabGlyphs - 1; ++g)
-                    width += tabs->line.glyphs[g].advance;
+                for (u32 g = 0; g < kCaptionTabGlyphs - 1; ++g) width += tabs->line.glyphs[g].advance;
             }
             tabs->counts[i] = static_cast<u8>(count);
             tabs->placed[i] = place[i].left;
             tabs->keys[i] = key;
         }
-        if (atlas_key(*renderer) == atlas)
-            break;
+        if (atlas_key(*renderer) == atlas) break;
     }
     // The dragged tab covers the labels of the tabs it passes.
     u32 dragged = kUiTabCapacity;
     for (u32 i = 0; i < view->count && i < kUiTabCapacity; ++i)
-        if (view->items[i].flags & kUiTabDragging)
-            dragged = i;
+        if (view->items[i].flags & kUiTabDragging) dragged = i;
     u32 total = 0;
     for (u32 i = 0; i < kUiTabCapacity; ++i) {
         const float shift = place[i].left - tabs->placed[i];
@@ -412,20 +303,17 @@ bool append_tabs(D3D11Renderer* renderer, RendererCaption* caption, const Theme&
         tabs->placed[i] = place[i].left;
         total += tabs->counts[i];
     }
-    if (!total)
-        return true;
+    if (!total) return true;
     if (!create_buffer(renderer->graphics.device,
                        static_cast<u32>(sizeof(GlyphQuad)) * kUiTabCapacity * kCaptionTabGlyphs, &tabs->buffer))
         return false;
     auto* output = static_cast<GlyphQuad*>(gpu_map(renderer->graphics.context, tabs->buffer, GpuMap::discard, nullptr));
-    if (!output)
-        return false;
+    if (!output) return false;
     const u32 pages = renderer->glyph_text.allocator.page_count;
     u32 written = 0;
     for (u32 pass = 0; pass < 2; ++pass) {
         for (u32 i = 0; i < kUiTabCapacity; ++i) {
-            if (((view->items[i].flags & kUiTabDragging) != 0) != (pass == 1))
-                continue;
+            if (((view->items[i].flags & kUiTabDragging) != 0) != (pass == 1)) continue;
             for (u32 quad = 0; quad < tabs->counts[i]; ++quad, ++written) {
                 GlyphQuad copy = tabs->quads[i * kCaptionTabGlyphs + quad];
                 if constexpr (kGpuPagedBindings) {
@@ -445,8 +333,7 @@ bool append_tabs(D3D11Renderer* renderer, RendererCaption* caption, const Theme&
 bool upload_image_quad(D3D11Renderer* renderer, RendererCaption* caption, UiRect box, float radius) noexcept {
     caption->image_drawn = false;
     MediaAtlasResult image{};
-    if (!ui_rect_has_area(box) || !title_image(*renderer, *caption, &image))
-        return true;
+    if (!ui_rect_has_area(box) || !title_image(*renderer, *caption, &image)) return true;
     if (!create_buffer(renderer->graphics.device, static_cast<u32>(sizeof(MediaQuad)), &caption->image_quad))
         return false;
     const float scale = static_cast<float>(renderer->dpi) / 96.0f;
@@ -480,8 +367,7 @@ bool upload_image_quad(D3D11Renderer* renderer, RendererCaption* caption, UiRect
 // The title and tooltip glyphs. Where pages are separate textures the uploaded quads hold v in their page's rows
 // and glyph_pages names each one's page.
 bool upload_glyphs(D3D11Renderer* renderer, RendererCaption* caption, u32 count) noexcept {
-    if (!count)
-        return true;
+    if (!count) return true;
     if constexpr (kGpuPagedBindings) {
         const u32 pages = renderer->glyph_text.allocator.page_count;
         for (u32 i = 0; i < count; ++i) {
@@ -497,8 +383,7 @@ bool upload_glyphs(D3D11Renderer* renderer, RendererCaption* caption, u32 count)
 // content draw, which commits its damage.
 void release_tooltip_pixels(D3D11Renderer* renderer, RendererCaption* caption) noexcept {
     const RECT& r = caption->tooltip_pixels;
-    if (r.right <= r.left || r.bottom <= r.top)
-        return;
+    if (r.right <= r.left || r.bottom <= r.top) return;
     const float top = static_cast<float>(renderer->caption_height);
     const float scale = 96.0f / static_cast<float>(maximum<u32>(renderer->dpi, 1));
     const PresentationDamageRect rectangle{static_cast<float>(r.left) * scale, (r.top - top) * scale,
@@ -510,7 +395,6 @@ void release_tooltip_pixels(D3D11Renderer* renderer, RendererCaption* caption) n
     reset_value(&caption->tooltip_pixels);
 }
 
-// The hovered part's name in a tooltip below the bar, inside the window.
 bool append_tooltip(D3D11Renderer* renderer, RendererCaption* caption, const Theme& theme,
                     const UiCaptionBarLayout& layout, u32 title_count, u32* count) noexcept {
     *count = 0;
@@ -525,8 +409,7 @@ bool append_tooltip(D3D11Renderer* renderer, RendererCaption* caption, const The
     }
     const UiTooltipStyle style = ui_tooltip_style(ui_theme_metrics(theme.styles));
     CaptionLine& line = caption->tooltip_line;
-    if (caption->tooltip_part != part)
-        line.shaped = false;
+    if (caption->tooltip_part != part) line.shaped = false;
     caption->tooltip_part = part;
     if (!shape_line(renderer, &line, label, text_style_subtext, 0, style.maximum_width - style.padding_x * 2,
                     style.maximum_height))
@@ -568,20 +451,16 @@ bool append_tooltip(D3D11Renderer* renderer, RendererCaption* caption, const The
 // The scrim quad over the whole band, after the window buttons in the stream
 // but drawn before them.
 bool append_scrim(RendererCaption* caption, const UiCaptionBarLayout& layout) noexcept {
-    if (!(caption->scrim.alpha > 0))
-        return true;
+    if (!(caption->scrim.alpha > 0)) return true;
     caption->scrim_quad = caption->paint.count;
     return paint_stream_push(&caption->paint, 0, 0, layout.width, layout.height, caption->scrim) &&
            caption->paint.count == caption->scrim_quad + 1;
 }
 
-// This frame's content draw covered part of the shown tooltip.
 bool content_covers_tooltip(const D3D11Renderer& renderer, const RendererCaption& caption) noexcept {
     const RECT& t = caption.tooltip_pixels;
-    if (t.right <= t.left || t.bottom <= t.top)
-        return false;
-    if (renderer.present_full)
-        return true;
+    if (t.right <= t.left || t.bottom <= t.top) return false;
+    if (renderer.present_full) return true;
     const RECT& d = *renderer.present_dirty_rect.native();
     const LONG top = static_cast<LONG>(renderer.caption_height);
     return d.left < t.right && d.right > t.left && d.top + top < t.bottom && d.bottom + top > t.top;
@@ -635,8 +514,7 @@ bool renderer_set_caption(D3D11Renderer* renderer, const UiCaptionBarState& stat
         old.settings != state.settings || old.tooltip_entrance != state.tooltip_entrance || hit != caption->tooltip_hit)
         release_tooltip_pixels(renderer, caption);
     // The tooltip of another tab or button is another text.
-    if (hit != caption->tooltip_hit)
-        caption->tooltip_line.shaped = false;
+    if (hit != caption->tooltip_hit) caption->tooltip_line.shaped = false;
     caption->tooltip_hit = hit;
     caption->state = state;
     const u32 bytes = minimum<u32>(title.bytes, kCaptionTitleCapacity);
@@ -653,10 +531,8 @@ bool renderer_set_caption(D3D11Renderer* renderer, const UiCaptionBarState& stat
 bool renderer_set_caption_icon(D3D11Renderer* renderer, const u32* pixels, u32 extent) noexcept {
     auto* caption = renderer->caption;
     // The only caller decodes the icon first (app_icon_decode: 1 to 64 pixels square).
-    if (!caption || !renderer->graphics.device)
-        return false;
-    if (caption->icon_view && caption->icon_extent == extent)
-        return true;
+    if (!caption || !renderer->graphics.device) return false;
+    if (caption->icon_view && caption->icon_extent == extent) return true;
     const GpuInitialData data{pixels, extent * 4};
     GpuTexture* texture = nullptr;
     GpuSrv* view = nullptr;
@@ -666,8 +542,7 @@ bool renderer_set_caption_icon(D3D11Renderer* renderer, const u32* pixels, u32 e
                                   &texture)) &&
         gpu_ok(gpu_srv_create(renderer->graphics.device, texture, {GpuViewKind::texture, GpuFormat::bgra8}, &view));
     gpu_release(texture);
-    if (!created)
-        return false;
+    if (!created) return false;
     gpu_release(caption->icon_view);
     caption->icon_view = view;
     caption->icon_extent = extent;
@@ -678,13 +553,11 @@ bool renderer_set_caption_icon(D3D11Renderer* renderer, const u32* pixels, u32 e
 
 bool d3d11_renderer_caption_pending(D3D11Renderer* renderer, const Theme& theme) noexcept {
     auto* caption = renderer->caption;
-    if (!renderer->caption_height || !caption)
-        return false;
+    if (!renderer->caption_height || !caption) return false;
     const u64 stamp = appearance_stamp(*renderer, *caption, theme);
     // A theme change restyles the bar (backdrop, tooltip, every tier): the draw builds it again.
     const bool restyled = caption->built_theme_serial != renderer_theme_serial(theme);
-    if (restyled)
-        caption->built = false;
+    if (restyled) caption->built = false;
     if (stamp != caption->stamp || restyled) {
         caption->stamp = stamp;
         caption->dirty = true;
@@ -760,11 +633,9 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
         caption->built_key = build_key(*renderer, *caption);
         caption->built_theme_serial = renderer_theme_serial(theme);
         caption->built = true;
-        ++caption->builds;
     }
     const u32 glyph_count = caption->title_glyphs, tooltip_glyphs = caption->tooltip_glyphs;
 
-    // Caption rows: their own viewport and frame transform, then the content's again.
     const GpuRect scissor{0, 0, static_cast<i32>(renderer->width), static_cast<i32>(renderer->caption_height)};
     const auto frame = [&](bool content_space) noexcept {
         return d3d11_draw_pipeline_update_caption(pipeline, context, renderer->width, renderer->caption_height,
@@ -796,8 +667,7 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
         gpu_set_samplers(context, GpuStage::pixel, 0, 1, &pipeline.glyph_sampler);
         bind_paint_pipeline();
     };
-    if (!frame(false))
-        return false;
+    if (!frame(false)) return false;
     bind_paint();
     // The backdrop canvas first; the content's background effect continues
     // over it in content DIPs, then the bar's own items.
@@ -817,8 +687,7 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
                 gpu_set_blend(context, pipeline.ui_blend_state, blend_factor);
                 bind_paint_pipeline();
             }
-            if (!frame(false))
-                return false;
+            if (!frame(false)) return false;
         }
     }
     const u32 bar_end = caption->tooltip_first_quad;
@@ -828,7 +697,6 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
         gpu_draw_instanced(context, 4, buttons - first, 0, first);
         ++renderer->draw_calls_last_frame;
     }
-    // The app icon and a resident server icon: one media quad each.
     const auto draw_media_quad = [&](GpuBuffer* quad, GpuSrv* view) noexcept {
         gpu_set_input_layout(context, pipeline.media_input_layout);
         gpu_set_vertex_buffer(context, quad, sizeof(MediaQuad), 0);
@@ -839,8 +707,7 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
         gpu_draw_instanced(context, 4, 1, 0, 0);
         ++renderer->draw_calls_last_frame;
     };
-    if (caption->icon_view)
-        draw_media_quad(caption->icon_quad, caption->icon_view);
+    if (caption->icon_view) draw_media_quad(caption->icon_quad, caption->icon_view);
     if (caption->image_drawn && renderer->media_gpu.texture_view)
         draw_media_quad(caption->image_quad, caption->image_view);
     const auto draw_glyphs = [&](GpuBuffer* buffer, const u8* glyph_pages, u32 first_glyph, u32 count) noexcept {
@@ -858,8 +725,7 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
         u32 first = first_glyph, page = kGlyphQuadNoPage;
         for (u32 glyph = first_glyph; kGpuPagedBindings && glyph < first_glyph + count; ++glyph) {
             const u32 glyph_page = glyph_pages[glyph];
-            if (glyph_page == kGlyphQuadNoPage)
-                continue;
+            if (glyph_page == kGlyphQuadNoPage) continue;
             if (page != kGlyphQuadNoPage && page != glyph_page) {
                 bind(page);
                 gpu_draw_instanced(context, 4, glyph - first, 0, first);
@@ -872,8 +738,7 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
         gpu_draw_instanced(context, 4, first_glyph + count - first, 0, first);
         ++renderer->draw_calls_last_frame;
     };
-    if (glyph_count)
-        draw_glyphs(caption->glyph_buffer, caption->glyph_pages, 0, glyph_count);
+    if (glyph_count) draw_glyphs(caption->glyph_buffer, caption->glyph_pages, 0, glyph_count);
     if (caption->tab_glyphs)
         draw_glyphs(caption->tabs->buffer, caption->tabs->glyph_pages, 0, caption->tab_glyphs);
     if (scrim) {
@@ -906,15 +771,12 @@ bool d3d11_renderer_caption_draw(D3D11Renderer* renderer, const Theme& theme) no
     GpuSrv* null_views[3]{};
     gpu_set_srvs(context, GpuStage::pixel, 0, 3, null_views);
     caption->drawn = true;
-    ++caption->draws;
     return d3d11_draw_pipeline_update_transform(pipeline, context, renderer->width, renderer->height,
                                                 renderer->dpi, renderer->target_origin_y);
 }
 
 u32 d3d11_renderer_caption_dirty_rect(const D3D11Renderer& renderer, RECT* rectangle) noexcept {
-    if (!renderer.caption || !renderer.caption->drawn || !renderer.caption_height)
-        return 0;
-    // The band and the tooltip below it, as one rectangle.
+    if (!renderer.caption || !renderer.caption->drawn || !renderer.caption_height) return 0;
     const RECT& tooltip = renderer.caption->tooltip_pixels;
     const LONG bottom = maximum(static_cast<LONG>(renderer.caption_height),
                                 minimum(tooltip.bottom, static_cast<LONG>(renderer.caption_height + renderer.height)));
@@ -924,22 +786,19 @@ u32 d3d11_renderer_caption_dirty_rect(const D3D11Renderer& renderer, RECT* recta
 
 void d3d11_renderer_caption_presented(D3D11Renderer* renderer) noexcept {
     auto* caption = renderer->caption;
-    if (!caption || !caption->drawn)
-        return;
+    if (!caption || !caption->drawn) return;
     caption->dirty_previous = caption->dirty;
     caption->dirty = false;
     caption->drawn = false;
 }
 
 void d3d11_renderer_caption_begin_scrim(D3D11Renderer* renderer) noexcept {
-    if (renderer->caption)
-        reset_value(&renderer->caption->scrim);
+    if (renderer->caption) reset_value(&renderer->caption->scrim);
 }
 
 void d3d11_renderer_caption_note_scrim(D3D11Renderer* renderer, Color color, float opacity) noexcept {
     auto* caption = renderer->caption;
-    if (!caption || !(opacity > 0 && opacity <= 1) || !(color.alpha > 0 && color.alpha < 1))
-        return;
+    if (!caption || !(opacity > 0 && opacity <= 1) || !(color.alpha > 0 && color.alpha < 1)) return;
     // Source over the scrims before it, in straight alpha.
     const float a = color.alpha * opacity;
     Color& s = caption->scrim;
@@ -949,26 +808,16 @@ void d3d11_renderer_caption_note_scrim(D3D11Renderer* renderer, Color color, flo
 }
 
 void d3d11_renderer_caption_invalidate(D3D11Renderer* renderer) noexcept {
-    if (!renderer->caption)
-        return;
+    if (!renderer->caption) return;
     // Both buffers draw the bar, and its tooltip, again.
     renderer->caption->dirty = true;
-}
-
-u32 d3d11_renderer_caption_builds(const D3D11Renderer& renderer) noexcept {
-    return renderer.caption ? renderer.caption->builds : 0;
-}
-
-u32 d3d11_renderer_caption_draws(const D3D11Renderer& renderer) noexcept {
-    return renderer.caption ? renderer.caption->draws : 0;
 }
 
 // The device was lost: the caption's buffers and textures went with it. The app icon is not kept (the app sets it
 // again when the renderer's device generation moves); everything else is rebuilt on the next draw.
 void d3d11_renderer_caption_release_device(D3D11Renderer* renderer) noexcept {
     auto* caption = renderer->caption;
-    if (!caption)
-        return;
+    if (!caption) return;
     gpu_release(caption->paint_buffer);
     gpu_release(caption->glyph_buffer);
     gpu_release(caption->icon_view);
@@ -977,8 +826,7 @@ void d3d11_renderer_caption_release_device(D3D11Renderer* renderer) noexcept {
     if (caption->tabs) {
         gpu_release(caption->tabs->buffer);
         // Its quads point into the lost atlas.
-        for (u64& key : caption->tabs->keys)
-            key = 0;
+        for (u64& key : caption->tabs->keys) key = 0;
     }
     caption->icon_extent = 0;
     caption->image_drawn = false;
@@ -989,8 +837,7 @@ void d3d11_renderer_caption_release_device(D3D11Renderer* renderer) noexcept {
 
 void d3d11_renderer_caption_release(D3D11Renderer* renderer) noexcept {
     auto* caption = renderer->caption;
-    if (!caption)
-        return;
+    if (!caption) return;
     d3d11_renderer_caption_release_device(renderer);
     release_tabs(caption);
     shaped_text_reset(&caption->title_line.shape);

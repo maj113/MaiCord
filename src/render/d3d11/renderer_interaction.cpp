@@ -25,25 +25,18 @@ void renderer_bind_focus_owner(D3D11Renderer* renderer, const UiWidgetManager* o
 }
 
 bool renderer_bind_audio_scene(D3D11Renderer* renderer, const UiAudioScene* scene) noexcept {
-    if (scene && scene->active &&
-        (!scene->owner.manager || !ui_widget_manager_resolve(*scene->owner.manager, scene->owner.handle)))
-        return false;
-    if (renderer->audio_scene == scene && (!scene || !renderer->video_scene))
-        return true;
+    if (scene && scene->active && !ui_widget_reference_resolve(scene->owner)) return false;
+    if (renderer->audio_scene == scene && (!scene || !renderer->video_scene)) return true;
     renderer->audio_scene = scene;
-    if (scene)
-        renderer->video_scene = nullptr;
+    if (scene) renderer->video_scene = nullptr;
     renderer->interaction_text_audio_revision = ~0ull;
     invalidate_retained_frame(renderer);
     return true;
 }
 
 bool renderer_bind_poll_scene(D3D11Renderer* renderer, const UiPollScene* scene) noexcept {
-    if (scene && scene->active &&
-        (!scene->owner.manager || !ui_widget_manager_resolve(*scene->owner.manager, scene->owner.handle)))
-        return false;
-    if (renderer->poll_scene == scene)
-        return true;
+    if (scene && scene->active && !ui_widget_reference_resolve(scene->owner)) return false;
+    if (renderer->poll_scene == scene) return true;
     renderer->poll_scene = scene;
     renderer->interaction_text_poll_revision = ~u64{0};
     invalidate_retained_frame(renderer);
@@ -51,11 +44,8 @@ bool renderer_bind_poll_scene(D3D11Renderer* renderer, const UiPollScene* scene)
 }
 
 bool renderer_bind_poll_voters_scene(D3D11Renderer* renderer, const UiPollVotersScene* scene) noexcept {
-    if (scene && scene->active &&
-        (!scene->owner.manager || !ui_widget_manager_resolve(*scene->owner.manager, scene->owner.handle)))
-        return false;
-    if (renderer->poll_voters_scene == scene)
-        return true;
+    if (scene && scene->active && !ui_widget_reference_resolve(scene->owner)) return false;
+    if (renderer->poll_voters_scene == scene) return true;
     renderer->poll_voters_scene = scene;
     renderer->interaction_text_poll_voters_revision = ~u64{0};
     invalidate_retained_frame(renderer);
@@ -63,44 +53,34 @@ bool renderer_bind_poll_voters_scene(D3D11Renderer* renderer, const UiPollVoters
 }
 
 bool renderer_bind_ui_scene(D3D11Renderer* renderer, const UiScene* scene) noexcept {
-    if (scene->count == 0 || !ui_scene_node(*scene, UiSemantic::root)) {
-        return false;
-    }
+    if (scene->count == 0 || !ui_scene_node(*scene, UiSemantic::root)) return false;
     renderer->ui_scene = scene;
     return true;
 }
 
 bool renderer_bind_thread_header(D3D11Renderer* renderer, const UiThreadHeader* header) noexcept {
-    if (header && header->active && !header->manager)
-        return false;
-    if (renderer->thread_header == header)
-        return true;
+    if (header && header->active && !header->manager) return false;
+    if (renderer->thread_header == header) return true;
     renderer->thread_header = header;
     invalidate_retained_frame(renderer);
     return true;
 }
 
 bool renderer_bind_guild_rail_scene(D3D11Renderer* renderer, const GuildRailScene* scene) noexcept {
-    if (!scene->rows.data || !scene->widgets.storage.data) {
-        return false;
-    }
+    if (!scene->rows.data || !scene->widgets.storage.data) return false;
     renderer->guild_rail_scene = scene;
     return true;
 }
 
 bool renderer_bind_shell_navigation_scene(D3D11Renderer* renderer,
                                           const ShellNavigationScene* scene) noexcept {
-    if (!scene->rows.data || !scene->widgets.storage.data) {
-        return false;
-    }
+    if (!scene->rows.data || !scene->widgets.storage.data) return false;
     renderer->shell_navigation_scene = scene;
     return true;
 }
 
 bool renderer_bind_message_scene(D3D11Renderer* renderer, const MessageScene* scene) noexcept {
-    if (!scene->timeline || !scene->rows.data || !scene->widgets.storage.data) {
-        return false;
-    }
+    if (!scene->timeline || !scene->rows.data || !scene->widgets.storage.data) return false;
     renderer->message_scene = scene;
     return true;
 }
@@ -111,28 +91,21 @@ void renderer_bind_message_action_bar(D3D11Renderer* renderer, const MessageActi
 
 bool renderer_bind_message_composer_scene(D3D11Renderer* renderer,
                                           const MessageComposerScene* scene) noexcept {
-    if (!scene->widgets.storage.data) {
-        return false;
-    }
-    if (renderer->message_composer_scene != scene)
-        text_edit_layout_invalidate(&renderer->composer_layout);
+    if (!scene->widgets.storage.data) return false;
+    if (renderer->message_composer_scene != scene) text_edit_layout_invalidate(&renderer->composer_layout);
     renderer->message_composer_scene = scene;
     return true;
 }
 
 bool renderer_bind_member_list_scene(D3D11Renderer* renderer, const MemberListScene* scene) noexcept {
-    if (!scene->rows.data || !scene->widgets.storage.data) {
-        return false;
-    }
+    if (!scene->rows.data || !scene->widgets.storage.data) return false;
     renderer->member_list_scene = scene;
     return true;
 }
 
 bool renderer_bind_popup_scene(D3D11Renderer* renderer, const PopupScene* scene) noexcept {
     // Only the widget manager is required; popup item/row storage is created on first open.
-    if (!scene->widgets.storage.data) {
-        return false;
-    }
+    if (!scene->widgets.storage.data) return false;
     renderer->popup_scene = scene;
     return true;
 }
@@ -142,8 +115,7 @@ void renderer_bind_reaction_viewer(D3D11Renderer* renderer, const ReactionViewer
 }
 
 void renderer_bind_forum_form(D3D11Renderer* renderer, ForumPostSurface* surface) noexcept {
-    if (renderer->forum_form == surface)
-        return;
+    if (renderer->forum_form == surface) return;
     renderer->forum_form = surface;
     renderer->interaction_text_forum_form_revision =
         ~(surface && surface->scene ? surface->scene->revision : 0u);
@@ -174,9 +146,8 @@ void renderer_bind_settings_scene(D3D11Renderer* renderer, const UiSettingsScene
 bool renderer_bind_message_text_presentation(D3D11Renderer* renderer,
                                              const MessageTextPresentation* presentation) noexcept {
     if (!presentation->commands.data || !presentation->measurements.data ||
-        renderer->message_text) {
+        renderer->message_text)
         return false;
-    }
     message_hit_test_cache_invalidate(&renderer->message_hit_test);
     content_text_retention_invalidate(&renderer->content_text_retention);
     renderer->message_text = presentation;
@@ -185,8 +156,7 @@ bool renderer_bind_message_text_presentation(D3D11Renderer* renderer,
 }
 
 void renderer_bind_friends_scene(D3D11Renderer* renderer, const UiFriendsScene* scene) noexcept {
-    if (renderer->friends_scene == scene)
-        return;
+    if (renderer->friends_scene == scene) return;
     renderer->friends_scene = scene;
     reset_value(&renderer->friends_search_geometry);
     text_edit_layout_invalidate(&renderer->composer_layout);
@@ -194,8 +164,7 @@ void renderer_bind_friends_scene(D3D11Renderer* renderer, const UiFriendsScene* 
     invalidate_retained_frame(renderer);
 }
 void renderer_bind_friends_requests_scene(D3D11Renderer* renderer, const UiFriendsScene* scene) noexcept {
-    if (renderer->friends_requests_scene == scene)
-        return;
+    if (renderer->friends_requests_scene == scene) return;
     renderer->friends_requests_scene = scene;
     reset_value(&renderer->friends_search_geometry);
     text_edit_layout_invalidate(&renderer->composer_layout);
@@ -215,8 +184,7 @@ bool renderer_bind_search_message_text_presentation(D3D11Renderer* renderer,
                                                     const MessageTextPresentation* presentation,
                                                     const UserStore* users,
                                                     UiTextMeasureCache* cache) noexcept {
-    if (!presentation->commands.data || !presentation->measurements.data)
-        return false;
+    if (!presentation->commands.data || !presentation->measurements.data) return false;
     if (renderer->search_message_text == presentation && renderer->search_message_users == users &&
         renderer->search_message_measure_cache == cache)
         return true;
@@ -242,18 +210,16 @@ bool renderer_login_edit_hit_test(const D3D11Renderer& renderer, const UiRect& t
                                   Utf8View visible_text, i32 client_x_pixels, i32 client_y_pixels,
                                   u32* codepoint) noexcept {
     if (!renderer.login_edit.active || renderer.dpi == 0 ||
-        !ui_rect_has_area(text_rectangle) || (!visible_text.data && visible_text.bytes != 0)) {
+        !ui_rect_has_area(text_rectangle) || (!visible_text.data && visible_text.bytes != 0))
         return false;
-    }
     const Utf8Validation validation = utf8_validate(visible_text);
     u32 utf16_units = 0;
     if (!validation.valid ||
         !utf8_utf16_position_for_codepoint(visible_text, validation.codepoints, &utf16_units) ||
         utf16_units != renderer.login_edit.utf16_units ||
         visible_text.bytes != renderer.login_edit.text_bytes ||
-        text_edit_signature(visible_text) != renderer.login_edit.text_signature) {
+        text_edit_signature(visible_text) != renderer.login_edit.text_signature)
         return false;
-    }
     const float x = static_cast<float>(client_x_pixels) * 96.0f / static_cast<float>(renderer.dpi);
     const float y = static_cast<float>(client_y_pixels) * 96.0f / static_cast<float>(renderer.dpi);
     if (renderer.login_scene && renderer.login_scene->phone_mode) {
@@ -265,9 +231,7 @@ bool renderer_login_edit_hit_test(const D3D11Renderer& renderer, const UiRect& t
         return true;
     }
     u32 position = 0;
-    if (!text_edit_layout_hit_test(renderer.login_edit, x, y, &position)) {
-        return false;
-    }
+    if (!text_edit_layout_hit_test(renderer.login_edit, x, y, &position)) return false;
     return utf8_codepoint_for_utf16_position(visible_text, position, codepoint);
 }
 
@@ -302,8 +266,7 @@ bool renderer_message_composer_edit_hit_test(const D3D11Renderer& renderer, i32 
     Utf8View text{};
     const MessageComposerScene* scene =
         model_byte_offset && renderer.dpi ? composer_edit_scene(renderer, &text) : nullptr;
-    if (!scene)
-        return false;
+    if (!scene) return false;
     if (text.bytes == 0) {
         *model_byte_offset = 0;
         return true;
@@ -319,8 +282,7 @@ bool renderer_message_composer_edit_move_vertical(const D3D11Renderer& renderer,
                                                   u32* model_byte_offset) noexcept {
     Utf8View text{};
     const MessageComposerScene* scene = model_byte_offset ? composer_edit_scene(renderer, &text) : nullptr;
-    if (!scene)
-        return false;
+    if (!scene) return false;
     if (text.bytes == 0) {
         *model_byte_offset = 0;
         return true;
@@ -337,9 +299,8 @@ void renderer_set_login_caret_visible(D3D11Renderer* renderer, bool visible) noe
 bool renderer_message_view_hit_test(const D3D11Renderer& renderer, i32 client_x_pixels,
                                     i32 client_y_pixels) noexcept {
     if (renderer.dpi == 0 || client_x_pixels < 0 || client_y_pixels < 0 || !renderer.message_scene ||
-        !renderer.message_scene->active) {
+        !renderer.message_scene->active)
         return false;
-    }
     const float x = static_cast<float>(client_x_pixels) * 96.0f / static_cast<float>(renderer.dpi);
     const float y = static_cast<float>(client_y_pixels) * 96.0f / static_cast<float>(renderer.dpi);
     const UiRect& viewport = renderer.message_scene->viewport;
@@ -348,18 +309,16 @@ bool renderer_message_view_hit_test(const D3D11Renderer& renderer, i32 client_x_
 
 MessageTextHit renderer_content_hit_test(const D3D11Renderer& renderer, i32 client_x_pixels,
                                          i32 client_y_pixels) noexcept {
-    if (!renderer.content_text || renderer.dpi == 0 || client_x_pixels < 0 || client_y_pixels < 0) {
+    if (!renderer.content_text || renderer.dpi == 0 || client_x_pixels < 0 || client_y_pixels < 0)
         return MessageTextHit{};
-    }
     const RendererTextStorage& storage = *renderer.content_text;
     const float x = static_cast<float>(client_x_pixels) * 96.0f / static_cast<float>(renderer.dpi);
     const float y = static_cast<float>(client_y_pixels) * 96.0f / static_cast<float>(renderer.dpi);
     for (u32 cursor = storage.content_hit_region_count; cursor != 0; --cursor) {
         const TextHitRegion& region = storage.content_hit_regions[cursor - 1];
         if (x < region.left || x >= region.right || y < region.top || y >= region.bottom ||
-            region.semantic_index >= storage.content_semantic_count) {
+            region.semantic_index >= storage.content_semantic_count)
             continue;
-        }
         const MessageTextSemantic& semantic = storage.content_semantics[region.semantic_index];
         // Icon cells belong to the chip around them, which hits instead; the "(edited)" label is only a tooltip's
         // target (renderer_edited_label_hit_test), no link, cursor or click of its own.
@@ -394,9 +353,8 @@ MessagePositionHit renderer_message_text_position_hit_test(D3D11Renderer& render
     const MessageTextPresentation* presentation = renderer.message_text;
     if (!presentation || !renderer.message_scene || !renderer.message_scene->active ||
         !ui_rect_has_area(renderer.message_scene->viewport) ||
-        !renderer_message_view_hit_test(renderer, client_x_pixels, client_y_pixels)) {
+        !renderer_message_view_hit_test(renderer, client_x_pixels, client_y_pixels))
         return MessagePositionHit{};
-    }
     return message_position_hit_test(&renderer.message_hit_test, *presentation, renderer.glyph_text.system,
                                      renderer_text_system(&renderer, ui_text_face_chat(UiTextFace::normal)),
                                      renderer.dpi, client_x_pixels, client_y_pixels);
@@ -423,27 +381,23 @@ MessageEmojiHit renderer_message_emoji_hit_test(D3D11Renderer& renderer, float x
 }
 
 RendererEditedLabelHit renderer_edited_label_hit_test(const D3D11Renderer& renderer, float x, float y) noexcept {
-    if (!renderer.content_text || !ui_coordinate_valid(x) || !ui_coordinate_valid(y))
-        return {};
+    if (!renderer.content_text || !ui_coordinate_valid(x) || !ui_coordinate_valid(y)) return {};
     const RendererTextStorage& storage = *renderer.content_text;
     const bool timeline = renderer.message_scene && renderer.message_scene->active &&
                           ui_rect_contains(renderer.message_scene->viewport, x, y);
     for (u32 cursor = storage.content_hit_region_count; cursor != 0; --cursor) {
         const TextHitRegion& region = storage.content_hit_regions[cursor - 1];
         if (x < region.left || x >= region.right || y < region.top || y >= region.bottom ||
-            region.semantic_index >= storage.content_semantic_count) {
+            region.semantic_index >= storage.content_semantic_count)
             continue;
-        }
         const MessageTextSemantic& semantic = storage.content_semantics[region.semantic_index];
-        if (semantic.kind != MessageMarkdownSemanticKind::edited || semantic.message_id == 0)
-            continue;
+        if (semantic.kind != MessageMarkdownSemanticKind::edited || semantic.message_id == 0) continue;
         const bool search = (semantic.reserved & kRendererSearchSemanticFlag) != 0;
         const UiRect label{region.left, region.top, region.right, region.bottom};
         const UiRect visible = search ? (renderer.search_scene ? ui_search_scene_content_clip(*renderer.search_scene, label)
                                                                : UiRect{})
                                       : (timeline ? ui_rect_intersection(label, renderer.message_scene->viewport) : UiRect{});
-        if (!ui_rect_contains(visible, x, y))
-            continue;
+        if (!ui_rect_contains(visible, x, y)) continue;
         return RendererEditedLabelHit{semantic.message_id, semantic.target, visible, semantic.message_revision,
                                       search, true};
     }
@@ -455,10 +409,8 @@ void renderer_clear_message_text_selection(D3D11Renderer* renderer) noexcept {
 }
 
 void renderer_set_message_text_selection(D3D11Renderer* renderer, const MessageTextSelectionRange& range) noexcept {
-    if (message_text_selection_nonempty(range))
-        renderer->message_text_selection = range;
-    else
-        renderer_clear_message_text_selection(renderer);
+    if (message_text_selection_nonempty(range)) renderer->message_text_selection = range;
+    else renderer_clear_message_text_selection(renderer);
 }
 
 } // namespace maicord

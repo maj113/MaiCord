@@ -41,7 +41,6 @@ __declspec(noinline) bool layout_step_failed(u32 line) noexcept {
     return false;
 }
 
-
 static_assert(sizeof(PaintQuad) == 64);
 static_assert(sizeof(PaintBatch) == 12);
 static_assert(sizeof(PaintStream) < 8 * 1'024);
@@ -56,7 +55,6 @@ LayoutScratch* layout_scratch(D3D11Renderer* renderer) noexcept {
     return static_cast<LayoutScratch*>(renderer->layout_scratch);
 }
 
-// A custom emoji or regional flag cell of rendered text.
 MediaAssetKey emoji_key(const MessageTextSemantic& semantic) noexcept {
     return semantic.kind == MessageMarkdownSemanticKind::regional_flag
                ? media_asset_regional_flag(static_cast<u16>(semantic.target))
@@ -73,25 +71,12 @@ UiRect emoji_cell(const TextHitRegion& region, bool flag) noexcept {
     return {center_x - extent * 0.5f, center_y - extent * 0.5f, center_x + extent * 0.5f, center_y + extent * 0.5f};
 }
 
-UiIcon chip_ui_icon(MessageMarkdownChipIcon icon) noexcept {
-    switch (icon) {
-    case MessageMarkdownChipIcon::voice: return UiIcon::speaker;
-    case MessageMarkdownChipIcon::stage: return UiIcon::podcast;
-    case MessageMarkdownChipIcon::locked: return UiIcon::lock;
-    case MessageMarkdownChipIcon::thread: return UiIcon::thread;
-    case MessageMarkdownChipIcon::message: return UiIcon::direct_message;
-    case MessageMarkdownChipIcon::forum: return UiIcon::message_text;
-    case MessageMarkdownChipIcon::media: return UiIcon::image;
-    case MessageMarkdownChipIcon::announcement: return UiIcon::megaphone;
-    case MessageMarkdownChipIcon::attachment: return UiIcon::attachment;
-    case MessageMarkdownChipIcon::chevron: return UiIcon::chevron_right;
-    case MessageMarkdownChipIcon::forward: return UiIcon::forwarded;
-    case MessageMarkdownChipIcon::pending_dots: return UiIcon::ellipsis;
-    case MessageMarkdownChipIcon::failed: return UiIcon::circle_x;
-    case MessageMarkdownChipIcon::ephemeral: return UiIcon::eye;
-    default: return UiIcon::channel;
-    }
-}
+// The icon of each MessageMarkdownChipIcon below count, in its order.
+constexpr UiIcon kChipIcons[]{UiIcon::channel,   UiIcon::speaker,    UiIcon::podcast,        UiIcon::lock,
+                              UiIcon::thread,    UiIcon::direct_message, UiIcon::message_text, UiIcon::image,
+                              UiIcon::megaphone, UiIcon::attachment, UiIcon::chevron_right,  UiIcon::forwarded,
+                              UiIcon::ellipsis,  UiIcon::circle_x,   UiIcon::eye};
+static_assert(sizeof(kChipIcons) / sizeof(kChipIcons[0]) == static_cast<u32>(MessageMarkdownChipIcon::count));
 
 // A link chip's icon square: the cell's width (an em, or half an em for the
 // chevron) centred on its line box.
@@ -118,9 +103,6 @@ MediaAtlasResult game_icon_allocation(const D3D11Renderer& renderer, u64 game_id
     }
     return media_atlas_peek(renderer.media_atlas, media.key);
 }
-bool game_icon_resident(const D3D11Renderer& renderer, u64 game_id) noexcept {
-    return game_icon_allocation(renderer, game_id).ok();
-}
 
 // Link chip icons follow their text (theme icons in the mention colour,
 // on-accent while the chip is hovered) and draw above it, so the hovered
@@ -133,8 +115,7 @@ bool paint_chip_icons(D3D11Renderer* renderer, const Theme& theme, bool search) 
     const Color plain = ui_foreground_color(theme, theme.tokens.text.normal);
     for (u32 i = 0; i < text.content_hit_region_count; ++i) {
         const TextHitRegion& region = text.content_hit_regions[i];
-        if (region.semantic_index >= text.content_semantic_count)
-            continue;
+        if (region.semantic_index >= text.content_semantic_count) continue;
         const MessageTextSemantic& semantic = text.content_semantics[region.semantic_index];
         // A compact row's role dot: a disc in the role colour (desaturated with user colours), as wide as its cell.
         if (!search && chip_semantic_visible(semantic, MessageMarkdownSemanticKind::role_dot, false)) {
@@ -142,8 +123,7 @@ bool paint_chip_icons(D3D11Renderer* renderer, const Theme& theme, bool search) 
             const float mid_x = (region.left + region.right) * .5f, mid_y = (region.top + region.bottom) * .5f;
             const UiRect disc{mid_x - side * .5f, mid_y - side * .5f, mid_x + side * .5f, mid_y + side * .5f};
             const UiRect disc_clip = ui_rect_intersection(renderer->message_scene->viewport, disc);
-            if (!ui_rect_has_area(disc_clip))
-                continue;
+            if (!ui_rect_has_area(disc_clip)) continue;
             const bool cut = !ui_rect_equal(disc_clip, disc);
             const Color dot = message_user_color(color_from_rgb24(static_cast<u32>(semantic.target)),
                                                  renderer->message_scene->display.user_color_desaturation);
@@ -155,15 +135,14 @@ bool paint_chip_icons(D3D11Renderer* renderer, const Theme& theme, bool search) 
         }
         // A game chip without its icon in the atlas shows the placeholder glyph.
         const bool game = chip_semantic_visible(semantic, MessageMarkdownSemanticKind::game_icon, search);
-        if (game ? game_icon_resident(*renderer, semantic.target)
+        if (game ? game_icon_allocation(*renderer, semantic.target).ok()
                  : !chip_semantic_visible(semantic, MessageMarkdownSemanticKind::chip_icon, search) ||
                        semantic.target >= static_cast<u64>(MessageMarkdownChipIcon::count))
             continue;
         const UiRect cell = chip_icon_cell(region);
         const UiRect clip = search ? ui_search_scene_content_clip(*renderer->search_scene, cell)
                                    : ui_rect_intersection(renderer->message_scene->viewport, cell);
-        if (!ui_rect_has_area(clip))
-            continue;
+        if (!ui_rect_has_area(clip)) continue;
         const bool clipped = !ui_rect_equal(clip, cell);
         const auto icon = game ? MessageMarkdownChipIcon::count : static_cast<MessageMarkdownChipIcon>(semantic.target);
         // The placeholder keeps the default icon colour, as the official client's does.
@@ -181,8 +160,7 @@ bool paint_chip_icons(D3D11Renderer* renderer, const Theme& theme, bool search) 
             const UiRect dots_clip = search ? ui_search_scene_content_clip(*renderer->search_scene, dots)
                                             : ui_rect_intersection(renderer->message_scene->viewport, dots);
             const bool cut = !ui_rect_equal(dots_clip, dots);
-            if (!ui_rect_has_area(dots_clip))
-                continue;
+            if (!ui_rect_has_area(dots_clip)) continue;
             if ((cut && !paint_stream_push_clip(&renderer->paint_stream, dots_clip)) ||
                 !ui_typing_dots_paint(&renderer->paint_stream, dots, color,
                                       search ? kUiTypingDotsRest : renderer->message_scene->interaction_phase) ||
@@ -191,7 +169,8 @@ bool paint_chip_icons(D3D11Renderer* renderer, const Theme& theme, bool search) 
             continue;
         }
         if ((clipped && !paint_stream_push_clip(&renderer->paint_stream, clip)) ||
-            !ui_icon_paint(&renderer->paint_stream, game ? UiIcon::image : chip_ui_icon(icon), cell, color) ||
+            !ui_icon_paint(&renderer->paint_stream, game ? UiIcon::image : kChipIcons[static_cast<u8>(icon)], cell,
+                           color) ||
             (clipped && !paint_stream_pop_clip(&renderer->paint_stream)))
             return false;
     }
@@ -214,8 +193,7 @@ bool paint_threads_launcher(const D3D11Renderer& renderer, bool selected, const 
     const auto* scene = renderer.ui_scene;
     const auto* button =
         scene ? ui_scene_node(*scene, UiSemantic::threads_toggle) : nullptr;
-    if (!button || !button->visible)
-        return true;
+    if (!button || !button->visible) return true;
     const auto rectangle = button->rectangle;
     const Color fill = selected ? theme.tokens.emphasis.fill
                                 : ui_button_background(scene->widgets, ui_scene_widget(*scene, UiSemantic::threads_toggle), theme, {},
@@ -242,13 +220,10 @@ void remove_covered_shell_paint(PaintStream* stream, const UiRect& panel) noexce
             const auto& quad = stream->quads[batch.first_quad + j];
             const auto visible = ui_rect_intersection({quad.left, quad.top, quad.right, quad.bottom},
                                                       {clip.left, clip.top, clip.right, clip.bottom});
-            if (visible.left >= panel.left && visible.top >= panel.top && visible.right <= panel.right &&
-                visible.bottom <= panel.bottom)
-                continue;
+            if (ui_rect_covers(panel, visible)) continue;
             stream->quads[count++] = quad;
         }
-        if (first == count)
-            continue;
+        if (first == count) continue;
         batch.first_quad = first;
         batch.quad_count = count - first;
         stream->batches[batches++] = batch;
@@ -261,8 +236,7 @@ void remove_covered_shell_paint(PaintStream* stream, const UiRect& panel) noexce
 // The composition or spelling marks under the composer's text, at most marks.count.
 u32 composer_composition_geometry(const D3D11Renderer& renderer, Slice<TextCompositionMark> marks) noexcept {
     const auto* scene = renderer.message_composer_scene;
-    if (!scene || !scene->model || !renderer.composer_layout.active)
-        return 0;
+    if (!scene || !scene->model || !renderer.composer_layout.active) return 0;
     // An active IME composition replaces the spelling marks; those describe one
     // model text revision and are shown without focus.
     const bool composing = scene->model->focused && scene->composition.count;
@@ -274,16 +248,14 @@ u32 composer_composition_geometry(const D3D11Renderer& renderer, Slice<TextCompo
     for (u32 i = 0; i < spans.count; ++i) {
         const auto& span = spans[i];
         u32 first = 0, last = 0;
-        if (!message_composer_scene_composition_range(*scene, span, &first, &last))
-            continue;
+        if (!message_composer_scene_composition_range(*scene, span, &first, &last)) continue;
         TextEditMetric metrics[kTextEditSelectionCapacity];
         u32 count = 0;
         if (!text_edit_layout_range_geometry(renderer.composer_layout, first, last,
                                                {metrics, kTextEditSelectionCapacity}, &count))
             continue;
         for (u32 j = 0; j < count; ++j) {
-            if (written == marks.count)
-                return written;
+            if (written == marks.count) return written;
             const auto& metric = metrics[j];
             marks[written++] = {{metric.left, metric.top, metric.left + metric.width, metric.top + metric.height},
                                 span};
@@ -296,8 +268,7 @@ u32 composer_composition_geometry(const D3D11Renderer& renderer, Slice<TextCompo
 // padding past the last glyph (the padding before the value is as wide).
 u32 composer_chip_geometry(const D3D11Renderer& renderer, Slice<MessageComposerChipGeometry> output) noexcept {
     const auto* scene = renderer.message_composer_scene;
-    if (!scene || !scene->model || !renderer.composer_layout.active)
-        return 0;
+    if (!scene || !scene->model || !renderer.composer_layout.active) return 0;
     u32 written = 0;
     const auto& layout = renderer.composer_layout;
     const float scale = static_cast<float>(maximum(renderer.dpi, 1u)) / 96.0f;
@@ -324,13 +295,10 @@ u32 composer_chip_geometry(const D3D11Renderer& renderer, Slice<MessageComposerC
         const UiRect key = rect(keys[key_count - 1]);
         for (u32 v = 0; v < value_count && written < output.count; ++v) {
             UiRect value = rect(values[v]);
-            if (range.open_end && v + 1 == value_count)
-                value.right += padding[0].width;
+            if (range.open_end && v + 1 == value_count) value.right += padding[0].width;
             const bool head = v == 0 && values[v].top == keys[key_count - 1].top;
-            if (v == 0 && !head)
-                output[written++] = {key, {}, range.flags};
-            if (written < output.count)
-                output[written++] = {head ? key : UiRect{}, value, range.flags};
+            if (v == 0 && !head) output[written++] = {key, {}, range.flags};
+            if (written < output.count) output[written++] = {head ? key : UiRect{}, value, range.flags};
         }
     }
     return written;
@@ -360,15 +328,13 @@ PresentationDamageRect media_batch_clip(const MediaDrawBatch& batch) noexcept {
     return PresentationDamageRect{batch.clip.left, batch.clip.top, batch.clip.right, batch.clip.bottom};
 }
 
-
 bool update_media_quad_source(D3D11Renderer* renderer, const MediaAtlasResult& allocation, u8 domain,
                               MediaQuad* quad, u8* binding, bool* changed) noexcept {
     const bool preview = domain == 1;
     if (!allocation.ok() || domain > 1 ||
         (preview ? (!renderer->preview_media_atlas || !renderer->media_gpu.preview_texture_view)
-                 : (!renderer->media_atlas || !renderer->media_gpu.texture_view))) {
+                 : (!renderer->media_atlas || !renderer->media_gpu.texture_view)))
         return false;
-    }
     GlyphAtlasAllocation cached_frame{};
     const bool cached_animation =
         !preview && animation_frame_cache_gpu_resolve(&renderer->animation_gpu, allocation, &cached_frame);
@@ -409,10 +375,8 @@ bool update_media_quad_source(D3D11Renderer* renderer, const MediaAtlasResult& a
 
 // A frame starts with no media pinned; each quad it keeps pins its picture again.
 void begin_media_visibility(D3D11Renderer* renderer) noexcept {
-    if (renderer->media_atlas)
-        media_atlas_begin_visibility(renderer->media_atlas);
-    if (renderer->preview_media_atlas)
-        media_atlas_begin_visibility(renderer->preview_media_atlas);
+    if (renderer->media_atlas) media_atlas_begin_visibility(renderer->media_atlas);
+    if (renderer->preview_media_atlas) media_atlas_begin_visibility(renderer->preview_media_atlas);
     animation_frame_cache_gpu_begin_visibility(&renderer->animation_gpu);
 }
 
@@ -420,35 +384,27 @@ bool refresh_media_quad_sources(D3D11Renderer* renderer, bool* changed) noexcept
     *changed = false;
     begin_media_visibility(renderer);
     renderer_pin_settings_backdrop_media(renderer);
-    if (renderer->media_quad_count == 0) {
-        ++renderer->media_source_refreshes;
-        return true;
-    }
-    if (!renderer->media_atlas || !renderer->media_gpu.texture_view) {
-        return false;
-    }
+    if (renderer->media_quad_count == 0) return true;
+    if (!renderer->media_atlas || !renderer->media_gpu.texture_view) return false;
     u32 visited_quads = 0;
     for (u32 batch_index = 0; batch_index < renderer->media_batch_count; ++batch_index) {
         const MediaDrawBatch& batch = renderer->media_draw.batch_data[batch_index];
         if (batch.quad_count == 0 || batch.first_quad != visited_quads ||
             batch.first_quad > renderer->media_quad_count ||
-            batch.quad_count > renderer->media_quad_count - batch.first_quad) {
+            batch.quad_count > renderer->media_quad_count - batch.first_quad)
             return false;
-        }
         for (u32 offset = 0; offset < batch.quad_count; ++offset) {
             const u32 index = batch.first_quad + offset;
             const u8 domain = renderer->media_draw.domain_data[index];
             MediaAtlas* atlas = domain == 0 ? renderer->media_atlas : renderer->preview_media_atlas;
             MediaAtlasResult allocation{};
             if (!atlas ||
-                !media_atlas_resolve_visible(atlas, renderer->media_draw.handle_data[index], &allocation)) {
+                !media_atlas_resolve_visible(atlas, renderer->media_draw.handle_data[index], &allocation))
                 return false;
-            }
             bool source_changed = false;
             if (!update_media_quad_source(renderer, allocation, domain, &renderer->media_draw.quad_data[index],
-                                          &renderer->media_draw.binding_data[index], &source_changed)) {
+                                          &renderer->media_draw.binding_data[index], &source_changed))
                 return false;
-            }
             if ((source_changed &&
                  !presentation_damage_add(&renderer->presentation_damage,
                                           media_quad_rectangle(renderer->media_draw.quad_data[index]),
@@ -463,10 +419,7 @@ bool refresh_media_quad_sources(D3D11Renderer* renderer, bool* changed) noexcept
         }
         visited_quads += batch.quad_count;
     }
-    if (visited_quads != renderer->media_quad_count) {
-        return false;
-    }
-    ++renderer->media_source_refreshes;
+    if (visited_quads != renderer->media_quad_count) return false;
     return true;
 }
 
@@ -475,9 +428,7 @@ bool queue_media_quad(D3D11Renderer* renderer, const MediaAtlasResult& allocatio
                       const MediaQuadStyle& style) noexcept {
     // A retained row can intersect the viewport while its media does not.
     // Cull before pinning or reserving draw storage, including on source refreshes.
-    if (!ui_rect_intersects(rectangle, clip)) {
-        return true;
-    }
+    if (!ui_rect_intersects(rectangle, clip)) return true;
     const u8 domain = style.domain;
     const bool surface_ready = domain == 0 ? renderer->media_atlas && renderer->media_gpu.texture_view
                                            : domain == 1 && renderer->preview_media_atlas &&
@@ -486,14 +437,11 @@ bool queue_media_quad(D3D11Renderer* renderer, const MediaAtlasResult& allocatio
         rectangle.top >= rectangle.bottom ||
         renderer->media_quad_count >= kRendererMediaQuadCapacity ||
         !renderer_media_draw_storage_reserve_quads(&renderer->media_draw,
-                                                   renderer->media_quad_count + 1u)) {
+                                                   renderer->media_quad_count + 1u))
         return false;
-    }
     MediaAtlas* atlas = domain == 0 ? renderer->media_atlas : renderer->preview_media_atlas;
     MediaAtlasResult visible_allocation{};
-    if (!media_atlas_resolve_visible(atlas, allocation.handle, &visible_allocation)) {
-        return false;
-    }
+    if (!media_atlas_resolve_visible(atlas, allocation.handle, &visible_allocation)) return false;
     MediaDrawBatch* batch = renderer->media_batch_count != 0
                                 ? &renderer->media_draw.batch_data[renderer->media_batch_count - 1]
                                 : nullptr;
@@ -502,9 +450,8 @@ bool queue_media_quad(D3D11Renderer* renderer, const MediaAtlasResult& allocatio
     if (!same_clip) {
         if (renderer->media_batch_count >= kRendererMediaBatchCapacity ||
             !renderer_media_draw_storage_reserve_batches(&renderer->media_draw,
-                                                         renderer->media_batch_count + 1u)) {
+                                                         renderer->media_batch_count + 1u))
             return false;
-        }
         batch = &renderer->media_draw.batch_data[renderer->media_batch_count++];
         *batch = MediaDrawBatch{clip, renderer->media_quad_count, 0};
     }
@@ -519,9 +466,8 @@ bool queue_media_quad(D3D11Renderer* renderer, const MediaAtlasResult& allocatio
     bool source_changed = false;
     renderer->media_draw.binding_data[quad_index] = 0;
     if (!update_media_quad_source(renderer, allocation, domain, &renderer->media_draw.quad_data[quad_index],
-                                  &renderer->media_draw.binding_data[quad_index], &source_changed)) {
+                                  &renderer->media_draw.binding_data[quad_index], &source_changed))
         return false;
-    }
     renderer->media_draw.handle_data[quad_index] = allocation.handle;
     renderer->media_draw.domain_data[quad_index] = domain;
     ++renderer->media_quad_count;
@@ -540,8 +486,7 @@ MediaAtlasResult guild_icon_rail_allocation(MediaAtlas* atlas, const GuildRecord
     // is zero), so every branch returns a peek, never a default.
     if (animated && animate) {
         const MediaAtlasResult allocation = media_atlas_peek(atlas, moving);
-        if (allocation.ok())
-            return allocation;
+        if (allocation.ok()) return allocation;
     }
     const MediaAtlasResult allocation = media_atlas_peek(atlas, still);
     return allocation.ok() || !animated || animate ? allocation : media_atlas_peek(atlas, moving);
@@ -554,14 +499,11 @@ bool queue_folder_preview(D3D11Renderer* renderer, const GuildRailRowWidget& row
     const auto* view = renderer->navigation_view;
     for (u32 k = 0; view && k < 4 && k < row.view.folder_size; ++k) {
         const u32 source = row.source_index + 1 + k;
-        if (source >= view->guild_count || renderer->media_quad_count >= kRendererMediaQuadCapacity)
-            break;
+        if (source >= view->guild_count || renderer->media_quad_count >= kRendererMediaQuadCapacity) break;
         const auto* guild = chat_state_store_find_guild(*renderer->chat_state, view->guild_rows[source].id);
-        if (!guild || !guild->icon_variant || !guild->icon_hash_bytes)
-            continue;
+        if (!guild || !guild->icon_variant || !guild->icon_hash_bytes) continue;
         const auto allocation = guild_icon_rail_allocation(renderer->media_atlas, *guild, false);
-        if (!allocation.ok())
-            continue;
+        if (!allocation.ok()) continue;
         const UiRect mini = guild_rail_folder_preview_rectangle(tile, k);
         if (!queue_media_quad(renderer, allocation, mini, renderer->guild_rail_scene->viewport, false, false,
                               MediaQuadStyle{{}, 1.f, radius, 0.f, 0.f, 0}))
@@ -572,9 +514,8 @@ bool queue_folder_preview(D3D11Renderer* renderer, const GuildRailRowWidget& row
 bool find_user_avatar(const D3D11Renderer& renderer, const UserRecord& user,
                       MediaAtlasResult* allocation) noexcept {
     MediaAssetKey key;
-    if (!renderer.media_atlas || !avatar_media_key(user.id, user_store_avatar_hash(user), &key)) {
+    if (!renderer.media_atlas || !avatar_media_key(user.id, user_store_avatar_hash(user), &key))
         return false;
-    }
     *allocation = media_atlas_peek(renderer.media_atlas, key);
     return allocation->ok();
 }
@@ -584,8 +525,7 @@ void reveal_media_underlay(D3D11Renderer& renderer, u32 media_before, const UiRe
     // Only an accepted native quad replaces a fallback. Keep all retained
     // geometry/batch/clip indices; alpha must reveal the actual surface below
     // the preview, rather than an opaque loading placeholder.
-    if (renderer.media_quad_count == media_before)
-        return;
+    if (renderer.media_quad_count == media_before) return;
     for (u32 i = renderer.paint_stream.count; i; --i) {
         auto& quad = renderer.paint_stream.quads[i - 1];
         if (quad.border_width < 0 ||
@@ -595,8 +535,7 @@ void reveal_media_underlay(D3D11Renderer& renderer, u32 media_before, const UiRe
             continue;
         quad.fill.alpha = 0;
         // Profile avatars retain their real panel-colored border/ring.
-        if (!quad.border_width)
-            quad.border.alpha = 0;
+        if (!quad.border_width) quad.border.alpha = 0;
         return;
     }
 }
@@ -616,23 +555,26 @@ void clear_placeholder_quads(PaintStream* paint, u32 first, u32 end, const UiRec
     }
 }
 
-// A round avatar over its placeholder.
 bool queue_avatar(D3D11Renderer* renderer, const MediaAtlasResult& allocation, const UiRect& r, const UiRect& clip,
                   const Color& placeholder, bool first) noexcept {
     const u32 before = renderer->media_quad_count;
-    if (!queue_media_quad(renderer, allocation, r, clip, true, first))
-        return false;
+    if (!queue_media_quad(renderer, allocation, r, clip, true, first)) return false;
     reveal_media_underlay(*renderer, before, r, placeholder);
     return true;
 }
 
-// A user's avatar over its placeholder once resident (renderer->user_store set); false only when queuing failed.
+// A user's avatar over its placeholder once resident (renderer->user_store set); false only when queuing failed. A user
+// the store does not hold (an author only the message names) shows the default avatar its id picks, as Discord's.
 bool queue_user_avatar(D3D11Renderer* renderer, u64 user_id, const UiRect& r, const UiRect& clip,
                        const Color& placeholder) noexcept {
     const UserRecord* user = user_store_find(*renderer->user_store, user_id);
     MediaAtlasResult allocation{};
-    return !user || !find_user_avatar(*renderer, *user, &allocation) ||
-           queue_avatar(renderer, allocation, r, clip, placeholder);
+    if (!user) {
+        if (!user_id || !renderer->media_atlas) return true;
+        allocation = media_atlas_peek(renderer->media_atlas, default_avatar_key(default_avatar_index(user_id)));
+        return !allocation.ok() || queue_avatar(renderer, allocation, r, clip, placeholder);
+    }
+    return !find_user_avatar(*renderer, *user, &allocation) || queue_avatar(renderer, allocation, r, clip, placeholder);
 }
 
 // A scene's resolved avatar over its placeholder once resident; false only when queuing failed.
@@ -668,8 +610,7 @@ bool queue_chip_guild_icons(D3D11Renderer* renderer, const Theme& theme, bool se
     for (u32 i = 0; i < text.content_hit_region_count && renderer->media_quad_count < kRendererMediaQuadCapacity;
          ++i) {
         const TextHitRegion& region = text.content_hit_regions[i];
-        if (region.semantic_index >= text.content_semantic_count)
-            continue;
+        if (region.semantic_index >= text.content_semantic_count) continue;
         const MessageTextSemantic& semantic = text.content_semantics[region.semantic_index];
         const bool game = chip_semantic_visible(semantic, MessageMarkdownSemanticKind::game_icon, search);
         const bool author = !search && chip_semantic_visible(semantic, MessageMarkdownSemanticKind::author_avatar, false);
@@ -679,27 +620,23 @@ bool queue_chip_guild_icons(D3D11Renderer* renderer, const Theme& theme, bool se
         if (author) {
             const UserRecord* user =
                 renderer->user_store ? user_store_find(*renderer->user_store, semantic.target) : nullptr;
-            if (!user || !find_user_avatar(*renderer, *user, &allocation))
-                continue;
+            if (!user || !find_user_avatar(*renderer, *user, &allocation)) continue;
         } else {
             const GuildRecord* guild =
                 game ? nullptr : chat_state_store_find_guild(*renderer->chat_state, semantic.target);
-            if (!game && (!guild || !guild->icon_variant || !guild->icon_hash_bytes))
-                continue;
+            if (!game && (!guild || !guild->icon_variant || !guild->icon_hash_bytes)) continue;
             allocation = game ? game_icon_allocation(*renderer, semantic.target)
                               : media_atlas_peek(renderer->media_atlas,
                                                  media_asset_guild_icon(guild->id, guild->icon_variant, false));
         }
-        if (!allocation.ok())
-            continue;
+        if (!allocation.ok()) continue;
         const UiRect cell = chip_icon_cell(region);
         const UiRect clip = search ? ui_search_scene_content_clip(*renderer->search_scene, cell)
                                    : renderer->message_scene->viewport;
         const u32 before = renderer->media_quad_count;
         MediaQuadStyle style = kPlainMediaQuad;
         style.radius = game ? theme.scale.radius_sm : 0.f;
-        if (!queue_media_quad(renderer, allocation, cell, clip, !game, first, style))
-            return false;
+        if (!queue_media_quad(renderer, allocation, cell, clip, !game, first, style)) return false;
         first = first && renderer->media_quad_count == before;
     }
     return true;
@@ -712,8 +649,7 @@ bool paint_chip_initial_plates(D3D11Renderer* renderer, const Theme& theme, bool
     const RendererTextStorage& text = *renderer->content_text;
     for (u32 i = 0; i < text.content_hit_region_count; ++i) {
         const TextHitRegion& region = text.content_hit_regions[i];
-        if (region.semantic_index >= text.content_semantic_count)
-            continue;
+        if (region.semantic_index >= text.content_semantic_count) continue;
         const MessageTextSemantic& semantic = text.content_semantics[region.semantic_index];
         if (!chip_semantic_visible(semantic, MessageMarkdownSemanticKind::guild_icon, search) ||
             !(semantic.reserved & kMessageMarkdownChipInitials))
@@ -721,8 +657,7 @@ bool paint_chip_initial_plates(D3D11Renderer* renderer, const Theme& theme, bool
         const UiRect cell = chip_icon_cell(region);
         const UiRect clip = search ? ui_search_scene_content_clip(*renderer->search_scene, cell)
                                    : ui_rect_intersection(renderer->message_scene->viewport, cell);
-        if (!ui_rect_has_area(clip))
-            continue;
+        if (!ui_rect_has_area(clip)) continue;
         const bool clipped = !ui_rect_equal(clip, cell);
         if ((clipped && !paint_stream_push_clip(&renderer->paint_stream, clip)) ||
             !paint_stream_push_rounded(&renderer->paint_stream, cell, theme.tokens.background.secondary,
@@ -749,13 +684,11 @@ bool queue_private_avatars(D3D11Renderer* renderer, u64 channel_id, u8 type, boo
     for (u32 j = 0; j < count && renderer->media_quad_count < kRendererMediaQuadCapacity; ++j) {
         const auto* user = user_store_find(*renderer->user_store, people[j]);
         MediaAtlasResult allocation{};
-        if (!user || !find_user_avatar(*renderer, *user, &allocation))
-            continue;
+        if (!user || !find_user_avatar(*renderer, *user, &allocation)) continue;
         if (!queue_avatar(renderer, allocation, type == 3 ? ui_private_row_group_avatar(icon, j) : icon, clip,
                           placeholder))
             return false;
-        if (type != 3)
-            break;
+        if (type != 3) break;
     }
     return true;
 }
@@ -782,12 +715,10 @@ float media_orientation(u16 rotation) noexcept {
 bool queue_profile_part(D3D11Renderer* renderer, const ProfileMedia& media, const UiRect& fallback_mask,
                         float fallback_radius, bool first) noexcept {
     const bool local = media.domain == 1;
-    if (local && (!renderer->preview_media_atlas || !renderer->media_gpu.preview_texture_view))
-        return true;
+    if (local && (!renderer->preview_media_atlas || !renderer->media_gpu.preview_texture_view)) return true;
     const auto allocation = local ? media_atlas_peek(renderer->preview_media_atlas, media.key)
                                   : media_atlas_find(renderer->media_atlas, media.key);
-    if (!allocation.ok())
-        return true;
+    if (!allocation.ok()) return true;
     const auto r = media.rectangle;
     const bool masked = ui_rect_has_area(media.mask);
     return queue_media_quad(renderer, allocation, r, media.clip, media.circular && !masked, first,
@@ -809,13 +740,10 @@ bool queue_profile_media(D3D11Renderer* renderer, const ProfileScene& profile, c
     const ProfileCardMask card = profile_scene_card_mask(profile, theme);
     for (u32 i = 0; i < profile.part_count; ++i) {
         ProfileMedia media;
-        if (!profile_media_resolve(profile, i, &media))
-            continue;
+        if (!profile_media_resolve(profile, i, &media)) continue;
         const u32 media_before = renderer->media_quad_count;
-        if (!queue_profile_part(renderer, media, card.rectangle, card.radius, first))
-            return false;
-        if (renderer->media_quad_count == media_before)
-            continue;
+        if (!queue_profile_part(renderer, media, card.rectangle, card.radius, first)) return false;
+        if (renderer->media_quad_count == media_before) continue;
         first = false;
         const auto r = media.rectangle;
         const bool masked = ui_rect_has_area(media.mask);
@@ -858,8 +786,7 @@ bool queue_profile_media(D3D11Renderer* renderer, const ProfileScene& profile, c
 // `viewport` too when one is given.
 bool queue_guild_card_banner(D3D11Renderer* renderer, const UiGuildCardScene& card, const UiRect* viewport) noexcept {
     UiGuildCardMedia media{};
-    if (!ui_guild_card_media(card, kUiGuildCardBannerMedia, &media))
-        return true;
+    if (!ui_guild_card_media(card, kUiGuildCardBannerMedia, &media)) return true;
     const MediaAtlasResult allocation = media_atlas_find(renderer->media_atlas, media.key);
     return !allocation.ok() || !allocation.width || !allocation.height ||
            queue_media_quad(renderer, allocation,
@@ -877,8 +804,7 @@ bool queue_guild_card_icons(D3D11Renderer* renderer, const UiGuildCardScene& car
         if ((index == 1 && !badge) || index == kUiGuildCardBannerMedia || !ui_guild_card_media(card, index, &media))
             continue;
         const MediaAtlasResult allocation = media_atlas_find(renderer->media_atlas, media.key);
-        if (!allocation.ok())
-            continue;
+        if (!allocation.ok()) continue;
         if (!queue_media_quad(renderer, allocation, media.rectangle,
                               viewport ? ui_rect_intersection(media.clip, *viewport) : media.clip, false, *first,
                               MediaQuadStyle{{}, media.opacity, media.radius, 0.f, 0.f, 0}))
@@ -914,25 +840,21 @@ bool queue_settings_profile_overlays(D3D11Renderer* renderer, const Theme& theme
         // The Plugins, Themes and Effects pages: plates, then the pictures, then the pills over them; the dialog
         // is one layer above the pop-up menu.
         if (dialog) {
-            if (!store->dialog_open)
-                return true;
+            if (!store->dialog_open) return true;
             paint_first = paint_stream_seal(&paint);
-            if (!ui_store_scene_paint(*store, theme, &paint, 2))
-                return false;
+            if (!ui_store_scene_paint(*store, theme, &paint, 2)) return false;
             foreground = paint_end = paint_stream_seal(&paint);
             return true;
         }
         paint_first = paint_stream_seal(&paint);
-        if (!ui_store_scene_paint(*store, theme, &paint, 0))
-            return false;
+        if (!ui_store_scene_paint(*store, theme, &paint, 0)) return false;
         foreground = paint_stream_seal(&paint);
         media_first = renderer->media_batch_count;
         UiStoreMedia picture{};
         bool first = true;
         for (u32 cursor = 0; ui_store_scene_next_media(*store, &cursor, &picture);) {
             const auto allocation = media_atlas_peek(picture.domain ? renderer->preview_media_atlas : renderer->media_atlas, picture.key);
-            if (!allocation.ok())
-                continue;
+            if (!allocation.ok()) continue;
             const u32 before = renderer->media_quad_count;
             if (!queue_media_quad(renderer, allocation, picture.rect, picture.clip, false, first,
                                   MediaQuadStyle{picture.mask, 1.f, 0, picture.mask_radius, 0, picture.domain}))
@@ -941,8 +863,7 @@ bool queue_settings_profile_overlays(D3D11Renderer* renderer, const Theme& theme
         }
         media_end = renderer->media_batch_count;
         renderer->settings_preview_effect_media_first_batch = media_end;
-        if (!ui_store_scene_paint(*store, theme, &paint, 1))
-            return false;
+        if (!ui_store_scene_paint(*store, theme, &paint, 1)) return false;
         paint_end = paint_stream_seal(&paint);
         renderer->settings_preview_controls_first_batch = paint_end;
         return true;
@@ -959,7 +880,7 @@ bool queue_settings_profile_overlays(D3D11Renderer* renderer, const Theme& theme
             cells = content.controls[i].kind == UiSettingsControlKind::preview ||
                     (content.presentation && (content.presentation[i].more &
                                               (ui_settings_more_cell | ui_settings_more_upload_tile)));
-        if (shown || cells) {
+        if (shown || cells || ui_settings_scene_banner(*renderer->settings_scene)) {
             const auto viewport = shown ? card->viewport : renderer->settings_scene->viewport;
             const auto section = [&](auto&& emit) noexcept {
                 return paint_stream_push_clip(&paint, viewport.left, viewport.top, viewport.right, viewport.bottom) &&
@@ -971,9 +892,7 @@ bool queue_settings_profile_overlays(D3D11Renderer* renderer, const Theme& theme
             foreground = paint_stream_seal(&paint);
             media_first = renderer->media_batch_count;
             const bool atlas = renderer->media_atlas && renderer->media_gpu.texture_view;
-            // The banner picture under the foreground; the icon and the game icons over it.
-            if (shown && atlas && !queue_guild_card_banner(renderer, *card, &viewport))
-                return false;
+            if (shown && atlas && !queue_guild_card_banner(renderer, *card, &viewport)) return false;
             renderer->settings_preview_effect_media_first_batch = renderer->media_batch_count;
             if (!section([&]() noexcept {
                     return (!shown || ui_guild_card_paint_foreground(*card, theme, &paint)) &&
@@ -991,8 +910,7 @@ bool queue_settings_profile_overlays(D3D11Renderer* renderer, const Theme& theme
     }
     const auto* preview = renderer->settings_profile_preview;
     const auto* scene = renderer->settings_profile_dialog;
-    if (dialog ? !(scene && scene->active) : !(preview && preview->active))
-        return true;
+    if (dialog ? !(scene && scene->active) : !(preview && preview->active)) return true;
     // The preview card is laid out in the page's visible area, so it scrolls
     // under the page's edges instead of over them.
     const auto viewport = dialog ? renderer->settings_scene->viewport : preview->viewport;
@@ -1010,8 +928,7 @@ bool queue_settings_profile_overlays(D3D11Renderer* renderer, const Theme& theme
         ProfileMedia media;
         for (u32 cursor = 0; ui_profile_dialog_next_media(*scene, &cursor, &media);) {
             const u32 before = renderer->media_quad_count;
-            if (!queue_profile_part(renderer, media, {}, 0, first))
-                return false;
+            if (!queue_profile_part(renderer, media, {}, 0, first)) return false;
             first = first && renderer->media_quad_count == before;
         }
     } else if (!queue_profile_media(renderer, *preview, theme,
@@ -1033,13 +950,11 @@ bool queue_settings_profile_overlays(D3D11Renderer* renderer, const Theme& theme
 // image was reduced there, else the primary atlas.
 bool find_call_preview(const D3D11Renderer& renderer, const MediaAssetKey& key, MediaAtlasResult* allocation,
                        u8* domain) noexcept {
-    if (!media_asset_key_valid(key))
-        return false;
+    if (!media_asset_key_valid(key)) return false;
     if (renderer.preview_media_atlas && renderer.media_gpu.preview_texture_view) {
         *allocation = media_atlas_peek(renderer.preview_media_atlas, key);
         *domain = 1;
-        if (allocation->ok())
-            return true;
+        if (allocation->ok()) return true;
     }
     if (renderer.media_atlas && renderer.media_gpu.texture_view) {
         *allocation = media_atlas_peek(renderer.media_atlas, key);
@@ -1058,11 +973,9 @@ MediaAtlasResult viewer_media(const D3D11Renderer& renderer, const MediaAssetKey
     MediaAtlasResult allocation{};
     allocation.error = MediaAtlasError::not_found;
     *domain = 1;
-    if (!renderer.preview_media_atlas || !renderer.media_gpu.preview_texture_view)
-        return allocation;
+    if (!renderer.preview_media_atlas || !renderer.media_gpu.preview_texture_view) return allocation;
     allocation = media_atlas_peek(renderer.preview_media_atlas, key);
-    if (!allocation.ok())
-        allocation = media_atlas_peek(renderer.preview_media_atlas, fallback);
+    if (!allocation.ok()) allocation = media_atlas_peek(renderer.preview_media_atlas, fallback);
     if (!allocation.ok() && renderer.media_atlas && renderer.media_gpu.texture_view) {
         allocation = media_atlas_peek(renderer.media_atlas, key);
         *domain = 0;
@@ -1113,9 +1026,8 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     renderer->media_picker_media_first_batch = renderer->media_picker_media_end_batch = 0;
     renderer->chip_media_first_batch = renderer->chip_media_end_batch = 0;
     renderer->content_page_foreground_media_first_batch = renderer->content_page_foreground_media_end_batch = 0;
-    // Fractional-DIP viewport, as in the retained scene: integer division would
-    // disagree at 125%/150% scales and the rectangle guard below would reject
-    // valid frames.
+    // Fractional-DIP viewport, as in the retained scene: integer division would disagree at 125%/150%
+    // scales and the rectangle guard below would reject valid frames.
     const float width_dip =
         static_cast<float>(renderer->width) * 96.0f / static_cast<float>(maximum<u32>(renderer->dpi, 1));
     const float height_dip =
@@ -1124,6 +1036,8 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     renderer->paint_stream.filter_scrollbars = true;
     renderer->paint_stream.scrollbar_hot = renderer->scrollbar_hot;
     const u32 shown = d3d11_renderer_frame_surfaces(*renderer);
+    MAICORD_TOUCH_LAYOUT(if (d3d11_renderer_active(renderer->qr_scanner))
+                             return build_qr_scanner(renderer, shown, theme);)
     if (!renderer->login_visible && (shown & d3d11_surface_settings_page))
         return build_settings_page(renderer, shown, theme);
     renderer->paint_stream.scrollbar_viewport = renderer->scrollbar_viewport;
@@ -1145,12 +1059,10 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     renderer->popup_media_first_batch = 0;
     // Only the fully written prefixes are passed to presentation and hashing.
     LayoutScratch* const scratch = layout_scratch(renderer);
-    if (!scratch)
-        return layout_step_failed(__LINE__);
+    if (!scratch) return layout_step_failed(__LINE__);
     if (renderer->login_visible) {
-        if (!renderer->login_scene || renderer->login_scene->widgets.count == 0) {
+        if (!renderer->login_scene || renderer->login_scene->widgets.count == 0)
             return layout_step_failed(__LINE__);
-        }
         const LoginScene& login = *renderer->login_scene;
         UiRect* const selections = scratch->login_selections;
         for (u32 index = 0; index < renderer->login_edit.selection_count; ++index) {
@@ -1176,9 +1088,8 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             !form && renderer->login_edit.active,
             !form && renderer->login_caret_visible};
         if (!login_presentation_build(login, presentation, theme, width_dip, height_dip, renderer->dpi,
-                                      &renderer->paint_stream)) {
+                                      &renderer->paint_stream))
             return layout_step_failed(__LINE__);
-        }
         const u32 base_quad = renderer->paint_stream.count;
         if (form && (!renderer->text_form->scene->content.confirmation_only ||
                      !text_form_paint(*renderer->text_form->scene, renderer->text_form->geometry, theme,
@@ -1193,12 +1104,9 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                     renderer->form_paint_first_batch = renderer->forum_paint_end_batch = base;
         return true;
     }
-    if (!renderer->ui_scene || renderer->ui_scene->count == 0) {
+    if (!renderer->ui_scene || renderer->ui_scene->count == 0) return layout_step_failed(__LINE__);
+    if (!renderer->guild_rail_scene || !renderer->shell_navigation_scene)
         return layout_step_failed(__LINE__);
-    }
-    if (!renderer->guild_rail_scene || !renderer->shell_navigation_scene) {
-        return layout_step_failed(__LINE__);
-    }
     ShellPresentationRegions shell{};
     const bool friends_active = d3d11_renderer_active(renderer->friends_scene);
     const bool friends_requests_active = d3d11_renderer_active(renderer->friends_requests_scene);
@@ -1278,9 +1186,8 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     }
     if (!content_hidden &&
         (!message_scene || (!message_scene->active && ui_rect_has_area(message_scene->viewport)) ||
-         (message_scene->active && !ui_rect_equal(message_scene->viewport, message_view)))) {
+         (message_scene->active && !ui_rect_equal(message_scene->viewport, message_view))))
         return layout_step_failed(__LINE__);
-    }
 
     // Shell media (server icons, conversation, voice, account and member
     // avatars) belongs to the shell segment; the block is left unindented.
@@ -1291,9 +1198,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         const GuildRailRowWidget* hovered_row =
             guild_rail_scene_resolve(*renderer->guild_rail_scene, renderer->guild_rail_scene->widgets.hovered);
         for (u32 index = 0; index < renderer->guild_rail_scene->count; ++index) {
-            if (renderer->media_quad_count >= kRendererMediaQuadCapacity) {
-                break;
-            }
+            if (renderer->media_quad_count >= kRendererMediaQuadCapacity) break;
             const GuildRailRowWidget& row = renderer->guild_rail_scene->rows[index];
             const UiLayoutNode* layout = guild_rail_scene_layout_node(*renderer->guild_rail_scene, row);
             if (layout && row.view.folder_role == GuildFolderRole::header && !row.view.folder_expanded &&
@@ -1306,14 +1211,10 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             }
             const GuildRecord* guild =
                 chat_state_store_find_guild(*renderer->chat_state, row.view.id);
-            if (!guild || !layout || guild->icon_variant == 0 || guild->icon_hash_bytes == 0) {
-                continue;
-            }
+            if (!guild || !layout || guild->icon_variant == 0 || guild->icon_hash_bytes == 0) continue;
             const bool hovered = hovered_row == &row;
             const MediaAtlasResult allocation = guild_icon_rail_allocation(renderer->media_atlas, *guild, hovered);
-            if (!allocation.ok()) {
-                continue;
-            }
+            if (!allocation.ok()) continue;
             // Server artwork is a cover surface, not a glyph inset inside a
             // second placeholder. The media takes the rail tile's rounded square.
             const UiRect icon = guild_rail_icon_rectangle(layout->rectangle);
@@ -1325,9 +1226,8 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             if (!queue_media_quad(renderer, allocation, icon, renderer->guild_rail_scene->viewport, false, false,
                                   MediaQuadStyle{{}, dimmed ? .5f : 1.f,
                                                  guild_rail_tile_radius(icon, theme.scale.radius_lg),
-                                                 0.f, 0.f, 0})) {
+                                                 0.f, 0.f, 0}))
                 return layout_step_failed(__LINE__);
-            }
         }
     }
 
@@ -1335,7 +1235,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     // header included: cover-fit in its fixed 130 DIP area, clipped by its
     // sliding container and faded with the list's scroll. The header glass is
     // the same picture blurred under the header while scrolled or hovered.
-    if (renderer->guild_banner && renderer->shell_navigation_scene->banner_inset > 0 && renderer->media_atlas &&
+    if (renderer->guild_banner && renderer_guild_banner_drawn(*renderer) && renderer->media_atlas &&
         renderer->media_gpu.texture_view) {
         const auto& shell_scene = *renderer->ui_scene;
         const UiLayoutNode* sidebar = ui_scene_node(shell_scene, UiSemantic::channel_sidebar);
@@ -1361,12 +1261,11 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                 return layout_step_failed(__LINE__);
         }
     }
-
+    MAICORD_TOUCH_LAYOUT(if (!queue_touch_active_now(renderer, theme)) return layout_step_failed(__LINE__);)
     if (renderer->shell_navigation_scene->active &&
         renderer->chat_state && renderer->user_store && renderer->media_atlas &&
         renderer->media_gpu.texture_view) {
         const auto& scene = *renderer->shell_navigation_scene;
-        // One avatar per DM; a custom group icon, else its first two members stacked.
         const auto private_avatars = [&, renderer](u8 type, u64 channel_id, const UiRect& icon,
                                                    const UiRect& clip) noexcept {
             return queue_private_avatars(
@@ -1380,11 +1279,9 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                                          : 0;
         for (u32 i = 0; i < scene.count && renderer->media_quad_count < kRendererMediaQuadCapacity; ++i) {
             const auto& row = scene.rows[i];
-            if (!channel_is_private(row.view.type))
-                continue;
+            if (!channel_is_private(row.view.type)) continue;
             const auto* avatar = ui_widget_manager_layout_node(scene.widgets, row.icon);
-            if (!avatar || !ui_rect_intersects(avatar->rectangle, scene.viewport))
-                continue;
+            if (!avatar || !ui_rect_intersects(avatar->rectangle, scene.viewport)) continue;
             // A hovered or selected conversation's nameplate (its still under the animation) sits on the highlight.
             ProfileMedia row_media{};
             if (rows_source) {
@@ -1402,7 +1299,6 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             }
             if (!private_avatars(row.view.type, row.view.id, avatar->rectangle, scene.viewport))
                 return layout_step_failed(__LINE__);
-            // The server tag's badge leads its chip.
             if (rows_source && ui_private_row_media(scene, i, *rows_source, selected_private, false,
                                                     UiPrivateRowMedia::tag, &row_media)) {
                 const auto badge = media_atlas_find(renderer->media_atlas, row_media.key);
@@ -1479,11 +1375,9 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             UiStoreMedia picture{};
             bool first = pass != 0;
             for (u32 cursor = 0; renderer->media_atlas && ui_store_scene_next_media(page, &cursor, &picture);) {
-                if (picture.foreground != (pass != 0))
-                    continue;
+                if (picture.foreground != (pass != 0)) continue;
                 const auto allocation = media_atlas_peek(renderer->media_atlas, picture.key);
-                if (!allocation.ok() || !allocation.width || !allocation.height)
-                    continue;
+                if (!allocation.ok() || !allocation.width || !allocation.height) continue;
                 const u32 before = renderer->media_quad_count;
                 if (!queue_media_quad(renderer, allocation,
                                       ui_call_video_fit(picture.rect, allocation.width, allocation.height, true),
@@ -1492,12 +1386,10 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                     return layout_step_failed(__LINE__);
                 first = first && renderer->media_quad_count == before;
             }
-            if (!pass)
-                renderer->content_page_foreground_media_first_batch = renderer->media_batch_count;
+            if (!pass) renderer->content_page_foreground_media_first_batch = renderer->media_batch_count;
         }
         renderer->content_page_foreground_media_end_batch = renderer->media_batch_count;
     }
-    // Forum post cards: starter-image thumbnails, aspect-fitted in their media wells.
     if (browser_active && renderer->thread_browser_scene->forum) {
         const auto& browser = *renderer->thread_browser_scene;
         for (u32 i = 0; i < browser.count && i < kUiThreadBrowserPageCapacity &&
@@ -1516,7 +1408,6 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                 return layout_step_failed(__LINE__);
         }
     }
-    // Forum post cards: author avatars over their placeholders, from the shared avatar cache.
     if (browser_active && renderer->thread_browser_scene->forum && renderer->media_atlas &&
         renderer->media_gpu.texture_view) {
         const auto& browser = *renderer->thread_browser_scene;
@@ -1556,18 +1447,16 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         const MemberListScene& member_scene = *renderer->member_list_scene;
         const MemberListRowWidget* hovered_row =
             member_list_scene_resolve(member_scene, member_scene.widgets.hovered);
+        const u64 media_stamp = member_media_scene_stamp(member_scene);
         for (u32 index = 0; index < member_scene.count; ++index) {
-            if (renderer->media_quad_count >= kRendererMediaQuadCapacity) {
-                break;
-            }
+            if (renderer->media_quad_count >= kRendererMediaQuadCapacity) break;
             const MemberListRowWidget& row = member_scene.rows[index];
             if (!member_list_scene_row_resident(member_scene, index) ||
-                row.kind != MemberListRowKind::member || row.user_id == 0) {
+                row.kind != MemberListRowKind::member || row.user_id == 0)
                 continue;
-            }
             // Resolved once per user and moved with its row (member_media_place).
             MemberMediaPlacement placements[kMemberMediaLayerCount];
-            const u32 placed_layers = member_media_place(member_scene, index, placements);
+            const u32 placed_layers = member_media_place(member_scene, media_stamp, index, placements);
             for (u32 layer = 0; layer < 5; ++layer) {
                 MemberMediaPlacement media{};
                 MediaAtlasResult allocation{};
@@ -1577,8 +1466,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                     if (!allocation.ok() && layer == static_cast<u32>(MemberMedia::avatar)) {
                         // A guild avatar still loading falls back to the shared one.
                         const auto* user = user_store_find(*member_scene.users, row.user_id);
-                        if (user)
-                            find_user_avatar(*renderer, *user, &allocation);
+                        if (user) find_user_avatar(*renderer, *user, &allocation);
                     }
                     if (!allocation.ok() && (layer == static_cast<u32>(MemberMedia::nameplate) ||
                                              layer == static_cast<u32>(MemberMedia::decoration))) {
@@ -1589,8 +1477,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                             allocation = media_atlas_find(renderer->media_atlas, placements[still].key);
                     }
                 } else if (layer == static_cast<u32>(MemberMedia::avatar)) {
-                    if (!member_plain_avatar_place(member_scene, index, &media))
-                        continue;
+                    if (!member_plain_avatar_place(member_scene, media_stamp, index, &media)) continue;
                     allocation = media_atlas_peek(renderer->media_atlas, media.key);
                 } else {
                     continue;
@@ -1601,8 +1488,8 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                 const u32 media_before = renderer->media_quad_count;
                 if (allocation.ok() &&
                     !queue_media_quad(renderer, allocation, r, media.clip, media.circular, false,
-                                      MediaQuadStyle{{}, offline && !hovered ? .4f : 1.f, layer == 0 ? 8.f : 0.f,
-                                                     0.f, 0.f, 0}))
+                                      member_media_quad_style(member_scene, index, layer, r,
+                                                              offline && !hovered)))
                     return layout_step_failed(__LINE__);
                 if (layer == static_cast<u32>(MemberMedia::avatar))
                     reveal_media_underlay(*renderer, media_before, r, theme.avatar_placeholder);
@@ -1632,13 +1519,12 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                                                           rows, selected, theme, &paint)) ||
             (renderer->ui_scene->view == UiShellView::private_channels &&
              !ui_private_header_overlay_paint(*renderer->ui_scene, rows, selected, theme, &paint)) ||
-            (!content_hidden && renderer->member_list_scene && rows.state &&
-             !ui_private_member_owner_paint(*renderer->member_list_scene, *rows.state, theme, &paint)))
+            (!content_hidden && renderer->member_list_scene &&
+             !ui_private_member_owner_paint(*renderer->member_list_scene, theme, &paint)))
             return layout_step_failed(__LINE__);
     }
 
-    if (segment_key)
-        shell_segment_capture(renderer, segment_key, shell);
+    if (segment_key) shell_segment_capture(renderer, segment_key, shell);
     } // !segment_replayed
     const u32 overlays = paint.batch_count - shell.overlay_first;
     CopyMemory(scratch->shell_overlays, paint.batches + shell.overlay_first, overlays * sizeof(PaintBatch));
@@ -1665,22 +1551,21 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         !paint_stream_push_focus(&renderer->paint_stream, *focus_owner, theme.tokens.border.focus))
         return layout_step_failed(__LINE__);
     renderer->edit_overlay_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
-    if (messages_visible && !paint_chip_icons(renderer, theme, false))
-        return layout_step_failed(__LINE__);
+    if (messages_visible && !paint_chip_icons(renderer, theme, false)) return layout_step_failed(__LINE__);
     UiTypingDotsPaint typing_dots{};
     if (!content_hidden &&
         !shell_presentation_build_composer_overlay(renderer->message_composer_scene, composer_presentation,
                                                    theme, &renderer->paint_stream, renderer->dpi, &typing_dots))
         return layout_step_failed(__LINE__);
-    renderer_record_typing_dots(renderer, typing_dots);
+    renderer_record_typing_dots(renderer, typing_dots); MAICORD_TOUCH_LAYOUT(if (browser_active && !ui_thread_browser_scene_paint_overlay(*renderer->thread_browser_scene, theme, &renderer->paint_stream)) return layout_step_failed(__LINE__);)
     renderer->overlay_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
     // Call view: background and tile plates lead the side-panel layer; its
     // media and foreground (pills, rings, controls) follow below.
     const bool call_visible = (shown & d3d11_surface_call) != 0;
     if (call_visible && !ui_call_scene_paint(*renderer->call_scene, theme, &renderer->paint_stream))
         return layout_step_failed(__LINE__);
-    // A media page leads the same layer over the content column: its plate, header and toolbar here, its picture
-    // with the side-panel media and its state, player and card in the foreground below.
+    MAICORD_TOUCH_LAYOUT(renderer->call_paint_end_batch = paint_stream_seal(&renderer->paint_stream);)
+    // A media page leads this layer: its plate, header and toolbar here, its picture, state, player and card below.
     const bool page_visible = (shown & d3d11_surface_media_page) != 0;
     if (page_visible && !ui_image_viewer_paint(*renderer->media_page, theme, &renderer->paint_stream))
         return layout_step_failed(__LINE__);
@@ -1695,8 +1580,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         return layout_step_failed(__LINE__);
     const u32 pins_paint_end = renderer->paint_stream.count;
     const u32 search_paint_first = renderer->paint_stream.count;
-    if (!build_search_media(renderer, scratch, shown, theme))
-        return false;
+    if (!build_search_media(renderer, scratch, shown, theme)) return false;
     if (friends_requests_active) {
         const UnfilteredPaint scope(&renderer->paint_stream);
         if (!ui_friends_scene_paint(*renderer->friends_requests_scene, theme, &renderer->paint_stream, nullptr,
@@ -1714,11 +1598,9 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                         renderer->media_batch_count < kRendererMediaBatchCapacity;
              ++i) {
             AvatarMedia media;
-            if (!pinned_messages_avatar_media_resolve(pins, i, &media))
-                continue;
+            if (!pinned_messages_avatar_media_resolve(pins, i, &media)) continue;
             const auto allocation = media_atlas_peek(renderer->media_atlas, media.key);
-            if (!allocation.ok())
-                continue;
+            if (!allocation.ok()) continue;
             const auto r = media.rectangle;
             const u32 before = renderer->media_quad_count;
             if (!queue_media_quad(renderer, allocation, r, media.clip, true, first))
@@ -1737,17 +1619,14 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         renderer->media_gpu.texture_view) {
         const auto& search = *renderer->search_scene;
         bool first = true;
-        // Result avatars, then the filter chooser's people suggestions.
         for (u32 i = 0; i < kSearchAvatarMediaSlots &&
                         renderer->media_quad_count < kRendererMediaQuadCapacity &&
                         renderer->media_batch_count < kRendererMediaBatchCapacity;
              ++i) {
             AvatarMedia media;
-            if (!search_avatar_media_resolve(search, i, &media))
-                continue;
+            if (!search_avatar_media_resolve(search, i, &media)) continue;
             const auto allocation = media_atlas_peek(renderer->media_atlas, media.key);
-            if (!allocation.ok())
-                continue;
+            if (!allocation.ok()) continue;
             const auto r = media.rectangle;
             const u32 before = renderer->media_quad_count;
             if (!queue_media_quad(renderer, allocation, r, media.clip, true, first))
@@ -1770,21 +1649,17 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         bool first_media = true;
         for (u32 i = 0; i < count && renderer->media_quad_count < kRendererMediaQuadCapacity; ++i) {
             AvatarMedia media;
-            if (!friends_avatar_media_resolve(scene, *renderer->user_store, i, &media))
-                continue;
+            if (!friends_avatar_media_resolve(scene, *renderer->user_store, i, &media)) continue;
             const auto allocation = media_atlas_peek(renderer->media_atlas, media.key);
-            if (!allocation.ok())
-                continue;
+            if (!allocation.ok()) continue;
             if (!queue_avatar(renderer, allocation, media.rectangle, media.clip, theme.interactive,
                               first_media))
                 return layout_step_failed(__LINE__);
             first_media = false;
         }
     }
-    if (call_visible && !queue_call_media(renderer, theme))
-        return layout_step_failed(__LINE__);
-    if (page_visible && !queue_page_media(renderer, theme))
-        return layout_step_failed(__LINE__);
+    if (call_visible && !queue_call_media(renderer, theme)) return layout_step_failed(__LINE__);
+    if (page_visible && !queue_page_media(renderer, theme)) return layout_step_failed(__LINE__);
     renderer->friends_requests_media_end_batch = renderer->media_batch_count;
     if (call_visible) {
         const u32 call_foreground = renderer->paint_stream.count;
@@ -1792,9 +1667,9 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             !split_paint_quad_boundary(&renderer->paint_stream, call_foreground,
                                        &renderer->friends_requests_foreground_first_batch))
             return layout_step_failed(__LINE__);
+        MAICORD_TOUCH_LAYOUT(seal_call_foreground(renderer);)
     }
-    if (page_visible) {
-        // Over the picture: the loading or unavailable state, the hosted player and the audio card.
+    if (page_visible) { // Over the picture: the loading or unavailable state, the hosted player and the audio card.
         const u32 page_foreground = renderer->paint_stream.count;
         if (!ui_image_viewer_paint_overlay(*renderer->media_page, theme, &renderer->paint_stream) ||
             ((shown & d3d11_surface_page_video) &&
@@ -1828,7 +1703,6 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                 return layout_step_failed(__LINE__);
         }
         bool first_media = true;
-        // Every visible cell, then the footer's preview of the inspected item.
         for (u32 i = 0; i <= gallery.cell_count; ++i) {
             UiMediaPickerMediaSlot slot{};
             if (i < gallery.cell_count ? !ui_media_picker_scene_media(gallery, i, &slot)
@@ -1838,15 +1712,14 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             const MediaAssetKey key =
                 slot.regional_flag ? media_asset_regional_flag(static_cast<u16>(slot.regional_flag))
                 : emoji ? media_asset_custom_emoji(slot.asset_id, (slot.asset_flags & 1u) != 0)
-                        : MediaAssetKey{slot.asset_id, slot.variant, MediaAssetKind::catalog_preview,
+                        : MediaAssetKey{slot.asset_id, slot.variant, picker_asset_kind(slot.kind),
                                         slot.asset_flags};
             auto* atlas = emoji ? renderer->media_atlas : renderer->preview_media_atlas;
             if (!atlas ||
                 !(emoji ? renderer->media_gpu.texture_view : renderer->media_gpu.preview_texture_view))
                 continue;
             const auto allocation = media_atlas_peek(atlas, key);
-            if (!allocation.ok() || !allocation.width || !allocation.height)
-                continue;
+            if (!allocation.ok() || !allocation.width || !allocation.height) continue;
             const auto tile = slot.rectangle;
             if (!queue_media_quad(renderer, allocation,
                                   fit_in(tile, allocation.width, allocation.height, slot.fit == UiMediaPickerFit::cover),
@@ -1857,8 +1730,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         }
         for (u32 i = 0; i < gallery.rail_count; ++i) {
             UiMediaPickerRailMediaSlot slot{};
-            if (!ui_media_picker_scene_rail_media(gallery, i, &slot))
-                continue;
+            if (!ui_media_picker_scene_rail_media(gallery, i, &slot)) continue;
             // Sticker pack covers are catalog previews; server icons live in the main atlas.
             const bool preview = slot.asset_id != 0;
             auto* atlas = preview ? renderer->preview_media_atlas : renderer->media_atlas;
@@ -1869,8 +1741,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
                 atlas, preview ? MediaAssetKey{slot.asset_id, slot.variant, MediaAssetKind::catalog_preview,
                                                slot.asset_flags}
                                : media_asset_guild_icon(slot.guild_id, slot.variant, slot.animated));
-            if (!allocation.ok() || !allocation.width || !allocation.height)
-                continue;
+            if (!allocation.ok() || !allocation.width || !allocation.height) continue;
             auto r = slot.rectangle;
             if (preview) {
                 const float scale =
@@ -1896,7 +1767,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     if (!content_hidden && !page_visible && (!call_visible || renderer->call_scene->chat_open) &&
         !d3d11_renderer_active(renderer->profile_scene) &&
         !(shown & d3d11_surface_media_picker) && renderer->message_action_bar &&
-        !(shown & d3d11_surface_message_modal) && renderer->message_action_bar->active &&
+        !(shown & d3d11_surface_message_modal) && !kUiTouchShell && renderer->message_action_bar->active &&
         !message_action_bar_presentation_build(*renderer->message_action_bar, theme,
                                                &renderer->paint_stream)) {
         return layout_step_failed(__LINE__);
@@ -1928,7 +1799,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         if (!ui_download_scene_paint(*renderer->download_scene, theme, &renderer->paint_stream))
             return layout_step_failed(__LINE__);
     }
-    if (shown & d3d11_surface_go_live) {
+    if (kUiGoLiveDialog && (shown & d3d11_surface_go_live)) {
         const UnfilteredPaint scope(&renderer->paint_stream);
         if (!ui_go_live_scene_paint(*renderer->go_live_scene, theme, &renderer->paint_stream))
             return layout_step_failed(__LINE__);
@@ -1989,7 +1860,6 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         if (!ui_shortcuts_scene_paint(*renderer->shortcuts_scene, theme, &renderer->paint_stream))
             return layout_step_failed(__LINE__);
     }
-    // The popup menu (then the reaction viewer) draws over every surface above.
     renderer->popup_menu_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
     if (d3d11_renderer_active(renderer->popup_scene) &&
         !popup_presentation_build(*renderer->popup_scene, theme, &renderer->paint_stream,
@@ -2018,22 +1888,25 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             if (!viewer.video && viewer.reveal >= 1 && renderer->zoom_lens && renderer->zoom_lens->active)
                 resolve_zoom_lens(renderer, theme, allocation, r, domain);
         }
-
-        // This exclusive overlay returns before the normal tail initializes
-        // these boundaries. The editor layer is empty while the viewer owns the
-        // window, so it carries the chrome that must sit above the media quad
-        // (gallery chevrons, hosted video controls) and their glyphs.
+#if defined(MAICORD_TOUCH_SHELL)
+        if (!queue_touch_viewer_avatar(renderer, viewer)) return layout_step_failed(__LINE__);
+#endif
+        // This exclusive overlay returns before the normal tail sets these boundaries. The editor layer is empty
+        // while the viewer owns the window: it carries the chrome over the media quad (chevrons, video controls).
         renderer->theme_editor_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
         if (!ui_image_viewer_paint_overlay(viewer, theme, &renderer->paint_stream) ||
             ((shown & d3d11_surface_viewer_video) &&
              !ui_video_scene_paint(*renderer->video_scene, theme, &renderer->paint_stream)))
             return layout_step_failed(__LINE__);
         renderer->theme_editor_paint_end_batch = paint_stream_seal(&renderer->paint_stream);
-        renderer->form_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
-        // Toolbar tooltips: the form layer draws above the viewer chrome.
-        if ((shown & d3d11_surface_tooltip) &&
-            !ui_tooltip_paint(*renderer->tooltip_scene, theme, &renderer->paint_stream))
-            return layout_step_failed(__LINE__);
+        // The form layer draws above the viewer chrome: a form opened from the viewer (the link warning of Open in
+        // Browser), then the toolbar's tooltips. The text pass already emits the form's labels there.
+        if (!queue_forms(renderer, theme)) return layout_step_failed(__LINE__);
+        if (shown & d3d11_surface_tooltip) {
+            renderer->form_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
+            if (!ui_tooltip_paint(*renderer->tooltip_scene, theme, &renderer->paint_stream))
+                return layout_step_failed(__LINE__);
+        }
         if (!queue_zoom_lens_frame(renderer, theme, false) || !queue_toast(renderer, shown, theme))
             return layout_step_failed(__LINE__);
         return queue_inline_flags(renderer, shown);
@@ -2051,17 +1924,14 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         renderer->guild_card_banner_media_end_batch = renderer->media_batch_count;
     }
 
-    // Quick switcher / people picker identities cover their kind glyphs.
     if ((shown & d3d11_surface_quick_switcher) && renderer->media_atlas &&
         renderer->media_gpu.texture_view) {
         const auto& switcher = *renderer->quick_switcher_scene;
         for (u32 slot = 0; slot < switcher.count; ++slot) {
             UiQuickSwitcherMedia media{};
-            if (!ui_quick_switcher_scene_media(switcher, slot, renderer->chat_state, &media))
-                continue;
+            if (!ui_quick_switcher_scene_media(switcher, slot, renderer->chat_state, &media)) continue;
             const MediaAtlasResult allocation = media_atlas_peek(renderer->media_atlas, media.key);
-            if (!allocation.ok())
-                continue;
+            if (!allocation.ok()) continue;
             const auto r = media.rectangle;
             if (!queue_media_quad(renderer, allocation, r, media.clip, true,
                                   first_interaction_media))
@@ -2069,17 +1939,14 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             first_interaction_media = false;
         }
     }
-    // Forward destinations: server icons and DM avatars cover their tile glyphs.
     if ((shown & d3d11_surface_message_forward) && renderer->media_atlas &&
         renderer->media_gpu.texture_view && renderer->chat_state) {
         const auto& forward = *renderer->message_forward_scene;
         for (u32 slot = 0; slot < forward.count; ++slot) {
             UiMessageForwardMedia media{};
-            if (!ui_message_forward_scene_media(forward, slot, renderer->chat_state, &media))
-                continue;
+            if (!ui_message_forward_scene_media(forward, slot, renderer->chat_state, &media)) continue;
             const MediaAtlasResult allocation = media_atlas_peek(renderer->media_atlas, media.key);
-            if (!allocation.ok())
-                continue;
+            if (!allocation.ok()) continue;
             const auto r = media.rectangle;
             if (!queue_media_quad(renderer, allocation, r, media.clip, media.circle, first_interaction_media,
                                   MediaQuadStyle{{}, 1.f, media.radius, 0.f, 0.f, 0}))
@@ -2088,7 +1955,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         }
     }
     // Screen share sources: their live thumbnails, letterboxed, dimmed under the hover call to action.
-    if (shown & d3d11_surface_go_live) {
+    if (kUiGoLiveDialog && (shown & d3d11_surface_go_live)) {
         const auto& scene = *renderer->go_live_scene;
         for (u32 index = 0; index < scene.source_count; ++index) {
             UiRect picture{}, clip{};
@@ -2104,21 +1971,18 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             first_interaction_media = false;
         }
     }
-    // Inbox mention authors and poll voters cover their neutral avatar circles.
     if ((shown & d3d11_surface_inbox) && renderer->media_atlas &&
         renderer->media_gpu.texture_view) {
         const auto& inbox = *renderer->inbox_scene;
         for (u32 slot = 0; slot < inbox.count && slot < kUiInboxVisibleRows; ++slot) {
             AvatarMedia media;
-            if (!inbox_avatar_media_resolve(inbox, slot, &media))
-                continue;
+            if (!inbox_avatar_media_resolve(inbox, slot, &media)) continue;
             const u32 before = renderer->media_quad_count;
             if (!queue_avatar_media(renderer, media, theme.avatar_placeholder, first_interaction_media))
                 return layout_step_failed(__LINE__);
             first_interaction_media = first_interaction_media && renderer->media_quad_count == before;
         }
     }
-    // The stream card's preview covers its thumbnail plate.
     if (shown & d3d11_surface_stream_card) {
         UiStreamCardMedia media{};
         if (ui_stream_card_media(*renderer->stream_card_scene, theme, &media)) {
@@ -2135,31 +1999,25 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             }
         }
     }
-    // The names popout's server pictures over their discs.
     if ((shown & d3d11_surface_names_card) && renderer->media_atlas && renderer->media_gpu.texture_view) {
         UiNamesCardMedia media{};
         for (u32 index = 0; index < kUiNamesCardRows * kUiNamesCardIcons; ++index, media = {}) {
-            if (!ui_names_card_media(*renderer->names_card_scene, index, &media))
-                continue;
+            if (!ui_names_card_media(*renderer->names_card_scene, index, &media)) continue;
             const MediaAtlasResult allocation = media_atlas_find(renderer->media_atlas, media.key);
-            if (!allocation.ok() || !allocation.width || !allocation.height)
-                continue;
+            if (!allocation.ok() || !allocation.width || !allocation.height) continue;
             if (!queue_media_quad(renderer, allocation, media.rectangle, media.clip, true, first_interaction_media,
                                   MediaQuadStyle{{}, media.opacity, 0.f, 0.f, 0.f, 0}))
                 return layout_step_failed(__LINE__);
             first_interaction_media = false;
         }
     }
-    // The emoji/sticker popout's picture, the pack's stickers and the server icon.
     if ((shown & d3d11_surface_expression_card) && renderer->media_atlas &&
         renderer->media_gpu.texture_view) {
         UiExpressionCardMedia media{};
         for (u32 index = 0; index < kUiExpressionCardMediaCount; ++index, media = {}) {
-            if (!ui_expression_card_media(*renderer->expression_card_scene, index, &media))
-                continue;
+            if (!ui_expression_card_media(*renderer->expression_card_scene, index, &media)) continue;
             const MediaAtlasResult allocation = media_atlas_find(renderer->media_atlas, media.key);
-            if (!allocation.ok() || !allocation.width || !allocation.height)
-                continue;
+            if (!allocation.ok() || !allocation.width || !allocation.height) continue;
             if (!queue_media_quad(renderer, allocation, fit_in(media.rectangle, allocation.width, allocation.height, false),
                                   media.clip, false, first_interaction_media,
                                   MediaQuadStyle{{}, media.opacity, media.radius, 0.f, 0.f, 0}))
@@ -2167,7 +2025,6 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             first_interaction_media = false;
         }
     }
-    // The server tag popout's icon, tag badge, game pictures and trait emoji cover their plates.
     if ((shown & d3d11_surface_guild_card) && renderer->media_atlas && renderer->media_gpu.texture_view &&
         !queue_guild_card_icons(renderer, *renderer->guild_card_scene, nullptr, true, &first_interaction_media))
         return layout_step_failed(__LINE__);
@@ -2176,8 +2033,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         const auto& voters = *renderer->poll_voters_scene;
         for (u32 index = voters.first; index < voters.first + voters.visible; ++index) {
             AvatarMedia media;
-            if (!poll_voters_avatar_media_resolve(voters, index, &media))
-                continue;
+            if (!poll_voters_avatar_media_resolve(voters, index, &media)) continue;
             const u32 before = renderer->media_quad_count;
             if (!queue_avatar_media(renderer, media, theme.avatar_placeholder, first_interaction_media))
                 return layout_step_failed(__LINE__);
@@ -2194,34 +2050,28 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
             PopupMediaCommand command{};
             const PopupMediaPresentationStatus resolved =
                 popup_media_presentation_resolve(popup, index, &command);
-            if (resolved == PopupMediaPresentationStatus::skip) {
-                continue;
-            }
+            if (resolved == PopupMediaPresentationStatus::skip) continue;
             if (resolved != PopupMediaPresentationStatus::ready) {
                 log_u64(LogLevel::warning, "render", "popup_emoji_layout_rejected", index);
                 continue;
             }
             const MediaAssetKey key = popup_media_asset_key(command);
             const MediaAtlasResult allocation = media_atlas_peek(renderer->media_atlas, key);
-            if (!allocation.ok()) {
-                continue;
-            }
+            if (!allocation.ok()) continue;
             const u32 before = renderer->media_quad_count;
             // A morphing picker rail icon carries its own corner radius.
             const bool shaped = command.corner_radius > 0;
             if (!queue_media_quad(renderer, allocation, command.rectangle, command.clip,
                                   (command.avatar || command.guild_icon) && !shaped, first_interaction_media,
                                   shaped ? MediaQuadStyle{{}, 1.f, command.corner_radius, 0.f, 0.f, 0}
-                                         : kPlainMediaQuad)) {
-                return layout_step_failed(__LINE__);
-            }
+                                         : kPlainMediaQuad)) { return layout_step_failed(__LINE__); }
             if (command.avatar && (popup.items[index].flags & (popup_item_command_row | popup_item_command_category |
                                                                 popup_item_command_section)))
                 reveal_media_underlay(*renderer, before, command.rectangle, theme.interactive);
             first_interaction_media = false;
         }
     }
-    renderer->popup_scene_media_end_batch = renderer->media_batch_count;
+    MAICORD_TOUCH_LAYOUT(if (!queue_popup_sheet_picture(renderer)) return layout_step_failed(__LINE__);) renderer->popup_scene_media_end_batch = renderer->media_batch_count;
     // Reaction viewer may share the same clip rectangle, but never a fading
     // popup's media batch. The next loaded quad starts a new batch.
     first_interaction_media = true;
@@ -2230,52 +2080,38 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         const ReactionViewer& viewer = *renderer->reaction_viewer;
         for (u32 index = viewer.first_aggregate; index < viewer.aggregate_count; ++index) {
             const UiRect row = reaction_viewer_aggregate_rectangle(viewer, index);
-            if (!ui_rect_has_area(row)) {
-                break;
-            }
+            if (!ui_rect_has_area(row)) break;
             const ReactionViewerAggregate& aggregate = viewer.aggregates[index];
             const u16 flag = aggregate.emoji_id == 0
                                  ? regional_flag_sequence(reaction_viewer_aggregate_name(viewer, index))
                                  : 0;
-            if (aggregate.emoji_id == 0 && !flag) {
-                continue;
-            }
+            if (aggregate.emoji_id == 0 && !flag) continue;
             const MediaAtlasResult allocation = media_atlas_peek(
                 renderer->media_atlas,
                 flag ? media_asset_regional_flag(flag)
                      : media_asset_custom_emoji(aggregate.emoji_id, (aggregate.flags & 1u) != 0));
-            if (!allocation.ok()) {
-                continue;
-            }
+            if (!allocation.ok()) continue;
             const float extent = 24.0f;
             const float left = row.left + 8.0f;
             const float top = (row.top + row.bottom - extent) * 0.5f;
-            if (!queue_media_quad(renderer, allocation, UiRect{left, top, left + extent, top + extent}, viewer.body,
-                                  false, first_interaction_media)) {
+            if (!queue_media_quad(renderer, allocation, UiRect{left, top, left + extent, top + extent}, MAICORD_TOUCH_LAYOUT(viewer.touch ? viewer.header :) viewer.body,
+                                  false, first_interaction_media))
                 return layout_step_failed(__LINE__);
-            }
             first_interaction_media = false;
         }
         for (u32 index = viewer.first_user; index < viewer.user_count; ++index) {
             const UiRect row = reaction_viewer_user_rectangle(viewer, index);
-            if (!ui_rect_has_area(row)) {
-                break;
-            }
+            if (!ui_rect_has_area(row)) break;
             const ReactionViewerUser& user = viewer.users[index];
             MediaAssetKey avatar_key;
-            if (!avatar_media_key(user.id, reaction_viewer_user_avatar_hash(user), &avatar_key)) {
-                continue;
-            }
+            if (!avatar_media_key(user.id, reaction_viewer_user_avatar_hash(user), &avatar_key)) continue;
             const MediaAtlasResult allocation = media_atlas_peek(renderer->media_atlas, avatar_key);
-            if (!allocation.ok()) {
-                continue;
-            }
+            if (!allocation.ok()) continue;
             constexpr float extent = 32.0f;
             const float top = (row.top + row.bottom - extent) * 0.5f;
             if (!queue_media_quad(renderer, allocation, UiRect{row.left, top, row.left + extent, top + extent},
-                                  viewer.body, true, first_interaction_media)) {
+                                  viewer.body, true, first_interaction_media))
                 return layout_step_failed(__LINE__);
-            }
             first_interaction_media = false;
         }
     }
@@ -2300,16 +2136,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
         !ui_quick_switcher_scene_presence_paint(*renderer->quick_switcher_scene, theme, &renderer->paint_stream))
         return layout_step_failed(__LINE__);
     renderer->quick_switcher_status_end_batch = paint_stream_seal(&renderer->paint_stream);
-    renderer->form_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
-    if (d3d11_renderer_forum_form_active(*renderer) &&
-        !forum_post_paint(*renderer->forum_form->scene, renderer->forum_form->geometry, theme,
-                          &renderer->paint_stream))
-        return layout_step_failed(__LINE__);
-    renderer->forum_paint_end_batch = paint_stream_seal(&renderer->paint_stream);
-    if (d3d11_renderer_text_form_active(*renderer) &&
-        !text_form_paint(*renderer->text_form->scene, renderer->text_form->geometry, theme,
-                         &renderer->paint_stream))
-        return layout_step_failed(__LINE__);
+    if (!queue_forms(renderer, theme)) return layout_step_failed(__LINE__);
     if (shown & d3d11_surface_tooltip) {
         renderer->form_paint_first_batch = paint_stream_seal(&renderer->paint_stream);
         if (!ui_tooltip_paint(*renderer->tooltip_scene, theme, &renderer->paint_stream))
@@ -2317,8 +2144,7 @@ bool build_layout(D3D11Renderer* renderer, const Theme& theme,
     }
     if (!queue_zoom_lens_frame(renderer, theme, !(shown & d3d11_surface_tooltip)))
         return layout_step_failed(__LINE__);
-    if (!queue_toast(renderer, shown, theme))
-        return layout_step_failed(__LINE__);
+    if (!queue_toast(renderer, shown, theme)) return layout_step_failed(__LINE__);
     return queue_inline_flags(renderer, shown);
 }
 
@@ -2356,13 +2182,11 @@ BuildMarks build_marks(const D3D11Renderer& renderer) noexcept {
 
 bool retained_root_is_opaque(const D3D11Renderer& renderer, float viewport_width,
                              float viewport_height) noexcept {
-    if (renderer.paint_stream.count == 0 || renderer.paint_stream.batch_count == 0)
-        return false;
+    if (renderer.paint_stream.count == 0 || renderer.paint_stream.batch_count == 0) return false;
     const PaintQuad& root = renderer.paint_stream.quads[0];
     const PaintBatch& batch = renderer.paint_stream.batches[0];
     // An empty clip list fails here too.
-    if (batch.clip_index >= renderer.paint_stream.clip_count)
-        return false;
+    if (batch.clip_index >= renderer.paint_stream.clip_count) return false;
     const PaintClip& clip = renderer.paint_stream.clips[batch.clip_index];
     // The viewport size is derived from pixels and DPI; /fp:fast may round that
     // quotient one ulp above the layout's own edge, so compare with a tolerance
@@ -2374,6 +2198,25 @@ bool retained_root_is_opaque(const D3D11Renderer& renderer, float viewport_width
            clip.right + kEdgeTolerance >= viewport_width && clip.bottom + kEdgeTolerance >= viewport_height;
 }
 
+void record_drawn_media(D3D11Renderer* renderer) noexcept {
+    u64 drawn[kPresentationDamageMediaWordCapacity]{};
+    const auto mark = [&](MediaAtlasHandle handle, u8 domain) noexcept {
+        if (handle.slot >= kPresentationDamageMediaCapacity || domain >= kPresentationDamageMediaDomainCount) return;
+        const u32 bit = domain * kPresentationDamageMediaCapacity + handle.slot;
+        drawn[bit / 64] |= u64{1} << (bit & 63);
+    };
+    for (u32 i = 0; i < renderer->media_quad_count; ++i)
+        mark(renderer->media_draw.handle_data[i], renderer->media_draw.domain_data[i]);
+    const u32 backdrop = renderer->settings_backdrop_valid
+                             ? minimum(renderer->settings_backdrop_media_count, kRendererMediaQuadCapacity)
+                             : 0;
+    for (u32 i = 0; i < backdrop; ++i)
+        mark(renderer->settings_backdrop_media[i], renderer->settings_backdrop_media_domain[i]);
+    if (bytes_equal(drawn, renderer->drawn_media, sizeof(drawn))) return;
+    copy_bytes(renderer->drawn_media, drawn, sizeof(drawn));
+    renderer->drawn_media_changed = true;
+}
+
 } // namespace
 
 void d3d11_renderer_shell_segment_release(RendererShellSegment* segment) noexcept {
@@ -2382,8 +2225,7 @@ void d3d11_renderer_shell_segment_release(RendererShellSegment* segment) noexcep
 }
 
 void d3d11_renderer_layout_release(D3D11Renderer* renderer) noexcept {
-    if (renderer->layout_scratch)
-        pages_release(renderer->layout_scratch);
+    if (renderer->layout_scratch) pages_release(renderer->layout_scratch);
     renderer->layout_scratch = nullptr;
 }
 
@@ -2432,6 +2274,7 @@ bool d3d11_renderer_paint_layout(D3D11Renderer* renderer, const Theme& theme,
                                               ? current
                                               : renderer_capture_presentation_stamp(*renderer, theme);
         ++renderer->paint_stream_builds;
+        record_drawn_media(renderer);
         if (!renderer_paint_diff_damage(renderer, theme))
             presentation_damage_invalidate_full(&renderer->presentation_damage);
     }
@@ -2445,14 +2288,14 @@ bool d3d11_renderer_paint_layout(D3D11Renderer* renderer, const Theme& theme,
         static_cast<float>(renderer->height) * 96.0f / static_cast<float>(maximum<u32>(renderer->dpi, 1));
     PresentationDamage damage =
         presentation_damage_current(renderer->presentation_damage, viewport_width, viewport_height);
-    if (damage.valid && !damage.full &&
-        !retained_root_is_opaque(*renderer, viewport_width, viewport_height)) {
+    if (damage.valid && !damage.full && (MAICORD_TOUCH_LAYOUT(renderer_pose_moves(renderer->stretch) ||)
+                                         !retained_root_is_opaque(*renderer, viewport_width, viewport_height))) {
         presentation_damage_invalidate_full(&renderer->presentation_damage);
         damage =
             presentation_damage_current(renderer->presentation_damage, viewport_width, viewport_height);
     }
     const bool caption = d3d11_renderer_caption_pending(renderer, theme);
-    if (!damage.valid && !renderer->begin_frame_permit && !caption) {
+    if (!damage.valid && (!renderer->begin_frame_permit || renderer->keep_idle_permit) && !caption) {
         // The only outstanding mutations were for non-visible atlas slots.
         // They do not require a swap-chain present and can become baseline;
         // navigation/layout changes already force a complete scene rebuild.
@@ -2506,5 +2349,49 @@ bool d3d11_renderer_paint_layout(D3D11Renderer* renderer, const Theme& theme,
            d3d11_renderer_caption_draw(renderer, theme);
 }
 
-
 } // namespace maicord
+#if defined(MAICORD_TOUCH_SHELL)
+namespace maicord::renderer_layout_detail {
+// The touch viewer's message strip: the author's avatar over its placeholder, fading with the strip. False only when
+// queuing failed.
+bool queue_touch_viewer_avatar(D3D11Renderer* renderer, const UiImageViewer& viewer) noexcept {
+    const UiRect avatar = ui_image_viewer_strip_avatar(viewer);
+    const UserRecord* user = ui_rect_has_area(avatar) && renderer->user_store
+                                 ? user_store_find(*renderer->user_store, viewer.message.author_id)
+                                 : nullptr;
+    const float opacity = viewer.reveal * viewer.chrome * viewer.bar * viewer.backdrop;
+    MediaAtlasResult picture{};
+    return !user || opacity <= 0 || !find_user_avatar(*renderer, *user, &picture) ||
+           queue_media_quad(renderer, picture, avatar, viewer.viewport, true, false,
+                            MediaQuadStyle{{}, opacity, 0.f, 0.f, 0.f, 0});
+}
+// Touch Home's Active Now: each shown card's activity picture in its art tile and its avatar over the placeholder,
+// clipped to the strip. False only when queuing failed.
+bool queue_touch_active_now(D3D11Renderer* renderer, const Theme& theme) noexcept {
+    const UiLayoutNode* strip = ui_scene_node(*renderer->ui_scene, UiSemantic::active_now);
+    const NavigationActiveNow* now = renderer->navigation_view ? renderer->navigation_view->touch_active_now : nullptr;
+    if (!strip || !now || !renderer->user_store || !renderer->media_atlas || !renderer->media_gpu.texture_view)
+        return true;
+    ShellTouchActiveGeometry g{};
+    for (u32 i = 0; renderer->media_quad_count < kRendererMediaQuadCapacity &&
+                    shell_touch_active_card(strip->rectangle, *now, i, &g);
+         ++i) {
+        if (!ui_rect_intersects(g.card, strip->rectangle)) continue;
+        if (const ProfileMedia* art = now->cards[i].art) {
+            ProfileMedia picture = *art;
+            // A custom emoji sits in the middle of the tile, as a Unicode emoji's text does (shell_text_presentation).
+            const bool emoji = art->key.kind == MediaAssetKind::custom_emoji;
+            picture.rectangle = picture.mask =
+                emoji ? ui_rect_shrink(g.picture, kShellTouchActiveEmojiInset) : g.picture;
+            picture.mask_radius = emoji ? 0.f : art->mask_radius;
+            picture.clip = strip->rectangle;
+            if (!queue_profile_part(renderer, picture, picture.mask, picture.mask_radius, false))
+                return false;
+        }
+        if (!queue_user_avatar(renderer, now->cards[i].user_id, g.avatar, strip->rectangle, theme.avatar_placeholder))
+            return false;
+    }
+    return true;
+}
+} // namespace maicord::renderer_layout_detail
+#endif

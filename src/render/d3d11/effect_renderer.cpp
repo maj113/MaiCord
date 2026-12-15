@@ -17,11 +17,9 @@ void release_timing(D3D11EffectTiming& timing) noexcept {
 }
 
 bool create_timing(D3D11EffectTiming& timing, GpuDevice* device) noexcept {
-    if (gpu_timer_valid(timing.timer))
-        return true;
+    if (gpu_timer_valid(timing.timer)) return true;
     const bool ok = SUCCEEDED(gpu_timer_create(device, &timing.timer));
-    if (!ok)
-        release_timing(timing);
+    if (!ok) release_timing(timing);
     return ok;
 }
 
@@ -43,8 +41,7 @@ void release_graph_target(D3D11EffectGraphTarget& target) noexcept {
 
 // A graph's targets (made again, cleared, on the next frame) and, with `shaders`, its shaders.
 void release_graph(D3D11EffectOwner* owner, bool shaders) noexcept {
-    for (auto& target : owner->graph_targets)
-        release_graph_target(target);
+    for (auto& target : owner->graph_targets) release_graph_target(target);
     if (shaders)
         for (auto& stage : owner->graph_shaders)
             gpu_release(stage.vertex);
@@ -54,19 +51,18 @@ void release_graph(D3D11EffectOwner* owner, bool shaders) noexcept {
 void release_objects(D3D11EffectOwner* owner) noexcept {
     release_target(owner);
     release_graph(owner, true);
-    for (auto& timing : owner->timing)
-        release_timing(timing);
-    for (auto*& view : owner->inputs)
-        gpu_release(view);
-    for (auto*& state : owner->blends)
-        gpu_release(state);
-    for (auto*& state : owner->samplers)
-        gpu_release(state);
+    for (auto& timing : owner->timing) release_timing(timing);
+    for (auto*& view : owner->inputs) gpu_release(view);
+    for (auto*& state : owner->blends) gpu_release(state);
+    for (auto*& state : owner->samplers) gpu_release(state);
     gpu_release(owner->rasterizer);
     gpu_release(owner->composite_buffer);
     gpu_release(owner->frame_buffer);
     gpu_release(owner->shader);
     gpu_release(owner->composite_pixel);
+#if !defined(_WIN32)
+    gpu_release(owner->composite_weight);
+#endif
     gpu_release(owner->composite_vertex);
     gpu_release(owner->target_vertex);
     owner->composite_bound = false;
@@ -74,8 +70,7 @@ void release_objects(D3D11EffectOwner* owner) noexcept {
 }
 
 void mark_idle(D3D11EffectOwner* owner) noexcept {
-    if (owner->marker)
-        *owner->marker = 0;
+    if (owner->marker) *owner->marker = 0;
 }
 
 bool create_blend_states(D3D11EffectOwner* owner, GpuDevice* device) noexcept {
@@ -109,8 +104,7 @@ bool create_sampler_states(D3D11EffectOwner* owner, GpuDevice* device) noexcept 
                                      {GpuFilter::linear, GpuAddress::wrap},
                                      {GpuFilter::linear, GpuAddress::clamp}};
     for (u32 i = 0; i < 3; ++i) {
-        if (FAILED(gpu_sampler_create(device, samplers[i], &owner->samplers[i])))
-            return false;
+        if (FAILED(gpu_sampler_create(device, samplers[i], &owner->samplers[i]))) return false;
     }
     return true;
 }
@@ -121,6 +115,16 @@ bool create_buffer(GpuDevice* device, u32 bytes, GpuBuffer** buffer) noexcept {
 
 // Shaders, states and constants: independent of the package.
 bool create_pass_objects(D3D11EffectOwner* owner, GpuDevice* device) noexcept {
+#if !defined(_WIN32)
+    // Without dual-source blending the composite's weight is a program of its own.
+    if (!owner->composite_weight && !gpu_caps(device).dual_source_blend) {
+        const GpuStatus status = gpu_pixel_shader_create(device, ShaderId::fx_composite_weight, &owner->composite_weight);
+        if (FAILED(status)) {
+            log_u64(LogLevel::error, "render", "effect_pass_resource_error", static_cast<u32>(status));
+            return false;
+        }
+    }
+#endif
     if (owner->target_vertex && owner->composite_vertex && owner->composite_pixel && owner->frame_buffer &&
         owner->composite_buffer && owner->rasterizer && owner->blends[7] && owner->samplers[2])
         return true;
@@ -140,8 +144,7 @@ bool create_pass_objects(D3D11EffectOwner* owner, GpuDevice* device) noexcept {
     }
     ok = ok && (owner->blends[7] || create_blend_states(owner, device)) &&
          (owner->samplers[2] || create_sampler_states(owner, device));
-    if (!ok)
-        log_u64(LogLevel::error, "render", "effect_pass_resource_error", static_cast<u32>(result));
+    if (!ok) log_u64(LogLevel::error, "render", "effect_pass_resource_error", static_cast<u32>(result));
     return ok;
 }
 
@@ -159,10 +162,8 @@ bool make_target(GpuDevice* device, GpuContext* context, u32 width, u32 height, 
         const float clear[4]{};
         gpu_clear_rtv(context, *view, clear);
     }
-    if (keep)
-        *keep = texture;
-    else
-        gpu_release(texture);
+    if (keep) *keep = texture;
+    else gpu_release(texture);
     return ok;
 }
 
@@ -185,20 +186,22 @@ bool ensure_target(D3D11EffectOwner* owner, GpuDevice* device, GpuContext* conte
     return true;
 }
 
+// The formats of EffectGraphTarget::format.
+constexpr GpuFormat kGraphFormats[3]{GpuFormat::rgba8, GpuFormat::rgba16f, GpuFormat::rgba32f};
+
 // The graph's targets for an output of `width` x `height`: a target whose size changes is made again, cleared.
 bool ensure_graph(D3D11EffectOwner* owner, GpuDevice* device, GpuContext* context, u32 width,
                   u32 height) noexcept {
-    static constexpr GpuFormat kFormats[3]{GpuFormat::rgba8, GpuFormat::rgba16f, GpuFormat::rgba32f};
     for (u32 i = 0; i < owner->graph.target_count; ++i) {
         const EffectGraphTarget& spec = owner->graph.targets[i];
         D3D11EffectGraphTarget& target = owner->graph_targets[i];
         const u32 target_width = effect_target_extent(spec, width, false);
         const u32 target_height = effect_target_extent(spec, height, true);
-        if (target.views[0] && target.width == target_width && target.height == target_height)
-            continue;
+        if (target.views[0] && target.width == target_width && target.height == target_height) continue;
         release_graph_target(target);
         for (u32 plane = 0; plane <= u32{spec.persistent}; ++plane)
-            if (!make_target(device, context, target_width, target_height, kFormats[static_cast<u32>(spec.format)],
+            if (!make_target(device, context, target_width, target_height,
+                             kGraphFormats[static_cast<u32>(spec.format)],
                              &target.views[plane], &target.reads[plane], nullptr)) {
                 release_graph_target(target);
                 return false;
@@ -274,8 +277,7 @@ void draw_frame(D3D11EffectOwner* owner, GpuContext* context, GpuRtv* view, u32 
         gpu_set_viewport(context, 0, 0, static_cast<float>(target_width), static_cast<float>(target_height));
         if (graphed) {
             const float clear[4]{};
-            if (pass.clear)
-                gpu_clear_rtv(context, target, clear);
+            if (pass.clear) gpu_clear_rtv(context, target, clear);
             gpu_set_srvs(context, GpuStage::pixel, kD3D11EffectInputs, kEffectGraphTargets, reads);
             gpu_set_srvs(context, GpuStage::vertex, kD3D11EffectInputs, kEffectGraphTargets, reads);
             gpu_set_shader(context, pass.vertex ? owner->graph_shaders[pass.vertex].vertex : owner->target_vertex);
@@ -299,8 +301,7 @@ void draw_frame(D3D11EffectOwner* owner, GpuContext* context, GpuRtv* view, u32 
             gpu_set_scissor(context, scissor);
             gpu_draw_instanced(context, grid ? 2u * pass.count[0] : 4u, grid ? pass.count[1] - 1u : pass.count[0], 0, 0);
         }
-        if (written)
-            written->current ^= swap;
+        if (written) written->current ^= swap;
     }
 }
 
@@ -308,8 +309,7 @@ void unbind_pass(GpuContext* context, bool graph) noexcept {
     constexpr u32 kSlots = kD3D11EffectInputs + kEffectGraphTargets;
     GpuSrv* views[kSlots]{};
     gpu_set_srvs(context, GpuStage::pixel, 0, graph ? kSlots : kD3D11EffectInputs, views);
-    if (graph)
-        gpu_set_srvs(context, GpuStage::vertex, 0, kSlots, views);
+    if (graph) gpu_set_srvs(context, GpuStage::vertex, 0, kSlots, views);
     gpu_set_render_target(context, nullptr);
 }
 
@@ -322,8 +322,7 @@ float budget_ms(const EffectSettings& settings) noexcept {
 void collect(D3D11EffectOwner* owner, GpuContext* context) noexcept {
     bool pending = false;
     for (auto& timing : owner->timing) {
-        if (!timing.pending)
-            continue;
+        if (!timing.pending) continue;
         double gpu_milliseconds = 0;
         const GpuPoll polled = gpu_timer_poll(context, &timing.timer, false, &gpu_milliseconds);
         if (polled == GpuPoll::pending) {
@@ -331,8 +330,7 @@ void collect(D3D11EffectOwner* owner, GpuContext* context) noexcept {
             continue;
         }
         timing.pending = false;
-        if (polled == GpuPoll::invalid || !owner->selected || timing.identity != owner->identity)
-            continue;
+        if (polled == GpuPoll::invalid || !owner->selected || timing.identity != owner->identity) continue;
         const float gpu_ms = static_cast<float>(gpu_milliseconds);
         switch (effect_budget_sample(&owner->budget, gpu_ms, budget_ms(owner->settings), timing.frame_ms)) {
         case EffectBudgetAction::step_down:
@@ -347,15 +345,12 @@ void collect(D3D11EffectOwner* owner, GpuContext* context) noexcept {
             log_u64(LogLevel::warning, "render", "effect_overloaded_identity", owner->identity);
             d3d11_effect_clear(owner);
             break;
-        case EffectBudgetAction::none:
-            break;
+        case EffectBudgetAction::none: break;
         }
     }
-    if (!pending)
-        mark_idle(owner);
+    if (!pending) mark_idle(owner);
 }
 
-// ---- Selection probe ----------------------------------------------------------------------------
 // One frame time (ms) of the package (its whole graph) on a `width` x `height` output, or a negative value when
 // the device cannot time it. Runs frames synchronously (selection is a cold path) and gives the GPU a bounded
 // time to answer.
@@ -379,9 +374,7 @@ float probe_size(D3D11EffectOwner* owner, GpuDevice* device, GpuContext* context
         constexpr u32 kTimedFrames = 3;
         for (u32 frame = 0; frame <= kTimedFrames; ++frame) {
             constants.time = constants.frame = static_cast<float>(frame);
-            if (frame == 1) {
-                gpu_timer_begin(context, &timing.timer);
-            }
+            if (frame == 1) gpu_timer_begin(context, &timing.timer);
             draw_frame(owner, context, view, width, height, constants);
         }
         gpu_timer_end(context, &timing.timer);
@@ -393,8 +386,7 @@ float probe_size(D3D11EffectOwner* owner, GpuDevice* device, GpuContext* context
         while ((polled = gpu_timer_poll(context, &timing.timer, true, &milliseconds)) == GpuPoll::pending &&
                clock_monotonic_milliseconds() < deadline)
             thread_sleep(1);
-        if (polled == GpuPoll::ready)
-            result = static_cast<float>(milliseconds / kTimedFrames);
+        if (polled == GpuPoll::ready) result = static_cast<float>(milliseconds / kTimedFrames);
     }
     release_timing(timing);
     gpu_release(view);
@@ -407,8 +399,7 @@ bool run_probe(D3D11EffectOwner* owner, GpuDevice* device, GpuContext* context) 
     constexpr u32 kSmallWidth = 64, kSmallHeight = 36, kLargeWidth = 192, kLargeHeight = 108;
     const float small = probe_size(owner, device, context, kSmallWidth, kSmallHeight);
     const float large = small >= 0 ? probe_size(owner, device, context, kLargeWidth, kLargeHeight) : -1.f;
-    if (small < 0 || large < 0)
-        return false;
+    if (small < 0 || large < 0) return false;
     owner->probe = {small, large, kSmallWidth * kSmallHeight, kLargeWidth * kLargeHeight};
     return true;
 }
@@ -452,17 +443,14 @@ EffectSelectResult d3d11_effect_select(D3D11EffectOwner* owner, GpuDevice* devic
                                  owner->settings.budget != settings.budget;
             owner->settings = settings;
             owner->dirty = changed = true;
-            if (restart)
-                start_controller(owner);
+            if (restart) start_controller(owner);
         }
         return {S_OK, changed ? EffectSelect::changed : EffectSelect::unchanged};
     }
-    if (!same)
-        d3d11_effect_clear(owner);
+    if (!same) d3d11_effect_clear(owner);
     // The package's shaders (a graph's: shader 0 and the rest, each of its stage) and its inputs. A graph is one
     // mcfx_parse accepted.
-    if (!create_pass_objects(owner, device))
-        return {E_FAIL, EffectSelect::rejected};
+    if (!create_pass_objects(owner, device)) return {E_FAIL, EffectSelect::rejected};
     const EffectGraph* graph = spec.graph && spec.shaders ? spec.graph : nullptr;
     GpuPixelShader* shader = nullptr;
     D3D11EffectStage stages[kEffectGraphShaders]{};
@@ -473,12 +461,10 @@ EffectSelectResult d3d11_effect_select(D3D11EffectOwner* owner, GpuDevice* devic
                    ? gpu_vertex_shader_create_blob(device, spec.shaders[i], &stages[i].vertex)
                    : gpu_pixel_shader_create_blob(device, spec.shaders[i], &stages[i].pixel);
     }
-    if (SUCCEEDED(made))
-        made = effect_inputs_create(device, spec, glyph_view, inputs);
+    if (SUCCEEDED(made)) made = effect_inputs_create(device, spec, glyph_view, inputs);
     if (FAILED(made)) {
         gpu_release(shader);
-        for (auto& stage : stages)
-            gpu_release(stage.vertex);
+        for (auto& stage : stages) gpu_release(stage.vertex);
         d3d11_effect_clear(owner);
         return {made, EffectSelect::rejected};
     }
@@ -498,8 +484,7 @@ EffectSelectResult d3d11_effect_select(D3D11EffectOwner* owner, GpuDevice* devic
     if (!same) {
         owner->last_phase = owner->time = owner->frames = 0;
         owner->pointer[0] = owner->pointer[1] = -1;
-        for (float& value : owner->ambient)
-            value = 0;
+        for (float& value : owner->ambient) value = 0;
         owner->light = 0;
         owner->verdict = EffectVerdict::none;
     }
@@ -517,12 +502,10 @@ EffectSelectResult d3d11_effect_select(D3D11EffectOwner* owner, GpuDevice* devic
 }
 
 bool d3d11_effect_clear(D3D11EffectOwner* owner) noexcept {
-    if (!owner->selected)
-        return false;
+    if (!owner->selected) return false;
     // The shaders and the inputs belong to the package; the pass's own objects stay for the next one.
     gpu_release(owner->shader);
-    for (auto*& view : owner->inputs)
-        gpu_release(view);
+    for (auto*& view : owner->inputs) gpu_release(view);
     release_target(owner);
     release_graph(owner, true);
     owner->graph = {};
@@ -548,15 +531,13 @@ void d3d11_effect_set_marker(D3D11EffectOwner* owner, volatile u64* marker) noex
 bool d3d11_effect_begin_frame(D3D11EffectOwner* owner, GpuDevice* device, GpuContext* context,
                               const Theme& theme, float phase, bool clock_running, u32 content_width,
                               u32 content_height, u32 caption_height, u32 dpi, bool live_resize, u64 now_ms) noexcept {
-    if (!device || !context)
-        return false;
+    if (!device || !context) return false;
     owner->active = owner->rendered = false;
     owner->drawn_count = owner->draws_last_frame = 0;
     owner->layer_opacity = 1;
     owner->composite_bound = false;
     collect(owner, context);
-    if (!owner->selected || !owner->shader || !content_width || !content_height)
-        return true;
+    if (!owner->selected || !owner->shader || !content_width || !content_height) return true;
     const u32 window_height = content_height + caption_height;
     const float scale = static_cast<float>(dpi ? dpi : 96) / 96.f;
     owner->pixel_scale = scale;
@@ -619,16 +600,13 @@ bool d3d11_effect_begin_frame(D3D11EffectOwner* owner, GpuDevice* device, GpuCon
         owner->dpi = dpi;
         owner->dirty = false;
         // A frame in flight is named in the mapping until its timing resolves.
-        if (owner->marker)
-            *owner->marker = owner->identity;
+        if (owner->marker) *owner->marker = owner->identity;
         auto& timing = owner->timing[owner->timing_cursor];
         const bool timed = !timing.pending && create_timing(timing, device);
         // Slot 0 may still hold the target from the last frame's canvases.
         GpuSrv* none = nullptr;
         gpu_set_srvs(context, GpuStage::pixel, 0, 1, &none);
-        if (timed) {
-            gpu_timer_begin(context, &timing.timer);
-        }
+        if (timed) gpu_timer_begin(context, &timing.timer);
         draw_frame(owner, context, owner->target_view, used_width, used_height, constants);
         if (timed) {
             gpu_timer_end(context, &timing.timer);
@@ -640,7 +618,6 @@ bool d3d11_effect_begin_frame(D3D11EffectOwner* owner, GpuDevice* device, GpuCon
         unbind_pass(context, owner->graph.pass_count != 0);
         owner->content_valid = true;
         owner->rendered = true;
-        ++owner->renders;
     }
     owner->active = owner->content_valid;
     return true;
@@ -648,11 +625,9 @@ bool d3d11_effect_begin_frame(D3D11EffectOwner* owner, GpuDevice* device, GpuCon
 
 bool d3d11_effect_draw(D3D11EffectOwner* owner, GpuContext* context, UiRect canvas, u32 quad_index,
                        float tile_radius) noexcept {
-    if (!context || !owner->active)
-        return false;
+    if (!context || !owner->active) return false;
     for (u32 i = 0; i < owner->drawn_count; ++i)
-        if (owner->drawn[i] == quad_index)
-            return false;
+        if (owner->drawn[i] == quad_index) return false;
     if (owner->drawn_count == kD3D11EffectCanvases ||
         !(ui_coordinate_valid(canvas.left) & ui_coordinate_valid(canvas.top) & ui_coordinate_valid(canvas.right) &
           ui_coordinate_valid(canvas.bottom) & ui_rect_has_area(canvas)))
@@ -666,7 +641,11 @@ bool d3d11_effect_draw(D3D11EffectOwner* owner, GpuContext* context, UiRect canv
     const float window_width = static_cast<float>(owner->window_width), window_height = static_cast<float>(owner->window_height);
     float scale_x = owner->pixel_scale / window_width * share_x;
     float scale_y = owner->pixel_scale / window_height * share_y;
+#if defined(MAICORD_TOUCH_SHELL)
+    float offset_x = owner->page_shift * scale_x;
+#else
     float offset_x = 0.f;
+#endif
     float offset_y = static_cast<float>(owner->caption_pixels) / window_height * share_y;
     if (tile_radius > 0) {
         // The tile shows the content area (below the caption) scaled by `cover` so it fills the rectangle; the
@@ -709,15 +688,27 @@ bool d3d11_effect_draw(D3D11EffectOwner* owner, GpuContext* context, UiRect canv
     // Adapted, screen and add take their light from the background: while they cross-fade the shader's second
     // output weighs it, and once settled a plain multiply does.
     const u32 state = light > 0 && blend != 0 ? (light < 1 ? 6u : 7u) : blend;
+#if !defined(_WIN32)
+    // Without dual-source blending the cross-fade draws twice: what is behind times the weight under the settled
+    // multiply's blend, then the colour under add's (at the layer's opacity, what is behind kept).
+    const bool split = state == 6 && owner->composite_weight;
+    if (split) {
+        gpu_set_shader(context, owner->composite_weight);
+        gpu_set_blend(context, owner->blends[7], blend_factor);
+        gpu_draw(context, 4, 0);
+        gpu_set_shader(context, owner->composite_pixel);
+    }
+    gpu_set_blend(context, owner->blends[split ? 2u : state], blend_factor);
+#else
     gpu_set_blend(context, owner->blends[state], blend_factor);
+#endif
     gpu_draw(context, 4, 0);
     ++owner->draws_last_frame;
     return true;
 }
 
 void d3d11_effect_end_frame(D3D11EffectOwner* owner, GpuContext* context) noexcept {
-    if (!context || !owner->draws_last_frame)
-        return;
+    if (!context || !owner->draws_last_frame) return;
     // Leave no view of the target bound: the next frame renders into it.
     GpuSrv* none = nullptr;
     gpu_set_srvs(context, GpuStage::pixel, 0, 1, &none);
@@ -738,5 +729,19 @@ void d3d11_effect_release(D3D11EffectOwner* owner) noexcept {
     mark_idle(owner);
     reset_value(owner);
 }
+
+#if !defined(_WIN32)
+u64 d3d11_effect_target_bytes(const D3D11EffectOwner& owner) noexcept {
+    u64 bytes = gpu_texture_bytes(owner.target);
+    for (u32 i = 0; i < owner.graph.target_count; ++i) {
+        const D3D11EffectGraphTarget& target = owner.graph_targets[i];
+        if (target.views[0])
+            bytes += u64{target.width} * target.height *
+                     gpu_texel_bytes(kGraphFormats[static_cast<u32>(owner.graph.targets[i].format)]) *
+                     (target.views[1] ? 2 : 1);
+    }
+    return bytes;
+}
+#endif
 
 } // namespace maicord

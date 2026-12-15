@@ -37,8 +37,7 @@ struct TextRasterScope {
     ColrPaintBatch* previous;
     explicit TextRasterScope(D3D11Renderer& renderer) noexcept
         : owner(renderer.glyph_text), previous(owner.color_batch) {
-        if (previous)
-            previous->reset();
+        if (previous) previous->reset();
         g_color_batch.context = renderer.graphics.context;
         owner.color_batch = &g_color_batch;
     }
@@ -65,9 +64,8 @@ __declspec(noinline) bool resolve_mention_color(const D3D11Renderer* renderer, u
         return false;
     }
     if (!renderer->chat_state || !renderer->message_scene || !renderer->message_scene->timeline ||
-        !renderer->message_scene->timeline->store || message_id == 0) {
+        !renderer->message_scene->timeline->store || message_id == 0)
         return false;
-    }
     const MessageStoreResult found =
         message_store_find(*renderer->message_scene->timeline->store, message_id);
     const MessageRecord* message =
@@ -82,8 +80,7 @@ __declspec(noinline) bool resolve_mention_color(const D3D11Renderer* renderer, u
             members && channel && channel->guild_id != 0 && renderer->message_scene->display.role_colors
                 ? guild_member_store_find(*members, channel->guild_id, target)
                 : nullptr;
-        if (!member || member->role_color == 0)
-            return false;
+        if (!member || member->role_color == 0) return false;
         *color = color_from_rgb24(member->role_color);
         return true;
     }
@@ -91,9 +88,7 @@ __declspec(noinline) bool resolve_mention_color(const D3D11Renderer* renderer, u
         channel && channel->guild_id != 0
             ? chat_state_store_find_role(*renderer->chat_state, channel->guild_id, target)
             : nullptr;
-    if (!role || role->color == 0) {
-        return false;
-    }
+    if (!role || role->color == 0) return false;
     *color = color_from_rgb24(role->color);
     return true;
 }
@@ -113,8 +108,7 @@ u32 role_gradient_material(D3D11Renderer* renderer, const UiTextEffect& effect, 
     material.count = effect.count;
     material.reserved[2] = top;
     renderer->text_effect_bounds[slot] = {left, top, left, top};
-    for (u32 i = 0; i < effect.count; ++i)
-        material.colors[i] = color_from_rgb24(effect.colors[i]);
+    for (u32 i = 0; i < effect.count; ++i) material.colors[i] = color_from_rgb24(effect.colors[i]);
     return slot + 1;
 }
 
@@ -146,17 +140,16 @@ u32 reply_author_role_effect(D3D11Renderer* renderer, const Theme& theme, const 
     const u64 guild_id =
         command.inline_role_color.alpha > 0 ? role_gradient_guild(*renderer, command.message_id, &message) : 0;
     const auto& scene = *renderer->message_scene;
-    const auto* row = guild_id && command.owner.manager == &scene.widgets
-                          ? message_scene_resolve(scene, command.owner.handle)
+    const auto* row = guild_id && command.owner_manager == &scene.widgets
+                          ? message_scene_resolve(scene, command.owner_handle)
                           : nullptr;
-    if (!row || !renderer->message_text || !renderer->message_text->guild_members)
-        return 0;
+    if (!row || !renderer->message_text || !renderer->message_text->guild_members) return 0;
     // The inline role-coloured name of a reply line is the quoted author's; a compact row's is its own author's.
     u64 author = 0;
-    if (ui_widget_handle_equal(row->reply, command.owner.handle) && scene.timeline->rich_store) {
+    if (ui_widget_handle_equal(row->reply, command.owner_handle) && scene.timeline->rich_store) {
         const auto* rich = message_rich_store_find(*scene.timeline->rich_store, message->id);
         author = rich && rich->message_revision == message->revision ? message_rich_header_user(*rich) : 0;
-    } else if (scene.display.compact && ui_widget_handle_equal(row->content, command.owner.handle)) {
+    } else if (scene.display.compact && ui_widget_handle_equal(row->content, command.owner_handle)) {
         author = message->author_id;
     }
     const auto* member =
@@ -172,20 +165,14 @@ u32 reply_author_role_effect(D3D11Renderer* renderer, const Theme& theme, const 
 
 float aligned_text_origin(UiTextAlignment alignment, float start, float available, float used) noexcept {
     const float remaining = maximum(0.0f, available - used);
-    if (alignment == UiTextAlignment::center) {
-        return start + remaining * 0.5f;
-    }
-    if (alignment == UiTextAlignment::end) {
-        return start + remaining;
-    }
+    if (alignment == UiTextAlignment::center) return start + remaining * 0.5f;
+    if (alignment == UiTextAlignment::end) return start + remaining;
     return start;
 }
 
 bool append_login_text_command(D3D11Renderer* renderer, const UiTextCommand& command,
                                bool* atlas_invalidated) noexcept {
-    if (command.text.bytes == 0) {
-        return true;
-    }
+    if (command.text.bytes == 0) return true;
     const TextStyleSpan span{0, command.text.bytes, command.style_flags};
     const float maximum_width = maximum(ui_rect_width(command.rectangle), 1.0f);
     const float maximum_height = maximum(ui_rect_height(command.rectangle), 1.0f);
@@ -194,9 +181,7 @@ bool append_login_text_command(D3D11Renderer* renderer, const UiTextCommand& com
         {command.text, {&span, command.style_flags == text_style_none ? 0u : 1u}, maximum_width, maximum_height,
          command.wrapping, command.overflow},
         &renderer->glyph_text.title);
-    if (!shaped.ok()) {
-        return false;
-    }
+    if (!shaped.ok()) return false;
     const float origin_x = aligned_text_origin(command.horizontal_alignment, command.rectangle.left,
                                                maximum_width, renderer->glyph_text.title.width);
     const float origin_y = aligned_text_origin(command.vertical_alignment, command.rectangle.top,
@@ -224,10 +209,8 @@ bool append_login_commands(D3D11Renderer* renderer, const UiTextCommand* command
         renderer->glyph_text.title_quad_count = 0;
         for (u32 i = 0; valid && i < count; ++i)
             valid = append_login_text_command(renderer, commands[i], &invalidated) && !invalidated;
-        if (valid)
-            return true;
-        if (!invalidated)
-            return false;
+        if (valid) return true;
+        if (!invalidated) return false;
         d3d11_glyph_text_reset_atlas(&renderer->glyph_text);
     }
     return false;
@@ -266,8 +249,7 @@ bool d3d11_renderer_capture_login_form_text(D3D11Renderer* renderer, const UiTex
 
 bool d3d11_renderer_restore_login_form_base(D3D11Renderer* renderer) noexcept {
     const auto* owned = renderer->login_form_text;
-    if (!owned || !owned->valid)
-        return false;
+    if (!owned || !owned->valid) return false;
     return append_login_commands(renderer, owned->projection.storage.data, owned->projection.count, 4);
 }
 
@@ -279,8 +261,7 @@ bool text_diagnostic_due(TextDiagnostic kind, u32* suppressed) noexcept {
     const u32 index = static_cast<u32>(kind);
     const u64 now = clock_monotonic_milliseconds();
     if (last[index] && now - last[index] < 5000) {
-        if (held[index] != ~0u)
-            ++held[index];
+        if (held[index] != ~0u) ++held[index];
         return false;
     }
     last[index] = now ? now : 1;
@@ -289,29 +270,26 @@ bool text_diagnostic_due(TextDiagnostic kind, u32* suppressed) noexcept {
     return true;
 }
 
+// Whether every quad of [first, end) lies inside `bounds`.
+static bool glyph_quads_inside(const GlyphQuad* quads, u32 first, u32 end, const UiRect bounds) noexcept {
+    for (u32 i = first; i < end; ++i) {
+        const auto& q = quads[i];
+        if (q.left < bounds.left || q.top < bounds.top || q.right > bounds.right || q.bottom > bounds.bottom)
+            return false;
+    }
+    return true;
+}
+
 bool append_text_batch(RendererTextStorage* storage, const UiRect* clip, u32 first_quad,
                        bool force_new_batch, const UiRect* batch_clip) noexcept {
-    if (first_quad > storage->quad_count) {
-        return false;
-    }
+    if (first_quad > storage->quad_count) return false;
     const u32 count = storage->quad_count - first_quad;
-    if (count == 0) {
-        return true;
-    }
+    if (count == 0) return true;
     // A row/control scissor does no work when all its ink is inside it: only
     // the shared clip still bounds it, so adjacent runs can occupy one batch.
-    if (batch_clip && !ui_rect_equal(*clip, *batch_clip)) {
-        const UiRect bounds = *clip;
-        u32 i = first_quad;
-        for (; i < storage->quad_count; ++i) {
-            const auto& q = storage->quads[i];
-            if (q.left < bounds.left || q.top < bounds.top || q.right > bounds.right ||
-                q.bottom > bounds.bottom)
-                break;
-        }
-        if (i == storage->quad_count)
-            clip = batch_clip;
-    }
+    if (batch_clip && !ui_rect_equal(*clip, *batch_clip) &&
+        glyph_quads_inside(storage->quads, first_quad, storage->quad_count, *clip))
+        clip = batch_clip;
     if (!force_new_batch && storage->batch_count != 0) {
         GlyphDrawBatch& last = storage->batches[storage->batch_count - 1];
         if (ui_rect_equal(last.clip, *clip) && last.first_quad + last.quad_count == first_quad) {
@@ -319,9 +297,7 @@ bool append_text_batch(RendererTextStorage* storage, const UiRect* clip, u32 fir
             return true;
         }
     }
-    if (storage->batch_count >= storage->batch_capacity) {
-        return false;
-    }
+    if (storage->batch_count >= storage->batch_capacity) return false;
     storage->batches[storage->batch_count++] = GlyphDrawBatch{*clip, first_quad, count};
     return true;
 }
@@ -364,35 +340,34 @@ __forceinline const wchar_t* text_font_family(u32 index) noexcept {
                                                     : font_name_at(kFontFamilies, index);
 #endif
 }
+#if defined(__ANDROID__)
+// The APK ships no font files (the build copies them beside the desktop executables only): every
+// profile font takes its system family.
+constexpr bool profile_font_path(u32, wchar_t*) noexcept { return false; }
+#else
 bool profile_font_path(u32 index, wchar_t* path) noexcept {
-    if (index < kSystemFaces)
-        return false;
+    if (index < kSystemFaces) return false;
     const char* file_name = font_name_at(kFontFiles, index - kSystemFaces);
     const u32 count = executable_path(path, 1024);
-    if (!count || count >= 900)
-        return false;
+    if (!count || count >= 900) return false;
     u32 at = count;
-    while (at && path[at - 1] != L'\\' && path[at - 1] != L'/')
-        --at;
+    while (at && path[at - 1] != L'\\' && path[at - 1] != L'/') --at;
     const wchar_t prefix[] = L"fonts\\";
-    for (u32 i = 0; i < 6; ++i)
-        path[at++] = prefix[i];
-    for (u32 i = 0; file_name[i]; ++i)
-        path[at++] = static_cast<u8>(file_name[i]);
+    for (u32 i = 0; i < 6; ++i) path[at++] = prefix[i];
+    for (u32 i = 0; file_name[i]; ++i) path[at++] = static_cast<u8>(file_name[i]);
     path[at] = 0;
     return true;
 }
+#endif
 void release_typography_owner(RendererTypographyOwner* owner) noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     text_system_release(&owner->system);
     pages_release(owner);
 }
 // The renderer's body-weight format for one family, in the scope its font file registered.
 bool create_face_format(const TextSystem& system, const wchar_t* family, u32 scope, u32* format) noexcept {
     u32 units = 0;
-    while (family[units])
-        ++units;
+    while (family[units]) ++units;
     return native_text_format_create(system.native_text,
                                      {{reinterpret_cast<const u16*>(family), units},
                                       scope,
@@ -407,10 +382,8 @@ bool prepare_typography_face(RendererTypographyOwner& owner, UiTextFace face, u3
     auto& system = owner.system;
     wchar_t path[1024];
     const bool private_font = index >= kSystemFaces;
-    if (private_font && (!profile_font_path(index, path) || !file_path_kind(path, nullptr)))
-        return false;
-    if (!system.native_text)
-        return false;
+    if (private_font && (!profile_font_path(index, path) || !file_path_kind(path, nullptr))) return false;
+    if (!system.native_text) return false;
     u32 scope{};
     return (!private_font || native_text_register_font_path(system.native_text, path, &scope)) &&
            create_face_format(system, text_font_family(index), scope, native_format);
@@ -429,8 +402,7 @@ __declspec(noinline) void create_cached_face_format(const TextSystem& system, u3
 }
 // The format of font `font` at `system`'s em size, kept in `*cache` (one of the renderer's per-face format sets).
 u32 face_format(const TextSystem& system, u32 font, u32* cache) noexcept {
-    if (!*cache && system.native_text)
-        create_cached_face_format(system, font, cache);
+    if (!*cache && system.native_text) create_cached_face_format(system, font, cache);
     return *cache;
 }
 
@@ -467,8 +439,13 @@ __declspec(noinline) u64 mix_widget_state(u64 hash, const UiWidgetManager& manag
 
 // Revisions and positions of every scene and store the shell projection
 // reads. The host only offers a scroll_hint when no account source changed;
-// this stamp still catches pointer, layout and composer changes in between.
-u64 shell_scene_stamp(const D3D11Renderer& renderer) noexcept {
+// these stamps still catch pointer, layout and composer changes in between.
+// `static_part` leaves out what only the member list rows read (the list and
+// the DM profile panel in its slot, project_shell_member_text).
+struct ShellSceneStamps {
+    u64 shell, static_part;
+};
+ShellSceneStamps shell_scene_stamps(const D3D11Renderer& renderer) noexcept {
     u64 hash = kHash64Seed;
     // Inlined so the running hash stays in a register instead of being reloaded
     // and stored through its capture at each of the ~35 mixes.
@@ -490,13 +467,6 @@ u64 shell_scene_stamp(const D3D11Renderer& renderer) noexcept {
         pair(scene->rebuilds, scene->layout_passes);
         pair(scene->first, scene->count);
         pair(scene->source_revision, float_word(scene->scroll_dips));
-        widgets(scene->widgets);
-    }
-    if (const auto* scene = renderer.member_list_scene) {
-        pair(scene->rebuilds, scene->layout_passes);
-        pair(scene->first, scene->count);
-        pair(scene->source_revision, float_word(scene->scroll_dips));
-        mix(scene->active);
         widgets(scene->widgets);
     }
     if (const auto* scene = renderer.guild_rail_scene) {
@@ -526,11 +496,17 @@ u64 shell_scene_stamp(const D3D11Renderer& renderer) noexcept {
         mix(state->restore_channel_id);
         pair(state->private_channels ? state->private_channels->revision : 0u, state->home_selected);
     }
-    if (renderer.navigation_view)
-        mix(renderer.navigation_view->revision);
-    if (const auto* users = renderer.user_store)
-        pair(users->revision, users->appearance.revision);
+    if (renderer.navigation_view) mix(renderer.navigation_view->revision);
+    if (const auto* users = renderer.user_store) pair(users->revision, users->appearance.revision);
     mix(renderer.thread_header ? renderer.thread_header->revision : 0u);
+    const u64 static_part = hash;
+    if (const auto* scene = renderer.member_list_scene) {
+        pair(scene->rebuilds, scene->layout_passes);
+        pair(scene->first, scene->count);
+        pair(scene->source_revision, float_word(scene->scroll_dips));
+        mix(scene->active);
+        widgets(scene->widgets);
+    }
     // The DM profile panel's text is shell text: showing, hiding, laying out
     // or scrolling it must not keep a retained shell.
     mix(reinterpret_cast<usize>(renderer.dm_profile_panel));
@@ -539,14 +515,13 @@ u64 shell_scene_stamp(const D3D11Renderer& renderer) noexcept {
         mix(panel->active);
         widgets(panel->widgets);
     }
-    return hash;
+    return {hash, static_part};
 }
 
 // Scroll positions of the shell's text lists (members, channels). Any change
 // moves shell glyphs; the server rail is left out, its rows carry little text.
 u64 shell_list_scroll(u64 hash, bool active, u32 first, u32 count, float scroll) noexcept {
-    if (!active || !count)
-        return hash;
+    if (!active || !count) return hash;
     hash = hash64_mix(hash, (static_cast<u64>(first) << 32) | count);
     return hash64_mix(hash, float_word(scroll));
 }
@@ -564,7 +539,7 @@ u64 shell_scroll_key(const D3D11Renderer& renderer) noexcept {
         hash = shell_list_scroll(hash, scene->active, scene->first, scene->count, scene->scroll_dips);
     return hash | 1;
 }
-// The static shell (everything before the member rows) as one build left it.
+// The shell through its static part, or through the member rows, as one build left it.
 RendererTextShellStatic shell_static_marks(const D3D11Renderer& renderer, const UiTextEmitter& emitter, u64 key,
                                     u32 serial) noexcept {
     const RendererTextStorage& storage = *renderer.content_text;
@@ -583,10 +558,26 @@ RendererTextShellStatic shell_static_marks(const D3D11Renderer& renderer, const 
             true};
 }
 
-// While a scroll runs, message rows within this distance of the viewport are
-// rastered so its steps can move their glyphs; moving further rasters again.
-// Other builds raster only the viewport.
-constexpr float kMessageTextRasterMarginDips = 256.0f;
+// The previous build's messages while the shell after its static part (the
+// member list rows, the composer's draft) is rastered again: where they began
+// (the end of the shell) and how many quads and batches they hold, parked at the
+// end of the storage.
+struct ParkedMessageText {
+    u32 rows_quads, rows_batches, rows_semantics, rows_hits, rows_effects, rows_inline_flags;
+    u32 quads, batches;
+    bool parked;
+};
+// The owner of the timeline commands whose text the selected audio or poll
+// card draws instead (d3d11_renderer_audio_owner): none while it does not show.
+UiWidgetReference omitted_audio_owner(const D3D11Renderer& renderer, u32 shown) noexcept {
+    return (shown & d3d11_surface_audio) ? renderer.audio_scene->owner : UiWidgetReference{};
+}
+UiWidgetReference omitted_poll_owner(const D3D11Renderer& renderer, u32 shown) noexcept {
+    return (shown & d3d11_surface_poll) ? renderer.poll_scene->owner : UiWidgetReference{};
+}
+bool same_owner(const UiWidgetReference& left, const UiWidgetReference& right) noexcept {
+    return left.manager == right.manager && ui_widget_handle_equal(left.handle, right.handle);
+}
 
 // Scroll steps move the projection's commands without rebuilding it. Move the
 // glyphs rastered from them by the same whole device pixels, or drop them so
@@ -595,25 +586,21 @@ void sync_message_scroll(D3D11Renderer* renderer) noexcept {
     const MessageTextPresentation& presentation = *renderer->message_text;
     RendererTextStorage* storage = renderer->content_text;
     auto& prefix = renderer->content_text_prefix;
-    if (prefix.storage != storage || prefix.build_serial != storage->rebuilds)
-        return;
+    if (prefix.storage != storage || prefix.build_serial != storage->rebuilds) return;
     const float scale = static_cast<float>(renderer->dpi) / 96.0f;
     const float moved = presentation.scroll_shift_dips - renderer->text_message_shift_base;
     const bool same_build = presentation.builds == renderer->text_message_builds;
     // Glyphs rastered from an earlier build that a later, identical build kept
     // still sit where that build's commands were; once either moved, raster.
-    if (moved == 0.0f && renderer->text_message_shift_px == 0)
-        return;
+    if (moved == 0.0f && renderer->text_message_shift_px == 0) return;
     const i32 target = static_cast<i32>(moved * scale + (moved < 0 ? -0.5f : 0.5f));
-    if (same_build && presentation.scroll_moving && target == renderer->text_message_shift_px)
-        return;
+    if (same_build && presentation.scroll_moving && target == renderer->text_message_shift_px) return;
     const auto& shell = prefix.shell;
     // A settled scroll rasters at its exact position: whole-pixel moves round
     // each line's baseline differently than rastering there would.
     if (!same_build || !presentation.scroll_moving || !renderer->text_message_shiftable ||
         shell.storage != storage || shell.build_serial != storage->rebuilds ||
         !(moved <= kMessageTextRasterMarginDips) || !(moved >= -kMessageTextRasterMarginDips)) {
-        // The build below rasters the messages again over the retained shell.
         prefix.storage = nullptr;
         renderer->content_text_retention.key.message_signature = ~presentation.projection_signature;
         renderer->text_message_shift_px = 0;
@@ -623,6 +610,19 @@ void sync_message_scroll(D3D11Renderer* renderer) noexcept {
     for (u32 i = shell.quads; i < prefix.quads; ++i) {
         storage->quads[i].top += shift;
         storage->quads[i].bottom += shift;
+    }
+    // A batch under a command's clip takes the clip the raster of this step
+    // would give it: the moved command's clip, or the viewport alone when no
+    // glyph crosses it, within the viewport.
+    const UiRect& viewport = renderer->message_scene->viewport;
+    for (u32 i = 0; i < renderer->text_message_clipped_count; ++i) {
+        const auto& clipped = renderer->text_message_clipped[i];
+        GlyphDrawBatch& batch = storage->batches[shell.batches + clipped.batch];
+        const UiRect& clip = presentation.commands[clipped.command].clip;
+        batch.clip = ui_rect_intersection(
+            glyph_quads_inside(storage->quads, batch.first_quad, batch.first_quad + batch.quad_count, clip) ? viewport
+                                                                                                           : clip,
+            viewport);
     }
     for (u32 i = shell.hits; i < prefix.hits; ++i) {
         storage->content_hit_regions[i].top += shift;
@@ -650,8 +650,7 @@ bool g_projection_reject_logged;
 // The last build drew the overlays without their text because one could not be projected.
 bool g_overlay_text_withheld;
 __declspec(noinline) bool projection_rejected(const char* projection, const UiTextEmitter& e) noexcept {
-    if (g_projection_reject_logged)
-        return false;
+    if (g_projection_reject_logged) return false;
     g_projection_reject_logged = true;
     const UiWidgetManager* m = e.reject_check != UiTextRejectCheck::none ? e.reject_owner.manager : nullptr;
     const UiWidget* widget = m ? ui_widget_manager_resolve(*m, e.reject_owner.handle) : nullptr;
@@ -662,8 +661,7 @@ __declspec(noinline) bool projection_rejected(const char* projection, const UiTe
     // Debug names are code literals ("UserProfile", "ProfilePart"); a bounded copy terminates them.
     const auto named = [&](const char* key, const UiLayoutNode* node) noexcept {
         char name[24]{};
-        if (node)
-            copy_bytes(name, node->spec.debug_name.data, minimum<u32>(node->spec.debug_name.bytes, 23));
+        if (node) copy_bytes(name, node->spec.debug_name, minimum<u32>(node->spec.debug_name_bytes, 23));
         line.field(key, name);
     };
     if (m && m->layout.count) {
@@ -686,29 +684,29 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
                        !browser_active && d3d11_renderer_active(renderer->message_scene);
     RendererTextStorage* storage = renderer->content_text;
     const MessageTextPresentation* presentation = renderer->message_text;
-    if (include_messages && (!presentation || !presentation->active))
-        return false;
+    if (include_messages && (!presentation || !presentation->active)) return false;
     *atlas_invalidated = false;
     *storage_modified = false;
     *prefix_reused = false;
     storage->last_error = RendererTextBuildError::layout;
     storage->last_shape_error = TextShapeError::none;
     if (!login_form && !settings_active &&
-        (!renderer->ui_scene || renderer->ui_scene->count == 0 || !renderer->shell_navigation_scene)) {
+        (!renderer->ui_scene || renderer->ui_scene->count == 0 || !renderer->shell_navigation_scene))
         return false;
-    }
     UiTextEmitter shell{}, overlay{};
     OverlayReservation reservation{storage->quad_capacity, 0};
     TextOverlayBoundaries boundaries{};
     // A scroll-only rebuild over unchanged shell scenes keeps the shell's
     // projection (and, below, its glyphs) from the build that made them.
     auto& retained_shell = renderer->content_text_prefix.shell;
-    const u64 scene_stamp = login_form || settings_active ? 0 : shell_scene_stamp(*renderer);
-    bool shell_retained = retained_shell.scroll_hint && !login_form && !settings_active && !friends_active &&
-                          !browser_active && retained_shell.storage == storage &&
-                          retained_shell.build_serial == storage->rebuilds &&
-                          retained_shell.retention_generation == renderer->content_text_retention.generation &&
-                          retained_shell.scene_stamp == scene_stamp;
+    const ShellSceneStamps stamps =
+        login_form || settings_active ? ShellSceneStamps{} : shell_scene_stamps(*renderer);
+    const u64 scene_stamp = stamps.shell;
+    const bool shell_current = retained_shell.scroll_hint && !login_form && !settings_active && !friends_active &&
+                               !browser_active && retained_shell.storage == storage &&
+                               retained_shell.build_serial == storage->rebuilds &&
+                               retained_shell.retention_generation == renderer->content_text_retention.generation;
+    const bool shell_retained = shell_current && retained_shell.scene_stamp == scene_stamp;
     // A shell list (members, channels, servers) scrolled since the shell was
     // rastered: its glyphs moved, so a signature-only projection could only
     // confirm the miss. Project it once, rastering as it goes.
@@ -721,18 +719,26 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
                              renderer->text_shell_scroll_key && renderer->text_shell_scroll_key != shell_scroll;
     ui_text_emitter_initialize(&shell);
     ui_text_emitter_initialize(&overlay, reserve_overlay_text, &reservation);
-    // The projection's static part (signature and count before the member
-    // rows), when this build knows it.
     u64 static_signature = 0;
     u32 static_count = 0;
     bool static_known = false;
     const auto project_static = [&]() noexcept {
-        if (!project_shell_static_text(renderer, shown, theme, &shell))
-            return false;
+        if (!project_shell_static_text(renderer, shown, theme, &shell)) return false;
         static_signature = shell.signature;
         static_count = shell.count;
         static_known = true;
         return true;
+    };
+    // The rows' projection continues from the static part's; the composer's draft follows them.
+    u64 rows_signature = 0;
+    u32 rows_count = 0;
+    bool rows_known = false;
+    const auto project_rows = [&]() noexcept {
+        if (!project_shell_member_text(renderer, shown, theme, &shell)) return false;
+        rows_signature = shell.signature;
+        rows_count = shell.count;
+        rows_known = static_known;
+        return project_shell_composer_text(renderer, shown, theme, &shell);
     };
     if (shell_retained) {
         shell.signature = retained_shell.projection_signature;
@@ -741,12 +747,22 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
         static_count = retained_shell.static_marks.count;
         static_known = retained_shell.static_marks.valid;
     } else if (shell_moved) {
-        // Only the member list scrolled: confirm the static shell by its
-        // signature so its glyphs can stay; the rows are rastered below.
-        if (renderer->text_shell_navigation_scroll_key == navigation_scroll && !project_static())
-            return projection_rejected("shell", shell);
-    } else if (!project_static() || !project_shell_member_text(renderer, shown, theme, &shell)) {
-        return projection_rejected(static_known ? "members" : "shell", shell);
+        // Only the member list scrolled: the static shell keeps its projection
+        // when its scenes are unchanged under the host's hint, as the whole
+        // shell does above; else its signature confirms it. Either way its
+        // glyphs can stay; the rows are rastered below.
+        if (renderer->text_shell_navigation_scroll_key == navigation_scroll) {
+            if (shell_current && retained_shell.static_marks.valid &&
+                retained_shell.static_stamp == stamps.static_part) {
+                static_signature = retained_shell.static_marks.signature;
+                static_count = retained_shell.static_marks.count;
+                static_known = true;
+            } else if (!project_static()) {
+                return projection_rejected("shell", shell);
+            }
+        }
+    } else if (!project_static() || !project_rows()) {
+        return projection_rejected(rows_known ? "composer" : static_known ? "members" : "shell", shell);
     }
     // An overlay whose text has no valid geometry (a scene left without layout) shows without text for this
     // build; the shell and the messages beneath it keep theirs. Anything else (a stale owner, a scene that
@@ -764,9 +780,21 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
     // The shell's glyph inputs beyond its projection, read once: every shell key below mixes them in.
     const u64 shell_inputs = login_form ? 0 : retention_shell_inputs(*renderer, shown);
     const auto shell_key = [shell_inputs](u64 signature) noexcept { return hash64_mix(signature, shell_inputs); };
+    // The whole shell's key adds the composer's inputs, which only its draft's glyphs read.
+    const u64 composer_inputs = login_form ? 0 : retention_composer_inputs(*renderer, shown);
+    const auto full_shell_key = [&shell_key, composer_inputs](u64 signature) noexcept {
+        return hash64_mix(shell_key(signature), composer_inputs);
+    };
+    // Message text rasters only the lines in its viewport's rows (append_message_text_command): rows that move with
+    // the same projection (the keyboard opening over a list that keeps its place) raster again.
+    u64 message_rows = 0;
+    if (include_messages && renderer->message_scene) {
+        const float rows[]{renderer->message_scene->viewport.top, renderer->message_scene->viewport.bottom};
+        copy_bytes(&message_rows, rows, sizeof(message_rows));
+    }
     ContentTextRetentionKey retention_key{
-        shell_key(shell.signature),
-        include_messages ? presentation->projection_signature : 0,
+        full_shell_key(shell.signature),
+        include_messages ? hash64_mix(presentation->projection_signature, message_rows) : 0,
         overlay.signature,
         theme_signature,
         include_messages ? renderer->message_text_selection.signature : 0,
@@ -780,13 +808,10 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
                            retention_key.dpi != retained_shell.dpi ||
                            retention_key.atlas_evicted_entries != retained_shell.atlas_evicted_entries ||
                            retention_key.atlas_full_resets != retained_shell.atlas_full_resets)) {
-        // Glyph inputs beyond the scenes moved (appearance, theme, atlas):
-        // project the shell for real.
-        shell_retained = false;
         ui_text_emitter_initialize(&shell);
-        if (!project_static() || !project_shell_member_text(renderer, shown, theme, &shell))
-            return projection_rejected(static_known ? "members" : "shell", shell);
-        retention_key.shell_signature = shell_key(shell.signature);
+        if (!project_static() || !project_rows())
+            return projection_rejected(rows_known ? "composer" : static_known ? "members" : "shell", shell);
+        retention_key.shell_signature = full_shell_key(shell.signature);
     }
     if (!shell_moved && content_text_retention_base_current(renderer->content_text_retention, retention_key) &&
         renderer->content_text_retention.key.popup_signature == retention_key.popup_signature) {
@@ -801,18 +826,38 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
     const bool shell_generation_current =
         prefix.shell.retention_generation == renderer->content_text_retention.generation;
     const auto* messages = renderer->message_scene;
-    const bool reuse =
-        !shell_moved && include_messages && messages && prefix.storage == storage &&
-        prefix.build_serial == storage->rebuilds && prefix.message_root.manager == &messages->widgets &&
-        prefix.message_root.handle.slot == messages->root.slot &&
-        prefix.message_root.handle.generation == messages->root.generation &&
+    const bool message_prefix =
+        include_messages && messages && prefix.storage == storage && prefix.build_serial == storage->rebuilds &&
+        prefix.message_root.manager == &messages->widgets &&
+        ui_widget_handle_equal(prefix.message_root.handle, messages->root) &&
         ui_widget_manager_resolve(messages->widgets, messages->root) &&
         prefix.quads <= storage->quad_count && prefix.batches <= storage->batch_count &&
         prefix.semantics <= storage->content_semantic_count &&
         prefix.hits <= storage->content_hit_region_count && prefix.effects <= renderer->text_effect_count &&
-        prefix.inline_flags <= renderer->inline_media.count &&
+        prefix.inline_flags <= renderer->inline_media.count;
+    const bool reuse =
+        !shell_moved && message_prefix &&
         content_text_retention_base_current(renderer->content_text_retention, retention_key);
+    // Only the shell after its static part changed (member list rows, the composer's draft): the messages' glyphs can
+    // follow the shell's new end when their raster read nothing that changed (the key, then what it does not hold)
+    // and they sit where it put them (no scroll step moved them since). Parking them needs the static part kept,
+    // which also holds the shell's glyph inputs that message text reads. A later build of the same projection (each
+    // keystroke converges the messages again) qualifies at the raster's scroll shift: a build's signature holds its
+    // commands before any shift.
+    const bool messages_current =
+        message_prefix &&
+        content_text_retention_messages_current(renderer->content_text_retention, retention_key) &&
+        prefix.own_batch && !prefix.substituted && prefix.scroll_moving == presentation->scroll_moving &&
+        ui_rect_equal(prefix.viewport, messages->viewport) &&
+        same_owner(prefix.audio_owner, omitted_audio_owner(*renderer, shown)) &&
+        same_owner(prefix.poll_owner, omitted_poll_owner(*renderer, shown)) &&
+        renderer->text_message_shift_px == 0 && renderer->text_message_shift_base == presentation->scroll_shift_dips;
 
+#if defined(MAICORD_TOUCH_SHELL)
+    // A rebuild that finds the text current returned above: only one that places glyphs moves the window of the text
+    // on screen, so the glyphs the last such build used stay shown through the ones that change nothing.
+    d3d11_glyph_text_begin_atlas_build(&renderer->glyph_text);
+#endif
     // The last complete stream stays live until presentation is known to be
     // valid, so transient clipped geometry cannot blank every glyph during a
     // live resize.
@@ -839,12 +884,16 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
         // Messages changed (a scroll, a new message) under an unchanged shell:
         // keep the shell's glyphs instead of projecting and rastering it again.
         auto& shell_prefix = prefix.shell;
-        // Glyph inputs beyond the projection (composer styles and selection,
-        // appearance and thread header revisions, a hovered name effect) key
-        // the static part exactly as they key the whole shell.
+        ParkedMessageText parked{shell_prefix.quads, shell_prefix.batches, shell_prefix.semantics, shell_prefix.hits,
+                                 shell_prefix.effects, shell_prefix.inline_flags, 0, 0, false};
+        // Glyph inputs beyond the projection (appearance and thread header
+        // revisions, a hovered name effect) key the static part and the rows
+        // exactly as they key the whole shell.
         const u64 static_key = static_known ? shell_key(static_signature) : 0;
         const RendererTextShellStatic previous_static = shell_prefix.static_marks;
+        const RendererTextShellStatic previous_rows = shell_prefix.rows_marks;
         RendererTextShellStatic static_marks = previous_static;
+        RendererTextShellStatic rows_marks = previous_rows;
         const bool shell_storage_current =
             shell_prefix.storage == storage && shell_prefix.build_serial == storage->rebuilds;
         const bool shell_reuse =
@@ -869,8 +918,6 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
             renderer->text_stable_quads = shell_prefix.quads;
             renderer->text_stable_serial = renderer->text_shell_serial;
         } else {
-            // Only the member rows changed: the static shell's glyphs stay
-            // and the rows are rastered after them.
             const bool static_reuse =
                 static_known && previous_static.valid && shell_generation_current &&
                 previous_static.signature == static_signature && previous_static.count == static_count &&
@@ -883,22 +930,29 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
                 previous_static.batches <= storage->batch_capacity &&
                 previous_static.semantics <= storage->content_semantic_capacity &&
                 previous_static.hits <= storage->content_hit_region_capacity;
+            // The rows stay as well when their projection is the one rastered after this static part: only the draft
+            // changed.
+            const bool rows_reuse =
+                static_reuse && rows_known && previous_rows.valid && previous_rows.signature == rows_signature &&
+                previous_rows.count == rows_count && previous_rows.key == shell_key(rows_signature) &&
+                previous_rows.quads <= storage->quad_capacity && previous_rows.batches <= storage->batch_capacity &&
+                previous_rows.semantics <= storage->content_semantic_capacity &&
+                previous_rows.hits <= storage->content_hit_region_capacity;
             UiTextEmitter shell_raster{};
             ui_text_emitter_initialize(&shell_raster, raster_text_command, &raster);
             if (static_reuse) {
-                storage->quad_count = previous_static.quads;
-                storage->batch_count = previous_static.batches;
-                storage->content_semantic_count = previous_static.semantics;
-                storage->content_hit_region_count = previous_static.hits;
-                // A row batch sharing the last static clip was merged into it.
-                if (previous_static.batches)
-                    storage->batches[previous_static.batches - 1].quad_count =
-                        previous_static.last_batch_quads;
-                renderer->inline_media.count = previous_static.inline_flags;
-                renderer->text_effect_count = previous_static.effects;
-                renderer->text_effect_animated = previous_static.animated;
-                shell_raster.signature = previous_static.signature;
-                shell_raster.count = previous_static.count;
+                const RendererTextShellStatic& kept = rows_reuse ? previous_rows : previous_static;
+                storage->quad_count = kept.quads;
+                storage->batch_count = kept.batches;
+                storage->content_semantic_count = kept.semantics;
+                storage->content_hit_region_count = kept.hits;
+                // A batch of the next part sharing the last kept clip was merged into it.
+                if (kept.batches) storage->batches[kept.batches - 1].quad_count = kept.last_batch_quads;
+                renderer->inline_media.count = kept.inline_flags;
+                renderer->text_effect_count = kept.effects;
+                renderer->text_effect_animated = kept.animated;
+                shell_raster.signature = kept.signature;
+                shell_raster.count = kept.count;
             } else {
                 renderer->text_effect_count = 0;
                 renderer->text_effect_animated = false;
@@ -915,27 +969,66 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
                 static_marks = shell_static_marks(*renderer, shell_raster, shell_key(shell_raster.signature),
                                                   storage->rebuilds + 1);
             }
-            if (!project_shell_member_text(renderer, shown, theme, &shell_raster) ||
-                (!shell_moved &&
-                 (shell_raster.signature != shell.signature || shell_raster.count != shell.count)))
+            // Messages that can stay wait at the end of the storage while the
+            // rows and the draft are rastered with that much less room.
+            if (messages_current && static_reuse && storage->substitutions != 0xFFFF) {
+                parked.quads = prefix.quads - parked.rows_quads;
+                parked.batches = prefix.batches - parked.rows_batches;
+                parked.parked = storage->quad_count + parked.quads <= storage->quad_capacity &&
+                                storage->batch_count + parked.batches <= storage->batch_capacity;
+            }
+            if (parked.parked) {
+                storage->quad_capacity -= parked.quads;
+                storage->batch_capacity -= parked.batches;
+                copy_bytes(storage->quads + storage->quad_capacity, storage->quads + parked.rows_quads,
+                           parked.quads * static_cast<u32>(sizeof(GlyphQuad)));
+                copy_bytes(storage->batches + storage->batch_capacity, storage->batches + parked.rows_batches,
+                           parked.batches * static_cast<u32>(sizeof(GlyphDrawBatch)));
+            }
+            const u16 substitutions = storage->substitutions;
+            bool rows = rows_reuse || project_shell_member_text(renderer, shown, theme, &shell_raster);
+            if (!rows_reuse)
+                rows_marks = shell_static_marks(*renderer, shell_raster, shell_key(shell_raster.signature),
+                                                storage->rebuilds + 1);
+            rows = rows && project_shell_composer_text(renderer, shown, theme, &shell_raster);
+            if (parked.parked) {
+                storage->quad_capacity += parked.quads;
+                storage->batch_capacity += parked.batches;
+                // A row the smaller room cut short (substituted, or out of room)
+                // may go otherwise with the whole storage: start over without
+                // parking.
+                if (storage->substitutions != substitutions ||
+                    (!rows && (storage->quad_count + parked.quads >= storage->quad_capacity ||
+                               storage->batch_count + parked.batches >= storage->batch_capacity))) {
+                    *prefix_reused = true;
+                    return false;
+                }
+            }
+            if (!rows || (!shell_moved &&
+                          (shell_raster.signature != shell.signature || shell_raster.count != shell.count)))
                 return false;
             if (shell_moved) {
                 shell.signature = shell_raster.signature;
                 shell.count = shell_raster.count;
                 // Only the shell moved: a raster that evicted or reset the atlas failed the projection above.
-                retention_key.shell_signature = shell_key(shell.signature);
+                retention_key.shell_signature = full_shell_key(shell.signature);
             }
             renderer->text_shell_scroll_key = shell_scroll;
             renderer->text_shell_navigation_scroll_key = navigation_scroll;
             renderer->text_shell_serial = storage->rebuilds + 1;
-            renderer->text_stable_quads = static_reuse ? static_marks.quads : storage->quad_count;
-            renderer->text_stable_serial = static_reuse ? static_marks.serial : renderer->text_shell_serial;
+            renderer->text_stable_quads = rows_reuse     ? rows_marks.quads
+                                          : static_reuse ? static_marks.quads
+                                                         : storage->quad_count;
+            renderer->text_stable_serial = rows_reuse     ? rows_marks.serial
+                                           : static_reuse ? static_marks.serial
+                                                          : renderer->text_shell_serial;
         }
         shell_prefix = RendererTextShellPrefix{storage,
                                                retention_key.shell_signature,
                                                retention_key.theme_signature,
                                                shell.signature,
                                                scene_stamp,
+                                               stamps.static_part,
                                                shell.count,
                                                storage->quad_count,
                                                storage->batch_count,
@@ -952,6 +1045,7 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
                                                renderer->text_effect_animated,
                                                shell_prefix.scroll_hint};
         shell_prefix.static_marks = static_marks;
+        shell_prefix.rows_marks = rows_marks;
         const u32 full_quad_capacity = storage->quad_capacity;
         const u32 full_batch_capacity = storage->batch_capacity;
         const u32 popup_quad_reserve = reservation.quads;
@@ -965,42 +1059,112 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
         } else {
             storage->batch_capacity = storage->batch_count;
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        // The timeline's glyphs (stretch_pose.hpp): its bars' glyphs, clipped inside it too, follow them.
+        renderer->stretch.text_first = storage->quad_count;
+#endif
         if (include_messages) {
-            // Text projection also contains offscreen overscan commands so
-            // their real heights are known before scrolling reveals them. Only
-            // those visible, or near the viewport while scrolling, are shaped
-            // and uploaded.
-            const UiRect viewport = renderer->message_scene ? renderer->message_scene->viewport : UiRect{};
-            const float margin = presentation->scroll_moving ? kMessageTextRasterMarginDips : 0.0f;
-            const UiRect band{viewport.left, viewport.top - margin, viewport.right, viewport.bottom + margin};
-            const u32 first_batch = storage->batch_count;
-            const u32 effects = renderer->text_effect_count;
-            // The selection is held by message ids and offsets; this build's commands place it.
-            const MessageTextSelectionSpan selection =
-                message_text_selection_span(renderer->message_text_selection, *presentation);
-            for (u32 index = 0; index < presentation->command_count; ++index) {
-                const MessageTextCommand& command = presentation->commands[index];
-                if (renderer->message_scene && !ui_rect_intersects(command.clip, band))
-                    continue;
-                if (!append_message_text_command(renderer, presentation, command, index, theme, shown,
-                                                 atlas_invalidated, false, false, &selection) ||
-                    *atlas_invalidated) {
-                    storage->quad_capacity = full_quad_capacity;
-                    storage->batch_capacity = full_batch_capacity;
-                    return false;
+            const u32 first_quad = storage->quad_count, first_batch = storage->batch_count;
+            const u32 room = storage->quad_capacity - first_quad;
+            // Parked messages go where their raster would put them when it would
+            // place them alike: after the same semantic, hit, effect and flag
+            // counts (the indices they hold), with room for every check and
+            // write of their commands (the room they were rastered with, or more
+            // than one command can ask) and for their batches, and no row batch
+            // with the clip their first batch was made with to join.
+            const u32 command_quads = storage->glyph_capacity + storage->decoration_capacity;
+            const bool moved =
+                parked.parked && storage->content_semantic_count == parked.rows_semantics &&
+                storage->content_hit_region_count == parked.rows_hits &&
+                renderer->text_effect_count == parked.rows_effects &&
+                renderer->inline_media.count == parked.rows_inline_flags &&
+                (room >= prefix.room || (room >= parked.quads && room - parked.quads >= command_quads)) &&
+                storage->batch_capacity - first_batch >= parked.batches &&
+                !(parked.quads && first_batch &&
+                  ui_rect_equal(storage->batches[first_batch - 1].clip, prefix.first_clip));
+            if (moved) {
+                const u32 from_quads = full_quad_capacity - parked.quads;
+                const u32 from_batches = full_batch_capacity - parked.batches;
+                copy_bytes(storage->quads + first_quad, storage->quads + from_quads,
+                           parked.quads * static_cast<u32>(sizeof(GlyphQuad)));
+                for (u32 index = 0; index < parked.batches; ++index) {
+                    GlyphDrawBatch batch = storage->batches[from_batches + index];
+                    batch.first_quad = batch.first_quad - parked.rows_quads + first_quad;
+                    storage->batches[first_batch + index] = batch;
                 }
+                storage->quad_count = first_quad + parked.quads;
+                storage->batch_count = first_batch + parked.batches;
+                storage->content_semantic_count = prefix.semantics;
+                storage->content_hit_region_count = prefix.hits;
+                renderer->text_effect_count = prefix.effects;
+                renderer->inline_media.count = prefix.inline_flags;
+                renderer->text_effect_animated = renderer->text_effect_animated || prefix.message_animated;
+            } else {
+                // Text projection also contains offscreen overscan commands so
+                // their real heights are known before scrolling reveals them. Only
+                // those visible, or near the viewport while scrolling, are shaped
+                // and uploaded.
+                const UiRect viewport = renderer->message_scene ? renderer->message_scene->viewport : UiRect{};
+                const float margin = presentation->scroll_moving ? kMessageTextRasterMarginDips : 0.0f;
+                const UiRect band{viewport.left, viewport.top - margin, viewport.right, viewport.bottom + margin};
+                const u32 effects = renderer->text_effect_count;
+                const bool animated = renderer->text_effect_animated;
+                const u16 substitutions = storage->substitutions;
+                renderer->text_effect_animated = false;
+                // The selection is held by message ids and offsets; this build's commands place it.
+                const MessageTextSelectionSpan selection =
+                    message_text_selection_span(renderer->message_text_selection, *presentation);
+                // The batches a command opens under its own clip (a glyph crosses it) take that clip again at each
+                // scroll step; a batch under another clip, or more of them than the renderer holds, rasters again.
+                renderer->text_message_clipped_count = 0;
+                bool clipped_kept = true;
+                for (u32 index = 0; index < presentation->command_count; ++index) {
+                    const MessageTextCommand& command = presentation->commands[index];
+                    if (renderer->message_scene && !ui_rect_intersects(command.clip, band)) continue;
+                    const u32 batches = storage->batch_count;
+                    if (!append_message_text_command(renderer, presentation, command, index, theme, shown,
+                                                     atlas_invalidated, false, false, &selection) ||
+                        *atlas_invalidated) {
+                        storage->quad_capacity = full_quad_capacity;
+                        storage->batch_capacity = full_batch_capacity;
+                        return false;
+                    }
+                    for (u32 batch = batches; batch < storage->batch_count; ++batch) {
+                        const UiRect& clip = storage->batches[batch].clip;
+                        if (ui_rect_equal(clip, viewport)) continue;
+                        u8& count = renderer->text_message_clipped_count;
+                        clipped_kept = clipped_kept && ui_rect_equal(clip, command.clip) &&
+                                       count < D3D11Renderer::kTextMessageClippedBatches;
+                        if (clipped_kept)
+                            renderer->text_message_clipped[count++] = {static_cast<u16>(batch - first_batch),
+                                                                       static_cast<u16>(index)};
+                    }
+                }
+                // What a later build that only moves these messages checks, read
+                // before the viewport bounds their batches.
+                prefix.room = room;
+                prefix.audio_owner = omitted_audio_owner(*renderer, shown);
+                prefix.poll_owner = omitted_poll_owner(*renderer, shown);
+                prefix.viewport = viewport;
+                prefix.first_clip = storage->batch_count > first_batch ? storage->batches[first_batch].clip : UiRect{};
+                prefix.scroll_moving = presentation->scroll_moving;
+                prefix.own_batch = storage->quad_count == first_quad ||
+                                   (storage->batch_count > first_batch &&
+                                    storage->batches[first_batch].first_quad == first_quad);
+                prefix.message_animated = renderer->text_effect_animated;
+                prefix.substituted = storage->substitutions != substitutions || substitutions == 0xFFFF;
+                renderer->text_effect_animated = renderer->text_effect_animated || animated;
+                // Row clips extend past the viewport; it bounds every message batch.
+                for (u32 index = first_batch; renderer->message_scene && index < storage->batch_count; ++index) {
+                    UiRect& clip = storage->batches[index].clip;
+                    clip = ui_rect_intersection(clip, viewport);
+                }
+                const bool viewport_only = effects == renderer->text_effect_count && clipped_kept;
+                renderer->text_message_builds = presentation->builds;
+                renderer->text_message_shift_base = presentation->scroll_shift_dips;
+                renderer->text_message_shift_px = 0;
+                renderer->text_message_shiftable = viewport_only && presentation->scroll_moving;
             }
-            // Row clips extend past the viewport; it bounds every message batch.
-            bool viewport_only = effects == renderer->text_effect_count;
-            for (u32 index = first_batch; renderer->message_scene && index < storage->batch_count; ++index) {
-                UiRect& clip = storage->batches[index].clip;
-                viewport_only = viewport_only && ui_rect_equal(clip, viewport);
-                clip = ui_rect_intersection(clip, viewport);
-            }
-            renderer->text_message_builds = presentation->builds;
-            renderer->text_message_shift_base = presentation->scroll_shift_dips;
-            renderer->text_message_shift_px = 0;
-            renderer->text_message_shiftable = viewport_only && presentation->scroll_moving;
         }
         storage->quad_capacity = full_quad_capacity;
         storage->batch_capacity = full_batch_capacity;
@@ -1021,6 +1185,9 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
     renderer->form_text_first_batch = ~0u;
     renderer->menu_text_first_batch = ~0u;
     renderer->toast_text_first_batch = ~0u;
+#if defined(MAICORD_TOUCH_SHELL)
+    renderer->in_app_notice_text_end_batch = ~0u;
+#endif
     renderer->timeline_text_end_batch = renderer->unread_banner_text_end_batch =
         renderer->friends_requests_text_end_batch = storage->batch_count;
     renderer->media_picker_text_first_batch = renderer->media_picker_text_end_batch = storage->batch_count;
@@ -1029,34 +1196,53 @@ bool build_content_text_once(D3D11Renderer* renderer, u32 shown, const Theme& th
     UiTextEmitter overlay_raster{};
     TextOverlayBoundaries raster_boundaries{};
     ui_text_emitter_initialize(&overlay_raster, raster_text_command, &raster);
-    if (!g_overlay_text_withheld &&
-        (!project_overlay_text(renderer, shown, theme, &overlay_raster, &raster_boundaries) ||
-         overlay_raster.signature != overlay.signature || overlay_raster.count != overlay.count ||
-         !bytes_equal(&raster_boundaries, &boundaries, kComparedOverlayBoundaryBytes)))
-        return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // While a phone's expression keyboard is up (on Android any picker: a tablet's popover too), its grid and the other
+    // overlays draw at most a budget of new colour glyphs a build, and on Android the decode worker decodes them. The
+    // desktop picker draws all of them at once.
+    const UiMediaPickerScene* picker = renderer->media_picker_scene;
+#if defined(__ANDROID__)
+    if (picker && picker->active)
+#else
+    if (picker && picker->active && picker->sheet)
+#endif
+        d3d11_glyph_text_begin_color_budget(&renderer->glyph_text);
+#endif
+    const bool overlay_built =
+        g_overlay_text_withheld ||
+        (project_overlay_text(renderer, shown, theme, &overlay_raster, &raster_boundaries) &&
+         overlay_raster.signature == overlay.signature && overlay_raster.count == overlay.count &&
+         bytes_equal(&raster_boundaries, &boundaries, kComparedOverlayBoundaryBytes));
+#if defined(MAICORD_TOUCH_SHELL)
+    d3d11_glyph_text_end_color_budget(&renderer->glyph_text);
+#endif
+    if (!overlay_built) return false;
     for (u32 index = 0; index < kOverlayEndBoundaryCount; ++index) {
         const auto& entry = kOverlayBatchBoundaries[index];
         if (overlay_boundary(boundaries, entry) == overlay.count)
             overlay_batch(renderer, entry) = storage->batch_count;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // The timeline's glyphs end where its inline controls' (a video's labels, an audio card's, a poll's) do: they lead
+    // the overlay stream, follow the message text and belong to their row.
+    renderer->stretch.text_end = renderer->timeline_text_end_batch < storage->batch_count
+                                     ? storage->batches[renderer->timeline_text_end_batch].first_quad
+                                     : storage->quad_count;
+#endif
     // A boundary at end-of-stream has no command callback. Publish its batch
     // endpoint, including settings without an active popup.
-    if (boundaries.form_start == overlay.count)
-        renderer->form_text_first_batch = storage->batch_count;
-    if (boundaries.forum_end == overlay.count)
-        renderer->forum_text_end_batch = storage->batch_count;
-    if (prefix.storage)
-        prefix.build_serial = storage->rebuilds + 1;
+    if (boundaries.form_start == overlay.count) renderer->form_text_first_batch = storage->batch_count;
+    if (boundaries.forum_end == overlay.count) renderer->forum_text_end_batch = storage->batch_count;
+    if (prefix.storage) prefix.build_serial = storage->rebuilds + 1;
     if (prefix.shell.storage) {
         prefix.shell.build_serial = storage->rebuilds + 1;
         // An overlay-only rebuild keeps the shell; its scenes may have moved
         // without changing a glyph (a hover with no text effect).
         prefix.shell.scene_stamp = scene_stamp;
+        prefix.shell.static_stamp = stamps.static_part;
     }
-    if (reuse)
-        saturating_increment(prefix.overlay_builds);
-    else
-        saturating_increment(prefix.base_builds);
+    if (reuse) saturating_increment(prefix.overlay_builds);
+    else saturating_increment(prefix.base_builds);
     storage->last_error = RendererTextBuildError::none;
     renderer->content_text_retention.key = retention_key;
     renderer->content_text_retention.valid = true;
@@ -1082,9 +1268,7 @@ void discard_content_text(D3D11Renderer* renderer) noexcept {
 
 void discard_retained_overlay_text(D3D11Renderer* renderer) noexcept {
     RendererTextStorage* storage = renderer->content_text;
-    if (renderer->overlay_text_first_batch > storage->batch_count) {
-        return;
-    }
+    if (renderer->overlay_text_first_batch > storage->batch_count) return;
     storage->batch_count = renderer->overlay_text_first_batch;
     storage->quad_count = storage->batch_count == 0
                               ? 0
@@ -1150,10 +1334,14 @@ constexpr u32 kInteractionTextSourceOffsets[]{
     offsetof(D3D11Renderer, interaction_text_form_revision),
     offsetof(D3D11Renderer, interaction_text_names_card_revision),
     offsetof(D3D11Renderer, interaction_text_media_page_revision),
+#if defined(MAICORD_TOUCH_SHELL)
+    offsetof(D3D11Renderer, interaction_text_in_app_notice_revision),
+#endif
 };
 constexpr u32 kInteractionTextSourceCount = sizeof(kInteractionTextSourceOffsets) / sizeof(u32);
 // Sources 0 to 25 apply on every page; 26 to 33 are friends, friends requests, profile, image viewer,
-// action bar, popup, reaction viewer and form; 34 is the names card and 35 the media page.
+// action bar, popup, reaction viewer and form; 34 is the names card and 35 the media page; 36 the in-app notification
+// (touch).
 constexpr u32 kInteractionTextProfileSource = 28, kInteractionTextActionBarSource = 30,
               kInteractionTextPopupSource = 31, kInteractionTextFormSource = 33;
 constexpr u64 kInteractionTextStaticSources = (1ull << 26) - 1,
@@ -1189,6 +1377,9 @@ constexpr ActiveBit kActiveBits[]{
     {d3d11_surface_stream_card, 1u << 22},
     {d3d11_surface_guild_card, 1u << 23},
     {d3d11_surface_toast, 1u << 24},
+#if defined(MAICORD_TOUCH_SHELL)
+    {d3d11_surface_in_app_notice, 1u << 24},
+#endif
     {d3d11_surface_expression_card, 1u << 25},
     {d3d11_surface_names_card, 1u << 26},
     {d3d11_surface_media_page, 1u << 27},
@@ -1198,31 +1389,26 @@ u32 interaction_text_active_mask(const D3D11Renderer& renderer, u32 shown) noexc
         return (d3d11_renderer_forum_form_active(renderer) ? d3d11_interaction_text_forum_form : 0) |
                (1u << 6) | (d3d11_renderer_settings_popup(renderer) ? d3d11_interaction_text_popup : 0) |
                (d3d11_renderer_text_form_active(renderer) ? d3d11_interaction_text_form : 0) |
-               ((shown & d3d11_surface_toast) ? 1u << 24 : 0);
+               ((shown & d3d11_surface_toast) ? 1u << 24 : 0)
+#if defined(MAICORD_TOUCH_SHELL)
+               | ((shown & d3d11_surface_in_app_notice) ? 1u << 24 : 0)
+#endif
+        ;
     u32 mask = 0;
     for (const auto& active : kActiveBits)
-        if (shown & active.surfaces)
-            mask |= active.bit;
+        if (shown & active.surfaces) mask |= active.bit;
     const bool friends = d3d11_renderer_active(renderer.friends_scene);
-    if (friends)
-        mask |= 1u << 7;
-    if (d3d11_renderer_active(renderer.friends_requests_scene))
-        mask |= 1u << 8;
-    if (d3d11_renderer_active(renderer.profile_scene))
-        mask |= 1u << 5;
-    if (d3d11_renderer_active(renderer.image_viewer))
-        mask |= 1u << 4;
+    if (friends) mask |= 1u << 7;
+    if (d3d11_renderer_active(renderer.friends_requests_scene)) mask |= 1u << 8;
+    if (d3d11_renderer_active(renderer.profile_scene)) mask |= 1u << 5;
+    if (d3d11_renderer_active(renderer.image_viewer)) mask |= 1u << 4;
     if (!friends && !(shown & (d3d11_surfaces_content_panel | d3d11_surface_call | d3d11_surface_media_page)) &&
         d3d11_renderer_active(renderer.message_action_bar))
         mask |= d3d11_interaction_text_action_bar;
-    if (d3d11_renderer_active(renderer.popup_scene))
-        mask |= d3d11_interaction_text_popup;
-    if (d3d11_renderer_active(renderer.reaction_viewer))
-        mask |= d3d11_interaction_text_reaction_viewer;
-    if (d3d11_renderer_text_form_active(renderer))
-        mask |= d3d11_interaction_text_form;
-    if (d3d11_renderer_forum_form_active(renderer))
-        mask |= d3d11_interaction_text_forum_form;
+    if (d3d11_renderer_active(renderer.popup_scene)) mask |= d3d11_interaction_text_popup;
+    if (d3d11_renderer_active(renderer.reaction_viewer)) mask |= d3d11_interaction_text_reaction_viewer;
+    if (d3d11_renderer_text_form_active(renderer)) mask |= d3d11_interaction_text_form;
+    if (d3d11_renderer_forum_form_active(renderer)) mask |= d3d11_interaction_text_forum_form;
     return mask;
 }
 
@@ -1260,6 +1446,10 @@ constexpr SurfaceRevision kSurfaceRevisions[]{
     {d3d11_surface_names_card, offsetof(D3D11Renderer, names_card_scene), offsetof(UiNamesCardScene, revision),
      34},
     {d3d11_surface_media_page, offsetof(D3D11Renderer, media_page), offsetof(UiImageViewer, revision), 35},
+#if defined(MAICORD_TOUCH_SHELL)
+    {d3d11_surface_in_app_notice, offsetof(D3D11Renderer, in_app_notice_scene),
+     offsetof(UiInAppNoticeScene, revision), 36},
+#endif
 };
 static_assert(sizeof(UiTooltipScene::revision) == 4 && sizeof(UiUnreadBannerScene::revision) == 4 &&
               sizeof(UiToastScene::revision) == 4 && sizeof(UiSearchScene::revision) == 4 &&
@@ -1305,7 +1495,11 @@ u64 interaction_text_source_values(const D3D11Renderer& renderer, u32 shown, u64
         values[kInteractionTextPopupSource] = popup ? popup->revision : 0;
         values[kInteractionTextProfileSource] = d3d11_renderer_settings_overlay_revision(renderer);
         return kInteractionTextStaticSources | 1ull << kInteractionTextProfileSource |
-               1ull << kInteractionTextPopupSource | 1ull << kInteractionTextFormSource;
+               1ull << kInteractionTextPopupSource | 1ull << kInteractionTextFormSource
+#if defined(MAICORD_TOUCH_SHELL)
+               | 1ull << 36
+#endif
+            ;
     }
     values[26] = renderer.friends_scene ? renderer.friends_scene->revision : 0;
     values[27] = renderer.friends_requests_scene ? renderer.friends_requests_scene->revision : 0;
@@ -1323,13 +1517,10 @@ __forceinline void store_interaction_text_state(D3D11Renderer* renderer, u32 sho
     u64 values[kInteractionTextSourceCount];
     const u64 used = interaction_text_source_values(*renderer, shown, values);
     for (u32 i = 0; i < kInteractionTextSourceCount; ++i) {
-        if (!(used >> i & 1u))
-            continue;
+        if (!(used >> i & 1u)) continue;
         u8* field = reinterpret_cast<u8*>(renderer) + kInteractionTextSourceOffsets[i];
-        if (kInteractionTextWideSources >> i & 1u)
-            *reinterpret_cast<u64*>(field) = values[i] ^ flip;
-        else
-            *reinterpret_cast<u32*>(field) = static_cast<u32>(values[i] ^ flip);
+        if (kInteractionTextWideSources >> i & 1u) *reinterpret_cast<u64*>(field) = values[i] ^ flip;
+        else *reinterpret_cast<u32*>(field) = static_cast<u32>(values[i] ^ flip);
     }
 }
 } // namespace
@@ -1347,8 +1538,7 @@ namespace {
 void text_rebuild_failed(D3D11Renderer* renderer, u32 shown, TextDiagnostic kind, u32 attempts) noexcept {
     store_interaction_text_state(renderer, shown, ~0ull);
     u32 suppressed = 0;
-    if (!text_diagnostic_due(kind, &suppressed))
-        return;
+    if (!text_diagnostic_due(kind, &suppressed)) return;
     const auto& s = *renderer->content_text;
     const auto& a = renderer->glyph_text.allocator;
     const u64 values[]{static_cast<u64>(kind),
@@ -1392,8 +1582,7 @@ bool d3d11_renderer_interaction_text_state_current(const D3D11Renderer& renderer
         (shown & (d3d11_surfaces_content_panel | d3d11_surface_media_page)))
         used &= ~(1ull << kInteractionTextActionBarSource);
     for (u32 i = 0; i < kInteractionTextSourceCount; ++i) {
-        if (!(used >> i & 1u))
-            continue;
+        if (!(used >> i & 1u)) continue;
         const u8* field = reinterpret_cast<const u8*>(&renderer) + kInteractionTextSourceOffsets[i];
         if ((kInteractionTextWideSources >> i & 1u ? *reinterpret_cast<const u64*>(field)
                                                     : *reinterpret_cast<const u32*>(field)) != values[i])
@@ -1402,10 +1591,9 @@ bool d3d11_renderer_interaction_text_state_current(const D3D11Renderer& renderer
     return true;
 }
 
-bool renderer_project_accessible_text(D3D11Renderer* renderer, const Theme& theme, UiTextConsumeFunction consume,
+void renderer_project_accessible_text(D3D11Renderer* renderer, const Theme& theme, UiTextConsumeFunction consume,
                                       void* context) noexcept {
-    if (!consume || renderer->login_visible)
-        return false;
+    if (renderer->login_visible) return;
     const u32 shown = d3d11_renderer_frame_surfaces(*renderer);
     const bool shell_ready = d3d11_renderer_login_form_text(*renderer) || (shown & d3d11_surface_settings_page) ||
                              (renderer->ui_scene && renderer->ui_scene->count && renderer->shell_navigation_scene &&
@@ -1414,14 +1602,21 @@ bool renderer_project_accessible_text(D3D11Renderer* renderer, const Theme& them
     TextOverlayBoundaries boundaries{};
     ui_text_emitter_initialize(&shell, consume, context);
     ui_text_emitter_initialize(&overlay, consume, context);
-    const bool projected_shell = shell_ready && project_shell_text(renderer, shown, theme, &shell);
-    const bool projected_overlay = project_overlay_text(renderer, shown, theme, &overlay, &boundaries);
-    return projected_shell || projected_overlay;
+    if (shell_ready && project_shell_static_text(renderer, shown, theme, &shell))
+        project_shell_member_text(renderer, shown, theme, &shell);
+    project_overlay_text(renderer, shown, theme, &overlay, &boundaries);
 }
 
 bool renderer_refresh_interaction_text(D3D11Renderer* renderer, const Theme& theme) noexcept {
-    if (renderer->login_visible || !renderer->content_text ||
-        d3d11_renderer_interaction_text_state_current(*renderer))
+    if (renderer->login_visible || !renderer->content_text) return true;
+    // Emoji a build left for later draw in the frame's interaction text check alone (once the budget allows more, or
+    // the worker decoded one): the sources stay current, so no surface's own revision check builds the text in another
+    // stage of the frame.
+#if defined(MAICORD_TOUCH_SHELL)
+    if (!d3d11_glyph_text_color_due(renderer->glyph_text) && d3d11_renderer_interaction_text_state_current(*renderer))
+#else
+    if (d3d11_renderer_interaction_text_state_current(*renderer))
+#endif
         return true;
     return renderer_rebuild_content_text(renderer, theme);
 }
@@ -1432,8 +1627,7 @@ TextSystem renderer_text_system(D3D11Renderer* renderer, UiTextFace face) noexce
     auto system = renderer->glyph_text.system;
     auto* owner = renderer->typography_owner;
     const u32 index = static_cast<u32>(ui_text_face_base(face));
-    if (index >= static_cast<u32>(UiTextFace::count))
-        return system;
+    if (index >= static_cast<u32>(UiTextFace::count)) return system;
     u32* formats = renderer->native_text_faces;
     // Chat text takes Text size in chat as its em, with formats of that size; at the body size it is the same text.
     const bool chat = ui_text_face_is_chat(face) && owner && ui_theme_chat_size(owner->policy.value) != system.em_size;
@@ -1474,12 +1668,10 @@ bool renderer_prepare_typography(D3D11Renderer* renderer, const UiThemeTypograph
         *candidate = prepared;
         return true;
     }
-    if (renderer->typography_revision == ~u32{0})
-        return false;
+    if (renderer->typography_revision == ~u32{0}) return false;
     auto* owner = static_cast<RendererTypographyOwner*>(
         commit_pages(sizeof(RendererTypographyOwner)));
-    if (!owner)
-        return false;
+    if (!owner) return false;
     // Fresh zeroed storage supplies the system fields; policy defaults are replaced below.
     static_assert(is_trivial_v<TextSystem>);
     owner->policy.value = value;
@@ -1505,7 +1697,6 @@ bool renderer_prepare_typography(D3D11Renderer* renderer, const UiThemeTypograph
                  native_text_context_set_code_format(system.native_text, owner->native_code_format) &&
                  native_text_format_prepare(system.native_text, system.native_format) &&
                  native_text_format_prepare(system.native_text, owner->native_code_format);
-    // Prepare the actual shaping/measurement path before the snapshot can publish.
     if (ready) {
         const auto body =
             text_measure_utf8(&system, {utf8_literal("Typography 012"), {}, 4096, 4096, TextWrapping::no_wrap});
@@ -1552,10 +1743,8 @@ bool renderer_commit_typography(D3D11Renderer* renderer, RendererTypographyCandi
         text.quad_count = text.batch_count = text.content_semantic_count = text.content_hit_region_count =
             0;
     }
-    for (auto& handle : renderer->native_text_faces)
-        handle = 0;
-    if (renderer->picker_glyph_cache)
-        reset_value(renderer->picker_glyph_cache);
+    for (auto& handle : renderer->native_text_faces) handle = 0;
+    if (renderer->picker_glyph_cache) reset_value(renderer->picker_glyph_cache);
     shaped_text_cache_clear(renderer->shaped_text_cache);
     renderer->glyph_text.system = owner->system;
     reset_value(&owner->system);
@@ -1565,8 +1754,7 @@ bool renderer_commit_typography(D3D11Renderer* renderer, RendererTypographyCandi
     renderer->text_measure_revision = renderer->text_measure_revision == 65535
                                           ? 1
                                           : static_cast<u16>(renderer_text_measure_revision(*renderer) + 1);
-    if (renderer->message_measure_cache)
-        ui_text_measure_cache_invalidate(renderer->message_measure_cache);
+    if (renderer->message_measure_cache) ui_text_measure_cache_invalidate(renderer->message_measure_cache);
     if (renderer->search_message_measure_cache &&
         renderer->search_message_measure_cache != renderer->message_measure_cache)
         ui_text_measure_cache_invalidate(renderer->search_message_measure_cache);
@@ -1594,16 +1782,14 @@ u32 renderer_typography_revision(const D3D11Renderer& renderer) noexcept {
 }
 
 void renderer_bind_thread_browser_scene(D3D11Renderer* renderer, UiThreadBrowserScene* scene) noexcept {
-    if (renderer->thread_browser_scene == scene)
-        return;
+    if (renderer->thread_browser_scene == scene) return;
     renderer->thread_browser_scene = scene;
     text_edit_layout_invalidate(&renderer->composer_layout);
     content_text_retention_invalidate(&renderer->content_text_retention);
 }
 
 void renderer_bind_content_page(D3D11Renderer* renderer, const UiStoreScene* scene, u64 row) noexcept {
-    if (renderer->content_page == scene && renderer->content_page_row == row)
-        return;
+    if (renderer->content_page == scene && renderer->content_page_row == row) return;
     renderer->content_page = scene;
     renderer->content_page_row = scene ? row : 0;
     text_edit_layout_invalidate(&renderer->composer_layout);
@@ -1623,19 +1809,36 @@ bool d3d11_renderer_rebuild_text_mode(D3D11Renderer* renderer, const Theme& them
     if (!renderer->content_text ||
         (!login_form && !settings_active && (!renderer->chat_state || !renderer->navigation_view)) ||
         !renderer->glyph_text.ready ||
-        (include_messages && (!renderer->message_text || !renderer->message_text->active))) {
+        (include_messages && (!renderer->message_text || !renderer->message_text->active)))
         return false;
-    }
-    if (!friends_active)
-        reset_value(&renderer->friends_search_geometry);
-    if (settings_active || login_form)
-        text_edit_layout_invalidate(&renderer->composer_layout);
-    if (include_messages)
-        sync_message_scroll(renderer);
+    if (!friends_active) reset_value(&renderer->friends_search_geometry);
+    if (settings_active || login_form) text_edit_layout_invalidate(&renderer->composer_layout);
+    if (include_messages) sync_message_scroll(renderer);
     // Each key of this rebuild holds the theme's signature, hashed again only for a new theme.
     const u64 theme_signature = hash64_mix(renderer_theme_text_signature(theme),
                                            native_text_format_identity(renderer->glyph_text.system));
+    // The last attempt keeps what it places: a glyph that no longer fits is left out of this build instead of
+    // evicting the glyphs before it, which made every attempt fail and left the text empty until a restart.
+    struct KeepResident {
+        GlyphAtlasAllocator& atlas;
+        ~KeepResident() noexcept { atlas.keep_resident = false; }
+    } keep{renderer->glyph_text.allocator};
+#if defined(MAICORD_TOUCH_SHELL)
+    // A fling's rows of new emoji: a rebuild draws kRendererColorGlyphsPerBuild of them over all its attempts, the
+    // next frames the rest (on Android: those the decode worker finished). The text this build keeps lacks the others:
+    // no later build may skip it, and a later frame's interaction text check builds it again (the host asks for one
+    // when renderer_color_glyphs_due).
+    struct ColorBudget {
+        D3D11GlyphTextOwner& owner;
+        bool& retained;
+        ~ColorBudget() noexcept {
+            if (d3d11_glyph_text_take_color_deferred(&owner)) retained = false;
+        }
+    } budget{renderer->glyph_text, renderer->content_text_retention.valid};
+    d3d11_glyph_text_begin_color_rebuild(&budget.owner);
+#endif
     for (u32 attempt = 0; attempt < 8; ++attempt) {
+        keep.atlas.keep_resident = attempt == 7;
         bool atlas_invalidated = false;
         bool storage_modified = false;
         bool prefix_reused = false;
@@ -1655,25 +1858,20 @@ bool d3d11_renderer_rebuild_text_mode(D3D11Renderer* renderer, const Theme& them
             build_content_text_once(renderer, shown, theme, theme_signature, &atlas_invalidated, &storage_modified,
                                     &prefix_reused, include_messages);
         if (content_built) {
-            if (!g_overlay_text_withheld)
-                g_projection_reject_logged = false;
-            if (storage_modified) {
-                ++renderer->content_text->rebuilds;
-            }
+            if (!g_overlay_text_withheld) g_projection_reject_logged = false;
+            if (storage_modified) ++renderer->content_text->rebuilds;
             return true;
         }
         if (atlas_invalidated) {
             // Eviction invalidates geometry, not the surviving rasterized tiles.
             // Reserve a full reset for the last attempt if eviction keeps invalidating the build.
-            if (attempt == 6)
-                d3d11_glyph_text_reset_atlas(&renderer->glyph_text);
+            if (attempt == 6) d3d11_glyph_text_reset_atlas(&renderer->glyph_text);
             continue;
         }
         // A longer overlay can exhaust the retained suffix's capacity. Rebuild
         // the base once with the current reservation rather than keeping tails
         // from the previous time/status label or allocating another text bank.
-        if (prefix_reused)
-            continue;
+        if (prefix_reused) continue;
         ++renderer->content_text->rejected;
         if (!storage_modified) {
             // Shell/message glyphs may survive a transient scene rejection, but

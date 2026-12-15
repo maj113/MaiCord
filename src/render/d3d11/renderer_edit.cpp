@@ -6,7 +6,6 @@
 #include "maicord/core/utf.hpp"
 #include "renderer_interaction_state.hpp"
 
-
 namespace maicord {
 namespace {
 __declspec(noinline) bool measure_text(TextEditLayoutOwner* owner, TextEditMetric* selections,
@@ -25,10 +24,8 @@ __declspec(noinline) bool measure_text(TextEditLayoutOwner* owner, TextEditMetri
          ui_rect_height(r), kMaximumUiCoordinate, options},
         text);
 }
-// Fills a cleared `geometry` from an active layout.
 __declspec(noinline) void fill_geometry(const TextEditLayoutOwner& o, UiEditGeometry* geometry) noexcept {
-    if (!o.active)
-        return;
+    if (!o.active) return;
     geometry->text = {o.origin_x, o.origin_y, o.origin_x + maximum(o.width, 1.0f),
                       o.origin_y + maximum(o.layout_height, 1.0f)};
     geometry->caret = {o.caret.left, o.caret.top, o.caret.left + 1, o.caret.top + o.caret.height};
@@ -50,8 +47,7 @@ bool d3d11_renderer_measure_search_edit(TextEditLayoutOwner* layout, TextEditMet
         geometry->text.right = maximum(bounds.right, geometry->text.right);
         return true;
     }
-    if (invalidate_on_failure)
-        text_edit_layout_invalidate(layout);
+    if (invalidate_on_failure) text_edit_layout_invalidate(layout);
     return false;
 }
 bool d3d11_renderer_measure_popup_edit(D3D11Renderer* renderer, u32 shown) noexcept {
@@ -183,9 +179,7 @@ bool d3d11_renderer_measure_login_edit(D3D11Renderer* renderer, const LoginView&
         height,       text_edit_layout_center_vertically,
     };
     select_edit_geometry(renderer, &renderer->login_edit, &renderer->composer_layout);
-    if (!text_edit_layout_measure(&renderer->login_edit, input, renderer->glyph_text.system)) {
-        return false;
-    }
+    if (!text_edit_layout_measure(&renderer->login_edit, input, renderer->glyph_text.system)) return false;
     const bool phone = login_phone_mode(view.status);
     if (phone) {
         auto& edit = renderer->login_edit;

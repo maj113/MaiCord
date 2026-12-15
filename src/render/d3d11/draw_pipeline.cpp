@@ -20,8 +20,8 @@ struct FrameTransform {
 
 static_assert(sizeof(FrameTransform) == kD3D11UiFrameConstantBytes);
 
-GpuStatus create_instance_buffer(GpuDevice* device, u32 stride, u32 capacity, GpuBuffer** buffer) noexcept {
-    return gpu_buffer_create(device, {stride * capacity, GpuUsage::dynamic, gpu_bind_vertex, false}, nullptr, buffer);
+GpuStatus create_instance_ring(GpuDevice* device, u32 bytes, GpuBuffer** buffer) noexcept {
+    return gpu_buffer_create(device, {bytes, GpuUsage::dynamic, gpu_bind_vertex, false}, nullptr, buffer);
 }
 
 D3D11DrawPipelineError create_pipeline_resources(D3D11DrawPipelineOwner* owner, GpuDevice* device,
@@ -40,45 +40,32 @@ D3D11DrawPipelineError create_pipeline_resources(D3D11DrawPipelineOwner* owner, 
         result = gpu_vertex_shader_create(device, ShaderId::ui_vertex, {ui_elements, 4}, &owner->ui_vertex_shader,
                                           &owner->ui_input_layout, &layout_failed);
         if (FAILED(result)) {
-            if (layout_failed)
-                failure = D3D11DrawPipelineError::ui_input_layout;
+            if (layout_failed) failure = D3D11DrawPipelineError::ui_input_layout;
             break;
         }
         failure = D3D11DrawPipelineError::ui_pixel_shader;
         result = gpu_pixel_shader_create(device, ShaderId::ui_pixel, &owner->ui_pixel_shader);
-        if (FAILED(result)) {
-            break;
-        }
-        failure = D3D11DrawPipelineError::ui_instance_buffer;
-        result = create_instance_buffer(device, config.ui_instance_stride, config.ui_instance_capacity,
-                                        &owner->ui_instance_buffer);
-        if (FAILED(result)) {
-            break;
-        }
-
-        owner->ui_instance_capacity = config.ui_instance_capacity;
+        if (FAILED(result)) break;
+        failure = D3D11DrawPipelineError::instance_ring;
+        result = create_instance_ring(device, config.instance_ring_bytes, &owner->instance_ring);
+        if (FAILED(result)) break;
+        owner->instance_ring_bytes = config.instance_ring_bytes;
 
         failure = D3D11DrawPipelineError::ui_frame_buffer;
         result = gpu_buffer_create(device, {sizeof(FrameTransform), GpuUsage::default_, gpu_bind_constant, false},
                                    nullptr, &owner->ui_frame_buffer);
-        if (FAILED(result)) {
-            break;
-        }
+        if (FAILED(result)) break;
 
         failure = D3D11DrawPipelineError::rasterizer_state;
         result = gpu_raster_create(device, &owner->ui_rasterizer_state);
-        if (FAILED(result)) {
-            break;
-        }
+        if (FAILED(result)) break;
 
         failure = D3D11DrawPipelineError::blend_state;
         result = gpu_blend_create(device,
                                   {GpuBlendFactor::one, GpuBlendFactor::inv_src_alpha, GpuBlendFactor::one,
                                    GpuBlendFactor::inv_src_alpha},
                                   &owner->ui_blend_state);
-        if (FAILED(result)) {
-            break;
-        }
+        if (FAILED(result)) break;
 
         const GpuInputElement glyph_elements[] = {
             {"RECT", 0, 0},
@@ -89,46 +76,27 @@ D3D11DrawPipelineError create_pipeline_resources(D3D11DrawPipelineOwner* owner, 
         result = gpu_vertex_shader_create(device, ShaderId::glyph_vertex, {glyph_elements, 3},
                                           &owner->glyph_vertex_shader, &owner->glyph_input_layout, &layout_failed);
         if (FAILED(result)) {
-            if (layout_failed)
-                failure = D3D11DrawPipelineError::glyph_input_layout;
+            if (layout_failed) failure = D3D11DrawPipelineError::glyph_input_layout;
             break;
         }
         failure = D3D11DrawPipelineError::glyph_pixel_shader;
         result = gpu_pixel_shader_create(device, ShaderId::glyph_pixel, &owner->glyph_pixel_shader);
-        if (FAILED(result)) {
-            break;
-        }
+        if (FAILED(result)) break;
+        result = gpu_pixel_shader_create(device, ShaderId::glyph_plain_pixel, &owner->glyph_plain_pixel_shader);
+        if (FAILED(result)) break;
         failure = D3D11DrawPipelineError::media_pixel_shader;
         result = gpu_pixel_shader_create(device, ShaderId::media_pixel, &owner->media_pixel_shader);
-        if (FAILED(result)) {
-            break;
-        }
+        if (FAILED(result)) break;
 
         const GpuInputElement media_elements[] = {
             {"RECT", 0, 0}, {"TEXCOORD", 0, 16}, {"TEXCOORD", 1, 32}, {"TEXCOORD", 2, 48}};
         result = gpu_vertex_shader_create(device, ShaderId::media_vertex, {media_elements, 4},
                                           &owner->media_vertex_shader, &owner->media_input_layout, &layout_failed);
-        if (FAILED(result))
-            break;
-        failure = D3D11DrawPipelineError::glyph_instance_buffer;
-        result = create_instance_buffer(device, config.glyph_instance_stride,
-                                        config.glyph_instance_capacity, &owner->glyph_instance_buffer);
-        if (FAILED(result)) {
-            break;
-        }
-        owner->glyph_instance_capacity = config.glyph_instance_capacity;
-        failure = D3D11DrawPipelineError::media_instance_buffer;
-        result = create_instance_buffer(device, config.media_instance_stride,
-                                        config.media_instance_capacity, &owner->media_instance_buffer);
-        if (FAILED(result)) {
-            break;
-        }
+        if (FAILED(result)) break;
 
         failure = D3D11DrawPipelineError::sampler_state;
         result = gpu_sampler_create(device, {GpuFilter::linear, GpuAddress::clamp}, &owner->glyph_sampler);
-        if (FAILED(result)) {
-            break;
-        }
+        if (FAILED(result)) break;
         return D3D11DrawPipelineError::none;
     } while (false);
     *native_error = result;
@@ -161,14 +129,14 @@ void d3d11_draw_pipeline_warm(D3D11DrawPipelineOwner* pipeline, GpuDevice* devic
         gpu_release(texture);
         return;
     }
-    const auto zero_instance = [&](GpuBuffer* buffer, u32 bytes) noexcept {
-        void* mapped = gpu_map(context, buffer, GpuMap::discard, nullptr);
-        if (!mapped)
-            return false;
-        clear_bytes(mapped, bytes);
-        gpu_unmap(context, buffer);
-        return true;
-    };
+    // The ring's first instance serves each pipeline's draw; the next real upload discards the ring.
+    void* mapped = gpu_map(context, pipeline->instance_ring, GpuMap::discard, nullptr);
+    if (mapped) {
+        clear_bytes(mapped, maximum(config.ui_instance_stride, maximum(config.glyph_instance_stride,
+                                                                       config.media_instance_stride)));
+        gpu_unmap(context, pipeline->instance_ring);
+        pipeline->instance_ring_end = 0;
+    }
     const GpuRect scissor{0, 0, 4, 4};
     const float blend_factor[4]{};
     gpu_set_viewport(context, 0, 0, 4, 4);
@@ -179,26 +147,22 @@ void d3d11_draw_pipeline_warm(D3D11DrawPipelineOwner* pipeline, GpuDevice* devic
     gpu_set_constants(context, GpuStage::vertex, 0, 1, &pipeline->ui_frame_buffer);
     gpu_set_constants(context, GpuStage::pixel, 0, 1, &pipeline->ui_frame_buffer);
     gpu_set_strip_topology(context);
-    if (zero_instance(pipeline->ui_instance_buffer, config.ui_instance_stride)) {
+    if (mapped) {
         gpu_set_input_layout(context, pipeline->ui_input_layout);
-        gpu_set_vertex_buffer(context, pipeline->ui_instance_buffer, config.ui_instance_stride, 0);
+        gpu_set_vertex_buffer(context, pipeline->instance_ring, config.ui_instance_stride, 0);
         gpu_set_shader(context, pipeline->ui_vertex_shader);
         gpu_set_shader(context, pipeline->ui_pixel_shader);
         gpu_draw_instanced(context, 4, 1, 0, 0);
-    }
-    // The glyph ring restarts with a discard on the first real upload.
-    if (zero_instance(pipeline->glyph_instance_buffer, config.glyph_instance_stride)) {
-        pipeline->glyph_instance_end = 0;
         gpu_set_input_layout(context, pipeline->glyph_input_layout);
-        gpu_set_vertex_buffer(context, pipeline->glyph_instance_buffer, config.glyph_instance_stride, 0);
+        gpu_set_vertex_buffer(context, pipeline->instance_ring, config.glyph_instance_stride, 0);
         gpu_set_shader(context, pipeline->glyph_vertex_shader);
-        gpu_set_shader(context, pipeline->glyph_pixel_shader);
+        gpu_set_shader(context, pipeline->glyph_plain_pixel_shader);
         gpu_set_samplers(context, GpuStage::pixel, 0, 1, &pipeline->glyph_sampler);
         gpu_draw_instanced(context, 4, 1, 0, 0);
-    }
-    if (zero_instance(pipeline->media_instance_buffer, config.media_instance_stride)) {
+        gpu_set_shader(context, pipeline->glyph_pixel_shader);
+        gpu_draw_instanced(context, 4, 1, 0, 0);
         gpu_set_input_layout(context, pipeline->media_input_layout);
-        gpu_set_vertex_buffer(context, pipeline->media_instance_buffer, config.media_instance_stride, 0);
+        gpu_set_vertex_buffer(context, pipeline->instance_ring, config.media_instance_stride, 0);
         gpu_set_shader(context, pipeline->media_vertex_shader);
         gpu_set_shader(context, pipeline->media_pixel_shader);
         gpu_draw_instanced(context, 4, 1, 0, 0);
@@ -217,51 +181,25 @@ void d3d11_draw_pipeline_publish(D3D11DrawPipelineOwner* owner, D3D11DrawPipelin
     reset_value<D3D11DrawPipelineOwner>(staged);
 }
 
-D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_ui_instances(D3D11DrawPipelineOwner* owner,
-                                                                 GpuDevice* device, u32 stride,
-                                                                 u32 required_count) noexcept {
-    if (owner->ui_instance_buffer && required_count <= owner->ui_instance_capacity)
-        return {S_OK, D3D11DrawPipelineError::none};
-
-    u32 capacity = kD3D11InitialUiInstanceCapacity;
-    while (capacity < required_count)
-        capacity *= 2;
+D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_instance_ring(D3D11DrawPipelineOwner* owner, GpuDevice* device,
+                                                                  u32 bytes) noexcept {
+    if (owner->instance_ring && bytes <= owner->instance_ring_bytes) return {S_OK, D3D11DrawPipelineError::none};
     GpuBuffer* replacement = nullptr;
-    const GpuStatus result = create_instance_buffer(device, stride, capacity, &replacement);
+    const GpuStatus result = create_instance_ring(device, bytes, &replacement);
     if (FAILED(result) || !replacement) {
         gpu_release(replacement);
-        return {FAILED(result) ? result : E_FAIL, D3D11DrawPipelineError::ui_instance_buffer};
+        return {FAILED(result) ? result : E_FAIL, D3D11DrawPipelineError::instance_ring};
     }
-    gpu_release(owner->ui_instance_buffer);
-    owner->ui_instance_buffer = replacement;
-    owner->ui_instance_capacity = capacity;
-    return {S_OK, D3D11DrawPipelineError::none};
-}
-
-D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_glyph_instances(D3D11DrawPipelineOwner* owner,
-                                                                    GpuDevice* device, u32 stride,
-                                                                    u32 capacity) noexcept {
-    if (owner->glyph_instance_buffer && capacity <= owner->glyph_instance_capacity) {
-        return {S_OK, D3D11DrawPipelineError::none};
-    }
-
-    GpuBuffer* replacement = nullptr;
-    const GpuStatus result = create_instance_buffer(device, stride, capacity, &replacement);
-    if (FAILED(result)) {
-        return {result, D3D11DrawPipelineError::glyph_instance_buffer};
-    }
-    gpu_release(owner->glyph_instance_buffer);
-    owner->glyph_instance_buffer = replacement;
-    owner->glyph_instance_capacity = capacity;
-    owner->glyph_instance_end = 0;
+    gpu_release(owner->instance_ring);
+    owner->instance_ring = replacement;
+    owner->instance_ring_bytes = bytes;
+    owner->instance_ring_end = 0;
     return {S_OK, D3D11DrawPipelineError::none};
 }
 
 bool d3d11_draw_pipeline_update_transform(const D3D11DrawPipelineOwner& owner, GpuContext* context,
                                           u32 width, u32 height, u32 dpi, u32 origin_y) noexcept {
-    if (!d3d11_draw_pipeline_update_layer(owner, context, width, height, dpi, 1, 1, 0, 0)) {
-        return false;
-    }
+    if (!d3d11_draw_pipeline_update_layer(owner, context, width, height, dpi, 1, 1, 0, 0)) return false;
     gpu_set_viewport(context, 0.0f, static_cast<float>(origin_y), static_cast<float>(width),
                      static_cast<float>(height));
     return true;
@@ -271,9 +209,7 @@ namespace {
 bool write_frame(const D3D11DrawPipelineOwner& owner, GpuContext* context, u32 width, u32 height,
                  u32 dpi, float opacity, float scale, float origin_x, float origin_y, float shift_x, float shift_y,
                  float surface_top, float surface_height) noexcept {
-    if (!owner.ui_frame_buffer || !context || width == 0 || height == 0 || dpi == 0) {
-        return false;
-    }
+    if (!owner.ui_frame_buffer || !context || width == 0 || height == 0 || dpi == 0) return false;
     // The layer setters (layer_presentation.cpp) keep scale in (0, 1.1], the opacity in [0, 1] and the origin and
     // shift finite.
     // position' = origin + (position - origin) * scale + shift, then the DIP-to-clip map.
@@ -289,14 +225,23 @@ bool write_frame(const D3D11DrawPipelineOwner& owner, GpuContext* context, u32 w
     const float projection =
         maximum((half_x * (x < 0 ? -x : x) + half_y * (y < 0 ? -y : y)) * 2.0f, 0.0001f);
     const float axis_x = x / projection, axis_y = y / projection;
-    const FrameTransform transform{x_scale * scale,
-                                   y_scale * scale,
-                                   -1.0f + (origin_x * (1.0f - scale) + shift_x) * x_scale,
-                                   1.0f + (origin_y * (1.0f - scale) + shift_y) * y_scale,
-                                   opacity,
-                                   {axis_x, axis_y, 0.5f - (half_x * axis_x + (surface_top + half_y) * axis_y)},
-                                   dpi_scale * scale,
-                                   {}};
+    FrameTransform transform{x_scale * scale,
+                             y_scale * scale,
+                             -1.0f + (origin_x * (1.0f - scale) + shift_x) * x_scale,
+                             1.0f + (origin_y * (1.0f - scale) + shift_y) * y_scale,
+                             opacity,
+                             {axis_x, axis_y, 0.5f - (half_x * axis_x + (surface_top + half_y) * axis_y)},
+                             dpi_scale * scale,
+                             {}};
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's backdrop stays where the screen has it: a moving layer (a sliding page, a dragged sheet, a
+    // sheet that keeps one full-height layout under its shift) samples the backdrop at the screen point it shows at,
+    // the layer's transform included. Its content moves over the gradient; the gradient never jumps with a pose.
+    float* axis = transform.backdrop_gradient_axis;
+    axis[2] += (origin_x * (1.0f - scale) + shift_x) * axis_x + (origin_y * (1.0f - scale) + shift_y) * axis_y;
+    axis[0] *= scale;
+    axis[1] *= scale;
+#endif
     gpu_update_buffer(context, owner.ui_frame_buffer, &transform, sizeof(transform));
     return true;
 }
@@ -324,18 +269,17 @@ bool d3d11_draw_pipeline_update_caption(const D3D11DrawPipelineOwner& owner, Gpu
 void d3d11_draw_pipeline_release(D3D11DrawPipelineOwner* owner) noexcept {
     gpu_release(owner->background_buffer);
     gpu_release(owner->glyph_sampler);
-    gpu_release(owner->media_instance_buffer);
-    gpu_release(owner->glyph_instance_buffer);
+    gpu_release(owner->instance_ring);
     gpu_release(owner->glyph_input_layout);
     gpu_release(owner->media_vertex_shader);
     gpu_release(owner->media_input_layout);
     gpu_release(owner->media_pixel_shader);
+    gpu_release(owner->glyph_plain_pixel_shader);
     gpu_release(owner->glyph_pixel_shader);
     gpu_release(owner->glyph_vertex_shader);
     gpu_release(owner->ui_blend_state);
     gpu_release(owner->ui_rasterizer_state);
     gpu_release(owner->ui_frame_buffer);
-    gpu_release(owner->ui_instance_buffer);
     gpu_release(owner->ui_input_layout);
     gpu_release(owner->ui_pixel_shader);
     gpu_release(owner->ui_vertex_shader);
@@ -344,12 +288,10 @@ void d3d11_draw_pipeline_release(D3D11DrawPipelineOwner* owner) noexcept {
 
 bool d3d11_draw_pipeline_update_background(D3D11DrawPipelineOwner* owner, GpuDevice* device,
                                            GpuContext* context, const Theme& theme) noexcept {
-    if (!context || !device)
-        return false;
+    if (!context || !device) return false;
     const auto& background = theme.background;
     owner->background_active = ui_background_active(theme) || background_effects_active(background);
-    if (!owner->background_active)
-        return true;
+    if (!owner->background_active) return true;
     const bool light = theme.appearance == ThemeAppearance::light;
     // A recorded source has its buffer and its constants on the GPU.
     if (owner->background_source_valid && owner->background_light == light &&

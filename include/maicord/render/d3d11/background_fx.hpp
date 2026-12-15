@@ -19,7 +19,6 @@ struct D3D11BackgroundFxOwner {
     GpuBlend* blend_state;
     float frame_pixel_scale; // the frame's DPI scale
     bool failed;             // resources could not be created; effects stay off
-    // Per frame.
     u8 mask; // the built-in effect drawn this frame (background_fx_builtin_mask), 0 for none
     bool vertex_constants_bound; // VS b2 holds the effect constants
     BackgroundFxConstants frame;

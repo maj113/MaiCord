@@ -4,8 +4,11 @@
 namespace maicord {
 
 D3D11DeviceOwnerResult d3d11_device_owner_initialize(D3D11DeviceOwner* owner, const GpuSurfaceDesc& surface) noexcept {
+    // The surface's device-free part is made while a prestarted device is still being made.
+    gpu_surface_prepare(surface, &owner->surface);
     const GpuStatus created = gpu_device_create(&owner->device, &owner->context);
     if (!gpu_ok(created)) {
+        gpu_surface_release(&owner->surface);
         return D3D11DeviceOwnerResult{created, D3D11DeviceOwnerError::hardware_device};
     }
     owner->context1 = gpu_context_1(owner->context);

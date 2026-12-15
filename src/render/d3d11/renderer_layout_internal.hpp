@@ -13,9 +13,13 @@
 #include "maicord/ui/shell/presentation.hpp"
 #include "maicord/ui/settings/scene.hpp"
 #include "maicord/render/media/inline_media.hpp"
+#include "maicord/ui/media/picker.hpp"
 
 #include "renderer_interaction_state.hpp"
-
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/chat/channel_details_scene.hpp"
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord::renderer_layout_detail {
 
@@ -40,6 +44,19 @@ struct MediaQuadStyle {
     u8 domain;
 };
 inline constexpr MediaQuadStyle kPlainMediaQuad{{}, 1.f, 0.f, 0.f, 0.f, 0};
+// A member row's media quad: an offline member's fades unless hovered, a nameplate rounds its corners. On a touch
+// details page the nameplate fills its card's width over the row and clips to the card's rounded rectangle
+// (ui_channel_details_row_card): only the card's first and last rows round.
+inline MediaQuadStyle member_media_quad_style(const MemberListScene& scene, u32 index, u32 layer, const UiRect& r,
+                                              bool faded) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (layer == 0 && scene.details)
+        return {ui_channel_details_row_card(scene, index, r), faded ? .4f : 1.f, 0.f, kUiTouchCardRadius, 0.f, 0};
+#else
+    (void)scene, (void)index, (void)r;
+#endif
+    return {{}, faded ? .4f : 1.f, layer == 0 ? 8.f : 0.f, 0.f, 0.f, 0};
+}
 
 // A modal that owns its scroll viewport paints with the background scrollbar filter off.
 struct UnfilteredPaint {
@@ -48,12 +65,9 @@ struct UnfilteredPaint {
     explicit UnfilteredPaint(PaintStream* paint) noexcept : stream(paint), filter(paint->filter_scrollbars) {
         paint->filter_scrollbars = false;
     }
-    ~UnfilteredPaint() noexcept {
-        stream->filter_scrollbars = filter;
-    }
+    ~UnfilteredPaint() noexcept { stream->filter_scrollbars = filter; }
 };
 
-// Defined in renderer_layout.cpp and renderer_layout_media.cpp.
 bool layout_step_failed(u32 line) noexcept;
 MediaAssetKey emoji_key(const MessageTextSemantic& semantic) noexcept;
 UiRect emoji_cell(const TextHitRegion& region, bool flag) noexcept;
@@ -85,6 +99,8 @@ bool find_call_preview(const D3D11Renderer& renderer, const MediaAssetKey& key, 
                        u8* domain) noexcept;
 bool queue_call_media(D3D11Renderer* renderer, const Theme& theme) noexcept;
 bool queue_toast(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept;
+// The form layer, over every other surface: the forum post form, then the text form above it.
+bool queue_forms(D3D11Renderer* renderer, const Theme& theme) noexcept;
 bool queue_inline_flags(D3D11Renderer* renderer, u32 shown) noexcept;
 // The magnifier: a layout step resolves its picture from the quad under the lens
 // (the first that qualifies wins); its frame paints in the form layer, above
@@ -102,5 +118,37 @@ bool build_timeline_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 s
                           bool messages_visible, bool content_hidden) noexcept;
 bool build_search_media(D3D11Renderer* renderer, LayoutScratch* scratch, u32 shown, const Theme& theme) noexcept;
 bool build_settings_page(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// Scan QR Code's page, alone while it shows: it covers the window (the toast still shows over it).
+bool build_qr_scanner(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept;
+bool queue_touch_viewer_avatar(D3D11Renderer* renderer, const UiImageViewer& viewer) noexcept;
+bool queue_touch_active_now(D3D11Renderer* renderer, const Theme& theme) noexcept;
+// The in-app notification, at the head of the toast's batches (queue_toast): its card, then its author's avatar over
+// the card's placeholder once resident.
+bool queue_in_app_notice(D3D11Renderer* renderer, u32 shown, const Theme& theme) noexcept;
+// A touch sheet's picture (popup_scene_sheet_picture) from the preview atlas, with the popup's media.
+bool queue_popup_sheet_picture(D3D11Renderer* renderer) noexcept;
+// The call scene's foreground (D3D11Renderer::call_foreground_first_batch): from the batch its first quad opens
+// (split_paint_quad_boundary) to the seal after its last.
+inline void seal_call_foreground(D3D11Renderer* renderer) noexcept {
+    renderer->call_foreground_first_batch = renderer->friends_requests_foreground_first_batch;
+    renderer->call_foreground_end_batch = paint_stream_seal(&renderer->paint_stream);
+}
+// A touch-only statement on a line of its own: the desktop build drops it, so the `layout_step_failed(__LINE__)`
+// numbers after it (and the desktop code) stay as they are.
+#define MAICORD_TOUCH_LAYOUT(...) __VA_ARGS__
+#else
+#define MAICORD_TOUCH_LAYOUT(...)
+#endif
+// The atlas kind of a media picker cell's art: a catalog preview, or in the touch shell's media sheet a photo's local
+// thumbnail (its owner uploads it, src/app/android/media_sheet.cpp).
+constexpr MediaAssetKind picker_asset_kind(UiMediaPickerItemKind kind) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return kind == UiMediaPickerItemKind::photo ? MediaAssetKind::local_draft_preview : MediaAssetKind::catalog_preview;
+#else
+    (void)kind;
+    return MediaAssetKind::catalog_preview;
+#endif
+}
 
 } // namespace maicord::renderer_layout_detail

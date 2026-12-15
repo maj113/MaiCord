@@ -22,9 +22,12 @@ inline bool has_area(PresentationDamageRect rectangle) noexcept {
     return rectangle.left < rectangle.right && rectangle.top < rectangle.bottom;
 }
 
+// The handle's dirty bit, or ~0u when the handle or the domain has none.
 inline u32 media_bit(MediaAtlasHandle handle, u8 domain) noexcept {
-    return static_cast<u32>(domain) * kPresentationDamageMediaCapacity +
-           handle.slot;
+    return handle.generation && handle.slot < kPresentationDamageMediaCapacity &&
+                   domain < kPresentationDamageMediaDomainCount
+               ? static_cast<u32>(domain) * kPresentationDamageMediaCapacity + handle.slot
+               : ~0u;
 }
 
 } // namespace
@@ -37,12 +40,8 @@ void presentation_damage_reset(PresentationDamageTracker* tracker) noexcept {
 bool presentation_damage_note_media(PresentationDamageTracker* tracker,
                                     MediaAtlasHandle handle,
                                     u8 domain) noexcept {
-    if (handle.generation == 0 ||
-        handle.slot >= kPresentationDamageMediaCapacity ||
-        domain >= kPresentationDamageMediaDomainCount) {
-        return false;
-    }
     const u32 bit = media_bit(handle, domain);
+    if (bit == ~0u) return false;
     const u32 word = bit / 64u;
     const u64 mask = 1ull << (bit & 63u);
     if ((tracker->dirty_media[word] & mask) == 0) {
@@ -59,25 +58,16 @@ bool presentation_damage_note_media(PresentationDamageTracker* tracker,
 bool presentation_damage_media_pending(const PresentationDamageTracker& tracker,
                                        MediaAtlasHandle handle,
                                        u8 domain) noexcept {
-    if (handle.generation == 0 ||
-        handle.slot >= kPresentationDamageMediaCapacity ||
-        domain >= kPresentationDamageMediaDomainCount) {
-        return false;
-    }
     const u32 bit = media_bit(handle, domain);
-    return (tracker.dirty_media[bit / 64u] & (1ull << (bit & 63u))) != 0;
+    return bit != ~0u && (tracker.dirty_media[bit / 64u] & (1ull << (bit & 63u))) != 0;
 }
 
 bool presentation_damage_add(PresentationDamageTracker* tracker,
                              PresentationDamageRect rectangle,
                              PresentationDamageRect clip) noexcept {
-    if (!rect_valid(rectangle) || !rect_valid(clip)) {
-        return false;
-    }
+    if (!rect_valid(rectangle) || !rect_valid(clip)) return false;
     rectangle = intersect(rectangle, clip);
-    if (!has_area(rectangle)) {
-        return true;
-    }
+    if (!has_area(rectangle)) return true;
     if (!tracker->pending_valid) {
         tracker->pending = rectangle;
         tracker->pending_valid = true;
@@ -95,9 +85,7 @@ bool presentation_damage_add_media(PresentationDamageTracker* tracker,
                                    PresentationDamageRect rectangle,
                                    PresentationDamageRect clip,
                                    u8 domain) noexcept {
-    if (!presentation_damage_media_pending(*tracker, handle, domain)) {
-        return true;
-    }
+    if (!presentation_damage_media_pending(*tracker, handle, domain)) return true;
     return presentation_damage_add(tracker, rectangle, clip);
 }
 
@@ -108,17 +96,11 @@ void presentation_damage_invalidate_full(PresentationDamageTracker* tracker) noe
 PresentationDamage presentation_damage_current(
     const PresentationDamageTracker& tracker, float viewport_width,
     float viewport_height) noexcept {
-    if (!ui_size_valid({viewport_width, viewport_height})) {
-        return PresentationDamage{};
-    }
+    if (!ui_size_valid({viewport_width, viewport_height})) return PresentationDamage{};
     const PresentationDamageRect viewport{0.0f, 0.0f, viewport_width,
                                           viewport_height};
-    if (tracker.pending_full) {
-        return PresentationDamage{viewport, true, true};
-    }
-    if (!tracker.pending_valid) {
-        return PresentationDamage{};
-    }
+    if (tracker.pending_full) return PresentationDamage{viewport, true, true};
+    if (!tracker.pending_valid) return PresentationDamage{};
     const PresentationDamageRect clipped = intersect(tracker.pending, viewport);
     return PresentationDamage{clipped, has_area(clipped), false};
 }

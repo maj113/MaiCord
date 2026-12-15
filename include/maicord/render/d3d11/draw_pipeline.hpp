@@ -7,7 +7,12 @@
 namespace maicord {
 
 inline constexpr u32 kD3D11UiFrameConstantBytes = 48;
-inline constexpr u32 kD3D11InitialUiInstanceCapacity = 512;
+// The instance ring: one dynamic vertex buffer holds the paint, glyph and media instances. A frame writes what it
+// changed past the ring's end with one no-overwrite map, and each stream draws from where it was last written; a frame
+// that does not fit discards the ring and writes every stream again from its start. A written range starts on a
+// multiple of kD3D11InstanceRingAlign bytes: a whole number of instances of either stride (64 and 48 bytes).
+inline constexpr u32 kD3D11InstanceRingAlign = 192;
+inline constexpr u32 kD3D11InstanceRingInitialBytes = 256 * 1024;
 // UiBackground (ui.hlsl b1): the stop colours (colors[1].w flags a light
 // theme), the gradient direction XY, the stop count (at most five) and the segment count (stops - 1).
 struct D3D11BackgroundConstants {
@@ -22,7 +27,7 @@ enum class D3D11DrawPipelineError : u8 {
     ui_vertex_shader,
     ui_pixel_shader,
     ui_input_layout,
-    ui_instance_buffer,
+    instance_ring,
     ui_frame_buffer,
     rasterizer_state,
     blend_state,
@@ -30,8 +35,6 @@ enum class D3D11DrawPipelineError : u8 {
     glyph_pixel_shader,
     media_pixel_shader,
     glyph_input_layout,
-    glyph_instance_buffer,
-    media_instance_buffer,
     sampler_state,
 };
 
@@ -39,42 +42,38 @@ struct D3D11DrawPipelineResult {
     GpuStatus native_error;
     D3D11DrawPipelineError error;
 
-    constexpr bool ok() const noexcept {
-        return error == D3D11DrawPipelineError::none;
-    }
+    constexpr bool ok() const noexcept { return error == D3D11DrawPipelineError::none; }
 };
 
 struct D3D11DrawPipelineConfig {
     u32 ui_instance_stride;
-    u32 ui_instance_capacity;
     u32 glyph_instance_stride;
-    u32 glyph_instance_capacity;
     u32 media_instance_stride;
-    u32 media_instance_capacity;
+    u32 instance_ring_bytes;
 };
 
-// Owns immutable draw state and the three dynamic instance streams. The
+// Owns immutable draw state and the instance ring of the three streams. The
 // renderer retains only logical commands, atlases and upload-generation state.
 struct D3D11DrawPipelineOwner {
     GpuVertexShader* ui_vertex_shader;
     GpuPixelShader* ui_pixel_shader;
     GpuInputLayout* ui_input_layout;
-    GpuBuffer* ui_instance_buffer;
+    GpuBuffer* instance_ring;
     GpuBuffer* ui_frame_buffer;
     GpuRaster* ui_rasterizer_state;
     GpuBlend* ui_blend_state;
     GpuVertexShader* glyph_vertex_shader;
     GpuPixelShader* glyph_pixel_shader;
+    // The glyph pixel shader without the effect paths, for frames that hold no text effect (faster on phone GPUs).
+    GpuPixelShader* glyph_plain_pixel_shader;
     GpuPixelShader* media_pixel_shader;
     GpuVertexShader* media_vertex_shader;
     GpuInputLayout* media_input_layout;
     GpuInputLayout* glyph_input_layout;
-    GpuBuffer* glyph_instance_buffer;
-    GpuBuffer* media_instance_buffer;
     GpuSampler* glyph_sampler;
-    u32 glyph_instance_capacity;
-    u32 glyph_instance_end;
-    u32 ui_instance_capacity;
+    // Bytes of the ring, and the end of what this ring epoch wrote: zero, the next map discards.
+    u32 instance_ring_bytes;
+    u32 instance_ring_end;
     GpuBuffer* background_buffer;
     D3D11BackgroundConstants background_constants;
     BackgroundTheme background_source;
@@ -89,8 +88,8 @@ struct D3D11DrawPipelineOwner {
 };
 
 static_assert(sizeof(D3D11DrawPipelineResult) == 8);
-static_assert(sizeof(D3D11DrawPipelineConfig) == 24);
-static_assert(sizeof(D3D11DrawPipelineOwner) == 288);
+static_assert(sizeof(D3D11DrawPipelineConfig) == 16);
+static_assert(sizeof(D3D11DrawPipelineOwner) == 272);
 
 // Creates the shaders, states and buffers without touching a context, so any
 // thread may build them (startup does so beside swap-chain creation).
@@ -106,13 +105,9 @@ void d3d11_draw_pipeline_warm(D3D11DrawPipelineOwner* pipeline, GpuDevice* devic
                               const D3D11DrawPipelineConfig& config) noexcept;
 // Moves created objects into the owner, releasing what it held.
 void d3d11_draw_pipeline_publish(D3D11DrawPipelineOwner* owner, D3D11DrawPipelineOwner* staged) noexcept;
-D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_glyph_instances(D3D11DrawPipelineOwner* owner,
-                                                                    GpuDevice* device, u32 stride,
-                                                                    u32 capacity) noexcept;
-// Grow only for real paint demand. Failure retains the existing buffer/capacity.
-D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_ui_instances(D3D11DrawPipelineOwner* owner,
-                                                                 GpuDevice* device, u32 stride,
-                                                                 u32 required_count) noexcept;
+// Replaces the instance ring with one of `bytes` when it is smaller; the next map discards. Failure keeps the ring.
+D3D11DrawPipelineResult d3d11_draw_pipeline_reserve_instance_ring(D3D11DrawPipelineOwner* owner, GpuDevice* device,
+                                                                  u32 bytes) noexcept;
 // The viewport starts origin_y pixels down the target (below a window caption).
 bool d3d11_draw_pipeline_update_transform(const D3D11DrawPipelineOwner& owner, GpuContext* context,
                                           u32 width, u32 height, u32 dpi, u32 origin_y = 0) noexcept;

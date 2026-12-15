@@ -13,6 +13,9 @@
 #include "maicord/ui/chat/messages/forward_scene.hpp"
 #include "maicord/ui/chat/unread_banner_scene.hpp"
 #include "maicord/ui/widgets/toast.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/widgets/in_app_notice.hpp"
+#endif
 #include "maicord/ui/chat/pinned_messages_scene.hpp"
 #include "maicord/ui/shell/quick_switcher_scene.hpp"
 #include "maicord/ui/chat/inbox_scene.hpp"
@@ -37,7 +40,6 @@
 #include "maicord/ui/account/profile_scene.hpp"
 #include "maicord/ui/settings/scene.hpp"
 #include "maicord/render/text/forum_post_surface.hpp"
-#include "maicord/render/text/form_surface.hpp"
 #include "maicord/ui/chat/threads/forum_post_scene.hpp"
 
 namespace maicord {
@@ -54,6 +56,16 @@ template <class Scene> inline bool d3d11_renderer_active(const Scene* scene) noe
     return scene && scene->active;
 }
 
+// The touch shell's You page (the account's own profile as a page of the stack): no page in the chat's place (the
+// Friends page of Messages) hides it, as one does the DM profile panel beside the chat.
+inline bool d3d11_renderer_you_page([[maybe_unused]] const D3D11Renderer& renderer) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return d3d11_renderer_active(renderer.dm_profile_panel) &&
+           renderer.dm_profile_panel->presentation == ProfilePresentation::page;
+#else
+    return false;
+#endif
+}
 // Login, the settings pages and the theme editor replace the shell.
 inline bool d3d11_renderer_page_open(const D3D11Renderer& renderer) noexcept {
     return renderer.login_visible || renderer_settings_page_visible(renderer) ||
@@ -75,8 +87,23 @@ inline bool d3d11_renderer_forum_form_active(const D3D11Renderer& renderer) noex
 inline bool d3d11_renderer_form_active(const D3D11Renderer& renderer) noexcept {
     return d3d11_renderer_text_form_active(renderer) || d3d11_renderer_forum_form_active(renderer);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// An open surface that Escape closes over the pages: a form, a card, a menu, a viewer, a dialog, a popout, the thread
+// browser, pinned messages or the expression picker. Android's back sends Escape while one is open; the touch stack
+// owns the pages (Notifications, Settings, Search).
+inline bool d3d11_renderer_escape_open(const D3D11Renderer& r) noexcept {
+    return d3d11_renderer_form_active(r) || d3d11_renderer_active(r.profile_scene) ||
+           d3d11_renderer_active(r.popup_scene) || d3d11_renderer_active(r.reaction_viewer) ||
+           d3d11_renderer_active(r.image_viewer) || d3d11_renderer_active(r.quick_switcher_scene) ||
+           d3d11_renderer_active(r.message_forward_scene) || d3d11_renderer_active(r.shortcuts_scene) ||
+           d3d11_renderer_active(r.download_scene) || (kUiGoLiveDialog && d3d11_renderer_active(r.go_live_scene)) ||
+           d3d11_renderer_active(r.guild_card_scene) || d3d11_renderer_active(r.stream_card_scene) ||
+           d3d11_renderer_active(r.names_card_scene) || d3d11_renderer_active(r.expression_card_scene) ||
+           d3d11_renderer_active(r.poll_voters_scene) || d3d11_renderer_active(r.thread_browser_scene) ||
+           d3d11_renderer_active(r.pinned_messages_scene) || d3d11_renderer_active(r.media_picker_scene);
+}
+#endif
 
-// The profile editor's preview card and dialog on a settings page.
 inline u32 d3d11_renderer_settings_overlay_revision(const D3D11Renderer& renderer) noexcept {
     const auto* preview = renderer.settings_profile_preview;
     const auto* dialog = renderer.settings_profile_dialog;
@@ -132,6 +159,10 @@ enum : u32 {
     d3d11_surface_page_video = 1u << 29,
     // A content page (the Server Hub) covers the chat column and the member list, under the popouts.
     d3d11_surface_content_page = 1u << 30,
+#if defined(MAICORD_TOUCH_SHELL)
+    // The in-app notification, drawn with the toast after every other layer.
+    d3d11_surface_in_app_notice = 1u << 31,
+#endif
 };
 // The panels that cover the chat column and the member list.
 constexpr u32 d3d11_surfaces_content_panel = d3d11_surface_thread_browser | d3d11_surface_content_page;
@@ -171,8 +202,7 @@ inline bool d3d11_renderer_audio_shown(const D3D11Renderer& renderer, u32 shown)
 }
 inline bool d3d11_renderer_poll_voters_shown(const D3D11Renderer& renderer, u32 shown) noexcept {
     const auto* scene = renderer.poll_voters_scene;
-    return scene && scene->active && scene->owner.manager &&
-           ui_widget_manager_resolve(*scene->owner.manager, scene->owner.handle) &&
+    return scene && scene->active && ui_widget_reference_resolve(scene->owner) &&
            !(shown & (d3d11_surface_inline_covered | d3d11_surface_message_forward));
 }
 inline bool d3d11_renderer_poll_shown(const D3D11Renderer& renderer, u32 shown) noexcept {
@@ -197,8 +227,7 @@ inline bool d3d11_renderer_poll_shown(const D3D11Renderer& renderer, u32 shown) 
                            ? message_poll_store_find(*messages->polls->store, record->id)
                            : nullptr;
     return widget && (widget->flags & ui_widget_enabled) && !(widget->flags & ui_widget_block_input) &&
-           row && row->poll.slot == scene->owner.handle.slot &&
-           row->poll.generation == scene->owner.handle.generation && poll &&
+           row && ui_widget_handle_equal(row->poll, scene->owner.handle) && poll &&
            poll->channel_id == record->channel_id && scene->projection.state.owner == record->id &&
            scene->projection.state.content_revision == poll->content_revision &&
            scene->projection.state.result_revision == poll->result_revision;
@@ -225,7 +254,6 @@ template <auto kCurrent, class Scene> __declspec(noinline) inline bool d3d11_cur
     return kCurrent(scene);
 }
 
-// renderer_theme_editor_visible, with its `current` out of line.
 __forceinline bool d3d11_renderer_editor_open(const D3D11Renderer& renderer) noexcept {
     return !renderer.login_visible && d3d11_renderer_active(renderer.theme_editor_scene) &&
            d3d11_current<ui_theme_editor_current>(*renderer.theme_editor_scene);
@@ -255,16 +283,14 @@ __declspec(noinline) inline u32 d3d11_renderer_over(const D3D11Renderer& rendere
 // Whether any of the covers in `bits` lies over the shell: the short-circuit form of d3d11_renderer_over, for the
 // rule of one surface. A question about more than four covers is not worth its inline copy: it shares the mask's.
 __forceinline bool d3d11_renderer_covered(const D3D11Renderer& renderer, u32 bits) noexcept {
-    if (__builtin_popcount(bits) > 4)
-        return d3d11_renderer_over(renderer, bits) != 0;
+    if (__builtin_popcount(bits) > 4) return d3d11_renderer_over(renderer, bits) != 0;
     if (((bits & d3d11_over_login) && renderer.login_visible) ||
         ((bits & d3d11_over_friends) && d3d11_renderer_active(renderer.friends_scene)) ||
         ((bits & d3d11_over_requests) && d3d11_renderer_active(renderer.friends_requests_scene)))
         return true;
     if (bits & (d3d11_surface_settings_page | d3d11_surface_theme_editor)) {
         const bool editor_open = d3d11_renderer_editor_open(renderer);
-        if ((bits & d3d11_surface_theme_editor) && editor_open)
-            return true;
+        if ((bits & d3d11_surface_theme_editor) && editor_open) return true;
         if ((bits & d3d11_surface_settings_page) && !editor_open && d3d11_renderer_active(renderer.settings_scene))
             return true;
     }
@@ -287,7 +313,6 @@ constexpr u32 d3d11_surface_simple =
     d3d11_surface_media_page | d3d11_surface_content_page;
 // Every surface but the inline poll (see d3d11_renderer_frame_surfaces).
 constexpr u32 d3d11_surface_all = ((1u << 31) - 1) & ~d3d11_surface_poll;
-// The modal and popup surfaces of the popup layer.
 constexpr u32 d3d11_surfaces_popup = d3d11_surface_quick_switcher | d3d11_surface_inbox |
                                      d3d11_surface_message_forward | d3d11_surface_shortcuts |
                                      d3d11_surface_download | d3d11_surface_go_live;
@@ -357,25 +382,28 @@ __declspec(noinline) inline u32 d3d11_renderer_shown(const D3D11Renderer& render
         return full ? (shown & d3d11_surface_media_page) != 0 : page_rule();
     };
     if constexpr (kWant & d3d11_surface_quick_switcher) {
-        if (quick_rule())
-            shown |= d3d11_surface_quick_switcher;
+        if (quick_rule()) shown |= d3d11_surface_quick_switcher;
     }
     if constexpr (kWant & d3d11_surface_inbox) {
+#if defined(MAICORD_TOUCH_SHELL)
+        // The Notifications page's inbox stays under a menu (a sheet over the page).
+        const u32 covers = renderer.inbox_scene && renderer.inbox_scene->page ? page | profile | viewer | form
+                                                                             : page | profile | viewer | popup | form;
+        if (d3d11_renderer_active(renderer.inbox_scene) && !over(covers) &&
+#else
         if (d3d11_renderer_active(renderer.inbox_scene) && !over(page | profile | viewer | popup | form) &&
+#endif
             !quick_up() && d3d11_current<ui_inbox_scene_current>(*renderer.inbox_scene))
             shown |= d3d11_surface_inbox;
     }
     if constexpr (kWant & d3d11_surface_thread_browser) {
-        if (browser_rule())
-            shown |= d3d11_surface_thread_browser;
+        if (browser_rule()) shown |= d3d11_surface_thread_browser;
     }
     if constexpr (kWant & d3d11_surface_content_page) {
-        if (content_rule())
-            shown |= d3d11_surface_content_page;
+        if (content_rule()) shown |= d3d11_surface_content_page;
     }
     if constexpr (kWant & d3d11_surface_media_page) {
-        if (page_rule())
-            shown |= d3d11_surface_media_page;
+        if (page_rule()) shown |= d3d11_surface_media_page;
     }
     if constexpr (kWant & d3d11_surface_message_forward) {
         if (d3d11_renderer_active(renderer.message_forward_scene) && !over(modal) &&
@@ -394,7 +422,8 @@ __declspec(noinline) inline u32 d3d11_renderer_shown(const D3D11Renderer& render
     }
     // The dialog takes all input while open, so the only popup over it is its own options menu, drawn above it.
     if constexpr (kWant & d3d11_surface_go_live) {
-        if (d3d11_renderer_active(renderer.go_live_scene) && !over(page | profile | viewer | reaction | form))
+        if (kUiGoLiveDialog && d3d11_renderer_active(renderer.go_live_scene) &&
+            !over(page | profile | viewer | reaction | form))
             shown |= d3d11_surface_go_live;
     }
     if constexpr (kWant & d3d11_surface_media_picker) {
@@ -430,7 +459,13 @@ __declspec(noinline) inline u32 d3d11_renderer_shown(const D3D11Renderer& render
     // results pane while the browser is open. A full screen media page covers the header: the search bar draws in
     // the panel layer above the page, so it hides with the shell's other panels.
     if constexpr (kWant & d3d11_surface_search) {
+#if defined(MAICORD_TOUCH_SHELL)
+        // The touch search is a page of its own over the page it opened from (Home's Friends or Message Requests in
+        // the chat's column too): those leave it shown. It hid under them, so Home's search slid in an empty page.
+        if (d3d11_renderer_active(renderer.search_scene) && !over(login | settings) &&
+#else
         if (d3d11_renderer_active(renderer.search_scene) && !over(login | settings | requests | friends) &&
+#endif
             !(page_up() && renderer.media_page->fullscreen) &&
             d3d11_current<ui_search_scene_current>(*renderer.search_scene))
             shown |= d3d11_surface_search;
@@ -445,10 +480,9 @@ __declspec(noinline) inline u32 d3d11_renderer_shown(const D3D11Renderer& render
         const bool message_modal = d3d11_renderer_active(renderer.quick_switcher_scene) ||
                                    d3d11_renderer_active(renderer.message_forward_scene) ||
                                    d3d11_renderer_active(renderer.download_scene) ||
-                                   d3d11_renderer_active(renderer.go_live_scene) ||
+                                   (kUiGoLiveDialog && d3d11_renderer_active(renderer.go_live_scene)) ||
                                    d3d11_renderer_active(renderer.shortcuts_scene);
-        if (message_modal)
-            shown |= d3d11_surface_message_modal;
+        if (message_modal) shown |= d3d11_surface_message_modal;
         if ((above & (login | settings | editor | friends | requests | profile | viewer | popup | reaction | form)) ||
             (shown & (d3d11_surfaces_content_panel | d3d11_surface_media_picker | d3d11_surface_quick_switcher |
                       d3d11_surface_download | d3d11_surface_go_live | d3d11_surface_media_page)))
@@ -480,6 +514,10 @@ __declspec(noinline) inline u32 d3d11_renderer_shown(const D3D11Renderer& render
         // Toasts show over every surface except the sign-in screen.
         if (renderer.toast_scene && !(above & login) && ui_toast_visible(*renderer.toast_scene))
             shown |= d3d11_surface_toast;
+#if defined(MAICORD_TOUCH_SHELL)
+        if (renderer.in_app_notice_scene && !(above & login) && ui_in_app_notice_visible(*renderer.in_app_notice_scene))
+            shown |= d3d11_surface_in_app_notice;
+#endif
         if (renderer.audio_scene && d3d11_renderer_audio_shown(renderer, shown))
             shown |= d3d11_surface_audio;
         if (renderer.poll_voters_scene && d3d11_renderer_poll_voters_shown(renderer, shown))
@@ -492,7 +530,6 @@ __forceinline u32 d3d11_renderer_surfaces(const D3D11Renderer& renderer) noexcep
     return d3d11_renderer_shown<d3d11_surface_all>(renderer);
 }
 
-// One surface by itself.
 template <u32 kSurface> __forceinline bool d3d11_renderer_shows(const D3D11Renderer& renderer) noexcept {
     return (d3d11_renderer_shown<kSurface>(renderer) & kSurface) != 0;
 }
@@ -507,12 +544,9 @@ __declspec(noinline) inline u32 d3d11_renderer_frame_surfaces(const D3D11Rendere
 // The widget manager in front of `front`: a profile card, then a popup, then a text form above it.
 __forceinline const UiWidgetManager* d3d11_renderer_front_over(const D3D11Renderer& renderer,
                                                              const UiWidgetManager* front) noexcept {
-    if (d3d11_renderer_active(renderer.profile_scene))
-        front = &renderer.profile_scene->widgets;
-    if (d3d11_renderer_active(renderer.popup_scene))
-        front = &renderer.popup_scene->widgets;
-    if (d3d11_renderer_text_form_active(renderer))
-        front = &renderer.text_form->scene->widgets;
+    if (d3d11_renderer_active(renderer.profile_scene)) front = &renderer.profile_scene->widgets;
+    if (d3d11_renderer_active(renderer.popup_scene)) front = &renderer.popup_scene->widgets;
+    if (d3d11_renderer_text_form_active(renderer)) front = &renderer.text_form->scene->widgets;
     return front;
 }
 
@@ -527,8 +561,7 @@ __declspec(noinline) inline const UiWidgetManager* d3d11_renderer_visible_focus_
     }
     if (shown & d3d11_surface_theme_editor) {
         const auto* front = &renderer.theme_editor_scene->widgets;
-        if (d3d11_renderer_text_form_active(renderer))
-            front = &renderer.text_form->scene->widgets;
+        if (d3d11_renderer_text_form_active(renderer)) front = &renderer.text_form->scene->widgets;
         return owner == front ? owner : nullptr;
     }
     if (shown & d3d11_surface_settings_page) {
@@ -536,20 +569,17 @@ __declspec(noinline) inline const UiWidgetManager* d3d11_renderer_visible_focus_
         const UiWidgetManager* front = popup ? &popup->widgets : &renderer.settings_scene->widgets;
         if (d3d11_renderer_active(renderer.settings_profile_dialog))
             front = &renderer.settings_profile_dialog->widgets;
-        if (d3d11_renderer_text_form_active(renderer))
-            front = &renderer.text_form->scene->widgets;
+        if (d3d11_renderer_text_form_active(renderer)) front = &renderer.text_form->scene->widgets;
         return owner == front ? owner : nullptr;
     }
     if (shown & d3d11_surface_quick_switcher)
         return owner == &renderer.quick_switcher_scene->widgets ? owner : nullptr;
-    if ((shown & d3d11_surface_inbox) && owner == &renderer.inbox_scene->widgets)
-        return owner;
+    if ((shown & d3d11_surface_inbox) && owner == &renderer.inbox_scene->widgets) return owner;
     if (shown & d3d11_surface_message_forward)
         return owner == &renderer.message_forward_scene->widgets ? owner : nullptr;
     if (shown & d3d11_surface_shortcuts)
         return owner == &renderer.shortcuts_scene->widgets ? owner : nullptr;
-    if (shown & d3d11_surface_download)
-        return owner == &renderer.download_scene->widgets ? owner : nullptr;
+    if (shown & d3d11_surface_download) return owner == &renderer.download_scene->widgets ? owner : nullptr;
     // The screen share dialog yields only to its own options menu (the popup layer above it).
     if (shown & d3d11_surface_go_live)
         return owner == &renderer.go_live_scene->widgets ||
@@ -575,6 +605,13 @@ __declspec(noinline) inline const UiWidgetManager* d3d11_renderer_visible_focus_
           (renderer.message_composer_scene && owner == &renderer.message_composer_scene->widgets))) ||
         (members_covered && renderer.member_list_scene && owner == &renderer.member_list_scene->widgets))
         return nullptr;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch composer box draws no ring around its field, as Discord's mobile app: the caret marks it.
+    if (const auto* composer = renderer.message_composer_scene;
+        composer && composer->touch && owner == &composer->widgets &&
+        ui_widget_handle_equal(owner->focused, composer->edit))
+        return nullptr;
+#endif
     return owner;
 }
 
@@ -594,13 +631,11 @@ inline bool d3d11_renderer_zoom_lens_allowed(const D3D11Renderer& renderer, u32 
 }
 inline bool d3d11_renderer_audio_owner(const D3D11Renderer& renderer, u32 shown, UiWidgetReference owner) noexcept {
     return (shown & d3d11_surface_audio) && owner.manager == renderer.audio_scene->owner.manager &&
-           owner.handle.slot == renderer.audio_scene->owner.handle.slot &&
-           owner.handle.generation == renderer.audio_scene->owner.handle.generation;
+           ui_widget_handle_equal(owner.handle, renderer.audio_scene->owner.handle);
 }
 inline bool d3d11_renderer_poll_owner(const D3D11Renderer& renderer, u32 shown, UiWidgetReference owner) noexcept {
     return (shown & d3d11_surface_poll) && owner.manager == renderer.poll_scene->owner.manager &&
-           owner.handle.slot == renderer.poll_scene->owner.handle.slot &&
-           owner.handle.generation == renderer.poll_scene->owner.handle.generation;
+           ui_widget_handle_equal(owner.handle, renderer.poll_scene->owner.handle);
 }
 // Inline controls of a timeline message are message content: their paint
 // joins the timeline media overlays and their text leads the overlay text, so

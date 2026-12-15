@@ -6,7 +6,6 @@
 #include "maicord/render/text/glyph_font_limits.hpp"
 #include "maicord/ui/text/text.hpp"
 #include "maicord/render/text/glyph_atlas.hpp"
-#include "maicord/gpu/gpu.hpp"
 
 namespace maicord {
 
@@ -56,20 +55,26 @@ struct D3D11GlyphTextOwner {
     ShapedText title;
     GlyphAtlasAllocator allocator;
     GlyphAtlasGpu gpu;
-    TextGlyph* glyphs;
-    TextRun* runs;
-    u16* clusters;
-    GlyphPathCommand* path_commands;
-    GlyphAtlasEntry* atlas_entries;
-    GlyphAtlasRow* atlas_rows;
     GlyphRasterOrigin* atlas_origins;
     GlyphQuad* title_quads;
     D3D11GlyphTextFontFace* font_faces;
     u32 title_quad_count;
     u32 font_face_count;
-    u32 cache_builds;
     bool ready;
     u16 font_face_capacity; // Uses tail padding; committed prefix of stable IDs.
+#if defined(MAICORD_TOUCH_SHELL)
+    // The budget of new colour glyphs of the text being built (0: none), those it drew, whether it left any out (and
+    // whether for the budget, not for a decode still running), whether the last build did (the next frames build the
+    // text again), and whether at once.
+    u16 color_budget, color_built;
+    bool color_deferred, color_over_budget, color_waiting, color_retry;
+    u64 build_started; // the atlas clock where the latest text build began (glyph_atlas_begin_build)
+    // Whether the rebuild under way has begun its atlas window (d3d11_glyph_text_begin_atlas_build), and the atlas
+    // entries the glyphs of the latest picker command drew (up to four; more count four): a cached cell keeps them.
+    bool build_begun;
+    u8 used_count;
+    u16 used_slots[4];
+#endif
 };
 
 enum class D3D11GlyphTextInitializeError : u8 {
@@ -85,9 +90,7 @@ struct D3D11GlyphTextInitializeResult {
     GpuStatus native_error;
     D3D11GlyphTextInitializeError error;
 
-    constexpr bool ok() const noexcept {
-        return error == D3D11GlyphTextInitializeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == D3D11GlyphTextInitializeError::none; }
 };
 
 struct D3D11GlyphTextAppendRequest {
@@ -118,6 +121,10 @@ struct D3D11GlyphTextAppendRequest {
     // run (a reply's author) takes inline_role_effect (a material slot plus one; 0: none).
     const Theme* role_theme = nullptr;
     u32 inline_role_effect = 0;
+    // The rows the text can show in, in DIPs: a run whose line lies wholly outside (two ems from its baseline) is
+    // neither rastered nor placed. A long message in the timeline shows a few of its lines at a time.
+    float visible_top = -3.0e38f;
+    float visible_bottom = 3.0e38f;
 };
 
 // Initializes reusable resources; the standalone title is shaped on its first rebuild.
@@ -149,15 +156,13 @@ GpuPagedTexture* d3d11_glyph_text_color_surface(const D3D11GlyphTextOwner& owner
 // turns it into the rows of the quad's page and draws bind that page; quads with a negative u sample nothing.
 inline constexpr u32 kGlyphQuadNoPage = 0xFFu;
 __forceinline u32 glyph_quad_page(const GlyphQuad& quad, u32 pages) noexcept {
-    if (quad.u0 < 0.0f)
-        return kGlyphQuadNoPage;
+    if (quad.u0 < 0.0f) return kGlyphQuadNoPage;
     const float middle = (quad.v0 + quad.v1) * 0.5f * static_cast<float>(pages);
     return middle <= 0.0f ? 0u : minimum(static_cast<u32>(middle), pages - 1u);
 }
 __forceinline void glyph_quad_in_page(GlyphQuad* quad, u32 pages) noexcept {
     const u32 page = glyph_quad_page(*quad, pages);
-    if (page == kGlyphQuadNoPage)
-        return;
+    if (page == kGlyphQuadNoPage) return;
     quad->v0 = quad->v0 * static_cast<float>(pages) - static_cast<float>(page);
     quad->v1 = quad->v1 * static_cast<float>(pages) - static_cast<float>(page);
 }
@@ -168,8 +173,10 @@ bool d3d11_glyph_text_rasterize_program(D3D11GlyphTextOwner* owner, GpuContext* 
     const ColrPaintProgram& program, const GlyphAtlasAllocation& allocation, float pixels_per_unit,
     u16 target_width, u16 target_height, u16 padding, GpuUav* target) noexcept;
 void d3d11_glyph_text_reset_atlas(D3D11GlyphTextOwner* owner) noexcept;
-// After a device loss: new atlas textures on `device` at the allocator's height, and an empty allocator. The
-// caller rebuilds the retained text.
+// After a device loss: the atlas textures of the lost device go before it does (an OpenGL ES device reuses the handle
+// slots of the last one, so a release after the new device is made frees the new device's objects); then new ones
+// on `device` at the allocator's height, and an empty allocator. The caller rebuilds the retained text.
+void d3d11_glyph_text_release_gpu(D3D11GlyphTextOwner* owner) noexcept;
 bool d3d11_glyph_text_recreate_gpu(D3D11GlyphTextOwner* owner, GpuDevice* device) noexcept;
 // Idle trim: the earliest deadline (0: none), and the trim itself, true when the
 // texture size or placement changed, so every retained quad is stale and the
@@ -178,10 +185,47 @@ u64 d3d11_glyph_text_trim_deadline(const D3D11GlyphTextOwner& owner) noexcept;
 bool d3d11_glyph_text_trim(D3D11GlyphTextOwner* owner, GpuContext* context, u64 now_ms) noexcept;
 // True once after a trim changed the atlas: retained quads are stale.
 bool d3d11_glyph_text_take_stale(D3D11GlyphTextOwner* owner) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// New colour glyphs (emoji) the text between begin and end draws at most, over every attempt of a rebuild (which
+// begin_color_rebuild starts): a fling's rows of new emoji go over the next frames instead of one. On Android the CBDT
+// emoji of these builds take no count: a worker decodes them, and a build uploads those it finds decoded for a budget
+// of time (BitmapUploadBudget). After the build, take_color_deferred says whether glyphs wait; color_waiting stays set
+// until a build draws them all.
+inline constexpr u16 kRendererColorGlyphsPerBuild = 8;
+void d3d11_glyph_text_begin_color_rebuild(D3D11GlyphTextOwner* owner) noexcept;
+// The rebuild is about to place glyphs: the atlas window of the text on screen (glyph_atlas_begin_build) moves here,
+// once a rebuild. One that finds the text unchanged never gets here, so the glyphs on screen keep their protection.
+void d3d11_glyph_text_begin_atlas_build(D3D11GlyphTextOwner* owner) noexcept;
+void d3d11_glyph_text_begin_color_budget(D3D11GlyphTextOwner* owner) noexcept;
+void d3d11_glyph_text_end_color_budget(D3D11GlyphTextOwner* owner) noexcept;
+bool d3d11_glyph_text_take_color_deferred(D3D11GlyphTextOwner* owner) noexcept;
+// Whether a build now draws more of the glyphs that wait: those the budget left, or a decode finished since the last
+// build (the host draws a frame then, not while the worker still decodes).
+bool d3d11_glyph_text_color_due(const D3D11GlyphTextOwner& owner) noexcept;
+#if defined(__ANDROID__)
+// The upload time of decoded emoji a text build may spend: while the grid moves (the frame has the motion to draw)
+// and at rest (the visible rows complete within a couple of frames).
+inline constexpr u64 kRendererColorUploadMovingNs = 1'500'000, kRendererColorUploadRestNs = 3'000'000;
+void d3d11_glyph_text_set_color_upload_budget(D3D11GlyphTextOwner* owner, u64 budget_ns) noexcept;
+// Queues the decode of the colour bitmap glyphs of `text` (shaped as a build would) that neither the atlas nor the
+// worker has yet, as a prefetch that decodes first; `first` starts a new prefetch (a new fling's landing rows).
+bool d3d11_glyph_text_prefetch_color(D3D11GlyphTextOwner* owner, const ShapedText& text, u32 dpi,
+                                     bool first) noexcept;
+// The fling came to rest: its prefetch stops outranking the builds' requests and holding its slots.
+void d3d11_glyph_text_end_color_prefetch(D3D11GlyphTextOwner* owner) noexcept;
+// Backs the first `pages` glyph atlas pages (both surfaces) ahead of use, the rest as the allocator needs them: the
+// texture a page needs is made while the expression keyboard rests, not in a fling's frame. 0 returns them.
+bool d3d11_glyph_text_prewarm_pages(D3D11GlyphTextOwner* owner, GpuContext* context, u32 pages) noexcept;
+#endif
+#endif
 void d3d11_glyph_text_release(D3D11GlyphTextOwner* owner) noexcept;
 
 // Size limit for the owner, including TextSystem's 8-byte typography pointer
-// and the allocator's 8-byte recency threshold.
+// and the allocator's 8-byte recency threshold (Android: and the atlas's raster band).
+#if defined(__ANDROID__)
+static_assert(sizeof(D3D11GlyphTextOwner) <= 656);
+#else
 static_assert(sizeof(D3D11GlyphTextOwner) <= 632);
+#endif
 
 } // namespace maicord

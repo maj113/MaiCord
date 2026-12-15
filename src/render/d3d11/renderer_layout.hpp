@@ -8,7 +8,6 @@ struct RendererShellSegment;
 struct Theme;
 struct UiTextCommandStream;
 
-
 bool d3d11_renderer_paint_layout(D3D11Renderer* renderer, const Theme& theme,
                                  const RendererPresentationStamp& current) noexcept;
 // Builds the paint stream for the current bindings without presenting it.

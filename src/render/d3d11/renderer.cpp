@@ -1,5 +1,6 @@
 #include "maicord/render/d3d11/renderer.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/android/system_trace.hpp"
 
 #include "maicord/core/log_event.hpp"
 #include "maicord/core/os_text.hpp"
@@ -30,23 +31,7 @@ bool update_frame_transform(D3D11Renderer* renderer) noexcept {
 
 // A failure that may be the device's: a removal or reset is remembered for the host, which recovers.
 void note_device_failure(D3D11Renderer* renderer) noexcept {
-    if (gpu_device_lost(renderer->graphics.device))
-        renderer->device_lost = true;
-}
-
-bool create_glyph_instance_buffer(D3D11Renderer* renderer, u32 capacity) noexcept {
-    const D3D11DrawPipelineResult reserved = d3d11_draw_pipeline_reserve_glyph_instances(
-        &renderer->pipeline, renderer->graphics.device, sizeof(GlyphQuad), capacity);
-    if (!reserved.ok()) {
-        LogEvent("glyph_instance_buffer_growth_failed")
-            .error("hr", static_cast<u32>(reserved.native_error))
-            .write(LogLevel::error, "render");
-        return false;
-    }
-    renderer->uploaded_text_storage = nullptr;
-    renderer->uploaded_text_rebuild = 0;
-    renderer->uploaded_text_quad_count = 0;
-    return true;
+    if (gpu_device_lost(renderer->graphics.device)) renderer->device_lost = true;
 }
 
 bool create_gpu_text_resources(D3D11Renderer* renderer, GlyphAtlasGpu* prestarted_atlas) noexcept {
@@ -63,9 +48,8 @@ bool create_gpu_text_resources(D3D11Renderer* renderer, GlyphAtlasGpu* prestarte
     return true;
 }
 
-constexpr D3D11DrawPipelineConfig kPipelineConfig{sizeof(PaintQuad), kD3D11InitialUiInstanceCapacity,
-                                                sizeof(GlyphQuad), kRendererGlyphCapacity,
-                                                sizeof(MediaQuad), kRendererMediaQuadCapacity};
+constexpr D3D11DrawPipelineConfig kPipelineConfig{sizeof(PaintQuad), sizeof(GlyphQuad), sizeof(MediaQuad),
+                                                kD3D11InstanceRingInitialBytes};
 
 // The glyph atlas and draw-pipeline objects built by the device prestart
 // worker while the main thread creates the swap chain, composition tree and
@@ -129,8 +113,7 @@ D3D11DrawPipelineResult initialize_pipeline(D3D11Renderer* renderer) noexcept {
         if (created.ok())
             d3d11_draw_pipeline_warm(&staged, renderer->graphics.device, renderer->graphics.context, kPipelineConfig);
     }
-    if (!created.ok())
-        return created;
+    if (!created.ok()) return created;
     d3d11_draw_pipeline_publish(&renderer->pipeline, &staged);
     // Sets the viewport, which warming left on its scratch target.
     return update_frame_transform(renderer)
@@ -153,21 +136,38 @@ bool keeps_resize_reserve(const D3D11Renderer* renderer) noexcept {
 // The message view retries a failed text every second: each message revision logs its failure once.
 UiTextMeasureFailureLog g_measure_failure_log;
 
+// What the next frame redraws from scratch once the effect or its inputs changed.
+void invalidate_effect_backdrop(D3D11Renderer* renderer) noexcept {
+    presentation_damage_invalidate_full(&renderer->presentation_damage);
+    reset_value(&renderer->settings_backdrop_stamp);
+}
+
+void release_backdrop_resources(D3D11Renderer* renderer) noexcept {
+    renderer_release_settings_backdrop(renderer);
+    gpu_release(renderer->settings_backdrop_quad);
+#if defined(MAICORD_TOUCH_SHELL)
+    gpu_release(renderer->stack_scrim_quad);
+    gpu_release(renderer->stack_ghost_target);
+    gpu_release(renderer->stack_ghost_view);
+    gpu_release(renderer->stack_ghost_texture);
+    gpu_release(renderer->stack_ghost_quad);
+    renderer->stack_ghost_drawn = 0;
+    gpu_release(renderer->sheet_ghost_view);
+    gpu_release(renderer->sheet_ghost);
+    gpu_release(renderer->sheet_ghost_quad);
+    renderer->sheet_ghost_valid = renderer->sheet_ghost_capture = false;
+#endif
+}
+
 } // namespace
 
-void renderer_prestart() noexcept {
-    gpu_device_prestart(prestart_objects);
-}
+void renderer_prestart() noexcept { gpu_device_prestart(prestart_objects); }
 
-void renderer_prestart_cancel() noexcept {
-    release_prestarted_pipeline();
-}
+void renderer_prestart_cancel() noexcept { release_prestarted_pipeline(); }
 
 bool renderer_set_background_phase(D3D11Renderer* renderer, float seconds) noexcept {
-    if (!(seconds >= 0 && seconds <= 3.402823466e38f))
-        return false;
-    if (renderer->background_phase_seconds == seconds)
-        return true;
+    if (!(seconds >= 0 && seconds <= 3.402823466e38f)) return false;
+    if (renderer->background_phase_seconds == seconds) return true;
     renderer->background_phase_seconds = seconds;
     presentation_damage_invalidate_full(&renderer->presentation_damage);
     return true;
@@ -175,8 +175,7 @@ bool renderer_set_background_phase(D3D11Renderer* renderer, float seconds) noexc
 
 EffectSelectResult renderer_select_effect(D3D11Renderer* renderer, const BackgroundEffectSpec& spec,
                                           const EffectSettings& settings) noexcept {
-    if (!renderer->graphics.device)
-        return {E_INVALIDARG, EffectSelect::rejected};
+    if (!renderer->graphics.device) return {E_INVALIDARG, EffectSelect::rejected};
     // The glyph grid is rasterized only while this device does not hold the package yet.
     const auto& effect = renderer->effect;
     GpuSrv* glyphs = nullptr;
@@ -186,56 +185,39 @@ EffectSelectResult renderer_select_effect(D3D11Renderer* renderer, const Backgro
     const EffectSelectResult result = d3d11_effect_select(
         &renderer->effect, renderer->graphics.device, renderer->graphics.context, spec, settings, glyphs,
         renderer->width, renderer->height + renderer->caption_height);
-    if (result.state == EffectSelect::rejected)
-        gpu_release(glyphs);
-    if (result.state == EffectSelect::changed || result.state == EffectSelect::refused) {
-        presentation_damage_invalidate_full(&renderer->presentation_damage);
-        reset_value(&renderer->settings_backdrop_stamp);
-    }
+    if (result.state == EffectSelect::rejected) gpu_release(glyphs);
+    if (result.state == EffectSelect::changed || result.state == EffectSelect::refused)
+        invalidate_effect_backdrop(renderer);
     return result;
 }
 
 void renderer_clear_effect(D3D11Renderer* renderer) noexcept {
-    if (d3d11_effect_clear(&renderer->effect)) {
-        presentation_damage_invalidate_full(&renderer->presentation_damage);
-        reset_value(&renderer->settings_backdrop_stamp);
-    }
+    if (d3d11_effect_clear(&renderer->effect)) invalidate_effect_backdrop(renderer);
 }
 
 void renderer_set_effect_ambient(D3D11Renderer* renderer, const float (&values)[4]) noexcept {
-    if (bytes_equal(renderer->effect.ambient, values, sizeof(values)))
-        return;
+    if (bytes_equal(renderer->effect.ambient, values, sizeof(values))) return;
     copy_bytes(renderer->effect.ambient, values, sizeof(values));
-    if (renderer->effect.selected) {
-        presentation_damage_invalidate_full(&renderer->presentation_damage);
-        reset_value(&renderer->settings_backdrop_stamp);
-    }
+    if (renderer->effect.selected) invalidate_effect_backdrop(renderer);
 }
 
 void renderer_set_effect_light(D3D11Renderer* renderer, float amount) noexcept {
     amount = amount >= 0 && amount <= 1 ? amount : 0;
-    if (renderer->effect.light == amount)
-        return;
+    if (renderer->effect.light == amount) return;
     renderer->effect.light = amount;
-    if (renderer->effect.selected) {
-        presentation_damage_invalidate_full(&renderer->presentation_damage);
-        reset_value(&renderer->settings_backdrop_stamp);
-    }
+    if (renderer->effect.selected) invalidate_effect_backdrop(renderer);
 }
 
 void renderer_bind_theme_editor_scene(D3D11Renderer* renderer, const UiThemeEditorScene* scene) noexcept {
-    if (renderer->theme_editor_scene == scene)
-        return;
+    if (renderer->theme_editor_scene == scene) return;
     renderer->theme_editor_scene = scene;
     renderer->interaction_text_theme_editor_revision = 0;
     renderer->interaction_text_active_mask = ~u32{0};
     presentation_damage_invalidate_full(&renderer->presentation_damage);
 }
 
-bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface, bool content_text) noexcept {
-    if (!renderer_media_draw_storage_initialize(&renderer->media_draw)) {
-        return false;
-    }
+bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface) noexcept {
+    if (!renderer_media_draw_storage_initialize(&renderer->media_draw)) return false;
     // Identity animation frames (<= 128 px), backed as frames are cached.
     if (!animation_frame_cache_gpu_initialize(&renderer->animation_gpu)) {
         animation_frame_cache_gpu_release(&renderer->animation_gpu);
@@ -245,8 +227,7 @@ bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface,
     renderer->layer_opacity = {1, 1, 1, 1, 1, 1};
     renderer->settings_modal_progress = 1;
     renderer->draw_layer_scale = 1;
-    for (auto& transform : renderer->layer_transform)
-        transform.scale = 1;
+    for (auto& transform : renderer->layer_transform) transform.scale = 1;
     presentation_damage_reset(&renderer->presentation_damage);
     reset_value(&renderer->present_dirty_rect);
     renderer->present_required = false;
@@ -280,9 +261,7 @@ bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface,
         renderer_shutdown(renderer);
         return false;
     }
-    if (prestarted_atlas && !prestarted_atlas->texture)
-        renderer->startup_prestart |= 4;
-    // The prestart worker's pipeline, or one built here when it did not run.
+    if (prestarted_atlas && !prestarted_atlas->texture) renderer->startup_prestart |= 4;
     const D3D11DrawPipelineResult pipeline = initialize_pipeline(renderer);
     if (!pipeline.ok()) {
         LogEvent("draw_pipeline_initialization_failed")
@@ -292,11 +271,6 @@ bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface,
         renderer_shutdown(renderer);
         return false;
     }
-    // Created now, the content glyph ring costs a fraction of growing the
-    // pipeline's small ring when content text first binds. A failure grows it then.
-    if (content_text)
-        d3d11_draw_pipeline_reserve_glyph_instances(&renderer->pipeline, renderer->graphics.device,
-                                                    sizeof(GlyphQuad), kRendererContentGlyphCapacity);
     // Both systems run this renderer: the backend field tells Direct3D 11 from OpenGL ES.
     LogEvent("renderer_ready")
         .field("backend", MAICORD_OS_TEXT("d3d11", "gles").data)
@@ -306,16 +280,13 @@ bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface,
 }
 
 bool renderer_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept {
-    if (!gpu_surface_valid(&renderer->graphics.surface) || width == 0 || height == 0) {
-        return true;
-    }
+    if (!gpu_surface_valid(&renderer->graphics.surface) || width == 0 || height == 0) return true;
     const u32 target_height = height + renderer->caption_height;
     if (renderer->width == width && renderer->height == height && gpu_surface_target(&renderer->graphics.surface) &&
         (keeps_resize_reserve(renderer) ||
          (gpu_surface_width(&renderer->graphics.surface) == width &&
-          gpu_surface_height(&renderer->graphics.surface) == target_height))) {
+          gpu_surface_height(&renderer->graphics.surface) == target_height)))
         return true;
-    }
     // Reserve a small growth margin only inside Windows' sizing modal loop.
     // Reallocating a composition flip chain for every pointer pixel piles up
     // work for the compositor while the normal display-clock loop is paused.
@@ -330,6 +301,9 @@ bool renderer_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept {
             buffer_height = maximum((target_height + 63u) & ~63u, buffer_height);
         }
     }
+    // Else the DirectComposition target clips the natural-size visual to the HWND client. Keeping the source region
+    // equal to the backing texture avoids asynchronously scaling a new source against an older DWM target during the
+    // sizing modal loop.
     if (buffer_width != gpu_surface_width(&renderer->graphics.surface) ||
         buffer_height != gpu_surface_height(&renderer->graphics.surface)) {
         const GpuStatus resized = gpu_surface_resize(&renderer->graphics.surface, buffer_width, buffer_height);
@@ -345,12 +319,6 @@ bool renderer_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept {
         renderer->retained_presentation.valid = false;
         presentation_damage_invalidate_full(&renderer->presentation_damage);
         d3d11_renderer_caption_invalidate(renderer);
-    } else {
-        // The DirectComposition target clips the natural-size visual to the
-        // HWND client. Keeping the source region equal to the backing texture
-        // avoids asynchronously scaling a new source against an older DWM
-        // target during the sizing modal loop.
-        ++renderer->resize_clipped_updates;
     }
     renderer->width = width;
     renderer->height = height;
@@ -358,9 +326,7 @@ bool renderer_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept {
 }
 
 bool renderer_finish_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept {
-    if (width == 0 || height == 0) {
-        return false;
-    }
+    if (width == 0 || height == 0) return false;
     renderer->live_resize = false;
     // The sizing reserve must not survive into ordinary presentation, even
     // when the last modal paint already used this logical client size.
@@ -372,25 +338,25 @@ void renderer_set_live_resize(D3D11Renderer* renderer, bool live_resize) noexcep
 }
 
 void renderer_accept_begin_frame(D3D11Renderer* renderer) noexcept {
-    if (gpu_frame_clock_waitable(&renderer->graphics.surface) && !renderer->live_resize) {
+    if (gpu_frame_clock_waitable(&renderer->graphics.surface) && !renderer->live_resize)
         renderer->begin_frame_permit = true;
-    }
 }
 
 bool renderer_present(D3D11Renderer* renderer, const Theme& theme) noexcept {
     if (!gpu_surface_target(&renderer->graphics.surface) || !gpu_surface_valid(&renderer->graphics.surface) ||
-        renderer->device_lost) {
+        renderer->device_lost)
         return false;
-    }
-    if (renderer->has_presented)
-        renderer_note_text_effect_damage(renderer, clock_monotonic_milliseconds());
+    if (renderer->has_presented) renderer_note_text_effect_damage(renderer, clock_monotonic_milliseconds());
     RendererPresentationStamp current = renderer_capture_presentation_stamp(*renderer, theme);
     // The shell beneath a modal is redrawn offscreen first; the modal's own
     // stream then rebuilds over it and presents in full.
+#if defined(MAICORD_TOUCH_SHELL)
+    renderer_trim_settings_backdrop(renderer);
+#endif
     const bool backdrop_stale = renderer_settings_backdrop_stale(renderer, theme);
     if (renderer->has_presented &&
         (!renderer->login_visible || d3d11_renderer_login_form_text(*renderer)) &&
-        !renderer->begin_frame_permit && !backdrop_stale &&
+        (!renderer->begin_frame_permit || renderer->keep_idle_permit) && !backdrop_stale &&
         renderer_presentation_stamp_equal(current, renderer->retained_presentation) &&
         presentation_damage_empty(renderer->presentation_damage) && !renderer_typing_dots_pending(*renderer) &&
         !d3d11_renderer_caption_pending(renderer, theme)) {
@@ -408,8 +374,26 @@ bool renderer_present(D3D11Renderer* renderer, const Theme& theme) noexcept {
         }
         renderer->begin_frame_permit = true;
     }
+#if defined(__ANDROID__)
+    // The window buffer this frame draws into: what it misses besides the last frame's damage is repainted too.
+    {
+        GpuRect missed{};
+        RECT& previous = *renderer->previous_buffer_damage_rect.native();
+        if (gpu_surface_begin_frame(&renderer->graphics.surface, &missed)) {
+            renderer->previous_buffer_damage_valid = renderer->previous_buffer_damage_full = true;
+        } else if (missed.right > missed.left && !renderer->previous_buffer_damage_valid) {
+            renderer->previous_buffer_damage_valid = true;
+            renderer->previous_buffer_damage_full = false;
+            previous = {missed.left, missed.top, missed.right, missed.bottom};
+        } else if (missed.right > missed.left && !renderer->previous_buffer_damage_full) {
+            previous = {minimum<LONG>(previous.left, missed.left), minimum<LONG>(previous.top, missed.top),
+                        maximum<LONG>(previous.right, missed.right), maximum<LONG>(previous.bottom, missed.bottom)};
+        }
+    }
+#endif
     const bool first_paint = renderer->painted_frames == 0;
     const i64 paint_begin = first_paint ? clock_now() : 0;
+    SystemTraceSection paint("mc:paint");
     if (backdrop_stale) {
         if (!renderer_refresh_settings_backdrop(renderer, theme)) {
             note_device_failure(renderer);
@@ -421,24 +405,37 @@ bool renderer_present(D3D11Renderer* renderer, const Theme& theme) noexcept {
         note_device_failure(renderer);
         return false;
     }
+    paint.end();
     if (first_paint)
         renderer->first_frame_cpu_us = clock_microseconds(clock_initialize(), paint_begin, clock_now());
     ++renderer->painted_frames;
-    if (!renderer->present_required) {
-        return true;
-    }
+    if (!renderer->present_required) return true;
     // The first image has no prior frame to pace against. Avoid making startup
     // pay a complete refresh interval; later invalidations remain synchronized.
     const UINT sync_interval = renderer->live_resize || !renderer->has_presented ? 0u : 1u;
     // Content damage is in content rows; the caption is its own rectangle.
+#if !defined(_WIN32)
+    // The frame's own change, not what this buffer missed of the frames before it (previous_buffer_damage): the GLES
+    // backend keeps each frame's damage to tell each window buffer what it missed. Handed the catch-up as damage, it
+    // posted it again with later frames; on Android, whose window buffers also take what they missed
+    // (gpu_surface_begin_frame), one whole frame made every frame after it whole. A frame without a change of its own
+    // (one that only acknowledges a BeginFrame) names none.
+    // (present_logical_damage_full holds only for valid damage.)
+    const bool& full = renderer->present_logical_damage_full;
+    RECT dirty[2]{renderer->present_logical_damage_valid ? *renderer->present_logical_damage_rect.native() : RECT{},
+                  {}};
+#else
+    const bool& full = renderer->present_full;
     RECT dirty[2]{*renderer->present_dirty_rect.native(), {}};
+#endif
     dirty[0].top += static_cast<LONG>(renderer->target_origin_y);
     dirty[0].bottom += static_cast<LONG>(renderer->target_origin_y);
     const u32 dirty_count = 1 + d3d11_renderer_caption_dirty_rect(*renderer, &dirty[1]);
+    SystemTraceSection submit("mc:submit");
     const GpuStatus result = gpu_surface_present(&renderer->graphics.surface, sync_interval,
-                                                 renderer->present_full ? nullptr
-                                                                        : reinterpret_cast<const GpuRect*>(dirty),
+                                                 full ? nullptr : reinterpret_cast<const GpuRect*>(dirty),
                                                  dirty_count);
+    submit.end();
     if (!gpu_ok(result)) {
         log_write(LogLevel::error, "render", "present_failed_or_device_removed");
         note_device_failure(renderer);
@@ -476,9 +473,7 @@ bool renderer_present(D3D11Renderer* renderer, const Theme& theme) noexcept {
 
 bool renderer_set_login_view(D3D11Renderer* renderer, const LoginScene* scene,
                              const LoginView& view, const Theme& theme) noexcept {
-    if (!renderer->glyph_text.ready) {
-        return false;
-    }
+    if (!renderer->glyph_text.ready) return false;
     if (!view.visible) {
         renderer_release_login_form_text(renderer);
         text_edit_layout_invalidate(&renderer->login_edit);
@@ -494,9 +489,7 @@ bool renderer_set_login_view(D3D11Renderer* renderer, const LoginScene* scene,
     }
     renderer->login_scene = scene;
     renderer->login_qr_ready = view.qr_code != nullptr;
-    if (view.qr_code) {
-        renderer->login_qr_code = *view.qr_code;
-    }
+    if (view.qr_code) renderer->login_qr_code = *view.qr_code;
     renderer->login_status = view.status;
     renderer->login_visible = true;
     UiTextCommand commands[kMaximumLoginTextCommands];
@@ -512,12 +505,9 @@ bool renderer_set_login_view(D3D11Renderer* renderer, const LoginScene* scene,
 }
 
 bool renderer_prepare_login_form_text(D3D11Renderer* renderer) noexcept {
-    if (!renderer->login_visible || !renderer->glyph_text.ready)
-        return false;
-    if (renderer->login_form_text)
-        return renderer->content_text == &renderer->login_form_text->text;
-    if (renderer->content_text)
-        return false;
+    if (!renderer->login_visible || !renderer->glyph_text.ready) return false;
+    if (renderer->login_form_text) return renderer->content_text == &renderer->login_form_text->text;
+    if (renderer->content_text) return false;
     constexpr usize bytes =
         sizeof(RendererLoginFormTextStorage) + 512 + sizeof(GlyphQuad) * kRendererContentGlyphCapacity +
         sizeof(GlyphDrawBatch) * kRendererContentBatchCapacity +
@@ -526,8 +516,7 @@ bool renderer_prepare_login_form_text(D3D11Renderer* renderer) noexcept {
         sizeof(TextHitSpan) + sizeof(TextHitRegion) * 2 + sizeof(TextDecoration) +
         sizeof(MessageTextSemantic);
     Arena arena{};
-    if (!arena_initialize(&arena, bytes, 0, 4 * 1024, ArenaTag::ui))
-        return false;
+    if (!arena_initialize(&arena, bytes, 0, 4 * 1024, ArenaTag::ui)) return false;
     auto* owned = arena_allocate_zero<RendererLoginFormTextStorage>(&arena);
     if (!owned) {
         arena_release(&arena);
@@ -557,11 +546,9 @@ bool renderer_prepare_login_form_text(D3D11Renderer* renderer) noexcept {
 }
 
 void renderer_release_login_form_text(D3D11Renderer* renderer) noexcept {
-    if (!renderer->login_form_text)
-        return;
+    if (!renderer->login_form_text) return;
     auto* owned = renderer->login_form_text;
-    if (renderer->content_text == &owned->text)
-        renderer_unbind_text_storage(renderer);
+    if (renderer->content_text == &owned->text) renderer_unbind_text_storage(renderer);
     if (renderer->login_visible && owned->valid && renderer->glyph_text.ready &&
         !d3d11_renderer_restore_login_form_base(renderer)) {
         renderer->glyph_text.title_quad_count = 0;
@@ -577,7 +564,7 @@ void renderer_release_login_form_text(D3D11Renderer* renderer) noexcept {
 }
 
 bool renderer_bind_text_storage(D3D11Renderer* renderer, RendererTextStorage* storage) noexcept {
-    if (!storage || !storage->quads || storage->quad_capacity == 0 || !storage->batches ||
+    if (!storage->quads || storage->quad_capacity == 0 || !storage->batches ||
         storage->batch_capacity == 0 || !storage->glyphs || storage->glyph_capacity == 0 || !storage->runs ||
         storage->run_capacity == 0 ||
         !storage->clusters || storage->cluster_capacity == 0 || !storage->hit_spans ||
@@ -593,8 +580,7 @@ bool renderer_bind_text_storage(D3D11Renderer* renderer, RendererTextStorage* st
             return false;
         renderer_release_login_form_text(renderer);
     }
-    if (renderer->content_text)
-        return false;
+    if (renderer->content_text) return false;
     if (!shaped_text_initialize(&storage->scratch,
                                 Slice<TextGlyph>{storage->glyphs, storage->glyph_capacity},
                                 Slice<TextRun>{storage->runs, storage->run_capacity},
@@ -602,11 +588,6 @@ bool renderer_bind_text_storage(D3D11Renderer* renderer, RendererTextStorage* st
                                 Slice<TextDecoration>{storage->decorations, storage->decoration_capacity},
                                 Slice<TextHitRegion>{storage->hit_region_scratch,
                                                      storage->hit_region_scratch_capacity})) {
-        return false;
-    }
-    if (renderer->pipeline.glyph_instance_capacity < storage->quad_capacity &&
-        !create_glyph_instance_buffer(renderer, storage->quad_capacity)) {
-        shaped_text_reset(&storage->scratch);
         return false;
     }
     storage->quad_count = 0;
@@ -624,9 +605,7 @@ bool renderer_bind_text_storage(D3D11Renderer* renderer, RendererTextStorage* st
 
 void renderer_unbind_text_storage(D3D11Renderer* renderer) noexcept {
     renderer->message_measure_cache = nullptr;
-    if (!renderer->content_text) {
-        return;
-    }
+    if (!renderer->content_text) return;
     const bool login_form =
         renderer->login_form_text && renderer->content_text == &renderer->login_form_text->text;
     shaped_text_reset(&renderer->content_text->scratch);
@@ -642,8 +621,7 @@ void renderer_unbind_text_storage(D3D11Renderer* renderer) noexcept {
     text_edit_layout_invalidate(&renderer->composer_layout);
     // The login-form owner restores all copied login commands after detach;
     // rebuilding only glyph_text.title would show only the last label.
-    if (login_form)
-        return;
+    if (login_form) return;
     if (renderer->glyph_text.ready &&
         !d3d11_glyph_text_rebuild_title(&renderer->glyph_text, renderer->graphics.context, renderer->dpi,
                                         true)) {
@@ -656,9 +634,7 @@ bool renderer_text_measure_backend(void* context, const UiTextMeasureRequest& re
                                    UiTextMeasureValue* value) noexcept {
     auto* renderer = static_cast<D3D11Renderer*>(context);
     RendererTextStorage* storage = renderer->content_text;
-    if (!storage || !value) {
-        return false;
-    }
+    if (!storage || !value) return false;
     auto system = renderer_text_system(renderer, request.face);
     // Text with more UTF-16 units than the content storage shapes measures as
     // the overflow sign it draws.
@@ -688,9 +664,7 @@ bool renderer_text_measure_backend(void* context, const UiTextMeasureRequest& re
     return true;
 }
 
-void renderer_text_measure_failures_settled() noexcept {
-    g_measure_failure_log.count = 0;
-}
+void renderer_text_measure_failures_settled() noexcept { g_measure_failure_log.count = 0; }
 
 bool renderer_measure_message_composer(D3D11Renderer* renderer, float* preferred_height) noexcept {
     if (!renderer->message_composer_scene ||
@@ -711,9 +685,7 @@ bool renderer_rebuild_shell_text(D3D11Renderer* renderer, const Theme& theme) no
 
 void renderer_set_dpi(D3D11Renderer* renderer, u32 dpi) noexcept {
     renderer->dpi = dpi == 0 ? 96 : dpi;
-    if (renderer->pipeline.ui_frame_buffer) {
-        update_frame_transform(renderer);
-    }
+    if (renderer->pipeline.ui_frame_buffer) update_frame_transform(renderer);
     if (renderer->glyph_text.ready && !renderer->content_text && renderer->glyph_text.title.run_count) {
         const bool rebuilt = d3d11_glyph_text_rebuild_title(
             &renderer->glyph_text, renderer->graphics.context, renderer->dpi, true);
@@ -724,9 +696,9 @@ void renderer_set_dpi(D3D11Renderer* renderer, u32 dpi) noexcept {
     }
 }
 
+#if !defined(__ANDROID__)
 void renderer_set_caption_height(D3D11Renderer* renderer, u32 height) noexcept {
-    if (renderer->caption_height == height)
-        return;
+    if (renderer->caption_height == height) return;
     renderer->caption_height = height;
     renderer->pipeline.backdrop_caption = height;
     renderer_bind_target_origin(renderer, height);
@@ -736,21 +708,19 @@ void renderer_set_caption_height(D3D11Renderer* renderer, u32 height) noexcept {
     presentation_damage_invalidate_full(&renderer->presentation_damage);
     d3d11_renderer_caption_invalidate(renderer);
 }
+#endif
 
 void renderer_bind_target_origin(D3D11Renderer* renderer, u32 origin_y) noexcept {
-    if (renderer->target_origin_y == origin_y)
-        return;
+    if (renderer->target_origin_y == origin_y) return;
     renderer->target_origin_y = origin_y;
-    if (renderer->pipeline.ui_frame_buffer && renderer->graphics.context)
-        update_frame_transform(renderer);
+    if (renderer->pipeline.ui_frame_buffer && renderer->graphics.context) update_frame_transform(renderer);
 }
 
 void renderer_shutdown(D3D11Renderer* renderer) noexcept {
     release_prestarted_pipeline();
     d3d11_renderer_caption_release(renderer);
     renderer_release_login_form_text(renderer);
-    if (renderer->inline_media.flags)
-        pages_release(renderer->inline_media.flags);
+    if (renderer->inline_media.flags) pages_release(renderer->inline_media.flags);
     reset_value(&renderer->inline_media);
     if (renderer->graphics.context) {
         gpu_clear_state(renderer->graphics.context);
@@ -764,10 +734,8 @@ void renderer_shutdown(D3D11Renderer* renderer) noexcept {
     d3d11_renderer_layout_release(renderer);
     text_edit_layout_release(&renderer->composer_layout);
     gpu_release(renderer->text_effect_buffer);
-    renderer_release_settings_backdrop(renderer);
-    gpu_release(renderer->settings_backdrop_quad);
-    for (auto& handle : renderer->native_text_faces)
-        handle = 0;
+    release_backdrop_resources(renderer);
+    for (auto& handle : renderer->native_text_faces) handle = 0;
     text_edit_layout_release(&renderer->popup_edit_layout);
     text_edit_layout_release(&renderer->profile_edit_layout);
     text_edit_layout_release(&renderer->search_layout);
@@ -794,8 +762,7 @@ void renderer_shutdown(D3D11Renderer* renderer) noexcept {
     d3d11_glyph_text_release(&renderer->glyph_text);
     icon_atlas_release(&renderer->icon_atlas);
     renderer_release_typography(renderer);
-    if (renderer->picker_glyph_cache)
-        pages_release(renderer->picker_glyph_cache);
+    if (renderer->picker_glyph_cache) pages_release(renderer->picker_glyph_cache);
     renderer->picker_glyph_cache = nullptr;
     renderer_unbind_media_atlas(renderer);
     animation_frame_cache_gpu_release(&renderer->animation_gpu);
@@ -859,18 +826,17 @@ bool renderer_device_lost(D3D11Renderer* renderer) noexcept {
 // host rebuilds text and requests media again. Cold: runs once per reset.
 bool renderer_recover_device(D3D11Renderer* renderer) noexcept {
     // A renderer that never finished initialization has nothing to rebuild.
-    if (!renderer->glyph_text.atlas_origins)
-        return false;
+    if (!renderer->glyph_text.atlas_origins) return false;
     log_write(LogLevel::warning, "render", "device_recovery_begin");
     d3d11_effect_release_device(&renderer->effect);
     d3d11_background_fx_release(&renderer->background_fx);
     d3d11_renderer_caption_release_device(renderer);
-    renderer_release_settings_backdrop(renderer);
-    gpu_release(renderer->settings_backdrop_quad);
+    release_backdrop_resources(renderer);
     gpu_release(renderer->text_effect_buffer);
     renderer->text_effect_uploaded_count = 0;
     renderer_release_media_surfaces(renderer);
     icon_atlas_release(&renderer->icon_atlas);
+    d3d11_glyph_text_release_gpu(&renderer->glyph_text);
     d3d11_draw_pipeline_release(&renderer->pipeline);
     if (renderer->graphics.context) {
         gpu_clear_state(renderer->graphics.context);
@@ -895,10 +861,6 @@ bool renderer_recover_device(D3D11Renderer* renderer) noexcept {
         log_write(LogLevel::error, "render", "icon_atlas_creation_failed");
     bool ok = d3d11_glyph_text_recreate_gpu(&renderer->glyph_text, renderer->graphics.device);
     ok = ok && initialize_pipeline(renderer).ok();
-    // The glyph ring is as large as the bound text needs.
-    const u32 glyph_capacity = renderer->content_text ? renderer->content_text->quad_capacity : 0;
-    ok = ok && (!glyph_capacity || renderer->pipeline.glyph_instance_capacity >= glyph_capacity ||
-                create_glyph_instance_buffer(renderer, glyph_capacity));
     if (!ok) {
         log_write(LogLevel::error, "render", "device_recovery_resources_failed");
         d3d11_device_owner_release(&renderer->graphics);
@@ -911,12 +873,12 @@ bool renderer_recover_device(D3D11Renderer* renderer) noexcept {
     renderer->uploaded_text_quad_count = 0;
     renderer->uploaded_text_prefix = 0;
     renderer->text_stable_quads = 0;
-    ++renderer->text_ring_epoch;
+    ++renderer->instance_ring_epoch;
     renderer->retained_presentation.valid = false;
     renderer->paint_diff.valid = renderer->paint_diff.pending = false;
     renderer->shell_segment.valid = false;
     renderer->typing_dots.upload_pending = false;
-    renderer->typing_dots.gpu_first = renderer->typing_dots.ring_end = 0;
+    renderer->typing_dots.moved = false;
     renderer->settings_backdrop_valid = false;
     reset_value(&renderer->settings_backdrop_stamp);
     renderer->previous_buffer_damage_valid = renderer->previous_buffer_damage_full = true;

@@ -35,8 +35,7 @@ void note_media_mutation(D3D11Renderer* renderer, MediaAtlasHandle handle, u8 do
 }
 
 void note_media_mutation(D3D11Renderer* renderer, const MediaAtlasGpuResult& result, u8 domain = 0) noexcept {
-    if (result.ok())
-        note_media_mutation(renderer, result.allocation.handle, domain);
+    if (result.ok()) note_media_mutation(renderer, result.allocation.handle, domain);
 }
 
 constexpr MediaAtlasGpuResult kRejectedMediaRequest{{}, E_INVALIDARG, MediaAtlasGpuError::invalid_input};
@@ -57,30 +56,23 @@ MediaAtlas* upload_atlas(D3D11Renderer* renderer, bool preview) noexcept {
 }
 
 MediaAtlasGpuResult ensure_primary_media_gpu(D3D11Renderer* renderer) noexcept {
-    if (renderer->media_gpu.surface) {
-        return MediaAtlasGpuResult{{}, S_OK, MediaAtlasGpuError::none};
-    }
+    if (renderer->media_gpu.surface) return MediaAtlasGpuResult{{}, S_OK, MediaAtlasGpuError::none};
     const MediaAtlasGpuResult initialized =
         media_atlas_gpu_initialize(&renderer->media_gpu, renderer->graphics.device, *renderer->media_atlas);
-    if (!initialized.ok()) {
-        log_write(LogLevel::error, "render", "media_atlas_gpu_initialization_failed");
-    }
+    if (!initialized.ok()) log_write(LogLevel::error, "render", "media_atlas_gpu_initialization_failed");
     return initialized;
 }
 
 MediaAtlasGpuResult ensure_preview_media_gpu(D3D11Renderer* renderer, const MediaAtlas& atlas) noexcept {
-    if (renderer->media_gpu.preview_surface) {
-        return MediaAtlasGpuResult{{}, S_OK, MediaAtlasGpuError::none};
-    }
+    if (renderer->media_gpu.preview_surface) return MediaAtlasGpuResult{{}, S_OK, MediaAtlasGpuError::none};
     // A preview can finish before any primary media, so the primary surface
     // is created first.
     const MediaAtlasGpuResult primary = ensure_primary_media_gpu(renderer);
     if (!primary.ok()) return primary;
     const MediaAtlasGpuResult initialized =
         media_atlas_gpu_initialize_preview(&renderer->media_gpu, renderer->graphics.device, atlas);
-    if (!initialized.ok()) {
+    if (!initialized.ok())
         log_write(LogLevel::error, "render", "preview_media_atlas_gpu_initialization_failed");
-    }
     return initialized;
 }
 
@@ -133,21 +125,13 @@ AtlasUpload atlas_upload(F* function) noexcept {
             }};
 }
 
-// Shared tail of the still-image uploads: both surfaces up, the upload run
-// on the chosen atlas, failure and damage accounted.
-MediaAtlasGpuResult run_atlas_upload(D3D11Renderer* renderer, bool preview,
-                                     MediaAtlas* atlas, u32 width, u32 height, const char* failure_event,
-                                     const AtlasUpload& upload) noexcept {
+MediaAtlasGpuResult run_atlas_upload(D3D11Renderer* renderer, bool preview, MediaAtlas* atlas,
+                                     const char* failure_event, const AtlasUpload& upload) noexcept {
     const MediaAtlasGpuResult initialized =
         preview ? ensure_preview_media_gpu(renderer, *atlas) : ensure_primary_media_gpu(renderer);
     if (!initialized.ok()) return initialized;
     const MediaAtlasGpuResult uploaded = upload.run(upload.context, atlas);
-    if (!uploaded.ok()) {
-        log_media_upload_failure(uploaded, failure_event);
-    } else if (preview) {
-        ++renderer->preview_media_uploads;
-        saturating_accumulate(renderer->preview_media_uploaded_pixels, static_cast<u64>(width) * height);
-    }
+    if (!uploaded.ok()) log_media_upload_failure(uploaded, failure_event);
     note_media_mutation(renderer, uploaded, preview ? 1 : 0);
     return uploaded;
 }
@@ -159,18 +143,16 @@ MediaAtlasGpuResult run_animation_upload(D3D11Renderer* renderer, const MediaAss
     AnimationAtlasTarget target(renderer, key);
     if (!target.initialized.ok()) return target.initialized;
     const MediaAtlasGpuResult uploaded = upload.run(upload.context, target.atlas);
-    if (!uploaded.ok()) {
-        log_media_upload_failure(uploaded, failure_event);
-    }
+    if (!uploaded.ok()) log_media_upload_failure(uploaded, failure_event);
     note_media_mutation(renderer, uploaded, target.preview ? 1 : 0);
     return uploaded;
 }
 
 template <class Upload>
-__forceinline MediaAtlasGpuResult upload_to_atlas(D3D11Renderer* renderer, bool preview, MediaAtlas* atlas, u32 width,
-                                                  u32 height, const char* failure_event, Upload&& upload) noexcept {
+__forceinline MediaAtlasGpuResult upload_to_atlas(D3D11Renderer* renderer, bool preview, MediaAtlas* atlas,
+                                                  const char* failure_event, Upload&& upload) noexcept {
     auto run = [&](MediaAtlas*) noexcept { return upload(); };
-    return run_atlas_upload(renderer, preview, atlas, width, height, failure_event, atlas_upload(&run));
+    return run_atlas_upload(renderer, preview, atlas, failure_event, atlas_upload(&run));
 }
 
 template <class Upload>
@@ -224,9 +206,7 @@ static bool media_atlas_bindable(const MediaAtlas* atlas) noexcept {
 }
 
 bool renderer_bind_media_atlas(D3D11Renderer* renderer, MediaAtlas* atlas) noexcept {
-    if (renderer->media_atlas || !media_atlas_bindable(atlas)) {
-        return false;
-    }
+    if (renderer->media_atlas || !media_atlas_bindable(atlas)) return false;
     renderer->media_atlas = atlas;
     presentation_damage_reset(&renderer->presentation_damage);
     presentation_damage_invalidate_full(&renderer->presentation_damage);
@@ -235,9 +215,8 @@ bool renderer_bind_media_atlas(D3D11Renderer* renderer, MediaAtlas* atlas) noexc
 
 bool renderer_bind_preview_media_atlas(D3D11Renderer* renderer, MediaAtlas* atlas) noexcept {
     if (!renderer->media_atlas || renderer->preview_media_atlas ||
-        !media_atlas_bindable(atlas)) {
+        !media_atlas_bindable(atlas))
         return false;
-    }
     renderer->preview_media_atlas = atlas;
     presentation_damage_reset(&renderer->presentation_damage);
     presentation_damage_invalidate_full(&renderer->presentation_damage);
@@ -274,9 +253,7 @@ bool renderer_capture_animation_frame(D3D11Renderer* renderer,
     const bool captured = animation_frame_cache_gpu_capture(
         &renderer->animation_gpu, renderer->graphics.device, renderer->graphics.context1, renderer->media_atlas,
         renderer->media_gpu.surface, descriptor, &presented_media);
-    if (captured) {
-        note_media_mutation(renderer, presented_media);
-    }
+    if (captured) note_media_mutation(renderer, presented_media);
     return captured;
 }
 
@@ -298,9 +275,7 @@ bool renderer_restore_animation_frame(D3D11Renderer* renderer, const AnimationFr
     MediaAtlasHandle presented_media;
     const bool restored = animation_frame_cache_gpu_restore(&renderer->animation_gpu, renderer->media_atlas, key,
                                                             result, &presented_media);
-    if (restored) {
-        note_media_mutation(renderer, presented_media);
-    }
+    if (restored) note_media_mutation(renderer, presented_media);
     return restored;
 }
 
@@ -308,6 +283,15 @@ bool renderer_materialize_animation_frame(D3D11Renderer* renderer, MediaAssetKey
     if (media_asset_large_preview(key)) return true;
     return animation_frame_cache_gpu_materialize(&renderer->animation_gpu, renderer->graphics.context1,
                                                  renderer->media_atlas, renderer->media_gpu.surface, key);
+}
+
+bool renderer_media_drawn(D3D11Renderer* renderer, const MediaAssetKey& key) noexcept {
+    const u32 domain = media_asset_large_preview(key) ? 1 : 0;
+    const MediaAtlasResult resident =
+        media_atlas_peek(domain ? renderer->preview_media_atlas : renderer->media_atlas, key);
+    if (!resident.ok()) return false;
+    const u32 slot = resident.handle.slot, bit = domain * kPresentationDamageMediaCapacity + slot;
+    return slot >= kPresentationDamageMediaCapacity || (renderer->drawn_media[bit / 64] >> (bit & 63) & 1);
 }
 
 // A (possibly pitched) RGBA image that lies within the bytes given and fits an atlas page.
@@ -325,8 +309,7 @@ static MediaAtlasGpuResult bake_program(D3D11Renderer* renderer, MediaAtlas* atl
                                         u16 extent, bool preview, const ColrPaintProgram& program,
                                         float pixels_per_unit) noexcept {
     const auto allocation = media_atlas_allocate(atlas, key, extent, extent);
-    if (!allocation.ok())
-        return {allocation, E_FAIL, MediaAtlasGpuError::atlas_failure};
+    if (!allocation.ok()) return {allocation, E_FAIL, MediaAtlasGpuError::atlas_failure};
     // The surface borrowed for this atlas (AnimationAtlasTarget) sits in the primary slot.
     MediaAtlasResult local = allocation;
     if (!media_atlas_gpu_select(&renderer->media_gpu, renderer->graphics.context1, *atlas, false, &local)) {
@@ -380,10 +363,9 @@ MediaAtlasGpuResult renderer_upload_media_straight_rgba8(D3D11Renderer* renderer
     const bool preview = uses_preview_atlas(renderer, key);
     MediaAtlas* atlas = upload_atlas(renderer, preview);
     if (!renderer->graphics.device || !renderer->graphics.context1 || !atlas ||
-        !media_asset_key_valid(key) || !rgba_image_valid(*atlas, width, height, row_pitch, straight_rgba8)) {
+        !media_asset_key_valid(key) || !rgba_image_valid(*atlas, width, height, row_pitch, straight_rgba8))
         return kRejectedMediaRequest;
-    }
-    return upload_to_atlas(renderer, preview, atlas, width, height, "straight_rgba8_atlas_upload_failed",
+    return upload_to_atlas(renderer, preview, atlas, "straight_rgba8_atlas_upload_failed",
         [&]() noexcept {
             return media_atlas_gpu_upload_straight_rgba8(
                 &renderer->media_gpu, atlas, renderer->graphics.device, renderer->graphics.context1, key, width,
@@ -397,10 +379,9 @@ MediaAtlasGpuResult renderer_upload_png_scanlines(D3D11Renderer* renderer, Media
     const bool preview = uses_preview_atlas(renderer, key);
     MediaAtlas* atlas = upload_atlas(renderer, preview);
     if (!renderer->graphics.device || !renderer->graphics.context1 || !atlas ||
-        !media_asset_key_valid(key)) {
+        !media_asset_key_valid(key))
         return kRejectedMediaRequest;
-    }
-    return upload_to_atlas(renderer, preview, atlas, image.width, image.height, "png_atlas_upload_failed",
+    return upload_to_atlas(renderer, preview, atlas, "png_atlas_upload_failed",
         [&]() noexcept {
             return media_atlas_gpu_upload_png(&renderer->media_gpu, atlas, renderer->graphics.device,
                                               renderer->graphics.context1, key, image, reconstructed_scanlines,
@@ -413,11 +394,9 @@ MediaAtlasGpuResult renderer_upload_jpeg(D3D11Renderer* renderer, MediaAssetKey 
     const bool preview = uses_preview_atlas(renderer, key);
     MediaAtlas* atlas = upload_atlas(renderer, preview);
     if (!renderer->graphics.device || !renderer->graphics.context1 || !atlas ||
-        !media_asset_key_valid(key)) {
+        !media_asset_key_valid(key))
         return kRejectedMediaRequest;
-    }
-    return upload_to_atlas(renderer, preview, atlas, jpeg_display_width(image), jpeg_display_height(image),
-        "jpeg_atlas_upload_failed", [&]() noexcept {
+    return upload_to_atlas(renderer, preview, atlas, "jpeg_atlas_upload_failed", [&]() noexcept {
             return media_atlas_gpu_upload_jpeg(&renderer->media_gpu, atlas, renderer->graphics.device,
                                                renderer->graphics.context1, key, image, coefficients, preview);
         });
@@ -439,9 +418,7 @@ MediaAtlasGpuResult renderer_advance_apng(D3D11Renderer* renderer, MediaAssetKey
                                           const ApngFrame& previous_frame, const ApngFrame& frame,
                                           const PngImage& frame_image,
                                           ConstSlice<u8> reconstructed_scanlines) noexcept {
-    if (!renderer->media_gpu.surface) {
-        return kRejectedMediaRequest;
-    }
+    if (!renderer->media_gpu.surface) return kRejectedMediaRequest;
     return upload_animation(renderer, key, "apng_atlas_advance_failed", [&](MediaAtlas* atlas) noexcept {
         return media_atlas_gpu_advance_apng(&renderer->media_gpu, atlas, renderer->graphics.device,
                                             renderer->graphics.context1, key, previous_frame, frame,
@@ -507,19 +484,14 @@ MediaAtlasGpuResult renderer_reconstruct_vp8_keyframe(
     const Vp8CoefficientWorkspace& coefficients) noexcept {
     // A GPU without the VP8 path never makes the shaders: the pipeline decodes lossy WebP on the CPU instead.
     if (!renderer->graphics.device || !renderer->graphics.context1 || !renderer->media_atlas ||
-        !renderer_vp8_gpu(*renderer)) {
+        !renderer_vp8_gpu(*renderer))
         return kRejectedMediaRequest;
-    }
     const MediaAtlasGpuResult initialized = ensure_primary_media_gpu(renderer);
-    if (!initialized.ok()) {
-        return initialized;
-    }
+    if (!initialized.ok()) return initialized;
     const MediaAtlasGpuResult reconstructed =
         media_atlas_gpu_reconstruct_vp8_keyframe(&renderer->media_gpu, renderer->graphics.device,
                                                  renderer->graphics.context1, frame, modes, coefficients);
-    if (!reconstructed.ok()) {
-        log_write(LogLevel::error, "render", "vp8_gpu_reconstruction_failed");
-    }
+    if (!reconstructed.ok()) log_write(LogLevel::error, "render", "vp8_gpu_reconstruction_failed");
     return reconstructed;
 }
 
@@ -528,15 +500,12 @@ MediaAtlasGpuResult renderer_filter_vp8_keyframe(D3D11Renderer* renderer, const 
                                                  const Vp8ModeWorkspace& modes,
                                                  const Vp8CoefficientWorkspace& coefficients) noexcept {
     if (!renderer->graphics.device || !renderer->graphics.context1 || !renderer->media_atlas ||
-        !renderer->media_gpu.surface) {
+        !renderer->media_gpu.surface)
         return kRejectedMediaRequest;
-    }
     const MediaAtlasGpuResult filtered = media_atlas_gpu_filter_vp8_keyframe(
         &renderer->media_gpu, renderer->graphics.device, renderer->graphics.context1, frame, header, modes,
         coefficients);
-    if (!filtered.ok()) {
-        log_write(LogLevel::error, "render", "vp8_gpu_filter_failed");
-    }
+    if (!filtered.ok()) log_write(LogLevel::error, "render", "vp8_gpu_filter_failed");
     return filtered;
 }
 
@@ -556,14 +525,11 @@ MediaAtlasGpuResult renderer_upload_vp8_keyframe(D3D11Renderer* renderer, MediaA
     const bool preview = uses_preview_atlas(renderer, key);
     MediaAtlas* atlas = upload_atlas(renderer, preview);
     if (!renderer->graphics.device || !renderer->graphics.context1 || !atlas ||
-        !media_asset_key_valid(key)) {
+        !media_asset_key_valid(key))
         return kRejectedMediaRequest;
-    }
     const MediaAtlasGpuResult decoded = reconstruct_and_filter_vp8(renderer, frame, header, modes, coefficients);
-    if (!decoded.ok()) {
-        return decoded;
-    }
-    return upload_to_atlas(renderer, preview, atlas, frame.width, frame.height, "vp8_atlas_upload_failed",
+    if (!decoded.ok()) return decoded;
+    return upload_to_atlas(renderer, preview, atlas, "vp8_atlas_upload_failed",
         [&]() noexcept {
             return media_atlas_gpu_upload_vp8_keyframe(&renderer->media_gpu, atlas, renderer->graphics.device,
                                                        renderer->graphics.context1, key, frame, alpha, preview);
@@ -575,14 +541,10 @@ MediaAtlasGpuResult renderer_begin_animated_webp_vp8(
     const AnimatedWebpFrame& animation_frame, const Vp8Keyframe& vp8_frame, const Vp8ControlHeader& header,
     const Vp8ModeWorkspace& modes, const Vp8CoefficientWorkspace& coefficients,
     ConstSlice<u8> alpha) noexcept {
-    if (!media_asset_key_valid(key)) {
-        return kRejectedMediaRequest;
-    }
+    if (!media_asset_key_valid(key)) return kRejectedMediaRequest;
     const MediaAtlasGpuResult decoded =
         reconstruct_and_filter_vp8(renderer, vp8_frame, header, modes, coefficients);
-    if (!decoded.ok()) {
-        return decoded;
-    }
+    if (!decoded.ok()) return decoded;
     return upload_animation(renderer, key, "animated_webp_vp8_atlas_begin_failed",
         [&](MediaAtlas* atlas) noexcept {
             return media_atlas_gpu_begin_animated_webp_vp8(
@@ -596,14 +558,10 @@ MediaAtlasGpuResult renderer_advance_animated_webp_vp8(
     const AnimatedWebpFrame& previous_frame, const AnimatedWebpFrame& animation_frame,
     const Vp8Keyframe& vp8_frame, const Vp8ControlHeader& header, const Vp8ModeWorkspace& modes,
     const Vp8CoefficientWorkspace& coefficients, ConstSlice<u8> alpha) noexcept {
-    if (!media_asset_key_valid(key)) {
-        return kRejectedMediaRequest;
-    }
+    if (!media_asset_key_valid(key)) return kRejectedMediaRequest;
     const MediaAtlasGpuResult decoded =
         reconstruct_and_filter_vp8(renderer, vp8_frame, header, modes, coefficients);
-    if (!decoded.ok()) {
-        return decoded;
-    }
+    if (!decoded.ok()) return decoded;
     return upload_animation(renderer, key, "animated_webp_vp8_atlas_advance_failed",
         [&](MediaAtlas* atlas) noexcept {
             return media_atlas_gpu_advance_animated_webp_vp8(
@@ -621,8 +579,7 @@ bool read_rgba(D3D11Renderer* renderer, MediaAssetKey key, bool preview, Slice<u
         return false;
     MediaAtlas* atlas = preview ? renderer->preview_media_atlas : renderer->media_atlas;
     GpuPagedTexture* surface = preview ? renderer->media_gpu.preview_surface : renderer->media_gpu.surface;
-    if (!atlas || !surface)
-        return false;
+    if (!atlas || !surface) return false;
     const MediaAtlasResult allocation = media_atlas_peek(atlas, key);
     if (!allocation.ok() || !allocation.width || !allocation.height ||
         u64{allocation.width} * allocation.height * 4 > rgba.count)
@@ -667,13 +624,11 @@ u32 palette(D3D11Renderer* renderer, MediaAssetKey key, bool preview, const Rend
     if (!atlas || !resident.ok() || !resident.width || !resident.height ||
         (crop && (!crop->size || crop->size > 1024 || !crop->width || !crop->height || !crop->source_width)))
         return 0;
-    // The pixels, the drawn crop, then the histogram.
     const u32 pixel_bytes = u32{resident.width} * resident.height * 4u;
     const u32 crop_bytes = crop ? crop->size * crop->size * 4u : 0;
     const usize bytes = usize{pixel_bytes} + crop_bytes + kImageDominantColorHistogramEntries * 4u;
     auto* memory = static_cast<u8*>(commit_pages(bytes));
-    if (!memory)
-        return 0;
+    if (!memory) return 0;
     u32 width = 0, height = 0, count = 0;
     u32* const histogram = reinterpret_cast<u32*>(memory + pixel_bytes + crop_bytes);
     if (read_rgba(renderer, key, preview, {memory, pixel_bytes}, &width, &height)) {
@@ -724,8 +679,7 @@ u32 renderer_media_crop_palette(D3D11Renderer* renderer, MediaAssetKey key, cons
 
 bool renderer_media_dominant_color(D3D11Renderer* renderer, MediaAssetKey key, u32* rgb) noexcept {
     u32 colors[kImagePaletteColors];
-    if (!renderer_media_palette(renderer, key, colors))
-        return false;
+    if (!renderer_media_palette(renderer, key, colors)) return false;
     *rgb = colors[0];
     return true;
 }
@@ -740,9 +694,7 @@ u64 backup_release_deadline(const D3D11Renderer& renderer, const MediaAtlas* atl
 // Idle trim drops what nothing shows and returns its rows' memory; nothing
 // visible moves.
 bool trim_media_atlas(D3D11Renderer* renderer, MediaAtlas* atlas, bool preview, u64 now_ms) noexcept {
-    if (!atlas) {
-        return false;
-    }
+    if (!atlas) return false;
     media_atlas_observe_time(atlas, now_ms);
     bool changed = false;
     // The previous-disposal backup lives only while some animation needs it.
@@ -752,14 +704,11 @@ bool trim_media_atlas(D3D11Renderer* renderer, MediaAtlas* atlas, bool preview, 
         changed = true;
     }
     const u64 deadline = media_atlas_trim_deadline(*atlas);
-    if (!deadline || now_ms < deadline) {
-        return changed;
-    }
+    if (!deadline || now_ms < deadline) return changed;
     const u32 evicted = media_atlas_trim(atlas);
     if ((preview ? renderer->media_gpu.preview_surface : renderer->media_gpu.surface) &&
-        !media_atlas_gpu_sync(&renderer->media_gpu, renderer->graphics.context1, *atlas, preview)) {
+        !media_atlas_gpu_sync(&renderer->media_gpu, renderer->graphics.context1, *atlas, preview))
         log_write(LogLevel::warning, "render", "media_atlas_decommit_failed");
-    }
     return changed || evicted != 0;
 }
 } // namespace
@@ -770,18 +719,60 @@ void renderer_release_media_surfaces(D3D11Renderer* renderer) noexcept {
     media_atlas_gpu_release(&renderer->media_gpu);
     animation_frame_cache_gpu_reset(&renderer->animation_gpu);
     animation_frame_cache_gpu_reset(&renderer->preview_animation_gpu);
-    if (renderer->media_atlas)
-        media_atlas_reset(renderer->media_atlas);
-    if (renderer->preview_media_atlas)
-        media_atlas_reset(renderer->preview_media_atlas);
+    if (renderer->media_atlas) media_atlas_reset(renderer->media_atlas);
+    if (renderer->preview_media_atlas) media_atlas_reset(renderer->preview_media_atlas);
     presentation_damage_invalidate_full(&renderer->presentation_damage);
 }
 
-bool renderer_media_maintain(D3D11Renderer* renderer, u64 now_ms) noexcept {
-    if (!renderer->graphics.device || !renderer->graphics.context1) {
-        return false;
+namespace {
+// How long the window is hidden before the preview pages and the animation caches go.
+constexpr u64 kHiddenMediaReleaseMs = 10'000;
+#if defined(_WIN32)
+// The media lanes let their decoders go after that (account_module_media_release_videos). This long after the window
+// was hidden, the runtime destroys what was released and the driver returns its internal buffers (gpu_device_trim):
+// without a frame nothing flushes the context.
+constexpr u64 kHiddenMemoryReturnMs = 11'000;
+#endif
+
+// Nothing shows the animations while the window is hidden: the frame caches start empty, and the owners request the
+// frames again when the window shows them. On Android the preview pages go too (the preview atlas forgets its entries,
+// so its rows are decommitted) and the driver returns their memory: the activity draws its first frame after the
+// return into a new window surface, which the previews' requests outrun. A desktop window shows its next frame as soon
+// as it is restored, so it keeps the previews its last frame showed (the idle trim already took the others). The
+// identity media (avatars, emoji) stay.
+void release_hidden_media(D3D11Renderer* renderer) noexcept {
+    renderer->hidden_media_released = true;
+#if defined(__ANDROID__)
+    if (MediaAtlas* atlas = renderer->preview_media_atlas) {
+        media_atlas_reset(atlas);
+        if (renderer->media_gpu.preview_surface &&
+            !media_atlas_gpu_sync(&renderer->media_gpu, renderer->graphics.context1, *atlas, true))
+            log_write(LogLevel::warning, "render", "media_atlas_decommit_failed");
     }
+#endif
+    media_atlas_gpu_release_backup(&renderer->media_gpu, true);
+    animation_frame_cache_gpu_reset(&renderer->animation_gpu);
+    animation_frame_cache_gpu_reset(&renderer->preview_animation_gpu);
+    presentation_damage_invalidate_full(&renderer->presentation_damage);
+#if defined(__ANDROID__)
+    gpu_return_released_memory();
+#endif
+}
+} // namespace
+
+bool renderer_media_maintain(D3D11Renderer* renderer, u64 now_ms) noexcept {
+    if (!renderer->graphics.device || !renderer->graphics.context1) return false;
     bool changed = false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The expression keyboard's grid is open (renderer_set_grid_scroll): the emoji it shows and the art of its custom
+    // emoji are in use, also while it places nothing new (a scroll over rows it placed before, or at rest). Their idle
+    // trims wait until 10 s after it closes: else a scroll back found the rows it had left trimmed, their cells blank
+    // until they decoded and uploaded again. The atlases' own budgets still bound what the grid holds.
+    if (ui_rect_has_area(renderer->stretch.window)) {
+        if (renderer->media_atlas) renderer->media_atlas->allocations.last_activity_ms = now_ms;
+        renderer->glyph_text.allocator.last_activity_ms = now_ms;
+    }
+#endif
     animation_frame_cache_gpu_observe_time(&renderer->animation_gpu, now_ms);
     animation_frame_cache_gpu_observe_time(&renderer->preview_animation_gpu, now_ms);
     const u64 identity_deadline = animation_frame_cache_gpu_trim_deadline(renderer->animation_gpu);
@@ -791,8 +782,7 @@ bool renderer_media_maintain(D3D11Renderer* renderer, u64 now_ms) noexcept {
         // Stops after the last occupied entry: unused capacity stays untouched.
         const MediaAtlas& atlas = *renderer->media_atlas;
         for (u32 slot = 0, live = atlas.entry_count; slot < atlas.entry_capacity && live; ++slot) {
-            if (!atlas.entries[slot].occupied)
-                continue;
+            if (!atlas.entries[slot].occupied) continue;
             --live;
             animation_frame_cache_gpu_materialize(&renderer->animation_gpu, renderer->graphics.context1,
                                                   renderer->media_atlas, renderer->media_gpu.surface,
@@ -805,27 +795,111 @@ bool renderer_media_maintain(D3D11Renderer* renderer, u64 now_ms) noexcept {
     changed = trim_media_atlas(renderer, renderer->media_atlas, false, now_ms) || changed;
     changed = trim_media_atlas(renderer, renderer->preview_media_atlas, true, now_ms) || changed;
     changed = d3d11_glyph_text_trim(&renderer->glyph_text, renderer->graphics.context, now_ms) || changed;
+    if (renderer->hidden_since_ms && !renderer->hidden_media_released &&
+        now_ms - renderer->hidden_since_ms >= kHiddenMediaReleaseMs) {
+        release_hidden_media(renderer);
+        changed = true;
+    }
+#if defined(_WIN32)
+    if (renderer->hidden_media_released && !renderer->hidden_memory_returned &&
+        now_ms - renderer->hidden_since_ms >= kHiddenMemoryReturnMs) {
+        renderer->hidden_memory_returned = true;
+        gpu_device_trim(renderer->graphics.context);
+    }
+#endif
+#if defined(__ANDROID__)
+    gpu_surface_trim(&renderer->graphics.surface, now_ms);
+#endif
     return changed;
 }
 
 u64 renderer_media_next_trim_ms(const D3D11Renderer& renderer) noexcept {
     u64 deadline = 0;
     const auto take = [&deadline](u64 value) noexcept { deadline = earliest_deadline(deadline, value); };
-    if (renderer.media_atlas)
-        take(media_atlas_trim_deadline(*renderer.media_atlas));
-    if (renderer.preview_media_atlas)
-        take(media_atlas_trim_deadline(*renderer.preview_media_atlas));
+    // The open keyboard grid holds the trims of its atlases (renderer_media_maintain).
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool held = ui_rect_has_area(renderer.stretch.window);
+#else
+    constexpr bool held = false;
+#endif
+    if (renderer.media_atlas && !held) take(media_atlas_trim_deadline(*renderer.media_atlas));
+    if (renderer.preview_media_atlas) take(media_atlas_trim_deadline(*renderer.preview_media_atlas));
     take(backup_release_deadline(renderer, renderer.media_atlas, false));
     take(backup_release_deadline(renderer, renderer.preview_media_atlas, true));
     take(animation_frame_cache_gpu_trim_deadline(renderer.animation_gpu));
     take(animation_frame_cache_gpu_trim_deadline(renderer.preview_animation_gpu));
-    take(d3d11_glyph_text_trim_deadline(renderer.glyph_text));
+    if (!held) take(d3d11_glyph_text_trim_deadline(renderer.glyph_text));
+#if defined(__ANDROID__)
+    take(gpu_surface_trim_deadline(&renderer.graphics.surface));
+#endif
+    // Only what renderer_media_maintain can act on: it does nothing without a device.
+    if (renderer.hidden_since_ms && renderer.graphics.device && renderer.graphics.context1) {
+        if (!renderer.hidden_media_released) take(renderer.hidden_since_ms + kHiddenMediaReleaseMs);
+#if defined(_WIN32)
+        else if (!renderer.hidden_memory_returned) take(renderer.hidden_since_ms + kHiddenMemoryReturnMs);
+#endif
+    }
     return deadline;
+}
+
+void renderer_set_shown(D3D11Renderer* renderer, bool shown, u64 now_ms) noexcept {
+    if (shown) {
+        renderer->hidden_since_ms = 0;
+        renderer->hidden_media_released = false;
+        renderer->hidden_memory_returned = false;
+    } else if (!renderer->hidden_since_ms) {
+        renderer->hidden_since_ms = now_ms ? now_ms : 1;
+    }
 }
 
 bool renderer_glyph_atlas_take_stale(D3D11Renderer* renderer) noexcept {
     return d3d11_glyph_text_take_stale(&renderer->glyph_text);
 }
+
+#if defined(MAICORD_TOUCH_SHELL)
+bool renderer_color_glyphs_due(const D3D11Renderer& renderer) noexcept {
+    return d3d11_glyph_text_color_due(renderer.glyph_text);
+}
+
+#if defined(__ANDROID__)
+void renderer_set_color_upload_budget(D3D11Renderer* renderer, u64 budget_ns) noexcept {
+    d3d11_glyph_text_set_color_upload_budget(&renderer->glyph_text, budget_ns);
+}
+
+void renderer_end_color_prefetch(D3D11Renderer* renderer) noexcept {
+    d3d11_glyph_text_end_color_prefetch(&renderer->glyph_text);
+}
+
+bool renderer_prewarm_glyph_pages(D3D11Renderer* renderer, u32 pages) noexcept {
+    return d3d11_glyph_text_prewarm_pages(&renderer->glyph_text, renderer->graphics.context, pages);
+}
+
+void renderer_prefetch_color_emoji(D3D11Renderer* renderer, ConstSlice<Utf8View> glyphs, u32 style_flags,
+                                   float width, float height) noexcept {
+    // One emoji sequence shapes to a few glyphs in one or two runs.
+    TextGlyph shaped_glyphs[32];
+    TextRun runs[8];
+    u16 clusters[64];
+    ShapedText text{};
+    if (!shaped_text_initialize(&text, {shaped_glyphs, 32}, {runs, 8}, {clusters, 64})) return;
+    bool first = true;
+    for (u32 i = 0; i < glyphs.count; ++i) {
+        const Utf8View glyph = glyphs[i];
+        if (!glyph.bytes || glyph.bytes > 64) continue;
+        const TextStyleSpan span{0, glyph.bytes, style_flags};
+        shaped_text_reset(&text);
+        if (!text_shape_utf8(&renderer->glyph_text.system,
+                             {glyph, {&span, 1}, maximum(width, 1.f), maximum(height, 1.f), TextWrapping::no_wrap,
+                              TextOverflow::clip},
+                             &text)
+                 .ok())
+            continue;
+        if (!d3d11_glyph_text_prefetch_color(&renderer->glyph_text, text, renderer->dpi, first)) return;
+        first = false;
+    }
+}
+#endif
+#endif
 
 } // namespace maicord
 

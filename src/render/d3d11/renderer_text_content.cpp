@@ -46,37 +46,29 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
     text_system.independent_letters = cluster_effect;
     RendererTextStorage* storage = renderer->content_text;
     if (storage->quad_count > storage->quad_capacity || (!input.data && input.bytes != 0) ||
-        maximum_width <= 0.0f || maximum_height <= 0.0f) {
+        maximum_width <= 0.0f || maximum_height <= 0.0f)
         return false;
-    }
     *shaped_height = 0.0f;
-    if (input.bytes == 0) {
-        return true;
-    }
+    if (input.bytes == 0) return true;
     const auto original_styles = styles;
     RendererInlineMediaLayer flag_layer{};
     if (flag_projection_wanted(*renderer, request, &flag_layer)) {
         const bool projected =
             ui_inline_flag_project(input, styles.count ? styles[0].flags : 0, &flag_projection);
         if (!projected || flag_projection.count > storage->hit_span_capacity ||
-            flag_projection.count > kRendererInlineFlagCapacity - renderer->inline_media.count) {
+            flag_projection.count > kRendererInlineFlagCapacity - renderer->inline_media.count)
             flag_projection.count = 0;
-        }
         if (flag_projection.count && !renderer->inline_media.flags) {
             renderer->inline_media.flags = static_cast<RendererInlineFlag*>(
                 commit_pages(sizeof(RendererInlineFlag) * kRendererInlineFlagCapacity));
-            if (!renderer->inline_media.flags) {
-                flag_projection.count = 0;
-            }
+            if (!renderer->inline_media.flags) flag_projection.count = 0;
         }
-        if (flag_projection.count)
-            styles = {flag_projection.styles, flag_projection.style_count};
+        if (flag_projection.count) styles = {flag_projection.styles, flag_projection.style_count};
     }
     const UiRect command_rectangle{origin_x, origin_y, origin_x + maximum_width, origin_y + maximum_height};
     bool picker_emoji = false;
-    for (u32 index = 0; index < styles.count; ++index) {
+    for (u32 index = 0; index < styles.count; ++index)
         picker_emoji = picker_emoji || (styles[index].flags & text_style_picker_emoji) != 0;
-    }
     // Standalone emoji previews behave like images: center all native color
     // layers together by their ink. Inline and wrapped jumbo message text
     // retain their normal baseline and line-box alignment.
@@ -91,6 +83,9 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
         picker_emoji && input.bytes <= 64 && styles.count == 1 && !styles[0].byte_offset &&
         styles[0].byte_count == input.bytes &&
         (styles[0].flags == text_style_picker_emoji || styles[0].flags == text_style_picker_grid_emoji ||
+#if defined(MAICORD_TOUCH_SHELL)
+         styles[0].flags == text_style_picker_touch_emoji ||
+#endif
          styles[0].flags == text_style_picker_large_emoji) &&
         !flag_projection.count && !semantics.count && !selection_active && !cluster_effect &&
         face == UiTextFace::normal && horizontal_alignment == UiTextAlignment::center &&
@@ -111,6 +106,11 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
                 storage->quads[storage->quad_count++] =
                     e.quads[i].placed(command_rectangle.left, command_rectangle.top, e.color);
             }
+#if defined(MAICORD_TOUCH_SHELL)
+            // The cell's glyphs are used by this build, though it looks none up: the atlas keeps the shelves of the
+            // text on screen by use (glyph_atlas_begin_build).
+            for (u32 i = 0; i < e.slot_count; ++i) glyph_atlas_touch(&glyph_owner.allocator, e.slots[i]);
+#endif
             if (!glyph_quad_clip_range(storage->quads, first, &storage->quad_count,
                                        ui_rect_intersection(command_rectangle, clip)) ||
                 !append_text_batch(storage, &clip, first, force_new_batch, batch_clip)) {
@@ -168,8 +168,7 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
     if (!flag_projection.count && !cluster_effect && !picker_emoji &&
         !ansi_colors &&
         semantic_count == semantics.count) {
-        if (!renderer->shaped_text_cache)
-            renderer->shaped_text_cache = shaped_text_cache_create();
+        if (!renderer->shaped_text_cache) renderer->shaped_text_cache = shaped_text_cache_create();
         shape_cache = renderer->shaped_text_cache;
     }
     const ShapedTextCacheRequest cache_request{&text_system,
@@ -200,9 +199,7 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
     const auto shape_overflow = [&]() noexcept {
         primary_shape = false;
         flag_projection.count = 0;
-        if (!substituted && storage->substitutions != 0xFFFF) {
-            ++storage->substitutions;
-        }
+        if (!substituted && storage->substitutions != 0xFFFF) ++storage->substitutions;
         interactive_count = 0;
         semantic_count = 0;
         selection_active = false;
@@ -231,17 +228,13 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
         shaped = shape_overflow();
         substituted = true;
     }
-    if (!shaped.ok()) {
-        return shape_failed(shaped);
-    }
+    if (!shaped.ok()) return shape_failed(shaped);
     const u32 remaining_quads = storage->quad_capacity - storage->quad_count;
     if (!from_cache && (storage->scratch.glyph_count > remaining_quads ||
                         storage->scratch.decoration_count >
                             remaining_quads - minimum(storage->scratch.glyph_count, remaining_quads))) {
         shaped = shape_overflow();
-        if (!shaped.ok()) {
-            return shape_failed(shaped);
-        }
+        if (!shaped.ok()) return shape_failed(shaped);
         if (storage->scratch.glyph_count > remaining_quads) {
             // The line is dropped without a failure: the budget is spent (counts only, never text).
             u32 suppressed = 0;
@@ -284,7 +277,12 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
         styles,
         request.role_theme,
         request.inline_role_effect,
+        request.visible_top,
+        request.visible_bottom,
     };
+#if defined(MAICORD_TOUCH_SHELL)
+    if (picker_cache) glyph_owner.used_count = 0;
+#endif
     const bool appended =
         d3d11_glyph_text_append(&renderer->glyph_text, renderer->graphics.context, glyph_request);
     if (!appended) {
@@ -300,7 +298,13 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
             shaped_text_reset(&storage->scratch);
             return false;
         }
-        if (picker_cache && !substituted && storage->quad_count - first_quad <= 4) {
+#if defined(MAICORD_TOUCH_SHELL)
+        // An emoji this build left for the next one (the colour budget, glyph_text.hpp) has no quad yet: not cached.
+        const bool drawn = !glyph_owner.color_deferred;
+#else
+        constexpr bool drawn = true;
+#endif
+        if (picker_cache && !substituted && drawn && storage->quad_count - first_quad <= 4) {
             auto& e = picker_cache->entries[picker_cache->cursor++ % 256];
             e.native_text = text_system.native_text;
             e.native_format = text_system.native_format;
@@ -324,6 +328,10 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
                               q.right - command_rectangle.left, q.bottom - command_rectangle.top,
                               q.u0, q.v0, q.u1, q.v1};
             }
+#if defined(MAICORD_TOUCH_SHELL)
+            e.slot_count = glyph_owner.used_count;
+            for (u32 i = 0; i < e.slot_count; ++i) e.slots[i] = glyph_owner.used_slots[i];
+#endif
         }
         const UiRect bounds = ui_rect_intersection(command_rectangle, clip);
         if (!glyph_quad_clip_range(storage->quads, first_quad, &storage->quad_count, bounds)) {
@@ -342,16 +350,13 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
     if (flag_projection.count) {
         for (u32 i = 0; i < layout.hit_region_count; ++i) {
             const auto& hit = layout.hit_regions[i];
-            if (hit.semantic_index >= flag_projection.count)
-                continue;
+            if (hit.semantic_index >= flag_projection.count) continue;
             const float extent = minimum(hit.right - hit.left, hit.bottom - hit.top);
             const float x = origin_x + (hit.left + hit.right) * .5f;
             const float y = origin_y + (hit.top + hit.bottom) * .5f;
             const UiRect rectangle{x - extent * .5f, y - extent * .5f, x + extent * .5f, y + extent * .5f};
-            if (!ui_rect_intersects(rectangle, clip))
-                continue;
-            if (renderer->inline_media.count == kRendererInlineFlagCapacity)
-                break;
+            if (!ui_rect_intersects(rectangle, clip)) continue;
+            if (renderer->inline_media.count == kRendererInlineFlagCapacity) break;
             renderer->inline_media.flags[renderer->inline_media.count++] = {
                 layout_owner, rectangle, clip, flag_projection.flags[hit.semantic_index].sequence,
                 flag_layer};
@@ -368,9 +373,8 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
     }
     u32 semantic_hit_region_count = 0;
     for (u32 index = 0; index < layout.hit_region_count; ++index) {
-        if (layout.hit_regions[index].semantic_index != selection_semantic_index) {
+        if (layout.hit_regions[index].semantic_index != selection_semantic_index)
             ++semantic_hit_region_count;
-        }
     }
     // Message id zero denotes semantics owned by a retained overlay widget.
     if (semantic_hit_region_count != 0 && message_id == 0 && !layout_owner.manager) {
@@ -407,9 +411,7 @@ bool append_content_text(D3D11Renderer* renderer, const ContentTextRequest& requ
     }
     for (u32 index = 0; index < layout.hit_region_count; ++index) {
         const TextHitRegion& local = layout.hit_regions[index];
-        if (local.semantic_index == selection_semantic_index) {
-            continue;
-        }
+        if (local.semantic_index == selection_semantic_index) continue;
         const u16 semantic_index = static_cast<u16>(semantic_base + local.semantic_index);
         const float left = maximum(clip.left, origin_x + local.left);
         const float top = maximum(clip.top, origin_y + local.top);
@@ -462,8 +464,7 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
     // A partially visible virtual row can have a label wholly outside the
     // scroll clip; skip it rather than shape it or pass an empty intersection
     // to glyph clipping.
-    if (!ui_rect_intersects(command.rectangle, command.clip))
-        return true;
+    if (!ui_rect_intersects(command.rectangle, command.clip)) return true;
     const TextStyleSpan span{0, command.text.bytes, command.style_flags};
     const auto* composer = renderer->message_composer_scene;
     // The draft, and the placeholder that stands for it, are chat text.
@@ -481,14 +482,12 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
                                          renderer->settings_profile_preview};
     const ProfileScene* profile = nullptr;
     for (const auto* scene : profiles)
-        if (scene && scene->active && command.owner.manager == &scene->widgets)
-            profile = scene;
+        if (scene && scene->active && command.owner.manager == &scene->widgets) profile = scene;
     const bool profile_text = profile != nullptr;
     const bool bio = profile_text && command.owner.handle.slot == profile->bio_widget.slot;
     auto bio_semantics =
         bio ? ConstSlice<MessageMarkdownSemantic>{profile->bio_semantics, profile->bio_semantic_count}
             : ConstSlice<MessageMarkdownSemantic>{};
-    // Coloured role pills in the draft paint like message role mentions.
     MessageMarkdownSemantic composer_roles[kMessageComposerProjectionSpanCapacity];
     u32 composer_role_count = 0;
     for (u32 index = 0; composer_edit && composer->projection_spans && index < composer->projection_span_count &&
@@ -502,15 +501,26 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
             projection.target, projection.display_first, projection.display_last - projection.display_first, 0, 0,
             MessageMarkdownSemanticKind::role_mention, 0};
     }
-    if (composer_role_count)
-        bio_semantics = {composer_roles, composer_role_count};
+    if (composer_role_count) bio_semantics = {composer_roles, composer_role_count};
     float shaped_height = 0.0f;
     const u32 first_quad = renderer->content_text->quad_count;
+#if defined(MAICORD_TOUCH_SHELL)
+    // UI labels whose ink fits their own clip can share the shell's scissor (the touch shell's root holds the pages
+    // beside the screen).
+    const UiLayoutNode* root = renderer->ui_scene ? ui_scene_node(*renderer->ui_scene, UiSemantic::root) : nullptr;
+    const UiRect window_clip = root ? root->rectangle : UiRect{};
+    // The expression keyboard's grid keeps batches of its own, clipped to its band, which its scroll pose moves
+    // (stretch_pose.hpp).
+    const UiMediaPickerScene* picker = renderer->media_picker_scene;
+    if (picker && picker->sheet && command.owner.manager == &picker->widgets &&
+        ui_rect_equal(command.clip, picker->band))
+        batch_clip = &command.clip;
+#else
     // UI labels whose ink fits their own clip can share the window scissor.
     const UiRect window_clip{0, 0, renderer->ui_scene ? renderer->ui_scene->width : 0,
                              renderer->ui_scene ? renderer->ui_scene->height : 0};
-    if (!batch_clip && renderer->ui_scene)
-        batch_clip = &window_clip;
+#endif
+    if (!batch_clip && renderer->ui_scene) batch_clip = &window_clip;
     // Name effects can expand or animate their quads after batching.
     const ContentTextRequest request{
         command.text, ui_rect_width(command.rectangle), ui_rect_height(command.rectangle),
@@ -543,11 +553,9 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
         // Solid decoration quads (including hover underline) never enlarge the hit.
         for (u32 i = first_quad; i < renderer->content_text->quad_count; ++i) {
             const auto& glyph = renderer->content_text->quads[i];
-            if (glyph.u0 < 0 || !glyph.color.alpha)
-                continue;
+            if (glyph.u0 < 0 || !glyph.color.alpha) continue;
             const UiRect bounds{glyph.left, glyph.top, glyph.right, glyph.bottom};
-            if (!ui_rect_has_area(bounds))
-                continue;
+            if (!ui_rect_has_area(bounds)) continue;
             if (!have_ink) {
                 ink = bounds;
                 have_ink = true;
@@ -595,9 +603,8 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
         const float reach = 4.f + .5f * material.reserved[1];
         renderer->text_effect_bounds[slot] = {effect_ink.left - reach, effect_ink.top - reach,
                                               effect_ink.right + reach, effect_ink.bottom + reach};
-        for (u32 i = 0; i < static_cast<u32>(material.count); ++i) {
+        for (u32 i = 0; i < static_cast<u32>(material.count); ++i)
             material.colors[i] = color_from_rgb24(command.effect.colors[i]);
-        }
         if (command.effect.kind == 3 || command.effect.kind == 4 || command.effect.kind == 5) {
             const auto base = material.colors[0];
             material.colors[1] = profile_tone(base, 1.2f);
@@ -621,8 +628,7 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
             // Combining glyphs share their shaped cluster's transform origin.
             auto* quads = renderer->content_text->quads;
             for (u32 i = first_quad; i < renderer->content_text->quad_count; ++i) {
-                if (quads[i].u0 >= 2.f)
-                    continue;
+                if (quads[i].u0 >= 2.f) continue;
                 float left = quads[i].left, right = quads[i].right;
                 for (u32 j = first_quad; j < renderer->content_text->quad_count; ++j)
                     if (quads[j].color.green == quads[i].color.green && quads[j].u0 >= 0) {
@@ -633,8 +639,7 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
             }
         }
         for (u32 i = first_quad; i < renderer->content_text->quad_count; ++i) {
-            if (renderer->content_text->quads[i].u0 >= 2.f)
-                continue;
+            if (renderer->content_text->quads[i].u0 >= 2.f) continue;
             renderer->content_text->quads[i].color.red = -1.f - static_cast<float>(slot);
             if (command.effect.kind != 8)
                 renderer->content_text->quads[i].color.green = static_cast<float>(i - first_quad);
@@ -659,8 +664,7 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
                 const float x = dx[direction] * offset, y = dy[direction] * offset;
                 for (u32 i = 0; i < count; ++i) {
                     auto q = storage->quads[first_quad + extra + i];
-                    if (q.u0 >= 2.f)
-                        q.color.alpha = 0.f;
+                    if (q.u0 >= 2.f) q.color.alpha = 0.f;
                     q.left += x;
                     q.right += x;
                     q.top += y;
@@ -671,8 +675,7 @@ bool append_content_text_command(D3D11Renderer* renderer, const UiTextCommand& c
                 }
             }
             storage->quad_count += extra;
-            if (storage->batch_count)
-                storage->batches[storage->batch_count - 1].quad_count += extra;
+            if (storage->batch_count) storage->batches[storage->batch_count - 1].quad_count += extra;
         }
     }
     return appended;
@@ -684,11 +687,10 @@ bool append_message_text_command(D3D11Renderer* renderer, const MessageTextPrese
                                  const MessageTextSelectionSpan* selection) noexcept {
     if (command.measurement_kind > MessageTextMeasurementKind::notice ||
         (command.measurement_kind != MessageTextMeasurementKind::none &&
-         command.measurement_index >= presentation->measurement_count)) {
+         command.measurement_index >= presentation->measurement_count))
         return false;
-    }
-    if (d3d11_renderer_audio_owner(*renderer, shown, command.owner) ||
-        d3d11_renderer_poll_owner(*renderer, shown, command.owner))
+    const UiWidgetReference owner = message_text_command_owner(command);
+    if (d3d11_renderer_audio_owner(*renderer, shown, owner) || d3d11_renderer_poll_owner(*renderer, shown, owner))
         return true;
     const auto* scene = search_result && renderer->search_scene
                             ? ui_search_scene_message_scene(*renderer->search_scene)
@@ -702,8 +704,8 @@ bool append_message_text_command(D3D11Renderer* renderer, const MessageTextPrese
     if (selection && selection->valid && command_index >= selection->first && command_index <= selection->last &&
         message_text_command_selectable(command)) {
         selection_first = command_index == selection->first ? selection->first_offset : 0;
-        selection_last = minimum(command_index == selection->last ? selection->last_offset : command.text.bytes,
-                                 command.text.bytes);
+        selection_last = minimum(command_index == selection->last ? selection->last_offset : command.text_bytes,
+                                 command.text_bytes);
     }
     // Everything a message row shows is chat text: sized by Text size in chat. A piece laid out from the command's
     // own text (the author header's name and time) shows the selection over its bytes.
@@ -711,9 +713,9 @@ bool append_message_text_command(D3D11Renderer* renderer, const MessageTextPrese
         UiTextCommand chat = part;
         chat.face = ui_text_face_chat(chat.face);
         u32 from = 0, to = 0;
-        if (selection_last > selection_first && !chat.effect.kind && part.text.data >= command.text.data &&
-            part.text.data + part.text.bytes <= command.text.data + command.text.bytes) {
-            const u32 offset = static_cast<u32>(part.text.data - command.text.data);
+        if (selection_last > selection_first && !chat.effect.kind && part.text.data >= command.text_data &&
+            part.text.data + part.text.bytes <= command.text_data + command.text_bytes) {
+            const u32 offset = static_cast<u32>(part.text.data - command.text_data);
             from = maximum(selection_first, offset) - offset;
             to = selection_last > offset ? minimum(selection_last - offset, part.text.bytes) : 0;
         }
@@ -726,12 +728,10 @@ bool append_message_text_command(D3D11Renderer* renderer, const MessageTextPrese
         const UiTextCommand* parts[]{&interaction.name, &interaction.used, &interaction.command};
         bool first = force_new_batch;
         for (const auto* part : parts) {
-            if (part->text.bytes && !append_chat(*part, first))
-                return false;
+            if (part->text.bytes && !append_chat(*part, first)) return false;
             first = false;
         }
-        if (!interaction.tag.label.bytes)
-            return true;
+        if (!interaction.tag.label.bytes) return true;
         UiTextCommand tag_command{};
         UiTextCommandStream stream{};
         return ui_text_command_stream_initialize(&stream, {&tag_command, 1}) &&
@@ -742,22 +742,18 @@ bool append_message_text_command(D3D11Renderer* renderer, const MessageTextPrese
     if (scene && renderer->chat_state && users &&
         message_author_layout(*scene, command, *renderer->chat_state, *users, cache, theme, &header,
                               presentation->guild_members)) {
-        if (!append_chat(header.name, force_new_batch))
-            return false;
-        const UiTextCommand* decorations[]{&header.name_prefix, &header.name_suffix};
+        if (!append_chat(header.name, force_new_batch)) return false;
+        const UiTextCommand* decorations[]{&header.name_prefix, &header.name_suffix, &header.mark};
         for (const auto* decoration : decorations)
-            if (decoration->text.bytes && !append_chat(*decoration, false))
-                return false;
+            if (decoration->text.bytes && !append_chat(*decoration, false)) return false;
         // The role dot and the chips (APP tag, plugin badges) sit in fixed boxes: they keep the interface's size.
         if (header.role_dot.text.bytes &&
             !append_content_text_command(renderer, header.role_dot, theme, atlas_invalidated, false, batch_clip))
             return false;
         const UiBadgeWidget* badges[2 + kUiPluginRenderBadges]{&header.badge, &header.plugin.badge};
-        for (u32 d = 0; d < header.decoration_count; ++d)
-            badges[2 + d] = &header.decorations[d].badge;
+        for (u32 d = 0; d < header.decoration_count; ++d) badges[2 + d] = &header.decorations[d].badge;
         for (const auto* badge : badges) {
-            if (!badge || !badge->label.bytes)
-                continue;
+            if (!badge || !badge->label.bytes) continue;
             UiTextCommand badge_command{};
             UiTextCommandStream stream{};
             if (!ui_text_command_stream_initialize(&stream, {&badge_command, 1}) ||
@@ -774,15 +770,23 @@ bool append_message_text_command(D3D11Renderer* renderer, const MessageTextPrese
     const u32 first_region = renderer->content_text->content_hit_region_count;
     // Role gradient materials this command takes are dropped with it when it fails (and the build retries).
     const u32 first_effect = renderer->text_effect_count;
+    // A timeline message rasters the lines within the band the build culls its commands by (renderer_text.cpp): the
+    // viewport, and while a scroll runs its raster margin, which scroll steps move the glyphs within.
+    float visible_top = -3.0e38f, visible_bottom = 3.0e38f;
+    if (scene && !search_result) {
+        const float margin = presentation->scroll_moving ? kMessageTextRasterMarginDips : 0.0f;
+        visible_top = scene->viewport.top - margin;
+        visible_bottom = scene->viewport.bottom + margin;
+    }
     const ContentTextRequest request{
-        command.text, ui_rect_width(command.rectangle), ui_rect_height(command.rectangle),
+        message_text_command_text(command), ui_rect_width(command.rectangle), ui_rect_height(command.rectangle),
         command.rectangle.left, command.rectangle.top, &command.clip, batch_clip, &command.color,
-        command.styles, command.themed_styles ? &theme : nullptr, &command.inline_role_color,
-        command.semantics, command.owner, command.message_id, command.message_revision,
-        selection_first, selection_last,
+        message_text_command_styles(command), command.themed_styles ? &theme : nullptr, &command.inline_role_color,
+        message_text_command_semantics(command), message_text_command_owner(command), command.message_id,
+        command.message_revision, selection_first, selection_last,
         command.horizontal_alignment, command.vertical_alignment, command.wrapping, command.overflow,
         message_text_command_face(command), force_new_batch, selected, false, false, true, &theme,
-        reply_author_role_effect(renderer, theme, command)};
+        reply_author_role_effect(renderer, theme, command), visible_top, visible_bottom};
     if (!append_content_text(renderer, request, &shaped_height, atlas_invalidated)) {
         renderer->text_effect_count = first_effect;
         return false;
@@ -794,23 +798,21 @@ bool append_message_text_command(D3D11Renderer* renderer, const MessageTextPrese
     // round plate is painted beneath the text.
     for (u32 i = first_region; i < storage.content_hit_region_count; ++i) {
         const TextHitRegion region = storage.content_hit_regions[i];
-        if (region.semantic_index >= storage.content_semantic_count || !renderer->chat_state)
-            continue;
+        if (region.semantic_index >= storage.content_semantic_count || !renderer->chat_state) continue;
         const MessageTextSemantic& semantic = storage.content_semantics[region.semantic_index];
         const GuildRecord* guild = semantic.kind == MessageMarkdownSemanticKind::guild_icon &&
                                            (semantic.reserved & kMessageMarkdownChipInitials) &&
                                            !(semantic.reserved & 2u)
                                        ? chat_state_store_find_guild(*renderer->chat_state, semantic.target)
                                        : nullptr;
-        if (!guild)
-            continue;
+        if (!guild) continue;
         char letters[24];
         u32 characters = 0;
         const float side = region.right - region.left, middle = (region.top + region.bottom) * .5f;
         UiTextCommand initials{};
         initials.text = ui_guild_acronym(chat_state_store_guild_name(*renderer->chat_state, *guild),
                                          {letters, sizeof(letters)}, &characters);
-        initials.owner = command.owner;
+        initials.owner = message_text_command_owner(command);
         initials.rectangle = {region.left, middle - side * .5f, region.right, middle + side * .5f};
         initials.clip = ui_rect_intersection(command.clip, initials.rectangle);
         initials.color = theme.tokens.text.normal;

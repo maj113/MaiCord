@@ -23,8 +23,7 @@ struct GridFaces {
 // Outline faces are numbered 1..: a run's face keeps its number so the outline owner prepares it once.
 u16 face_id(GridFaces* faces, NativeFontRunHandle run, NativeGlyphOutlines** outlines) noexcept {
     for (u32 i = 0; i < faces->count; ++i)
-        if (faces->slots[i] == run.slot)
-            return static_cast<u16>(i + 1);
+        if (faces->slots[i] == run.slot) return static_cast<u16>(i + 1);
     if (faces->count == kFaceTable) {
         native_glyph_outlines_release(outlines);
         faces->count = 0;
@@ -51,8 +50,7 @@ bool effect_glyph_grid_build(D3D11Renderer* renderer, GpuSrv** view) noexcept {
         commit_pages(sizeof(GlyphPathCommand) * kRendererPathCapacity));
     GlyphOutline outline{};
     if (!commands || !glyph_outline_initialize(&outline, Slice<GlyphPathCommand>{commands, kRendererPathCapacity})) {
-        if (commands)
-            pages_release(commands);
+        if (commands) pages_release(commands);
         glyph_atlas_gpu_release(&gpu);
         return false;
     }
@@ -67,8 +65,7 @@ bool effect_glyph_grid_build(D3D11Renderer* renderer, GpuSrv** view) noexcept {
         GlyphRasterBatch batch(&gpu, context);
         for (u32 code = 32; code < 256 && ok; ++code) {
             // Latin-1 has no printable C1 controls.
-            if (code == 127 || (code >= 128 && code < 160))
-                continue;
+            if (code == 127 || (code >= 128 && code < 160)) continue;
             char utf8[2];
             const u32 bytes = code < 128 ? 1 : 2;
             if (code < 128) {

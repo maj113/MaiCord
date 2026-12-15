@@ -25,12 +25,19 @@
 #include "maicord/ui/core/paint.hpp"
 #include "maicord/ui/shell/presentation.hpp"
 #include "maicord/ui/widgets/qr_code.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/media/qr_scanner.hpp"
+#endif
 #include "maicord/ui/chat/messages/typing_indicator.hpp"
 #include "maicord/ui/core/widget_manager.hpp"
 #include "maicord/core/win32_records.hpp"
 #include <stddef.h>
 #include "maicord/gpu/gpu.hpp"
 #include "maicord/platform/window/window.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/render/d3d11/stretch_pose.hpp"
+#include "maicord/ui/text/touch_selection.hpp"
+#endif
 
 namespace maicord {
 
@@ -85,6 +92,7 @@ struct UiThemeEditorScene;
 struct UiThreadBrowserScene;
 struct UiThreadHeader;
 struct UiToastScene;
+struct UiInAppNoticeScene;
 struct UiTooltipScene;
 struct UiUnreadBannerScene;
 struct UiVideoScene;
@@ -175,41 +183,53 @@ struct RendererTextShellPrefix {
     RendererTextStorage* storage;
     u64 signature;
     u64 theme_signature;
-    // The shell projection itself (emitter signature and count) and a stamp
-    // of the scenes and stores it reads, for scroll_hint builds.
+    // The shell projection itself (emitter signature and count) and stamps
+    // of the scenes and stores it reads, for scroll_hint builds: all of them,
+    // and those of the part before the member list rows.
     u64 projection_signature;
     u64 scene_stamp;
+    u64 static_stamp;
     u32 projection_count;
     u32 quads, batches, semantics, hits, effects, inline_flags;
     u32 dpi, atlas_evicted_entries, atlas_full_resets;
     u32 build_serial, retention_generation, reuses;
     bool animated;
     // Set by the host around a rebuild in which only the message viewport
-    // moved: an unchanged scene stamp then skips projecting the shell at all.
+    // moved, or only the member list: an unchanged scene stamp then skips
+    // projecting the shell at all, an unchanged static stamp the part before
+    // the member list rows.
     bool scroll_hint;
-    // The member list rows end the shell. The part before them (projection
-    // signature and count, its glyph key with the inputs the projection does
-    // not hash, stream marks with the last batch's own quad count, and the
-    // rebuild that rastered it) stays when only the members change.
+    // The member list rows follow the static part, and the composer's draft ends the shell. The part before the
+    // rows (projection signature and count, its glyph key with the inputs the projection does not hash, stream
+    // marks with the last batch's own quad count, and the rebuild that rastered it) stays when only the rows or the
+    // draft change; the part through the rows (the same marks) stays when only the draft changes.
     RendererTextShellStatic static_marks;
+    RendererTextShellStatic rows_marks;
 };
-static_assert(sizeof(RendererTextShellPrefix) == 152);
+static_assert(sizeof(RendererTextShellPrefix) == 216);
 struct RendererTextPrefix {
     RendererTextStorage* storage;
     UiWidgetReference message_root;
     u32 quads, batches, semantics, hits, effects, inline_flags;
     u32 build_serial, base_builds, overlay_builds;
+    // What the raster of the messages read besides the retention key, for a
+    // build that only moves them (the shell before them changed after its static part):
+    // the room the stream had left at their first command, the commands whose
+    // text the selected audio and poll cards draw instead, the viewport and
+    // the clip their first batch was made with.
+    u32 room;
+    UiWidgetReference audio_owner, poll_owner;
+    UiRect viewport, first_clip;
     bool animated;
+    // Whether a scroll was moving; whether their first quads began a batch of
+    // their own; whether one of their effects moves; whether a command was cut
+    // short (a substitution, which may depend on the room).
+    bool scroll_moving, own_batch, message_animated, substituted;
     RendererTextShellPrefix shell;
 };
-static_assert(sizeof(RendererTextPrefix) == 216);
+static_assert(sizeof(RendererTextPrefix) == 352);
 
-enum class RendererNavigationHitKind : u8 {
-    none,
-    guild,
-    channel,
-    home,
-};
+enum class RendererNavigationHitKind : u8 { none, guild, channel, home };
 
 struct RendererNavigationHit {
     u64 id;
@@ -249,6 +269,16 @@ struct RendererPaintDiff {
     u64 layout_signature;
     bool pending;
     bool valid;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The expression keyboard's grid lays out again as it scrolls past its band and as its emoji arrive: its text and
+    // pictures change, the rest of the frame stays. The previous frame's text and the grid's ranges let such a rebuild
+    // damage only the grid's clips (picker_diff_damage); `text_valid` while they hold that frame's.
+    StableStorage text_quads, text_batches;
+    u32 text_quad_count, text_batch_count;
+    u32 picker_text_first, picker_text_end, picker_media_first, picker_media_end;
+    u64 text_base_signature, picker_layout_signature;
+    bool text_valid;
+#endif
 };
 
 // The paint and media build_layout emits before the message timeline (the
@@ -272,15 +302,15 @@ struct ShapedTextCache;
 struct RendererCaption;
 
 // The composer's animated typing dots in the built paint stream. A step
-// (renderer_step_typing_dots) patches their quads in place, writes them past
-// the stream's end in the instance buffer (no-overwrite, until it is full) and
-// presents only their damage; the next full upload restores them in place.
+// (renderer_step_typing_dots) patches their quads in place, writes them alone
+// into the instance ring and presents only their damage; the next full upload
+// restores them in place.
 struct RendererTypingDots {
     UiTypingDotsPaint paint;
-    // Instance index the dots draw from, and the end of the step ring.
-    u32 gpu_first, ring_end;
+    // While `moved`, the dots draw from instance gpu_first of the ring, not from their place in the paint stream.
+    u32 gpu_first;
     u32 steps, uploads;
-    bool upload_pending;
+    bool upload_pending, moved;
 };
 
 struct D3D11Renderer {
@@ -332,6 +362,8 @@ struct D3D11Renderer {
     MediaAtlasGpu media_gpu;
     AnimationFrameCacheGpu animation_gpu;
     AnimationFrameCacheGpu preview_animation_gpu;
+    // Since when the window is hidden (0: shown; renderer_set_shown).
+    u64 hidden_since_ms;
     RendererMediaDrawStorage media_draw;
     const UiScene* ui_scene;
     const UiThreadHeader* thread_header;
@@ -354,6 +386,10 @@ struct D3D11Renderer {
     ForumPostSurface* forum_form;
     const ReactionViewer* reaction_viewer;
     const UiImageViewer* image_viewer;
+#if defined(MAICORD_TOUCH_SHELL)
+    const UiQrScanner* qr_scanner; // Scan QR Code's page: drawn over everything while active
+    u32 qr_scanner_overlay_batch;  // its viewfinder's first paint batch, over the camera's picture
+#endif
     const UiVideoScene* video_scene;
     MediaAssetKey inline_embed_video;
     bool video_scene_search_result;
@@ -375,6 +411,16 @@ struct D3D11Renderer {
     const UiToastScene* toast_scene;
     u32 toast_paint_first_batch, toast_text_first_batch;
     float toast_opacity;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The in-app notification (ui/widgets/in_app_notice.hpp) leads the toast's batches, posed by its own layer: its
+    // paint ends at in_app_notice_paint_end_batch, its text at in_app_notice_text_end_batch, and its avatar is the
+    // media batches [in_app_notice_media_first_batch, in_app_notice_media_end_batch).
+    const UiInAppNoticeScene* in_app_notice_scene;
+    u32 in_app_notice_paint_end_batch, in_app_notice_text_end_batch, in_app_notice_media_first_batch,
+        in_app_notice_media_end_batch, interaction_text_in_app_notice_revision;
+    // The paint stream's clip of the notification's countdown bar, which the frame narrows (~0u: none).
+    u32 in_app_notice_bar_clip;
+#endif
     // What remains of the tooltip's entrance (renderer_set_tooltip_entrance), 0 when settled: it draws at opacity
     // 1 - remaining and grows from kUiMotionTooltipScale about its centre.
     float tooltip_entrance_remaining;
@@ -486,6 +532,10 @@ struct D3D11Renderer {
     PaintStream paint_stream;
     RendererPresentationStamp retained_presentation;
     PresentationDamageTracker presentation_damage;
+    // The pictures the frame last built draws (its media quads and the settings backdrop's), a bit per atlas slot as
+    // presentation_damage numbers them (renderer_media_drawn). A build that changes them sets drawn_media_changed: the
+    // media pump then observes its animations again, so one that came into view plays.
+    u64 drawn_media[kPresentationDamageMediaWordCapacity];
     RendererPaintDiff paint_diff;
     RendererShellSegment shell_segment;
     // Per-frame layout arrays too large for the stack (renderer_layout.cpp);
@@ -506,18 +556,14 @@ struct D3D11Renderer {
     u8 startup_prestart;
     u32 painted_frames;
     u32 draw_calls_last_frame;
-    u32 resize_clipped_updates;
     u32 media_draws_last_frame;
     u32 media_draws_total;
-    u64 preview_media_uploaded_pixels;
-    u32 preview_media_uploads;
     u32 media_instance_uploads;
     u32 text_instance_uploads;
     u32 paint_instance_uploads;
     // Instance bytes written to the GPU (paint and glyph streams).
     u64 paint_upload_bytes, text_upload_bytes;
     u32 paint_stream_builds;
-    u32 media_source_refreshes;
     u32 full_present_draws;
     u32 partial_present_draws;
     u64 partial_present_pixels;
@@ -624,6 +670,66 @@ struct D3D11Renderer {
     float draw_layer_scale, draw_layer_origin_x, draw_layer_origin_y, draw_layer_shift_x, draw_layer_shift_y;
     // Entrance and exit poses by RendererLayerSurface, identity (scale 1) when settled.
     RendererLayerTransform layer_transform[static_cast<u32>(RendererLayerSurface::count)];
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's page transition (renderer_set_stack_pose), all 0 at rest, and its scrim's one-quad buffer.
+    // stack_backdrop: the lower page is the frozen shell under the settings scene or the search page.
+    float stack_under_shift, stack_over_shift, stack_split, stack_scrim;
+    float stack_fixed; // the DIPs at the left that stay as laid out (Home beside the pages)
+    GpuBuffer* stack_scrim_quad;
+    bool stack_backdrop;
+    // Discord's modal and slide (renderer_set_stack_layers): the lower page spans the screen under the upper one
+    // (stack_overlap), which stands stack_rise of the height lower; the pages' opacities; the page drawn as the copy
+    // of the page at rest (stack_ghost: 1 the lower, 2 the upper), and the copy (its target, view and quad) holding
+    // the transition stack_ghost_serial.
+    float stack_rise, stack_under_alpha, stack_over_alpha;
+    bool stack_overlap;
+    u8 stack_ghost;
+    u32 stack_ghost_serial, stack_ghost_drawn;
+    GpuTexture* stack_ghost_texture;
+    GpuSrv* stack_ghost_view;
+    GpuRtv* stack_ghost_target;
+    GpuBuffer* stack_ghost_quad;
+    u32 stack_ghost_width, stack_ghost_height;
+    // The call scene's batches (from overlay_paint_first_batch, its media, its foreground): a floating call tile
+    // draws apart from the sliding pages, where it floats (renderer_draw's stack passes).
+    u32 call_paint_end_batch, call_media_first_batch, call_media_end_batch;
+    u32 call_foreground_first_batch, call_foreground_end_batch;
+    // The touch shell's stretch overscroll (renderer_set_stretch) and swiped row (renderer_set_row_shift) on the
+    // scrolling content (stretch_pose.hpp); the GPU copies hold stretch_drawn of stretch_serial.
+    RendererStretchPose stretch;
+    u32 stretch_serial, stretch_drawn;
+    // A bottom sheet's offset below its laid-out place, DIPs, on `sheet_surface`, and the opacity of the black scrim
+    // under it (renderer_set_sheet_pose); a popout's sheet: its container, and the card's offset to its place in it
+    // (renderer_set_sheet_card; empty: the sheet is a menu or the picker).
+    float sheet_shift, sheet_scrim;
+    RendererLayerSurface sheet_surface;
+    UiRect sheet_container;
+    float sheet_dx, sheet_dy;
+    // The chat page's riders on the expression keyboard while it moves (renderer_set_lift_pose): the column under the
+    // page's header (DIPs), the laid-out top of what rides on the keyboard (the composer, under the message list), and
+    // the DIPs they draw higher than laid out; lift_list: the list keeps its bottom and moves with them. 0 is rest.
+    UiRect lift_column;
+    float lift_rider_top, lift;
+    bool lift_list;
+    // Predictive back's scale of the sheet about its bottom edge's middle (renderer_set_sheet_scale; 0 is 1).
+    float sheet_scale;
+    // A closed sheet's picture sliding out (renderer_capture_sheet_ghost): a copy of `sheet_ghost_rect` (DIPs, where
+    // the sheet showed) taken at the end of the frame after the request, drawn `sheet_ghost_shift` DIPs lower over a
+    // black scrim at `sheet_ghost_scrim`, above the pages and under every overlay.
+    GpuTexture* sheet_ghost;
+    GpuSrv* sheet_ghost_view;
+    GpuBuffer* sheet_ghost_quad;
+    UiRect sheet_ghost_rect;
+    float sheet_ghost_shift, sheet_ghost_scrim;
+    bool sheet_ghost_capture, sheet_ghost_valid;
+    // A text field's selection handles and edit toolbar (renderer_set_touch_selection), over every surface that can
+    // hold the field (the pages, Settings, the forms, the popups) and under the in-app notification.
+    PaintQuad touch_selection[kUiTouchSelectionQuads];
+    u32 touch_selection_count;
+    // The screen reader's focus ring (renderer_set_access_focus), over everything; drawn while access_focus_shown.
+    PaintQuad access_focus;
+    bool access_focus_shown;
+#endif
     u32 form_text_first_batch, form_paint_first_batch;
     u32 forum_paint_end_batch, forum_text_end_batch;
     u32 interaction_text_action_bar_revision;
@@ -645,24 +751,40 @@ struct D3D11Renderer {
     u32 text_stable_quads, text_stable_serial, text_shell_serial, text_message_serial;
     // The message glyphs were rastered from projection build text_message_builds,
     // which had then scrolled text_message_shift_base DIPs; scroll steps since
-    // moved them text_message_shift_px device pixels. Shiftable when every
-    // message batch draws under the viewport scissor and none carries effects.
+    // moved them text_message_shift_px device pixels. Shiftable when no message
+    // batch carries effects and each draws under the viewport scissor or under
+    // the clip of one command (a glyph crossed it): text_message_clipped holds
+    // those batches, by index after the shell's, and their commands.
     u32 text_message_builds;
     i32 text_message_shift_px;
     float text_message_shift_base;
     bool text_message_shiftable;
+    u8 text_message_clipped_count;
+    static constexpr u32 kTextMessageClippedBatches = 8;
+    struct {
+        u16 batch, command;
+    } text_message_clipped[kTextMessageClippedBatches];
     // Scroll positions of the shell's lists when the shell was last rastered.
     u64 text_shell_scroll_key;
     // The channel list's part of it: unchanged while only the members moved.
     u64 text_shell_navigation_scroll_key;
-    // The uploaded stream in the glyph ring: [0, uploaded_text_prefix) from
-    // instance prefix_base (written by text rebuild prefix_serial in ring
-    // epoch prefix_epoch), the remainder from instance suffix_base.
+    // The uploaded stream in the instance ring: [0, uploaded_text_prefix) from glyph instance prefix_base (written by
+    // text rebuild prefix_serial in ring epoch prefix_epoch), the remainder from instance suffix_base (written in ring
+    // epoch uploaded_text_epoch).
     u32 uploaded_text_prefix, uploaded_text_prefix_base, uploaded_text_suffix_base;
-    u32 uploaded_text_prefix_serial, uploaded_text_prefix_epoch, text_ring_epoch;
+    u32 uploaded_text_prefix_serial, uploaded_text_prefix_epoch, uploaded_text_epoch;
+    // The paint and media instances in the ring start at instance paint_ring_base (media_ring_base) and were written in
+    // ring epoch paint_ring_epoch (media_ring_epoch). instance_ring_epoch counts the ring's discards: a stream written
+    // in another epoch is no longer in the ring.
+    u32 paint_ring_base, paint_ring_epoch, media_ring_base, media_ring_epoch, instance_ring_epoch;
     // Window caption drawn above the content (renderer_set_caption_height).
     RendererCaption* caption;
+#if defined(__ANDROID__)
+    // No caption: the activity's window is full screen (src/app/shell/caption.hpp).
+    static constexpr u32 caption_height = 0;
+#else
     u32 caption_height;
+#endif
     // Rows above the content in the bound target: caption_height for the swap
     // chain, zero for offscreen targets that hold only content.
     u32 target_origin_y;
@@ -679,6 +801,11 @@ struct D3D11Renderer {
     bool login_qr_ready;
     bool login_caret_visible;
     bool begin_frame_permit;
+    // A frame only pictures asked for (an animation advanced or a picture uploaded: they note their own damage) keeps
+    // a held permit when nothing on screen changed. Any other frame presents with its permit even then, so a motion
+    // stepping on display frames waits for the display: a held permit starts the loop's next turn at once.
+    bool keep_idle_permit;
+    bool drawn_media_changed;
     // The main window is not in focus, published by the app: as in the official client (all.css .app-focused), a
     // hovered role gradient holds still.
     bool window_inactive;
@@ -686,14 +813,18 @@ struct D3D11Renderer {
     LoginStatus login_status;
     // A removal or reset was seen; recovery clears it and counts a new device.
     bool device_lost;
+    // The preview pages and the animation caches went while the window was hidden (renderer_media_maintain), and
+    // after them the memory the device held for what was released (Windows).
+    bool hidden_media_released;
+    bool hidden_memory_returned;
     u32 device_generation;
     // What a recovery re-creates the device from, and the adapter per-GPU records are keyed by.
     NativeWindow window;
     u64 adapter_key;
 };
 static_assert(offsetof(D3D11Renderer, dpi) < 128);
-#if defined(_WIN32)
-static_assert(sizeof(D3D11Renderer) == 127608);
+#if defined(_WIN32) && !defined(MAICORD_TOUCH_SHELL)
+static_assert(sizeof(D3D11Renderer) == 128232);
 #endif
 
 // Starts hardware device and draw-pipeline creation on a worker at process
@@ -701,9 +832,7 @@ static_assert(sizeof(D3D11Renderer) == 127608);
 void renderer_prestart() noexcept;
 // Joins the worker and releases anything renderer_initialize did not adopt.
 void renderer_prestart_cancel() noexcept;
-// content_text: content text (kRendererContentGlyphCapacity glyph quads)
-// binds before the first frame; its glyph ring is created up front.
-bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface, bool content_text = false) noexcept;
+bool renderer_initialize(D3D11Renderer* renderer, const GpuSurfaceDesc& surface) noexcept;
 // The surface a window needs: its native handle, client size (at least one pixel each way) and DPI.
 inline GpuSurfaceDesc renderer_window_surface(Window window) noexcept {
     const WindowMetrics metrics = window_metrics(window);
@@ -715,7 +844,9 @@ bool renderer_resize(D3D11Renderer* renderer, u32 width, u32 height) noexcept;
 // height and every content coordinate exclude them. Before renderer_initialize
 // the initial client splits the same way; afterwards follow a change with
 // renderer_resize to the new content size. Zero (the default) removes it.
+#if !defined(__ANDROID__)
 void renderer_set_caption_height(D3D11Renderer* renderer, u32 height) noexcept;
+#endif
 // Caption state and title (ui_caption_title: text with its glyph or server
 // icon) for the next frame. The caption is redrawn, and presented as its own
 // dirty rectangle, only when its appearance changes.
@@ -738,7 +869,6 @@ bool renderer_set_background_phase(D3D11Renderer*, float seconds) noexcept;
 // active replaces it.
 EffectSelectResult renderer_select_effect(D3D11Renderer*, const BackgroundEffectSpec&,
                                           const EffectSettings&) noexcept;
-// Back to the theme's built-in effect.
 void renderer_clear_effect(D3D11Renderer*) noexcept;
 // The selected package's mc_ambient values (EffectAmbientValue order), as the host eased them this frame. A change
 // repaints the window even while the background clock stands still; the pass passes on only declared inputs.
@@ -823,9 +953,31 @@ bool renderer_bind_media_atlas(D3D11Renderer* renderer, MediaAtlas* atlas) noexc
 bool renderer_media_maintain(D3D11Renderer* renderer, u64 now_ms) noexcept;
 // Earliest pending idle trim (0: none), for the scheduler's wait timeout.
 u64 renderer_media_next_trim_ms(const D3D11Renderer& renderer) noexcept;
+// UI thread, every loop turn: whether the window is shown. kHiddenMediaReleaseMs after it was hidden,
+// renderer_media_maintain releases the preview pages and the animation caches (the owners request what shows again
+// when the window returns); on Android it also lets the GPU driver return their memory.
+void renderer_set_shown(D3D11Renderer* renderer, bool shown, u64 now_ms) noexcept;
 // True once after an idle trim moved or shrank the glyph atlas: every retained
 // glyph quad is stale, so the caller rebuilds text and repaints.
 bool renderer_glyph_atlas_take_stale(D3D11Renderer* renderer) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// True once a build draws more colour glyphs (emoji) than the last one (the budget allows more, or a decode finished):
+// the host draws a frame, whose interaction text check builds again. glyph_text.color_waiting says the last build left
+// new ones for later builds.
+bool renderer_color_glyphs_due(const D3D11Renderer& renderer) noexcept;
+#if defined(__ANDROID__)
+// The upload time of decoded emoji the next text builds may spend (kRendererColorUploadMovingNs or RestNs).
+void renderer_set_color_upload_budget(D3D11Renderer* renderer, u64 budget_ns) noexcept;
+// The grid's fling came to rest: the emoji it prefetched become plain requests.
+void renderer_end_color_prefetch(D3D11Renderer* renderer) noexcept;
+// The glyph atlas pages backed ahead of use (d3d11_glyph_text_prewarm_pages); false until the surfaces exist.
+bool renderer_prewarm_glyph_pages(D3D11Renderer* renderer, u32 pages) noexcept;
+// Decodes ahead the colour emoji `glyphs`, drawn as `style_flags` text in cells width x height DIPs: a fling's landing
+// rows, before any build asks for them. Each call starts a new prefetch that replaces the last.
+void renderer_prefetch_color_emoji(D3D11Renderer* renderer, ConstSlice<Utf8View> glyphs, u32 style_flags,
+                                   float width, float height) noexcept;
+#endif
+#endif
 // Paint programs compiled by the account module's media worker.
 MediaAtlasGpuResult renderer_upload_regional_flag(D3D11Renderer* renderer, MediaAssetKey key,
                                                   const ColrPaintProgram& program) noexcept;
@@ -863,6 +1015,9 @@ bool renderer_capture_animation_frame(D3D11Renderer* renderer,
 bool renderer_restore_animation_frame(D3D11Renderer* renderer, const AnimationFrameCacheKey& key,
                                       AnimationFrameCacheResult* result) noexcept;
 bool renderer_materialize_animation_frame(D3D11Renderer* renderer, MediaAssetKey key) noexcept;
+// Whether the frame last built draws the resident picture of `key`. A picture outside its clip has no quad (the
+// renderer culls it) even when its row is on screen.
+bool renderer_media_drawn(D3D11Renderer* renderer, const MediaAssetKey& key) noexcept;
 MediaAtlasGpuResult renderer_upload_png_scanlines(D3D11Renderer* renderer, MediaAssetKey key,
                                                   const PngImage& image,
                                                   ConstSlice<u8> reconstructed_scanlines) noexcept;
@@ -905,9 +1060,7 @@ MediaAtlasGpuResult renderer_advance_animated_webp_vp8(
 // it on the CPU into RGBA8 and no VP8 shader is ever made. Every Direct3D 11 device qualifies; an OpenGL ES device
 // must pass media_atlas_gpu_vp8_supported (render/media/atlas_gpu.hpp).
 #if defined(_WIN32)
-constexpr bool renderer_vp8_gpu(const D3D11Renderer&) noexcept {
-    return true;
-}
+constexpr bool renderer_vp8_gpu(const D3D11Renderer&) noexcept { return true; }
 #else
 bool renderer_vp8_gpu(const D3D11Renderer& renderer) noexcept;
 #endif
@@ -950,7 +1103,7 @@ bool renderer_refresh_interaction_text(D3D11Renderer* renderer, const Theme& the
 // Replays the shell and overlay text of the bound account surfaces (not the
 // standalone login card or message bodies) through consume, without drawing.
 // Accessibility names text by its owner widget.
-bool renderer_project_accessible_text(D3D11Renderer* renderer, const Theme& theme, UiTextConsumeFunction consume,
+void renderer_project_accessible_text(D3D11Renderer* renderer, const Theme& theme, UiTextConsumeFunction consume,
                                       void* context) noexcept;
 bool renderer_rebuild_shell_text(D3D11Renderer* renderer, const Theme& theme) noexcept;
 MessageTextHit renderer_content_hit_test(const D3D11Renderer& renderer, i32 client_x_pixels,
@@ -983,6 +1136,12 @@ void renderer_shutdown(D3D11Renderer* renderer) noexcept;
 void renderer_bind_theme_editor_scene(D3D11Renderer*, const UiThemeEditorScene*) noexcept;
 void renderer_bind_settings_scene(D3D11Renderer* renderer, const UiSettingsScene* scene) noexcept;
 void renderer_release_settings_backdrop(D3D11Renderer* renderer) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// Releases the frozen shell once nothing shows it: a touch screen's settings pages are opaque, so it is needed only
+// while a page slides over the shell (renderer_set_stack_pose's backdrop), and a slide that wants it again redraws it.
+// The same for the copy a settings slide draws (renderer_set_stack_layers' ghost): released once no slide wants it.
+void renderer_trim_settings_backdrop(D3D11Renderer* renderer) noexcept;
+#endif
 // True while a modal or dialog needs the shell beneath it redrawn: it was
 // never drawn, or the shell, theme or size changed since.
 bool renderer_settings_backdrop_stale(D3D11Renderer* renderer, const Theme& theme) noexcept;

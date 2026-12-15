@@ -37,14 +37,18 @@ struct D3D11EffectTiming {
 // frame-rate step, then sampled by every background canvas. Device objects are created lazily and rebuilt after a
 // device loss; the selection (identity, knobs, settings, clock) survives it, a graph's persistent state does not.
 struct D3D11EffectOwner {
-    // Device objects.
     GpuVertexShader *target_vertex, *composite_vertex;
     GpuPixelShader *composite_pixel, *shader;
+#if !defined(_WIN32)
+    // Without dual-source blending (GpuCaps::dual_source_blend): the composite's second output alone
+    // (ShaderId::fx_composite_weight), drawn before the colour while an adapted screen or add cross-fades. Null with it.
+    GpuPixelShader* composite_weight;
+#endif
     GpuBuffer *frame_buffer, *composite_buffer;
     GpuRaster* rasterizer;
     // The composite's blends (EffectBlend), then a graph pass's (EffectPassBlend alpha, add, premultiplied), then the
-    // composite's adapted screen and add (tests/support/effect_light_composite.hpp): while they cross-fade, source
-    // plus the background times the shader's second output; settled, the background times the source.
+    // composite's adapted screen and add: while they cross-fade, source plus the background times the shader's second
+    // output; settled, the background times the source.
     GpuBlend* blends[8];
     GpuSampler* samplers[3];
     GpuSrv* inputs[kD3D11EffectInputs];
@@ -60,7 +64,6 @@ struct D3D11EffectOwner {
     u32 timing_cursor;
     u32 target_width, target_height; // allocated
     u32 used_width, used_height;     // rendered (the viewport)
-    // Selection.
     u64 identity;
     u32 uses;
     float knobs[kEffectKnobRows][4];
@@ -83,14 +86,19 @@ struct D3D11EffectOwner {
     // The verdict for the host, once.
     EffectVerdict verdict;
     u64 verdict_identity;
-    // Per frame.
     bool active;          // the frame's canvases composite the target
     bool rendered;        // this frame redrew the target
     float layer_opacity;  // the paint layer's group opacity in [0, 1], set by the draw loop
     float pixel_scale;    // the frame's DPI scale
     u32 caption_pixels;   // window rows above the content
+#if defined(MAICORD_TOUCH_SHELL)
+    // DIPs the touch stack moves the canvases being drawn (renderer_set_stack_pose): a page slides over the
+    // still effect, so a canvas samples the target where it shows, not where it is laid out (off-screen for
+    // the page that is not in front).
+    float page_shift;
+#endif
     u32 drawn[kD3D11EffectCanvases];
-    u32 drawn_count, draws_last_frame, renders;
+    u32 drawn_count, draws_last_frame;
 };
 
 enum class EffectSelect : u8 { unchanged, changed, rejected, refused };
@@ -132,5 +140,9 @@ void d3d11_effect_end_frame(D3D11EffectOwner*, GpuContext*) noexcept;
 // Releases the device objects but keeps the selection, so the next frame rebuilds them.
 void d3d11_effect_release_device(D3D11EffectOwner*) noexcept;
 void d3d11_effect_release(D3D11EffectOwner*) noexcept;
+#if !defined(_WIN32)
+// Bytes of the output target and the pass graph's targets (the GPU memory log).
+u64 d3d11_effect_target_bytes(const D3D11EffectOwner&) noexcept;
+#endif
 
 } // namespace maicord
