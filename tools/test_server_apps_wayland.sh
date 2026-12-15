@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Server Settings > Integrations and AutoMod against the fake Discord, through tools/test_server_settings_wayland.sh.
+# Server Settings > Integrations and AutoMod against the fake Discord, through qa_settings_page server (tools/qa_common.sh).
 #
 #   tools/test_server_apps_wayland.sh --binary PATH [--out DIR]
 #
@@ -20,17 +20,8 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-server-apps-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
-probe="$here/test_server_settings_wayland.sh"
+source "$here/qa_common.sh"
+qa_options server-apps "$@"
 guild=200000000000000001
 channel=300000000000000001
 app=600000000000000001
@@ -40,7 +31,7 @@ permissions="^200 GET /api/v9/applications/$app/guilds/$guild/commands/permissio
 commands="^200 GET /api/v9/guilds/$guild/application-commands/$app$"
 rules="^200 GET /api/v9/guilds/$guild/auto-moderation/rules$"
 run() {
-    bash "$probe" --binary "$binary" "$@" || exit $?
+    qa_settings_page server --binary "$binary" "$@" || exit $?
 }
 
 # Integrations: View Webhooks, Edit the webhook, add "y" to its name, save, then New Webhook.
@@ -65,7 +56,7 @@ run --out "$out-app" --page Integrations --expect "$permissions" --expect "$comm
 # One command (/ping): @everyone denied, a member added by user ID, saved under the command's ID.
 run --out "$out-command" --page Integrations --expect "$commands" \
     --expect "^body PUT /applications/$app/guilds/$guild/commands/600000000000000011/permissions \\{\"permissions\":\\[\\{\"id\":\"$guild\",\"type\":1,\"permission\":false\\},\\{\"id\":\"100000000000000002\",\"type\":2,\"permission\":false\\}\\]\\}$" \
-    wait:2 click:1105,420 wait:3 scroll:640,500,10 wait:1 click:1113,546 wait:3 shot:command click:1119,410 wait:1 \
+    wait:2 click:1105,420 wait:3 scroll:640,500,10 wait:1 click:1113,563 wait:3 shot:command click:1119,410 wait:1 \
     click:1085,550 wait:1 click:640,440 wait:1 type:100000000000000002 wait:1 click:818,518 wait:2 shot:member \
     click:1073,760 wait:2 shot:saved
 
@@ -79,8 +70,8 @@ MAICORD_FAKE_AUTOMATION_EXTERNAL=1 run --out "$out-live" --page Integrations \
 # AutoMod: Disable the mention spam rule, then Set Up spam and save it.
 run --out "$out-automod" --page AutoMod --expect "$rules" \
     --expect "^body PATCH /guilds/$guild/auto-moderation/rules/670000000000000001 \\{\"id\":\"670000000000000001\",\"name\":\"Block Mention Spam\",\"guild_id\":\"$guild\",\"event_type\":1,\"trigger_type\":5,\"trigger_metadata\":\\{\"mention_total_limit\":20,\"mention_raid_protection_enabled\":false\\},\"actions\":\\[\\{\"type\":1,\"metadata\":\\{\\}\\}\\],\"enabled\":false," \
-    --expect "^body POST /guilds/$guild/auto-moderation/rules \\{\"name\":\"Block Suspected Spam Content\",\"guild_id\":\"$guild\",\"event_type\":1,\"trigger_type\":3,\"actions\":\\[\\{\"type\":1,\"metadata\":\\{\\}\\}\\],\"enabled\":true," \
-    wait:2 click:503,510 wait:2 shot:disabled click:437,618 wait:1 shot:editor click:1073,760 wait:2 shot:created
+    --expect "^body POST /guilds/$guild/auto-moderation/rules \\{\"name\":\"Block Likely Spam\",\"guild_id\":\"$guild\",\"event_type\":1,\"trigger_type\":3,\"actions\":\\[\\{\"type\":1,\"metadata\":\\{\\}\\}\\],\"enabled\":true," \
+    wait:2 click:503,492 wait:2 shot:disabled click:437,600 wait:1 shot:editor click:1073,760 wait:2 shot:created
 
 # AutoMod live: a rule another moderator creates is read again on AUTO_MODERATION_RULE_CREATE.
 MAICORD_FAKE_AUTOMATION_EXTERNAL=1 run --out "$out-automod-live" --page AutoMod --expect "$rules" \

@@ -18,21 +18,10 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-go-live-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
-for tool in unshare sway grim wtype openssl python3 dbus-daemon; do
-    command -v "$tool" >/dev/null || { echo "SKIP: $tool is not installed" >&2; exit 77; }
-done
+source "$here/qa_common.sh"
+qa_options go-live "$@"
+qa_require unshare sway grim wtype openssl python3 dbus-daemon
 python3 -c "import PIL" 2>/dev/null || { echo "SKIP: python3 has no PIL" >&2; exit 77; }
-unshare -Urn true 2>/dev/null || { echo "SKIP: no user and network namespaces here" >&2; exit 77; }
 rm -rf "$out"
 # Layout pixels of the 1280x800 output (swaybar above the window). The voice card floats over the sidebar's foot: its
 # screen share button sits left of Disconnect. The dialog (860 x 620 DIP, centred in the content below the caption):
@@ -42,7 +31,7 @@ share="click:236,710"
 window_card="click:752,411"
 select_button="click:932,661"
 "$here/test_discord_wayland.sh" --binary "$binary" --out "$out" --dbus \
-    wait:3 click:488,355 type:qa@example.invalid click:470,439 type:hunter2 key:Return wait:5 "$stage" wait:8 \
+    "${sign_in[@]}" wait:5 "$stage" wait:8 \
     move:236,710 wait:1 shot:card "$share" wait:2 shot:dialog "$window_card" wait:1 shot:window "$select_button" \
     wait:3 shot:after key:Escape wait:1 shot:closed close > "$out.log" 2>&1
 status=$?

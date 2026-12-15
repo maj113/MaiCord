@@ -1,0 +1,134 @@
+# The static libraries only the Windows client builds (libraries.txt lists the libraries both clients share): the Win32
+# platform layer, the Direct3D 11 backend and the application libraries the Linux build takes from src/app as one
+# library. Each source list is the archive's member order.
+# Checks MaiCord's SDK-free headers against the Windows SDK and compiler headers on every client build: one generated
+# unit (generated.txt), so the SDK headers are parsed once. It defines nothing, so no image links it. The checks name
+# every vtable slot, including members the SDK deprecates; the bytecode constant interpreter evaluates their thousands
+# of static_asserts in a tenth of the time. maicord_core's archive waits for it, so the client's link does.
+objects maicord_sys_conformance SDK src/core/win32_sdk_conformance.cpp src/platform/window/win32/key_conformance.cpp
+    ${generated}/sys_conformance.cpp INCLUDES src/sys STD gnu++23 FLAGS -Wno-deprecated-declarations
+    -fexperimental-new-constant-interpreter
+library maicord_cdn_media src/app/media/cdn_media_pipeline.cpp src/app/media/local_preview_thumbnail.cpp
+# Import libraries built from a .def under src/platform, so MaiCord.exe imports those functions by name from the DLL
+# that implements them instead of a forwarding or API-set DLL. combase: the toast path's Windows Runtime activation
+# call, rather than runtimeobject.lib's api-ms-win-core-winrt API sets. sspicli: the TLS stream's Schannel calls, which
+# secur32.dll only forwards to SspiCli.dll. kernelbase: the registry calls, which advapi32.dll only forwards to it.
+# user32: GetDpiForMonitorInternal, which shcore.dll's GetDpiForMonitor only calls.
+import maicord_combase DEF src/platform/desktop/combase.def
+import maicord_sspicli DEF src/platform/net/sspicli.def
+import maicord_kernelbase DEF src/platform/desktop/kernelbase.def
+import maicord_user32 DEF src/platform/window/win32/user32.def
+# window_post (include/maicord/platform/window/window.hpp) for Windows: the audio workers wake the UI thread through it.
+library maicord_window_post src/platform/window/win32/post.cpp
+# The Windows window backend (include/maicord/platform/window): key state and the window service. The null backend for
+# headless tests is maicord_window_null.
+library maicord_window_win32 src/platform/ window/win32/keys window/win32/window window/win32/translate
+    window/win32/window_proc window/win32/icon window/win32/create_icon window/win32/settings window/win32/drop
+    window/win32/main_window window/win32/pump window/win32/caption_frame
+library maicord_platform
+    src/platform/ desktop/staged_file desktop/browser_sign_in_launcher audio/media_audio audio/media_audio_ring
+    crypto/aes_gcm crypto/hkdf_sha256 crypto/p256 crypto/xchacha20_poly1305 net/network net/datagram net/file net/socket
+    desktop/file_picker desktop/clipboard_attachment desktop/clipboard_source desktop/clipboard_image
+    desktop/file_identity net/worker crypto/random desktop/timezone crypto/remote_auth_crypto crypto/secure_buffer
+    net/tls_client net/tls_stream desktop/notifications desktop/notification_identity desktop/taskbar_attention
+    desktop/screen_color desktop/integration desktop/system_tray desktop/spell_checker audio/speech
+    audio/voice_audio_output audio/voice_audio_capture
+    # Used by the application core and client preferences, which both link this library: one compile for every image.
+    src/ app/net/file_persistence
+    # What the test hooks (include/maicord/core/test_hook.hpp) of a client built with -TestHooks add; a shipping build
+    # compiles none of it.
+    hooks:platform/net/test_server
+library maicord_notification_audio src/platform/audio/notification_audio.cpp
+    src/platform/audio/notification_audio_mixer.cpp src/platform/audio/notification_audio_system.cpp
+library maicord_notification_sound_assets src/app/notifications/sound_assets.cpp
+library maicord_account_paths src/app/ account/account_paths account/account_inventory account/account_switch
+    account/account_reconnect
+library maicord_account_host src/app/account/account_logout_stop.cpp src/app/account/account_host.cpp
+    src/app/account/account_host_load.cpp
+library maicord_client_preferences src/app/ settings/client_theme_document settings/client_theme_storage
+    settings/client_preferences settings/client_preferences_writer settings/window_placement_file voice/preferences
+# Theme and effect packages: the .mcfx container, the link grammar and the install files (no UI, no catalog).
+library maicord_packages src/app/packages/mcfx.cpp src/app/packages/link.cpp src/app/packages/install.cpp
+library maicord_webauthn src/platform/desktop/webauthn.cpp
+library maicord_app_core
+    src/app/ chat/polls/controller chat/polls/draft gateway/state_dispatch gateway/state_dispatch_objects
+    gateway/state_dispatch_records gateway/payload_writer gateway/user_payload account/login/browser_login
+    account/login/browser_sign_in_receiver account/login/captcha_bridge account/login/loopback_server
+    account/login/continuations shell/input_layers shell/navigation_shortcuts shell/shortcut_registry
+    account/account_profile account/login/account_credential_forget account/login/account_credential_forget_io
+    account/account_logout account/account_profile_promotion account/account_session_store
+    account/login/captcha_challenge net/cdn_client media/progressive_video_fetch net/https_file_upload
+    net/https_file_download net/rest_client net/rest_client_transaction net/rest_client_trace net/rest_client_worker
+    net/signed_out_session gateway/client gateway/client_storage gateway/client_transport gateway/client_outputs
+    gateway/client_session voice/connection_setup voice/connection voice/udp_discovery voice/media_setup
+    voice/packet_crypto voice/dave/frame_crypto voice/dave/key_derivation voice/mls/exporter voice/mls/key_schedule
+    voice/mls/signature voice/mls/hpke_derivation voice/mls/hpke voice/mls/key_package voice/dave/key_package
+    voice/dave/welcome voice/dave/receive_epoch voice/dave/receive_sender voice/udp_media voice/participants
+    voice/socket gateway/voice_control gateway/voice_dispatch gateway/stage_dispatch gateway/scheduled_event_dispatch
+    gateway/stream_control gateway/dispatch gateway/dispatch_notifications notifications/gateway_notification_records
+    gateway/dispatch_payload gateway/member_list_dispatch gateway/guild_admin_dispatch gateway/thread_member_dispatch
+    gateway/presence_dispatch gateway/private_dispatch gateway/relationship_dispatch gateway/ready_projection
+    gateway/guild_folders gateway/user_settings gateway/read_state_dispatch account/account_relationships
+    chat/messages/account_message_ack chat/messages/account_bulk_message_ack media/account_gif_favorites
+    account/login/account_action_captcha guild/channel_overview_controller chat/messages/pinned_message_controller
+    shell/quick_switcher_controller chat/messages/forward_controller chat/messages/reaction_controller
+    guild/account_channel_overview guild/account_guild_admin voice/account_stage account/account_user_social
+    guild/account_guild_community chat/messages/account_pinned_messages chat/threads/account_thread_actions
+    chat/threads/account_thread_browser chat/threads/account_thread_creation chat/polls/account_poll_create
+    notifications/account_notification_settings chat/account_private_channel chat/threads/account_forum_post
+    chat/account_preload_messages account/account_remote_auth chat/account_saved_messages media/received_attachment_open
+    gateway/state_payload account/login/mfa_policy guild/member_list_channel_binding account/login/remote_auth_client
+    account/login/remote_auth_handshake account/login/remote_auth_ticket_exchange account/user_client_configuration
+    account/user_account_coordinator account/login/user_auth_coordinator account/login/user_auth_coordinator_responses
+    update/manifest update/artifact update/acceptance update/package update/fetch update/https update/service
+    chat/search/recent chat/channel_memory chat/link_trust voice/dave/route voice/jitter_buffer voice/mixer
+    voice/playback voice/receive gateway/stream_session voice/video_rtp_receive voice/video_sink
+    # Voice send: capture, gating, encoding and RTP. Executables pull the encoder only when they reference the send path
+    # (the account module and voice tests).
+    voice/transmit voice/send voice/soundboard_audio voice/account_soundboard voice/message_flow voice/message_recorder
+    voice/account_voice_message voice/stream_preview_cache
+    # Go Live sending: the session, RTP/RTCP sender and bandwidth estimation; the call's camera stream on the same
+    # sender (MAICORD_CAMERA_SEND: the tests here; empty in the client).
+    gateway/go_live_stream voice/go_live_send voice/camera_send
+    # acceptance_record.cpp: durable floor records shared by update_acceptance and the plugin catalog.
+    account/login/acceptance_record gateway/guild_details guild/account_guild_moderation guild/account_guild_automation
+    update/changelog media/embed_resolver media/embed_exchange media/segmented_video_fetch
+    account/client_session_metadata
+library maicord_account_media src/app/ media/local_video_poster media/account_media media/account_media_fetch
+    media/account_media_requests media/account_media_local_preview media/regional_flag_assets media/account_media_worker
+    media/account_media_worker_lanes media/account_media_video media/account_video_session
+    media/account_video_session_audio src/platform/ decode/mp4_decoder decode/h264_gpu_decoder decode/hevc_gpu_decoder
+    decode/h264_gpu_configuration decode/h264_gpu_stream_decoder src/ app/voice/video_stream_decoders
+    platform/decode/gpu_decoder_surfaces platform/decode/gpu_stream_decoder platform/decode/hevc_gpu_stream_decoder
+    platform/decode/av1_gpu_stream platform/decode/av1_dxva_parameters platform/decode/gpu_stream_dxva
+library maicord_text src/ui/ text/text text/native_text_candidate text/native_text_catalog src/ core/log
+# The native layout adapter is compiled for size by a minsize attribute region in its source, which leaves
+# retained-layout publication and the single-line entry optimized for speed.
+# UI Automation server over accessibility snapshots. UIAutomationCore and OleAut32 load on the first WM_GETOBJECT, so
+# neither is a static import.
+library maicord_uia src/platform/uia/provider.cpp src/platform/uia/provider_patterns.cpp
+    src/platform/uia/provider_text.cpp
+# The native plugin runtime: the pinned-directory loader with its PE checks, per-plugin bindings (state, settings,
+# persisted store, call ledger), the mc_api host table and the hook dispatch lists.
+library maicord_plugin_runtime src/app/ plugins/call_ledger plugins/loader plugins/binding plugins/api plugins/store
+    plugins/dispatch plugins/call_watchdog plugins/http plugins/secrets plugins/consent plugins/settings_page
+    plugins/http_network plugins/ui_registry plugins/ui_menu plugins/ui_command plugins/ui_feedback plugins/keep
+    plugins/pipeline plugins/pipeline_api plugins/decorations plugins/buttons plugins/reads plugins/icons
+    plugins/dev_console
+# The official catalog's pure parts: the format-2 index verifier and the catalog-state.bin record.
+library maicord_plugin_catalog src/app/plugins/catalog_index.cpp src/app/plugins/catalog_state.cpp
+library maicord_ui_input src/ platform/window/win32/clipboard ui/text/secure_edit ui/text/secure_edit_target
+    ui/text/secure_edit_history ui/text/secure_text_store platform/window/win32/clipboard_system
+library maicord_message_runtime src/app/ chat/messages/edit_runtime chat/composer/message_composer_controller
+    chat/composer/command_autocomplete chat/messages/send_response chat/composer/message_attachment_storage
+    chat/composer/message_attachment_drafts chat/messages/reaction_viewer_controller
+    chat/messages/reaction_viewer_storage chat/composer/message_draft_persistence chat/composer/message_draft_session
+    gateway/chat_state_dispatch chat/private_conversation chat/private_channel_actions gateway/user_store_dispatch
+    chat/messages/event_pump chat/messages/event_pump_observers chat/read_ack_controller chat/read_scope
+    chat/bulk_read_ack_controller chat/messages/history_sync media/url_resolver chat/messages/timeline
+    chat/messages/view_runtime chat/messages/snapshot_cache src/ model/chat/message_reconcile
+    app/chat/messages/interaction_rules app/shell/startup_shell app/shell/startup_shell_state
+library maicord_message_media src/app/media/animation_visual_runtime.cpp src/app/media/message_media_controller.cpp
+# The Direct3D 11 backend of include/maicord/gpu/api.hpp.
+library maicord_gpu_d3d11 src/gpu/ d3d11/shader_pack d3d11/device d3d11/resources d3d11/surface d3d11/paged_texture
+    ${generated}/maicord_shader_pack.inc INCLUDES ${generated}

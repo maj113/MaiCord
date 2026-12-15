@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Keeps the hand-written GLSL of the Linux client in step with the HLSL of the Windows client.
 
-Every src/render/shaders/<x>.hlsl the shader pack builds (the maicord_shader(... PACK ...) calls of
-cmake/generated_sources.cmake) has a twin src/render/shaders/gles/<x>.glsl, and the first line of the twin records which
+Every src/render/shaders/<x>.hlsl the shader pack builds (`set packed` and the fxc commands of rules/generated.txt) has
+a twin src/render/shaders/gles/<x>.glsl, and the first line of the twin records which
 HLSL it was written against:
 
     // twin: src/render/shaders/<x>.hlsl <the first 16 hex digits of the SHA-256 of the HLSL, line ends as LF>
@@ -20,21 +20,42 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+SHADER_RULES = ROOT / 'rules' / 'generated.txt'
+SHADER_DIRECTORY = 'src/render/shaders'
 GLSL_DIRECTORY = ROOT / 'src' / 'render' / 'shaders' / 'gles'
 HEADER = re.compile(r'^// twin: (\S+) ([0-9a-f]{16})$')
+
+
+def packed_shaders():
+    """(name, profile, entry, source path, defines) of every shader of the Windows shader pack, in pack order: the
+    `set packed NAME=HEADER...` list of rules/generated.txt and the fxc command that makes each header there."""
+    statements = []
+    for line in SHADER_RULES.read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        if line[0] in ' \t':
+            statements[-1] += line.split()
+        else:
+            statements.append(line.split())
+    headers, packed = {}, []
+    for words in statements:
+        if words[:2] == ['set', 'packed']:
+            packed = [word.split('=', 1) for word in words[2:]]
+        elif words[0] == 'generate' and 'RUN' in words and words[words.index('RUN') + 1] == 'fxc':
+            run = words[words.index('RUN') + 1:]
+            source = words[words.index('FROM') + 1].replace('${shaders}', SHADER_DIRECTORY)
+            headers[words[1]] = (run[run.index('/T') + 1], run[run.index('/E') + 1], source,
+                                 [run[at + 1] for at, word in enumerate(run) if word == '/D'])
+    return [(name,) + headers[header] for name, header in packed]
 
 
 def packed_sources():
     """The HLSL files (repository-relative, POSIX) of the client shader directory the shader pack builds (the Go Live
     encoder's, elsewhere, are Windows only)."""
-    text = (ROOT / 'cmake' / 'generated_sources.cmake').read_text()
-    directory = re.search(r'set\(maicord_shaders\s+(\S+)\)', text).group(1)
     sources = []
-    for call in re.finditer(r'maicord_shader\(([^)]*)\)', text):
-        words = call.group(1).split()
-        if 'PACK' in words and words[5].startswith('${maicord_shaders}/') and \
-                words[5].replace('${maicord_shaders}', directory) not in sources:
-            sources.append(words[5].replace('${maicord_shaders}', directory))
+    for shader in packed_shaders():
+        if shader[3].startswith(SHADER_DIRECTORY + '/') and shader[3] not in sources:
+            sources.append(shader[3])
     return sources
 
 

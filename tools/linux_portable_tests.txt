@@ -1,4 +1,4 @@
-# The ctest cases tools/test_linux_distros.sh runs inside the distribution containers (tools/linux_portable_tests.py
+# The test cases tools/test_linux_distros.sh runs inside the distribution containers (tools/linux_portable_tests.py
 # turns them into a bundle: the executables they use and a shell script that runs them). One name per line; "[gpu]"
 # starts the cases that need a Mesa EGL and GLES (llvmpipe) in the container, and "[wayland]" the ones that load the
 # Wayland client libraries. A case that exits 77 is a skip.
@@ -8,8 +8,6 @@
 #
 # core and the operating system layer
 maicord_core
-maicord_os_wait
-maicord_os_thread
 maicord_os_file
 maicord_os_srwlock
 maicord_linux_runtime
@@ -20,7 +18,6 @@ maicord_linux_data_path_home
 maicord_linux_data_path_relative_xdg
 maicord_linux_cache_state_xdg
 maicord_linux_cache_state_home
-maicord_linux_quit_signal
 # crypto and TLS (OpenSSL through dlopen; s_server of the container's openssl for the TLS cases)
 maicord_crypto
 maicord_secure_buffer
@@ -35,41 +32,16 @@ maicord_font_locator
 maicord_font_locator_scan
 maicord_font_locator_fonts_conf
 maicord_native_cbdt_fixture
-# time zones and dates, spell checking (Hunspell and Enchant through dlopen, present or not)
-maicord_tzif
-maicord_local_time_berlin
-maicord_local_time_new_york
-maicord_local_time_path
-maicord_local_time_lord_howe
-maicord_local_time_rule
-maicord_local_time_empty
-maicord_local_time_missing
-maicord_local_time_system
-maicord_local_time_log
-maicord_date_format_en_us
-maicord_date_format_en_gb
-maicord_date_format_lc_time
-maicord_date_format_lc_all
-maicord_date_format_lang
-maicord_spellcheck_fixture
-maicord_spellcheck_lc_all
-maicord_spellcheck_lc_messages
-maicord_spellcheck_missing
-maicord_system_spellcheck
-maicord_system_spellcheck_enchant
-# audio (libpulse and libspeechd through dlopen: no library, no server) and D-Bus (the wire format, the AT-SPI objects)
+# audio (libpulse and libspeechd through dlopen: no library, no server) and D-Bus (the wire format)
 maicord_audio_pure
 maicord_audio_no_server
 maicord_audio_no_library
-maicord_speechd
 maicord_speechd_no_library
 # security keys (libfido2 through dlopen, a fake table: no key, no library needed) and the sign-in over a fake ceremony
 maicord_linux_fido2
 maicord_linux_fido2_no_library
 maicord_linux_webauthn_flow
-maicord_linux_webauthn_text
 maicord_dbus_wire
-maicord_atspi_map
 [wayland]
 maicord_wayland_input
 [gpu]

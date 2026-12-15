@@ -19,20 +19,9 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-game-mentions-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
-for tool in unshare sway grim wtype openssl python3; do
-    command -v "$tool" >/dev/null || { echo "SKIP: $tool is not installed" >&2; exit 77; }
-done
-unshare -Urn true 2>/dev/null || { echo "SKIP: no user and network namespaces here" >&2; exit 77; }
+source "$here/qa_common.sh"
+qa_options game-mentions "$@"
+qa_require unshare sway grim wtype openssl python3
 
 # Output pixels of the 1280x800 output: the Starfall Tactics chip in the last message and the composer.
 # The tooltip and popups are grabbed without shot:'s output rescale, which takes the client's focus and closes them.
@@ -52,23 +41,13 @@ cat > "$messages" <<'JSON'
 JSON
 MAICORD_FAKE_EXTRA_MESSAGES="$messages" MAICORD_FAKE_GAME_FRIEND=1 \
     "$here/test_discord_wayland.sh" --binary "$binary" --out "$out" \
-    wait:3 click:488,355 type:qa@example.invalid click:470,439 type:hunter2 key:Return wait:6 shot:chips \
+    "${sign_in[@]}" wait:6 shot:chips \
     "move:$chip" wait:2 "move:$chip_nudge" grab:tooltip "click:$chip" wait:3 shot:profile scroll:640,500,15 wait:1 \
     shot:profile-details key:Escape wait:3 "click:$composer" wait:1 "type:@game " type:sta wait:2 "click:$query" wait:1 \
     grab:search "click:$first_result" wait:1 grab:picked key:Return wait:2 close > "$out.log" 2>&1
-status=$?
-log="$out/discord-requests.log"
-failed=0
-[ "$status" -eq 0 ] || { echo "FAIL: the client flow failed ($status); see $out.log" >&2; failed=1; }
-for pattern in \
-    '^200 GET /api/v9/games\?game_ids=[0-9]+&game_ids=[0-9]+&game_ids=[0-9]+$' \
-    '^200 GET /api/v9/games\?game_ids=1402418696126992445$' \
-    '^200 GET /api/v9/games/autocomplete\?q=sta&filter_group=default$' \
-    "^sent '<@\\\$1402418696126992445>"; do
-    grep -Eq -- "$pattern" "$log" 2>/dev/null || { echo "FAIL: no request matches: $pattern" >&2; failed=1; }
-done
-if [ "$failed" -ne 0 ]; then
-    echo "requests:" >&2; grep -v '^ws op' "$log" | tail -40 >&2
-    exit 1
-fi
+qa_requests $? "$out" \
+    --expect '^200 GET /api/v9/games\?game_ids=[0-9]+&game_ids=[0-9]+&game_ids=[0-9]+$' \
+    --expect '^200 GET /api/v9/games\?game_ids=1402418696126992445$' \
+    --expect '^200 GET /api/v9/games/autocomplete\?q=sta&filter_group=default$' \
+    --expect "^sent '<@\\\$1402418696126992445>" || exit 1
 echo "game mentions: every expected request was sent (screenshots in $out)"

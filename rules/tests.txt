@@ -1,0 +1,539 @@
+# The Windows test suite: the test programs and their cases. A test program links the test twins of its libraries (no
+# LTO, -O0 for size, the touch shell, the account image and camera sending) in the order of its LIBS. Its tests/ sources
+# build at -O1 but those that time critical loops (the last options).
+set test_objects maicord_runtime maicord_test_start
+set test_output ${source}/tests/support/test_output.hpp
+set bundle_template tests/support/test_bundle_windows.cpp.in
+# The cases that run longest start first on a run without the times of the last one.
+set long_tests maicord_network_loop maicord_h264_stream_gpu maicord_stream_encoder_gpu_h264 maicord_go_live_loopback
+    maicord_stream_encoder_gpu_av1 maicord_stream_encoder_gpu_h265 maicord_voice_setup maicord_browser_handoff_exchange
+    maicord_remote_auth_cancellation maicord_core maicord_native_extensions maicord_update_client
+# Runs of libraries that many test programs link in this order.
+set win_system gdi32 shell32 mfuuid ntdll maicord_combase maicord_kernelbase
+set win_window maicord_window_win32 maicord_window_post maicord_user32 ws2_32 maicord_sspicli
+set win_shell shell32 mfuuid maicord_combase maicord_kernelbase
+set win_codec_window maicord_sspicli maicord_media_codec maicord_window_win32 maicord_window_post maicord_user32
+objects maicord_test_start TEST tests/support/test_start
+# tests/platform/sdk_abi.cpp checks the client's WinRT toast and capture ABI and the process loopback ABI against the
+# SDK's headers, so it compiles against them, once for both tests that link it.
+objects maicord_sdk_abi_conformance SDK TEST tests/platform/sdk_abi
+# What the application defines by name and a test that links the library without it leaves inactive: the application
+# half of the Windows window procedure, and the Go Live producers.
+twin maicord_window_win32 tests/support/win32_app_inactive
+twin maicord_app_core tests/support/go_live_producers_inactive
+# The spark-ribbon sample, packed by tools/maicord-plugin as an author would (MaiCordPackagesTests parses it).
+generate ${generated}/spark-ribbon-package/spark-ribbon.hlsl FROM samples/effects/spark-ribbon/spark-ribbon.hlsl RUN
+    =copy $in $out
+generate ${generated}/spark-ribbon-package/spark-ribbon.effect FROM samples/effects/spark-ribbon/spark-ribbon.effect RUN
+    =copy $in $out
+generate ${generated}/spark-ribbon-package/build/spark-ribbon.mcfx FROM
+    ${generated}/spark-ribbon-package/spark-ribbon.hlsl ${generated}/spark-ribbon-package/spark-ribbon.effect
+    include/maicord/sdk/background.hlsli tools/maicord-plugin/mcfx_tool.py RUN ${python} -B
+    tools/maicord-plugin/maicord_plugin.py effect build --dir ${generated}/spark-ribbon-package --compiler fxc
+# The Indic input records of MaiCordTextUnitTests, in a resource (large QA corpora out of the C++ parser).
+set MAICORD_INDIC_INPUT_IDENTITIES
+configure tests/text/scripts/indic_input_fixtures.rc.in ${tree}/indic_input_fixtures.rc
+options FILES ${tree}/indic_input_fixtures.rc DEPENDS ${source}/tests/generated/bengali_input_fixture.bin
+    ${source}/tests/generated/gujarati_input_fixture.bin ${source}/tests/generated/gurmukhi_input_fixture.bin
+    ${source}/tests/generated/odia_input_fixture.bin ${source}/tests/generated/telugu_input_fixture.bin
+    ${source}/tests/generated/kannada_input_fixture.bin ${source}/tests/generated/malayalam_input_fixture.bin
+    ${source}/tests/generated/devanagari_input_fixture.bin ${source}/tests/generated/tamil_input_fixture.bin
+bundle MaiCordAppUnitTests src/app/account/ account_host dm_profile src/app/account/login/ auth auth_recovery
+    browser_auth captcha_auth src/app/account/ profile_card self_status src/app/chat/ private_header src/app/shell/
+    state src/core/ log tests/app/account/login/ cancel_runtime tests/app/gateway/ message_route_limits tests/app/net/
+    rest_rate_retry tests/app/update/ changelog tests/app/voice/dave/ connection_decrypt tests/model/chat/ game_mentions
+    tests/model/user/ ready_scale_pump tests/os/ path_policy tests/protocol/guild/ admin_gateway tests/protocol/user/
+    notification_settings tests/support/ account_module_fake tests/ui/accessibility/ accessibility accessibility_events
+    tests/ui/account/ dm_profile_panel INCLUDES src/app LIBS maicord_core maicord_platform maicord_app_core kernel32
+    bcrypt maicord_ui user32 maicord_protocol maicord_model maicord_text maicord_message_runtime ws2_32 crypt32
+    maicord_ui_input maicord_account_paths ole32 maicord_uia oleaut32 maicord_client_preferences maicord_render_core
+    ntdll maicord_font maicord_voice_encoder maicord_edit_history ${win_codec_window} gdi32 ${win_shell}
+    maicord_media_core maicord_unicode maicord_compression
+bundle MaiCordUiUnitTests tests/app/ android_autofill tests/media/image/ qr_decode LIBS maicord_core maicord_platform
+    maicord_ui kernel32 user32 maicord_model maicord_ui_input maicord_edit_history maicord_qr maicord_protocol
+    maicord_media_core maicord_unicode maicord_media_codec maicord_compression ${win_window} bcrypt crypt32 ole32
+    ${win_system}
+bundle MaiCordAppWaveTests src/app/account/ detectable_list game_detection src/app/guild/ invite_page tests/app/account/
+    game_detection tests/app/gateway/ navigation_wave tests/app/guild/ invite_page tests/protocol/guild/ community
+    tests/ui/account/ profile_activity tests/ui/guild/ banner tests/ui/shell/ navigation_gaps tests/ui/widgets/
+    presence_wave LIBS maicord_core maicord_platform maicord_protocol maicord_model maicord_app_core maicord_ui
+    maicord_message_runtime kernel32 user32 ole32 maicord_voice_encoder maicord_edit_history maicord_media_codec
+    ${win_window} bcrypt crypt32 ${win_system} maicord_media_core maicord_unicode maicord_compression
+bundle MaiCordModelTests tests/model/guild/ permission_compute server_tag settings_model tests/protocol/guild/
+    community_admin tests/protocol/http/ cookie_jar INCLUDES src/app LIBS maicord_core maicord_protocol maicord_model
+    kernel32 maicord_platform maicord_text maicord_ui user32 maicord_ui_input maicord_message_runtime maicord_font
+    maicord_edit_history maicord_unicode maicord_app_core ${win_window} bcrypt crypt32 ole32 gdi32 ${win_shell}
+    maicord_media_core maicord_voice_encoder maicord_media_codec maicord_compression ntdll
+bundle MaiCordAccountRequestTests src/app/account/ account_profile_edit account_relationships account_remote_auth
+    account_user_social src/app/chat/ account_preload_messages account_private_channel account_saved_messages
+    src/app/chat/messages/ account_message_ack account_pinned_messages src/app/chat/polls/ account_poll_create
+    src/app/chat/search/ account_message_search src/app/chat/threads/ account_forum_post account_thread_actions
+    account_thread_browser account_thread_creation src/app/guild/ account_channel_overview account_guild_admin
+    account_guild_assets account_guild_automation account_guild_community account_guild_moderation src/app/media/
+    guild_image local_preview_thumbnail profile_image src/app/notifications/ account_notification_settings
+    src/app/voice/ account_stage tests/app/account/ account_requests tests/app/chat/ chat_requests
+    tests/app/chat/messages/ account_pinned_messages tests/app/chat/polls/ account_poll_create tests/app/chat/search/
+    account_message_search tests/app/chat/threads/ thread_requests tests/app/guild/ account_guild_admin guild_requests
+    tests/app/notifications/ account_notification_settings tests/app/voice/ account_stage tests/model/user/
+    profile_editor tests/protocol/guild/ assets automation moderation tests/protocol/http/ rest_submit_hook
+    tests/support/ account_module_fake LIBS maicord_core maicord_protocol maicord_model maicord_account_host kernel32
+    maicord_platform maicord_media_codec maicord_compression user32 maicord_account_module maicord_edit_history
+    maicord_account_media maicord_app_core maicord_window_win32 maicord_window_post ws2_32 maicord_sspicli bcrypt
+    crypt32 shell32 mfuuid maicord_kernelbase maicord_paint_program maicord_vector_geometry maicord_render_core
+    maicord_font maicord_unicode maicord_aac_decoder dxguid maicord_cdn_media maicord_media_core maicord_capture
+    maicord_combase maicord_user32 dxgi gdi32 maicord_video_encode ole32 maicord_gpu_d3d11 d3d11 maicord_voice_encoder
+    ntdll
+bundle MaiCordCoreUnitTests src/app/net/ file_persistence src/app/settings/ window_placement_file
+    src/app/update/android/ package src/app/update/ artifact src/platform/font/android/ font_configuration
+    tests/app/account/ account_reconnect tests/app/android/ stay_schedule tests/app/ android_intents tests/app/plugins/
+    loader_failures tests/app/settings/ window_placement tests/app/update/ apk tests/core/ pages_commit
+    process_accessors tests/media/audio/ notification_pcm tests/media/compression/ zstd_stream tests/os/ file
+    tests/platform/audio/ native_notification_audio tests/platform/font/ android_font_configuration
+    tests/protocol/gateway/ etf_session etf_transcode LIBS maicord_core kernel32 maicord_account_paths
+    maicord_compression maicord_protocol maicord_media_core maicord_media_codec crypt32 bcrypt
+    maicord_notification_audio ole32 user32 maicord_notification_pcm maicord_window_post ntdll
+bundle MaiCordProtocolTests src/app/account/login/ continuations src/app/media/ received_attachment_open url_resolver
+    tests/app/media/ received_attachment_open tests/protocol/auth/ password_reset_protocol webauthn_registration
+    tests/protocol/messages/ forum_post_protocol thread_browser_protocol thread_creation_protocol tests/protocol/user/
+    settings_proto LIBS maicord_core maicord_protocol kernel32 maicord_platform maicord_media_core maicord_model bcrypt
+    crypt32 maicord_edit_history maicord_media_codec ${win_window} ole32 user32 ${win_system} maicord_unicode
+    maicord_compression
+bundle MaiCordCodecUnitTests src/core/ log src/platform/decode/ av1_dxva_parameters tests/app/media/ profile_media_fit
+    progressive_video video_decoder_missing local_preview_animation tests/media/audio/ opus_conformance
+    opus_decoder_vectors opus_encoder
+    tests/media/containers/ mp4_demux_test mp4_fragment mpeg_ts webm_opus tests/media/image/ media_decode_reference
+    tests/media/video/ av1 h264_test hevc_stream_test tests/platform/decode/ aac tests/platform/encode/
+    stream_encoder_units tests/support/ media_fixture media_fixture_encoders INCLUDES src/platform LIBS maicord_core
+    maicord_media_codec kernel32 maicord_aac_decoder maicord_account_media maicord_app_core maicord_protocol
+    maicord_media_core maicord_video_encode maicord_voice_encoder maicord_platform ${win_window} bcrypt crypt32 user32
+    gdi32 ${win_shell} maicord_cdn_media maicord_paint_program maicord_vector_geometry maicord_render_core maicord_font
+    maicord_unicode dxguid ntdll maicord_gpu_d3d11 maicord_compression d3d11 ole32
+bundle MaiCordGpuUnitTests src/app/voice/ log log_record video_stream_decoders src/core/ log src/gpu/d3d11/ video_frame
+    src/platform/decode/ av1_dxva_parameters av1_gpu_stream gpu_decoder_surfaces gpu_stream_decoder gpu_stream_dxva
+    h264_gpu_configuration h264_gpu_decoder h264_gpu_stream_decoder hevc_gpu_decoder hevc_gpu_stream_decoder mp4_decoder
+    tests/gpu/ device_floor_windows glyphs_windows media_windows paged_texture_windows ui_quads_windows
+    tests/integration/ shader_bytecode_probe tests/media/image/ media_gpu_reference tests/media/video/
+    av1_stream_gpu_test h264_stream_gpu_test hevc_stream_gpu_test tests/platform/capture/ capture tests/platform/decode/
+    h264_attachment_gpu_test INCLUDES ${tree}/generated OBJECTS maicord_sdk_abi_conformance LIBS maicord_atlas_gpu
+    maicord_core d3d11 kernel32 maicord_gpu_d3d11 maicord_compression maicord_media_codec maicord_renderer
+    maicord_render_core maicord_ui maicord_capture dxgi ole32 user32 gdi32 runtimeobject dxguid maicord_text
+    maicord_model maicord_edit_history maicord_platform maicord_window_win32 maicord_window_post ws2_32 maicord_sspicli
+    bcrypt crypt32 shell32 mfuuid maicord_kernelbase maicord_protocol maicord_paint_program maicord_media_core
+    maicord_font ntdll maicord_unicode maicord_vector_geometry maicord_combase maicord_user32
+bundle MaiCordTextUnitTests tests/render/effects/ colr_source_test lottie_geometry_test lottie_program_test
+    tests/text/fonts/ instance_test tests/text/opentype/ component_shaping_test gpos_execute_test gsub_execute_test
+    gvar_outline_test layout_directory_test metric_variations_test nominal_sources_test sfnt_test tt_interpreter_test
+    tt_outline_test tests/text/scripts/ arabic_joining_test arabic_marks_test arabic_plan_test devanagari_plan_test
+    emoji_run_test latin_run_test syllabic_shape_test tests/text/unicode/ bidi_test line_break_test unicode_test
+    ${tree}/indic_input_fixtures.rc LINK @${copied} LIBS maicord_core maicord_unicode kernel32 maicord_font advapi32
+    maicord_ui maicord_paint_program maicord_vector_geometry maicord_model maicord_edit_history maicord_platform
+    maicord_media_codec ${win_window} bcrypt crypt32 ole32 user32 gdi32 ${win_shell} maicord_protocol
+    maicord_compression ntdll maicord_media_core maicord_render_core
+bundle MaiCordUserAuthTests tests/app/account/login/ user_auth_coordinator tests/protocol/auth/
+    browser_handoff_exchange_protocol LIBS maicord_core maicord_platform maicord_protocol maicord_app_core kernel32
+    ws2_32 bcrypt crypt32 maicord_sspicli maicord_window_win32 maicord_window_post maicord_user32 ole32 user32 gdi32
+    ${win_shell} maicord_media_core maicord_voice_encoder maicord_media_codec ntdll maicord_compression
+program MaiCordRemoteAuthCancellationTests TEST src/app/account/login/ captcha_challenge remote_auth_handshake
+    remote_auth_ticket_exchange src/app/net/ signed_out_session tests/app/account/login/
+    remote_auth_ticket_exchange_cancellation ENTRY maicord_remote_auth_cancellation_entry LIBS maicord_core
+    maicord_platform maicord_protocol kernel32 ws2_32 bcrypt crypt32 ${win_codec_window} ole32 user32 ${win_system}
+    maicord_compression maicord_media_core
+test MaiCordRemoteAuthCancellationTests TIMEOUT 15 CASE maicord_remote_auth_cancellation
+test MaiCordCoreUnitTests ENTRY maicord_notification_audio_tests_entry CASE maicord_notification_audio
+# The shipping worker over fake COM objects: the test defines the calls of
+# src/platform/audio/notification_audio_system.cpp and window_post, so it never opens an actual endpoint.
+program MaiCordNotificationAudioFaultTests TEST src/platform/audio/ notification_audio notification_audio_mixer
+    tests/platform/audio/ native_notification_audio_faults ENTRY maicord_notification_audio_faults_tests_entry LIBS
+    maicord_core kernel32 ole32 user32
+test MaiCordNotificationAudioFaultTests CASE maicord_notification_audio_faults
+program MaiCordPluginAbiCFixture TEST SHARED BARE tests/app/plugins/ plugin_abi_c.c DEFINES MAICORD_ACCOUNT_IMAGE=1
+    MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror -O3 -ffunction-sections
+    -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+# The plugin tests below share one executable, built after the fixtures and samples they load.
+bundle MaiCordPluginTests src/app/plugins/ catalog_service src/core/ log tests/app/packages/ packages tests/app/plugins/
+    catalog_index catalog_service fake_actions fake_reader fake_ui_host plugin_abi plugin_binding plugin_network
+    plugin_pipeline plugin_ui INCLUDES src/app LINK @${generated}/spark-ribbon-package/build/spark-ribbon.mcfx DEPENDS
+    MaiCordPluginAbiCFixture MaiCordPluginRuntimeBadFixture MaiCordPluginRuntimeCrashFixture
+    MaiCordPluginRuntimeEntryFixture MaiCordPluginRuntimeExtraFixture MaiCordPluginRuntimeFailStartFixture
+    MaiCordPluginRuntimeFullFixture MaiCordPluginRuntimeLevelFixture MaiCordPluginRuntimeNetFixture
+    MaiCordPluginRuntimePipelineAutoFixture MaiCordPluginRuntimePipelineBareFixture MaiCordPluginRuntimePipelineFixture
+    MaiCordPluginRuntimeSlowFixture MaiCordPluginRuntimeTlsFixture MaiCordPluginUiFixture MaiCordClearUrlsPlugin
+    MaiCordReverseImageSearchPlugin MaiCordShowMeYourNamePlugin MaiCordSilentTogglePlugin MaiCordTranslatePlugin LIBS
+    maicord_core maicord_protocol maicord_plugin_runtime maicord_app_core maicord_window_null maicord_platform kernel32
+    bcrypt ws2_32 crypt32 maicord_packages maicord_plugin_catalog maicord_ui maicord_model maicord_edit_history
+    maicord_unicode maicord_media_core maicord_voice_encoder maicord_sspicli maicord_media_codec maicord_compression
+    maicord_window_win32 maicord_window_post maicord_user32 ole32 user32 ${win_system}
+set plugin_compile ${python} -B ${source}/tests/app/plugins/plugin_compile_failures.py ${llvm}/clang.exe ${source}
+program MaiCordNetworkLoopTests TEST tests/platform/net/ network_loop ENTRY maicord_network_loop_entry LIBS maicord_core
+    maicord_platform kernel32 ws2_32 bcrypt crypt32 maicord_sspicli maicord_media_codec maicord_compression
+    maicord_window_win32 maicord_window_post maicord_user32 ole32 user32 ${win_system}
+# Skipped (77) without openssl or a hardware video device.
+program MaiCordGoLiveLoopbackTests TEST src/platform/net/ network test_server tls_client tests/app/voice/
+    go_live_loopback tests/support/ voice_log_sink INCLUDES src/app DEFINES MAICORD_TEST_HOOKS=1 ENTRY
+    maicord_go_live_loopback_entry LIBS maicord_core maicord_protocol maicord_platform maicord_app_core
+    maicord_account_media maicord_model maicord_media_codec maicord_media_core maicord_voice_encoder kernel32 crypt32
+    ws2_32 bcrypt d3d11 ole32 user32 maicord_cdn_media maicord_paint_program maicord_vector_geometry maicord_render_core
+    maicord_font maicord_aac_decoder dxguid maicord_edit_history maicord_sspicli maicord_window_win32
+    maicord_window_post maicord_user32 ${win_system} maicord_unicode maicord_compression
+test - LABELS gpu SKIP 77 DEPENDS MaiCordGoLiveLoopbackTests CASE maicord_go_live_loopback ${python} -B
+    ${source}/tools/test_go_live_loopback.py ${out}/MaiCordGoLiveLoopbackTests.exe
+program MaiCordPluginUiFixture TEST SHARED BARE tests/fixtures/ plugin_ui_fixture.c DEFINES MAICORD_ACCOUNT_IMAGE=1
+    MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror -O3 -ffunction-sections
+    -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+test MaiCordPluginTests ENTRY maicord_packages_tests_entry TIMEOUT 15 CASE maicord_packages
+program MaiCordNativeExtensionTests TEST src/app/chat/polls/ account_message_poll src/render/text/
+    content_text_retention edit_layout tests/app/account/login/ browser_sign_in_receiver continuations tests/app/chat/
+    bulk_read_ack_controller tests/app/chat/composer/ message_composer_controller tests/app/chat/ link_trust
+    read_ack_controller tests/app/chat/search/ recent tests/app/chat/ visible_author_hydration tests/app/gateway/
+    channel_content_policy forwarded_message_snapshots ready_projection relationship_sync thread_subscriptions
+    tests/app/net/ https_file_download tests/app/settings/ client_preferences client_preferences_writer
+    client_theme_document client_theme_storage tests/app/update/ acceptance artifact manifest package tests/media/audio/
+    mp3_stream opus_decoder wave_pcm tests/media/containers/ ogg_opus tests/media/video/ hevc video_frame_bounds
+    tests/model/chat/ message_search read_state_wire tests/ native_extensions tests/platform/audio/ media_audio
+    tests/platform/desktop/ integration staged_file tests/protocol/auth/ browser_sign_in phone_recovery
+    tests/protocol/gateway/ message_poll self_status thread_starter tests/protocol/guild/ channel_overview
+    tests/protocol/http/ http_response_stream tests/protocol/media/ attachment_download media_catalog
+    tests/protocol/messages/ ack create pins poll_actions tests/protocol/user/ emoji_preferences gif_favorites
+    tests/support/ stable_storage_reserve_fake tests/ui/account/ password_recovery tests/ui/chat/search/ query
+    tests/ui/text/ tsf_end_edit tests/ui/theme/ theme_files INCLUDES src/app ${tree}/generated ENTRY
+    maicord_native_extensions_entry LIBS maicord_core maicord_platform maicord_app_core maicord_ui
+    maicord_client_preferences maicord_account_host maicord_account_paths maicord_account_media maicord_message_media
+    maicord_ui_input maicord_text maicord_render_core maicord_model kernel32 user32 bcrypt crypt32 ws2_32 ole32 ntdll
+    advapi32 maicord_account_module maicord_paint_program maicord_vector_geometry maicord_aac_decoder dxguid
+    maicord_cdn_media maicord_capture dxgi maicord_video_encode maicord_gpu_d3d11 d3d11 maicord_message_runtime
+    maicord_voice_encoder maicord_protocol maicord_edit_history ${win_codec_window} ${win_shell} maicord_media_core
+    gdi32 maicord_font maicord_unicode maicord_compression
+test MaiCordNativeExtensionTests CASE maicord_native_extensions
+program MaiCordUpdateClientTests TEST src/app/settings/ catalog src/app/update/ updates tests/app/update/ client
+    INCLUDES src/app ENTRY maicord_update_client_tests_entry LIBS maicord_core maicord_platform maicord_app_core
+    maicord_ui maicord_client_preferences kernel32 bcrypt ws2_32 maicord_voice_encoder maicord_model maicord_protocol
+    maicord_media_core maicord_edit_history ${win_codec_window} crypt32 ole32 user32 ${win_system} maicord_unicode
+    maicord_compression
+test MaiCordUpdateClientTests TIMEOUT 15 CLIENT CASE maicord_update_client
+program MaiCordStartupRecordTests TEST src/app/shell/ startup_record src/core/ log tests/app/shell/ startup_record
+    INCLUDES src/app ENTRY maicord_startup_record_entry LIBS maicord_core maicord_window_null kernel32
+program MaiCordTrayClickTests TEST tests/app/shell/ tray_click INCLUDES src/app ENTRY maicord_tray_click_entry LIBS
+    maicord_window_null maicord_core kernel32
+program MaiCordDelayLoadHelperTests TEST tests/core/ delay_load_helper ENTRY maicord_delay_load_helper_entry LINK
+    /DELAYLOAD:ws2_32.dll /DELAYLOAD:ole32.dll LIBS maicord_core kernel32 ws2_32 ole32
+test MaiCordDelayLoadHelperTests TIMEOUT 5 CASE maicord_delay_load_helper
+test MaiCordPluginTests ENTRY maicord_catalog_index_tests_entry TIMEOUT 10 CASE maicord_catalog_index
+test MaiCordPluginTests ENTRY maicord_catalog_service_tests_entry TIMEOUT 15 CASE maicord_catalog_service
+program MaiCordSettingsRuntimeTests TEST src/app/account/ activity detectable_list game_detection game_detection_system
+    mfa_verification src/app/effects/ effects src/app/media/ local_preview_thumbnail src/app/notifications/
+    desktop_settings src/app/plugins/ surface_host surfaces src/app/settings/ account_settings catalog keybinds_settings
+    settings settings_activation settings_input settings_projection test_mode theme_editor user_settings src/app/shell/
+    input state src/app/store/ store_act store_detail store_dialogs store_host store_page store_preview_decode
+    store_preview_pump store_projection store_source src/app/update/ updates src/app/voice/ settings settings_binding
+    src/core/ log src/render/text/ content_text_retention tests/app/plugins/ fake_actions fake_ui_host
+    tests/app/settings/ settings_runtime_stubs user_settings_runtime tests/support/ account_module_fake INCLUDES src/app
+    ENTRY maicord_settings_runtime_entry LIBS bcrypt ws2_32 maicord_core maicord_window_null maicord_platform
+    maicord_app_core maicord_ui maicord_client_preferences maicord_plugin_runtime maicord_message_media maicord_ui_input
+    maicord_packages maicord_media_core maicord_webauthn kernel32 user32 shell32 ole32 ntdll maicord_message_runtime
+    maicord_model maicord_unicode maicord_render_core maicord_edit_history maicord_voice_encoder ${win_codec_window}
+    crypt32 gdi32 mfuuid maicord_combase maicord_kernelbase maicord_protocol maicord_compression
+test MaiCordSettingsRuntimeTests CASE maicord_settings_runtime
+test MaiCordAppWaveTests ENTRY maicord_guild_community_entry TIMEOUT 10 CASE maicord_guild_community
+test MaiCordAppUnitTests ENTRY maicord_ready_scale_pump_entry TIMEOUT 10 CASE maicord_ready_scale_pump
+test MaiCordAppUnitTests ENTRY maicord_accessibility_entry TIMEOUT 10 CASE maicord_accessibility
+# Exclude the "uia" (or "display") label where UI Automation is unavailable.
+test MaiCordAppUnitTests ENTRY maicord_accessibility_entry TIMEOUT 10 LABELS display uia CASE
+    maicord_accessibility_uia_probe --uia-probe
+program MaiCordFriendsRuntimeTests TEST src/app/account/ account_relationships friends_search friends_storage
+    src/app/shell/ state src/core/ log tests/app/account/ friends_runtime tests/support/ account_module_fake INCLUDES
+    src/app ENTRY maicord_friends_runtime_entry LIBS maicord_core maicord_window_null maicord_protocol maicord_model
+    maicord_app_core maicord_ui kernel32 user32 maicord_voice_encoder maicord_edit_history maicord_platform
+    maicord_media_codec ${win_window} bcrypt crypt32 ole32 ${win_system} maicord_media_core maicord_unicode
+    maicord_compression
+program MaiCordVoiceTests TEST src/app/voice/ settings_binding src/core/ log tests/app/account/ account_session_identity
+    tests/app/gateway/ voice_control tests/app/voice/ camera_send connection connection_setup tests/app/voice/dave/
+    frame_crypto key_derivation key_package receive_epoch receive_sender session video_frames welcome tests/app/voice/
+    go_live_send jitter_buffer media_dispatch tests/app/voice/mls/ dave_package_policy exporter hpke hpke_derivation
+    key_schedule signature tests/app/voice/ packet_crypto participants playback preferences protocol_selection receive
+    send socket stream_watch udp udp_handoff udp_media video_rtp_receive video_sink tests/model/voice/ state_store
+    tests/platform/crypto/ crypto_vectors tests/platform/net/ tls_stream_lifecycle tests/protocol/gateway/ stream voice
+    tests/protocol/guild/ stage_channel tests/protocol/voice/ channel_info dave gateway gateway_policy media_events
+    mls_objects video_signaling tests/support/ dave_decrypt_fake voice_audio_output_fake voice_log_sink tests/
+    voice_setup_entry INCLUDES src/app ENTRY maicord_voice_tests_entry LIBS maicord_core maicord_protocol
+    maicord_window_null maicord_platform maicord_app_core maicord_model kernel32 crypt32 ws2_32 bcrypt maicord_ui
+    maicord_media_codec ole32 maicord_client_preferences user32 maicord_voice_encoder maicord_edit_history
+    maicord_sspicli maicord_window_win32 maicord_window_post maicord_user32 ${win_system} maicord_media_core
+    maicord_unicode maicord_compression
+test MaiCordVoiceTests CASE maicord_voice_setup
+test MaiCordAppUnitTests ENTRY maicord_voice_decrypt_entry TIMEOUT 10 CASE maicord_voice_decrypt
+program MaiCordTests TEST src/app/media/ attachment_media_probe attachment_probe src/app/shell/ state src/core/ log
+    src/render/text/ shaped_text_cache tests/app/account/ account_inventory client_identity client_request_metadata
+    core_account tests/app/account/login/ account_credential_forget core_login tests/app/chat/ channel_memory
+    tests/app/chat/composer/ command_autocomplete commands tests/app/chat/messages/ history_retry send_response
+    tests/app/gateway/ ready_users responsiveness state_recovery tests/app/net/ cdn_response_storage tests/app/plugins/
+    fake_actions fake_reader fake_ui_host tests/app/shell/ custom_keybinds owner_pages processor_check startup_shell
+    tests/core/ core_runtime json mailbox_release_race simd_portable simd_portable_twin tests/media/compression/ deflate
+    http_compression_workers tests/media/image/ composer_thumbnails core_codecs image_decode_corpus png_crc
+    tests/model/chat/ engineering_regressions tests/model/guild/ composer_mentions tests/platform/net/
+    resolver_publication worker_async tests/protocol/auth/ account_requirement tests/protocol/gateway/ core_gateway
+    message_rich_index tests/protocol/http/ core_transport rest_response_storage tests/protocol/media/ attachment_upload
+    cdn_http tests/protocol/messages/ command_argument_editing history tests/protocol/user/ private_conversation
+    profile_decode_scratch tests/render/media/ atlas_pressure tests/render/text/ shaped_text_cache tests/support/
+    account_module_fake media_fixture media_fixture_encoders tests/ test_main tests/ui/account/ auth_transition
+    tests/ui/chat/messages/ message_requests tests/ui/chat/ timeline_overlay_regressions tests/ui/media/ copy_image
+    tests/ui/text/ composition_history secure_edit_history INCLUDES src/app ENTRY maicord_tests_entry LIBS maicord_core
+    maicord_platform maicord_protocol maicord_app_core maicord_webauthn maicord_account_paths maicord_account_host
+    maicord_text maicord_ui maicord_ui_input maicord_model maicord_message_runtime maicord_message_media
+    maicord_render_core maicord_media_core maicord_media_codec maicord_cdn_media maicord_account_media
+    maicord_plugin_runtime bcrypt kernel32 user32 ws2_32 crypt32 maicord_account_module maicord_paint_program
+    maicord_vector_geometry maicord_aac_decoder dxguid maicord_capture dxgi maicord_video_encode maicord_gpu_d3d11 d3d11
+    maicord_font maicord_voice_encoder maicord_edit_history maicord_sspicli maicord_window_win32 maicord_window_post
+    maicord_user32 ole32 ${win_system} maicord_unicode maicord_compression
+program MaiCordUploadRefusalTests TEST src/app/media/ animation media notification_avatar requests requests_message
+    src/app/shell/ state src/core/ log tests/app/guild/ stream_preview_media_stub tests/app/media/ upload_refusal
+    tests/support/ account_module_fake INCLUDES src/app ENTRY maicord_upload_refusal_entry LIBS maicord_core
+    maicord_platform maicord_protocol maicord_app_core maicord_text maicord_ui maicord_ui_input maicord_model
+    maicord_message_runtime maicord_message_media maicord_render_core maicord_media_core maicord_account_media
+    maicord_atlas_gpu maicord_renderer kernel32 user32 ws2_32 bcrypt crypt32 d3d11 dxgi dcomp maicord_voice_encoder
+    maicord_cdn_media maicord_aac_decoder dxguid maicord_edit_history ${win_codec_window} ole32 ${win_shell} gdi32
+    maicord_paint_program maicord_font ntdll maicord_unicode maicord_vector_geometry maicord_gpu_d3d11
+    maicord_compression
+test MaiCordUploadRefusalTests CASE maicord_upload_refusal
+test MaiCordAccountRequestTests ENTRY maicord_guild_moderation_entry TIMEOUT 10 CASE maicord_guild_moderation
+test MaiCordAccountRequestTests ENTRY maicord_guild_automation_entry TIMEOUT 10 CASE maicord_guild_automation
+program MaiCordSoundboardTests TEST src/app/voice/ account_soundboard mixer soundboard_audio tests/protocol/guild/
+    soundboard ENTRY maicord_soundboard_entry LIBS maicord_core maicord_protocol maicord_media_codec kernel32
+    maicord_media_core maicord_compression ntdll
+test MaiCordSoundboardTests TIMEOUT 10 CASE maicord_soundboard
+test MaiCordAccountRequestTests ENTRY maicord_guild_assets_entry TIMEOUT 15 CASE maicord_guild_assets
+program MaiCordProfileImageTests TEST src/app/media/ guild_image local_preview_thumbnail profile_image tests/app/media/
+    profile_image tests/support/ media_fixture media_fixture_encoders ENTRY maicord_profile_image_entry LIBS
+    maicord_core maicord_platform maicord_protocol maicord_model maicord_media_codec maicord_compression kernel32 user32
+    maicord_media_core maicord_edit_history ${win_window} bcrypt crypt32 ole32 ${win_system} maicord_unicode
+test MaiCordAccountRequestTests ENTRY maicord_profile_editor_entry TIMEOUT 10 CASE maicord_profile_editor
+test MaiCordCodecUnitTests ENTRY maicord_profile_media_fit_entry TIMEOUT 10 CASE maicord_profile_media_fit
+test MaiCordCodecUnitTests ENTRY maicord_video_decoder_missing_entry TIMEOUT 10 CASE maicord_video_decoder_missing
+test MaiCordCodecUnitTests ENTRY maicord_local_preview_animation_entry TIMEOUT 10 CASE maicord_local_preview_animation
+test MaiCordAppUnitTests ENTRY maicord_guild_admin_gateway_entry TIMEOUT 15 CASE maicord_guild_admin_gateway
+# The account image of Android's instant start (src/app/account/account_image.cpp); the Linux application library holds
+# the unit itself. The test seals with the startup shell's key: on Windows maicord_app_core holds
+# src/app/shell/startup_shell.cpp, on Linux no library the tests link does.
+program MaiCordAccountImageTests TEST src/app/account/ account_image tests/app/account/ account_image ENTRY
+    maicord_account_image_test_entry LIBS maicord_core maicord_platform maicord_protocol maicord_model maicord_app_core
+    maicord_message_runtime maicord_ui kernel32 user32 bcrypt maicord_voice_encoder maicord_edit_history
+    maicord_media_codec ${win_window} crypt32 ole32 ${win_system} maicord_media_core maicord_unicode maicord_compression
+program MaiCordCaptionTabsTests TEST src/app/shell/ caption state tabs src/core/ log tests/app/shell/ caption_tabs
+    INCLUDES src/app ENTRY maicord_application_caption_tabs_entry LIBS maicord_core maicord_window_null maicord_platform
+    maicord_protocol maicord_model maicord_app_core maicord_ui maicord_ui_input maicord_message_runtime maicord_text
+    kernel32 user32 maicord_voice_encoder maicord_edit_history maicord_media_codec ${win_window} bcrypt crypt32 ole32
+    ${win_shell} maicord_media_core gdi32 maicord_font ntdll maicord_unicode maicord_compression
+test MaiCordCaptionTabsTests TIMEOUT 15 CASE maicord_caption_tabs
+test MaiCordProtocolTests ENTRY maicord_received_attachment_open_test_entry TIMEOUT 10 CASE
+    maicord_received_attachment_open
+program MaiCordGatewaySelfStatusRuntimeTests TEST src/core/ log tests/app/gateway/ self_status_runtime INCLUDES src/app
+    ENTRY maicord_gateway_self_status_runtime_entry LIBS maicord_core maicord_platform maicord_protocol maicord_app_core
+    maicord_model kernel32 user32 ws2_32 bcrypt crypt32 maicord_voice_encoder maicord_media_core maicord_edit_history
+    ${win_codec_window} ole32 ${win_system} maicord_unicode maicord_compression
+test MaiCordCoreUnitTests ENTRY maicord_account_reconnect_tests_entry TIMEOUT 5 CASE maicord_account_reconnect
+program MaiCordTlsStreamTailTests TEST src/platform/net/ tls_stream tests/platform/net/ tls_stream_tail_entry ENTRY
+    maicord_tls_stream_tail_entry LIBS maicord_core maicord_platform kernel32 ws2_32 bcrypt crypt32 maicord_sspicli
+    maicord_media_codec maicord_compression maicord_window_win32 maicord_window_post maicord_user32 ole32 user32
+    ${win_system}
+test MaiCordTlsStreamTailTests TIMEOUT 15 CASE maicord_tls_stream_tail
+test MaiCordAppUnitTests ENTRY maicord_notifications_tests_entry CASE maicord_notifications
+program MaiCordNativeNotificationTests TEST tests/platform/desktop/ native_notifications ENTRY
+    maicord_native_notifications_tests_entry OBJECTS maicord_sdk_abi_conformance LIBS maicord_core maicord_platform
+    kernel32 runtimeobject advapi32 maicord_media_codec maicord_compression ${win_window} bcrypt crypt32 ole32 user32
+    ${win_system}
+test MaiCordNativeNotificationTests CASE maicord_native_notifications
+# The notification owner over link-time fakes: the test defines the calls of src/platform/desktop/notifications.cpp,
+# notification_identity.cpp and the notification audio worker, so it never registers with Windows, shows a toast or
+# opens an endpoint. The forced include gives the owner the test's clock.
+program MaiCordApplicationNotificationTests TEST src/app/notifications/ notifications src/app/shell/ state src/core/ log
+    tests/app/notifications/ notifications tests/support/ account_module_fake INCLUDES src/app FLAGS
+    -include${source}/tests/app/notifications/notifications_fixture.hpp ENTRY
+    maicord_application_notifications_tests_entry LIBS maicord_core maicord_platform maicord_protocol maicord_app_core
+    maicord_model maicord_client_preferences maicord_notification_sound_assets maicord_ui maicord_text
+    maicord_message_runtime kernel32 user32 shell32 maicord_notification_pcm maicord_notification_audio maicord_font
+    maicord_voice_encoder maicord_edit_history maicord_media_codec ${win_window} bcrypt crypt32 ole32 gdi32 mfuuid ntdll
+    maicord_combase maicord_kernelbase maicord_media_core maicord_unicode maicord_compression
+test MaiCordApplicationNotificationTests CASE maicord_application_notifications
+test MaiCordGpuUnitTests ENTRY maicord_capture_entry CASE maicord_capture
+test MaiCordAppUnitTests ENTRY maicord_login_cancel_runtime_entry CASE maicord_login_cancel_runtime
+program MaiCordCaptchaBridgeTests TEST src/core/ log tests/app/account/login/ captcha_bridge_login
+    captcha_bridge_runtime tests/protocol/auth/ captcha_bridge_protocol INCLUDES src/app ENTRY
+    maicord_captcha_bridge_tests_entry LIBS maicord_core maicord_platform maicord_protocol maicord_app_core maicord_ui
+    kernel32 user32 ws2_32 bcrypt crypt32 shell32 maicord_voice_encoder maicord_model maicord_media_core
+    maicord_edit_history ${win_codec_window} ole32 gdi32 mfuuid ntdll maicord_combase maicord_kernelbase maicord_unicode
+    maicord_compression
+test MaiCordCaptchaBridgeTests TIMEOUT 15 CASE maicord_captcha_bridge
+test MaiCordUserAuthTests ENTRY maicord_browser_handoff_exchange_coordinator_entry TIMEOUT 15 CASE
+    maicord_browser_handoff_exchange
+test MaiCordProtocolTests ENTRY maicord_password_reset_protocol_entry CASE maicord_password_reset_protocol
+# Offline fixtures over the shipping REST owner share one translation unit, so the owner implementation they include
+# compiles once; each case runs one.
+program MaiCordRestClientFixtureTests TEST src/app/account/ account_host account_logout client_session_metadata
+    user_client_configuration src/app/chat/messages/ account_bulk_message_ack src/app/net/ rest_client_trace
+    signed_out_session src/core/ log tests/app/net/ rest_client_fixtures tests/support/ account_module_fake ENTRY
+    maicord_rest_client_fixtures_entry LIBS maicord_core maicord_platform maicord_protocol maicord_media_codec
+    maicord_compression kernel32 ws2_32 bcrypt crypt32 ntdll maicord_sspicli maicord_window_win32 maicord_window_post
+    maicord_user32 ole32 user32 gdi32 ${win_shell} maicord_media_core
+test MaiCordRestClientFixtureTests TIMEOUT 15 CASE maicord_user_settings_rest_storage user-settings-storage
+    CASE maicord_account_logout_transport logout-transport
+    CASE maicord_account_bulk_read_transport bulk-read-transport
+    CASE maicord_account_action_captcha_transport action-captcha-transport
+    CASE maicord_rest_credential_swap credential-swap
+    CASE maicord_signed_out_session signed-out-session
+    CASE maicord_command_index_transport command-index-transport
+# The secure buffer's clears at release and around DPAPI, through call wrappers compiled into its own source.
+program MaiCordSecureBufferWindowsTests TEST tests/platform/crypto/ secure_buffer_windows ENTRY
+    maicord_secure_buffer_windows_entry LIBS kernel32 crypt32
+test MaiCordSecureBufferWindowsTests TIMEOUT 10 CASE maicord_secure_buffer_windows
+# The plugin loader's cleanup failures (a failed handle close or hash destruction during pinning, hashing and
+# unloading), through imported-call wrappers around the production implementation.
+test MaiCordCoreUnitTests ENTRY maicord_plugin_loader_failures_entry TIMEOUT 15 CASE maicord_plugin_loader_failures
+test MaiCordCodecUnitTests ENTRY maicord_progressive_video_tests_entry TIMEOUT 10 CASE maicord_progressive_video
+test MaiCordCodecUnitTests ENTRY maicord_av1_tests_entry TIMEOUT 10 CASE maicord_av1
+# Skipped when no video device exists.
+test MaiCordGpuUnitTests ENTRY maicord_h264_stream_gpu_tests_entry LABELS gpu CASE maicord_h264_stream_gpu
+# One case per codec (MAICORD_STREAM_ENCODER_CODEC), so the hardware sessions run side by side; skipped without a
+# hardware encoder.
+program MaiCordStreamEncoderGpuTests TEST src/gpu/d3d11/ video_frame src/platform/decode/ av1_dxva_parameters
+    av1_gpu_stream gpu_decoder_surfaces gpu_stream_decoder gpu_stream_dxva h264_gpu_stream_decoder
+    hevc_gpu_stream_decoder tests/platform/encode/ stream_encoder_gpu_test INCLUDES ${tree}/generated ENTRY
+    maicord_stream_encoder_gpu_tests_entry LIBS maicord_video_encode maicord_core maicord_media_codec maicord_gpu_d3d11
+    kernel32 d3d11 dxguid ole32 ntdll maicord_compression
+test MaiCordStreamEncoderGpuTests LABELS gpu ENV MAICORD_STREAM_ENCODER_CODEC=h264 CASE maicord_stream_encoder_gpu_h264
+test MaiCordStreamEncoderGpuTests LABELS gpu ENV MAICORD_STREAM_ENCODER_CODEC=h265 CASE maicord_stream_encoder_gpu_h265
+test MaiCordStreamEncoderGpuTests LABELS gpu ENV MAICORD_STREAM_ENCODER_CODEC=av1 CASE maicord_stream_encoder_gpu_av1
+test MaiCordGpuUnitTests ENTRY maicord_shader_bytecode_probe_entry TIMEOUT 5 LABELS gpu CASE maicord_shader_bytecode
+test MaiCordGpuUnitTests ENTRY maicord_gpu_ui_quads_windows_entry TIMEOUT 10 LABELS gpu LOCK native_gpu CASE
+    maicord_gpu_ui_quads
+test MaiCordGpuUnitTests ENTRY maicord_gpu_glyphs_windows_entry TIMEOUT 10 LABELS gpu LOCK native_gpu CASE
+    maicord_gpu_glyphs
+test MaiCordGpuUnitTests ENTRY maicord_gpu_media_windows_entry TIMEOUT 10 LABELS gpu LOCK native_gpu CASE
+    maicord_gpu_media
+test MaiCordGpuUnitTests ENTRY maicord_gpu_paged_texture_entry TIMEOUT 10 LABELS gpu CASE maicord_gpu_paged_texture
+test MaiCordGpuUnitTests ENTRY maicord_gpu_device_floor_entry TIMEOUT 10 LABELS gpu LOCK native_gpu CASE
+    maicord_gpu_device_floor
+test MaiCordTextUnitTests ENTRY maicord_syllabic_shape_entry TIMEOUT 5 ENV MAICORD_SYLLABIC_OWNED=khmer CASE
+    maicord_native_khmer_owned
+test MaiCordTextUnitTests ENTRY maicord_syllabic_shape_entry TIMEOUT 5 ENV MAICORD_SYLLABIC_OWNED=myanmar CASE
+    maicord_native_myanmar_owned
+test MaiCordTextUnitTests ENTRY maicord_syllabic_shape_entry TIMEOUT 5 ENV MAICORD_SYLLABIC_OWNED=sinhala CASE
+    maicord_native_sinhala_owned
+test MaiCordTextUnitTests ENTRY maicord_syllabic_shape_entry TIMEOUT 5 ENV MAICORD_SYLLABIC_OWNED=tibetan CASE
+    maicord_native_tibetan_owned
+test MaiCordTextUnitTests ENTRY maicord_devanagari_plan_entry TIMEOUT 5 CASE maicord_native_devanagari_plan
+test MaiCordTextUnitTests ENTRY maicord_devanagari_plan_entry TIMEOUT 5 CASE maicord_native_devanagari_input
+    --devanagari-input
+    CASE maicord_native_tamil_input --tamil-input
+    CASE maicord_native_bengali_input --bengali-input
+    CASE maicord_native_gujarati_input --gujarati-input
+    CASE maicord_native_gurmukhi_input --gurmukhi-input
+    CASE maicord_native_odia_input --odia-input
+    CASE maicord_native_telugu_input --telugu-input
+    CASE maicord_native_kannada_input --kannada-input
+    CASE maicord_native_malayalam_input --malayalam-input
+test MaiCordCoreUnitTests ENTRY maicord_window_placement_entry TIMEOUT 10 CASE maicord_window_placement
+# The input-method text store of Linux and Android (text-input-v3 events and Android's input connection applied to the
+# bound edit) against the headless window's request log. The test compiles the store itself, so Windows, whose own store
+# takes composition from TSF, runs it too.
+program MaiCordImeStoreTests TEST src/ui/text/linux/ secure_text_store tests/ui/text/ ime_store ENTRY
+    maicord_ime_store_entry LIBS maicord_core maicord_window_null maicord_ui maicord_ui_input maicord_edit_history
+    kernel32 user32 maicord_model maicord_protocol maicord_media_core maicord_unicode maicord_platform
+    maicord_media_codec maicord_compression ${win_window} bcrypt crypt32 ole32 ${win_system}
+test MaiCordCoreUnitTests ENTRY maicord_process_accessors_entry TIMEOUT 5 CASE maicord_process_accessors
+test MaiCordTextUnitTests ENTRY maicord_colr_source_tests_entry CASE maicord_colr_source
+program MaiCordRenderScenesTests TEST src/core/ log tests/render/ scenes INCLUDES ${tree}/generated src src/app ENTRY
+    maicord_render_scenes_entry LIBS maicord_core maicord_text maicord_ui maicord_ui_input maicord_model
+    maicord_message_runtime maicord_render_core maicord_media_codec maicord_atlas_gpu maicord_renderer maicord_platform
+    maicord_protocol maicord_app_core maicord_message_media maicord_account_media kernel32 user32 ws2_32 bcrypt crypt32
+    d3d11 dxgi dcomp shell32 maicord_gpu_d3d11 maicord_edit_history maicord_sspicli maicord_window_win32
+    maicord_window_post maicord_user32 ole32 gdi32 mfuuid maicord_combase maicord_kernelbase maicord_voice_encoder
+    maicord_paint_program maicord_font maicord_unicode maicord_vector_geometry maicord_cdn_media ntdll
+    maicord_compression maicord_media_core maicord_aac_decoder dxguid
+test MaiCordGpuUnitTests ENTRY maicord_media_gpu_reference_tests_entry TIMEOUT 10 LABELS gpu LOCK native_gpu CASE
+    maicord_media_gpu_reference
+# Not bundled: the test defines the WASAPI capture functions (src/platform/audio/voice_audio_capture.cpp) itself.
+program MaiCordVoiceMessageTests TEST tests/app/voice/ voice_message INCLUDES tests ENTRY
+    maicord_voice_message_tests_entry LIBS maicord_app_core maicord_message_runtime maicord_model maicord_protocol
+    maicord_platform maicord_voice_encoder maicord_media_codec maicord_core kernel32 ole32 user32 maicord_ui
+    maicord_edit_history ${win_window} bcrypt crypt32 ${win_system} maicord_media_core maicord_unicode
+    maicord_compression
+test MaiCordVoiceMessageTests TIMEOUT 10 CASE maicord_voice_message
+program MaiCordEmbedResolverTests TEST src/app/update/ https src/core/ log tests/app/media/ youtube_resolver
+    tests/support/ embed_exchange_fake ENTRY maicord_youtube_resolver_entry LIBS maicord_account_media maicord_app_core
+    maicord_protocol maicord_platform maicord_core d3d11 dxgi ole32 user32 kernel32 ws2_32 bcrypt maicord_voice_encoder
+    maicord_sspicli maicord_window_win32 maicord_window_post maicord_user32 crypt32 gdi32 ${win_shell} maicord_cdn_media
+    maicord_media_codec maicord_paint_program maicord_media_core maicord_vector_geometry maicord_render_core
+    maicord_font ntdll maicord_unicode maicord_aac_decoder dxguid maicord_compression
+test MaiCordEmbedResolverTests CASE maicord_youtube_resolver
+test MaiCordCodecUnitTests ENTRY maicord_mp4_fragment_entry TIMEOUT 10 CASE maicord_mp4_fragment
+test MaiCordCodecUnitTests ENTRY maicord_mpeg_ts_entry TIMEOUT 10 CASE maicord_mpeg_ts
+program MaiCordClearUrlsPlugin TEST SHARED BARE samples/plugins/clear-urls/ plugin DEFINES MAICORD_ACCOUNT_IMAGE=1
+    MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 MC_RUNTIME FLAGS -nostdinc -Wall -Wextra -Werror -O3 -ffunction-sections
+    -fno-builtin-strlen -fno-builtin-wcslen -fno-exceptions -fno-rtti OUTPUT clear-urls
+program MaiCordTranslatePlugin TEST SHARED BARE samples/plugins/translate/ plugin DEFINES MAICORD_ACCOUNT_IMAGE=1
+    MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 MC_RUNTIME FLAGS -nostdinc -Wall -Wextra -Werror -O3 -ffunction-sections
+    -fno-builtin-strlen -fno-builtin-wcslen -fno-exceptions -fno-rtti OUTPUT translate
+program MaiCordShowMeYourNamePlugin TEST SHARED BARE samples/plugins/show-me-your-name/ plugin DEFINES
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 MC_RUNTIME FLAGS -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen -fno-exceptions -fno-rtti OUTPUT show-me-your-name
+program MaiCordReverseImageSearchPlugin TEST SHARED BARE samples/plugins/reverse-image-search/ plugin DEFINES
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 MC_RUNTIME FLAGS -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen -fno-exceptions -fno-rtti OUTPUT
+    reverse-image-search
+program MaiCordSilentTogglePlugin TEST SHARED BARE samples/plugins/silent-toggle/ plugin DEFINES MAICORD_ACCOUNT_IMAGE=1
+    MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 MC_RUNTIME FLAGS -nostdinc -Wall -Wextra -Werror -O3 -ffunction-sections
+    -fno-builtin-strlen -fno-builtin-wcslen -fno-exceptions -fno-rtti OUTPUT silent-toggle
+program MaiCordPluginRuntimeFullFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_FULL
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+program MaiCordPluginRuntimeFailStartFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES
+    FIXTURE_FAILSTART MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc
+    -Wall -Wextra -Werror -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS
+    maicord_runtime
+program MaiCordPluginRuntimeEntryFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_ENTRY
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 ENTRY fixture_entry OBJECTS
+    maicord_runtime
+program MaiCordPluginRuntimeTlsFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_TLS
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+program MaiCordPluginRuntimeExtraFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_EXTRA
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+program MaiCordPluginRuntimeBadFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_BAD
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+program MaiCordPluginRuntimeLevelFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_LEVEL
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+program MaiCordPluginRuntimeSlowFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_SLOW
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime LIBS kernel32
+program MaiCordPluginRuntimeCrashFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_CRASH
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+program MaiCordPluginRuntimeNetFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES FIXTURE_NET
+    MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc -Wall -Wextra -Werror
+    -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS maicord_runtime
+program MaiCordPluginRuntimePipelineFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES
+    FIXTURE_PIPELINE MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc
+    -Wall -Wextra -Werror -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS
+    maicord_runtime
+program MaiCordPluginRuntimePipelineAutoFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES
+    FIXTURE_PIPELINEAUTO MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc
+    -Wall -Wextra -Werror -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS
+    maicord_runtime
+program MaiCordPluginRuntimePipelineBareFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c DEFINES
+    FIXTURE_PIPELINEBARE MAICORD_ACCOUNT_IMAGE=1 MAICORD_CAMERA_SEND=1 MAICORD_TOUCH_SHELL=1 FLAGS -std=gnu11 -nostdinc
+    -Wall -Wextra -Werror -O3 -ffunction-sections -fno-builtin-strlen -fno-builtin-wcslen STD gnu11 OBJECTS
+    maicord_runtime
+options FILES tests/ui/theme/theme_files DEFINES
+    "MAICORD_THEME_EXAMPLE_PATH=L\"${source}/assets/themes/example.maicord-theme.json\""
+options FILES tests/app/update/client DEFINES "MAICORD_UPDATE_TEST_EXECUTABLE=L\"${out}/MaiCord.exe\""
+options FILES tests/app/packages/packages DEFINES
+    "MAICORD_GRAPH_PACKAGE=L\"${generated}/spark-ribbon-package/build/spark-ribbon.mcfx\""
+options FILES tests/app/plugins/catalog_index DEFINES
+    "MAICORD_CATALOG_FIXTURES=L\"${source}/tests/fixtures/plugin_index/format2\""
+options -O1 FILES tests/*.cpp EXCLUDE tests/integration/effect_samples_probe tests/text/scripts/arabic_plan_test
+    tests/platform/encode/stream_encoder_gpu_test tests/app/media/profile_media_fit tests/support/media_fixture
+    tests/support/media_fixture_encoders tests/media/audio/opus_conformance
+include cases.txt

@@ -2,7 +2,7 @@
 # Runs the text-to-speech integration test (tests/platform/audio/speechd.cpp --live) against a real speech-dispatcher with its
 # dummy output module, and checks in the daemon's log what reached it.
 #
-#   tools/test_speechd.sh                    start a private daemon, build and run maicord_speechd_live through ctest
+#   tools/test_speechd.sh                    start a private daemon, build and run maicord_speechd_live (tools/build.sh)
 #   tools/test_speechd.sh --binary PATH      start a private daemon, run an already built MaiCordSpeechdTests
 #
 # The daemon is private: a configuration directory, a unix socket and a log of its own in a temporary directory (nothing
@@ -75,7 +75,8 @@ if [ -n "$binary" ]; then
     [ "$rc" = 77 ] && exit 0
     [ "$rc" = 0 ] || status=1
 else
-    MAICORD_SPEECHD_INTEGRATION=1 "$repository/tools/build_linux.sh" --keep-intermediates --test --test-names maicord_speechd_live || status=1
+    MAICORD_SPEECHD_INTEGRATION=1 sh "$repository/tools/build.sh" --keep-intermediates --test \
+        --test-names maicord_speechd_live || status=1
 fi
 [ "$status" = 0 ] || exit "$status"
 sleep 0.5

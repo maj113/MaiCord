@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the GPU surface demo (tests/gpu/surface_wayland.cpp) against a real compositor and checks what it put on screen.
 #
-#   tools/test_gpu_surface.sh                          headless sway, build and run through ctest
+#   tools/test_gpu_surface.sh                          headless sway, build and run through tools/build.sh
 #   tools/test_gpu_surface.sh --binary PATH            headless sway, run an already built MaiCordGpuSurfaceWaylandTests
 #   tools/test_gpu_surface.sh --compositor nested      sway as a window inside the running compositor (WSLg's Weston)
 #   tools/test_gpu_surface.sh --compositor current     the running compositor as it is: the demo runs, nothing is captured
@@ -12,7 +12,7 @@
 # fed by an offscreen frame texture), presents with the square's rectangle as the only damage, and paces itself on the
 # compositor's frame callbacks. grim takes a screenshot while it runs; this script checks pixels the scene fixes (a solid
 # blue quad, a yellow disc, the background, and the white square somewhere on its row) against the colours the shaders
-# must produce. The demo is opt-in in ctest (MAICORD_WAYLAND_INTEGRATION=1 at configure time, set below).
+# must produce. The demo is opt-in (MAICORD_WAYLAND_INTEGRATION=1, set below).
 #
 # On WSLg (no screencopy) run it with --compositor current and look at the window, or capture it from Windows with
 # PrintWindow (see the WSL notes); on sway, grim is the capture.
@@ -29,7 +29,7 @@ compositor=headless
 binary=""
 scale=1
 hold=4000
-out="${MAICORD_GPU_SURFACE_OUT:-$HOME/mc-gpu-surface}"
+out="$HOME/mc-gpu-surface"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -149,7 +149,8 @@ export MAICORD_SURFACE_HOLD_MS="$hold"
 if [ -n "$binary" ]; then
     "$binary" || { rc=$?; [ "$rc" = 77 ] || status=1; }
 else
-    MAICORD_WAYLAND_INTEGRATION=1 "$repository/tools/build_linux.sh" --keep-intermediates --test --test-names maicord_gpu_surface_wayland || status=1
+    MAICORD_WAYLAND_INTEGRATION=1 sh "$repository/tools/build.sh" --keep-intermediates --test \
+        --test-names maicord_gpu_surface_wayland || status=1
 fi
 
 if [ -n "$driver_pid" ]; then

@@ -1,0 +1,182 @@
+# Build-time generated inputs: the packed UI data of both systems and, on Windows, the compiled shaders, their pack, the
+# SDK conformance unit and the notification sound resource. Each pack ships the streams of tools/deflate_cache.txt
+# (tools/optimal_deflate.py: a build never searches; MAICORD_REQUIRE_DEFLATE_CACHE=1 makes a miss an error).
+set packing tools/optimal_deflate.py tools/deflate_cache.txt tools/embed_fixture.py
+# The emoji catalog's name and glyph pools and both entry tables, one zstd frame.
+generate ${generated}/emoji_pool_pack.inc ${generated}/emoji_pool_packed.bin FROM src/ui/text/unicode_emoji_16.inc
+    src/ui/text/emoji_shortcodes.inc tools/pack_emoji_pools.py ${packing} RUN ${python} -B
+    ${source}/tools/pack_emoji_pools.py $out ${source}/src/ui/text/unicode_emoji_16.inc
+    ${source}/src/ui/text/emoji_shortcodes.inc
+# The icon packs: the desktop one (icon_ids.inc, whose order defines UiIcon) and the touch one, which adds
+# icon_ids_touch.inc.
+set widgets include/maicord/ui/widgets
+generate ${generated}/ui_icon_pack.inc ${generated}/ui_icon_pack_data.bin ${generated}/ui_icon_pack_packed.bin
+    ${generated}/ui_icon_pack_touch.inc ${generated}/ui_icon_pack_touch_data.bin
+    ${generated}/ui_icon_pack_touch_packed.bin FROM ${widgets}/icon_ids.inc ${widgets}/icon_ids_touch.inc
+    third_party/lucide/icons/*.svg assets/icons/original/*.svg tools/generate_icon_pack.py ${packing} RUN ${python} -B
+    ${source}/tools/generate_icon_pack.py build --lucide ${source}/third_party/lucide/icons --original
+    ${source}/assets/icons/original --pack $out ${source}/${widgets}/icon_ids.inc --pack
+    ${generated}/ui_icon_pack_touch.inc ${source}/${widgets}/icon_ids_touch.inc
+# The regional flags as binary layer records in one zstd frame.
+generate ${generated}/regional_flag_bundle.inc ${generated}/regional_flag_packed.bin FROM assets/regional_flags/*.svg
+    tools/generate_regional_flag_bundle.py ${packing} RUN ${python} -B ${source}/tools/generate_regional_flag_bundle.py
+    ${source}/assets/regional_flags $out
+# The settings catalog (Android leaves out the rows flagged desktop), the permission grid and the built-in commands:
+# zlib streams their owners inflate on first use.
+set catalog src/app/settings/catalog_data.inc src/app/settings/catalog.hpp include/maicord/ui/settings/scene.hpp
+    include/maicord/ui/settings/schema.hpp ${widgets}/icon_ids.inc
+generate ${generated}/settings_catalog_pack.inc FROM ${catalog} tools/pack_settings_catalog.py ${packing} RUN ${python}
+    -B ${source}/tools/pack_settings_catalog.py $out ${source}/${catalog} android:--android
+set grid src/model/guild/permission_grid_data.inc include/maicord/model/guild/permission_grid.hpp
+    include/maicord/model/guild/permission_bits.hpp
+generate ${generated}/permission_grid_pack.inc ${generated}/permission_grid_packed.bin FROM ${grid} tools/pack_tables.py
+    tools/pack_settings_catalog.py ${packing} RUN ${python} -B ${source}/tools/pack_tables.py ${generated}
+    ${source}/${grid}
+generate ${generated}/builtin_commands_pack.inc ${generated}/builtin_commands_packed.bin FROM
+    src/app/chat/composer/builtin_commands.json tools/pack_text_blobs.py ${packing} RUN ${python} -B
+    ${source}/tools/pack_text_blobs.py ${generated}
+    BuiltinCommands=${source}/src/app/chat/composer/builtin_commands.json
+# A source that includes a pack waits for it and finds it on its include path, in every target that compiles it.
+options -I${generated} FILES src/ui/text/emoji_catalog.cpp DEPENDS ${generated}/emoji_pool_pack.inc
+options -I${generated} FILES src/ui/widgets/icon_pack.cpp DEPENDS ${generated}/ui_icon_pack.inc
+    ${generated}/ui_icon_pack_touch.inc
+options -I${generated} FILES src/app/media/regional_flag_assets.cpp DEPENDS ${generated}/regional_flag_bundle.inc
+options -I${generated} FILES src/app/settings/catalog.cpp DEPENDS ${generated}/settings_catalog_pack.inc
+options -I${generated} FILES src/model/guild/permission_grid.cpp DEPENDS ${generated}/permission_grid_pack.inc
+options -I${generated} FILES src/app/chat/composer/builtin_commands.cpp DEPENDS ${generated}/builtin_commands_pack.inc
+if windows
+# The shaders, each a byte array in a generated header (fxc from the Windows SDK on PATH); the shipped ones are packed
+# in ShaderId order (pack_shader_bytecode.py: one deflate stream each, the wide COLR variant a patch on the COLR one).
+set fxc_flags /O3 /Ges /WX /Zpr /Qstrip_debug /Qstrip_reflect /Qstrip_priv
+set shaders src/render/shaders
+generate ${generated}/maicord_ui_vs.hpp FROM ${shaders}/ui.hlsl RUN fxc /nologo /T vs_4_0 /E ui_vertex ${fxc_flags} /Fh
+    $out /Vn g_maicord_ui_vertex_shader $in
+generate ${generated}/maicord_ui_ps.hpp FROM ${shaders}/ui.hlsl RUN fxc /nologo /T ps_4_0 /E ui_pixel ${fxc_flags} /Fh
+    $out /Vn g_maicord_ui_pixel_shader $in
+generate ${generated}/maicord_glyph_vs.hpp FROM ${shaders}/glyph_draw.hlsl RUN fxc /nologo /T vs_4_0 /E glyph_vertex
+    ${fxc_flags} /Fh $out /Vn g_maicord_glyph_vertex_shader $in
+generate ${generated}/maicord_glyph_ps.hpp FROM ${shaders}/glyph_draw.hlsl RUN fxc /nologo /T ps_4_0 /E glyph_pixel
+    ${fxc_flags} /Fh $out /Vn g_maicord_glyph_pixel_shader $in
+generate ${generated}/maicord_glyph_plain_ps.hpp FROM ${shaders}/glyph_draw.hlsl RUN fxc /nologo /T ps_4_0 /E
+    glyph_pixel /D GLYPH_PLAIN=1 ${fxc_flags} /Fh $out /Vn g_maicord_glyph_plain_pixel_shader $in
+generate ${generated}/maicord_media_vs.hpp FROM ${shaders}/media_draw.hlsl RUN fxc /nologo /T vs_4_0 /E media_vertex
+    ${fxc_flags} /Fh $out /Vn g_maicord_media_vertex_shader $in
+generate ${generated}/maicord_media_ps.hpp FROM ${shaders}/media_draw.hlsl RUN fxc /nologo /T ps_4_0 /E media_pixel
+    ${fxc_flags} /Fh $out /Vn g_maicord_media_pixel_shader $in
+generate ${generated}/maicord_glyph_cs.hpp FROM ${shaders}/glyph_atlas.hlsl RUN fxc /nologo /T cs_5_0 /E glyph_coverage
+    ${fxc_flags} /Fh $out /Vn g_maicord_glyph_compute_shader $in
+generate ${generated}/maicord_colr_cs.hpp FROM ${shaders}/colr_paint.hlsl RUN fxc /nologo /T cs_5_0 /E colr_paint
+    ${fxc_flags} /Fh $out /Vn g_maicord_colr_compute_shader $in
+generate ${generated}/maicord_colr_wide_cs.hpp FROM ${shaders}/colr_paint.hlsl RUN fxc /nologo /T cs_5_0 /E colr_paint
+    /D COLR_STACK_SIZE=64 ${fxc_flags} /Fh $out /Vn g_maicord_colr_wide_compute_shader $in
+generate ${generated}/maicord_colr_layers_cs.hpp FROM ${shaders}/colr_paint.hlsl RUN fxc /nologo /T cs_5_0 /E colr_paint
+    /D COLR_LAYERS=1 ${fxc_flags} /Fh $out /Vn g_maicord_colr_layers_compute_shader $in
+generate ${generated}/maicord_png_cs.hpp FROM ${shaders}/png_atlas.hlsl RUN fxc /nologo /T cs_5_0 /E png_expand
+    ${fxc_flags} /Fh $out /Vn g_maicord_png_compute_shader $in
+generate ${generated}/maicord_vp8_reconstruct_cs.hpp FROM ${shaders}/vp8_predict.hlsl RUN fxc /nologo /T cs_5_0 /E
+    vp8_reconstruct ${fxc_flags} /Fh $out /Vn g_maicord_vp8_reconstruct_shader $in
+generate ${generated}/maicord_vp8_idct_cs.hpp FROM ${shaders}/vp8_reconstruct.hlsl RUN fxc /nologo /T cs_5_0 /E
+    vp8_inverse_dct ${fxc_flags} /Fh $out /Vn g_maicord_vp8_idct_shader $in
+generate ${generated}/maicord_vp8_filter_cs.hpp FROM ${shaders}/vp8_filter.hlsl RUN fxc /nologo /T cs_5_0 /E vp8_filter
+    ${fxc_flags} /Fh $out /Vn g_maicord_vp8_filter_shader $in
+generate ${generated}/maicord_vp8_atlas_cs.hpp FROM ${shaders}/vp8_atlas.hlsl RUN fxc /nologo /T cs_5_0 /E vp8_to_atlas
+    ${fxc_flags} /Fh $out /Vn g_maicord_vp8_atlas_shader $in
+generate ${generated}/maicord_jpeg_idct_cs.hpp FROM ${shaders}/jpeg.hlsl RUN fxc /nologo /T cs_5_0 /E jpeg_idct
+    ${fxc_flags} /Fh $out /Vn g_maicord_jpeg_idct_shader $in
+generate ${generated}/maicord_jpeg_atlas_cs.hpp FROM ${shaders}/jpeg.hlsl RUN fxc /nologo /T cs_5_0 /E jpeg_to_atlas
+    ${fxc_flags} /Fh $out /Vn g_maicord_jpeg_atlas_shader $in
+generate ${generated}/video_frame_cs.hpp FROM ${shaders}/video_frame.hlsl RUN fxc /nologo /T cs_5_0 /E cs_main
+    ${fxc_flags} /Fh $out /Vn g_maicord_video_frame_shader $in
+# Background effects: the built-in Stars/Comets sprites, and the package effect pass (the target-covering vertex shader,
+# then the canvas composite that samples the effect target).
+generate ${generated}/maicord_fx_vs.hpp FROM ${shaders}/background_fx.hlsl RUN fxc /nologo /T vs_5_0 /E fx_vertex /D
+    FX_VERTEX=1 ${fxc_flags} /Fh $out /Vn g_maicord_fx_vertex_shader $in
+generate ${generated}/maicord_fx_ps.hpp FROM ${shaders}/background_fx.hlsl RUN fxc /nologo /T ps_5_0 /E fx_builtin
+    ${fxc_flags} /Fh $out /Vn g_maicord_fx_pixel_shader $in
+generate ${generated}/maicord_fx_target_vs.hpp FROM ${shaders}/background_fx.hlsl RUN fxc /nologo /T vs_5_0 /E
+    fx_target_vertex /D FX_TARGET=1 ${fxc_flags} /Fh $out /Vn g_maicord_fx_target_vertex_shader $in
+generate ${generated}/maicord_fx_composite_vs.hpp FROM ${shaders}/background_fx.hlsl RUN fxc /nologo /T vs_5_0 /E
+    fx_composite_vertex /D FX_COMPOSITE_VERTEX=1 ${fxc_flags} /Fh $out /Vn g_maicord_fx_composite_vertex_shader $in
+generate ${generated}/maicord_fx_composite_ps.hpp FROM ${shaders}/background_fx.hlsl RUN fxc /nologo /T ps_5_0 /E
+    fx_composite_pixel /D FX_COMPOSITE_PIXEL=1 ${fxc_flags} /Fh $out /Vn g_maicord_fx_composite_pixel_shader $in
+# The Go Live encoder's BGRA to NV12 conversion: Windows only, so ShaderId lists it last.
+generate ${generated}/maicord_encode_vs.hpp FROM src/platform/encode/bgra_nv12.hlsl RUN fxc /nologo /T vs_4_0 /E vs_main
+    ${fxc_flags} /Fh $out /Vn g_maicord_encode_vertex_shader $in
+generate ${generated}/maicord_encode_ps.hpp FROM src/platform/encode/bgra_nv12.hlsl RUN fxc /nologo /T ps_4_0 /E
+    ps_plane ${fxc_flags} /Fh $out /Vn g_maicord_encode_pixel_shader $in
+set packed ui_vertex=${generated}/maicord_ui_vs.hpp ui_pixel=${generated}/maicord_ui_ps.hpp
+    glyph_vertex=${generated}/maicord_glyph_vs.hpp glyph_pixel=${generated}/maicord_glyph_ps.hpp
+    glyph_plain_pixel=${generated}/maicord_glyph_plain_ps.hpp media_vertex=${generated}/maicord_media_vs.hpp
+    media_pixel=${generated}/maicord_media_ps.hpp glyph_compute=${generated}/maicord_glyph_cs.hpp
+    colr_compute=${generated}/maicord_colr_cs.hpp colr_wide_compute=${generated}/maicord_colr_wide_cs.hpp
+    colr_layers_compute=${generated}/maicord_colr_layers_cs.hpp png_compute=${generated}/maicord_png_cs.hpp
+    vp8_reconstruct=${generated}/maicord_vp8_reconstruct_cs.hpp vp8_idct=${generated}/maicord_vp8_idct_cs.hpp
+    vp8_filter=${generated}/maicord_vp8_filter_cs.hpp vp8_atlas=${generated}/maicord_vp8_atlas_cs.hpp
+    jpeg_idct=${generated}/maicord_jpeg_idct_cs.hpp jpeg_atlas=${generated}/maicord_jpeg_atlas_cs.hpp
+    video_frame=${generated}/video_frame_cs.hpp fx_vertex=${generated}/maicord_fx_vs.hpp
+    fx_builtin=${generated}/maicord_fx_ps.hpp fx_target_vertex=${generated}/maicord_fx_target_vs.hpp
+    fx_composite_vertex=${generated}/maicord_fx_composite_vs.hpp
+    fx_composite_pixel=${generated}/maicord_fx_composite_ps.hpp encode_vertex=${generated}/maicord_encode_vs.hpp
+    encode_pixel=${generated}/maicord_encode_ps.hpp
+generate ${generated}/maicord_shader_pack.inc ${generated}/maicord_shader_pack.bin FROM ${packed}
+    tools/pack_shader_bytecode.py ${packing} RUN ${python} -B ${source}/tools/pack_shader_bytecode.py $out ${packed}
+# The SDK conformance unit: MaiCord's SDK-free declarations checked against the SDK's headers on every client build.
+set sys_headers include/maicord/core/win32_types.hpp include/maicord/core/win32_error.hpp
+    include/maicord/core/win32_kernel.hpp include/maicord/core/win32_exception.hpp include/maicord/core/win32_image.hpp
+    include/maicord/core/win32_process_launch.hpp include/maicord/core/win32_threadpool.hpp
+    include/maicord/core/win32_system_time.hpp include/maicord/core/win32_file_info.hpp
+    include/maicord/core/win32_user.hpp include/maicord/sys/crt.hpp include/maicord/sys/crt_extra.hpp
+    include/maicord/sys/intrin.hpp include/maicord/sys/intrin_mem.hpp include/maicord/sys/com.hpp
+    include/maicord/sys/ole.hpp include/maicord/sys/registry.hpp include/maicord/sys/gdi.hpp
+    include/maicord/sys/winsock.hpp include/maicord/sys/crypto.hpp include/maicord/sys/sspi.hpp
+    include/maicord/sys/shell.hpp include/maicord/sys/winrt.hpp include/maicord/sys/dxgi.hpp
+    include/maicord/sys/d3d11.hpp include/maicord/sys/dcomp.hpp include/maicord/sys/dxva.hpp
+    include/maicord/sys/d2d1.hpp include/maicord/sys/wasapi.hpp include/maicord/sys/media_foundation.hpp
+    include/maicord/sys/tsf.hpp include/maicord/sys/uia.hpp include/maicord/sys/speech.hpp
+    include/maicord/sys/spellcheck.hpp include/maicord/sys/webauthn.hpp include/maicord/sys/process_info.hpp
+    include/maicord/sys/desktop_capture.hpp include/maicord/sys/libc/stddef.h include/maicord/sys/libc/stdint.h
+    include/maicord/sys/libc/limits.h
+generate ${generated}/sys_conformance.cpp FROM ${sys_headers} tools/generate_sys_conformance.py RUN ${python} -B
+    ${source}/tools/generate_sys_conformance.py --root ${source} --headers ${sys_headers} --output $out
+# The notification sounds as resources; the icon is config/maicord.ico beside config/maicord.rc.
+set MAICORD_NOTIFICATION_SOUND_DIRECTORY ${source}/assets/sounds
+configure config/notification_sounds.rc.in ${tree}/notification_sounds.rc
+options FILES ${tree}/notification_sounds.rc DEPENDS ${source}/assets/sounds/message-alert.mcp
+    ${source}/assets/sounds/focused-message-alert.mcp
+options FILES config/maicord.rc DEPENDS ${source}/config/maicord.ico
+end
+if !windows
+# The GLSL shader pack of maicord_gpu_gles_shaders: the hand-written twins (src/render/shaders/gles) of the shaders the
+# Windows branch packs, in the order of its `set packed` list, which the script reads (tools/check_shader_twins.py);
+# python alone, no shader compiler.
+generate ${generated}/maicord_shader_pack_gles.inc ${generated}/maicord_shader_pack_gles.bin FROM
+    tools/build_gles_shader_pack.py tools/check_shader_twins.py ${packing} rules/generated.txt
+    src/render/shaders/gles/*.glsl RUN ${python} -B tools/build_gles_shader_pack.py $out android:--android
+options FILES src/gpu/gles/shader_pack.cpp DEPENDS ${generated}/maicord_shader_pack_gles.inc
+end
+if linux
+# The Wayland protocol bindings of maicord_window_wayland from the XML in third_party/wayland (no wayland-scanner). File
+# order is output order; every interface another names is listed (cursor-shape names the tablet tool). The last four are
+# the compositor side of input injection, for tests/platform/window/wayland_window.cpp (wlroots compositors).
+set wayland_files ${source}/third_party/wayland/wayland.xml ${source}/third_party/wayland/xdg-shell.xml
+    ${source}/third_party/wayland/viewporter.xml ${source}/third_party/wayland/tablet-v2.xml
+    ${source}/third_party/wayland/fractional-scale-v1.xml ${source}/third_party/wayland/cursor-shape-v1.xml
+    ${source}/third_party/wayland/xdg-activation-v1.xml ${source}/third_party/wayland/ext-idle-notify-v1.xml
+    ${source}/third_party/wayland/xdg-toplevel-icon-v1.xml ${source}/third_party/wayland/xdg-system-bell-v1.xml
+    ${source}/third_party/wayland/xdg-foreign-unstable-v2.xml ${source}/third_party/wayland/text-input-unstable-v3.xml
+    ${source}/third_party/wayland/xdg-decoration-unstable-v1.xml
+    ${source}/third_party/wayland/idle-inhibit-unstable-v1.xml
+    ${source}/third_party/wayland/wlr-virtual-pointer-unstable-v1.xml
+    ${source}/third_party/wayland/virtual-keyboard-unstable-v1.xml
+    ${source}/third_party/wayland/input-method-unstable-v2.xml
+    ${source}/third_party/wayland/wlr-data-control-unstable-v1.xml
+generate ${generated}/wayland/wayland_protocols.hpp ${generated}/wayland/wayland_protocols.cpp FROM
+    tools/generate_wayland_protocols.py ${wayland_files} RUN ${python} -B ${source}/tools/generate_wayland_protocols.py
+    ${generated}/wayland ${wayland_files}
+# The libc stub every image links: libc.so.6 with the symbol versions of src/core/linux/libc_stub.ver, the oldest glibc
+# 2.34 exports.
+generate ${tree}/libc-stubs/libc.so.6 FROM src/core/linux/libc_stub.c src/core/linux/libc_stub.ver RUN ${cc} ${target}
+    -shared -fPIC -O0 -nostdlib -nostdinc -fuse-ld=lld -fno-asynchronous-unwind-tables -Wl,-soname,libc.so.6
+    -Wl,--version-script=${source}/src/core/linux/libc_stub.ver -Wl,--build-id=none -o $out
+    ${source}/src/core/linux/libc_stub.c
+end

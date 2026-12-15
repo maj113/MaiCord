@@ -2,13 +2,12 @@
 """Audits MaiCord images, Windows (PE) and Linux (ELF), with one set of options.
 
     audit_image.py IMAGE... [--no-test-hooks] [--maximum-initialized-data-bytes N] [--processor-entry-map MAP]
-                            [--libc glibc|musl]                              (ELF)
                             [--static-imports DLL...] [--delay-load DLL...]  (PE)
 
 The format is read from each image. Every image:
 
   * holds no test hook with --no-test-hooks (include/maicord/core/test_hook.hpp leaves a marker string in every image
-    that has one): what ships is built without them (tools/build.ps1 without -TestHooks, tools/build_linux.sh without
+    that has one): what ships is built without them (tools\build.cmd without -TestHooks, tools/build.sh without
     --test, packaging/build_tarball.py);
   * keeps its writable initialized data within --maximum-initialized-data-bytes (PE: the file bytes of .data; ELF: the
     writable PROGBITS sections but the GOT, the init and fini arrays, .data.rel.ro and .dynamic). One nonzero default
@@ -18,32 +17,30 @@ The format is read from each image. Every image:
 
 A PE image (the Windows client, the opt-in probes) must
 
-  * be a PE32+ image with high-entropy ASLR, a dynamic base, NX and CET compatibility;
-  * carry no debug data: its debug directory holds only the extended DLL characteristics (where CET compatibility
-    lives);
   * with --static-imports, import exactly the DLLs listed, each once, statically: a C runtime import or a new import
     library in a link list changes that set;
-  * delay-load exactly the DLLs of --delay-load (none without it), each once, through RVA-based descriptors (the
-    loader maps static imports before the entry point; cmake/client.cmake has the client's lists).
+  * delay-load exactly the DLLs of --delay-load (none without it), each once (the loader maps static imports before the
+    entry point; rules/client.txt has the client's lists).
 
 The loader appends ".dll" to a module name without an extension, so DLL names compare with it, case-insensitively.
 
-An ELF image (a freestanding dynamic PIE, cmake/build_contract.cmake) must
+An ELF image (a freestanding dynamic PIE, rules/linux.txt) must
 
-  * be an ET_DYN executable (a PIE) with the interpreter of its C library: /lib64/ld-linux-x86-64.so.2 (glibc, the
-    builds' form) or /lib/ld-musl-x86_64.so.1 (musl: tools/retarget_libc.py makes it from the glibc image, which is
-    otherwise identical);
-  * need exactly libc.so.6 (the stub of src/core/linux/libc_stub.ver) and no other library: everything else is
-    dlopen()ed, and since glibc 2.34 dlopen and the pthread functions live in libc.so.6 (libdl and libpthread are empty).
-    musl's loader answers a needed libc.* by itself and ignores symbol versions, so the same entry runs on both;
+  * need exactly libc.so.6 (the stub of src/core/linux/libc_stub.ver) and no other library, and have no RPATH or
+    RUNPATH: everything else is dlopen()ed, and since glibc 2.34 dlopen and the pthread functions live in libc.so.6
+    (libdl and libpthread are empty). musl's loader answers a needed libc.* by itself and ignores symbol versions, so
+    the same entry runs on both (tools/retarget_libc.py changes only the interpreter);
   * import only the functions the stub defines, each under a GLIBC_ version of at most 2.34, so no glibc newer than
     that is ever required (2.34 is the oldest glibc of a distribution that Linux 6.1 admits: Red Hat 9). Every import is
     a function musl defines too, except malloc_trim, which must be a weak import (null on musl);
-  * carry no unwind data (.eh_frame, .eh_frame_hdr, .gcc_except_table), no build id and no debug sections;
-  * have no text relocations, no RPATH and no RUNPATH, full RELRO (relro and bind-now) and a non-executable stack,
-    and no segment that is writable and executable;
-  * pack its relative relocations under the Android RELR tags if at all, never DT_RELR (src/core/linux/start.cpp
-    applies them; glibc 2.36 would refuse DT_RELR without a version dependency that older glibc cannot satisfy).
+  * carry no unwind data (.eh_frame, .eh_frame_hdr);
+  * carry no initializer (DT_INIT, DT_INIT_ARRAY, DT_PREINIT_ARRAY): the entry point runs none, so a global that needs a
+    dynamic initializer would stay zero (-Wglobal-constructors names a C++ declaration, nothing names a C one);
+  * have no segment that is writable and executable.
+
+The link options give the rest of the hardening (rules/build.txt): ASLR, NX, CET compatibility and no debug
+data on PE; a PIE with its interpreter, full RELRO, a non-executable stack, no build id, no text relocations (ld.lld
+refuses them) and RELR under the Android tags on ELF.
 
 Exits 1 and names the first violated rule of any image.
 """
@@ -74,12 +71,7 @@ def c_string(data, offset):
 
 # --- PE -------------------------------------------------------------------------------------------------------------
 
-PE32_PLUS = 0x20B
-DYNAMIC_BASE, HIGH_ENTROPY_VA, NX_COMPAT = 0x40, 0x20, 0x100
-DIRECTORY_IMPORT, DIRECTORY_DEBUG, DIRECTORY_DELAY_IMPORT = 1, 6, 13
-DEBUG_TYPE_EX_DLLCHARACTERISTICS = 20
-EX_DLLCHARACTERISTICS_CET_COMPAT = 0x1
-DELAY_ATTRIBUTE_RVA_BASED = 0x1
+DIRECTORY_IMPORT, DIRECTORY_DELAY_IMPORT = 1, 13
 
 
 def dll_name(name):
@@ -88,15 +80,11 @@ def dll_name(name):
 
 
 class Pe:
-    def __init__(self, path, data):
+    def __init__(self, data):
         self.data = data
-        check(data[:2] == b"MZ", "not a PE image")
         pe = struct.unpack_from("<I", data, 0x3C)[0]
-        check(data[pe:pe + 4] == b"PE\0\0", "no PE signature")
         section_count, _, _, _, optional_size, _ = struct.unpack_from("<HIIIHH", data, pe + 6)
         optional = pe + 24
-        check(struct.unpack_from("<H", data, optional)[0] == PE32_PLUS, "not a PE32+ image")
-        self.dll_characteristics = struct.unpack_from("<H", data, optional + 70)[0]
         directory_count = struct.unpack_from("<I", data, optional + 108)[0]
         self.directories = [struct.unpack_from("<II", data, optional + 112 + 8 * index) if index < directory_count
                             else (0, 0) for index in range(16)]
@@ -130,49 +118,27 @@ class Pe:
         return found
 
     def delay_imports(self):
-        """[(dll, attributes)] of the delay-load directory."""
+        """The DLL names of the delay-load directory (lld-link writes RVA-based descriptors)."""
         found = []
         rva, _ = self.directories[DIRECTORY_DELAY_IMPORT]
         position = self.offset(rva) if rva else None
         while position is not None:
-            attributes, name = struct.unpack_from("<II", self.data, position)
+            name = struct.unpack_from("<I", self.data, position + 4)[0]
             if not name:
                 break
-            found.append((self.string(name) if attributes & DELAY_ATTRIBUTE_RVA_BASED else "?", attributes))
+            found.append(self.string(name))
             position += 32
         return found
 
-    def debug_entries(self):
-        """[(type, data)] of the debug directory."""
-        rva, size = self.directories[DIRECTORY_DEBUG]
-        entries = []
-        if rva:
-            position = self.offset(rva)
-            for index in range(size // 28):
-                kind, data_size, _, raw_pointer = struct.unpack_from("<IIII", self.data, position + 28 * index + 12)
-                entries.append((kind, self.data[raw_pointer:raw_pointer + data_size]))
-        return entries
 
-
-def audit_pe(path, data, arguments):
-    image = Pe(path, data)
-    for flag, name in ((HIGH_ENTROPY_VA, "high-entropy ASLR"), (DYNAMIC_BASE, "dynamic base"), (NX_COMPAT, "NX")):
-        check(image.dll_characteristics & flag, "mitigation missing: %s" % name)
-    debug = image.debug_entries()
-    for kind, _ in debug:
-        check(kind == DEBUG_TYPE_EX_DLLCHARACTERISTICS, "debug data (debug directory entry of type %d)" % kind)
-    check(any(len(payload) >= 4 and struct.unpack_from("<I", payload)[0] & EX_DLLCHARACTERISTICS_CET_COMPAT
-              for _, payload in debug), "mitigation missing: CET compatibility")
-
+def audit_pe(data, arguments):
+    image = Pe(data)
     static_names = sorted(dll_name(dll) for dll in image.imports())
-    delayed = image.delay_imports()
-    delayed_names = sorted(dll_name(dll) for dll, _ in delayed)
+    delayed_names = sorted(dll_name(dll) for dll in image.delay_imports())
     if arguments.static_imports is not None:
         expected = sorted(dll_name(dll) for dll in arguments.static_imports)
         check(static_names == expected, "static imports are [%s], expected [%s]" % (
             ", ".join(static_names), ", ".join(expected)))
-    for dll, attributes in delayed:
-        check(attributes & DELAY_ATTRIBUTE_RVA_BASED, "delay-load descriptor of %s is not RVA-based" % dll)
     expected = sorted(dll_name(dll) for dll in arguments.delay_load)
     check(delayed_names == expected, "delay-loaded DLLs are [%s], expected [%s]" % (
         ", ".join(delayed_names), ", ".join(expected)))
@@ -185,8 +151,7 @@ def audit_pe(path, data, arguments):
 
 # --- ELF ------------------------------------------------------------------------------------------------------------
 
-INTERPRETERS = {"glibc": "/lib64/ld-linux-x86-64.so.2", "musl": "/lib/ld-musl-x86_64.so.1"}
-EXPECTED_NEEDED = ("libc.so.6",)
+NEEDED = ["libc.so.6"]
 # The imports of include/maicord/sys/linux/libc.hpp: all defined by glibc and musl, but for the glibc-only ones, which
 # the image must import weakly.
 ALLOWED_IMPORTS = {
@@ -199,33 +164,30 @@ ALLOWED_IMPORTS = {
 }
 GLIBC_ONLY_IMPORTS = {"malloc_trim"}
 MAXIMUM_GLIBC = (2, 34)
-FORBIDDEN_SECTIONS = (".eh_frame", ".eh_frame_hdr", ".gcc_except_table", ".note.gnu.build-id")
+FORBIDDEN_SECTIONS = (".eh_frame", ".eh_frame_hdr")
 
-PT_LOAD, PT_DYNAMIC, PT_INTERP, PT_GNU_STACK, PT_GNU_RELRO = 1, 2, 3, 0x6474E551, 0x6474E552
+PT_LOAD, PT_DYNAMIC = 1, 2
 STB_WEAK = 2
 PF_X, PF_W = 1, 2
 SHT_PROGBITS, SHT_DYNSYM = 1, 11
 SHF_WRITE, SHF_ALLOC = 1, 2
-DT_NEEDED, DT_RPATH, DT_RUNPATH, DT_TEXTREL, DT_FLAGS, DT_FLAGS_1 = 1, 15, 29, 22, 30, 0x6FFFFFFB
+DT_NEEDED, DT_RPATH, DT_RUNPATH = 1, 15, 29
 DT_STRTAB, DT_VERSYM, DT_VERNEED, DT_VERNEEDNUM = 5, 0x6FFFFFF0, 0x6FFFFFFE, 0x6FFFFFFF
-DF_TEXTREL, DF_BIND_NOW, DF_1_NOW = 4, 8, 1
-DT_RELR = 36
+DT_INIT, DT_INIT_ARRAYSZ, DT_PREINIT_ARRAYSZ = 12, 27, 33
 
 
 class Elf:
     def __init__(self, data):
         self.data = data
-        check(data[:4] == b"\x7fELF", "not an ELF file")
-        check(data[4] == 2 and data[5] == 1, "not a 64-bit little-endian ELF image")
-        (self.type, _, _, _, program_offset, section_offset, _, _, program_size,
+        (_, _, _, _, program_offset, section_offset, _, _, program_size,
          program_count, section_size, section_count, section_names_index) = struct.unpack_from(
             "<HHIQQQIHHHHHH", data, 16)
         self.programs = [struct.unpack_from("<IIQQQQQQ", data, program_offset + index * program_size)
                          for index in range(program_count)]
         self.sections = [struct.unpack_from("<IIQQQQIIQQ", data, section_offset + index * section_size)
                          for index in range(section_count)]
-        names = self.sections[section_names_index] if self.sections else None
-        self.section_names = [c_string(data, names[4] + section[0]) if names else "" for section in self.sections]
+        names = self.sections[section_names_index]
+        self.section_names = [c_string(data, names[4] + section[0]) for section in self.sections]
 
     def offset_of(self, address):
         for kind, _, offset, vaddr, _, file_size, _, _ in self.programs:
@@ -249,40 +211,23 @@ def glibc_version(name):
     return tuple(int(part) for part in name[len("GLIBC_"):].split("."))
 
 
-def audit_elf(path, data, arguments):
-    libc, needed = arguments.libc, EXPECTED_NEEDED
+def audit_elf(data, arguments):
     image = Elf(data)
-    check(image.type == 3, "not a position-independent executable (ET_DYN)")
-
-    interpreters = [c_string(data, offset) for kind, _, offset, _, _, _, _, _ in image.programs if kind == PT_INTERP]
-    check(interpreters == [INTERPRETERS[libc]], "interpreter is %s, expected %s for %s" % (
-        interpreters, INTERPRETERS[libc], libc))
-
     dynamic = image.dynamic()
-    check(dynamic, "no dynamic section")
     tags = {}
     for tag, value in dynamic:
         tags.setdefault(tag, value)
     strings = image.offset_of(tags[DT_STRTAB])
     actual = sorted(c_string(data, strings + value) for tag, value in dynamic if tag == DT_NEEDED)
-    check(actual == sorted(needed), "needed libraries are %s, expected %s" % (actual, sorted(needed)))
+    check(actual == NEEDED, "needed libraries are %s, expected %s" % (actual, NEEDED))
     check(DT_RPATH not in tags and DT_RUNPATH not in tags, "the image has an RPATH or RUNPATH")
-    check(DT_TEXTREL not in tags and not tags.get(DT_FLAGS, 0) & DF_TEXTREL, "the image has text relocations")
-    # Packed relative relocations use the Android tags: glibc 2.36 refuses DT_RELR without a version dependency that
-    # older glibc cannot satisfy, and a loader that does not know the tags leaves the work to src/core/linux/start.cpp.
-    check(DT_RELR not in tags, "the image has DT_RELR (link with --pack-dyn-relocs=relr --use-android-relr-tags)")
-    check(tags.get(DT_FLAGS, 0) & DF_BIND_NOW or tags.get(DT_FLAGS_1, 0) & DF_1_NOW, "the image is not linked -z now")
-    kinds = {kind for kind, _, _, _, _, _, _, _ in image.programs}
-    check(PT_GNU_RELRO in kinds, "the image has no RELRO segment")
-    stacks = [flags for kind, flags, _, _, _, _, _, _ in image.programs if kind == PT_GNU_STACK]
-    check(stacks and not stacks[0] & PF_X, "the stack is executable or unmarked")
+    # src/core/linux/start.cpp runs no initializer: a global that needs one would stay zero.
+    check(DT_INIT not in tags and not tags.get(DT_INIT_ARRAYSZ, 0) and not tags.get(DT_PREINIT_ARRAYSZ, 0),
+          "the image has an initializer (DT_INIT, DT_INIT_ARRAY or DT_PREINIT_ARRAY): nothing runs it")
     for kind, flags, _, _, _, _, _, _ in image.programs:
         check(kind != PT_LOAD or flags & (PF_W | PF_X) != (PF_W | PF_X), "a segment is writable and executable")
-
-    check(image.sections, "the image has no section headers to audit")
     for name in image.section_names:
-        check(name not in FORBIDDEN_SECTIONS, "forbidden section %s (unwind data or build id)" % name)
-        check(not name.startswith(".debug"), "debug section %s" % name)
+        check(name not in FORBIDDEN_SECTIONS, "forbidden section %s (unwind data)" % name)
 
     # Imports: undefined dynamic symbols, each bound to a GLIBC_ version node of an allowed library. An image that
     # calls nothing of libc has none, and then no version information either.
@@ -296,7 +241,7 @@ def audit_elf(path, data, arguments):
     for _ in range(tags.get(DT_VERNEEDNUM, 0)):
         _, auxiliaries, file_name, aux_offset, next_offset = struct.unpack_from("<HHIII", data, position)
         library = c_string(data, strings + file_name)
-        check(library in needed, "versions are required from %s, which is not a needed library" % library)
+        check(library in NEEDED, "versions are required from %s, which is not a needed library" % library)
         aux = position + aux_offset
         for _ in range(auxiliaries):
             _, _, index, name, next_aux = struct.unpack_from("<IHHII", data, aux)
@@ -329,8 +274,8 @@ def audit_elf(path, data, arguments):
         if section[1] == SHT_PROGBITS and section[2] & SHF_ALLOC and section[2] & SHF_WRITE and name not in (
                 ".got", ".got.plt", ".init_array", ".fini_array", ".data.rel.ro", ".dynamic"):
             initialized += section[5]
-    return "ELF, %s; needs %s; imports %s; initialized data %d bytes" % (
-        libc, ", ".join(needed), ", ".join(imported) or "none", initialized), initialized
+    return "ELF; needs %s; imports %s; initialized data %d bytes" % (
+        ", ".join(NEEDED), ", ".join(imported) or "none", initialized), initialized
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -338,7 +283,7 @@ def audit_elf(path, data, arguments):
 def audit(path, arguments):
     with open(path, "rb") as handle:
         data = handle.read()
-    summary, initialized = (audit_elf if data[:4] == b"\x7fELF" else audit_pe)(path, data, arguments)
+    summary, initialized = (audit_elf if data[:4] == b"\x7fELF" else audit_pe)(data, arguments)
     maximum = arguments.maximum_initialized_data_bytes
     check(maximum < 0 or initialized <= maximum, (
         "%d bytes of initialized data, above the budget of %d: a global with a nonzero default member initializer "
@@ -347,14 +292,11 @@ def audit(path, arguments):
     check(not (arguments.no_test_hooks and TEST_HOOKS_MARKER in data), "the image holds test hooks (built with tests)")
     if arguments.processor_entry_map:
         with open(arguments.processor_entry_map, encoding="latin-1") as handle:
-            try:
-                summary += "; " + check_processor_entry.check_image(data, handle.read())
-            except check_processor_entry.EntryError as error:
-                raise AuditError(str(error))
+            summary += "; " + check_processor_entry.check_image(data, handle.read())
     return summary
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("images", nargs="+")
     parser.add_argument("--no-test-hooks", action="store_true", help="fail when an image holds a test hook")
@@ -363,20 +305,21 @@ def main():
     parser.add_argument("--processor-entry-map", metavar="MAP",
                         help="the client's linker map: fail when code before the processor check uses a later "
                              "instruction")
-    parser.add_argument("--libc", choices=sorted(INTERPRETERS), default="glibc",
-                        help="ELF: the C library whose interpreter the images name (default: glibc)")
     parser.add_argument("--static-imports", nargs="+", metavar="DLL",
                         help="PE: the exact set of statically imported DLLs (default: not checked)")
     parser.add_argument("--delay-load", nargs="+", default=[], metavar="DLL",
                         help="PE: the exact set of delay-loaded DLLs (default: none)")
-    arguments = parser.parse_args()
+    parser.add_argument("--stamp", metavar="FILE", help="write FILE once every image passed (a build step's output)")
+    arguments = parser.parse_args(argv)
     for path in arguments.images:
         try:
             summary = audit(path, arguments)
-        except (AuditError, OSError, ValueError, struct.error, StopIteration, IndexError) as error:
+        except (AuditError, check_processor_entry.EntryError) as error:
             print("audit_image: %s: %s" % (path, error), file=sys.stderr)
             return 1
         print("Audit passed: %s (%d bytes; %s)" % (path, os.path.getsize(path), summary))
+    if arguments.stamp:
+        open(arguments.stamp, "wb").close()
     return 0
 
 

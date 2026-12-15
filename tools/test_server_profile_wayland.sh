@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Server Settings > Server Profile against the fake Discord, through tools/test_server_settings_wayland.sh.
+# Server Settings > Server Profile against the fake Discord, through qa_settings_page server (tools/qa_common.sh).
 #
 #   tools/test_server_profile_wayland.sh --binary PATH [--out DIR]
 #
@@ -15,16 +15,8 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-server-profile-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
+source "$here/qa_common.sh"
+qa_options server-profile "$@"
 # Output pixels of the 1280x800 output with the page at its top: the Cascade tile (the banner's eighth) and the fourth
 # trait's field; at its end (scrolled down): the first "Your Members Play" tile; the unsaved-changes bar's Save
 # button; and the "Chilling" trait's emoji button as an x0,y0,x1,y1 box.
@@ -37,7 +29,7 @@ chilling_emoji=412,675,434,696
 export MAICORD_FAKE_PROFILE_TRAITS='[{"emoji_name":"champagne_glass","label":"Chilling","position":0},
 {"emoji_name":"video_game","label":"Gaming","position":1},
 {"emoji_id":"400000000000000001","emoji_name":"qa","label":"QA","position":2}]'
-bash "$here/test_server_settings_wayland.sh" --binary "$binary" --out "$out" --page "Server Profile" \
+qa_settings_page server --binary "$binary" --out "$out" --page "Server Profile" \
     --expect '^200 GET /api/v9/guilds/[0-9]+/profile$' \
     --expect '^200 GET /api/v9/guilds/[0-9]+/top-games$' \
     --expect '^200 GET /api/v9/games\?game_ids=1158877933042143272&game_ids=1402418491272986635$' \

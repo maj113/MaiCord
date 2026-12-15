@@ -3,10 +3,7 @@
 
 # Windows shell scripts keep CRLF in the working tree on every platform.
 *.ps1 text eol=crlf
-*.psm1 text eol=crlf
-*.psd1 text eol=crlf
 *.cmd text eol=crlf
-*.bat text eol=crlf
 
 # Resource scripts and Visual Studio files are consumed by Windows tools.
 *.rc text eol=crlf
@@ -40,24 +37,10 @@ assets/desktop/applications/*.desktop text eol=lf
 *.ttf binary
 *.otf binary
 *.png binary
-*.jpg binary
-*.gif binary
 *.webp binary
 *.ico binary
 *.mcp binary
-*.mp3 binary
 *.mp4 binary
 *.webm binary
-*.ogg binary
-*.opus binary
-*.wav binary
 *.bin binary
-*.zip binary
 *.sig binary
-
-# Zone files of the time zone tests (no extension).
-tests/fixtures/zoneinfo/** binary
-
-# Hunspell dictionary fixtures.
-tests/fixtures/hunspell/*.aff text eol=lf
-tests/fixtures/hunspell/*.dic text eol=lf

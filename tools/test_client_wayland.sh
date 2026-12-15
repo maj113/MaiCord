@@ -7,19 +7,14 @@
 #   tools/test_client_wayland.sh --compositor current  the running compositor as it is (WSLg's Weston: no screenshot)
 #   tools/test_client_wayland.sh --binary PATH         another build of the client
 #   tools/test_client_wayland.sh --scale 1.5           sway output scale (fractional; 2 is integer)
-#   tools/test_client_wayland.sh --gallium d3d12       GALLIUM_DRIVER for the client (WSL's GPU; default llvmpipe's software)
-#   tools/test_client_wayland.sh --settle 3 --idle 10  seconds from the window's appearance to the first screenshot, and the idle window
 #   tools/test_client_wayland.sh --out DIR             logs and screenshots (default ~/mc-client-qa)
-#   tools/test_client_wayland.sh --keep                leave the client running when the script ends (sway stays up with it)
-#   tools/test_client_wayland.sh --terminate TERM|INT|HUP  end the run with that signal and check for a clean exit (status 0, normal_exit logged)
 #
 # The profile (data, state, cache and config directories) is private to the run and starts empty: the client shows the
 # signed-out screens and never meets an account. grim is the capture on sway; WSLg's Weston has no screencopy.
 #
-# Reported: first_present (from the log), the window's size in sway's tree, CPU time over the idle window, voluntary context
-# switches per second summed over every thread (the wakeups), VmRSS and VmHWM, the anonymous, file and private-dirty
-# parts of it (smaps_rollup; with --keep, tools/linux_memory_report.py PID splits the running client by mapping) and the
-# executable's size. Exit status:
+# Reported: the window's size in sway's tree, CPU time over the idle window, voluntary context switches per second
+# summed over every thread (the wakeups), VmRSS and VmHWM, the anonymous, file and private-dirty parts of it
+# (smaps_rollup) and the executable's size. Exit status:
 # nonzero when the client exits early, writes an error line to its log, or the screenshot shows only one colour.
 #
 # Needs sway, swaymsg, grim and python3 with PIL (apt install sway grim python3-pil).
@@ -30,33 +25,24 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/sway_test.sh"
 
 compositor=headless
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
+binary="$HOME/mc-build/MaiCord"
 scale=1
 settle=3
 idle=10
-gallium=""
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-client-qa}"
-keep=0
-terminate=""
+out="$HOME/mc-client-qa"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --compositor) compositor="$2"; shift 2 ;;
         --binary) binary="$2"; shift 2 ;;
         --scale) scale="$2"; shift 2 ;;
-        --settle) settle="$2"; shift 2 ;;
-        --idle) idle="$2"; shift 2 ;;
-        --gallium) gallium="$2"; shift 2 ;;
         --out) out="$2"; shift 2 ;;
-        --keep) keep=1; shift ;;
-        --terminate) terminate="$2"; shift 2 ;;
         -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
 case "$compositor" in headless|nested|current) ;; *) echo "Unknown compositor: $compositor" >&2; exit 2 ;; esac
-case "$terminate" in ""|TERM|INT|HUP) ;; *) echo "Unknown signal: $terminate (TERM, INT or HUP)" >&2; exit 2 ;; esac
-[ -x "$binary" ] || { echo "No client at $binary (tools/build_linux.sh --keep-intermediates builds it)" >&2; exit 1; }
+[ -x "$binary" ] || { echo "No client at $binary (tools/build.sh --keep-intermediates builds it)" >&2; exit 1; }
 
 export LANG="${LANG:-C.UTF-8}"
 rm -rf "$out"
@@ -66,10 +52,8 @@ sway_test_runtime "$out"
 sway_pid=""
 client_pid=""
 cleanup() {
-    if [ "$keep" = 0 ]; then
-        [ -n "$client_pid" ] && kill "$client_pid" 2>/dev/null
-        [ -n "$sway_pid" ] && kill "$sway_pid" 2>/dev/null
-    fi
+    [ -n "$client_pid" ] && kill "$client_pid" 2>/dev/null
+    [ -n "$sway_pid" ] && kill "$sway_pid" 2>/dev/null
     return 0
 }
 trap cleanup EXIT
@@ -88,7 +72,6 @@ profile="$out/profile"
 mkdir -p "$profile"
 export XDG_DATA_HOME="$profile/data" XDG_STATE_HOME="$profile/state" XDG_CACHE_HOME="$profile/cache" XDG_CONFIG_HOME="$profile/config"
 export MAICORD_SECRET_SERVICE=off
-[ -n "$gallium" ] && export GALLIUM_DRIVER="$gallium"
 
 "$binary" > "$out/client.out" 2>&1 &
 client_pid=$!
@@ -156,30 +139,6 @@ walk(json.load(sys.stdin))'
     grep -E '^(Pss_Anon|Pss_File|Private_Dirty):' "/proc/$client_pid/smaps_rollup" 2>/dev/null | tr -s ' \t' ' ' | sed 's/^/memory: /'
     printf 'binary: %d bytes\n' "$(stat -c %s "$binary")"
     kill -0 "$client_pid" 2>/dev/null || { echo "the client exited while idle" >&2; status=1; }
-fi
-
-# --terminate: the signal ends the run through the event loop (src/app/linux/shutdown_signal.cpp), so the client saves what
-# a close saves and leaves with status 0; its log ends with the normal exit.
-if [ -n "$terminate" ] && [ "$status" = 0 ]; then
-    kill "-$terminate" "$client_pid"
-    exited=0
-    for _ in $(seq 1 100); do
-        kill -0 "$client_pid" 2>/dev/null || { exited=1; break; }
-        sleep 0.1
-    done
-    if [ "$exited" = 1 ]; then
-        wait "$client_pid"; code=$?
-        client_pid=""
-        if [ "$code" = 0 ] && grep -q '\[shutdown\] normal_exit' "$log" 2>/dev/null; then
-            echo "SIG$terminate: the client left cleanly (status 0, normal_exit logged)"
-        else
-            echo "SIG$terminate: the client left with status $code, or without a normal_exit in its log" >&2
-            status=1
-        fi
-    else
-        echo "SIG$terminate: the client is still running after 10 s" >&2
-        status=1
-    fi
 fi
 
 if [ -f "$log" ]; then

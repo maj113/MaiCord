@@ -1,5 +1,10 @@
 BasedOnStyle: Microsoft
 BreakBeforeBraces: Attach
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortEnumsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
 IndentWidth: 4
 ColumnLimit: 108
 NamespaceIndentation: None

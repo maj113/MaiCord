@@ -6,7 +6,7 @@
 #                                    (tests/platform/capture/pipewire_audio.cpp)
 #
 #   tools/test_capture_pipewire.sh --binary-dir DIR   run the already built tests found in DIR
-#   tools/test_capture_pipewire.sh                    build them through build_linux.sh, then run them
+#   tools/test_capture_pipewire.sh                    build them through tools/build.sh, then run them
 #
 # The daemon runs a configuration of the script's own (the native protocol, access, metadata, client nodes, the adapter,
 # the link factory and a dummy driver: no devices, no session manager) in a temporary XDG_RUNTIME_DIR, so nothing of the
@@ -33,7 +33,7 @@ done
 command -v pipewire >/dev/null && command -v pw-link >/dev/null || { echo "Missing pipewire or pw-link" >&2; exit 1; }
 
 if [ -z "$binary_directory" ]; then
-    "$repository/tools/build_linux.sh" --test --skip-client --keep-intermediates \
+    sh "$repository/tools/build.sh" --test --skip-client --keep-intermediates \
         --test-names maicord_capture_pipewire,maicord_stream_audio_pipewire || exit 1
     binary_directory="${MAICORD_LINUX_BUILD:-$HOME/mc-build}"
 fi

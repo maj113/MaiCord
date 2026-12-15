@@ -7,8 +7,6 @@
 /.vscode/
 /.claude/
 /.codex-remote-attachments/
-# CTest's log directory, made wherever ctest runs without --test-dir (the build scripts pass the build directory).
-/Testing/
 
 # Compiler, linker, and profiler output.
 *.obj
@@ -22,7 +20,6 @@
 *.map
 *.etl
 *.diagsession
-*.time-trace
 __pycache__/
 *.py[cod]
 
@@ -43,7 +40,6 @@ secrets/
 # Release and CI outputs. tools/release writes to a caller-chosen directory
 # outside the tree; these patterns guard against accidental local copies.
 /dist/
-/release-test/
 MaiCord-x64-*.zip
 MaiCord-*-windows-x64.zip
 maicord-*.manifest.json

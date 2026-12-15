@@ -29,9 +29,8 @@
 #                                    nixos: openssl.out
 #   libfontconfig.so.1               libfontconfig1 | fontconfig | fontconfig | fontconfig.lib (+ a font: fonts-dejavu-core,
 #                                    dejavu-sans-fonts, ttf-dejavu, dejavu_fonts)
-#   libhunspell-1.7.so.0             libhunspell-1.7-0 + hunspell-en-us | hunspell + hunspell-en-US | hunspell +
-#                                    hunspell-en_us | hunspell + hunspellDicts.en-us
-#   libenchant-2.so.2                libenchant-2-2 | enchant2 | enchant | enchant
+#   libenchant-2.so.2                libenchant-2-2 | enchant2 | enchant | enchant (+ the English Hunspell dictionary:
+#                                    hunspell-en-us | hunspell-en-US | hunspell-en_us | hunspellDicts.en-us)
 #   libpulse.so.0                    libpulse0 | pulseaudio-libs | libpulse | libpulseaudio
 #   libEGL.so.1, libGLESv2.so.2      libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri | mesa-libEGL mesa-libGLES
 #                                    mesa-dri-drivers | mesa libglvnd | (nixos: not run, a container has no /run/opengl-driver)
@@ -201,10 +200,9 @@ for distro in "${selected[@]}"; do
     remove_tree "$work"
     cp -a "$bundle" "$work"
     [ -z "$client" ] || cp "$client" "$work/MaiCord"
+    # The executables under build/ and the client, MaiCord, in one pass.
     if [ "$(libc_of "$distro")" = musl ]; then
-        python3 "$repository/tools/retarget_libc.py" --libc musl --tree "$work/build" || { echo "retarget failed" >&2; exit 1; }
-        [ ! -f "$work/MaiCord" ] || python3 "$repository/tools/retarget_libc.py" --libc musl "$work/MaiCord" "$work/MaiCord" ||
-            { echo "retarget failed" >&2; exit 1; }
+        python3 "$repository/tools/retarget_libc.py" --libc musl --tree "$work" || { echo "retarget failed" >&2; exit 1; }
     fi
     run_client=0
     [ -f "$work/MaiCord" ] && client_install_of "$distro" >/dev/null && run_client=1

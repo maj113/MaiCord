@@ -1,0 +1,214 @@
+# The size policy of both systems' shipping client, the one list of the size-compiled sources: which compile for size
+# (${size}: source-level -Oz after the contract's -O3 or -O2) and which of those also fold their helpers (${fold}:
+# -finline-functions). A third tier at the end compiles -Os (${balanced}). Windows and Linux files stand side by side: a
+# path no target holds is ignored and a missing target is skipped. Each exclusion below is a hot byte or frame loop; the
+# measurements are in this file's history and in cmake/size_policy.cmake (git log -p).
+options ${size} UNLESS -Oz EXCLUDE src/app/update/*/* FILES src/app/ update/*.cpp account/login/acceptance_record
+        media/account_media media/account_media_fetch media/account_media_requests media/account_media_local_preview
+        media/account_media_worker media/account_media_worker_lanes media/regional_flag_assets account/game_detection
+        account/game_detection_system net/file_persistence account/detectable_list src/ core/log
+        platform/window/win32/clipboard platform/desktop/staged_file platform/desktop/browser_sign_in_launcher
+        platform/net/file platform/desktop/file_picker platform/desktop/clipboard_attachment
+        platform/desktop/clipboard_source platform/desktop/file_identity platform/desktop/timezone
+        platform/crypto/secure_buffer platform/window/win32/clipboard_system
+    TARGETS MaiCord maicord_protocol maicord_model maicord_plugin_catalog
+        maicord_plugin_runtime maicord_packages
+        maicord_account_host maicord_client_preferences maicord_account_paths maicord_webauthn
+    # The user store stays -O3 (member-list model time 6% lower); the guild member store and member list compile for
+    # size through minsize regions that leave their update and rebuild paths -O3.
+    EXCLUDE
+        */app/shell/{main,app_icon}.cpp
+        */app/{shell/frame_presentation,shell/input_layers,shell/scheduler,media/video{_sources,_input,}}.cpp
+        */model/{chat/message_{rich_,}store{_pack,},user/store,guild/member_store,guild/member_list}.cpp
+        */protocol/{encoding/json_ids,gateway/etf,gateway/message_events,gateway/message_rich{_reference,_attachments,_embeds,},gateway/payload,gateway/reaction_events,gateway/typing_events,http/http1,http/http_response_stream,http/websocket_frame,http/websocket_message,messages/history,voice/dave_frame,voice/dave_replay,voice/media_packet}.cpp
+# UI scenes, presentation, renderer and the message runtime: equal or lower main-thread CPU at -Os in every perf probe
+# phase. The per-message parsers and tokenizers, glyph outlines, atlas lookups, layout pass, widget manager, paint
+# stream and glyph append stay -O3 (each measured faster there). Elsewhere: cold controllers, sign-in, DAVE/MLS group
+# setup, voice setup, notifications and one-shot account requests.
+options ${size} UNLESS -Oz TARGETS maicord_ui maicord_renderer maicord_message_runtime maicord_message_media
+    EXCLUDE */ui/{chat/messages/markdown{_links,},text/ansi_text,text/code_highlight,text/measure_cache,text/spell_tokenize,layout/layout_engine,core/widget_manager,core/paint}.cpp
+        */render/{text/native_glyph_outlines,effects/colr_paint,d3d11/glyph_text}.cpp
+    FILES
+        src/app/ chat/channel_memory shell/quick_switcher_controller chat/messages/forward_controller
+        chat/messages/pinned_message_controller chat/polls/controller chat/polls/draft guild/channel_overview_controller
+        chat/search/recent chat/link_trust media/received_attachment_open account/login/account_credential_forget
+        account/login/account_credential_forget_io account/login/mfa_policy shell/navigation_shortcuts
+        account/login/continuations settings/catalog voice/settings_binding src/platform/ desktop/notifications
+        desktop/notification_identity desktop/taskbar_attention desktop/clipboard_image src/app/
+        account/login/user_auth_coordinator account/login/user_auth_coordinator_responses
+        account/user_account_coordinator account/user_client_configuration account/login/remote_auth_client
+        account/login/remote_auth_handshake account/login/remote_auth_ticket_exchange src/
+        platform/crypto/remote_auth_crypto app/account/login/captcha_bridge app/account/login/captcha_challenge
+        app/account/login/account_action_captcha app/account/login/browser_sign_in_receiver
+        app/account/login/loopback_server app/account/login/browser_login app/account/account_session_store
+        app/account/account_profile app/account/account_profile_promotion app/account/account_logout
+        app/guild/account_guild_admin app/chat/threads/account_forum_post app/media/account_gif_favorites
+        app/notifications/account_notification_settings app/chat/threads/account_thread_creation
+        app/chat/threads/account_thread_actions app/chat/threads/account_thread_browser
+        app/account/account_relationships app/chat/polls/account_poll_create app/chat/messages/account_pinned_messages
+        app/guild/account_channel_overview app/chat/account_private_channel app/chat/search/account_message_search
+        app/guild/account_guild_invite app/settings/account_settings_rest app/media/account_media_catalog
+        app/chat/polls/account_message_poll app/voice/mls/hpke_derivation app/voice/mls/hpke app/voice/mls/key_schedule
+        app/voice/mls/key_package app/voice/mls/signature app/voice/mls/exporter app/voice/dave/key_package
+        app/voice/dave/welcome app/voice/dave/receive_epoch app/voice/connection_setup app/voice/media_setup
+        app/voice/udp_discovery
+        # Rebuilt on change, not per frame: the UI Automation provider, sign-in secure text input, keybind registry,
+        # notification sounds, stage/stream/voice signaling and guild assets.
+        platform/uia/provider platform/uia/provider_patterns platform/uia/provider_text ui/text/secure_text_store
+        ui/text/secure_edit ui/text/secure_edit_history ui/text/secure_edit_target app/shell/shortcut_registry
+        platform/audio/notification_audio platform/audio/notification_audio_mixer
+        platform/audio/notification_audio_system app/voice/stream_preview_cache app/voice/account_stage
+        app/gateway/stage_dispatch app/gateway/stream_control app/gateway/stream_session app/gateway/voice_control
+        app/guild/account_guild_assets media/image/regional_flag_art
+        # Opened on a click or once per stream: reactions, tray registration, the account module's API wrappers, the
+        # REST queue, the TLS handshake, soundboard and voice-message requests, file transfers, H.264/H.265 parameters.
+        app/chat/messages/reaction_controller platform/desktop/integration platform/desktop/system_tray
+        platform/net/tls_client app/account/account_module app/account/account_module_login
+        app/account/account_module_requests app/net/rest_client app/net/rest_client_transaction
+        app/net/rest_client_trace app/net/rest_client_worker app/net/signed_out_session app/voice/account_soundboard
+        app/voice/account_voice_message app/net/https_file_upload app/net/https_file_download
+        media/video/h264_parameters media/video/hevc_parameters media/video/h264_configuration
+        # Once per embed, stream segment, CDN request, voice connection or READY: embed stream resolution, segment and
+        # CDN request control, voice connection setup and READY projection (their byte paths stay -O3).
+        app/media/embed_resolver app/media/segmented_video_fetch app/net/cdn_client app/voice/connection
+        app/gateway/ready_projection
+        # The account module's playback sessions and CDN admission, around decoders and demuxers that stay -O3.
+        app/media/account_media_video app/media/account_video_session app/media/account_video_session_audio
+        app/media/cdn_media_pipeline
+        # Run once per font file or face: name/family/property resolution, catalog records, seac charsets, face
+        # preparation, axes and the session's slot pools.
+        text/fonts/names text/fonts/family text/fonts/candidates text/fonts/catalog text/fonts/prepare
+        text/opentype/cff_charset text/fonts/axes text/fonts/session ui/text/native_text_catalog
+        # Run once per font instance, script and feature set (the plans are cached): the layout directory, lookup
+        # selection and planning, and nominal participation.
+        text/opentype/lookup_plan text/scripts/syllabic_plan text/scripts/devanagari_plan text/scripts/arabic_plan
+        text/scripts/indic_run_plan text/scripts/arabic_run_plan text/opentype/lookup_selection
+        text/opentype/layout_variations text/opentype/nominal_participation text/opentype/nominal_sources
+        text/opentype/layout_directory
+        # Signaling, setup and per-surface control around byte paths that stay -O3 (perf probe phases equal or lower).
+        # Gateway dispatch and the video presenter, session and decoder control measured slower at -Os and stay -O3.
+        app/guild/member_list_channel_binding app/gateway/guild_details app/voice/socket app/voice/participants
+        app/media/progressive_video_fetch media/image/png_encode platform/desktop/spell_checker platform/crypto/p256
+        platform/crypto/hkdf_sha256 platform/net/network platform/net/worker
+        # Audio endpoint and decoder surface setup, device enumeration and the worker loops that wait on them (the
+        # sample paths live elsewhere).
+        platform/audio/voice_audio_capture platform/audio/voice_audio_output platform/audio/media_audio
+        platform/audio/media_audio_ring platform/decode/gpu_decoder_surfaces platform/decode/h264_gpu_configuration
+        app/media/guild_image app/media/profile_image app/account/account_profile_edit app/media/local_video_poster
+        # One-shot REST request builders, session metadata, an MP4 duration probe, permission storage setup and rare
+        # Gateway account events.
+        app/guild/account_guild_community app/guild/account_guild_moderation app/account/account_user_social
+        app/guild/account_guild_automation app/chat/messages/account_bulk_message_ack
+        app/chat/messages/account_message_ack app/guild/account_permission_storage app/account/client_session_metadata
+        app/media/attachment_media_probe app/gateway/guild_folders app/gateway/user_settings
+        app/gateway/scheduled_event_dispatch render/effects/lottie_program render/effects/colr_source
+        media/core/encoded_cache
+# The Gateway client's connection, transport, outputs, storage and session loop: once per request or guild event. The
+# READY decoders, the message, member-list and voice audio paths and the other dispatchers stay -O3 (measured slower).
+options ${size} UNLESS -Oz FILES src/app/ gateway/client gateway/client_outputs gateway/client_storage
+    gateway/client_transport gateway/chat_state_dispatch gateway/client_session
+# Core and platform code with no byte loop, once per session, window message or user action: path building, DXVA
+# submission and MP4 plumbing, socket and TLS control, the window backend, Gateway connection events, request bodies.
+options ${size} UNLESS -Oz FILES src/ core/data_path platform/crypto/random platform/window/win32/caption_frame
+    platform/window/win32/main_window platform/window/win32/post gpu/d3d11/device gpu/d3d11/resources gpu/d3d11/surface
+    gpu/d3d11/paged_texture platform/net/socket platform/window/win32/translate platform/window/win32/window_proc
+    platform/window/win32/window platform/window/win32/pump platform/window/win32/settings platform/window/win32/icon
+    platform/window/win32/create_icon platform/window/win32/drop platform/window/win32/keys platform/audio/speech
+    platform/net/datagram platform/net/tls_stream platform/decode/av1_dxva_parameters platform/decode/av1_gpu_stream
+    platform/decode/gpu_stream_decoder platform/decode/gpu_stream_dxva platform/decode/h264_gpu_decoder
+    platform/decode/h264_gpu_stream_decoder platform/decode/hevc_gpu_decoder platform/decode/hevc_gpu_stream_decoder
+    platform/decode/mp4_decoder
+# Ogg/Opus page parsing, the icon decode, thumbnails, COLR and Lottie programs. The rare-script shapers stay -O3.
+options ${size} UNLESS -Oz FILES src/ media/containers/ogg_opus media/containers/ogg_opus_writer app/shell/app_icon
+    app/media/local_preview_thumbnail render/effects/colr_program render/effects/colr_paint
+    render/effects/regional_flag_program render/effects/vector_geometry render/effects/vector_overlay
+    render/effects/vector_stroke
+# Once per sound, file, packet or GPU device: MP3 framing, notification sound unpacking and the D3D11 shader pack. The
+# MP3 decoder and the Opus codec stay -O3 (minsize side-information code in the source).
+options ${size} UNLESS -Oz FILES src/ media/audio/mp3_stream media/audio/notification_pcm app/notifications/sound_assets
+    gpu/d3d11/shader_pack
+# The Opus sources without an unroll-sensitive kernel drop loop unrolling on Windows (24 KB less, as fast); never SILK
+# decoding, analysis, prediction or the transforms.
+options -fno-unroll-loops FILES src/media/ windows:audio/opus/celt_bands windows:audio/opus/celt_decoder
+    windows:audio/opus/celt_encoder windows:audio/opus/silk_encoder windows:audio/opus_decoder
+    windows:audio/opus_encoder
+# The Linux and Android clients: their application is one library, cold but for what Windows leaves at -O2 (Gateway
+# dispatch and payload decode, media decode pumps and video, voice audio, crypto and RTP, the frame loop).
+if !windows
+options ${size} UNLESS -Oz TARGETS maicord_app_client maicord_app_net maicord_app_update maicord_app_packages
+    maicord_app_catalog_index EXCLUDE
+    */app/gateway/{dispatch{_notifications,_payload,},guild_admin_dispatch,member_list_dispatch,payload_writer,presence_dispatch,private_dispatch,read_state_dispatch,relationship_dispatch,state_dispatch{_objects,_records,},state_payload,thread_member_dispatch,user_payload,voice_dispatch}.cpp
+    */app/media/{account_media_video,account_video_session{_audio,},cdn_media_pipeline,video{_input,_sources,}}.cpp
+    */app/notifications/{gateway_notification_records,sound_assets}.cpp
+    */app/voice/{dave/{frame_crypto,key_derivation,receive_sender,route},jitter_buffer,message_flow,message_recorder,mixer,packet_crypto,playback,receive,send,soundboard_audio,transmit,udp_media,video_rtp_receive,video_sink,video_stream_decoders}.cpp
+# The platform layers the Windows build compacts under other names: once per window, device, connection, stream or user
+# action. The sample, byte and frame loops stay -O2 as on Windows.
+options ${size} UNLESS -Oz
+    TARGETS maicord_window_wayland maicord_dbus maicord_atspi maicord_audio_pulse maicord_net maicord_desktop_system
+        maicord_font_system maicord_video_vaapi maicord_video_software maicord_video_decode
+        maicord_ui_secure_text maicord_effect_host maicord_nodeinfo
+    FILES
+        src/core/ linux/data_path linux/log linux/path linux/resource linux/shared_library android/log android/process
+        src/os/ linux/date_format linux/directory linux/file linux/local_time linux/ordinal linux/pages linux/process
+        src/ platform/time/tzif gpu/gles/device gpu/gles/loader gpu/gles/shader_pack gpu/gles/surface gpu/gles/sync
+        platform/crypto/linux/random platform/crypto/linux/secure_buffer platform/crypto/openssl/openssl
+        platform/crypto/openssl/kdf_sha256 platform/crypto/openssl/hash_stream platform/crypto/openssl/p256
+        platform/crypto/openssl/remote_auth_crypto platform/net/linux/tls_client platform/crypto/android/java
+        platform/crypto/android/keystore platform/crypto/android/kdf_sha256 platform/crypto/android/hash_stream
+        platform/crypto/android/p256 platform/crypto/android/remote_auth_crypto platform/net/android/tls_client
+        text/fonts/linux/handle_stat
+        # The Windows build holds these in maicord_ui (and so compacts them); Linux's maicord_theme and
+        # maicord_text_system hold them next to sources that stay -O2.
+        ui/media/emoji_presentation ui/theme/styles ui/theme/theme
+end
+# -finline-functions lets the -Oz inliner fold the helpers that -finline-hint-functions keeps as calls (17 KiB less, no
+# slower). Sources that grew with it keep hint-only inlining, as do theme_styles and virtual_list (measured slower).
+options ${fold} IF -Oz TARGETS maicord_ui FILES linux,android:src/ui/media/emoji_presentation.cpp
+    linux,android:src/ui/theme/styles.cpp linux,android:src/ui/theme/theme.cpp EXCLUDE
+    */ui/{account/friends_scene,account/menu,account/profile_activity,account/profile_media,chat/composer/message_composer_scene,chat/messages/action_bar,chat/messages/context_menu,chat/messages/rich_widgets,chat/messages/scene{_rows,},chat/pinned_messages_scene,chat/polls/voters,chat/private_channel_rows,chat/threads/browser_scene,chat/threads/forum_channel_scene,controls/slider,layout/virtual_list,settings/scene{_layout,_paint,},shell/navigation_view,shell/popup_presentation,shell/quick_switcher_scene,theme/style_projection,theme/styles,voice/call_stage,voice/panel,widgets/toast}.cpp
+# The same folding for the other size-compiled sources that fold to less code. The message stores, the Gateway and HTTP
+# encoders, the glyph and media renderers, the OpenType tables, the shader pack and the rest of src/app do not fold.
+options ${fold} IF -Oz FILES src/ {protocol,model,render,text}/*.cpp
+    platform/{window/{win32,wayland},desktop,crypto,dbus}/*.cpp app/android/*.cpp platform/{font/android,nodeinfo}/*.cpp
+    gpu/{d3d11,gles}/*.cpp platform/net/{linux/,}socket media/image/*.cpp
+    app/account/account_{host,module,module_login,profile,session_store}.cpp
+    app/account/login/{account_credential_forget{_io,},browser_sign_in_receiver,captcha_bridge,captcha_challenge,remote_auth_client,remote_auth_handshake}.cpp
+    app/gateway/client{_outputs,_storage,}.cpp app/media/{account_media_requests,regional_flag_assets}.cpp
+    app/packages/{link,mcfx}.cpp
+    app/plugins/{api,binding,catalog_index,catalog_service,catalog_state,http,http_network,keep,pipeline_api,settings_page}.cpp
+    app/settings/{catalog,client_theme_document}.cpp app/shell/startup_shell_state app/store/store_{act,page}.cpp
+    app/update/{acceptance,artifact,https,package,service}.cpp app/voice/{account_voice_message,connection_setup}.cpp
+    platform/uia/provider{_patterns,}.cpp EXCLUDE src/model/{chat,voice}/* src/protocol/{encoding,http}/*
+    src/render/{text,media}/* src/text/opentype/* src/gpu/d3d11/shader_pack.cpp
+# The syllabic, Latin and Arabic shapers drop unrolling and vectorizing on Windows (7.7 KB smaller, as fast); the Indic
+# shaper and the pixel loops keep both (measured slower without).
+options -fno-unroll-loops -fno-vectorize -fno-slp-vectorize FILES src/text/ windows:scripts/syllabic_shape
+    windows:scripts/latin_run windows:scripts/ascii_run windows:shaping/shape_run windows:scripts/arabic_marks
+    windows:scripts/arabic_run
+# Reaction events compile for size on Windows too (1.3% slower, inside the placement noise).
+options ${size} UNLESS -Oz FILES windows:src/protocol/gateway/reaction_events.cpp
+# The Linux client's third tier, for the size cap: every src/*.cpp still at -O2 compiles -Os, but the hot code below
+# (each 3-42% slower at -Os); code that runs once per user action or request compiles -Oz.
+if !windows
+options ${size} UNLESS -Oz -Os FILES src/ app/media/{account_,cdn_}*.cpp
+    app/gateway/{guild_admin,thread_member,voice,relationship,read_state,private}_dispatch*.cpp protocol/http/*.cpp
+    protocol/gateway/reaction_events*.cpp media/containers/*.cpp
+options ${balanced} UNLESS -Oz -Os FILES src/*.cpp EXCLUDE src/core/{json_reader,json_scan,utf}.cpp
+    src/core/linux/start.cpp src/os/linux/{thread,wait,srwlock}.cpp src/platform/crypto/*
+    src/media/image/{jpeg,webp,lossy_webp,animated_webp,vp8,apng,png.cpp,png_common,png_stream}*
+    src/media/audio/aac{_sbr,_ps,}.cpp src/media/audio/{opus/*,opus_{de,en}coder.cpp}
+    src/protocol/{encoding,gateway/etf,messages/history,gateway/message_}*
+    src/app/voice/{mixer,transmit,playback,receive,jitter_buffer,packet_crypto,udp_media,send}*
+    src/text/{shaping,scripts,layout,opentype,unicode}/* src/ui/text/* src/ui/chat/messages/markdown* src/model/*
+    src/render/text/glyph_atlas.cpp
+options -fno-unroll-loops -fno-vectorize -fno-slp-vectorize UNLESS -Oz -Os FILES src/text/{shaping,scripts,layout}/*.cpp
+end
+# Windows takes -Os for the sources of this tier that measured as fast against an A/A copy: the HEVC stream state, GIF,
+# the dominant colour and the layout engine. The others stay -O3 because their own path got slower.
+options ${balanced} FILES src/media/ windows:video/hevc_picture windows:video/hevc_references windows:video/hevc_stream
+    windows:image/gif windows:image/dominant_color src/ windows:ui/layout/layout_engine
+# Type-based alias analysis: Windows compiles without it, Linux with it. A Windows source opts in only when its own path
+# got faster and the client did not grow, both measured, and it has no pointer type punning (read its _WIN32 parts too).
+# opus_decoder.cpp keeps it off: its frame scratch is a union of float and i16 arrays.
+options -fstrict-aliasing FILES src/ windows:media/audio/opus/silk_decoder windows:protocol/messages/history
+    windows:text/opentype/gpos_program windows:text/opentype/gpos_execute windows:text/opentype/gpos_cursive_execute

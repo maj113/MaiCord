@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """Compares two builds of an image section by section: MaiCord.exe (PE) or the Linux MaiCord (ELF).
 
-    compare_image.py OLD NEW [--runs N] [--allow SECTION ...]
+    compare_image.py OLD NEW
 
 The identity gate of shared-code changes: the bytes a rebuild always changes are ignored, on PE the COFF TimeDateStamp
 (a content hash under /Brepro), the optional header CheckSum and the debug directory with the data it points to; an ELF
-image has none (no build id, no timestamp). Everything else must match: the headers before the first section (PE: DOS,
-COFF and optional headers with the section table; ELF: the ELF and program headers), the section table (names, sizes,
-addresses, flags) and every section's bytes. A difference is reported per section with the number of differing bytes
-and the first runs (address, old and new bytes); an image is "identical" when nothing differs after the masking.
+image has none (no build id, no timestamp). The build identity (the version and the commit that the build's =stamp_identity
+writes after its marker) is ignored too, so builds of two commits compare. Everything else must match: the headers
+before the first section (PE: DOS, COFF and optional headers with the section table; ELF: the ELF and program headers),
+the section table (names, sizes, addresses, flags) and every section's bytes. A difference is reported per section with
+the number of differing bytes and the first four runs (address, old and new bytes); an image is "identical" when
+nothing differs after the masking.
 
-Exit status 0 when identical (or when only --allow sections differ), 1 otherwise.
+Exit status 0 when identical, 1 otherwise.
 """
 
 import argparse
 import struct
 import sys
+
+IDENTITY_MARKER = b"MaiCord build identity:\0"
+RUNS = 4
 
 
 class Image:
@@ -29,6 +34,9 @@ class Image:
         else:
             self.read_pe(path)
         self.headers_end = min((section[4] for section in self.sections if section[3]), default=len(self.data))
+        identity = self.data.find(IDENTITY_MARKER)
+        if identity >= 0:
+            self.zero(identity + len(IDENTITY_MARKER), 48)
 
     def read_elf(self, path):
         data = self.data
@@ -113,8 +121,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("old")
     parser.add_argument("new")
-    parser.add_argument("--runs", type=int, default=4, help="differing runs to show per section (default 4)")
-    parser.add_argument("--allow", nargs="*", default=[], help="sections whose differences do not fail the gate")
     arguments = parser.parse_args()
     old, new = Image(arguments.old), Image(arguments.new)
     differing = []
@@ -130,7 +136,7 @@ def main():
                 differing.append("section table")
     header_old = old.data[:old.headers_end]
     header_new = new.data[:new.headers_end]
-    header_runs, header_total = runs(header_old, header_new, arguments.runs)
+    header_runs, header_total = runs(header_old, header_new, RUNS)
     print("%-10s %s" % ("headers", "identical" if not header_total else "%d bytes differ" % header_total))
     if header_total:
         differing.append("headers")
@@ -146,12 +152,11 @@ def main():
             continue
         old_bytes = old.data[before[4]:before[4] + before[3]]
         new_bytes = new.data[after[4]:after[4] + after[3]]
-        found, total = runs(old_bytes, new_bytes, arguments.runs)
+        found, total = runs(old_bytes, new_bytes, RUNS)
         status = "identical (%d bytes)" % len(old_bytes) if not total else "%d of %d bytes differ" % (total, len(old_bytes))
         print("%-10s %s" % (name, status))
         if total:
-            if name not in arguments.allow:
-                differing.append(name)
+            differing.append(name)
             for start, end in found:
                 print("    at 0x%x: %s -> %s" % (before[2] + start, old_bytes[start:end][:24].hex(),
                                                 new_bytes[start:end][:24].hex()))

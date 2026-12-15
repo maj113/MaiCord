@@ -1,0 +1,244 @@
+# The static libraries both clients link (MaiCord.exe and the Linux MaiCord). Each source list is the archive's member
+# order (and so the link order); keep it stable when adding files. An entry prefixed windows:, linux: or android: (or
+# linux,android:) belongs to that system's build only, in place; a library one system alone builds is in windows.txt,
+# linux.txt or android.txt. Headers are found through the include paths and are not listed.
+library maicord_core
+    src/core/ arena byte_queue byte_order windows:data_path linux,android:linux/data_path json_reader json_scan
+    reserved_bytes stable_storage utf byte_range adler32 windows:delay_load
+    # Linux: the system side of what Windows takes from src/core (log, paths, shared libraries, resources), and the
+    # bodies of the neutral os layer (include/maicord/os): address space, SRW locks, waits, threads, files and
+    # directories, ordinal compares, the local time zone and date formatting (the TZif reader is pure). Android shares
+    # them (the same kernel, Bionic for libc.hpp) but for the log (logcat), the process record (no _start) and the
+    # resources (the message alerts, which Android does not play), and adds the Java VM (JNI).
+    linux:linux/log android:android/log android:android/process android:android/jni linux,android:linux/path
+    linux,android:linux/shared_library linux,android:linux/crc32 linux:linux/resource src/os/ linux,android:linux/pages
+    linux,android:linux/srwlock linux,android:linux/wait linux,android:linux/thread linux,android:linux/file
+    linux,android:linux/directory linux,android:linux/ordinal linux,android:linux/local_time
+    linux,android:linux/date_format linux,android:linux/process linux,android:linux/text src/
+    linux,android:platform/time/tzif core/hash core/stable_storage_reserve
+    DEPENDS windows:maicord_sys_conformance
+library maicord_compression src/media/compression/deflate.cpp src/media/compression/zstd.cpp
+    src/media/compression/inflated_block.cpp
+library maicord_media_core src/media/ core/animation_timeline core/encoded_cache core/presentation_policy
+    image/regional_flag_art image/dominant_color src/ ui/text/regional_flag
+# src/media/audio/opus is MaiCord's Opus codec; the decoder side (and what the encoder shares with it) is here.
+library maicord_media_codec
+    src/media/ audio/opus_decoder audio/opus/celt_tables audio/opus/celt_mdct audio/opus/celt_bands
+    audio/opus/celt_decoder audio/opus/silk_tables audio/opus/silk_common audio/opus/silk_decoder containers/ogg_opus
+    containers/ogg_opus_writer audio/wave_pcm audio/mp3_stream image/apng image/gif video/h264_parameters
+    video/h264_configuration video/h264_slice video/h264_access_unit video/h264_output_queue video/h264_picture_order
+    video/h264_references video/h264_stream video/hevc_parameters video/hevc_picture containers/hevc_mp4_demux
+    video/hevc_references image/jpeg image/jpeg_icc image/jpeg_entropy image/jpeg_reconstruct image/lossy_webp
+    containers/mp4_demux containers/mp4_audio_demux core/progressive_source image/png image/png_stream image/png_encode
+    image/png_common image/vp8 image/webp image/webp_thumbnail image/webp_alpha image/animated_webp video/rtp_nal
+    video/hevc_stream video/rtp_video_packetize video/rtp_av1 video/av1 containers/mp4_fragment
+    containers/mp4_fragment_track containers/mp4_fragment_source containers/mp4_fragment_audio containers/webm_opus
+    containers/mp4_fragment_segment containers/mp4_segment_store containers/mpeg_ts containers/mpeg_ts_codec
+    containers/mpeg_ts_segment_store audio/mp3_decoder.c
+    # The MPEG audio decoder is C: the contract's C++ code generation and warnings, for C (LTO comes from the contract),
+    # and its hint-only inlining: on Linux 0.9 KB smaller and its decode 0.9-1.8% slower, which the size cap takes.
+    FLAGS c:-Wall c:-Wextra c:-Werror c:${c_processor} c:-finline-hint-functions c:-Wno-missing-braces
+# The in-house AAC decoder (src/media/audio/aac.cpp: AAC-LC, with SBR in aac_sbr.cpp and parametric stereo in
+# aac_ps.cpp; the standard's tables in aac_tables.inc and aac_sbr_tables.inc, checked in). Playback calls it directly.
+library maicord_aac_decoder src/media/audio/aac.cpp src/media/audio/aac_sbr.cpp src/media/audio/aac_ps.cpp
+# SBR and parametric stereo keep their loops rolled: unrolled they took 35 KB more code and were slower (dev DLL, best
+# of 21 runs: HE-AAC 2% and HE-AAC v2 8% faster rolled, with the one unroll that aac_ps.cpp asks for).
+options -fno-unroll-loops FILES src/media/audio/aac_sbr.cpp src/media/audio/aac_ps.cpp
+# The Go Live encoder (include/maicord/platform/encode/gpu_stream_encoder.hpp): hardware Media Foundation transforms on
+# Windows, VA-API on the decoders' display on Linux, AMediaCodec reading its own input window on Android; the rewriting
+# of the encoders' units into the form the stream sender takes is shared.
+library maicord_video_encode src/platform/ encode/access_unit encode/av1_headers linux:encode/linux/gpu_stream_encoder
+    android:encode/android/gpu_stream_encoder windows:encode/gpu_stream_encoder
+# Go Live capture (include/maicord/platform/capture/screen_capture.hpp, platform/audio/stream_audio.hpp): screens and
+# windows through Windows.Graphics.Capture and DXGI Desktop Duplication and stream audio through WASAPI process loopback
+# on Windows; the ScreenCast portal over the D-Bus client and PipeWire (dlopen()ed: dma-bufs, and the other
+# applications' playback for stream audio) on Linux; MediaProjection into the encoder's input window and
+# AudioPlaybackCapture on Android (through JNI and the adapter), and there the call's camera (Camera2,
+# camera_capture.hpp). See src/platform/capture/README.md.
+library maicord_capture src/platform/ windows:capture/windows/screen_capture windows:capture/windows/stream_audio
+    linux:capture/linux/pipewire linux:capture/linux/screen_capture linux:capture/linux/stream_audio
+    android:capture/android/capture android:capture/android/camera windows:capture/camera_none linux:capture/camera_none
+# The Opus encoder (voice, Go Live audio, voice messages); linked only through the account module.
+library maicord_voice_encoder src/media/ audio/opus_encoder audio/opus/range_encoder audio/opus/celt_encoder
+    audio/opus/silk_analysis audio/opus/silk_prediction audio/opus/silk_quantize audio/opus/silk_excitation
+    audio/opus/silk_encoder
+# The headless window backend (tests/support/window_null.cpp) behind the same service as the system's, for tests that
+# drive handlers without a window: list it before the system backend (maicord_platform on Windows,
+# maicord_window_wayland on Linux) in LIBS so its definitions win, as an archive member only provides them when still
+# undefined.
+library maicord_window_null tests/support/window_null.cpp
+library maicord_notification_pcm src/media/audio/notification_pcm.cpp
+library maicord_protocol src/protocol/ messages/poll gateway/message_poll auth/browser_sign_in auth/captcha_bridge_page
+    encoding/base64_codec media/cdn_url media/attachment_refresh media/attachment_upload media/upload_allowance
+    http/https_upload media/cdn_http http/rest encoding/json_ids gateway/commands gateway/endpoint gateway/events
+    auth/account_requirement gateway/voice gateway/stream guild/stage_channel user/social guild/community
+    guild/community_admin voice/gateway voice/discovery voice/media_packet voice/media_events voice/participants
+    voice/dave_replay voice/dave_frame voice/mls_objects voice/mls_objects_write voice/heartbeat voice/session
+    http/websocket_message gateway/lifecycle gateway/message_events gateway/message_validation gateway/reaction_events
+    gateway/typing_events gateway/message_rich gateway/message_rich_reference gateway/message_rich_attachments
+    gateway/message_rich_embeds messages/interaction gateway/payload gateway/runtime gateway/session http/http1
+    http/http_response_stream media/attachment_download encoding/json_write messages/history messages/ack
+    messages/bulk_message_ack messages/preload messages/saved messages/create messages/delete user/private_conversation
+    user/profile_connection messages/edit messages/reaction user/profile_decode gateway/activity_decode
+    messages/reaction_users messages/typing auth/remote_auth auth/user_auth auth/webauthn_mfa http/websocket_frame
+    http/websocket_handshake messages/application_commands encoding/writer auth/login_continuations user/relationships
+    messages/search messages/pins messages/thread_actions messages/thread_browser messages/thread_creation
+    messages/forum_post media/media_catalog gateway/presence gateway/client_status user/self_status_settings
+    guild/folders guild/invite user/settings_proto user/account_settings user/emoji_preferences user/frecency_wire
+    user/gif_favorites guild/channel_overview guild/admin guild/admin_decode guild/game_profile guild/assets
+    user/profile_edit voice/video_signaling voice/rtcp_feedback guild/soundboard user/notification_settings
+    voice/rtcp_sender voice/dave_codec user/guild_settings guild/moderation voice/channel_info guild/automation
+    media/embed_provider media/embed_player media/embed_player_video media/embed_player_audio media/dash_manifest
+    media/steam_player media/hls_playlist media/twitch_playback http/cookie_jar gateway/qos_token gateway/etf
+    messages/interaction_data media/embed_offer
+library maicord_unicode
+    src/text/ scripts/arabic_joining unicode/line_break windows,linux:unicode/thai_word_break
+    windows,linux:unicode/thai_lexical windows,linux:unicode/thai_syllable
+    # Android breaks Thai lines with the system's ICU (src/text/unicode/android): no bundled dictionary.
+    android:unicode/thai_system_break android:unicode/android/thai_word_break unicode/bidi_tailored unicode/unicode
+    unicode/canonical unicode/grapheme unicode/bidi
+    # unicode.cpp and thai_lexical.cpp (not on Android) inflate their tables.
+library maicord_font
+    src/text/ scripts/arabic_shape_run scripts/arabic_marks scripts/arabic_plan scripts/devanagari_plan
+    scripts/syllabic_plan scripts/syllabic_shape shaping/cluster_run scripts/devanagari_forms shaping/script_paragraphs
+    scripts/indic_run_plan scripts/indic_syllables scripts/indic_shape shaping/compact_run opentype/tt_orientation
+    opentype/tt_bold_points fonts/session fonts/prepare opentype/gpos_cursive_execute opentype/position_anchor
+    opentype/gpos_mark_execute opentype/gpos_ligature_execute opentype/gpos_execute opentype/gpos_program
+    opentype/lookup_selection opentype/gpos_attachment opentype/gpos shaping/clusters opentype/components
+    shaping/shape_run shaping/run_plan fonts/names fonts/match fonts/candidates fonts/family windows:fonts/catalog
+    windows:fonts/handle_stat fonts/catalog_coverage fonts/fallback_range fonts/run scripts/arabic_run_plan
+    scripts/arabic_run scripts/arabic_paragraph opentype/gsub_execute opentype/glyph_buffer opentype/context
+    opentype/gsub opentype/layout_directory opentype/lookup_plan opentype/nominal_participation opentype/nominal_sources
+    scripts/ascii_run scripts/latin_run shaping/run_profile scripts/emoji_run scripts/emoji_line scripts/emoji_paragraph
+    layout/visibility unicode/script_class layout/unicode_line_geometry scripts/latin_line scripts/latin_paragraph
+    scripts/ascii_line scripts/ascii_paragraph layout/paragraph_hits layout/paragraph_ranges fonts/metrics
+    opentype/layout_variations opentype/gdef opentype/layout_tables opentype/sfnt opentype/sfnt_cmap
+    opentype/truetype_outline opentype/cff_font opentype/cff_charset opentype/cff_outline opentype/cpal
+    opentype/colr_font opentype/colr_paint_reader opentype/variation_store opentype/metric_variations opentype/gvar
+    fonts/geometry windows:fonts/store fonts/instance opentype/tt_interpreter opentype/tt_outline
+    opentype/colr_variations fonts/axes
+    # The font store, the catalog check and the handle stamp read the file system through the files seam
+    # (include/maicord/os/file.hpp); handle_stat.cpp has a Linux twin, which Android shares.
+    linux,android:fonts/store linux,android:fonts/catalog linux,android:fonts/linux/handle_stat opentype/cff_bold
+# Font table opening, outlines and variations (once per font or glyph), the non-Latin script shapers and the Unicode
+# line geometry keep their short loops rolled: unrolled they only bloat (text benchmark: cycles_ascii -9%, Latin, Arabic
+# and Devanagari within 1%). The lookup executors, the Latin, ASCII, Arabic and Devanagari shapers and the paragraph
+# layout keep unrolling: without it message_hit_rebuild was 3-9% slower and cycles_arabic 2.4%.
+options -fno-unroll-loops FILES
+    src/text/{opentype/{sfnt,cff_,tt_,truetype_outline,colr_,cpal,gvar,variation_store,metric_variations,layout_directory,layout_tables,gdef,layout_variations,lookup_selection,nominal_}*,scripts/hebrew*,layout/unicode_line_geometry*}
+library maicord_render_core src/render/ media/animation_frame_cache text/glyph_atlas text/glyph_quad_bounds
+    text/glyph_raster media/atlas d3d11/presentation_damage
+# The vector geometry engine of the Lottie compiler: paths, transforms, boolean combinations, areas and strokes.
+library maicord_vector_geometry src/render/effects/vector_geometry.cpp src/render/effects/vector_overlay.cpp
+    src/render/effects/vector_stroke.cpp
+library maicord_paint_program src/render/ effects/colr_program effects/colr_source effects/regional_flag_program
+    effects/lottie_program
+library maicord_ui
+    src/ui/ chat/polls/controls chat/polls/voters chat/polls/presentation voice/audio_controls voice/audio_presentation
+    voice/video_controls voice/video_scene widgets/spinner core/transition widgets/tooltip
+    windows:media/emoji_presentation text/ansi_text text/code_highlight chat/composer/autocomplete
+    chat/messages/markdown chat/messages/markdown_links text/timestamp_format shell/navigation_view text/emoji_catalog
+    core/geometry guild/rail_scene shell/navigation_drag chat/unread_banner_scene src/ app/chat/unread_banner_projection
+    ui/layout/layout_engine ui/account/login_scene ui/account/login_presentation ui/account/login_text_presentation
+    ui/account/login_view ui/guild/member_list_scene ui/guild/member_list_navigation ui/chat/messages/action_bar
+    ui/chat/messages/action_bar_presentation ui/chat/messages/context_controller ui/chat/messages/context_menu
+    ui/account/user_context_menu ui/chat/unread_context ui/chat/messages/rich_layout ui/chat/messages/component_layout
+    ui/chat/messages/component_media ui/chat/messages/media_policy ui/chat/messages/system_text
+    ui/chat/messages/rich_widgets ui/chat/messages/scene ui/chat/messages/scene_rows ui/chat/messages/scene_navigation
+    ui/chat/messages/scene_measurements ui/layout/scrollbar ui/chat/composer/message_composer_scene
+    ui/chat/composer/attachment_strip ui/chat/composer/voice_bar ui/chat/messages/presentation ui/media/image_viewer
+    ui/media/zoom_lens ui/chat/messages/reaction_presentation ui/chat/messages/typing_presentation ui/core/paint
+    ui/widgets/icon ui/widgets/button ui/chat/messages/text_coordinator ui/chat/messages/text_presentation
+    ui/chat/messages/text_presentation_reply ui/chat/messages/text_presentation_content
+    ui/chat/messages/text_presentation_cards ui/chat/messages/text_presentation_row ui/chat/messages/text_selection
+    ui/shell/popup_scene ui/guild/channel_context_policy ui/guild/context_policy ui/guild/member_context_policy
+    ui/chat/composer/attachment_menu ui/chat/messages/received_attachment_menu ui/shell/popup_presentation
+    ui/text/edit_menu ui/text/spell_tokenize ui/chat/composer/spellcheck ui/text/form ui/text/composition
+    ui/widgets/qr_code ui/chat/messages/reaction_picker ui/text/edit_field ui/widgets/badge ui/account/profile_scene
+    ui/account/profile_scene_sections ui/account/profile_scene_layout ui/account/profile_scene_activity
+    ui/account/activity_card ui/account/profile_media ui/account/profile_dialog_scene ui/chat/messages/reaction_viewer
+    ui/chat/messages/reaction_viewer_presentation ui/core/scene ui/kit/scene_kit ui/shell/navigation_scene
+    ui/shell/presentation ui/shell/text_presentation ui/shell/notice_band ui/chat/private_channel_title
+    ui/chat/private_channel_rows ui/chat/names_card ui/layout/smooth_scroll ui/layout/scroll_host ui/text/flow_layout
+    ui/text/measure_cache ui/text/presentation ui/layout/virtual_list ui/core/widget_manager ui/core/widget_builder
+    ui/widgets/menu_row ui/widgets/button_keyboard ui/core/input_router ui/layout/list_navigation ui/layout/list_paging
+    ui/layout/widget_scroll ui/core/widget_storage ui/shell/page_registry ui/settings/scene ui/settings/scene_layout
+    ui/settings/scene_paint ui/settings/guild_notification_page ui/settings/theme_editor windows:ui/theme/styles
+    ui/theme/style_projection ui/widgets/settings_choice ui/account/friends_scene ui/widgets/kit_fields
+    ui/widgets/kit_collections ui/widgets/color_picker ui/widgets/kit_markdown ui/store/store_layout
+    ui/store/store_input ui/store/store_paint ui/store/store_access ui/account/friends_media ui/controls/settings_tokens
+    ui/controls/switch ui/controls/radio ui/controls/slider ui/controls/input ui/controls/swatch ui/controls/navigation
+    ui/controls/text_metrics ui/settings/schema ui/controls/permission_grid ui/controls/admin_list
+    ui/accessibility/accessibility ui/accessibility/scenes ui/widgets/icon_pack ui/account/menu ui/account/switcher
+    ui/chat/search/scene ui/chat/search/scene_items ui/chat/search/scene_paint ui/chat/pinned_messages_scene
+    ui/chat/inbox_scene ui/chat/channel_details_scene ui/chat/threads/header ui/chat/threads/browser_scene
+    ui/chat/threads/forum_channel_scene ui/chat/threads/forum_post_scene ui/chat/composer/attachment_draft_list
+    ui/shell/quick_switcher_scene ui/chat/messages/forward_scene ui/media/download_scene ui/shell/shortcuts_scene
+    ui/media/picker ui/media/picker_layout ui/media/picker_gallery ui/media/picker_presentation ui/chat/search/query
+    ui/chat/search/filter_context ui/voice/channel_rows ui/voice/panel ui/voice/go_live_scene ui/voice/call_scene
+    ui/voice/call_stage ui/widgets/hover_card ui/voice/stream_card_scene ui/guild/card_scene ui/guild/folder_open
+    ui/guild/hidden_channel_menu ui/guild/banner ui/chat/game_media ui/account/profile_activity ui/shell/caption_bar
+    ui/shell/tab_strip ui/widgets/activity_status ui/chat/messages/typing_indicator ui/account/dm_profile_panel
+    ui/widgets/toast ui/widgets/in_app_notice windows:ui/theme/theme ui/theme/background_color_math
+    ui/chat/search/message_result_card ui/text/pointer_selection ui/chat/messages/author ui/chat/messages/interaction
+    ui/media/expression_card_scene ui/shell/connection_status ui/voice/call_phone
+    # Scan QR Code's viewfinder, which the renderer paints (touch shell code: empty on the desktops).
+    ui/media/qr_scanner
+    # The spell tokenizer classifies letters with the Unicode property tables. On Linux the text system entry points,
+    # the emoji presentation and the theme typography are maicord_text_system's, the theme maicord_theme's.
+# Touch gestures and motion of the touch shell: the gesture recognizer, springs, flings and the stretch overscroll. Only
+# the Android client links it.
+library maicord_motion src/ui/motion/motion.cpp src/ui/input/gesture.cpp
+# The QR reader of the touch shell's Scan QR Code page (include/maicord/media/image/qr_decode.hpp). Only the Android
+# client links it.
+library maicord_qr src/media/image/qr_decode.cpp
+# The touch shell's navigation stack over the shared scene: page transitions, back and its gestures; the sheets', the
+# messages' (swipe to reply), the media viewer's and the expression keyboard's touch motion; a text field's selection
+# handles and edit toolbar. Only the Android client links it.
+library maicord_touch_shell src/ui/ shell/touch_stack chat/messages/touch media/touch_viewer text/touch_selection
+    media/touch_keyboard DEFINES MAICORD_TOUCH_SHELL=1
+# The accessibility snapshot as Android's virtual AccessibilityNodeInfo tree (src/platform/nodeinfo): what TalkBack is
+# shown, its ids, classes, flags and actions. Pure; only the Android client links it, the host test runs everywhere.
+library maicord_nodeinfo src/platform/nodeinfo/map.cpp
+library maicord_edit_history src/model/chat/edit_history.cpp
+library maicord_model
+    src/model/ chat/message_poll_store chat/bounded_edit guild/channel_permissions guild/permission_compute
+    guild/ban_store guild/member_moderation guild/member_store guild/member_list guild/thread_member_store
+    guild/thread_member_list chat/chat_state chat/read_state guild/display_order guild/folder_edit guild/channel_reorder
+    user/private_channel_store chat/custom_emoji user/profile user/activity user/store user/relationship_store
+    user/note_store user/active_now user/friend_search chat/typing_store chat/message_rich_store
+    chat/message_rich_store_pack guild/invite_card_cache guild/scheduled_event_store chat/message_composer
+    chat/game_store chat/message_composer_input_target chat/message_draft_store chat/reaction_preferences
+    chat/message_store chat/message_search chat/private_preview chat/saved_messages notifications/message_notifications
+    voice/state_store voice/stage_instance_store voice/stage_policy user/image_crop user/profile_editor src/app/
+    voice/mls/tree_math voice/mls/ratchet_tree voice/mls/tree_validate voice/mls/tree_edit voice/mls/treekem
+    voice/mls/group_context voice/mls/proposal voice/mls/commit voice/mls/welcome voice/mls/group voice/dave/session
+    # The DAVE connection names the voice socket and its TLS stream (platform/net/network.hpp, Winsock types).
+    windows:voice/dave/connection_dave windows:voice/dave/connection_decrypt voice/log voice/log_record src/model/
+    notifications/desktop_notification_queue notifications/sound_policy notifications/sound_admission
+    guild/permission_grid guild/settings_model guild/channel_settings_model guild/detail_store guild/member_search
+    guild/server_tag guild/community_settings voice/channel_info_store
+library maicord_atlas_gpu src/ windows:gpu/d3d11/video_frame windows:${generated}/video_frame_cs.hpp
+    render/text/glyph_atlas_gpu render/media/atlas_gpu render/media/atlas_gpu_animation render/media/atlas_gpu_dispatch
+    render/media/atlas_gpu_operations render/media/atlas_gpu_validation render/media/atlas_gpu_vp8
+    windows:${generated}/maicord_vp8_idct_cs.hpp windows:${generated}/maicord_colr_wide_cs.hpp
+    windows:${generated}/maicord_colr_cs.hpp windows:${generated}/maicord_colr_layers_cs.hpp
+    windows:${generated}/maicord_glyph_cs.hpp windows:${generated}/maicord_png_cs.hpp
+    windows:${generated}/maicord_vp8_reconstruct_cs.hpp windows:${generated}/maicord_vp8_filter_cs.hpp
+    windows:${generated}/maicord_vp8_atlas_cs.hpp windows:${generated}/maicord_jpeg_idct_cs.hpp
+    windows:${generated}/maicord_jpeg_atlas_cs.hpp
+library maicord_renderer
+    src/render/ media/animation_frame_cache_gpu text/content_text_retention text/shaped_text_cache d3d11/device
+    d3d11/draw_pipeline windows:effects/colr_paint d3d11/glyph_text media/icon_atlas text/native_glyph_outlines
+    android:text/bitmap_glyph_decoder d3d11/background_fx windows:d3d11/effect_renderer windows:d3d11/effect_inputs
+    d3d11/effect_glyphs d3d11/renderer d3d11/renderer_draw d3d11/renderer_edit d3d11/renderer_layout
+    d3d11/renderer_layout_media d3d11/renderer_text d3d11/renderer_text_content d3d11/renderer_text_overlay
+    d3d11/renderer_interaction d3d11/renderer_media d3d11/navigation text/edit_layout text/form_surface
+    text/forum_post_surface text/message_hit_test d3d11/renderer_presentation d3d11/layer_presentation
+    media/renderer_media_draw_storage windows,linux:d3d11/renderer_caption windows:${generated}/maicord_ui_vs.hpp
+    windows:${generated}/maicord_ui_ps.hpp windows:${generated}/maicord_glyph_vs.hpp
+    windows:${generated}/maicord_glyph_ps.hpp windows:${generated}/maicord_media_vs.hpp
+    windows:${generated}/maicord_media_ps.hpp
+    # On Linux the colour paint programs are maicord_render_colr_paint's and the effect host maicord_effect_host's.
+    # Android's window has no caption bar, so no caption pass (renderer_caption.hpp).
+    DEPENDS windows:maicord_atlas_gpu

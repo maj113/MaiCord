@@ -25,60 +25,28 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-server-hub-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
-for tool in unshare sway grim wtype openssl python3; do
-    command -v "$tool" >/dev/null || { echo "SKIP: $tool is not installed" >&2; exit 77; }
-done
-unshare -Urn true 2>/dev/null || { echo "SKIP: no user and network namespaces here" >&2; exit 77; }
+source "$here/qa_common.sh"
+qa_options server-hub "$@"
+qa_require unshare sway grim wtype openssl python3
 
 # Output pixels of the 1280x800 output: the Server Hub row, under the Boost Goal row at the top of the channel list,
 # and the #general row under it.
-hub_row="${MAICORD_HUB_ROW:-150,130}"
-channel_row="${MAICORD_CHANNEL_ROW:-150,249}"
-login=(wait:3 click:488,355 type:qa@example.invalid click:470,439 type:hunter2 key:Return wait:6)
+hub_row=150,149
+channel_row=150,258
 
 rm -rf "$out" "$out-empty"
 mkdir -p "$(dirname "$out")"
 MAICORD_FAKE_SERVER_HUB=1 "$here/test_discord_wayland.sh" --binary "$binary" --out "$out" \
-    "${login[@]}" shot:list "click:$hub_row" wait:3 shot:hub move:860,640 wait:2 move:861,640 grab:tip-games \
+    "${sign_in[@]}" wait:6 shot:list "click:$hub_row" wait:3 shot:hub move:860,640 wait:2 move:861,640 grab:tip-games \
     move:893,376 wait:2 move:894,376 grab:tip-badge move:1002,438 wait:2 move:1003,438 grab:tip-cover \
     click:447,413 wait:2 shot:profile key:Escape wait:1 click:1002,438 wait:3 shot:game key:Escape wait:1 \
     click:852,758 wait:1 shot:sharing click:880,438 wait:2 shot:consent key:Escape wait:2 shot:hub-consented \
     scroll:640,500,15 wait:1 shot:hub-end "click:$channel_row" wait:2 shot:channel close > "$out.log" 2>&1
 status=$?
-MAICORD_FAKE_SERVER_HUB=empty "$here/test_discord_wayland.sh" --binary "$binary" --out "$out-empty" \
-    "${login[@]}" "click:$hub_row" wait:3 shot:hub-empty close > "$out-empty.log" 2>&1
-empty_status=$?
-log="$out/discord-requests.log"
 failed=0
-[ "$status" -eq 0 ] || { echo "FAIL: the client flow failed ($status); see $out.log" >&2; failed=1; }
-[ "$empty_status" -eq 0 ] ||
-    { echo "FAIL: the empty hub flow failed ($empty_status); see $out-empty.log" >&2; failed=1; }
-hydrate='^200 GET /api/v9/guilds/[0-9]+/space/widgets/hydrate'
-ids='\?widget_ids=700000000000000001&widget_ids=700000000000000002$'
-for pattern in \
-    '^200 GET /api/v9/guilds/[0-9]+/space$' \
-    "$hydrate$ids" \
-    '^200 GET /api/v9/users/@me/consent$' \
-    '^200 GET /api/v9/users/[0-9]+/profile\?' \
-    '^200 GET /api/v9/guilds/[0-9]+/profile$' \
-    '^200 GET /banners/[0-9]+/b0a5e0b0a5e0b0a5e0b0a5e0b0a5e0b0\.png' \
-    '^200 GET /api/v9/games\?game_ids=[0-9]+$' \
-    '^200 GET /app-icons/1402418696126992445/c0ffee00c0ffee00c0ffee00c0ffee00\.png\?size=160' \
-    '^body POST /users/@me/consent \{"grant":\["personalization"\],"revoke":\[\]\}$' \
-    '^200 POST /api/v9/users/@me/consent$' \
-    '^ws op 8 '; do
-    grep -Eq -- "$pattern" "$log" 2>/dev/null || { echo "FAIL: no request matches: $pattern" >&2; failed=1; }
-done
+MAICORD_FAKE_SERVER_HUB=empty "$here/test_discord_wayland.sh" --binary "$binary" --out "$out-empty" \
+    "${sign_in[@]}" wait:6 "click:$hub_row" wait:3 shot:hub-empty close > "$out-empty.log" 2>&1 ||
+    { echo "FAIL: the empty hub flow failed ($?); see $out-empty.log" >&2; failed=1; }
 grep -Eq '^404 GET /api/v9/guilds/[0-9]+/space$' "$out-empty/discord-requests.log" 2>/dev/null &&
     ! grep -q 'space/widgets/hydrate' "$out-empty/discord-requests.log" ||
     { echo "FAIL: the empty hub did not stop at its 404" >&2; failed=1; }
@@ -135,8 +103,19 @@ for shot, box, wanted, least, name in checks:
         print(f"{name} drew ({found} pixels)")
 sys.exit(1 if failed else 0)
 PY
-if [ "$failed" -ne 0 ]; then
-    echo "requests:" >&2; grep -v '^ws op' "$log" | tail -40 >&2
-    exit 1
-fi
+hydrate='^200 GET /api/v9/guilds/[0-9]+/space/widgets/hydrate'
+ids='\?widget_ids=700000000000000001&widget_ids=700000000000000002$'
+qa_requests "$status" "$out" \
+    --expect '^200 GET /api/v9/guilds/[0-9]+/space$' \
+    --expect "$hydrate$ids" \
+    --expect '^200 GET /api/v9/users/@me/consent$' \
+    --expect '^200 GET /api/v9/users/[0-9]+/profile\?' \
+    --expect '^200 GET /api/v9/guilds/[0-9]+/profile$' \
+    --expect '^200 GET /banners/[0-9]+/b0a5e0b0a5e0b0a5e0b0a5e0b0a5e0b0\.png' \
+    --expect '^200 GET /api/v9/games\?game_ids=[0-9]+$' \
+    --expect '^200 GET /app-icons/1402418696126992445/c0ffee00c0ffee00c0ffee00c0ffee00\.png\?size=160' \
+    --expect '^body POST /users/@me/consent \{"grant":\["personalization"\],"revoke":\[\]\}$' \
+    --expect '^200 POST /api/v9/users/@me/consent$' \
+    --expect '^ws op 8 ' || failed=1
+[ "$failed" -eq 0 ] || exit 1
 echo "server hub: every expected request was sent (screenshots in $out and $out-empty)"

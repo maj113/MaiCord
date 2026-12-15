@@ -21,8 +21,8 @@
 set -uo pipefail
 
 repository="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_ATSPI_OUT:-$HOME/mc-atspi-test}"
+binary="$HOME/mc-build/MaiCord"
+out="$HOME/mc-atspi-test"
 orca=0
 
 while [ "$#" -gt 0 ]; do
@@ -51,7 +51,7 @@ done
 [ -n "$launcher" ] || skip "at-spi-bus-launcher is not installed (at-spi2-core)"
 python3 -c 'import gi; gi.require_version("Atspi", "2.0"); from gi.repository import Atspi' 2>/dev/null ||
     skip "python3 gi with gir1.2-atspi-2.0 is not installed"
-[ -x "$binary" ] || { echo "No client at $binary (tools/build_linux.sh --keep-intermediates builds it)" >&2; exit 1; }
+[ -x "$binary" ] || { echo "No client at $binary (tools/build.sh --keep-intermediates builds it)" >&2; exit 1; }
 if [ "$orca" = 1 ]; then
     command -v orca >/dev/null || skip "orca is not installed"
 fi

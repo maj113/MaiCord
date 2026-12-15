@@ -2,7 +2,7 @@
 # Runs the Wayland window integration tests (tests/platform/window/wayland_window.cpp) against a real compositor and
 # takes screenshots.
 #
-#   tools/test_wayland_window.sh                          headless sway, build and run through ctest
+#   tools/test_wayland_window.sh                          headless sway, build and run through tools/build.sh
 #   tools/test_wayland_window.sh --binary PATH            headless sway, run an already built MaiCordWaylandWindowTests
 #   tools/test_wayland_window.sh --compositor nested      sway as a window inside the running compositor (WSLg's Weston)
 #   tools/test_wayland_window.sh --compositor current     the running compositor as it is: the lifecycle test only
@@ -13,11 +13,11 @@
 # Headless and nested sway give the window every protocol MaiCord uses (xdg-decoration, fractional-scale, cursor-shape,
 # text-input-v3, ...) that WSLg's Weston lacks, and serve the virtual pointer and keyboard protocols the input test
 # drives; grim takes the screenshots, and the test program asserts the WindowEvents the window receives. The
-# integration tests are opt-in: without this script (MAICORD_WAYLAND_INTEGRATION=1 at configure time) they are
+# integration tests are opt-in: without this script (MAICORD_WAYLAND_INTEGRATION=1) they are
 # registered disabled, and the unit tests (maicord_wayland_input) stay in the normal suite.
 #
 # Needs sway, swaymsg, grim and python3 on the host (apt install sway grim). Run it in WSL from /mnt/d
-# or from the ext4 copy; the build step uses tools/build_linux.sh like everything else.
+# or from the ext4 copy; the build step uses tools/build.sh like everything else.
 #
 # Exit status: nonzero when a test fails (a skipped test, status 77, is not a failure).
 
@@ -31,7 +31,7 @@ source "$repository/tools/sway_test.sh"
 compositor=headless
 binary=""
 scale=1
-out="${MAICORD_WAYLAND_OUT:-$HOME/mc-wayland-test}"
+out="$HOME/mc-wayland-test"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -88,10 +88,10 @@ fi
 # cannot know is where the compositor put its window, so the script reads that from sway and writes it. Screenshots
 # are the script's, because only it can reach grim.
 #
-# The drivers start with the compositor, before the build that precedes the tests (build_linux.sh builds, then runs
-# ctest), so a driver waits for its test's first file for as long as a build can take: with a shorter wait the drivers
-# gave up while the build still ran, took no screenshot and wrote no answer, and the input and EGL tests then waited
-# for them until their own deadlines. A test that is skipped never writes its file; the script ends its drivers.
+# The drivers start with the compositor, before the build that precedes the tests (tools/build.sh builds, then runs
+# the cases), so a driver waits for its test's first file for as long as a build can take: with a shorter wait the
+# drivers gave up while the build still ran, took no screenshot and wrote no answer, and the input and EGL tests then
+# waited for them until their own deadlines. A test that is skipped never writes its file; the script ends its drivers.
 driver_wait=1800
 
 wait_for() {  # file timeout-seconds
@@ -192,7 +192,7 @@ drive_input() {
 }
 
 if [ "$compositor" != current ]; then
-    # Concurrent: ctest runs the cases in an order of its own choosing, and each waits for its own files.
+    # Concurrent: the build tool runs the cases in an order of its own choosing, and each waits for its own files.
     ( drive_lifecycle & drive_input & drive_idle & drive_hide & wait ) > "$out/driver.log" 2>&1 &
     injector_pid=$!
 fi
@@ -223,7 +223,7 @@ else
     names="maicord_wayland_window_lifecycle"
     [ "$compositor" != current ] && names="$names,maicord_wayland_window_input"
     MAICORD_WAYLAND_INTEGRATION=1 MAICORD_WAYLAND_SYNC_DIR="$sync" \
-        "$repository/tools/build_linux.sh" --keep-intermediates --test --test-names "$names" || status=1
+        sh "$repository/tools/build.sh" --keep-intermediates --test --test-names "$names" || status=1
 fi
 
 if [ -n "$injector_pid" ]; then

@@ -116,33 +116,21 @@ SOURCE = """#define _GNU_SOURCE
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--compiler", default=os.environ.get("CC", "cc"))
+    parser.add_argument("--compiler", default="cc")
     arguments = parser.parse_args()
     checks = assertions()
-    failed = []
     with tempfile.TemporaryDirectory() as directory:
         source = os.path.join(directory, "check.c")
-        # One translation unit per assertion would be slow; try them together and bisect only on failure.
-        body = "".join('_Static_assert(%s, "%s");\n' % (expression, description) for description, expression in checks)
         with open(source, "w", encoding="utf-8") as handle:
-            handle.write(SOURCE % body)
+            handle.write(SOURCE % "".join('_Static_assert(%s, "%s");\n' % (expression, description)
+                                          for description, expression in checks))
+        # The compiler names each failed assertion by its description.
         result = subprocess.run([arguments.compiler, "-fsyntax-only", "-std=gnu11", source], capture_output=True, text=True)
-        if result.returncode == 0:
-            print("libc ABI check passed: %d assertions against the installed C library's headers" % len(checks))
-            return 0
-        for description, expression in checks:
-            with open(source, "w", encoding="utf-8") as handle:
-                handle.write(SOURCE % ('_Static_assert(%s, "%s");\n' % (expression, description)))
-            single = subprocess.run([arguments.compiler, "-fsyntax-only", "-std=gnu11", source], capture_output=True,
-                                    text=True)
-            if single.returncode:
-                failed.append((description, single.stderr.strip().splitlines()[0] if single.stderr else ""))
-    if not failed:
+    if result.returncode:
         sys.stderr.write(result.stderr)
         return 1
-    for description, message in failed:
-        print("check_libc_abi: %s: %s" % (description, message), file=sys.stderr)
-    return 1
+    print("libc ABI check passed: %d assertions against the installed C library's headers" % len(checks))
+    return 0
 
 
 if __name__ == "__main__":

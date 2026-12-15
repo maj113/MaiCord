@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The app-behaviour User Settings pages against the fake Discord, through tools/test_user_settings_wayland.sh: each
+# The app-behaviour User Settings pages against the fake Discord, through qa_settings_page user (tools/qa_common.sh): each
 # change is checked by the user settings it PATCHes (settings-proto/1, docs.discord.food/resources/user-settings-proto).
 #
 #   tools/test_app_settings_wayland.sh --binary PATH [--out DIR]
 #
-# Accessibility shows its preview and sets UI Density to Spacious (appearance.ui_density, 13.12 = COZY 2). Show image
+# Accessibility sets UI Density to Spacious (appearance.ui_density, 13.12 = COZY 2). Show image
 # descriptions (text_and_images.view_image_descriptions, 6.7), Allow playback and usage of /tts command
 # (text_and_images.enable_tts_command, 6.16, on by default so the click turns it off) and Show stickers in autocomplete
 # results (text_and_images.include_stickers_in_autocomplete, 6.28) each PATCH their field. Developer turns on Developer
@@ -17,17 +17,8 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-app-settings-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
-probe="$here/test_user_settings_wayland.sh"
+source "$here/qa_common.sh"
+qa_options app-settings "$@"
 mkdir -p "$out"
 patch='^200 PATCH /api/v9/users/@me/settings-proto/1$'
 
@@ -92,7 +83,7 @@ status=0
 page() {
     local name="$1" group="$2" field="$3" value="$4"
     shift 4
-    bash "$probe" --binary "$binary" --out "$out/$name" --expect "$patch" "$@"
+    qa_settings_page user --binary "$binary" --out "$out/$name" --expect "$patch" "$@"
     local result=$?
     [ "$result" -eq 77 ] && exit 77
     [ "$result" -eq 0 ] || status=1
@@ -102,7 +93,7 @@ page() {
     fi
 }
 # Output pixels of the 1280x800 output: the setting each key opens at, flashed in view.
-page density 13 12 2 --page accessibility wait:2 shot:preview click:1018,730 wait:2 shot:spacious
+page density 13 12 2 --page accessibility.ui_density wait:2 click:1019,718 wait:2 shot:spacious
 page descriptions 6 7 1 --page accessibility.image_descriptions wait:2 click:1043,726 wait:2 shot:on
 page tts 6 16 0 --page notifications.tts_command wait:2 click:1043,717 wait:2 shot:off
 page stickers 6 28 1 --page appearance.sticker_autocomplete wait:2 click:1043,732 wait:2 shot:on
@@ -111,6 +102,6 @@ page stickers 6 28 1 --page appearance.sticker_autocomplete wait:2 click:1043,73
 page developer 13 2 1 --page advanced.developer_mode \
     --expect '^204 GET /api/v9/activities/1300000000000000001/test-mode$' \
     --expect '^200 GET /api/v9/applications/public\?application_ids=1300000000000000001$' \
-    wait:2 click:1043,210 wait:2 shot:developer click:1026,287 wait:1 shot:test_mode type:1300000000000000001 \
+    wait:2 click:1043,210 wait:2 shot:developer click:1026,270 wait:1 shot:test_mode type:1300000000000000001 \
     key:Return wait:3 shot:test_mode_active key:Escape wait:2 shot:notice_band
 exit "$status"

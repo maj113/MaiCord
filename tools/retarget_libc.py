@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Makes the musl form of a Linux MaiCord image: the same bytes but for the program interpreter.
 
-The build links one image per target, for glibc (cmake/build_contract.cmake: interpreter
+The build links one image per target, for glibc (rules/linux.txt: interpreter
 /lib64/ld-linux-x86-64.so.2, needed libc.so.6 alone, imports under GLIBC_2.2.5, 2.17 and 2.34). musl's
 loader runs it unchanged: it answers a needed libc.* by itself (the reserved names of ldso/dynlink.c's load_library:
 libc, libpthread, librt, libm, libdl, libutil, libxnet), takes every import from itself and ignores the symbol
 versions, and the one function musl lacks, malloc_trim, is a weak import. Only the kernel's PT_INTERP differs, so this
 rewrites that string in place (and PT_INTERP's size, and the .interp section's) and nothing else: the code, the stub
-and the audit's rules are the glibc image's, which is what the tests ran.
+and what tools/audit_image.py checked are the glibc image's, which is what the tests ran.
 
     retarget_libc.py --libc musl IMAGE OUTPUT
     retarget_libc.py --libc musl --tree DIRECTORY        every executable image under DIRECTORY, in place
 
 The interpreter must fit where the old one was (musl's path is shorter than glibc's), so a glibc image becomes a musl
-one and not the other way round. tools/audit_image.py --libc musl audits the result.
+one and not the other way round.
 """
 
 import argparse
@@ -22,8 +22,8 @@ import shutil
 import struct
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from audit_image import INTERPRETERS, PT_INTERP  # noqa: E402
+INTERPRETERS = {"musl": "/lib/ld-musl-x86_64.so.1"}
+PT_INTERP = 3
 
 
 def retarget(source, destination, libc):
@@ -92,7 +92,7 @@ def main():
     arguments = parser.parse_args()
     if arguments.tree:
         if arguments.paths:
-            parser.error("--tree takes no image and output")
+            parser.error("--tree takes no image or output")
         print("retargeted %d images under %s to %s" % (retarget_tree(arguments.tree, arguments.libc), arguments.tree,
                                                        arguments.libc))
     elif len(arguments.paths) == 2:

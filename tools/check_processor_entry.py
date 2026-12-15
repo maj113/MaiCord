@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Checks that the client runs only first x86-64 instructions until its processor check decides.
 
-    check_processor_entry.py IMAGE MAP
-    check_processor_entry.py --self-test
+    check_processor_entry.py      runs the self-test (tools/check_source_rules.py runs it when this file changes)
 
-IMAGE is the client, MaiCord.exe (PE) or MaiCord (ELF), and MAP is the linker map of its link (lld-link /MAP or
-ld.lld -Map): the image itself has no symbol table. tools/audit_image.py runs the check after every link of the client
-(--processor-entry-map, cmake/client.cmake).
+tools/audit_image.py runs the check after every link of the client (--processor-entry-map, rules/client.txt) on the
+image, MaiCord.exe (PE) or MaiCord (ELF), and the linker map of its link (lld-link /MAP or ld.lld -Map): the image
+itself has no symbol table.
 
 The client refuses to start on a processor older than its baseline (include/maicord/app/shell/processor_check.hpp).
 Code that runs before processor_too_old() returns runs on any x86-64 processor, so it must use only the instructions of
@@ -227,20 +226,27 @@ class Image:
         raise EntryError("address %x is outside the image's code" % address)
 
 
+# The patterns of read_map, compiled once: the map of the client has about 38,000 lines.
+LLD_LINK_PLACE = re.compile(r"^000[0-9a-f]:[0-9a-f]{8}$")
+LLD_LINK_ADDRESS = re.compile(r"^[0-9a-f]{16}$")
+LD_LLD_LINE = re.compile(r"^\s*([0-9a-f]+)\s+[0-9a-f]+\s+[0-9a-f]+\s+\d+\s+(\S.*?)\s*$")
+LD_LLD_SECTION = re.compile(r":\(\.text\.(\S+)\)$")
+
+
 def read_map(text):
     """Function addresses by name from an lld-link /MAP or ld.lld -Map file. ld.lld's map gives each input section a
     line (`VMA LMA size align file:(.text.<mangled name>)`) and each symbol in it a line with its demangled name."""
     symbols = {}
     for line in text.splitlines():
         parts = line.split()
-        if len(parts) >= 3 and re.match(r"^000[0-9a-f]:[0-9a-f]{8}$", parts[0]):  # lld-link: section:offset name VA
-            if re.match(r"^[0-9a-f]{16}$", parts[2]):
+        if len(parts) >= 3 and LLD_LINK_PLACE.match(parts[0]):  # lld-link: section:offset name VA
+            if LLD_LINK_ADDRESS.match(parts[2]):
                 symbols.setdefault(parts[1], int(parts[2], 16))
             continue
-        match = re.match(r"^\s*([0-9a-f]+)\s+[0-9a-f]+\s+[0-9a-f]+\s+\d+\s+(\S.*?)\s*$", line)
+        match = LD_LLD_LINE.match(line)
         if match:
             address, name = int(match.group(1), 16), match.group(2)
-            section = re.search(r":\(\.text\.(\S+)\)$", name)
+            section = LD_LLD_SECTION.search(name)
             symbols.setdefault(section.group(1) if section else name, address)
     return symbols
 
@@ -439,20 +445,5 @@ def self_test():
     return 0
 
 
-def main(argv):
-    if argv == ["--self-test"]:
-        return self_test()
-    if len(argv) != 2:
-        print(__doc__, file=sys.stderr)
-        return 2
-    try:
-        with open(argv[0], "rb") as image, open(argv[1], encoding="latin-1") as map_file:
-            print("%s: %s" % (argv[0], check_image(image.read(), map_file.read())))
-    except (EntryError, OSError, struct.error, IndexError) as error:
-        print("check_processor_entry: %s: %s" % (argv[0], error), file=sys.stderr)
-        return 1
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(self_test())

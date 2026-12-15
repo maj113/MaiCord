@@ -1,0 +1,591 @@
+# The Linux test suite (tools/build.sh --test builds and runs it): the test programs and their cases. A test program
+# links the test twins of its libraries (no LTO, -O0 for size, the touch shell, the account image and camera sending) in
+# a fixed order; it includes tests/support/win32_test_compat.hpp (the few Win32 file and console calls of the shared
+# tests) and wraps pages_map so that its VirtualQuery knows the ranges (tests/support/linux_test_process.hpp). Each case
+# runs in the build directory with private XDG data, state and cache directories and no Secret Service.
+set test_objects maicord_runtime maicord_test_start
+set test_output ${source}/tests/support/test_output.hpp
+set bundle_template tests/support/test_bundle_linux.cpp.in
+set test_directory ${out}
+set test_link -Xlinker --wrap=_ZN7maicord9pages_mapEyb -Xlinker --wrap=_ZN7maicord11pages_unmapEPvy
+set compat -include ${source}/tests/support/win32_test_compat.hpp
+set test_program FLAGS ${compat} LINK ${test_link}
+# The plugins and plugin fixtures: shared objects with the options and the link of a plugin author's build (on Windows
+# with the Linux target).
+set plugin_flags -fPIC -nostdinc -fvisibility=hidden -fno-stack-protector -fcf-protection=none
+    -fno-asynchronous-unwind-tables -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers -ffunction-sections
+    -fdata-sections -fno-builtin-strlen -fno-builtin-wcslen cxx:-fno-exceptions cxx:-fno-rtti
+    cxx:-fno-threadsafe-statics ${target}
+set plugin_link -fuse-ld=lld -nostdlib -Xlinker -Bsymbolic -Xlinker -z -Xlinker now -Xlinker --hash-style=gnu -Xlinker
+    --build-id=none -Xlinker --gc-sections -Xlinker --strip-all ${target}
+# The libraries of the programs that test the application core, in link order.
+set app_client maicord_app_client maicord_test_shell_units maicord_ui maicord_ui_secure_text maicord_text_system
+    maicord_text_catalog maicord_font_system maicord_font maicord_font_color maicord_theme maicord_unicode
+    maicord_render_core maicord_window_null maicord_desktop_system maicord_dbus maicord_atspi maicord_model
+    maicord_protocol maicord_media_core maicord_media_codec maicord_compression maicord_crypto
+set app_services maicord_app_update maicord_app_packages maicord_app_net maicord_desktop_system maicord_net
+    maicord_app_catalog_index maicord_capture maicord_video_encode maicord_video_vaapi maicord_gpu_gles maicord_ui
+    maicord_theme maicord_model maicord_protocol maicord_edit_history maicord_crypto maicord_dbus maicord_media_core
+    maicord_font maicord_unicode maicord_media_codec maicord_compression maicord_core
+set app_libs ${app_client} maicord_net maicord_core ${app_services}
+set app_core_libs maicord_core maicord_app_update maicord_app_packages maicord_app_net maicord_desktop_system
+    maicord_net maicord_app_catalog_index maicord_atspi maicord_ui maicord_model maicord_protocol maicord_edit_history
+    maicord_crypto maicord_media_core maicord_unicode maicord_theme maicord_capture maicord_dbus maicord_video_encode
+    maicord_video_vaapi maicord_media_codec maicord_compression maicord_gpu_gles
+# The cases that run longest start first on a run without the times of the last one.
+set long_tests maicord_network_loop maicord_audio_no_server maicord_tls_smoke maicord_gpu_media maicord_gpu_glyphs
+    maicord_video_stream_software maicord_render_scenes maicord_linux_fido2 maicord_mp4_decoder_linux
+    maicord_speechd_no_daemon maicord_plugin_binding maicord_video_dmabuf maicord_native_cbdt
+# The cases of the CI shard core (--test-shard core): those without a test program, or whose program links neither the
+# application core nor a shipping library. --test-shard app: the others.
+set test_shard_core maicord_account_settings_ui_probe maicord_app_settings_ui_probe maicord_channels_roles_ui_probe
+    maicord_deflate_cache_writers maicord_friends_ui_probe maicord_game_mentions_ui_probe maicord_go_live_ui_probe
+    maicord_linux_client_text maicord_linux_client_version maicord_plugin_compile_choice_default
+    maicord_plugin_compile_duplicate_event maicord_plugin_compile_duplicate_hook maicord_plugin_compile_filter_kind
+    maicord_plugin_compile_missing_permission maicord_plugin_compile_no_network maicord_plugin_compile_no_owner
+    maicord_plugin_compile_setting_key maicord_plugin_compile_state_not_trivial maicord_plugin_compile_unknown_hook
+    maicord_plugin_compile_valid maicord_plugin_compile_wrong_state maicord_profile_editor_ui_probe
+    maicord_server_access_ui_probe maicord_server_apps_ui_probe maicord_server_hub_ui_probe
+    maicord_server_profile_ui_probe maicord_server_tag_ui_probe
+objects maicord_test_start TEST tests/support/test_start
+# The audit of the test programs the cases run: the libc rules, no unwind tables, full RELRO.
+set test_audit ${python} -B ${source}/tools/audit_image.py --stamp
+library maicord_test_shell_units TEST src/app/shell/ shortcut_registry navigation_shortcuts quick_switcher
+    quick_switcher_controller input_layers INCLUDES src/app
+bundle MaiCordAppUnitTests src/app/account/ dm_profile profile_card self_status src/app/chat/ private_header
+    src/app/shell/ state tests/app/account/ linux_account_paths tests/app/gateway/ message_route_limits tests/app/net/
+    rest_rate_retry tests/app/update/ changelog tests/model/chat/ game_mentions tests/os/ path_policy tests/support/
+    account_module_fake tests/ui/account/ dm_profile_panel INCLUDES src/app ${test_program} LIBS ${app_libs}
+bundle MaiCordUiUnitTests tests/app/ android_autofill tests/media/image/ qr_decode INCLUDES src/app ${test_program} LIBS
+    ${app_client} maicord_net maicord_core maicord_edit_history maicord_qr ${app_services}
+bundle MaiCordAppWaveTests src/app/account/ detectable_list game_detection src/app/guild/ invite_page tests/app/account/
+    game_detection tests/app/gateway/ navigation_wave tests/app/guild/ invite_page tests/ui/account/ profile_activity
+    tests/ui/guild/ banner tests/ui/shell/ navigation_gaps tests/ui/widgets/ presence_wave INCLUDES src/app
+    ${test_program} LIBS ${app_libs}
+bundle MaiCordModelTests tests/model/guild/ permission_compute server_tag settings_model tests/protocol/guild/
+    community_admin tests/protocol/http/ cookie_jar INCLUDES src/app ${test_program} LIBS maicord_core maicord_protocol
+    maicord_model maicord_protocol maicord_media_core maicord_edit_history maicord_unicode maicord_compression
+    maicord_crypto maicord_dbus maicord_core
+bundle MaiCordAccountRequestTests src/app/account/ account_relationships account_remote_auth account_user_social
+    src/app/chat/ account_preload_messages account_private_channel account_saved_messages src/app/chat/messages/
+    account_message_ack account_pinned_messages src/app/chat/polls/ account_poll_create src/app/chat/search/
+    account_message_search src/app/chat/threads/ account_forum_post account_thread_actions account_thread_browser
+    account_thread_creation src/app/guild/ account_channel_overview account_guild_admin account_guild_community
+    src/app/notifications/ account_notification_settings src/app/voice/ account_stage tests/app/account/
+    account_requests tests/app/chat/ chat_requests tests/app/chat/messages/ account_pinned_messages
+    tests/app/chat/polls/ account_poll_create tests/app/chat/search/ account_message_search tests/app/chat/threads/
+    thread_requests tests/app/guild/ account_guild_admin guild_requests tests/app/notifications/
+    account_notification_settings tests/app/voice/ account_stage tests/protocol/http/ rest_submit_hook tests/support/
+    account_module_fake INCLUDES src/app ${test_program} LIBS ${app_libs}
+bundle MaiCordCoreUnitTests src/app/update/android/ package src/app/update/ artifact src/platform/font/android/
+    font_configuration tests/app/android/ stay_schedule tests/app/ android_intents tests/app/update/ apk tests/core/
+    linux_runtime pages_commit tests/media/audio/ notification_pcm tests/media/compression/ zstd_stream tests/os/ file
+    srwlock tests/platform/font/ android_font_configuration tests/protocol/gateway/ etf_session etf_transcode
+    ${test_program} LIBS maicord_core maicord_compression maicord_protocol maicord_media_core maicord_media_codec
+    maicord_notification_pcm maicord_crypto maicord_media_codec maicord_compression maicord_dbus maicord_core
+bundle MaiCordProtocolTests tests/protocol/auth/ webauthn_registration tests/protocol/messages/ forum_post_protocol
+    thread_browser_protocol thread_creation_protocol tests/protocol/user/ settings_proto ${test_program} LIBS
+    maicord_core maicord_protocol maicord_media_core maicord_model maicord_protocol maicord_media_core
+    maicord_edit_history maicord_unicode maicord_compression maicord_crypto maicord_dbus maicord_core
+bundle MaiCordCodecUnitTests tests/media/audio/ opus_conformance opus_decoder_vectors opus_encoder
+    tests/media/containers/ mp4_demux_test webm_opus tests/media/image/ media_decode_reference tests/media/video/
+    h264_test hevc_stream_test tests/platform/decode/ aac tests/platform/encode/ stream_encoder_units INCLUDES
+    src/platform ${test_program} LIBS maicord_core maicord_media_codec maicord_compression maicord_aac_decoder
+    maicord_video_encode maicord_voice_encoder maicord_video_vaapi maicord_gpu_gles maicord_media_codec
+    maicord_compression maicord_core
+bundle MaiCordGpuUnitTests tests/gpu/ bitmap_glyph clear_readback glyphs media shader_pack sync ui_quads INCLUDES src
+    ${test_program} LIBS maicord_gpu_gles_shaders maicord_gpu_gles maicord_compression maicord_core
+    maicord_render_colr_paint maicord_font_color maicord_font maicord_gpu_gles maicord_unicode maicord_media_codec
+    maicord_compression maicord_core
+bundle MaiCordTextUnitTests tests/render/effects/ lottie_geometry_test lottie_program_test tests/text/fonts/
+    instance_test tests/text/opentype/ cbdt_test cff2_test component_shaping_test gpos_execute_test gsub_execute_test
+    gvar_outline_test layout_directory_test metric_variations_test nominal_sources_test sfnt_test tt_interpreter_test
+    tt_outline_test tests/text/scripts/ arabic_joining_test arabic_marks_test arabic_plan_test emoji_run_test
+    latin_run_test syllabic_shape_test tests/text/unicode/ bidi_test line_break_test unicode_test ${test_program} LIBS
+    maicord_core maicord_unicode maicord_font maicord_font_color maicord_font_system maicord_media_codec
+    maicord_compression maicord_vector_geometry maicord_paint_program maicord_render_core maicord_media_core
+    maicord_font maicord_unicode maicord_compression maicord_vector_geometry maicord_core
+bundle MaiCordUserAuthTests tests/app/account/login/ user_auth_coordinator ${test_program} LIBS maicord_core
+    maicord_window_null maicord_desktop_system maicord_dbus maicord_protocol maicord_app_client maicord_crypto
+    maicord_net maicord_test_shell_units maicord_ui maicord_ui_secure_text maicord_text_system maicord_text_catalog
+    maicord_font_system maicord_font maicord_font_color maicord_theme maicord_unicode maicord_render_core maicord_atspi
+    maicord_model maicord_media_core maicord_media_codec maicord_compression ${app_services}
+program MaiCordNotificationAudioTests TEST tests/platform/audio/ native_notification_audio window_post_stub
+    ${test_program} ENTRY maicord_notification_audio_tests_entry LIBS maicord_audio_pulse maicord_core
+test MaiCordNotificationAudioTests CASE maicord_notification_audio
+# maicord_pulse_loopback needs a PulseAudio server: MAICORD_PULSE_INTEGRATION=1 (tools/test_pulse_audio.sh) runs it,
+# else it is disabled. No test links a window backend: window_post_stub.cpp counts the wakes the audio workers post.
+program MaiCordAudioPureTests TEST tests/platform/audio/ media_audio pulse_timing window_post_stub ${test_program} ENTRY
+    maicord_audio_pure_entry LIBS maicord_audio_pulse maicord_core
+test MaiCordAudioPureTests TIMEOUT 10 CASE maicord_audio_pure
+program MaiCordAudioUnavailableTests TEST tests/platform/audio/ pulse_unavailable window_post_stub ${test_program} ENTRY
+    maicord_audio_unavailable_entry LIBS maicord_audio_pulse maicord_core
+test MaiCordAudioUnavailableTests ENV PULSE_SERVER=unix:/maicord-no-such-pulse-server CASE maicord_audio_no_server
+    --no-server
+test MaiCordAudioUnavailableTests ENV MAICORD_PULSE_LIBRARY=libmaicord-no-such-pulse.so.0 CASE maicord_audio_no_library
+    --no-library
+# maicord_speechd_live needs speech-dispatcher: MAICORD_SPEECHD_INTEGRATION=1 (tools/test_speechd.sh) runs it.
+program MaiCordSpeechdTests TEST tests/platform/audio/ speechd ${test_program} ENTRY maicord_speechd_entry LIBS
+    maicord_audio_pulse maicord_core
+test MaiCordSpeechdTests ENV MAICORD_SPEECHD_LIBRARY=libmaicord-no-such-speechd.so.2 CASE maicord_speechd_no_library
+test MaiCordSpeechdTests ENV SPEECHD_ADDRESS=unix_socket:/maicord-no-such-directory/speech.sock
+    PATH=/maicord-no-such-path SKIP 77 CASE maicord_speechd_no_daemon --no-daemon
+test MaiCordSpeechdTests TIMEOUT 60 LABELS integration LOCK speech_dispatcher SKIP 77 DISABLED
+    MAICORD_SPEECHD_INTEGRATION CASE maicord_speechd_live --live
+program MaiCordPulseLoopbackTests TEST tests/platform/audio/ pulse_loopback window_post_stub ${test_program} ENTRY
+    maicord_pulse_loopback_entry LIBS maicord_audio_pulse maicord_core
+test MaiCordPulseLoopbackTests TIMEOUT 120 LABELS integration LOCK pulse_server SKIP 77 DISABLED
+    MAICORD_PULSE_INTEGRATION CASE maicord_pulse_loopback
+# Opt-in: MAICORD_PULSE_STALL_INTEGRATION=1 (tools/test_pulse_stall.sh; MAICORD_TEST_PULSE_PID names its server).
+program MaiCordPulseStallTests TEST tests/platform/audio/ pulse_stall window_post_stub ${test_program} ENTRY
+    maicord_pulse_stall_entry LIBS maicord_audio_pulse maicord_core
+test MaiCordPulseStallTests LABELS integration LOCK pulse_server SKIP 77 DISABLED MAICORD_PULSE_STALL_INTEGRATION CASE
+    maicord_pulse_stall_recovers --recovers
+test MaiCordPulseStallTests LABELS integration LOCK pulse_server SKIP 77 DISABLED MAICORD_PULSE_STALL_INTEGRATION CASE
+    maicord_pulse_stall_gives_up --gives-up
+test MaiCordPulseStallTests LABELS integration LOCK pulse_server SKIP 77 DISABLED MAICORD_PULSE_STALL_INTEGRATION CASE
+    maicord_pulse_stall_cancel --cancel
+program MaiCordPluginAbiCFixture TEST SHARED BARE tests/app/plugins/ plugin_abi_c.c tests/fixtures/
+    plugin_runtime_support FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginAbiCFixture
+# The plugin tests below share one executable, built after the fixtures and samples they load.
+bundle MaiCordPluginTests tests/app/plugins/ fake_actions fake_reader fake_ui_host plugin_abi plugin_binding
+    plugin_network plugin_pipeline plugin_ui INCLUDES src/app tests ${test_program} DEPENDS MaiCordPluginAbiCFixture
+    MaiCordPluginRuntimeAbiFixture MaiCordPluginRuntimeBadFixture MaiCordPluginRuntimeCrashFixture
+    MaiCordPluginRuntimeEntryFixture MaiCordPluginRuntimeExecStackFixture MaiCordPluginRuntimeExtraFixture
+    MaiCordPluginRuntimeFailStartFixture MaiCordPluginRuntimeFullFixture MaiCordPluginRuntimeImportFixture
+    MaiCordPluginRuntimeInitFixture MaiCordPluginRuntimeLevelFixture MaiCordPluginRuntimeNeededFixture
+    MaiCordPluginRuntimeNetFixture MaiCordPluginRuntimePipelineAutoFixture MaiCordPluginRuntimePipelineBareFixture
+    MaiCordPluginRuntimePipelineFixture MaiCordPluginRuntimeSlowFixture MaiCordPluginRuntimeTlsFixture
+    MaiCordPluginUiFixture MaiCordClearUrlsPlugin MaiCordReverseImageSearchPlugin MaiCordShowMeYourNamePlugin
+    MaiCordSilentTogglePlugin MaiCordTranslatePlugin LIBS ${app_libs}
+set plugin_compile ${python} -B ${source}/tests/app/plugins/plugin_compile_failures.py ${llvm}/clang++ ${source}
+program MaiCordPluginLoaderElfTests TEST tests/app/plugins/ loader_elf INCLUDES src/app tests ${test_program} ENTRY
+    maicord_plugin_loader_elf_entry DEPENDS MaiCordPluginAbiCFixture MaiCordPluginRuntimeAbiFixture
+    MaiCordPluginRuntimeBadFixture MaiCordPluginRuntimeCrashFixture MaiCordPluginRuntimeEntryFixture
+    MaiCordPluginRuntimeExecStackFixture MaiCordPluginRuntimeExtraFixture MaiCordPluginRuntimeFailStartFixture
+    MaiCordPluginRuntimeFullFixture MaiCordPluginRuntimeImportFixture MaiCordPluginRuntimeInitFixture
+    MaiCordPluginRuntimeLevelFixture MaiCordPluginRuntimeNeededFixture MaiCordPluginRuntimeNetFixture
+    MaiCordPluginRuntimePipelineAutoFixture MaiCordPluginRuntimePipelineBareFixture MaiCordPluginRuntimePipelineFixture
+    MaiCordPluginRuntimeSlowFixture MaiCordPluginRuntimeTlsFixture MaiCordClearUrlsPlugin
+    MaiCordReverseImageSearchPlugin MaiCordShowMeYourNamePlugin MaiCordSilentTogglePlugin MaiCordTranslatePlugin LIBS
+    ${app_libs}
+test MaiCordPluginLoaderElfTests CASE maicord_plugin_loader_elf
+program MaiCordNetworkLoopTests TEST tests/platform/net/ network_loop ${test_program} ENTRY maicord_network_loop_entry
+    LIBS maicord_net maicord_crypto maicord_core maicord_dbus maicord_core
+test MaiCordNetworkLoopTests TIMEOUT 10 CASE maicord_network_loop_ring_refused --ring-refused
+    CASE maicord_network_loop_ring_hidden --ring-hidden
+program MaiCordCryptoTests TEST tests/platform/crypto/ crypto_tests_linux crypto_vectors remote_auth_crypto_linux
+    ${test_program} ENTRY maicord_crypto_tests_entry LIBS maicord_crypto maicord_core maicord_dbus maicord_core
+test MaiCordCryptoTests CASE maicord_crypto
+program MaiCordSecureBufferTests TEST tests/platform/crypto/ secure_buffer_linux ${test_program} ENTRY
+    maicord_secure_buffer_entry LIBS maicord_crypto maicord_core maicord_dbus maicord_core
+test MaiCordSecureBufferTests TIMEOUT 10 CASE maicord_secure_buffer
+test MaiCordSecureBufferTests TIMEOUT 10 ENV XDG_DATA_HOME=/proc CASE maicord_secure_buffer_unwritable --unavailable
+test MaiCordSecureBufferTests TIMEOUT 10 ENV XDG_DATA_HOME= HOME= CASE maicord_secure_buffer_no_home --unavailable
+program MaiCordTlsClientTests TEST tests/platform/net/ tls_client_linux ${test_program} ENTRY maicord_tls_client_entry
+    LIBS maicord_crypto maicord_core maicord_dbus maicord_core
+test MaiCordTlsClientTests TIMEOUT 10 CASE maicord_tls_client
+test - SKIP 77 DEPENDS MaiCordTlsClientTests CASE maicord_tls_smoke /usr/bin/sh
+    ${source}/tests/platform/net/tls_smoke.sh ${out}/MaiCordTlsClientTests ${out}/tls-smoke
+program MaiCordTlsStreamTests TEST tests/platform/net/ tls_stream_linux ${test_program} ENTRY maicord_tls_stream_entry
+    LIBS maicord_net maicord_crypto maicord_core maicord_dbus maicord_core
+test - SKIP 77 DEPENDS MaiCordTlsStreamTests CASE maicord_tls_stream_smoke /usr/bin/sh
+    ${source}/tests/platform/net/tls_stream_smoke.sh ${out}/MaiCordTlsStreamTests ${out}/tls-stream-smoke
+program MaiCordPluginUiFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_support plugin_ui_fixture.c FLAGS
+    c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT plugins/MaiCordPluginUiFixture
+program MaiCordStartupRecordTests TEST src/app/shell/ startup_record tests/app/shell/ startup_record INCLUDES src/app
+    tests ${test_program} ENTRY maicord_startup_record_entry LIBS maicord_app_net maicord_net maicord_crypto
+    maicord_desktop_system maicord_protocol maicord_compression maicord_media_codec maicord_window_null maicord_core
+    maicord_dbus maicord_media_core maicord_compression maicord_core
+program MaiCordTrayClickTests TEST tests/app/shell/ tray_click INCLUDES src/app ${test_program} ENTRY
+    maicord_tray_click_entry LIBS maicord_window_null maicord_core
+program MaiCordUpdatePipelineTests TEST tests/app/update/ acceptance artifact linux_main linux_package manifest portable
+    INCLUDES src/app tests ${test_program} ENTRY maicord_update_pipeline_entry LIBS maicord_app_update
+    maicord_compression maicord_crypto maicord_protocol maicord_core maicord_app_net maicord_protocol maicord_media_core
+    maicord_desktop_system maicord_media_codec maicord_compression maicord_net maicord_crypto maicord_dbus maicord_core
+test MaiCordUpdatePipelineTests ENV XDG_CACHE_HOME=/dev/shm/maicord-ba6bf51a193144320cdbc8cb0f517476/update-pipeline
+    TMPDIR=/dev/shm CASE maicord_update_pipeline
+program MaiCordHttpsFileDownloadTests TEST tests/app/net/ https_file_download linux_main INCLUDES src/app tests
+    ${test_program} ENTRY maicord_https_file_download_entry LIBS maicord_app_net maicord_net maicord_crypto
+    maicord_protocol maicord_core maicord_media_core maicord_desktop_system maicord_dbus maicord_media_codec
+    maicord_compression maicord_core
+test MaiCordHttpsFileDownloadTests CASE maicord_https_file_download
+program MaiCordTransportTests TEST tests/protocol/http/ core_transport linux_main INCLUDES src/app tests ${test_program}
+    ENTRY maicord_transport_entry LIBS maicord_app_net maicord_net maicord_crypto maicord_desktop_system
+    maicord_protocol maicord_compression maicord_media_codec maicord_core maicord_dbus maicord_media_core
+    maicord_compression maicord_core
+test MaiCordTransportTests CASE maicord_transport
+program MaiCordClientIdentityTests TEST tests/app/account/ client_identity client_request_metadata linux_main INCLUDES
+    src/app tests ${test_program} ENTRY maicord_client_identity_entry LIBS maicord_app_net maicord_net maicord_crypto
+    maicord_desktop_system maicord_protocol maicord_compression maicord_media_codec maicord_core maicord_dbus
+    maicord_media_core maicord_compression maicord_core
+test MaiCordClientIdentityTests CASE maicord_client_identity
+test - CLIENT CASE maicord_linux_client_text ${python} -B ${source}/tools/check_linux_ui_text.py ${out}/MaiCord
+test - TIMEOUT 10 PASS "MaiCord *.*.*" CLIENT CASE maicord_linux_client_version ${out}/MaiCord --version
+test - TIMEOUT 120 LABELS integration LOCK wayland_compositor SKIP 77 DISABLED MAICORD_FAKE_DISCORD_INTEGRATION CLIENT
+    CASE maicord_server_tag_ui_probe /usr/bin/bash ${source}/tools/test_server_tag_wayland.sh --binary ${out}/MaiCord
+    --out ${out}/server-tag-qa
+    CASE maicord_friends_ui_probe /usr/bin/bash ${source}/tools/test_friends_wayland.sh --binary ${out}/MaiCord --out
+    ${out}/friends-qa
+    CASE maicord_go_live_ui_probe /usr/bin/bash ${source}/tools/test_go_live_wayland.sh --binary ${out}/MaiCord --out
+    ${out}/go-live-qa
+    CASE maicord_server_profile_ui_probe /usr/bin/bash ${source}/tools/test_server_profile_wayland.sh --binary
+    ${out}/MaiCord --out ${out}/server-profile-qa
+test - TIMEOUT 300 LABELS integration LOCK wayland_compositor SKIP 77 DISABLED MAICORD_FAKE_DISCORD_INTEGRATION CLIENT
+    CASE maicord_profile_editor_ui_probe /usr/bin/bash ${source}/tools/test_profile_editor_wayland.sh --binary
+    ${out}/MaiCord --out ${out}/profile-editor-qa
+test - TIMEOUT 240 LABELS integration LOCK wayland_compositor SKIP 77 DISABLED MAICORD_FAKE_DISCORD_INTEGRATION CLIENT
+    CASE maicord_server_apps_ui_probe /usr/bin/bash ${source}/tools/test_server_apps_wayland.sh --binary ${out}/MaiCord
+    --out ${out}/server-apps-qa
+test - TIMEOUT 420 LABELS integration LOCK wayland_compositor SKIP 77 DISABLED MAICORD_FAKE_DISCORD_INTEGRATION CLIENT
+    CASE maicord_server_access_ui_probe /usr/bin/bash ${source}/tools/test_server_access_wayland.sh --binary
+    ${out}/MaiCord --out ${out}/server-access-qa
+test - TIMEOUT 120 LABELS integration LOCK wayland_compositor SKIP 77 DISABLED MAICORD_FAKE_DISCORD_INTEGRATION CLIENT
+    CASE maicord_game_mentions_ui_probe /usr/bin/bash ${source}/tools/test_game_mentions_wayland.sh --binary
+    ${out}/MaiCord --out ${out}/game-mentions-qa
+test - TIMEOUT 240 LABELS integration LOCK wayland_compositor SKIP 77 DISABLED MAICORD_FAKE_DISCORD_INTEGRATION CLIENT
+    CASE maicord_app_settings_ui_probe /usr/bin/bash ${source}/tools/test_app_settings_wayland.sh --binary
+    ${out}/MaiCord --out ${out}/app-settings-qa
+    CASE maicord_account_settings_ui_probe /usr/bin/bash ${source}/tools/test_account_settings_wayland.sh --binary
+    ${out}/MaiCord --out ${out}/account-settings-qa
+    CASE maicord_server_hub_ui_probe /usr/bin/bash ${source}/tools/test_server_hub_wayland.sh --binary ${out}/MaiCord
+    --out ${out}/server-hub-qa
+    CASE maicord_channels_roles_ui_probe /usr/bin/bash ${source}/tools/test_channels_roles_wayland.sh --binary
+    ${out}/MaiCord --out ${out}/channels-roles-qa
+program MaiCordCatalogEffectsTests TEST src/app/update/ fetch tests/app/plugins/ catalog_effects INCLUDES src/app
+    ${test_program} ENTRY maicord_catalog_effects_entry LIBS maicord_app_catalog_index maicord_app_packages
+    maicord_app_net maicord_net maicord_crypto maicord_protocol maicord_core maicord_media_core maicord_desktop_system
+    maicord_media_codec maicord_compression maicord_dbus maicord_core
+test MaiCordCatalogEffectsTests CASE maicord_catalog_effects
+program MaiCordFriendsRuntimeTests TEST src/app/account/ account_relationships friends_search friends_storage
+    src/app/shell/ state tests/app/account/ friends_runtime tests/support/ account_module_fake INCLUDES src/app
+    ${test_program} ENTRY maicord_friends_runtime_entry LIBS maicord_core maicord_window_null maicord_protocol
+    maicord_model maicord_app_client maicord_ui ${app_client} maicord_net maicord_core maicord_app_update
+    maicord_app_packages maicord_app_net maicord_desktop_system maicord_net maicord_app_catalog_index maicord_capture
+    maicord_video_encode maicord_video_vaapi maicord_gpu_gles maicord_ui maicord_model maicord_protocol
+    maicord_edit_history maicord_theme maicord_crypto maicord_dbus maicord_media_core maicord_font maicord_unicode
+    maicord_media_codec maicord_compression maicord_core
+program MaiCordTests TEST tests/app/shell/ owner_pages processor_check tests/core/ core_runtime json
+    mailbox_release_race simd_portable simd_portable_twin tests/media/compression/ deflate tests/media/image/
+    core_codecs image_decode_corpus png_crc tests/protocol/gateway/ message_rich_index tests/protocol/media/
+    attachment_upload tests/protocol/messages/ command_argument_editing tests/protocol/user/ profile_decode_scratch
+    tests/support/ media_fixture media_fixture_encoders test_main_linux ${test_program} ENTRY maicord_tests_entry LIBS
+    maicord_core maicord_compression maicord_protocol maicord_media_core maicord_media_codec maicord_model
+    maicord_protocol maicord_media_core maicord_edit_history maicord_unicode maicord_compression maicord_crypto
+    maicord_dbus maicord_core
+program MaiCordProfileImageTests TEST src/app/media/ guild_image local_preview_thumbnail profile_image tests/app/media/
+    profile_image tests/support/ media_fixture media_fixture_encoders ${test_program} ENTRY maicord_profile_image_entry
+    LIBS maicord_app_client maicord_core maicord_window_null maicord_desktop_system maicord_dbus maicord_protocol
+    maicord_model maicord_media_codec maicord_compression ${app_client} maicord_net maicord_core maicord_app_update
+    maicord_app_packages maicord_app_net maicord_desktop_system maicord_net maicord_app_catalog_index maicord_capture
+    maicord_video_encode maicord_video_vaapi maicord_gpu_gles maicord_ui maicord_model maicord_protocol
+    maicord_edit_history maicord_theme maicord_crypto maicord_dbus maicord_media_core maicord_media_codec maicord_font
+    maicord_unicode maicord_compression maicord_core
+program MaiCordProfileMediaFitTests TEST tests/app/media/ profile_media_fit tests/platform/audio/ window_post_stub
+    tests/support/ media_fixture media_fixture_encoders ${test_program} ENTRY maicord_profile_media_fit_entry LIBS
+    maicord_video_decode maicord_aac_decoder maicord_audio_pulse maicord_gpu_gles_video maicord_gpu_gles_shaders
+    maicord_gpu_gles maicord_video_software maicord_paint_program ${app_client} maicord_net maicord_core
+    maicord_vector_geometry ${app_services}
+test MaiCordProfileMediaFitTests TIMEOUT 10 CASE maicord_profile_media_fit
+program MaiCordVideoDecoderMissingTests TEST tests/app/media/ video_decoder_missing tests/platform/audio/
+    window_post_stub ${test_program} ENTRY maicord_video_decoder_missing_entry LIBS maicord_video_decode
+    maicord_aac_decoder maicord_audio_pulse maicord_gpu_gles_video maicord_gpu_gles_shaders maicord_gpu_gles
+    maicord_video_software maicord_paint_program ${app_client} maicord_net maicord_core maicord_vector_geometry
+    ${app_services}
+test MaiCordVideoDecoderMissingTests TIMEOUT 10 CASE maicord_video_decoder_missing
+program MaiCordLocalPreviewAnimationTests TEST tests/app/media/ local_preview_animation tests/platform/audio/
+    window_post_stub tests/support/ media_fixture media_fixture_encoders ${test_program} ENTRY
+    maicord_local_preview_animation_entry LIBS maicord_video_decode maicord_aac_decoder maicord_audio_pulse
+    maicord_gpu_gles_video maicord_gpu_gles_shaders maicord_gpu_gles maicord_video_software maicord_paint_program
+    ${app_client} maicord_net maicord_core maicord_vector_geometry ${app_services}
+test MaiCordLocalPreviewAnimationTests TIMEOUT 10 CASE maicord_local_preview_animation
+program MaiCordVp8CpuRouteTests TEST tests/app/media/ vp8_cpu_route tests/support/ media_fixture media_fixture_encoders
+    ${test_program} ENTRY maicord_vp8_cpu_route_entry LIBS maicord_gpu_gles_shaders maicord_gpu_gles ${app_libs}
+test MaiCordVp8CpuRouteTests ENV MAICORD_GLES_MAX_COMPUTE_INVOCATIONS=128 CASE maicord_vp8_cpu_route
+# The account image of Android's instant start (src/app/account/account_image.cpp); the Linux application library holds
+# the unit itself. The test seals with the startup shell's key: on Windows maicord_app_core holds
+# src/app/shell/startup_shell.cpp, on Linux no library the tests link does.
+program MaiCordAccountImageTests TEST src/app/shell/ startup_shell tests/app/account/ account_image ${test_program}
+    ENTRY maicord_account_image_test_entry LIBS ${app_libs}
+program MaiCordGatewaySelfStatusRuntimeTests TEST tests/app/gateway/ self_status_runtime INCLUDES src/app tests
+    ${test_program} ENTRY maicord_gateway_self_status_runtime_entry LIBS maicord_app_net maicord_net maicord_crypto
+    maicord_desktop_system maicord_protocol maicord_compression maicord_media_codec maicord_model maicord_core
+    maicord_protocol maicord_media_core maicord_edit_history maicord_crypto maicord_dbus maicord_unicode
+    maicord_compression maicord_core
+program MaiCordCaptureTests TEST tests/platform/capture/ capture ${test_program} ENTRY maicord_capture_entry LIBS
+    maicord_capture maicord_dbus maicord_core
+test MaiCordCaptureTests CASE maicord_capture
+program MaiCordCapturePortalTests TEST tests/platform/capture/ capture_portal ${test_program} ENTRY
+    maicord_capture_portal_entry LIBS maicord_capture maicord_dbus maicord_core
+test MaiCordCapturePortalTests SKIP 77 CASE maicord_capture_portal
+test MaiCordCapturePortalTests SKIP 77 CASE maicord_capture_portal_bare --bare
+program MaiCordCapturePipewireTests TEST tests/platform/capture/ pipewire_dmabuf ${test_program} ENTRY
+    maicord_capture_pipewire_entry LIBS maicord_capture maicord_dbus maicord_core
+test MaiCordCapturePipewireTests TIMEOUT 30 LABELS integration SKIP 77 CASE maicord_capture_pipewire
+program MaiCordStreamAudioPipewireTests TEST tests/platform/capture/ pipewire_audio ${test_program} ENTRY
+    maicord_stream_audio_pipewire_entry LIBS maicord_capture maicord_dbus maicord_core
+test MaiCordStreamAudioPipewireTests TIMEOUT 30 LABELS integration SKIP 77 CASE maicord_stream_audio_pipewire
+# The integration tests talk to private buses that tools/test_dbus.sh starts; without MAICORD_DBUS_TEST_BUS they skip
+# (77). Every test gets MAICORD_SECRET_SERVICE=off; the secure buffer tests ask for `auto`, against the mock service.
+program MaiCordDbusWireTests TEST tests/platform/dbus/ dbus_wire ${test_program} ENTRY maicord_dbus_wire_entry LIBS
+    maicord_dbus maicord_core
+test MaiCordDbusWireTests CASE maicord_dbus_wire
+program MaiCordAtspiBusTests TEST tests/platform/atspi/ atspi_bus ${test_program} ENTRY maicord_atspi_bus_entry LIBS
+    maicord_atspi maicord_ui maicord_dbus maicord_core maicord_model maicord_edit_history maicord_protocol
+    maicord_crypto maicord_media_core maicord_unicode maicord_compression maicord_theme maicord_dbus maicord_core
+test MaiCordAtspiBusTests LOCK dbus_private_bus SKIP 77 CASE maicord_atspi_bus
+program MaiCordDbusBusTests TEST tests/platform/dbus/ dbus_bus ${test_program} ENTRY maicord_dbus_bus_entry LIBS
+    maicord_dbus maicord_core
+test MaiCordDbusBusTests LOCK dbus_private_bus SKIP 77 CASE maicord_dbus_bus
+program MaiCordDbusServicesTests TEST tests/platform/dbus/ dbus_services ${test_program} ENTRY
+    maicord_dbus_services_entry LIBS maicord_dbus maicord_core
+test MaiCordDbusServicesTests LOCK dbus_private_bus SKIP 77 CASE maicord_dbus_services
+test MaiCordDbusServicesTests LOCK dbus_private_bus SKIP 77 CASE maicord_dbus_services_portal --portal
+test MaiCordDbusServicesTests LOCK dbus_private_bus SKIP 77 CASE maicord_dbus_services_plain --plain
+test MaiCordDbusServicesTests LOCK dbus_private_bus SKIP 77 CASE maicord_dbus_services_bare --bare
+program MaiCordDbusDesktopTests TEST src/platform/desktop/ screen_color taskbar_attention tests/platform/dbus/
+    dbus_desktop ${test_program} ENTRY maicord_dbus_desktop_entry LIBS maicord_dbus maicord_core
+test MaiCordDbusDesktopTests LOCK dbus_private_bus SKIP 77 CASE maicord_dbus_desktop
+test MaiCordDbusDesktopTests LOCK dbus_private_bus SKIP 77 CASE maicord_dbus_desktop_bare --bare
+test MaiCordDbusDesktopTests ENV DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/maicord-test-bus CASE
+    maicord_dbus_instance_lock --lock
+program MaiCordSecureBufferServiceTests TEST tests/platform/dbus/ secure_buffer_service ${test_program} ENTRY
+    maicord_secure_buffer_service_entry LIBS maicord_crypto maicord_dbus maicord_core
+test MaiCordSecureBufferServiceTests LOCK dbus_private_bus ENV MAICORD_SECRET_SERVICE=auto SKIP 77 CASE
+    maicord_dbus_secure_buffer
+test MaiCordSecureBufferServiceTests LOCK dbus_private_bus ENV MAICORD_SECRET_SERVICE=auto SKIP 77 CASE
+    maicord_dbus_secure_buffer_bare --bare
+program MaiCordDbusRealTests TEST tests/platform/dbus/ dbus_real ${test_program} ENTRY maicord_dbus_real_entry LIBS
+    maicord_crypto maicord_dbus maicord_core
+test MaiCordDbusRealTests LOCK dbus_private_bus SKIP 77 CASE maicord_dbus_real
+program MaiCordStreamEncoderVaapiTests TEST tests/platform/encode/ stream_encoder_vaapi_test INCLUDES src
+    ${test_program} ENTRY maicord_stream_encoder_vaapi_entry LIBS maicord_video_encode maicord_video_decode
+    maicord_gpu_gles_video maicord_gpu_gles_shaders maicord_gpu_gles maicord_video_vaapi maicord_video_software
+    maicord_compression maicord_media_codec maicord_core maicord_compression maicord_gpu_gles maicord_core
+test MaiCordStreamEncoderVaapiTests LABELS gpu SKIP 77 CASE maicord_stream_encoder_vaapi
+program MaiCordVideoSoftwareTests TEST tests/platform/decode/ video_software ${test_program} ENTRY
+    maicord_video_software_entry LIBS maicord_video_software maicord_media_codec maicord_core maicord_compression
+    maicord_core
+test MaiCordVideoSoftwareTests SKIP 77 CASE maicord_video_software
+test MaiCordVideoSoftwareTests TIMEOUT 10 ENV MAICORD_DAV1D_LIBRARY=libmaicord-no-such-dav1d.so.7
+    MAICORD_OPENH264_LIBRARY=libmaicord-no-such-openh264.so.7 CASE maicord_video_software_no_library --no-library
+# MAICORD_VAAPI=off keeps a developer GPU's VA-API out of the software tier's test.
+program MaiCordVideoStreamSoftwareTests TEST tests/platform/decode/ video_stream_software INCLUDES src ${test_program}
+    ENTRY maicord_video_stream_software_entry LIBS maicord_video_decode maicord_gpu_gles_video maicord_gpu_gles_shaders
+    maicord_gpu_gles maicord_video_software maicord_compression maicord_media_codec maicord_core maicord_video_vaapi
+    maicord_media_codec maicord_compression maicord_gpu_gles maicord_core
+test MaiCordVideoStreamSoftwareTests ENV MAICORD_VAAPI=off SKIP 77 CASE maicord_video_stream_software
+program MaiCordVaapiParametersTests TEST tests/platform/decode/ vaapi_parameters INCLUDES src ${test_program} ENTRY
+    maicord_vaapi_parameters_entry LIBS maicord_video_vaapi maicord_media_codec maicord_gpu_gles maicord_core
+    maicord_compression maicord_core
+test MaiCordVaapiParametersTests CASE maicord_vaapi_parameters
+program MaiCordVideoCapabilityTests TEST tests/platform/decode/ video_capability INCLUDES src ${test_program} ENTRY
+    maicord_video_capability_entry LIBS maicord_video_vaapi maicord_protocol maicord_media_codec maicord_gpu_gles
+    maicord_core maicord_compression maicord_media_core maicord_core
+test MaiCordVideoCapabilityTests CASE maicord_video_capability
+test MaiCordVideoCapabilityTests TIMEOUT 10 ENV MAICORD_VAAPI=off CASE maicord_vaapi_off --off
+test MaiCordVideoCapabilityTests TIMEOUT 10 ENV MAICORD_VAAPI_LIBRARY=libmaicord-no-such-va.so.2 CASE
+    maicord_vaapi_no_library --no-library
+test MaiCordVideoCapabilityTests TIMEOUT 10 ENV MAICORD_VAAPI_DEVICE=/dev/null CASE maicord_vaapi_bad_node --bad-node
+test MaiCordVideoCapabilityTests TIMEOUT 10 SKIP 77 CASE maicord_vaapi_no_node --no-node
+program MaiCordVideoHardwareTierTests TEST tests/platform/decode/ video_hardware_tier INCLUDES src ${test_program} ENTRY
+    maicord_video_hardware_tier_entry LIBS maicord_video_decode maicord_video_vaapi maicord_video_software
+    maicord_gpu_gles maicord_media_codec maicord_core maicord_compression maicord_core
+test MaiCordVideoHardwareTierTests ENV MAICORD_VAAPI=off CASE maicord_video_hardware_tier
+program MaiCordVideoDmabufTests TEST tests/platform/decode/ video_dmabuf INCLUDES src ${test_program} ENTRY
+    maicord_video_dmabuf_entry LIBS maicord_gpu_gles_video maicord_gpu_gles_shaders maicord_gpu_gles maicord_core
+    maicord_compression maicord_core
+test MaiCordVideoDmabufTests ENV MAICORD_VAAPI=off SKIP 77 CASE maicord_video_dmabuf
+program MaiCordMp4DecoderLinuxTests TEST tests/platform/decode/ mp4_decoder_linux INCLUDES src ${test_program} ENTRY
+    maicord_mp4_decoder_linux_entry LIBS maicord_video_decode maicord_aac_decoder maicord_gpu_gles_video
+    maicord_gpu_gles_shaders maicord_gpu_gles maicord_video_software maicord_compression maicord_media_codec
+    maicord_core maicord_video_vaapi maicord_media_codec maicord_compression maicord_gpu_gles maicord_core
+test MaiCordMp4DecoderLinuxTests ENV MAICORD_VAAPI=off SKIP 77 CASE maicord_mp4_decoder_linux
+test MaiCordMp4DecoderLinuxTests TIMEOUT 10 ENV MAICORD_VAAPI=off
+    MAICORD_OPENH264_LIBRARY=libmaicord-no-such-openh264.so.7 SKIP 77 CASE maicord_mp4_decoder_missing --no-library
+# The GPU tests of the Linux build. They need an EGL driver: Mesa's llvmpipe is the CI default, and a developer GPU is
+# selected the way the driver stack does it (on WSL: GALLIUM_DRIVER=d3d12 tools/build.sh --test ...).
+test MaiCordGpuUnitTests ENTRY maicord_gpu_sync_entry CASE maicord_gpu_sync
+test MaiCordGpuUnitTests ENTRY maicord_gpu_sync_entry ENV MAICORD_TEST_PRESTART=0 CASE maicord_gpu_sync_no_prestart
+test MaiCordGpuUnitTests ENTRY maicord_gpu_sync_entry ENV MAICORD_GLES_NO_TIMER_QUERY=1 CASE maicord_gpu_sync_no_timers
+test MaiCordGpuUnitTests ENTRY maicord_gpu_clear_readback_entry TIMEOUT 10 CASE maicord_gpu_clear_readback
+# What draws or dispatches needs the shader pack too (the pinned toolchain builds it on first use).
+test MaiCordGpuUnitTests ENTRY maicord_gpu_shader_pack_entry CASE maicord_gpu_shader_pack
+test MaiCordGpuUnitTests ENTRY maicord_gpu_shader_pack_entry ENV MAICORD_GLES_MAX_COMPUTE_INVOCATIONS=128 CASE
+    maicord_gpu_shader_pack_small_groups
+test MaiCordGpuUnitTests ENTRY maicord_gpu_shader_pack_entry ENV MAICORD_GLES_NO_DUAL_SOURCE=1 CASE
+    maicord_gpu_shader_pack_no_dual_source
+test MaiCordGpuUnitTests ENTRY maicord_gpu_ui_quads_entry LABELS gpu CASE maicord_gpu_ui_quads
+test MaiCordGpuUnitTests ENTRY maicord_gpu_glyphs_entry LABELS gpu CASE maicord_gpu_glyphs
+test MaiCordGpuUnitTests ENTRY maicord_gpu_media_entry LABELS gpu CASE maicord_gpu_media
+# Opt-in: MAICORD_WAYLAND_INTEGRATION=1 (tools/test_gpu_surface.sh); 77 without a compositor.
+program MaiCordGpuSurfaceWaylandTests TEST tests/gpu/ surface_wayland INCLUDES ${generated}/wayland ${test_program}
+    ENTRY maicord_gpu_surface_wayland_entry LIBS maicord_gpu_gles_shaders maicord_gpu_gles maicord_window_wayland
+    maicord_compression maicord_core maicord_media_codec maicord_dbus maicord_font_system maicord_font maicord_unicode
+    maicord_compression maicord_core
+test MaiCordGpuSurfaceWaylandTests LABELS integration LOCK wayland_compositor SKIP 77 DISABLED
+    MAICORD_WAYLAND_INTEGRATION CASE maicord_gpu_surface_wayland
+test MaiCordGpuUnitTests ENTRY maicord_gpu_bitmap_glyph_entry CASE maicord_gpu_bitmap_glyph
+# The Wayland window integration tests need a compositor: MAICORD_WAYLAND_INTEGRATION=1 (tools/test_wayland_window.sh
+# starts sway) runs them, else they are disabled.
+program MaiCordWaylandInputTests TEST tests/platform/window/ wayland_input INCLUDES ${generated}/wayland ${test_program}
+    ENTRY maicord_wayland_input_entry LIBS maicord_window_wayland maicord_core maicord_media_codec maicord_dbus
+    maicord_font_system maicord_font maicord_unicode maicord_compression maicord_core
+test MaiCordWaylandInputTests TIMEOUT 10 CASE maicord_wayland_input
+program MaiCordWaylandWindowTests TEST tests/platform/window/ wayland_window INCLUDES ${generated}/wayland
+    ${test_program} ENTRY maicord_wayland_window_entry LIBS maicord_window_wayland maicord_core maicord_media_codec
+    maicord_dbus maicord_font_system maicord_font maicord_unicode maicord_compression maicord_core
+test MaiCordWaylandWindowTests LABELS integration LOCK wayland_compositor SKIP 77 DISABLED MAICORD_WAYLAND_INTEGRATION
+    CASE maicord_wayland_window_lifecycle --lifecycle
+test MaiCordWaylandWindowTests LABELS integration LOCK wayland_compositor SKIP 77 DISABLED MAICORD_WAYLAND_INTEGRATION
+    CASE maicord_wayland_window_input --input
+# The input-method text store of Linux and Android (text-input-v3 events and Android's input connection applied to the
+# bound edit) against the headless window's request log. The test compiles the store itself, so Windows, whose own store
+# takes composition from TSF, runs it too.
+program MaiCordImeStoreTests TEST src/ui/text/linux/ secure_text_store tests/ui/text/ ime_store ${test_program} ENTRY
+    maicord_ime_store_entry LIBS maicord_core maicord_window_null maicord_ui maicord_ui_secure_text maicord_text_system
+    maicord_ui maicord_model maicord_edit_history maicord_protocol maicord_theme maicord_crypto maicord_dbus
+    maicord_media_core maicord_text_catalog maicord_font_system maicord_font maicord_unicode maicord_compression
+    maicord_core
+# Startup and protocol registration write under XDG_CONFIG_HOME and XDG_DATA_HOME: scratch directories.
+program MaiCordLinuxIntegrationTests TEST tests/platform/desktop/ linux_integration ${test_program} ENTRY
+    maicord_linux_integration_entry LIBS maicord_app_client maicord_desktop_system ${app_core_libs} maicord_core
+test MaiCordLinuxIntegrationTests TIMEOUT 10 ENV XDG_CONFIG_HOME=${out}/test-profile/linux-integration/config
+    XDG_DATA_HOME=${out}/test-profile/linux-integration/data APPDIR=${out}
+    APPIMAGE=${out}/test-profile/linux-integration/Test.AppImage CASE maicord_linux_integration
+test MaiCordAppUnitTests ENTRY maicord_linux_account_paths_entry TIMEOUT 10 CASE maicord_linux_account_paths
+program MaiCordLinuxNotificationsTests TEST tests/platform/desktop/ linux_notifications ${test_program} ENTRY
+    maicord_linux_notifications_entry LIBS maicord_app_client maicord_desktop_system maicord_dbus maicord_window_null
+    ${app_core_libs} maicord_core
+test MaiCordLinuxNotificationsTests TIMEOUT 10 ENV DBUS_SESSION_BUS_ADDRESS=unix:path=/maicord-no-session-bus CASE
+    maicord_linux_notifications
+test MaiCordLinuxNotificationsTests LOCK dbus_private_bus SKIP 77 CASE maicord_linux_notifications_mock --mock
+program MaiCordLinuxFido2Tests TEST tests/platform/desktop/ linux_fido2 ${test_program} ENTRY maicord_linux_fido2_entry
+    LIBS maicord_app_client maicord_desktop_system maicord_dbus maicord_window_null ${app_core_libs} maicord_core
+test MaiCordLinuxFido2Tests CASE maicord_linux_fido2
+test MaiCordLinuxFido2Tests TIMEOUT 10 ENV MAICORD_FIDO2_LIBRARY=libmaicord-no-such-fido2.so.1 CASE
+    maicord_linux_fido2_no_library --no-library
+# The fake ceremony replaces webauthn_ceremony.cpp, which stays out of the link.
+program MaiCordLinuxWebAuthnFlowTests TEST src/app/account/ account_host src/app/account/login/ auth auth_recovery
+    browser_auth captcha_auth src/app/shell/ state tests/app/account/login/ linux_webauthn_flow tests/support/
+    account_module_fake INCLUDES src/app ${test_program} ENTRY maicord_linux_webauthn_flow_entry LIBS ${app_libs}
+test MaiCordLinuxWebAuthnFlowTests CASE maicord_linux_webauthn_flow
+test MaiCordCoreUnitTests ENTRY maicord_os_srwlock_entry TIMEOUT 15 CASE maicord_os_srwlock
+test MaiCordCoreUnitTests ENTRY maicord_linux_runtime_entry TIMEOUT 5 CASE maicord_linux_runtime
+test MaiCordCoreUnitTests ENTRY maicord_linux_runtime_entry TIMEOUT 5 CASE maicord_linux_data_path_create
+    --data-path-create
+test MaiCordCoreUnitTests ENTRY maicord_linux_runtime_entry TIMEOUT 5 ENV
+    MAICORD_LIBRARY_PATH=/maicord-no-such-directory:/maicord-another CASE maicord_linux_library_path --library-path
+test MaiCordCoreUnitTests ENTRY maicord_linux_runtime_entry TIMEOUT 5 ENV XDG_DATA_HOME=/maicord-xdg-test/data
+    HOME=/maicord-home-test CASE maicord_linux_data_path_xdg --data-path-xdg
+test MaiCordCoreUnitTests ENTRY maicord_linux_runtime_entry TIMEOUT 5 ENV HOME=/maicord-home-test XDG_DATA_HOME= CASE
+    maicord_linux_data_path_home --data-path-home
+test MaiCordCoreUnitTests ENTRY maicord_linux_runtime_entry TIMEOUT 5 ENV XDG_DATA_HOME=relative/data
+    HOME=/maicord-home-test CASE maicord_linux_data_path_relative_xdg --data-path-relative-xdg
+test MaiCordCoreUnitTests ENTRY maicord_linux_runtime_entry TIMEOUT 5 ENV XDG_CACHE_HOME=/maicord-xdg-test/cache
+    XDG_STATE_HOME=/maicord-xdg-test/state HOME=/maicord-home-test CASE maicord_linux_cache_state_xdg --cache-state-xdg
+test MaiCordCoreUnitTests ENTRY maicord_linux_runtime_entry TIMEOUT 5 ENV XDG_CACHE_HOME=relative/cache
+    HOME=/maicord-home-test XDG_STATE_HOME= CASE maicord_linux_cache_state_home --cache-state-home
+program MaiCordFontLocatorTests TEST tests/platform/font/ system_font_locator ${test_program} ENTRY
+    maicord_font_locator_entry LIBS maicord_font_system maicord_font maicord_core maicord_unicode maicord_compression
+    maicord_core
+test MaiCordFontLocatorTests TIMEOUT 10 ENV MAICORD_TEST_FONT_SET=ubuntu CASE maicord_font_locator
+test MaiCordFontLocatorTests TIMEOUT 10 ENV MAICORD_TEST_FONT_SET=ubuntu CASE maicord_font_locator_scan --scan
+test MaiCordFontLocatorTests TIMEOUT 10 ENV FONTCONFIG_FILE=${source}/tests/fixtures/fonts/fonts.conf CASE
+    maicord_font_locator_fonts_conf --fonts-conf
+test MaiCordTextUnitTests ENTRY maicord_cbdt_entry TIMEOUT 15 ENV MAICORD_TEST_FONT_SET=ubuntu CASE maicord_native_cbdt
+test MaiCordTextUnitTests ENTRY maicord_cbdt_entry TIMEOUT 5 CASE maicord_native_cbdt_fixture --fixture
+test MaiCordTextUnitTests ENTRY maicord_cff2_entry TIMEOUT 5 CASE maicord_native_cff2
+program MaiCordSystemTextTests TEST src/render/text/ edit_layout tests/ui/text/ system_text_linux_test ${test_program}
+    ENTRY maicord_system_text_entry LIBS ${app_libs}
+test MaiCordSystemTextTests TIMEOUT 15 ENV MAICORD_TEST_FONT_SET=ubuntu CASE maicord_native_system_text
+test MaiCordSystemTextTests TIMEOUT 15 ENV MAICORD_TEST_FONT_SET=ubuntu LC_ALL=ja_JP.UTF-8 CASE
+    maicord_native_system_text_ja_jp --language "Noto Sans CJK JP"
+test MaiCordSystemTextTests TIMEOUT 15 ENV MAICORD_TEST_FONT_SET=ubuntu LC_ALL=ko_KR.UTF-8 CASE
+    maicord_native_system_text_ko_kr --language "Noto Sans CJK KR"
+test MaiCordSystemTextTests TIMEOUT 15 ENV MAICORD_TEST_FONT_SET=ubuntu LC_ALL=zh_CN.UTF-8 CASE
+    maicord_native_system_text_zh_cn --language "Noto Sans CJK SC"
+test MaiCordSystemTextTests TIMEOUT 15 ENV MAICORD_TEST_FONT_SET=ubuntu LC_ALL=zh_TW.UTF-8 CASE
+    maicord_native_system_text_zh_tw --language "Noto Sans CJK TC"
+test MaiCordSystemTextTests TIMEOUT 15 ENV MAICORD_TEST_FONT_SET=ubuntu
+    FONTCONFIG_FILE=${source}/tests/fixtures/fonts/last_resort/fonts.conf CASE maicord_native_system_text_last_resort
+test MaiCordSystemTextTests TIMEOUT 15 ENV FONTCONFIG_FILE=${source}/tests/fixtures/fonts/refused/fonts.conf CASE
+    maicord_native_system_text_refused_face --refused-face
+test MaiCordSystemTextTests TIMEOUT 15 ENV FONTCONFIG_FILE=${source}/tests/fixtures/fonts/split_emoji/fonts.conf CASE
+    maicord_native_system_text_split_emoji --split-emoji
+program MaiCordRenderScenesTests TEST src/app/chat/messages/ timeline tests/render/ scenes INCLUDES src ${out}/generated
+    ${test_program} ENTRY maicord_render_scenes_entry LIBS maicord_renderer maicord_atlas_gpu maicord_paint_program
+    maicord_render_colr_paint maicord_effect_host maicord_ui maicord_text_system maicord_text_catalog
+    maicord_font_system maicord_font_color maicord_font maicord_unicode maicord_model maicord_app_update
+    maicord_media_core maicord_media_codec maicord_compression maicord_render_core maicord_theme maicord_gpu_gles_video
+    maicord_gpu_gles_shaders maicord_gpu_gles maicord_core maicord_vector_geometry maicord_edit_history maicord_unicode
+    maicord_app_net maicord_media_codec maicord_protocol maicord_media_core maicord_desktop_system maicord_net
+    maicord_crypto maicord_dbus maicord_compression maicord_core
+program MaiCordClearUrlsPlugin TEST SHARED BARE samples/plugins/clear-urls/ plugin DEFINES MC_RUNTIME FLAGS
+    ${plugin_flags} LINK ${plugin_link} OUTPUT plugins/clear-urls
+program MaiCordTranslatePlugin TEST SHARED BARE samples/plugins/translate/ plugin DEFINES MC_RUNTIME FLAGS
+    ${plugin_flags} LINK ${plugin_link} OUTPUT plugins/translate
+program MaiCordShowMeYourNamePlugin TEST SHARED BARE samples/plugins/show-me-your-name/ plugin DEFINES MC_RUNTIME FLAGS
+    ${plugin_flags} LINK ${plugin_link} OUTPUT plugins/show-me-your-name
+program MaiCordReverseImageSearchPlugin TEST SHARED BARE samples/plugins/reverse-image-search/ plugin DEFINES MC_RUNTIME
+    FLAGS ${plugin_flags} LINK ${plugin_link} OUTPUT plugins/reverse-image-search
+program MaiCordSilentTogglePlugin TEST SHARED BARE samples/plugins/silent-toggle/ plugin DEFINES MC_RUNTIME FLAGS
+    ${plugin_flags} LINK ${plugin_link} OUTPUT plugins/silent-toggle
+program MaiCordPluginRuntimeFullFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c plugin_runtime_support
+    DEFINES FIXTURE_FULL FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeFullFixture
+program MaiCordPluginRuntimeFailStartFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_FAILSTART FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeFailStartFixture
+program MaiCordPluginRuntimeEntryFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_ENTRY FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} -Xlinker -e
+    -Xlinker fixture_entry OUTPUT plugins/MaiCordPluginRuntimeEntryFixture
+program MaiCordPluginRuntimeTlsFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c plugin_runtime_support
+    DEFINES FIXTURE_TLS FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} -Xlinker --no-gc-sections OUTPUT
+    plugins/MaiCordPluginRuntimeTlsFixture
+program MaiCordPluginRuntimeExtraFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_EXTRA FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeExtraFixture
+program MaiCordPluginRuntimeBadFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c plugin_runtime_support
+    DEFINES FIXTURE_BAD FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeBadFixture
+program MaiCordPluginRuntimeLevelFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_LEVEL FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeLevelFixture
+program MaiCordPluginRuntimeSlowFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c plugin_runtime_support
+    DEFINES FIXTURE_SLOW FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeSlowFixture
+program MaiCordPluginRuntimeCrashFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_CRASH FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeCrashFixture
+program MaiCordPluginRuntimeNetFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c plugin_runtime_support
+    DEFINES FIXTURE_NET FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeNetFixture
+program MaiCordPluginRuntimePipelineFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_PIPELINE FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimePipelineFixture
+program MaiCordPluginRuntimePipelineAutoFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_PIPELINEAUTO FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimePipelineAutoFixture
+program MaiCordPluginRuntimePipelineBareFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_PIPELINEBARE FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimePipelineBareFixture
+program MaiCordPluginRuntimeAbiFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c plugin_runtime_support
+    DEFINES FIXTURE_ABI FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeAbiFixture
+program MaiCordPluginRuntimeNeededFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_NEEDED FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} -Xlinker
+    --no-as-needed ${out}/plugins/MaiCordPluginRuntimeFullFixture.so DEPENDS MaiCordPluginRuntimeFullFixture OUTPUT
+    plugins/MaiCordPluginRuntimeNeededFixture
+program MaiCordPluginRuntimeImportFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_IMPORT FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeImportFixture
+program MaiCordPluginRuntimeInitFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c plugin_runtime_support
+    DEFINES FIXTURE_INIT FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} OUTPUT
+    plugins/MaiCordPluginRuntimeInitFixture
+program MaiCordPluginRuntimeExecStackFixture TEST SHARED BARE tests/fixtures/ plugin_runtime_fixture.c
+    plugin_runtime_support DEFINES FIXTURE_EXECSTACK FLAGS c:-std=gnu11 ${plugin_flags} LINK ${plugin_link} -Xlinker -z
+    -Xlinker execstack OUTPUT plugins/MaiCordPluginRuntimeExecStackFixture
+options FILES tests/fixtures/plugin_runtime_support DEFINES MC_RUNTIME
+include cases.txt

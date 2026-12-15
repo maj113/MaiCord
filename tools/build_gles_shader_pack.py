@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the GLSL ES shader pack of the Linux GPU backend from the hand-written GLSL in src/render/shaders/gles.
 
-The shader list is the maicord_shader(... PACK <name> ...) calls of cmake/generated_sources.cmake, in call order,
+The shader list is the Windows shader pack's (`set packed` and the fxc commands of rules/generated.txt), in its order,
 which is the order of ShaderId (src/gpu/gles/shader_pack.cpp checks it). Each one is the twin of an HLSL file the
 Windows build compiles: src/render/shaders/<x>.hlsl is src/render/shaders/gles/<x>.glsl (rules and macros in the
 README beside the GLSL; tools/check_shader_twins.py keeps the pair in step). Per shader:
@@ -12,31 +12,33 @@ README beside the GLSL; tools/check_shader_twins.py keeps the pair in step). Per
 
 No compiler runs here: the text is what the driver compiles (--validate also runs glslangValidator on each text when it
 is on PATH). The stream comes from tools/optimal_deflate.py and tools/deflate_cache.txt like every other shipped table
-(namespace gles_shaders; MAICORD_UPDATE_DEFLATE_CACHE=1 searches the miss, then commit the cache).
+(namespace gles_shaders, gles_shaders_android for the Android forms; MAICORD_UPDATE_DEFLATE_CACHE=1 searches the miss,
+then commit the cache).
 
-Usage: build_gles_shader_pack.py OUTPUT.inc [--validate] [--dump DIRECTORY]
+Usage: build_gles_shader_pack.py OUTPUT.inc [--validate] [--dump DIRECTORY] [--android]
 Writes OUTPUT.inc and maicord_shader_pack_gles.bin beside it (read by #embed). --dump also writes every shader's final
-text as DIRECTORY/<name>.<stage>.glsl.
+text as DIRECTORY/<name>.<stage>.glsl. --android packs the Android build's forms (ANDROID_DEFINES).
 """
 import collections
 import pathlib
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
-import zlib
 
 import optimal_deflate
+from check_shader_twins import SHADER_DIRECTORY, packed_shaders
 from embed_fixture import embed_arrays, write_if_changed
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SHADER_LIST = ROOT / 'cmake' / 'generated_sources.cmake'
 GLSL_DIRECTORY = ROOT / 'src' / 'render' / 'shaders' / 'gles'
 PACKED_FILE = 'maicord_shader_pack_gles.bin'
 STAGE_KIND = {'vs': 'vert', 'ps': 'frag', 'cs': 'comp'}
-CACHE = optimal_deflate.DeflateCache('gles_shaders')
-GLES_VARIANTS = [('colr_layers_narrow_compute', 'colr_layers_compute', ['COLR_SLICES=2'])]
+GLES_VARIANTS = [('fx_composite_weight', 'fx_composite_pixel', ['FX_COMPOSITE_WEIGHT']),
+                 ('colr_layers_narrow_compute', 'colr_layers_compute', ['COLR_SLICES=2']),
+                 ('fx_composite_color', 'fx_composite_pixel', ['FX_COMPOSITE_COLOR'])]
+# Defines of the Android build's pack: its decoders' pictures are hardware buffers sampled as external textures, and
+# colr_layers evaluates each pixel's plan in one thread (a group of 64): on a phone's GPU (Adreno 619) the group of 512
+# took 3.1 times the GPU time of the one-slice group for the same pixels.
+ANDROID_DEFINES = {'video_frame': ['EXTERNAL_IMAGE'], 'colr_layers_compute': ['COLR_SLICES=1']}
 
 # GlesBindingKind of src/gpu/gles/internal.hpp, and the limits that header and the backend enforce.
 UNIFORM_BUFFER, TEXTURE, STORAGE_SRV, STORAGE_UAV, IMAGE = range(5)
@@ -48,31 +50,27 @@ class ShaderError(Exception):
     pass
 
 
-def shader_list():
+def shader_list(android=False):
     """(name, stage, entry, source path, defines) of every packed shader, in pack order."""
-    text = SHADER_LIST.read_text()
-    directory = re.search(r'set\(maicord_shaders\s+(\S+)\)', text).group(1)
     shaders = []
-    for call in re.finditer(r'maicord_shader\(([^)]*)\)', text):
-        words = call.group(1).split()
-        # <variable> <header> <profile> <entry> <symbol> <source> [PACK <name>] [<define>...]
+    for name, profile, entry, source, defines in packed_shaders():
         # Shaders outside the client shader directory (the Go Live encoder's) are Windows only: no twin, no entry.
-        if 'PACK' not in words or not words[5].startswith('${maicord_shaders}/'):
-            continue
-        pack = words.index('PACK')
-        stage = words[2][:2]
-        source = words[5].replace('${maicord_shaders}', directory)
-        shaders.append((words[pack + 1], stage, words[3], source, words[pack + 2:]))
-    # Variants only this backend uses, after the shaders of the ShaderId order: (name, the shader it replaces on a
-    # device that cannot run it, defines added to it). colr_layers cuts each pixel's paint plan into COLR_SLICES runs
-    # evaluated by one thread each, so its group is 8 x 8 x COLR_SLICES invocations: 512 by default, above the 128 an
-    # OpenGL ES 3.1 device has to offer; two slices fit every device and give the same picture.
+        if source.startswith(SHADER_DIRECTORY + '/'):
+            shaders.append((name, profile[:2], entry, source,
+                            defines + (ANDROID_DEFINES.get(name, []) if android else [])))
+    # Variants only this backend uses, after the shaders of the ShaderId order: (name, the shader it is made from,
+    # defines added to it). fx_composite_weight is the first because ShaderId names it (after the shared shaders, on this
+    # backend alone); the others replace their shader on a device that cannot run it. colr_layers cuts each pixel's
+    # paint plan into COLR_SLICES runs evaluated by one thread each, so its group is 8 x 8 x COLR_SLICES invocations: 512
+    # by default, above the 128 an OpenGL ES 3.1 device has to offer; two slices fit every device and give the same
+    # picture. A driver without dual-source blending (GL_EXT_blend_func_extended) runs the composite's two outputs as
+    # two programs of one output: fx_composite_color in place of fx_composite_pixel, and fx_composite_weight.
     for name, base, extra in GLES_VARIANTS:
         original = next(shader for shader in shaders if shader[0] == base)
         shaders.append((name, original[1], original[2], original[3], original[4] + extra))
     names = [shader[0] for shader in shaders]
     if not shaders or len(set(names)) != len(names):
-        raise SystemExit('error: cannot read the packed shaders of cmake/generated_sources.cmake')
+        raise SystemExit('error: cannot read the packed shaders of rules/generated.txt')
     return shaders
 
 
@@ -252,7 +250,7 @@ def binding_rows(lines, stage, name):
                     what, 'pixel' if stage == 'ps' else 'vertex or compute', PIXEL_UNIFORM_BASE if stage == 'ps' else 0,
                     (PIXEL_UNIFORM_BASE if stage == 'ps' else 0) + 7))
             rows.append((UNIFORM_BUFFER, slot, binding, NO_SAMPLER))
-        elif re.match(r'uniform\s+(?:highp\s+)?sampler2D\s+\w+\s*;', rest):
+        elif re.match(r'uniform\s+(?:highp\s+)?(?:sampler2D|samplerExternalOES)\s+\w+\s*;', rest):
             slot, sampler = register(annotation, 't', what)
             if binding >= UNITS or units.setdefault(('t', binding), what) != what:
                 raise ShaderError('%s: texture unit %d is out of range or used twice' % (what, binding))
@@ -300,8 +298,8 @@ def minify(lines):
 PREAMBLE = {'vs': '', 'ps': 'precision highp float;precision highp int;', 'cs': ''}
 
 
-def assemble(shader, validate, work):
-    """(GLSL text as ASCII bytes, binding rows) of one packed shader."""
+def assemble(shader):
+    """(GLSL text as ASCII bytes, binding rows, text header, pruned source lines) of one packed shader."""
     name, stage, entry, source, defines = shader
     twin = twin_of(source)
     if not twin.is_file():
@@ -309,26 +307,7 @@ def assemble(shader, validate, work):
     lines, extensions = preprocess(twin.read_text(), stage, entry, defines, name)
     rows = binding_rows(lines, stage, name)
     header = '\n'.join(['#version 310 es'] + extensions) + '\n' + PREAMBLE[stage]
-    text = (header + minify(lines) + '\n').encode('ascii')
-    if validate:
-        validator = shutil.which('glslangValidator')
-        if validator:
-            # The line-preserving text first: its error lines are the pruned source's, the minified text's are not.
-            readable = header.count('\n') + 1
-            for kind, body in (('src', header + '\n' + '\n'.join(code for code, _ in lines) + '\n'), ('min', None)):
-                scratch = pathlib.Path(work) / ('%s.%s.%s' % (name, kind, STAGE_KIND[stage]))
-                scratch.write_bytes(text if body is None else body.encode('ascii'))
-                result = subprocess.run([validator, str(scratch)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        text=True)
-                if result.returncode != 0:
-                    report = []
-                    for line in result.stdout.strip().splitlines():
-                        report.append(line)
-                        found = re.search(r'ERROR: 0:(\d+):', line)
-                        if found and body is not None and 0 <= int(found.group(1)) - readable - 1 < len(lines):
-                            report.append('    ' + lines[int(found.group(1)) - readable - 1][0].strip())
-                    raise ShaderError('glslangValidator for %s (%s) failed:\n%s' % (name, kind, '\n'.join(report)))
-    return text, rows
+    return (header + minify(lines) + '\n').encode('ascii'), rows, header, lines
 
 
 # ---- shorter names --------------------------------------------------------------------------------------------------
@@ -338,7 +317,8 @@ def assemble(shader, validate, work):
 KEPT = frozenset('''
 void bool int uint float double half fixed long short unsigned vec2 vec3 vec4 ivec2 ivec3 ivec4 uvec2 uvec3 uvec4 bvec2
 bvec3 bvec4 mat2 mat3 mat4 mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 sampler2D isampler2D usampler2D
-sampler3D isampler3D usampler3D samplerCube sampler2DArray sampler2DShadow samplerCubeShadow sampler2DMS image2D iimage2D
+sampler3D isampler3D usampler3D samplerCube sampler2DArray sampler2DShadow samplerCubeShadow sampler2DMS samplerExternalOES
+image2D iimage2D
 uimage2D image3D image2DArray imageCube uniform buffer shared layout in out inout flat smooth highp mediump lowp
 precision const struct return if else for while do break continue discard switch case default true false main readonly
 writeonly coherent volatile restrict centroid invariant precise attribute varying sample patch input output packed
@@ -426,17 +406,32 @@ def shorten_names(results):
     return shortened
 
 
-def validate_final(shaders, results, work):
-    """glslangValidator on the text that is packed, when it is on PATH."""
+def validate(shaders, assembled, results):
+    """glslangValidator, when it is on PATH, on each shader's pruned source (its error lines are the source's), its
+    minified text and the text that is packed."""
+    import shutil
+    import subprocess
+    import tempfile
     validator = shutil.which('glslangValidator')
     if not validator:
         return
-    for (name, stage, _, _, _), (text, _) in zip(shaders, results):
-        scratch = pathlib.Path(work) / ('%s.packed.%s' % (name, STAGE_KIND[stage]))
-        scratch.write_bytes(text)
-        result = subprocess.run([validator, str(scratch)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if result.returncode != 0:
-            raise ShaderError('glslangValidator for %s (packed) failed:\n%s' % (name, result.stdout.strip()))
+    with tempfile.TemporaryDirectory() as work:
+        for (name, stage, _, _, _), (minified, _, header, lines), (packed, _) in zip(shaders, assembled, results):
+            readable = header.count('\n') + 1
+            source = header + '\n' + '\n'.join(code for code, _ in lines) + '\n'
+            for kind, text in (('src', source.encode('ascii')), ('min', minified), ('packed', packed)):
+                scratch = pathlib.Path(work) / ('%s.%s.%s' % (name, kind, STAGE_KIND[stage]))
+                scratch.write_bytes(text)
+                result = subprocess.run([validator, str(scratch)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True)
+                if result.returncode != 0:
+                    report = []
+                    for line in result.stdout.strip().splitlines():
+                        report.append(line)
+                        found = re.search(r'ERROR: 0:(\d+):', line)
+                        if found and kind == 'src' and 0 <= int(found.group(1)) - readable - 1 < len(lines):
+                            report.append('    ' + lines[int(found.group(1)) - readable - 1][0].strip())
+                    raise ShaderError('glslangValidator for %s (%s) failed:\n%s' % (name, kind, '\n'.join(report)))
 
 
 def stream_order(shaders):
@@ -452,7 +447,7 @@ def stream_order(shaders):
     return order
 
 
-def generate(shaders, results):
+def generate(shaders, results, cache):
     # One solid zlib stream: the shaders share most of their text (the uniform blocks, structs and helpers of one
     # GLSL file), which separate streams each pay for again. A shader is at `offset` of the inflated text, in pack
     # order but for the variants (stream_order), so the shaders every frame needs (the first ones) are the cheapest to
@@ -468,9 +463,7 @@ def generate(shaders, results):
     for index, ((name, _, _, _, _), (text, rows)) in enumerate(zip(shaders, results)):
         entries.append((offsets[index], len(text), len(bindings), len(rows), name))
         bindings += rows
-    blob = CACHE.stream(bytes(solid), optimal_deflate.zlib_best)
-    if zlib.decompress(blob) != solid:
-        raise SystemExit('error: the packed stream does not inflate to the shaders')
+    blob = cache.stream(bytes(solid), optimal_deflate.zlib_best)
     lines = ['// Generated by tools/build_gles_shader_pack.py; do not edit.',
              'constexpr u32 kGlesShaderMaximumBytes=%d;' % max(entry[1] for entry in entries),
              'constexpr u32 kGlesShaderPackBytes=%d;' % len(solid),
@@ -488,7 +481,8 @@ def generate(shaders, results):
 
 def main():
     arguments = sys.argv[1:]
-    validate = '--validate' in arguments
+    validating = '--validate' in arguments
+    android = '--android' in arguments
     dump = None
     if '--dump' in arguments:
         at = arguments.index('--dump')
@@ -498,25 +492,24 @@ def main():
     if len(arguments) != 1:
         raise SystemExit(__doc__)
     output = pathlib.Path(arguments[0])
-    shaders = shader_list()
+    shaders = shader_list(android)
     try:
-        with tempfile.TemporaryDirectory() as scratch:
-            results = shorten_names([assemble(shader, validate, scratch) for shader in shaders])
-            if validate:
-                validate_final(shaders, results, scratch)
+        assembled = [assemble(shader) for shader in shaders]
+        results = shorten_names([(text, rows) for text, rows, _, _ in assembled])
+        if validating:
+            validate(shaders, assembled, results)
     except ShaderError as error:
         raise SystemExit('error: %s' % error)
     if dump:
         dump.mkdir(parents=True, exist_ok=True)
         for shader, (text, _) in zip(shaders, results):
             (dump / ('%s.%s.glsl' % (shader[0], shader[1]))).write_bytes(text)
-    text, packed = generate(shaders, results)
-    CACHE.save()
+    cache = optimal_deflate.DeflateCache('gles_shaders_android' if android else 'gles_shaders')
+    text, packed = generate(shaders, results, cache)
+    cache.save()
     output.parent.mkdir(parents=True, exist_ok=True)
     write_if_changed(output.with_name(PACKED_FILE), packed)
-    if not output.exists() or output.read_text() != text:
-        output.write_text(text, newline='\n')
-    print('GLSL shader pack: %d shaders, %d bytes packed' % (len(shaders), len(packed)))
+    write_if_changed(output, text.encode('ascii'))
 
 
 if __name__ == '__main__':

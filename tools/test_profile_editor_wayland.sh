@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Settings > Profiles against the fake Discord, through tools/test_user_settings_wayland.sh, twice: with Nitro
+# Settings > Profiles against the fake Discord, through qa_settings_page user (tools/qa_common.sh), twice: with Nitro
 # (MAICORD_FAKE_NITRO=1) and without it (Try It Out).
 #
 #   tools/test_profile_editor_wayland.sh --binary PATH [--out DIR]
@@ -23,17 +23,8 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-profile-editor-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
-probe="$here/test_user_settings_wayland.sh"
+source "$here/qa_common.sh"
+qa_options profile-editor "$@"
 mkdir -p "$out"
 
 # Output pixels of the 1280x800 output. With Nitro: the Display Name field, the font field and its menu's 8Bit row, the
@@ -52,10 +43,10 @@ hex=600,465
 apply=820,605
 save=1012,736
 server_tab=598,153
-server=690,281
-server_row=440,323
-server_font=690,515
-server_font_8bit=440,313
+server=690,263
+server_row=440,305
+server_font=690,497
+server_font_8bit=440,294
 # Without Nitro, after Try It Out (its notice above the fields moves them down): the Try It Out button, the Display Name
 # field, the font field and its menu's 8Bit row (above the field) and Shuffle.
 try=692,252
@@ -64,7 +55,7 @@ try_font=690,507
 try_font_8bit=440,305
 shuffle=446,277
 
-MAICORD_FAKE_NITRO=1 bash "$probe" --binary "$binary" --out "$out/nitro" --page profiles \
+MAICORD_FAKE_NITRO=1 qa_settings_page user --binary "$binary" --out "$out/nitro" --page profiles \
     --expect '^200 GET /api/v9/users/[0-9]+/profile' \
     --expect '^body PATCH /users/@me \{"display_name_font_id":8,"display_name_effect_id":2,"display_name_colors":\[15493888,16762000\]\}$' \
     --expect '^body PATCH /guilds/[0-9]+/members/@me .*"display_name_font_id":8' \
@@ -81,7 +72,7 @@ status=$?
 
 presses=()
 for _ in $(seq 30); do presses+=("click:$shuffle"); done
-MAICORD_FAKE_NITRO= bash "$probe" --binary "$binary" --out "$out/try" --page profiles \
+MAICORD_FAKE_NITRO= qa_settings_page user --binary "$binary" --out "$out/try" --page profiles \
     --expect '^200 GET /api/v9/users/[0-9]+/profile' \
     --refuse 'display_name_font_id|display_name_effect_id|display_name_colors' \
     "click:$try" wait:1 "click:$try_font" wait:1 "click:$try_font_8bit" wait:1 \
@@ -94,7 +85,7 @@ status=$?
 # The owned nameplate (the fake owns one, its still served at media/v1/collectibles-shop/{sku}/static): ten notches
 # down, Change Nameplate lists it once the purchases arrive; picking and applying it shows the preview's member row
 # with the nameplate behind it (screenshot "row"), and Save sends its sku.
-MAICORD_FAKE_NITRO=1 bash "$probe" --binary "$binary" --out "$out/nameplate" --page profiles \
+MAICORD_FAKE_NITRO=1 qa_settings_page user --binary "$binary" --out "$out/nameplate" --page profiles \
     --expect '^200 GET /api/v9/users/@me/collectibles-purchases' \
     --expect '^200 GET /media/v1/collectibles-shop/[0-9]+/static' \
     --expect '^body PATCH /users/@me \{"nameplate_sku_id":"[0-9]+"\}$' \
@@ -106,7 +97,7 @@ status=$?
 # Server Settings > Roles > Custom colour: the shared colour picker on a role (the fake's "QA Role"): open the role, the
 # Custom colour swatch, drag in the picker's colour field, pick the first suggested colour (the first preset, 0x1ABC9C),
 # Apply and Save: PATCH /guilds/{g}/roles/{id} carries exactly that colour.
-MAICORD_FAKE_ROLE=1 bash "$here/test_server_settings_wayland.sh" --binary "$binary" --out "$out/roles" --page Roles \
+MAICORD_FAKE_ROLE=1 qa_settings_page server --binary "$binary" --out "$out/roles" --page Roles \
     --expect '^body PATCH /guilds/[0-9]+/roles/[0-9]+ \{"color":1752220\}$' \
     wait:2 click:1079,423 wait:2 click:438,529 wait:1 drag:500,300,800,330 wait:1 click:486,525 wait:1 \
     click:820,597 wait:2 shot:applied click:1073,759 wait:2 shot:saved

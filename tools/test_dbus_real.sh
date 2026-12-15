@@ -3,7 +3,7 @@
 # xdg-desktop-portal with its GTK backend and gnome-keyring, on a private session bus (not GNOME's own session: no shell,
 # no GSettings database, schema defaults only).
 #
-#   tools/test_dbus_real.sh                       build and run through build_linux.sh
+#   tools/test_dbus_real.sh                       build and run through tools/build.sh
 #   tools/test_dbus_real.sh --binary PATH         run an already built MaiCordDbusRealTests
 #   tools/test_dbus_real.sh --out DIR             logs, the private home and keyring (default ~/mc-dbus-real)
 #
@@ -15,7 +15,7 @@ set -uo pipefail
 
 repository="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 binary=""
-out="${MAICORD_DBUS_REAL_OUT:-$HOME/mc-dbus-real}"
+out="$HOME/mc-dbus-real"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -63,11 +63,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The build below runs in that private home: resolve its toolchain first, so the pinned one is fetched into (or found in)
-# the user's own cache rather than into the home --out recreates every run.
+# The build below runs in that private home: keep the user's own toolchain cache (the pinned toolchain and the build
+# tool), rather than one in the home --out recreates every run.
 if [ -z "$binary" ]; then
-    MAICORD_LLVM_BIN="$(bash "$repository/tools/resolve_llvm_toolchain.sh")" || exit 1
-    export MAICORD_LLVM_BIN
+    export MAICORD_TOOLCHAIN_CACHE="${MAICORD_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/maicord-toolchain}"
 fi
 export HOME="$out/home"
 export XDG_RUNTIME_DIR="$out/runtime"
@@ -96,7 +95,8 @@ for _ in $(seq 1 100); do
     sleep 0.05
 done
 [ -s "$out/address" ] || { echo "dbus-daemon did not start" >&2; cat "$out/bus.log" >&2; exit 1; }
-export DBUS_SESSION_BUS_ADDRESS="$(head -n1 "$out/address" | tr -d '\n')"
+DBUS_SESSION_BUS_ADDRESS="$(head -n1 "$out/address" | tr -d '\n')"
+export DBUS_SESSION_BUS_ADDRESS
 
 echo "display for the GTK backend: ${WAYLAND_DISPLAY:-none}"
 
@@ -106,7 +106,7 @@ status=0
 if [ -n "$binary" ]; then
     "$binary" || { rc=$?; [ "$rc" = 77 ] || status=1; }
 else
-    "$repository/tools/build_linux.sh" --keep-intermediates --test --test-names maicord_dbus_real || status=1
+    sh "$repository/tools/build.sh" --keep-intermediates --test --test-names maicord_dbus_real || status=1
 fi
 
 echo "--- portal and keyring logs ($out)"

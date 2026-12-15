@@ -1,0 +1,127 @@
+# The Linux client: the static libraries only it builds (libraries.txt lists those both clients share), the link
+# contract and MaiCord. Each source list is the archive's member order. The Linux platform layers are src/core/linux,
+# src/os/linux and the Linux backends under src/platform and src/gpu/gles; the application, which the Windows build
+# splits into several libraries (windows.txt), is one library here. An image is a dynamic PIE with its own _start
+# (src/core/linux/start.cpp) that links libc.so.6 as the stub of generated.txt; every other library is dlopen()ed.
+# The link contract. -z relro and -z noexecstack are ld.lld's defaults; -O2 shares string tails; no check of the merged
+# LTO module (lld-link skips it too). RELR under the Android tags, which start.cpp applies itself, so one image runs on
+# every glibc from 2.34. No loop alignment; the fork's IPRA, unaligned functions, minsize jump tables and VEX-only
+# callees. No .comment (discard_comment.ld): it named the toolchain's commits.
+link -fuse-ld=lld -nostdlib -pie -Xlinker -e -Xlinker _start -Xlinker --dynamic-linker=/lib64/ld-linux-x86-64.so.2
+    -Xlinker -z -Xlinker now -Xlinker --build-id=none -Xlinker --gc-sections -Xlinker --icf=all -Xlinker -O2 -Xlinker
+    --disable-verify -Xlinker --pack-dyn-relocs=relr -Xlinker --use-android-relr-tags -Xlinker --no-undefined
+    -Xlinker -T -Xlinker ${source}/rules/discard_comment.ld @${source}/rules/discard_comment.ld
+    -L${tree}/libc-stubs -l:libc.so.6
+    @${tree}/libc-stubs/libc.so.6 -Xlinker --mllvm=-enable-machine-outliner -Xlinker --mllvm=-align-loops=1
+    fork:-Xlinker fork:--mllvm=-enable-ipra fork:-Xlinker fork:--mllvm=-x86-ipra-nocsr=false fork:-Xlinker
+    fork:--mllvm=-x86-function-alignment=1 fork:-Xlinker fork:--mllvm=-x86-minsize-jump-table-entries=10 fork:-Xlinker
+    fork:--mllvm=-x86-vex-only-callees fork:-Xlinker fork:--mllvm=-x86-vex-only-symbols=memcpy fork:-Xlinker
+    fork:--mllvm=-x86-vex-only-symbols=memmove fork:-Xlinker fork:--mllvm=-x86-vex-only-symbols=memset fork:-Xlinker
+    fork:--mllvm=-x86-vex-only-symbols=memcmp fork:-Xlinker fork:--mllvm=-x86-vex-only-symbols=bcmp fork:-Xlinker
+    fork:--lto-cg-threads=${codegen_threads} ${target}
+# What the desktop shell asks the system for: the time zone identifier, the spell checker (Enchant through dlopen;
+# spell_checker.cpp holds the language choice the two systems share), opening a link or a file.
+library maicord_desktop_system src/platform/desktop/ linux/timezone spell_checker linux/spell_checker linux/shell_open
+library maicord_font_system src/platform/font/linux/ system_font_locator font_config font_scan default_fonts
+library maicord_text_catalog src/ui/text/native_text_catalog.cpp
+library maicord_text_system src/ui/ text/text text/native_text_candidate media/emoji_presentation theme/styles
+# Colour bitmap glyphs (CBLC/CBDT, the emoji format of Noto Color Emoji on Debian, Ubuntu and nixpkgs) over the in-house
+# PNG decoder. Not on Windows: Segoe UI Emoji is COLR, which maicord_font reads on every system.
+library maicord_font_color src/text/opentype/cbdt_font.cpp src/text/opentype/bitmap_color_raster.cpp
+library maicord_render_colr_paint src/render/effects/colr_paint.cpp
+# The platform crypto and the TLS client over the system OpenSSL (dlopen: no DT_NEEDED), with the random bytes from
+# getrandom and the secure buffer on the C library's heap. aes_gcm.cpp (in-house AES-GCM) and xchacha20_poly1305.cpp
+# (HChaCha20 here, then OpenSSL's ChaCha20-Poly1305) are the files of src/platform/crypto that Windows also compiles.
+library maicord_crypto src/platform/crypto/ aes_gcm xchacha20_poly1305 linux/random linux/secure_buffer openssl/openssl
+    openssl/aead_openssl openssl/kdf_sha256 openssl/hash_stream openssl/p256 openssl/remote_auth_crypto
+    src/platform/net/ linux/tls_client
+# The network layer (include/maicord/platform/net): the completion-port model on io_uring with its name lookup pool
+# (src/platform/net/linux), and the shared TLS stream and worker on top of it.
+library maicord_net src/platform/net/ linux/address linux/network linux/datagram linux/resolver linux/file linux/socket
+    tls_stream worker
+# The OpenGL ES GPU backend (src/gpu/gles): the EGL device (libEGL.so.1 and libGLESv2.so.2 by dlopen), caps probe,
+# resources and state tracker; and the GLSL shader pack (generated.txt). Tests that only clear, copy and read back link
+# the first; anything that draws or dispatches needs both.
+library maicord_gpu_gles src/gpu/gles/ loader device resources draw surface sync video_planes INCLUDES src
+library maicord_gpu_gles_shaders src/gpu/gles/shader_pack.cpp INCLUDES src ${generated}
+# The effect host: the .mcfx pass-graph executor and the package parser; its palette is maicord_theme's (below).
+library maicord_effect_host src/render/d3d11/effect_renderer.cpp src/render/d3d11/effect_inputs.cpp
+    src/app/packages/mcfx.cpp src/app/packages/link.cpp
+# The default theme (src/ui/theme/theme.cpp); the Windows build compiles it into maicord_ui.
+library maicord_theme src/ui/theme/theme.cpp
+# The Wayland window backend (src/platform/window/wayland), behind include/maicord/platform/window, over the protocol
+# bindings of generated.txt; libwayland-client, libwayland-egl, libwayland-cursor and libxkbcommon are dlopen()ed.
+library maicord_window_wayland
+    src/platform/window/wayland/ client xkb keymap window pointer keyboard pump global_keys frame extras data uri
+    text_input
+    # Copy Image encodes its PNG with the clipboard's own encoder, which the Windows backend shares.
+    src/platform/desktop/ clipboard_image ${generated}/wayland/wayland_protocols.hpp
+    ${generated}/wayland/wayland_protocols.cpp
+    INCLUDES ${generated}/wayland
+# The audio backend (src/platform/audio/pulse), behind include/maicord/platform/audio: libpulse is dlopen()ed
+# ("libpulse.so.0": PulseAudio, pipewire-pulse and WSLg); media_audio_ring.cpp and notification_audio_mixer.cpp are the
+# transport-free halves the Windows build compiles too; text-to-speech is speech-dispatcher (libspeechd, dlopen()ed).
+library maicord_audio_pulse src/platform/audio/ pulse/pulse pulse/voice_audio_output pulse/voice_audio_capture
+    media_audio_ring pulse/media_audio notification_audio_mixer pulse/notification_audio speechd/speech
+# The D-Bus client (src/platform/dbus, include/maicord/platform/dbus): the wire format, the bus connection over the Unix
+# socket, and the desktop services over it (settings portal, notifications, OpenURI, the Secret Service, portal probes,
+# the tray, global shortcuts, single instance, the file chooser, the launcher badge, the logout of Plasma).
+library maicord_dbus src/platform/dbus/ wire connection bus session desktop_settings notifications open_uri
+    secret_service portal tray global_shortcuts instance file_chooser launcher_entry logout
+# The AT-SPI server (src/platform/atspi): the application's objects on the accessibility bus, answered from the
+# accessibility snapshot. Nothing connects until org.a11y.Status says an assistive technology is on.
+library maicord_atspi src/platform/atspi/ map accessible server events
+library maicord_app_net src/app/net/ file_persistence rest_client rest_client_transaction rest_client_trace
+    rest_client_worker cdn_client https_file_upload https_file_download signed_out_session src/app/gateway/ client
+    client_storage client_transport client_outputs client_session src/platform/desktop/ staged_file src/app/account/
+    account_logout client_session_metadata user_client_configuration linux/client_identity
+library maicord_app_update src/app/update/ manifest artifact acceptance fetch https service changelog
+    src/app/account/login/ acceptance_record src/app/update/ linux/package linux/portable linux/stage
+# Effect and theme packages (src/app/packages); the session owner packages.cpp builds with maicord_app_client.
+library maicord_app_packages src/app/packages/ link mcfx install
+# The catalog's index reader (src/app/plugins): the client links it through maicord_app_client.
+library maicord_app_catalog_index src/app/plugins/catalog_index.cpp
+# The live video decoders (src/platform/decode); Windows decodes through DXVA. Software: libopenh264 and libdav1d,
+# dlopen()ed. Hardware: VA-API (libva.so.2, libva-drm.so.2) with the parameter builders and the stream backends both
+# systems build (av1_dxva_parameters.cpp for av1_warp_valid). The stream decoder over both, and the movie decoder.
+library maicord_video_software src/platform/decode/software/software_decoder.cpp
+library maicord_video_vaapi src/platform/decode/ vaapi/va vaapi/va_h264 vaapi/va_hevc vaapi/va_av1 vaapi/va_stream
+    vaapi/va_file h264_gpu_stream_decoder hevc_gpu_stream_decoder av1_gpu_stream av1_dxva_parameters src/media/video/
+    h264_slice_detail hevc_slice_detail
+library maicord_video_decode src/platform/decode/ gpu_stream_decoder linux/gpu_stream_decoder linux/software_stream
+    mp4_decoder linux/h264_file_decoder hevc_gpu_decoder h264_gpu_configuration
+library maicord_gpu_gles_video src/gpu/gles/video_frame.cpp INCLUDES src
+# The application proper: every unit of src/app that the libraries above do not hold (sorted), but the shell, the other
+# clients' entries and units, the UI Automation server (accessibility.cpp) and the Windows updater's zip and PE reader.
+library maicord_app_client src/app/**.cpp
+    # The desktop integration the application drives: launch and link parsing, the startup and protocol registration,
+    # the taskbar badge, the notification-area icon, the sign-in launcher, FIDO2 and WebAuthn, the notifications, the
+    # file dialog (the FileChooser portal) and the colour picker's eyedropper (the Screenshot portal's PickColor).
+    src/platform/desktop/ integration linux/integration taskbar_attention system_tray browser_sign_in_launcher
+    linux/fido2 linux/webauthn_ceremony linux/notifications linux/notification_identity linux/file_picker
+    screen_color src/model/chat/ message_reconcile
+    EXCLUDE src/app/{shell,windows,linux}/** **/android/** src/app/accessibility/accessibility src/app/update/package
+    maicord_app_net maicord_app_update maicord_app_packages maicord_app_catalog_index
+# The secure text field: the edit model, its history and target, and the Linux text store (the Windows one is the
+# message-driven store in secure_text_store.cpp).
+library maicord_ui_secure_text src/ui/text/ secure_edit secure_edit_history secure_edit_target linux/secure_text_store
+# The client: the application's shell with the Wayland window backend, the entry and the window glue (src/app/linux),
+# stripped. The linker map stays in the tree for the audit's processor entry check.
+set map ${tree}/MaiCord.map
+program MaiCord src/app/shell/*.cpp src/app/linux/ entry platform_window shutdown_signal desktop_fonts ENTRY
+    maicord_entry OBJECTS maicord_runtime LINK -Xlinker -Map=${map} -Xlinker --strip-all LIBS maicord_app_client
+    maicord_ui_secure_text maicord_ui maicord_text_system maicord_text_catalog maicord_font_system maicord_font
+    maicord_font_color maicord_theme maicord_unicode maicord_renderer maicord_atlas_gpu maicord_render_colr_paint
+    maicord_paint_program maicord_render_core maicord_effect_host maicord_gpu_gles_video maicord_gpu_gles_shaders
+    maicord_gpu_gles maicord_window_wayland maicord_audio_pulse maicord_aac_decoder maicord_video_decode
+    maicord_desktop_system maicord_dbus maicord_atspi maicord_model maicord_protocol maicord_voice_encoder
+    maicord_notification_pcm maicord_media_core maicord_media_codec maicord_compression maicord_crypto maicord_net
+    maicord_core maicord_app_update maicord_app_packages maicord_app_net maicord_desktop_system maicord_net
+    maicord_app_catalog_index maicord_capture maicord_video_encode maicord_ui maicord_model maicord_protocol
+    maicord_edit_history maicord_crypto maicord_theme maicord_media_core maicord_vector_geometry maicord_font_system
+    maicord_font maicord_unicode maicord_dbus maicord_video_vaapi maicord_gpu_gles maicord_video_software
+    maicord_media_codec maicord_compression maicord_core
+# The image audit (tools/audit_image.py) after every link: no test hooks unless the build has tests, the import rules
+# (libc.so.6 alone, symbol versions at most GLIBC_2.34), no unwind tables, full RELRO and the processor entry check.
+check MaiCord RUN ${python} -B ${source}/tools/audit_image.py ${out}/MaiCord --processor-entry-map ${map}
+    !testing:--no-test-hooks

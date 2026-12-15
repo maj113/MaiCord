@@ -1,0 +1,144 @@
+# The shipping client: MaiCord.exe with the account module linked in, its resources and the image audit (the Linux
+# MaiCord: linux.txt), the identity stamp, the source rules and the runtime assets of both.
+# The release identity: the updater's publisher and key and the plugin catalog's keys (environment variables override
+# them, as the release workflow does; -NoUpdater empties the updater's), the installed version and commit from
+# tools/release/maicord_release.py identity (MAICORD_UPDATE_VERSION and MAICORD_UPDATE_COMMIT override them).
+set update_repository maj113/MaiCord
+set update_public_key
+    046d75f38397386d109c1b090e60fe720bf12e84ee1579e39fca81fd33bc65330129a46073d9555a6d9141ce090e114e7da3389d9c37b9fcedaf3eb9ef26301f44
+set catalog_repository maj113/MaiCord-plugins
+set catalog_public_key
+    04997fc924ff9cf99c686663f870d003a5898559a319abffa57dd9816b62b94ed487c2cc013bd3ed30c2486a6fd4c5e38a2a30245079ec249b208cef276edc874a
+set catalog_next_public_key
+    0482c655b56792ca3193d742aa145e6f25093f771c0dc003ecaa763217ed25b2ecf22b1308d44e7b4dfe6b2fdd4e6831f589bfb9adda811e47c4e30b5c3a5885da
+identity
+options DEFINES ${update_defines} FILES src/app/update/entry.cpp
+options DEFINES ${catalog_defines} FILES src/app/plugins/catalog_app.cpp
+# The runtime of every image: the memory functions (Intel-syntax assembly), first in each link so that link-time code
+# generation compiles them before their callers (interprocedural register allocation needs it); on Linux also the
+# process entry (_start).
+objects maicord_runtime src/core/runtime_x64.cpp linux:src/core/linux/start.cpp
+options -masm=intel FILES src/core/runtime_x64.cpp
+if windows
+# The account module, linked into MaiCord.exe (and through the account host into every test that drives it).
+library maicord_account_module
+    src/app/ chat/polls/account_message_poll guild/account_guild_invite settings/account_settings_rest
+    account/account_module account/account_module_login account/account_module_requests
+    chat/search/account_message_search media/account_media_catalog guild/account_guild_assets media/guild_image
+    media/profile_image account/account_profile_edit
+    # Go Live producers: capture, stream audio and the GPU encoder on the renderer's device; the call's camera producers
+    # (MAICORD_CAMERA_SEND: the tests here; empty in the client).
+    gateway/go_live_devices voice/camera_devices
+# The linker map of every client link, in the tree (the audit's processor entry check reads it). The DLLs the device
+# prestart does not need map on first use (maicord_core's __delayLoadHelper2 resolves them through ResolveDelayLoadedAPI
+# and fails fast when one is missing; the audit checks the list).
+set map ${tree}/MaiCord.map
+set delay_loads dcomp.dll shell32.dll ws2_32.dll sspicli.dll ole32.dll combase.dll bcrypt.dll crypt32.dll
+set client_sources
+    src/ app/chat/polls/poll config/ maicord.manifest src/app/ shell/state settings/settings
+    settings/settings_projection settings/settings_activation settings/settings_input settings/catalog
+    settings/user_settings settings/account_settings settings/test_mode settings/theme_editor settings/custom_theme
+    settings/theme_publication account/friends account/friends_search account/friends_storage account/mfa_verification
+    plugins/surfaces plugins/keybinds plugins/settings_dialog effects/effects packages/packages plugins/compose
+    plugins/menus plugins/ui_host plugins/pipeline_host plugins/surface_host shell/window windows/platform_window
+    shell/window_dispatch shell/input_routing shell/caption shell/tabs shell/app_icon shell/keyboard_focus
+    account/application_account_module account/application_account_logout account/author_hydration account/account_pump
+    account/account_presentation account/account_text_refresh account/application_account_reconnect chat/threads/starter
+    chat/channel_session chat/channel_snapshots chat/composer/commands chat/composer/commands_frecency
+    chat/composer/commands_picker chat/composer/commands_draft chat/composer/builtin_commands
+    chat/composer/plugin_commands chat/composer/composer chat/messages/feedback chat/composer/reply_draft
+    chat/composer/input shell/button_input chat/composer/edit_menu chat/composer/spellcheck chat/composer/attachments
+    media/attachment_allowance media/upload_lane shell/content_input chat/application_link_trust media/image_viewer
+    media/media_page media/image_zoom shell/frame_presentation shell/memory_summary shell/startup_record
+    shell/startup_gpu chat/unread_banner chat/messages/intro guild/folders shell/navigation_drag guild/lifecycle
+    account/profile_editor account/profile_editor_preview account/profile_editor_images guild/menu guild/community
+    guild/community_projection guild/hub guild/channels_roles guild/guide guild/servers_page guild/invite_page
+    guild/card guild/banner guild/invite guild/hidden_channel notifications/taskbar_attention notifications/desktop
+    notifications/desktop_settings shell/surface_motion shell/surface_motion_owner chat/composer/text_form
+    chat/composer/text_input account/login/auth account/login/auth_recovery account/login/input account/login/ui
+    shell/ui_runtime guild/account_permission_storage media/media media/video media/video_sources media/video_input
+    shell/tooltip chat/messages/reaction_tooltip media/emoji_tooltip media/expression_card
+    chat/composer/interaction_card shell/toast shell/notice account/account_menu account/application_account_switch
+    chat/search/search chat/search/search_results chat/search/search_filters chat/search/search_actions
+    chat/search/search_input chat/search/content chat/search/navigation chat/threads/actions chat/threads/browser
+    chat/threads/creation chat/threads/forum_post chat/threads/forum_form chat/threads/forum_attachments
+    chat/threads/forum_preview chat/composer/preview media/local_preview media/attachment_probe
+    media/attachment_media_probe chat/threads/header_activation chat/threads/header shell/quick_switcher
+    chat/messages/forward media/downloads media/downloads_input shell/shortcuts settings/keybinds_settings
+    chat/messages/pinned_messages media/picker media/picker_projection media/picker_stickers media/picker_input
+    media/gif_favorites media/gif_favorite_star settings/frecency_settings settings/emoji_preferences
+    account/login/action_captcha guild/channel_overview guild/channel_overview_projection settings/layer settings/modal
+    guild/settings/settings guild/settings/settings_requests guild/settings/profile guild/settings/engagement
+    guild/settings/expressions guild/settings/members guild/settings/roles guild/settings/invites guild/settings/safety
+    guild/settings/audit_log guild/settings/bans guild/settings/boost guild/settings/server_tag
+    guild/settings/integrations guild/settings/automod guild/settings/server_access guild/settings/access
+    guild/settings/community_setup guild/settings/server_template guild/settings/page_common chat/polls/create
+    account/self_status account/login/browser_auth account/login/captcha_auth media/animation media/requests
+    media/requests_message media/notification_avatar chat/messages/delete chat/application_private_conversation
+    chat/private_channel chat/channel_follow chat/private_header chat/messages/edit chat/messages/mutation_notice
+    account/profile account/dm_profile guild/member_moderation chat/messages/reaction chat/messages/send
+    chat/composer/mention_confirmation chat/messages/history chat/read_state chat/scoped_read chat/scoped_read_menu
+    notifications/notifications notifications/controls notifications/guild_page account/custom_status account/activity
+    account/game_detection account/game_detection_system account/detectable_list chat/inbox chat/game_lookup
+    chat/game_profile chat/composer/game_search chat/messages/interaction chat/messages/interaction_popups
+    account/user_actions chat/report shell/scheduler shell/shutdown_metrics shell/scrolling shell/scroll_host
+    shell/input shell/content_page shell/pane_resize shell/main windows/entry accessibility/accessibility
+    accessibility/accessibility_describe accessibility/accessibility_actions accessibility/accessibility_status
+    update/updates update/entry plugins/catalog_worker plugins/catalog_service plugins/catalog_app
+    store/store_projection store/store_page store/store_detail store/store_dialogs store/store_act store/store_source
+    store/store_host store/store_preview_decode store/store_preview_pump
+    # Voice calls: soundboard, voice messages, preferences, voice card, mute/deafen, the voice user menu, the call view,
+    # stage channels and Go Live.
+    voice/soundboard voice/application_voice_message voice/voice voice/settings voice/settings_binding voice/call
+    voice/stage voice/channels chat/messages/components chat/application_channel_memory shell/startup_history
+    shell/application_startup_shell guild/invite_cards voice/stream voice/go_live account/profile_card
+set client_libs maicord_core maicord_text maicord_ui maicord_model maicord_client_preferences maicord_packages
+    maicord_notification_sound_assets maicord_plugin_catalog maicord_plugin_runtime maicord_ui_input
+    maicord_message_runtime maicord_message_media maicord_account_paths maicord_account_host maicord_render_core
+    maicord_atlas_gpu maicord_renderer maicord_media_core maicord_webauthn maicord_capture kernel32 user32 shell32 d3d11
+    dxgi dcomp maicord_uia maicord_app_core ws2_32 bcrypt maicord_notification_pcm maicord_notification_audio
+    maicord_account_module maicord_account_media maicord_voice_encoder maicord_aac_decoder dxguid maicord_cdn_media
+    maicord_video_encode maicord_gpu_d3d11 maicord_paint_program maicord_font maicord_vector_geometry
+    maicord_edit_history maicord_platform maicord_sspicli gdi32 ole32 maicord_combase maicord_media_codec
+    maicord_window_win32 maicord_user32 maicord_window_post crypt32 mfuuid ntdll maicord_kernelbase maicord_protocol
+    maicord_unicode maicord_compression
+program MaiCord WIN32 ${client_sources} ENTRY maicord_entry OBJECTS maicord_runtime
+    # The resources merge into .rdata; an 80-byte DOS stub keeps the headers of the four sections in one 512-byte
+    # sector. LTO code generation stays in one partition (lld's default): with the machine outliner, one partition links
+    # 28 KB smaller than three. The link waits for the source rules (below).
+    LINK config/maicord.rc ${tree}/notification_sounds.rc /MAP:${map} /DELAYLOAD:${delay_loads}
+        /STUB:${source}/config/dos_stub.bin /MERGE:.rsrc=.rdata @${tree}/source_rules.stamp
+    LIBS ${client_libs}
+# The image audit (tools/audit_image.py) after every link: no test hooks in a shipping client, no C or C++ runtime, no
+# debug data, the mitigations, these exact import sets and the .data budget. A failed audit fails the link step.
+check MaiCord RUN ${python} -B ${source}/tools/audit_image.py ${out}/MaiCord.exe --processor-entry-map ${map}
+    !hooks:--no-test-hooks --maximum-initialized-data-bytes 16384 --static-imports kernel32.dll kernelbase.dll
+    user32.dll d3d11.dll gdi32.dll ntdll.dll --delay-load ${delay_loads}
+# -StartupProbe: the client measures its own start (tools/perf/run_perf.ps1 -ProductionStartup). Only these sources use
+# the probe, so the normal client builds again from the same objects of the others.
+options DEFINES startup_probe:MAICORD_STARTUP_PROBE=1 FILES src/app/shell/main.cpp src/app/shell/window.cpp
+    src/app/windows/platform_window.cpp src/app/windows/entry.cpp src/app/shell/frame_presentation.cpp
+    src/app/shell/shutdown_metrics.cpp
+# -PerfProbe (tools/perf): the client's sources with MAICORD_PERF_PROBE and shipping code generation, and a synthetic
+# account module that serves a large offline session. run_perf.ps1 builds these two targets and resolves allocation call
+# stacks through the probe's map.
+program MaiCordPerfAccount SHARED tools/perf/ perf_account perf_account_fixture ENTRY maicord_perf_account_entry
+    OBJECTS maicord_runtime LINK
+    /EXPORT:maicord_account_get_api /EXPORT:maicord_perf_account_control /EXPORT:maicord_perf_account_counters LIBS
+    maicord_core maicord_platform maicord_protocol maicord_app_core maicord_model kernel32 crypt32
+program MaiCordPerfProbe WIN32 ${client_sources} tools/perf/ perf_probe perf_probe_hooks perf_probe_report perf_startup
+    perf_owners perf_account_load tests/support/ account_module_fake INCLUDES src/app DEFINES MAICORD_PERF_PROBE=1 ENTRY
+    maicord_entry OBJECTS maicord_runtime LINK config/maicord.rc ${tree}/notification_sounds.rc
+    /MAP:${out}/MaiCordPerfProbe.map /DELAYLOAD:${delay_loads} LIBS ${client_libs}
+end
+# The version and the commit, written into the linked client: a new commit relinks nothing.
+set client windows:${out}/MaiCord.exe linux:${out}/MaiCord android:${out}/libmaicord.so
+generate ${tree}/identity.stamp FROM ${client} RUN =stamp_identity $in ${update_number} ${update_commit} $out
+# The source rules that need no build (tools/check_source_rules.py: the GLSL twins of the HLSL shaders, the constant
+# buffer layouts, the example theme); its depfile lists what it read.
+generate ${tree}/source_rules.stamp FROM tools/check_source_rules.py DEPFILE ${tree}/source_rules.stamp.d RUN ${python}
+    -B ${source}/tools/check_source_rules.py --stamp $out
+# The runtime assets beside the client: the license texts and the bundled fonts.
+copy LICENSE TO ${out}/licenses OUTPUT MaiCord-MPL-2.0.txt
+copy assets/licenses/*.txt TO ${out}/licenses
+copy assets/fonts/*.ttf assets/fonts/*.otf assets/fonts/OFL-*.txt TO ${out}/fonts

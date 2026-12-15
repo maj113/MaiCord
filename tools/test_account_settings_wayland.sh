@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # My Account, Data & Privacy and Connected Apps against the fake Discord, through
-# tools/test_user_settings_wayland.sh.
+# qa_settings_page user (tools/qa_common.sh).
 #
 #   tools/test_account_settings_wayland.sh --binary PATH [--out DIR]
 #
@@ -13,31 +13,22 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-account-settings-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
-probe="$here/test_user_settings_wayland.sh"
+source "$here/qa_common.sh"
+qa_options account-settings "$@"
 mkdir -p "$out"
 
 # Output pixels of the 1280x800 output: the Username row's Edit button, the Account type and Request Data on Data &
 # Privacy, and the connection's "Display on profile" switch on Connected Apps.
 username=1037,325
-account=1043,696
-request=1008,625
+account=1043,661
+request=1008,590
 display=1043,311
 
 # Each page runs in its own client; a machine that cannot run the fake Discord skips the whole run (77).
 status=0
 page() {
     local result
-    bash "$probe" --binary "$binary" "$@"
+    qa_settings_page user --binary "$binary" "$@"
     result=$?
     if [ "$result" -eq 77 ]; then exit 77; fi
     if [ "$result" -ne 0 ]; then status=1; fi

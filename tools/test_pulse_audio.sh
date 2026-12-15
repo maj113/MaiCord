@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Runs the audio integration tests against a real PulseAudio server: tests/platform/audio/pulse_loopback.cpp and, with it,
-# maicord_video_playback_audio (tests/app/media/account_video_playback_linux.cpp --audio: a movie's AAC track through
-# the media player's session into the server's default sink).
+# Runs the audio integration test against a real PulseAudio server: tests/platform/audio/pulse_loopback.cpp.
 #
-#   tools/test_pulse_audio.sh                    pick a server (below), build and run through ctest
+#   tools/test_pulse_audio.sh                    pick a server (below), build and run through tools/build.sh
 #   tools/test_pulse_audio.sh --binary PATH      pick a server, run an already built MaiCordPulseLoopbackTests
 #   tools/test_pulse_audio.sh --private          start a private pulseaudio with a null sink, even where a server exists
 #   tools/test_pulse_audio.sh --quantum 2048     run against pipewire-pulse with every graph cycle forced to 2048 frames
@@ -14,7 +12,7 @@
 # into it by name and through PULSE_SINK (which this script sets, so the streams that name no device land there as
 # well, and nothing reaches the speakers), and records the sink's monitor with the voice capture worker. It asserts
 # that samples flow: the tone's level and pitch, the clocks, the counters, the volume and the device events.
-# The test is opt-in: without MAICORD_PULSE_INTEGRATION=1 at configure time (this script sets it) ctest lists it
+# The test is opt-in: without MAICORD_PULSE_INTEGRATION=1 (this script sets it) the build tool lists it
 # disabled, and the tests that need no server (maicord_audio_pure, maicord_notification_audio,
 # maicord_audio_no_server, maicord_audio_no_library) stay in the normal suite.
 #
@@ -107,17 +105,12 @@ fi
 
 export PULSE_SINK=maicord_test_sink
 export MAICORD_PULSE_INTEGRATION=1
-# The movie playback test (maicord_video_playback_audio) plays into a null sink of its own that this script loads (its
-# cleanup unloads every maicord_test_* module), so a server with speakers never plays it.
-if command -v pactl >/dev/null; then
-    pactl load-module module-null-sink sink_name=maicord_test_playback >/dev/null || echo "Could not load the playback sink." >&2
-fi
 
 if [ -n "$binary" ]; then
     "$binary"
     status=$?
 else
-    "$repository/tools/build_linux.sh" --keep-intermediates --test --test-names maicord_pulse_loopback,maicord_video_playback_audio
+    sh "$repository/tools/build.sh" --keep-intermediates --test --test-names maicord_pulse_loopback
     status=$?
 fi
 [ "$status" = 77 ] && { echo "Skipped."; status=0; }

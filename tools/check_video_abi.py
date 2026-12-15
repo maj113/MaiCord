@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks the declarations of the live video decoders' libraries against the installed headers: the analogue of
-tools/check_pulse_abi.py for include/maicord/platform/decode/vaapi/abi.hpp (libva-dev) and
+tools/check_dlopen_abi.py for include/maicord/platform/decode/vaapi/abi.hpp (libva-dev) and
 include/maicord/platform/decode/software/abi.hpp (libdav1d-dev, libopenh264-dev).
 
 None of the three libraries is linked or included: MaiCord dlopen()s them and declares what it uses. Nothing at
@@ -17,22 +17,20 @@ build time proves those declarations match, so this script does:
     in the preprocessed headers with the same argument count and the same kind (pointer, integer of a size, void) of
     its return type and arguments, and the OpenH264 vtable and the two exported functions the same.
 
-    check_video_abi.py [--include DIR]... [--compiler CC] [--cxx CXX]
+    check_video_abi.py [--compiler CC]
 
-With no --include the system headers (/usr/include) are used; CI installs libva-dev, libdav1d-dev and libopenh264-dev
-and runs this beside the build.
+The system headers (/usr/include) are used, and clang++ compiles the in-tree side; CI installs libva-dev,
+libdav1d-dev and libopenh264-dev and runs this beside the build.
 """
 
-import argparse
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check_openssl_abi as shared  # noqa: E402  (its declaration parsing is not OpenSSL specific)
+import check_dlopen_abi as shared  # noqa: E402  (its helpers serve every library)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VA_HEADER = os.path.join(ROOT, "include", "maicord", "platform", "decode", "vaapi", "abi.hpp")
@@ -275,7 +273,7 @@ def library_numbers(cc, includes, headers, expressions):
         return values
 
 
-def check_declarations(cxx, header, namespace, asserts):
+def check_declarations(header, namespace, asserts):
     with tempfile.TemporaryDirectory() as directory:
         source = os.path.join(directory, "layout.cpp")
         with open(source, "w", encoding="utf-8") as handle:
@@ -283,7 +281,7 @@ def check_declarations(cxx, header, namespace, asserts):
             handle.write("using namespace maicord::%s;\n" % namespace)
             for expression, message in asserts:
                 handle.write("static_assert(%s, \"%s\");\n" % (expression, message))
-        command = [cxx] + FLAGS_CPP + ["-I" + os.path.join(ROOT, "include"), "-I" + os.path.join(ROOT, "include", "maicord", "sys", "libc"), source]
+        command = ["clang++"] + FLAGS_CPP + ["-I" + os.path.join(ROOT, "include"), "-I" + os.path.join(ROOT, "include", "maicord", "sys", "libc"), source]
         result = run(command, check=False)
         if result.returncode:
             print(result.stderr)
@@ -332,25 +330,20 @@ def check_bit_fields(va_text, header_text):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--include", action="append", default=[])
-    parser.add_argument("--compiler", default=os.environ.get("CC") or shutil.which("cc") and "cc" or "clang")
-    parser.add_argument("--cxx", default=os.environ.get("CXX", "clang++"))
-    arguments = parser.parse_args()
-    includes = arguments.include or ["/usr/include"]
+    compiler, includes = shared.compiler_argument(__doc__), ["/usr/include"]
     failures = 0
 
     # ---- VA-API ----
     va_header, va_constants = read_constants(VA_HEADER)
-    failures += shared.check_constants(arguments.compiler, includes, VA_INCLUDES, va_constants)
-    va_text = shared.preprocess(arguments.compiler, includes, VA_INCLUDES + ("va/va_drm.h",))
+    failures += shared.check_constants(compiler, includes, VA_INCLUDES, va_constants)
+    va_text = shared.preprocess(compiler, includes, VA_INCLUDES + ("va/va_drm.h",))
     expressions = ["sizeof(%s)" % real for real in VA_STRUCTS.values()]
     expressions += ["offsetof(%s, %s)" % (VA_STRUCTS[s], VA_FIELDS.get((s, f), f)) for s, f in VA_OFFSETS]
-    numbers = library_numbers(arguments.compiler, includes, VA_INCLUDES, expressions)
+    numbers = library_numbers(compiler, includes, VA_INCLUDES, expressions)
     asserts = [("sizeof(%s) == %d" % (mine, numbers["sizeof(%s)" % real]), "sizeof(%s)" % real) for mine, real in VA_STRUCTS.items()]
     asserts += [("__builtin_offsetof(%s, %s) == %d" % (s, f, numbers["offsetof(%s, %s)" % (VA_STRUCTS[s], VA_FIELDS.get((s, f), f))]),
                  "offsetof(%s, %s)" % (s, f)) for s, f in VA_OFFSETS]
-    failures += check_declarations(arguments.cxx, VA_HEADER, "vaapi", asserts)
+    failures += check_declarations(VA_HEADER, "vaapi", asserts)
     failures += check_bit_fields(va_text, va_header)
     functions = [row for table in ("MAICORD_VA_FUNCTIONS", "MAICORD_VA_DRM_FUNCTIONS")
                  for row in read_functions(va_header, table)]
@@ -360,37 +353,37 @@ def main():
     # ---- libdav1d ----
     software_header, software_constants = read_constants(SOFTWARE_HEADER)
     dav1d_constants = [c for c in software_constants if c[0].startswith(("DAV1D_", "EAGAIN"))]
-    failures += shared.check_constants(arguments.compiler, includes, DAV1D_INCLUDES, dav1d_constants)
+    failures += shared.check_constants(compiler, includes, DAV1D_INCLUDES, dav1d_constants)
     expressions = ["sizeof(%s)" % real for real in DAV1D_STRUCTS.values()]
     expressions += ["offsetof(%s, %s)" % (s, e) for s, _, e in DAV1D_OFFSETS]
-    numbers = library_numbers(arguments.compiler, includes, DAV1D_INCLUDES, expressions)
+    numbers = library_numbers(compiler, includes, DAV1D_INCLUDES, expressions)
     # The declared structs keep the leading fields at the library's offsets and room for the rest.
     # (Dav1dSequenceHeader is only ever read through the library's pointer: its tail is not declared.)
     asserts = [("sizeof(%s) >= %d" % (mine, numbers["sizeof(%s)" % real]), "room for sizeof(%s)" % real)
                for mine, real in DAV1D_STRUCTS.items() if mine != "Dav1dSequenceHeader"]
     asserts += [("__builtin_offsetof(%s, %s) == %d" % (s, f, numbers["offsetof(%s, %s)" % (s, e)]), "offsetof(%s, %s)" % (s, f))
                 for s, f, e in DAV1D_OFFSETS]
-    failures += check_declarations(arguments.cxx, SOFTWARE_HEADER, "software", asserts)
-    dav1d_text = shared.preprocess(arguments.compiler, includes, DAV1D_INCLUDES)
+    failures += check_declarations(SOFTWARE_HEADER, "software", asserts)
+    dav1d_text = shared.preprocess(compiler, includes, DAV1D_INCLUDES)
     functions = read_functions(software_header, "MAICORD_DAV1D_FUNCTIONS")
     failures += shared.check_functions(dav1d_text, functions, kind)
     print("libdav1d: %d constants, %d layouts and %d functions checked" % (len(dav1d_constants), len(asserts), len(functions)))
 
     # ---- libopenh264 ----
     openh264_constants = [c for c in software_constants if not c[0].startswith(("DAV1D_", "EAGAIN"))]
-    failures += shared.check_constants(arguments.compiler, includes, OPENH264_INCLUDES, openh264_constants)
+    failures += shared.check_constants(compiler, includes, OPENH264_INCLUDES, openh264_constants)
     expressions = ["sizeof(%s)" % real for real in OPENH264_STRUCTS.values()]
     expressions += ["offsetof(%s, %s)" % (s, e) for s, _, e in OPENH264_OFFSETS]
     expressions += ["offsetof(ISVCDecoderVtbl, %s)" % member for member in OPENH264_TABLE]
-    numbers = library_numbers(arguments.compiler, includes, OPENH264_INCLUDES, expressions)
+    numbers = library_numbers(compiler, includes, OPENH264_INCLUDES, expressions)
     asserts = [("sizeof(%s) == %d" % (mine, numbers["sizeof(%s)" % real]), "sizeof(%s)" % real)
                for mine, real in OPENH264_STRUCTS.items()]
     asserts += [("__builtin_offsetof(%s, %s) == %d" % (s, f, numbers["offsetof(%s, %s)" % (s, e)]), "offsetof(%s, %s)" % (s, f))
                 for s, f, e in OPENH264_OFFSETS]
     asserts += [("__builtin_offsetof(IsvcDecoderTable, %s) == %d" % (m, numbers["offsetof(ISVCDecoderVtbl, %s)" % m]),
                  "ISVCDecoderVtbl.%s" % m) for m in OPENH264_TABLE]
-    failures += check_declarations(arguments.cxx, SOFTWARE_HEADER, "software", asserts)
-    openh264_text = shared.preprocess(arguments.compiler, includes, OPENH264_INCLUDES)
+    failures += check_declarations(SOFTWARE_HEADER, "software", asserts)
+    openh264_text = shared.preprocess(compiler, includes, OPENH264_INCLUDES)
     failures += shared.check_functions(openh264_text, (("WelsCreateDecoder", "long", ["ISVCDecoder**"]),
                                                        ("WelsDestroyDecoder", "void", ["ISVCDecoder*"])), kind)
     # The table's member signatures: argument counts and kinds, in the library's own spelling.

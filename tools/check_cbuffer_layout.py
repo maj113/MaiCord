@@ -19,11 +19,8 @@ cbuffer whose host layout is not std140 that no compiler reads):
   * the std140 blocks of the hand-written GLSL twin of a client shader (src/render/shaders/gles/<x>.glsl) must put
     every member at the offset the same-named member has in that spelling (padding members, `_unused_`, are free).
 
-Stdlib only.
-
-  check_cbuffer_layout.py              check the shipped shaders (exit 1 on a divergence)
-  check_cbuffer_layout.py --list       also print the HLSL layout of every cbuffer
-  check_cbuffer_layout.py --self-test  check the checker on built-in good and bad cbuffers
+tools/check_source_rules.py runs the check and its self-test (self_test(): the checker on built-in good and bad
+cbuffers) with each Windows or Linux build; run alone, the script checks the shipped shaders (exit 1 on a divergence).
 """
 import itertools
 import pathlib
@@ -311,7 +308,7 @@ def slots(leaves):
 
 # ---- The check -------------------------------------------------------------------------------------------------
 
-def check_source(label, source, list_layouts=False):
+def check_source(label, source):
     """Returns (errors, cbuffer count, cbuffers whose SPIR-V layout differs from HLSL)."""
     text = join_continuations(strip_comments(source))
     named, defined = condition_macros(text)
@@ -343,8 +340,6 @@ def check_source(label, source, list_layouts=False):
             if key in seen:
                 continue
             seen.add(key)
-            if list_layouts and not any(toggled[m] for m in toggles if m != SPIRV):
-                print('%s\n  hlsl:   %s' % (tag, ', '.join('%s@%d' % (path, offset) for offset, _, path in hlsl_leaves)))
             std_by_path = {path: offset for offset, _, path in spirv_std}
             for offset, size, path in spirv_hlsl:
                 if std_by_path.get(path) != offset:
@@ -477,15 +472,12 @@ def self_test():
     return 0
 
 
-def main(argv):
-    if '--self-test' in argv:
-        return self_test()
-    list_layouts = '--list' in argv
+def main():
     errors, files, buffers, guarded = [], 0, 0, []
     for path in SOURCES:
         label = path.relative_to(ROOT).as_posix()
         try:
-            found, count, changed = check_source(label, path.read_text(encoding='utf-8'), list_layouts)
+            found, count, changed = check_source(label, path.read_text(encoding='utf-8'))
         except LayoutError as error:
             errors.append('%s: %s' % (label, error))
             continue
@@ -509,4 +501,4 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

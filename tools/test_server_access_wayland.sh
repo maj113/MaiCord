@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Server Settings > Server Template, Access and Enable Community against the fake Discord, through
-# tools/test_server_settings_wayland.sh.
+# qa_settings_page server (tools/qa_common.sh).
 #
 #   tools/test_server_access_wayland.sh --binary PATH [--out DIR]
 #
@@ -26,20 +26,11 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-binary="${MAICORD_CLIENT:-$HOME/mc-build/MaiCord}"
-out="${MAICORD_CLIENT_QA_OUT:-$HOME/mc-server-access-qa}"
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --binary) binary="$2"; shift 2 ;;
-        --out) out="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
-        *) echo "Unknown argument: $1" >&2; exit 2 ;;
-    esac
-done
-probe="$here/test_server_settings_wayland.sh"
+source "$here/qa_common.sh"
+qa_options server-access "$@"
 guild=200000000000000001
 run() {
-    bash "$probe" --binary "$binary" "$@"
+    qa_settings_page server --binary "$binary" "$@"
     local status=$?
     [ "$status" -eq 0 ] || exit "$status"
 }
@@ -57,7 +48,7 @@ run --out "$out-template" --page "Server Template" \
 # Access: Server Rules on, Add a rule, type it in the dialog, save.
 run --out "$out-rules" --page Access \
     --expect "^404 GET /api/v9/guilds/$guild/member-verification\\?with_guild=false$" \
-    --expect "^body PATCH /guilds/$guild/member-verification \\{\"form_fields\":\\[\\{\"field_type\":\"TERMS\",\"label\":\"Read and agree to the server rules\",\"values\":\\[\"Bekind\"\\],\"required\":true\\}\\],\"enabled\":true\\}$" \
+    --expect "^body PATCH /guilds/$guild/member-verification \\{\"form_fields\":\\[\\{\"field_type\":\"TERMS\",\"label\":\"Agree to the server rules\",\"values\":\\[\"Bekind\"\\],\"required\":true\\}\\],\"enabled\":true\\}$" \
     wait:2 click:1119,450 wait:1 click:448,608 wait:2 type:Bekind key:Return wait:1 shot:rule \
     click:1073,760 wait:3 shot:saved
 
@@ -92,5 +83,5 @@ run --out "$out-discovery" --page Access --features COMMUNITY \
 run --out "$out-community" --page "Enable Community" \
     --expect "^body PATCH /guilds/$guild/roles/$guild \\{\"permissions\":\"1071698529857\"\\}$" \
     --expect "^body PATCH /guilds/$guild \\{\"features\":\\[\"GUILD_TAGS\",\"COMMUNITY\"\\],\"rules_channel_id\":\"1\",\"public_updates_channel_id\":\"1\",\"verification_level\":1,\"default_message_notifications\":1,\"explicit_content_filter\":2\\}$" \
-    wait:2 click:478,244 wait:1 click:453,262 wait:1 click:438,436 wait:1 click:433,512 wait:1 click:438,472 wait:1 \
-    click:1119,288 wait:1 click:450,372 wait:3 shot:overview
+    wait:2 click:478,244 wait:1 click:453,262 wait:1 shot:safety click:438,400 wait:1 shot:basics click:433,494 wait:1 \
+    shot:defaults click:438,472 wait:1 shot:rules click:1119,270 wait:1 shot:agreed click:450,354 wait:3 shot:overview

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the opt-in integration scripts of the Linux port, in order, against the build that
-# tools/build_linux.sh --test --keep-intermediates left, and reports each one.
+# tools/build.sh --test --keep-intermediates left, and reports each one.
 #
 #   tools/test_linux_integration.sh                     every case, build in ~/mc-build, logs in ~/mc-integration
 #   tools/test_linux_integration.sh wayland atspi       only these cases
@@ -8,8 +8,8 @@
 #   tools/test_linux_integration.sh --out DIR           logs and screenshots, one directory per case
 #   tools/test_linux_integration.sh --blocking          fail when a case fails
 #
-# Cases, with the script that runs each (every one needs the tools its header names; tools/install_linux_toolchain.sh
-# --integration installs them on Debian and Ubuntu):
+# Cases, with the script that runs each (every one needs the tools its header names; tools/build.sh --install
+# integration installs them on Debian and Ubuntu):
 #   wayland      tools/test_wayland_window.sh, twice: scale 1 and fractional scale 1.5 (headless sway)
 #   gpu-surface  tools/test_gpu_surface.sh (headless sway, llvmpipe)
 #   client       tools/test_client_wayland.sh: the client on its signed-out screen (screenshot, idle CPU, wakeups, memory)
